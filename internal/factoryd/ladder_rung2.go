@@ -27,7 +27,7 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64) (text string, e
 	if err != nil {
 		return "", err
 	}
-	t, _, err := r.task(ctx, c.TaskID)
+	t, _, err := r.Task(ctx, c.TaskID)
 	if err != nil {
 		return "", err
 	}
@@ -101,7 +101,7 @@ type RungTwoRecommendation struct {
 // the turn's reads, and climbs: the human is asked once, with the
 // recommendation, which the face preselects as an action; a plan answer
 // is its decision alone. A case at the human that rung 2 was asked on
-// again (judgeAgain) climbs the same way, to a new face. The case is
+// again (JudgeAgain) climbs the same way, to a new face. The case is
 // caseID, or with 0 the card's live case rung 2 holds. It answers the case
 // it handed up, 0 when rung 2 holds no case of the card, and the ask stays
 // as it was. A case of another card is refused with the card's open cases.
@@ -143,7 +143,7 @@ func (r *ladder) HandUpRung2(ctx context.Context, taskID string, caseID int64, f
 	if own.ID == 0 || c.Status != cases.CaseOpen && c.Status != cases.CaseAtHuman {
 		return 0, nil
 	}
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return 0, err
 	}

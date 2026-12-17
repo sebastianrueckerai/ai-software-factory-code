@@ -91,7 +91,7 @@ func (n *Namer) Name(ctx context.Context, t kernel.Task, title, outcome, summary
 		FileAnswerRepair(ctx, n.Store, t, err, "each plan keeps its title as its name")
 		return ""
 	}
-	name := singleSpaced(answer.Name)
+	name := SingleSpaced(answer.Name)
 	n.record(ctx, t, name)
 	return name
 }
@@ -169,8 +169,8 @@ func NameFacts(title, outcome, summary string, taken []string) string {
 	return b.String()
 }
 
-// singleSpaced is s as a plan keeps it for its name: single-spaced words.
-func singleSpaced(s string) string { return strings.Join(strings.Fields(s), " ") }
+// SingleSpaced is s as a plan keeps it for its name: single-spaced words.
+func SingleSpaced(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // planNameFault is what keeps s from naming a plan, "" for nothing: a
 // control or format character, a newline or a bidi override among them,
@@ -178,7 +178,7 @@ func singleSpaced(s string) string { return strings.Join(strings.Fields(s), " ")
 // single-spaced, the blank name the schema's own fault; or,
 // case-insensitively, a name of taken.
 func planNameFault(s string, taken []string) string {
-	name := singleSpaced(s)
+	name := SingleSpaced(s)
 	n := utf8.RuneCountInString(name)
 	switch {
 	case strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }):

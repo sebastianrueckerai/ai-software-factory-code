@@ -11,7 +11,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/monitor"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -58,8 +58,8 @@ func judgedRig(t *testing.T, status string, criteria []gateresults.PlanProof, ho
 	return r
 }
 
-func (r *rig) monitor() *factoryd.Monitor {
-	return &factoryd.Monitor{Store: r.pg, Runner: r.runner, Policy: func() policy.Tree { return r.cfg.Policy().Tree }}
+func (r *rig) monitor() *monitor.Monitor {
+	return &monitor.Monitor{Store: r.pg, Runner: r.runner, Forgejo: r.f, Policy: func() policy.Tree { return r.cfg.Policy().Tree }}
 }
 
 // watch plants the monitor's cursor at the newest event, as its first read

@@ -132,7 +132,7 @@ func (r *proofs) ProposeHoldouts(ctx context.Context, t kernel.Task, revision in
 	out := []gateresults.PlanProof{}
 	for i, pr := range answer.Holdouts {
 		out = append(out, gateresults.PlanProof{Idx: next + i, Round: revision, ID: holdoutIDOf(pr.ID), Origin: gateresults.ProofOriginHoldout,
-			Claim: r.untrusted(t, singleSpaced(pr.Claim)), Inputs: r.untrusted(t, singleSpaced(pr.Inputs)), Expected: r.untrusted(t, singleSpaced(pr.Expected)), State: gateresults.ProofProposed})
+			Claim: r.untrusted(t, SingleSpaced(pr.Claim)), Inputs: r.untrusted(t, SingleSpaced(pr.Inputs)), Expected: r.untrusted(t, SingleSpaced(pr.Expected)), State: gateresults.ProofProposed})
 	}
 	return out, nil
 }

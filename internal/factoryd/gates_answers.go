@@ -161,7 +161,7 @@ func (a HoldoutAnswer) Faults(input any) []string {
 			out = append(out, fmt.Sprintf("holdouts[%d].id: %s is taken: name it apart", i, id))
 		}
 		seen[holdoutIDOf(h.ID)] = true
-		if claim := singleSpaced(h.Claim); strings.ContainsRune(claim, '?') || len(brief.SentenceBreaks(claim)) > 0 {
+		if claim := SingleSpaced(h.Claim); strings.ContainsRune(claim, '?') || len(brief.SentenceBreaks(claim)) > 0 {
 			out = append(out, fmt.Sprintf("holdouts[%d].claim: one statement, no question and no second sentence", i))
 		}
 	}

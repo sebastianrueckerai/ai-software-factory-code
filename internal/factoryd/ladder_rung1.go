@@ -787,7 +787,7 @@ func (r *ladder) rung1Panicked(ctx context.Context, caseID, stepID int64, what s
 	if err != nil {
 		return
 	}
-	t, _, err := r.task(ctx, c.TaskID)
+	t, _, err := r.Task(ctx, c.TaskID)
 	if err != nil {
 		return
 	}
@@ -799,7 +799,7 @@ func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 	if err != nil || c.Status != cases.CaseOpen {
 		return
 	}
-	t, repo, err := r.task(ctx, c.TaskID)
+	t, repo, err := r.Task(ctx, c.TaskID)
 	if err != nil {
 		log.Printf("case %d: rung 1 reads its card: %v", caseID, r.scrub(err.Error()))
 		return

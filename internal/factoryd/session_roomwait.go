@@ -223,7 +223,7 @@ func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need 
 // admitResume, which counts the slots, the resumed cards ahead and the
 // nodes; a card that holds none moves at once.
 func (r *session) leaveRoomWait(ctx context.Context, t kernel.Task, since time.Time) (bool, error) {
-	cur, _, err := r.task(ctx, t.ID)
+	cur, _, err := r.Task(ctx, t.ID)
 	if err != nil {
 		return false, err
 	}
@@ -252,7 +252,7 @@ func (r *session) AwaitRoom(ctx context.Context, taskID string) error {
 	if r.Placer == nil {
 		return nil
 	}
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}

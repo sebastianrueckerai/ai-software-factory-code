@@ -1254,7 +1254,7 @@ func (r *Roller) fold(ctx context.Context, open kernel.Task, req RollRequest) er
 // and main's files unmoved it returns the branch head as it is. It is the
 // roll's only work: no session, no sandbox, no model.
 func (r *roll) RollCommit(ctx context.Context, taskID string) (string, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return "", err
 	}
@@ -1763,7 +1763,7 @@ func (r *roll) ownCommit(ctx context.Context, fork kernel.Repo, head, at string,
 // transient error keeps the wait; a factoryd that stops has the next
 // one take the wait over from its heartbeat.
 func (r *roll) AwaitRollout(ctx context.Context, taskID string, pr int64, bound time.Duration) (cases.RolloutResult, error) {
-	_, repo, err := r.task(ctx, taskID)
+	_, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return cases.RolloutResult{}, err
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/monitor"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -17,11 +18,11 @@ import (
 
 const queuedFlag = "queued_over_bound"
 
-func (w *world) monitor() *factoryd.Monitor {
-	return &factoryd.Monitor{Store: w.pg, Runner: w.r, Now: time.Now, Policy: func() policy.Tree { return w.tree }}
+func (w *world) monitor() *monitor.Monitor {
+	return &monitor.Monitor{Store: w.pg, Runner: w.r, Forgejo: w.f, Now: time.Now, Policy: func() policy.Tree { return w.tree }}
 }
 
-func (w *world) pass(m *factoryd.Monitor) {
+func (w *world) pass(m *monitor.Monitor) {
 	w.t.Helper()
 	if err := m.Pass(w.t.Context()); err != nil {
 		w.t.Fatalf("Pass: %v", err)

@@ -82,7 +82,7 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 	if err != nil {
 		return plans.DepState{}, err
 	}
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return plans.DepState{}, err
 	}
@@ -226,7 +226,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 	lock, _ := r.retryLocks.LoadOrStore(taskID, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
 	defer lock.(*sync.Mutex).Unlock()
-	old, repo, err := r.task(ctx, taskID)
+	old, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return 0, err
 	}
@@ -350,7 +350,7 @@ func (e ErrNoGo) Error() string { return string(e) }
 // every directory is a workflow directory goes to no agent: the worker's
 // push refuses its changes.
 func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return 0, err
 	}
@@ -423,7 +423,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	if inPlace {
 		// a plan's card: the agent card takes its place, as a retry's
 		// replacement does, so the plan and its dependents wait on the work
-		plan, _, err := r.task(ctx, t.Parent)
+		plan, _, err := r.Task(ctx, t.Parent)
 		if err != nil {
 			return 0, err
 		}
@@ -485,7 +485,7 @@ var ErrNoBranch = errors.New("the branch of the card to continue does not exist"
 // (startRef reads the branch first); the caller files to with from's base. A
 // branch of to that exists is kept: a filing that is repeated finds it.
 func (r *planning) ContinueBranch(ctx context.Context, from, to kernel.Task) (string, error) {
-	_, repo, err := r.task(ctx, from.ID)
+	_, repo, err := r.Task(ctx, from.ID)
 	if err != nil {
 		return "", err
 	}

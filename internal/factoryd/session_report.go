@@ -84,14 +84,14 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 	if roomWaited {
 		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
 	}
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return activityio.ReportResult{}, err
 	}
 	if !kernel.IsReport(t) {
 		return activityio.ReportResult{}, activityio.TerminalError("task %s is no report task", taskID)
 	}
-	parent, _, err := r.task(ctx, t.Parent)
+	parent, _, err := r.Task(ctx, t.Parent)
 	if err != nil {
 		return activityio.ReportResult{}, err
 	}
@@ -149,7 +149,7 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 				return activityio.ReportResult{}, err
 			}
 		case kernel.SourceScreening:
-			if filed, _, err := r.task(ctx, t.ID); err != nil {
+			if filed, _, err := r.Task(ctx, t.ID); err != nil {
 				return activityio.ReportResult{}, err
 			} else {
 				text = cmp.Or(filed.AgentSummary, noFiledAnswer)
@@ -400,7 +400,7 @@ func awaitReport(ctx context.Context, store Store, workflows Workflows, budget p
 // screening, judged when a human decides.
 func (r *session) Screen(ctx context.Context, taskID string) (activityio.ScreenResult, error) {
 	defer beatUntilDone(ctx, "screening")()
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return activityio.ScreenResult{}, err
 	}
@@ -457,7 +457,7 @@ func parseScreening(text string) activityio.ScreenResult {
 // reproduction on its task (fileRepro). The findings are
 // why a filing is refused, none when it is stored.
 func (r *session) FileAnswer(ctx context.Context, taskID, tool string, raw json.RawMessage) ([]string, error) {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -648,7 +648,7 @@ type AnswerInput struct {
 // suspect.
 func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question string, pin, comment int64) (activityio.ScreenResult, error) {
 	defer beatUntilDone(ctx, "screening")()
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return activityio.ScreenResult{}, err
 	}

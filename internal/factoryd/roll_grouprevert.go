@@ -283,7 +283,7 @@ func (r *roll) revertPause(ctx context.Context, p kernel.Task, cards []kernel.Ta
 func (r *roll) pauseRefusal(ctx context.Context, p kernel.Task, pause cases.QueuePause) error {
 	cause := "main is red since " + pause.Since.UTC().Format(time.RFC3339)
 	if pause.Plan != "" {
-		other, _, err := r.task(ctx, pause.Plan)
+		other, _, err := r.Task(ctx, pause.Plan)
 		if err != nil {
 			return err
 		}
@@ -439,7 +439,7 @@ func (r *roll) revertEnded(ctx context.Context, t kernel.Task, final string, mer
 
 // endGroupRevert is revertEnded's work on pause, which names t.
 func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause cases.QueuePause, final string, landed bool) error {
-	p, repo, err := r.task(ctx, pause.Plan)
+	p, repo, err := r.Task(ctx, pause.Plan)
 	if err != nil {
 		return err
 	}
@@ -544,13 +544,13 @@ func (r *roll) RevertPausePass(ctx context.Context) {
 
 // refileRevert calls RevertGroup again for pause, whose card never filed.
 func (r *roll) refileRevert(ctx context.Context, pause cases.QueuePause) (string, error) {
-	p, _, err := r.task(ctx, pause.Plan)
+	p, _, err := r.Task(ctx, pause.Plan)
 	if err != nil {
 		return "", err
 	}
 	cards := make([]kernel.Task, len(pause.Reverts))
 	for i, id := range pause.Reverts {
-		if cards[i], _, err = r.task(ctx, id); err != nil {
+		if cards[i], _, err = r.Task(ctx, id); err != nil {
 			return "", err
 		}
 	}
@@ -613,7 +613,7 @@ func (r *roll) handOverRevert(ctx context.Context, t kernel.Task) (bool, error) 
 // cannot name, or t's branch gone, are terminal: no retry changes them,
 // and t's failure lifts the pause.
 func (r *roll) fileHandover(ctx context.Context, t kernel.Task, pause cases.QueuePause, id string) (kernel.Task, error) {
-	p, _, err := r.task(ctx, pause.Plan)
+	p, _, err := r.Task(ctx, pause.Plan)
 	if err != nil {
 		return kernel.Task{}, err
 	}
@@ -641,7 +641,7 @@ func (r *roll) fileHandover(ctx context.Context, t kernel.Task, pause cases.Queu
 	reverts := pause.Reverts
 	bySHA := map[string]kernel.Task{}
 	for _, c := range reverts {
-		card, _, err := r.task(ctx, c)
+		card, _, err := r.Task(ctx, c)
 		if err != nil {
 			return kernel.Task{}, err
 		}

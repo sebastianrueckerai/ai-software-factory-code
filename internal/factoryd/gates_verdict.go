@@ -1363,7 +1363,7 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 	if r.gateRunning(parent) {
 		return
 	}
-	t, repo, err := r.task(ctx, parent)
+	t, repo, err := r.Task(ctx, parent)
 	if err != nil {
 		log.Printf("plan %s: the close check: %v", parent, err)
 		return
@@ -1828,7 +1828,7 @@ func (r *gates) rerunCriteriaGate(ctx context.Context, c cases.Case) (bool, erro
 	if err != nil || slices.ContainsFunc(steps, func(s cases.CaseStep) bool { return s.Rung == 0 && strings.HasPrefix(s.Found, rerunFound) }) {
 		return false, err
 	}
-	plan, repo, err := r.task(ctx, c.TaskID)
+	plan, repo, err := r.Task(ctx, c.TaskID)
 	if err != nil {
 		return false, err
 	}
@@ -1948,7 +1948,7 @@ func (r *gates) runCriteriaGate(ctx context.Context, id string) {
 	rctx := context.WithoutCancel(ctx)
 	var p plans.Plan
 	wanted := func() (kernel.Task, kernel.Repo, kernel.Task, planGate, bool) {
-		plan, repo, err := r.task(ctx, id)
+		plan, repo, err := r.Task(ctx, id)
 		if err != nil {
 			log.Printf("plan %s: the criteria gate: %s", id, r.Scrub.String(err.Error()))
 			return kernel.Task{}, kernel.Repo{}, kernel.Task{}, planGate{}, false
@@ -2224,7 +2224,7 @@ func (r *gates) ownFailedCard(ctx context.Context, t kernel.Task, failed kernel.
 		return
 	}
 	in := cases.TripInput{TaskID: t.ID, Reason: planCardFailedReason(failed), Kind: casekinds.CaseDependencyFailed, StateKey: failed.ID}
-	if _, err := r.OpenTrip(ctx, in, tripAttempt{}); err != nil {
+	if _, err := r.OpenTrip(ctx, in, TripAttempt{}); err != nil {
 		log.Printf("plan %s: the case of its failed card %s: %v", t.ID, failed.ID, err)
 	}
 }
@@ -2566,7 +2566,7 @@ func (r *gates) criteriaParents(ctx context.Context) []string {
 // (answerReason). A words post that fails
 // leaves the issue open and the close to the next pass.
 func (r *gates) finishPlanClose(ctx context.Context, id, words string) {
-	t, repo, err := r.task(ctx, id)
+	t, repo, err := r.Task(ctx, id)
 	if err != nil {
 		log.Printf("plan %s: finish its close: %v", id, err)
 		return
@@ -2626,7 +2626,7 @@ func (r *gates) draftDue(ctx context.Context, parent string) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.deltaRoundBound())
 	defer cancel()
-	t, repo, err := r.task(ctx, parent)
+	t, repo, err := r.Task(ctx, parent)
 	if err != nil {
 		log.Printf("plan %s: the delta round: %v", parent, err)
 		return false

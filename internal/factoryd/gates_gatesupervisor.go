@@ -110,7 +110,7 @@ func gateDecisionTool(p prompts.Prompt, allowed []sessionfacts.SupervisorAction)
 // a malformed answer escalate. The bundle is scrubbed whole.
 func (r *gates) SuperviseGate(ctx context.Context, taskID string, in gateresults.GateSupervision) (gateresults.GateDecision, error) {
 	defer beatUntilDone(ctx, "gate supervisor")()
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return gateresults.GateDecision{}, err
 	}
@@ -261,7 +261,7 @@ func (r *gates) WithdrawQuestion(ctx context.Context, taskID, reason string, com
 // live ask an answer on the card ends still waits on it and stays where
 // it is; a flag beside it holds no card.
 func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int64, why string, said kernel.Moments, c cases.Case) (int64, error) {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return 0, err
 	}
@@ -275,7 +275,7 @@ func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "in-review")
 	}
-	id, err := r.postWithdrawal(ctx, t, c, why)
+	id, err := r.PostWithdrawal(ctx, t, c, why)
 	if err != nil {
 		return 0, err
 	}
@@ -289,12 +289,12 @@ func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int
 	return id, nil
 }
 
-// postWithdrawal posts on card t's issue the comment that withdraws case
+// PostWithdrawal posts on card t's issue the comment that withdraws case
 // c's question for why, exactly where c's face posted it: its face asks
 // by a comment (facesByComment) and posted one. A merge, a plan's ask, a
 // human card whose issue is its face and a case never faced get none. It
 // answers the comment's id, 0 for none.
-func (r *gates) postWithdrawal(ctx context.Context, t kernel.Task, c cases.Case, why string) (int64, error) {
+func (r *gates) PostWithdrawal(ctx context.Context, t kernel.Task, c cases.Case, why string) (int64, error) {
 	if !facesByComment(t, c) || c.CommentID == 0 {
 		return 0, nil
 	}

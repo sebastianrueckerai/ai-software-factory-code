@@ -45,7 +45,7 @@ func resumesIntoSlot(t kernel.Task) bool {
 // lock that counts, so two grants never take one slot; the approvals and the
 // issue's label follow outside it, in the workflow's SetState.
 func (r *flow) AdmitResume(ctx context.Context, taskID string, since time.Time) (activityio.ResumeSlot, error) {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return activityio.ResumeSlot{}, err
 	}
@@ -60,7 +60,7 @@ func (r *flow) AdmitResume(ctx context.Context, taskID string, since time.Time) 
 		}
 		// a human released the card between the hold's read and the park:
 		// it goes on as a card that holds none
-		if t, _, err = r.task(ctx, taskID); err != nil {
+		if t, _, err = r.Task(ctx, taskID); err != nil {
 			return activityio.ResumeSlot{}, err
 		}
 	}

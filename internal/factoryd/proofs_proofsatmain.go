@@ -51,7 +51,7 @@ type mainOutcome struct {
 // so the card goes on.
 func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (gateresults.ProofsAtMain, error) {
 	defer beatUntilDone(ctx, "proofs at main")()
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil || !kernel.IsPlanCard(t) {
 		return gateresults.ProofsAtMain{}, err
 	}
@@ -252,7 +252,7 @@ func (r *proofs) askTestRun(ctx context.Context, t kernel.Task, by string) ([]ca
 	if t.Track != policy.TrackPlan {
 		id = t.Parent
 	}
-	plan, _, err := r.task(ctx, id)
+	plan, _, err := r.Task(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +302,7 @@ func (r *proofs) healTests(ctx context.Context, id string, p plans.Plan) {
 		r.queueTests(id)
 	case gateStarted:
 		if time.Since(newest.At) > CriteriaGatePassBound {
-			plan, _, err := r.task(ctx, id)
+			plan, _, err := r.Task(ctx, id)
 			if err != nil {
 				return
 			}
@@ -337,7 +337,7 @@ func (r *proofs) runTests(ctx context.Context, id string) {
 	if err != nil || len(asked) == 0 || asked[0].Detail["outcome"] != gateAsked {
 		return
 	}
-	plan, repo, err := r.task(ctx, id)
+	plan, repo, err := r.Task(ctx, id)
 	if err != nil {
 		log.Printf("plan %s: the tests no test ran: %s", id, r.Scrub.String(err.Error()))
 		return

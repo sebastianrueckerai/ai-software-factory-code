@@ -3502,7 +3502,7 @@ func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e kernel.Eve
 				return err
 			}
 		}
-		return caseEnded(resolveCase(ctx, tx, int64(id), cases.CaseResolution{By: e.Actor, Rung: caseRung(e.Actor), Action: cmp.Or(action, CaseAnswer),
+		return CaseEnded(resolveCase(ctx, tx, int64(id), cases.CaseResolution{By: e.Actor, Rung: caseRung(e.Actor), Action: cmp.Or(action, CaseAnswer),
 			Args: map[string]any{"answer": answer, "comment": comment}}))
 	case kernel.EventQuestionWithdrawn:
 		// a row that names its case withdraws that one, a monitor's beside
@@ -3512,13 +3512,13 @@ func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e kernel.Eve
 			if mine, err := taskCase(ctx, tx, id, e.TaskID); !mine {
 				return err
 			}
-			return caseEnded(withdrawCase(ctx, tx, int64(id), reason))
+			return CaseEnded(withdrawCase(ctx, tx, int64(id), reason))
 		}
 		c, err := newestAskCase(ctx, tx, e.TaskID)
 		if c.ID == 0 {
 			return err
 		}
-		return caseEnded(withdrawCase(ctx, tx, c.ID, reason))
+		return CaseEnded(withdrawCase(ctx, tx, c.ID, reason))
 	case kernel.EventPlanQuestionAnswered:
 		return resolvePlanCase(ctx, tx, e)
 	case kernel.EventPlanClosed:
@@ -5326,7 +5326,7 @@ func resolvePlanCase(ctx context.Context, q rowQuerier, e kernel.Event) error {
 	if decision, _ := e.Detail["decision"].(string); decision != "" {
 		args["decision"] = decision
 	}
-	return caseEnded(resolveCase(ctx, q, id, cases.CaseResolution{By: by, Rung: caseRung(by), Action: "answer", Args: args}))
+	return CaseEnded(resolveCase(ctx, q, id, cases.CaseResolution{By: by, Rung: caseRung(by), Action: "answer", Args: args}))
 }
 
 // RequestCase is the case pending approval request a opens, open at rung 0
@@ -5492,7 +5492,7 @@ func endRequestCase(ctx context.Context, q rowQuerier, taskID, kind, status, by,
 		return err
 	}
 	_, err = decideRequestCase(ctx, q, id, ck, status, by, note)
-	return caseEnded(err)
+	return CaseEnded(err)
 }
 
 // endHoldCase ends the live held ask (CasePlanHeld) of the plan that
@@ -5509,10 +5509,10 @@ func endHoldCase(ctx context.Context, q rowQuerier, e kernel.Event) error {
 		return err
 	}
 	if e.Actor == kernel.FactoryDecider {
-		return caseEnded(withdrawCase(ctx, q, id, HeldPlanSettled))
+		return CaseEnded(withdrawCase(ctx, q, id, HeldPlanSettled))
 	}
 	words, _ := e.Detail["words"].(string)
-	return caseEnded(resolveCase(ctx, q, id, cases.CaseResolution{By: e.Actor, Rung: caseRung(e.Actor), Action: cases.AnswerDropAndEnd, Reason: words}))
+	return CaseEnded(resolveCase(ctx, q, id, cases.CaseResolution{By: e.Actor, Rung: caseRung(e.Actor), Action: cases.AnswerDropAndEnd, Reason: words}))
 }
 
 // HeldPlanSettled is why the factory's close of a held plan withdraws its
@@ -5536,7 +5536,7 @@ func revisePlanCases(ctx context.Context, q rowQuerier, taskID, by, note string)
 			err = resolveCase(ctx, q, id, cases.CaseResolution{By: by, Rung: caseRung(by), Action: CaseAnswer,
 				Args: map[string]any{"answer": note, "decision": DecisionRevise}})
 		}
-		if err := caseEnded(err); err != nil {
+		if err := CaseEnded(err); err != nil {
 			return err
 		}
 	}
@@ -5649,8 +5649,8 @@ func pendFaced(ctx context.Context, tx *sql.Tx, id, comment int64) error {
 	return pendCaseSignal(ctx, tx, id, t.ID, stepnames.SignalCaseFaced, facedSignal(c, comment))
 }
 
-// caseEnded drops ErrNotFound from err: the case had ended already.
-func caseEnded(err error) error {
+// CaseEnded drops ErrNotFound from err: the case had ended already.
+func CaseEnded(err error) error {
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}

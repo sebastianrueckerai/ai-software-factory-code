@@ -217,7 +217,7 @@ func (r *flow) botRefs(ctx context.Context, tree policy.Tree, t kernel.Task) (*b
 // EnsureIssue checks the task is mirrored by a Forgejo issue (both intake
 // paths link one before the workflow starts) and opens the timeline.
 func (r *flow) EnsureIssue(ctx context.Context, taskID string) error {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
@@ -252,7 +252,7 @@ func (r *flow) SetState(ctx context.Context, taskID, state string) error {
 	if from == nil {
 		return activityio.TerminalError("unknown task state %q", state)
 	}
-	cur, _, err := r.task(ctx, taskID)
+	cur, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
@@ -278,7 +278,7 @@ func (r *flow) SetState(ctx context.Context, taskID, state string) error {
 	if err != nil {
 		return err
 	}
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
@@ -394,7 +394,7 @@ func successorMarker(id string) string {
 // the marker holds the issue. It answers the successor as a human reads it
 // (ShownName); its id is SuccessorID's.
 func (r *flow) Successor(ctx context.Context, in activityio.SuccessorInput) (string, error) {
-	old, repo, err := r.task(ctx, in.TaskID)
+	old, repo, err := r.Task(ctx, in.TaskID)
 	if err != nil {
 		return "", err
 	}
@@ -917,7 +917,7 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 	if in.RoomWaited {
 		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
 	}
-	t, repo, err := r.task(ctx, in.TaskID)
+	t, repo, err := r.Task(ctx, in.TaskID)
 	if err != nil {
 		return activityio.SessionResult{}, named("task", err)
 	}
@@ -1765,7 +1765,7 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *ca
 	lock := r.requestLock(taskID)
 	lock.Lock()
 	defer lock.Unlock()
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return 0, err
 	}
@@ -1914,7 +1914,7 @@ func infoRequestComment(t kernel.Task, reason string, notify []string) string {
 // CloseNotReproduced closes the task's issue, unanswered for 14 days, as
 // not reproducible: a comment, then the close.
 func (r *flow) CloseNotReproduced(ctx context.Context, taskID string) error {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
@@ -1946,7 +1946,7 @@ func (r *flow) RecordStep(ctx context.Context, taskID, step string, detail map[s
 // a call that never started. The workflow calls it beside its own failure
 // ask, under the queue-waits gate.
 func (r *flow) RecordNotRun(ctx context.Context, taskID, kind string, pr int64, commit string, round int, reason string) error {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
@@ -2029,7 +2029,7 @@ func (r *flow) agentTimeLeft(ctx context.Context, taskID string, own, remaining 
 // own gate. If an earlier push already opened one, it is closed with the
 // reason.
 func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (gateresults.PullRequest, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return gateresults.PullRequest{}, err
 	}
@@ -2193,7 +2193,7 @@ func (r *flow) mergeBase(ctx context.Context, repo, fork kernel.Repo, commit, ba
 // version (a roll's, a factory pull request's card's), and the class of
 // the row's track. A report task runs its own class, the screening's.
 func (r *flow) TaskConfig(ctx context.Context, taskID string, pin int64) (activityio.TaskConfig, error) {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return activityio.TaskConfig{}, err
 	}
@@ -2241,7 +2241,7 @@ func (r *flow) TaskConfig(ctx context.Context, taskID string, pin int64) (activi
 // else the branch's open one) and whether it merged or closed, and whether
 // the issue closed.
 func (r *flow) Reconcile(ctx context.Context, taskID string) (activityio.RunState, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return activityio.RunState{}, err
 	}
@@ -2633,7 +2633,7 @@ var checksNoRunAfter = 5 * time.Minute
 // head no check reported on within checksNoRunAfter (ChecksNoRun) and at a
 // pull request whose head is no longer sha (ChecksMoved).
 func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) (activityio.ChecksResult, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return activityio.ChecksResult{}, err
 	}
@@ -2715,7 +2715,7 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 // status alone: an invariant asks whether the tests pass, not whether the
 // images built.
 func (r *flow) HeadChecks(ctx context.Context, taskID, sha string) (activityio.ChecksResult, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return activityio.ChecksResult{}, err
 	}
@@ -2847,7 +2847,7 @@ func pendingCheckFindings(sha string, cs forge.CombinedStatus) []string {
 // finished work past the task's base, "" when it is at the base, missing or
 // at an interim commit.
 func (r *flow) BranchHead(ctx context.Context, taskID string) (string, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return "", err
 	}
@@ -2861,10 +2861,10 @@ func (r *flow) BranchHead(ctx context.Context, taskID string) (string, error) {
 	return head, nil
 }
 
-// workHead is the head of taskID's branch past the base, whoever pushed it:
+// WorkHead is the head of taskID's branch past the base, whoever pushed it:
 // the work the card holds on its branch, interim work included.
-func (r *flow) workHead(ctx context.Context, taskID string) (string, error) {
-	t, repo, err := r.task(ctx, taskID)
+func (r *flow) WorkHead(ctx context.Context, taskID string) (string, error) {
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return "", err
 	}
@@ -2896,7 +2896,7 @@ func (r *flow) branchHead(ctx context.Context, t kernel.Task, repo kernel.Repo) 
 // job). A branch on any other head, whoever moved it, answers that head,
 // which the workflow decides as a moved head (movedPast).
 func (r *flow) RerunChecks(ctx context.Context, taskID, sha string) (string, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return "", err
 	}
@@ -3237,7 +3237,7 @@ func stripLogTimestamp(line string) string {
 // PullRequestMerged tells a merge (which closes the issue through "Closes
 // #N") from a plain close of the issue.
 func (r *flow) PullRequestMerged(ctx context.Context, taskID string, number int64) (bool, error) {
-	_, repo, err := r.task(ctx, taskID)
+	_, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return false, err
 	}

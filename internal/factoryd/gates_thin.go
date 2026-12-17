@@ -31,7 +31,7 @@ func (r *gates) ThinIssue(ctx context.Context, taskID string) (string, error) {
 	}
 	step := alerts.LastStep(tl, gateresults.StepThinIssue)
 	if step == nil {
-		t, _, err := r.task(ctx, taskID)
+		t, _, err := r.Task(ctx, taskID)
 		if err != nil {
 			return "", err
 		}

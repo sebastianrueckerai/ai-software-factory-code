@@ -133,7 +133,7 @@ func (r *gates) auditConfirmations(ctx context.Context, taskID string) (map[stri
 func (r *gates) GateAudit(ctx context.Context, taskID string, pr gateresults.PullRequest, commit string, gates gateresults.GateResults, round int) (gateresults.AuditResult, error) {
 	stopBeats := beatUntilDone(ctx, "audit")
 	defer stopBeats()
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return gateresults.AuditResult{}, err
 	}

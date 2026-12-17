@@ -282,7 +282,7 @@ func artifactOf(id, name string) bool {
 // finish counts no filing, and a session that ended during the run files
 // nothing.
 func (r *proofs) FileProofs(ctx context.Context, taskID string, proofs []FiledProof) (ProofsFiled, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return ProofsFiled{}, err
 	}
@@ -723,7 +723,7 @@ func detailNumber(v any) int {
 // planEnded is why plan id takes no proof any more, "" while it does: its
 // close (plan_closed) or a person's close of it.
 func (r *proofs) planEnded(ctx context.Context, id string) (string, error) {
-	plan, _, err := r.task(ctx, id)
+	plan, _, err := r.Task(ctx, id)
 	if err != nil {
 		return "", err
 	}
@@ -1013,7 +1013,7 @@ func (r *proofs) proverPass(ctx context.Context) {
 	}
 	v := r.cfg.Policy()
 	for _, id := range ids {
-		plan, repo, err := r.task(ctx, id)
+		plan, repo, err := r.Task(ctx, id)
 		if err != nil {
 			log.Printf("prover pass: plan %s: %v", id, err)
 			continue

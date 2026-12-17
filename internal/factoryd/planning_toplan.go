@@ -35,7 +35,7 @@ var switchableStatuses = []string{"queued", "waiting-deps", "running"}
 // labelled plan in place of agent. Its only caller is the direct
 // lifecycle, so a card found plan-track is one an earlier attempt moved.
 func (r *planning) BecomePlan(ctx context.Context, taskID string, sw plans.PlanSwitch) (plans.PlanSwitchResult, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return plans.PlanSwitchResult{}, err
 	}
@@ -49,7 +49,7 @@ func (r *planning) BecomePlan(ctx context.Context, taskID string, sw plans.PlanS
 		class, planTrack := plans.TrackClass(p, policy.TrackPlan)
 		var plan kernel.Task
 		if kernel.IsPlanCard(t) {
-			if plan, _, err = r.task(ctx, t.Parent); err != nil {
+			if plan, _, err = r.Task(ctx, t.Parent); err != nil {
 				return plans.PlanSwitchResult{}, err
 			}
 		}
@@ -64,7 +64,7 @@ func (r *planning) BecomePlan(ctx context.Context, taskID string, sw plans.PlanS
 			return plans.PlanSwitchResult{}, err
 		}
 		if !switched {
-			if t, _, err = r.task(ctx, taskID); err != nil {
+			if t, _, err = r.Task(ctx, taskID); err != nil {
 				return plans.PlanSwitchResult{}, err
 			}
 			if t.Track != policy.TrackPlan {
@@ -155,7 +155,7 @@ func (r *planning) relabelPlan(ctx context.Context, repo kernel.Repo, t kernel.T
 // workSoFar is the planner's input block of card taskID: the head of its
 // branch past the base, the caller's text and the reason for the switch.
 func (r *planning) workSoFar(ctx context.Context, taskID string, sw plans.PlanSwitch) (string, error) {
-	head, err := r.workHead(ctx, taskID)
+	head, err := r.WorkHead(ctx, taskID)
 	if err != nil {
 		return "", err
 	}

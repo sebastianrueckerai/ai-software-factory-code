@@ -59,7 +59,7 @@ func companionUnread(repository string) string {
 // learns it from the gate's approval, which Merge posts with the
 // conditions that hold.
 func (r *gates) AutoMergeNote(ctx context.Context, taskID string, pr int64, commit string, g gateresults.GateResults, rv gateresults.Review) error {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
@@ -144,7 +144,7 @@ func outcomeWords(outcome string) string {
 // it requires a human's approval (Factory). A diff past MaxDiffRead,
 // which no gate reads, requires one too, and Unread says why.
 func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit string, pin int64) (gateresults.PolicyGate, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return gateresults.PolicyGate{}, err
 	}
@@ -305,7 +305,7 @@ func (r *gates) factoryFileFindings(ctx context.Context, repo kernel.Repo, pr in
 // review, on the pull request (the approval card lists them too). A
 // removal (schema.IsRemoval) gets its own paragraph.
 func (r *gates) GateMigration(ctx context.Context, taskID string, pr int64, migrations []string) error {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
@@ -344,7 +344,7 @@ const notARepositoryRule = "exit 128 with \"not a git repository\" is the sandbo
 func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, commit string) (gateresults.ReproResult, error) {
 	// the namespace wait, the image pull and the command take minutes
 	defer beatUntilDone(ctx, "reproduction")()
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return gateresults.ReproResult{}, err
 	}
@@ -498,7 +498,7 @@ func cardCompanions(ctx context.Context, store planCards, t kernel.Task) ([]plan
 // it, and the next gate pass reads again. A plan card the store cannot
 // read holds the same way, for its pins are unknown.
 func (r *gates) GateCompanion(ctx context.Context, taskID string) ([]gateresults.CompanionGate, error) {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -1513,7 +1513,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 	began := time.Now()
 	stopBeats := beatUntilDone(ctx, "review")
 	defer stopBeats()
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return gateresults.Review{}, err
 	}
@@ -1787,7 +1787,7 @@ func reviewComment(model, commit string, rv gateresults.Review, read string) str
 // are red, which its actions follow (roadmap 264). The approval gate holds
 // no work slot, so the next queued card takes the card's.
 func (r *gates) RequestApproval(ctx context.Context, taskID string, in gateresults.ApprovalInput) error {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
@@ -1888,7 +1888,7 @@ func (r *gates) openMergeRequest(ctx context.Context, t kernel.Task, pr int64, c
 // for commit (the cheap turn: main was merged in and touched no file of
 // the pull request).
 func (r *gates) Merge(ctx context.Context, taskID string, pr int64, commit, approver, checkedHead string, met []string) (gateresults.MergeResult, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return gateresults.MergeResult{}, err
 	}
@@ -1911,7 +1911,7 @@ func (r *gates) mergeAttempt(ctx context.Context, t kernel.Task, repo kernel.Rep
 // (a 404, a timeout of its last attempt): a PR comment and a merge_failed
 // step, as Merge's own last attempt does; the workflow tries again later.
 func (r *gates) ReportMergeFailure(ctx context.Context, taskID string, pr int64, commit, approver, reason string) error {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
@@ -1923,7 +1923,7 @@ func (r *gates) ReportMergeFailure(ctx context.Context, taskID string, pr int64,
 // failed activityio.MaxMergeRetries times more: no more retries; a new approval
 // restarts the merge.
 func (r *gates) ReportMergeRetriesExhausted(ctx context.Context, taskID string, pr int64, commit, approver string) error {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
@@ -2220,7 +2220,7 @@ func (r *gates) refuseMerge(ctx context.Context, t kernel.Task, repo kernel.Repo
 // Unjudged is the press's read before its merge: task taskID's criteria
 // no verdict row holds (unjudgedCriteria), split by gateJudged.
 func (r *gates) Unjudged(ctx context.Context, taskID string) (gateresults.Unjudged, error) {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return gateresults.Unjudged{}, err
 	}
@@ -2236,7 +2236,7 @@ func (r *gates) Unjudged(ctx context.Context, taskID string) (gateresults.Unjudg
 // HoldMerge is holdMerge on a press: one whose criteria without a row
 // stay so after the gate's run again. No merge is tried.
 func (r *gates) HoldMerge(ctx context.Context, taskID string, pr int64, commit, approver string) error {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
@@ -2309,7 +2309,7 @@ func (r *gates) movedHead(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 // merge base to tell. The workflow reads "" as a change set unlike any
 // other, so the head goes through the gates.
 func (r *gates) ChangeSet(ctx context.Context, taskID, commit string) (string, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return "", err
 	}

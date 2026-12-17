@@ -43,7 +43,7 @@ const MergeReceiptVersion = 2
 // It reads, never writes: the merge path stores what it builds
 // (PutMergeReceipt).
 func (r *gates) BuildMergeReceipt(ctx context.Context, taskID string, pr int64) (MergeReceipt, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return MergeReceipt{}, err
 	}
@@ -285,7 +285,7 @@ func (r *gates) postReceiptComment(ctx context.Context, taskID string, pr int64)
 	if err != nil || !ok {
 		return err
 	}
-	_, repo, err := r.task(ctx, taskID)
+	_, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}

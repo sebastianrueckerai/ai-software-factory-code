@@ -256,7 +256,7 @@ func (r *planning) roundCheck(ctx context.Context, parent string) {
 // reads no timeline for a plan whose round runs or whose issue stands
 // open.
 func (r *planning) nextRound(ctx context.Context, parent string) error {
-	t, repo, err := r.task(ctx, parent)
+	t, repo, err := r.Task(ctx, parent)
 	if err != nil || t.Status != "done" {
 		return err
 	}

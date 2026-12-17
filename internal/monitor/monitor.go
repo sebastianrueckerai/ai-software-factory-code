@@ -1,4 +1,7 @@
-package factoryd
+// Package monitor opens a case for every flag a card's digest raises that
+// is new for the card's state. It sits on top of the run engine
+// (internal/factoryd) and imports it; the engine never imports it.
+package monitor
 
 import (
 	"cmp"
@@ -12,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -39,10 +44,11 @@ const monitorBatch = 100
 // card once a minute for the waits no event ends. No model runs in it:
 // rung 0 takes what needs no judgment and hands the rest up.
 type Monitor struct {
-	Store  Store
-	Runner *Runner
-	Policy func() policy.Tree
-	Now    func() time.Time
+	Store   factoryd.Store
+	Runner  *factoryd.Runner
+	Forgejo *forge.Forgejo
+	Policy  func() policy.Tree
+	Now     func() time.Time
 	// mu holds one card at a time, so the pass and the sweep never open
 	// one flag's case twice
 	mu sync.Mutex
@@ -101,7 +107,7 @@ func (m *Monitor) Pass(ctx context.Context) error {
 func (m *Monitor) Sweep(ctx context.Context) error {
 	var errs []error
 	tree := m.Policy()
-	for _, status := range Statuses {
+	for _, status := range factoryd.Statuses {
 		if kernel.Final(status) || status == "merged" || status == "closing" {
 			continue
 		}
@@ -157,7 +163,7 @@ func (m *Monitor) WakeCases(ctx context.Context) error {
 		errs = append(errs, fmt.Errorf("due cases: %w", err))
 	}
 	for _, c := range due {
-		if t, ok, err := m.Store.Task(ctx, c.TaskID); err == nil && ok && !slices.Contains(OpenStatuses, t.Status) && !outlivesCard(c, t) {
+		if t, ok, err := m.Store.Task(ctx, c.TaskID); err == nil && ok && !slices.Contains(factoryd.OpenStatuses, t.Status) && !factoryd.OutlivesCard(c, t) {
 			continue
 		}
 		if err := m.wake(ctx, c); err != nil && ctx.Err() == nil {
@@ -171,10 +177,10 @@ func (m *Monitor) WakeCases(ctx context.Context) error {
 }
 
 // Retake runs over every case at the human of a project, its own pass once
-// a minute: rung 0 again on a kind it tries a firing row on (firesOn),
+// a minute: rung 0 again on a kind it tries a firing row on (FiresOn),
 // where a row that fires on the case's facts now takes it from the human
-// (retake), then rung 2 again on a case it did not judge, once the cause
-// is gone (judgeAgain). A repository no project names is not read, as the
+// (Retake), then rung 2 again on a case it did not judge, once the cause
+// is gone (JudgeAgain). A repository no project names is not read, as the
 // sweep reads none of its cards.
 func (m *Monitor) Retake(ctx context.Context) error {
 	var errs []error
@@ -200,17 +206,17 @@ func (m *Monitor) Retake(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// retake is Runner.retake, then Runner.judgeAgain, on case c, one card at a
+// retake is Runner.Retake, then Runner.JudgeAgain, on case c, one card at a
 // time with the passes: a case rung 0 took asks no rung again.
 func (m *Monitor) retake(ctx context.Context, c cases.Case) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if firesOn(c.Kind) {
-		if res, err := m.Runner.retake(ctx, c); err != nil || res != nil {
+	if factoryd.FiresOn(c.Kind) {
+		if res, err := m.Runner.Retake(ctx, c); err != nil || res != nil {
 			return err
 		}
 	}
-	return m.Runner.judgeAgain(ctx, c)
+	return m.Runner.JudgeAgain(ctx, c)
 }
 
 // logged runs card on card taskID and logs what fails. It answers only the
@@ -303,7 +309,7 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 	// a case judges the work as it stands: the head of the card's branch,
 	// which its pull request shows before any gate judged it; with no branch
 	// past the base, the head the gates judged last
-	head, err := m.Runner.workHead(ctx, taskID)
+	head, err := m.Runner.WorkHead(ctx, taskID)
 	if err != nil {
 		return errors.Join(append(errs, fmt.Errorf("the head of the card's branch: %w", err))...)
 	}
@@ -311,7 +317,7 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 	for _, o := range opens {
 		o.facts["flag"], o.facts["detail"], o.facts["state"], o.facts["digest"] = o.f.Name, o.f.Detail, o.state, d.Render()
 		in := cases.TripInput{TaskID: taskID, Reason: MonitorFlagReason(o.f), Head: head, Kind: casekinds.CaseMonitorFlag, StateKey: o.key, Extra: o.facts}
-		if _, err := m.Runner.OpenTrip(ctx, in, tripAttempt{}); err != nil {
+		if _, err := m.Runner.OpenTrip(ctx, in, factoryd.TripAttempt{}); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", o.key, err))
 		}
 	}
@@ -319,16 +325,16 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 }
 
 // withdrawAtHuman withdraws monitor case c at the human of digest d's card
-// for reason: the comment that withdraws its question (postWithdrawal),
+// for reason: the comment that withdraws its question (PostWithdrawal),
 // then the question_withdrawn row that names the case and the comment.
 func (m *Monitor) withdrawAtHuman(ctx context.Context, d carddigest.CardDigest, c cases.Case, reason string) error {
-	t, _, err := m.Runner.task(ctx, c.TaskID)
+	t, _, err := m.Runner.Task(ctx, c.TaskID)
 	if err != nil {
 		return err
 	}
 	detail := cases.WithdrawnRow(c, reason, nil)
 	detail["problem"] = c.Problem
-	id, err := m.Runner.postWithdrawal(ctx, t, c, reason)
+	id, err := m.Runner.PostWithdrawal(ctx, t, c, reason)
 	if err != nil {
 		return err
 	}
@@ -346,7 +352,7 @@ func (m *Monitor) withdrawAtHuman(ctx context.Context, d carddigest.CardDigest, 
 // case that cleared there. It asks only a card with such a case, and a
 // failed read answers false: the next pass asks again.
 func (m *Monitor) closedOnForge(ctx context.Context, taskID string, d carddigest.CardDigest) bool {
-	if d.IssueClosed || m.Runner.forgejo == nil {
+	if d.IssueClosed || m.Forgejo == nil {
 		return false
 	}
 	live := slices.ContainsFunc(d.Cases, func(c cases.Case) bool {
@@ -364,7 +370,7 @@ func (m *Monitor) closedOnForge(ctx context.Context, taskID string, d carddigest
 	if err != nil {
 		return false
 	}
-	closed, err := m.Runner.forgejo.IssueClosed(ctx, repo.Owner, repo.Name, t.IssueNumber)
+	closed, err := m.Forgejo.IssueClosed(ctx, repo.Owner, repo.Name, t.IssueNumber)
 	return err == nil && closed
 }
 
@@ -378,7 +384,7 @@ func (m *Monitor) wake(ctx context.Context, c cases.Case) error {
 	reason, _ := c.Facts["reason"].(string)
 	head, _ := c.Facts["head"].(string)
 	out, err := m.Runner.OpenTrip(ctx, cases.TripInput{TaskID: c.TaskID, Reason: cmp.Or(reason, c.Problem), Head: head, Kind: c.Kind, StateKey: c.StateKey},
-		tripAttempt{})
+		factoryd.TripAttempt{})
 	if err != nil {
 		return err
 	}
@@ -390,7 +396,7 @@ func (m *Monitor) wake(ctx context.Context, c cases.Case) error {
 		return nil
 	}
 	// a case rung 0 resolved has no wake left
-	return caseEnded(m.Store.SetCaseWake(ctx, c.ID, out.Rung, c.WakeOn, nil))
+	return factoryd.CaseEnded(m.Store.SetCaseWake(ctx, c.ID, out.Rung, c.WakeOn, nil))
 }
 
 // eventFlags are the flags whose detail names what they fired on: an
@@ -478,7 +484,7 @@ func JudgedFacts(proofs []gateresults.PlanProof) map[string]any {
 	promises, happened, found, lines, recommends, holdouts := []string{}, []string{}, []string{}, []string{}, []string{}, []int{}
 	var account strings.Builder
 	for _, pp := range proofs {
-		claim := "\u201c" + strings.TrimRight(singleSpaced(pp.Claim), ".") + "\u201d"
+		claim := "\u201c" + strings.TrimRight(factoryd.SingleSpaced(pp.Claim), ".") + "\u201d"
 		promise := "The promise: " + claim + "."
 		if pp.Origin == gateresults.ProofOriginHoldout {
 			promise = "The extra promise: " + claim + "."
@@ -494,9 +500,9 @@ func JudgedFacts(proofs []gateresults.PlanProof) map[string]any {
 		promises, happened, found = append(promises, promise), append(happened, ran), append(found, its)
 		recommends = append(recommends, textutil.Sentence(pp.Recommendation))
 		lines = append(lines, strings.Join([]string{promise, ran, its, asks}, " "))
-		fmt.Fprintf(&account, "%s %s %s %s Its output at main ends:\n%s\n", promise, ran, its, asks, textutil.Tail(pp.Output, judgedOutput))
+		fmt.Fprintf(&account, "%s %s %s %s Its output at main ends:\n%s\n", promise, ran, its, asks, textutil.Tail(pp.Output, factoryd.JudgedOutput))
 	}
 	return map[string]any{"promises": promises, "happened": happened, "found": found, "lines": lines,
 		"recommendations": recommends, "holdouts": holdouts,
-		"judgment": textutil.Truncate(strings.TrimRight(account.String(), "\n"), maxJudgedAccount)}
+		"judgment": textutil.Truncate(strings.TrimRight(account.String(), "\n"), factoryd.MaxJudgedAccount)}
 }

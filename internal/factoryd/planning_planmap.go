@@ -310,7 +310,7 @@ func (r *planning) stepMemory(ctx context.Context, taskID, step string) (string,
 // that holds no code memory. The project agent's card holds the chat's
 // reads, which stand in for the step. ran tells whether a session ran, whose agent time the card pays.
 func (r *planning) Explore(ctx context.Context, taskID, model string, pin int64, remaining time.Duration) (ran bool, err error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil || t.Track != policy.TrackDirect || t.Source != kernel.SourceWebhook {
 		return false, err
 	}

@@ -107,7 +107,7 @@ func (r *roll) gatewayHealthy(ctx context.Context) string {
 // revert goes to a pull request of the bot, which is checked and merged.
 // why, the roll's failure, is its text.
 func (r *roll) RevertRoll(ctx context.Context, taskID string, pr int64, why string) (cases.RollReverted, error) {
-	_, repo, err := r.task(ctx, taskID)
+	_, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return cases.RollReverted{}, err
 	}
