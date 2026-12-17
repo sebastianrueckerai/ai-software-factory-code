@@ -1,4 +1,4 @@
-package factoryd
+package cases
 
 import (
 	"cmp"
@@ -44,7 +44,7 @@ var SourceBriefs = map[string]func(BriefFacts) brief.Text{
 			Why: "The factory deploys only images signed with its key, so these images stay off the cluster."}
 	},
 	kernel.SourceRollFailed: func(f BriefFacts) brief.Text {
-		return brief.Text{Title: f.Name + " " + rollAskMarker + ". Try the roll again?",
+		return brief.Text{Title: f.Name + " " + RollAskMarker + ". Try the roll again?",
 			Why: "Main's newest images are not live, and every card merged since waits on a green chain."}
 	},
 	kernel.SourceMainFix: func(f BriefFacts) brief.Text {
@@ -138,7 +138,7 @@ var SourceBriefs = map[string]func(BriefFacts) brief.Text{
 	},
 	// Name is the UTC month, 2006-01
 	kernel.SourceChatBudget: func(f BriefFacts) brief.Text {
-		return brief.Text{Title: "The chat's budget for " + monthWords(f.Name) + " is spent. Add money to it?",
+		return brief.Text{Title: "The chat's budget for " + MonthWords(f.Name) + " is spent. Add money to it?",
 			Why: "Until it is raised, the project agent judges no stopped card, so every stop comes to you."}
 	},
 	// Of is the spend at which LiteLLM's outer guard refused under the cap

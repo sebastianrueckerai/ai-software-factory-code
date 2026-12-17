@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // The card editor's edit of the newest ask stands over the composed face. The headline is
@@ -21,7 +22,7 @@ func TestAnEditStandsOverTheComposedFace(t *testing.T) {
 	for i, o := range composed.Offers {
 		effects[o.Value] = fmt.Sprintf("Choice %d starts a new step.", i+1)
 	}
-	c.Edit = &factoryd.CardEdit{Headline: "The nightly snapshots live in Postgres, which the plan rules out.",
+	c.Edit = &cases.CardEdit{Headline: "The nightly snapshots live in Postgres, which the plan rules out.",
 		Summary: "The card was to keep the nightly snapshots.", Effects: effects, Detail: "Where the snapshots live is still open.", AskAt: x.fx.Ask.At}
 	face := factoryd.CaseFace(c, x.fx.Task, *x.fx.Ask)
 	if face.Ask != c.Edit.Headline || face.Why != "" || face.Summary != c.Edit.Summary || face.Detail != c.Edit.Detail || !face.Edited ||

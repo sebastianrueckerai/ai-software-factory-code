@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -41,13 +42,13 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64) (text string, e
 	if err != nil {
 		return "", err
 	}
-	steps = slices.DeleteFunc(steps, func(s CaseStep) bool { return s.Rung == 2 && s.Outcome == StepInProgress })
+	steps = slices.DeleteFunc(steps, func(s cases.CaseStep) bool { return s.Rung == 2 && s.Outcome == cases.StepInProgress })
 	d, derr := r.CardDigest(ctx, t.ID)
-	var choices []QuestionChoice
+	var choices []cases.QuestionChoice
 	if answersByChoices(c) {
 		ask, _ := r.CaseAsk(ctx, c)
-		if choices = AskOffers(ask.Detail); choices == nil {
-			choices = []QuestionChoice{}
+		if choices = cases.AskOffers(ask.Detail); choices == nil {
+			choices = []cases.QuestionChoice{}
 		}
 	}
 	text = r.statementOf(c, f, DigestText(r.Scrub, d, derr), steps, 2, choices)
@@ -104,9 +105,9 @@ type RungTwoRecommendation struct {
 // caseID, or with 0 the card's live case rung 2 holds. It answers the case
 // it handed up, 0 when rung 2 holds no case of the card, and the ask stays
 // as it was. A case of another card is refused with the card's open cases.
-func (r *ladder) HandUpRung2(ctx context.Context, taskID string, caseID int64, found string, rec RungTwoRecommendation, reads []CaseRead) (handled int64, err error) {
-	var c Case
-	var own CaseStep
+func (r *ladder) HandUpRung2(ctx context.Context, taskID string, caseID int64, found string, rec RungTwoRecommendation, reads []cases.CaseRead) (handled int64, err error) {
+	var c cases.Case
+	var own cases.CaseStep
 	open, err := r.store.OpenCasesOf(ctx, taskID)
 	if err != nil {
 		return 0, err
@@ -139,7 +140,7 @@ func (r *ladder) HandUpRung2(ctx context.Context, taskID string, caseID int64, f
 			}
 		}
 	}
-	if own.ID == 0 || c.Status != CaseOpen && c.Status != CaseAtHuman {
+	if own.ID == 0 || c.Status != cases.CaseOpen && c.Status != cases.CaseAtHuman {
 		return 0, nil
 	}
 	t, _, err := r.task(ctx, taskID)
@@ -151,15 +152,15 @@ func (r *ladder) HandUpRung2(ctx context.Context, taskID string, caseID int64, f
 			return 0, err
 		}
 	}
-	var did []CaseAction
+	var did []cases.CaseAction
 	if rec.Action != "" && !planAsk(c) {
-		did = []CaseAction{{Action: rec.Action, Args: r.scrubArgs(rec.Args), Result: resultRecommended}}
+		did = []cases.CaseAction{{Action: rec.Action, Args: r.scrubArgs(rec.Args), Result: resultRecommended}}
 	}
 	found = textutil.Truncate(r.scrub(found), 1200)
 	grounds := textutil.Truncate(r.scrub(strings.TrimSpace(rec.Grounds)), 1200)
 	lock, _ := r.caseLocks.LoadOrStore(c.ID, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
-	err = r.store.EndCaseStep(ctx, CaseStep{ID: own.ID, Outcome: StepHandedUp, Found: found, Did: did, Decision: rec.Action, Grounds: grounds, Read: kernel.NonNil(reads)})
+	err = r.store.EndCaseStep(ctx, cases.CaseStep{ID: own.ID, Outcome: cases.StepHandedUp, Found: found, Did: did, Decision: rec.Action, Grounds: grounds, Read: kernel.NonNil(reads)})
 	lock.(*sync.Mutex).Unlock()
 	if errors.Is(err, kernel.ErrNotFound) {
 		return 0, nil
@@ -185,14 +186,14 @@ func (r *ladder) HandUpRung2(ctx context.Context, taskID string, caseID int64, f
 // label, any answer where it offers none, every other case an action the
 // human may take. It answers the recommendation as the case takes it: a
 // choice's value.
-func (r *ladder) rungTwoRecommends(ctx context.Context, t kernel.Task, c Case, rec string) (string, error) {
-	if ChoiceKind(c.Kind) {
+func (r *ladder) rungTwoRecommends(ctx context.Context, t kernel.Task, c cases.Case, rec string) (string, error) {
+	if cases.ChoiceKind(c.Kind) {
 		ask, _ := r.CaseAsk(ctx, c)
-		offers := AskOffers(ask.Detail)
+		offers := cases.AskOffers(ask.Detail)
 		if len(offers) == 0 {
 			return rec, nil
 		}
-		if i := slices.IndexFunc(offers, func(o QuestionChoice) bool { return o.Value == rec || strings.EqualFold(o.Label, rec) }); i >= 0 {
+		if i := slices.IndexFunc(offers, func(o cases.QuestionChoice) bool { return o.Value == rec || strings.EqualFold(o.Label, rec) }); i >= 0 {
 			return offers[i].Value, nil
 		}
 		values := make([]string, len(offers))
@@ -213,11 +214,11 @@ func (r *ladder) rungTwoRecommends(ctx context.Context, t kernel.Task, c Case, r
 		}
 		return rec, nil
 	}
-	if a, ok := ActionByName(rec); ok && a.Rungs[3] {
+	if a, ok := cases.ActionByName(rec); ok && a.Rungs[3] {
 		return rec, nil
 	}
-	names := make([]string, 0, len(Actions))
-	for _, a := range Actions {
+	names := make([]string, 0, len(cases.Actions))
+	for _, a := range cases.Actions {
 		if a.Rungs[3] {
 			names = append(names, a.Name)
 		}

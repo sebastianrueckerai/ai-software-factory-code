@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -545,7 +546,7 @@ func (in *AlertIntake) SweepSigNoz(ctx context.Context, now time.Time) error {
 
 // clearedQuestion is the face of the human card of alert row, which
 // cleared at until.
-func clearedQuestion(row alerts.Alert, until time.Time) HumanQuestion {
+func clearedQuestion(row alerts.Alert, until time.Time) cases.HumanQuestion {
 	labels := map[string]string{}
 	for _, k := range []string{"alertname", "service", "service.name", "k8s.deployment.name", "deployment"} {
 		labels[k] = rowLabel(row, k)
@@ -607,7 +608,7 @@ func (in *AlertIntake) touched(ctx context.Context, t kernel.Task, repo kernel.R
 
 func (in *AlertIntake) closeCleared(ctx context.Context, row alerts.Alert, at string) error {
 	t, ok, err := in.Store.Task(ctx, row.TaskID)
-	if err != nil || !ok || t.Kind != "human" || !slices.Contains(HumanCardWaits, t.Status) {
+	if err != nil || !ok || t.Kind != "human" || !slices.Contains(cases.HumanCardWaits, t.Status) {
 		return err
 	}
 	var said kernel.Moments
@@ -645,7 +646,7 @@ func (in *AlertIntake) closeQuiet(ctx context.Context, row alerts.Alert, t kerne
 // comment, the card storing the note's first sentence as why it closed. A
 // card that left waiting-human meanwhile stays as it is.
 func (in *AlertIntake) endCard(ctx context.Context, row alerts.Alert, t kernel.Task, reason, note string) error {
-	if err := in.Store.CloseClearedCard(ctx, row.ID, t.ID, closeBodyReason(note)); err != nil {
+	if err := in.Store.CloseClearedCard(ctx, row.ID, t.ID, cases.CloseBodyReason(note)); err != nil {
 		if errors.Is(err, kernel.ErrNotFound) {
 			return nil
 		}
@@ -749,7 +750,7 @@ func readOnce[T any](what string, read func(ns string) ([]T, error)) func(ns str
 // a sentence that its reason is gone; "" leaves the card.
 func (in *AlertIntake) closeWhenGone(ctx context.Context, row alerts.Alert, gone func(name, ns string) (string, error)) error {
 	t, ok, err := in.Store.Task(ctx, row.TaskID)
-	if err != nil || !ok || t.Kind != "human" || !slices.Contains(HumanCardWaits, t.Status) {
+	if err != nil || !ok || t.Kind != "human" || !slices.Contains(cases.HumanCardWaits, t.Status) {
 		return err
 	}
 	name := rowLabel(row, "k8s.object.name")
@@ -766,7 +767,7 @@ func (in *AlertIntake) closeWhenGone(ctx context.Context, row alerts.Alert, gone
 
 func (in *AlertIntake) closeCompletedJob(ctx context.Context, row alerts.Alert, jobsOf func(string) ([]kube.JobState, error)) error {
 	t, ok, err := in.Store.Task(ctx, row.TaskID)
-	if err != nil || !ok || t.Kind != "human" || !slices.Contains(HumanCardWaits, t.Status) {
+	if err != nil || !ok || t.Kind != "human" || !slices.Contains(cases.HumanCardWaits, t.Status) {
 		return err
 	}
 	name := rowLabel(row, "k8s.object.name")
@@ -1122,9 +1123,9 @@ func (in *AlertIntake) fileTask(ctx context.Context, a SigNozAlert, p kernel.Pro
 		return err
 	}
 	if err := in.Store.MergeAlertDetail(ctx, row.ID, map[string]any{"issue": t.IssueNumber, "repro_base": t.ReproBase}); err != nil {
-		log.Printf("signoz webhook: alert row %d: record card %s: %v", row.ID, cardName(t), err)
+		log.Printf("signoz webhook: alert row %d: record card %s: %v", row.ID, cases.CardLogName(t), err)
 	}
-	log.Printf("signoz webhook: alert %s in %s: card %s on %s", strconv.Quote(a.Labels["alertname"]), ns, cardName(t), repo) // #nosec G706 -- quoted, ns is a checked DNS label
+	log.Printf("signoz webhook: alert %s in %s: card %s on %s", strconv.Quote(a.Labels["alertname"]), ns, cases.CardLogName(t), repo) // #nosec G706 -- quoted, ns is a checked DNS label
 	return nil
 }
 
@@ -1323,7 +1324,7 @@ func AlertIssue(a SigNozAlert, project, ns string, hosts []string) brief.Text {
 // alertBrief is the brief of alert a in namespace ns: its name on its
 // service, else on the namespace.
 func alertBrief(a SigNozAlert, ns string) brief.Text {
-	return SourceBriefs[kernel.SourceAlert](BriefFacts{Name: textutil.OneLine(a.Labels["alertname"]), Of: cmp.Or(alertService(a.Labels), ns)})
+	return cases.SourceBriefs[kernel.SourceAlert](cases.BriefFacts{Name: textutil.OneLine(a.Labels["alertname"]), Of: cmp.Or(alertService(a.Labels), ns)})
 }
 
 // alertVerdict is the verdict a SigNoz alert's task gives it when it ends
@@ -1363,7 +1364,7 @@ func namespaceOf(labels map[string]string) string {
 // and the case, and the ask's face stored again on them goes on its row,
 // in one write, so the card says whether its alert still fires. A card
 // with no live ask keeps its face.
-func (in *AlertIntake) alertOnCard(ctx context.Context, t kernel.Task, p kernel.Project, q HumanQuestion, facts map[string]any) error {
+func (in *AlertIntake) alertOnCard(ctx context.Context, t kernel.Task, p kernel.Project, q cases.HumanQuestion, facts map[string]any) error {
 	c, err := in.Store.NewestAskCase(ctx, t.ID)
 	if err != nil || c.ID == 0 {
 		return err
@@ -1381,7 +1382,7 @@ func (in *AlertIntake) alertOnCard(ctx context.Context, t kernel.Task, p kernel.
 // stands, with facts beside q's words: the card (Refaced), the facts its
 // case takes, and the face its ask row, asked, stores again on them, the
 // factory's own pick on the old facts dropped.
-func AlertOnCard(t kernel.Task, c Case, q HumanQuestion, facts, asked map[string]any) (kernel.Task, map[string]any, map[string]any) {
+func AlertOnCard(t kernel.Task, c cases.Case, q cases.HumanQuestion, facts, asked map[string]any) (kernel.Task, map[string]any, map[string]any) {
 	card, set := Refaced(t, q)
 	maps.Copy(set, facts)
 	c.Facts = maps.Clone(c.Facts)
@@ -1391,9 +1392,9 @@ func AlertOnCard(t kernel.Task, c Case, q HumanQuestion, facts, asked map[string
 	maps.Copy(c.Facts, set)
 	rec := RecommendationOf(asked)
 	if rec.By == "the factory" {
-		rec = Recommendation{} // the face's own pick, which the new facts write again
+		rec = cases.Recommendation{} // the face's own pick, which the new facts write again
 	}
-	return card, set, FaceKeys(FaceOf(c, Facts{CaseFacts: FactsOf(c), Card: card, Recommend: rec}))
+	return card, set, FaceKeys(FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c), Card: card, Recommend: rec}))
 }
 
 func safeLink(u string) bool {

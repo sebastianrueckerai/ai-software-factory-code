@@ -35,6 +35,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // The project agent (architecture 5.7): a tool-calling loop that operates
@@ -215,7 +216,7 @@ type turn struct {
 	// reads are the turn's read tool calls, which an answer or a hand-up
 	// of rung 2 records on its step
 	readMu sync.Mutex
-	reads  []factoryd.CaseRead
+	reads  []cases.CaseRead
 	// retryPending: a failed turn's retry turn follows, which settles its cost
 	retryPending bool
 	// providerOut: the model provider stayed down through the turn's own
@@ -254,11 +255,11 @@ type turn struct {
 func (t *turn) noteRead(tool, args string, size int) {
 	t.readMu.Lock()
 	defer t.readMu.Unlock()
-	t.reads = append(t.reads, factoryd.CaseRead{Tool: tool, Args: textutil.Truncate(scrubText(args), 300), Bytes: size})
+	t.reads = append(t.reads, cases.CaseRead{Tool: tool, Args: textutil.Truncate(scrubText(args), 300), Bytes: size})
 }
 
 // readList is the turn's read tool calls so far.
-func (t *turn) readList() []factoryd.CaseRead {
+func (t *turn) readList() []cases.CaseRead {
 	t.readMu.Lock()
 	defer t.readMu.Unlock()
 	return slices.Clone(t.reads)
@@ -672,7 +673,7 @@ func (t *turn) settleRows(ctx context.Context, msgs []messenger.ChatMessage, log
 			}
 			if s := choiceSettle(m, pressed, events[m.TaskID], ends[m.TaskID], login); !s.Open {
 				msgs[i].Settled, msgs[i].Reason, msgs[i].SettledAt = true, messenger.ReasonLead(s), s.At
-				msgs[i].ReasonMoments = factoryd.MomentsOf(s.Event.Detail).In(msgs[i].Reason)
+				msgs[i].ReasonMoments = cases.MomentsOf(s.Event.Detail).In(msgs[i].Reason)
 			}
 			continue
 		}
@@ -684,7 +685,7 @@ func (t *turn) settleRows(ctx context.Context, msgs []messenger.ChatMessage, log
 		}
 		if s := messenger.SettleOf(m, events[m.TaskID], statuses[m.TaskID], messenger.ApprovalWaits(pending, m.TaskID)); !s.Open {
 			msgs[i].Settled, msgs[i].Reason, msgs[i].SettledAt = true, messenger.ReasonLead(s), s.At
-			msgs[i].ReasonMoments = factoryd.MomentsOf(s.Event.Detail).In(msgs[i].Reason)
+			msgs[i].ReasonMoments = cases.MomentsOf(s.Event.Detail).In(msgs[i].Reason)
 		} else if n := threads[m.TaskID]; n != 0 {
 			msgs[i].Thread, msgs[i].ThreadOwner = n, whose[m.TaskID]
 		}

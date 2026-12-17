@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -49,14 +50,14 @@ type CardDigest struct {
 	// issue's close, which the webhook records on an ended card. passedBy
 	// is the card the queue started ahead of it (cardRows.passedBy).
 	LastStep       string
-	caseSteps      []CaseStep
+	caseSteps      []cases.CaseStep
 	at             time.Time
 	lastCallAt     time.Time
 	retryDue       time.Time
 	refusedAt      time.Time
 	refusedBackoff time.Duration
 	freezes        []freezeSpan
-	cases          []Case
+	cases          []cases.Case
 	issueCloses    bool
 	issueClosed    bool
 	passedBy       int64
@@ -166,8 +167,8 @@ type cardRows struct {
 	task                       kernel.Task
 	events                     []kernel.Event
 	deps                       []plans.Dependency
-	cases                      []Case
-	caseSteps                  []CaseStep
+	cases                      []cases.Case
+	caseSteps                  []cases.CaseStep
 	verdicts                   []gateresults.CriterionVerdict
 	helpers                    []kernel.Task
 	timeline                   []byte
@@ -218,7 +219,7 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardRows, error) 
 		return cardRows{}, err
 	}
 	for _, c := range rows.cases {
-		if c.Status != CaseOpen && c.Status != CaseAtHuman {
+		if c.Status != cases.CaseOpen && c.Status != cases.CaseAtHuman {
 			continue
 		}
 		steps, err := r.store.CaseSteps(ctx, c.ID)
@@ -430,7 +431,7 @@ func filedStep(t kernel.Task, deps []plans.Dependency) DigestStep {
 // eventSteps are the steps the card's events, oldest first, record. A
 // status move to waiting-human is the ask's, and a final one the
 // task_ended row's when the card has one.
-func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, cases []Case, deps []plans.Dependency) []DigestStep {
+func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, ofCard []cases.Case, deps []plans.Dependency) []DigestStep {
 	ended := slices.ContainsFunc(events, func(e kernel.Event) bool { return e.Kind == kernel.EventTaskEnded })
 	issueOf := func(id string) string {
 		if i := slices.IndexFunc(deps, func(d plans.Dependency) bool { return d.TaskID == id }); i >= 0 {
@@ -451,10 +452,10 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, ca
 		}
 		switch e.Kind {
 		case kernel.EventQuestionAsked:
-			i := askCaseIndex(t, e, cases)
-			s.Kind, s.Actor, s.Outcome = "ask", "", askOutcome(scrub, t, e, cases, i)
+			i := askCaseIndex(t, e, ofCard)
+			s.Kind, s.Actor, s.Outcome = "ask", "", askOutcome(scrub, t, e, ofCard, i)
 			if i >= 0 {
-				s.Ref.Case = strconv.FormatInt(cases[i].ID, 10)
+				s.Ref.Case = strconv.FormatInt(ofCard[i].ID, 10)
 			}
 		case kernel.EventQuestionAnswered, kernel.EventPlanQuestionAnswered:
 			s.Kind, s.Outcome = "answer", digestText(scrub, cmp.Or(word("answer"), word("decision"), "answered"))
@@ -468,7 +469,7 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, ca
 		case kernel.EventCardExtended:
 			parts := []string{textutil.Plural(number("sessions"), "session", "sessions")}
 			if seconds := number("agent_time_s"); seconds > 0 {
-				parts = append(parts, MinutesWord(time.Duration(seconds)*time.Second)+" of agent time")
+				parts = append(parts, cases.MinutesWord(time.Duration(seconds)*time.Second)+" of agent time")
 			}
 			if from := word("inherited_from"); from != "" {
 				if ceiling, ok := e.Detail["ceiling_eur"].(float64); ok && ceiling > 0 {
@@ -711,10 +712,10 @@ func proofsEventStep(s DigestStep, e kernel.Event) DigestStep {
 // askOutcome is an ask's case kind and what the case asks, its problem:
 // case i of cases when the ask names one that holds a problem, else the
 // case the events writer files for it (caseFromAsk).
-func askOutcome(scrub *redact.Scrubber, t kernel.Task, e kernel.Event, cases []Case, i int) string {
-	if i >= 0 && cases[i].Problem != "" {
-		out := string(cases[i].Kind) + ": " + digestText(scrub, cases[i].Problem)
-		if why := factoryClosedReason(cases[i]); why != "" {
+func askOutcome(scrub *redact.Scrubber, t kernel.Task, e kernel.Event, ofCard []cases.Case, i int) string {
+	if i >= 0 && ofCard[i].Problem != "" {
+		out := string(ofCard[i].Kind) + ": " + digestText(scrub, ofCard[i].Problem)
+		if why := factoryClosedReason(ofCard[i]); why != "" {
 			out += "; closed by the factory: " + digestText(scrub, why)
 		}
 		return out
@@ -728,8 +729,8 @@ func askOutcome(scrub *redact.Scrubber, t kernel.Task, e kernel.Event, cases []C
 
 // factoryClosedReason is why the factory ended case c itself, on rung 0:
 // withdrawn or resolved, "" for any other end.
-func factoryClosedReason(c Case) string {
-	if r := c.Resolution; r != nil && r.By == kernel.FactoryDecider && r.Rung == 0 && (c.Status == CaseWithdrawn || c.Status == CaseResolved) {
+func factoryClosedReason(c cases.Case) string {
+	if r := c.Resolution; r != nil && r.By == kernel.FactoryDecider && r.Rung == 0 && (c.Status == cases.CaseWithdrawn || c.Status == cases.CaseResolved) {
 		return r.Reason
 	}
 	return ""
@@ -740,18 +741,18 @@ func factoryClosedReason(c Case) string {
 // comment when it has one, else the newest of its kind and words opened by
 // the time it was asked, as a plan question's or a human card's ask, which
 // have no comment.
-func askCaseIndex(t kernel.Task, e kernel.Event, cases []Case) int {
+func askCaseIndex(t kernel.Task, e kernel.Event, ofCard []cases.Case) int {
 	if id, _ := sessionfacts.ToInt(e.Detail["case_id"]); id > 0 {
-		return slices.IndexFunc(cases, func(c Case) bool { return c.ID == int64(id) })
+		return slices.IndexFunc(ofCard, func(c cases.Case) bool { return c.ID == int64(id) })
 	}
 	if comment, _ := sessionfacts.ToInt(e.Detail["comment"]); comment > 0 {
-		return slices.IndexFunc(cases, func(c Case) bool { return c.CommentID == int64(comment) })
+		return slices.IndexFunc(ofCard, func(c cases.Case) bool { return c.CommentID == int64(comment) })
 	}
 	want, err := CaseFromAsk(t, e, "")
 	if err != nil {
 		return -1
 	}
-	for i, c := range slices.Backward(cases) {
+	for i, c := range slices.Backward(ofCard) {
 		if c.Kind == want.Kind && c.Problem == want.Problem && !c.OpenedAt.After(e.At) {
 			return i
 		}
@@ -797,11 +798,7 @@ func criteriaActor(v gateresults.CriterionVerdict) string {
 
 // digestText is the first line of s, scrubbed by scrub and then cut to fit
 // a digest line, so a cut never leaves part of a credential.
-func digestText(scrub *redact.Scrubber, s string) string { return firstLineCut(scrub.String(s)) }
-
-// firstLineCut is the first line of s, cut to fit a digest line: for a text
-// already scrubbed.
-func firstLineCut(s string) string { return textutil.Truncate(textutil.FirstLine(s), 120) }
+func digestText(scrub *redact.Scrubber, s string) string { return cases.FirstLineCut(scrub.String(s)) }
 
 // FindingID names a finding by its words alone: the first 12 hex of the
 // sha256 of its text lowercased, runs of white space one space, trimmed.

@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -119,7 +120,7 @@ func CountHumanEnd(ctx context.Context, m *telemetry.Metrics, store interface {
 		if err != nil {
 			log.Printf("metrics: the earlier ends of freeze card %s: %v", t.ID, err)
 		}
-		if slices.ContainsFunc(events, func(e kernel.IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == 0 }) {
+		if slices.ContainsFunc(events, func(e kernel.IntakeEvent) bool { return e.Kind == cases.IntakeFactoryClosed && e.CommentID == 0 }) {
 			return
 		}
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -246,7 +247,7 @@ func runsAtPull(home kernel.Task) bool {
 // restart loses no press (healTests). A plan with none whose test can
 // run, a closed plan, a done plan whose planner is to run again and a run
 // on its way are refused.
-func (r *proofs) askTestRun(ctx context.Context, t kernel.Task, by string) ([]CaseAction, error) {
+func (r *proofs) askTestRun(ctx context.Context, t kernel.Task, by string) ([]cases.CaseAction, error) {
 	id := t.ID
 	if t.Track != policy.TrackPlan {
 		id = t.Parent
@@ -279,7 +280,7 @@ func (r *proofs) askTestRun(ctx context.Context, t kernel.Task, by string) ([]Ca
 		return nil, fmt.Errorf("record the run of the tests: %w", err)
 	}
 	r.queueTests(id)
-	return []CaseAction{{Action: ActRunCriteria, Result: fmt.Sprintf("The tests of %s run within minutes, and each result lands on its promise.",
+	return []cases.CaseAction{{Action: cases.ActRunCriteria, Result: fmt.Sprintf("The tests of %s run within minutes, and each result lands on its promise.",
 		textutil.Plural(len(runs), "promise", "promises"))}}, nil
 }
 

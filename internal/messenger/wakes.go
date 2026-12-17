@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -62,7 +63,7 @@ type WakeStore interface {
 	ChatWatchesFor(ctx context.Context, repository, taskID string) ([]ChatWatch, error)
 	RemoveChatWatch(ctx context.Context, repository, login, taskID string) (bool, error)
 	DeleteChatWatchesOfTask(ctx context.Context, repository, taskID string) error
-	CaseSteps(ctx context.Context, caseID int64) ([]factoryd.CaseStep, error)
+	CaseSteps(ctx context.Context, caseID int64) ([]cases.CaseStep, error)
 	WakeEvents(ctx context.Context, repository string, after int64, limit int) ([]kernel.Event, error)
 	WakeCursor(ctx context.Context, repository string) (int64, error)
 	SetWakeCursor(ctx context.Context, repository string, id int64) error
@@ -565,7 +566,7 @@ const wakeAskRows = 500
 // cardText is the watched card's wake: the card, then the turn's charge.
 func (w *Waker) cardText(ctx context.Context, e kernel.Event) string {
 	t, _, _ := w.Store.Task(ctx, e.TaskID)
-	return fmt.Sprintf("The watched card %s moved: read the card and act on where it stands.", factoryd.CardIssueOrID(e, t))
+	return fmt.Sprintf("The watched card %s moved: read the card and act on where it stands.", cases.CardIssueOrID(e, t))
 }
 
 // askCards are the task ids of the cards of asks, each once.
@@ -592,7 +593,7 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 	var refs []string
 	for i, a := range asks {
 		cards[i], _, _ = w.Store.Task(ctx, a.e.TaskID)
-		if ref := factoryd.CardIssueOrID(a.e, cards[i]); !slices.Contains(refs, ref) {
+		if ref := cases.CardIssueOrID(a.e, cards[i]); !slices.Contains(refs, ref) {
 			refs = append(refs, ref)
 		}
 	}
@@ -605,9 +606,9 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 		withStatement := id != 0 && w.Statement != nil
 		if withStatement {
 			// the statement's first line is the case's problem
-			fmt.Fprintf(&b, "\n%s:", factoryd.CardIssueOrID(a.e, t))
+			fmt.Fprintf(&b, "\n%s:", cases.CardIssueOrID(a.e, t))
 		} else {
-			fmt.Fprintf(&b, "\n%s: %s", factoryd.CardIssueOrID(a.e, t), line)
+			fmt.Fprintf(&b, "\n%s: %s", cases.CardIssueOrID(a.e, t), line)
 			continue
 		}
 		statement, err := w.Statement(ctx, int64(id))
@@ -619,11 +620,11 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 		end := fmt.Sprintf("End case %d with answer and its case_id, or with attach_analysis, its case_id and the recommended action.", id)
 		kind, _ := a.e.Detail["kind"].(string)
 		switch {
-		case factoryd.StatementOffers(statement, factoryd.ActExtend):
+		case factoryd.StatementOffers(statement, cases.ActExtend):
 			end = fmt.Sprintf("End case %d with give_room for more room, with answer and its case_id for its other actions, or with attach_analysis, its case_id and the recommended action.", id)
 		case kind == string(casekinds.CasePlanQuestion) || kind == string(casekinds.CasePlanConfirmation):
 			end = fmt.Sprintf("End case %d with answer on the plan's revision and question, with no case_id, or with attach_analysis, case_id %d and the recommended answer.", id, id)
-		case factoryd.ChoiceKind(casekinds.CaseKind(kind)):
+		case cases.ChoiceKind(casekinds.CaseKind(kind)):
 			end = fmt.Sprintf("End case %d with answer, its case_id and one of the card's choices as text, or with attach_analysis, case_id %d and a choice's value as the recommended answer.", id, id)
 		}
 		fmt.Fprintf(&b, "\n%s\n%s", statement, end)

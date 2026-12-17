@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -32,7 +33,7 @@ func depWorld(t *testing.T) (*world, *forgetest.Issue) {
 }
 
 // depStop trips t-b on its failed dependency dep.
-func (w *world) depStop(dep string, issue int64) factoryd.TripOutcome {
+func (w *world) depStop(dep string, issue int64) cases.TripOutcome {
 	in := factoryd.DepFailedReason(plans.Dependency{TaskID: dep, Issue: issue, Status: "failed"}).Input()
 	in.TaskID = "t-b"
 	return w.trip(in)
@@ -46,7 +47,7 @@ func TestADependencyStopRetriesOnceThenHandsUp(t *testing.T) {
 	w, failed := depWorld(t)
 	ctx := w.t.Context()
 	out := w.depStop("t-a", failed.Number)
-	if out.Resolution == nil || out.Resolution.Action != factoryd.ActRetry {
+	if out.Resolution == nil || out.Resolution.Action != cases.ActRetry {
 		t.Fatalf("the trip = %+v, want rung 0's retry", out)
 	}
 	again := plans.RetryID("t-a")
@@ -65,7 +66,7 @@ func TestADependencyStopRetriesOnceThenHandsUp(t *testing.T) {
 	if err != nil || len(open) != 1 || open[0].TaskID != again {
 		t.Fatalf("the open deps are %+v (%v), want the replacement %s", open, err, again)
 	}
-	if got := w.caseByID(out.CaseID); got.Status != factoryd.CaseResolved || got.Resolution.By != kernel.FactoryDecider ||
+	if got := w.caseByID(out.CaseID); got.Status != cases.CaseResolved || got.Resolution.By != kernel.FactoryDecider ||
 		got.Resolution.Rung != 0 {
 		t.Fatalf("the case is %+v, want it resolved on rung 0 by the factory", got)
 	}
@@ -84,7 +85,7 @@ func TestADependencyStopRetriesOnceThenHandsUp(t *testing.T) {
 		t.Fatalf("the second case is %s on %q, want the failed dependency on %q", got.Kind, got.StateKey, again)
 	}
 	step := w.stepsOfRung(out.CaseID, 0)
-	if step.Outcome != factoryd.StepHandedUp || !strings.Contains(step.Found, "no resolver fits") {
+	if step.Outcome != cases.StepHandedUp || !strings.Contains(step.Found, "no resolver fits") {
 		t.Fatalf("rung 0's step is %q on %q, want no resolver fits", step.Outcome, step.Found)
 	}
 }

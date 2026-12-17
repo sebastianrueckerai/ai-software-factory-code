@@ -7,37 +7,38 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 )
 
 // capStop is the stop of a card the cap of decision stopped with reason and
 // only a human ends.
-func capStop(decision, reason string) Stop {
-	return Stop{Reason: reason, Kind: money.CapKind(decision)}
+func capStop(decision, reason string) cases.Stop {
+	return cases.Stop{Reason: reason, Kind: money.CapKind(decision)}
 }
 
 // capWaitStop is the stop of a card a cap of decision stopped, whose wait
 // ends on its own when the cap's period turns (CapWaitReason).
-func capWaitStop(decision, reason string) Stop {
-	return Stop{Reason: reason, Kind: money.CapKind(decision), Facts: map[string]any{money.FactCapResumes: decision}}
+func capWaitStop(decision, reason string) cases.Stop {
+	return cases.Stop{Reason: reason, Kind: money.CapKind(decision), Facts: map[string]any{money.FactCapResumes: decision}}
 }
 
 // capWaitOf is the wait on a cap the task's last ask holds (askAnchorsOf,
 // newest last): the words of the ask's case, a stop that waits on a cap
 // which resumes on its own (capWaitStop), the turn of the cap's period and
 // the cap's decision; none when it asks otherwise.
-func capWaitOf(asks []AskAnchor, cases []Case) (reason string, until time.Time, decision string) {
+func capWaitOf(asks []cases.AskAnchor, ofCard []cases.Case) (reason string, until time.Time, decision string) {
 	if len(asks) == 0 {
 		return "", time.Time{}, ""
 	}
 	last := asks[len(asks)-1]
-	i := slices.IndexFunc(cases, func(c Case) bool { return c.ID == last.CaseID })
+	i := slices.IndexFunc(ofCard, func(c cases.Case) bool { return c.ID == last.CaseID })
 	if i < 0 {
 		return "", time.Time{}, ""
 	}
-	c := cases[i]
-	if d := factString(c, money.FactCapResumes); d != "" {
-		return askBody(c), money.CapTurn(d, last.Asked), d
+	c := ofCard[i]
+	if d := cases.FactString(c, money.FactCapResumes); d != "" {
+		return cases.AskBody(c), money.CapTurn(d, last.Asked), d
 	}
 	return "", time.Time{}, ""
 }

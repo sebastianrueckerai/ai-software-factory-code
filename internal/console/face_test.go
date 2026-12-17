@@ -8,9 +8,10 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
-// faceOf is the face of card id: the first card article in section that
+// cases.FaceOf is the face of card id: the first card article in section that
 // carries its id. An escalation article shares the face's data-card, so
 // the face's own match is the one with a place.
 func faceOf(t *testing.T, section, id string) string {
@@ -75,10 +76,10 @@ func otherActionsOf(t *testing.T, body string) string {
 	return more
 }
 
-func humanAsk(id string, issue int64, choices ...factoryd.QuestionChoice) factoryd.BoardTask {
+func humanAsk(id string, issue int64, choices ...cases.QuestionChoice) factoryd.BoardTask {
 	return factoryd.BoardTask{Task: kernel.Task{ID: id, Kind: "human", Status: "waiting-human", Repository: "sf/code", IssueNumber: issue,
 		Objective: "Which store?"},
 		Escalation: "Which store keeps the snapshots?",
-		Question: &factoryd.HumanQuestion{Ask: "Which store keeps the snapshots?", Why: "Two stores fit.", Info: "Postgres is shared, SQLite is local.",
+		Question: &cases.HumanQuestion{Ask: "Which store keeps the snapshots?", Why: "Two stores fit.", Info: "Postgres is shared, SQLite is local.",
 			Recommendation: "Postgres", Source: "the agent", Choices: choices}}
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // Store is the freeze watchers' SQL on the engine's store, whose reads and
@@ -113,7 +114,7 @@ func (s *Store) EndFreezeCard(ctx context.Context, t kernel.Task, face, comment 
 	}
 	if comment != "" {
 		res, err := tx.ExecContext(ctx, `INSERT INTO intake_events (task_id, kind, author, body, comment_id)
-			VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`, t.ID, factoryd.IntakeFactoryClosed, kernel.FactoryDecider, comment, t.IssueNumber)
+			VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`, t.ID, cases.IntakeFactoryClosed, kernel.FactoryDecider, comment, t.IssueNumber)
 		if err != nil {
 			return false, err
 		}
@@ -139,7 +140,7 @@ func (s *Store) EndFreezeCard(ctx context.Context, t kernel.Task, face, comment 
 // as its body, after the comment of that close when Forgejo did not
 // confirm it (freezeOwedSplit). A row that is not done is ErrNotFound, and
 // nothing is written.
-func (s *Store) ReopenFreezeCard(ctx context.Context, t kernel.Task, face, comment string, ask factoryd.HumanAsk) (string, error) {
+func (s *Store) ReopenFreezeCard(ctx context.Context, t kernel.Task, face, comment string, ask cases.HumanAsk) (string, error) {
 	tx, err := s.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
@@ -165,11 +166,11 @@ func (s *Store) ReopenFreezeCard(ctx context.Context, t kernel.Task, face, comme
 		VALUES ($1, $2, $3, COALESCE((SELECT c.body || $7::text FROM intake_events c
 			WHERE c.task_id = $1 AND c.kind = $6 AND c.comment_id = $5 AND c.confirmed_at IS NULL AND c.body <> ''), '') || $4::text, $5)
 		RETURNING body`,
-		t.ID, IntakeFactoryReopened, kernel.FactoryDecider, comment, t.IssueNumber, factoryd.IntakeFactoryClosed, freezeOwedSplit).Scan(&owed); err != nil {
+		t.ID, IntakeFactoryReopened, kernel.FactoryDecider, comment, t.IssueNumber, cases.IntakeFactoryClosed, freezeOwedSplit).Scan(&owed); err != nil {
 		return "", err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE intake_events SET comment_id = 0, confirmed_at = COALESCE(confirmed_at, now())
-		WHERE task_id = $1 AND kind = $2 AND comment_id = $3`, t.ID, factoryd.IntakeFactoryClosed, t.IssueNumber); err != nil {
+		WHERE task_id = $1 AND kind = $2 AND comment_id = $3`, t.ID, cases.IntakeFactoryClosed, t.IssueNumber); err != nil {
 		return "", err
 	}
 	if err := tx.Commit(); err != nil {
@@ -203,7 +204,7 @@ func (s *Store) FaceFreezeCard(ctx context.Context, taskID, face, info string, s
 
 // AskFreezeCard writes face on freeze card t and records ask, the card's
 // ask, in one transaction. A card that is no freeze card is ErrNotFound.
-func (s *Store) AskFreezeCard(ctx context.Context, t kernel.Task, face string, ask factoryd.HumanAsk) error {
+func (s *Store) AskFreezeCard(ctx context.Context, t kernel.Task, face string, ask cases.HumanAsk) error {
 	tx, err := s.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -239,7 +240,7 @@ func (s *Store) UnconfirmedFreezeCloses(ctx context.Context, olderThan time.Dura
 	rows, err := s.DB().QueryContext(ctx, `SELECT `+factoryd.IntakeColumns+` FROM intake_events
 		WHERE kind = $1 AND comment_id <> 0 AND confirmed_at IS NULL AND created_at < now() - $2 * interval '1 second'
 		  AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = intake_events.task_id AND t.source = $3)
-		ORDER BY id`, factoryd.IntakeFactoryClosed, olderThan.Seconds(), kernel.SourceFreezeCard)
+		ORDER BY id`, cases.IntakeFactoryClosed, olderThan.Seconds(), kernel.SourceFreezeCard)
 	return factoryd.ScanIntakeEvents(rows, err)
 }
 

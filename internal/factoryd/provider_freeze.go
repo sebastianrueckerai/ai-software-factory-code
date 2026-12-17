@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -171,7 +172,7 @@ func FreezeCardBody(ev FreezeEvent, count int, now, since time.Time, said *kerne
 // waiting at now: the ask and the why line its brief writes, its text
 // (FreezeCardBody), the retry that ends the freeze now and a notice's
 // answers, since the factory ends the freeze by itself at the reset.
-func FreezeQuestion(ev FreezeEvent, count int, now, since time.Time) HumanQuestion {
+func FreezeQuestion(ev FreezeEvent, count int, now, since time.Time) cases.HumanQuestion {
 	var said kernel.Moments
 	body := FreezeCardBody(ev, count, now, since, &said)
 	return FreezeFaceQuestion(ev.Class, body, said)
@@ -179,9 +180,9 @@ func FreezeQuestion(ev FreezeEvent, count int, now, since time.Time) HumanQuesti
 
 // FreezeFaceQuestion is the freeze card of class as it asks, body its face,
 // which names the instants said.
-func FreezeFaceQuestion(class, body string, said kernel.Moments) HumanQuestion {
-	b := SourceBriefs[kernel.SourceFreezeCard](BriefFacts{Name: class})
-	return HumanQuestion{Ask: b.Title, Why: b.Why, Info: body, Choices: Choices(ActRetry+"/"+variantThaw, ActClose+"/"+variantNoted, KeyPark),
+func FreezeFaceQuestion(class, body string, said kernel.Moments) cases.HumanQuestion {
+	b := cases.SourceBriefs[kernel.SourceFreezeCard](cases.BriefFacts{Name: class})
+	return cases.HumanQuestion{Ask: b.Title, Why: b.Why, Info: body, Choices: cases.Choices(cases.ActRetry+"/"+cases.VariantThaw, cases.ActClose+"/"+cases.VariantNoted, cases.KeyPark),
 		Happened: "The model provider refused a call of the " + class + " model class and named when its limit resets.",
 		Waits:    "The cards of the class wait until the limit resets.", Moments: said}
 }
@@ -251,9 +252,9 @@ type WaitingStep struct {
 // ProviderOutageQuestion is the outage card's ask over the steps waiting
 // since since: the provider's newest words and the cards whose asks wait,
 // ten named at most.
-func ProviderOutageQuestion(waiting []WaitingStep, since, now time.Time) HumanQuestion {
-	b := SourceBriefs[kernel.SourceProviderOutage](BriefFacts{})
-	q := HumanQuestion{Ask: b.Title, Why: b.Why, Choices: Choices(ActClose+"/"+variantNoted, KeyPark)}
+func ProviderOutageQuestion(waiting []WaitingStep, since, now time.Time) cases.HumanQuestion {
+	b := cases.SourceBriefs[kernel.SourceProviderOutage](cases.BriefFacts{})
+	q := cases.HumanQuestion{Ask: b.Title, Why: b.Why, Choices: cases.Choices(cases.ActClose+"/"+cases.VariantNoted, cases.KeyPark)}
 	words := ""
 	var cards []string
 	for _, w := range waiting {
@@ -298,14 +299,14 @@ func (e ErrNoFreeze) Error() string { return string(e) }
 func FreezeEnded(t kernel.Task) string {
 	switch {
 	case t.Status != "waiting-human":
-		return fmt.Sprintf("the freeze of %s ended, the card is %s: nothing waits for a retry, and a new limit on the class opens a freeze card again", ShownName(t), t.Status)
+		return fmt.Sprintf("the freeze of %s ended, the card is %s: nothing waits for a retry, and a new limit on the class opens a freeze card again", cases.ShownName(t), t.Status)
 	case strings.Contains(t.Objective, FreezeResumedSentence):
 		closes := "itself"
 		if at, ok := FreezeResumeStamp(t.Objective); ok {
 			closes += " at " + alerts.Stamp(at)
 		}
 		return fmt.Sprintf("the %s class resumed on its own and %s closes %s: nothing waits for a retry, its frozen cards wake once the class has run for five minutes, and a new limit opens a freeze card again",
-			FreezeCardClass(t.Objective), ShownName(t), closes)
+			FreezeCardClass(t.Objective), cases.ShownName(t), closes)
 	}
 	return ""
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -19,7 +20,7 @@ import (
 // revision that takes off the cards of takeOff off main, and the plan's
 // confirmation case at the human, which the check-in handed up (its one
 // step).
-func planWorld(t *testing.T, autonomy string, takeOff []string, kind casekinds.CaseKind) (*world, factoryd.Case) {
+func planWorld(t *testing.T, autonomy string, takeOff []string, kind casekinds.CaseKind) (*world, cases.Case) {
 	t.Helper()
 	ctx := context.Background()
 	w := newWorld(t)
@@ -45,12 +46,12 @@ func planWorld(t *testing.T, autonomy string, takeOff []string, kind casekinds.C
 	if _, err := w.pg.AddPlanRevision(ctx, "t1", raw, "r1"); err != nil {
 		t.Fatal(err)
 	}
-	c, _, err := w.pg.OpenCase(ctx, factoryd.Case{TaskID: "t1", Repository: repo, Kind: kind, StateKey: "plan-1",
+	c, _, err := w.pg.OpenCase(ctx, cases.Case{TaskID: "t1", Repository: repo, Kind: kind, StateKey: "plan-1",
 		Facts: map[string]any{"revision": float64(1), "index": float64(1)}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Found: "the plan waits", Outcome: factoryd.StepHandedUp}); err != nil {
+	if _, err := w.pg.AppendCaseStep(ctx, cases.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Found: "the plan waits", Outcome: cases.StepHandedUp}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.pg.ToHuman(ctx, c.ID); err != nil {
@@ -93,16 +94,16 @@ func TestActRefusesAPlanConfirmationThatTakesWorkOffMain(t *testing.T) {
 	w, k := planWorld(t, policy.AutonomyFullAuto, []string{"api"}, casekinds.CasePlanConfirmation)
 	before, _ := w.pg.CaseSteps(ctx, k.ID)
 	_, err := w.runner.Act(ctx, factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: kernel.ChatUser, Rung: 2,
-		Res: factoryd.Resolution{Action: factoryd.ActNote, Note: "x"}})
+		Res: cases.Resolution{Action: cases.ActNote, Note: "x"}})
 	steps, _ := w.pg.CaseSteps(ctx, k.ID)
 	var refused factoryd.ErrActRefused
-	if !errors.As(err, &refused) || len(steps) != len(before) || w.case_(k.ID).Status != factoryd.CaseAtHuman {
+	if !errors.As(err, &refused) || len(steps) != len(before) || w.case_(k.ID).Status != cases.CaseAtHuman {
 		t.Errorf("Act = %v, %d steps after %d, case %s; want a refusal, nothing recorded, the case at the human", err, len(steps), len(before), w.case_(k.ID).Status)
 	}
 }
 
 // case_ is case id as the store holds it.
-func (w *world) case_(id int64) factoryd.Case {
+func (w *world) case_(id int64) cases.Case {
 	w.t.Helper()
 	c, err := w.pg.CaseByID(context.Background(), id)
 	if err != nil {

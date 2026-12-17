@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -347,12 +348,12 @@ func JudgedFacts(proofs []gateresults.PlanProof) map[string]any {
 // of a proposal does, so the criteria gate neither runs its test nor
 // waits for it, and the plan keeps its other promises. A row dropped
 // already is left as it is, so a second press changes nothing.
-func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f CaseFacts, in ActInput) ([]CaseAction, error) {
+func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFacts, in ActInput) ([]cases.CaseAction, error) {
 	var dropped []string
 	for _, idx := range f.Holdouts {
 		did, err := r.store.DropPlanProof(ctx, t.ID, idx)
 		if errors.Is(err, ErrNoHoldout) {
-			return nil, ErrActRefused(fmt.Sprintf("plan %s holds no extra promise %s any more: settle the ask", ShownName(t), holdoutEntry(idx)))
+			return nil, ErrActRefused(fmt.Sprintf("plan %s holds no extra promise %s any more: settle the ask", cases.ShownName(t), holdoutEntry(idx)))
 		}
 		if err != nil {
 			return nil, err
@@ -365,11 +366,11 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f CaseFacts, i
 			map[string]any{"index": idx, "verb": "drop", "by": in.By, "reason": judgmentDropReason})
 	}
 	if len(dropped) == 0 {
-		return []CaseAction{{Action: ActDropPromise, Result: "Every extra promise of this ask was off the plan already."}}, nil
+		return []cases.CaseAction{{Action: cases.ActDropPromise, Result: "Every extra promise of this ask was off the plan already."}}, nil
 	}
-	return []CaseAction{{Action: ActDropPromise, Args: map[string]any{"holdouts": dropped},
+	return []cases.CaseAction{{Action: cases.ActDropPromise, Args: map[string]any{"holdouts": dropped},
 		Result: fmt.Sprintf("Took %s off plan %s: no test of them runs at the gate.",
-			textutil.Plural(len(dropped), "extra promise", "extra promises"), ShownName(t))}}, nil
+			textutil.Plural(len(dropped), "extra promise", "extra promises"), cases.ShownName(t))}}, nil
 }
 
 // judgmentDropReason is the reason a drop of the judgment's ask records.

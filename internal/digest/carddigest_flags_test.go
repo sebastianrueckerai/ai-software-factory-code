@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -21,7 +22,7 @@ const (
 
 // ladderCase stores case c of the card, opened an hour before its filing unless c says when, with
 // its steps in order, and answers its id.
-func (g *digestWorld) ladderCase(c factoryd.Case, steps ...factoryd.CaseStep) int64 {
+func (g *digestWorld) ladderCase(c cases.Case, steps ...cases.CaseStep) int64 {
 	g.t.Helper()
 	c.TaskID = cardID
 	if c.OpenedAt.IsZero() {
@@ -40,7 +41,7 @@ func (g *digestWorld) ladderCase(c factoryd.Case, steps ...factoryd.CaseStep) in
 // flag, so a missed flag leaves a stuck card unseen and a false one asks a
 // human for nothing.
 func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
-	handedUp := func(rung int) factoryd.CaseStep { return factoryd.CaseStep{Rung: rung, Outcome: factoryd.StepHandedUp} }
+	handedUp := func(rung int) cases.CaseStep { return cases.CaseStep{Rung: rung, Outcome: cases.StepHandedUp} }
 	for _, tc := range []struct {
 		name   string
 		change func(*kernel.Task)
@@ -51,9 +52,9 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 			g.line(12, "checkin", map[string]any{"round": 1, "decision": sessionfacts.CheckHandover,
 				"verdicts": map[string]sessionfacts.CheckVerdict{findingA: {State: sessionfacts.CheckConfirmed}, findingB: {State: sessionfacts.CheckConfirmed}},
 				"record":   sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, Decision: sessionfacts.CheckHandover}})
-			g.line(14, "checkin", map[string]any{"round": 1, "decision": factoryd.RungHandUp,
+			g.line(14, "checkin", map[string]any{"round": 1, "decision": cases.RungHandUp,
 				"verdicts": map[string]sessionfacts.CheckVerdict{findingA: {State: sessionfacts.CheckConfirmed}, findingB: {State: sessionfacts.CheckDropped}},
-				"record":   sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, Decision: factoryd.RungHandUp}})
+				"record":   sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, Decision: cases.RungHandUp}})
 			return []factoryd.DigestFlag{{Name: "finding_confirmed_twice", Detail: idA}}
 		}},
 		// k1's answer at minute 10 was tried by the session at 11 that ran and the same
@@ -61,13 +62,13 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 		// no answer
 		{"an answer that changed nothing", nil, func(g *digestWorld) []factoryd.DigestFlag {
 			resolved, later := g.at(10), g.at(30)
-			g.ladderCase(factoryd.Case{Kind: casekinds.CaseAgentEscalate, StateKey: "k1", Status: factoryd.CaseResolved, ResolvedAt: &resolved})
-			g.ladderCase(factoryd.Case{Kind: casekinds.CaseAgentEscalate, StateKey: "k2", Status: factoryd.CaseWithdrawn})
-			g.ladderCase(factoryd.Case{Kind: casekinds.CaseAgentEscalate, StateKey: "k1", Status: factoryd.CaseAtHuman, OpenedAt: g.at(30)},
-				factoryd.CaseStep{Rung: 2, Outcome: factoryd.StepHandedUp})
-			g.ladderCase(factoryd.Case{Kind: casekinds.CaseAgentEscalate, StateKey: "k2", Status: factoryd.CaseOpen})
-			g.ladderCase(factoryd.Case{Kind: casekinds.CaseAgentTimeCap, StateKey: "k3", Status: factoryd.CaseResolved, ResolvedAt: &later})
-			g.ladderCase(factoryd.Case{Kind: casekinds.CaseAgentTimeCap, StateKey: "k3", Status: factoryd.CaseOpen, OpenedAt: g.at(50)})
+			g.ladderCase(cases.Case{Kind: casekinds.CaseAgentEscalate, StateKey: "k1", Status: cases.CaseResolved, ResolvedAt: &resolved})
+			g.ladderCase(cases.Case{Kind: casekinds.CaseAgentEscalate, StateKey: "k2", Status: cases.CaseWithdrawn})
+			g.ladderCase(cases.Case{Kind: casekinds.CaseAgentEscalate, StateKey: "k1", Status: cases.CaseAtHuman, OpenedAt: g.at(30)},
+				cases.CaseStep{Rung: 2, Outcome: cases.StepHandedUp})
+			g.ladderCase(cases.Case{Kind: casekinds.CaseAgentEscalate, StateKey: "k2", Status: cases.CaseOpen})
+			g.ladderCase(cases.Case{Kind: casekinds.CaseAgentTimeCap, StateKey: "k3", Status: cases.CaseResolved, ResolvedAt: &later})
+			g.ladderCase(cases.Case{Kind: casekinds.CaseAgentTimeCap, StateKey: "k3", Status: cases.CaseOpen, OpenedAt: g.at(50)})
 			g.session(11, 20, 1, "escalate")
 			g.spend(g.at(12), 0.05)
 			g.session(31, 40, 2, string(factoryd.OutcomeNotStarted))
@@ -107,31 +108,31 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 			return []factoryd.DigestFlag{{Name: "dependency_failed", Detail: "#7"}}
 		}},
 		{"an open case after the end", func(c *kernel.Task) { c.Status = "done" }, func(g *digestWorld) []factoryd.DigestFlag {
-			g.ladderCase(factoryd.Case{Kind: casekinds.CaseSessionCap, StateKey: "k1", Status: factoryd.CaseAtHuman}, handedUp(2))
+			g.ladderCase(cases.Case{Kind: casekinds.CaseSessionCap, StateKey: "k1", Status: cases.CaseAtHuman}, handedUp(2))
 			return []factoryd.DigestFlag{{Name: "issue_open_after_end", Detail: "session_cap"}}
 		}},
 		{"a case at the human no rung judged", nil, func(g *digestWorld) []factoryd.DigestFlag {
-			judged := g.ladderCase(factoryd.Case{Kind: casekinds.CaseOther, StateKey: "k7", Status: factoryd.CaseAtHuman, Problem: "p"},
-				handedUp(0), factoryd.CaseStep{Rung: 3, Outcome: factoryd.StepInProgress})
-			g.ladderCase(factoryd.Case{Kind: casekinds.CaseOther, StateKey: "k8", Status: factoryd.CaseAtHuman, Problem: "p"}, handedUp(2))
-			g.ladderCase(factoryd.Case{Kind: casekinds.CaseOther, StateKey: "k9", Status: factoryd.CaseOpen, Problem: "p"})
+			judged := g.ladderCase(cases.Case{Kind: casekinds.CaseOther, StateKey: "k7", Status: cases.CaseAtHuman, Problem: "p"},
+				handedUp(0), cases.CaseStep{Rung: 3, Outcome: cases.StepInProgress})
+			g.ladderCase(cases.Case{Kind: casekinds.CaseOther, StateKey: "k8", Status: cases.CaseAtHuman, Problem: "p"}, handedUp(2))
+			g.ladderCase(cases.Case{Kind: casekinds.CaseOther, StateKey: "k9", Status: cases.CaseOpen, Problem: "p"})
 			return []factoryd.DigestFlag{{Name: "faced_unjudged", Detail: fmt.Sprint(judged)}}
 		}},
 		{"a judgment budget case at the human", nil, func(g *digestWorld) []factoryd.DigestFlag {
-			g.ladderCase(factoryd.Case{Kind: casekinds.CaseJudgmentBudget, StateKey: "k1", Status: factoryd.CaseAtHuman, Problem: "p"})
+			g.ladderCase(cases.Case{Kind: casekinds.CaseJudgmentBudget, StateKey: "k1", Status: cases.CaseAtHuman, Problem: "p"})
 			return nil
 		}},
 		{"a case at the human no rung could judge", nil, func(g *digestWorld) []factoryd.DigestFlag {
-			g.ladderCase(factoryd.Case{Kind: casekinds.CaseOther, StateKey: "k1", Status: factoryd.CaseAtHuman, Problem: "p"},
-				factoryd.CaseStep{Rung: 0, Outcome: factoryd.StepHandedUp, Found: "not judged: the model provider refused: the model refused the call (400)"})
+			g.ladderCase(cases.Case{Kind: casekinds.CaseOther, StateKey: "k1", Status: cases.CaseAtHuman, Problem: "p"},
+				cases.CaseStep{Rung: 0, Outcome: cases.StepHandedUp, Found: "not judged: the model provider refused: the model refused the call (400)"})
 			return nil
 		}},
 		{"a case at the human rung 2 handed up", nil, func(g *digestWorld) []factoryd.DigestFlag {
-			g.ladderCase(factoryd.Case{Kind: casekinds.CaseOther, StateKey: "k1", Status: factoryd.CaseAtHuman, Problem: "p"}, handedUp(0), handedUp(2))
+			g.ladderCase(cases.Case{Kind: casekinds.CaseOther, StateKey: "k1", Status: cases.CaseAtHuman, Problem: "p"}, handedUp(0), handedUp(2))
 			return nil
 		}},
 		{"the flag's own case at the human no rung judged", nil, func(g *digestWorld) []factoryd.DigestFlag {
-			g.ladderCase(factoryd.Case{Kind: casekinds.CaseMonitorFlag, StateKey: "faced_unjudged|7", Status: factoryd.CaseAtHuman, Problem: "p",
+			g.ladderCase(cases.Case{Kind: casekinds.CaseMonitorFlag, StateKey: "faced_unjudged|7", Status: cases.CaseAtHuman, Problem: "p",
 				Facts: map[string]any{"flag": "faced_unjudged", "detail": "7"}})
 			return nil
 		}},

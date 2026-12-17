@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -13,7 +14,7 @@ import (
 func TestARolloutLeftUnconfirmedIsReverted(t *testing.T) {
 	h := newRig(t, func(h *rig) {
 		h.state.Roll = true
-		h.rolloutResults = []factoryd.RolloutResult{{Confirmed: false}}
+		h.rolloutResults = []cases.RolloutResult{{Confirmed: false}}
 	})
 	h.signalAfter(2*time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
 	if final := h.run(); final != "failed" {

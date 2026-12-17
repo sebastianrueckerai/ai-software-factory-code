@@ -1,22 +1,24 @@
 package factoryd
 
+import "github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+
 // For the tests of internal/facefixtures: they import that package, which
 // imports this one, so they cannot be of package factoryd.
 
 // OfferRefusal is why action name is not on offer to the human on f.
-func OfferRefusal(f Facts, name string) string {
-	a, ok := ActionByName(name)
+func OfferRefusal(f cases.Facts, name string) string {
+	a, ok := cases.ActionByName(name)
 	if !ok {
 		return "no action " + name
 	}
-	return a.offerRefusal(f.CaseFacts, 3)
+	return a.OfferRefusal(f.CaseFacts, 3)
 }
 
 // SpecAnswers are the answers the face spec of case c names on facts f,
 // before any leaves the face.
-func SpecAnswers(c Case, f Facts) []Answer {
+func SpecAnswers(c cases.Case, f cases.Facts) []cases.Answer {
 	c, f = facing(c, f)
-	var out []Answer
+	var out []cases.Answer
 	for _, key := range faceSpecOf(c, f).Answers(f) {
 		if a, ok := AnswerFor(key, f); ok {
 			out = append(out, a)
@@ -27,4 +29,4 @@ func SpecAnswers(c Case, f Facts) []Answer {
 
 // ActRefusal is why Act refuses in on facts f of card, the words every
 // door shows, "" when it takes it.
-func ActRefusal(f CaseFacts, in ActInput, card string) string { return actRefusal(f, in, card) }
+func ActRefusal(f cases.CaseFacts, in ActInput, card string) string { return actRefusal(f, in, card) }

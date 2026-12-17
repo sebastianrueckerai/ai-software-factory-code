@@ -2,26 +2,17 @@ package factoryd
 
 import "github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 
-// AsWritten is file_card's box a human ticks to file a brief the filing
-// door refused as it stands, marked unchecked, as the New task form's File
-// as written does.
-const AsWritten = "as_written"
-
-// AskOffer is one answer an ask row stores under offers: the answer's key,
-// its label and its effect line. A human card's choices carry no effect.
-type AskOffer struct {
-	Value  string `json:"value"`
-	Label  string `json:"label"`
-	Effect string `json:"effect"`
-}
+import (
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+)
 
 // AnswersByOffers reports whether the face of case c stores table offers:
 // not a human card's, whose question's choices answer it, and not a merge's
 // or a plan's criteria, whose approval card is their face, nor a monitor's
 // flag.
-func AnswersByOffers(c Case) bool {
+func AnswersByOffers(c cases.Case) bool {
 	k := c.Kind
-	return !ChoiceKind(k) && k != casekinds.CaseMergeApproval && k != casekinds.CasePlanCriteria && k != casekinds.CaseMonitorFlag &&
+	return !cases.ChoiceKind(k) && k != casekinds.CaseMergeApproval && k != casekinds.CasePlanCriteria && k != casekinds.CaseMonitorFlag &&
 		k != casekinds.CasePlanQuestion && k != casekinds.CasePlanConfirmation
 }
 
@@ -49,10 +40,10 @@ func FaceKeys(face AskFace) map[string]any {
 
 // offersOfAnswers are answers as an ask row stores them: the key, the
 // label and the effect line of each.
-func offersOfAnswers(answers []Answer) []AskOffer {
-	out := []AskOffer{}
+func offersOfAnswers(answers []cases.Answer) []cases.AskOffer {
+	out := []cases.AskOffer{}
 	for _, a := range answers {
-		out = append(out, AskOffer{Value: a.Key(), Label: a.Label, Effect: a.Effect})
+		out = append(out, cases.AskOffer{Value: a.Key(), Label: a.Label, Effect: a.Effect})
 	}
 	return out
 }

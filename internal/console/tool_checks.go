@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -166,14 +167,14 @@ func (t *turn) checkAnswer(in *toolInput) error {
 		}
 	}
 	switch {
-	case in.Action == factoryd.ActFileCard:
+	case in.Action == cases.ActFileCard:
 		var f toolInput
 		json.Unmarshal(in.Args, &f) // #nosec G104 -- args that do not decode refuse at the run
 		_, _, _, err := t.c.fileCheck(t.r.Context(), t.a, t.p.Name, brief.Text{Title: f.Title, Why: f.Why, Summary: f.Summary, Body: f.Body},
-			t.briefTry(factoryd.ActFileCard), cmpOr(f.Track, policy.TrackDirect), f.TrackReason, "", f.Rung, f.RungReason, f.Image, f.CarryPR, f.RoadmapItem, f.RefileOf)
-		t.briefDone(factoryd.ActFileCard, err)
+			t.briefTry(cases.ActFileCard), cmpOr(f.Track, policy.TrackDirect), f.TrackReason, "", f.Rung, f.RungReason, f.Image, f.CarryPR, f.RoadmapItem, f.RefileOf)
+		t.briefDone(cases.ActFileCard, err)
 		return err
-	case t.offering && in.Action == factoryd.ActApproveMerge && k.Kind == "human" && k.PRNumber != 0:
+	case t.offering && in.Action == cases.ActApproveMerge && k.Kind == "human" && k.PRNumber != 0:
 		repo, err := kernel.SplitRepo(k.Repository)
 		if err != nil {
 			return err
@@ -192,7 +193,7 @@ func (t *turn) checkAnswer(in *toolInput) error {
 
 // askCase is card k's open ask: its newest case (newestCase), the zero
 // Case for none.
-func (t *turn) askCase(k kernel.Task) (factoryd.Case, error) {
+func (t *turn) askCase(k kernel.Task) (cases.Case, error) {
 	return t.c.newestCase(t.r.Context(), k)
 }
 
@@ -209,11 +210,11 @@ func (t *turn) askSeen(k kernel.Task) (string, error) {
 // askMoved is the refusal of an answer's press after card k's open ask
 // changed. It names the ask the card holds now, the newest case c's face,
 // so the agent offers the answer that fits it.
-func askMoved(k kernel.Task, c factoryd.Case) string {
+func askMoved(k kernel.Task, c cases.Case) string {
 	if c.ID == 0 {
 		return fmt.Sprintf("Card #%d asks nothing since the offer. Read the card, then offer the action its state needs.", k.IssueNumber)
 	}
-	ask := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: k, Case: c}).Ask
+	ask := factoryd.FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c), Card: k, Case: c}).Ask
 	return fmt.Sprintf("Card #%d asks another question since the offer: “%s”. Read the card, then offer the answer again.", k.IssueNumber, ask)
 }
 
@@ -438,7 +439,7 @@ func (t *turn) checkRoom(in *toolInput) error {
 	if err != nil {
 		return err
 	}
-	res := factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": in.Sessions, "money": in.Money}}
+	res := cases.Resolution{Action: cases.ActExtend, Args: map[string]any{"sessions": in.Sessions, "money": in.Money}}
 	if err := t.c.extendCheck(t.r.Context(), k, cmp.Or(strings.TrimSpace(in.Text), res.Sentence())); err != nil {
 		return err
 	}
@@ -456,7 +457,7 @@ func (t *turn) checkRoom(in *toolInput) error {
 	if why := factoryd.HumanRefusal(f, res); why != "" {
 		return refuseAgent(http.StatusConflict, why)
 	}
-	in.Shown = factoryd.RoomFor(f, in.Sessions, in.Money).Shown()
+	in.Shown = cases.RoomFor(f, in.Sessions, in.Money).Shown()
 	return nil
 }
 

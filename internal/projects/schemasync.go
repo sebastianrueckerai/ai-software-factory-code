@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // schemaBranchPrefix starts the branch of the schema pull request (roadmap
@@ -46,7 +47,7 @@ type SchemaCopier struct {
 	// the unfinished ones it looks a build's card up in.
 	Store interface {
 		CreateTask(ctx context.Context, t kernel.Task) error
-		CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error)
+		CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 		InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 		TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 		EndClosed(ctx context.Context, id string, from []string, reason string) error
@@ -278,7 +279,7 @@ func (c *SchemaCopier) stamp() string {
 // the schemas build generates to paths of repo and which factoryd did not
 // merge for refusal: its text tells what the card carries and how it ends.
 func SchemaCopyCard(pr forge.PullRequestRef, repo, build string, paths []string, refusal string) brief.Text {
-	b := factoryd.SourceBriefs[kernel.SourceSchemaCopy](factoryd.BriefFacts{Name: repo})
+	b := cases.SourceBriefs[kernel.SourceSchemaCopy](cases.BriefFacts{Name: repo})
 	b.Body = fmt.Sprintf("The factory opened pull request [#%d](%s) on %s: main's copies of the generated schemas and the upstream lists differ from what build %s carries.\n\nFiles: %s\n\nThe factory did not merge it itself: %s.\n\nThe card's work is that very pull request: its gates verify it, an approval merges it as the merge rule of the project says, and the merge closes this card.\n",
 		pr.Number, pr.URL, repo, build, strings.Join(paths, ", "), refusal)
 	return b

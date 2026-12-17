@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // scanPass is run n of rt, policy.yaml's report routine of pass scan, due
@@ -279,10 +280,10 @@ func (r *Jobs) scanCard(ctx context.Context, rt policy.Routine, n int, p kernel.
 		if err := factoryd.CloseIssueAsFactory(ctx, r.Store, r.Forgejo, card, msg); err != nil {
 			return "", err
 		}
-		if err := r.Store.TransitionTask(ctx, card.ID, factoryd.HumanCardWaits, "done"); err != nil {
+		if err := r.Store.TransitionTask(ctx, card.ID, cases.HumanCardWaits, "done"); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("%s: no known vulnerability is left that no update moves. Closed card %s.", p.Name, factoryd.ShownName(card)), nil
+		return fmt.Sprintf("%s: no known vulnerability is left that no update moves. Closed card %s.", p.Name, cases.ShownName(card)), nil
 	}
 	q := scanQuestion(rt, n, p, head, left, why)
 	if open {
@@ -290,28 +291,28 @@ func (r *Jobs) scanCard(ctx context.Context, rt policy.Routine, n int, p kernel.
 		if err != nil || !changed {
 			return "", err
 		}
-		return fmt.Sprintf("%s: card %s now asks: %s.", p.Name, factoryd.ShownName(card), q.Ask), nil
+		return fmt.Sprintf("%s: card %s now asks: %s.", p.Name, cases.ShownName(card), q.Ask), nil
 	}
 	t, _, err := factoryd.FileHumanTask(ctx, r.Store, r.Forgejo, r.Timeline, p.Repo(), q, []string{"routine"},
 		kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: kernel.SourceRoutine, Author: r.Forgejo.BotUser, SHA: head}, messenger.RoutineDecider(rt.Name, n, rt.Words()))
 	if err != nil {
 		return "", err
 	}
-	log.Printf("routines: %s on %s filed card %s", rt.Name, p.Name, factoryd.CardIssueOrID(kernel.Event{TaskID: t.ID}, t))
-	return fmt.Sprintf("%s: %s. Filed card %s.", p.Name, q.Ask, factoryd.ShownName(t)), nil
+	log.Printf("routines: %s on %s filed card %s", rt.Name, p.Name, cases.CardIssueOrID(kernel.Event{TaskID: t.ID}, t))
+	return fmt.Sprintf("%s: %s. Filed card %s.", p.Name, q.Ask, cases.ShownName(t)), nil
 }
 
 // scanQuestion is the ask of p's scan card on left, the findings of p's
 // main at head no update moves (scanList); why is why no update moves a
 // fixable one.
-func scanQuestion(rt policy.Routine, n int, p kernel.Project, head string, left []Finding, why string) factoryd.HumanQuestion {
+func scanQuestion(rt policy.Routine, n int, p kernel.Project, head string, left []Finding, why string) cases.HumanQuestion {
 	info := fmt.Sprintf("The daily scan of main %s finds%s", textutil.ShortSHA(head), scanList(left))
 	if slices.ContainsFunc(left, func(f Finding) bool { return len(f.Fixed) > 0 }) {
 		info += why + "\n\n"
 	}
 	info += "Each daily scan writes this list again, and the card closes once it is empty.\n\n" + RoutineProvenanceLine(rt.Name, n)
 	count := textutil.Plural(len(left), "known vulnerability", "known vulnerabilities")
-	return factoryd.HumanQuestion{
+	return cases.HumanQuestion{
 		Ask:      fmt.Sprintf("Decide what %s does about %s%s", p.Name, count, scanMarker),
 		Why:      "Known vulnerabilities stand in main, and no update of the factory moves them away.",
 		Info:     info,
@@ -356,7 +357,7 @@ func scanList(left []Finding) string {
 // text, its live ask with its case and face (AlertOnCard), in one write.
 // It reports whether it wrote; a card whose ask ended since its read keeps
 // its face.
-func (r *Jobs) refaceScanCard(ctx context.Context, repo kernel.Repo, t kernel.Task, q factoryd.HumanQuestion, left []Finding) (bool, error) {
+func (r *Jobs) refaceScanCard(ctx context.Context, repo kernel.Repo, t kernel.Task, q cases.HumanQuestion, left []Finding) (bool, error) {
 	if strings.Contains(t.Objective, scanList(left)) {
 		return false, nil
 	}

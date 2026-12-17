@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // roomView is a room's control on the opened card (C48): the count's
@@ -46,25 +47,25 @@ type tickView struct {
 // box, the tick follows the count: set when the card lacks money for it.
 // A count no press may give, or a room the card cannot take as asked,
 // shows why alone, as the press would be refused.
-func readoutOf(f factoryd.CaseFacts, get func(field string) string, at string, name func(string) string) roomView {
-	answer, _ := factoryd.AnswerOf(factoryd.ActExtend)
-	touched := strings.TrimSpace(get(factoryd.MoneyTouched)) == "yes"
+func readoutOf(f cases.CaseFacts, get func(field string) string, at string, name func(string) string) roomView {
+	answer, _ := cases.AnswerOf(cases.ActExtend)
+	touched := strings.TrimSpace(get(cases.MoneyTouched)) == "yes"
 	v := roomView{ID: at + "-room", Each: factoryd.EachLine(f), EachID: at + "-each",
 		Tick:    tickView{ID: at + "-money", Name: name("money"), Label: moneyName(), Checked: strings.TrimSpace(get("money")) == "yes"},
-		Touched: hidden{Name: name(factoryd.MoneyTouched), Value: "no"}}
+		Touched: hidden{Name: name(cases.MoneyTouched), Value: "no"}}
 	if touched {
 		v.Touched.Value = "yes"
 	}
 	var why string
-	args, _, err := factoryd.ArgsOf(answer, get)
+	args, _, err := cases.ArgsOf(answer, get)
 	if err != nil {
 		why = err.Error()
 	} else {
 		if n, _ := args["sessions"].(int); !touched {
-			v.Tick.Checked = factoryd.RoomFor(f, n, true).EUR > 0
+			v.Tick.Checked = cases.RoomFor(f, n, true).EUR > 0
 			args["money"] = v.Tick.Checked
 		}
-		why = factoryd.HumanRefusal(f, factoryd.Resolution{Action: factoryd.ActExtend, Args: args})
+		why = factoryd.HumanRefusal(f, cases.Resolution{Action: cases.ActExtend, Args: args})
 	}
 	if why != "" {
 		v.Why = timed(escaped(strings.ToUpper(why[:1])+why[1:]+"."), f.Said())
@@ -73,10 +74,10 @@ func readoutOf(f factoryd.CaseFacts, get func(field string) string, at string, n
 	n, _ := args["sessions"].(int)
 	money, _ := args["money"].(bool)
 	// money the rule leaves clear is enough, not left out: the same raises
-	room := factoryd.RoomFor(f, n, money || !touched)
+	room := cases.RoomFor(f, n, money || !touched)
 	v.Readout = factoryd.ReadoutOf(f, room)
 	shown := room.Shown()
-	for _, k := range factoryd.RoomGuard {
+	for _, k := range cases.RoomGuard {
 		v.Guard = append(v.Guard, hidden{name(k), shown[k]})
 	}
 	return v
@@ -85,7 +86,7 @@ func readoutOf(f factoryd.CaseFacts, get func(field string) string, at string, n
 // moneyName is the money row's name in a room's table and in the chat's:
 // the label of the room's money field in the vocabulary.
 func moneyName() string {
-	answer, _ := factoryd.AnswerOf(factoryd.ActExtend)
+	answer, _ := cases.AnswerOf(cases.ActExtend)
 	for _, field := range answer.Fields {
 		if field.Name == "money" {
 			return field.Label
@@ -105,7 +106,7 @@ func countOf(fv fieldView) fieldView {
 }
 
 // roomField is a field of the room's press form by its name there.
-func roomField(field string) string { return factoryd.ActExtend + "." + field }
+func roomField(field string) string { return cases.ActExtend + "." + field }
 
 // roomReadout answers the readout of card id's room at the count and the
 // tick its query names by the press form's own fields, read as the press
@@ -133,7 +134,7 @@ func (c *Console) roomReadout(w http.ResponseWriter, r *http.Request) {
 // roomFactsOf are card t's room facts (Config.RoomFacts), read once in
 // v's render; a read that fails, which it does only once the request
 // ended, is logged and leaves what it read.
-func (c *Console) roomFactsOf(ctx context.Context, v *boardView, t kernel.Task) factoryd.CaseFacts {
+func (c *Console) roomFactsOf(ctx context.Context, v *boardView, t kernel.Task) cases.CaseFacts {
 	if f, ok := v.rooms[t.ID]; ok {
 		return f
 	}
@@ -142,7 +143,7 @@ func (c *Console) roomFactsOf(ctx context.Context, v *boardView, t kernel.Task) 
 		log.Printf("console: the room facts of %s: %v", t.ID, err)
 	}
 	if v.rooms == nil {
-		v.rooms = map[string]factoryd.CaseFacts{}
+		v.rooms = map[string]cases.CaseFacts{}
 	}
 	v.rooms[t.ID] = f
 	return f
@@ -176,8 +177,8 @@ func (c *Console) fundOf(ctx context.Context, t kernel.Task, amount string) fund
 		log.Printf("console: the facts of the chat task %s: %v", chat.ID, err)
 	}
 	eur := 0.0
-	answer, _ := factoryd.AnswerOf(factoryd.AnswerFundChat)
-	if res, err := answer.Press(factoryd.Facts{Card: t}, map[string]string{"eur": amount}, ""); err == nil {
+	answer, _ := cases.AnswerOf(cases.AnswerFundChat)
+	if res, err := answer.Press(cases.Facts{Card: t}, map[string]string{"eur": amount}, ""); err == nil {
 		eur, _ = res.Args["eur"].(float64)
 	}
 	v.Row, v.Month = factoryd.MoneyRow(f.LeftEUR, eur), factoryd.MonthLine(f)

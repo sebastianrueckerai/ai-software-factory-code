@@ -5,23 +5,8 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
-
-// CaseKinds are every kind a case is opened as, in the order casekinds
-// declares them.
-func CaseKinds() []casekinds.CaseKind {
-	return []casekinds.CaseKind{
-		casekinds.CaseSessionCap, casekinds.CaseAgentTimeCap, casekinds.CaseBudgetFloor, casekinds.CaseDayCap, casekinds.CaseMonthCap, casekinds.CaseFactoryMonthCap, casekinds.CaseProjectCap,
-		casekinds.CaseCheckinHuman, casekinds.CaseCheckinShare, casekinds.CaseCheckinFailed, casekinds.CaseGateStop, casekinds.CaseFindingsRepeated,
-		casekinds.CaseDependencyClosed, casekinds.CaseDependencyFailed, casekinds.CaseWaitExpired, casekinds.CasePodNeverStarted, casekinds.CaseProviderRefused,
-		casekinds.CaseNoAnswer, casekinds.CaseContentFilter, casekinds.CaseImageWait, casekinds.CaseScreeningSuspect, casekinds.CaseAgentEscalate,
-		casekinds.CaseAgentRequestInfo, casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation, casekinds.CaseMergeApproval, casekinds.CaseHumanCard,
-		casekinds.CaseOther, casekinds.CaseMonitorFlag, casekinds.CaseJudgmentBudget, casekinds.CasePolicyClass, casekinds.CaseRedMain, casekinds.CaseRollHeld,
-		casekinds.CaseConfigRefused, casekinds.CasePlanCriteria, casekinds.CasePlanHeld, casekinds.CaseProviderFreeze, casekinds.CasePlatformFault, casekinds.CasePlatformDeaths,
-		casekinds.CaseProviderOutage, casekinds.CaseWakeReply,
-	}
-}
 
 // CardSources are every source a card can have: how a human, a model or
 // factoryd filed it.
@@ -41,7 +26,7 @@ func CardSources() []string {
 // table's order.
 func HumanActions() []string {
 	var out []string
-	for _, a := range Actions {
+	for _, a := range cases.Actions {
 		if a.Rungs[3] {
 			out = append(out, a.Name)
 		}

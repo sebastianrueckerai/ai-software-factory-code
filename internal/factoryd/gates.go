@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -2561,7 +2562,7 @@ func (r *gates) movedHead(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 	if err := r.store.ResolveApprovals(ctx, t.ID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, note); err != nil {
 		log.Printf("task %s: void the approval request: %v", t.ID, err)
 	}
-	r.record(ctx, t.ID, stepMergeMovedHead, gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "head": head, "approver": approver}))
+	r.record(ctx, t.ID, cases.StepMergeMovedHead, gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "head": head, "approver": approver}))
 	return res
 }
 
@@ -2683,7 +2684,7 @@ func (r *gates) mergeConflict(ctx context.Context, t kernel.Task, repo kernel.Re
 	r.comment(ctx, t, repo, pr, fmt.Sprintf(
 		"The merge of %s after %s's approval was refused: the pull request no longer merges into main (%s). The task goes back to the agent to merge main into the branch.",
 		commit, approver, res.Refusal))
-	r.record(ctx, t.ID, stepMergeConflict, gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "refusal": res.Refusal}))
+	r.record(ctx, t.ID, cases.StepMergeConflict, gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "refusal": res.Refusal}))
 	return res
 }
 

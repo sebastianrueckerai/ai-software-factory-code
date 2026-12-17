@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -55,7 +55,7 @@ func g3Task(r *rig, t kernel.Task) {
 	if t.Objective == "" {
 		t.Objective = "the card " + t.ID
 	}
-	if slices.Contains(factoryd.FinalStatuses, t.Status) && t.FinishedAt == nil {
+	if slices.Contains(cases.FinalStatuses, t.Status) && t.FinishedAt == nil {
 		at := time.Now().Add(-48 * time.Hour)
 		t.FinishedAt = &at
 	}

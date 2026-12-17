@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -112,9 +113,9 @@ func (d CardDigest) ownedWait() (ownedWait, bool) {
 	case h.Status == "running" && d.at.Sub(quiet) > d.Waits.RunQuiet:
 		return ownedWait{"run_quiet", 0, quiet}, true
 	}
-	var oldest *CaseStep
+	var oldest *cases.CaseStep
 	for i, s := range d.caseSteps {
-		if s.Rung < 3 && s.Outcome == StepInProgress && s.DueAt != nil && d.at.After(*s.DueAt) && (oldest == nil || s.StartedAt.Before(oldest.StartedAt)) {
+		if s.Rung < 3 && s.Outcome == cases.StepInProgress && s.DueAt != nil && d.at.After(*s.DueAt) && (oldest == nil || s.StartedAt.Before(oldest.StartedAt)) {
 			oldest = &d.caseSteps[i]
 		}
 	}
@@ -202,7 +203,7 @@ func (d CardDigest) passedOver(since time.Time) string {
 // wait, its events oldest first, and a plan's proofs, all read from
 // rows. Unproven are the plan's criteria no verdict row holds.
 func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget float64, unproven []string) []DigestFlag {
-	t, cases, deps := rows.task, rows.cases, rows.deps
+	t, cardCases, deps := rows.task, rows.cases, rows.deps
 	events, now := rows.events, d.at
 	var flags []DigestFlag
 	add := func(name, detail string) { flags = append(flags, DigestFlag{name, detail}) }
@@ -322,21 +323,21 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 	for _, id := range unproven {
 		add("criterion_unproven", id)
 	}
-	for _, c := range cases {
-		if c.Status != CaseOpen && c.Status != CaseAtHuman {
+	for _, c := range cardCases {
+		if c.Status != cases.CaseOpen && c.Status != cases.CaseAtHuman {
 			continue
 		}
-		if slices.ContainsFunc(cases, func(o Case) bool {
-			return o.ID < c.ID && o.Status == CaseResolved && o.StateKey == c.StateKey && !(o.ResolvedAt != nil && d.noneRan(*o.ResolvedAt, c.OpenedAt))
+		if slices.ContainsFunc(cardCases, func(o cases.Case) bool {
+			return o.ID < c.ID && o.Status == cases.CaseResolved && o.StateKey == c.StateKey && !(o.ResolvedAt != nil && d.noneRan(*o.ResolvedAt, c.OpenedAt))
 		}) {
 			add("answer_changed_nothing", c.StateKey)
 		}
 		if kernel.Final(t.Status) {
 			add("issue_open_after_end", string(c.Kind))
 		}
-		own := slices.DeleteFunc(slices.Clone(rows.caseSteps), func(s CaseStep) bool { return s.CaseID != c.ID })
+		own := slices.DeleteFunc(slices.Clone(rows.caseSteps), func(s cases.CaseStep) bool { return s.CaseID != c.ID })
 		// the flag's own case is never flagged: a broken door would open one more each pass
-		if c.Status == CaseAtHuman && c.Facts["flag"] != "faced_unjudged" && doorRefusal(c, climbed(own)) != nil {
+		if c.Status == cases.CaseAtHuman && c.Facts["flag"] != "faced_unjudged" && doorRefusal(c, climbed(own)) != nil {
 			add("faced_unjudged", fmt.Sprint(c.ID))
 		}
 	}

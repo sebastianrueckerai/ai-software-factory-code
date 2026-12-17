@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -41,7 +42,7 @@ const maxReport = 64 << 10
 // its own class. Its brief is its source's, its text the parent's, which
 // its session reads.
 func openReport(ctx context.Context, store Store, workflows Workflows, budget policy.Budget, parent kernel.Task, source, class, sha string) (kernel.Task, error) {
-	b := SourceBriefs[source](BriefFacts{})
+	b := cases.SourceBriefs[source](cases.BriefFacts{})
 	t, err := store.OpenReportTask(ctx, kernel.Task{ID: kernel.NewTaskID(), Priority: parent.Priority, RequiredCapabilities: []string{class}, Track: policy.TrackDirect,
 		RiskClass: "standard", BudgetEUR: budget.ClampBudget(0), Status: "queued", Objective: alerts.IssueObjective(b.Title, parent.Objective), Repository: parent.Repository,
 		SHA: sha, Kind: "agent", Source: source, Author: parent.Author, AuthorWriter: parent.AuthorWriter, Parent: parent.ID, Why: b.Why, Summary: b.Summary})

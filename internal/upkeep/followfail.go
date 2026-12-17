@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // The facts of a failure card's ask: factFollowPart names the part, which
@@ -29,7 +30,7 @@ const (
 // request for the same versions, and End the card leaves the target tried.
 // A card whose move left the old versions in place closes by itself once
 // its target is gone (followTargetGone).
-func FollowFailedQuestion(in factoryd.FollowMoveInput, f FollowFailure) factoryd.HumanQuestion {
+func FollowFailedQuestion(in factoryd.FollowMoveInput, f FollowFailure) cases.HumanQuestion {
 	var ret string
 	switch {
 	case !f.Merged:
@@ -61,12 +62,12 @@ func FollowFailedQuestion(in factoryd.FollowMoveInput, f FollowFailure) factoryd
 	} else {
 		info += " Part " + in.Part + " waits until this card is answered, or until the lists carry another version of it: the card then closes by itself. The routine moves the other parts meanwhile."
 	}
-	b := factoryd.SourceBriefs[kernel.SourceFollowFailed](factoryd.BriefFacts{Name: in.Part})
-	return factoryd.HumanQuestion{
+	b := cases.SourceBriefs[kernel.SourceFollowFailed](cases.BriefFacts{Name: in.Part})
+	return cases.HumanQuestion{
 		Ask:      b.Title,
 		Why:      b.Why,
 		Info:     info,
-		Choices:  factoryd.Choices(factoryd.ActRetry+"/"+factoryd.VariantFollow, factoryd.ActClose),
+		Choices:  cases.Choices(cases.ActRetry+"/"+cases.VariantFollow, cases.ActClose),
 		Happened: fmt.Sprintf("Part %s did not move: %s.", in.Part, strings.TrimSuffix(strings.Join(in.Moves, "; "), ".")),
 		Waits:    waits,
 		Source:   "the follow routine",
@@ -99,7 +100,7 @@ func (r *Jobs) FollowFail(ctx context.Context, in factoryd.FollowMoveInput, f Fo
 		return err
 	}
 	r.followStep(ctx, repo, in, "failed: "+f.Why)
-	r.followStep(ctx, repo, in, "filed the failure card "+factoryd.ShownName(card)+".")
+	r.followStep(ctx, repo, in, "filed the failure card "+cases.ShownName(card)+".")
 	return nil
 }
 

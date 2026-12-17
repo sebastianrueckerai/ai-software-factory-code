@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // rtMergedPull lands files on main as a merged pull request of the bot and
@@ -24,10 +24,10 @@ func (w *rtWorld) rtMergedPull(title string, files map[string]string) int64 {
 	return is.Number
 }
 
-func rtRevert(t *testing.T, w *rtWorld, pr int64, why string) (factoryd.RollReverted, error) {
+func rtRevert(t *testing.T, w *rtWorld, pr int64, why string) (cases.RollReverted, error) {
 	t.Helper()
-	var got factoryd.RollReverted
-	err := rtActivity(t, w.rtRunnerOf("", nil, nil), factoryd.ActivityRevertRoll, &got, "t-roll", pr, why)
+	var got cases.RollReverted
+	err := rtActivity(t, w.rtRunnerOf("", nil, nil), cases.ActivityRevertRoll, &got, "t-roll", pr, why)
 	return got, err
 }
 

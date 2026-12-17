@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -120,7 +120,7 @@ func TestARevertCardMergesUnlessItsFixForwardCardLanded(t *testing.T) {
 			}
 			exec(t, r.pg, `UPDATE tasks SET status = $2, gate = $3, merge_commit = $4 WHERE id = $1`, fix.ID, fix.Status, fix.Gate, fix.MergeCommit)
 			if !tc.noPause {
-				p := factoryd.QueuePause{Project: repoFull, RunID: 58, SHA: "bad1bad", Since: time.Now().Add(-3 * time.Hour), FixTask: "fix1"}
+				p := cases.QueuePause{Project: repoFull, RunID: 58, SHA: "bad1bad", Since: time.Now().Add(-3 * time.Hour), FixTask: "fix1"}
 				if ok, err := r.pg.PauseQueue(t.Context(), p); err != nil || !ok {
 					t.Fatalf("pause = %v, %v", ok, err)
 				}

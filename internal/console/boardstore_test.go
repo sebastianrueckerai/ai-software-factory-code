@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 func boardStore(t *testing.T) *messenger.Store {
@@ -104,7 +105,7 @@ func TestTheDoneColumnIsNewestFirstAndPagesDropAndRepeatNoCard(t *testing.T) {
 	}
 	page := func(q factoryd.FinishedQuery, want ...string) []factoryd.BoardTask {
 		t.Helper()
-		q.Repository, q.Since, q.Statuses = "sf/r", base.AddDate(0, 0, -7), factoryd.FinalStatuses
+		q.Repository, q.Since, q.Statuses = "sf/r", base.AddDate(0, 0, -7), cases.FinalStatuses
 		got, _, err := pg.FinishedTasks(ctx, q)
 		if err != nil || !slices.Equal(boardIDs(got), want) {
 			t.Fatalf("FinishedTasks(%+v) = %v, %v; want %v", q, boardIDs(got), err, want)
@@ -175,7 +176,7 @@ func TestAMergedCardWaitsOnTheBoardForItsChainRun(t *testing.T) {
 	if err != nil || !slices.Equal(boardIDs(board), []string{"t-red", "t-run"}) || board[0].ChainState != "failure" || board[1].ChainState != "running" {
 		t.Fatalf("BoardTasks = %+v, %v; want the merged cards with their runs' words", board, err)
 	}
-	done, _, err := pg.FinishedTasks(ctx, factoryd.FinishedQuery{Repository: "sf/r", Statuses: factoryd.FinalStatuses, Since: time.Now().Add(-7 * 24 * time.Hour)})
+	done, _, err := pg.FinishedTasks(ctx, factoryd.FinishedQuery{Repository: "sf/r", Statuses: cases.FinalStatuses, Since: time.Now().Add(-7 * 24 * time.Hour)})
 	if err != nil || !slices.Equal(boardIDs(done), []string{"t-green", "t-era"}) {
 		t.Fatalf("FinishedTasks = %v, %v; want the card of the green run and the one before the chain", boardIDs(done), err)
 	}

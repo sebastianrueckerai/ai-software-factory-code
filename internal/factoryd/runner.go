@@ -45,6 +45,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -307,7 +308,7 @@ func assemble(b *runnerBase) *Runner {
 // completes only when the session reads it; done closes when the session
 // takes no more. worker is where a writer's message to it goes.
 type liveSession struct {
-	ch     chan AgentAsk
+	ch     chan cases.AgentAsk
 	done   chan struct{}
 	worker sessionWorker
 	// replan, hold: an ask of that kind is on its way to the session or
@@ -370,16 +371,16 @@ var ErrNoClose = errors.New("this card cannot close: it is on a plan, or its bra
 // (SessionInput.HoldStop): a later one answers nil at once, as the session
 // stops for the first, and a session without it answers ErrNoLiveSession,
 // as a card between sessions does.
-func (r *session) EscalateSession(ctx context.Context, taskID string, ask AgentAsk) error {
+func (r *session) EscalateSession(ctx context.Context, taskID string, ask cases.AgentAsk) error {
 	r.liveMu.Lock()
 	ls, ok := r.live[taskID]
-	ok = ok && (ask.Kind != AskHold || ls.worker.holdStop)
+	ok = ok && (ask.Kind != cases.AskHold || ls.worker.holdStop)
 	// once is the session's flag of its one ask of this kind
 	var once *bool
 	switch {
-	case ok && ask.Kind == AskReplan:
+	case ok && ask.Kind == cases.AskReplan:
 		once = &ls.replan
-	case ok && ask.Kind == AskHold:
+	case ok && ask.Kind == cases.AskHold:
 		once = &ls.hold
 	}
 	asked := once != nil && *once
@@ -390,17 +391,17 @@ func (r *session) EscalateSession(ctx context.Context, taskID string, ask AgentA
 	switch {
 	case !ok:
 		return sessionfacts.ErrNoLiveSession
-	case asked && ask.Kind == AskHold:
+	case asked && ask.Kind == cases.AskHold:
 		return nil
 	case asked:
 		return errReplanAsked
-	case ask.Kind == AskTool && ls.worker.report:
+	case ask.Kind == cases.AskTool && ls.worker.report:
 		return ErrNoImageWait
-	case ask.Kind == AskCut && !ls.worker.cuttable:
+	case ask.Kind == cases.AskCut && !ls.worker.cuttable:
 		return ErrNoCut
-	case ask.Kind == AskClose && !ls.worker.closable:
+	case ask.Kind == cases.AskClose && !ls.worker.closable:
 		return ErrNoClose
-	case ask.Kind == AskTool:
+	case ask.Kind == cases.AskTool:
 		if err := r.admitToolAsk(ctx, taskID, ask.Tool); err != nil {
 			return err
 		}
@@ -425,9 +426,9 @@ func (r *session) EscalateSession(ctx context.Context, taskID string, ask AgentA
 // takes the session's one hold ask, so a press that races it asks
 // nothing; false when s takes no held stop, no hold stands, or a press's
 // ask is on its way.
-func (r *session) heldAtStart(ctx context.Context, t kernel.Task, s sessionSpec) (AgentAsk, bool) {
+func (r *session) heldAtStart(ctx context.Context, t kernel.Task, s sessionSpec) (cases.AgentAsk, bool) {
 	if !s.holdStop {
-		return AgentAsk{}, false
+		return cases.AgentAsk{}, false
 	}
 	cur, ok, err := r.store.Task(ctx, t.ID)
 	line := ""
@@ -438,7 +439,7 @@ func (r *session) heldAtStart(ctx context.Context, t kernel.Task, s sessionSpec)
 		log.Printf("task %s: session %s: read the card's hold: %s", t.ID, s.id, r.scrub(err.Error()))
 	}
 	if line == "" {
-		return AgentAsk{}, false
+		return cases.AgentAsk{}, false
 	}
 	r.liveMu.Lock()
 	defer r.liveMu.Unlock()
@@ -446,7 +447,7 @@ func (r *session) heldAtStart(ctx context.Context, t kernel.Task, s sessionSpec)
 		ls.hold = true
 		return holdAsk(*cur.Hold), true
 	}
-	return AgentAsk{}, false
+	return cases.AgentAsk{}, false
 }
 
 // AdmitAsk passes an agent's escalation or information request on card t
@@ -458,14 +459,14 @@ func (r *session) heldAtStart(ctx context.Context, t kernel.Task, s sessionSpec)
 // its brief.Tries-th try, which asks with the words as written, each field
 // that still broke a rule marked unchecked: no code changes an agent's
 // words on their way to a human, and the agent keeps its one way to ask.
-func (r *session) AdmitAsk(ctx context.Context, t kernel.Task, ask AgentAsk) (unchecked []string, err error) {
+func (r *session) AdmitAsk(ctx context.Context, t kernel.Task, ask cases.AgentAsk) (unchecked []string, err error) {
 	refs, err := r.botRefs(ctx, r.cfg.Policy().Tree, t)
 	if err != nil {
 		return nil, err
 	}
 	key := escalateBriefKey(t.ID)
 	why, field := "", "needs"
-	if ask.Kind == AskInfo {
+	if ask.Kind == cases.AskInfo {
 		why = ask.Needs
 	}
 	try := r.briefs.Try(key)
@@ -560,8 +561,8 @@ func (r *session) sandboxPod(taskID string) (ns, name string, ok bool) {
 
 // liveSession registers a running session for EscalateSession and
 // MessageSession until the returned func (idempotent) ends it.
-func (r *session) liveSession(taskID string, worker sessionWorker) (<-chan AgentAsk, func()) {
-	ls := &liveSession{ch: make(chan AgentAsk), done: make(chan struct{}), worker: worker}
+func (r *session) liveSession(taskID string, worker sessionWorker) (<-chan cases.AgentAsk, func()) {
+	ls := &liveSession{ch: make(chan cases.AgentAsk), done: make(chan struct{}), worker: worker}
 	r.liveMu.Lock()
 	if r.live == nil {
 		r.live = map[string]*liveSession{}
@@ -1464,7 +1465,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		// the agent's cut or close during the conversation does not decide
 		// it: the answer stands, and the ask is the next trip of a session
 		// that runs on. A later ask replaces it; a stopping session drops it.
-		var held *AgentAsk
+		var held *cases.AgentAsk
 		defer func(judged sessionfacts.TripKind) {
 			switch {
 			case held == nil:
@@ -1484,7 +1485,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		// the agent was told "escalated" once the session took it: its
 		// escalation during the conversation wins over whatever the
 		// check-in answers, and cuts the conversation
-		var esc *AgentAsk
+		var esc *cases.AgentAsk
 		if trip.Decided != nil {
 			d = *trip.Decided
 		} else {
@@ -1842,7 +1843,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 }
 
 // judgedAsk: the agent's ask of kind goes to the session's check-in.
-func judgedAsk(kind string) bool { return kind == AskCut || kind == AskClose }
+func judgedAsk(kind string) bool { return kind == cases.AskCut || kind == cases.AskClose }
 
 // keepOn is the agent's answer when the check-in judges its cut or its
 // close and lets the session go on: the check-in's reason, and what to do.
@@ -1997,7 +1998,7 @@ func (r *session) cardNow(ctx context.Context, t kernel.Task, s sessionSpec) (ke
 // again. The record holds every run's calls, cost and time.
 func (r *session) judged(ctx context.Context, t kernel.Task, s sessionSpec, ask *gateresults.CheckInAsk, eurLeft float64, run func(eurLeft float64) gateresults.CheckInOutcome) gateresults.CheckInOutcome {
 	out := run(eurLeft)
-	for out.Decision == RungHandUp && ask.Pace != nil {
+	for out.Decision == cases.RungHandUp && ask.Pace != nil {
 		read, now := ask.Pace, r.pace(ctx, t, s, 0, time.Now(), time.Now())
 		if now.Sessions <= read.Sessions {
 			break
@@ -2132,7 +2133,7 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 	})
 	out.Record.Session = s.id
 	switch out.Decision {
-	case ActContinue:
+	case cases.ActContinue:
 		// message folded into continue: a guidance the answer carries is
 		// the exact instruction the agent takes next
 		if strings.TrimSpace(out.Guidance) != "" {
@@ -2141,7 +2142,7 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 		return sessionfacts.Decision{Action: sessionfacts.ActionContinue, Reason: out.Reason}, &out, false
 	case CheckReplan:
 		return sessionfacts.Decision{Action: sessionfacts.ActionReplan, Reason: out.Reason, Guidance: out.Guidance}, &out, false
-	case ActClose:
+	case cases.ActClose:
 		return sessionfacts.Decision{Action: sessionfacts.ActionClose, Reason: out.Reason}, &out, false
 	case sessionfacts.CheckHandover:
 		if out.Handover == "" && len(out.Verdicts) == 0 {

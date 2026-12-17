@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -65,7 +66,7 @@ type gateAnswerChoice struct {
 func GateAnswerChoices(activity string) []gateAnswerChoice {
 	var out []gateAnswerChoice
 	for _, key := range GateStopAnswers(activity) {
-		if a, ok := AnswerOf(key); ok {
+		if a, ok := cases.AnswerOf(key); ok {
 			out = append(out, gateAnswerChoice{Key: key, Label: a.Label, Effect: a.Effect})
 		}
 	}
@@ -256,7 +257,7 @@ func (r *gates) WithdrawQuestion(ctx context.Context, taskID, reason string, com
 // withdraws with it and the inbox settles by. A card that holds another
 // live ask an answer on the card ends still waits on it and stays where
 // it is; a flag beside it holds no card.
-func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int64, why string, said kernel.Moments, c Case) (int64, error) {
+func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int64, why string, said kernel.Moments, c cases.Case) (int64, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return 0, err
@@ -265,7 +266,7 @@ func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int
 	if err != nil {
 		return 0, err
 	}
-	if t.Status == "waiting-human" && !slices.ContainsFunc(live, func(o Case) bool { return o.ID != c.ID && AnsweredOnCard(o.Kind) }) {
+	if t.Status == "waiting-human" && !slices.ContainsFunc(live, func(o cases.Case) bool { return o.ID != c.ID && cases.AnsweredOnCard(o.Kind) }) {
 		if err := r.store.TransitionTask(ctx, taskID, []string{"waiting-human"}, "in-review"); err != nil {
 			return 0, err
 		}
@@ -275,7 +276,7 @@ func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int
 	if err != nil {
 		return 0, err
 	}
-	detail := WithdrawnRow(c, why, said)
+	detail := cases.WithdrawnRow(c, why, said)
 	detail["comment"] = comment
 	if id != 0 {
 		detail["withdrawal"] = id
@@ -290,7 +291,7 @@ func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int
 // by a comment (facesByComment) and posted one. A merge, a plan's ask, a
 // human card whose issue is its face and a case never faced get none. It
 // answers the comment's id, 0 for none.
-func (r *gates) postWithdrawal(ctx context.Context, t kernel.Task, c Case, why string) (int64, error) {
+func (r *gates) postWithdrawal(ctx context.Context, t kernel.Task, c cases.Case, why string) (int64, error) {
 	if !facesByComment(t, c) || c.CommentID == 0 {
 		return 0, nil
 	}

@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -117,7 +118,7 @@ type Imager struct {
 // ImageStore keeps image_builds, image_pins, the imager's alerts, the cards
 // parked on an image and the removal cards it files.
 type ImageStore interface {
-	CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	// ImageDispatches is when the build of key of project's image was last
 	// dispatched and how often it was; zero and 0 when never.
 	ImageDispatches(ctx context.Context, project, image, key string) (time.Time, int, error)
@@ -1124,7 +1125,7 @@ func (s *Store) ImageUsed(ctx context.Context, repository, image, store string, 
 // ImageRemovalCard is the brief of the card that removes image of
 // project, pinned for 30 days with no card run on it.
 func ImageRemovalCard(image, project string) brief.Text {
-	b := factoryd.SourceBriefs[kernel.SourceImageRemoval](factoryd.BriefFacts{Name: image})
+	b := cases.SourceBriefs[kernel.SourceImageRemoval](cases.BriefFacts{Name: image})
 	b.Body = alerts.CardText(fmt.Sprintf("Image %s of project %s has been pinned for 30 days, and no card ran on it in that time.\n\n"+
 		"Delete the %s entry from %s and change nothing else; where it is the file's only entry, delete the file, as an images file declares one image at least. "+
 		"After this card merges, the factory unpins the image, keeps its last build in the store for 30 days, then deletes it.\n\n"+

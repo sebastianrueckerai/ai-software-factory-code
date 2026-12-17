@@ -28,6 +28,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -56,7 +57,7 @@ type actor struct {
 	// birth is the kind of the wake that started the turn
 	birth string
 	// reads lists the turn's read tool calls: what a rung 2 answer records
-	reads func() []factoryd.CaseRead
+	reads func() []cases.CaseRead
 	// proposed is set when Act ran nothing and left the action to the human
 	proposed *bool
 	thread   int64 // the chat thread the action came from, which its event names so the card shows the conversation behind it
@@ -83,7 +84,7 @@ func cardRef(a actor, t kernel.Task) string {
 	if a.agent() {
 		return factoryd.AgentName(t)
 	}
-	return factoryd.ShownName(t)
+	return cases.ShownName(t)
 }
 
 func button(r *http.Request) actor { return actor{s: current(r), via: kernel.ViaButton} }
@@ -758,7 +759,7 @@ func (c *Console) doRetry(ctx context.Context, a actor, id string) (string, erro
 		return "", err
 	}
 	if len(waiting) > 0 {
-		retry := factoryd.Resolution{Action: factoryd.ActRetry, Args: map[string]any{"task_id": t.ID}}
+		retry := cases.Resolution{Action: cases.ActRetry, Args: map[string]any{"task_id": t.ID}}
 		var said []string
 		for _, w := range waiting {
 			out, err := c.actOn(ctx, a, w.card, w.caseID, retry, nil)
@@ -810,9 +811,9 @@ func partialPress(part *factoryd.PartialPressError) error {
 // filedReplacement is the issue of the replacement a retry among did
 // filed; false when it filed none, as when it named one a retry filed
 // before.
-func filedReplacement(did []factoryd.CaseAction) (int64, bool) {
+func filedReplacement(did []cases.CaseAction) (int64, bool) {
 	for _, d := range did {
-		if issue, ok := d.Args["replacement"].(int64); ok && d.Action == factoryd.ActRetry {
+		if issue, ok := d.Args["replacement"].(int64); ok && d.Action == cases.ActRetry {
 			return issue, true
 		}
 	}
@@ -841,7 +842,7 @@ func (c *Console) waitsOnRetry(ctx context.Context, t kernel.Task) ([]waitingCas
 			log.Printf("console: the cases of %s: %v", d.TaskID, err)
 			return nil, refuse(http.StatusInternalServerError, "The asks of the cards that wait on this one could not be read, so nothing was retried. Try again.")
 		}
-		i := slices.IndexFunc(open, func(k factoryd.Case) bool { return k.Kind == casekinds.CaseDependencyFailed && k.StateKey == t.ID })
+		i := slices.IndexFunc(open, func(k cases.Case) bool { return k.Kind == casekinds.CaseDependencyFailed && k.StateKey == t.ID })
 		if i < 0 {
 			continue
 		}
@@ -1273,9 +1274,9 @@ func (c *Console) doAnswer(ctx context.Context, a actor, id, text string) (strin
 // human card's Merge it showed, "" for any other press.
 func (c *Console) doAnswerValue(ctx context.Context, a actor, id, text, value, head string) (string, error) {
 	text = strings.TrimSpace(text)
-	var typed *factoryd.Resolution
+	var typed *cases.Resolution
 	if head != "" {
-		typed = &factoryd.Resolution{Action: value, Args: map[string]any{"head": head}}
+		typed = &cases.Resolution{Action: value, Args: map[string]any{"head": head}}
 	}
 	t, said, done, err := c.routeAnswer(ctx, a, id, text, value, typed)
 	if done {
@@ -1310,20 +1311,20 @@ func (c *Console) doAnswerValue(ctx context.Context, a actor, id, text, value, h
 	if err != nil {
 		return "", err
 	}
-	res := factoryd.Resolution{Action: factoryd.ActContinue, Note: text}
+	res := cases.Resolution{Action: cases.ActContinue, Note: text}
 	switch value {
 	case "":
 		if args, ok, err := c.grantOf(ctx, t, k); err != nil {
 			return "", err
 		} else if ok {
-			res.Action, res.Args = factoryd.ActExtend, args
+			res.Action, res.Args = cases.ActExtend, args
 		}
-	case factoryd.AnswerGo:
-		res.Action = factoryd.ActResume
-	case factoryd.AnswerPark, factoryd.AnswerKeepWaiting:
-		res.Action, res.Args = factoryd.ActSettle, map[string]any{"park": value}
+	case cases.AnswerGo:
+		res.Action = cases.ActResume
+	case cases.AnswerPark, factoryd.AnswerKeepWaiting:
+		res.Action, res.Args = cases.ActSettle, map[string]any{"park": value}
 	default:
-		if a, ok := factoryd.AnswerOf(value); ok && a.Action == factoryd.ActContinue {
+		if a, ok := cases.AnswerOf(value); ok && a.Action == cases.ActContinue {
 			break // the agent's own answer: its words go on to the session
 		}
 		what := "that answer"
@@ -1347,7 +1348,7 @@ func (c *Console) doAnswerValue(ctx context.Context, a actor, id, text, value, h
 // climbs, outside rung 2's turn on it: the card reaches a human through its
 // face. Act is the one gate of the rest. typed is the chat's answer with an
 // action (nil for none). done: routed, with said or err.
-func (c *Console) routeAnswer(ctx context.Context, a actor, id, text, value string, typed *factoryd.Resolution) (t kernel.Task, said string, done bool, err error) {
+func (c *Console) routeAnswer(ctx context.Context, a actor, id, text, value string, typed *cases.Resolution) (t kernel.Task, said string, done bool, err error) {
 	if len(text) > factoryd.MaxAnswer {
 		return t, "", true, answerFits(text)
 	}
@@ -1392,7 +1393,7 @@ func (c *Console) heldOnRungs(ctx context.Context, a actor, t kernel.Task) error
 // passes the door on its own tries whatever as_written says.
 var answerArgs = []string{"model",
 	"action", "task_id", "depends_on", "title", "why", "summary", "body", "criterion", "verdict", "head",
-	"track", "track_reason", "rung", "rung_reason", "image", "carry_pr", "roadmap_item", "refile_of", factoryd.AsWritten}
+	"track", "track_reason", "rung", "rung_reason", "image", "carry_pr", "roadmap_item", "refile_of", cases.AsWritten}
 
 // doAnswerAs answers card id with the typed action the chat names, after
 // every answer's gates (routeAnswer): text its note and the comment, args
@@ -1418,14 +1419,14 @@ func (c *Console) doAnswerCase(ctx context.Context, a actor, id string, caseID i
 	if err != nil {
 		return "", err
 	}
-	return c.answerCase(ctx, a, id, caseID, text, action, func(factoryd.Facts) (factoryd.Resolution, error) { return res, nil })
+	return c.answerCase(ctx, a, id, caseID, text, action, func(cases.Facts) (cases.Resolution, error) { return res, nil })
 }
 
 // doPressCase answers case caseID of card id with a press of answer on its
 // face: the resolution the press makes on the case's facts, its fields,
 // the note among them, at values.
-func (c *Console) doPressCase(ctx context.Context, a actor, id string, caseID int64, answer factoryd.Answer, values map[string]string) (string, error) {
-	return c.answerCase(ctx, a, id, caseID, strings.TrimSpace(values["note"]), answer.Action, func(f factoryd.Facts) (factoryd.Resolution, error) {
+func (c *Console) doPressCase(ctx context.Context, a actor, id string, caseID int64, answer cases.Answer, values map[string]string) (string, error) {
+	return c.answerCase(ctx, a, id, caseID, strings.TrimSpace(values["note"]), answer.Action, func(f cases.Facts) (cases.Resolution, error) {
 		res, err := answer.Press(f, values, "")
 		if err != nil {
 			return res, refuse(http.StatusBadRequest, err.Error()+".")
@@ -1439,17 +1440,17 @@ func (c *Console) doPressCase(ctx context.Context, a actor, id string, caseID in
 // replan, room, merge and decisions on a plan's criteria and its extra
 // promises, as the chat's tools and the requests' own doors ask.
 var approverRules = map[string]accessRule{
-	factoryd.ActRetry:           accessTable["retry"],
-	factoryd.ActReplan:          accessTable["replan"],
-	factoryd.ActHandBack:        accessTable["replan"],
-	factoryd.ActExtend:          {need: approver, scope: scCard, what: "give a card room"},
-	factoryd.ActApproveMerge:    accessTable["approve_merge"],
-	factoryd.ActGrantCriteria:   accessTable["answer_criteria"],
-	factoryd.ActConfirmCriteria: accessTable["answer_criteria"],
-	factoryd.ActAnswerCriteria:  accessTable["answer_criteria"],
-	factoryd.ActRunCriteria:     accessTable["answer_criteria"],
-	factoryd.ActDropPromise:     accessTable["answer_criteria"],
-	factoryd.AnswerDropAndEnd:   {need: approver, scope: scCard, what: "close a plan with open promises"},
+	cases.ActRetry:           accessTable["retry"],
+	cases.ActReplan:          accessTable["replan"],
+	cases.ActHandBack:        accessTable["replan"],
+	cases.ActExtend:          {need: approver, scope: scCard, what: "give a card room"},
+	cases.ActApproveMerge:    accessTable["approve_merge"],
+	cases.ActGrantCriteria:   accessTable["answer_criteria"],
+	cases.ActConfirmCriteria: accessTable["answer_criteria"],
+	cases.ActAnswerCriteria:  accessTable["answer_criteria"],
+	cases.ActRunCriteria:     accessTable["answer_criteria"],
+	cases.ActDropPromise:     accessTable["answer_criteria"],
+	cases.AnswerDropAndEnd:   {need: approver, scope: scCard, what: "close a plan with open promises"},
 }
 
 // retryRule is the access rule of a retry of card t: a freeze card's retry
@@ -1475,11 +1476,11 @@ func (c *Console) doCardAnswer(ctx context.Context, a actor, id, key string, fie
 		log.Printf("console: the room facts of %s: %v", t.ID, err)
 		return "", refuse(http.StatusServiceUnavailable, "The card's facts could not be read, so nothing was pressed. Try again.")
 	}
-	more := factoryd.MoreOf(t, factoryd.Facts{CaseFacts: facts})
+	more := factoryd.MoreOf(t, cases.Facts{CaseFacts: facts})
 	// the hold's started variant follows the card's state, which moves under an open drawer
 	action, _, _ := strings.Cut(key, "/")
-	holds := action == factoryd.AnswerHold || action == factoryd.AnswerRelease
-	i := slices.IndexFunc(more, func(m factoryd.Answer) bool { return m.Key() == key || holds && m.Action == action })
+	holds := action == cases.AnswerHold || action == cases.AnswerRelease
+	i := slices.IndexFunc(more, func(m cases.Answer) bool { return m.Key() == key || holds && m.Action == action })
 	if i < 0 {
 		return "", refuse(http.StatusBadRequest, "This answer names no question of the card. Reload the board and press the answer again.")
 	}
@@ -1489,30 +1490,30 @@ func (c *Console) doCardAnswer(ctx context.Context, a actor, id, key string, fie
 			return "", err
 		}
 	}
-	args, _, err := factoryd.ArgsOf(answer, field)
+	args, _, err := cases.ArgsOf(answer, field)
 	if err != nil {
 		return "", refuse(http.StatusBadRequest, err.Error()+".")
 	}
 	note := strings.TrimSpace(field("note"))
 	switch answer.Action {
-	case factoryd.ActRetry:
+	case cases.ActRetry:
 		return c.doRetry(ctx, a, id)
-	case factoryd.ActReplan:
+	case cases.ActReplan:
 		return c.doReplan(ctx, a, id, note, field(factoryd.OffMainField) != "")
-	case factoryd.ActExtend:
+	case cases.ActExtend:
 		return c.doExtend(ctx, a, id, args, note)
-	case factoryd.AnswerSteer:
+	case cases.AnswerSteer:
 		return c.doSteer(ctx, a, id, note)
-	case factoryd.ActClose:
+	case cases.ActClose:
 		return c.doClose(ctx, a, id, note)
-	case factoryd.AnswerEditBrief:
+	case cases.AnswerEditBrief:
 		return c.doEdit(ctx, a, id, brief.Text{Title: field("title"), Why: field("why"), Summary: field("summary")})
-	case factoryd.AnswerAccent:
+	case cases.AnswerAccent:
 		_, err := c.doSetAccent(ctx, a, id, field("accent"))
 		return "", err
-	case factoryd.AnswerHold:
+	case cases.AnswerHold:
 		return c.doHoldCard(ctx, a, id, field("release"), note)
-	case factoryd.AnswerRelease:
+	case cases.AnswerRelease:
 		return c.doReleaseHold(ctx, a, id)
 	}
 	return "", refuse(http.StatusBadRequest, "This answer opens the card's thread: press it on the opened card.")
@@ -1527,7 +1528,7 @@ func (c *Console) doCardAnswer(ctx context.Context, a actor, id, key string, fie
 // case is. A plan question's case is refused with its own door, and a
 // number that names no live case of the card with the card's live cases
 // (noLiveCase).
-func (c *Console) answerCase(ctx context.Context, a actor, id string, caseID int64, text, action string, resolve func(factoryd.Facts) (factoryd.Resolution, error)) (string, error) {
+func (c *Console) answerCase(ctx context.Context, a actor, id string, caseID int64, text, action string, resolve func(cases.Facts) (cases.Resolution, error)) (string, error) {
 	if len(text) > factoryd.MaxAnswer {
 		return "", answerFits(text)
 	}
@@ -1540,7 +1541,7 @@ func (c *Console) answerCase(ctx context.Context, a actor, id string, caseID int
 		log.Printf("console: the cases of %s: %v", t.ID, err)
 		return "", refuse(http.StatusServiceUnavailable, "The card's asks could not be read, so nothing was answered. Try again.")
 	}
-	i := slices.IndexFunc(open, func(k factoryd.Case) bool { return k.ID == caseID })
+	i := slices.IndexFunc(open, func(k cases.Case) bool { return k.ID == caseID })
 	if i < 0 {
 		return "", c.noLiveCase(ctx, a, t, caseID, open)
 	}
@@ -1552,7 +1553,7 @@ func (c *Console) answerCase(ctx context.Context, a actor, id string, caseID int
 		return "", refuseAgent(http.StatusConflict, fmt.Sprintf("`case_id` %d is the %s of %s: answer it with `revision` %d and `question` %d, and no `case_id`.",
 			caseID, strings.ReplaceAll(string(k.Kind), "_", " "), ref, int(revision), int(index)))
 	}
-	res, err := resolve(factoryd.Facts{CaseFacts: factoryd.FactsOf(open[i]), Card: t})
+	res, err := resolve(cases.Facts{CaseFacts: cases.FactsOf(open[i]), Card: t})
 	if err != nil {
 		return "", err
 	}
@@ -1560,7 +1561,7 @@ func (c *Console) answerCase(ctx context.Context, a actor, id string, caseID int
 	switch {
 	case open[i].Kind == casekinds.CaseMonitorFlag:
 		post = nil
-	case factoryd.ChoiceKind(open[i].Kind):
+	case cases.ChoiceKind(open[i].Kind):
 		// a human card's choice is routed to its work here (doHumanAnswer)
 		var said string
 		var done bool
@@ -1582,7 +1583,7 @@ func (c *Console) answerCase(ctx context.Context, a actor, id string, caseID int
 // t: it says why, a case unknown or another project's, one of t's that
 // ended or another card's, and names t's live cases, open, with their
 // kinds.
-func (c *Console) noLiveCase(ctx context.Context, a actor, t kernel.Task, id int64, open []factoryd.Case) error {
+func (c *Console) noLiveCase(ctx context.Context, a actor, t kernel.Task, id int64, open []cases.Case) error {
 	ref := cardRef(a, t)
 	why := "Card " + ref + " has no ask by that number."
 	k, err := c.cfg.CaseByID(ctx, id)
@@ -1613,10 +1614,10 @@ func (c *Console) noLiveCase(ctx context.Context, a actor, t kernel.Task, id int
 // when none, and text its note. A card's room has its own tool, so an
 // extend, or a fund or a ceiling raise as they were once typed, is refused
 // with it.
-func typedAnswer(text, action string, args json.RawMessage) (factoryd.Resolution, error) {
-	res := factoryd.Resolution{Action: cmp.Or(action, factoryd.ActContinue), Note: text}
+func typedAnswer(text, action string, args json.RawMessage) (cases.Resolution, error) {
+	res := cases.Resolution{Action: cmp.Or(action, cases.ActContinue), Note: text}
 	switch res.Action {
-	case factoryd.ActExtend, "fund", "raise_ceiling":
+	case cases.ActExtend, "fund", "raise_ceiling":
 		return res, refuseAgent(http.StatusBadRequest, "The answer tool gives a card no room: use `give_room`, with the card's `task_id`, `sessions` and `money`.")
 	}
 	if len(args) > 0 {
@@ -1641,7 +1642,7 @@ func typedAnswer(text, action string, args json.RawMessage) (factoryd.Resolution
 // money unless the money would raise the spend limit, which only a press
 // of Give more room shows. ok is false on any other stop, where words go
 // on.
-func (c *Console) grantOf(ctx context.Context, t kernel.Task, k factoryd.Case) (map[string]any, bool, error) {
+func (c *Console) grantOf(ctx context.Context, t kernel.Task, k cases.Case) (map[string]any, bool, error) {
 	if k.Kind != casekinds.CaseAgentTimeCap && k.Kind != casekinds.CaseSessionCap {
 		return nil, false, nil
 	}
@@ -1650,13 +1651,13 @@ func (c *Console) grantOf(ctx context.Context, t kernel.Task, k factoryd.Case) (
 		log.Printf("console: the room facts of %s: %v", t.ID, err)
 		return nil, false, refuse(http.StatusServiceUnavailable, "The card's facts could not be read, so nothing was answered. Try again.")
 	}
-	money := factoryd.RoomFor(f, 1, true).Limit == 0
+	money := cases.RoomFor(f, 1, true).Limit == 0
 	args := map[string]any{"sessions": 1, "money": money}
-	if !money && factoryd.HumanRefusal(f, factoryd.Resolution{Action: factoryd.ActExtend, Args: args}) != "" &&
-		factoryd.HumanRefusal(f, factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1}}) == "" {
+	if !money && factoryd.HumanRefusal(f, cases.Resolution{Action: cases.ActExtend, Args: args}) != "" &&
+		factoryd.HumanRefusal(f, cases.Resolution{Action: cases.ActExtend, Args: map[string]any{"sessions": 1}}) == "" {
 		// the room fails for the money the words may not give
 		return nil, false, refuse(http.StatusConflict, "Words alone give no money past the spend limit, so this card still cannot open a session. Press "+
-			factoryd.AnswerWords(factoryd.ActExtend)+" on the card to raise the limit and add the money.")
+			cases.AnswerWords(cases.ActExtend)+" on the card to raise the limit and add the money.")
 	}
 	return args, true, nil
 }
@@ -1668,7 +1669,7 @@ func (c *Console) grantOf(ctx context.Context, t kernel.Task, k factoryd.Case) (
 // room in words, is the answer Act has posted as the human's comment. The
 // text names the raises Act applied.
 func (c *Console) doExtend(ctx context.Context, a actor, id string, args map[string]any, note string) (string, error) {
-	res := factoryd.Resolution{Action: factoryd.ActExtend, Args: args}
+	res := cases.Resolution{Action: cases.ActExtend, Args: args}
 	res.Note = cmp.Or(strings.TrimSpace(note), res.Sentence())
 	t, err := c.cardIn(ctx, a, id)
 	if err != nil {
@@ -1687,7 +1688,7 @@ func (c *Console) doExtend(ctx context.Context, a actor, id string, args map[str
 	}
 	text := out.Text
 	for _, did := range out.Did {
-		if did.Action == factoryd.ActExtend && did.Result != "" && !out.Proposed {
+		if did.Action == cases.ActExtend && did.Result != "" && !out.Proposed {
 			text += " " + did.Result
 		}
 	}
@@ -1741,9 +1742,9 @@ func choiceCard(t kernel.Task) bool {
 // name no choice are the human's comment on a card that is no choice
 // card, a note on its case, the card still waiting; on a choice card they
 // are refused with the choices, as is a value the question does not offer.
-func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, text, value string, typed *factoryd.Resolution) (string, error) {
-	if value == factoryd.ActHandBack {
-		return c.answerCard(ctx, a, t, factoryd.Resolution{Action: value, Note: text})
+func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, text, value string, typed *cases.Resolution) (string, error) {
+	if value == cases.ActHandBack {
+		return c.answerCard(ctx, a, t, cases.Resolution{Action: value, Note: text})
 	}
 	bt, _, err := c.cfg.Tasks.BoardTask(ctx, t.ID)
 	if err != nil {
@@ -1751,7 +1752,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	}
 	q := bt.Question
 	if q == nil {
-		q = &factoryd.HumanQuestion{}
+		q = &cases.HumanQuestion{}
 	}
 	if value == "" {
 		value = q.ChoiceValue(text)
@@ -1764,7 +1765,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	if err != nil {
 		return "", err
 	}
-	chosen := factoryd.Resolution{Action: value, Note: label}
+	chosen := cases.Resolution{Action: value, Note: label}
 	if typed != nil {
 		chosen.Args = typed.Args // Act refuses what a choice does not take
 	}
@@ -1782,7 +1783,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	var gone factoryd.ErrStallGone
 	switch {
 	case label == "" && value == "":
-		res, note = factoryd.Resolution{Action: factoryd.ActNote, Note: text}, fmt.Sprintf("Commented on %s; the card keeps waiting.", cardRef(a, t))
+		res, note = cases.Resolution{Action: cases.ActNote, Note: text}, fmt.Sprintf("Commented on %s; the card keeps waiting.", cardRef(a, t))
 		work = func(ctx context.Context) (int64, error) {
 			var posted int64
 			if err := c.comment(ctx, a, t, text, &posted); err != nil {
@@ -1790,10 +1791,10 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			}
 			return posted, nil
 		}
-	case value == factoryd.ActRetry && t.Source == kernel.SourceFreezeCard:
+	case value == cases.ActRetry && t.Source == kernel.SourceFreezeCard:
 		// Act presses the retry switch, which closes the freeze card itself
 		thaws = true
-	case !choiceCard(t) && slices.Contains([]string{factoryd.AnswerRerunAgain, factoryd.AnswerDismiss, factoryd.AnswerRetryRoll, factoryd.AnswerCheckAgain}, value):
+	case !choiceCard(t) && slices.Contains([]string{cases.AnswerRerunAgain, cases.AnswerDismiss, cases.AnswerRetryRoll, cases.AnswerCheckAgain}, value):
 		work = closing
 	case t.Source == kernel.SourceProductionHeld && isReplanChoice(value):
 		plan, takeOff, _ := factoryd.ReplanChoice(value)
@@ -1803,7 +1804,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			note, posted, err = c.answerHoldReplan(ctx, a, t, plan, takeOff, label)
 			return posted, err
 		}
-	case value == factoryd.ActDeployNow:
+	case value == cases.ActDeployNow:
 		if err := c.admit(ctx, accessTable["POST /projects/{name}/deploy-now"], a, t.Repository, ""); err != nil {
 			return "", err
 		}
@@ -1814,7 +1815,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 		case !ok:
 			return "", refuse(http.StatusNotFound, "There is no project of "+t.Repository+".")
 		}
-	case value == factoryd.AnswerRerunAgain:
+	case value == cases.AnswerRerunAgain:
 		work = func(ctx context.Context) (int64, error) {
 			switch err := c.cfg.RerunStall(ctx, t.Repository, t.SHA); {
 			case errors.As(err, &gone):
@@ -1833,7 +1834,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			note = fmt.Sprintf("Re-ran the pending run; %s stays open until the chain moves.", cardRef(a, t))
 			return 0, nil
 		}
-	case value == factoryd.AnswerDismiss:
+	case value == cases.AnswerDismiss:
 		work = func(ctx context.Context) (int64, error) {
 			switch err := c.cfg.DismissStall(ctx, t.Repository, t.SHA, a.approver()); {
 			case errors.As(err, &gone):
@@ -1844,7 +1845,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			}
 			return closing(ctx)
 		}
-	case value == factoryd.AnswerRetryRoll:
+	case value == cases.AnswerRetryRoll:
 		work = func(ctx context.Context) (int64, error) {
 			if err := c.cfg.RetryRoll(ctx, t); err != nil {
 				log.Printf("console: %s retries the roll of %s: %v", a.s.user, t.Repository, scrubText(err.Error()))
@@ -1853,7 +1854,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			return 0, nil
 		}
 		note = fmt.Sprintf("Answered %s: the failed rolls are reset, the card is closed and the roller starts the roll again.", cardRef(a, t))
-	case value == factoryd.AnswerRetryFollow:
+	case value == cases.AnswerRetryFollow:
 		work = func(ctx context.Context) (int64, error) {
 			if err := c.cfg.RetryFollow(ctx, t); err != nil {
 				log.Printf("console: %s retries the follow move of %s: %v", a.s.user, t.Repository, scrubText(err.Error()))
@@ -1862,7 +1863,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			return 0, nil
 		}
 		note = fmt.Sprintf("Answered %s: the move's new attempt opened its pull request and the card is closed.", cardRef(a, t))
-	case value == factoryd.AnswerFundChat:
+	case value == cases.AnswerFundChat:
 		// the raise is the work; the choice itself takes no args in Act
 		eur, _ := res.Args["eur"].(float64)
 		res.Args = nil
@@ -1883,14 +1884,14 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			}
 			return closing(ctx)
 		}
-	case t.PRNumber != 0 && (value == factoryd.ActApproveMerge || value == factoryd.ActDenyMerge):
+	case t.PRNumber != 0 && (value == cases.ActApproveMerge || value == cases.ActDenyMerge):
 		repo, err := kernel.SplitRepo(t.Repository)
 		if err != nil {
 			return "", refuse(http.StatusInternalServerError, "the task names no repository")
 		}
 		head, _ := res.Args["head"].(string)
 		res.Args = nil // the head is the merge's own; the choice takes no args in Act
-		if value == factoryd.ActApproveMerge {
+		if value == cases.ActApproveMerge {
 			// the head check runs once Act took the press, so the chat hears Act's rule first
 			work = func(ctx context.Context) (int64, error) {
 				// a follow move's card merges the head its checks judged, no other
@@ -1935,9 +1936,9 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			note, posted, err = c.closeHumanCard(ctx, a, t, text)
 			return posted, err
 		}
-	case value == factoryd.AnswerPark || value == factoryd.AnswerKeepWaiting:
+	case value == cases.AnswerPark || value == factoryd.AnswerKeepWaiting:
 		note = fmt.Sprintf("The ask is settled: the card keeps waiting; nothing was posted on %s.", cardRef(a, t))
-	case value == factoryd.AnswerGo:
+	case value == cases.AnswerGo:
 		// the agent card is filed with the hand-over: a client that leaves now must not leave the old card waiting
 		var stop context.CancelFunc
 		ctx, stop = tailContext(ctx)
@@ -1955,7 +1956,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	if err != nil {
 		return "", err
 	}
-	if out.Proposed || value == factoryd.ActDeployNow || thaws {
+	if out.Proposed || value == cases.ActDeployNow || thaws {
 		return out.Text, nil
 	}
 	return note, nil
@@ -2042,18 +2043,18 @@ func (a actor) rung() int {
 
 // newestCase is the case an answer on card t ends (NewestAskCase); none
 // (ID 0) when it has none.
-func (c *Console) newestCase(ctx context.Context, t kernel.Task) (factoryd.Case, error) {
+func (c *Console) newestCase(ctx context.Context, t kernel.Task) (cases.Case, error) {
 	k, err := c.cfg.NewestAskCase(ctx, t.ID)
 	if err != nil {
 		log.Printf("console: the cases of %s: %v", t.ID, err)
-		return factoryd.Case{}, refuse(http.StatusServiceUnavailable, "The card's asks could not be read, so nothing was answered. Try again.")
+		return cases.Case{}, refuse(http.StatusServiceUnavailable, "The card's asks could not be read, so nothing was answered. Try again.")
 	}
 	return k, nil
 }
 
 // liveCase is newestCase, a card waiting on a human with none refused
 // (noCase).
-func (c *Console) liveCase(ctx context.Context, t kernel.Task) (factoryd.Case, error) {
+func (c *Console) liveCase(ctx context.Context, t kernel.Task) (cases.Case, error) {
 	k, err := c.newestCase(ctx, t)
 	if err == nil && k.ID == 0 && t.Status == "waiting-human" {
 		err = refuse(http.StatusConflict, noCase)
@@ -2063,7 +2064,7 @@ func (c *Console) liveCase(ctx context.Context, t kernel.Task) (factoryd.Case, e
 
 // answerCard answers card t's live case with res through Act, res's note
 // posted as a's comment once the answer ends the case.
-func (c *Console) answerCard(ctx context.Context, a actor, t kernel.Task, res factoryd.Resolution) (string, error) {
+func (c *Console) answerCard(ctx context.Context, a actor, t kernel.Task, res cases.Resolution) (string, error) {
 	k, err := c.liveCase(ctx, t)
 	if err != nil {
 		return "", err
@@ -2084,10 +2085,10 @@ func (c *Console) answerCard(ctx context.Context, a actor, t kernel.Task, res fa
 // with no words posts none: its issue's close ends that run. A card with
 // no issue (a report card) posts none: the case's resolution carries the
 // words to its run.
-func (c *Console) posting(a actor, t kernel.Task, res factoryd.Resolution) func(context.Context) (int64, error) {
+func (c *Console) posting(a actor, t kernel.Task, res cases.Resolution) func(context.Context) (int64, error) {
 	text := res.Note
 	if strings.TrimSpace(text) == "" {
-		if res.Action == factoryd.ActClose {
+		if res.Action == cases.ActClose {
 			return nil
 		}
 		text = res.Sentence()
@@ -2106,13 +2107,13 @@ func (c *Console) posting(a actor, t kernel.Task, res factoryd.Resolution) func(
 
 // actOn answers card t's case caseID (0 for none) with res through Act
 // (callAct), its failure as the human reads it (actErr).
-func (c *Console) actOn(ctx context.Context, a actor, t kernel.Task, caseID int64, res factoryd.Resolution, post func(context.Context) (int64, error)) (factoryd.ActResult, error) {
+func (c *Console) actOn(ctx context.Context, a actor, t kernel.Task, caseID int64, res cases.Resolution, post func(context.Context) (int64, error)) (factoryd.ActResult, error) {
 	return c.actOnWork(ctx, a, t, caseID, res, post, nil)
 }
 
 // actOnWork is actOn with the work of a human card's choice, which Act runs
 // once it accepts the answer (ActInput.Work).
-func (c *Console) actOnWork(ctx context.Context, a actor, t kernel.Task, caseID int64, res factoryd.Resolution, post, work func(context.Context) (int64, error)) (factoryd.ActResult, error) {
+func (c *Console) actOnWork(ctx context.Context, a actor, t kernel.Task, caseID int64, res cases.Resolution, post, work func(context.Context) (int64, error)) (factoryd.ActResult, error) {
 	out, err := c.callActWork(ctx, a, t, caseID, res, post, work)
 	return out, c.actErr(ctx, a, t, res, err)
 }
@@ -2123,12 +2124,12 @@ func (c *Console) actOnWork(ctx context.Context, a actor, t kernel.Task, caseID 
 // action's work. Every door to Act passes here, so a human's answer meets
 // approverRules here, and room a human gives beside another action is an
 // approver's. Act's own errors come back as they are.
-func (c *Console) callActWork(ctx context.Context, a actor, t kernel.Task, caseID int64, res factoryd.Resolution, post, work func(context.Context) (int64, error)) (factoryd.ActResult, error) {
+func (c *Console) callActWork(ctx context.Context, a actor, t kernel.Task, caseID int64, res cases.Resolution, post, work func(context.Context) (int64, error)) (factoryd.ActResult, error) {
 	rule, ok := approverRules[res.Action]
 	if !ok && res.Room != nil {
-		rule, ok = approverRules[factoryd.ActExtend], true
+		rule, ok = approverRules[cases.ActExtend], true
 	}
-	if res.Action == factoryd.ActRetry {
+	if res.Action == cases.ActRetry {
 		rule = retryRule(t)
 	}
 	if ok && a.rung() == 3 {
@@ -2136,7 +2137,7 @@ func (c *Console) callActWork(ctx context.Context, a actor, t kernel.Task, caseI
 			return factoryd.ActResult{}, err
 		}
 	}
-	if res.Action == factoryd.ActRetry {
+	if res.Action == cases.ActRetry {
 		if err := c.admit(ctx, rule, a, t.Repository, "card "+cardRef(a, t)); err != nil {
 			return factoryd.ActResult{}, err
 		}
@@ -2162,7 +2163,7 @@ func (c *Console) callActWork(ctx context.Context, a actor, t kernel.Task, caseI
 // passes since the room was worked out asks for the room again, and any
 // other failure is logged and answers a 500 that names the log. A console
 // refusal goes as it is.
-func (c *Console) actErr(ctx context.Context, a actor, t kernel.Task, res factoryd.Resolution, err error) error {
+func (c *Console) actErr(ctx context.Context, a actor, t kernel.Task, res cases.Resolution, err error) error {
 	var no *refusal
 	var refused factoryd.ErrActRefused
 	var ended factoryd.ErrCaseEnded
@@ -2193,7 +2194,7 @@ func (c *Console) actErr(ctx context.Context, a actor, t kernel.Task, res factor
 		return refuse(http.StatusNotFound, "There is no card "+t.ID+" in this project.")
 	}
 	log.Printf("console: %s answers %s with %s: %v", a.s.user, t.ID, res.Action, err)
-	if res.Action == factoryd.ActRetry && t.Source == kernel.SourceFreezeCard {
+	if res.Action == cases.ActRetry && t.Source == kernel.SourceFreezeCard {
 		return refuse(http.StatusInternalServerError, "The freeze could not be ended: "+errText(err)+". Press Retry now again, or wait for the reset on the card.")
 	}
 	return refuse(http.StatusInternalServerError, "The answer failed: "+errText(err)+". Reload the board and press the button again.")
@@ -2289,7 +2290,7 @@ func (c *Console) doClose(ctx context.Context, a actor, id, note string) (string
 	if err != nil {
 		return "", err
 	}
-	closing := factoryd.Resolution{Action: factoryd.ActClose, Note: note}
+	closing := cases.Resolution{Action: cases.ActClose, Note: note}
 	if k.ID != 0 && t.Kind != "human" {
 		out, err := c.actOn(ctx, a, t, k.ID, closing, c.posting(a, t, closing))
 		if err != nil {
@@ -2883,11 +2884,11 @@ func (c *Console) doSetDependency(ctx context.Context, a actor, id, dependsOn st
 	if err != nil {
 		return "", err
 	}
-	action := factoryd.ActSetDependency
+	action := cases.ActSetDependency
 	if remove {
-		action = factoryd.ActRemoveDependency
+		action = cases.ActRemoveDependency
 	}
-	return c.boardAct(ctx, a, t, k, factoryd.Resolution{Action: action, Args: map[string]any{"task_id": t.ID, "depends_on": dependsOn}})
+	return c.boardAct(ctx, a, t, k, cases.Resolution{Action: action, Args: map[string]any{"task_id": t.ID, "depends_on": dependsOn}})
 }
 
 // dependencyCheck is the check of a's dependency of card id on card
@@ -3479,9 +3480,9 @@ func (c *Console) doApprove(ctx context.Context, a actor, id int64) (string, err
 		c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventMergeApproved, map[string]any{"approval": q.ID, "kind": "resource"})
 		return "Approved the resource for its task.", nil
 	case kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun:
-		return c.answerRequest(ctx, a, q, factoryd.Resolution{Action: factoryd.ActGrantCriteria})
+		return c.answerRequest(ctx, a, q, cases.Resolution{Action: cases.ActGrantCriteria})
 	case kernel.ApprovalMerge:
-		return c.answerRequest(ctx, a, q, factoryd.Resolution{Action: factoryd.ActApproveMerge})
+		return c.answerRequest(ctx, a, q, cases.Resolution{Action: cases.ActApproveMerge})
 	}
 	return "", refuse(http.StatusConflict, fmt.Sprintf("approval request %d is a %s request, which the board decides", q.ID, q.Kind))
 }
@@ -3659,7 +3660,7 @@ func (c *Console) doDeny(ctx context.Context, a actor, id int64, action, note st
 	case kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun:
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d's promises take no denial: drop a promise with your reason, build the missing part, or run the tests.", c.issueOf(ctx, q.TaskID)))
 	case kernel.ApprovalMerge:
-		return c.answerRequest(ctx, a, q, factoryd.Resolution{Action: factoryd.ActDenyMerge, Args: map[string]any{"action": action}, Note: note})
+		return c.answerRequest(ctx, a, q, cases.Resolution{Action: cases.ActDenyMerge, Args: map[string]any{"action": action}, Note: note})
 	}
 	return "", refuse(http.StatusConflict, fmt.Sprintf("approval request %d is a %s request, which the board decides", q.ID, q.Kind))
 }
@@ -3756,7 +3757,7 @@ func (c *Console) doDecide(ctx context.Context, a actor, id int64, cid, verb, re
 	case !slices.Contains([]string{kernel.ApprovalMerge, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun}, q.Kind):
 		return "", refuse(http.StatusConflict, noRows)
 	}
-	return c.answerRequest(ctx, a, q, factoryd.Resolution{Action: factoryd.ActAnswerCriteria,
+	return c.answerRequest(ctx, a, q, cases.Resolution{Action: cases.ActAnswerCriteria,
 		Args: map[string]any{"criterion": cid, "verdict": criteriaVerdicts[verb]}, Note: reason})
 }
 
@@ -3865,7 +3866,7 @@ func (c *Console) doConfirmCriteria(ctx context.Context, a actor, id int64, line
 	if q.Kind != kernel.ApprovalCriteria && q.Kind != kernel.ApprovalCriteriaRerun {
 		return "", refuse(http.StatusConflict, fmt.Sprintf("approval request %d is a %s request, which confirms nothing", q.ID, q.Kind))
 	}
-	return c.answerRequest(ctx, a, q, factoryd.Resolution{Action: factoryd.ActConfirmCriteria, Note: line})
+	return c.answerRequest(ctx, a, q, cases.Resolution{Action: cases.ActConfirmCriteria, Note: line})
 }
 
 // confirmCriteria is the work of the confirmation Act runs for a on request q.
@@ -3900,7 +3901,7 @@ func (c *Console) doRerun(ctx context.Context, a actor, id int64) (string, error
 	if err != nil {
 		return "", err
 	}
-	return c.answerRequest(ctx, a, q, factoryd.Resolution{Action: factoryd.ActRerunChecks})
+	return c.answerRequest(ctx, a, q, cases.Resolution{Action: cases.ActRerunChecks})
 }
 
 // rerunChecks is the work of the re-run Act runs for a on merge request q:

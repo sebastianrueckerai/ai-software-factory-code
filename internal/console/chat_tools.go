@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
@@ -506,7 +507,7 @@ var retries = map[string]retry{
 		none: "No refused card is kept in this thread. Send the whole card with its `title`, `why`, `summary`, `body`, `acceptance`, `track` and `track_reason`."},
 	"edit": {key: []string{"task_id"}, long: []string{"title", "body"},
 		kept: "The edit is kept. A call with the same `task_id` and without `title` and `body` retries it with the fields you send laid over it."},
-	"answer": {key: []string{"task_id", "case_id", "action"}, long: []string{"args.title", "args.body"}, action: factoryd.ActFileCard,
+	"answer": {key: []string{"task_id", "case_id", "action"}, long: []string{"args.title", "args.body"}, action: cases.ActFileCard,
 		kept: "The answer is kept. A call with the same `task_id`, `case_id` and `action` and without `title` and `body` in `args` retries it with the fields you send laid over it.",
 		none: "No refused `file_card` answer is kept for this case. Send the whole answer with `args` holding `title`, `why`, `summary` and `body`."},
 	"escalate": {long: []string{"ask"},
@@ -717,7 +718,7 @@ func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 			log.Printf("console: the room facts of %s: %v", k.ID, err)
 			return "", refuse(http.StatusServiceUnavailable, "The card's room could not be read, so nothing runs. Try again.")
 		}
-		parts = append(parts, factoryd.RoomFor(f, in.Sessions, in.Money).Summary(f))
+		parts = append(parts, cases.RoomFor(f, in.Sessions, in.Money).Summary(f))
 	}
 	if in.CaseID > 0 {
 		parts = append(parts, fmt.Sprintf("case %d", in.CaseID))
@@ -917,11 +918,11 @@ func (c *Console) planQuestions(ctx context.Context, t kernel.Task) ([]plans.Pla
 // typed action and the money in names (doAnswerAs), or with in's text
 // alone. A file_card's brief passes the filing door on the turn's try.
 func (t *turn) answer(in toolInput) (string, error) {
-	if in.Action != factoryd.ActFileCard {
+	if in.Action != cases.ActFileCard {
 		return t.answerIn(t.r.Context(), in)
 	}
-	say, err := t.answerIn(brief.WithTry(t.r.Context(), t.briefTry(factoryd.ActFileCard)), in)
-	t.briefDone(factoryd.ActFileCard, err)
+	say, err := t.answerIn(brief.WithTry(t.r.Context(), t.briefTry(cases.ActFileCard)), in)
+	t.briefDone(cases.ActFileCard, err)
 	return say, err
 }
 
@@ -1011,7 +1012,7 @@ func (t *turn) fileForCase(in toolInput, body string, ups []upload, try int) (st
 		path := fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/assets", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), issue)
 		return t.c.uploadAssets(context.WithoutCancel(ctx), t.a, repo.String(), path, ups)
 	})
-	say, err := t.c.boardAct(ctx, t.a, k, live, factoryd.Resolution{Action: factoryd.ActFileCard, Args: args})
+	say, err := t.c.boardAct(ctx, t.a, k, live, cases.Resolution{Action: cases.ActFileCard, Args: args})
 	return say, nil, err
 }
 
@@ -1027,7 +1028,7 @@ func issueRef(id string, issue int64) string {
 // humanActionNames are the names of the actions the human may take.
 func humanActionNames() []string {
 	var names []string
-	for _, a := range factoryd.Actions {
+	for _, a := range cases.Actions {
 		if a.Rungs[3] {
 			names = append(names, a.Name)
 		}
@@ -1039,8 +1040,8 @@ func humanActionNames() []string {
 // but the room, which give_room gives: the answer tool's actions.
 func actionNames() []string {
 	var names []string
-	for _, a := range factoryd.Actions {
-		if (a.Rungs[2] || a.Rungs[3]) && a.Name != factoryd.ActExtend {
+	for _, a := range cases.Actions {
+		if (a.Rungs[2] || a.Rungs[3]) && a.Name != cases.ActExtend {
 			names = append(names, a.Name)
 		}
 	}
@@ -1336,8 +1337,8 @@ func (t *turn) planOnRungs(k kernel.Task, in toolInput) error {
 		asked = append(asked, a.Question)
 	}
 	for _, q := range asked {
-		i := slices.IndexFunc(open, func(c factoryd.Case) bool {
-			return factoryd.PlanCase(c) && c.Status == factoryd.CaseOpen && factoryd.FactInt(c, "revision") == in.Revision && factoryd.FactInt(c, "index") == q
+		i := slices.IndexFunc(open, func(c cases.Case) bool {
+			return factoryd.PlanCase(c) && c.Status == cases.CaseOpen && factoryd.FactInt(c, "revision") == in.Revision && factoryd.FactInt(c, "index") == q
 		})
 		if i >= 0 {
 			return refuse(http.StatusConflict, fmt.Sprintf("Question %d of revision %d of plan #%d waits on its case %d, open at rung %d: rung 2 answers it or hands it up, and only then is it the human's, in Needs you.",
@@ -1366,7 +1367,7 @@ func (t *turn) criteriaWordRefusal(in toolInput) string {
 	if _, _, merge, err := t.pending(in, kernel.ApprovalMerge); err == nil && merge && in.Action != "confirm" {
 		kind = casekinds.CaseMergeApproval
 	}
-	why := factoryd.CriteriaWordRefusal(kind)
+	why := cases.CriteriaWordRefusal(kind)
 	return strings.ToUpper(why[:1]) + why[1:] + "."
 }
 
@@ -2175,7 +2176,7 @@ func init() {
 			}},
 		{name: "give_room", title: "Give a card more room", write: true, check: (*turn).checkRoom,
 			params: map[string]any{"task_id": taskParam,
-				"sessions": fallback(1, map[string]any{"type": "integer", "minimum": 1, "maximum": factoryd.MaxRoomSessions,
+				"sessions": fallback(1, map[string]any{"type": "integer", "minimum": 1, "maximum": cases.MaxRoomSessions,
 					"description": "sessions' worth of time and money the card gets"}),
 				"money": fallback(true, map[string]any{"type": "boolean", "description": "with the money for them, false for time and starts alone"}),
 				"text":  textParam},

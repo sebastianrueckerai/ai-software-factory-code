@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // RoomFacts are the facts card t's room is worked out from: its record's
@@ -12,7 +13,7 @@ import (
 // next session runs on the model the card's live ask names, as Act reads
 // the facts at the press (FactsAtCase). A reader that fails names itself
 // in Partial; it fails only when ctx ends.
-func (r *ladder) RoomFacts(ctx context.Context, t kernel.Task) (CaseFacts, error) {
+func (r *ladder) RoomFacts(ctx context.Context, t kernel.Task) (cases.CaseFacts, error) {
 	v := r.cfg.Policy()
 	ask, askErr := r.store.NewestAskCase(ctx, t.ID)
 	model, _ := ask.Facts["model"].(string)

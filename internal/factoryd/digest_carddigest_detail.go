@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -187,7 +188,7 @@ func (r *digest) askDetail(ctx context.Context, b *strings.Builder, s DigestStep
 	fmt.Fprintf(b, "Ask: %s\nWhy: %s\nInfo: %s\nRecommendation: %s\nChoices: %s\n", cmp.Or(askSentence(e), "none"), word("why"), word("info"),
 		word("recommendation"), cmp.Or(strings.Join(choices, "; "), "none"))
 	b.WriteString(askAnswer(rows.events, i) + "\n")
-	c := slices.IndexFunc(rows.cases, func(c Case) bool { return strconv.FormatInt(c.ID, 10) == s.Ref.Case })
+	c := slices.IndexFunc(rows.cases, func(c cases.Case) bool { return strconv.FormatInt(c.ID, 10) == s.Ref.Case })
 	if c < 0 {
 		return nil
 	}

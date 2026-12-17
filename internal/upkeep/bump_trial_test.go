@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // mainShort is the first 7 characters of main's head.
@@ -49,7 +50,7 @@ func TestABumpCardsRedChecksAndItsClose(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return len(slices.DeleteFunc(events, func(e kernel.IntakeEvent) bool { return e.Kind != factoryd.IntakeFactoryClosed }))
+		return len(slices.DeleteFunc(events, func(e kernel.IntakeEvent) bool { return e.Kind != cases.IntakeFactoryClosed }))
 	}
 	if n := closes(); n != 1 {
 		t.Errorf("%d recorded closes of the factory, want one", n)

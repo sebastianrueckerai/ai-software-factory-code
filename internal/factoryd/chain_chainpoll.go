@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"go.opentelemetry.io/otel/attribute"
@@ -392,7 +393,7 @@ type ChainStore interface {
 	ChainLadder(ctx context.Context, repository, sha string) (ChainLadder, error)
 	MarkChainRerun(ctx context.Context, repository, sha string) error
 	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
-	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
 	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	ChainCarriedIssues(ctx context.Context, repository, sha string) ([]int64, error)
@@ -1612,7 +1613,7 @@ func (p *ChainPoller) askStall(ctx context.Context, proj kernel.Project, sha str
 		log.Printf("chain poller: %s: file the stall card: %v", repository, err)
 		return
 	}
-	log.Printf("chain poller: %s: head %s pending since %s: stall card %s", repository, sha, since.UTC().Format(time.RFC3339), cardName(t))
+	log.Printf("chain poller: %s: head %s pending since %s: stall card %s", repository, sha, since.UTC().Format(time.RFC3339), cases.CardLogName(t))
 }
 
 // settleChainCards closes repository's open stall and repair cards once
@@ -1652,7 +1653,7 @@ func (p *ChainPoller) closeChainCard(ctx context.Context, repository string, car
 		what = "the red this card was filed for"
 	}
 	if err := CloseIssueAsFactory(ctx, p.Store, p.Forgejo, card, textutil.Capitalize(why)+", so "+what+" no longer stands. Closing this issue."); err != nil {
-		log.Printf("chain poller: %s: close card %s: %v", repository, cardName(card), err)
+		log.Printf("chain poller: %s: close card %s: %v", repository, cases.CardLogName(card), err)
 	}
 }
 
@@ -1784,7 +1785,7 @@ func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run for
 	if ok {
 		switch held, err := p.repairHeld(ctx, card, run.CommitSHA); {
 		case err != nil:
-			log.Printf("chain poller: %s: read the close of repair card %s: %v", repository, cardName(card), err)
+			log.Printf("chain poller: %s: read the close of repair card %s: %v", repository, cases.CardLogName(card), err)
 			return
 		case held:
 			return
@@ -1814,7 +1815,7 @@ func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run for
 			log.Printf("chain poller: %s: file the repair card: %v", repository, err)
 			return
 		}
-		log.Printf("chain poller: %s: head %s red: human repair card %s", repository, run.CommitSHA, cardName(t))
+		log.Printf("chain poller: %s: head %s red: human repair card %s", repository, run.CommitSHA, cases.CardLogName(t))
 		return
 	}
 	b := RepairCard(repository, run.CommitSHA, findings, runURL, issues)
@@ -1849,7 +1850,7 @@ func RepairCard(repository, sha string, findings []string, runURL string, cards 
 		b.WriteString("\nNo card's change rides this head; the chain alone is the work.\n")
 	}
 	b.WriteString("\nRead the run's log or the red status, find the cause, fix it on this card's branch from main's head, and push: the fix rides the chain again, and a green chain ends every wait.\n\nFiled by the factory.")
-	brief := SourceBriefs[kernel.SourceChainRepair](BriefFacts{Name: repository})
+	brief := cases.SourceBriefs[kernel.SourceChainRepair](cases.BriefFacts{Name: repository})
 	brief.Body = b.String()
 	return brief
 }
@@ -1870,7 +1871,7 @@ func (p *ChainPoller) repairHeld(ctx context.Context, card kernel.Task, sha stri
 		return false, nil
 	}
 	events, err := p.Store.IntakeEvents(ctx, card.ID)
-	return err == nil && !BotCloseRecorded(events, card), err
+	return err == nil && !cases.BotCloseRecorded(events, card), err
 }
 
 // IssueRefs names issues as a person reads them: "#3, #5".

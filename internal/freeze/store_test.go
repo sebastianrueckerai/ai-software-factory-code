@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // exec runs a statement on s's database.
@@ -91,7 +92,7 @@ func (fl *faulty) set(code int, fault func(r *http.Request) bool) {
 }
 
 // ask is the question card id asks now: its newest ask row's.
-func ask(t *testing.T, s *factoryd.PGStore, id string) factoryd.HumanQuestion {
+func ask(t *testing.T, s *factoryd.PGStore, id string) cases.HumanQuestion {
 	t.Helper()
 	anchors, err := s.AskAnchors(context.Background(), id)
 	if err != nil {
@@ -103,7 +104,7 @@ func ask(t *testing.T, s *factoryd.PGStore, id string) factoryd.HumanQuestion {
 		}
 	}
 	t.Fatalf("card %s asks nothing: %+v", id, anchors)
-	return factoryd.HumanQuestion{}
+	return cases.HumanQuestion{}
 }
 
 // events are card id's rows of kind, oldest first.

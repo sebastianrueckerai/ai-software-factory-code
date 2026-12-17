@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -182,7 +183,7 @@ func (r *roll) RevertGroup(ctx context.Context, p kernel.Task, cards []kernel.Ta
 	if len(cards) == 1 {
 		verb = "comes"
 	}
-	return fmt.Sprintf("Plan #%d's %s %s off main: the merge queue waits for the revert, card %s.", p.IssueNumber, textutil.Plural(len(cards), "merged card", "merged cards"), verb, ShownName(kernel.Task{ID: id, IssueNumber: issue})), nil
+	return fmt.Sprintf("Plan #%d's %s %s off main: the merge queue waits for the revert, card %s.", p.IssueNumber, textutil.Plural(len(cards), "merged card", "merged cards"), verb, cases.ShownName(kernel.Task{ID: id, IssueNumber: issue})), nil
 }
 
 // revertUnstarted ends plan p's pending replan that waits with off_main
@@ -246,7 +247,7 @@ func closeOpened(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, pr int
 // answers the id of the revert's card: a new one, or the card of a pause
 // that names p and the same cards already, while that card has not ended.
 func (r *roll) revertPause(ctx context.Context, p kernel.Task, cards []kernel.Task) (string, error) {
-	pause := QueuePause{Project: p.Repository, Since: time.Now(), Plan: p.ID, RevertTask: kernel.NewTaskID()}
+	pause := cases.QueuePause{Project: p.Repository, Since: time.Now(), Plan: p.ID, RevertTask: kernel.NewTaskID()}
 	for _, c := range cards {
 		pause.Reverts = append(pause.Reverts, c.ID)
 	}
@@ -278,7 +279,7 @@ func (r *roll) revertPause(ctx context.Context, p kernel.Task, cards []kernel.Ta
 
 // pauseRefusal refuses the revert of plan p's cards under pause, which
 // stands in its project: main red since its time, or a plan's revert.
-func (r *roll) pauseRefusal(ctx context.Context, p kernel.Task, pause QueuePause) error {
+func (r *roll) pauseRefusal(ctx context.Context, p kernel.Task, pause cases.QueuePause) error {
 	cause := "main is red since " + pause.Since.UTC().Format(time.RFC3339)
 	if pause.Plan != "" {
 		other, _, err := r.task(ctx, pause.Plan)
@@ -338,7 +339,7 @@ func (r *roll) fileGroupRevert(ctx context.Context, p kernel.Task, repo kernel.R
 		for i, m := range merges {
 			named[i] = fmt.Sprintf("#%d %s", m.IssueNumber, m.MergeCommit)
 		}
-		b := SourceBriefs[kernel.SourceGroupRevert](BriefFacts{Name: planName(p)})
+		b := cases.SourceBriefs[kernel.SourceGroupRevert](cases.BriefFacts{Name: planName(p)})
 		b.Body = fmt.Sprintf("Takes plan #%d's merged cards off main, newest first: %s.\n\nWhy: %s\n\n"+
 			"The merge queue of %s waits for this revert. A salvage branch of the bot's fork keeps main as it stood before the plan's first revert.",
 			p.IssueNumber, strings.Join(named, ", "), why, p.Repository)
@@ -388,7 +389,7 @@ func GroupRevertBrief(p kernel.Task, merges []kernel.Task, situation string) bri
 	for i, m := range merges {
 		named[i] = fmt.Sprintf("%s (#%d)", m.MergeCommit, m.IssueNumber)
 	}
-	b := SourceBriefs[kernel.SourceGroupRevert](BriefFacts{Name: planName(p)})
+	b := cases.SourceBriefs[kernel.SourceGroupRevert](cases.BriefFacts{Name: planName(p)})
 	b.Body = fmt.Sprintf("Take plan #%d's cards off main: revert these merge commits, newest first, with git revert -m 1 for a merge commit: %s. %s Change nothing else.",
 		p.IssueNumber, strings.Join(named, ", "), situation)
 	return b
@@ -436,7 +437,7 @@ func (r *roll) revertEnded(ctx context.Context, t kernel.Task, final string, mer
 }
 
 // endGroupRevert is revertEnded's work on pause, which names t.
-func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause QueuePause, final string, landed bool) error {
+func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause cases.QueuePause, final string, landed bool) error {
 	p, repo, err := r.task(ctx, pause.Plan)
 	if err != nil {
 		return err
@@ -455,7 +456,7 @@ func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause QueuePau
 		}
 	} else {
 		step, detail = stepGroupRevertEnded, map[string]any{"card": t.ID, "state": final, "cards": pause.Reverts}
-		msg := fmt.Sprintf("The revert of plan #%d did not land (card %s ended %s): its cards stay on main.", p.IssueNumber, ShownName(t), final)
+		msg := fmt.Sprintf("The revert of plan #%d did not land (card %s ended %s): its cards stay on main.", p.IssueNumber, cases.ShownName(t), final)
 		if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, p.IssueNumber, msg); forgejoTerminal(err) {
 			log.Printf("plan %s: Forgejo refused the comment that its revert did not land: %v", p.ID, err)
 		} else if err != nil {
@@ -541,7 +542,7 @@ func (r *roll) RevertPausePass(ctx context.Context) {
 }
 
 // refileRevert calls RevertGroup again for pause, whose card never filed.
-func (r *roll) refileRevert(ctx context.Context, pause QueuePause) (string, error) {
+func (r *roll) refileRevert(ctx context.Context, pause cases.QueuePause) (string, error) {
 	p, _, err := r.task(ctx, pause.Plan)
 	if err != nil {
 		return "", err
@@ -601,7 +602,7 @@ func (r *roll) handOverRevert(ctx context.Context, t kernel.Task) (bool, error) 
 			return false, err
 		}
 	}
-	return true, r.Finish(ctx, t.ID, "closed", fmt.Sprintf("the plain revert's checks failed: card %s takes it over", ShownName(card)))
+	return true, r.Finish(ctx, t.ID, "closed", fmt.Sprintf("the plain revert's checks failed: card %s takes it over", cases.ShownName(card)))
 }
 
 // fileHandover files agent card id that takes over plain revert card t,
@@ -610,7 +611,7 @@ func (r *roll) handOverRevert(ctx context.Context, t kernel.Task) (bool, error) 
 // branch first continues t's, as the card's issue can start it. Merges it
 // cannot name, or t's branch gone, are terminal: no retry changes them,
 // and t's failure lifts the pause.
-func (r *roll) fileHandover(ctx context.Context, t kernel.Task, pause QueuePause, id string) (kernel.Task, error) {
+func (r *roll) fileHandover(ctx context.Context, t kernel.Task, pause cases.QueuePause, id string) (kernel.Task, error) {
 	p, _, err := r.task(ctx, pause.Plan)
 	if err != nil {
 		return kernel.Task{}, err

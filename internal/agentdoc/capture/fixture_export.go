@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"golang.org/x/text/unicode/norm"
@@ -342,7 +343,7 @@ func (r *fixtureRun) card(ctx context.Context) (FixtureCard, error) {
 
 type exportedCases struct {
 	out  []FixtureCase
-	byID map[int64]factoryd.Case
+	byID map[int64]cases.Case
 }
 
 func (r *fixtureRun) cases(ctx context.Context) (exportedCases, error) {
@@ -350,7 +351,7 @@ func (r *fixtureRun) cases(ctx context.Context) (exportedCases, error) {
 	if err != nil {
 		return exportedCases{}, err
 	}
-	res := exportedCases{out: []FixtureCase{}, byID: map[int64]factoryd.Case{}}
+	res := exportedCases{out: []FixtureCase{}, byID: map[int64]cases.Case{}}
 	for _, c := range rows {
 		res.byID[c.ID] = c
 		steps, err := r.Store.CaseSteps(ctx, c.ID)
@@ -392,9 +393,9 @@ func detailText(ev kernel.Event, keys ...string) string {
 // else the case_kind it carries (a monitor's ask), else the kind the ladder
 // gives it (caseFromAsk, which the writers' own rows open cases by), none
 // when it names no ask.
-func fixtureAskKind(t kernel.Task, ask kernel.Event, cases map[int64]factoryd.Case) string {
+func fixtureAskKind(t kernel.Task, ask kernel.Event, byID map[int64]cases.Case) string {
 	if id, _ := sessionfacts.ToInt(ask.Detail["case_id"]); id != 0 {
-		if c, ok := cases[int64(id)]; ok {
+		if c, ok := byID[int64(id)]; ok {
 			return string(c.Kind)
 		}
 	}
@@ -408,13 +409,13 @@ func fixtureAskKind(t kernel.Task, ask kernel.Event, cases map[int64]factoryd.Ca
 }
 
 // asks are the card's question_asked rows in order.
-func (r *fixtureRun) asks(events []kernel.Event, cases map[int64]factoryd.Case) []FixtureAsk {
+func (r *fixtureRun) asks(events []kernel.Event, byID map[int64]cases.Case) []FixtureAsk {
 	out := []FixtureAsk{}
 	for _, ev := range events {
 		if ev.Kind != kernel.EventQuestionAsked {
 			continue
 		}
-		out = append(out, FixtureAsk{AtS: int64(ev.At.Sub(r.t.CreatedAt) / time.Second), CaseKind: fixtureAskKind(r.t, ev, cases), Source: r.text(detailText(ev, "source")),
+		out = append(out, FixtureAsk{AtS: int64(ev.At.Sub(r.t.CreatedAt) / time.Second), CaseKind: fixtureAskKind(r.t, ev, byID), Source: r.text(detailText(ev, "source")),
 			Reason: r.text(detailText(ev, "reason")), Ask: r.text(detailText(ev, "ask", "question")), Why: r.text(detailText(ev, "why")),
 			Recommendation: r.text(detailText(ev, "recommendation"))})
 	}
@@ -442,7 +443,7 @@ func approvalCaseKind(ev kernel.Event) string {
 // ask before it; a merge or plan decision the kind of its approval request;
 // a board close none. The case's resolution args and the money its pool
 // draws are added.
-func (r *fixtureRun) answers(events []kernel.Event, cases map[int64]factoryd.Case) []FixtureAnswer {
+func (r *fixtureRun) answers(events []kernel.Event, byID map[int64]cases.Case) []FixtureAnswer {
 	out := []FixtureAnswer{}
 	for i, ev := range events {
 		if !slices.Contains(factoryd.AnswerKinds, ev.Kind) {
@@ -452,7 +453,7 @@ func (r *fixtureRun) answers(events []kernel.Event, cases map[int64]factoryd.Cas
 		id, _ := sessionfacts.ToInt(ev.Detail["case_id"])
 		a := FixtureAnswer{AtS: int64(ev.At.Sub(r.t.CreatedAt) / time.Second), By: role, Action: cmp.Or(detailText(ev, "action"), ev.Kind),
 			Note: r.by(role, detailText(ev, "answer", "note", "reason")), Args: map[string]any{}}
-		c, named := cases[int64(id)]
+		c, named := byID[int64(id)]
 		if named && c.Resolution != nil {
 			a.Args = r.args(c.Resolution.Args, role)
 		}
@@ -467,7 +468,7 @@ func (r *fixtureRun) answers(events []kernel.Event, cases map[int64]factoryd.Cas
 			}
 			for j := i - 1; j >= 0 && a.CaseKind == ""; j-- {
 				if events[j].Kind == kernel.EventQuestionAsked {
-					a.CaseKind = fixtureAskKind(r.t, events[j], cases)
+					a.CaseKind = fixtureAskKind(r.t, events[j], byID)
 					break
 				}
 			}

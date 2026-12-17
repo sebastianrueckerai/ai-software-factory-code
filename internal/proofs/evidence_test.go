@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -102,23 +103,23 @@ func newCheckinRig(t *testing.T, ch *chat, findings ...string) *checkinRig {
 }
 
 // climb opens the trip of the session cap and returns the steps of its case once rung 1's has ended.
-func (g *checkinRig) climb(t *testing.T) []factoryd.CaseStep {
+func (g *checkinRig) climb(t *testing.T) []cases.CaseStep {
 	t.Helper()
-	in := factoryd.Stop{Reason: "the session cap", Kind: casekinds.CaseSessionCap}.Input()
+	in := cases.Stop{Reason: "the session cap", Kind: casekinds.CaseSessionCap}.Input()
 	in.TaskID, in.Head = g.id, g.head
-	val, err := g.activity(context.Background(), factoryd.ActivityOpenTrip, in)
+	val, err := g.activity(context.Background(), cases.ActivityOpenTrip, in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out factoryd.TripOutcome
+	var out cases.TripOutcome
 	if err := val.Get(&out); err != nil {
 		t.Fatal(err)
 	}
-	var steps []factoryd.CaseStep
+	var steps []cases.CaseStep
 	await(t, "rung 1's step to end", func() bool {
 		steps, _ = g.pg.CaseSteps(context.Background(), out.CaseID)
 		c, _ := g.pg.CaseByID(context.Background(), out.CaseID)
-		return len(steps) > 1 && steps[len(steps)-1].EndedAt != nil && c.Status == factoryd.CaseResolved
+		return len(steps) > 1 && steps[len(steps)-1].EndedAt != nil && c.Status == cases.CaseResolved
 	})
 	return steps
 }

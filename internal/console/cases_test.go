@@ -6,18 +6,18 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // seatCases files the two waiting cards, each holding its one live ask, and
 // beside t-a's ask the monitor's flag, which is answered by its own number.
-func seatCases(t testing.TB, r *rig) factoryd.Case {
+func seatCases(t testing.TB, r *rig) cases.Case {
 	t.Helper()
 	r.set(t, "the agent asks?", kernel.Task{ID: "t-a", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Card A"},
 		kernel.Task{ID: "t-b", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 22, Objective: "Card B"})
-	return r.seat(t, factoryd.Case{TaskID: "t-a", Kind: casekinds.CaseMonitorFlag, StateKey: "session_no_push",
+	return r.seat(t, cases.Case{TaskID: "t-a", Kind: casekinds.CaseMonitorFlag, StateKey: "session_no_push",
 		Facts: map[string]any{"flag": "session_no_push"}}, true)
 }
 

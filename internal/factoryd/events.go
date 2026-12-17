@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // RecordEvent appends event with detail to taskID's timeline as one line
@@ -107,7 +108,7 @@ func (tl *Timeline) WithdrawAsk(ctx context.Context, t kernel.Task, sentence str
 	if c.ID == 0 {
 		return nil
 	}
-	return tl.WriteRow(ctx, t.ID, kernel.EventQuestionWithdrawn, kernel.FactoryDecider, kernel.ViaFactoryd, WithdrawnRow(c, clause(closeBodyReason(sentence)), said))
+	return tl.WriteRow(ctx, t.ID, kernel.EventQuestionWithdrawn, kernel.FactoryDecider, kernel.ViaFactoryd, cases.WithdrawnRow(c, clause(cases.CloseBodyReason(sentence)), said))
 }
 
 // clause is sentence as a reason runs on after "because": its first letter
@@ -172,7 +173,7 @@ func cardGone(ctx context.Context, store Store, c kernel.Task) (string, error) {
 	case !ok:
 		return ReasonCardGone + c.Parent + " is not there", nil
 	case parent.Status == "closed" || parent.Status == "failed" && c.Source != kernel.SourceProver:
-		return ReasonCardGone + ShownName(parent) + " ended " + parent.Status, nil
+		return ReasonCardGone + cases.ShownName(parent) + " ended " + parent.Status, nil
 	}
 	return "", nil
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 func boardReadsStore(t *testing.T) *messenger.Store {
@@ -64,7 +65,7 @@ func TestTheBoardReadsAChainCoverageAndTheForgesRunNumbers(t *testing.T) {
 	}
 	finished := func() []string {
 		t.Helper()
-		got, _, err := s.FinishedTasks(ctx, factoryd.FinishedQuery{Repository: repo, Statuses: factoryd.FinalStatuses, Since: time.Now().Add(-7 * 24 * time.Hour)})
+		got, _, err := s.FinishedTasks(ctx, factoryd.FinishedQuery{Repository: repo, Statuses: cases.FinalStatuses, Since: time.Now().Add(-7 * 24 * time.Hour)})
 		if err != nil {
 			t.Fatal(err)
 		}

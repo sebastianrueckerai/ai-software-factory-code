@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // The real factoryd Act on Postgres behind the console rig: a human card's case
@@ -99,7 +100,7 @@ func raVersion(t *testing.T, level string) policy.Version {
 
 // newRealAct holds, on the test's store, human card id (#issue, source)
 // asking q, and its case at the human, and a Runner on it at level.
-func newRealAct(t *testing.T, id string, issue int64, source string, q factoryd.HumanQuestion, level string) *realAct {
+func newRealAct(t *testing.T, id string, issue int64, source string, q cases.HumanQuestion, level string) *realAct {
 	t.Helper()
 	ra := newRealRunner(t, level)
 	ctx := context.Background()
@@ -128,7 +129,7 @@ func newRealAct(t *testing.T, id string, issue int64, source string, q factoryd.
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: ask}); err != nil {
 		t.Fatal(err)
 	}
-	if k, err = ra.pg.NewestAskCase(ctx, id); err != nil || k.ID == 0 || k.Status != factoryd.CaseAtHuman || k.CommentID != 1 {
+	if k, err = ra.pg.NewestAskCase(ctx, id); err != nil || k.ID == 0 || k.Status != cases.CaseAtHuman || k.CommentID != 1 {
 		t.Fatalf("no case at the human on comment 1: %+v %v", k, err)
 	}
 	ra.caseID = k.ID
@@ -197,13 +198,13 @@ func (ra *realAct) wire(r *rig, id string, stale bool) {
 	r.c.cfg.Act = ra.runner.Act
 	ra.runner.DeployNow = r.c.cfg.DeployNow
 	if stale {
-		r.c.cfg.OpenCasesOf = func(context.Context, string) ([]factoryd.Case, error) {
-			return []factoryd.Case{{ID: ra.caseID, TaskID: id, Kind: casekinds.CaseHumanCard, Status: factoryd.CaseAtHuman}}, nil
+		r.c.cfg.OpenCasesOf = func(context.Context, string) ([]cases.Case, error) {
+			return []cases.Case{{ID: ra.caseID, TaskID: id, Kind: casekinds.CaseHumanCard, Status: cases.CaseAtHuman}}, nil
 		}
 	}
 }
 
-func (ra *realAct) caseNow(t *testing.T) factoryd.Case {
+func (ra *realAct) caseNow(t *testing.T) cases.Case {
 	k, err := ra.pg.CaseByID(context.Background(), ra.caseID)
 	if err != nil {
 		t.Fatal(err)
@@ -219,16 +220,16 @@ func (ra *realAct) face(t *testing.T, id string) map[string]any {
 	return evs[0].Detail
 }
 
-func raHeldQuestion() factoryd.HumanQuestion {
-	return factoryd.HumanQuestion{Ask: "Production has waited 7 hours. Wait, deploy anyway, or replan?", Choices: []factoryd.QuestionChoice{
+func raHeldQuestion() cases.HumanQuestion {
+	return cases.HumanQuestion{Ask: "Production has waited 7 hours. Wait, deploy anyway, or replan?", Choices: []cases.QuestionChoice{
 		{Value: factoryd.AnswerClose, Label: "Done"},
-		{Value: factoryd.ActDeployNow, Label: "Deploy anyway"},
+		{Value: cases.ActDeployNow, Label: "Deploy anyway"},
 		{Value: factoryd.AnswerReplanOnTop + ":t-pl", Label: "Replan plan #12 on top"},
 		{Value: factoryd.AnswerTakeOffMain + ":t-pl", Label: "Take plan #12 off main and replan"}}}
 }
 
 // raHeldRig is holdAskRig, its replans and deploys in the order its tests read them.
-func raHeldRig(t *testing.T, q factoryd.HumanQuestion) (*rig, *[]replanCall, *[]deployCall) {
+func raHeldRig(t *testing.T, q cases.HumanQuestion) (*rig, *[]replanCall, *[]deployCall) {
 	r, _, deploys, replans := holdAskRig(t)
 	return r, replans, deploys
 }
@@ -241,13 +242,13 @@ func TestEveryHumanCardChoiceMeetsTheRealAct(t *testing.T) {
 	type setup struct {
 		task, source string
 		issue        int64
-		q            factoryd.HumanQuestion
+		q            cases.HumanQuestion
 	}
 	held := setup{"t-hq", kernel.SourceProductionHeld, 51, raHeldQuestion()}
-	stall := setup{"t-st", kernel.SourceChainStall, 61, factoryd.HumanQuestion{Ask: "Main's run is stuck.", Choices: []factoryd.QuestionChoice{
-		{Value: factoryd.AnswerRerunAgain, Label: "Re-run again"}, {Value: factoryd.AnswerCheckAgain, Label: "Check again"}, {Value: factoryd.AnswerDismiss, Label: "Dismiss"}}}}
-	plain := setup{"t-hq", "", 51, factoryd.HumanQuestion{Ask: "Wait?", Choices: []factoryd.QuestionChoice{
-		{Value: factoryd.AnswerPark, Label: "Park"}, {Value: factoryd.AnswerKeepWaiting, Label: "Keep waiting"}, {Value: factoryd.AnswerClose, Label: "Done"}}}}
+	stall := setup{"t-st", kernel.SourceChainStall, 61, cases.HumanQuestion{Ask: "Main's run is stuck.", Choices: []cases.QuestionChoice{
+		{Value: cases.AnswerRerunAgain, Label: "Re-run again"}, {Value: cases.AnswerCheckAgain, Label: "Check again"}, {Value: cases.AnswerDismiss, Label: "Dismiss"}}}}
+	plain := setup{"t-hq", "", 51, cases.HumanQuestion{Ask: "Wait?", Choices: []cases.QuestionChoice{
+		{Value: cases.AnswerPark, Label: "Park"}, {Value: factoryd.AnswerKeepWaiting, Label: "Keep waiting"}, {Value: factoryd.AnswerClose, Label: "Done"}}}}
 	offMain := factoryd.AnswerTakeOffMain + ":t-pl"
 	type press struct {
 		su            setup
@@ -288,21 +289,21 @@ func TestEveryHumanCardChoiceMeetsTheRealAct(t *testing.T) {
 			work := len(r.fg.patched) + len(*replans) + len(*deploys) + len(r.reran) + len(r.dismissed)
 			k := ra.caseNow(t)
 			pre, _ := ra.face(t, su.task)["preselected"].(map[string]any)
-			keeps := value == factoryd.AnswerRerunAgain || value == factoryd.AnswerPark || value == factoryd.AnswerKeepWaiting
+			keeps := value == cases.AnswerRerunAgain || value == cases.AnswerPark || value == factoryd.AnswerKeepWaiting
 			switch {
 			case caller == "agent" && level == policy.AutonomyFullAuto && value == offMain:
-				if err == nil || !strings.Contains(err.Error(), "Taking plan #12 off main is the human's, made with this card's choice \"Take plan #12 off main and replan\".") || work != 0 || k.Status != factoryd.CaseAtHuman {
+				if err == nil || !strings.Contains(err.Error(), "Taking plan #12 off main is the human's, made with this card's choice \"Take plan #12 off main and replan\".") || work != 0 || k.Status != cases.CaseAtHuman {
 					t.Fatalf("err %v, work %d, case %s; want the agent's take-off refused at full auto and no work", err, work, k.Status)
 				}
 			case caller == "agent" && level != policy.AutonomyFullAuto:
-				if err != nil || work != 0 || k.Status != factoryd.CaseAtHuman || pre["action"] != value || !strings.HasPrefix(said, "Proposed "+value) {
+				if err != nil || work != 0 || k.Status != cases.CaseAtHuman || pre["action"] != value || !strings.HasPrefix(said, "Proposed "+value) {
 					t.Fatalf("err %v, work %d, case %s, preselected %v, said %q; want a proposal and no work", err, work, k.Status, pre, said)
 				}
 			default:
-				if err != nil || (k.Status == factoryd.CaseResolved) == keeps || pre != nil {
+				if err != nil || (k.Status == cases.CaseResolved) == keeps || pre != nil {
 					t.Fatalf("err %v, case %s, preselected %v; want the answer accepted, the case ended unless the card keeps waiting", err, k.Status, pre)
 				}
-				if value != factoryd.AnswerPark && value != factoryd.AnswerKeepWaiting && work == 0 {
+				if value != cases.AnswerPark && value != factoryd.AnswerKeepWaiting && work == 0 {
 					t.Fatalf("no work ran for %s", value)
 				}
 			}

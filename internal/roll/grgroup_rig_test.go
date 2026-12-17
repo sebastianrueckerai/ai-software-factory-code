@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // grWorkflows records the runs the group revert starts, signals and reopens.
@@ -140,7 +141,7 @@ func (g *grRig) revert() (string, error) {
 }
 
 // pause is the standing queue pause of sf/repo.
-func (g *grRig) pause() (factoryd.QueuePause, bool) {
+func (g *grRig) pause() (cases.QueuePause, bool) {
 	g.t.Helper()
 	p, ok, err := g.s.QueuePause(context.Background(), grRepo)
 	if err != nil {

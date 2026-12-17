@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -530,7 +531,7 @@ func droppedReason(revision int) string {
 // with none hands its dependents to p and ends closed with why. stopped
 // is false for a session that took a replan already: it stops for it.
 func (r *planning) stopForReplan(ctx context.Context, k, p kernel.Task, why string) (stopped bool, err error) {
-	err = r.EscalateSession(ctx, k.ID, AgentAsk{Kind: AskReplan, Reason: why})
+	err = r.EscalateSession(ctx, k.ID, cases.AgentAsk{Kind: cases.AskReplan, Reason: why})
 	switch {
 	case errors.Is(err, errReplanAsked):
 		return false, nil
@@ -1093,7 +1094,7 @@ func (r *planning) replanDirect(ctx context.Context, t kernel.Task, ask ReplanAs
 	if err := r.cfg.Workflows.Reopen(ctx, t.ID, stepnames.SignalToPlan, sig); err != nil {
 		return "", err
 	}
-	switch err := r.EscalateSession(ctx, t.ID, AgentAsk{Kind: AskReplan, Reason: "replanned by " + ask.By + ": " + ask.Comment}); {
+	switch err := r.EscalateSession(ctx, t.ID, cases.AgentAsk{Kind: cases.AskReplan, Reason: "replanned by " + ask.By + ": " + ask.Comment}); {
 	case err == nil || errors.Is(err, errReplanAsked):
 		return card + " stops its session and goes to the planner.", nil
 	case errors.Is(err, sessionfacts.ErrNoLiveSession):

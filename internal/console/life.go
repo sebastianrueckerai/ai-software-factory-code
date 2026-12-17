@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -118,7 +119,7 @@ func runsOf(t kernel.Task, events []kernel.Event, steps []map[string]any, calls 
 			if q = strings.TrimSpace(q); q != "" {
 				note += ": " + q
 			}
-			pts = append(pts, point{at: e.At, order: 1, note: note, moments: factoryd.MomentsOf(e.Detail)})
+			pts = append(pts, point{at: e.At, order: 1, note: note, moments: cases.MomentsOf(e.Detail)})
 		}
 	}
 	for _, m := range steps {

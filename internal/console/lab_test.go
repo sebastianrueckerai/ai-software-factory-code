@@ -41,6 +41,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -452,12 +453,12 @@ type labScene struct {
 	// chatTokens are the human's chat tokens on the Notifications page
 	chatTokens []factoryd.ChatToken
 	// cases are the cases at the human by card, and steps theirs by case id
-	cases map[string][]factoryd.Case
-	steps map[int64][]factoryd.CaseStep
-	asks  map[int64]factoryd.CaseAsk
+	cases map[string][]cases.Case
+	steps map[int64][]cases.CaseStep
+	asks  map[int64]cases.CaseAsk
 	// room are the room facts factoryd reads for a card (RoomFacts), by
 	// card, where its live ask's facts do not stand for them
-	room map[string]factoryd.CaseFacts
+	room map[string]cases.CaseFacts
 }
 
 var labScenes = map[string]func(now time.Time) labScene{"busy": busyScene, "idle": idleScene, "fire": fireScene, "quiet": quietScene,
@@ -536,8 +537,8 @@ func (s labScene) mergeFaceRow(n int64, facts map[string]any) map[string]any {
 	}
 	t := s.tasks[i].Task
 	same := func(s string) string { return s }
-	c := factoryd.Case{TaskID: t.ID, Repository: t.Repository, Kind: casekinds.CaseMergeApproval, Status: factoryd.CaseAtHuman, Facts: facts}
-	face := factoryd.FaceRow(c, t, factoryd.FactsOf(c), "", nil, same, same)
+	c := cases.Case{TaskID: t.ID, Repository: t.Repository, Kind: casekinds.CaseMergeApproval, Status: cases.CaseAtHuman, Facts: facts}
+	face := factoryd.FaceRow(c, t, cases.FactsOf(c), "", nil, same, same)
 	ask, _ := face["ask"].(string)
 	b, err := json.Marshal(factoryd.AskRow(c, t, "", ask, 0, face, nil, nil, same))
 	var row map[string]any
@@ -1235,7 +1236,7 @@ func busyScene(now time.Time) labScene {
 	deps := factoryd.BoardTask{Task: labCard(now, 616, "waiting-deps", "direct", 70*time.Minute, "Board export: a download button on the costs page",
 		"Offer the newest snapshot as a download beside the costs table."), WaitingOn: "#603, #611"}
 	queued := factoryd.BoardTask{Task: labCard(now, 617, "queued", "direct", 40*time.Minute, "Chat form: center the Send button next to the two-row textarea",
-		"The Send button sits at the textarea's top edge; center it on the two rows."), Dependencies: []factoryd.DepFact{{TaskID: labID(611), Issue: 611, Status: "running"}, {TaskID: labID(614), Issue: 614, Status: "running"}}}
+		"The Send button sits at the textarea's top edge; center it on the two rows."), Dependencies: []cases.DepFact{{TaskID: labID(611), Issue: 611, Status: "running"}, {TaskID: labID(614), Issue: 614, Status: "running"}}}
 	planOpen := factoryd.BoardTask{Task: labCard(now, 537, "waiting-deps", "plan", 8*time.Hour, "Costs: a per-model spend table",
 		"Break the costs page's spend down by model, with a cap line per model."), WaitingOn: "#533"}
 	planOpen.PlanName = "quota guard"
@@ -1899,7 +1900,7 @@ func casesScene(now time.Time) labScene {
 	capped := factoryd.BoardTask{Task: labCard(now, 610, "waiting-human", "direct", 3*time.Hour, "Board export: import a snapshot back",
 		"Read a snapshot written by the export and restore its cards."), Escalation: "the card used its 3 sessions", EscalatedAt: ago(12 * time.Minute),
 		Choices: []string{"Grant one session", "Back to the planner", "Close the card"}, QuestionComment: 1105,
-		Question: &factoryd.HumanQuestion{Ask: "#610 used its 3 sessions, and 2 findings are still open.", Choices: []factoryd.QuestionChoice{
+		Question: &cases.HumanQuestion{Ask: "#610 used its 3 sessions, and 2 findings are still open.", Choices: []cases.QuestionChoice{
 			{Value: "grant", Label: "Grant one session"}, {Value: "park", Label: "Back to the planner"}, {Value: "close", Label: "Close the card"}}}}
 	capped.SpentEUR = 1.48
 	monthCap := factoryd.BoardTask{Task: labCard(now, 611, "waiting-human", "direct", 2*time.Hour, "Costs page: a from and a to date",
@@ -1912,17 +1913,17 @@ func casesScene(now time.Time) labScene {
 	for i := range s.tasks {
 		if s.tasks[i].ID == labID(603) {
 			s.tasks[i].QuestionComment = 1104
-			s.tasks[i].Question = &factoryd.HumanQuestion{Ask: "The card's budget cannot fund the next session.", Choices: []factoryd.QuestionChoice{
+			s.tasks[i].Question = &cases.HumanQuestion{Ask: "The card's budget cannot fund the next session.", Choices: []cases.QuestionChoice{
 				{Value: "fund", Label: "Fund the card"}, {Value: "park", Label: "Park it"}, {Value: "close", Label: "Close the card"}}}
 		}
 	}
-	at := func(id int64, task string, kind casekinds.CaseKind, d time.Duration, problem string) factoryd.Case {
-		return factoryd.Case{ID: id, TaskID: task, Repository: "sf/code", Kind: kind, Status: factoryd.CaseAtHuman, Problem: problem, OpenedAt: ago(d), CommentID: 1000 + id}
+	at := func(id int64, task string, kind casekinds.CaseKind, d time.Duration, problem string) cases.Case {
+		return cases.Case{ID: id, TaskID: task, Repository: "sf/code", Kind: kind, Status: cases.CaseAtHuman, Problem: problem, OpenedAt: ago(d), CommentID: 1000 + id}
 	}
 	capCase := at(105, labID(610), casekinds.CaseSessionCap, 12*time.Minute, "#610 used its 3 sessions, and 2 findings are still open.")
-	capCase.Money = &factoryd.CaseMoney{Kind: "session_cap", BudgetEUR: 2, SpentEUR: 1.48, Buys: "one more session"}
+	capCase.Money = &cases.CaseMoney{Kind: "session_cap", BudgetEUR: 2, SpentEUR: 1.48, Buys: "one more session"}
 	capCase.Facts = map[string]any{"spent_eur": 1.48, "budget_eur": 2.0, "attempts": 3, "month_left_eur": 40.0}
-	s.cases = map[string][]factoryd.Case{
+	s.cases = map[string][]cases.Case{
 		labID(603): {
 			at(101, labID(603), casekinds.CaseAgentEscalate, 95*time.Minute, "Which store keeps the nightly board snapshots?"),
 			at(102, labID(603), casekinds.CaseSessionCap, 70*time.Minute, "#603 used its 3 sessions."),
@@ -1932,15 +1933,15 @@ func casesScene(now time.Time) labScene {
 		labID(610): {capCase},
 		labID(611): {at(106, labID(611), casekinds.CaseMonthCap, 40*time.Minute, "The factory's month cap is reached.")},
 	}
-	s.steps = map[int64][]factoryd.CaseStep{
+	s.steps = map[int64][]cases.CaseStep{
 		105: {
-			{CaseID: 105, Rung: 1, Outcome: factoryd.StepHandedUp, Found: "Two findings stand: the importer drops a card's accent and TestExportRoundTrip fails on the second import. Both sit in one function.",
+			{CaseID: 105, Rung: 1, Outcome: cases.StepHandedUp, Found: "Two findings stand: the importer drops a card's accent and TestExportRoundTrip fails on the second import. Both sit in one function.",
 				Decision: "handover", Grounds: "the review's two findings are real and one session fixes both", StartedAt: ago(20 * time.Minute)},
-			{CaseID: 105, Rung: 2, Outcome: factoryd.StepHandedUp, Decision: "handover", Grounds: "a fresh session with the two findings as its brief fixes both", StartedAt: ago(14 * time.Minute)},
+			{CaseID: 105, Rung: 2, Outcome: cases.StepHandedUp, Decision: "handover", Grounds: "a fresh session with the two findings as its brief fixes both", StartedAt: ago(14 * time.Minute)},
 			{CaseID: 105, Rung: 3, StartedAt: ago(12 * time.Minute)},
 		},
 	}
-	s.asks = map[int64]factoryd.CaseAsk{
+	s.asks = map[int64]cases.CaseAsk{
 		105: {At: ago(12 * time.Minute), Detail: map[string]any{
 			"info":           "Three sessions fixed the reader and the lanes. TestExportRoundTrip still fails on the second import. One more session costs about 0.50 EUR.",
 			"recommendation": "handover: a fresh session with the two findings as its brief fixes both", "recommended_by": "the factory agent"}},
@@ -1954,7 +1955,7 @@ func casesScene(now time.Time) labScene {
 	for _, o := range factoryd.CaseFace(capCase, capped.Task, s.asks[105]).Offers {
 		effects[o.Value] = cmp.Or(sentences[o.Label], "The card goes on as "+o.Label+" says.")
 	}
-	s.cases[labID(610)][0].Edit = &factoryd.CardEdit{Headline: "Importing a snapshot drops each card's accent, and one test still fails: try one more session?",
+	s.cases[labID(610)][0].Edit = &cases.CardEdit{Headline: "Importing a snapshot drops each card's accent, and one test still fails: try one more session?",
 		Summary: "#610 was to read a snapshot that the board export writes and restore its cards. Three sessions fixed the reader, but two faults stand in one function. " +
 			"The card has no session left, so a human decides whether it gets one more.",
 		Effects: effects, Detail: "The review found that the importer drops a card's accent. TestExportRoundTrip fails on the second import of the same snapshot. " +
@@ -2025,9 +2026,9 @@ func planSlotsScene(now time.Time) labScene {
 	_ = json.Unmarshal(s.plans[id][0].Plan, &p)
 	p.Spec = &plans.Spec{Outcome: "A writer opens the feed beside the board and sees who did what, by which way and when, with a steer showing within a second of its row."}
 	s.plans[id][0].Plan, _ = json.Marshal(p)
-	s.asks = map[int64]factoryd.CaseAsk{}
+	s.asks = map[int64]cases.CaseAsk{}
 	for i := range 3 {
-		s.asks[int64(500+i)] = factoryd.CaseAsk{At: now.Add(-12 * time.Minute), Detail: map[string]any{}}
+		s.asks[int64(500+i)] = cases.CaseAsk{At: now.Add(-12 * time.Minute), Detail: map[string]any{}}
 	}
 	return s
 }
@@ -2049,8 +2050,8 @@ func labRoomCard(now time.Time, issue int64, status, title, body string, budget 
 // sessionCap sessions and capMin minutes of agent time, the gate reserve
 // of 0.30 EUR, the next session's floor of 0.50 EUR, and the project's
 // month of 120.00 EUR less the scene's spend.
-func labRoomFacts(s labScene, k kernel.Task, sessionCap int, capMin float64) factoryd.CaseFacts {
-	return factoryd.CaseFacts{Attempts: k.Usage.Attempts, AgentTimeS: k.Usage.AgentTime.Seconds(), SpentEUR: k.SpentEUR, BudgetEUR: k.BudgetEUR,
+func labRoomFacts(s labScene, k kernel.Task, sessionCap int, capMin float64) cases.CaseFacts {
+	return cases.CaseFacts{Attempts: k.Usage.Attempts, AgentTimeS: k.Usage.AgentTime.Seconds(), SpentEUR: k.SpentEUR, BudgetEUR: k.BudgetEUR,
 		LeftEUR: k.Left(), ReserveEUR: 0.30, CeilingEUR: k.CeilingEUR, SessionCap: sessionCap, AgentTimeCapS: capMin * 60, FloorEUR: 0.50,
 		MonthLeftEUR: 120 - s.spend, Running: k.Status == "running"}
 }
@@ -2073,7 +2074,7 @@ func roomAheadScene(now time.Time) labScene {
 	e.Gate, e.GateSince = gateresults.GateSession, &e.CreatedAt
 	s.spend += e.SpentEUR
 	s.tasks = append([]factoryd.BoardTask{{Task: k}, {Task: e}}, s.tasks...)
-	s.room = map[string]factoryd.CaseFacts{k.ID: labRoomFacts(s, k, 4, 60), e.ID: labRoomFacts(s, e, 4, 60)}
+	s.room = map[string]cases.CaseFacts{k.ID: labRoomFacts(s, k, 4, 60), e.ID: labRoomFacts(s, e, 4, 60)}
 	return s
 }
 
@@ -2091,7 +2092,7 @@ func roomMoneyScene(now time.Time) labScene {
 	b, _ := json.Marshal(f)
 	var facts map[string]any
 	_ = json.Unmarshal(b, &facts)
-	s.cases = map[string][]factoryd.Case{k.ID: {{ID: 141, TaskID: k.ID, Repository: "sf/code", Kind: casekinds.CaseBudgetFloor, Status: factoryd.CaseAtHuman,
+	s.cases = map[string][]cases.Case{k.ID: {{ID: 141, TaskID: k.ID, Repository: "sf/code", Kind: casekinds.CaseBudgetFloor, Status: cases.CaseAtHuman,
 		Problem: "The card's budget cannot fund the next session.", OpenedAt: now.Add(-9 * time.Minute), CommentID: 1141, Facts: facts}}}
 	return s
 }
@@ -2108,7 +2109,7 @@ func roomChatScene(now time.Time) labScene {
 	k := labCard(now, 642, "waiting-human", "direct", 2*time.Hour, q.Ask, q.Why)
 	k.Kind, k.Source, k.Parent, k.BudgetEUR, k.ModelAlias = "human", kernel.SourceChatBudget, chat.ID, chat.BudgetEUR, ""
 	s.tasks = append([]factoryd.BoardTask{{Task: k, Escalation: q.Ask, EscalatedAt: now.Add(-2 * time.Hour), Question: &q}, {Task: chat}}, s.tasks...)
-	s.room = map[string]factoryd.CaseFacts{chat.ID: {BudgetEUR: chat.BudgetEUR, SpentEUR: chat.SpentEUR, LeftEUR: chat.Left(), MonthLeftEUR: 120 - s.spend}}
+	s.room = map[string]cases.CaseFacts{chat.ID: {BudgetEUR: chat.BudgetEUR, SpentEUR: chat.SpentEUR, LeftEUR: chat.Left(), MonthLeftEUR: 120 - s.spend}}
 	s.drawer = k.ID
 	return s
 }
@@ -2190,11 +2191,11 @@ func (r *rig) seedStore(s labScene) (askRows func()) {
 		t.Fatal(err)
 	}
 	return func() {
-		var asked []factoryd.Case
+		var asked []cases.Case
 		for _, cs := range s.cases {
 			asked = append(asked, cs...)
 		}
-		slices.SortFunc(asked, func(a, b factoryd.Case) int { return s.asks[a.ID].At.Compare(s.asks[b.ID].At) })
+		slices.SortFunc(asked, func(a, b cases.Case) int { return s.asks[a.ID].At.Compare(s.asks[b.ID].At) })
 		for _, c := range asked {
 			r.askRow(t, c, s.asks[c.ID])
 		}
@@ -2232,10 +2233,10 @@ func nullTime(t time.Time) *time.Time {
 
 // seatAt seats scene case c at the id the scene gives it, with the card
 // editor's edit.
-func (r *rig) seatAt(t testing.TB, c factoryd.Case) {
+func (r *rig) seatAt(t testing.TB, c cases.Case) {
 	t.Helper()
 	ctx := context.Background()
-	atHuman := c.Status == factoryd.CaseAtHuman
+	atHuman := c.Status == cases.CaseAtHuman
 	want := c.ID
 	db := r.pg.DB()
 	if _, err := db.ExecContext(ctx, `SELECT setval('cases_id_seq', $1, false)`, want); err != nil {
@@ -2258,7 +2259,7 @@ func (r *rig) seatAt(t testing.TB, c factoryd.Case) {
 }
 
 // askRow records the ask row of case c, and the analysis attached to it.
-func (r *rig) askRow(t testing.TB, c factoryd.Case, ask factoryd.CaseAsk) {
+func (r *rig) askRow(t testing.TB, c cases.Case, ask cases.CaseAsk) {
 	t.Helper()
 	ctx := context.Background()
 	want := c.ID

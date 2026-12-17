@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -84,7 +85,7 @@ type rig struct {
 	judged       []string
 	policies     []string
 	asks         []string
-	tripInputs   []factoryd.TripInput
+	tripInputs   []cases.TripInput
 	rollouts     int
 	reverts      []string
 	rollCuts     int
@@ -93,7 +94,7 @@ type rig struct {
 	// stub answers a test sets
 	sessionResults    []factoryd.SessionResult // RunSession's answers, the last repeating
 	funding           []factoryd.Funding       // Funding's answers, the last repeating
-	rolloutResults    []factoryd.RolloutResult // AwaitRollout's answers, the last repeating
+	rolloutResults    []cases.RolloutResult    // AwaitRollout's answers, the last repeating
 	admitResults      []factoryd.ResumeSlot    // AdmitResume's answers, the last repeating
 	screenResults     []factoryd.ScreenResult  // Screen's answers, the last repeating
 	policyErr         func() error             // GatePolicy's error, asked once per call
@@ -286,19 +287,19 @@ func (h *rig) stubs() map[string]any {
 		},
 		plans.ActivityRequestPlan:       func(context.Context, string, int, int64) (plans.PlanRef, error) { return plans.PlanRef{}, nil },
 		plans.ActivityOpenPlanQuestions: func(context.Context, string, int) (int, error) { return 0, nil },
-		stepnames.ActivityAwaitRollout: func(context.Context, string, int64, time.Duration) (factoryd.RolloutResult, error) {
+		stepnames.ActivityAwaitRollout: func(context.Context, string, int64, time.Duration) (cases.RolloutResult, error) {
 			h.rollouts++
 			if len(h.rolloutResults) == 0 {
-				return factoryd.RolloutResult{Confirmed: true, Live: []string{"factoryd"}}, nil
+				return cases.RolloutResult{Confirmed: true, Live: []string{"factoryd"}}, nil
 			}
 			return h.rolloutResults[min(h.rollouts, len(h.rolloutResults))-1], nil
 		},
-		factoryd.ActivityWatchRoll: func(context.Context, string, time.Time, time.Duration) (factoryd.RollWatched, error) {
-			return factoryd.RollWatched{}, nil
+		cases.ActivityWatchRoll: func(context.Context, string, time.Time, time.Duration) (cases.RollWatched, error) {
+			return cases.RollWatched{}, nil
 		},
-		factoryd.ActivityRevertRoll: func(_ context.Context, _ string, _ int64, why string) (factoryd.RollReverted, error) {
+		cases.ActivityRevertRoll: func(_ context.Context, _ string, _ int64, why string) (cases.RollReverted, error) {
 			h.reverts = append(h.reverts, why)
-			return factoryd.RollReverted{PR: 77}, nil
+			return cases.RollReverted{PR: 77}, nil
 		},
 		stepnames.ActivityProviderWait:  func(context.Context, string, plans.ProviderWait) error { return nil },
 		stepnames.ActivityAlertPreCheck: func(context.Context, string) (bool, error) { return true, nil },
@@ -316,19 +317,19 @@ func (h *rig) stubs() map[string]any {
 			return factoryd.CapResumed{Resume: in.Turned}, nil
 		},
 		stepnames.ActivityLimitResume: func(context.Context, string, string) (bool, error) { return false, nil },
-		factoryd.ActivityEndCase:      func(context.Context, int64, string, kernel.Moments) error { return nil },
-		factoryd.ActivityCaseState:    func(context.Context, int64) (factoryd.CaseState, error) { return factoryd.CaseState{}, nil },
-		factoryd.ActivityRecordGrant:  func(context.Context, string, string, policy.Draw, string) error { return nil },
-		factoryd.ActivityAuditDraw:    func(context.Context, string, policy.Draw, string) error { return nil },
-		factoryd.ActivityAgentDraw:    func(context.Context, string, string, policy.Draw, string) error { return nil },
-		factoryd.ActivityOpenTrip: func(_ context.Context, in factoryd.TripInput) (factoryd.TripOutcome, error) {
+		cases.ActivityEndCase:         func(context.Context, int64, string, kernel.Moments) error { return nil },
+		cases.ActivityCaseState:       func(context.Context, int64) (cases.CaseState, error) { return cases.CaseState{}, nil },
+		cases.ActivityRecordGrant:     func(context.Context, string, string, policy.Draw, string) error { return nil },
+		cases.ActivityAuditDraw:       func(context.Context, string, policy.Draw, string) error { return nil },
+		cases.ActivityAgentDraw:       func(context.Context, string, string, policy.Draw, string) error { return nil },
+		cases.ActivityOpenTrip: func(_ context.Context, in cases.TripInput) (cases.TripOutcome, error) {
 			h.tripInputs = append(h.tripInputs, in)
 			if in.Kind == "" && in.Again == "" {
-				return factoryd.TripOutcome{}, fmt.Errorf("the stop %s names no case kind", in.Reason)
+				return cases.TripOutcome{}, fmt.Errorf("the stop %s names no case kind", in.Reason)
 			}
 			n := len(h.tripInputs)
 			h.asks = append(h.asks, in.Reason)
-			return factoryd.TripOutcome{CaseID: int64(700 + n), Comment: int64(600 + n), Rung: 3}, nil
+			return cases.TripOutcome{CaseID: int64(700 + n), Comment: int64(600 + n), Rung: 3}, nil
 		},
 		stepnames.ActivityParkForTool: func(_ context.Context, taskID, tool, need string) (factoryd.ToolPark, error) {
 			return factoryd.ToolPark{Park: factoryd.ImagePark{Task: taskID, Tool: tool, Need: need}}, nil
@@ -397,7 +398,7 @@ func (h *rig) answerCaseAfter(d time.Duration, caseID int64) {
 		h.env.SignalWorkflow(stepnames.SignalCaseResolved, factoryd.TaskSignal{
 			Author: "sebastian", At: h.env.Now(),
 			Case: &factoryd.CaseSignal{CaseID: caseID, Rung: 3, By: "sebastian",
-				Res: factoryd.Resolution{Action: factoryd.ActContinue}},
+				Res: cases.Resolution{Action: cases.ActContinue}},
 		})
 	}, d)
 }

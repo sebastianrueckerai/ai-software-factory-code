@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -63,7 +64,7 @@ func planTasks() []factoryd.BoardTask {
 			Repository: "linkshort/linkshort", IssueNumber: 1}},
 		{Task: child("t-c2", 2, "queued")},
 		{Task: child("t-c3", 3, "queued")},
-		{Task: child("t-c4", 4, "waiting-deps"), WaitingOn: "#3, #5", Dependencies: []factoryd.DepFact{{TaskID: "t-c3"}, {TaskID: "t-c5"}}},
+		{Task: child("t-c4", 4, "waiting-deps"), WaitingOn: "#3, #5", Dependencies: []cases.DepFact{{TaskID: "t-c3"}, {TaskID: "t-c5"}}},
 		{Task: child("t-c5", 5, "done")},
 		{Task: kernel.Task{ID: "t-spec2", Kind: "agent", Status: "queued", Track: "plan", Process: "spec", Objective: "Another spec",
 			Repository: "linkshort/linkshort", IssueNumber: 6}},
@@ -102,7 +103,7 @@ func TestRetryFilesTheReplacement(t *testing.T) {
 	ck, s := r.loggedIn(t)
 	ak, as := r.as(t, "alice")
 	retry := func(ck *http.Cookie, csrf string) *httptest.ResponseRecorder {
-		req := post("/tasks/t-c7/resolve", url.Values{"csrf": {csrf}, "action": {factoryd.ActRetry}})
+		req := post("/tasks/t-c7/resolve", url.Values{"csrf": {csrf}, "action": {cases.ActRetry}})
 		req.Header.Set("HX-Request", "true")
 		return r.do(req, ck)
 	}
@@ -134,9 +135,9 @@ func TestRetryFilesTheReplacement(t *testing.T) {
 // a card already closed, refuse and file nothing.
 func TestGoHandsTheWaitingCardOver(t *testing.T) {
 	r := newRig(t)
-	waiting := humanAsk("t-wait", 15, factoryd.QuestionChoice{Value: "go", Label: "Have the factory do it"}, factoryd.QuestionChoice{Value: "close", Label: "Done"})
+	waiting := humanAsk("t-wait", 15, cases.QuestionChoice{Value: "go", Label: "Have the factory do it"}, cases.QuestionChoice{Value: "close", Label: "Done"})
 	waiting.Objective, waiting.Source = "Bump the weekly numbers.", kernel.SourceRoutine
-	nogo := humanAsk("t-nogo", 17, factoryd.QuestionChoice{Value: "close", Label: "Done"})
+	nogo := humanAsk("t-nogo", 17, cases.QuestionChoice{Value: "close", Label: "Done"})
 	r.cards(t, planTasks()...)
 	ck, s := r.loggedIn(t)
 	hand := func(id, csrf string) *httptest.ResponseRecorder {
@@ -162,7 +163,7 @@ func TestGoHandsTheWaitingCardOver(t *testing.T) {
 		strings.TrimSpace(rec.Body.String()) != "The card could not be handed to the factory: the go of t-wait stopped at filing its issue: forgejo 502. Try again in a moment." {
 		t.Errorf("a failed go: %d %q", rec.Code, rec.Body)
 	}
-	if k := ra.caseNow(t); k.Status != factoryd.CaseAtHuman || len(r.fg.patched) != 0 {
+	if k := ra.caseNow(t); k.Status != cases.CaseAtHuman || len(r.fg.patched) != 0 {
 		t.Fatalf("after two failed goes the case is %s and the issue patched %v; want it at the human and open", k.Status, r.fg.patched)
 	}
 	r.goErr, r.handed = nil, nil
@@ -179,7 +180,7 @@ func TestGoHandsTheWaitingCardOver(t *testing.T) {
 	if !slices.Equal(r.fg.patched, []string{"/api/v1/repos/" + raRepo + "/issues/15 {\"state\":\"closed\"}"}) {
 		t.Errorf("the issue stays open: %v", r.fg.patched)
 	}
-	if k := ra.caseNow(t); k.Status != factoryd.CaseResolved || k.Resolution == nil || k.Resolution.Action != factoryd.AnswerGo {
+	if k := ra.caseNow(t); k.Status != cases.CaseResolved || k.Resolution == nil || k.Resolution.Action != cases.AnswerGo {
 		t.Errorf("the case after the go = %s %+v, want it resolved by the go", k.Status, k.Resolution)
 	}
 	// the first go resolved the case, so a second finds it ended and hands nothing

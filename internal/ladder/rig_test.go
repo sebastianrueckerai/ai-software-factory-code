@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -288,15 +289,15 @@ func (w *world) eventRows(kind string) []map[string]any {
 }
 
 // trip runs one trip through the real activity, as a run's stop does.
-func (w *world) trip(in factoryd.TripInput) factoryd.TripOutcome {
+func (w *world) trip(in cases.TripInput) cases.TripOutcome {
 	w.t.Helper()
 	env := new(testsuite.WorkflowTestSuite).NewTestActivityEnvironment()
 	w.r.RegisterActivities(env)
-	enc, err := env.ExecuteActivity(factoryd.ActivityOpenTrip, in)
+	enc, err := env.ExecuteActivity(cases.ActivityOpenTrip, in)
 	if err != nil {
 		w.t.Fatalf("the trip: %v", err)
 	}
-	var out factoryd.TripOutcome
+	var out cases.TripOutcome
 	if err := enc.Get(&out); err != nil {
 		w.t.Fatal(err)
 	}
@@ -328,9 +329,9 @@ func (w *world) task(id, status string, change ...func(*kernel.Task)) kernel.Tas
 	return task
 }
 
-func (w *world) openCase(kind casekinds.CaseKind, taskID, problem string) factoryd.Case {
+func (w *world) openCase(kind casekinds.CaseKind, taskID, problem string) cases.Case {
 	w.t.Helper()
-	c, _, err := w.pg.OpenCase(w.t.Context(), factoryd.Case{
+	c, _, err := w.pg.OpenCase(w.t.Context(), cases.Case{
 		TaskID: taskID, Repository: demoRepo, Kind: kind, StateKey: taskID, Problem: problem})
 	if err != nil {
 		w.t.Fatal(err)
@@ -365,7 +366,7 @@ func await(t *testing.T, what string, cond func() bool) {
 // rung2Up hands a case the trip left at rung 2 up as the factory agent's
 // turn ends it, and answers the face the hand-up asked for: the case's
 // id, its comment and rung 3.
-func (w *world) rung2Up(taskID string, out factoryd.TripOutcome) factoryd.TripOutcome {
+func (w *world) rung2Up(taskID string, out cases.TripOutcome) cases.TripOutcome {
 	w.t.Helper()
 	if out.Rung != 2 {
 		return out
@@ -374,11 +375,11 @@ func (w *world) rung2Up(taskID string, out factoryd.TripOutcome) factoryd.TripOu
 		w.t.Fatalf("rung 2's hand-up of case %d: %v", out.CaseID, err)
 	}
 	c := w.caseByID(out.CaseID)
-	return factoryd.TripOutcome{CaseID: c.ID, Comment: c.CommentID, Rung: 3}
+	return cases.TripOutcome{CaseID: c.ID, Comment: c.CommentID, Rung: 3}
 }
 
 // store methods the rows read through.
-func (w *world) steps(id int64) []factoryd.CaseStep {
+func (w *world) steps(id int64) []cases.CaseStep {
 	w.t.Helper()
 	steps, err := w.pg.CaseSteps(w.t.Context(), id)
 	if err != nil {
@@ -388,7 +389,7 @@ func (w *world) steps(id int64) []factoryd.CaseStep {
 }
 
 // stepsOfRung is the case's newest step of rung rung.
-func (w *world) stepsOfRung(id int64, rung int) factoryd.CaseStep {
+func (w *world) stepsOfRung(id int64, rung int) cases.CaseStep {
 	w.t.Helper()
 	steps := w.steps(id)
 	last := -1
@@ -405,11 +406,11 @@ func (w *world) stepsOfRung(id int64, rung int) factoryd.CaseStep {
 
 // humanCase is the card's case of kind handed up to the human by a rung 2
 // step, as the ladder's climb leaves it.
-func (w *world) humanCase(taskID string, kind casekinds.CaseKind, problem string) factoryd.Case {
+func (w *world) humanCase(taskID string, kind casekinds.CaseKind, problem string) cases.Case {
 	w.t.Helper()
 	c := w.openCase(kind, taskID, problem)
-	if _, err := w.pg.AppendCaseStep(w.t.Context(), factoryd.CaseStep{CaseID: c.ID, Rung: 2,
-		Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp, Decision: factoryd.ActClose, Grounds: "the rung ended it"}); err != nil {
+	if _, err := w.pg.AppendCaseStep(w.t.Context(), cases.CaseStep{CaseID: c.ID, Rung: 2,
+		Actor: kernel.ChatUser, Outcome: cases.StepHandedUp, Decision: cases.ActClose, Grounds: "the rung ended it"}); err != nil {
 		w.t.Fatal(err)
 	}
 	if err := w.pg.ToHuman(w.t.Context(), c.ID); err != nil {
@@ -417,7 +418,7 @@ func (w *world) humanCase(taskID string, kind casekinds.CaseKind, problem string
 	}
 	if _, err := w.pg.Record(w.t.Context(), kernel.Event{TaskID: taskID, Repository: demoRepo,
 		Kind: kernel.EventQuestionAsked, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
-		Detail: map[string]any{"case_id": c.ID, "ask": problem, "offers": []factoryd.QuestionChoice{
+		Detail: map[string]any{"case_id": c.ID, "ask": problem, "offers": []cases.QuestionChoice{
 			{Value: factoryd.AnswerKeepWaiting, Label: "Keep waiting"},
 			{Value: factoryd.AnswerClose, Label: "End the card"},
 		}}}); err != nil {
@@ -426,9 +427,9 @@ func (w *world) humanCase(taskID string, kind casekinds.CaseKind, problem string
 	return w.caseByID(c.ID)
 }
 
-// faceOf is the question row the case's face filed, its detail as the
+// cases.FaceOf is the question row the case's face filed, its detail as the
 // store keeps it.
-func (w *world) faceOf(c factoryd.Case) map[string]any {
+func (w *world) faceOf(c cases.Case) map[string]any {
 	w.t.Helper()
 	for _, e := range w.eventRows(kernel.EventQuestionAsked) {
 		if id, _ := e["case_id"].(float64); int64(id) == c.ID {

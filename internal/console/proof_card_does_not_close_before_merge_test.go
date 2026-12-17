@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -29,7 +30,7 @@ func TestCardDoesNotCloseBeforeMerge(t *testing.T) {
 			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "integration"}})
 	r.plan(t, "t-plan", plan, "sha-1")
 	ck, s := r.loggedIn(t)
-	press := r.do(post("/tasks/t-int/resolve", url.Values{"csrf": {s.csrf}, "project": {"ai-software-factory-code"}, "action": {factoryd.ActClose}}), ck)
+	press := r.do(post("/tasks/t-int/resolve", url.Values{"csrf": {s.csrf}, "project": {"ai-software-factory-code"}, "action": {cases.ActClose}}), ck)
 	if press.Code != http.StatusConflict {
 		t.Errorf("the close press on the open criteria card: %d %q; want 409", press.Code, press.Body)
 	}

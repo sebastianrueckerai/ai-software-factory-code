@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -29,8 +30,8 @@ func (anyRefs) Err() error                       { return nil }
 // faced is a fixture's face with the facts it was built on.
 type faced struct {
 	fx    facefixtures.Fixture
-	c     factoryd.Case
-	facts factoryd.Facts
+	c     cases.Case
+	facts cases.Facts
 	face  factoryd.AskFace
 }
 
@@ -51,7 +52,7 @@ func facedFixtures(t *testing.T) []faced {
 		if c == nil {
 			continue
 		}
-		f := factoryd.Facts{CaseFacts: factoryd.FactsOf(*c), Card: fx.Task}
+		f := cases.Facts{CaseFacts: cases.FactsOf(*c), Card: fx.Task}
 		if fx.Case != nil {
 			f.CaseFacts = fx.Facts
 		}
@@ -147,12 +148,12 @@ func TestFaceContract(t *testing.T) {
 // actRefusal is why Act refuses the human's press of answer a on the
 // fixture's case, "" when it takes it: a human card takes its own choices
 // and its end alone; a table action, its press with its defaults.
-func actRefusal(x faced, a factoryd.Answer) string {
-	_, table := factoryd.ActionByName(a.Action)
+func actRefusal(x faced, a cases.Answer) string {
+	_, table := cases.ActionByName(a.Action)
 	switch {
 	case a.Value != "", !table:
 		return ""
-	case factoryd.ChoiceKind(x.c.Kind) && a.Action != factoryd.ActClose:
+	case cases.ChoiceKind(x.c.Kind) && a.Action != cases.ActClose:
 		return "a human card takes one of its choices"
 	}
 	res, err := a.Press(x.facts, written(a), "")
@@ -162,7 +163,7 @@ func actRefusal(x faced, a factoryd.Answer) string {
 	return factoryd.HumanRefusal(x.facts.CaseFacts, res)
 }
 
-func labels(as []factoryd.Answer) []string {
+func labels(as []cases.Answer) []string {
 	var out []string
 	for _, a := range as {
 		out = append(out, a.Label)
@@ -175,7 +176,7 @@ var sample = map[string]string{"note": "Because the tests show it.", "depends_on
 
 // written is sample in the required fields of answer a alone: every other
 // field keeps its default.
-func written(a factoryd.Answer) map[string]string {
+func written(a cases.Answer) map[string]string {
 	out := map[string]string{}
 	for _, f := range a.Fields {
 		if f.Required {
@@ -193,12 +194,12 @@ func TestAppendixAnswersApply(t *testing.T) {
 		name := x.fx.Group + "/" + x.fx.Kind
 		var stored []string
 		if x.fx.Ask != nil {
-			for _, o := range factoryd.AskOffers(x.fx.Ask.Detail) {
+			for _, o := range cases.AskOffers(x.fx.Ask.Detail) {
 				stored = append(stored, o.Value)
 			}
 		}
 		for _, a := range factoryd.SpecAnswers(x.c, x.facts) {
-			switch _, table := factoryd.ActionByName(a.Action); {
+			switch _, table := cases.ActionByName(a.Action); {
 			case a.Value != "":
 				// a human card's own choice: its question must offer it
 				if !slices.Contains(stored, a.Value) {
@@ -239,7 +240,7 @@ func fixture(t *testing.T, group, kind string) faced {
 // is refused before anything clears, and two ticked boxes name those two findings alone.
 func TestClearingTheAuditClearsOnlyTheTickedFindings(t *testing.T) {
 	x := fixture(t, "case", string(casekinds.CaseBudgetFloor))
-	i := slices.IndexFunc(x.face.More, func(a factoryd.Answer) bool { return a.Action == factoryd.ActConfirmAudit })
+	i := slices.IndexFunc(x.face.More, func(a cases.Answer) bool { return a.Action == cases.ActConfirmAudit })
 	if i < 0 {
 		t.Fatalf("More %v lacks the audit's clearing", labels(x.face.More))
 	}
@@ -268,8 +269,8 @@ func TestClearingTheAuditClearsOnlyTheTickedFindings(t *testing.T) {
 
 // roomCard is a card 3 sessions in, at 14 minutes and 1.20 EUR a
 // session's worth, with the project's month at 41.20 EUR.
-func roomCard(kind casekinds.CaseKind) factoryd.CaseFacts {
-	return factoryd.CaseFacts{Kind: kind, Attempts: 3, SessionCap: 5, AgentTimeS: 42 * 60, AgentTimeCapS: 72 * 60, SessionLeastS: 300,
+func roomCard(kind casekinds.CaseKind) cases.CaseFacts {
+	return cases.CaseFacts{Kind: kind, Attempts: 3, SessionCap: 5, AgentTimeS: 42 * 60, AgentTimeCapS: 72 * 60, SessionLeastS: 300,
 		BudgetEUR: 4.3, SpentEUR: 3.6, LeftEUR: 0.7, ReserveEUR: 0.3, FloorEUR: 0.5, CeilingEUR: 8, MonthLeftEUR: 41.2,
 		Head: "7eaf7c73121dd332c52b95bb5b024a08b3757146", PR: 9, PROpen: true, Pushed: true, Checks: "green",
 		PoolLeft: policy.Draw{Sessions: 30, AgentTime: 30 * time.Hour, EUR: 60}, CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 4}}
@@ -288,8 +289,8 @@ func TestTheBudgetStopAnswersWithRoom(t *testing.T) {
 	} {
 		f := roomCard(casekinds.CaseBudgetFloor)
 		f.CeilingEUR = tc.ceiling
-		facts := factoryd.Facts{CaseFacts: f, Card: kernel.Task{ID: "t1", Kind: "agent", IssueNumber: 5}}
-		face := factoryd.FaceOf(factoryd.Case{Kind: casekinds.CaseBudgetFloor}, facts)
+		facts := cases.Facts{CaseFacts: f, Card: kernel.Task{ID: "t1", Kind: "agent", IssueNumber: 5}}
+		face := factoryd.FaceOf(cases.Case{Kind: casekinds.CaseBudgetFloor}, facts)
 		if face.Ask != tc.ask {
 			t.Errorf("%s: ask %q, want %q", tc.name, face.Ask, tc.ask)
 		}
@@ -309,14 +310,14 @@ func TestTheBudgetStopAnswersWithRoom(t *testing.T) {
 			t.Errorf("%s: the room opens at %v, want 1 with its money", tc.name, got)
 		}
 		res, err := room.Press(facts, nil, "")
-		if err != nil || res.Action != factoryd.ActExtend || res.Args["sessions"] != 1 || res.Args["money"] != true || factoryd.HumanRefusal(facts.CaseFacts, res) != "" {
+		if err != nil || res.Action != cases.ActExtend || res.Args["sessions"] != 1 || res.Args["money"] != true || factoryd.HumanRefusal(facts.CaseFacts, res) != "" {
 			t.Errorf("%s: the press = %+v, %v, refusal %q; want a room of 1 with money the table takes", tc.name, res, err, factoryd.HumanRefusal(facts.CaseFacts, res))
 		}
 	}
 }
 
 func TestBudgetFloorWithFindingsAsksOnce(t *testing.T) {
-	f := factoryd.CaseFacts{Kind: casekinds.CaseBudgetFloor, Attempts: 3, SessionCap: 5, BudgetEUR: 4, SpentEUR: 4, LeftEUR: 0, FloorEUR: 2, CeilingEUR: 18,
+	f := cases.CaseFacts{Kind: casekinds.CaseBudgetFloor, Attempts: 3, SessionCap: 5, BudgetEUR: 4, SpentEUR: 4, LeftEUR: 0, FloorEUR: 2, CeilingEUR: 18,
 		MonthLeftEUR: 40, Head: "7eaf7c73121dd332c52b95bb5b024a08b3757146", Checks: "red", FindingTexts: map[string]string{}}
 	var texts []string
 	for _, s := range []string{"a literal token in price_floor_test.go:88", "a literal token in price_floor_test.go:107", "secrets at price_floor_test.go:71",
@@ -326,8 +327,8 @@ func TestBudgetFloorWithFindingsAsksOnce(t *testing.T) {
 		f.Findings, f.ReviewFindings, f.FindingTexts[id] = append(f.Findings, id), append(f.ReviewFindings, id), s
 		texts = append(texts, s)
 	}
-	c := factoryd.Case{Kind: casekinds.CaseBudgetFloor, Facts: map[string]any{}}
-	face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: f, Card: kernel.Task{Kind: "agent", Objective: "Prove the three money faults end to end"}})
+	c := cases.Case{Kind: casekinds.CaseBudgetFloor, Facts: map[string]any{}}
+	face := factoryd.FaceOf(c, cases.Facts{CaseFacts: f, Card: kernel.Task{Kind: "agent", Objective: "Prove the three money faults end to end"}})
 	if want := "The card's money left does not pay its next session, and 8 review findings are open. How should it go on?"; face.Ask != want {
 		t.Errorf("ask %q, want %q", face.Ask, want)
 	}

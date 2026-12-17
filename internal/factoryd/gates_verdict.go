@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -868,10 +869,10 @@ func ConfirmDeliveredCriteria(ctx context.Context, store Store, id, by, line str
 		case offender.Status == "in-review", offender.Status == "waiting-human":
 			act = "answer it, then confirm again"
 		}
-		return 0, fmt.Errorf("%s is %s: %w: %s", ShownName(offender), offender.Status, ErrChildOpen, act)
+		return 0, fmt.Errorf("%s is %s: %w: %s", cases.ShownName(offender), offender.Status, ErrChildOpen, act)
 	}
 	if i := slices.IndexFunc(g.cards, func(c kernel.Task) bool { return c.Status == "closed" }); i >= 0 && line == "" {
-		return 0, fmt.Errorf("%s is closed: %w", ShownName(g.cards[i]), ErrNoEvidence)
+		return 0, fmt.Errorf("%s is closed: %w", cases.ShownName(g.cards[i]), ErrNoEvidence)
 	}
 	out := make([]gateresults.CriterionVerdict, len(open))
 	for i, c := range open {
@@ -1937,7 +1938,7 @@ func (r *gates) holdPlan(ctx context.Context, t kernel.Task, repo kernel.Repo, o
 // of those met on main, which stands unless it was withdrawn. A new set
 // withdraws the live ask of an older one, and its ask row brings it to the
 // inbox and the agent's wake, as every case at the human.
-func holdPlanAsk(ctx context.Context, store Store, tl *Timeline, scrub *redact.Scrubber, untrusted func(string) string, t kernel.Task, open, waives []plans.PlanCriterion) (Case, bool, error) {
+func holdPlanAsk(ctx context.Context, store Store, tl *Timeline, scrub *redact.Scrubber, untrusted func(string) string, t kernel.Task, open, waives []plans.PlanCriterion) (cases.Case, bool, error) {
 	ids, promises := make([]string, 0, len(open)), make([]string, 0, len(open))
 	var met []string
 	for _, c := range open {
@@ -1950,30 +1951,30 @@ func holdPlanAsk(ctx context.Context, store Store, tl *Timeline, scrub *redact.S
 	if len(met) > 0 {
 		key += ";met:" + strings.Join(met, ",")
 	}
-	cases, err := store.CasesOf(ctx, t.ID)
+	ofTask, err := store.CasesOf(ctx, t.ID)
 	if err != nil {
-		return Case{}, false, err
+		return cases.Case{}, false, err
 	}
-	if i := slices.IndexFunc(cases, func(c Case) bool {
-		return c.Kind == casekinds.CasePlanHeld && c.StateKey == key && c.Status != CaseWithdrawn
+	if i := slices.IndexFunc(ofTask, func(c cases.Case) bool {
+		return c.Kind == casekinds.CasePlanHeld && c.StateKey == key && c.Status != cases.CaseWithdrawn
 	}); i >= 0 {
-		return cases[i], false, nil
+		return ofTask[i], false, nil
 	}
-	for _, c := range cases {
-		if c.Kind == casekinds.CasePlanHeld && (c.Status == CaseOpen || c.Status == CaseAtHuman) {
+	for _, c := range ofTask {
+		if c.Kind == casekinds.CasePlanHeld && (c.Status == cases.CaseOpen || c.Status == cases.CaseAtHuman) {
 			if err := store.WithdrawCase(ctx, c.ID, "the plan's open promises changed"); err != nil {
-				return Case{}, false, err
+				return cases.Case{}, false, err
 			}
 		}
 	}
-	c, opened, err := store.OpenCase(ctx, Case{TaskID: t.ID, Repository: t.Repository, Kind: casekinds.CasePlanHeld, StateKey: key,
+	c, opened, err := store.OpenCase(ctx, cases.Case{TaskID: t.ID, Repository: t.Repository, Kind: casekinds.CasePlanHeld, StateKey: key,
 		Problem: "the plan holds production with open promises", Facts: map[string]any{"open": ids, "promises": promises, "met_on_main": met}})
 	if err != nil || !opened {
 		return c, false, err
 	}
 	// its ask row takes the case through the door (askCase)
-	c.Status = CaseAtHuman
-	face := FaceRow(c, t, FactsOf(c), "", nil, untrusted, func(s string) string {
+	c.Status = cases.CaseAtHuman
+	face := FaceRow(c, t, cases.FactsOf(c), "", nil, untrusted, func(s string) string {
 		if scrub == nil {
 			return redact.New().String(s)
 		}
@@ -2160,7 +2161,7 @@ const criteriaRerunHold = criteriaGateBound + time.Minute
 // case until the gate's outcome can stand. While the gate runs or waits in its queue for the
 // plan, it holds the case again. It answers whether it holds the case; a
 // read that fails is its error, which hands the case up.
-func (r *gates) rerunCriteriaGate(ctx context.Context, c Case) (bool, error) {
+func (r *gates) rerunCriteriaGate(ctx context.Context, c cases.Case) (bool, error) {
 	hold := func() (bool, error) {
 		until := time.Now().Add(criteriaRerunHold)
 		return true, r.store.SetCaseWake(ctx, c.ID, 0, c.WakeOn, &until)
@@ -2169,7 +2170,7 @@ func (r *gates) rerunCriteriaGate(ctx context.Context, c Case) (bool, error) {
 		return hold()
 	}
 	steps, err := r.store.CaseSteps(ctx, c.ID)
-	if err != nil || slices.ContainsFunc(steps, func(s CaseStep) bool { return s.Rung == 0 && strings.HasPrefix(s.Found, rerunFound) }) {
+	if err != nil || slices.ContainsFunc(steps, func(s cases.CaseStep) bool { return s.Rung == 0 && strings.HasPrefix(s.Found, rerunFound) }) {
 		return false, err
 	}
 	plan, repo, err := r.task(ctx, c.TaskID)
@@ -2208,7 +2209,7 @@ func (r *gates) rerunCriteriaGate(ctx context.Context, c Case) (bool, error) {
 		return false, err
 	}
 	r.queueGate(plan.ID)
-	if _, err := r.store.AppendCaseStep(ctx, CaseStep{CaseID: c.ID, Rung: 0, Actor: kernel.FactoryDecider, Found: rerunFound + head, Outcome: StepHandedUp}); err != nil {
+	if _, err := r.store.AppendCaseStep(ctx, cases.CaseStep{CaseID: c.ID, Rung: 0, Actor: kernel.FactoryDecider, Found: rerunFound + head, Outcome: cases.StepHandedUp}); err != nil {
 		return false, err
 	}
 	return hold()
@@ -2385,7 +2386,7 @@ func (r *gates) runCriteriaGate(ctx context.Context, id string) {
 		case res.Escalate != "":
 			return errors.New(res.Escalate)
 		case res.Pending && expired:
-			return &tryWaits{gateDone, map[string]any{"reason": "The required checks were still running on " + head[:min(8, len(head))] + " after " + MinutesWord(v.ChecksBound(plan.Repository))}}
+			return &tryWaits{gateDone, map[string]any{"reason": "The required checks were still running on " + head[:min(8, len(head))] + " after " + cases.MinutesWord(v.ChecksBound(plan.Repository))}}
 		case res.Pending:
 			return &tryWaits{gatePending, map[string]any{"since": cmp.Or(since, time.Now()).UTC().Format(time.RFC3339)}}
 		}
@@ -2567,7 +2568,7 @@ func (r *gates) ownFailedCard(ctx context.Context, t kernel.Task, failed kernel.
 	if failed.ID == "" || asked {
 		return
 	}
-	in := TripInput{TaskID: t.ID, Reason: planCardFailedReason(failed), Kind: casekinds.CaseDependencyFailed, StateKey: failed.ID}
+	in := cases.TripInput{TaskID: t.ID, Reason: planCardFailedReason(failed), Kind: casekinds.CaseDependencyFailed, StateKey: failed.ID}
 	if _, err := r.OpenTrip(ctx, in, tripAttempt{}); err != nil {
 		log.Printf("plan %s: the case of its failed card %s: %v", t.ID, failed.ID, err)
 	}
@@ -2596,7 +2597,7 @@ func (r *gates) closePlanIssue(ctx context.Context, t kernel.Task, repo kernel.R
 		return true
 	}
 	events, rerr := r.store.IntakeEvents(ctx, t.ID)
-	recorded := rerr == nil && BotCloseRecorded(events, t)
+	recorded := rerr == nil && cases.BotCloseRecorded(events, t)
 	log.Printf("plan %s: close issue #%d (the heal pass finishes it: %t): %v", t.ID, t.IssueNumber, recorded, err)
 	return recorded
 }
@@ -2768,14 +2769,14 @@ func (r *gates) openPlanAsk(ctx context.Context, t kernel.Task, kind string, spe
 // before its case held them, or whose rows or proofs moved since, reads
 // them.
 func (r *gates) promisesNow(ctx context.Context, t kernel.Task, q kernel.ApprovalRequest, spec CriteriaSpec) {
-	cases, err := r.store.OpenCasesOf(ctx, t.ID)
+	open, err := r.store.OpenCasesOf(ctx, t.ID)
 	if err != nil {
 		log.Printf("plan %s: the promises its ask names: %v", t.ID, err)
 		return
 	}
 	key := fmt.Sprintf("%s:%d", q.Kind, q.ID)
-	now := OnOpen(Case{Facts: map[string]any{"runnable": spec.Runnable}}, spec.Open, spec.Unchecked, spec.Of)
-	for _, c := range cases {
+	now := OnOpen(cases.Case{Facts: map[string]any{"runnable": spec.Runnable}}, spec.Open, spec.Unchecked, spec.Of)
+	for _, c := range open {
 		if c.Kind != casekinds.CasePlanCriteria || c.StateKey != key {
 			continue
 		}

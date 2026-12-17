@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -52,7 +53,7 @@ type BoardTask struct {
 	AskCase      int64
 	AskKind      casekinds.CaseKind
 	WaitingOn    string
-	Dependencies []DepFact
+	Dependencies []cases.DepFact
 	QueueAhead   int
 	// MergeBehind is the issue of the card that holds the turn of the
 	// merge queue this card waits in, 0 at the front or outside a queue.
@@ -64,7 +65,7 @@ type BoardTask struct {
 	// queued for a work slot, "" for any other: the resumed cards come
 	// first, then the never-started ones by filing.
 	SlotWait string
-	Question *HumanQuestion
+	Question *cases.HumanQuestion
 	// askRow is the detail of the live ask case's newest question_asked row.
 	askRow map[string]any
 	// QuestionComment is the issue comment of the question, 0 for none
@@ -84,7 +85,7 @@ type BoardTask struct {
 	Helpers []BoardTask
 	// HoldView is where a human's hold on the card stands; zero when none
 	// holds it.
-	HoldView HoldView
+	HoldView cases.HoldView
 }
 
 // deployLive is the SQL test that a finished card's change runs on the
@@ -151,7 +152,7 @@ var boardTaskFrom = `
 		 LEFT JOIN LATERAL (SELECT c.id AS case_id, a.at, a.detail AS ask, case_face_comment(c.id) AS comment_id
 		        FROM cases c LEFT JOIN LATERAL (SELECT ev.at, ev.detail FROM events ev WHERE ev.task_id = c.task_id AND ev.kind = '` + kernel.EventQuestionAsked + `'
 		            AND ev.detail->>'case_id' = c.id::text ORDER BY ev.id DESC LIMIT 1) a ON true
-		        WHERE c.task_id = tasks.id AND c.status IN ` + caseLiveStatuses + ` AND c.kind NOT IN ` + ownAnswerKindsSQL + `
+		        WHERE c.task_id = tasks.id AND c.status IN ` + cases.CaseLiveStatuses + ` AND c.kind NOT IN ` + ownAnswerKindsSQL + `
 		        ORDER BY c.id DESC LIMIT 1) esc ON true`
 
 func scanBoardTask(scan func(dest ...any) error) (BoardTask, error) {
@@ -182,8 +183,8 @@ func scanBoardTask(scan func(dest ...any) error) (BoardTask, error) {
 // the stop's words, the agent's choices and the five-part question, read
 // from the case, read by its key, and its newest question_asked row, which
 // the board's query already joined by the card's own task id, by the one
-// derivation the readers of the cases take (askBody, askChoices,
-// questionOfAsk).
+// derivation the readers of the cases take (cases.AskBody, askChoices,
+// cases.QuestionOfAsk).
 func (s *consoleStore) fillAsks(ctx context.Context, tasks []BoardTask) error {
 	var ids []int64
 	for _, b := range tasks {
@@ -194,17 +195,17 @@ func (s *consoleStore) fillAsks(ctx context.Context, tasks []BoardTask) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	cases, err := s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE id = ANY($1::bigint[])`, ids)
+	found, err := s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE id = ANY($1::bigint[])`, ids)
 	if err != nil {
 		return err
 	}
 	for i := range tasks {
-		j := slices.IndexFunc(cases, func(c Case) bool { return c.ID == tasks[i].AskCase })
+		j := slices.IndexFunc(found, func(c cases.Case) bool { return c.ID == tasks[i].AskCase })
 		if j < 0 {
 			continue
 		}
-		tasks[i].Escalation, tasks[i].Choices, tasks[i].Question = BoardAsk(cases[j], tasks[i].askRow)
-		tasks[i].AskKind = cases[j].Kind
+		tasks[i].Escalation, tasks[i].Choices, tasks[i].Question = BoardAsk(found[j], tasks[i].askRow)
+		tasks[i].AskKind = found[j].Kind
 	}
 	return nil
 }
@@ -212,8 +213,8 @@ func (s *consoleStore) fillAsks(ctx context.Context, tasks []BoardTask) error {
 // BoardAsk is what a board card shows of its live ask case c, whose newest
 // question_asked row is ask: the stop's words, the premade answers and the
 // question.
-func BoardAsk(c Case, ask map[string]any) (escalation string, choices []string, q *HumanQuestion) {
-	return askBody(c), askChoices(c, ask), questionOfAsk(ask)
+func BoardAsk(c cases.Case, ask map[string]any) (escalation string, choices []string, q *cases.HumanQuestion) {
+	return cases.AskBody(c), askChoices(c, ask), cases.QuestionOfAsk(ask)
 }
 
 // BoardTasks lists repository's open tasks for the console's board, most

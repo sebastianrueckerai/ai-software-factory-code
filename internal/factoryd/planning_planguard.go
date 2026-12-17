@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -55,7 +56,7 @@ func RevisionTakesOffMain(ctx context.Context, s planRevisions, taskID string, n
 // on a confirmation whose extra promises open wait, each of them with its
 // claim, its inputs and what it expects where HoldoutRefusal lets the agent
 // keep or drop it.
-func planOffer(c Case, autonomy string, takesOffMain bool, open []gateresults.PlanProof) string {
+func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresults.PlanProof) string {
 	revision, _ := sessionfacts.ToInt(c.Facts["revision"])
 	index, _ := sessionfacts.ToInt(c.Facts["index"])
 	at := fmt.Sprintf("revision %d, question %d", revision, index)

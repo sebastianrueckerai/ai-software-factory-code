@@ -19,6 +19,7 @@ import (
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/workflow"
@@ -153,7 +154,7 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 						t.Fatalf("the freeze card's open asks = %+v, %v; want its one ask", asks, err)
 					}
 					req := httptest.NewRequest(http.MethodPost, "/tasks/"+card+"/answer",
-						strings.NewReader(url.Values{"csrf": {csrf}, "case": {fmt.Sprint(asks[0].ID)}, "value": {factoryd.ActRetry}}.Encode()))
+						strings.NewReader(url.Values{"csrf": {csrf}, "case": {fmt.Sprint(asks[0].ID)}, "value": {cases.ActRetry}}.Encode()))
 					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 					req.Header.Set("HX-Request", "true")
 					req.AddCookie(ck)

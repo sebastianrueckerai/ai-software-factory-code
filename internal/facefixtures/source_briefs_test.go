@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // everyRef resolves every card and every document heading: the fixtures'
@@ -35,7 +36,7 @@ func TestEveryCodeFiledSourceHasABrief(t *testing.T) {
 		if slices.Contains(writtenSources, src) {
 			continue
 		}
-		sourceBrief, ok := factoryd.SourceBriefs[src]
+		sourceBrief, ok := cases.SourceBriefs[src]
 		if !ok {
 			t.Errorf("%s: no entry in SourceBriefs", src)
 			continue

@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // FollowMoves starts and finds the moves of the follow routine, a Temporal
@@ -49,7 +50,7 @@ type FollowDeps struct {
 
 // followCardMarker is the part of the ask of part's failure card that a
 // standing question finds.
-func followCardMarker(part string) string { return factoryd.FollowMarker + "part " + part + " failed" }
+func followCardMarker(part string) string { return cases.FollowMarker + "part " + part + " failed" }
 
 // followBranch is the branch of attempt n of the move of part to the target
 // the changes make: factory/follow-<part>-<10 hex of the changes>, with -<n>
@@ -113,12 +114,12 @@ func (r *Jobs) followPass(ctx context.Context, p kernel.Project, rt policy.Routi
 			return "", "", err
 		}
 		if held, _ := c.Facts[factFollowHeld].(bool); !held {
-			return "held", fmt.Sprintf("held: the failure card %s is open, and the cluster may still run its move: answer it, and the next run goes on", factoryd.ShownName(card)), nil
+			return "held", fmt.Sprintf("held: the failure card %s is open, and the cluster may still run its move: answer it, and the next run goes on", cases.ShownName(card)), nil
 		}
 		if gone, err := r.followTargetGone(ctx, p, tree, card, part.Name); err != nil {
 			return "", "", err
 		} else if !gone {
-			waits[part.Name] = fmt.Sprintf("part %s waits for the failure card %s", part.Name, factoryd.ShownName(card))
+			waits[part.Name] = fmt.Sprintf("part %s waits for the failure card %s", part.Name, cases.ShownName(card))
 		}
 	}
 	behind := map[string]bool{}

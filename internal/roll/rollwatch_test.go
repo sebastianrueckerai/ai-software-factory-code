@@ -10,21 +10,22 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // rtWatchWindow is the watch's window of these tests: the watch ends when
 // it passes, which a test of a healthy roll waits out.
 const rtWatchWindow = 60 * time.Millisecond
 
-func rtWatch(t *testing.T, w *rtWorld, r *factoryd.Runner, from time.Time) factoryd.RollWatched {
+func rtWatch(t *testing.T, w *rtWorld, r *factoryd.Runner, from time.Time) cases.RollWatched {
 	t.Helper()
 	return rtWatchFor(t, r, from, rtWatchWindow)
 }
 
-func rtWatchFor(t *testing.T, r *factoryd.Runner, from time.Time, window time.Duration) factoryd.RollWatched {
+func rtWatchFor(t *testing.T, r *factoryd.Runner, from time.Time, window time.Duration) cases.RollWatched {
 	t.Helper()
-	var got factoryd.RollWatched
-	if err := rtActivity(t, r, factoryd.ActivityWatchRoll, &got, "t-roll", from, window); err != nil {
+	var got cases.RollWatched
+	if err := rtActivity(t, r, cases.ActivityWatchRoll, &got, "t-roll", from, window); err != nil {
 		t.Fatalf("WatchRoll: %v", err)
 	}
 	return got

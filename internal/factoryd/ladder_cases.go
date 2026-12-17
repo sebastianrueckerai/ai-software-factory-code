@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -28,201 +29,18 @@ type ladderStore struct{ *storeBase }
 // DB is the store's database handle, for a reader that runs its own SQL.
 func (s *ladderStore) DB() *sql.DB { return s.db }
 
-// caseKindRow is what the ladder does with a case of one kind.
-type caseKindRow struct {
-	Kind casekinds.CaseKind
-	// Words say the kind as a human reads it.
-	Words string
-	// Rung0 names the rows of rung0 tried on the kind.
-	Rung0 []string
-	// NoRung1 is why rung 1 never judges the kind, "" when it may.
-	NoRung1 string
-	// Rung2 is what rung 2 does with the kind, and Rung2Why why it does no
-	// more than analyse it, or nothing.
-	Rung2, Rung2Why string
-	// Choices says its question's choices answer it.
-	Choices bool
-	// Exception is why a case of the kind passes the door with no step of
-	// rung 1 or rung 2, "" for none.
-	Exception string
-	// Retires is the fact that says the kind's reason is gone and what ends
-	// its case on it with no human. Decision, for a kind no fact can end, is
-	// why only an answer ends it. Every kind states one of the two.
-	Retires, Decision string
-	// Question says the kind is the agent's own question, whose answer runs
-	// in a session: where no session can run, each is its cap's case first.
-	Question bool
-	// Extend says an extend answers the kind: the caps, the money stop, the
-	// gate stop and repeated findings, whose questions offer more room as an
-	// owner exit.
-	Extend bool
-	// ReplyAlone says an answer row that names no action never ends a case
-	// of the kind, for a reply alone starts no attempt.
-	ReplyAlone bool
-	// SpendCap says the kind is a stop at a spending limit of the factory or
-	// the project, which no money for the card lifts.
-	SpendCap bool
-	// FileCard says the cause of the kind may lie outside the card: the work
-	// is filed as a card of its own.
-	FileCard bool
-	// Dependency says a dependency edge answers the kind.
-	Dependency bool
-	// CardMoney says the answer to the kind pays from the card's own budget.
-	CardMoney bool
-	// OwnAnswer says an answer on the card does not end the kind: its own
-	// decision, answer or withdrawal does.
-	OwnAnswer bool
-	// Served says the answer to the kind's stop buys no session
-	// (Stop.served).
-	Served bool
-	// AdaptStop says no human decides the kind on an adapt card: the project
-	// agent judges it, and a stop it does not solve ends the card.
-	AdaptStop bool
-	// Head says the kind is keyed on the card's head.
-	Head bool
-}
-
-// What rung 2 does with a case kind: decides it where the action table
-// lets it, analyses it for the human, who alone decides, or nothing.
-const (
-	rung2Decides  = "decides"
-	rung2Analyses = "analyses"
-	rung2Nothing  = "nothing"
-)
-
-// The reasons the kind table gives.
-const (
-	checkinJudged    = "the check-in judged the stop: its hand to the human is rung 1's step"
-	aboutTheBoard    = "it is about the board, not one card's session, which rung 1 reads"
-	choicesAnswer    = "its question's choices answer it, and rung 1 answers with the action table's actions"
-	noRungRunsBudget = "the judgment budget that pays the rungs is spent, so no rung can run"
-	noRungRunsCap    = "the factory's month cap refuses the agent's own model calls, so no rung can run"
-	authorAnswers    = "the card asks its issue's author, whose answer alone the card's wait takes"
-	humanClosedPlan  = "a human closed the plan's card, and only a human says whether its open promises are dropped"
-	limitHoldsRungs  = "the provider's limit holds a model class, the rungs' own calls among its waiters, so no rung is sure to run"
-	platformNoRung1  = "the check-in cannot judge the platform"
-	nodesNeedAdmin   = "a fix of the nodes needs their admin key, which no agent holds"
-	outageHoldsRungs = "the model provider refuses the factory agent's own calls, so no rung can run"
-	dayCapLift       = "only a human lifts the day cap: a reset of its count in the status panel or a raise by a commit"
-	monthCapLift     = "only a human lifts the month cap: a reset of its count in the status panel or a raise by a commit"
-	projectCapLift   = "only a human lifts the project's month cap: a reset of its count in the status panel or a raise by a commit"
-)
-
-// What retires the kinds that share a row of rung 0, and why a stop on a
-// card's room is a decision.
-const (
-	headRetires     = "the head is green and its review approved it, or a red head's checks have not run again yet: rung 0 sends it to the approval or runs the checks again (route_approval, rerun_checks)"
-	capRetires      = "the cap no longer binds a session, by a reset, a raise or its period's turn: the run's own wait or rung 0 resumes the card (cap_wait)"
-	providerRetires = "a call on the card's model answered since the stop: rung 0 resumes the card (provider_answers)"
-	sessionsRetire  = "a session of any card started since the stop and the platform ended none since: rung 0 resumes the card (sessions_run)"
-	wakeReplyReader = "a wake's reply is no card's session: the project agent reads it, first on big and then on premium"
-	roomIsSpend     = "the card used what it was given, and more room is a spend that a rung or a human grants"
-)
-
-// headRows are rung 0's rows for a stop at the card's head.
-var headRows = []string{"route_approval", "rerun_checks"}
-
-// caseKinds is the kind table, in the order the kinds are declared: for
-// every case kind, its words, its rows at rung 0, why rung 1 does not judge
-// it, what rung 2 does with it, whether its question's choices answer it,
-// and why it passes the door with no rung's step.
-var caseKinds = []caseKindRow{
-	{Kind: casekinds.CaseSessionCap, Extend: true, ReplyAlone: true, CardMoney: true, Served: true, AdaptStop: true, Head: true, Words: "session cap", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires, Decision: roomIsSpend},
-	{Kind: casekinds.CaseAgentTimeCap, Extend: true, ReplyAlone: true, CardMoney: true, Served: true, AdaptStop: true, Head: true, Words: "agent time cap", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires, Decision: roomIsSpend},
-	{Kind: casekinds.CaseBudgetFloor, Extend: true, ReplyAlone: true, CardMoney: true, Served: true, AdaptStop: true, Head: true, Words: "budget floor", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires, Decision: roomIsSpend},
-	{Kind: casekinds.CaseDayCap, ReplyAlone: true, SpendCap: true, Words: "day cap", Rung0: []string{"cap_wait"}, NoRung1: dayCapLift, Rung2: rung2Analyses, Rung2Why: dayCapLift, Retires: capRetires},
-	{Kind: casekinds.CaseMonthCap, ReplyAlone: true, SpendCap: true, Words: "month cap", Rung0: []string{"cap_wait"}, NoRung1: monthCapLift, Rung2: rung2Analyses, Rung2Why: monthCapLift, Retires: capRetires},
-	{Kind: casekinds.CaseFactoryMonthCap, ReplyAlone: true, Words: "factory's month cap", NoRung1: noRungRunsCap, Rung2: rung2Nothing, Rung2Why: noRungRunsCap,
-		Choices: true, Exception: noRungRunsCap, Retires: "the month turned, a commit raised the cap or a human reset its count: the month alarm's pass closes the card"},
-	{Kind: casekinds.CaseProjectCap, ReplyAlone: true, SpendCap: true, Words: "project cap", Rung0: []string{"cap_wait"}, NoRung1: projectCapLift, Rung2: rung2Analyses, Rung2Why: projectCapLift, Retires: capRetires},
-	{Kind: casekinds.CaseCheckinHuman, Words: "check-in with a human", Rung0: []string{"wait_on_ask"}, NoRung1: checkinJudged, Rung2: rung2Decides,
-		Decision: "the check-in found a matter that is a human's to judge"},
-	{Kind: casekinds.CaseCheckinShare, Extend: true, CardMoney: true, AdaptStop: true, Head: true, Words: "check-in spend", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires, Decision: roomIsSpend},
-	{Kind: casekinds.CaseCheckinFailed, CardMoney: true, AdaptStop: true, Head: true, Words: "failed check-in", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires,
-		Decision: "the check-in did not judge the work, so how the card goes on is a judgment"},
-	{Kind: casekinds.CaseGateStop, Extend: true, AdaptStop: true, Head: true, Words: "gate stop", Rung0: append(slices.Clone(headRows), "wait_checks"), Rung2: rung2Decides,
-		Retires:  "a checks wait's checks are green, or a runner took the jobs none had taken: rung 0 runs the wait again (wait_checks); " + headRetires,
-		Decision: "a step that ran past its bound for another reason needs a judgment of what it did"},
-	{Kind: casekinds.CaseFindingsRepeated, Extend: true, FileCard: true, AdaptStop: true, Words: "repeated findings", Rung2: rung2Decides,
-		Decision: "the review and the sessions disagree on the same findings, and the head moves only by an answer"},
-	{Kind: casekinds.CaseDependencyClosed, FileCard: true, Dependency: true, Words: "closed dependency", NoRung1: aboutTheBoard, Rung2: rung2Decides,
-		Decision: "a closed card stays closed, so whether the card starts without it is a choice"},
-	{Kind: casekinds.CaseDependencyFailed, FileCard: true, Dependency: true, Words: "failed dependency", Rung0: []string{"retry_dependency", "impasse"}, NoRung1: aboutTheBoard, Rung2: rung2Decides,
-		Retires: "the failed dependency is filed again, by rung 0 or outside the case, or its work goes to the plan's planner: rung 0 puts the card back in its wait (retry_dependency, impasse)"},
-	{Kind: casekinds.CaseWaitExpired, Words: "expired wait", Rung2: rung2Decides, Decision: "no stop opens this kind any more: only a case from before carries it"},
-	{Kind: casekinds.CasePodNeverStarted, Served: true, Words: "pod that never started", Rung0: []string{"sessions_run"}, Rung2: rung2Decides, Retires: sessionsRetire},
-	{Kind: casekinds.CaseProviderRefused, Served: true, Words: "provider refusal", Rung0: []string{"provider_answers"}, Rung2: rung2Decides, Retires: providerRetires},
-	{Kind: casekinds.CaseNoAnswer, Words: "missing answer", Rung0: []string{"provider_answers"}, Rung2: rung2Decides, Retires: providerRetires},
-	{Kind: casekinds.CaseContentFilter, Words: "content filter stop", Rung2: rung2Decides,
-		Decision: "the provider refused the card's own text, which stays as it is until an answer changes the work"},
-	{Kind: casekinds.CaseImageWait, Words: "image wait", Rung2: rung2Decides, Retires: "the image arrived: the run's own wait ends on its signal and ends the case"},
-	{Kind: casekinds.CaseScreeningSuspect, Words: "screening suspect", Rung2: rung2Decides, Decision: "whether the screened text is an attack is a judgment"},
-	{Kind: casekinds.CaseAgentEscalate, Question: true, FileCard: true, Words: "agent's escalation", Rung0: []string{"wait_on_ask"}, Rung2: rung2Decides, Decision: "the agent asked a question that only an answer settles"},
-	{Kind: casekinds.CaseAgentRequestInfo, Question: true, FileCard: true, Words: "agent's request for information", NoRung1: authorAnswers, Rung2: rung2Nothing, Rung2Why: authorAnswers,
-		Exception: authorAnswers, Decision: authorAnswers},
-	{Kind: casekinds.CasePlanQuestion, OwnAnswer: true, Words: "plan question", NoRung1: "the plan guard refuses every plan answer of rung 1", Rung2: rung2Decides,
-		Retires: "a newer revision of the plan replaced the question: the heal pass ends the case", Decision: "the planner asked a question that only an answer settles"},
-	{Kind: casekinds.CasePlanConfirmation, OwnAnswer: true, Words: "plan confirmation", NoRung1: "the plan guard refuses every plan answer of rung 1", Rung2: rung2Decides,
-		Retires:  "the same plan was confirmed before, or a newer revision replaced it: the plan's own check and the heal pass end the case",
-		Decision: "whether the plan is the wanted one is a choice"},
-	{Kind: casekinds.CaseMergeApproval, OwnAnswer: true, Words: "merge approval", NoRung1: "a merge is the merge gate's question, not one card's session's, which rung 1 reads",
-		Rung2: rung2Decides, Retires: "the head moved, or the pull request merged or closed: the webhook and the heal pass end the request and its case",
-		Decision: "whether the head merges is the approval itself"},
-	{Kind: casekinds.CaseHumanCard, Words: "human card", NoRung1: choicesAnswer, Rung2: rung2Decides, Choices: true,
-		Retires:  "the card's own pass closes it once what it was filed for is gone: an alert cleared, main is green, a later roll merged, its pull request merged or closed",
-		Decision: "a card that asks for a choice or for work only a human can do ends by its answer"},
-	{Kind: casekinds.CaseOther, Words: "open problem", Rung2: rung2Decides, Decision: "a stop no kind names has no fact the factory could read as its end"},
-	{Kind: casekinds.CaseMonitorFlag, OwnAnswer: true, Words: "monitor flag", Rung0: []string{"close_ended", "expire_step"}, Rung2: rung2Decides,
-		Retires: "the flag no longer holds on its key: the monitor withdraws the case; rung 0 closes an ended card's open issue and ends an overdue step (close_ended, expire_step)"},
-	{Kind: casekinds.CaseJudgmentBudget, Words: "judgment budget", NoRung1: noRungRunsBudget, Rung2: rung2Nothing, Rung2Why: noRungRunsBudget,
-		Choices: true, Exception: noRungRunsBudget, Retires: "the chat's budget was raised or the month turned: the budget card's pass closes the card"},
-	{Kind: casekinds.CasePolicyClass, Words: "policy class", Rung0: []string{"route_approval"}, NoRung1: checkinJudged,
-		Rung2: rung2Analyses, Rung2Why: "the merge gate marks the policy class human",
-		Retires:  "every check on the head is green: rung 0 sends it to the approval (route_approval)",
-		Decision: "the policy keeps a human on a change of this class"},
-	{Kind: casekinds.CaseRedMain, Words: "red main", NoRung1: choicesAnswer, Rung2: rung2Decides, Choices: true,
-		Retires: "the newest run on main is green: the roller's poll closes the card and the merge queue goes on"},
-	{Kind: casekinds.CaseRollHeld, Words: "held roll", NoRung1: choicesAnswer, Rung2: rung2Decides, Choices: true,
-		Retires: "no open plan holds production any more: the release keeper's pass closes the card and runs the promote again"},
-	{Kind: casekinds.CaseConfigRefused, Words: "refused configuration", NoRung1: choicesAnswer, Rung2: rung2Decides, Choices: true,
-		Retires: "a later configuration commit loaded: the policy loader closes the card"},
-	{Kind: casekinds.CasePlanCriteria, OwnAnswer: true, Words: "plan's criteria", Rung0: []string{"rerun_criteria_gate"},
-		NoRung1: "a plan's criteria are the criteria gate's question, not one card's session's, which rung 1 reads", Rung2: rung2Decides,
-		Retires: "every criterion is met or waived, or the plan's card closed: the criteria pass ends the request and its case"},
-	{Kind: casekinds.CasePlanHeld, OwnAnswer: true, Words: "held plan", NoRung1: humanClosedPlan, Rung2: rung2Nothing, Rung2Why: humanClosedPlan, Exception: humanClosedPlan,
-		Decision: humanClosedPlan},
-	{Kind: casekinds.CaseProviderFreeze, Words: "provider freeze", NoRung1: limitHoldsRungs, Rung2: rung2Nothing, Rung2Why: limitHoldsRungs,
-		Choices: true, Exception: limitHoldsRungs, Retires: "the class answers again: the freeze card's pass closes the card and wakes the frozen cards"},
-	{Kind: casekinds.CasePlatformFault, Served: true, Words: "sessions the platform ended", Rung0: []string{"sessions_run"}, NoRung1: platformNoRung1, Rung2: rung2Decides, Retires: sessionsRetire},
-	{Kind: casekinds.CasePlatformDeaths, Words: "platform deaths", NoRung1: nodesNeedAdmin, Rung2: rung2Nothing, Rung2Why: nodesNeedAdmin,
-		Choices: true, Exception: nodesNeedAdmin, Retires: "no death in a day and sessions started since: the platform card's pass closes the card"},
-	{Kind: casekinds.CaseProviderOutage, Words: "provider outage", NoRung1: outageHoldsRungs, Rung2: rung2Nothing, Rung2Why: outageHoldsRungs,
-		Choices: true, Exception: outageHoldsRungs, Retires: "a call on big answers again: the outage card's pass closes the card and gives the waiting asks to the factory agent"},
-	{Kind: casekinds.CaseWakeReply, Words: "wake reply", NoRung1: wakeReplyReader, Rung2: rung2Decides, Exception: wakeReplyReader,
-		Decision: "the reader's own outcome ends it: handled, ask, tell or nothing"},
-}
-
-// kindRow is kind k's row of the kind table, the zero row for a kind it
-// does not hold.
-func kindRow(k casekinds.CaseKind) caseKindRow {
-	if i := slices.IndexFunc(caseKinds, func(r caseKindRow) bool { return r.Kind == k }); i >= 0 {
-		return caseKinds[i]
-	}
-	return caseKindRow{}
-}
-
 // KindWords say case c's kind as a human reads it: its row's words, and a
 // thin issue's request its own.
-func KindWords(c Case) string {
+func KindWords(c cases.Case) string {
 	if thinCase(c) {
 		return thinKindWords
 	}
-	return kindRow(c.Kind).Words
+	return cases.KindRow(c.Kind).Words
 }
 
 // caseWords says case c of card as a human reads it, with no case id: the
 // kind in words, the card, and the problem cut short.
-func caseWords(card string, c Case) string {
+func caseWords(card string, c cases.Case) string {
 	kind := cmp.Or(KindWords(c), strings.ReplaceAll(string(c.Kind), "_", " "), "ask")
 	words := "the " + kind
 	if card != "" {
@@ -234,121 +52,6 @@ func caseWords(card string, c Case) string {
 	return words
 }
 
-// Case statuses. An open or at_human case is live: a task has at most one
-// live case per kind and state key.
-const (
-	CaseOpen      = "open"
-	CaseAtHuman   = "at_human"
-	CaseResolved  = "resolved"
-	CaseWithdrawn = "withdrawn"
-)
-
-// caseLiveStatuses are a live case's statuses, the predicate of the
-// cases_open_key index.
-const caseLiveStatuses = `('open', 'at_human')`
-
-// caseLive is the SQL test for a live case in a query on cases alone.
-const caseLive = `status IN ` + caseLiveStatuses
-
-// Case is one problem on a card, from its opening to its end. Follows is
-// the case it comes after, 0 for none; CommentID is the comment of its newest
-// face, read from its face steps, 0 for none. OwnerRung is the rung that
-// owns its next move: 0 on an open opening, 3 on one at the human. WakeOn
-// are the events that end its wait, and NextWakeAt is when the case-wake
-// pass wakes it if none does, nil for never; an opener gives it.
-// SetCaseWake sets all three.
-type Case struct {
-	ID         int64
-	TaskID     string
-	Repository string
-	Kind       casekinds.CaseKind
-	StateKey   string
-	Status     string
-	Problem    string
-	Facts      map[string]any
-	Money      *CaseMoney
-	CommentID  int64
-	Follows    int64
-	OpenedAt   time.Time
-	ResolvedAt *time.Time
-	Resolution *CaseResolution
-	OwnerRung  int
-	NextWakeAt *time.Time
-	WakeOn     []string
-	// Edit is the card editor's text of the case, nil until it wrote one;
-	// EditError marks an editor that failed.
-	Edit      *CardEdit
-	EditError string
-}
-
-// CardEdit is the card editor's text of a case. Effects holds the effect
-// sentence of each choice by the choice's value. AskAt is the time of the
-// ask the editor read: a newer ask makes the edit stale.
-type CardEdit struct {
-	Headline string            `json:"headline"`
-	Summary  string            `json:"summary"`
-	Effects  map[string]string `json:"effects,omitempty"`
-	Detail   string            `json:"detail,omitempty"`
-	AskAt    time.Time         `json:"ask_at,omitzero"`
-}
-
-// CaseMoney is the money a case is about: the budget of kind, what is
-// spent of it and what one more session buys.
-type CaseMoney struct {
-	Kind      string  `json:"kind"`
-	BudgetEUR float64 `json:"budget_eur"`
-	SpentEUR  float64 `json:"spent_eur"`
-	Buys      string  `json:"buys,omitempty"`
-}
-
-// CaseResolution is how a case ended: who ended it, on which rung, with
-// which action and why.
-type CaseResolution struct {
-	By     string         `json:"by"`
-	Rung   int            `json:"rung"`
-	Action string         `json:"action"`
-	Args   map[string]any `json:"args,omitempty"`
-	Reason string         `json:"reason,omitempty"`
-}
-
-// CaseStep is one rung's work on a case: what it read, what it found,
-// what it did, what it decided and on what grounds, and what it cost.
-// DueAt is when its rung must have answered, nil for no bound.
-type CaseStep struct {
-	ID        int64
-	CaseID    int64
-	Rung      int
-	Actor     string
-	StartedAt time.Time
-	EndedAt   *time.Time
-	Read      []CaseRead
-	Found     string
-	Did       []CaseAction
-	Decision  string
-	Grounds   string
-	CostEUR   float64
-	Outcome   string
-	DueAt     *time.Time
-	// CommentID is the issue comment of the face this step put, 0 on any
-	// other step: each face of an ask case is an anchor its comments answer.
-	CommentID int64
-}
-
-// CaseRead is one tool call a step read through.
-type CaseRead struct {
-	Tool  string `json:"tool"`
-	Args  string `json:"args,omitempty"`
-	Bytes int    `json:"bytes"`
-}
-
-// CaseAction is one action a step took.
-type CaseAction struct {
-	Action string         `json:"action"`
-	Args   map[string]any `json:"args,omitempty"`
-	Room   *RoomAsk       `json:"room,omitempty"`
-	Result string         `json:"result,omitempty"`
-}
-
 // The results of an action rung 2 did not run: proposed on its own
 // authority at a level below autonomous, recommended in an analysis. Both
 // reach the face as the preselected action.
@@ -357,43 +60,35 @@ const (
 	resultRecommended = "recommended"
 )
 
-// Case step outcomes.
-const (
-	StepInProgress = "in_progress"
-	StepResolved   = "resolved"
-	StepHandedUp   = "handed_up"
-	StepWithdrawn  = "withdrawn"
-)
-
 // CasesColumns are the columns of a cases row in the order QueryCases
 // scans them.
 const CasesColumns = `id, task_id, repository, kind, state_key, status, problem, facts, money, case_face_comment(id), COALESCE(follows, 0), opened_at, resolved_at, resolution, owner_rung, next_wake_at, wake_on, edit, edit_error`
 
-func scanCase(row rowScanner) (Case, error) {
-	var c Case
+func scanCase(row rowScanner) (cases.Case, error) {
+	var c cases.Case
 	var facts, money, resolution, edit []byte
 	// the array arrives as a string through database/sql; pgx's scanner
 	// decodes it into the slice
 	if err := row.Scan(&c.ID, &c.TaskID, &c.Repository, &c.Kind, &c.StateKey, &c.Status, &c.Problem, &facts, &money,
 		&c.CommentID, &c.Follows, &c.OpenedAt, &c.ResolvedAt, &resolution, &c.OwnerRung, &c.NextWakeAt, pgtype.NewMap().SQLScanner(&c.WakeOn), &edit, &c.EditError); err != nil {
-		return Case{}, err
+		return cases.Case{}, err
 	}
 	if err := json.Unmarshal(facts, &c.Facts); err != nil {
-		return Case{}, err
+		return cases.Case{}, err
 	}
 	if len(money) > 0 {
 		if err := json.Unmarshal(money, &c.Money); err != nil {
-			return Case{}, err
+			return cases.Case{}, err
 		}
 	}
 	if len(resolution) > 0 {
 		if err := json.Unmarshal(resolution, &c.Resolution); err != nil {
-			return Case{}, err
+			return cases.Case{}, err
 		}
 	}
 	if len(edit) > 0 {
 		if err := json.Unmarshal(edit, &c.Edit); err != nil {
-			return Case{}, err
+			return cases.Case{}, err
 		}
 	}
 	return c, nil
@@ -404,25 +99,25 @@ func scanCase(row rowScanner) (Case, error) {
 // and changes nothing on it. The case opens open, owned by rung 0 and due
 // at c.NextWakeAt; any other status is refused, for only the door
 // (ToHuman) moves a case to the human.
-func (s *storeBase) OpenCase(ctx context.Context, c Case) (Case, bool, error) {
+func (s *storeBase) OpenCase(ctx context.Context, c cases.Case) (cases.Case, bool, error) {
 	return openCase(ctx, s.db, c)
 }
 
-func openCase(ctx context.Context, q rowQuerier, c Case) (Case, bool, error) {
-	if c.Status = cmp.Or(c.Status, CaseOpen); c.Status != CaseOpen {
-		return Case{}, false, errOpenOnly
+func openCase(ctx context.Context, q rowQuerier, c cases.Case) (cases.Case, bool, error) {
+	if c.Status = cmp.Or(c.Status, cases.CaseOpen); c.Status != cases.CaseOpen {
+		return cases.Case{}, false, errOpenOnly
 	}
 	if c.Facts == nil {
 		c.Facts = map[string]any{}
 	}
 	facts, err := toJSON(c.Facts)
 	if err != nil {
-		return Case{}, false, err
+		return cases.Case{}, false, err
 	}
 	var money any
 	if c.Money != nil {
 		if money, err = toJSON(c.Money); err != nil {
-			return Case{}, false, err
+			return cases.Case{}, false, err
 		}
 	}
 	// the live case the insert met may end before the select reads it:
@@ -431,14 +126,14 @@ func openCase(ctx context.Context, q rowQuerier, c Case) (Case, bool, error) {
 		got, err := scanCase(q.QueryRowContext(ctx,
 			`INSERT INTO cases (task_id, repository, kind, state_key, status, problem, facts, money, follows, owner_rung, next_wake_at)
 			 VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, NULLIF($9::bigint, 0), $10, $11)
-			 ON CONFLICT (task_id, kind, state_key) WHERE `+caseLive+` DO NOTHING
+			 ON CONFLICT (task_id, kind, state_key) WHERE `+cases.CaseLive+` DO NOTHING
 			 RETURNING `+CasesColumns,
 			c.TaskID, c.Repository, c.Kind, c.StateKey, c.Status, c.Problem, facts, money, c.Follows, 0, c.NextWakeAt))
 		if !errors.Is(err, sql.ErrNoRows) {
 			return got, err == nil, err
 		}
 		got, err = scanCase(q.QueryRowContext(ctx,
-			`SELECT `+CasesColumns+` FROM cases WHERE task_id = $1 AND kind = $2 AND state_key = $3 AND `+caseLive,
+			`SELECT `+CasesColumns+` FROM cases WHERE task_id = $1 AND kind = $2 AND state_key = $3 AND `+cases.CaseLive,
 			c.TaskID, c.Kind, c.StateKey))
 		if !errors.Is(err, sql.ErrNoRows) || try == 1 {
 			return got, false, err
@@ -449,11 +144,11 @@ func openCase(ctx context.Context, q rowQuerier, c Case) (Case, bool, error) {
 // AppendCaseStep inserts step st of its case and answers its id. StartedAt
 // is the store's now; an empty Outcome is in_progress; a nil DueAt bounds
 // nothing.
-func (s *storeBase) AppendCaseStep(ctx context.Context, st CaseStep) (int64, error) {
+func (s *storeBase) AppendCaseStep(ctx context.Context, st cases.CaseStep) (int64, error) {
 	return appendCaseStep(ctx, s.db, st)
 }
 
-func appendCaseStep(ctx context.Context, q rowQuerier, st CaseStep) (int64, error) {
+func appendCaseStep(ctx context.Context, q rowQuerier, st cases.CaseStep) (int64, error) {
 	read, err := toJSON(kernel.NonNil(st.Read))
 	if err != nil {
 		return 0, err
@@ -466,7 +161,7 @@ func appendCaseStep(ctx context.Context, q rowQuerier, st CaseStep) (int64, erro
 	err = q.QueryRowContext(ctx,
 		`INSERT INTO case_steps (case_id, rung, actor, read, found, did, decision, grounds, cost_eur, outcome, due_at, comment_id)
 		 VALUES ($1, $2, $3, $4::jsonb, $5, $6::jsonb, $7, $8, $9, $10, $11, $12) RETURNING id`,
-		st.CaseID, st.Rung, st.Actor, read, st.Found, did, st.Decision, st.Grounds, st.CostEUR, cmp.Or(st.Outcome, StepInProgress), st.DueAt, st.CommentID).Scan(&id)
+		st.CaseID, st.Rung, st.Actor, read, st.Found, did, st.Decision, st.Grounds, st.CostEUR, cmp.Or(st.Outcome, cases.StepInProgress), st.DueAt, st.CommentID).Scan(&id)
 	return id, err
 }
 
@@ -474,8 +169,8 @@ func appendCaseStep(ctx context.Context, q rowQuerier, st CaseStep) (int64, erro
 // step found, did, decided and cost; a nil st.Read keeps the list the step
 // began with. ErrNotFound when no such step is in progress, as after its
 // case ended.
-func (s *storeBase) EndCaseStep(ctx context.Context, st CaseStep) error {
-	if st.Outcome == StepInProgress {
+func (s *storeBase) EndCaseStep(ctx context.Context, st cases.CaseStep) error {
+	if st.Outcome == cases.StepInProgress {
 		return errors.New("EndCaseStep ends a step as resolved, handed_up or withdrawn, not in_progress")
 	}
 	did, err := toJSON(kernel.NonNil(st.Did))
@@ -491,7 +186,7 @@ func (s *storeBase) EndCaseStep(ctx context.Context, st CaseStep) error {
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE case_steps SET outcome = $2, found = $3, did = $4::jsonb, decision = $5, grounds = $6, cost_eur = $7, read = COALESCE($9::jsonb, read), ended_at = now()
 		 WHERE id = $1 AND outcome = $8`,
-		st.ID, st.Outcome, st.Found, did, st.Decision, st.Grounds, st.CostEUR, StepInProgress, read)
+		st.ID, st.Outcome, st.Found, did, st.Decision, st.Grounds, st.CostEUR, cases.StepInProgress, read)
 	return OneRow(res, err, fmt.Sprintf("case step %d in progress", st.ID))
 }
 
@@ -516,11 +211,11 @@ func (s *storeBase) ToHuman(ctx context.Context, id int64) error {
 // toHuman is ToHuman inside q, the events writer's transaction for a face's
 // ask row and the asks that reach the human at their opening.
 func toHuman(ctx context.Context, q rowQuerier, id int64) error {
-	c, err := scanCase(q.QueryRowContext(ctx, `SELECT `+CasesColumns+` FROM cases WHERE id = $1 AND `+caseLive, id))
+	c, err := scanCase(q.QueryRowContext(ctx, `SELECT `+CasesColumns+` FROM cases WHERE id = $1 AND `+cases.CaseLive, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("live case %d: %w", id, kernel.ErrNotFound)
 	}
-	if err != nil || c.Status == CaseAtHuman {
+	if err != nil || c.Status == cases.CaseAtHuman {
 		// a case at the human already moves nowhere
 		return err
 	}
@@ -532,8 +227,8 @@ func toHuman(ctx context.Context, q rowQuerier, id int64) error {
 	if err := doorRefusal(c, climbed); err != nil {
 		return err
 	}
-	err = q.QueryRowContext(ctx, `UPDATE cases SET status = $2, owner_rung = 3, next_wake_at = NULL WHERE id = $1 AND `+caseLive+` RETURNING id`,
-		id, CaseAtHuman).Scan(&id)
+	err = q.QueryRowContext(ctx, `UPDATE cases SET status = $2, owner_rung = 3, next_wake_at = NULL WHERE id = $1 AND `+cases.CaseLive+` RETURNING id`,
+		id, cases.CaseAtHuman).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("live case %d: %w", id, kernel.ErrNotFound)
 	}
@@ -543,8 +238,8 @@ func toHuman(ctx context.Context, q rowQuerier, id int64) error {
 // doorRefusal is why case c may not reach the human, nil when it may: a
 // step lets it through (climbed), or the kind table names its kind an
 // exception.
-func doorRefusal(c Case, climbed bool) error {
-	if climbed || kindRow(c.Kind).Exception != "" {
+func doorRefusal(c cases.Case, climbed bool) error {
+	if climbed || cases.KindRow(c.Kind).Exception != "" {
 		return nil
 	}
 	return fmt.Errorf("case %d (%s) has no rung 1 or rung 2 step and no exception: the case climbs first", c.ID, c.Kind)
@@ -555,8 +250,8 @@ var notJudgedMarks = []string{markJudgmentSpent, markJudgmentUnread, markProvide
 
 // climbed says a step among steps lets its case through the door: one of
 // rung 1 or rung 2, or rung 0's that marks the case not judged.
-func climbed(steps []CaseStep) bool {
-	return slices.ContainsFunc(steps, func(s CaseStep) bool {
+func climbed(steps []cases.CaseStep) bool {
+	return slices.ContainsFunc(steps, func(s cases.CaseStep) bool {
 		return s.Rung == 1 || s.Rung == 2 ||
 			s.Rung == 0 && slices.ContainsFunc(notJudgedMarks, func(mark string) bool { return strings.HasPrefix(s.Found, mark) })
 	})
@@ -564,7 +259,7 @@ func climbed(steps []CaseStep) bool {
 
 func (s *storeBase) SetCaseFact(ctx context.Context, id int64, key, value string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE cases SET facts = CASE WHEN $3::text = '' THEN facts - $2::text
-		ELSE jsonb_set(facts, ARRAY[$2::text], to_jsonb($3::text)) END WHERE id = $1 AND `+caseLive, id, key, value)
+		ELSE jsonb_set(facts, ARRAY[$2::text], to_jsonb($3::text)) END WHERE id = $1 AND `+cases.CaseLive, id, key, value)
 	return OneRow(res, err, fmt.Sprintf("live case %d", id))
 }
 
@@ -573,11 +268,11 @@ func (s *storeBase) SetCaseFacts(ctx context.Context, id int64, facts map[string
 	if err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE cases SET facts = facts || $2::jsonb WHERE id = $1 AND `+caseLive, id, string(b))
+	res, err := s.db.ExecContext(ctx, `UPDATE cases SET facts = facts || $2::jsonb WHERE id = $1 AND `+cases.CaseLive, id, string(b))
 	return OneRow(res, err, fmt.Sprintf("live case %d", id))
 }
 
-func (s *storeBase) StartRung1Step(ctx context.Context, taskID string, limit int, st CaseStep) (int64, bool, error) {
+func (s *storeBase) StartRung1Step(ctx context.Context, taskID string, limit int, st cases.CaseStep) (int64, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, false, err
@@ -594,7 +289,7 @@ func (s *storeBase) StartRung1Step(ctx context.Context, taskID string, limit int
 	if n >= limit {
 		return 0, true, nil
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE cases SET owner_rung = $2, wake_on = '{}', next_wake_at = $3 WHERE id = $1 AND `+caseLive, st.CaseID, st.Rung, st.DueAt)
+	res, err := tx.ExecContext(ctx, `UPDATE cases SET owner_rung = $2, wake_on = '{}', next_wake_at = $3 WHERE id = $1 AND `+cases.CaseLive, st.CaseID, st.Rung, st.DueAt)
 	if err := OneRow(res, err, fmt.Sprintf("live case %d", st.CaseID)); err != nil {
 		return 0, false, err
 	}
@@ -611,12 +306,12 @@ func (s *storeBase) StartRung1Step(ctx context.Context, taskID string, limit int
 // an open case the case-wake pass would not wake; a case at the human stays
 // owned by rung 3 with no wake, its answer its end, and the due bounds the
 // step alone (ExpireSteps). ErrNotFound when the case is not live.
-func (s *storeBase) StartRungStep(ctx context.Context, st CaseStep) (int64, error) {
+func (s *storeBase) StartRungStep(ctx context.Context, st cases.CaseStep) (int64, error) {
 	var id int64
 	err := s.commitRows(ctx, func(tx *sql.Tx) ([]kernel.Event, error) {
 		res, err := tx.ExecContext(ctx, `UPDATE cases SET owner_rung = CASE WHEN status = $4 THEN $2 ELSE owner_rung END,
 			wake_on = CASE WHEN status = $4 THEN '{}' ELSE wake_on END, next_wake_at = CASE WHEN status = $4 THEN $3 ELSE next_wake_at END
-			WHERE id = $1 AND `+caseLive, st.CaseID, st.Rung, st.DueAt, CaseOpen)
+			WHERE id = $1 AND `+cases.CaseLive, st.CaseID, st.Rung, st.DueAt, cases.CaseOpen)
 		if err := OneRow(res, err, fmt.Sprintf("live case %d", st.CaseID)); err != nil {
 			return nil, err
 		}
@@ -680,27 +375,27 @@ func (s *storeBase) SettleCaseSignal(ctx context.Context, caseID int64, name str
 // end its wait, and when the case-wake pass wakes it if none does; a nil at clears
 // the wake. ErrNotFound when the case is not live.
 func (s *storeBase) SetCaseWake(ctx context.Context, id int64, rung int, on []string, at *time.Time) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE cases SET owner_rung = $2, wake_on = $3, next_wake_at = $4 WHERE id = $1 AND `+caseLive,
+	res, err := s.db.ExecContext(ctx, `UPDATE cases SET owner_rung = $2, wake_on = $3, next_wake_at = $4 WHERE id = $1 AND `+cases.CaseLive,
 		id, rung, kernel.NonNil(on), at)
 	return OneRow(res, err, fmt.Sprintf("live case %d", id))
 }
 
 // DueCases are the live cases whose wake is at or before now, the oldest
 // wake first, at most limit.
-func (s *storeBase) DueCases(ctx context.Context, now time.Time, limit int) ([]Case, error) {
-	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE `+caseLive+` AND next_wake_at <= $1 ORDER BY next_wake_at, id LIMIT $2`, now, limit)
+func (s *storeBase) DueCases(ctx context.Context, now time.Time, limit int) ([]cases.Case, error) {
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE `+cases.CaseLive+` AND next_wake_at <= $1 ORDER BY next_wake_at, id LIMIT $2`, now, limit)
 }
 
 // ExpireSteps hands up every in-progress step whose due_at is before now,
 // its Found naming the bound its rung did not answer within after what it
 // found before, or what its rung took since, and answers them, oldest
 // first.
-func (s *storeBase) ExpireSteps(ctx context.Context, now time.Time) ([]CaseStep, error) {
+func (s *storeBase) ExpireSteps(ctx context.Context, now time.Time) ([]cases.CaseStep, error) {
 	// the constant outcome lets the partial index case_steps_due serve
 	rows, err := s.db.QueryContext(ctx, `SELECT s.id, s.rung, s.started_at, s.due_at, s.found,
-		COALESCE((SELECT r.decision FROM case_steps r WHERE r.case_id = s.case_id AND r.rung = s.rung AND r.id > s.id AND r.outcome = '`+StepResolved+`'
+		COALESCE((SELECT r.decision FROM case_steps r WHERE r.case_id = s.case_id AND r.rung = s.rung AND r.id > s.id AND r.outcome = '`+cases.StepResolved+`'
 			ORDER BY r.id DESC LIMIT 1), '')
-		FROM case_steps s WHERE s.outcome = '`+StepInProgress+`' AND s.due_at < $1`, now)
+		FROM case_steps s WHERE s.outcome = '`+cases.StepInProgress+`' AND s.due_at < $1`, now)
 	if err != nil {
 		return nil, err
 	}
@@ -728,7 +423,7 @@ func (s *storeBase) ExpireSteps(ctx context.Context, now time.Time) ([]CaseStep,
 		     WHERE c.id = e.id AND c.outcome = $4
 		     RETURNING c.*
 		 )
-		 SELECT `+caseStepColumns+` FROM ended ORDER BY id`, ids, found, StepHandedUp, StepInProgress)
+		 SELECT `+caseStepColumns+` FROM ended ORDER BY id`, ids, found, cases.StepHandedUp, cases.StepInProgress)
 }
 
 // stepExpired is the Found of a step of rung that ended at due, after
@@ -757,9 +452,9 @@ func expiredWords(rung int, took string, bound time.Duration) string {
 // tookSince is the decision of the newest step of st's rung that resolved
 // after st on its case, among steps: a choice that kept the card waiting,
 // such as rerun_again. "" for none.
-func tookSince(steps []CaseStep, st CaseStep) string {
+func tookSince(steps []cases.CaseStep, st cases.CaseStep) string {
 	for k := len(steps) - 1; k >= 0; k-- {
-		if s := steps[k]; s.CaseID == st.CaseID && s.Rung == st.Rung && s.ID > st.ID && s.Outcome == StepResolved {
+		if s := steps[k]; s.CaseID == st.CaseID && s.Rung == st.Rung && s.ID > st.ID && s.Outcome == cases.StepResolved {
 			return s.Decision
 		}
 	}
@@ -772,18 +467,18 @@ const CaseAnswer = "answer"
 
 // ErrCaseEnded refuses an answer on a case that ended: Case says how.
 type ErrCaseEnded struct {
-	Case Case
+	Case cases.Case
 	Card string
 }
 
 func (e ErrCaseEnded) Error() string {
 	c := e.Case
-	words := caseWords(cmp.Or(e.Card, c.TaskID), Case{Kind: c.Kind})
+	words := caseWords(cmp.Or(e.Card, c.TaskID), cases.Case{Kind: c.Kind})
 	if c.Resolution == nil || c.ResolvedAt == nil {
 		return fmt.Sprintf("%s is %s", words, c.Status)
 	}
 	at := e.Moments()[0].Words()
-	if c.Status == CaseWithdrawn {
+	if c.Status == cases.CaseWithdrawn {
 		return fmt.Sprintf("%s was withdrawn at %s: %s", words, at, c.Resolution.Reason)
 	}
 	return fmt.Sprintf("%s was resolved by %s with %s at %s", words, c.Resolution.By, c.Resolution.Action, at)
@@ -818,7 +513,7 @@ type CaseDraw struct {
 	PolicyCeiling float64
 	CardBound     policy.Draw
 	Pool          policy.Draw
-	Below         []Room
+	Below         []cases.Room
 	RunGrants     bool
 	Event         kernel.Event
 }
@@ -848,11 +543,11 @@ func (d CaseDraw) rows() (ceiling, extend, fund kernel.Event) {
 // ended with st's content, not a second step. sig, nil for none, is the
 // case_resolved the card's run is told, pending until a send delivers it.
 // A case that ended otherwise is ErrCaseEnded, no case ErrNotFound.
-func (s *storeBase) ResolveCase(ctx context.Context, id int64, r CaseResolution, d *CaseDraw, st *CaseStep, sig *TaskSignal) error {
+func (s *storeBase) ResolveCase(ctx context.Context, id int64, r cases.CaseResolution, d *CaseDraw, st *cases.CaseStep, sig *TaskSignal) error {
 	comment, _ := sessionfacts.ToInt(r.Args["comment"])
-	status, outcome := CaseResolved, StepResolved
-	if r.Action == ActWithdraw {
-		status, outcome = CaseWithdrawn, StepWithdrawn
+	status, outcome := cases.CaseResolved, cases.StepResolved
+	if r.Action == cases.ActWithdraw {
+		status, outcome = cases.CaseWithdrawn, cases.StepWithdrawn
 	}
 	return s.commitRows(ctx, func(tx *sql.Tx) ([]kernel.Event, error) {
 		taskID, err := endCase(ctx, tx, id, status, outcome, r, int64(comment))
@@ -897,7 +592,7 @@ func (s *storeBase) ResolveCase(ctx context.Context, id int64, r CaseResolution,
 
 // endOwnStep writes what step st did over the row of the in-progress step
 // it names, which the case's end ended with its outcome alone.
-func endOwnStep(ctx context.Context, tx *sql.Tx, st CaseStep) error {
+func endOwnStep(ctx context.Context, tx *sql.Tx, st cases.CaseStep) error {
 	read, err := toJSON(kernel.NonNil(st.Read))
 	if err != nil {
 		return err
@@ -951,8 +646,8 @@ func (s *storeBase) drawCase(ctx context.Context, tx *sql.Tx, taskID string, d C
 	return rows, nil
 }
 
-func resolveCase(ctx context.Context, q rowQuerier, id int64, r CaseResolution) error {
-	_, err := endCase(ctx, q, id, CaseResolved, StepResolved, r, 0)
+func resolveCase(ctx context.Context, q rowQuerier, id int64, r cases.CaseResolution) error {
+	_, err := endCase(ctx, q, id, cases.CaseResolved, cases.StepResolved, r, 0)
 	return err
 }
 
@@ -964,7 +659,7 @@ func (s *storeBase) WithdrawCase(ctx context.Context, id int64, reason string) e
 }
 
 func withdrawCase(ctx context.Context, q rowQuerier, id int64, reason string) error {
-	_, err := endCase(ctx, q, id, CaseWithdrawn, StepWithdrawn, CaseResolution{By: kernel.FactoryDecider, Rung: 0, Action: "withdraw", Reason: reason}, 0)
+	_, err := endCase(ctx, q, id, cases.CaseWithdrawn, cases.StepWithdrawn, cases.CaseResolution{By: kernel.FactoryDecider, Rung: 0, Action: "withdraw", Reason: reason}, 0)
 	return err
 }
 
@@ -972,7 +667,7 @@ func withdrawCase(ctx context.Context, q rowQuerier, id int64, reason string) er
 // outcome, and answers its card. It ends a live case, and with answered
 // set also a case the webhook's copy of that answer comment resolved as a
 // plain answer. Any other case is ErrNotFound.
-func endCase(ctx context.Context, q rowQuerier, id int64, status, outcome string, r CaseResolution, answered int64) (string, error) {
+func endCase(ctx context.Context, q rowQuerier, id int64, status, outcome string, r cases.CaseResolution, answered int64) (string, error) {
 	b, err := toJSON(r)
 	if err != nil {
 		return "", err
@@ -981,14 +676,14 @@ func endCase(ctx context.Context, q rowQuerier, id int64, status, outcome string
 	err = q.QueryRowContext(ctx,
 		`WITH ended AS (
 		     UPDATE cases SET status = $2, resolved_at = now(), resolution = $3::jsonb
-		     WHERE id = $1 AND (`+caseLive+` OR $6::bigint <> 0 AND status = $7 AND resolution->>'action' = $8
+		     WHERE id = $1 AND (`+cases.CaseLive+` OR $6::bigint <> 0 AND status = $7 AND resolution->>'action' = $8
 		         AND resolution->'args'->>'comment' = $6::bigint::text)
 		     RETURNING id, task_id
 		 ), steps AS (
 		     UPDATE case_steps SET outcome = $4, ended_at = now() WHERE case_id IN (SELECT id FROM ended) AND outcome = $5
 		 )
 		 SELECT task_id FROM ended`,
-		id, status, b, outcome, StepInProgress, answered, CaseResolved, CaseAnswer).Scan(&taskID)
+		id, status, b, outcome, cases.StepInProgress, answered, cases.CaseResolved, CaseAnswer).Scan(&taskID)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = fmt.Errorf("live case %d: %w", id, kernel.ErrNotFound)
 	}
@@ -996,43 +691,43 @@ func endCase(ctx context.Context, q rowQuerier, id int64, status, outcome string
 }
 
 // CaseByID is case id; ErrNotFound when there is none.
-func (s *storeBase) CaseByID(ctx context.Context, id int64) (Case, error) {
+func (s *storeBase) CaseByID(ctx context.Context, id int64) (cases.Case, error) {
 	c, err := scanCase(s.db.QueryRowContext(ctx, `SELECT `+CasesColumns+` FROM cases WHERE id = $1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return Case{}, fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
+		return cases.Case{}, fmt.Errorf("case %d: %w", id, kernel.ErrNotFound)
 	}
 	return c, err
 }
 
 // OpenCasesOf are the open and at_human cases of task taskID, oldest
 // first.
-func (s *storeBase) OpenCasesOf(ctx context.Context, taskID string) ([]Case, error) {
-	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE task_id = $1 AND `+caseLive+` ORDER BY id`, taskID)
+func (s *storeBase) OpenCasesOf(ctx context.Context, taskID string) ([]cases.Case, error) {
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE task_id = $1 AND `+cases.CaseLive+` ORDER BY id`, taskID)
 }
 
 // CasesOf are every case of task taskID, oldest first.
-func (s *storeBase) CasesOf(ctx context.Context, taskID string) ([]Case, error) {
+func (s *storeBase) CasesOf(ctx context.Context, taskID string) ([]cases.Case, error) {
 	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE task_id = $1 ORDER BY id`, taskID)
 }
 
 // OpenCasesIn are the open and at_human cases of repository, oldest
 // first.
-func (s *storeBase) OpenCasesIn(ctx context.Context, repository string) ([]Case, error) {
-	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE repository = $1 AND `+caseLive+` ORDER BY id`, repository)
+func (s *storeBase) OpenCasesIn(ctx context.Context, repository string) ([]cases.Case, error) {
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE repository = $1 AND `+cases.CaseLive+` ORDER BY id`, repository)
 }
 
 // OpenCasesOfKinds are the open and at_human cases of kinds in every
 // repository whose card has not ended, oldest first.
-func (s *storeBase) OpenCasesOfKinds(ctx context.Context, kinds ...casekinds.CaseKind) ([]Case, error) {
-	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases c WHERE `+caseLive+` AND kind = ANY($1::text[])
-		AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = c.task_id AND t.status = ANY($2)) ORDER BY id`, kindNames(kinds), FinalStatuses)
+func (s *storeBase) OpenCasesOfKinds(ctx context.Context, kinds ...casekinds.CaseKind) ([]cases.Case, error) {
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases c WHERE `+cases.CaseLive+` AND kind = ANY($1::text[])
+		AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = c.task_id AND t.status = ANY($2)) ORDER BY id`, kindNames(kinds), cases.FinalStatuses)
 }
 
 // kindNames are kinds as the text a query's array parameter takes.
 // kindsWhere are the kinds whose row holds, in table order.
-func kindsWhere(hold func(caseKindRow) bool) []casekinds.CaseKind {
+func kindsWhere(hold func(cases.CaseKindRow) bool) []casekinds.CaseKind {
 	var out []casekinds.CaseKind
-	for _, r := range caseKinds {
+	for _, r := range cases.KindTable {
 		if hold(r) {
 			out = append(out, r.Kind)
 		}
@@ -1049,13 +744,13 @@ func kindNames(kinds []casekinds.CaseKind) []string {
 }
 
 // QueryCases are the cases rows query selects, its columns CasesColumns.
-func (s *storeBase) QueryCases(ctx context.Context, query string, args ...any) ([]Case, error) {
+func (s *storeBase) QueryCases(ctx context.Context, query string, args ...any) ([]cases.Case, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Case
+	var out []cases.Case
 	for rows.Next() {
 		c, err := scanCase(rows)
 		if err != nil {
@@ -1069,19 +764,19 @@ func (s *storeBase) QueryCases(ctx context.Context, query string, args ...any) (
 const caseStepColumns = `id, case_id, rung, actor, started_at, ended_at, read, found, did, decision, grounds, cost_eur::float8, outcome, due_at, comment_id`
 
 // CaseSteps are the steps of case caseID, oldest first.
-func (s *storeBase) CaseSteps(ctx context.Context, caseID int64) ([]CaseStep, error) {
+func (s *storeBase) CaseSteps(ctx context.Context, caseID int64) ([]cases.CaseStep, error) {
 	return s.caseSteps(ctx, `SELECT `+caseStepColumns+` FROM case_steps WHERE case_id = $1 ORDER BY id`, caseID)
 }
 
-func (s *storeBase) caseSteps(ctx context.Context, query string, args ...any) ([]CaseStep, error) {
+func (s *storeBase) caseSteps(ctx context.Context, query string, args ...any) ([]cases.CaseStep, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []CaseStep
+	var out []cases.CaseStep
 	for rows.Next() {
-		var st CaseStep
+		var st cases.CaseStep
 		var read, did []byte
 		if err := rows.Scan(&st.ID, &st.CaseID, &st.Rung, &st.Actor, &st.StartedAt, &st.EndedAt, &read, &st.Found, &did,
 			&st.Decision, &st.Grounds, &st.CostEUR, &st.Outcome, &st.DueAt, &st.CommentID); err != nil {
@@ -1111,7 +806,7 @@ func (s *ladderStore) FreezeCards(ctx context.Context, status string) ([]kernel.
 func (s *ladderStore) WaitCaseStep(ctx context.Context, id int64, found string) error {
 	res, err := s.db.ExecContext(ctx, `WITH step AS (
 			UPDATE case_steps SET due_at = NULL, waiting_since = COALESCE(waiting_since, now()), found = $2 WHERE id = $1 AND outcome = $3 RETURNING case_id)
-		UPDATE cases SET next_wake_at = NULL WHERE id = (SELECT case_id FROM step)`, id, found, StepInProgress)
+		UPDATE cases SET next_wake_at = NULL WHERE id = (SELECT case_id FROM step)`, id, found, cases.StepInProgress)
 	return OneRow(res, err, fmt.Sprintf("in-progress step %d", id))
 }
 
@@ -1125,7 +820,7 @@ func (s *ladderStore) ProviderWaits(ctx context.Context) ([]WaitingStep, error) 
 		WHERE s.rung = 2 AND s.outcome = $1 AND t.repository IN (
 			SELECT t2.repository FROM case_steps s2 JOIN cases c2 ON c2.id = s2.case_id JOIN tasks t2 ON t2.id = c2.task_id
 			WHERE s2.rung = 2 AND s2.outcome = $1 AND s2.waiting_since IS NOT NULL)
-		ORDER BY s.waiting_since NULLS LAST, s.id`, StepInProgress)
+		ORDER BY s.waiting_since NULLS LAST, s.id`, cases.StepInProgress)
 	if err != nil {
 		return nil, err
 	}
@@ -1149,7 +844,7 @@ func (s *ladderStore) RearmCaseSteps(ctx context.Context, ids []int64, due time.
 	rows, err := s.db.QueryContext(ctx, `WITH ended AS (
 			UPDATE case_steps SET due_at = $2, waiting_since = NULL WHERE id = ANY($1::bigint[]) AND outcome = $3 AND waiting_since IS NOT NULL RETURNING id, case_id),
 		woken AS (UPDATE cases SET next_wake_at = $2 WHERE status = $4 AND id IN (SELECT case_id FROM ended) RETURNING id)
-		SELECT id FROM ended`, ids, due, StepInProgress, CaseOpen)
+		SELECT id FROM ended`, ids, due, cases.StepInProgress, cases.CaseOpen)
 	if err != nil {
 		return nil, err
 	}

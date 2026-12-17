@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // bumpScanLog is what a scan pod prints: the inventory of the ecosystems
@@ -153,7 +154,7 @@ func TestTheScanStartsTheUpdateForAFixAndKeepsOneCardForTheRest(t *testing.T) {
 		t.Errorf("the empty scan left card %s %s and %d update runs (%v), want it done and the one run", got.ID, got.Status, len(b.wf.routineRuns()), err)
 	}
 	closing := "The daily scan of main " + head + " finds no known vulnerability left that no update moves, so this card closes."
-	if events, err := b.store.IntakeEvents(t.Context(), second.ID); err != nil || len(events) != 1 || events[0].Kind != factoryd.IntakeFactoryClosed || events[0].Body != closing {
+	if events, err := b.store.IntakeEvents(t.Context(), second.ID); err != nil || len(events) != 1 || events[0].Kind != cases.IntakeFactoryClosed || events[0].Body != closing {
 		t.Errorf("card %s's close %+v %v, want one factory close saying %q", second.ID, events, err, closing)
 	}
 }

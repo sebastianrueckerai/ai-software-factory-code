@@ -14,12 +14,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"go.temporal.io/sdk/activity"
-)
-
-const (
-	ActivityWatchRoll  = "WatchRoll"
-	ActivityRevertRoll = "RevertRoll"
 )
 
 // RolloutChecks judge the factory after a rollout of its own or of a
@@ -34,27 +30,15 @@ type RolloutChecks struct {
 // before the watch counts it: the factory's own pods restart in a roll.
 const rollWatchStrikes = 2
 
-// RollWatched is what a roll's watch time found. Why is empty when the
-// roll held.
-type RollWatched struct{ Why string }
-
-// RollReverted is what the revert of a roll's merge came to: PR, the pull
-// request that reverts it, and Why, what stands in the way when that pull
-// request did not merge.
-type RollReverted struct {
-	PR  int64
-	Why string
-}
-
 // WatchRoll is the watch time that follows a confirmed rollout: from the
 // time it was confirmed until window passed, the smoke checks and the
 // alerts of the factory's namespace. It answers at once what it finds.
-func (r *roll) WatchRoll(ctx context.Context, taskID string, from time.Time, window time.Duration) (RollWatched, error) {
+func (r *roll) WatchRoll(ctx context.Context, taskID string, from time.Time, window time.Duration) (cases.RollWatched, error) {
 	until, strikes := from.Add(window), 0
 	for {
 		if why := r.rollSmoke(ctx); why != "" {
 			if strikes++; strikes >= rollWatchStrikes {
-				return RollWatched{Why: why}, nil
+				return cases.RollWatched{Why: why}, nil
 			}
 		} else {
 			strikes = 0
@@ -65,16 +49,16 @@ func (r *roll) WatchRoll(ctx context.Context, taskID string, from time.Time, win
 				log.Printf("roll %s: watch: %v", taskID, err)
 			} else if len(fired) > 0 {
 				a := fired[0]
-				return RollWatched{Why: fmt.Sprintf("the alert “%s” of namespace %s fired after the rollout: %s", a.Source, a.Detail["namespace"], a.Detail["summary"])}, nil
+				return cases.RollWatched{Why: fmt.Sprintf("the alert “%s” of namespace %s fired after the rollout: %s", a.Source, a.Detail["namespace"], a.Detail["summary"])}, nil
 			}
 		}
 		now := time.Now()
 		if !now.Before(until) {
-			return RollWatched{}, nil
+			return cases.RollWatched{}, nil
 		}
 		activity.RecordHeartbeat(ctx)
 		if err := Pause(ctx, min(RollPoll, until.Sub(now))); err != nil {
-			return RollWatched{}, err
+			return cases.RollWatched{}, err
 		}
 	}
 }
@@ -122,25 +106,25 @@ func (r *roll) gatewayHealthy(ctx context.Context) string {
 // RevertRoll takes the merged pull request pr of the roll task back: the
 // revert goes to a pull request of the bot, which is checked and merged.
 // why, the roll's failure, is its text.
-func (r *roll) RevertRoll(ctx context.Context, taskID string, pr int64, why string) (RollReverted, error) {
+func (r *roll) RevertRoll(ctx context.Context, taskID string, pr int64, why string) (cases.RollReverted, error) {
 	_, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return RollReverted{}, err
+		return cases.RollReverted{}, err
 	}
 	rolled, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
-		return RollReverted{}, err
+		return cases.RollReverted{}, err
 	}
 	if !rolled.Merged || rolled.MergeCommit == "" {
-		return RollReverted{Why: fmt.Sprintf("pull request #%d is not merged, so there is no merge to revert", pr)}, nil
+		return cases.RollReverted{Why: fmt.Sprintf("pull request #%d is not merged, so there is no merge to revert", pr)}, nil
 	}
 	title := fmt.Sprintf("Revert the roll of pull request #%d", pr)
 	body := fmt.Sprintf("The roll's merge %s did not hold: %s. This pull request reverts it, so main pins the previous images again.", textutil.ShortSHA(rolled.MergeCommit), why)
 	state, stuck, err := LandRevert(ctx, r.forgejo, r.store, repo, rolled.MergeCommit, "factory/roll-revert-"+textutil.ShortSHA(rolled.MergeCommit), title, body, "roll", func(int64) {})
 	if err != nil {
-		return RollReverted{}, err
+		return cases.RollReverted{}, err
 	}
-	return RollReverted{PR: state.Number, Why: stuck}, nil
+	return cases.RollReverted{PR: state.Number, Why: stuck}, nil
 }
 
 // PlatformAlertsSince are the alerts of namespaces that began at or after

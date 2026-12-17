@@ -3,8 +3,8 @@ package messenger_test
 import (
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // The run's newest ask is the card's ask: a monitor flag beside it, newer
@@ -13,9 +13,9 @@ import (
 func TestTheNewestAskLeavesAMonitorCaseOut(t *testing.T) {
 	r := newPokeRig(t, pokeTree("sebastian"))
 	ctx, s := r.ctx, r.s
-	atHuman := func(kind casekinds.CaseKind, key string) factoryd.Case {
+	atHuman := func(kind casekinds.CaseKind, key string) cases.Case {
 		r.t.Helper()
-		got, _, err := s.OpenCase(ctx, factoryd.Case{TaskID: "t-1", Repository: "sf/code", Kind: kind, StateKey: key, Problem: "p"})
+		got, _, err := s.OpenCase(ctx, cases.Case{TaskID: "t-1", Repository: "sf/code", Kind: kind, StateKey: key, Problem: "p"})
 		if err != nil {
 			r.t.Fatal(err)
 		}

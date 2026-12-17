@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // aheadRig is roomRig with running #32 ahead of time, as give_room's test
@@ -35,11 +35,11 @@ func aheadRig(t *testing.T) (*rig, *realAct) {
 
 // storedRoomFacts are the real runner's room facts of a card as the store
 // holds it, as the console reads its cards from the store.
-func storedRoomFacts(ra *realAct) func(context.Context, kernel.Task) (factoryd.CaseFacts, error) {
-	return func(ctx context.Context, t kernel.Task) (factoryd.CaseFacts, error) {
+func storedRoomFacts(ra *realAct) func(context.Context, kernel.Task) (cases.CaseFacts, error) {
+	return func(ctx context.Context, t kernel.Task) (cases.CaseFacts, error) {
 		k, _, err := ra.pg.Task(ctx, t.ID)
 		if err != nil {
-			return factoryd.CaseFacts{}, err
+			return cases.CaseFacts{}, err
 		}
 		return ra.runner.RoomFacts(ctx, k)
 	}
@@ -79,7 +79,7 @@ var guardInput = regexp.MustCompile(`<input type="hidden" name="(extend\.shown_[
 // id, as the opened card's form sends it.
 func pressRoom(t *testing.T, r *rig, ck *http.Cookie, csrf, id, sessions string, guard url.Values) *httptest.ResponseRecorder {
 	t.Helper()
-	form := url.Values{"csrf": {csrf}, "action": {factoryd.ActExtend}, "extend.sessions": {sessions}, "extend.money": {"yes"}}
+	form := url.Values{"csrf": {csrf}, "action": {cases.ActExtend}, "extend.sessions": {sessions}, "extend.money": {"yes"}}
 	for k, v := range guard {
 		form[k] = v
 	}

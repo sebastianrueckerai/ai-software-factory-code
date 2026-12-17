@@ -32,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -99,7 +100,7 @@ type Registrar struct {
 	Tasks interface {
 		CreateTask(ctx context.Context, t kernel.Task) error
 		TaskByPR(ctx context.Context, repository string, pr int64) (kernel.Task, bool, error)
-		CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error)
+		CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 		TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	}
 	// Cards is the store's task side, which the template pass files its

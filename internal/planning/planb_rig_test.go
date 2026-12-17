@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -271,13 +272,13 @@ func (r *planbRun) planbRaise(n int) {
 // case whose question the resolved case asks again, 0 for none.
 func (r *planbRun) resolveAt(d time.Duration, note string, comment, again int64) {
 	r.env.RegisterDelayedCallback(func() {
-		cases, err := r.w.pg.OpenCasesOf(context.Background(), r.id)
-		if err != nil || len(cases) != 1 {
-			r.w.t.Errorf("open cases %d (%v), want the one the cap's ask opened", len(cases), err)
+		open, err := r.w.pg.OpenCasesOf(context.Background(), r.id)
+		if err != nil || len(open) != 1 {
+			r.w.t.Errorf("open cases %d (%v), want the one the cap's ask opened", len(open), err)
 			return
 		}
 		r.planbRaise(1)
 		r.env.SignalWorkflow(stepnames.SignalCaseResolved, factoryd.TaskSignal{Author: "sebastian", Comment: comment, Case: &factoryd.CaseSignal{
-			CaseID: cases[0].ID, Rung: 3, By: "sebastian", Res: factoryd.Resolution{Action: factoryd.ActExtend, Note: note}, Comment: comment, Again: again}})
+			CaseID: open[0].ID, Rung: 3, By: "sebastian", Res: cases.Resolution{Action: cases.ActExtend, Note: note}, Comment: comment, Again: again}})
 	}, d)
 }

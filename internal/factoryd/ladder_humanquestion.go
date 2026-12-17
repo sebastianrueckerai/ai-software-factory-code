@@ -11,30 +11,31 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // StallQuestion is the stall card's question: what of repository's head
 // at sha has been pending since when, the cards the stall holds, and the
 // three answers.
-func StallQuestion(repository, sha string, since time.Time, pending []string, cards []int64) HumanQuestion {
+func StallQuestion(repository, sha string, since time.Time, pending []string, cards []int64) cases.HumanQuestion {
 	held := "No merged card waits on the chain."
 	if len(cards) > 0 {
 		held = "The stall holds " + IssueRefs(cards) + ": merged, they wait for a green chain to cover them."
 	}
-	b := SourceBriefs[kernel.SourceChainStall](BriefFacts{Name: repository})
+	b := cases.SourceBriefs[kernel.SourceChainStall](cases.BriefFacts{Name: repository})
 	var said kernel.Moments
 	pendingSince := fmt.Sprintf("The chain of %s has been pending at commit %s since %s, past the stall bound. It waits on %s.",
 		repository, textutil.ShortSHA(sha), said.Say(since, kernel.LayoutStamp), textutil.AndList(pending))
 	happened := fmt.Sprintf("The chain at commit %s has been pending since %s, waiting on %s.", textutil.ShortSHA(sha), said.Say(since, kernel.LayoutWords), textutil.Plural(len(pending), "check", "checks"))
-	return HumanQuestion{
+	return cases.HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
 		Info: pendingSince +
-			"\n\n" + held + "\n\n“" + LabelOf(AnswerRerunAgain) + "” runs the pending run and keeps this card. “" + LabelOf(AnswerCheckAgain) +
-			"” closes it and lets the watch run on. A head still pending a stall bound later asks again. “" + LabelOf(ActClose+"/"+variantDismiss) +
+			"\n\n" + held + "\n\n“" + cases.LabelOf(cases.AnswerRerunAgain) + "” runs the pending run and keeps this card. “" + cases.LabelOf(cases.AnswerCheckAgain) +
+			"” closes it and lets the watch run on. A head still pending a stall bound later asks again. “" + cases.LabelOf(cases.ActClose+"/"+cases.VariantDismiss) +
 			"” resolves the stall alert and asks nothing more until the head changes. A head that concludes, green or red, closes this card by itself.",
-		Choices:  Choices(AnswerRerunAgain, AnswerCheckAgain, ActClose+"/"+variantDismiss),
+		Choices:  cases.Choices(cases.AnswerRerunAgain, cases.AnswerCheckAgain, cases.ActClose+"/"+cases.VariantDismiss),
 		Happened: happened,
 		Moments:  said,
 	}
@@ -44,7 +45,7 @@ func StallQuestion(repository, sha string, since time.Time, pending []string, ca
 // sha, on a project without agents: findings name each red run and red
 // required context, runURL is the failing run's page ("" without one),
 // cards the issues of the cards whose change the head carried.
-func RepairQuestion(repository, sha string, findings []string, runURL string, cards []int64) HumanQuestion {
+func RepairQuestion(repository, sha string, findings []string, runURL string, cards []int64) cases.HumanQuestion {
 	short := textutil.ShortSHA(sha)
 	carried := "No card's change rides this head. The chain alone is the work."
 	if len(cards) > 0 {
@@ -53,8 +54,8 @@ func RepairQuestion(repository, sha string, findings []string, runURL string, ca
 	if runURL != "" {
 		carried = "The run: " + runURL + "\n\n" + carried
 	}
-	b := SourceBriefs[kernel.SourceChainRepair](BriefFacts{Name: repository})
-	return HumanQuestion{
+	b := cases.SourceBriefs[kernel.SourceChainRepair](cases.BriefFacts{Name: repository})
+	return cases.HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
 		Info: fmt.Sprintf("The chain of %s is red at commit %s: %s. The project runs no agents, so a human repairs it.", repository, short, textutil.AndList(findings)) +
@@ -72,16 +73,16 @@ func RepairQuestion(repository, sha string, findings []string, runURL string, ca
 // gates carry it, so a human merges it or closes it, on the card or in
 // Forgejo, and either ends the card. refusal is why factoryd did not merge
 // it itself, "" for a pull request it never merges.
-func FactoryPRQuestion(b brief.Text, number int64, url, refusal string) HumanQuestion {
+func FactoryPRQuestion(b brief.Text, number int64, url, refusal string) cases.HumanQuestion {
 	lead := "The factory opened the pull request, and the project runs no agents: no card's gates check it, so a human merges it. "
 	if refusal != "" {
 		lead = "The factory opened the pull request and did not merge it itself: " + refusal + ". A human merges it. "
 	}
-	return HumanQuestion{
+	return cases.HumanQuestion{
 		Ask:      b.Title,
 		Why:      b.Why,
 		Info:     lead + "The pull request: " + url + "\n\nRead its change, then merge it or close it, on the card or in Forgejo: either ends this card.",
-		Choices:  Choices(ActApproveMerge, ActDenyMerge+"/reject"),
+		Choices:  cases.Choices(cases.ActApproveMerge, cases.ActDenyMerge+"/reject"),
 		Happened: fmt.Sprintf("The factory opened pull request #%d, and with no agents on the project, no gate checks it.", number),
 	}
 }
@@ -91,7 +92,7 @@ func FactoryPRQuestion(b brief.Text, number int64, url, refusal string) HumanQue
 // why no agent takes it, body is the alert's write-up. An event's card
 // (eventLabel) says that no resolve clears it and, by its rule, names the
 // object its labels carry and the fact that closes it (CloseGoneEvents).
-func AlertQuestion(a SigNozAlert, project, ns, why, body string) HumanQuestion {
+func AlertQuestion(a SigNozAlert, project, ns, why, body string) cases.HumanQuestion {
 	name, of := textutil.OneLine(a.Labels["alertname"]), cmp.Or(alertService(a.Labels), ns)
 	_, _, source := alertParts(a)
 	if a.Labels[eventLabel] == "true" {
@@ -118,11 +119,11 @@ func AlertQuestion(a SigNozAlert, project, ns, why, body string) HumanQuestion {
 	if why != "" {
 		whyLine += ", and " + why
 	}
-	q := HumanQuestion{
+	q := cases.HumanQuestion{
 		Ask:     source + " fires the alert \u201c" + name + "\u201d on " + of,
 		Why:     whyLine + ".",
 		Info:    body,
-		Choices: Choices(ActClose+"/"+variantNoted, KeyPark),
+		Choices: cases.Choices(cases.ActClose+"/"+cases.VariantNoted, cases.KeyPark),
 		// the body's firing line names the start (AlertIssue)
 		Moments: kernel.Moments{AlertStart(a)}.In(body),
 	}
@@ -147,8 +148,8 @@ func firedLine(a SigNozAlert, said *kernel.Moments) string {
 // raised by source (SigNoz or Flux), once it cleared: what happened, why
 // it still matters, and when it fired, from to until. Its answers stay
 // the firing card's.
-func AlertClearedQuestion(source, name, of string, from, until time.Time) HumanQuestion {
-	q := HumanQuestion{Ask: source + " cleared the alert \u201c" + textutil.OneLine(name) + "\u201d on " + of,
+func AlertClearedQuestion(source, name, of string, from, until time.Time) cases.HumanQuestion {
+	q := cases.HumanQuestion{Ask: source + " cleared the alert \u201c" + textutil.OneLine(name) + "\u201d on " + of,
 		Why: "The fault behind it may still be there, though the alert no longer fires."}
 	if !from.IsZero() {
 		q.Happened = "It fired from " + q.Moments.Say(from, kernel.LayoutWords) + " until " + q.Moments.Say(until, kernel.LayoutWords) + "."
@@ -158,9 +159,9 @@ func AlertClearedQuestion(source, name, of string, from, until time.Time) HumanQ
 
 // RollRefusedQuestion is the card of a green main CI run whose images the
 // roller will not roll: lines name each unsigned image and why.
-func RollRefusedQuestion(short string, names, lines []string, runURL string) HumanQuestion {
-	b := SourceBriefs[kernel.SourceRollRefused](BriefFacts{Name: strings.Join(names, ", ")})
-	return HumanQuestion{
+func RollRefusedQuestion(short string, names, lines []string, runURL string) cases.HumanQuestion {
+	b := cases.SourceBriefs[kernel.SourceRollRefused](cases.BriefFacts{Name: strings.Join(names, ", ")})
+	return cases.HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
 		Info: "Main CI's run is green at commit " + short + ", and the factory rolls none of its images: an image it rolls must carry a cosign signature by the factory's key (k8s/cosign.pub), and these do not." +
@@ -179,9 +180,9 @@ func RollRefusedQuestion(short string, names, lines []string, runURL string) Hum
 // sha failed only in jobs that lost their runner: failed names the jobs,
 // lost holds their records, which name the instants said, why says why
 // factoryd's own re-run did not end it.
-func RerunQuestion(index int64, sha, failed string, lost []string, said kernel.Moments, why string) HumanQuestion {
-	b := SourceBriefs[kernel.SourceRerun](BriefFacts{Name: failed})
-	return HumanQuestion{
+func RerunQuestion(index int64, sha, failed string, lost []string, said kernel.Moments, why string) cases.HumanQuestion {
+	b := cases.SourceBriefs[kernel.SourceRerun](cases.BriefFacts{Name: failed})
+	return cases.HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
 		Info: fmt.Sprintf("CI run %d on main, at commit %s, failed, but none of its steps did: each failed job lost its runner while it ran "+
@@ -199,9 +200,9 @@ func RerunQuestion(index int64, sha, failed string, lost []string, said kernel.M
 
 // StillRedQuestion is the human card of a red main whose remedy merged
 // while main's push run index at sha, at link, is red still.
-func StillRedQuestion(index int64, sha, remedy, link string) HumanQuestion {
-	b := SourceBriefs[kernel.SourceStillRed](BriefFacts{})
-	return HumanQuestion{
+func StillRedQuestion(index int64, sha, remedy, link string) cases.HumanQuestion {
+	b := cases.SourceBriefs[kernel.SourceStillRed](cases.BriefFacts{})
+	return cases.HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
 		Info: fmt.Sprintf("CI run %d on main, at commit %s, failed after %s merged. The factory files one automatic remedy for a red main, "+
@@ -218,9 +219,9 @@ func StillRedQuestion(index int64, sha, remedy, link string) HumanQuestion {
 // AnswerRepairQuestion is the card of step's typed answer for card that no
 // rung of its answer ladder gave in the step's shape: refusal is the last
 // refusal's lines, fallback what the step does without the answer.
-func AnswerRepairQuestion(step, card string, refusal []string, fallback string) HumanQuestion {
-	b := SourceBriefs[kernel.SourceAnswerRepair](BriefFacts{Name: step})
-	return HumanQuestion{
+func AnswerRepairQuestion(step, card string, refusal []string, fallback string) cases.HumanQuestion {
+	b := cases.SourceBriefs[kernel.SourceAnswerRepair](cases.BriefFacts{Name: step})
+	return cases.HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
 		Info: fmt.Sprintf("Step %s answered for card %s, and no rung of its answer ladder gave an answer of the step's shape. "+
@@ -236,9 +237,9 @@ func AnswerRepairQuestion(step, card string, refusal []string, fallback string) 
 // ConfigRejectedQuestion is the card of a configuration tree dir factoryd
 // refused at commit short: stays says which version holds, link is the
 // tree, reasons the loader's refusal.
-func ConfigRejectedQuestion(dir, short, link, stays, reasons string) HumanQuestion {
-	b := SourceBriefs[kernel.SourceConfig](BriefFacts{Name: dir + "/"})
-	return HumanQuestion{
+func ConfigRejectedQuestion(dir, short, link, stays, reasons string) cases.HumanQuestion {
+	b := cases.SourceBriefs[kernel.SourceConfig](cases.BriefFacts{Name: dir + "/"})
+	return cases.HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
 		Info: fmt.Sprintf("The commit %s of %s/ was rejected. ", short, dir) + stays + "\n\nReasons (`factoryd config check " + dir + "` shows the same):\n\n" + gateresults.Fenced(reasons) + "\n\n" +
@@ -255,7 +256,7 @@ func ConfigRejectedQuestion(dir, short, link, stays, reasons string) HumanQuesti
 // started it; m.Refusal is the gateway's newest refusal, if any. When that
 // refusal is LiteLLM's outer guard and the count is below limit, the guard
 // fired under the cap and link is the file that sets it.
-func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Time) HumanQuestion {
+func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Time) cases.HumanQuestion {
 	whole, count, capEUR := textutil.EUR(m.whole()), textutil.EUR(m.EUR), textutil.EUR(limit)
 	var said kernel.Moments
 	since := ""
@@ -276,24 +277,24 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 				m.Month, whole, since, count, capEUR)
 			happened = fmt.Sprintf("LiteLLM refused a model call at %s EUR of spend this month, %s EUR of it since %s reset the month's count.", whole, count, m.Reset.Login)
 		}
-		b := SourceBriefs[kernel.SourceMonthCap](BriefFacts{Name: capEUR + " EUR", Of: of})
-		return HumanQuestion{
+		b := cases.SourceBriefs[kernel.SourceMonthCap](cases.BriefFacts{Name: capEUR + " EUR", Of: of})
+		return cases.HumanQuestion{
 			Ask: b.Title,
 			Why: b.Why,
 			Info: spend + "\n\nRaise `max_budget` in k8s/platform/litellm/helmrelease.yaml, the LiteLLM helmrelease, which stays at 1.25 times the cap or more: " + link +
 				"\n\nThe policy cap needs no change. Close this issue once decided.\n\nThe newest refusal:\n\n" + gateresults.Fenced(m.Refusal),
-			Choices:  Choices(ActClose+"/"+variantNoted, KeyPark),
+			Choices:  cases.Choices(cases.ActClose+"/"+cases.VariantNoted, cases.KeyPark),
 			Happened: happened,
 			Waits:    "Model calls fail until the guard's limit is raised.",
 			Moments:  said,
 		}
 	}
 	spend := fmt.Sprintf("The factory's variable spend in %s (UTC, over the cost ledger: model calls, paid tools, commissioned servers) is %s EUR of the cap of %s EUR (`budget.month_eur`). ", m.Month, whole, capEUR)
-	happened := fmt.Sprintf("The factory spent %s EUR of its %s EUR limit in %s.", whole, capEUR, monthWords(m.Month))
+	happened := fmt.Sprintf("The factory spent %s EUR of its %s EUR limit in %s.", whole, capEUR, cases.MonthWords(m.Month))
 	if m.Reset != nil {
 		spend = fmt.Sprintf("The factory's variable spend in %s (UTC, over the cost ledger: model calls, paid tools, commissioned servers) is %s EUR; %s: %s EUR of the cap of %s EUR (`budget.month_eur`). ",
 			m.Month, whole, since, count, capEUR)
-		happened = fmt.Sprintf("The factory spent %s EUR of its %s EUR limit since %s reset the month's count, %s EUR in %s.", count, capEUR, m.Reset.Login, whole, monthWords(m.Month))
+		happened = fmt.Sprintf("The factory spent %s EUR of its %s EUR limit since %s reset the month's count, %s EUR in %s.", count, capEUR, m.Reset.Login, whole, cases.MonthWords(m.Month))
 	}
 	info := "The gateway refuses every further call until the month ends, a human resets the month's count in the console's status panel, or the cap is raised by a commit. " +
 		"A task it refused waits on its card and resumes on its own once the count is reset, the cap is raised or the month turns. Raising the cap is a commit to the `month_eur` line, " +
@@ -301,12 +302,12 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 	if m.Refusal != "" {
 		info += "\n\nThe newest refusal:\n\n" + gateresults.Fenced(m.Refusal)
 	}
-	b := SourceBriefs[kernel.SourceMonthCap](BriefFacts{Name: capEUR + " EUR"})
-	return HumanQuestion{
+	b := cases.SourceBriefs[kernel.SourceMonthCap](cases.BriefFacts{Name: capEUR + " EUR"})
+	return cases.HumanQuestion{
 		Ask:      b.Title,
 		Why:      b.Why,
 		Info:     spend + info,
-		Choices:  Choices(ActClose+"/"+variantNoted, KeyPark),
+		Choices:  cases.Choices(cases.ActClose+"/"+cases.VariantNoted, cases.KeyPark),
 		Happened: happened,
 		Waits:    "Every model call waits until a human resets the month's count in the console's status panel, the limit is raised by a commit, or the month ends.",
 		Moments:  said,
@@ -315,9 +316,9 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 
 // RoutineQuestion is the card a routine that files to a person puts: its
 // title the ask, its brief and provenance the info.
-func RoutineQuestion(rt policy.Routine, brief, provenance string, agents bool) HumanQuestion {
+func RoutineQuestion(rt policy.Routine, brief, provenance string, agents bool) cases.HumanQuestion {
 	b := RoutineBrief(rt)
-	return HumanQuestion{
+	return cases.HumanQuestion{
 		Ask:     b.Title,
 		Why:     b.Why,
 		Info:    brief + "\n\n" + provenance,
@@ -327,7 +328,7 @@ func RoutineQuestion(rt policy.Routine, brief, provenance string, agents bool) H
 
 // MovedQuestion is the card of an issue filed for an agent on a project
 // that runs no agents now: the issue's title is the ask.
-func MovedQuestion(title, body, poster string) HumanQuestion {
+func MovedQuestion(title, body, poster string) cases.HumanQuestion {
 	q := IssueQuestion(title, body, poster, false)
 	q.Why = "filed by " + poster + " for an agent, and the project runs no agents now"
 	return q
@@ -335,22 +336,13 @@ func MovedQuestion(title, body, poster string) HumanQuestion {
 
 // IssueQuestion is the card of an issue a person filed into the human
 // lane: the issue's title is the ask.
-func IssueQuestion(title, body, poster string, agents bool) HumanQuestion {
-	return HumanQuestion{
+func IssueQuestion(title, body, poster string, agents bool) cases.HumanQuestion {
+	return cases.HumanQuestion{
 		Ask:     textutil.OneLine(title),
 		Why:     "filed by " + poster + " for a human, so no agent works on it",
 		Info:    body,
 		Choices: HumanWorkChoices(agents),
 	}
-}
-
-// monthWords is month, 2006-01, as its name; "this month" when it is no
-// month.
-func monthWords(month string) string {
-	if m, err := time.Parse("2006-01", month); err == nil {
-		return m.Month().String()
-	}
-	return "this month"
 }
 
 // carry is "carries" for one, else "carry".
@@ -382,34 +374,21 @@ const (
 
 // humanDoneChoices are the answers of a card whose work a human does where
 // no agent may: "I did it" and "Not now".
-var humanDoneChoices = Choices(ActClose+"/"+variantDone, KeyPark)
+var humanDoneChoices = cases.Choices(cases.ActClose+"/"+cases.VariantDone, cases.KeyPark)
 
 // HumanWorkChoices are the answers of a card a human does: "I did it", the
 // factory's hand-over only where the project runs agents, and "Not now".
-func HumanWorkChoices(agents bool) []QuestionChoice {
-	keys := []string{ActClose + "/" + variantDone}
+func HumanWorkChoices(agents bool) []cases.QuestionChoice {
+	keys := []string{cases.ActClose + "/" + cases.VariantDone}
 	if agents {
-		keys = append(keys, AnswerGo)
+		keys = append(keys, cases.AnswerGo)
 	}
-	return Choices(append(keys, KeyPark)...)
-}
-
-// Choices are the stored Choices of the answers keys name.
-func Choices(keys ...string) []QuestionChoice {
-	out := make([]QuestionChoice, len(keys))
-	for i, k := range keys {
-		c, ok := ChoiceOf(k)
-		if !ok {
-			panic("factoryd: the vocabulary has no answer " + k)
-		}
-		out[i] = c
-	}
-	return out
+	return cases.Choices(append(keys, cases.KeyPark)...)
 }
 
 // RoutineBrief is the brief of the cards routine rt files: its title, and
 // the why line its file holds, else the line that says the routine files
 // the card.
 func RoutineBrief(rt policy.Routine) brief.Text {
-	return SourceBriefs[kernel.SourceRoutine](BriefFacts{Name: textutil.OneLine(rt.Title), Of: rt.Name, Why: rt.Why})
+	return cases.SourceBriefs[kernel.SourceRoutine](cases.BriefFacts{Name: textutil.OneLine(rt.Title), Of: rt.Name, Why: rt.Why})
 }

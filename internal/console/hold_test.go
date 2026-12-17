@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -63,9 +64,9 @@ func holdAskRig(t *testing.T) (*rig, rigEvents, *[]deployCall, *[]replanCall) {
 // holdAsk is the ask t-ask (#77) as the release keeper files it for the
 // plan t-pl (#12).
 func holdAsk() factoryd.BoardTask {
-	q := &factoryd.HumanQuestion{Ask: "Production has waited 7 hours. Wait, deploy anyway, or replan?", Choices: []factoryd.QuestionChoice{
+	q := &cases.HumanQuestion{Ask: "Production has waited 7 hours. Wait, deploy anyway, or replan?", Choices: []cases.QuestionChoice{
 		{Value: factoryd.AnswerHoldWait, Label: "Wait"},
-		{Value: factoryd.ActDeployNow, Label: "Deploy anyway"},
+		{Value: cases.ActDeployNow, Label: "Deploy anyway"},
 		{Value: factoryd.AnswerReplanOnTop + ":t-pl", Label: "Replan plan #12 on top"},
 		{Value: factoryd.AnswerTakeOffMain + ":t-pl", Label: "Take plan #12 off main and replan"}}}
 	return factoryd.BoardTask{Task: kernel.Task{ID: "t-ask", Kind: "human", Status: "waiting-human", Source: kernel.SourceProductionHeld,

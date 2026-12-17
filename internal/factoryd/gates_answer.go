@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // ChatAnswer is the direct transport's typed call: alias on p through the
@@ -383,7 +384,7 @@ func FileAnswerRepair(ctx context.Context, store AnswerRepairStore, t kernel.Tas
 		return ""
 	}
 	const asks = "a human card asks for the step's repair"
-	q := AnswerRepairQuestion(bad.step, ShownName(t), bad.refusal, fallback)
+	q := AnswerRepairQuestion(bad.step, cases.ShownName(t), bad.refusal, fallback)
 	standing, held, err := store.StandingQuestion(ctx, t.Repository, q.Ask)
 	if err != nil {
 		log.Printf("task %s: the standing repair card of step %s: %v", t.ID, bad.step, err)
@@ -401,7 +402,7 @@ func FileAnswerRepair(ctx context.Context, store AnswerRepairStore, t kernel.Tas
 	card := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Source: kernel.SourceAnswerRepair, Objective: alerts.IssueObjective(b.Title, b.Body)}
 	ctx = brief.WithoutTry(ctx)
 	if _, _, err := FileHumanCard(ctx, store, nil, kernel.Project{Repository: t.Repository}.Repo(), b, []string{"human"}, card,
-		HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceAnswerRepair, Via: kernel.ViaFactoryd}); err != nil {
+		cases.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceAnswerRepair, Via: kernel.ViaFactoryd}); err != nil {
 		log.Printf("task %s: file the repair card of step %s: %v", t.ID, bad.step, err)
 		return "the step's repair card could not be filed: " + err.Error()
 	}

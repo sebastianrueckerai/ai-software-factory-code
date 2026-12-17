@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -27,17 +28,17 @@ func TestTheSalvageEndsTheStuckRunAndFilesTheSuccessor(t *testing.T) {
 	if taskErr != nil {
 		t.Fatal(taskErr)
 	}
-	if _, err := w.r.Climb(ctx, card, w.caseByID(c.ID), factoryd.CaseFacts{}, 0, "the agent asked for information"); err != nil {
+	if _, err := w.r.Climb(ctx, card, w.caseByID(c.ID), cases.CaseFacts{}, 0, "the agent asked for information"); err != nil {
 		t.Fatal(err)
 	}
 	c = w.caseByID(c.ID)
 	got := w.act(factoryd.ActInput{TaskID: "t-b", CaseID: c.ID, By: "alice", Rung: 3,
-		Res: factoryd.Resolution{Action: factoryd.ActSalvage, Note: "the run is stuck"}})
+		Res: cases.Resolution{Action: cases.ActSalvage, Note: "the run is stuck"}})
 	succ := w.successors()
 	if len(succ) != 1 || succ[0].IssueNumber != 2 {
 		t.Fatalf("%d successors (%v), want the one at #2", len(succ), succ)
 	}
-	if got.Case.Status != factoryd.CaseResolved || got.Case.Resolution.By != "alice" || got.Case.Resolution.Action != factoryd.ActSalvage ||
+	if got.Case.Status != cases.CaseResolved || got.Case.Resolution.By != "alice" || got.Case.Resolution.Action != cases.ActSalvage ||
 		got.Case.Resolution.Args["successor"] != succ[0].ID {
 		t.Fatalf("the case is %+v, want it resolved by alice with the successor named", got.Case.Resolution)
 	}
@@ -52,7 +53,7 @@ func TestTheSalvageEndsTheStuckRunAndFilesTheSuccessor(t *testing.T) {
 		t.Fatalf("the card is %s (%v), want it closed", card.Status, err)
 	}
 	if _, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-b", CaseID: c.ID, By: "alice", Rung: 3,
-		Res: factoryd.Resolution{Action: factoryd.ActSalvage, Note: "the run is stuck"}}); err == nil ||
+		Res: cases.Resolution{Action: cases.ActSalvage, Note: "the run is stuck"}}); err == nil ||
 		!strings.Contains(err.Error(), "was resolved by alice") {
 		t.Fatalf("the second salvage = %v, want the resolved case's refusal", err)
 	}

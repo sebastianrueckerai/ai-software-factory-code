@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -113,15 +114,15 @@ func (r *rig) planTask(t *testing.T) kernel.Task {
 }
 
 // flagCases are the plan's cases of monitor flag flag, raised by a pass of the monitor.
-func (r *rig) flagCases(t *testing.T, flag string) []factoryd.Case {
+func (r *rig) flagCases(t *testing.T, flag string) []cases.Case {
 	t.Helper()
 	ctx := context.Background()
 	if err := r.monitor().Pass(ctx); err != nil {
 		t.Fatalf("monitor pass: %v", err)
 	}
-	cases, err := r.pg.CasesOf(ctx, r.plan())
+	ofPlan, err := r.pg.CasesOf(ctx, r.plan())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return slices.DeleteFunc(cases, func(c factoryd.Case) bool { return c.Facts["flag"] != flag })
+	return slices.DeleteFunc(ofPlan, func(c cases.Case) bool { return c.Facts["flag"] != flag })
 }

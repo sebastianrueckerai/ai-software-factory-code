@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // Every human card of the census, and a bare chat question, holds a case from its filing. A card that asks
@@ -44,8 +45,8 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 	bare := kernel.Task{ID: "t-0bare0", Kind: "human", Status: "waiting-human", Repository: facefixtures.Repository, IssueNumber: 3001,
 		Source: kernel.SourceChat, RiskClass: "standard", Objective: "Should the nightly snapshots move to S3?"}
 	cards = append(cards, filed{"a question with no answers of its own", bare, func() error {
-		q := factoryd.HumanQuestion{Ask: "Should the nightly snapshots move to S3?", Why: "Only a human sets where the snapshots go."}
-		_, _, err := s.CreateHumanCard(ctx, bare, factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: kernel.ViaChat})
+		q := cases.HumanQuestion{Ask: "Should the nightly snapshots move to S3?", Why: "Only a human sets where the snapshots go."}
+		_, _, err := s.CreateHumanCard(ctx, bare, cases.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: kernel.ViaChat})
 		return err
 	}})
 	info := fixture(t, facefixtures.GroupCase, string(casekinds.CaseAgentRequestInfo)).fx
@@ -68,19 +69,19 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 	}
 	for _, c := range cards {
 		got, ok, err := s.Task(ctx, c.card.ID)
-		want, at := "waiting-human", factoryd.CaseAtHuman
+		want, at := "waiting-human", cases.CaseAtHuman
 		switch {
 		case c.card.Status == "waiting-poster":
 			want = "waiting-poster"
-		case c.card.Kind == "human" && factoryd.HumanCardStatus(c.card.Source) == "waiting-agent":
+		case c.card.Kind == "human" && cases.HumanCardStatus(c.card.Source) == "waiting-agent":
 			// factoryd's own human card climbs first, out of Needs you
-			want, at = "waiting-agent", factoryd.CaseOpen
+			want, at = "waiting-agent", cases.CaseOpen
 		}
 		if err != nil || !ok || got.Status != want {
 			t.Errorf("%s: the card reads %s, %v, %v; want it %s", c.name, got.Status, ok, err, want)
 			continue
 		}
-		i := slices.IndexFunc(desk.Cases, func(k factoryd.Case) bool { return k.TaskID == c.card.ID })
+		i := slices.IndexFunc(desk.Cases, func(k cases.Case) bool { return k.TaskID == c.card.ID })
 		if i < 0 || desk.Cases[i].Status != at {
 			t.Errorf("%s: no %s case among %d live cases", c.name, at, len(desk.Cases))
 			continue

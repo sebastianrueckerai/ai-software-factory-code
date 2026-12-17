@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -33,8 +34,8 @@ const (
 )
 
 // thinCase tells a case of factoryd's thin-issue request.
-func thinCase(c Case) bool {
-	return c.Kind == casekinds.CaseAgentRequestInfo && thinAsked(factString(c, "reason"))
+func thinCase(c cases.Case) bool {
+	return c.Kind == casekinds.CaseAgentRequestInfo && thinAsked(cases.FactString(c, "reason"))
 }
 
 // thinChoices are the thin-issue check's two sides, yes first.

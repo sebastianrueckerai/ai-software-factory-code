@@ -7,6 +7,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // ResourceQuotaHard is the quota's ResourceQuota: CPU and memory bound
@@ -28,7 +29,7 @@ func ResourceQuotaHard(q policy.Quota) map[string]any {
 // ProjectStore in one Store.
 type FactoryPRCardStore interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
-	CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	// TasksByPR are the cards whose rows link pull request number on
 	// repository, newest first; none means the pull request has none yet.
 	TasksByPR(ctx context.Context, repository string, number int64) ([]kernel.Task, error)

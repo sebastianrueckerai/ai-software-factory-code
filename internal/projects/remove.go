@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -176,7 +177,7 @@ func (run *removalRun) refusals(ctx context.Context) (kernel.Repo, error) {
 	}
 	var open []string
 	for _, t := range tasks {
-		if t.Kind != kernel.KindChat && !slices.Contains(factoryd.FinalStatuses, t.Status) {
+		if t.Kind != kernel.KindChat && !slices.Contains(cases.FinalStatuses, t.Status) {
 			open = append(open, t.ID)
 		}
 	}

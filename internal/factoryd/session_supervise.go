@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -401,21 +402,21 @@ func (s *Supervisor) Lengthen(d time.Duration) { s.deadline = s.deadline.Add(d) 
 // human's hold with its reason. The supervisor model is not asked. The
 // agent's request_cut trips undecided, for the check-in, with its reason
 // and parts.
-func (s *Supervisor) AgentAsk(a AgentAsk) *sessionfacts.Trip {
+func (s *Supervisor) AgentAsk(a cases.AgentAsk) *sessionfacts.Trip {
 	if s.tripped != nil {
 		return s.tripped
 	}
 	kind, detail, action := sessionfacts.TripAgentEscalation, "the agent called escalate", sessionfacts.ActionEscalate
 	switch a.Kind {
-	case AskInfo:
+	case cases.AskInfo:
 		kind, detail = sessionfacts.TripAgentInfoRequest, "the agent asked for information"
-	case AskTool:
+	case cases.AskTool:
 		kind, detail = sessionfacts.TripAgentToolRequest, "the agent asked for a tool"
-	case AskReplan:
+	case cases.AskReplan:
 		kind, detail, action = sessionfacts.TripReplan, "a person asked for the replan", sessionfacts.ActionReplan
-	case AskHold:
+	case cases.AskHold:
 		kind, detail, action = sessionfacts.TripHold, "a human put the card on hold", sessionfacts.ActionHold
-	case AskCut:
+	case cases.AskCut:
 		parts := make([]string, len(a.Parts))
 		for i, p := range a.Parts {
 			parts[i] = fmt.Sprintf("%d. %s", i+1, sanitize.Inbound(p))
@@ -424,12 +425,12 @@ func (s *Supervisor) AgentAsk(a AgentAsk) *sessionfacts.Trip {
 		// they always follow it
 		why := strings.TrimSuffix(textutil.OneLine(sanitize.Inbound(a.Reason)), ".")
 		return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripAgentCut, Detail: "the agent asks to cut the card: " + textutil.Truncate(why, 1000) + ". Its parts: " + strings.Join(parts, "; ")})
-	case AskClose:
+	case cases.AskClose:
 		why := strings.TrimSuffix(textutil.OneLine(sanitize.Inbound(a.Reason)), ".")
 		evidence := strings.TrimSuffix(textutil.OneLine(sanitize.Inbound(a.Evidence)), ".")
 		return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripAgentClose, Detail: "the agent asks to close the card: " + textutil.Truncate(why, 1000) + ". Its evidence: " + textutil.Truncate(evidence, 1000)})
 	}
-	return s.trip(&sessionfacts.Trip{Kind: kind, Detail: detail, Decided: &sessionfacts.Decision{Action: action, Reason: a.reason(), Choices: a.Choices, Tool: a.Tool, Need: a.Need, Asked: a.facts()}})
+	return s.trip(&sessionfacts.Trip{Kind: kind, Detail: detail, Decided: &sessionfacts.Decision{Action: action, Reason: a.ReasonText(), Choices: a.Choices, Tool: a.Tool, Need: a.Need, Asked: a.Facts()}})
 }
 
 // TakeNudge is the nudge the last event earned, once.

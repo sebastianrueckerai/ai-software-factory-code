@@ -7,11 +7,12 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
-var rkChoices = []factoryd.QuestionChoice{
+var rkChoices = []cases.QuestionChoice{
 	{Value: factoryd.AnswerHoldWait, Label: "Not now"},
-	{Value: factoryd.ActDeployNow, Label: "Deploy now"},
+	{Value: cases.ActDeployNow, Label: "Deploy now"},
 	{Value: factoryd.AnswerReplanOnTop + ":t-plan", Label: "Replan plan #12 on top"},
 	{Value: factoryd.AnswerTakeOffMain + ":t-plan", Label: "Take plan #12 off main and replan"},
 }
@@ -46,7 +47,7 @@ func TestTheHoldAsksAfterSixHours(t *testing.T) {
 	if card.Kind != "human" || card.Status != "waiting-agent" || card.IssueNumber != 0 || len(r.f.Repo(rkDemo).Issues) != 0 {
 		t.Errorf("ask card %+v; want a human card waiting for its face with no issue", card)
 	}
-	want := factoryd.HumanQuestion{
+	want := cases.HumanQuestion{
 		Ask:      rkHoldTitle,
 		Why:      rkWhy,
 		Info:     "Production of sf-demo-app has waited 6 hours: plan #12 is open on main. " + rkSince + "\n\nThe open plans and what each waits on:\n" + rkPlanLine + "\n\n" + rkInfoTail,

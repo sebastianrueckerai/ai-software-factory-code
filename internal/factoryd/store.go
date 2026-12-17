@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -232,7 +233,7 @@ type Store interface {
 	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	// AskAnchors are the faces of a task's ask cases that its issue comments
 	// answer (askAnchorsOf), oldest comment first.
-	AskAnchors(ctx context.Context, taskID string) ([]AskAnchor, error)
+	AskAnchors(ctx context.Context, taskID string) ([]cases.AskAnchor, error)
 	// TouchedByPerson reports whether a person acted on the task: an intake
 	// event whose author is neither factoryd nor one of bots, or an answer
 	// or park recorded as question_answered.
@@ -317,8 +318,8 @@ type Store interface {
 	// (roll_mainfix.go), and answers false when a plan's pause stands and
 	// nothing was written; QueuePause reads it, SetQueuePauseRevert names
 	// the revert card, ClearQueuePause ends it.
-	PauseQueue(ctx context.Context, p QueuePause) (bool, error)
-	QueuePause(ctx context.Context, project string) (QueuePause, bool, error)
+	PauseQueue(ctx context.Context, p cases.QueuePause) (bool, error)
+	QueuePause(ctx context.Context, project string) (cases.QueuePause, bool, error)
 	// ChainHeadRow reads repository's chain head row, the facts a stall or
 	// repair card stands on.
 	ChainHeadRow(ctx context.Context, repository string) (sha, status string, ok bool, err error)
@@ -328,8 +329,8 @@ type Store interface {
 	// when a pause stands. PlanQueuePauses are the pauses that name a plan.
 	// ClearRevertPause ends the project's pause only while revertTask is
 	// its card: a pause set since the caller read it stays.
-	PauseQueueForRevert(ctx context.Context, p QueuePause) (bool, error)
-	PlanQueuePauses(ctx context.Context) ([]QueuePause, error)
+	PauseQueueForRevert(ctx context.Context, p cases.QueuePause) (bool, error)
+	PlanQueuePauses(ctx context.Context) ([]cases.QueuePause, error)
 	ClearRevertPause(ctx context.Context, project, revertTask string) error
 	// MarkReverted sets task id's reverted_at to at unless it has one,
 	// and reports whether it set it.
@@ -363,7 +364,7 @@ type Store interface {
 	// with false and no ask written, the card of t's id that is not queued,
 	// or for a plan's card the row of its key that exists. It answers the
 	// stored card.
-	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	// StandingQuestion is the human card of repository whose objective
 	// holds marker and that still waits, false for none.
 	StandingQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error)
@@ -743,9 +744,9 @@ type Store interface {
 	AlertByFingerprint(ctx context.Context, kind, fingerprint string) (alerts.Alert, bool, error)
 	// The cases of a card (ladder_cases.go): one record per problem, with the
 	// steps of the rungs that worked on it.
-	OpenCase(ctx context.Context, c Case) (Case, bool, error)
-	AppendCaseStep(ctx context.Context, s CaseStep) (int64, error)
-	EndCaseStep(ctx context.Context, st CaseStep) error
+	OpenCase(ctx context.Context, c cases.Case) (cases.Case, bool, error)
+	AppendCaseStep(ctx context.Context, s cases.CaseStep) (int64, error)
+	EndCaseStep(ctx context.Context, st cases.CaseStep) error
 	// EnsureChatTask is project name's chat task for the month of at, whose
 	// budget the project agent's and the rungs' model calls book on.
 	EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (kernel.Task, error)
@@ -760,16 +761,16 @@ type Store interface {
 	// StartRung1Step appends rung 1's step st on a case of task taskID
 	// unless the task's cases hold limit steps of rung 1 already (atLimit),
 	// the count and the insert one write.
-	StartRung1Step(ctx context.Context, taskID string, limit int, st CaseStep) (id int64, atLimit bool, err error)
+	StartRung1Step(ctx context.Context, taskID string, limit int, st cases.CaseStep) (id int64, atLimit bool, err error)
 	// SetCaseWake sets who owns the next move on case id, the events that
 	// end its wait, and when the case-wake pass wakes it if none does.
 	SetCaseWake(ctx context.Context, id int64, rung int, on []string, at *time.Time) error
 	// DueCases lists the live cases whose next_wake_at passed, oldest
 	// first.
-	DueCases(ctx context.Context, now time.Time, limit int) ([]Case, error)
+	DueCases(ctx context.Context, now time.Time, limit int) ([]cases.Case, error)
 	// ExpireSteps ends every in-progress step past its due_at as handed
 	// up, Found naming the bound its rung did not answer within.
-	ExpireSteps(ctx context.Context, now time.Time) ([]CaseStep, error)
+	ExpireSteps(ctx context.Context, now time.Time) ([]cases.CaseStep, error)
 	// WaitCaseStep puts in-progress step id on the model provider's wait: no
 	// due ends it and its case gets no wake, until RearmCaseSteps.
 	WaitCaseStep(ctx context.Context, id int64, found string) error
@@ -792,22 +793,22 @@ type Store interface {
 	// case: the sweep reads each, so a flag whose condition cleared with
 	// no event left on the card still withdraws.
 	FlaggedEnds(ctx context.Context) ([]string, error)
-	ResolveCase(ctx context.Context, id int64, r CaseResolution, d *CaseDraw, st *CaseStep, sig *TaskSignal) error
+	ResolveCase(ctx context.Context, id int64, r cases.CaseResolution, d *CaseDraw, st *cases.CaseStep, sig *TaskSignal) error
 	// StartRungStep appends a rung's in-progress step and gives the rung
 	// the case with its wake at the step's due, in one transaction.
-	StartRungStep(ctx context.Context, st CaseStep) (int64, error)
+	StartRungStep(ctx context.Context, st cases.CaseStep) (int64, error)
 	// PendingCaseSignals lists the case signals no send delivered, pending
 	// since before at; SettleCaseSignal ends one when done, or counts a
 	// failed send of it.
 	PendingCaseSignals(ctx context.Context, at time.Time, limit int) ([]PendingSignal, error)
 	SettleCaseSignal(ctx context.Context, caseID int64, name string, done bool) error
 	WithdrawCase(ctx context.Context, id int64, reason string) error
-	CaseByID(ctx context.Context, id int64) (Case, error)
-	OpenCasesOf(ctx context.Context, taskID string) ([]Case, error)
-	NewestAskCase(ctx context.Context, taskID string) (Case, error)
-	CasesOf(ctx context.Context, taskID string) ([]Case, error)
-	CaseSteps(ctx context.Context, caseID int64) ([]CaseStep, error)
-	OpenCasesIn(ctx context.Context, repository string) ([]Case, error)
+	CaseByID(ctx context.Context, id int64) (cases.Case, error)
+	OpenCasesOf(ctx context.Context, taskID string) ([]cases.Case, error)
+	NewestAskCase(ctx context.Context, taskID string) (cases.Case, error)
+	CasesOf(ctx context.Context, taskID string) ([]cases.Case, error)
+	CaseSteps(ctx context.Context, caseID int64) ([]cases.CaseStep, error)
+	OpenCasesIn(ctx context.Context, repository string) ([]cases.Case, error)
 	ReconcileCases(ctx context.Context, repository string) (CaseHealReport, error)
 }
 
@@ -997,7 +998,7 @@ func InsertTask(ctx context.Context, db interface {
 		var holderID, holderStatus string
 		err := db.QueryRowContext(ctx, `SELECT id, status FROM tasks
 			WHERE repository = $1 AND issue_number = $2 AND id <> $3 AND status <> ALL($4)
-			ORDER BY created_at LIMIT 1`, t.Repository, t.IssueNumber, t.ID, FinalStatuses).
+			ORDER BY created_at LIMIT 1`, t.Repository, t.IssueNumber, t.ID, cases.FinalStatuses).
 			Scan(&holderID, &holderStatus)
 		switch {
 		case err == nil:
@@ -1322,7 +1323,7 @@ func (s *storeBase) ParentEnds(ctx context.Context, ids []string) (map[string]ti
 		return out, nil
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT c.id, p.finished_at FROM tasks c JOIN tasks p ON p.id = c.parent_task
-		WHERE c.id = ANY($1) AND p.status = ANY($2) AND p.finished_at IS NOT NULL`, ids, FinalStatuses)
+		WHERE c.id = ANY($1) AND p.status = ANY($2) AND p.finished_at IS NOT NULL`, ids, cases.FinalStatuses)
 	if err != nil {
 		return nil, err
 	}
@@ -1484,7 +1485,7 @@ func (s *storeBase) SetQuestionProposal(ctx context.Context, taskID string, case
 func (s *storeBase) ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE intake_events SET confirmed_at = now() WHERE task_id = $1 AND kind = $2 AND comment_id = $3 AND confirmed_at IS NULL`,
-		taskID, IntakeFactoryClosed, issue)
+		taskID, cases.IntakeFactoryClosed, issue)
 	return err
 }
 
@@ -1502,7 +1503,7 @@ func (s *storeBase) UnconfirmedFactoryCloses(ctx context.Context, olderThan time
 		`SELECT `+IntakeColumns+`
 		 FROM intake_events WHERE kind = $1 AND confirmed_at IS NULL AND (comment_id = 0 OR created_at < now() - $2 * interval '1 second')
 		   AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = intake_events.task_id AND t.source = $4)
-		 ORDER BY id LIMIT $3`, IntakeFactoryClosed, olderThan.Seconds(), limit, kernel.SourceFreezeCard)
+		 ORDER BY id LIMIT $3`, cases.IntakeFactoryClosed, olderThan.Seconds(), limit, kernel.SourceFreezeCard)
 	return ScanIntakeEvents(rows, err)
 }
 
@@ -2015,45 +2016,9 @@ func (s *storeBase) DrawCard(ctx context.Context, taskID string, d CaseDraw) (bo
 	return wrote && err == nil, err
 }
 
-// DrawBoundError refuses a draw past a bound of its rung: the card's draw
-// bound (Card) or the project's pool. Fit is the largest of the rooms
-// below the one asked that every bound of the rung leaves room for, of
-// count 0 for none.
-type DrawBoundError struct {
-	Card bool
-	Fit  Room
-}
-
-// newDrawBound is the refusal of draw want on rung: against cardLeft on
-// rungs 0 and 1 first, then against poolLeft on rungs 0 to 2, with the
-// largest of below that fits. nil when want fits.
-func newDrawBound(rung int, want policy.Draw, below []Room, cardLeft, poolLeft policy.Draw) *DrawBoundError {
-	within := func(d policy.Draw) bool {
-		return rung > 2 || fitsIn(d, poolLeft) && (rung == 2 || fitsIn(d, cardLeft))
-	}
-	if within(want) {
-		return nil
-	}
-	e := &DrawBoundError{Card: rung <= 1 && !fitsIn(want, cardLeft)}
-	e.Fit, _ = roomFit(below, func(o Room) bool { return within(o.draw()) })
-	return e
-}
-
-// Error names the bound, the largest count that fits and what it is worth.
-func (e *DrawBoundError) Error() string {
-	leaves, more := "the escalation pool leaves room for %s this month", "the human"
-	if e.Card {
-		leaves, more = "the card's draw bound leaves room for %s", "the factory agent or the human"
-	}
-	if e.Fit.N == 0 {
-		return fmt.Sprintf(leaves, "no more session's worth") + ": hand it up (`hand_up`) for " + more + " to give more"
-	}
-	return fmt.Sprintf(leaves, moreWorthWords(e.Fit.N)) + ", about " + e.Fit.worthText() + ": ask for that, or hand it up (`hand_up`) for " + more + " to give more"
-}
-
 // drawFits takes the project's pool lock for tx, so draws on one project
 // are weighed one at a time, and refuses d of card taskID past its rung's
-// bounds as drawWithin does: on rungs 0 and 1 d against what CardBound
+// bounds as cases.DrawWithin does: on rungs 0 and 1 d against what CardBound
 // leaves past the card's rows of those rungs, on rungs 0 to 2 against what
 // Pool leaves past the month's pool rows, a raise of the ceiling included,
 // each part on its own: a part the human drew past its bound refuses only
@@ -2085,7 +2050,7 @@ func (s *storeBase) drawFits(ctx context.Context, tx *sql.Tx, taskID string, d C
 		}
 		poolLeft = d.Pool.Minus(drawn)
 	}
-	if e := newDrawBound(d.Rung, d.amount(), d.Below, cardLeft, poolLeft); e != nil {
+	if e := cases.NewDrawBound(d.Rung, d.amount(), d.Below, cardLeft, poolLeft); e != nil {
 		return e
 	}
 	return nil
@@ -2142,8 +2107,8 @@ func (s *storeBase) SetTaskAccent(ctx context.Context, id, accent string) error 
 // answers itself and false, with no ask written; a plan's card whose key
 // already has its row answers that row and false, with no second ask.
 // Otherwise it inserts t.
-func (s *storeBase) CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error) {
-	t.Kind, t.Status = "human", HumanCardStatus(t.Source)
+func (s *storeBase) CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error) {
+	t.Kind, t.Status = "human", cases.HumanCardStatus(t.Source)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return kernel.Task{}, false, err
@@ -2376,7 +2341,7 @@ func (s *storeBase) SetCardHold(ctx context.Context, id string, h kernel.CardHol
 // False: no such hold holds it.
 func (s *storeBase) EndCardHold(ctx context.Context, id, release string) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET hold_at = NULL, hold_by = '', hold_reason = '', hold_release = NULL
-		WHERE id = $1 AND hold_at IS NOT NULL AND status <> ALL($3) AND ($2 = '' OR hold_release = $2)`, id, release, FinalStatuses)
+		WHERE id = $1 AND hold_at IS NOT NULL AND status <> ALL($3) AND ($2 = '' OR hold_release = $2)`, id, release, cases.FinalStatuses)
 	if err != nil {
 		return false, err
 	}
@@ -2385,7 +2350,7 @@ func (s *storeBase) EndCardHold(ctx context.Context, id, release string) (bool, 
 }
 
 func (s *storeBase) HeldOn(ctx context.Context, release string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE hold_release = $1 AND hold_at IS NOT NULL AND status <> ALL($2) ORDER BY id`, release, FinalStatuses)
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE hold_release = $1 AND hold_at IS NOT NULL AND status <> ALL($2) ORDER BY id`, release, cases.FinalStatuses)
 }
 
 // SetResumeWait is the store's: a parked card, or one already waiting to

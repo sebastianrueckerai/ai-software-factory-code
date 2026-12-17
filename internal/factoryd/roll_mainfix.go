@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -28,28 +29,13 @@ const (
 	stallGrace = 5 * time.Minute
 )
 
-// QueuePause is a project's paused merge queue: main is red since the run.
-// A pause with no card waits on its run's re-run.
-// A pause with a Plan is that plan's group revert instead: Reverts are the
-// cards whose merges it undoes, RevertTask its card. Main's own runs leave
-// it alone.
-type QueuePause struct {
-	Project             string
-	RunID               int64
-	SHA                 string
-	Since               time.Time
-	FixTask, RevertTask string
-	Plan                string
-	Reverts             []string
-}
-
 // rollStore is the roll part's store: its SQL on the base's pool.
 type rollStore struct{ *storeBase }
 
 // PauseQueue writes the project's pause; a pause that stands, a re-run's,
 // takes p's run and card and keeps its since. A plan's pause stands as it
 // is, and the answer is false: nothing was written.
-func (s *rollStore) PauseQueue(ctx context.Context, p QueuePause) (bool, error) {
+func (s *rollStore) PauseQueue(ctx context.Context, p cases.QueuePause) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `INSERT INTO queue_pauses (project, run_id, sha, since, fix_task) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (project) DO UPDATE SET run_id = EXCLUDED.run_id, sha = EXCLUDED.sha, fix_task = EXCLUDED.fix_task
 		WHERE queue_pauses.plan = ''`,
@@ -63,7 +49,7 @@ func (s *rollStore) PauseQueue(ctx context.Context, p QueuePause) (bool, error) 
 
 // PauseQueueForRevert pauses the project's queue for a plan's group revert.
 // It answers false when a pause stands, whatever its kind.
-func (s *rollStore) PauseQueueForRevert(ctx context.Context, p QueuePause) (bool, error) {
+func (s *rollStore) PauseQueueForRevert(ctx context.Context, p cases.QueuePause) (bool, error) {
 	reverts, err := json.Marshal(append([]string{}, p.Reverts...))
 	if err != nil {
 		return false, err
@@ -81,14 +67,14 @@ const queuePauseColumns = `project, run_id, sha, since, fix_task, revert_task, p
 
 type rowScanner interface{ Scan(dest ...any) error }
 
-func scanQueuePause(row rowScanner) (QueuePause, error) {
-	var p QueuePause
+func scanQueuePause(row rowScanner) (cases.QueuePause, error) {
+	var p cases.QueuePause
 	var reverts []byte
 	if err := row.Scan(&p.Project, &p.RunID, &p.SHA, &p.Since, &p.FixTask, &p.RevertTask, &p.Plan, &reverts); err != nil {
-		return QueuePause{}, err
+		return cases.QueuePause{}, err
 	}
 	if err := json.Unmarshal(reverts, &p.Reverts); err != nil {
-		return QueuePause{}, err
+		return cases.QueuePause{}, err
 	}
 	if len(p.Reverts) == 0 {
 		p.Reverts = nil
@@ -96,22 +82,22 @@ func scanQueuePause(row rowScanner) (QueuePause, error) {
 	return p, nil
 }
 
-func (s *rollStore) QueuePause(ctx context.Context, project string) (QueuePause, bool, error) {
+func (s *rollStore) QueuePause(ctx context.Context, project string) (cases.QueuePause, bool, error) {
 	p, err := scanQueuePause(s.db.QueryRowContext(ctx, `SELECT `+queuePauseColumns+` FROM queue_pauses WHERE project = $1`, project))
 	if errors.Is(err, sql.ErrNoRows) {
-		return QueuePause{}, false, nil
+		return cases.QueuePause{}, false, nil
 	}
 	return p, err == nil, err
 }
 
 // PlanQueuePauses are the pauses that name a plan, in project order.
-func (s *rollStore) PlanQueuePauses(ctx context.Context) ([]QueuePause, error) {
+func (s *rollStore) PlanQueuePauses(ctx context.Context) ([]cases.QueuePause, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+queuePauseColumns+` FROM queue_pauses WHERE plan <> '' ORDER BY project`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []QueuePause
+	var out []cases.QueuePause
 	for rows.Next() {
 		p, err := scanQueuePause(rows)
 		if err != nil {
@@ -233,7 +219,7 @@ func humanPauseCard(t kernel.Task) bool {
 // ends, the human card replacing it. handled is true when the pause's card
 // is a person's already or the card is filed, false when no remedy merged:
 // a red pushed by hand waits for the remedy as before.
-func (r *Roller) stillRed(ctx context.Context, pause QueuePause, run forge.ActionRun, runs []forge.ActionRun) (handled bool, err error) {
+func (r *Roller) stillRed(ctx context.Context, pause cases.QueuePause, run forge.ActionRun, runs []forge.ActionRun) (handled bool, err error) {
 	fix, _, err := r.Store.Task(ctx, pause.FixTask)
 	if err != nil || humanPauseCard(fix) {
 		return humanPauseCard(fix), err
@@ -279,15 +265,15 @@ func (r *Roller) stillRed(ctx context.Context, pause QueuePause, run forge.Actio
 	if err != nil {
 		return false, err
 	}
-	if _, err := r.Store.PauseQueue(ctx, QueuePause{Project: p.Repository, RunID: run.ID, SHA: run.CommitSHA, Since: pause.Since, FixTask: t.ID}); err != nil {
+	if _, err := r.Store.PauseQueue(ctx, cases.QueuePause{Project: p.Repository, RunID: run.ID, SHA: run.CommitSHA, Since: pause.Since, FixTask: t.ID}); err != nil {
 		return false, err
 	}
-	log.Printf("roller: main is still red at %s (run %d) after %s merged: the merge queue of %s stays paused; human card %s", run.CommitSHA, run.ID, remedy, p.Repository, cardName(t))
+	log.Printf("roller: main is still red at %s (run %d) after %s merged: the merge queue of %s stays paused; human card %s", run.CommitSHA, run.ID, remedy, p.Repository, cases.CardLogName(t))
 	if fix.ID == "" || fixMerged || fix.Status != "failed" && !stoppable(fix) {
 		return true, nil
 	}
 	return true, CloseIssueAsFactory(ctx, r.Store, r.Forgejo, fix, fmt.Sprintf("Main is still red at commit %s after %s merged: the human card %s replaces this card. Closing this issue.",
-		textutil.ShortSHA(run.CommitSHA), remedy, ShownName(t)))
+		textutil.ShortSHA(run.CommitSHA), remedy, cases.ShownName(t)))
 }
 
 // newestMain is main's newest push run among runs, nil without one.
@@ -368,7 +354,7 @@ func (r *Roller) pause(ctx context.Context, run forge.ActionRun, since time.Time
 	if !ok {
 		return fmt.Errorf("no project has the repository %s", r.Repo)
 	}
-	if wrote, err := r.Store.PauseQueue(ctx, QueuePause{Project: p.Repository, RunID: run.ID, SHA: run.CommitSHA, Since: since}); err != nil || !wrote {
+	if wrote, err := r.Store.PauseQueue(ctx, cases.QueuePause{Project: p.Repository, RunID: run.ID, SHA: run.CommitSHA, Since: since}); err != nil || !wrote {
 		return err
 	}
 	jobs, unlisted := r.Forgejo.ActionRunJobs(ctx, r.Token, r.Repo.Owner, r.Repo.Name, run.ID)
@@ -436,10 +422,10 @@ func (r *Roller) pause(ctx context.Context, run forge.ActionRun, since time.Time
 	if err != nil {
 		return err
 	}
-	if _, err := r.Store.PauseQueue(ctx, QueuePause{Project: p.Repository, RunID: run.ID, SHA: run.CommitSHA, Since: since, FixTask: t.ID}); err != nil {
+	if _, err := r.Store.PauseQueue(ctx, cases.QueuePause{Project: p.Repository, RunID: run.ID, SHA: run.CommitSHA, Since: since, FixTask: t.ID}); err != nil {
 		return err
 	}
-	log.Printf("roller: main is red at %s (run %d): the merge queue of %s pauses; %s %s", run.CommitSHA, run.ID, p.Repository, card, cardName(t))
+	log.Printf("roller: main is red at %s (run %d): the merge queue of %s pauses; %s %s", run.CommitSHA, run.ID, p.Repository, card, cases.CardLogName(t))
 	return nil
 }
 
@@ -494,7 +480,7 @@ func (r *Roller) failedLogs(ctx context.Context, red []forge.ActionJob) string {
 // bot instead, which the heal pass takes to the card (WithdrawPRCard). A
 // card that merged made main green itself and is left as it is, as is one
 // that ended or is ending; a re-run's pause has none.
-func (r *Roller) endPauseCard(ctx context.Context, pause QueuePause, run forge.ActionRun) error {
+func (r *Roller) endPauseCard(ctx context.Context, pause cases.QueuePause, run forge.ActionRun) error {
 	green := fmt.Sprintf("CI run %d on main, at commit %s, is green (%s/%s/actions/runs/%d)", run.Index, textutil.ShortSHA(run.CommitSHA), r.Forgejo.PublicURL, r.Repo, run.Index)
 	return errors.Join(r.endFixCard(ctx, pause, green), r.endRevertCard(ctx, pause, green))
 }
@@ -502,12 +488,12 @@ func (r *Roller) endPauseCard(ctx context.Context, pause QueuePause, run forge.A
 // endFixCard ends the pause's own card for endPauseCard: the human card
 // of a person, or a fix-forward card at work or failed whose pull request
 // did not merge.
-func (r *Roller) endFixCard(ctx context.Context, pause QueuePause, green string) error {
+func (r *Roller) endFixCard(ctx context.Context, pause cases.QueuePause, green string) error {
 	t, ok, err := r.Store.Task(ctx, pause.FixTask)
 	switch {
 	case err != nil || !ok:
 		return err
-	case humanPauseCard(t) && slices.Contains(HumanCardWaits, t.Status):
+	case humanPauseCard(t) && slices.Contains(cases.HumanCardWaits, t.Status):
 		msg := green + ": the merge queue's pause has ended. Closing this issue."
 		if err := r.Timeline.WithdrawAsk(ctx, t, msg, nil); err != nil {
 			return err
@@ -525,7 +511,7 @@ func (r *Roller) endFixCard(ctx context.Context, pause QueuePause, green string)
 // endRevertCard ends the pause's revert for endPauseCard while it is at
 // work and its merge neither runs nor ran (landing): an agent-lane one
 // through its issue's close, a human-lane one through its pull request's.
-func (r *Roller) endRevertCard(ctx context.Context, pause QueuePause, green string) error {
+func (r *Roller) endRevertCard(ctx context.Context, pause cases.QueuePause, green string) error {
 	rev, ok, err := r.Store.Task(ctx, pause.RevertTask)
 	if err != nil || !ok || !stoppable(rev) {
 		return err
@@ -690,7 +676,7 @@ func runnerLost(log []byte, recorded time.Time) (line string, silent time.Durati
 // fix-forward card merges or merged (landing): a red main gets one
 // remedy at a time. A revert that conflicted clones main again only once
 // main's head moved: on the same head it conflicts again.
-func (r *Roller) revert(ctx context.Context, pause QueuePause) error {
+func (r *Roller) revert(ctx context.Context, pause cases.QueuePause) error {
 	fix, ok, err := r.Store.Task(ctx, pause.FixTask)
 	if err != nil {
 		return err
@@ -763,7 +749,7 @@ func (r *Roller) revert(ctx context.Context, pause QueuePause) error {
 		}
 		return err
 	}
-	log.Printf("roller: main red since %s with no fix landed: revert card %s, pull request #%d", pause.Since.Format(time.RFC3339), cardName(t), pr.Number)
+	log.Printf("roller: main red since %s with no fix landed: revert card %s, pull request #%d", pause.Since.Format(time.RFC3339), cases.CardLogName(t), pr.Number)
 	return r.replaceFix(ctx, pause, fix, t)
 }
 
@@ -837,7 +823,7 @@ func (r *roll) revertRefusal(ctx context.Context, t kernel.Task) (string, error)
 // rev replaces, while its work still runs (stoppable): a comment naming
 // the revert, then the issue's close as factoryd's own, which stops its
 // session. A close recorded already is the heal pass's to finish.
-func (r *Roller) replaceFix(ctx context.Context, pause QueuePause, fix, rev kernel.Task) error {
+func (r *Roller) replaceFix(ctx context.Context, pause cases.QueuePause, fix, rev kernel.Task) error {
 	if fix.ID == "" {
 		return nil
 	}
@@ -851,11 +837,11 @@ func (r *Roller) replaceFix(ctx context.Context, pause QueuePause, fix, rev kern
 		return err
 	}
 	events, err := r.Store.IntakeEvents(ctx, fix.ID)
-	if err != nil || BotCloseRecorded(events, fix) {
+	if err != nil || cases.BotCloseRecorded(events, fix) {
 		return err
 	}
 	return CloseIssueAsFactory(ctx, r.Store, r.Forgejo, fix, fmt.Sprintf("No fix landed by %s: the revert %s replaces this card. Closing this issue.",
-		pause.Since.Add(mainRedBound).UTC().Format(time.RFC3339), ShownName(rev)))
+		pause.Since.Add(mainRedBound).UTC().Format(time.RFC3339), cases.ShownName(rev)))
 }
 
 // RerunWhy is why the re-run card of a red main whose jobs lost their
@@ -882,7 +868,7 @@ func RerunWhy(refused, unlisted error, scrub func(string) string) string {
 func MainFixCard(index int64, sha, failed, runURL string, since time.Time) (brief.Text, kernel.Moments) {
 	short := textutil.ShortSHA(sha)
 	var said kernel.Moments
-	b := SourceBriefs[kernel.SourceMainFix](BriefFacts{Name: failed})
+	b := cases.SourceBriefs[kernel.SourceMainFix](cases.BriefFacts{Name: failed})
 	b.Body = fmt.Sprintf("CI run %d on main, at commit %s, failed: %s. The run: %s.\n\n"+
 		"The project's merge queue is paused until a push run of main is green. Read the run's log, find the cause in main at commit %s, "+
 		"fix it on this card's branch from main's head, and push: this card merges ahead of the queue, and main's next green run "+
@@ -894,10 +880,10 @@ func MainFixCard(index int64, sha, failed, runURL string, since time.Time) (brie
 // RevertCard is the brief of the revert of pause's red commit, whose
 // fix-forward card did not land within mainRedBound, and the instant it
 // names, when main went red.
-func RevertCard(pause QueuePause) (brief.Text, kernel.Moments) {
+func RevertCard(pause cases.QueuePause) (brief.Text, kernel.Moments) {
 	short := textutil.ShortSHA(pause.SHA)
 	var said kernel.Moments
-	b := SourceBriefs[kernel.SourceRevert](BriefFacts{})
+	b := cases.SourceBriefs[kernel.SourceRevert](cases.BriefFacts{})
 	b.Body = fmt.Sprintf("Main's push run at commit %s failed on %s, and the fix-forward card %s did not land within %s. This pull request reverts commit %s. "+
 		"An approval merges it and main's next green run ends the queue's pause.", pause.SHA, said.Say(pause.Since, kernel.LayoutRFC3339), pause.FixTask, mainRedBound, short)
 	return b, said

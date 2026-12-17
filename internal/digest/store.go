@@ -9,22 +9,23 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // Store is the card editor's SQL on the engine's store, whose reads and
 // writes it holds as well.
 type Store struct{ *factoryd.PGStore }
 
-func (s *Store) UneditedCases(ctx context.Context, perRepo int) ([]factoryd.Case, error) {
+func (s *Store) UneditedCases(ctx context.Context, perRepo int) ([]cases.Case, error) {
 	return s.QueryCases(ctx, `SELECT `+factoryd.CasesColumns+` FROM (SELECT *, row_number() OVER (PARTITION BY repository ORDER BY id) AS n
 		FROM cases c WHERE status = $1 AND (next_wake_at IS NULL OR next_wake_at <= now())
 		AND (edit_error = '' OR edit_error NOT LIKE $2)
 		AND (edit IS NULL OR (edit->>'ask_at')::timestamptz IS DISTINCT FROM (SELECT e.at FROM events e
 			WHERE e.task_id = c.task_id AND e.kind = $4 AND e.detail->>'case_id' = c.id::text ORDER BY e.id DESC LIMIT 1))) c
-		WHERE n <= $3 ORDER BY id`, factoryd.CaseAtHuman, EditTerminal+"%", perRepo, kernel.EventQuestionAsked)
+		WHERE n <= $3 ORDER BY id`, cases.CaseAtHuman, EditTerminal+"%", perRepo, kernel.EventQuestionAsked)
 }
 
-func (s *Store) SetCaseEdit(ctx context.Context, id int64, e factoryd.CardEdit) error {
+func (s *Store) SetCaseEdit(ctx context.Context, id int64, e cases.CardEdit) error {
 	raw, err := json.Marshal(e)
 	if err != nil {
 		return err
@@ -38,8 +39,8 @@ func (s *Store) SetCaseEditError(ctx context.Context, id int64, e string) error 
 	return err
 }
 
-func (s *Store) CaseAskOf(ctx context.Context, c factoryd.Case) (factoryd.CaseAsk, error) {
-	var a factoryd.CaseAsk
+func (s *Store) CaseAskOf(ctx context.Context, c cases.Case) (cases.CaseAsk, error) {
+	var a cases.CaseAsk
 	var detail []byte
 	err := s.DB().QueryRowContext(ctx, `SELECT e.at, e.detail FROM events e
 		WHERE e.task_id = $1 AND e.kind = $2 AND e.detail->>'case_id' = $3 ORDER BY e.id DESC LIMIT 1`,
@@ -47,10 +48,10 @@ func (s *Store) CaseAskOf(ctx context.Context, c factoryd.Case) (factoryd.CaseAs
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
-		return factoryd.CaseAsk{}, err
+		return cases.CaseAsk{}, err
 	default:
 		if err := json.Unmarshal(detail, &a.Detail); err != nil {
-			return factoryd.CaseAsk{}, err
+			return cases.CaseAsk{}, err
 		}
 	}
 	err = s.DB().QueryRowContext(ctx, `SELECT e.detail FROM events e
@@ -60,11 +61,11 @@ func (s *Store) CaseAskOf(ctx context.Context, c factoryd.Case) (factoryd.CaseAs
 	case errors.Is(err, sql.ErrNoRows):
 		return a, nil
 	case err != nil:
-		return factoryd.CaseAsk{}, err
+		return cases.CaseAsk{}, err
 	}
 	var analysis map[string]any
 	if err := json.Unmarshal(detail, &analysis); err != nil {
-		return factoryd.CaseAsk{}, err
+		return cases.CaseAsk{}, err
 	}
 	a.Analysis = factoryd.AnalysisLine(analysis)
 	return a, nil

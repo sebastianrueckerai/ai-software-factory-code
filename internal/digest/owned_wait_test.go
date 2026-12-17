@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -37,9 +38,9 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 	rungStep := func(status string, rung, due int) func(g *digestWorld) {
 		return func(g *digestWorld) {
 			g.line(40, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
-			id := g.caseRow(factoryd.Case{TaskID: cardID, Kind: casekinds.CaseMonitorFlag, StateKey: "k1", Status: status, OpenedAt: g.at(10)})
+			id := g.caseRow(cases.Case{TaskID: cardID, Kind: casekinds.CaseMonitorFlag, StateKey: "k1", Status: status, OpenedAt: g.at(10)})
 			dueAt := g.at(due)
-			g.caseStep(factoryd.CaseStep{CaseID: id, Rung: rung, StartedAt: g.at(10), Outcome: factoryd.StepInProgress, DueAt: &dueAt})
+			g.caseStep(cases.CaseStep{CaseID: id, Rung: rung, StartedAt: g.at(10), Outcome: cases.StepInProgress, DueAt: &dueAt})
 		}
 	}
 	for _, tc := range []struct {
@@ -93,23 +94,23 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 			g.line(10, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 			g.spend(g.at(4*60+29), 0.01)
 		}, 5 * 60, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since +4:29"}}},
-		{"a rung's step past its due", nil, rungStep(factoryd.CaseOpen, 1, 45), 46, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "rung_answer since +0:10"}}},
-		{"a rung's step past a due inside the bound", nil, rungStep(factoryd.CaseOpen, 1, 20), 21,
+		{"a rung's step past its due", nil, rungStep(cases.CaseOpen, 1, 45), 46, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "rung_answer since +0:10"}}},
+		{"a rung's step past a due inside the bound", nil, rungStep(cases.CaseOpen, 1, 20), 21,
 			[]factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "rung_answer since +0:10"}}},
-		{"a rung's step not yet due", nil, rungStep(factoryd.CaseOpen, 1, 50), 46, nil},
-		{"a rung's step on a case that ended", nil, rungStep(factoryd.CaseResolved, 1, 45), 46, nil},
+		{"a rung's step not yet due", nil, rungStep(cases.CaseOpen, 1, 50), 46, nil},
+		{"a rung's step on a case that ended", nil, rungStep(cases.CaseResolved, 1, 45), 46, nil},
 		{"the human's step past its due", nil, func(g *digestWorld) {
-			rungStep(factoryd.CaseAtHuman, 3, 45)(g)
+			rungStep(cases.CaseAtHuman, 3, 45)(g)
 			var id int64
 			if err := g.pg.DB().QueryRowContext(g.t.Context(), `SELECT id FROM cases WHERE task_id = $1`, cardID).Scan(&id); err != nil {
 				g.t.Fatal(err)
 			}
 			ended := g.at(6)
-			g.caseStep(factoryd.CaseStep{CaseID: id, Rung: 2, StartedAt: g.at(5), EndedAt: &ended, Outcome: factoryd.StepHandedUp})
+			g.caseStep(cases.CaseStep{CaseID: id, Rung: 2, StartedAt: g.at(5), EndedAt: &ended, Outcome: cases.StepHandedUp})
 		}, 46, nil},
 		{"a rung's step past its due on a queued card", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) {
 			queued(g, "waits on #7")
-			rungStep(factoryd.CaseAtHuman, 1, 45)(g)
+			rungStep(cases.CaseAtHuman, 1, 45)(g)
 		}, 46, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

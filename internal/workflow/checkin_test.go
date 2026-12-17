@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -18,7 +19,7 @@ import (
 func TestARestartedRunFormsTheDeadlockAskAtTheSecondEqualStop(t *testing.T) {
 	stop := func(session string) factoryd.SessionResult {
 		return factoryd.SessionResult{Outcome: factoryd.OutcomeCheckinHuman, SessionID: session,
-			CheckIn: &gateresults.CheckInOutcome{Decision: factoryd.RungHandUp, ReasonKind: factoryd.CheckGoalConflict,
+			CheckIn: &gateresults.CheckInOutcome{Decision: cases.RungHandUp, ReasonKind: factoryd.CheckGoalConflict,
 				Reason: "the objective contradicts the review"}}
 	}
 	// the first run stops and asks once

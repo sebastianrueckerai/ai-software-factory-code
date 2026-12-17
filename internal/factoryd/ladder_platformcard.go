@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // platformDeathsFile platform deaths within platformDeathsWindow, across
@@ -82,7 +83,7 @@ func (w *PlatformCard) Check(ctx context.Context) error {
 	var ended time.Time
 	for i, c := range cards {
 		switch {
-		case slices.Contains(HumanCardWaits, c.Status):
+		case slices.Contains(cases.HumanCardWaits, c.Status):
 			open = cmp.Or(open, &cards[i])
 		case c.FinishedAt != nil && c.FinishedAt.After(ended):
 			ended, endedCard = *c.FinishedAt, &cards[i]
@@ -138,7 +139,7 @@ func (w *PlatformCard) Check(ctx context.Context) error {
 	q := PlatformDeathsQuestion(deaths, hit, repo.String())
 	t := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Source: kernel.SourcePlatformDeaths, Author: w.Forgejo.BotUser, CreatedAt: w.Now()}
 	got, _, err := FileHumanCard(ctx, w.Store, w.Forgejo, repo, brief.Text{Title: q.Ask, Why: q.Why, Body: q.Info}, []string{"human"}, t,
-		HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourcePlatformDeaths, Via: kernel.ViaFactoryd})
+		cases.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourcePlatformDeaths, Via: kernel.ViaFactoryd})
 	if err != nil {
 		return err
 	}
@@ -172,7 +173,7 @@ func (w *PlatformCard) closeWhenQuiet(ctx context.Context, card kernel.Task, end
 			return false, err
 		}
 		for _, e := range slices.Backward(events) {
-			if e.Kind == IntakeFactoryClosed {
+			if e.Kind == cases.IntakeFactoryClosed {
 				if strings.HasPrefix(e.Body, platformQuietLead) {
 					return false, nil
 				}
@@ -188,7 +189,7 @@ func (w *PlatformCard) closeWhenQuiet(ctx context.Context, card kernel.Task, end
 	if err := CloseIssueAsFactory(ctx, w.Store, w.Forgejo, card, sentence); err != nil {
 		return false, err
 	}
-	if err := w.Store.TransitionTask(ctx, card.ID, HumanCardWaits, "done"); err != nil {
+	if err := w.Store.TransitionTask(ctx, card.ID, cases.HumanCardWaits, "done"); err != nil {
 		return false, err
 	}
 	log.Printf("platform card: %s closed issue #%d of task %s", sentence, card.IssueNumber, card.ID)
@@ -270,7 +271,7 @@ func (w *PlatformCard) withoutColdStarts(ctx context.Context, deaths []kube.PodD
 
 // platformCardTitle is the platform card's title and ask, the same at
 // every filing, so a filing whose row failed finds its issue by it.
-var platformCardTitle = SourceBriefs[kernel.SourcePlatformDeaths](BriefFacts{}).Title
+var platformCardTitle = cases.SourceBriefs[kernel.SourcePlatformDeaths](cases.BriefFacts{}).Title
 
 // fileRepo is the repository a new card files on: the first of the
 // repositories the deaths' cards stand on, newest first, then the
@@ -317,9 +318,9 @@ func (w *PlatformCard) fileRepo(ctx context.Context, deaths []kube.PodDeath, hit
 // PlatformDeathsQuestion is the platform card's ask at its filing over
 // deaths, newest first, on repository repo; hit holds the cards they hit by
 // id. Its story names the deaths' span, which later deaths leave true.
-func PlatformDeathsQuestion(deaths []kube.PodDeath, hit map[string]kernel.Task, repo string) HumanQuestion {
-	b := SourceBriefs[kernel.SourcePlatformDeaths](BriefFacts{})
-	q := HumanQuestion{Ask: b.Title, Why: b.Why, Choices: Choices(ActClose+"/"+variantNoted, KeyPark)}
+func PlatformDeathsQuestion(deaths []kube.PodDeath, hit map[string]kernel.Task, repo string) cases.HumanQuestion {
+	b := cases.SourceBriefs[kernel.SourcePlatformDeaths](cases.BriefFacts{})
+	q := cases.HumanQuestion{Ask: b.Title, Why: b.Why, Choices: cases.Choices(cases.ActClose+"/"+cases.VariantNoted, cases.KeyPark)}
 	q.Info = platformDeathsInfo(deaths, hit, repo, &q.Moments)
 	if len(deaths) > 0 {
 		newest, oldest := deaths[0].Record.At, deaths[len(deaths)-1].Record.At

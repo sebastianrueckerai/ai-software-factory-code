@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // briefTitle2100 is a live title of the board that a brief must not carry.
@@ -88,7 +89,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 			briefMaintenance(g)
 			briefRepo(g)
 			card, err := factoryd.EscalateToHuman(brief.WithTry(t.Context(), 1), g.pg, g.f, kernel.Repo{Owner: "sf", Name: "app"},
-				factoryd.HumanQuestion{Ask: b.Title, Why: b.Why, Info: "i", Recommendation: "r", Choices: []factoryd.QuestionChoice{{Value: "a", Label: "a"}, {Value: "b", Label: "b"}}},
+				cases.HumanQuestion{Ask: b.Title, Why: b.Why, Info: "i", Recommendation: "r", Choices: []cases.QuestionChoice{{Value: "a", Label: "a"}, {Value: "b", Label: "b"}}},
 				"sebastian", kernel.Task{Source: kernel.SourceChat})
 			var no *brief.Refusal
 			if errors.As(err, &no) {
@@ -107,7 +108,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := g.r.AdmitAsk(t.Context(), card, factoryd.AgentAsk{Kind: "question", Question: b.Title, Reason: b.Why}); err != nil {
+			if _, err := g.r.AdmitAsk(t.Context(), card, cases.AgentAsk{Kind: "question", Question: b.Title, Reason: b.Why}); err != nil {
 				return err.Error(), kernel.Task{}
 			}
 			return "", kernel.Task{Why: b.Why}

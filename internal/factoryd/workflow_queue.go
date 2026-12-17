@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -279,7 +280,7 @@ func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from s
 		err := r.forgejo.UpdatePullRequest(ctx, repo.Owner, repo.Name, pr)
 		if errors.Is(err, forge.ErrUpdateConflict) {
 			res.Conflict = textutil.Truncate(r.Scrub.String(err.Error()), 500)
-			r.record(ctx, t.ID, stepMergeConflict, map[string]any{"pr": pr, "commit": from, "refusal": res.Conflict})
+			r.record(ctx, t.ID, cases.StepMergeConflict, map[string]any{"pr": pr, "commit": from, "refusal": res.Conflict})
 			return res, nil
 		}
 		if err != nil {
@@ -678,7 +679,7 @@ func (t *taskRun) leaveRed(turns, moves, reruns int, red []string) (v verdict, s
 	why := fmt.Sprintf("%s: main moved on %d of %d turns, and the red checks ran again on %d, so the pull request left the queue until a human answers",
 		leftQueue, moves, turns, reruns)
 	t.leaveQueue(why)
-	return t.gateEscalated(Stop{Reason: why + "\n\n" + strings.Join(red, "\n\n"), Kind: casekinds.CaseGateStop, Facts: map[string]any{FactLeftQueue: true}})
+	return t.gateEscalated(cases.Stop{Reason: why + "\n\n" + strings.Join(red, "\n\n"), Kind: casekinds.CaseGateStop, Facts: map[string]any{cases.FactLeftQueue: true}})
 }
 
 // WithdrawApproval withdraws the task's pending merge approval request

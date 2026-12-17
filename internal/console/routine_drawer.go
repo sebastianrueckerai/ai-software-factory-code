@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // routineProvenance is the line under the top block of a card a routine
@@ -260,7 +261,7 @@ func (c *Console) showRoutineDrawer(w http.ResponseWriter, r *http.Request, tab 
 func routineAnswers(rv upkeep.RoutineView, f boardFilter, csrf, tab string) []answerView {
 	door := "/routines/" + rv.Project + "/" + rv.Routine.Name + "/"
 	answer := func(key, act string, values ...hidden) answerView {
-		a, _ := factoryd.AnswerOf(key)
+		a, _ := cases.AnswerOf(key)
 		values = append([]hidden{{"from", "drawer"}, {"tab", tab}}, values...)
 		return answerView{Action: a.Key(), Label: a.Label, Effect: template.HTML(template.HTMLEscapeString(a.Effect)), // #nosec G203 -- the effect text is escaped
 			Press: &pressForm{Post: door + act, Target: "#drawer", Values: values, CSRF: csrf, Filter: f}}
@@ -270,7 +271,7 @@ func routineAnswers(rv upkeep.RoutineView, f boardFilter, csrf, tab string) []an
 	case rv.State.SkipNext:
 		out = append(out, answer(factoryd.KeyUndoSkip, "skip", hidden{"undo", "1"}))
 	case len(rv.Routine.Schedule) > 0:
-		out = append(out, answer(factoryd.AnswerSkipRun, "skip"))
+		out = append(out, answer(cases.AnswerSkipRun, "skip"))
 	}
 	switch {
 	case !rv.Routine.Toggles():
@@ -279,9 +280,9 @@ func routineAnswers(rv upkeep.RoutineView, f boardFilter, csrf, tab string) []an
 	case rv.FilesInForce() == policy.FilesHuman:
 		out = append(out, answer(factoryd.KeyRunAlone, "needs-me", hidden{"needs_me", "0"}))
 	default:
-		out = append(out, answer(factoryd.AnswerNeedsMe, "needs-me", hidden{"needs_me", "1"}))
+		out = append(out, answer(cases.AnswerNeedsMe, "needs-me", hidden{"needs_me", "1"}))
 	}
-	return append(out, answer(factoryd.AnswerRunNow, "run"))
+	return append(out, answer(cases.AnswerRunNow, "run"))
 }
 
 // routineRunOf is run of project's routine as its drawer row, its due time

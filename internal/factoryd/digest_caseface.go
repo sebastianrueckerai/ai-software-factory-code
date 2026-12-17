@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // Face is one case as the board shows it: the ask, why, the story, the
@@ -25,7 +25,7 @@ type Face struct {
 	Summary, Detail                                    string
 	Edited                                             bool
 	Story                                              Story
-	Offers                                             []AskOffer
+	Offers                                             []cases.AskOffer
 	Preselected                                        string
 	PreselectedArgs                                    map[string]any
 	Findings                                           []string
@@ -44,32 +44,13 @@ func MomentsJSON(m kernel.Moments) any {
 	return b
 }
 
-// MomentsOf are the moments a row stores under its key "moments", none for
-// a row that stores none or a malformed one.
-func MomentsOf(row map[string]any) kernel.Moments {
-	var m kernel.Moments
-	if b, err := json.Marshal(row["moments"]); err == nil {
-		_ = json.Unmarshal(b, &m)
-	}
-	return m
-}
-
-// CaseAsk is the newest question_asked of a case: when it was asked and
-// its detail, which holds the face the register wrote and the agent's view,
-// and the project agent's newest analysis since the case opened.
-type CaseAsk struct {
-	At       time.Time
-	Detail   map[string]any
-	Analysis string
-}
-
 // CaseFace is case c's face on card t: the face its newest ask stored, or
 // for a case no ask stored one, the register's on the case's own facts,
 // with the card editor's edit of that ask over it (withEdit).
-func CaseFace(c Case, t kernel.Task, ask CaseAsk) Face {
+func CaseFace(c cases.Case, t kernel.Task, ask cases.CaseAsk) Face {
 	af, ok := storedFace(ask.Detail)
 	if !ok {
-		af = FaceOf(c, Facts{CaseFacts: FactsOf(c), Card: t, Recommend: RecommendationOf(ask.Detail)})
+		af = FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c), Card: t, Recommend: RecommendationOf(ask.Detail)})
 	}
 	face := Face{Ask: af.Ask, Why: af.Why, Story: af.Story, Offers: offersOfAnswers(af.Answers), Preselected: af.Suggested, PreselectedArgs: af.SuggestedArgs,
 		Source: af.SuggestedBy, Recommendation: af.Grounds, Findings: af.Findings, Moments: af.Moments}
@@ -80,7 +61,7 @@ func CaseFace(c Case, t kernel.Task, ask CaseAsk) Face {
 	}
 	spent := ""
 	if _, ok := c.Facts["spent_eur"]; ok {
-		spent = spentLine(Facts{CaseFacts: FactsOf(c), Card: t})
+		spent = spentLine(cases.Facts{CaseFacts: cases.FactsOf(c), Card: t})
 	}
 	return withEdit(face, c.Edit, ask, spent)
 }
@@ -92,7 +73,7 @@ func CaseFace(c Case, t kernel.Task, ask CaseAsk) Face {
 // what code composed, and Money says what the card spent in how many
 // sessions, when the case's facts hold its spend (spent).
 // A face with no such edit stands as code composed it.
-func withEdit(face Face, e *CardEdit, ask CaseAsk, spent string) Face {
+func withEdit(face Face, e *cases.CardEdit, ask cases.CaseAsk, spent string) Face {
 	if e == nil || !e.AskAt.Equal(ask.At) {
 		return face
 	}
@@ -123,16 +104,16 @@ func storedFace(detail map[string]any) (AskFace, bool) {
 	var row struct {
 		Ask, Why string
 		Story    Story
-		Offers   []AskOffer
+		Offers   []cases.AskOffer
 		Findings []string
 	}
 	b, err := json.Marshal(detail)
 	if err != nil || json.Unmarshal(b, &row) != nil {
 		return AskFace{}, false
 	}
-	face := AskFace{Ask: row.Ask, Why: row.Why, Story: row.Story, Findings: row.Findings, Moments: MomentsOf(detail)}
+	face := AskFace{Ask: row.Ask, Why: row.Why, Story: row.Story, Findings: row.Findings, Moments: cases.MomentsOf(detail)}
 	for _, o := range row.Offers {
-		a, _ := AnswerOf(o.Value)
+		a, _ := cases.AnswerOf(o.Value)
 		a.Label, a.Effect = o.Label, o.Effect
 		if a.Action == "" {
 			a.Action = o.Value
@@ -144,37 +125,12 @@ func storedFace(detail map[string]any) (AskFace, bool) {
 	return face, true
 }
 
-// AskOffers are the choices a human card's ask recorded: the offers that
-// carry no effect line, as the card was filed, and the choices of a face
-// stored on the row again (SetCaseFace), which carry their effect.
-func AskOffers(detail map[string]any) []QuestionChoice {
-	raw, ok := detail["offers"]
-	if !ok {
-		return nil
-	}
-	b, err := json.Marshal(raw)
-	if err != nil {
-		return nil
-	}
-	var all []AskOffer
-	if json.Unmarshal(b, &all) != nil {
-		return nil
-	}
-	var out []QuestionChoice
-	for _, o := range all {
-		if v, stored := strings.CutPrefix(o.Value, choicePrefix); stored || o.Effect == "" {
-			out = append(out, QuestionChoice{Value: v, Label: o.Label})
-		}
-	}
-	return out
-}
-
 // CaseDesk is what a board read needs of one repository's cases: its live
 // cases, oldest first, and the newest ask of each, read in two queries
 // however many cards wait.
 type CaseDesk struct {
-	Cases []Case
-	Asks  map[int64]CaseAsk
+	Cases []cases.Case
+	Asks  map[int64]cases.CaseAsk
 }
 
 // CaseDesk reads repository's CaseDesk.
@@ -193,11 +149,11 @@ func (s *digestStore) CaseDesk(ctx context.Context, repository string) (CaseDesk
 // caseAnalyses adds to asks the project agent's newest analysis of each
 // live case of repository, one recorded on its card since the case opened
 // that names the case by its id (AttachAnalysis).
-func (s *digestStore) caseAnalyses(ctx context.Context, repository string, asks map[int64]CaseAsk) error {
+func (s *digestStore) caseAnalyses(ctx context.Context, repository string, asks map[int64]cases.CaseAsk) error {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT ON (c.id) c.id, e.detail
 		FROM cases c JOIN events e ON e.task_id = c.task_id AND e.kind = $2 AND e.at >= c.opened_at
 		AND e.detail->>'case_id' = c.id::text
-		WHERE c.repository = $1 AND c.`+caseLive+` ORDER BY c.id, e.id DESC`, repository, kernel.EventAnalysisAttached)
+		WHERE c.repository = $1 AND c.`+cases.CaseLive+` ORDER BY c.id, e.id DESC`, repository, kernel.EventAnalysisAttached)
 	if err != nil {
 		return err
 	}
@@ -232,19 +188,19 @@ func AnalysisLine(detail map[string]any) string {
 
 // caseAsks are the newest question_asked of each live case of repository,
 // by case id: every ask names the case it opened or went to.
-func (s *digestStore) caseAsks(ctx context.Context, repository string) (map[int64]CaseAsk, error) {
+func (s *digestStore) caseAsks(ctx context.Context, repository string) (map[int64]cases.CaseAsk, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT ON (c.id) c.id, e.at, e.detail
 		FROM cases c JOIN events e ON e.task_id = c.task_id AND e.kind = $2
 		AND e.detail->>'case_id' = c.id::text
-		WHERE c.repository = $1 AND c.`+caseLive+` ORDER BY c.id, e.id DESC`, repository, kernel.EventQuestionAsked)
+		WHERE c.repository = $1 AND c.`+cases.CaseLive+` ORDER BY c.id, e.id DESC`, repository, kernel.EventQuestionAsked)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	asks := map[int64]CaseAsk{}
+	asks := map[int64]cases.CaseAsk{}
 	for rows.Next() {
 		var id int64
-		var a CaseAsk
+		var a cases.CaseAsk
 		var detail []byte
 		if err := rows.Scan(&id, &a.At, &detail); err != nil {
 			return nil, err
@@ -255,24 +211,4 @@ func (s *digestStore) caseAsks(ctx context.Context, repository string) (map[int6
 		asks[id] = a
 	}
 	return asks, rows.Err()
-}
-
-// questionOfAsk is the five-part question of a question_asked row's detail,
-// nil for an ask whose face no template shaped.
-func questionOfAsk(detail map[string]any) *HumanQuestion {
-	ask, _ := detail["ask"].(string)
-	if ask == "" {
-		return nil
-	}
-	q := &HumanQuestion{Ask: ask, Choices: AskOffers(detail)}
-	q.Why, _ = detail["why"].(string)
-	q.Info, _ = detail["info"].(string)
-	q.Recommendation, _ = detail["recommendation"].(string)
-	q.Source, _ = detail["recommended_by"].(string)
-	q.Happened, _ = detail["happened"].(string)
-	q.Waits, _ = detail["waits"].(string)
-	q.Check, _ = detail["check"].(string)
-	q.Act, _ = detail["act"].(string)
-	q.Moments = MomentsOf(detail)
-	return q
 }

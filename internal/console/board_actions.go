@@ -15,12 +15,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // answerRequest answers approval request q's case with res through Act: a
 // board action with its work, any other as Act runs it.
-func (c *Console) answerRequest(ctx context.Context, a actor, q kernel.ApprovalRequest, res factoryd.Resolution) (string, error) {
+func (c *Console) answerRequest(ctx context.Context, a actor, q kernel.ApprovalRequest, res cases.Resolution) (string, error) {
 	if len(res.Note) > factoryd.MaxAnswer {
 		return "", answerFits(res.Note)
 	}
@@ -33,7 +34,7 @@ func (c *Console) answerRequest(ctx context.Context, a actor, q kernel.ApprovalR
 	if err != nil {
 		return "", refuse(http.StatusServiceUnavailable, "The card's asks could not be read, so nothing was answered. Try again.")
 	}
-	i := slices.IndexFunc(open, func(k factoryd.Case) bool { return factoryd.RequestAnswers(q, k) })
+	i := slices.IndexFunc(open, func(k cases.Case) bool { return factoryd.RequestAnswers(q, k) })
 	if i < 0 {
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Approval request %d has no live ask yet. Reload the board.", q.ID))
 	}
@@ -47,14 +48,14 @@ func (c *Console) answerRequest(ctx context.Context, a actor, q kernel.ApprovalR
 // boardWorks says the console's code does the work of answer res on case
 // k: a board action, and the re-run of a merge case's checks, which
 // decides the case's request.
-func boardWorks(k factoryd.Case, res factoryd.Resolution) bool {
-	return factoryd.IsBoardAction(res.Action) || res.Action == factoryd.ActRerunChecks && k.Kind == casekinds.CaseMergeApproval
+func boardWorks(k cases.Case, res cases.Resolution) bool {
+	return factoryd.IsBoardAction(res.Action) || res.Action == cases.ActRerunChecks && k.Kind == casekinds.CaseMergeApproval
 }
 
 // boardAct answers case k of card t with board action res through Act,
 // which has the work done under the case's lock once every refusal has
 // passed; what the work says is the answer, a failure of it masked.
-func (c *Console) boardAct(ctx context.Context, a actor, t kernel.Task, k factoryd.Case, res factoryd.Resolution) (string, error) {
+func (c *Console) boardAct(ctx context.Context, a actor, t kernel.Task, k cases.Case, res cases.Resolution) (string, error) {
 	var say string
 	out, err := c.actOnWork(ctx, a, t, k.ID, res, nil, func(ctx context.Context) (int64, error) {
 		var err error
@@ -87,7 +88,7 @@ func (e *maskedError) Error() string { return e.text }
 func (e *maskedError) Unwrap() error { return e.err }
 
 // approvalIDOf is the approval request case k names, 0 for none.
-func approvalIDOf(k factoryd.Case) int64 {
+func approvalIDOf(k cases.Case) int64 {
 	b, err := json.Marshal(k.Facts["approval"])
 	if err != nil {
 		return 0
@@ -96,24 +97,24 @@ func approvalIDOf(k factoryd.Case) int64 {
 	return id
 }
 
-func (c *Console) boardWork(ctx context.Context, a actor, t kernel.Task, k factoryd.Case, res factoryd.Resolution) (string, error) {
+func (c *Console) boardWork(ctx context.Context, a actor, t kernel.Task, k cases.Case, res cases.Resolution) (string, error) {
 	arg := func(key string) string { s, _ := res.Args[key].(string); return s }
 	switch res.Action {
-	case factoryd.ActApproveMerge, factoryd.ActDenyMerge, factoryd.ActAnswerCriteria, factoryd.ActGrantCriteria, factoryd.ActConfirmCriteria, factoryd.ActRerunChecks:
+	case cases.ActApproveMerge, cases.ActDenyMerge, cases.ActAnswerCriteria, cases.ActGrantCriteria, cases.ActConfirmCriteria, cases.ActRerunChecks:
 		q, err := c.pendingRequest(ctx, a, approvalIDOf(k))
 		if err != nil {
 			return "", err
 		}
 		switch res.Action {
-		case factoryd.ActRerunChecks:
+		case cases.ActRerunChecks:
 			return c.rerunChecks(ctx, a, q)
-		case factoryd.ActApproveMerge:
+		case cases.ActApproveMerge:
 			return c.approveMerge(ctx, a, q, res.Note)
-		case factoryd.ActDenyMerge:
+		case cases.ActDenyMerge:
 			return c.denyMerge(ctx, a, q, arg("action"), res.Note)
-		case factoryd.ActGrantCriteria:
+		case cases.ActGrantCriteria:
 			return c.grantCriteria(ctx, a, q)
-		case factoryd.ActConfirmCriteria:
+		case cases.ActConfirmCriteria:
 			return c.confirmCriteria(ctx, a, q, res.Note)
 		}
 		verb := arg("verdict")
@@ -123,11 +124,11 @@ func (c *Console) boardWork(ctx context.Context, a actor, t kernel.Task, k facto
 			}
 		}
 		return c.criterionVerdict(ctx, a, q, arg("criterion"), verb, res.Note)
-	case factoryd.ActSetDependency, factoryd.ActRemoveDependency:
-		return c.setDependency(ctx, a, cmpOr(arg("task_id"), t.ID), arg("depends_on"), res.Action == factoryd.ActRemoveDependency)
-	case factoryd.ActFileCard:
+	case cases.ActSetDependency, cases.ActRemoveDependency:
+		return c.setDependency(ctx, a, cmpOr(arg("task_id"), t.ID), arg("depends_on"), res.Action == cases.ActRemoveDependency)
+	case cases.ActFileCard:
 		return c.fileFromCase(ctx, a, t, k, res.Args)
-	case factoryd.ActRestartPlan:
+	case cases.ActRestartPlan:
 		return c.restartPlan(ctx, a, t, res.Note)
 	}
 	return "", refuse(http.StatusBadRequest, "there is no board action "+res.Action)
@@ -151,14 +152,14 @@ type uploadsKey struct{}
 // filing passes the door on the try ctx carries; a human's on its first,
 // or with as_written ticked on the last, which files a refused brief
 // marked unchecked, as the New task form's File as written does.
-func (c *Console) fileFromCase(ctx context.Context, a actor, t kernel.Task, k factoryd.Case, args map[string]any) (string, error) {
+func (c *Console) fileFromCase(ctx context.Context, a actor, t kernel.Task, k cases.Case, args map[string]any) (string, error) {
 	str := func(key string) string { s, _ := args[key].(string); return s }
 	num := func(key string) int64 {
 		b, _ := json.Marshal(args[key])
 		n, _ := strconv.ParseInt(string(b), 10, 64)
 		return n
 	}
-	from := "Filed from " + factoryd.ShownName(t)
+	from := "Filed from " + cases.ShownName(t)
 	if k.ID != 0 {
 		from += fmt.Sprintf(", case %d (%s)", k.ID, k.Kind)
 	}
@@ -166,7 +167,7 @@ func (c *Console) fileFromCase(ctx context.Context, a actor, t kernel.Task, k fa
 	switch {
 	case a.via == kernel.ViaChat:
 		try = brief.Try(ctx)
-	case str(factoryd.AsWritten) == "yes":
+	case str(cases.AsWritten) == "yes":
 		try = brief.Tries
 	}
 	b := brief.Text{Title: str("title"), Why: str("why"), Summary: str("summary"), Body: strings.TrimSpace(str("body") + "\n\n" + from + ".")}

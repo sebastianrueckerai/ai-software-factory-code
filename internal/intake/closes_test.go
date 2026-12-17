@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // eventsIssue files an issue on the code repository and answers its
@@ -29,7 +29,7 @@ func eventsClose(t *testing.T, r *rig, n int64, closer string) {
 // with body.
 func eventsFactoryClosed(t *testing.T, r *rig, id string, n int64, body string) {
 	t.Helper()
-	if _, err := r.pg.InsertIntakeEvent(context.Background(), kernel.IntakeEvent{TaskID: id, Kind: factoryd.IntakeFactoryClosed,
+	if _, err := r.pg.InsertIntakeEvent(context.Background(), kernel.IntakeEvent{TaskID: id, Kind: cases.IntakeFactoryClosed,
 		Author: kernel.FactoryDecider, CommentID: n, Body: body}); err != nil {
 		t.Fatal(err)
 	}
@@ -83,8 +83,8 @@ func TestClosingAnIssueEndsOrSignalsItsCard(t *testing.T) {
 		n := eventsIssue(r)
 		eventsCard(t, r, kernel.Task{ID: tc.id, Kind: tc.kind, Status: tc.status, IssueNumber: n})
 		if tc.kind == "human" {
-			if _, _, err := r.pg.OpenCase(ctx, factoryd.Case{TaskID: tc.id, Repository: codeRepo, Kind: casekinds.CaseHumanCard, StateKey: "ask",
-				Status: factoryd.CaseOpen, Problem: "Do it by hand", Facts: map[string]any{"ends": "closed"}}); err != nil {
+			if _, _, err := r.pg.OpenCase(ctx, cases.Case{TaskID: tc.id, Repository: codeRepo, Kind: casekinds.CaseHumanCard, StateKey: "ask",
+				Status: cases.CaseOpen, Problem: "Do it by hand", Facts: map[string]any{"ends": "closed"}}); err != nil {
 				t.Fatal(err)
 			}
 		}

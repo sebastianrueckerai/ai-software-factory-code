@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // routineLate is how long after its due a cron run may begin before it
@@ -91,9 +92,9 @@ func (r *Jobs) RoutineRun(ctx context.Context, in factoryd.RoutineRunInput) (Rou
 	if open, card, ok, err := r.Routines.OpenRoutineRun(ctx, in.Project, in.Routine, run.Run); err != nil {
 		return RoutineRunResult{}, err
 	} else if ok && rt.WhileOpenRule() == policy.WhileOpenHold {
-		note := fmt.Sprintf("held: %s is still open", factoryd.ShownName(card))
+		note := fmt.Sprintf("held: %s is still open", cases.ShownName(card))
 		if kernel.Final(card.Status) {
-			note = fmt.Sprintf("held: run %d still tries the units of %s alone", open.Run, factoryd.ShownName(card))
+			note = fmt.Sprintf("held: run %d still tries the units of %s alone", open.Run, cases.ShownName(card))
 		}
 		return end("held", note, "")
 	}
@@ -320,7 +321,7 @@ func (r *Jobs) longWaits(ctx context.Context, p kernel.Project, in factoryd.Rout
 			return "", "listed already today", nil
 		}
 	}
-	cases, err := r.Store.OpenCasesIn(ctx, p.Repository)
+	inRepo, err := r.Store.OpenCasesIn(ctx, p.Repository)
 	if err != nil {
 		return "", "", err
 	}
@@ -329,8 +330,8 @@ func (r *Jobs) longWaits(ctx context.Context, p kernel.Project, in factoryd.Rout
 		line  string
 	}
 	var waits []wait
-	for _, c := range cases {
-		if c.Status != factoryd.CaseAtHuman {
+	for _, c := range inRepo {
+		if c.Status != cases.CaseAtHuman {
 			continue
 		}
 		steps, err := r.Store.CaseSteps(ctx, c.ID)
@@ -351,7 +352,7 @@ func (r *Jobs) longWaits(ctx context.Context, p kernel.Project, in factoryd.Rout
 		if err != nil {
 			return "", "", err
 		}
-		waits = append(waits, wait{since, fmt.Sprintf("- %s %q · %s · since %s · waits for: %s", factoryd.CardIssueOrID(kernel.Event{TaskID: c.TaskID}, t), brief.CardTitle(t), in.Project,
+		waits = append(waits, wait{since, fmt.Sprintf("- %s %q · %s · since %s · waits for: %s", cases.CardIssueOrID(kernel.Event{TaskID: c.TaskID}, t), brief.CardTitle(t), in.Project,
 			since.In(loc).Format("Mon 2 Jan 15:04"), textutil.Truncate(strings.Join(strings.Fields(c.Problem), " "), 160))})
 	}
 	slices.SortFunc(waits, func(a, b wait) int { return a.since.Compare(b.since) })

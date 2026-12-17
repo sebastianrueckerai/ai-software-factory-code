@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // Digester is one Small call over text under ask on a task's account,
@@ -35,7 +36,7 @@ func refusedSentence(what string, refused *policy.Refusal) string {
 	if !refused.Until.IsZero() {
 		s += ": go on without it, as the card resumes by itself at the reset. " +
 			fmt.Sprintf("An approver ends the freeze sooner with the answer %q on the class's freeze card, or with a retry of a frozen card in the chat.",
-				Choices(ActRetry + "/" + variantThaw)[0].Label)
+				cases.Choices(cases.ActRetry + "/" + cases.VariantThaw)[0].Label)
 	}
 	return s
 }

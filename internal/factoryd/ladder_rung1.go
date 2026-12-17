@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -37,8 +38,8 @@ var humanOnlyReasons = map[string]string{
 
 // humanOnly says whether case c skips the rungs' decision, and why in
 // words: a kind rung 2 only analyses, or a fact only a human decides on.
-func humanOnly(c Case, f CaseFacts) (bool, string) {
-	if row := kindRow(c.Kind); row.Rung2 == rung2Analyses {
+func humanOnly(c cases.Case, f cases.CaseFacts) (bool, string) {
+	if row := cases.KindRow(c.Kind); row.Rung2 == cases.Rung2Analyses {
 		return true, row.Rung2Why
 	}
 	switch c.Kind {
@@ -56,8 +57,8 @@ func humanOnly(c Case, f CaseFacts) (bool, string) {
 		}
 		// the board's room on the live facts, whatever the case stored,
 		// weighed as Act weighs rung 2's answer
-		if room := RoomFor(f, 1, true); drawWithin(f, 2, room) != "" {
-			return true, fmt.Sprintf("a room of 1 session's worth draws %s from the pool, which holds %s", drawWords(room.draw()), drawText(f.PoolLeft))
+		if room := cases.RoomFor(f, 1, true); cases.DrawWithin(f, 2, room) != "" {
+			return true, fmt.Sprintf("a room of 1 session's worth draws %s from the pool, which holds %s", drawWords(room.Draw()), drawText(f.PoolLeft))
 		}
 	}
 	return false, ""
@@ -68,23 +69,23 @@ const stepCut = 300
 // RungStatement is what a rung receives for case c, built by code: the
 // problem, the money, the digest, the plan, the earlier steps and the
 // actions of rung with the refusals of those it may not take.
-func (r *ladder) RungStatement(c Case, f CaseFacts, digest string, steps []CaseStep, rung int) string {
+func (r *ladder) RungStatement(c cases.Case, f cases.CaseFacts, digest string, steps []cases.CaseStep, rung int) string {
 	return r.statementOf(c, f, digest, steps, rung, nil)
 }
 
 // statementOf is RungStatement, with the ask's own choices in place of the
 // action table when choices is not nil: a case whose answer is one of its
 // ask's choices, not an action of the card's.
-func (r *ladder) statementOf(c Case, f CaseFacts, digest string, steps []CaseStep, rung int, choices []QuestionChoice) string {
-	f.atCase(c)
+func (r *ladder) statementOf(c cases.Case, f cases.CaseFacts, digest string, steps []cases.CaseStep, rung int, choices []cases.QuestionChoice) string {
+	f.AtCase(c)
 	cut := func(s string) string { return textutil.Truncate(r.Scrub.String(s), stepCut) }
 	var b strings.Builder
 	line := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
 	line("%s", r.Scrub.String(c.Problem))
 	if f.MergeConflict != "" {
 		line("The pull request does not merge into main: %s. Neither reverify nor route_approval clears it: %s, or the card closes as superseded.",
-			cut(f.MergeConflict), conflictFit(f))
-	} else if opened, _ := c.Facts["merge_conflict"].(string); opened != "" && f.PROpen && !slices.Contains(f.Partial, partialTimeline) {
+			cut(f.MergeConflict), cases.ConflictFit(f))
+	} else if opened, _ := c.Facts["merge_conflict"].(string); opened != "" && f.PROpen && !slices.Contains(f.Partial, cases.PartialTimeline) {
 		line("The merge conflict standing when this case opened no longer stands: the pull request's head moved since.")
 	}
 	if why, _ := c.Facts["closed_why"].(string); why != "" {
@@ -97,14 +98,14 @@ func (r *ladder) statementOf(c Case, f CaseFacts, digest string, steps []CaseSte
 		rollHeldLines(c, line)
 	}
 	// the board's figures: a session's worth on this card, and the money a room of 1 adds
-	est, room := SessionEstimate(f), RoomFor(f, 1, true)
+	est, room := cases.SessionEstimate(f), cases.RoomFor(f, 1, true)
 	var need string
 	if room.EUR > 0 {
 		need = fmt.Sprintf("; a room of 1 session's worth needs %s EUR more", textutil.EUR(room.EUR))
 	}
 	line("Money: budget %s, spent %s, left %s EUR, ceiling %s EUR; card draw left %s; pool left %s; the project has %s EUR left this month; a session's worth is about %s and %s EUR%s.",
 		textutil.EUR(f.BudgetEUR), textutil.EUR(f.SpentEUR), textutil.EUR(f.LeftEUR), textutil.EUR(f.CeilingEUR), drawText(f.CardDrawLeft), drawText(f.PoolLeft),
-		textutil.EUR(max(0, f.MonthLeftEUR)), MinutesWord(est.Time), textutil.EUR(est.EUR), need)
+		textutil.EUR(max(0, f.MonthLeftEUR)), cases.MinutesWord(est.Time), textutil.EUR(est.EUR), need)
 	line("%s", r.Scrub.String(digest))
 	if d := f.Death; d != nil && d.Rule == kube.RuleMemoryLimit {
 		line("The sandbox killed the last session for its memory (%s, exit code %d) while it ran: %s", cut(d.Reason), d.ExitCode, cut(d.LastCommand))
@@ -149,20 +150,20 @@ func (r *ladder) statementOf(c Case, f CaseFacts, digest string, steps []CaseSte
 		}
 		return b.String()
 	}
-	for _, a := range Actions {
+	for _, a := range cases.Actions {
 		if !a.Rungs[rung] {
 			continue
 		}
-		fr := f.forRung(rung)
-		why := a.offerRefusal(fr, rung)
-		room, drawn := a.handoverDraw(f, rung)
+		fr := f.ForRung(rung)
+		why := a.OfferRefusal(fr, rung)
+		room, drawn := a.HandoverDraw(f, rung)
 		switch {
 		case why != "":
 			line("- %s: not offered: %s", a.Name, why)
 		case drawn:
 			line("- %s, with a draw of 1 session's worth and money %t: the cap is reached", a.Name, room.Money)
-		case a.Name == ActExtend:
-			if why := a.refusal(fr, rung, Resolution{Action: a.Name, Args: probe(a, fr).Args}); why != "" {
+		case a.Name == cases.ActExtend:
+			if why := a.Refusal(fr, rung, cases.Resolution{Action: a.Name, Args: cases.Probe(a, fr).Args}); why != "" {
 				line("- %s, with money false: with money true, %s", a.Name, why)
 			} else {
 				line("- %s", a.Name)
@@ -187,41 +188,41 @@ func StatementOffers(statement, action string) bool {
 
 // answersByChoices says case c is answered by one of its ask's choices:
 // a human card's kinds and a plan's questions.
-func answersByChoices(c Case) bool {
-	return ChoiceKind(c.Kind) || planAsk(c)
+func answersByChoices(c cases.Case) bool {
+	return cases.ChoiceKind(c.Kind) || planAsk(c)
 }
 
 // planAsk says case c is a plan's question or its confirmation.
-func planAsk(c Case) bool {
+func planAsk(c cases.Case) bool {
 	return c.Kind == casekinds.CasePlanQuestion || c.Kind == casekinds.CasePlanConfirmation
 }
 
 // caseAsk is the newest question_asked of case c, read through the events
 // the face reads its ask from; false when it has none.
-func (r *ladder) CaseAsk(ctx context.Context, c Case) (CaseAsk, bool) {
+func (r *ladder) CaseAsk(ctx context.Context, c cases.Case) (cases.CaseAsk, bool) {
 	return CaseAskIn(ctx, r.store, c)
 }
 
 // CaseAskIn is case c's ask row among the asks events holds.
 func CaseAskIn(ctx context.Context, events interface {
 	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
-}, c Case) (CaseAsk, bool) {
+}, c cases.Case) (cases.CaseAsk, bool) {
 	rows, err := events.TaskEventsOfKind(ctx, c.TaskID, kernel.EventQuestionAsked, 50)
 	if err != nil {
 		log.Printf("case %d: its ask: %v", c.ID, err)
-		return CaseAsk{}, false
+		return cases.CaseAsk{}, false
 	}
 	for _, e := range rows {
 		if id, _ := sessionfacts.ToInt(e.Detail["case_id"]); int64(id) == c.ID {
-			return CaseAsk{At: e.At, Detail: e.Detail}, true
+			return cases.CaseAsk{At: e.At, Detail: e.Detail}, true
 		}
 	}
-	return CaseAsk{}, false
+	return cases.CaseAsk{}, false
 }
 
 // rollHeldLines writes the held roll's plans, as the case's facts hold them,
 // and the hold's start.
-func rollHeldLines(c Case, line func(string, ...any)) {
+func rollHeldLines(c cases.Case, line func(string, ...any)) {
 	var plans []HoldPlan
 	if raw, err := json.Marshal(c.Facts["plans"]); err == nil {
 		_ = json.Unmarshal(raw, &plans)
@@ -244,7 +245,7 @@ func rollHeldLines(c Case, line func(string, ...any)) {
 
 // findingsInOrder are f's finding ids in the order the gates raised them,
 // the ids the order does not hold last.
-func findingsInOrder(f CaseFacts) []string {
+func findingsInOrder(f cases.CaseFacts) []string {
 	out := slices.Clone(f.FindingOrder)
 	for _, id := range f.Findings {
 		if !slices.Contains(out, id) {
@@ -272,7 +273,7 @@ const ChecksLogCut = 800
 
 // ChecksLog lists the tests the red checks on f's head failed, cut at n
 // characters (0 for no cut).
-func ChecksLog(f CaseFacts, n int) string {
+func ChecksLog(f cases.CaseFacts, n int) string {
 	lines := []string{fmt.Sprintf("The checks on %s are red:", f.Head[:min(8, len(f.Head))])}
 	for _, t := range f.FailedTests {
 		lines = append(lines, failedLine(t))
@@ -286,7 +287,7 @@ func ChecksLog(f CaseFacts, n int) string {
 
 // sessionActions are the actions that start a session, whose note the
 // session reads.
-var sessionActions = []string{ActResume, ActContinue, ActHandover, ActExtend}
+var sessionActions = []string{cases.ActResume, cases.ActContinue, cases.ActHandover, cases.ActExtend}
 
 // The parts of a session's note that code writes are bounded: at most
 // leadFindings findings of leadFindingCut characters lead it, the checks
@@ -314,7 +315,7 @@ func (r *ladder) handoverCap() int {
 // last session's pod ended). Only a dropped finding leaves the kept ones:
 // a remark is a note on a finding that still stands. No model writes
 // them. Both are empty for an action that starts no session.
-func (r *ladder) sessionParts(f CaseFacts, in ActInput) (before, after []string) {
+func (r *ladder) sessionParts(f cases.CaseFacts, in ActInput) (before, after []string) {
 	if !slices.Contains(sessionActions, in.Res.Action) {
 		return nil, nil
 	}
@@ -360,7 +361,7 @@ func lastSessionEnded(d kube.DeathRecord, text func(string) string) string {
 // sessionNote is the note a session started by in.Res reads: the parts
 // code writes before it, the answer's own note cut to the room those parts
 // leave, then the parts after it.
-func (r *ladder) sessionNote(f CaseFacts, in ActInput) string {
+func (r *ladder) sessionNote(f cases.CaseFacts, in ActInput) string {
 	if !slices.Contains(sessionActions, in.Res.Action) {
 		return in.Res.Note
 	}
@@ -388,8 +389,8 @@ func CaseEvidence() []CheckinTool {
 type CaseTools struct {
 	r    *ladder
 	t    kernel.Task
-	c    Case
-	f    CaseFacts
+	c    cases.Case
+	f    cases.CaseFacts
 	repo kernel.Repo
 
 	once     sync.Once
@@ -663,16 +664,16 @@ func (p *CaseTools) grep(ctx context.Context, args map[string]any) (string, erro
 // the arguments of the action's row, the draw as the room an extend gives
 // or the room beside the decision, and the verdicts keyed by the
 // finding's text.
-func rungResolution(a RungAnswer, f CaseFacts) Resolution {
-	res := Resolution{Action: a.Decision, Note: a.Note}
+func rungResolution(a RungAnswer, f cases.CaseFacts) cases.Resolution {
+	res := cases.Resolution{Action: a.Decision, Note: a.Note}
 	switch {
 	case a.Draw == nil:
-	case a.Decision == ActExtend:
+	case a.Decision == cases.ActExtend:
 		res.Args = map[string]any{"sessions": a.Draw.Sessions, "money": a.Draw.Money}
 	default:
-		res.Room = &RoomAsk{Sessions: a.Draw.Sessions, Money: a.Draw.Money}
+		res.Room = &cases.RoomAsk{Sessions: a.Draw.Sessions, Money: a.Draw.Money}
 	}
-	if a.Decision == ActHandover {
+	if a.Decision == cases.ActHandover {
 		res.Args = map[string]any{"model": a.Model}
 	}
 	for id, v := range a.Verdicts {
@@ -687,11 +688,11 @@ func rungResolution(a RungAnswer, f CaseFacts) Resolution {
 }
 
 // verdictDid are the verdicts of a as steps' actions, by finding id.
-func (r *ladder) verdictDid(a RungAnswer) []CaseAction {
-	var did []CaseAction
+func (r *ladder) verdictDid(a RungAnswer) []cases.CaseAction {
+	var did []cases.CaseAction
 	for _, id := range slices.Sorted(maps.Keys(a.Verdicts)) {
 		v := a.Verdicts[id]
-		did = append(did, CaseAction{Action: "verdict", Args: map[string]any{"id": id, "verdict": v.Verdict, "evidence": r.scrub(v.cited), "why": r.scrub(v.Why)}})
+		did = append(did, cases.CaseAction{Action: "verdict", Args: map[string]any{"id": id, "verdict": v.Verdict, "evidence": r.scrub(v.cited), "why": r.scrub(v.Why)}})
 	}
 	return did
 }
@@ -715,19 +716,19 @@ func (r *ladder) answerFound(a RungAnswer) string {
 }
 
 // InProgress is the in-progress step of rung on steps, if any.
-func InProgress(steps []CaseStep, rung int) (CaseStep, bool) {
-	i := slices.IndexFunc(steps, func(s CaseStep) bool { return s.Rung == rung && s.Outcome == StepInProgress })
+func InProgress(steps []cases.CaseStep, rung int) (cases.CaseStep, bool) {
+	i := slices.IndexFunc(steps, func(s cases.CaseStep) bool { return s.Rung == rung && s.Outcome == cases.StepInProgress })
 	if i < 0 {
-		return CaseStep{}, false
+		return cases.CaseStep{}, false
 	}
 	return steps[i], true
 }
 
 // rungWorks is the rung, 1 or 2, that holds the open case c with a step in
 // progress, 0 for none.
-func (r *ladder) rungWorks(ctx context.Context, c Case) (int, error) {
+func (r *ladder) rungWorks(ctx context.Context, c cases.Case) (int, error) {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
-	if err != nil || c.Status != CaseOpen {
+	if err != nil || c.Status != cases.CaseOpen {
 		return 0, err
 	}
 	for _, rung := range []int{1, 2} {
@@ -743,16 +744,16 @@ func (r *ladder) rungWorks(ctx context.Context, c Case) (int, error) {
 // that holds a step of rung 1 already starts none, and neither does a card
 // whose cases hold limit steps of rung 1 (atLimit): the count and the step
 // are one write in the store.
-func (r *ladder) startRung1(ctx context.Context, t kernel.Task, c Case, limit int) (started, atLimit bool, err error) {
+func (r *ladder) startRung1(ctx context.Context, t kernel.Task, c cases.Case, limit int) (started, atLimit bool, err error) {
 	lock, _ := r.caseLocks.LoadOrStore(c.ID, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
 	defer lock.(*sync.Mutex).Unlock()
 	steps, err := r.store.CaseSteps(ctx, c.ID)
-	if err != nil || slices.ContainsFunc(steps, func(s CaseStep) bool { return s.Rung == 1 }) {
+	if err != nil || slices.ContainsFunc(steps, func(s cases.CaseStep) bool { return s.Rung == 1 }) {
 		return false, false, err
 	}
 	due := time.Now().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
-	id, atLimit, err := r.store.StartRung1Step(ctx, t.ID, limit, CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: StepInProgress, DueAt: &due})
+	id, atLimit, err := r.store.StartRung1Step(ctx, t.ID, limit, cases.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: cases.StepInProgress, DueAt: &due})
 	if err != nil || atLimit {
 		return false, atLimit, err
 	}
@@ -794,12 +795,12 @@ func (r *ladder) rung1Panicked(ctx context.Context, caseID, stepID int64, what s
 	if err != nil {
 		return
 	}
-	r.rungUp(ctx, t, c, CaseFacts{}, stepID, RungOutcome{}, "", "", "rung 1 stopped on an internal error: "+what, nil)
+	r.rungUp(ctx, t, c, cases.CaseFacts{}, stepID, RungOutcome{}, "", "", "rung 1 stopped on an internal error: "+what, nil)
 }
 
 func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 	c, err := r.store.CaseByID(ctx, caseID)
-	if err != nil || c.Status != CaseOpen {
+	if err != nil || c.Status != cases.CaseOpen {
 		return
 	}
 	t, repo, err := r.task(ctx, c.TaskID)
@@ -807,7 +808,7 @@ func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 		log.Printf("case %d: rung 1 reads its card: %v", caseID, r.scrub(err.Error()))
 		return
 	}
-	var f CaseFacts
+	var f cases.CaseFacts
 	out, err := func() (RungOutcome, error) {
 		head, _ := c.Facts["head"].(string)
 		model, _ := c.Facts["model"].(string)
@@ -874,12 +875,12 @@ func JudgmentTaskOf(ctx context.Context, s interface {
 // rungConversation runs rung 1's conversation on case c: the statement
 // from the card's facts, digest and steps, the check-in's alias and caps,
 // and the calls booked on the project's chat task.
-func (r *ladder) rungConversation(ctx context.Context, t kernel.Task, repo kernel.Repo, c Case, f CaseFacts, stepID int64) (RungOutcome, error) {
+func (r *ladder) rungConversation(ctx context.Context, t kernel.Task, repo kernel.Repo, c cases.Case, f cases.CaseFacts, stepID int64) (RungOutcome, error) {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil {
 		return RungOutcome{}, err
 	}
-	steps = slices.DeleteFunc(steps, func(s CaseStep) bool { return s.ID == stepID })
+	steps = slices.DeleteFunc(steps, func(s cases.CaseStep) bool { return s.ID == stepID })
 	d, derr := r.CardDigest(ctx, t.ID)
 	chat, err := r.JudgmentTask(ctx, t)
 	if err != nil {
@@ -898,7 +899,7 @@ func (r *ladder) rungConversation(ctx context.Context, t kernel.Task, repo kerne
 // are in: the statement from f, the card's digest and the earlier steps,
 // the check-in's alias and caps under the policy in force, and the case's
 // evidence tools answered by tools, the calls booked on chat task chatID.
-func (r *ladder) Rung1Converse(ctx context.Context, chat checkinChat, chatID string, t kernel.Task, c Case, f CaseFacts, digest string, steps []CaseStep, tools podTools) RungOutcome {
+func (r *ladder) Rung1Converse(ctx context.Context, chat checkinChat, chatID string, t kernel.Task, c cases.Case, f cases.CaseFacts, digest string, steps []cases.CaseStep, tools podTools) RungOutcome {
 	limits := r.cfg.Policy().Document.Limits
 	system, err := prompts.Build("case-checkin", nil)
 	if err != nil {
@@ -912,9 +913,9 @@ func (r *ladder) Rung1Converse(ctx context.Context, chat checkinChat, chatID str
 // answer made as the decision and grounds, and found as the rung found
 // it, and climbs: the human is asked once, with the recommendation. A step
 // that ended already (expired) was climbed from by its end.
-func (r *ladder) rungUp(ctx context.Context, t kernel.Task, c Case, f CaseFacts, stepID int64, out RungOutcome, decision, grounds, found string, did []CaseAction) {
+func (r *ladder) rungUp(ctx context.Context, t kernel.Task, c cases.Case, f cases.CaseFacts, stepID int64, out RungOutcome, decision, grounds, found string, did []cases.CaseAction) {
 	found = textutil.Truncate(r.scrub(found), 1200)
-	err := r.store.EndCaseStep(ctx, CaseStep{ID: stepID, Outcome: StepHandedUp, Found: found, Did: kernel.NonNil(did), Decision: decision,
+	err := r.store.EndCaseStep(ctx, cases.CaseStep{ID: stepID, Outcome: cases.StepHandedUp, Found: found, Did: kernel.NonNil(did), Decision: decision,
 		Grounds: textutil.Truncate(grounds, 1200), CostEUR: out.CostEUR, Read: kernel.NonNil(out.Read)})
 	if errors.Is(err, kernel.ErrNotFound) {
 		return

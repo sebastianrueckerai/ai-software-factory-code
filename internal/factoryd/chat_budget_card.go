@@ -13,12 +13,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // ChatBudgetBook is what the chat budget's cards read and keep.
 type ChatBudgetBook interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
-	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
@@ -61,17 +62,17 @@ func chatMonth(id string) string {
 	return id[len(id)-len("2006-01"):]
 }
 
-func ChatBudgetQuestion(chat kernel.Task) HumanQuestion {
+func ChatBudgetQuestion(chat kernel.Task) cases.HumanQuestion {
 	month := chatMonth(chat.ID)
-	b := SourceBriefs[kernel.SourceChatBudget](BriefFacts{Name: month})
-	return HumanQuestion{
+	b := cases.SourceBriefs[kernel.SourceChatBudget](cases.BriefFacts{Name: month})
+	return cases.HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
 		Info: fmt.Sprintf("The project spent %s EUR of the chat's budget of %s EUR in %s. The budget pays the chat and the judgment of stopped cards. Until it is raised or the UTC month turns, no stopped card is judged, so every stop comes to Needs you.",
 			textutil.EUR(chat.EnforcedSpent()), textutil.EUR(chat.BudgetEUR), month) + "\n\nAdd money to the chat raises it here, and so does Fund and go on in the chat thread that hit the stop. " +
 			"Only a human who approves the project can do either. The raise ends this card.",
-		Choices:  Choices(AnswerFundChat, KeyPark, ActClose+"/"+variantNoted),
-		Happened: fmt.Sprintf("The chat spent %s EUR of its %s EUR for %s.", textutil.EUR(chat.EnforcedSpent()), textutil.EUR(chat.BudgetEUR), monthWords(month)),
+		Choices:  cases.Choices(cases.AnswerFundChat, cases.KeyPark, cases.ActClose+"/"+cases.VariantNoted),
+		Happened: fmt.Sprintf("The chat spent %s EUR of its %s EUR for %s.", textutil.EUR(chat.EnforcedSpent()), textutil.EUR(chat.BudgetEUR), cases.MonthWords(month)),
 		Waits:    "Every stopped card comes to you until the budget is raised or the month ends.",
 	}
 }

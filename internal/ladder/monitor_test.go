@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -45,13 +46,13 @@ func (w *world) filed(id string, issue int64) int64 {
 }
 
 // flags are card id's monitor cases by flag, any status.
-func (w *world) flags(id string) map[string]factoryd.Case {
+func (w *world) flags(id string) map[string]cases.Case {
 	w.t.Helper()
 	cs, err := w.pg.CasesOf(w.t.Context(), id)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	out := map[string]factoryd.Case{}
+	out := map[string]cases.Case{}
 	for _, c := range cs {
 		if c.Kind != casekinds.CaseMonitorFlag {
 			continue
@@ -72,12 +73,12 @@ func (w *world) flags(id string) map[string]factoryd.Case {
 func (w *world) faceUp(id string) {
 	w.t.Helper()
 	for _, c := range w.openCases(id) {
-		if c.Status != factoryd.CaseOpen {
+		if c.Status != cases.CaseOpen {
 			continue
 		}
 		await(w.t, "rung 2's step", func() bool {
 			for _, s := range w.steps(c.ID) {
-				if s.Rung == 2 && s.Outcome == factoryd.StepInProgress {
+				if s.Rung == 2 && s.Outcome == cases.StepInProgress {
 					return true
 				}
 			}
@@ -125,7 +126,7 @@ func TestAQueuedCardWithNoIssueIsOfferedTheCloseAndTheCloseTellsItsRun(t *testin
 	w.filed("t-none", 0)
 	w.filed("t-has", issue)
 	w.pass(m)
-	offered := func(id string) ([]string, factoryd.Case) {
+	offered := func(id string) ([]string, cases.Case) {
 		t.Helper()
 		w.faceUp(id)
 		c, ok := w.flags(id)[queuedFlag]
@@ -143,13 +144,13 @@ func TestAQueuedCardWithNoIssueIsOfferedTheCloseAndTheCloseTellsItsRun(t *testin
 		return offeredNames(f, 3), c
 	}
 	names, c := offered("t-none")
-	if !slices.Contains(names, factoryd.ActClose) {
+	if !slices.Contains(names, cases.ActClose) {
 		t.Fatalf("the card with no issue is offered %v, want close", names)
 	}
-	if names, _ := offered("t-has"); slices.Contains(names, factoryd.ActClose) {
+	if names, _ := offered("t-has"); slices.Contains(names, cases.ActClose) {
 		t.Fatalf("a queued card with an issue is offered %v, want no close", names)
 	}
-	res, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-none", CaseID: c.ID, By: "sebastian", Rung: 3, Res: factoryd.Resolution{Action: factoryd.ActClose}})
+	res, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-none", CaseID: c.ID, By: "sebastian", Rung: 3, Res: cases.Resolution{Action: cases.ActClose}})
 	if err != nil || len(res.Did) != 1 || res.Did[0].Result != "Card t-none was told to close." {
 		t.Fatalf("the close = %+v, %v; want t-none told to close", res.Did, err)
 	}
@@ -188,7 +189,7 @@ func TestACardWaitingOnAPlanAtTheHumanOpensOneCaseNamingThePlansAsk(t *testing.T
 	w.pass(m)
 	w.pass(m)
 	w.pass(m)
-	var flags []factoryd.Case
+	var flags []cases.Case
 	for _, c := range w.flags("t-dep") {
 		if c.Facts["flag"] == "wait_over_bound" {
 			flags = append(flags, c)
@@ -200,7 +201,7 @@ func TestACardWaitingOnAPlanAtTheHumanOpensOneCaseNamingThePlansAsk(t *testing.T
 	task, _, _ := w.pg.Task(ctx, "t-dep")
 	pl, _, _ := w.pg.Task(ctx, "p-dep")
 	want := fmt.Sprintf(`The card waits on plan #%d, which waits on a human to answer "Confirm the plan?" since `, pl.IssueNumber)
-	if left := factoryd.CaseFace(flags[0], task, factoryd.CaseAsk{}).Story.Left; !strings.HasPrefix(left, want) {
+	if left := factoryd.CaseFace(flags[0], task, cases.CaseAsk{}).Story.Left; !strings.HasPrefix(left, want) {
 		t.Fatalf("what is left on the face = %q, want it to begin %q", left, want)
 	}
 	if got := w.flags("p-dep"); len(got) != 0 {
@@ -246,7 +247,7 @@ func TestTheWakePassClimbsADueOpenCaseOnce(t *testing.T) {
 	if got := w.steps(ended.ID); len(got) != 0 {
 		t.Fatalf("the ended card's case = %+v, want it left to the heal", got)
 	}
-	if got := w.caseByID(human.ID); got.Status != factoryd.CaseAtHuman {
+	if got := w.caseByID(human.ID); got.Status != cases.CaseAtHuman {
 		t.Fatalf("the case at the human = %s, want it kept there", got.Status)
 	}
 }
@@ -264,7 +265,7 @@ func TestTheWakePassHandsUpAStepPastItsDueOnce(t *testing.T) {
 	busy := w.openCase(casekinds.CaseOther, "t-busy", "the stop")
 	past, later := time.Now().Add(-time.Minute), time.Now().Add(time.Hour)
 	for c, due := range map[int64]*time.Time{stuck.ID: &past, busy.ID: &later} {
-		if _, err := w.pg.StartRungStep(ctx, factoryd.CaseStep{CaseID: c, Rung: 1, Actor: kernel.CheckinDecider, Outcome: factoryd.StepInProgress, DueAt: due}); err != nil {
+		if _, err := w.pg.StartRungStep(ctx, cases.CaseStep{CaseID: c, Rung: 1, Actor: kernel.CheckinDecider, Outcome: cases.StepInProgress, DueAt: due}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -278,10 +279,10 @@ func TestTheWakePassHandsUpAStepPastItsDueOnce(t *testing.T) {
 		if s.Rung == 0 {
 			t.Fatalf("the stuck case ran rung 0 again: %+v", s)
 		}
-		if s.Rung == 1 && s.Outcome == factoryd.StepHandedUp {
+		if s.Rung == 1 && s.Outcome == cases.StepHandedUp {
 			handedUp++
 		}
-		if s.Rung == 1 && s.Outcome == factoryd.StepInProgress {
+		if s.Rung == 1 && s.Outcome == cases.StepInProgress {
 			t.Fatalf("the stuck case's rung 1 step is still in progress: %+v", s)
 		}
 	}
@@ -292,7 +293,7 @@ func TestTheWakePassHandsUpAStepPastItsDueOnce(t *testing.T) {
 		t.Fatalf("the stuck case is owned by rung %d, want it climbed past rung 1", c.OwnerRung)
 	}
 	steps := w.steps(busy.ID)
-	if len(steps) != 1 || steps[0].Outcome != factoryd.StepInProgress || w.caseByID(busy.ID).OwnerRung != 1 {
+	if len(steps) != 1 || steps[0].Outcome != cases.StepInProgress || w.caseByID(busy.ID).OwnerRung != 1 {
 		t.Fatalf("the case not yet due = %+v, want its one step in progress at rung 1", steps)
 	}
 }
@@ -304,13 +305,13 @@ func TestTheOverdueFlagClimbsTheStuckCase(t *testing.T) {
 	w.task("t-stuck", "running")
 	stuck := w.openCase(casekinds.CaseOther, "t-stuck", "the stop")
 	past := time.Now().Add(-time.Minute)
-	if _, err := w.pg.StartRungStep(t.Context(), factoryd.CaseStep{CaseID: stuck.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: factoryd.StepInProgress, DueAt: &past}); err != nil {
+	if _, err := w.pg.StartRungStep(t.Context(), cases.CaseStep{CaseID: stuck.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: cases.StepInProgress, DueAt: &past}); err != nil {
 		t.Fatal(err)
 	}
-	w.trip(factoryd.TripInput{TaskID: "t-stuck", Reason: "a rung's answer is over its bound", Kind: casekinds.CaseMonitorFlag, StateKey: "wait_over_bound",
+	w.trip(cases.TripInput{TaskID: "t-stuck", Reason: "a rung's answer is over its bound", Kind: casekinds.CaseMonitorFlag, StateKey: "wait_over_bound",
 		Extra: map[string]any{"flag": "wait_over_bound", "wait": "rung_answer"}})
 	steps := w.steps(stuck.ID)
-	if len(steps) != 2 || steps[0].Rung != 1 || steps[0].Outcome != factoryd.StepHandedUp || steps[1].Rung != 2 {
+	if len(steps) != 2 || steps[0].Rung != 1 || steps[0].Outcome != cases.StepHandedUp || steps[1].Rung != 2 {
 		t.Fatalf("the stuck case's steps = %+v, want its rung 1 step handed up and rung 2 at work", steps)
 	}
 }

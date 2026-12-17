@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -53,7 +54,7 @@ func TestAReportSessionHoldsTheReadTokenOnly(t *testing.T) {
 		// a report pushes nothing: a push ask from it gets no token, and its
 		// request_tool is refused while no image waits
 		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-			err := w.runner.EscalateSession(context.Background(), "t1", factoryd.AgentAsk{Kind: factoryd.AskTool, Tool: "ffmpeg", Need: "cut"})
+			err := w.runner.EscalateSession(context.Background(), "t1", cases.AgentAsk{Kind: cases.AskTool, Tool: "ffmpeg", Need: "cut"})
 			if errors.Is(err, factoryd.ErrNoImageWait) {
 				break
 			}

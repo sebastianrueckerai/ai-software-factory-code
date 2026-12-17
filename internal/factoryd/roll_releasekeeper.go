@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -61,7 +62,7 @@ func ReplanChoice(value string) (plan string, takeOff bool, ok bool) {
 
 // ReleaseStore is what the ReleaseKeeper reads and writes.
 type ReleaseStore interface {
-	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
+	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	OpenGroups(ctx context.Context) (map[string][]gateresults.Group, error)
 	Release(ctx context.Context, repository string) (Release, error)
@@ -71,7 +72,7 @@ type ReleaseStore interface {
 	EndReleaseHold(ctx context.Context, repository string, ended kernel.Event) error
 	ClearToldHeld(ctx context.Context, repository, commit string) error
 	FixesMergedSince(ctx context.Context, repository string, since time.Time) ([]kernel.Task, error)
-	NewestAskCase(ctx context.Context, taskID string) (Case, error)
+	NewestAskCase(ctx context.Context, taskID string) (cases.Case, error)
 	SetAskInfo(ctx context.Context, taskID, source, info string) error
 	SetCaseFacts(ctx context.Context, id int64, facts map[string]any) error
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
@@ -219,7 +220,7 @@ func (k *ReleaseKeeper) hold(ctx context.Context, row Release, groups []gateresu
 		return err
 	}
 	repo := p.Repo()
-	var q HumanQuestion
+	var q cases.HumanQuestion
 	var plans []HoldPlan
 	if !standing {
 		if q, plans, err = k.question(ctx, p.Name, since, now, groups, fixes); err != nil {
@@ -294,10 +295,10 @@ func (k *ReleaseKeeper) refreshFacts(ctx context.Context, card kernel.Task, grou
 
 // question is the hold's ask on project name (HoldQuestion), over the
 // open plans of groups as the hold stands.
-func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now time.Time, groups []gateresults.Group, fixes []kernel.Task) (HumanQuestion, []HoldPlan, error) {
+func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now time.Time, groups []gateresults.Group, fixes []kernel.Task) (cases.HumanQuestion, []HoldPlan, error) {
 	plans, err := k.holdPlans(ctx, groups)
 	if err != nil {
-		return HumanQuestion{}, nil, err
+		return cases.HumanQuestion{}, nil, err
 	}
 	return HoldQuestion(name, since, now, groups, fixes, plans), plans, nil
 }
@@ -308,11 +309,11 @@ func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now ti
 // plan that holds longest (OpenGroups orders by first merge). Within
 // MaxChoices, the other plans are named, to be replanned from their
 // drawers.
-func HoldQuestion(name string, since, now time.Time, groups []gateresults.Group, fixes []kernel.Task, plans []HoldPlan) HumanQuestion {
-	b := SourceBriefs[kernel.SourceProductionHeld](BriefFacts{Name: name})
-	q := HumanQuestion{
+func HoldQuestion(name string, since, now time.Time, groups []gateresults.Group, fixes []kernel.Task, plans []HoldPlan) cases.HumanQuestion {
+	b := cases.SourceBriefs[kernel.SourceProductionHeld](cases.BriefFacts{Name: name})
+	q := cases.HumanQuestion{
 		Ask:     b.Title,
-		Choices: []QuestionChoice{{AnswerHoldWait, Choices(KeyPark)[0].Label}, Choices(ActDeployNow)[0]},
+		Choices: []cases.QuestionChoice{{Value: AnswerHoldWait, Label: cases.Choices(cases.KeyPark)[0].Label}, cases.Choices(cases.ActDeployNow)[0]},
 	}
 	why := []string{fmt.Sprintf("Production of %s has waited %s: %s.", name, hours(now.Sub(since)), HoldReason(groups))}
 	if len(fixes) > 0 {
@@ -332,8 +333,8 @@ func HoldQuestion(name string, since, now time.Time, groups []gateresults.Group,
 	q.Why = b.Why
 	for _, g := range groups[:1] {
 		q.Choices = append(q.Choices,
-			QuestionChoice{AnswerReplanOnTop + ":" + g.Plan, fmt.Sprintf("Replan plan #%d on top", g.Issue)},
-			QuestionChoice{AnswerTakeOffMain + ":" + g.Plan, fmt.Sprintf("Take plan #%d off main and replan", g.Issue)})
+			cases.QuestionChoice{Value: AnswerReplanOnTop + ":" + g.Plan, Label: fmt.Sprintf("Replan plan #%d on top", g.Issue)},
+			cases.QuestionChoice{Value: AnswerTakeOffMain + ":" + g.Plan, Label: fmt.Sprintf("Take plan #%d off main and replan", g.Issue)})
 	}
 	q.Happened = fmt.Sprintf("Production of %s has waited %s: %s.", name, hours(now.Sub(since)), HoldReason(groups))
 	if len(plans) == 1 {
@@ -600,7 +601,7 @@ func (k *ReleaseKeeper) withdrawAsk(ctx context.Context, repository, comment str
 // closeAsk closes repository's standing ask with comment, where one stands.
 // An issue Forgejo refuses to close for good (deleted, refused) ends the
 // card closed in the store all the same, for the comment's first sentence
-// (closeBodyReason), so a later hold files its own asks; the refusal is
+// (cases.CloseBodyReason), so a later hold files its own asks; the refusal is
 // still the error.
 func (k *ReleaseKeeper) closeAsk(ctx context.Context, repository, comment string) error {
 	card, ok, err := k.Store.ChainCard(ctx, repository, kernel.SourceProductionHeld)
@@ -611,7 +612,7 @@ func (k *ReleaseKeeper) closeAsk(ctx context.Context, repository, comment string
 	if !forgejoTerminal(err) {
 		return err
 	}
-	if end := k.Store.EndClosed(ctx, card.ID, []string{card.Status}, closeBodyReason(comment)); end != nil {
+	if end := k.Store.EndClosed(ctx, card.ID, []string{card.Status}, cases.CloseBodyReason(comment)); end != nil {
 		return end
 	}
 	return err

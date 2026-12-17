@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
@@ -185,7 +186,7 @@ func (s *intakeStore) CloseClearedCard(ctx context.Context, alertID int64, taskI
 	if err := OneRow(res, err, "open "+alerts.AlertSigNoz+" alert"); err != nil {
 		return err
 	}
-	events, changed, err := ChangeStatusOn(ctx, tx, TransitionSet+`, closing_reason = $4`, TransitionWhere, taskID, "closed", HumanCardWaits, reason)
+	events, changed, err := ChangeStatusOn(ctx, tx, TransitionSet+`, closing_reason = $4`, TransitionWhere, taskID, "closed", cases.HumanCardWaits, reason)
 	if err == nil && !changed {
 		err = fmt.Errorf("task %s: %w (not waiting, cannot move to closed)", taskID, kernel.ErrNotFound)
 	}
@@ -221,7 +222,7 @@ func (s *intakeStore) SetAskFace(ctx context.Context, t kernel.Task, caseID int6
 	if err := OneRow(res, err, "task "+t.ID); err != nil {
 		return err
 	}
-	res, err = tx.ExecContext(ctx, `UPDATE cases SET facts = facts || $3::jsonb WHERE id = $1 AND task_id = $2 AND `+caseLive, caseID, t.ID, string(b))
+	res, err = tx.ExecContext(ctx, `UPDATE cases SET facts = facts || $3::jsonb WHERE id = $1 AND task_id = $2 AND `+cases.CaseLive, caseID, t.ID, string(b))
 	if err := OneRow(res, err, fmt.Sprintf("live case %d of task %s", caseID, t.ID)); err != nil {
 		return err
 	}

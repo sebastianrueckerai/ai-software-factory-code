@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -160,7 +161,7 @@ func CheckinStatement(ask *gateresults.CheckInAsk, tail []byte, callsLeft int, e
 		fmt.Fprintf(&b, "The field `handover` holds at most %d characters. The agent's report per finding is the last message in its record.\n\n", handoverCap)
 	default:
 		fmt.Fprintf(&b, "The field `handover` holds at most %d characters.\n", handoverCap)
-		if slices.Contains(askDecisions(ask), ActReverify) {
+		if slices.Contains(askDecisions(ask), cases.ActReverify) {
 			b.WriteString("reverify: every finding drops and the head is verified again.\n")
 		}
 		b.WriteString("\n")
@@ -334,16 +335,16 @@ func momentDecisions(moment string, replan bool) []string {
 	var offered []string
 	switch moment {
 	case sessionfacts.CheckInSession:
-		offered = []string{ActContinue, sessionfacts.CheckHandover}
+		offered = []string{cases.ActContinue, sessionfacts.CheckHandover}
 		if replan {
 			offered = append(offered, CheckReplan)
 		}
 	case sessionfacts.CheckInDead:
 		offered = []string{sessionfacts.CheckHandover}
 	default:
-		offered = []string{sessionfacts.CheckHandover, ActReverify}
+		offered = []string{sessionfacts.CheckHandover, cases.ActReverify}
 	}
-	return append(offered, RungHandUp)
+	return append(offered, cases.RungHandUp)
 }
 
 // askDecisions are the decisions ask offers: its moment's, without the
@@ -353,10 +354,10 @@ func momentDecisions(moment string, replan bool) []string {
 func askDecisions(ask *gateresults.CheckInAsk) []string {
 	out := momentDecisions(ask.Moment, ask.Replan)
 	if ask.Close && ask.Moment == sessionfacts.CheckInSession {
-		out = slices.Insert(out, len(out)-1, ActClose)
+		out = slices.Insert(out, len(out)-1, cases.ActClose)
 	}
 	if ask.Conflict != "" {
-		out = slices.DeleteFunc(out, func(d string) bool { return d == ActReverify })
+		out = slices.DeleteFunc(out, func(d string) bool { return d == cases.ActReverify })
 	}
 	return out
 }
@@ -448,9 +449,9 @@ func momentAnswerSchema(ask *gateresults.CheckInAsk) map[string]any {
 // decisionMeanings describes the decisions the statement does not: the
 // answer's description names only the decisions its check-in offers.
 var decisionMeanings = map[string]string{
-	ActContinue:                "the session runs on, and the agent takes your guidance as its next instruction.",
+	cases.ActContinue:          "the session runs on, and the agent takes your guidance as its next instruction.",
 	sessionfacts.CheckHandover: "the session stops and the next one starts from your note.",
-	RungHandUp:                 "only a human can act.",
+	cases.RungHandUp:           "only a human can act.",
 }
 
 // MomentAnswerTool is the answer tool the check-in's calls post.
@@ -603,9 +604,9 @@ func parseCheckinAnswer(text string, ask *gateresults.CheckInAsk) (checkinAnswer
 		return a, err
 	}
 	switch {
-	case a.Decision == RungHandUp && a.ReasonKind == "":
+	case a.Decision == cases.RungHandUp && a.ReasonKind == "":
 		return a, fmt.Errorf("a hand_up needs its `reason_kind`: %s", strings.Join(checkReasonKinds[1:], ", "))
-	case a.Decision == RungHandUp && strings.TrimSpace(a.Reason) == "":
+	case a.Decision == cases.RungHandUp && strings.TrimSpace(a.Reason) == "":
 		return a, fmt.Errorf("a hand_up needs its `reason`: why only a human can act, in one sentence for a human")
 	case a.Decision == sessionfacts.CheckHandover && strings.TrimSpace(a.Handover) == "":
 		// a note-less handover is the shape of a refused call (checkinLive)
@@ -618,14 +619,14 @@ func parseCheckinAnswer(text string, ask *gateresults.CheckInAsk) (checkinAnswer
 		// the same text parsed above, so this cannot fail; a shadow struct
 		// tells a blank guidance from an absent one
 		_ = json.Unmarshal([]byte(text), &fields)
-		if a.Decision == ActContinue && fields.Guidance != nil && strings.TrimSpace(a.Guidance) == "" {
+		if a.Decision == cases.ActContinue && fields.Guidance != nil && strings.TrimSpace(a.Guidance) == "" {
 			return a, fmt.Errorf("a continue that steers needs its guidance")
 		}
 		a.Guidance = clampShellTimeouts(a.Guidance)
 		if a.Decision == CheckReplan && strings.TrimSpace(a.Reason) == "" {
 			return a, fmt.Errorf("a replan needs its reason")
 		}
-		if a.Decision == ActClose && strings.TrimSpace(a.Reason) == "" {
+		if a.Decision == cases.ActClose && strings.TrimSpace(a.Reason) == "" {
 			return a, fmt.Errorf("a close needs its reason")
 		}
 	}
@@ -688,7 +689,7 @@ func parseCheckinAnswer(text string, ask *gateresults.CheckInAsk) (checkinAnswer
 // (policy.Risk.HumanClasses). A change that touches none, or paths code
 // could not read, refuses the kind and names the other reason kinds.
 func (r *session) policyClassFault(ctx context.Context, tools podTools, a *checkinAnswer) error {
-	if a.Decision != RungHandUp || a.ReasonKind != sessionfacts.CheckPolicyClass {
+	if a.Decision != cases.RungHandUp || a.ReasonKind != sessionfacts.CheckPolicyClass {
 		return nil
 	}
 	other := textutil.AndList([]string{CheckGoalConflict, sessionfacts.CheckSpend, CheckAccess})
@@ -744,8 +745,8 @@ func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gat
 	defer func() { rec.Duration = time.Since(start) }()
 	var parsed checkinAnswer
 	stop := func(kind, reason string) gateresults.CheckInOutcome {
-		rec.Decision, rec.ReasonKind, rec.Reason = RungHandUp, kind, reason
-		return gateresults.CheckInOutcome{Decision: RungHandUp, ReasonKind: kind, Reason: reason, Record: rec}
+		rec.Decision, rec.ReasonKind, rec.Reason = cases.RungHandUp, kind, reason
+		return gateresults.CheckInOutcome{Decision: cases.RungHandUp, ReasonKind: kind, Reason: reason, Record: rec}
 	}
 	system, err := prompts.Build(CheckinPromptStep(ask.Moment), nil)
 	if err != nil {
@@ -1032,11 +1033,11 @@ func checkinOutcome(rec *sessionfacts.CheckInRecord, ask *gateresults.CheckInAsk
 		}
 	}
 	decision := a.Decision
-	if human, _ := applyVerdictGuards(withNamedRepeats(ask, a), verdicts, sessions); human != "" && decision != RungHandUp {
-		rec.Decision, rec.ReasonKind, rec.Reason = RungHandUp, "", human
-		return gateresults.CheckInOutcome{Decision: RungHandUp, Reason: human, Verdicts: verdicts, Remarks: remarks, Record: rec}
+	if human, _ := applyVerdictGuards(withNamedRepeats(ask, a), verdicts, sessions); human != "" && decision != cases.RungHandUp {
+		rec.Decision, rec.ReasonKind, rec.Reason = cases.RungHandUp, "", human
+		return gateresults.CheckInOutcome{Decision: cases.RungHandUp, Reason: human, Verdicts: verdicts, Remarks: remarks, Record: rec}
 	}
-	if decision == ActReverify {
+	if decision == cases.ActReverify {
 		for _, v := range verdicts {
 			if v.State != sessionfacts.CheckDropped {
 				decision = sessionfacts.CheckHandover

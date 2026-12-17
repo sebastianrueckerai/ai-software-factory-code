@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -118,20 +119,20 @@ func TestExportFixtureOfASeededCardEqualsItsGolden(t *testing.T) {
 	if _, err := g.store.OpenApproval(ctx, kernel.ApprovalRequest{Kind: kernel.ApprovalMerge, TaskID: "t-fx", Project: "sf/r", PRNumber: 3, Spec: spec}); err != nil {
 		t.Fatalf("OpenApproval: %v", err)
 	}
-	c, _, err := g.store.OpenCase(ctx, factoryd.Case{TaskID: "t-fx", Repository: "sf/r", Kind: casekinds.CaseSessionCap, StateKey: "attempts 3 of 3",
+	c, _, err := g.store.OpenCase(ctx, cases.Case{TaskID: "t-fx", Repository: "sf/r", Kind: casekinds.CaseSessionCap, StateKey: "attempts 3 of 3",
 		Problem: "The card used its 3 sessions.", Facts: map[string]any{"attempts": 3, "cap": 3}})
 	if err != nil {
 		t.Fatalf("OpenCase: %v", err)
 	}
 	detail := map[string]any{"pool": true, "rung": 3, "case_id": c.ID}
-	if err := g.store.ResolveCase(ctx, c.ID, factoryd.CaseResolution{By: "sebastian", Rung: 3, Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1, "answer": "extend it by one"}, Reason: "the third attempt was close"},
+	if err := g.store.ResolveCase(ctx, c.ID, cases.CaseResolution{By: "sebastian", Rung: 3, Action: cases.ActExtend, Args: map[string]any{"sessions": 1, "answer": "extend it by one"}, Reason: "the third attempt was close"},
 		&factoryd.CaseDraw{Rung: 3, Extend: policy.Draw{Sessions: 1}, FundEUR: 1.5, PolicyCeiling: 10,
 			Event: kernel.Event{Repository: "sf/r", TaskID: "t-fx", IssueNumber: 1410, Actor: "sebastian", Via: kernel.ViaConsole, Detail: detail}},
-		&factoryd.CaseStep{Rung: 3, Actor: "sebastian", Decision: factoryd.ActExtend, Grounds: "one more session", Outcome: factoryd.StepResolved}, nil); err != nil {
+		&cases.CaseStep{Rung: 3, Actor: "sebastian", Decision: cases.ActExtend, Grounds: "one more session", Outcome: cases.StepResolved}, nil); err != nil {
 		t.Fatalf("ResolveCase: %v", err)
 	}
 	g.event(t, "t-fx", 1410, 50, kernel.EventSessionGranted, "sebastian", kernel.ViaConsole,
-		map[string]any{"action": factoryd.ActExtend, "case_id": c.ID, "answer": "one more session, 1.50 EUR"})
+		map[string]any{"action": cases.ActExtend, "case_id": c.ID, "answer": "one more session, 1.50 EUR"})
 
 	got, err := g.ex.Export(ctx, "sf/r", 1410)
 	if err != nil {
@@ -234,13 +235,13 @@ func TestExportFixtureMasksEveryTextPath(t *testing.T) {
 	g.event(t, "t-lk", 1420, 21, kernel.EventGateAudit, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "c2", "ran": false, "reason": canary()})
 	g.event(t, "t-lk", 1420, 22, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd,
 		map[string]any{"ask": canary(), "why": canary(), "recommendation": canary(), "reason": canary(), "case_kind": "other"})
-	c, _, err := g.store.OpenCase(ctx, factoryd.Case{TaskID: "t-lk", Repository: "sf/r", Kind: casekinds.CaseOther, StateKey: canary(), Problem: canary(),
+	c, _, err := g.store.OpenCase(ctx, cases.Case{TaskID: "t-lk", Repository: "sf/r", Kind: casekinds.CaseOther, StateKey: canary(), Problem: canary(),
 		Facts: map[string]any{"nested": map[string]any{"list": []any{canary()}}, canary(): "key"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := g.store.ResolveCase(ctx, c.ID, factoryd.CaseResolution{By: "sebastian", Rung: 2, Action: "answer", Args: map[string]any{"note": canary()}, Reason: canary()}, nil,
-		&factoryd.CaseStep{Rung: 2, Actor: "sebastian", Found: canary(), Decision: canary(), Grounds: canary(), Outcome: factoryd.StepResolved}, nil); err != nil {
+	if err := g.store.ResolveCase(ctx, c.ID, cases.CaseResolution{By: "sebastian", Rung: 2, Action: "answer", Args: map[string]any{"note": canary()}, Reason: canary()}, nil,
+		&cases.CaseStep{Rung: 2, Actor: "sebastian", Found: canary(), Decision: canary(), Grounds: canary(), Outcome: cases.StepResolved}, nil); err != nil {
 		t.Fatal(err)
 	}
 	g.event(t, "t-lk", 1420, 30, kernel.EventQuestionAnswered, "sebastian", kernel.ViaChat, map[string]any{"case_id": c.ID, "answer": canary()})
@@ -279,7 +280,7 @@ func TestExportFixtureRefusesWhatLooksPersonal(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newFixtureSeed(t, "t-sh", 1440)
-			if _, _, err := g.store.OpenCase(context.Background(), factoryd.Case{TaskID: "t-sh", Repository: "sf/r", Kind: casekinds.CaseOther, StateKey: "k", Problem: tc.problem, Facts: tc.facts}); err != nil {
+			if _, _, err := g.store.OpenCase(context.Background(), cases.Case{TaskID: "t-sh", Repository: "sf/r", Kind: casekinds.CaseOther, StateKey: "k", Problem: tc.problem, Facts: tc.facts}); err != nil {
 				t.Fatal(err)
 			}
 			_, err := g.ex.Export(context.Background(), "sf/r", 1440)
@@ -340,12 +341,12 @@ func TestExportFixtureMasksLoginsFromEverySource(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.event(t, "t-lg", 1490, 5, kernel.EventCardCommented, "erin", kernel.ViaConsole, map[string]any{})
-	c, _, err := g.store.OpenCase(ctx, factoryd.Case{TaskID: "t-lg", Repository: "sf/r", Kind: casekinds.CaseOther, StateKey: "k", Problem: "dora erin frank gina hank"})
+	c, _, err := g.store.OpenCase(ctx, cases.Case{TaskID: "t-lg", Repository: "sf/r", Kind: casekinds.CaseOther, StateKey: "k", Problem: "dora erin frank gina hank"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := g.store.ResolveCase(ctx, c.ID, factoryd.CaseResolution{By: "gina", Rung: 2, Action: "answer"}, nil,
-		&factoryd.CaseStep{Rung: 2, Actor: "hank", Outcome: factoryd.StepResolved}, nil); err != nil {
+	if err := g.store.ResolveCase(ctx, c.ID, cases.CaseResolution{By: "gina", Rung: 2, Action: "answer"}, nil,
+		&cases.CaseStep{Rung: 2, Actor: "hank", Outcome: cases.StepResolved}, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := g.export(t, 1490)

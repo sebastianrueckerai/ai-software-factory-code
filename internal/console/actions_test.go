@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -43,15 +44,15 @@ func TestAHumanCardsWayOutAndItsPullRequest(t *testing.T) {
 
 	const why = "The runner's build files are not mine to change."
 	r, ck, csrf, card := seat(t, "workflow-files card")
-	if rec := answer(r, ck, csrf, card, factoryd.ActHandBack, why); rec.Code != http.StatusSeeOther {
+	if rec := answer(r, ck, csrf, card, cases.ActHandBack, why); rec.Code != http.StatusSeeOther {
 		t.Fatalf("I cannot do this = %d %q", rec.Code, rec.Body)
 	}
-	if got, _ := actedOnce(t, r); got.TaskID != card.ID || got.Rung != 3 || !reflect.DeepEqual(got.Res, factoryd.Resolution{Action: factoryd.ActHandBack, Note: why}) {
+	if got, _ := actedOnce(t, r); got.TaskID != card.ID || got.Rung != 3 || !reflect.DeepEqual(got.Res, cases.Resolution{Action: cases.ActHandBack, Note: why}) {
 		t.Errorf("Act took %+v, want the hand-back with the human's words", got)
 	}
 
 	const merge = "POST /api/v1/repos/sf/code/pulls/14/merge Bearer access-1"
-	for kind, value := range map[string]string{"workflow-files card": factoryd.ActHandBack, "factory pull request on a project without agents": factoryd.ActApproveMerge} {
+	for kind, value := range map[string]string{"workflow-files card": cases.ActHandBack, "factory pull request on a project without agents": cases.ActApproveMerge} {
 		r, ck, csrf, card := seat(t, kind)
 		r.ledger.approvers = []string{"alice"}
 		if rec := answer(r, ck, csrf, card, value, why); rec.Code != http.StatusForbidden || len(r.acted) != 0 || slices.Contains(r.fg.calls, merge) {
@@ -60,24 +61,24 @@ func TestAHumanCardsWayOutAndItsPullRequest(t *testing.T) {
 	}
 	r, ck, csrf, card = seat(t, "factory pull request on a project without agents")
 	r.fg.setPullHead("/api/v1/repos/sf/code/pulls/14", "abc1234")
-	if rec := r.do(post("/tasks/"+card.ID+"/answer", url.Values{"csrf": {csrf}, "value": {factoryd.ActApproveMerge}, "head": {"abc1234"}}), ck); rec.Code != http.StatusSeeOther {
+	if rec := r.do(post("/tasks/"+card.ID+"/answer", url.Values{"csrf": {csrf}, "value": {cases.ActApproveMerge}, "head": {"abc1234"}}), ck); rec.Code != http.StatusSeeOther {
 		t.Fatalf("Merge it = %d %q", rec.Code, rec.Body)
 	}
-	if got, posts := actedOnce(t, r); got.Res.Action != factoryd.ActApproveMerge || !posts || !slices.Contains(r.fg.calls, merge) {
+	if got, posts := actedOnce(t, r); got.Res.Action != cases.ActApproveMerge || !posts || !slices.Contains(r.fg.calls, merge) {
 		t.Errorf("Act took %+v, Forgejo %q; want the merge as the human", got, r.fg.calls)
 	}
 
 	r, ck, csrf, card = seat(t, "factory pull request on a project without agents")
-	if rec := answer(r, ck, csrf, card, factoryd.ActDenyMerge, ""); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Your reason is empty") ||
+	if rec := answer(r, ck, csrf, card, cases.ActDenyMerge, ""); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Your reason is empty") ||
 		len(r.acted) != 0 || len(r.fg.closed) != 0 {
 		t.Fatalf("a rejection with no reason = %d %q, %d Act calls, closed %v; want 400 and nothing done", rec.Code, rec.Body, len(r.acted), r.fg.closed)
 	}
 	const reason = "The template's new CI step needs a runner the project lacks."
-	if rec := answer(r, ck, csrf, card, factoryd.ActDenyMerge, reason); rec.Code != http.StatusSeeOther {
+	if rec := answer(r, ck, csrf, card, cases.ActDenyMerge, reason); rec.Code != http.StatusSeeOther {
 		t.Fatalf("Reject and close it = %d %q", rec.Code, rec.Body)
 	}
 	got, _ := actedOnce(t, r)
-	if got.Res.Action != factoryd.ActDenyMerge || got.Res.Note != reason || got.Res.Args != nil {
+	if got.Res.Action != cases.ActDenyMerge || got.Res.Note != reason || got.Res.Args != nil {
 		t.Errorf("Act took %+v, want the rejection with the reason", got.Res)
 	}
 	if r.fg.comments["/api/v1/repos/sf/code/issues/14/comments"] != "Rejected in the factory console: "+reason ||
@@ -100,7 +101,7 @@ func TestMergeItTakesTheHeadTheHumanRead(t *testing.T) {
 	ck, s := r.loggedIn(t)
 	r.seedScene(fixtureScene(all[i], all))
 	card := all[i].Task
-	key := "choice:" + factoryd.ActApproveMerge
+	key := "choice:" + cases.ActApproveMerge
 	open := func(head string) answerPost {
 		t.Helper()
 		body := drawer(t, r, ck, card.ID, "overview")
@@ -176,7 +177,7 @@ func TestMergeApproverReadsTheClass(t *testing.T) {
 		}
 		r.request(t, q)
 		r.fg.calls = nil
-		return r, r.do(post("/tasks/t-m/resolve", r.askForm(t, s.csrf, 4, factoryd.ActApproveMerge)), ck)
+		return r, r.do(post("/tasks/t-m/resolve", r.askForm(t, s.csrf, 4, cases.ActApproveMerge)), ck)
 	}
 	r, rec := approve(t, "controller", "prompts")
 	if want := fmt.Sprintf(refused, 9); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), want) || slices.ContainsFunc(r.fg.calls, func(c string) bool {
@@ -196,7 +197,7 @@ func TestMergeApproverReadsTheClass(t *testing.T) {
 		r, ck, s := seat(t, user, true)
 		r.fg.setPullHead(pull, "abc1234")
 		r.fg.pullFiles = map[string]string{pull + "/files": `[{"filename":"` + file + `","status":"modified","additions":3,"deletions":1}]`}
-		return r, r.do(post("/tasks/"+all[i].Task.ID+"/answer", url.Values{"csrf": {s.csrf}, "value": {factoryd.ActApproveMerge}, "head": {"abc1234"}}), ck)
+		return r, r.do(post("/tasks/"+all[i].Task.ID+"/answer", url.Values{"csrf": {s.csrf}, "value": {cases.ActApproveMerge}, "head": {"abc1234"}}), ck)
 	}
 	r, rec = mergeIt(t, "controller", "internal/prompts/steps/x.md")
 	if want := fmt.Sprintf(refused, 14); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), want) || len(r.fg.merged) != 0 {
@@ -280,7 +281,7 @@ func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 func overruleCard(t *testing.T) *rig {
 	t.Helper()
 	r := fundRig(t)
-	seatAsk(t, r, "t-e", casekinds.CaseFindingsRepeated, roomyFacts(func(f *factoryd.CaseFacts) {
+	seatAsk(t, r, "t-e", casekinds.CaseFindingsRepeated, roomyFacts(func(f *cases.CaseFacts) {
 		f.Head, f.PR, f.PROpen, f.Checks = "a1b2c3d", 9, true, "red"
 		f.Findings, f.ReviewFindings = []string{"c1", "r1", "r2"}, []string{"r1", "r2"}
 		f.FindingTexts = map[string]string{"c1": "checks: TestFlag failed", "r1": "rename the flag", "r2": "the flag lacks a test"}
@@ -291,9 +292,9 @@ func overruleCard(t *testing.T) *rig {
 // overruleOf is the resolution an overrule of overruleCard's review with
 // reason takes: a re-verify with a drop verdict on each review finding, the
 // reason the human's, and none on the red check's.
-func overruleOf(reason string) factoryd.Resolution {
+func overruleOf(reason string) cases.Resolution {
 	drop := sessionfacts.CheckVerdict{State: sessionfacts.CheckDropped, Evidence: "the human overruled the review: " + reason}
-	return factoryd.Resolution{Action: factoryd.ActReverify, Note: reason,
+	return cases.Resolution{Action: cases.ActReverify, Note: reason,
 		Verdicts: map[string]sessionfacts.CheckVerdict{"rename the flag": drop, "the flag lacks a test": drop}}
 }
 
@@ -307,30 +308,30 @@ func TestAFacePressAnswersAsItsAnswer(t *testing.T) {
 		ck, s := r.loggedIn(t)
 		return r, r.do(post("/tasks/t-e/resolve", url.Values{"csrf": {s.csrf}, "case_id": {strconv.FormatInt(r.ownCase(t, "t-e", casekinds.CaseFindingsRepeated).ID, 10)}, "action": {action}, action + ".note": {note}}), ck)
 	}
-	r, rec := press(t, factoryd.ActReverify+"/overrule", "the spec names the flag")
+	r, rec := press(t, cases.ActReverify+"/overrule", "the spec names the flag")
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("the overrule = %d: %s", rec.Code, rec.Body)
 	}
 	if got, _ := actedOnce(t, r); !reflect.DeepEqual(got.Res, overruleOf("the spec names the flag")) {
 		t.Fatalf("the overrule took %+v", got.Res)
 	}
-	r, rec = press(t, factoryd.ActClose, "done here")
+	r, rec = press(t, cases.ActClose, "done here")
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("the close = %d: %s", rec.Code, rec.Body)
 	}
-	if got, _ := actedOnce(t, r); got.Res.Action != factoryd.ActClose || got.Res.Note != "done here" {
+	if got, _ := actedOnce(t, r); got.Res.Action != cases.ActClose || got.Res.Note != "done here" {
 		t.Fatalf("the close took %+v, want a close with the note", got.Res)
 	}
-	r, rec = press(t, factoryd.ActReverify+"/overrule", "")
+	r, rec = press(t, cases.ActReverify+"/overrule", "")
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Your reason is empty") || len(r.acted) != 0 {
 		t.Fatalf("an overrule with no note = %d %q with %d Act calls; want 400 naming the field, none", rec.Code, rec.Body, len(r.acted))
 	}
-	r, rec = press(t, factoryd.ActReverify+"/overrule", strings.Repeat("x", factoryd.MaxAnswer+1))
+	r, rec = press(t, cases.ActReverify+"/overrule", strings.Repeat("x", factoryd.MaxAnswer+1))
 	if rec.Code != http.StatusBadRequest || len(r.acted) != 0 || len(r.fg.comments) != 0 {
 		t.Fatalf("an overrule with a note past the answer's bound = %d with %d Act calls and %d comments; want 400, none, none", rec.Code, len(r.acted), len(r.fg.comments))
 	}
 	ck, _ := r.loggedIn(t)
-	if ask := escalationOf(t, r, ck, "t-e"); !strings.Contains(ask, `name="`+factoryd.ActReverify+`/overrule.note" rows="2" maxlength="4000"`) {
+	if ask := escalationOf(t, r, ck, "t-e"); !strings.Contains(ask, `name="`+cases.ActReverify+`/overrule.note" rows="2" maxlength="4000"`) {
 		t.Errorf("the overrule's reason is not bounded at the answer's 4000 bytes:\n%s", ask)
 	}
 	r, rec = press(t, "no_such_answer", "")
@@ -357,7 +358,7 @@ func TestFollowCardMergesOnlyTheJudgedHead(t *testing.T) {
 	r.seedScene(fixtureScene(fx, all))
 	press := func(head string) *httptest.ResponseRecorder {
 		r.fg.setPullHead(pull, head)
-		return r.do(post("/tasks/"+fx.Task.ID+"/answer", url.Values{"csrf": {s.csrf}, "value": {factoryd.ActApproveMerge}, "head": {head}}), ck)
+		return r.do(post("/tasks/"+fx.Task.ID+"/answer", url.Values{"csrf": {s.csrf}, "value": {cases.ActApproveMerge}, "head": {head}}), ck)
 	}
 	want := "Pull request #14 is at def5678, and its checks judged abc1234: the factory merges only the judged head."
 	if rec := press(pushed); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), want) || len(r.fg.merged) != 0 {

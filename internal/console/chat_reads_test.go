@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -60,7 +61,7 @@ func newReadsRig(t *testing.T) (*rig, *chatGateway) {
 		k.Kind, k.Repository = "agent", "sf/code"
 		bt := factoryd.BoardTask{Task: k}
 		if k.ID == "t-c2" {
-			bt.Dependencies = []factoryd.DepFact{{TaskID: "t-d"}, {TaskID: "t-c1"}}
+			bt.Dependencies = []cases.DepFact{{TaskID: "t-d"}, {TaskID: "t-c1"}}
 		}
 		r.cards(t, bt)
 	}

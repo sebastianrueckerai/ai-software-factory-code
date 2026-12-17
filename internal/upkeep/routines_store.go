@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // TriggerRunNow is the trigger of a member's Run now, the one run that
@@ -267,7 +268,7 @@ func (s *Store) RoutineRuns(ctx context.Context, project, routine string, limit 
 func (s *Store) OpenRoutineRun(ctx context.Context, project, routine string, before int) (kernel.RoutineRun, kernel.Task, bool, error) {
 	run, err := factoryd.ScanRoutineRun(s.DB().QueryRowContext(ctx, `SELECT `+factoryd.RoutineRunColumns+` FROM routine_runs r WHERE project = $1 AND routine = $2 AND run < $3
 		AND ended IS NULL AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND (t.source = $4 OR t.status <> ALL($5)))
-		ORDER BY run DESC LIMIT 1`, project, routine, before, kernel.SourceBump, factoryd.FinalStatuses).Scan)
+		ORDER BY run DESC LIMIT 1`, project, routine, before, kernel.SourceBump, cases.FinalStatuses).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return kernel.RoutineRun{}, kernel.Task{}, false, nil
 	}

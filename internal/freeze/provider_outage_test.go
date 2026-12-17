@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // outage is the provider outage watcher over Postgres, the
@@ -54,24 +55,24 @@ func newOutage(t *testing.T) *outage {
 
 // ask stores running agent card id with issue n on sf/acme and a case
 // whose rung-2 step is in progress, and answers the case.
-func (o *outage) ask(id string, n int64) factoryd.Case {
+func (o *outage) ask(id string, n int64) cases.Case {
 	o.t.Helper()
 	ctx := context.Background()
 	create(o.t, o.s, kernel.Task{ID: id, Kind: "agent", Status: "running", Objective: "x", Repository: "sf/acme", IssueNumber: n,
 		Track: policy.TrackDirect, BudgetEUR: 3})
-	c, _, err := o.s.OpenCase(ctx, factoryd.Case{TaskID: id, Repository: "sf/acme", Kind: casekinds.CaseOther, StateKey: id, Problem: "open problem of " + id})
+	c, _, err := o.s.OpenCase(ctx, cases.Case{TaskID: id, Repository: "sf/acme", Kind: casekinds.CaseOther, StateKey: id, Problem: "open problem of " + id})
 	if err != nil {
 		o.t.Fatal(err)
 	}
 	due := time.Now().Add(rungAnswer)
-	if _, err := o.s.StartRungStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepInProgress, DueAt: &due}); err != nil {
+	if _, err := o.s.StartRungStep(ctx, cases.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress, DueAt: &due}); err != nil {
 		o.t.Fatal(err)
 	}
 	return c
 }
 
 // step is case c's one step.
-func (o *outage) step(c factoryd.Case) factoryd.CaseStep {
+func (o *outage) step(c cases.Case) cases.CaseStep {
 	o.t.Helper()
 	steps, err := o.s.CaseSteps(context.Background(), c.ID)
 	if err != nil || len(steps) != 1 {
@@ -82,10 +83,10 @@ func (o *outage) step(c factoryd.Case) factoryd.CaseStep {
 
 // wait puts each case's rung-2 step on the provider's wait with said
 // and answers when the wait began, as the store wrote it.
-func (o *outage) wait(said string, cases ...factoryd.Case) time.Time {
+func (o *outage) wait(said string, waiting ...cases.Case) time.Time {
 	o.t.Helper()
 	ctx := context.Background()
-	for _, c := range cases {
+	for _, c := range waiting {
 		if err := o.s.WaitCaseStep(ctx, o.step(c).ID, "waits on the model provider: "+said); err != nil {
 			o.t.Fatal(err)
 		}
@@ -145,10 +146,10 @@ func TestAnOutagePastSixteenMinutesFilesOneCardThatBigsAnswerCloses(t *testing.T
 		t.Fatalf("after two passes at seventeen minutes: %d issues, open cards %+v; want one outage card on sf/acme", n, open)
 	}
 	card := open[0]
-	want := factoryd.HumanQuestion{
+	want := cases.HumanQuestion{
 		Ask:      "The model provider refuses the project agent's calls. Check the provider.",
 		Why:      "While the provider refuses its calls, no stopped card of the project is judged, so the asks that wait on it come to you through this card alone.",
-		Choices:  []factoryd.QuestionChoice{{Value: factoryd.AnswerNoted, Label: "Noted"}, {Value: factoryd.AnswerPark, Label: "Not now"}},
+		Choices:  []cases.QuestionChoice{{Value: cases.AnswerNoted, Label: "Noted"}, {Value: cases.AnswerPark, Label: "Not now"}},
 		Happened: "The model provider refused the project agent's calls for 17 minutes; 2 asks wait on it.",
 		Waits:    "The asks that wait on the provider come to you through this card alone, and are judged when it answers again.",
 		Info: "The model provider has refused or not answered the project agent's calls since " + inWords(since) +
@@ -172,7 +173,7 @@ func TestAnOutagePastSixteenMinutesFilesOneCardThatBigsAnswerCloses(t *testing.T
 		t.Fatalf("issue #%d: comments %q, state %s; want the close comment and closed", card.IssueNumber, got, state(o.f, "sf/acme", card.IssueNumber))
 	}
 	due := now.Add(rungAnswer)
-	for _, c := range []factoryd.Case{a, b} {
+	for _, c := range []cases.Case{a, b} {
 		if st := o.step(c); st.DueAt == nil || !st.DueAt.Equal(due) {
 			t.Fatalf("case %d's step is due at %v, want %s", c.ID, st.DueAt, due)
 		}

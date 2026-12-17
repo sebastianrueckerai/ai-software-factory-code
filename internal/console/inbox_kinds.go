@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // inboxRow is a row of a thread as the inbox renders it: the row, the
@@ -77,7 +78,7 @@ const (
 func lookedAt(r inboxRow) inboxView {
 	var names []string
 	for _, t := range r.cards {
-		names = append(names, cmp.Or(factoryd.CardName(t, 0), "a card"))
+		names = append(names, cmp.Or(cases.CardName(t, 0), "a card"))
 	}
 	what := "the factory's news"
 	switch n := len(names); {

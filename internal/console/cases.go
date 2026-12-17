@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // caseRow is the case of a card that Needs you shows: its five parts, its
@@ -22,7 +23,7 @@ import (
 // Answers: the case's own forms answer it, which only the card's live ask
 // takes.
 type caseRow struct {
-	Case   factoryd.Case
+	Case   cases.Case
 	Face   factoryd.Face
 	Since  time.Time
 	At, Of int
@@ -80,19 +81,19 @@ func (r caseRow) Waiting() string {
 // the live one replaced.
 type caseSet struct {
 	desk    factoryd.CaseDesk
-	byCard  map[string][]factoryd.Case
-	liveAsk map[string]factoryd.Case
+	byCard  map[string][]cases.Case
+	liveAsk map[string]cases.Case
 }
 
 // caseSetOf reads repository's case set with the cases cards show.
 func (c *Console) caseSetOf(ctx context.Context, repository string, cards ...factoryd.BoardTask) (caseSet, error) {
 	desk, err := c.cfg.CaseDesk(ctx, repository)
-	cs := caseSet{desk: desk, byCard: map[string][]factoryd.Case{}, liveAsk: map[string]factoryd.Case{}}
+	cs := caseSet{desk: desk, byCard: map[string][]cases.Case{}, liveAsk: map[string]cases.Case{}}
 	if err != nil {
 		return cs, err
 	}
 	for _, k := range desk.Cases {
-		if factoryd.AnsweredOnCard(k.Kind) && k.ID > cs.liveAsk[k.TaskID].ID {
+		if cases.AnsweredOnCard(k.Kind) && k.ID > cs.liveAsk[k.TaskID].ID {
 			cs.liveAsk[k.TaskID] = k
 		}
 	}
@@ -121,11 +122,11 @@ func (c *Console) askingCards(ctx context.Context, cs caseSet, cards []factoryd.
 
 // requestPage says case k is a page of a card's carousel made of a
 // resource request (factoryd.CardPages).
-func requestPage(k factoryd.Case) bool { return k.ID < 0 }
+func requestPage(k cases.Case) bool { return k.ID < 0 }
 
 // faceAt is when case k was last put at the human: its newest ask's time,
 // else its opening.
-func (cs caseSet) faceAt(k factoryd.Case) time.Time {
+func (cs caseSet) faceAt(k cases.Case) time.Time {
 	if at := cs.desk.Asks[k.ID].At; !at.IsZero() {
 		return at
 	}
@@ -206,7 +207,7 @@ func (c *Console) caseNeed(ctx context.Context, v *boardView, act actor, bt fact
 // planSlotOf is the form of plan case k, whose face is face: the
 // question's choices, the one the face recommends checked, or the
 // confirmation. A case that names no revision and no index has none.
-func planSlotOf(face factoryd.Face, k factoryd.Case) *planSlot {
+func planSlotOf(face factoryd.Face, k cases.Case) *planSlot {
 	revision, index := factoryd.FactInt(k, "revision"), factoryd.FactInt(k, "index")
 	if revision == 0 || index == 0 {
 		return nil
@@ -257,22 +258,22 @@ func waitsForFace(a kernel.ApprovalRequest) bool {
 
 // climbing is the live case that holds request q while it climbs its
 // rungs, false once it is at the human or with no live case.
-func (c *Console) climbing(ctx context.Context, q kernel.ApprovalRequest) (factoryd.Case, bool, error) {
+func (c *Console) climbing(ctx context.Context, q kernel.ApprovalRequest) (cases.Case, bool, error) {
 	open, err := c.cfg.OpenCasesOf(ctx, q.TaskID)
 	if err != nil {
-		return factoryd.Case{}, false, err
+		return cases.Case{}, false, err
 	}
-	i := slices.IndexFunc(open, func(k factoryd.Case) bool { return factoryd.RequestAnswers(q, k) })
-	if i < 0 || open[i].Status == factoryd.CaseAtHuman {
-		return factoryd.Case{}, false, nil
+	i := slices.IndexFunc(open, func(k cases.Case) bool { return factoryd.RequestAnswers(q, k) })
+	if i < 0 || open[i].Status == cases.CaseAtHuman {
+		return cases.Case{}, false, nil
 	}
 	return open[i], true, nil
 }
 
 // faced says a case at the human holds request a.
 func (cs caseSet) faced(a kernel.ApprovalRequest) bool {
-	return slices.ContainsFunc(cs.desk.Cases, func(k factoryd.Case) bool {
-		return k.Status == factoryd.CaseAtHuman && k.TaskID == a.TaskID && factoryd.RequestAnswers(a, k)
+	return slices.ContainsFunc(cs.desk.Cases, func(k cases.Case) bool {
+		return k.Status == cases.CaseAtHuman && k.TaskID == a.TaskID && factoryd.RequestAnswers(a, k)
 	})
 }
 

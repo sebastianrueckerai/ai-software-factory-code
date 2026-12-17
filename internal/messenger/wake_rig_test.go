@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // wakeStarter records the wake turns the Waker starts.
@@ -118,12 +118,12 @@ func wakeClimb(t *testing.T, s *messenger.Store, repository, task, problem strin
 func wakeClimbCase(t *testing.T, s *messenger.Store, repository, task, problem string, kind casekinds.CaseKind) (int64, int64) {
 	t.Helper()
 	ctx := t.Context()
-	c, _, err := s.OpenCase(ctx, factoryd.Case{TaskID: task, Repository: repository, Kind: kind, StateKey: problem, Problem: problem})
+	c, _, err := s.OpenCase(ctx, cases.Case{TaskID: task, Repository: repository, Kind: kind, StateKey: problem, Problem: problem})
 	if err != nil {
 		t.Fatalf("open the case: %v", err)
 	}
 	due := time.Now().Add(time.Hour)
-	if _, err := s.StartRungStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepInProgress, DueAt: &due}); err != nil {
+	if _, err := s.StartRungStep(ctx, cases.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress, DueAt: &due}); err != nil {
 		t.Fatalf("start rung 2's step: %v", err)
 	}
 	id, err := s.Record(ctx, kernel.Event{Repository: repository, TaskID: task, Kind: kernel.EventCaseClimbed, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,

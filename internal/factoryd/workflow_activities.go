@@ -36,6 +36,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -538,7 +539,7 @@ func (r *flow) Successor(ctx context.Context, in SuccessorInput) (string, error)
 	if err := r.cfg.Workflows.Start(ctx, t.ID); err != nil {
 		log.Printf("task %s: start the successor %s: %v", old.ID, t.ID, err)
 	}
-	return ShownName(t), nil
+	return cases.ShownName(t), nil
 }
 
 // RecordUsage keeps what the task used of its caps on its row. Agent time
@@ -619,11 +620,11 @@ func (f Funding) Budget() bool { return f.Why != "" && f.Decision == "" && !f.Un
 // Stop is the stop the refusal asks a human, at no cap: the budget's floor,
 // else a model the floor cannot price, a stop no kind names that keeps the
 // unread floor as its fact (floor_unread).
-func (f Funding) Stop() Stop {
+func (f Funding) Stop() cases.Stop {
 	if f.Budget() {
-		return Stop{Reason: f.Why, Kind: casekinds.CaseBudgetFloor}
+		return cases.Stop{Reason: f.Why, Kind: casekinds.CaseBudgetFloor}
 	}
-	return Stop{Reason: f.Why, Kind: casekinds.CaseOther, Facts: map[string]any{casekinds.FactFloorUnread: true}}
+	return cases.Stop{Reason: f.Why, Kind: casekinds.CaseOther, Facts: map[string]any{casekinds.FactFloorUnread: true}}
 }
 
 // openingRefused is the start failure of a fresh session the task's own
@@ -1716,10 +1717,10 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 	// so no adapter verdict or trip can apply
 	if out.checkIn != nil {
 		switch out.checkIn.Decision {
-		case RungHandUp:
+		case cases.RungHandUp:
 			res.Outcome, res.Summary, res.Reason = OutcomeCheckinHuman, out.checkIn.Reason, out.checkIn.Reason
 			return res
-		case ActReverify:
+		case cases.ActReverify:
 			res.Outcome, res.Summary = OutcomeCheckinDropped, "the check-in dropped every finding"
 			return res
 		case sessionfacts.CheckHandover:
@@ -2013,11 +2014,11 @@ func (r *flow) newestInfoRequest(ctx context.Context, taskID string) (*kernel.In
 // posts the human's words on the issue, where the wait reads them. A case
 // whose face is a's comment asked it already.
 func (r *flow) askRequest(ctx context.Context, t kernel.Task, a kernel.IntakeEvent) error {
-	cases, err := r.store.CasesOf(ctx, t.ID)
+	ofTask, err := r.store.CasesOf(ctx, t.ID)
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(cases, func(c Case) bool { return c.CommentID == a.CommentID }) {
+	if slices.ContainsFunc(ofTask, func(c cases.Case) bool { return c.CommentID == a.CommentID }) {
 		return nil
 	}
 	f, err := r.tripFacts(ctx, t, "", "")
@@ -2423,20 +2424,20 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 		return st, nil
 	}
 	if st.Report {
-		cases, err := r.store.CasesOf(ctx, t.ID)
+		ofTask, err := r.store.CasesOf(ctx, t.ID)
 		if err != nil {
 			return RunState{}, err
 		}
-		st.Answers, _, _ = AnswersFrom(nil, nil, cases)
+		st.Answers, _, _ = AnswersFrom(nil, nil, ofTask)
 		// a stop whose case is still open is the question the run waits on
 		open, err := r.store.NewestAskCase(ctx, t.ID)
 		if err != nil {
 			return RunState{}, err
 		}
 		if open.ID != 0 {
-			reason, choices := faceOf(open)
-			st.Question, st.Choices, st.Ask = caseQuestion(open), choices, StopOfCase(open)
-			if d := factString(open, money.FactCapResumes); d != "" {
+			reason, choices := cases.FaceOf(open)
+			st.Question, st.Choices, st.Ask = cases.CaseQuestion(open), choices, StopOfCase(open)
+			if d := cases.FactString(open, money.FactCapResumes); d != "" {
 				// a cap's stop also ends at the turn of the cap's period
 				st.Cap, st.CapUntil, st.CapDecision = reason, money.CapTurn(d, open.OpenedAt), d
 			}
@@ -2547,8 +2548,8 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 // its check-in stop, nil for none. A call cap's or a time cap's stop that
 // an answer resolved and the run went on from bought a restart: the mark
 // holds Granted, as checkinAnswer sets it in the run.
-func CheckinMarkOf(cases []Case) *CheckinStopMark {
-	for _, c := range slices.Backward(cases) {
+func CheckinMarkOf(ofCard []cases.Case) *CheckinStopMark {
+	for _, c := range slices.Backward(ofCard) {
 		raw, ok := c.Facts[FactCheckinMark]
 		if !ok {
 			continue
@@ -2558,7 +2559,7 @@ func CheckinMarkOf(cases []Case) *CheckinStopMark {
 			continue
 		}
 		stop, _ := c.Facts["checkin_stop"].(string)
-		m.Granted = stop != "" && c.Status == CaseResolved && c.Resolution != nil && !slices.Contains(stopsTheRestart, c.Resolution.Action)
+		m.Granted = stop != "" && c.Status == cases.CaseResolved && c.Resolution != nil && !slices.Contains(stopsTheRestart, c.Resolution.Action)
 		return &m
 	}
 	return nil
@@ -2566,7 +2567,7 @@ func CheckinMarkOf(cases []Case) *CheckinStopMark {
 
 // stopsTheRestart are the answers to a check-in stop that buy no session:
 // the run verifies the head, or ends the card.
-var stopsTheRestart = []string{ActReverify, ActRouteApproval, ActRerunChecks, ActSuccessor, ActClose}
+var stopsTheRestart = []string{cases.ActReverify, cases.ActRouteApproval, cases.ActRerunChecks, cases.ActSuccessor, cases.ActClose}
 
 // stageMemory rebuilds what the stages remembered from the task's
 // timeline: the stage_findings steps (returns to the agent, the history),
@@ -2645,19 +2646,19 @@ func stageMemoryOf(tl []byte, st *RunState) {
 }
 
 // waitsOnScreening: the task's last ask is its screening's suspect verdict.
-func waitsOnScreening(asks []AskAnchor) bool {
+func waitsOnScreening(asks []cases.AskAnchor) bool {
 	return len(asks) > 0 && asks[len(asks)-1].Stop.Kind == casekinds.CaseScreeningSuspect
 }
 
 // screeningAnswered: a person answered the task's last ask: a trusted
 // comment answers one of its faces (answerOf).
-func screeningAnswered(events []kernel.IntakeEvent, asks []AskAnchor) bool {
+func screeningAnswered(events []kernel.IntakeEvent, asks []cases.AskAnchor) bool {
 	if len(asks) == 0 {
 		return false
 	}
 	anchors, _, _ := escalationAnchors(events, asks)
 	asked := asks[len(asks)-1].CaseID
-	first := slices.IndexFunc(asks, func(a AskAnchor) bool { return a.CaseID == asked })
+	first := slices.IndexFunc(asks, func(a cases.AskAnchor) bool { return a.CaseID == asked })
 	return slices.ContainsFunc(events, func(e kernel.IntakeEvent) bool {
 		a := answerOf(anchors, e.CommentID)
 		return e.Kind == "issue_comment" && e.Trusted && a != nil && a.comment >= asks[first].Comment
@@ -2671,9 +2672,9 @@ func screeningAnswered(events []kernel.IntakeEvent, asks []AskAnchor) bool {
 // (resolvedNotes), in answerKey's order. question is the last one asked,
 // choices the answers its agent offered. The live run tags and keys its
 // answers alike (awaitHuman, awaitHumanAgain, resolutionKey).
-func AnswersFrom(events []kernel.IntakeEvent, asks []AskAnchor, cases []Case) (answers []string, question string, choices []string) {
+func AnswersFrom(events []kernel.IntakeEvent, asks []cases.AskAnchor, ofCard []cases.Case) (answers []string, question string, choices []string) {
 	anchors, question, choices := escalationAnchors(events, asks)
-	got := resolvedNotes(cases)
+	got := resolvedNotes(ofCard)
 	for _, e := range events {
 		if e.Kind != "issue_comment" || !e.Trusted {
 			continue
@@ -2703,14 +2704,14 @@ type keyedAnswer struct {
 // waits on no case whose own answer ends it (AnsweredOnCard), such as a
 // merge's or a monitor flag's. A withdrawal is no answer, nor is rung 0's
 // resolution, which the run takes from its trip with no answer (ask).
-func resolvedNotes(cases []Case) (got []keyedAnswer) {
-	for _, c := range cases {
+func resolvedNotes(ofCard []cases.Case) (got []keyedAnswer) {
+	for _, c := range ofCard {
 		res := c.Resolution
-		if res == nil || c.ResolvedAt == nil || !AnsweredOnCard(c.Kind) || res.Rung == 0 || res.Action == ActWithdraw || strings.TrimSpace(res.Reason) == "" || res.Args["comment"] != nil {
+		if res == nil || c.ResolvedAt == nil || !cases.AnsweredOnCard(c.Kind) || res.Rung == 0 || res.Action == cases.ActWithdraw || strings.TrimSpace(res.Reason) == "" || res.Args["comment"] != nil {
 			continue
 		}
 		got = append(got, keyedAnswer{answerKey{escalation: c.CommentID, caseID: c.ID},
-			answerText(res.By, caseQuestion(c), strings.TrimSpace(res.Reason), *c.ResolvedAt)})
+			answerText(res.By, cases.CaseQuestion(c), strings.TrimSpace(res.Reason), *c.ResolvedAt)})
 	}
 	return got
 }
@@ -2718,7 +2719,7 @@ func resolvedNotes(cases []Case) (got []keyedAnswer) {
 // escalationAnchors are the anchors of a task's comments: each face of an
 // ask (the case's withdrawal ends them all) and each information request;
 // question and choices are the last ask's.
-func escalationAnchors(events []kernel.IntakeEvent, asks []AskAnchor) (anchors []anchor, question string, choices []string) {
+func escalationAnchors(events []kernel.IntakeEvent, asks []cases.AskAnchor) (anchors []anchor, question string, choices []string) {
 	for _, a := range asks {
 		question, choices = a.Question, a.Choices
 		anchors = append(anchors, anchor{comment: a.Comment, question: a.Question, withdrawn: a.Withdrawn})
@@ -2776,7 +2777,7 @@ func (k answerKey) compare(o answerKey) int {
 // it, the next face of an ask or the first of starts, the times its
 // stages began (StageStarts), after the request; and the last request's
 // comment and time.
-func PosterInfoFrom(events []kernel.IntakeEvent, asks []AskAnchor, starts []time.Time) (request int64, at time.Time, info []string, comments []int64, answered bool) {
+func PosterInfoFrom(events []kernel.IntakeEvent, asks []cases.AskAnchor, starts []time.Time) (request int64, at time.Time, info []string, comments []int64, answered bool) {
 	var since int64
 	var until time.Time
 	for _, e := range events {
@@ -2788,7 +2789,7 @@ func PosterInfoFrom(events []kernel.IntakeEvent, asks []AskAnchor, starts []time
 				until = starts[i]
 			}
 		case since != 0 && e.CommentID > since && (e.Kind == IntakePosterComment || e.Kind == "issue_comment" && e.Trusted):
-			if slices.ContainsFunc(asks, func(a AskAnchor) bool { return a.Comment > since && a.Comment < e.CommentID }) ||
+			if slices.ContainsFunc(asks, func(a cases.AskAnchor) bool { return a.Comment > since && a.Comment < e.CommentID }) ||
 				!until.IsZero() && !e.CreatedAt.Before(until) {
 				continue
 			}

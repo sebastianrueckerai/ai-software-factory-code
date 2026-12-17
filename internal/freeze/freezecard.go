@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // freezeResumeHold is how long a card whose class resumed on its own stays
@@ -73,7 +74,7 @@ const freezeSpokeLead = "The provider's limit has held the "
 func freezeSpoken(class string, limit time.Duration, since time.Time, said *kernel.Moments) string {
 	return fmt.Sprintf(freezeSpokeLead+"%s class since %s, for more than %s. "+
 		"Add a second model the class can fall back on, switch the class's model in policy, or keep waiting. The work cards ask nothing.",
-		class, said.Say(since, kernel.LayoutRFC3339), factoryd.MinutesWord(limit))
+		class, said.Say(since, kernel.LayoutRFC3339), cases.MinutesWord(limit))
 }
 
 // FreezeCardStore is the store the freeze watcher reads and writes.
@@ -94,14 +95,14 @@ type FreezeCardStore interface {
 	// ListFrozenCards lists the running and queued cards whose classes
 	// hold class, in every repository.
 	ListFrozenCards(ctx context.Context, class string) ([]kernel.Task, error)
-	CasesOf(ctx context.Context, taskID string) ([]factoryd.Case, error)
+	CasesOf(ctx context.Context, taskID string) ([]cases.Case, error)
 	SetObjective(ctx context.Context, id, objective string) error
 	// FaceFreezeCard writes face on card taskID and info as what its
 	// newest ask knows, in one transaction.
 	FaceFreezeCard(ctx context.Context, taskID, face, info string, said kernel.Moments) error
 	// AskFreezeCard writes face on card t and records ask as its ask, in
 	// one transaction.
-	AskFreezeCard(ctx context.Context, t kernel.Task, face string, ask factoryd.HumanAsk) error
+	AskFreezeCard(ctx context.Context, t kernel.Task, face string, ask cases.HumanAsk) error
 	// FreezeCards lists the freeze cards in status, every repository's.
 	FreezeCards(ctx context.Context, status string) ([]kernel.Task, error)
 	// EndFreezeCard ends waiting card t in one transaction: it records
@@ -121,7 +122,7 @@ type FreezeCardStore interface {
 	// answers. A close Forgejo did not confirm puts its own comment first
 	// in that body (freezeOwedSplit). A row that is not done changes
 	// nothing and is an error.
-	ReopenFreezeCard(ctx context.Context, t kernel.Task, face, comment string, ask factoryd.HumanAsk) (owed string, err error)
+	ReopenFreezeCard(ctx context.Context, t kernel.Task, face, comment string, ask cases.HumanAsk) (owed string, err error)
 	// OwedFreezeReopens lists the owed reopens, oldest first, and
 	// SettleFreezeReopen deletes the one of task taskID's issue.
 	OwedFreezeReopens(ctx context.Context) ([]kernel.IntakeEvent, error)
@@ -468,7 +469,7 @@ func (w *FreezeCard) reopenIssue(ctx context.Context, t kernel.Task, body string
 	if err != nil {
 		return err
 	}
-	if factoryd.BotCloseRecorded(events, t) {
+	if cases.BotCloseRecorded(events, t) {
 		return w.Store.SettleFreezeReopen(ctx, t.ID, t.IssueNumber)
 	}
 	comment := body
@@ -476,7 +477,7 @@ func (w *FreezeCard) reopenIssue(ctx context.Context, t kernel.Task, body string
 		comment = rearmed
 		said := 0
 		for _, e := range events {
-			if e.Kind == factoryd.IntakeFactoryClosed && e.Body == closed {
+			if e.Kind == cases.IntakeFactoryClosed && e.Body == closed {
 				said++
 			}
 		}
@@ -535,7 +536,7 @@ func (w *FreezeCard) rehydrate(ctx context.Context) error {
 			return err
 		}
 		closing := slices.IndexFunc(events, func(e kernel.IntakeEvent) bool {
-			return e.Kind == factoryd.IntakeFactoryClosed && e.CommentID == t.IssueNumber
+			return e.Kind == cases.IntakeFactoryClosed && e.CommentID == t.IssueNumber
 		})
 		if closing >= 0 && !w.Now().Before(events[closing].CreatedAt.Add(factoryd.CloseHealAge)) {
 			if err := w.closedByHuman(ctx, t, events[closing].Body); err != nil {
@@ -1049,7 +1050,7 @@ func (w *FreezeCard) closedBy(ctx context.Context, t kernel.Task) (press, own bo
 	}
 	events, err := w.Store.IntakeEvents(ctx, t.ID)
 	for _, e := range events {
-		if e.Kind == factoryd.IntakeFactoryClosed && e.CommentID == t.IssueNumber {
+		if e.Kind == cases.IntakeFactoryClosed && e.CommentID == t.IssueNumber {
 			said, _, _ := strings.Cut(e.Body, "\n")
 			press = strings.Contains(said, freezePressSaid)
 			own = press || strings.Contains(said, freezeEndedSaid)
@@ -1370,8 +1371,8 @@ func (w *FreezeCard) findClosedCard(ctx context.Context, st *freezeClass, at tim
 }
 
 // freezeAsk is the freeze card's ask q as the factory puts it.
-func freezeAsk(q factoryd.HumanQuestion) factoryd.HumanAsk {
-	return factoryd.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceFreezeCard, Via: kernel.ViaFactoryd}
+func freezeAsk(q cases.HumanQuestion) cases.HumanAsk {
+	return cases.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceFreezeCard, Via: kernel.ViaFactoryd}
 }
 
 // freezeHeld is how long a freeze held, "2h 03m".
@@ -1387,7 +1388,7 @@ func freezeHeld(from, to time.Time) string {
 // first, then its row with its ask (FileHumanCard). An open issue of the
 // title that no row holds is taken on, so a filing whose row the store
 // refused leaves no stranded issue behind.
-func (w *FreezeCard) file(ctx context.Context, st *freezeClass, ev factoryd.FreezeEvent, q factoryd.HumanQuestion) (kernel.Task, error) {
+func (w *FreezeCard) file(ctx context.Context, st *freezeClass, ev factoryd.FreezeEvent, q cases.HumanQuestion) (kernel.Task, error) {
 	repo, err := kernel.SplitRepo(ev.Repository)
 	if err != nil {
 		return kernel.Task{}, err

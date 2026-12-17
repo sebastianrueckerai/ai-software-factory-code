@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -28,7 +29,7 @@ func caseCard(t testing.TB, r *rig) {
 	t.Helper()
 	r.set(t, sessionfacts.AgentAsks+"Use a replica?", kernel.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code",
 		IssueNumber: 13, BudgetEUR: 2})
-	r.seat(t, factoryd.Case{TaskID: "t-e", Kind: casekinds.CaseMergeApproval}, false)
+	r.seat(t, cases.Case{TaskID: "t-e", Kind: casekinds.CaseMergeApproval}, false)
 }
 
 // actedOnce is the rig's one Act call with its Post dropped, so it
@@ -70,12 +71,12 @@ func TestWordsAloneRaiseNoSpendLimit(t *testing.T) {
 		if _, err := r.pg.DB().Exec(`UPDATE cases SET kind = 'session_cap' WHERE task_id = 't-e' AND status = 'at_human'`); err != nil {
 			t.Fatal(err)
 		}
-		r.roomFacts = map[string]factoryd.CaseFacts{"t-e": {Kind: casekinds.CaseSessionCap, Attempts: 3, SessionCap: 3, AgentTimeS: 42 * 60, AgentTimeCapS: 60 * 60,
+		r.roomFacts = map[string]cases.CaseFacts{"t-e": {Kind: casekinds.CaseSessionCap, Attempts: 3, SessionCap: 3, AgentTimeS: 42 * 60, AgentTimeCapS: 60 * 60,
 			SpentEUR: 3.6, BudgetEUR: 4.1, LeftEUR: 0.5, FloorEUR: 0.3, CeilingEUR: limit, MonthLeftEUR: 50}}
 		if rec := r.do(post("/tasks/t-e/answer", url.Values{"csrf": {s.csrf}, "answer": {"use the replica"}}), ck); rec.Code != http.StatusSeeOther {
 			t.Fatalf("under %.2f: answer = %d: %s", limit, rec.Code, rec.Body)
 		}
-		want := factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1, "money": money}, Note: "use the replica"}
+		want := cases.Resolution{Action: cases.ActExtend, Args: map[string]any{"sessions": 1, "money": money}, Note: "use the replica"}
 		if got, _ := actedOnce(t, r); !reflect.DeepEqual(got.Res, want) {
 			t.Errorf("under a limit of %.2f: Act took %+v, want %+v", limit, got.Res, want)
 		}
@@ -104,7 +105,7 @@ func roomRig(t *testing.T, level string, cards ...roomCard) (*rig, *realAct, map
 	ctx := context.Background()
 	r := newRig(t)
 	ra := newRealRunner(t, level)
-	cases := map[string]int64{}
+	caseIDs := map[string]int64{}
 	for _, k := range cards {
 		card := k.task
 		card.Kind, card.Track, card.Process, card.Objective = "agent", policy.TrackDirect, "maintenance", "Speed up the board."
@@ -118,7 +119,7 @@ func roomRig(t *testing.T, level string, cards ...roomCard) (*rig, *realAct, map
 		if k.stop == "" {
 			continue
 		}
-		c, _, err := ra.pg.OpenCase(ctx, factoryd.Case{TaskID: card.ID, Repository: card.Repository, Kind: k.stop, StateKey: "cap",
+		c, _, err := ra.pg.OpenCase(ctx, cases.Case{TaskID: card.ID, Repository: card.Repository, Kind: k.stop, StateKey: "cap",
 			Problem: fmt.Sprintf("Card #%d stopped at its cap", card.IssueNumber)})
 		if err != nil {
 			t.Fatal(err)
@@ -127,14 +128,14 @@ func roomRig(t *testing.T, level string, cards ...roomCard) (*rig, *realAct, map
 			t.Fatal(err)
 		}
 		// the trip's own step, which tells Act the run reads its raise from the card's row
-		if _, err := ra.pg.AppendCaseStep(ctx, factoryd.CaseStep{CaseID: c.ID, Rung: 0, Actor: kernel.FactoryDecider, Found: "no resolver fits",
-			Outcome: factoryd.StepHandedUp}); err != nil {
+		if _, err := ra.pg.AppendCaseStep(ctx, cases.CaseStep{CaseID: c.ID, Rung: 0, Actor: kernel.FactoryDecider, Found: "no resolver fits",
+			Outcome: cases.StepHandedUp}); err != nil {
 			t.Fatal(err)
 		}
-		cases[card.ID] = c.ID
+		caseIDs[card.ID] = c.ID
 	}
 	ra.wire(r, "", false)
-	return r, ra, cases
+	return r, ra, caseIDs
 }
 
 // stored is card id as the real store holds it.
@@ -158,12 +159,12 @@ func TestGiveRoomNeedsAnApprover(t *testing.T) {
 	}{{"alice", 0}, {"sebastian", 2}} {
 		r := newRig(t)
 		r.replaceCards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 24, BudgetEUR: 2}})
-		gateFacts := roomyFacts(func(f *factoryd.CaseFacts) { f.Kind, f.Gate, f.Attempts = casekinds.CaseGateStop, "review", 1 })
+		gateFacts := roomyFacts(func(f *cases.CaseFacts) { f.Kind, f.Gate, f.Attempts = casekinds.CaseGateStop, "review", 1 })
 		seated := seatAsk(t, r, "t-g", casekinds.CaseGateStop, gateFacts)
 		r.fg.user, r.repoWriters["sf/code"] = tc.who, []string{"sebastian", "alice"}
 		r.forgetWriters()
 		ck, s := r.loggedIn(t)
-		press := r.do(post("/tasks/t-g/resolve", url.Values{"csrf": {s.csrf}, "case_id": {strconv.FormatInt(seated.ID, 10)}, "action": {factoryd.ActExtend},
+		press := r.do(post("/tasks/t-g/resolve", url.Values{"csrf": {s.csrf}, "case_id": {strconv.FormatInt(seated.ID, 10)}, "action": {cases.ActExtend},
 			"extend.sessions": {"1"}, "extend.money": {"yes"}}), ck)
 		again := seatAsk(t, r, "t-g", casekinds.CaseGateStop, gateFacts)
 		_, err := runTool(t, r, "give_room", "member", toolInput{TaskID: "t-g", Sessions: 1, Money: true, Text: "Go on"})
@@ -185,7 +186,7 @@ func TestGiveRoomNeedsAnApprover(t *testing.T) {
 			t.Fatalf("%s: Act took %+v, want %d answers", tc.who, r.acted, tc.acts)
 		}
 		for i, in := range r.acted {
-			if in.Rung != 3 || in.CaseID != []int64{seated.ID, again.ID}[i] || in.Res.Action != factoryd.ActExtend || in.Res.Args["sessions"] != 1 || in.Res.Args["money"] != true {
+			if in.Rung != 3 || in.CaseID != []int64{seated.ID, again.ID}[i] || in.Res.Action != cases.ActExtend || in.Res.Args["sessions"] != 1 || in.Res.Args["money"] != true {
 				t.Errorf("%s: Act took %+v, want the human's room of 1 session's worth with its money on its case", tc.who, in)
 			}
 		}

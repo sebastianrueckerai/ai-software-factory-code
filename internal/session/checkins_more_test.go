@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -183,7 +184,7 @@ func TestAnUnreadableAnswerAsksTheHumanWithItsCause(t *testing.T) {
 				t.Fatalf("RunSession: %v", err)
 			}
 			ck := res.CheckIn
-			if res.Outcome != factoryd.OutcomeCheckinHuman || ck.Decision != factoryd.RungHandUp ||
+			if res.Outcome != factoryd.OutcomeCheckinHuman || ck.Decision != cases.RungHandUp ||
 				ck.ReasonKind != sessionfacts.CheckUnreadable || !strings.HasPrefix(ck.Reason, "check-in answer unreadable: ") {
 				t.Fatalf("outcome %q, check-in %+v; want the human over the unreadable answer", res.Outcome, ck)
 			}

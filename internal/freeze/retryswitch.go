@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // RetrySwitch ends a provider-limit freeze early, behind both entry
@@ -59,7 +60,7 @@ func (s *RetrySwitch) RetryFreeze(ctx context.Context, cardID, by, via string) e
 	case !ok:
 		return factoryd.ErrNoFreeze("no card " + cardID + " stands: the retry switch ends a provider freeze from the class's open freeze card")
 	case card.Source != kernel.SourceFreezeCard || class == "":
-		return factoryd.ErrNoFreeze(fmt.Sprintf("%s is no freeze card: the retry switch ends a provider freeze from the class's open freeze card, and Retry files a failed card again", factoryd.ShownName(card)))
+		return factoryd.ErrNoFreeze(fmt.Sprintf("%s is no freeze card: the retry switch ends a provider freeze from the class's open freeze card, and Retry files a failed card again", cases.ShownName(card)))
 	case !factoryd.FreezeCardHolds(card):
 		return factoryd.ErrNoFreeze(factoryd.FreezeEnded(card))
 	case s.Freeze.Signal == nil:
