@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -259,7 +260,7 @@ func (r *session) AwaitRoom(ctx context.Context, taskID string) error {
 	beat, stop := context.WithCancel(ctx)
 	defer stop()
 	go func() {
-		for tick := time.NewTicker(HeartbeatEvery); ; {
+		for tick := time.NewTicker(activityio.HeartbeatEvery); ; {
 			select {
 			case <-beat.Done():
 				return

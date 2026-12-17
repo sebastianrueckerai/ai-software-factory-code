@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -381,7 +382,7 @@ func activityTask(args []any) string {
 	switch a := args[0].(type) {
 	case string:
 		return a
-	case SessionInput:
+	case activityio.SessionInput:
 		return a.TaskID
 	}
 	return ""
@@ -393,7 +394,7 @@ func activityTask(args []any) string {
 func activityPin(args []any) int64 {
 	for _, a := range args {
 		switch a := a.(type) {
-		case SessionInput:
+		case activityio.SessionInput:
 			return a.PolicyVersion
 		case gateresults.GateSupervision:
 			return a.PolicyVersion
@@ -418,7 +419,7 @@ func activityBeside(args []any) bool {
 // PinnedBound is GateWatch.Bound: the bound of the version pin (read with
 // read), the current version for 0 or a version it cannot read, since a
 // bound only decides when to alert. A review's or an audit's stays
-// fanOutTripMargin under its attempt's reviewActivityMax, so the watch
+// fanOutTripMargin under its attempt's activityio.ReviewActivityMax, so the watch
 // trips, and the supervisor decides, before Temporal ends it. A session's
 // or a planner's with no bound of the policy's own reaches a minute past
 // its window's end less the grace: a raise lengthens the session up to
@@ -441,9 +442,9 @@ func PinnedBound(current func() policy.Version, read func(ctx context.Context, i
 			repository, _ := ctx.Value(repositoryKey{}).(string)
 			bound = tree.ChecksBound(repository)
 		case name == stepnames.ActivityModelReview || name == stepnames.ActivityGateAudit:
-			bound = min(bound, reviewActivityMax-fanOutTripMargin)
+			bound = min(bound, activityio.ReviewActivityMax-fanOutTripMargin)
 		case (name == stepnames.ActivityRunSession || name == plans.ActivityRunPlan || name == plans.ActivityExplore) && !own && activity.IsActivity(ctx):
-			bound = max(bound, activity.GetInfo(ctx).StartToCloseTimeout-sessionGrace+time.Minute)
+			bound = max(bound, activity.GetInfo(ctx).StartToCloseTimeout-activityio.SessionGrace+time.Minute)
 		}
 		return bound
 	}

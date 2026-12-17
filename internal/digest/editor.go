@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -434,7 +435,7 @@ func (b *CardEditor) failed(ctx context.Context, t kernel.Task, c cases.Case, er
 	case noEdit:
 		text = noEditMark + text
 	}
-	if factoryd.IsTerminal(err) {
+	if activityio.IsTerminal(err) {
 		text = EditTerminal + text
 	}
 	text = textutil.Truncate(text, 500)

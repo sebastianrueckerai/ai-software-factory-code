@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -574,7 +575,7 @@ func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, c
 	var at harness.Repro
 	if !inTest {
 		if reproBase == "" {
-			return gateresults.ReproResult{}, TerminalError("task %s has no base commit to reproduce at", t.ID)
+			return gateresults.ReproResult{}, activityio.TerminalError("task %s has no base commit to reproduce at", t.ID)
 		}
 		if at, err = r.runRepro(ctx, t, repo, pullRef(pr), commit, reproBase); err != nil {
 			return cannotStart(err)
@@ -772,7 +773,7 @@ func (r *gates) reproPod(ctx context.Context, t kernel.Task, spec map[string]any
 // proofsBudget is the proofs pod's run budget, from the worker's start
 // with its wait for the list: the activity's bound less the pod's start
 // (awaitPodStart's 10 minutes) and the reads.
-const proofsBudget = reproActivityTimeout - 15*time.Minute
+const proofsBudget = activityio.ReproActivityTimeout - 15*time.Minute
 
 // proofRuns runs entries in one sandbox pod within budget, posting their
 // list to the worker's POST /proofs once the pod runs, under a bearer of
@@ -789,7 +790,7 @@ func (r *gates) proofRuns(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 		return nil, "", err
 	}
 	if len(list) > harness.MaxProofsList {
-		return nil, "", TerminalError("the proofs list is %d bytes, past the %d MiB the worker takes", len(list), harness.MaxProofsList>>20)
+		return nil, "", activityio.TerminalError("the proofs list is %d bytes, past the %d MiB the worker takes", len(list), harness.MaxProofsList>>20)
 	}
 	bearer := rand.Text()
 	var read []harness.ProofRun
@@ -1819,10 +1820,10 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 	// number, so a push before it is a moved head, never another head's diff
 	st, headErr := r.headIs(ctx, repo, pr.Number, commit)
 	if err := headErr; err != nil {
-		if !IsTerminal(err) && !isHeadMoved(err) {
+		if !activityio.IsTerminal(err) && !activityio.IsHeadMoved(err) {
 			return gateresults.Review{}, err
 		}
-		rv, err := notRun(errMessage(err))
+		rv, err := notRun(activityio.ErrMessage(err))
 		rv.MovedTo = st.HeadSHA
 		return rv, err
 	}
@@ -2065,7 +2066,7 @@ func (r *gates) RequestApproval(ctx context.Context, taskID string, in gateresul
 	if newest, _, stale, err := r.staleRevision(ctx, t); err != nil {
 		return err
 	} else if stale {
-		return TerminalError("the plan's revision %d drops the card %s", newest, t.PlanKey)
+		return activityio.TerminalError("the plan's revision %d drops the card %s", newest, t.PlanKey)
 	}
 	// a factory pull request card's red checks come here, never to a
 	// failure: a plan's plain revert goes to its agent card instead
@@ -2165,7 +2166,7 @@ func (r *gates) Merge(ctx context.Context, taskID string, pr int64, commit, appr
 // instead of returning it.
 func (r *gates) mergeAttempt(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, checkedHead string, met []string, last bool) (gateresults.MergeResult, error) {
 	res, err := r.merge(ctx, t, repo, pr, commit, approver, checkedHead, met)
-	if err != nil && !IsTerminal(err) && !forgejoTerminal(err) && last {
+	if err != nil && !activityio.IsTerminal(err) && !forgejoTerminal(err) && last {
 		res = gateresults.MergeResult{Failed: textutil.Truncate(err.Error(), 500)}
 		r.reportMergeFailure(ctx, t, repo, pr, commit, approver, res.Failed)
 		return res, nil
@@ -2186,7 +2187,7 @@ func (r *gates) ReportMergeFailure(ctx context.Context, taskID string, pr int64,
 }
 
 // ReportMergeRetriesExhausted tells, once, that the merge of an approval
-// failed maxMergeRetries times more: no more retries; a new approval
+// failed activityio.MaxMergeRetries times more: no more retries; a new approval
 // restarts the merge.
 func (r *gates) ReportMergeRetriesExhausted(ctx context.Context, taskID string, pr int64, commit, approver string) error {
 	t, repo, err := r.task(ctx, taskID)
@@ -2194,16 +2195,16 @@ func (r *gates) ReportMergeRetriesExhausted(ctx context.Context, taskID string, 
 		return err
 	}
 	r.comment(ctx, t, repo, pr, fmt.Sprintf("Merge retries exhausted for %s after %s's approval (%d retries). A new approval restarts the merge.",
-		commit, approver, maxMergeRetries))
-	r.note(ctx, t, fmt.Sprintf("waiting: the merge after %s's approval failed %d times; approve again to retry", approver, maxMergeRetries))
-	r.record(ctx, t.ID, "merge_retries_exhausted", map[string]any{"pr": pr, "commit": commit, "approver": approver, "retries": maxMergeRetries})
+		commit, approver, activityio.MaxMergeRetries))
+	r.note(ctx, t, fmt.Sprintf("waiting: the merge after %s's approval failed %d times; approve again to retry", approver, activityio.MaxMergeRetries))
+	r.record(ctx, t.ID, "merge_retries_exhausted", map[string]any{"pr": pr, "commit": commit, "approver": approver, "retries": activityio.MaxMergeRetries})
 	r.awaitApprovalAgain(ctx, t)
 	return nil
 }
 
 func (r *gates) reportMergeFailure(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, reason string) {
 	r.comment(ctx, t, repo, pr, fmt.Sprintf("The merge of %s after %s's approval failed: %s\n\nThe approval stands, and the factory tries again in %s.",
-		commit, approver, reason, mergeRetryAfter))
+		commit, approver, reason, activityio.MergeRetryAfter))
 	r.note(ctx, t, "waiting: the merge after "+approver+"'s approval failed and is retried: "+reason)
 	r.record(ctx, t.ID, "merge_failed", gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "error": reason}))
 }
@@ -2273,8 +2274,8 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	if st.Merged {
 		return r.mergedAlready(ctx, t, pr, commit, approver, st), nil
 	}
-	if err := r.refuseWip(ctx, repo, commit); isWipHead(err) {
-		return r.refuseMerge(ctx, t, repo, pr, commit, approver, errMessage(err)), nil
+	if err := r.refuseWip(ctx, repo, commit); activityio.IsWipHead(err) {
+		return r.refuseMerge(ctx, t, repo, pr, commit, approver, activityio.ErrMessage(err)), nil
 	} else if err != nil {
 		return gateresults.MergeResult{}, err
 	}
@@ -2304,7 +2305,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	if err != nil {
 		return gateresults.MergeResult{}, err
 	}
-	if checksResult(cs, "", nil).State != ChecksSuccess {
+	if checksResult(cs, "", nil).State != activityio.ChecksSuccess {
 		return r.redHead(ctx, t, repo, pr, commit, approver, cs.State), nil
 	}
 	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
@@ -2580,7 +2581,7 @@ func (r *gates) ChangeSet(ctx context.Context, taskID, commit string) (string, e
 		return "", err
 	}
 	set, err := r.changeSet(ctx, t, repo, commit)
-	if forgejoTerminal(err) || IsTerminal(err) || errors.Is(err, forge.ErrAnswerTooLong) || errors.Is(err, forge.ErrTreeCut) ||
+	if forgejoTerminal(err) || activityio.IsTerminal(err) || errors.Is(err, forge.ErrAnswerTooLong) || errors.Is(err, forge.ErrTreeCut) ||
 		errors.Is(err, forge.ErrNoMergeBase) || errors.Is(err, errNoObject) {
 		log.Printf("task %s: the change set at %s cannot be read: %s", taskID, commit, r.Scrub.String(err.Error()))
 		return "", nil
@@ -2728,7 +2729,7 @@ func ApproveMerge(ctx context.Context, store Store, policyAt PolicyAt, wf Workfl
 	if err != nil {
 		return err
 	}
-	return decideAndSignal(ctx, store, wf, q, "approved", approver, note, stepnames.SignalApproved, TaskSignal{Author: approver, PR: pr})
+	return decideAndSignal(ctx, store, wf, q, "approved", approver, note, stepnames.SignalApproved, activityio.TaskSignal{Author: approver, PR: pr})
 }
 
 // CheckMergeApproval reads task taskID's review and audit rows before
@@ -2810,7 +2811,7 @@ func RerunFactoryChecks(ctx context.Context, store Store, wf Workflows, taskID s
 	if err != nil {
 		return err
 	}
-	return decideAndSignal(ctx, store, wf, q, "denied", by, "the checks run again; a new request follows", stepnames.SignalRerunChecks, TaskSignal{Author: by, PR: pr})
+	return decideAndSignal(ctx, store, wf, q, "denied", by, "the checks run again; a new request follows", stepnames.SignalRerunChecks, activityio.TaskSignal{Author: by, PR: pr})
 }
 
 // CloseFactoryPR is the console's close of a factory pull request card, a
@@ -2824,7 +2825,7 @@ func CloseFactoryPR(ctx context.Context, store Store, wf Workflows, taskID strin
 	if err != nil {
 		return err
 	}
-	return decideAndSignal(ctx, store, wf, q, "denied", by, "closed: "+words, stepnames.SignalChangesRequested, TaskSignal{Author: by, Body: words, PR: pr, At: time.Now().UTC()})
+	return decideAndSignal(ctx, store, wf, q, "denied", by, "closed: "+words, stepnames.SignalChangesRequested, activityio.TaskSignal{Author: by, Body: words, PR: pr, At: time.Now().UTC()})
 }
 
 // pendingMerge is task taskID's pending merge request for pull request pr.
@@ -2844,7 +2845,7 @@ func pendingMerge(ctx context.Context, store Store, taskID string, pr int64) (ke
 
 // decideAndSignal records by's decision on request q, then signals its
 // workflow; a signal that fails undoes the decision.
-func decideAndSignal(ctx context.Context, store Store, wf Workflows, q kernel.ApprovalRequest, status, by, note, signal string, sig TaskSignal) error {
+func decideAndSignal(ctx context.Context, store Store, wf Workflows, q kernel.ApprovalRequest, status, by, note, signal string, sig activityio.TaskSignal) error {
 	if err := store.DecideApproval(ctx, q.ID, q.Kind, status, by, note); err != nil {
 		return err
 	}
@@ -2860,7 +2861,7 @@ func decideAndSignal(ctx context.Context, store Store, wf Workflows, q kernel.Ap
 // gateHeartbeatEvery is how often a gate activity heartbeats; variables
 // for the tests.
 var (
-	gateHeartbeatEvery  = HeartbeatEvery
+	gateHeartbeatEvery  = activityio.HeartbeatEvery
 	recordGateHeartbeat = activity.RecordHeartbeat
 )
 

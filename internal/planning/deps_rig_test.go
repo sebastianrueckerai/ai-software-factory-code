@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -135,4 +136,4 @@ func (w *world) cardsByKey() map[string]kernel.Task {
 // none running.
 type healWorkflows struct{ *workflows }
 
-func (healWorkflows) RunningRuns(context.Context) ([]factoryd.RunningRun, error) { return nil, nil }
+func (healWorkflows) RunningRuns(context.Context) ([]activityio.RunningRun, error) { return nil, nil }

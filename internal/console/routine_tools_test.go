@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // routineRig is the chat rig on demo-app with the policy package's test
@@ -29,7 +30,7 @@ func routineRig(t *testing.T) (*rig, *chatGateway, *infraFake, map[string][]byte
 	}
 	infra := withInfra(t, r)
 	infra.files = map[string]string{"factory/projects/demo-app.yaml": string(files["projects/demo-app.yaml"])}
-	ladder := factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"}.Aliases()
+	ladder := activityio.ModelLadder{Start: "factory/small", Stronger: "factory/big"}.Aliases()
 	r.c.cfg.CheckChange = func(_ context.Context, changes map[string][]byte) ([]string, error) {
 		if err := factoryd.CheckChange(files, changes, ladder); err != nil {
 			return strings.Split(err.Error(), "\n"), nil

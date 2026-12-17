@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // A card's re-cut revokes the live push token of its running session. The
@@ -40,11 +40,11 @@ func TestASessionWhoseTokenIsRevokedMidPushKeepsAWorkingPush(t *testing.T) {
 		pushAskLine("c1", 1) + "\n" + refused + "\n" +
 		pushAskLine("c1", 2) + "\n" + pushedLine("t1", "c1") + "\n" +
 		resultLine(true, "pushed branch factory/t1 at c1")
-	res, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, logs)
+	res, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, logs)
 	if err != nil {
 		t.Fatalf("RunSession: %v", err)
 	}
-	if res.Outcome != factoryd.OutcomePushed || res.Commit != "c1" {
+	if res.Outcome != activityio.OutcomePushed || res.Commit != "c1" {
 		t.Fatalf("result = %+v, want pushed c1 on the fresh token", res)
 	}
 	var writes []string

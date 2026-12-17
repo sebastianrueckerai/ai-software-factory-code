@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 const (
@@ -61,17 +62,17 @@ type bumpWorkflows struct {
 	factoryd.Workflows
 	mu      sync.Mutex
 	started []string
-	runs    []factoryd.RoutineRunInput
+	runs    []activityio.RoutineRunInput
 }
 
-func (w *bumpWorkflows) StartRoutineRun(_ context.Context, in factoryd.RoutineRunInput) error {
+func (w *bumpWorkflows) StartRoutineRun(_ context.Context, in activityio.RoutineRunInput) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.runs = append(w.runs, in)
 	return nil
 }
 
-func (w *bumpWorkflows) routineRuns() []factoryd.RoutineRunInput {
+func (w *bumpWorkflows) routineRuns() []activityio.RoutineRunInput {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return slices.Clone(w.runs)
@@ -316,7 +317,7 @@ func (b *bumpRig) run() (upkeep.RoutineRunResult, error) {
 }
 
 func (b *bumpRig) runAt(due time.Time) (upkeep.RoutineRunResult, error) {
-	return b.runner.RoutineRun(b.t.Context(), factoryd.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: "cron", Due: due})
+	return b.runner.RoutineRun(b.t.Context(), activityio.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: "cron", Due: due})
 }
 
 func bumpUpdateLog(t *testing.T, u bumpUpdated) string {

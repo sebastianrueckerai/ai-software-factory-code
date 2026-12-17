@@ -28,6 +28,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -133,8 +134,8 @@ type ImageStore interface {
 	ImageReadAt(ctx context.Context, project, image, key string) (time.Time, error)
 	// OpenImageParks are the parks that wait; WakeImagePark wakes task's
 	// park of created with refused, a later one left as it is.
-	OpenImageParks(ctx context.Context) ([]factoryd.ImagePark, error)
-	WakeImagePark(ctx context.Context, task string, created time.Time, refused string, kind factoryd.ParkRefusalKind) error
+	OpenImageParks(ctx context.Context) ([]activityio.ImagePark, error)
+	WakeImagePark(ctx context.Context, task string, created time.Time, refused string, kind activityio.ParkRefusalKind) error
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	// ImagePins are the pins the imager last saw in force; SaveImagePin
 	// replaces a row whole.
@@ -553,7 +554,7 @@ func (i *Imager) wake(ctx context.Context, v policy.Version, desired map[string]
 		if !ready {
 			continue
 		}
-		if err := i.Workflows.Signal(ctx, p.Task, stepnames.SignalImageReady, factoryd.TaskSignal{Author: kernel.FactoryDecider, Image: p.Target, Refusal: refusal, At: p.CreatedAt}); err != nil {
+		if err := i.Workflows.Signal(ctx, p.Task, stepnames.SignalImageReady, activityio.TaskSignal{Author: kernel.FactoryDecider, Image: p.Target, Refusal: refusal, At: p.CreatedAt}); err != nil {
 			errs = append(errs, fmt.Errorf("task %s: %w", p.Task, err))
 			continue
 		}
@@ -573,7 +574,7 @@ func (i *Imager) wake(ctx context.Context, v policy.Version, desired map[string]
 // a refusal once it closed unmerged, or once a pass begun after its merge
 // read a file that does not declare the image or found the image's builds
 // failed. One without a tool card is over once its image is pinned.
-func (i *Imager) woken(ctx context.Context, v policy.Version, desired map[string]map[string]string, failed map[string]map[string]int, start time.Time, p factoryd.ImagePark) (refusal string, kind factoryd.ParkRefusalKind, over bool, err error) {
+func (i *Imager) woken(ctx context.Context, v policy.Version, desired map[string]map[string]string, failed map[string]map[string]int, start time.Time, p activityio.ImagePark) (refusal string, kind activityio.ParkRefusalKind, over bool, err error) {
 	pin, pinned := v.Projects[p.Project].Images[p.Target]
 	if p.ToolTask == "" {
 		return "", "", pinned, nil

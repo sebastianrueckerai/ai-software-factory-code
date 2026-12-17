@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -531,7 +532,7 @@ func (r *fixtureRun) fromTimeline(ctx context.Context, tl []byte, events []kerne
 			return err
 		}
 		fs := FixtureSession{Attempt: s.Attempt, Model: policy.AliasOf(s.Model), Outcome: s.Outcome, Commit: s.Commit,
-			Pushed: s.Outcome == string(factoryd.OutcomePushed), CostEUR: w.EUR, Calls: w.Calls,
+			Pushed: s.Outcome == string(activityio.OutcomePushed), CostEUR: w.EUR, Calls: w.Calls,
 			Summary: textutil.Truncate(r.text(ended[s.ID].Summary), maxFixtureSummary), CheckIn: checkins[s.ID], Refusals: refusals[s.ID]}
 		if fs.Refusals == nil {
 			fs.Refusals = []FixtureRefusal{}

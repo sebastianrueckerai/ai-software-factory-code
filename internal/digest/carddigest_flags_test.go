@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -71,7 +72,7 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 			g.ladderCase(cases.Case{Kind: casekinds.CaseAgentTimeCap, StateKey: "k3", Status: cases.CaseOpen, OpenedAt: g.at(50)})
 			g.session(11, 20, 1, "escalate")
 			g.spend(g.at(12), 0.05)
-			g.session(31, 40, 2, string(factoryd.OutcomeNotStarted))
+			g.session(31, 40, 2, string(activityio.OutcomeNotStarted))
 			g.session(41, 45, 3, "escalate")
 			g.refusedCall(g.at(42), policy.RefusedProjectCap)
 			return []factoryd.DigestFlag{{Name: "answer_changed_nothing", Detail: "k1"}}

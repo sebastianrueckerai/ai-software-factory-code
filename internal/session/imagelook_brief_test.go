@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // imagelookAnswerCard is card t-1 whose issue carries img1.png, screened, and whose comment 1 carries two
@@ -26,7 +26,7 @@ func imagelookAnswerCard(t *testing.T) *imagelookRig {
 }
 
 // imagelookScreened screens answer text with comment 5's images and returns the result and the answer the label model read.
-func imagelookScreened(t *testing.T, r *imagelookRig) (factoryd.ScreenResult, string) {
+func imagelookScreened(t *testing.T, r *imagelookRig) (activityio.ScreenResult, string) {
 	t.Helper()
 	r.gw.mu.Lock()
 	r.gw.choice = "true"
@@ -51,7 +51,7 @@ func TestAnAnswersImagesAreDescribedInsideTheAnswerTheScreeningJudges(t *testing
 	r := imagelookAnswerCard(t)
 	res, judged := imagelookScreened(t, r)
 	want := "see\n\nImage \"image.png\":\n" + imagelookGrey + "\n\nImage \"image.png\":\n" + imagelookGrey
-	if res.Verdict != factoryd.ScreenClear || res.Answer != want {
+	if res.Verdict != activityio.ScreenClear || res.Answer != want {
 		t.Fatalf("result %+v, want clear with answer %q", res, want)
 	}
 	lines := strings.Split(judged, "\n")

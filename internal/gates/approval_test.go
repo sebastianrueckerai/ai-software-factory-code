@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -19,11 +20,11 @@ import (
 type g2Signals struct {
 	factoryd.Workflows
 	sent []string
-	last factoryd.TaskSignal
+	last activityio.TaskSignal
 	err  error
 }
 
-func (w *g2Signals) Signal(_ context.Context, taskID, name string, sig factoryd.TaskSignal) error {
+func (w *g2Signals) Signal(_ context.Context, taskID, name string, sig activityio.TaskSignal) error {
 	w.sent = append(w.sent, fmt.Sprintf("%s %s %s %d", taskID, name, sig.Author, sig.PR))
 	w.last = sig
 	return w.err

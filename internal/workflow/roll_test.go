@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -16,7 +16,7 @@ func TestARolloutLeftUnconfirmedIsReverted(t *testing.T) {
 		h.state.Roll = true
 		h.rolloutResults = []cases.RolloutResult{{Confirmed: false}}
 	})
-	h.signalAfter(2*time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	h.signalAfter(2*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
 	if final := h.run(); final != "failed" {
 		t.Fatalf("final = %q; want failed", final)
 	}

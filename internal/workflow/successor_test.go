@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -19,16 +19,16 @@ func TestTheSuccessorAnswerContinuesTheCard(t *testing.T) {
 	h := newRig(t, func(h *rig) {
 		// the check-in's stop carries the work state, which the successor
 		// takes over
-		h.sessionResults = []factoryd.SessionResult{
-			{Outcome: factoryd.OutcomeCheckinHuman, SessionID: "s1", Reason: "the agent asked the human at its check-in",
+		h.sessionResults = []activityio.SessionResult{
+			{Outcome: activityio.OutcomeCheckinHuman, SessionID: "s1", Reason: "the agent asked the human at its check-in",
 				CheckIn: &gateresults.CheckInOutcome{ReasonKind: "gate", Reason: "the plan does not fit the repo",
 					Findings: []sessionfacts.CheckFinding{{Text: "the plan misses the schema", Source: "agent"}}}},
 		}
 	})
 	h.env.RegisterDelayedCallback(func() {
-		h.env.SignalWorkflow(stepnames.SignalCaseResolved, factoryd.TaskSignal{
+		h.env.SignalWorkflow(stepnames.SignalCaseResolved, activityio.TaskSignal{
 			Author: "sebastian", At: h.env.Now(),
-			Case: &factoryd.CaseSignal{CaseID: 701, Rung: 3, By: "sebastian",
+			Case: &activityio.CaseSignal{CaseID: 701, Rung: 3, By: "sebastian",
 				Res: cases.Resolution{Action: cases.ActSuccessor, Note: "cut a successor"}},
 		})
 	}, 30*time.Minute)

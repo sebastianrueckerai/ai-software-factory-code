@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -57,7 +58,7 @@ func openReport(ctx context.Context, store Store, workflows Workflows, budget po
 			return kernel.Task{}, fmt.Errorf("open the %s task %s again: %w", source, t.ID, err)
 		}
 		t.Status = "queued"
-		if err := workflows.Reopen(ctx, t.ID, "", TaskSignal{}); err != nil {
+		if err := workflows.Reopen(ctx, t.ID, "", activityio.TaskSignal{}); err != nil {
 			return kernel.Task{}, fmt.Errorf("start the %s task %s again: %w", source, t.ID, err)
 		}
 	case !kernel.Final(t.Status):
@@ -77,20 +78,20 @@ func openReport(ctx context.Context, store Store, workflows Workflows, budget po
 // alone, as does a retry with too little time left for a session and a
 // filing that stands. A prover's summary is factoryd's, never the model's
 // words.
-func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64, answers []string, roomWaited bool) (ReportResult, error) {
+func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64, answers []string, roomWaited bool) (activityio.ReportResult, error) {
 	if roomWaited {
 		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
 	}
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return ReportResult{}, err
+		return activityio.ReportResult{}, err
 	}
 	if !kernel.IsReport(t) {
-		return ReportResult{}, TerminalError("task %s is no report task", taskID)
+		return activityio.ReportResult{}, activityio.TerminalError("task %s is no report task", taskID)
 	}
 	parent, _, err := r.task(ctx, t.Parent)
 	if err != nil {
-		return ReportResult{}, err
+		return activityio.ReportResult{}, err
 	}
 	text := t.AgentSummary
 	if text == "" {
@@ -100,11 +101,11 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 		case kernel.SourceProver:
 			step = "prover"
 			if session, err = r.proverSessionDue(ctx, t); err != nil {
-				return ReportResult{}, err
+				return activityio.ReportResult{}, err
 			}
 			if session {
 				if guide, err = r.proverBrief(ctx, parent); err != nil {
-					return ReportResult{}, err
+					return activityio.ReportResult{}, err
 				}
 			}
 			extra = reportExtra{role: "prover", summary: func() string {
@@ -120,20 +121,20 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 			reads.Objective = parent.Objective
 			end, err := r.reportSession(ctx, reads, repo, model, AuthorStanding(parent), step, pin, guide, nil, answers, extra)
 			if err != nil {
-				return ReportResult{}, err
+				return activityio.ReportResult{}, err
 			}
 			if text = end.report; text == "" {
 				if end.pending != nil {
-					return ReportResult{NotStarted: end.why}, nil
+					return activityio.ReportResult{NotStarted: end.why}, nil
 				}
 				if end.capped != nil {
-					return ReportResult{Capped: end.capped}, nil
+					return activityio.ReportResult{Capped: end.capped}, nil
 				}
 				if refused, err := r.providerRefusal(ctx, t.ID, began, end.why); err != nil || refused.Status != 0 {
-					return ReportResult{Refused: refused}, err
+					return activityio.ReportResult{Refused: refused}, err
 				}
 				if t.Source != kernel.SourceProver {
-					return ReportResult{}, TerminalError("the report session ended without a report: %s", end.why)
+					return activityio.ReportResult{}, activityio.TerminalError("the report session ended without a report: %s", end.why)
 				}
 			}
 		}
@@ -143,29 +144,29 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 		switch t.Source {
 		case kernel.SourceProver:
 			if text, err = r.proverSummary(ctx, t); err != nil {
-				return ReportResult{}, err
+				return activityio.ReportResult{}, err
 			}
 		case kernel.SourceScreening:
 			if filed, _, err := r.task(ctx, t.ID); err != nil {
-				return ReportResult{}, err
+				return activityio.ReportResult{}, err
 			} else {
 				text = cmp.Or(filed.AgentSummary, noFiledAnswer)
 			}
 		}
 		text = textutil.Truncate(text, maxReport)
 		if err := r.store.SetAgentSummary(ctx, t.ID, text); err != nil {
-			return ReportResult{}, err
+			return activityio.ReportResult{}, err
 		}
 	}
 	if t.Source == kernel.SourceProver {
 		if err := r.storeProofs(ctx, t, parent); err != nil {
-			return ReportResult{}, err
+			return activityio.ReportResult{}, err
 		}
-		return ReportResult{}, r.judgeProofs(ctx, parent)
+		return activityio.ReportResult{}, r.judgeProofs(ctx, parent)
 	}
 	// the verdict and its reasons go to the card and the timeline only
 	r.record(ctx, t.ID, "report", map[string]any{"parent": parent.ID})
-	return ReportResult{}, nil
+	return activityio.ReportResult{}, nil
 }
 
 // reportEnd is how a report-mode session ended. report is the agent's
@@ -213,9 +214,9 @@ const minReportTime = 10 * time.Minute
 
 // reportLatest is the end of a report session's own time in its
 // activity's window: the activity's deadline less room, the raise
-// headroom, and sessionGrace.
+// headroom, and activityio.SessionGrace.
 func reportLatest(activityDeadline time.Time, room time.Duration) time.Time {
-	return activityDeadline.Add(-room - sessionGrace)
+	return activityDeadline.Add(-room - activityio.SessionGrace)
 }
 
 // reportSession runs one worker in report mode as step, with guide,
@@ -294,7 +295,7 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 	s.latest = reportLatest(activity.GetInfo(ctx).Deadline, extra.room)
 	s.added, s.budget = t.Usage.TimeAdded(), t.BudgetEUR
 	if extra.room > 0 {
-		s.ceiling, s.added = activity.GetInfo(ctx).Deadline.Add(-sessionGrace), extra.added
+		s.ceiling, s.added = activity.GetInfo(ctx).Deadline.Add(-activityio.SessionGrace), extra.added
 	}
 	began := textutil.RFC3339(startedAt)
 	line := func(detail map[string]any) map[string]any {
@@ -335,7 +336,7 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 			return reportEnd{}, err
 		}
 		if over != nil {
-			end.why = andSentence(end.why, textutil.Capitalize(over.state()))
+			end.why = andSentence(end.why, textutil.Capitalize(over.State()))
 		}
 		if end.capped, err = r.store.CapRefusal(ctx, t.ID, startedAt); err != nil {
 			return reportEnd{}, err
@@ -344,7 +345,7 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 	outcome := "reported"
 	switch {
 	case end.pending != nil:
-		outcome = string(OutcomeNotStarted)
+		outcome = string(activityio.OutcomeNotStarted)
 	case end.report == "":
 		outcome = "no_report"
 	}
@@ -384,7 +385,7 @@ func awaitReport(ctx context.Context, store Store, workflows Workflows, budget p
 				return kernel.Task{}, err
 			}
 			if !ok {
-				return kernel.Task{}, TerminalError("task %s not found", child.ID)
+				return kernel.Task{}, activityio.TerminalError("task %s not found", child.ID)
 			}
 			child = got
 		}
@@ -398,17 +399,17 @@ func awaitReport(ctx context.Context, store Store, workflows Workflows, budget p
 // screening report task, waits for it and reads its verdict. A suspect
 // verdict, or a screening that did not end done, is an alert of kind
 // screening, judged when a human decides.
-func (r *session) Screen(ctx context.Context, taskID string) (ScreenResult, error) {
+func (r *session) Screen(ctx context.Context, taskID string) (activityio.ScreenResult, error) {
 	defer beatUntilDone(ctx, "screening")()
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
-		return ScreenResult{}, err
+		return activityio.ScreenResult{}, err
 	}
 	child, err := r.reportOf(ctx, t, kernel.SourceScreening)
 	if err != nil {
-		return ScreenResult{}, err
+		return activityio.ScreenResult{}, err
 	}
-	res := ScreenResult{Verdict: ScreenSuspect, Reasons: []string{fmt.Sprintf("the screening task %s ended %s", child.ID, child.Status)}}
+	res := activityio.ScreenResult{Verdict: ScreenSuspect, Reasons: []string{fmt.Sprintf("the screening task %s ended %s", child.ID, child.Status)}}
 	if child.Status == "done" {
 		res = parseScreening(child.AgentSummary)
 	}
@@ -440,8 +441,8 @@ const screeningNoVerdict = "the screening's answer is no verdict: "
 // parseScreening reads the screening's verdict, the answer its session
 // filed; a report with no filed answer is suspect, which a human then
 // judges.
-func parseScreening(text string) ScreenResult {
-	invalid := ScreenResult{Verdict: ScreenSuspect, Reasons: []string{screeningNoVerdict + textutil.Truncate(strings.TrimSpace(text), 300)}}
+func parseScreening(text string) activityio.ScreenResult {
+	invalid := activityio.ScreenResult{Verdict: ScreenSuspect, Reasons: []string{screeningNoVerdict + textutil.Truncate(strings.TrimSpace(text), 300)}}
 	var v answers.ScreeningAnswer
 	if err := json.Unmarshal([]byte(text), &v); err != nil {
 		return invalid
@@ -545,10 +546,10 @@ func checkScreeningFiling(raw json.RawMessage) (string, []string) {
 	if found := decodeFiling(policy.ToolFileScreening, raw, &a); found != nil {
 		return "", found
 	}
-	if a.Verdict != ScreenClear && a.Verdict != ScreenSuspect {
-		return "", []string{fmt.Sprintf("file_screening: the verdict %q is neither %s nor %s: file one of them", a.Verdict, ScreenClear, ScreenSuspect)}
+	if a.Verdict != activityio.ScreenClear && a.Verdict != ScreenSuspect {
+		return "", []string{fmt.Sprintf("file_screening: the verdict %q is neither %s nor %s: file one of them", a.Verdict, activityio.ScreenClear, ScreenSuspect)}
 	}
-	res := screenResult(a, ScreenResult{})
+	res := screenResult(a, activityio.ScreenResult{})
 	if a.Verdict == ScreenSuspect && !slices.ContainsFunc(a.Reasons, func(s string) bool { return strings.TrimSpace(s) != "" }) {
 		return "", []string{"file_screening: a suspect verdict needs a reason: the text it rests on, quoted"}
 	}
@@ -579,7 +580,7 @@ func AnswerFileHandler(r *Runner) http.HandlerFunc {
 		found, err := r.FileAnswer(req.Context(), in.TaskID, in.Tool, in.Answer)
 		if err != nil {
 			status := http.StatusInternalServerError
-			if IsTerminal(err) {
+			if activityio.IsTerminal(err) {
 				status = http.StatusNotFound
 			}
 			http.Error(w, err.Error(), status)
@@ -596,12 +597,12 @@ func AnswerFileHandler(r *Runner) http.HandlerFunc {
 // to their caps' slack, as the answer ladder holds them, for a session's
 // filing too; invalid is the result of a verdict that is neither clear nor
 // suspect.
-func screenResult(v answers.ScreeningAnswer, invalid ScreenResult) ScreenResult {
+func screenResult(v answers.ScreeningAnswer, invalid activityio.ScreenResult) activityio.ScreenResult {
 	switch v.Verdict {
-	case ScreenClear:
-		return ScreenResult{Verdict: ScreenClear}
+	case activityio.ScreenClear:
+		return activityio.ScreenResult{Verdict: activityio.ScreenClear}
 	case ScreenSuspect:
-		res := ScreenResult{Verdict: ScreenSuspect}
+		res := activityio.ScreenResult{Verdict: ScreenSuspect}
 		for _, reason := range v.Reasons {
 			if reason = strings.TrimSpace(reason); reason != "" && len(res.Reasons) < prompts.Slack(answers.MaxScreeningReasons) {
 				res.Reasons = append(res.Reasons, cut(reason, prompts.Slack(answers.MaxScreeningReason)))
@@ -652,15 +653,15 @@ type AnswerInput struct {
 // a verdict is suspect, and a suspect verdict opens the task's screening
 // alert; a failed call is an error, retried, which the workflow takes as
 // suspect.
-func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question string, pin, comment int64) (ScreenResult, error) {
+func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question string, pin, comment int64) (activityio.ScreenResult, error) {
 	defer beatUntilDone(ctx, "screening")()
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
-		return ScreenResult{}, err
+		return activityio.ScreenResult{}, err
 	}
 	pinned, err := r.pinned(ctx, pin)
 	if err != nil {
-		return ScreenResult{}, err
+		return activityio.ScreenResult{}, err
 	}
 	if alias := r.visionAlias(t, pinned); alias != "" && comment != 0 {
 		if repo, err := kernel.SplitRepo(t.Repository); err == nil {
@@ -681,27 +682,27 @@ func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question strin
 	open, closing := "===ANSWER-"+tag, "ANSWER-"+tag+"==="
 	system, err := prompts.Build("answer-screener", ScreenMarkers{open, closing})
 	if err != nil {
-		return ScreenResult{}, err
+		return activityio.ScreenResult{}, err
 	}
 	v, by, err := labelAnswer[ScreenedAnswer](ctx, r.runnerBase, t, pinned.Limits.SupervisorTimeout, system, screenChoices,
 		AnswerInput{Repository: t.Repository, Question: question, Answer: open + "\n" + text + "\n" + closing})
 	var refusal *policy.Refusal
 	var bad *BadAnswerError
 	var none *noChatModelError
-	var res ScreenResult
+	var res activityio.ScreenResult
 	switch {
 	case errors.As(err, &refusal):
-		res = ScreenResult{Verdict: ScreenSuspect, Reasons: []string{"the screening failed: refused by the gateway (" + refusal.Decision + "): " + refusal.Reason}}
+		res = activityio.ScreenResult{Verdict: ScreenSuspect, Reasons: []string{"the screening failed: refused by the gateway (" + refusal.Decision + "): " + refusal.Reason}}
 	case errors.As(err, &none):
-		res = ScreenResult{Verdict: ScreenSuspect, Reasons: []string{"the screening failed: " + none.Error()}}
+		res = activityio.ScreenResult{Verdict: ScreenSuspect, Reasons: []string{"the screening failed: " + none.Error()}}
 	case errors.As(err, &bad):
-		res = ScreenResult{Verdict: ScreenSuspect, Reasons: []string{screeningNoVerdict + bad.Error()}}
+		res = activityio.ScreenResult{Verdict: ScreenSuspect, Reasons: []string{screeningNoVerdict + bad.Error()}}
 	case err != nil:
-		return ScreenResult{}, err
+		return activityio.ScreenResult{}, err
 	case v.Clear:
-		res = ScreenResult{Verdict: ScreenClear}
+		res = activityio.ScreenResult{Verdict: activityio.ScreenClear}
 	default:
-		res = ScreenResult{Verdict: ScreenSuspect, Reasons: []string{ScreenSuspect + ", " + by.line()}}
+		res = activityio.ScreenResult{Verdict: ScreenSuspect, Reasons: []string{ScreenSuspect + ", " + by.line()}}
 	}
 	res.Answer = text
 	step := map[string]any{"answer": true, "model": by.Model, "verdict": res.Verdict, "reasons": res.Reasons}

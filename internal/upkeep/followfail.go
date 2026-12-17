@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -81,7 +82,7 @@ func FollowFailedQuestion(in factoryd.FollowMoveInput, f FollowFailure) cases.Hu
 func (r *Jobs) FollowFail(ctx context.Context, in factoryd.FollowMoveInput, f FollowFailure) error {
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
-		return errors.Join(err, factoryd.TerminalError("move %s: no project %s in the store", in.Part, in.Project))
+		return errors.Join(err, activityio.TerminalError("move %s: no project %s in the store", in.Part, in.Project))
 	}
 	repo := p.Repo()
 	if !f.Merged {

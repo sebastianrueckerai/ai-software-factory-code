@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -371,7 +372,7 @@ type rigWorkflows struct {
 	fg *fakeForgejo
 }
 
-func (w rigWorkflows) Signal(_ context.Context, taskID, name string, sig factoryd.TaskSignal) error {
+func (w rigWorkflows) Signal(_ context.Context, taskID, name string, sig activityio.TaskSignal) error {
 	w.fg.mu.Lock()
 	defer w.fg.mu.Unlock()
 	w.fg.calls = append(w.fg.calls, fmt.Sprintf("SIGNAL %s %s %d %d by %s", name, taskID, sig.Revision, sig.Index, sig.Author))

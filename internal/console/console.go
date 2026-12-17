@@ -32,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -162,7 +163,7 @@ type Tasks interface {
 	IntakeRefusals(ctx context.Context, repository string, issue int64) ([]factoryd.IntakeRefusal, error)
 	// ProjectImageParks are the parks of project's cards that wait for an
 	// image, the oldest first, each with its tool card's issue.
-	ProjectImageParks(ctx context.Context, project string) ([]factoryd.ImagePark, error)
+	ProjectImageParks(ctx context.Context, project string) ([]activityio.ImagePark, error)
 }
 
 // Config wires the console. ForgejoURL serves the code exchange and API

@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -84,7 +85,7 @@ type DigestHead struct {
 	Blind, Criteria               int
 	// MergeQueue is the card's place in its project's merge queue, nil
 	// when it holds no queue row.
-	MergeQueue *QueuePlace
+	MergeQueue *activityio.QueuePlace
 	// Hold is the line of a human's hold on the card (HoldView), "" when
 	// none holds it: the wait is the human's, no owned one.
 	Hold string

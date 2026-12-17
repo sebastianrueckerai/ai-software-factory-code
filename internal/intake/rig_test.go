@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/signoztest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 const (
@@ -126,7 +127,7 @@ func newTimeline(t *testing.T, s *factoryd.PGStore) *factoryd.Timeline {
 // signal is one signal a workflow received.
 type signal struct {
 	Task, Name string
-	Sig        factoryd.TaskSignal
+	Sig        activityio.TaskSignal
 }
 
 // workflows records the starts and signals the intake sends; the
@@ -150,7 +151,7 @@ func (w *workflows) Start(_ context.Context, id string) error {
 	return nil
 }
 
-func (w *workflows) Signal(_ context.Context, id, name string, sig factoryd.TaskSignal) error {
+func (w *workflows) Signal(_ context.Context, id, name string, sig activityio.TaskSignal) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.signalErr != nil {

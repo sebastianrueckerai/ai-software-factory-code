@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"go.temporal.io/sdk/workflow"
 )
 
@@ -26,7 +27,7 @@ const (
 type AdaptInput struct {
 	Group  string
 	Trial  int64
-	Checks []factoryd.FailedCheck
+	Checks []activityio.FailedCheck
 }
 
 // AdaptFacts are what an adapt card's text states: the moves its branch
@@ -35,7 +36,7 @@ type AdaptInput struct {
 type AdaptFacts struct {
 	Moves  []string
 	Trial  int64
-	Checks []factoryd.FailedCheck
+	Checks []activityio.FailedCheck
 	Main   string
 }
 
@@ -52,16 +53,16 @@ func AdaptBody(f AdaptFacts) string {
 
 // BumpAdapt files the adapt card of in.Group of run n of in's bump routine
 // (fileBump).
-func (r *Jobs) BumpAdapt(ctx context.Context, in factoryd.RoutineRunInput, n int, adapt AdaptInput) (BumpFiled, error) {
+func (r *Jobs) BumpAdapt(ctx context.Context, in activityio.RoutineRunInput, n int, adapt AdaptInput) (BumpFiled, error) {
 	rt, ok := r.Policy().Routine(in.Project, in.Routine)
 	if !ok {
-		return BumpFiled{}, factoryd.TerminalError("routine %s/%s is no longer in the configuration", in.Project, in.Routine)
+		return BumpFiled{}, activityio.TerminalError("routine %s/%s is no longer in the configuration", in.Project, in.Routine)
 	}
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
-		return BumpFiled{}, cmp.Or(err, factoryd.TerminalError("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
+		return BumpFiled{}, cmp.Or(err, activityio.TerminalError("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
 	}
-	return r.fileBump(ctx, p, rt, n, adapt.Group, 0, &adapt, factoryd.RoutineRunInput{})
+	return r.fileBump(ctx, p, rt, n, adapt.Group, 0, &adapt, activityio.RoutineRunInput{})
 }
 
 // adaptCard runs the adapt card of a group a trial dropped, and waits for
@@ -70,7 +71,7 @@ func (r *Jobs) BumpAdapt(ctx context.Context, in factoryd.RoutineRunInput, n int
 // the card's end settles: a merged card moves the group (trialAdapted), any
 // other end leaves it dropped. A card the factory could not file leaves the
 // group dropped, with why.
-func adaptCard(ctx workflow.Context, files workflow.Context, in factoryd.RoutineRunInput, b BumpRun, tr *BumpTried) error {
+func adaptCard(ctx workflow.Context, files workflow.Context, in activityio.RoutineRunInput, b BumpRun, tr *BumpTried) error {
 	var f BumpFiled
 	if err := workflow.ExecuteActivity(files, ActivityBumpAdapt, in, b.Run, AdaptInput{Group: tr.Move.Group, Trial: tr.PR, Checks: tr.Card.Checks}).Get(ctx, &f); err != nil {
 		tr.Why = "the factory could not file its adapt card: " + factoryd.FailureWords(err)

@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -30,7 +31,7 @@ const routineLate = 10 * time.Minute
 // event pokes the inbox by tell. A run that began earlier and has its
 // outcome returns it. One an attempt left without its outcome goes on, so
 // a retry files what that attempt did not.
-func (r *Jobs) RoutineRun(ctx context.Context, in factoryd.RoutineRunInput) (RoutineRunResult, error) {
+func (r *Jobs) RoutineRun(ctx context.Context, in activityio.RoutineRunInput) (RoutineRunResult, error) {
 	v := r.Policy()
 	rt, ok := v.Routine(in.Project, in.Routine)
 	if !ok {
@@ -123,7 +124,7 @@ func (r *Jobs) RoutineRun(ctx context.Context, in factoryd.RoutineRunInput) (Rou
 // reads. end and filed record the outcome: the run's row, its event and
 // the inbox's words.
 type routineRun struct {
-	in         factoryd.RoutineRunInput
+	in         activityio.RoutineRunInput
 	p          kernel.Project
 	rt         policy.Routine
 	v          policy.Version
@@ -261,16 +262,16 @@ func (r *Jobs) reportAgentdoc(ctx context.Context, rr *routineRun) (RoutineRunRe
 func (r *Jobs) agentdocPass(ctx context.Context, p kernel.Project, rt policy.Routine, v policy.Version) (int, string, error) {
 	switch {
 	case r.Upstream == nil || r.Config == nil:
-		return 0, "", factoryd.TerminalError("routine %s: the agentdoc pass runs in the upstream pod over the configuration tree, and this factoryd has neither", rt.Name)
+		return 0, "", activityio.TerminalError("routine %s: the agentdoc pass runs in the upstream pod over the configuration tree, and this factoryd has neither", rt.Name)
 	case r.DocsToken == "":
-		return 0, "", factoryd.TerminalError("routine %s: the agentdoc pass commits as the docs writer, and this factoryd has no FORGEJO_DOCS_TOKEN", rt.Name)
+		return 0, "", activityio.TerminalError("routine %s: the agentdoc pass commits as the docs writer, and this factoryd has no FORGEJO_DOCS_TOKEN", rt.Name)
 	}
 	docs, err := factoryd.DocsOf(v.Tree, p.Repository)
 	if err == nil && docs == (kernel.Repo{}) {
 		err = fmt.Errorf("project %s names no document repository to commit into: set chat.doc_repo", p.Name)
 	}
 	if err != nil {
-		return 0, "", factoryd.TerminalError("routine %s: %v", rt.Name, err)
+		return 0, "", activityio.TerminalError("routine %s: %v", rt.Name, err)
 	}
 	tree, err := r.Config.Files(ctx, v.Commit)
 	if err != nil {
@@ -310,7 +311,7 @@ const longWait = 24 * time.Hour
 // human for more than longWait when run began, the oldest wait first, one
 // line each. The list is "" with the note saying why when none waits that
 // long or the routine reported already on run's day.
-func (r *Jobs) longWaits(ctx context.Context, p kernel.Project, in factoryd.RoutineRunInput, run kernel.RoutineRun, loc *time.Location) (list, note string, err error) {
+func (r *Jobs) longWaits(ctx context.Context, p kernel.Project, in activityio.RoutineRunInput, run kernel.RoutineRun, loc *time.Location) (list, note string, err error) {
 	runs, err := r.Routines.RoutineRuns(ctx, in.Project, in.Routine, 10)
 	if err != nil {
 		return "", "", err
@@ -400,7 +401,7 @@ func filesInForce(rt policy.Routine, st RoutineState) string {
 // the failure came before it did, leaving a pending Skip once to the next
 // run. A run that ended, or filed a routine card, which ends it, stays as
 // it is; one that took its outcome when it began, a skip, ends with it.
-func (r *Jobs) RoutineRunFailed(ctx context.Context, in factoryd.RoutineRunInput, note string) error {
+func (r *Jobs) RoutineRunFailed(ctx context.Context, in activityio.RoutineRunInput, note string) error {
 	run, _, err := r.Routines.BeginRoutineRun(ctx, kernel.RoutineRun{Project: in.Project, Routine: in.Routine, Due: in.Due, Trigger: in.Trigger}, false)
 	if err != nil {
 		return err
@@ -438,7 +439,7 @@ func (r *Jobs) RoutineRunFailed(ctx context.Context, in factoryd.RoutineRunInput
 // on the card taskID ("" for none), which pokes the inbox with poke
 // unless it is "". words are the routine's schedule in words, the poke's
 // decider line. A failed record is logged: the run stands.
-func (r *Jobs) routineRan(ctx context.Context, repository string, in factoryd.RoutineRunInput, words string, n int, outcome, note, taskID string, issue int64, poke string) {
+func (r *Jobs) routineRan(ctx context.Context, repository string, in activityio.RoutineRunInput, words string, n int, outcome, note, taskID string, issue int64, poke string) {
 	said := note
 	if issue > 0 {
 		said = fmt.Sprintf("#%d", issue)

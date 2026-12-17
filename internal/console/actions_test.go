@@ -14,9 +14,9 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -326,7 +326,7 @@ func TestAFacePressAnswersAsItsAnswer(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Your reason is empty") || len(r.acted) != 0 {
 		t.Fatalf("an overrule with no note = %d %q with %d Act calls; want 400 naming the field, none", rec.Code, rec.Body, len(r.acted))
 	}
-	r, rec = press(t, cases.ActReverify+"/overrule", strings.Repeat("x", factoryd.MaxAnswer+1))
+	r, rec = press(t, cases.ActReverify+"/overrule", strings.Repeat("x", activityio.MaxAnswer+1))
 	if rec.Code != http.StatusBadRequest || len(r.acted) != 0 || len(r.fg.comments) != 0 {
 		t.Fatalf("an overrule with a note past the answer's bound = %d with %d Act calls and %d comments; want 400, none, none", rec.Code, len(r.acted), len(r.fg.comments))
 	}

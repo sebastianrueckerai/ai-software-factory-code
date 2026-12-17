@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -240,7 +241,7 @@ func (st *runnerStarts) add(key, words string, at time.Time, line string) {
 		i = len(st.holds) - 1
 	}
 	h := &st.holds[i]
-	h.At, h.Lines = earliest(h.At, at), append(h.Lines, line)
+	h.At, h.Lines = activityio.Earliest(h.At, at), append(h.Lines, line)
 }
 
 // ciStartWait is how long a runner pod may stay Pending before the cause

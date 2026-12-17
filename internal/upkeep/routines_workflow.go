@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
@@ -33,23 +34,23 @@ type RoutineRunResult struct {
 // row failed with the error's words, and the workflow fails. A history
 // from before the loop holds no Bump in its result, so it replays as it
 // ran.
-func RoutineRunWorkflow(ctx workflow.Context, in factoryd.RoutineRunInput) error {
+func RoutineRunWorkflow(ctx workflow.Context, in activityio.RoutineRunInput) error {
 	// a schedule sets the time the run was due on the workflow it starts,
 	// read untyped: the typed read drops a payload without type metadata
 	//lint:ignore SA1019 GetTypedSearchAttributes, its replacement, drops this payload
 	if p, ok := workflow.GetInfo(ctx).SearchAttributes.GetIndexedFields()["TemporalScheduledStartTime"]; ok {
 		if err := converter.GetDefaultDataConverter().FromPayload(p, &in.Due); err != nil {
-			return factoryd.TerminalError("routine %s/%s: the scheduled start time: %v", in.Project, in.Routine, err)
+			return activityio.TerminalError("routine %s/%s: the scheduled start time: %v", in.Project, in.Routine, err)
 		}
 	}
 	if in.Due.IsZero() {
-		return factoryd.TerminalError("routine %s/%s: the run has no due time", in.Project, in.Routine)
+		return activityio.TerminalError("routine %s/%s: the run has no due time", in.Project, in.Routine)
 	}
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		// a bump's run holds its pod and the copy's
 		StartToCloseTimeout:    routineRunBound(),
 		ScheduleToCloseTimeout: 24 * time.Hour,
-		RetryPolicy:            &temporal.RetryPolicy{InitialInterval: 10 * time.Second, BackoffCoefficient: 2, MaximumInterval: 10 * time.Minute, NonRetryableErrorTypes: []string{factoryd.TerminalErrType}},
+		RetryPolicy:            &temporal.RetryPolicy{InitialInterval: 10 * time.Second, BackoffCoefficient: 2, MaximumInterval: 10 * time.Minute, NonRetryableErrorTypes: []string{activityio.TerminalErrType}},
 	})
 	var res RoutineRunResult
 	err := workflow.ExecuteActivity(ctx, ActivityRoutineRun, in).Get(ctx, &res)

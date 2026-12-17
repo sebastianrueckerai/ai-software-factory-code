@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -46,10 +47,10 @@ func (c *chat) inputs() []string {
 type liveWorkflows struct{ factoryd.Workflows }
 
 func (liveWorkflows) Alive(context.Context, string) (bool, error) { return true, nil }
-func (liveWorkflows) Signal(context.Context, string, string, factoryd.TaskSignal) error {
+func (liveWorkflows) Signal(context.Context, string, string, activityio.TaskSignal) error {
 	return nil
 }
-func (liveWorkflows) Reopen(context.Context, string, string, factoryd.TaskSignal) error { return nil }
+func (liveWorkflows) Reopen(context.Context, string, string, activityio.TaskSignal) error { return nil }
 
 const reviewFinding = "TasksByPR is undefined"
 

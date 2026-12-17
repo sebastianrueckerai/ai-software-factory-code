@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 const (
@@ -52,9 +52,9 @@ func (r *gateRig) reruns(id int64) int { return r.requests(http.MethodPost, r.re
 
 // redWith asserts a red verdict whose second finding is note, after reruns
 // re-runs of job 11.
-func redWith(t *testing.T, r *gateRig, res factoryd.ChecksResult, reruns int, note string) {
+func redWith(t *testing.T, r *gateRig, res activityio.ChecksResult, reruns int, note string) {
 	t.Helper()
-	if res.State != factoryd.ChecksFailure || len(res.Findings) != 2 || res.Findings[1] != note {
+	if res.State != activityio.ChecksFailure || len(res.Findings) != 2 || res.Findings[1] != note {
 		t.Fatalf("result = %+v, want failure ending in %q", res, note)
 	}
 	if n := r.reruns(11); n != reruns {
@@ -63,9 +63,9 @@ func redWith(t *testing.T, r *gateRig, res factoryd.ChecksResult, reruns int, no
 }
 
 // plainRed asserts a red verdict with its check's finding alone and no re-run.
-func plainRed(t *testing.T, r *gateRig, res factoryd.ChecksResult) {
+func plainRed(t *testing.T, r *gateRig, res activityio.ChecksResult) {
 	t.Helper()
-	if res.State != factoryd.ChecksFailure || len(res.Findings) != 1 || r.reruns(11) != 0 {
+	if res.State != activityio.ChecksFailure || len(res.Findings) != 1 || r.reruns(11) != 0 {
 		t.Fatalf("result = %+v, re-runs %d, want failure with the plain finding and no re-run", res, r.reruns(11))
 	}
 }
@@ -87,7 +87,7 @@ func TestAKilledJobIsRerunOnceAndPasses(t *testing.T) {
 	for name, log := range map[string]string{"a kill marker": killed, "a runner that died": cut} {
 		r := killedRun(t, false, log)
 		r.passes()
-		if res := r.waitChecks(); res.State != factoryd.ChecksSuccess || len(res.Findings) != 0 {
+		if res := r.waitChecks(); res.State != activityio.ChecksSuccess || len(res.Findings) != 0 {
 			t.Fatalf("%s: result = %+v, want success", name, res)
 		}
 		if n := r.reruns(11); n != 1 {
@@ -169,7 +169,7 @@ func TestForgejosErrorsReachTheFindingsScrubbed(t *testing.T) {
 			setup(r.fj)
 			res := r.waitChecks()
 			text := strings.Join(res.Findings, "\n")
-			if res.State != factoryd.ChecksFailure || !strings.Contains(text, "killed") || strings.Contains(text, "pass@") || strings.Contains(text, "abcdefghijklmnop") {
+			if res.State != activityio.ChecksFailure || !strings.Contains(text, "killed") || strings.Contains(text, "pass@") || strings.Contains(text, "abcdefghijklmnop") {
 				t.Fatalf("findings = %q, want the kill named and both secrets masked", text)
 			}
 		})
@@ -195,7 +195,7 @@ func TestTheRunnerIsReadAtTheHeadOfALongLog(t *testing.T) {
 	r.death(r.uuid(9), kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit})
 	r.passes()
 	logs := captureLog(t)
-	if res := r.waitChecks(); res.State != factoryd.ChecksSuccess || r.reruns(11) != 1 {
+	if res := r.waitChecks(); res.State != activityio.ChecksSuccess || r.reruns(11) != 1 {
 		t.Fatalf("result = %+v, re-runs %d, want success after one re-run", res, r.reruns(11))
 	}
 	note := `job "check" of CI run 7: the platform ended its pod (the node's memory guard killed the pod), so a re-run follows`
@@ -218,7 +218,7 @@ func TestTheRunnerIsReadAtTheHeadOfALongLog(t *testing.T) {
 	})
 	r.passes()
 	logs = captureLog(t)
-	if res := r.waitChecks(); res.State != factoryd.ChecksSuccess || r.reruns(11) != 1 {
+	if res := r.waitChecks(); res.State != activityio.ChecksSuccess || r.reruns(11) != 1 {
 		t.Fatalf("an unreadable head: result = %+v, re-runs %d, want success after the one re-run", res, r.reruns(11))
 	}
 	if !strings.Contains(logs.String(), "head of the log of job check") {

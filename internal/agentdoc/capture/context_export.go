@@ -28,6 +28,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/inroot"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -145,7 +146,7 @@ func (e *FixtureExporter) contextFindings(ctx context.Context, t kernel.Task) ([
 	}
 	var out []string
 	for _, p := range pending {
-		out = append(out, factoryd.ChangeRequested(p.Author, p.Body, p.CreatedAt))
+		out = append(out, activityio.ChangeRequested(p.Author, p.Body, p.CreatedAt))
 	}
 	return out, nil
 }

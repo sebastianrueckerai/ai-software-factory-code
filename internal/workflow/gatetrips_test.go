@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -19,7 +19,7 @@ import (
 // slowChecks makes the checks wait last d on the workflow's clock.
 func slowChecks(h *rig, d time.Duration) {
 	h.env.OnActivity(stepnames.ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(d).
-		Return(factoryd.ChecksResult{State: factoryd.ChecksSuccess}, nil)
+		Return(activityio.ChecksResult{State: activityio.ChecksSuccess}, nil)
 }
 
 // supervisorAnswers answers each SuperviseGate call in order, the last repeating,
@@ -65,7 +65,7 @@ func TestAnEscalatedOrUnansweredGateAsksAHuman(t *testing.T) {
 			c.call(h)
 			tripAfter(h, 11*time.Minute, stepnames.ActivityWaitChecks, 1, 1)
 			h.answerCaseAfter(time.Hour, 701)
-			h.signalAfter(2*time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+			h.signalAfter(2*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
 			if final := h.runLoose(); final != "done" {
 				t.Fatalf("final = %q; want done", final)
 			}

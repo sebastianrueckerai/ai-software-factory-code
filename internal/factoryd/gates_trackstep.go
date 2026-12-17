@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -82,8 +83,8 @@ func (r *gates) DecideTrack(ctx context.Context, taskID string, info []string) (
 
 // sizeCardReplay answers the sizing a run from before versionTrackOnce
 // schedules: its card runs on the track its filer gave it.
-func (r *gates) sizeCardReplay(context.Context, string, []string) (sizedRun, error) {
-	return sizedRun{}, nil
+func (r *gates) sizeCardReplay(context.Context, string, []string) (activityio.SizedRun, error) {
+	return activityio.SizedRun{}, nil
 }
 
 // trackStep is card taskID's track step, nil before it is recorded.

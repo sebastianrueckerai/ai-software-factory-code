@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // The factory's clocks are Temporal's: Reconcile makes its routine
@@ -23,12 +23,12 @@ func TestReconcileMakesTheSchedulesTheTreeCrons(t *testing.T) {
 		t.Fatal("a schedule no longer in the tree stayed")
 	}
 	bump := sched.have["routine/"+codeProject+"/weekly-bump/0"]
-	want := factoryd.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron"}
+	want := activityio.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron"}
 	if bump.Cron != "0 6 * * 1" || bump.TimeZone != "Europe/Berlin" || bump.CatchupWindow != 24*time.Hour || !reflect.DeepEqual(bump.Input, want) {
 		t.Fatalf("the bump's schedule %+v, want cron 0 6 * * 1 in Berlin with the cron input", bump)
 	}
 	pass := sched.have["routine//template-pass/0"]
-	if pass.Cron != "3 * * * *" || !reflect.DeepEqual(pass.Input, factoryd.RoutineRunInput{Routine: "template-pass", Trigger: "cron"}) {
+	if pass.Cron != "3 * * * *" || !reflect.DeepEqual(pass.Input, activityio.RoutineRunInput{Routine: "template-pass", Trigger: "cron"}) {
 		t.Fatalf("the template pass's schedule %+v", pass)
 	}
 	// the audit counts merges and the template pass's second trigger is an

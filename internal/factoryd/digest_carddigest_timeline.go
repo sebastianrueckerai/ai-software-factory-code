@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -257,7 +258,7 @@ func (r *digest) sessionStep(ctx context.Context, taskID string, s, next *Digest
 	if err != nil {
 		return DigestStep{}, err
 	}
-	if s.Outcome == string(OutcomePushed) && s.Commit != "" {
+	if s.Outcome == string(activityio.OutcomePushed) && s.Commit != "" {
 		outcome += " " + textutil.ShortSHA(s.Commit)
 	}
 	if s.cause != "" {
@@ -282,11 +283,11 @@ const notRunCut = "cut"
 // no end line.
 func notRunOf(s *DigestSession, w CallWindow) string {
 	switch {
-	case s.End.IsZero() || w.Answered > 0 || s.Outcome == string(OutcomePushed):
+	case s.End.IsZero() || w.Answered > 0 || s.Outcome == string(activityio.OutcomePushed):
 		return ""
 	case w.Refused != "":
 		return w.Refused
-	case s.Outcome == string(OutcomeNotStarted):
+	case s.Outcome == string(activityio.OutcomeNotStarted):
 		return s.Outcome
 	}
 	return notRunCut

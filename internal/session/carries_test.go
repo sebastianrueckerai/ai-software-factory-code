@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // carryAt is one record's event time.
@@ -43,12 +43,12 @@ func carryRecord(t *testing.T, evs ...harness.Event) []byte {
 // resumed runs one session whose parent stopped with the outcome, trip and
 // stop note given and whose record the events make, in its own world, and
 // returns the prior state the brief push carried.
-func resumed(t *testing.T, outcome factoryd.SessionOutcome, trip, stop string, deadEnd bool, evs ...harness.Event) harness.BriefPush {
+func resumed(t *testing.T, outcome activityio.SessionOutcome, trip, stop string, deadEnd bool, evs ...harness.Event) harness.BriefPush {
 	t.Helper()
 	w := newWorld(t)
 	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "carry on", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	w.store.Put("sessions/t1/s-parent.jsonl", carryRecord(t, evs...))
-	if _, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
+	if _, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
 		ParentSessionID: "s-parent", ParentStop: stop, ParentOutcome: outcome, ParentTrip: trip, ParentDeadEnd: deadEnd},
 		resultLine(true, "the worker asks for nothing")); err != nil {
 		t.Fatalf("RunSession: %v", err)
@@ -76,7 +76,7 @@ func briefPush(t *testing.T, w *world) harness.BriefPush {
 // reason, often the agent's own last message, stands inside the body on
 // one line without hidden markup, and the last todo list follows.
 func TestASessionIsHandedItsParentsWorkingState(t *testing.T) {
-	push := resumed(t, factoryd.OutcomeNoPush, "repetition", "check-in: handover after repetition", false,
+	push := resumed(t, activityio.OutcomeNoPush, "repetition", "check-in: handover after repetition", false,
 		carryTodo([2]string{"pending", "old"}),
 		carryTodo([2]string{"completed", "map the code"}, [2]string{"in_progress", "write the migration"}),
 	)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	commonpb "go.temporal.io/api/common/v1"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
@@ -21,7 +22,7 @@ type ScheduleSpec struct {
 	Cron          string
 	TimeZone      string
 	CatchupWindow time.Duration
-	Input         factoryd.RoutineRunInput
+	Input         activityio.RoutineRunInput
 }
 
 // Schedules is the seam over Temporal Schedules: the routines' clocks.

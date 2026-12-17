@@ -11,19 +11,19 @@ import (
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // runEnv is the workflow environment with the run activity scripted and
 // its inputs recorded.
-func runEnv(t *testing.T, res upkeep.RoutineRunResult, err error) (*testsuite.TestWorkflowEnvironment, *[]factoryd.RoutineRunInput) {
+func runEnv(t *testing.T, res upkeep.RoutineRunResult, err error) (*testsuite.TestWorkflowEnvironment, *[]activityio.RoutineRunInput) {
 	t.Helper()
 	var ts testsuite.WorkflowTestSuite
 	env := ts.NewTestWorkflowEnvironment()
 	env.RegisterWorkflowWithOptions(upkeep.RoutineRunWorkflow, workflow.RegisterOptions{Name: "RoutineRunWorkflow"})
-	var inputs []factoryd.RoutineRunInput
-	env.RegisterActivityWithOptions(func(ctx context.Context, in factoryd.RoutineRunInput) (upkeep.RoutineRunResult, error) {
+	var inputs []activityio.RoutineRunInput
+	env.RegisterActivityWithOptions(func(ctx context.Context, in activityio.RoutineRunInput) (upkeep.RoutineRunResult, error) {
 		inputs = append(inputs, in)
 		return res, err
 	}, activity.RegisterOptions{Name: upkeep.ActivityRoutineRun})
@@ -49,7 +49,7 @@ func TestARunIsDueWhenTheScheduleSetIt(t *testing.T) {
 			if err := set(env); err != nil {
 				t.Fatal(err)
 			}
-			env.ExecuteWorkflow("RoutineRunWorkflow", factoryd.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron",
+			env.ExecuteWorkflow("RoutineRunWorkflow", activityio.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron",
 				Due: time.Date(2026, 10, 1, 9, 30, 0, 0, time.UTC)})
 			if env.GetWorkflowError() != nil || len(*inputs) != 1 || !(*inputs)[0].Due.Equal(scheduled) {
 				t.Fatalf("err %v inputs %+v, want one run due %v", env.GetWorkflowError(), *inputs, scheduled)
@@ -63,18 +63,18 @@ func TestARunIsDueWhenTheScheduleSetIt(t *testing.T) {
 // stays open with it.
 func TestAFailedRunIsRecordedByTheWorkflow(t *testing.T) {
 	w := newWorld(t, bumpAsHuman(t), nil)
-	run := func(in factoryd.RoutineRunInput, failure error) error {
+	run := func(in activityio.RoutineRunInput, failure error) error {
 		var ts testsuite.WorkflowTestSuite
 		env := ts.NewTestWorkflowEnvironment()
 		env.RegisterWorkflowWithOptions(upkeep.RoutineRunWorkflow, workflow.RegisterOptions{Name: "RoutineRunWorkflow"})
-		env.RegisterActivityWithOptions(func(context.Context, factoryd.RoutineRunInput) (upkeep.RoutineRunResult, error) {
+		env.RegisterActivityWithOptions(func(context.Context, activityio.RoutineRunInput) (upkeep.RoutineRunResult, error) {
 			return upkeep.RoutineRunResult{}, failure
 		}, activity.RegisterOptions{Name: upkeep.ActivityRoutineRun})
 		env.RegisterActivityWithOptions(w.r.RoutineRunFailed, activity.RegisterOptions{Name: upkeep.ActivityRoutineRunFailed})
 		env.ExecuteWorkflow("RoutineRunWorkflow", in)
 		return env.GetWorkflowError()
 	}
-	in := factoryd.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: at}
+	in := activityio.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: at}
 	if err := run(in, errors.New("routine weekly-bump: no project in the store")); err == nil {
 		t.Fatal("the workflow did not fail")
 	}
@@ -91,7 +91,7 @@ func TestAFailedRunIsRecordedByTheWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	card := w.oneCard()
-	if err := w.r.RoutineRunFailed(t.Context(), factoryd.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: at.Add(7 * 24 * time.Hour)}, "the forge is down"); err != nil {
+	if err := w.r.RoutineRunFailed(t.Context(), activityio.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: at.Add(7 * 24 * time.Hour)}, "the forge is down"); err != nil {
 		t.Fatal(err)
 	}
 	runs = w.runs(codeProject, "weekly-bump")

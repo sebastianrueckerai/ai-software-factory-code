@@ -21,6 +21,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // The histories in testdata/live are recorded runs of the live cluster,
@@ -95,7 +96,7 @@ func liveHistory(t *testing.T, f string) *historypb.History {
 
 func replayLive(hist *historypb.History) error {
 	r := worker.NewWorkflowReplayer()
-	r.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: func() factoryd.WorkflowConfig { return factoryd.WorkflowConfig{} }}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
+	r.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: func() activityio.WorkflowConfig { return activityio.WorkflowConfig{} }}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
 	upkeep.Register(replayer{r}, &upkeep.Jobs{})
 	return r.ReplayWorkflowHistory(tlog.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))), hist)
 }

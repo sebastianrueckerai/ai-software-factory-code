@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -20,8 +21,8 @@ import (
 const planbSessionTime = 5 * time.Minute
 
 // planbAsked is the comment of writer alice on the plan, as the signal carries it.
-func planbAsked(id int64, body string) factoryd.TaskSignal {
-	return factoryd.TaskSignal{Author: "alice", Body: body, Comment: id}
+func planbAsked(id int64, body string) activityio.TaskSignal {
+	return activityio.TaskSignal{Author: "alice", Body: body, Comment: id}
 }
 
 func planbWriter(body string) string { return "writer alice asked for changes to the plan: " + body }
@@ -79,11 +80,11 @@ func TestPlanLoopAsksAtTheSessionCapAndTakesAnExtend(t *testing.T) {
 		{"a plain comment, then an extend with its note, its comment's webhook copy after it", func(r *planbRun) {
 			keepAt(r)
 			r.resolveAt(2*time.Hour, "one more go", 611, 0)
-			r.signalAfter(2*time.Hour+time.Second, stepnames.SignalHumanComment, factoryd.TaskSignal{Author: "sebastian", Body: "one more go", Comment: 611})
+			r.signalAfter(2*time.Hour+time.Second, stepnames.SignalHumanComment, activityio.TaskSignal{Author: "sebastian", Body: "one more go", Comment: 611})
 		}, 3 * time.Hour, []string{keep, "writer sebastian asked for changes to the plan: one more go"}, 3, time.Hour + 30*time.Second},
 		{"a plain comment, then an extend with its note, its comment's webhook copy before it", func(r *planbRun) {
 			keepAt(r)
-			r.signalAfter(2*time.Hour, stepnames.SignalHumanComment, factoryd.TaskSignal{Author: "sebastian", Body: "one more go", Comment: 611})
+			r.signalAfter(2*time.Hour, stepnames.SignalHumanComment, activityio.TaskSignal{Author: "sebastian", Body: "one more go", Comment: 611})
 			r.resolveAt(2*time.Hour+time.Second, "one more go", 611, 0)
 		}, 3 * time.Hour, []string{keep, "writer sebastian asked for changes to the plan: one more go"}, 3, time.Hour + 30*time.Second},
 		{"an extend by its case's resolution alone", func(r *planbRun) {
@@ -99,7 +100,7 @@ func TestPlanLoopAsksAtTheSessionCapAndTakesAnExtend(t *testing.T) {
 			r := w.planbRunOf(plan.ID)
 			r.planner(planbSessionTime, planbSays(finding))
 			tc.answer(r)
-			r.signalAfter(tc.closed, stepnames.SignalIssueClosed, factoryd.TaskSignal{Author: "alice"})
+			r.signalAfter(tc.closed, stepnames.SignalIssueClosed, activityio.TaskSignal{Author: "alice"})
 			if final := r.run(); final != "closed" {
 				t.Fatalf("final %q, want closed", final)
 			}

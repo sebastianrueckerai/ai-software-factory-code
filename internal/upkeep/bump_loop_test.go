@@ -11,17 +11,17 @@ import (
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/testsuite"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // bumpStep is the state a scripted card reads in at one read of it.
 type bumpStep struct {
 	status string
 	spent  float64
-	red    []factoryd.FailedCheck
+	red    []activityio.FailedCheck
 }
 
 var (
@@ -151,7 +151,7 @@ func (l *bumpLoopRig) run(t *testing.T) error {
 	} {
 		env.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
 	}
-	env.ExecuteWorkflow(upkeep.RoutineRunWorkflow, factoryd.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue})
+	env.ExecuteWorkflow(upkeep.RoutineRunWorkflow, activityio.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue})
 	if !env.IsWorkflowCompleted() {
 		t.Fatal("the workflow did not complete")
 	}

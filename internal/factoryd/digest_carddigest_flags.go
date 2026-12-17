@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -130,7 +131,7 @@ func (d CardDigest) ownedWait() (ownedWait, bool) {
 func (d CardDigest) providerRefused() bool {
 	for i := len(d.Steps) - 1; i >= 0; i-- {
 		if d.Steps[i].Kind == "session" {
-			return d.Steps[i].state == string(OutcomeProviderRefused)
+			return d.Steps[i].state == string(activityio.OutcomeProviderRefused)
 		}
 	}
 	return false
@@ -252,12 +253,12 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 			}
 			attempt, _, _ := strings.Cut(s.Actor, " ")
 			name := "session " + attempt
-			if s.state == string(OutcomePushed) {
+			if s.state == string(activityio.OutcomePushed) {
 				granted = false
 			} else if granted && afterNoPush == "" && s.state != "reported" && !d.frozenOver(s.At, next) {
 				afterNoPush = name
 			}
-			if s.state != string(OutcomeNoPush) {
+			if s.state != string(activityio.OutcomeNoPush) {
 				run = 0
 				continue
 			}

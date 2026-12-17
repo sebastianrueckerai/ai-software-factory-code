@@ -41,6 +41,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -170,7 +171,7 @@ func agentDocEngine(v policy.Version, store factoryd.Store, k kube.Kube, m *fact
 		GatewayURL:           "http://agentdoc.invalid",
 		GitBaseURL:           "http://agentdoc.invalid",
 		WorkerPort:           workerPort,
-		Models:               factoryd.ModelLadder{Start: "factory/" + policy.Small, Stronger: "factory/" + policy.Big},
+		Models:               activityio.ModelLadder{Start: "factory/" + policy.Small, Stronger: "factory/" + policy.Big},
 		AnswerTokens:         2048,
 		HeadroomTokens:       16384,
 		EgressCanary:         "canary.invalid:443",
@@ -1080,7 +1081,7 @@ func LoadPolicy(dir string) (policy.Version, error) {
 	if err != nil {
 		return policy.Version{}, err
 	}
-	tree, err := factoryd.CheckTree(files, factoryd.ModelLadder{Start: "factory/" + policy.Small, Stronger: "factory/" + policy.Big}.Aliases())
+	tree, err := factoryd.CheckTree(files, activityio.ModelLadder{Start: "factory/" + policy.Small, Stronger: "factory/" + policy.Big}.Aliases())
 	if err != nil {
 		return policy.Version{}, fmt.Errorf("%s: rejected: %w", dir, err)
 	}

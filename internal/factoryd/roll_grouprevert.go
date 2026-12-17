@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -650,15 +651,15 @@ func (r *roll) fileHandover(ctx context.Context, t kernel.Task, pause cases.Queu
 	for i, sha := range shas {
 		m, ok := bySHA[sha]
 		if !ok {
-			return kernel.Task{}, TerminalError("plan #%d's revert %s reverted %s, a merge of none of its cards %q", p.IssueNumber, t.ID, sha, reverts)
+			return kernel.Task{}, activityio.TerminalError("plan #%d's revert %s reverted %s, a merge of none of its cards %q", p.IssueNumber, t.ID, sha, reverts)
 		}
 		merges[i] = m
 	}
 	if len(merges) != len(reverts) {
-		return kernel.Task{}, TerminalError("plan #%d's timeline records the merges of revert %s for %d of its %d cards", p.IssueNumber, t.ID, len(merges), len(reverts))
+		return kernel.Task{}, activityio.TerminalError("plan #%d's timeline records the merges of revert %s for %d of its %d cards", p.IssueNumber, t.ID, len(merges), len(reverts))
 	}
 	if _, err := r.ContinueBranch(ctx, t, kernel.Task{ID: id}); errors.Is(err, ErrNoBranch) {
-		return kernel.Task{}, TerminalError("continue the branch of %s: %v", t.ID, err)
+		return kernel.Task{}, activityio.TerminalError("continue the branch of %s: %v", t.ID, err)
 	} else if err != nil {
 		return kernel.Task{}, fmt.Errorf("continue the branch of %s: %w", t.ID, err)
 	}

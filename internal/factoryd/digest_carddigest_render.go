@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -146,7 +147,7 @@ func lifeText(s DigestStep) string {
 		}
 		return g[1] + " " + strconv.Itoa(n)
 	})
-	if s.state == string(OutcomePushed) {
+	if s.state == string(activityio.OutcomePushed) {
 		outcome = "pushed its work"
 	}
 	outcome = lifeHead.ReplaceAllStringFunc(outcome, func(m string) string {

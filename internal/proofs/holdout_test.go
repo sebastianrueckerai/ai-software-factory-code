@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -150,7 +151,7 @@ type signalLog struct {
 	got []string
 }
 
-func (w *signalLog) Signal(_ context.Context, taskID, name string, sig factoryd.TaskSignal) error {
+func (w *signalLog) Signal(_ context.Context, taskID, name string, sig activityio.TaskSignal) error {
 	w.got = append(w.got, fmt.Sprintf("%s %s %s revision %d index %d", taskID, name, sig.Author, sig.Revision, sig.Index))
 	return nil
 }

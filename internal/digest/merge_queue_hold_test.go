@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -29,7 +30,7 @@ func TestWaitBehindAnotherCardInTheMergeQueueRaisesNoFlag(t *testing.T) {
 	if len(d.Flags) != 0 {
 		t.Fatalf("Flags = %v, want none for a card that waits behind #1949", d.Flags)
 	}
-	if got, want := d.Head.MergeQueue, (&factoryd.QueuePlace{Ahead: 1, HeadTask: "t1949", HeadIssue: 1949}); got == nil || *got != *want {
+	if got, want := d.Head.MergeQueue, (&activityio.QueuePlace{Ahead: 1, HeadTask: "t1949", HeadIssue: 1949}); got == nil || *got != *want {
 		t.Fatalf("MergeQueue = %+v, want %+v", got, want)
 	}
 	if line, _, _ := strings.Cut(d.Render(), "\n"); !strings.HasSuffix(line, "in-review, merge-queue · waits to merge behind #1949") {

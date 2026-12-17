@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -104,8 +105,8 @@ func TestTheChecksWaitReadsARerunsHeadOnceTheBaseHoldsIt(t *testing.T) {
 	read := "GET /api/v1/repos/" + repoFull + "/git/commits/" + rerun
 	r.fj.FailTimes(read, 2, http.StatusNotFound, notFound)
 	r.fj.AddStatus(repoFull, rerun, "ci / check", "success")
-	res, err := run[factoryd.ChecksResult](t, r, stepnames.ActivityWaitChecks, r.task, rerun, true)
-	if err != nil || res.State != factoryd.ChecksSuccess {
+	res, err := run[activityio.ChecksResult](t, r, stepnames.ActivityWaitChecks, r.task, rerun, true)
+	if err != nil || res.State != activityio.ChecksSuccess {
 		t.Fatalf("checks wait = %+v, %v; want green once %s holds %s", res, err, repoFull, rerun)
 	}
 	reads := 0
@@ -119,7 +120,7 @@ func TestTheChecksWaitReadsARerunsHeadOnceTheBaseHoldsIt(t *testing.T) {
 	}
 	r.fj.Unhandle(read)
 	r.fj.Fail(read, http.StatusNotFound, notFound)
-	if _, err := run[factoryd.ChecksResult](t, r, stepnames.ActivityWaitChecks, r.task, rerun, true); err == nil ||
+	if _, err := run[activityio.ChecksResult](t, r, stepnames.ActivityWaitChecks, r.task, rerun, true); err == nil ||
 		!strings.Contains(err.Error(), rerun) || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("err = %v, want the 404 of %s", err, rerun)
 	}

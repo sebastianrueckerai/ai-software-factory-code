@@ -9,9 +9,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -26,13 +26,13 @@ func reportFinishedLine(success bool, summary string) string {
 // pod starts with head in its log; when the session's record stands, mid
 // runs; then the test reveals tail and the session ends. With mid nil,
 // the whole log is head and tail is empty.
-func reportRun(w *world, taskID, model string, pin int64, answers []string, head, tail string, mid func(*world)) (factoryd.ReportResult, error) {
+func reportRun(w *world, taskID, model string, pin int64, answers []string, head, tail string, mid func(*world)) (activityio.ReportResult, error) {
 	w.t.Helper()
 	if mid == nil {
 		// no interjection: the whole log is there when the pod starts
 		head, tail = head+tail, ""
 	}
-	var res factoryd.ReportResult
+	var res activityio.ReportResult
 	var runErr error
 	// a retry posts its task's kept report and runs no session, no pod
 	watch := true
@@ -94,9 +94,9 @@ func reportAwaitSession(w *world, taskID string) {
 // reportScreen drives one Screen to its end, in a synctest bubble. mid
 // runs once, while the screening waits for its report task: a test that
 // flips the report task in the store ends the wait with it.
-func reportScreen(w *world, taskID string, mid func(*world)) (factoryd.ScreenResult, error) {
+func reportScreen(w *world, taskID string, mid func(*world)) (activityio.ScreenResult, error) {
 	w.t.Helper()
-	var res factoryd.ScreenResult
+	var res activityio.ScreenResult
 	var runErr error
 	synctest.Test(w.t, func(t *testing.T) {
 		done := make(chan error, 1)

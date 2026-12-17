@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -48,7 +48,7 @@ func TestACardBackFromAWaitTakesItsSlotBack(t *testing.T) {
 	}
 	count("the two waits", 1)
 	b := bounded(w.pg, 1, w.flows, nil, nil)
-	if err := b.Signal(ctx, "t-appr", stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian"}); err != nil {
+	if err := b.Signal(ctx, "t-appr", stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.flows.signals; !slices.Equal(got, []string{"t-appr approved"}) {

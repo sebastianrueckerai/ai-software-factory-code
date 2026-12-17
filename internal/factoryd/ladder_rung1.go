@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -371,7 +372,7 @@ func (r *ladder) sessionNote(f cases.CaseFacts, in ActInput) string {
 		for _, p := range slices.Concat(before, after) {
 			fixed += len(p)
 		}
-		room := MaxAnswer - fixed - len("…")
+		room := activityio.MaxAnswer - fixed - len("…")
 		before = append(before, textutil.Truncate(note, max(0, min(r.handoverCap(), room))))
 	}
 	return strings.Join(slices.Concat(before, after), "\n\n")

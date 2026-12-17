@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
@@ -150,7 +151,7 @@ func waitEffect(f cases.Facts) string {
 		return "The plan stays open until someone closes it."
 	}
 	if asked, err := time.Parse(time.RFC3339, cases.FactString(f.Case, "asked_at")); err == nil && f.Case.Kind == casekinds.CaseAgentRequestInfo {
-		return "The card keeps waiting for the author's answer until " + f.Say(asked.Add(infoWait), kernel.LayoutWords) +
+		return "The card keeps waiting for the author's answer until " + f.Say(asked.Add(activityio.InfoWait), kernel.LayoutWords) +
 			", then its issue closes as not reproducible."
 	}
 	return ""
@@ -496,7 +497,7 @@ func progressLine(f cases.Facts) string {
 // notRanWords says why a session's agent never ran, by notRunOf's word.
 func notRanWords(why string) string {
 	switch why {
-	case string(OutcomeNotStarted):
+	case string(activityio.OutcomeNotStarted):
 		return "its sandbox never started"
 	case notRunCut:
 		return "the factory ended it before the model answered its agent"
@@ -861,7 +862,7 @@ func reasonText(f cases.Facts) string {
 	if d := cases.FactString(f.Case, cases.FactDiagnosis); d != "" {
 		r = d
 	}
-	for _, p := range []string{"check-in: ", screeningAsks} {
+	for _, p := range []string{"check-in: ", activityio.ScreeningAsks} {
 		r = strings.TrimPrefix(r, p)
 	}
 	if kind, rest, ok := strings.Cut(r, ": "); ok && !strings.Contains(kind, " ") {
@@ -1032,7 +1033,7 @@ func gateFaceAnswers(activity string, review bool) []string {
 func GateStopAnswers(activity string) []string {
 	var out []string
 	for _, key := range slices.Concat(gateFaceAnswers(activity, false), gateFaceAnswers(activity, true)) {
-		out = appendNew(out, key)
+		out = activityio.AppendNew(out, key)
 	}
 	return out
 }

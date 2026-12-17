@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 const (
@@ -140,7 +141,7 @@ func (s *starts) Start(_ context.Context, id string) error {
 	return nil
 }
 
-func (s *starts) Signal(_ context.Context, id, name string, _ factoryd.TaskSignal) error {
+func (s *starts) Signal(_ context.Context, id, name string, _ activityio.TaskSignal) error {
 	s.ids = append(s.ids, name+" "+id)
 	return nil
 }

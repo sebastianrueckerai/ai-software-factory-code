@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // The activities of a bump: a card's record of its checks still red after
@@ -110,9 +111,9 @@ func bumpBounds(rt policy.Routine, n int, started time.Time, loc *time.Location,
 type BumpCard struct {
 	Status        string
 	SpentEUR      float64
-	Red           bool                   `json:",omitempty"`
-	Checks        []factoryd.FailedCheck `json:",omitempty"`
-	Closed, Stuck bool                   `json:",omitempty"`
+	Red           bool                     `json:",omitempty"`
+	Checks        []activityio.FailedCheck `json:",omitempty"`
+	Closed, Stuck bool                     `json:",omitempty"`
 }
 
 // The ends of a group in a bump run (BumpTried.End), and of its combined
@@ -186,7 +187,7 @@ type BumpReport struct {
 // reached its budget, and none after a trial whose red checks fail on main
 // too. Each trial card's waits end at b.Until. Then it ends the run with
 // its report (ActivityBumpReport). Each activity is safe to run twice.
-func bumpLoop(ctx workflow.Context, in factoryd.RoutineRunInput, b BumpRun) error {
+func bumpLoop(ctx workflow.Context, in activityio.RoutineRunInput, b BumpRun) error {
 	files := workflow.WithActivityOptions(ctx, factoryd.FollowOptions(routineRunBound(), 0))
 	rep := BumpReport{Run: b.Run, Card: b.Card, BudgetEUR: b.BudgetEUR}
 	var err error
@@ -299,7 +300,7 @@ func awaitBumpCard(ctx workflow.Context, taskID string, until, day time.Time, wh
 
 // BumpRed records failed, the checks of bump card taskID still red after
 // their one re-run, as the card's EventBumpRed, once.
-func (r *Jobs) BumpRed(ctx context.Context, taskID string, failed []factoryd.FailedCheck) error {
+func (r *Jobs) BumpRed(ctx context.Context, taskID string, failed []activityio.FailedCheck) error {
 	if _, ok, err := r.bumpRedChecks(ctx, taskID); err != nil || ok {
 		return err
 	}
@@ -308,7 +309,7 @@ func (r *Jobs) BumpRed(ctx context.Context, taskID string, failed []factoryd.Fai
 
 // bumpRedChecks are the checks bump card taskID closed on, ok false when
 // it recorded none.
-func (r *Jobs) bumpRedChecks(ctx context.Context, taskID string) (checks []factoryd.FailedCheck, ok bool, err error) {
+func (r *Jobs) bumpRedChecks(ctx context.Context, taskID string) (checks []activityio.FailedCheck, ok bool, err error) {
 	events, err := r.Store.TaskEventsOfKind(ctx, taskID, kernel.EventBumpRed, 1)
 	if err != nil || len(events) == 0 {
 		return nil, false, err
@@ -351,7 +352,7 @@ func (r *Jobs) bumpFiled(ctx context.Context, id string) (BumpFiled, bool, error
 		return BumpFiled{}, false, err
 	}
 	if len(events) == 0 {
-		return BumpFiled{}, false, factoryd.TerminalError("bump card %s records no moves", id)
+		return BumpFiled{}, false, activityio.TerminalError("bump card %s records no moves", id)
 	}
 	var f BumpFiled
 	if err := detailOf(events[0], "filed", &f); err != nil {
@@ -393,23 +394,23 @@ func (r *Jobs) loopHandover(ctx context.Context, project, routine string, run in
 // BumpTrial files the trial card of group of run n of in's bump routine,
 // which moves the group alone from the current main and names combined,
 // the combined card's pull request (fileBump).
-func (r *Jobs) BumpTrial(ctx context.Context, in factoryd.RoutineRunInput, n int, group string, combined int64) (BumpFiled, error) {
+func (r *Jobs) BumpTrial(ctx context.Context, in activityio.RoutineRunInput, n int, group string, combined int64) (BumpFiled, error) {
 	rt, ok := r.Policy().Routine(in.Project, in.Routine)
 	if !ok {
-		return BumpFiled{}, factoryd.TerminalError("routine %s/%s is no longer in the configuration", in.Project, in.Routine)
+		return BumpFiled{}, activityio.TerminalError("routine %s/%s is no longer in the configuration", in.Project, in.Routine)
 	}
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
-		return BumpFiled{}, cmp.Or(err, factoryd.TerminalError("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
+		return BumpFiled{}, cmp.Or(err, activityio.TerminalError("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
 	}
-	return r.fileBump(ctx, p, rt, n, group, combined, nil, factoryd.RoutineRunInput{})
+	return r.fileBump(ctx, p, rt, n, group, combined, nil, activityio.RoutineRunInput{})
 }
 
 // BumpCard reads bump card taskID for its run (BumpCard).
 func (r *Jobs) BumpCard(ctx context.Context, taskID string) (BumpCard, error) {
 	t, ok, err := r.Store.Task(ctx, taskID)
 	if err != nil || !ok {
-		return BumpCard{}, cmp.Or(err, factoryd.TerminalError("no bump card %s", taskID))
+		return BumpCard{}, cmp.Or(err, activityio.TerminalError("no bump card %s", taskID))
 	}
 	c := BumpCard{Status: t.Status, SpentEUR: t.SpentEUR}
 	if kernel.Final(t.Status) {
@@ -436,14 +437,14 @@ func (r *Jobs) BumpClose(ctx context.Context, taskID, why string) error {
 // spend of its cards, then one routine_ran event, whose poke is the report
 // when the routine tells the inbox. A run that ended already writes
 // nothing, so a second run of it pokes nobody twice.
-func (r *Jobs) BumpReport(ctx context.Context, in factoryd.RoutineRunInput, rep BumpReport) error {
+func (r *Jobs) BumpReport(ctx context.Context, in activityio.RoutineRunInput, rep BumpReport) error {
 	rt, ok := r.Policy().Routine(in.Project, in.Routine)
 	if !ok {
 		rt = policy.Routine{Name: in.Routine, Title: in.Routine}
 	}
 	p, ok, err := r.Routines.Project(ctx, in.Project)
 	if err != nil || !ok {
-		return cmp.Or(err, factoryd.TerminalError("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
+		return cmp.Or(err, activityio.TerminalError("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
 	}
 	outcome := "closed"
 	if rep.merged() {
@@ -485,14 +486,14 @@ func (rep BumpReport) drops(at time.Time) []BumpDrop {
 type BumpDrop struct {
 	Move
 	PR     int64
-	Checks []factoryd.FailedCheck
+	Checks []activityio.FailedCheck
 	At     time.Time
 }
 
 // onMainOnly: each of red fails on main too, so main is red, which no
 // group caused.
-func onMainOnly(red []factoryd.FailedCheck) bool {
-	return len(red) > 0 && !slices.ContainsFunc(red, func(c factoryd.FailedCheck) bool { return !c.OnMain })
+func onMainOnly(red []activityio.FailedCheck) bool {
+	return len(red) > 0 && !slices.ContainsFunc(red, func(c activityio.FailedCheck) bool { return !c.OnMain })
 }
 
 // retried are the drops of drops whose group moves to the dropped version
@@ -564,7 +565,7 @@ func bumpMovesText(moves []Move) []string {
 }
 
 // quoted are the names of checks, quoted and joined.
-func quoted(checks []factoryd.FailedCheck) string {
+func quoted(checks []activityio.FailedCheck) string {
 	names := make([]string, len(checks))
 	for i, c := range checks {
 		names[i] = fmt.Sprintf("%q", c.Name)

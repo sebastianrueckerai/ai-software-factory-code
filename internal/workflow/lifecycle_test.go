@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -14,9 +14,9 @@ import (
 // the human's approval merges it, and the card ends done.
 func TestACardEndsDoneWhenItsWorkVerifiesAndMerges(t *testing.T) {
 	h := newRig(t, func(h *rig) {
-		h.sessionResults = []factoryd.SessionResult{pushed("s1", "c1")}
+		h.sessionResults = []activityio.SessionResult{pushed("s1", "c1")}
 	})
-	h.signalAfter(time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	h.signalAfter(time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
 	if final := h.run(); final != "done" {
 		t.Fatalf("final = %q; want done", final)
 	}

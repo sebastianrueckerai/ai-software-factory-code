@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -292,15 +293,15 @@ func TestWorkSurvivesTheDeadSession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var inputs []factoryd.SessionInput
-	var healed factoryd.RunState
+	var inputs []activityio.SessionInput
+	var healed activityio.RunState
 	var headAtSecondStart string
-	session := func(ctx context.Context, in factoryd.SessionInput) (factoryd.SessionResult, error) {
+	session := func(ctx context.Context, in activityio.SessionInput) (activityio.SessionResult, error) {
 		inputs = append(inputs, in)
 		if len(inputs) == 1 {
 			git.interim("w1")
 			git.interim("w2")
-			return factoryd.SessionResult{Outcome: factoryd.OutcomeNoPush, SessionID: "s-1", Commit: "w2",
+			return activityio.SessionResult{Outcome: activityio.OutcomeNoPush, SessionID: "s-1", Commit: "w2",
 				Summary: "the pod was killed", Findings: []string{"previous session ended unfinished: the pod was killed"}}, nil
 		}
 		var err error
@@ -311,7 +312,7 @@ func TestWorkSurvivesTheDeadSession(t *testing.T) {
 			t.Errorf("Reconcile: %v", err)
 		}
 		git.end("c3")
-		return factoryd.SessionResult{Outcome: factoryd.OutcomePushed, SessionID: "s-2", Commit: "c3", Summary: "pushed branch factory/t-wip at c3"}, nil
+		return activityio.SessionResult{Outcome: activityio.OutcomePushed, SessionID: "s-2", Commit: "c3", Summary: "pushed branch factory/t-wip at c3"}, nil
 	}
 
 	var suite testsuite.WorkflowTestSuite
@@ -320,7 +321,9 @@ func TestWorkSurvivesTheDeadSession(t *testing.T) {
 	runner.RegisterActivities(skipping{env: env, skip: stepnames.ActivityRunSession})
 	env.RegisterActivityWithOptions(session, activity.RegisterOptions{Name: stepnames.ActivityRunSession})
 	env.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: runner.WorkflowConfig}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
-	env.RegisterDelayedCallback(func() { env.SignalWorkflow(stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 12}) }, 3*time.Hour)
+	env.RegisterDelayedCallback(func() {
+		env.SignalWorkflow(stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 12})
+	}, 3*time.Hour)
 
 	env.ExecuteWorkflow("TaskWorkflow", "t-wip")
 	if !env.IsWorkflowCompleted() {

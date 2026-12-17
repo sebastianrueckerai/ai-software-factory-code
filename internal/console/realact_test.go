@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -34,10 +35,10 @@ func (raLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, err
 
 type raWorkflows struct{}
 
-func (raWorkflows) Start(context.Context, string) error                               { return nil }
-func (raWorkflows) StartRoutineRun(context.Context, factoryd.RoutineRunInput) error   { return nil }
-func (raWorkflows) Signal(context.Context, string, string, factoryd.TaskSignal) error { return nil }
-func (raWorkflows) Reopen(context.Context, string, string, factoryd.TaskSignal) error { return nil }
+func (raWorkflows) Start(context.Context, string) error                                 { return nil }
+func (raWorkflows) StartRoutineRun(context.Context, activityio.RoutineRunInput) error   { return nil }
+func (raWorkflows) Signal(context.Context, string, string, activityio.TaskSignal) error { return nil }
+func (raWorkflows) Reopen(context.Context, string, string, activityio.TaskSignal) error { return nil }
 
 type raObjects struct {
 	mu sync.Mutex
@@ -160,7 +161,7 @@ func newRealRunner(t *testing.T, level string) *realAct {
 		GatewayURL:           "http://factory-gateway.factory.svc.cluster.local:8081",
 		GitBaseURL:           "http://forgejo-http.forgejo.svc.cluster.local:3000",
 		WorkerPort:           harness.MessagePort,
-		Models:               factoryd.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
+		Models:               activityio.ModelLadder{Start: "factory/small", Stronger: "factory/big"},
 		AnswerTokens:         8192,
 		HeadroomTokens:       16384,
 		EgressCanary:         "example.com:443",
@@ -354,4 +355,4 @@ func (raWorkflows) Alive(context.Context, string) (bool, error) { return true, n
 func (raWorkflows) ExecutionStatus(context.Context, string, string) (string, error) {
 	return factoryd.ExecutionRunning, nil
 }
-func (raWorkflows) RunningRuns(context.Context) ([]factoryd.RunningRun, error) { return nil, nil }
+func (raWorkflows) RunningRuns(context.Context) ([]activityio.RunningRun, error) { return nil, nil }

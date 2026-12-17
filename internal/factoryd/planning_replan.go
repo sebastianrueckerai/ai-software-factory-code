@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -147,7 +148,7 @@ func (r *planning) requeuePlan(ctx context.Context, p kernel.Task, openIssue boo
 		}
 	}
 	forge.MirrorTaskState(ctx, r.forgejo, p, "queued")
-	return r.cfg.Workflows.Reopen(ctx, p.ID, "", TaskSignal{})
+	return r.cfg.Workflows.Reopen(ctx, p.ID, "", activityio.TaskSignal{})
 }
 
 // reopenIssue opens card t's issue again when it is closed.
@@ -157,7 +158,7 @@ func (r *planning) reopenIssue(ctx context.Context, t kernel.Task) error {
 	}
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
-		return TerminalError("%v", err)
+		return activityio.TerminalError("%v", err)
 	}
 	closed, err := r.forgejo.IssueClosed(ctx, repo.Owner, repo.Name, t.IssueNumber)
 	if err != nil || !closed {
@@ -187,7 +188,7 @@ func (r *planning) ReplanChild(ctx context.Context, childID, work string) (plans
 		return plans.ReplanChildResult{}, err
 	}
 	if !kernel.IsPlanCard(k) {
-		return plans.ReplanChildResult{}, TerminalError("task %s belongs to no plan", childID)
+		return plans.ReplanChildResult{}, activityio.TerminalError("task %s belongs to no plan", childID)
 	}
 	p, _, err := r.task(ctx, k.Parent)
 	if err != nil {
@@ -386,7 +387,7 @@ func (r *planning) impasse(ctx context.Context, t kernel.Task) error {
 		return err
 	}
 	answer, cerr := r.ReplanChild(ctx, t.ID, impasseWork)
-	if cerr != nil && !IsTerminal(cerr) {
+	if cerr != nil && !activityio.IsTerminal(cerr) {
 		return cerr
 	}
 	if _, err := r.timeline.AppendOnce(ctx, t.ID, stepImpasse, map[string]any{"dependents": live}); err != nil {
@@ -442,7 +443,7 @@ func (r *planning) commentImpasse(ctx context.Context, t kernel.Task, answer pla
 	}
 	repo, serr := kernel.SplitRepo(t.Repository)
 	if serr != nil {
-		return TerminalError("%v", serr)
+		return activityio.TerminalError("%v", serr)
 	}
 	body := "This card failed and its dependents wait on it. " + note
 	return r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, t.IssueNumber, r.untrusted(t, body))
@@ -591,7 +592,7 @@ func (r *planning) gateSpared(ctx context.Context, k, p kernel.Task) (spared boo
 	switch {
 	case err == nil:
 		return trigger, "", nil
-	case IsTerminal(err):
+	case activityio.IsTerminal(err):
 		return false, "", nil
 	default:
 		return false, refusedGateRead(k, err), nil
@@ -971,7 +972,7 @@ func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans
 		err = r.reopenPlan(ctx, p)
 	} else {
 		// a run that runs answers it as a no-op
-		err = r.cfg.Workflows.Reopen(ctx, p.ID, "", TaskSignal{})
+		err = r.cfg.Workflows.Reopen(ctx, p.ID, "", activityio.TaskSignal{})
 	}
 	if err != nil {
 		return "", err
@@ -1077,7 +1078,7 @@ func (r *planning) replanDirect(ctx context.Context, t kernel.Task, ask ReplanAs
 	if _, planTrack := plans.TrackClass(project, policy.TrackPlan); !planTrack {
 		return "", plans.ErrNoReplan(noPlanTrackRefusal(t))
 	}
-	sig := TaskSignal{Author: ask.By, Body: ask.Comment}
+	sig := activityio.TaskSignal{Author: ask.By, Body: ask.Comment}
 	if kernel.Final(t.Status) {
 		if err := r.store.TransitionTask(ctx, t.ID, []string{"failed", "closed"}, "queued"); err != nil {
 			return "", err
@@ -1271,7 +1272,7 @@ func (r *planning) planAt(ctx context.Context, id string, n int) (*plans.Plan, i
 	}
 	var p plans.Plan
 	if err := json.Unmarshal(rev.Plan, &p); err != nil {
-		return nil, 0, TerminalError("plan %s revision %d: %v", id, rev.Revision, err)
+		return nil, 0, activityio.TerminalError("plan %s revision %d: %v", id, rev.Revision, err)
 	}
 	return &p, rev.Revision, nil
 }
@@ -1795,7 +1796,7 @@ func (r *planning) oldCardText(ctx context.Context, k kernel.Task, tl []byte, ti
 			parts = append(parts, "## "+heading+"\n"+strings.Join(lines, "\n"))
 		}
 	}
-	var st RunState
+	var st activityio.RunState
 	stageMemoryOf(tl, &st)
 	var lines []string
 	for i, rv := range st.Reviews {
@@ -1847,7 +1848,7 @@ func (r *planning) oldCardText(ctx context.Context, k kernel.Task, tl []byte, ti
 		case s.Step == "handover" && s.Handover != "":
 			lines = append(lines, "- handover: "+s.Handover)
 		case s.Step == "session_end":
-			ends[s.Session] = carryFrom{Outcome: SessionOutcome(s.Outcome), Stop: s.Summary}
+			ends[s.Session] = carryFrom{Outcome: activityio.SessionOutcome(s.Outcome), Stop: s.Summary}
 		}
 	}
 	section("Check-in notes", lines)

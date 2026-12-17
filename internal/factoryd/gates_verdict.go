@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -86,7 +87,7 @@ func putCriteriaVerdicts(ctx context.Context, db interface {
 // card that ended undelivered: closed, failed, or done with nothing
 // merged, as an attempt still running after a human closed the card. It
 // is terminal: a retry would run the proofs pod again to the same refusal.
-var ErrCardEnded = TerminalError("the card ended undelivered: its gate run writes no row")
+var ErrCardEnded = activityio.TerminalError("the card ended undelivered: its gate run writes no row")
 
 func (s *gatesStore) PutGateVerdicts(ctx context.Context, writer, taskID, source string, rows []gateresults.CriterionVerdict, drop []string) error {
 	if len(rows) == 0 && len(drop) == 0 {
@@ -285,7 +286,7 @@ func planOfStore(ctx context.Context, store interface {
 }, parent, child string) (plans.Plan, int, error) {
 	rev, ok, err := store.PlanRevision(ctx, parent, 0)
 	if err != nil || !ok {
-		return plans.Plan{}, 0, cmp.Or(err, error(TerminalError("plan %s of card %s has no revision", parent, child)))
+		return plans.Plan{}, 0, cmp.Or(err, error(activityio.TerminalError("plan %s of card %s has no revision", parent, child)))
 	}
 	p, err := revisionPlan(rev)
 	return p, rev.Revision, err
@@ -296,7 +297,7 @@ func planOfStore(ctx context.Context, store interface {
 func revisionPlan(rev plans.PlanRevision) (plans.Plan, error) {
 	var p plans.Plan
 	if err := json.Unmarshal(rev.Plan, &p); err != nil {
-		return plans.Plan{}, TerminalError("plan %s revision %d: %v", rev.TaskID, rev.Revision, err)
+		return plans.Plan{}, activityio.TerminalError("plan %s revision %d: %v", rev.TaskID, rev.Revision, err)
 	}
 	return p, nil
 }
@@ -555,7 +556,7 @@ func (r *gates) planCloseOpen(ctx context.Context, t kernel.Task, by, note strin
 		return p, nil, "", err
 	case ok:
 		if err := json.Unmarshal(rev.Plan, &p); err != nil {
-			return p, nil, "", TerminalError("plan %s revision %d: %v", t.ID, rev.Revision, err)
+			return p, nil, "", activityio.TerminalError("plan %s revision %d: %v", t.ID, rev.Revision, err)
 		}
 	}
 	if open, home, err = closeOpen(ctx, r.store, t.ID, p); err != nil {
@@ -775,7 +776,7 @@ func ThroughSuccessors(ctx context.Context, store interface {
 			return kernel.Task{}, false, nil
 		}
 		seen[c.ID] = true
-		next, found, err := store.Task(ctx, SuccessorID(c.ID))
+		next, found, err := store.Task(ctx, activityio.SuccessorID(c.ID))
 		if err != nil {
 			return kernel.Task{}, false, fmt.Errorf("the successor of %s: %w", c.ID, err)
 		}
@@ -895,7 +896,7 @@ func IntegrationCard(ctx context.Context, store interface {
 	}
 	integration, ok := integrationCardOf(cards, p)
 	if !ok {
-		return kernel.Task{}, TerminalError("plan %s has no integration card", parent)
+		return kernel.Task{}, activityio.TerminalError("plan %s has no integration card", parent)
 	}
 	return integration, nil
 }
@@ -2013,7 +2014,7 @@ const (
 
 // criteriaGateBound is the bound of a criteria gate run, the one the gate
 // has as a workflow activity.
-const criteriaGateBound = reproActivityTimeout
+const criteriaGateBound = activityio.ReproActivityTimeout
 
 // CriteriaGatePassBound is the criteria gate pass's bound: one run and a
 // minute.
@@ -2362,7 +2363,7 @@ func (r *gates) runCriteriaGate(ctx context.Context, id string) {
 			log.Printf("plan %s: the criteria gate's checks: %s", id, r.Scrub.String(err.Error()))
 			return
 		}
-		if checks.State == ChecksPending {
+		if checks.State == activityio.ChecksPending {
 			return
 		}
 	}

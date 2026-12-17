@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -32,41 +33,11 @@ import (
 // hears of it.
 const imageWait = 24 * time.Hour
 
-// ImagePark is a card parked on a sandbox image (image_parks): the image
-// it waits for, the tool and need it asked for ("" for a session start
-// whose image had no pin in force), its tool card and that card's issue
-// ("" and 0 for none), why no image comes ("" while one may), when it
-// parked and when it was woken (nil while it waits).
-type ImagePark struct {
-	Task, Project, Target string
-	Tool, Need            string
-	ToolTask              string
-	ToolIssue             int64
-	Refused               string
-	RefusedKind           ParkRefusalKind `json:",omitempty"`
-	CreatedAt             time.Time
-	WokenAt               *time.Time `json:",omitempty"`
-}
-
-// A ParkRefusalKind is why the imager woke a park without its image; ""
-// on a park that no wake refused, or that the release before the kind
-// woke.
-type ParkRefusalKind string
-
 const (
-	RefusedClosed      ParkRefusalKind = "closed"       // the tool card closed without a merge
-	RefusedUndeclared  ParkRefusalKind = "undeclared"   // it merged without declaring the image
-	RefusedBuildFailed ParkRefusalKind = "build_failed" // it merged, and the image's builds failed
+	RefusedClosed      activityio.ParkRefusalKind = "closed"       // the tool card closed without a merge
+	RefusedUndeclared  activityio.ParkRefusalKind = "undeclared"   // it merged without declaring the image
+	RefusedBuildFailed activityio.ParkRefusalKind = "build_failed" // it merged, and the image's builds failed
 )
-
-// ToolPark is ParkForTool's answer: the park; Ask, a question for a human,
-// where the ask repeats one the factory refused or one whose image
-// arrived; Note, the next session's line, where the park refuses the ask
-// (parkRefusal).
-type ToolPark struct {
-	Park      ImagePark
-	Ask, Note string
-}
 
 // imagesExample is the tool card's example of factory/images.yaml.
 const imagesExample = `images:
@@ -120,23 +91,23 @@ func toolImage(tool string) string {
 // refused, or for the tool whose park on the same image arrived, is an Ask
 // for a human; the refusal is spent, so the ask after the answer is judged
 // afresh.
-func (r *flow) ParkForTool(ctx context.Context, taskID, tool, need string) (ToolPark, error) {
+func (r *flow) ParkForTool(ctx context.Context, taskID, tool, need string) (activityio.ToolPark, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return ToolPark{}, err
+		return activityio.ToolPark{}, err
 	}
 	project, c, ok := r.cfg.Policy().ProjectOf(t.Repository)
 	if !ok {
-		return ToolPark{}, TerminalError("task %s: repository %s is no project's", t.ID, t.Repository)
+		return activityio.ToolPark{}, activityio.TerminalError("task %s: repository %s is no project's", t.ID, t.Repository)
 	}
 	own := cardImage(t.Image)
 	if tool == "" && own == "" {
-		return ToolPark{}, TerminalError("task %s runs on its project's default image: there is no image to wait for", t.ID)
+		return activityio.ToolPark{}, activityio.TerminalError("task %s runs on its project's default image: there is no image to wait for", t.ID)
 	}
-	p := ImagePark{Task: t.ID, Project: project, Target: cmp.Or(own, toolImage(tool)), Tool: tool, Need: need}
+	p := activityio.ImagePark{Task: t.ID, Project: project, Target: cmp.Or(own, toolImage(tool)), Tool: tool, Need: need}
 	prev, had, err := r.store.ImagePark(ctx, t.ID)
 	if err != nil {
-		return ToolPark{}, err
+		return activityio.ToolPark{}, err
 	}
 	retry := had && prev.WokenAt == nil && prev.Target == p.Target && prev.Tool == tool && prev.Need == need
 	switch {
@@ -144,7 +115,7 @@ func (r *flow) ParkForTool(ctx context.Context, taskID, tool, need string) (Tool
 		return r.parkWaits(ctx, t, prev)
 	case tool == "":
 		if p, err = r.store.ParkImage(ctx, p, true); err != nil {
-			return ToolPark{}, err
+			return activityio.ToolPark{}, err
 		}
 		return r.parkWaits(ctx, t, p)
 	case had && prev.Refused != "":
@@ -152,7 +123,7 @@ func (r *flow) ParkForTool(ctx context.Context, taskID, tool, need string) (Tool
 			"Recommendation: %s; or answer how the card goes on without the tool, or close this issue to end the card.",
 			tool, p.Target, prev.Tool, prev.Target, prev.Refused, need, refusalAdvice(prev)), true)
 	case had && prev.WokenAt != nil && prev.Refused == "" && prev.ToolTask != "" && prev.Target == p.Target && strings.EqualFold(prev.Tool, tool) && cmp.Or(own, "default") != prev.Target:
-		return ToolPark{Park: prev}, nil
+		return activityio.ToolPark{Park: prev}, nil
 	case had && prev.WokenAt != nil && prev.Refused == "" && prev.ToolTask != "" && prev.Target == p.Target && strings.EqualFold(prev.Tool, tool):
 		with := ""
 		if pin, ok := c.Images[p.Target]; ok && len(pin.Tools) > 0 {
@@ -164,20 +135,20 @@ func (r *flow) ParkForTool(ctx context.Context, taskID, tool, need string) (Tool
 	}
 	raw, declared, err := r.imagesOnMain(ctx, repo)
 	if err != nil {
-		return ToolPark{}, err
+		return activityio.ToolPark{}, err
 	}
 	if retry {
 		return r.onToolCard(ctx, t, repo, prev, c.Images, declared, raw)
 	}
 	if refusal := parkRefusal(policy.ToolCard(t.Source, t.ToolImage), r.configRepo(t.Repository), project, p.Target, c.Images, declared); refusal != "" {
 		r.record(ctx, t.ID, "image_park", map[string]any{"image": p.Target, "tool": tool, "need": need, "refused": refusal})
-		return ToolPark{Park: p, Note: toolRefused(tool, refusal)}, nil
+		return activityio.ToolPark{Park: p, Note: activityio.ToolRefused(tool, refusal)}, nil
 	}
 	if p.ToolTask, _, err = r.toolCardOf(ctx, t.Repository, p.Target, t.ID); err != nil {
-		return ToolPark{}, err
+		return activityio.ToolPark{}, err
 	}
 	if p, err = r.store.ParkImage(ctx, p, true); err != nil {
-		return ToolPark{}, err
+		return activityio.ToolPark{}, err
 	}
 	return r.onToolCard(ctx, t, repo, p, c.Images, declared, raw)
 }
@@ -243,7 +214,7 @@ func (r *flow) RequestImage(ctx context.Context, repository, tool, need, image, 
 	if err != nil {
 		return ImageAsk{}, err
 	}
-	p := ImagePark{Project: project, Target: cmp.Or(image, toolImage(tool)), Tool: tool, Need: need}
+	p := activityio.ImagePark{Project: project, Target: cmp.Or(image, toolImage(tool)), Tool: tool, Need: need}
 	if refusal := capRefusal(project, p.Target, c.Images, declared); refusal != "" {
 		return ImageAsk{}, ErrImageRequest("The factory refuses: " + refusal + ". Add the tool to one of them with image, or file a card that removes an image from " + sessionfacts.ImagesPath + ".")
 	}
@@ -284,7 +255,7 @@ func (r *flow) toolCardOf(ctx context.Context, repository, target, self string) 
 	case err != nil:
 		return "", false, err
 	case open && card.ID == self:
-		return "", false, TerminalError("task %s is the open tool card of image %s: it cannot wait for itself", self, target)
+		return "", false, activityio.TerminalError("task %s is the open tool card of image %s: it cannot wait for itself", self, target)
 	case open && slices.Contains(notStarted, card.Status):
 		return card.ID, true, nil
 	}
@@ -304,24 +275,24 @@ type toolAsker struct {
 func cardAsker(t kernel.Task) toolAsker { return toolAsker{repository: t.Repository, card: &t} }
 
 // askLine opens the tool card of a's ask p: who needs which tool and why.
-func (a toolAsker) askLine(p ImagePark) string {
+func (a toolAsker) askLine(p activityio.ImagePark) string {
 	if a.card == nil {
-		return fmt.Sprintf("Requested in the project chat by %s: %s, %s.", answerer(a.by), p.Tool, strings.TrimSuffix(p.Need, "."))
+		return fmt.Sprintf("Requested in the project chat by %s: %s, %s.", activityio.Answerer(a.by), p.Tool, strings.TrimSuffix(p.Need, "."))
 	}
 	return fmt.Sprintf("Card #%d (%s) needs %s, which its sandbox lacks: %s", a.card.IssueNumber, a.card.ID, p.Tool, p.Need)
 }
 
 // joinLine is a's ask p on the open tool card it joins.
-func (a toolAsker) joinLine(p ImagePark) string {
+func (a toolAsker) joinLine(p activityio.ImagePark) string {
 	if a.card == nil {
-		return fmt.Sprintf("Requested in the project chat by %s: %s in image %s too: %s.", answerer(a.by), p.Tool, p.Target, strings.TrimSuffix(p.Need, "."))
+		return fmt.Sprintf("Requested in the project chat by %s: %s in image %s too: %s.", activityio.Answerer(a.by), p.Tool, p.Target, strings.TrimSuffix(p.Need, "."))
 	}
 	return fmt.Sprintf("Card #%d (%s) needs %s in image %s too: %s", a.card.IssueNumber, a.card.ID, p.Tool, p.Target, p.Need)
 }
 
 // after is what runs on park p's image once it is pinned, which the tool
 // card's brief names with the rule that follows.
-func (a toolAsker) after(p ImagePark) string {
+func (a toolAsker) after(p activityio.ImagePark) string {
 	switch {
 	case a.card != nil:
 		return fmt.Sprintf("card #%d restarts on image %s from its branch, where it must still build and test this project", a.card.IssueNumber, p.Target)
@@ -335,7 +306,7 @@ func (a toolAsker) after(p ImagePark) string {
 // factory image's stack: a card's own image, the factory's where it runs
 // on default and default has no pin; for the chat the target's entry on
 // main (declared), else default's.
-func (a toolAsker) base(p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec) string {
+func (a toolAsker) base(p activityio.ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec) string {
 	if a.card == nil {
 		for _, name := range []string{p.Target, "default"} {
 			if _, ok := declared[name]; ok {
@@ -394,7 +365,7 @@ func cardImage(name string) string {
 // p before answering, by the refusal's kind. A park without a kind, which
 // the release before the kind woke, gets the advice to read the refusal
 // the question quotes.
-func refusalAdvice(p ImagePark) string {
+func refusalAdvice(p activityio.ImagePark) string {
 	switch p.RefusedKind {
 	case RefusedClosed:
 		return fmt.Sprintf("see why #%d closed, and reopen it or file the tool's card again, then answer", p.ToolIssue)
@@ -409,28 +380,28 @@ func refusalAdvice(p ImagePark) string {
 // askAgain is ask, card t's question for a human on its ask p; spend
 // records p as the latest park, woken and unrefused, so the ask after the
 // answer is judged afresh.
-func (r *flow) askAgain(ctx context.Context, t kernel.Task, p ImagePark, ask string, spend bool) (ToolPark, error) {
+func (r *flow) askAgain(ctx context.Context, t kernel.Task, p activityio.ImagePark, ask string, spend bool) (activityio.ToolPark, error) {
 	if spend {
 		var err error
 		if p, err = r.store.ParkImage(ctx, p, false); err != nil {
-			return ToolPark{}, err
+			return activityio.ToolPark{}, err
 		}
 	}
 	r.record(ctx, t.ID, "image_park", map[string]any{"image": p.Target, "tool": p.Tool, "need": p.Need, "human": true})
-	return ToolPark{Park: p, Ask: ask}, nil
+	return activityio.ToolPark{Park: p, Ask: ask}, nil
 }
 
 // onToolCard puts park p of card t, recorded with its tool card's id, on
 // that card (putOnToolCard); then t depends on it and waits. pinned and
 // declared are the project's images, file its images.yaml on main.
-func (r *flow) onToolCard(ctx context.Context, t kernel.Task, repo kernel.Repo, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (ToolPark, error) {
+func (r *flow) onToolCard(ctx context.Context, t kernel.Task, repo kernel.Repo, p activityio.ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (activityio.ToolPark, error) {
 	card, _, err := r.putOnToolCard(ctx, cardAsker(t), repo, p, pinned, declared, file)
 	if err != nil {
-		return ToolPark{}, err
+		return activityio.ToolPark{}, err
 	}
 	p.ToolIssue = card.IssueNumber
 	if err := r.store.AddTaskDeps(ctx, t.ID, []string{card.ID}); err != nil {
-		return ToolPark{}, err
+		return activityio.ToolPark{}, err
 	}
 	if t.IssueNumber > 0 && card.IssueNumber > 0 {
 		if err := r.forgejo.AddIssueDependency(ctx, repo, t.IssueNumber, card.IssueNumber); err != nil {
@@ -446,7 +417,7 @@ func (r *flow) onToolCard(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 // says which. The tool and the need are an agent's, so what Forgejo shows
 // carries them as r.untrusted does. pinned and declared are the project's
 // images, file its images.yaml on main.
-func (r *flow) putOnToolCard(ctx context.Context, a toolAsker, repo kernel.Repo, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (kernel.Task, bool, error) {
+func (r *flow) putOnToolCard(ctx context.Context, a toolAsker, repo kernel.Repo, p activityio.ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (kernel.Task, bool, error) {
 	card, ok, err := r.store.Task(ctx, p.ToolTask)
 	if err != nil {
 		return kernel.Task{}, false, err
@@ -473,16 +444,16 @@ func (r *flow) putOnToolCard(ctx context.Context, a toolAsker, repo kernel.Repo,
 }
 
 // parkWaits moves card t, recorded as parked on p, to waiting-image.
-func (r *flow) parkWaits(ctx context.Context, t kernel.Task, p ImagePark) (ToolPark, error) {
+func (r *flow) parkWaits(ctx context.Context, t kernel.Task, p activityio.ImagePark) (activityio.ToolPark, error) {
 	if t.Status != "waiting-image" {
 		if err := r.store.TransitionTask(ctx, t.ID, []string{"running"}, "waiting-image"); err != nil {
-			return ToolPark{}, TerminalError("task %s is %s, cannot wait for an image: %v", t.ID, t.Status, err)
+			return activityio.ToolPark{}, activityio.TerminalError("task %s is %s, cannot wait for an image: %v", t.ID, t.Status, err)
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-image")
 		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
 	}
 	r.record(ctx, t.ID, "image_park", map[string]any{"image": p.Target, "tool": p.Tool, "need": p.Need, "tool_card": p.ToolTask, "issue": p.ToolIssue})
-	return ToolPark{Park: p}, nil
+	return activityio.ToolPark{Park: p}, nil
 }
 
 // parkRefusal is why a session's request_tool cannot park on image target
@@ -556,7 +527,7 @@ func capRefusal(project, target string, pinned map[string]policy.ImagePin, decla
 // p.ToolTask, a card's child of its priority and author, the chat
 // member's; pinned and declared are the project's images, file its
 // images.yaml on main (nil for none).
-func (r *flow) fileToolCard(ctx context.Context, a toolAsker, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (kernel.Task, error) {
+func (r *flow) fileToolCard(ctx context.Context, a toolAsker, p activityio.ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (kernel.Task, error) {
 	proj, ok, err := r.store.ProjectByRepository(ctx, a.repository)
 	if err != nil {
 		return kernel.Task{}, err
@@ -566,7 +537,7 @@ func (r *flow) fileToolCard(ctx context.Context, a toolAsker, p ImagePark, pinne
 		if a.card != nil {
 			who = "task " + a.card.ID + ": " + who
 		}
-		return kernel.Task{}, TerminalError("%s is no project's", who)
+		return kernel.Task{}, activityio.TerminalError("%s is no project's", who)
 	}
 	b, err := toolCard(a, p, pinned, declared, file)
 	if err != nil {
@@ -586,7 +557,7 @@ func (r *flow) fileToolCard(ctx context.Context, a toolAsker, p ImagePark, pinne
 // a's ask p starts from (base), as an entry of images.yaml for p's
 // target: the image's entry on main (declared), or the factory image's
 // stack.
-func imageNow(a toolAsker, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec) (string, error) {
+func imageNow(a toolAsker, p activityio.ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec) (string, error) {
 	name := a.base(p, pinned, declared)
 	if name == "" {
 		entry, err := imagesEntry(p.Target, worker.FactoryStack())
@@ -619,12 +590,12 @@ func imagesEntry(name string, spec policy.ImageSpec) (string, error) {
 // ToolCard is the brief of the tool card of card asker's ask p; pinned
 // and declared are the project's images, file its images.yaml on main
 // (nil for none).
-func ToolCard(asker kernel.Task, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (brief.Text, error) {
+func ToolCard(asker kernel.Task, p activityio.ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (brief.Text, error) {
 	return toolCard(cardAsker(asker), p, pinned, declared, file)
 }
 
 // toolCard is the brief of the tool card of a's ask p.
-func toolCard(a toolAsker, p ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (brief.Text, error) {
+func toolCard(a toolAsker, p activityio.ImagePark, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec, file []byte) (brief.Text, error) {
 	now, err := imageNow(a, p, pinned, declared)
 	if err != nil {
 		return brief.Text{}, err
@@ -637,7 +608,7 @@ func toolCard(a toolAsker, p ImagePark, pinned map[string]policy.ImagePin, decla
 // toolCardBody is the brief of the tool card of a's ask p: who asks and
 // why, what follows the merge, what the image holds now (imageNow), the
 // file on main, its format and the rules that matter.
-func toolCardBody(a toolAsker, p ImagePark, now string, file []byte) string {
+func toolCardBody(a toolAsker, p activityio.ImagePark, now string, file []byte) string {
 	var b strings.Builder
 	b.WriteString(a.askLine(p) + "\n\n")
 	fmt.Fprintf(&b, "Add %s to image %s in %s. After this card merges, the factory builds the image, signs it and pins it, and %s.\n\n",
@@ -695,7 +666,7 @@ const (
 )
 
 // ImageWaitAsk is the question of park p after imageWait.
-func ImageWaitAsk(p ImagePark) cases.Stop {
+func ImageWaitAsk(p activityio.ImagePark) cases.Stop {
 	if p.ToolTask == "" {
 		return cases.Stop{Kind: casekinds.CaseImageWait, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which has no pin in force: is its build stuck, or is it no longer declared?\n"+
 			"Why: the card names image %[1]s and starts once the factory pins it.\n"+
@@ -707,20 +678,15 @@ func ImageWaitAsk(p ImagePark) cases.Stop {
 		p.Target, p.ToolIssue, p.Tool)}
 }
 
-// toolRefused is the next session's line on park p's refusal.
-func toolRefused(tool, refusal string) string {
-	return "The tool " + tool + " did not arrive: " + refusal + ". This session runs on the image the card ran on before."
-}
-
 // parkOnImage parks the card on the image tool goes into (ParkForTool),
 // for tool "" on the image its card names, and holds it there: the park's
 // question goes to a human, its note to the next session at once; else
 // the card waits for the image (awaitImage). notes are the next session's
 // findings.
 func (t *taskRun) parkOnImage(tool, need string) (final, why string, answer, notes []string) {
-	var p ToolPark
+	var p activityio.ToolPark
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityParkForTool, t.taskID, tool, need).Get(t.ctx, &p); err != nil {
-		return "failed", "park on an image: " + errMessage(err), nil, nil
+		return "failed", "park on an image: " + activityio.ErrMessage(err), nil, nil
 	}
 	switch {
 	case p.Ask != "":
@@ -741,11 +707,11 @@ func (t *taskRun) parkOnImage(tool, need string) (final, why string, answer, not
 // The image's arrival puts the card on it (ImageArrived); a switch to the
 // planner left the park already (BecomePlan); every other end leaves the
 // park (leavePark).
-func (t *taskRun) awaitImage(p ImagePark, since time.Time, asked string) (final, why string, answer, notes []string) {
+func (t *taskRun) awaitImage(p activityio.ImagePark, since time.Time, asked string) (final, why string, answer, notes []string) {
 	ready := &imageReady{park: p}
 	ready.start(t)
 	if p.WokenAt != nil {
-		ready.sig = &TaskSignal{Image: p.Target, Refusal: p.Refused}
+		ready.sig = &activityio.TaskSignal{Image: p.Target, Refusal: p.Refused}
 	}
 	if left := imageWait - workflow.Now(t.ctx).Sub(since); asked == "" && ready.sig == nil && left > 0 {
 		timerCtx, cancel := workflow.WithCancel(t.ctx)
@@ -782,7 +748,7 @@ func (t *taskRun) awaitImage(p ImagePark, since time.Time, asked string) (final,
 		if asked != "" {
 			if err := t.ask(restartStop, asked, nil); err != nil {
 				t.leavePark(p)
-				return "failed", escalateFailed + errMessage(err), nil, nil
+				return "failed", escalateFailed + activityio.ErrMessage(err), nil, nil
 			}
 			final, why, answer = t.awaitAnswer(asked, ready)
 		} else {
@@ -797,11 +763,11 @@ func (t *taskRun) awaitImage(p ImagePark, since time.Time, asked string) (final,
 	}
 	if ready.sig.Refusal != "" {
 		t.leavePark(p)
-		return "", "", answer, []string{toolRefused(p.Tool, ready.sig.Refusal)}
+		return "", "", answer, []string{activityio.ToolRefused(p.Tool, ready.sig.Refusal)}
 	}
 	var line string
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityImageArrived, t.taskID, p.Target, p.Tool).Get(t.ctx, &line); err != nil {
-		return "failed", "take the image: " + errMessage(err), nil, nil
+		return "failed", "take the image: " + activityio.ErrMessage(err), nil, nil
 	}
 	if line != "" {
 		notes = []string{line}
@@ -813,7 +779,7 @@ func (t *taskRun) awaitImage(p ImagePark, since time.Time, asked string) (final,
 // card no more (LeaveImagePark). A leave that fails after the activity's
 // retries blocks none of the card's work: its timeline notes that the
 // issue's dependency on the tool card stays.
-func (t *taskRun) leavePark(p ImagePark) {
+func (t *taskRun) leavePark(p activityio.ImagePark) {
 	if p.ToolTask == "" {
 		return
 	}
@@ -821,7 +787,7 @@ func (t *taskRun) leavePark(p ImagePark) {
 	if err == nil {
 		return
 	}
-	detail := map[string]any{"image": p.Target, "tool_card": p.ToolTask, "dependency_kept": errMessage(err)}
+	detail := map[string]any{"image": p.Target, "tool_card": p.ToolTask, "dependency_kept": activityio.ErrMessage(err)}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, "image_park", detail).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("record the image park's kept dependency", "task", t.taskID, "error", err)
 	}
@@ -849,9 +815,9 @@ func (r *flow) LeaveImagePark(ctx context.Context, taskID, toolTask string) erro
 // imageReady ends a park's waits on the imager's image_ready of it: its
 // image and its park's time; an earlier park's signal is passed over.
 type imageReady struct {
-	park ImagePark
+	park activityio.ImagePark
 	ctx  workflow.Context
-	sig  *TaskSignal
+	sig  *activityio.TaskSignal
 }
 
 func (r *imageReady) start(t *taskRun) { r.ctx = t.ctx }
@@ -865,7 +831,7 @@ func (r *imageReady) add(sel workflow.Selector) {
 		return
 	}
 	sel.AddReceive(workflow.GetSignalChannel(r.ctx, stepnames.SignalImageReady), func(c workflow.ReceiveChannel, _ bool) {
-		var s TaskSignal
+		var s activityio.TaskSignal
 		c.Receive(r.ctx, &s)
 		if s.Image == r.park.Target && s.At.Equal(r.park.CreatedAt) {
 			r.sig = &s
@@ -882,10 +848,10 @@ const imageParkColumns = `p.task, p.project, p.target, p.tool, p.need, p.tool_ta
 	FROM image_parks p LEFT JOIN tasks t ON t.id = p.tool_task `
 
 // ImagePark is task's latest park on an image.
-func (s *workflowStore) ImagePark(ctx context.Context, task string) (ImagePark, bool, error) {
+func (s *workflowStore) ImagePark(ctx context.Context, task string) (activityio.ImagePark, bool, error) {
 	parks, err := s.imageParks(ctx, `SELECT `+imageParkColumns+`WHERE p.task = $1`, task)
 	if err != nil || len(parks) == 0 {
-		return ImagePark{}, false, err
+		return activityio.ImagePark{}, false, err
 	}
 	return parks[0], true, nil
 }
@@ -895,24 +861,24 @@ const openParks = `JOIN tasks a ON a.id = p.task WHERE p.woken_at IS NULL AND a.
 
 // OpenImageParks are the parks that wait of cards that have not ended,
 // the oldest first.
-func (s *workflowStore) OpenImageParks(ctx context.Context) ([]ImagePark, error) {
+func (s *workflowStore) OpenImageParks(ctx context.Context) ([]activityio.ImagePark, error) {
 	return s.imageParks(ctx, `SELECT `+imageParkColumns+openParks+`ORDER BY p.created_at, p.task`, cases.FinalStatuses)
 }
 
 // ProjectImageParks are OpenImageParks of project's cards.
-func (s *workflowStore) ProjectImageParks(ctx context.Context, project string) ([]ImagePark, error) {
+func (s *workflowStore) ProjectImageParks(ctx context.Context, project string) ([]activityio.ImagePark, error) {
 	return s.imageParks(ctx, `SELECT `+imageParkColumns+openParks+`AND p.project = $2 ORDER BY p.created_at, p.task`, cases.FinalStatuses, project)
 }
 
-func (s *workflowStore) imageParks(ctx context.Context, query string, args ...any) ([]ImagePark, error) {
+func (s *workflowStore) imageParks(ctx context.Context, query string, args ...any) ([]activityio.ImagePark, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []ImagePark
+	var out []activityio.ImagePark
 	for rows.Next() {
-		var p ImagePark
+		var p activityio.ImagePark
 		if err := rows.Scan(&p.Task, &p.Project, &p.Target, &p.Tool, &p.Need, &p.ToolTask, &p.ToolIssue, &p.Refused, &p.RefusedKind, &p.CreatedAt, &p.WokenAt); err != nil {
 			return nil, err
 		}
@@ -923,7 +889,7 @@ func (s *workflowStore) imageParks(ctx context.Context, query string, args ...an
 
 // ParkImage records park p as its task's latest, parked now: waiting
 // (waits), else woken at once, as a refusal is.
-func (s *workflowStore) ParkImage(ctx context.Context, p ImagePark, waits bool) (ImagePark, error) {
+func (s *workflowStore) ParkImage(ctx context.Context, p activityio.ImagePark, waits bool) (activityio.ImagePark, error) {
 	err := s.db.QueryRowContext(ctx, `INSERT INTO image_parks (task, project, target, tool, need, tool_task, refused, refused_kind, created_at, woken_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $9, now(), CASE WHEN $8 THEN NULL ELSE now() END)
 		ON CONFLICT (task) DO UPDATE SET project = EXCLUDED.project, target = EXCLUDED.target, tool = EXCLUDED.tool, need = EXCLUDED.need,
@@ -935,7 +901,7 @@ func (s *workflowStore) ParkImage(ctx context.Context, p ImagePark, waits bool) 
 // WakeImagePark wakes task's park of created, with refused as why no image
 // comes and kind as its kind; a later park, or one woken already, stays as
 // it is.
-func (s *workflowStore) WakeImagePark(ctx context.Context, task string, created time.Time, refused string, kind ParkRefusalKind) error {
+func (s *workflowStore) WakeImagePark(ctx context.Context, task string, created time.Time, refused string, kind activityio.ParkRefusalKind) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE image_parks SET woken_at = now(), refused = $3, refused_kind = $4 WHERE task = $1 AND created_at = $2 AND woken_at IS NULL`,
 		task, created, refused, kind)
 	return err

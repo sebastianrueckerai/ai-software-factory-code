@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -74,7 +75,7 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 			g.line(55, "queue_turn", map[string]any{"pr": 12})
 		}, 111, nil},
 		{"a provider refusal", nil, func(g *digestWorld) {
-			g.session(10, 12, 1, string(factoryd.OutcomeProviderRefused))
+			g.session(10, 12, 1, string(activityio.OutcomeProviderRefused))
 			g.line(12, factoryd.StepProviderRefused, map[string]any{"status": 529, "reason": "overloaded", "backoff_s": 120})
 		}, 45, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "provider_backoff since +0:14"}}},
 		{"a quiet run", nil, func(g *digestWorld) {

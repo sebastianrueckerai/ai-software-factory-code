@@ -14,6 +14,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // run serves the offline subcommands and returns the exit code: 0 done, 1
@@ -181,8 +182,8 @@ func checkTree(dir string) (policy.Tree, []policy.SchemaDifference, error) {
 
 // ladder is factoryd's model ladder, which the loader and the check hold a
 // tree against.
-func ladder() factoryd.ModelLadder {
-	return factoryd.ModelLadder{
+func ladder() activityio.ModelLadder {
+	return activityio.ModelLadder{
 		Start:    env("MODEL", "factory/"+policy.Small),
 		Stronger: env("STRONGER_MODEL", "factory/"+policy.Big),
 	}

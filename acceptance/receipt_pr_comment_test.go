@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -90,9 +91,9 @@ func TestReceiptCommentOnTheMergedPullRequest(t *testing.T) {
 		}
 	}
 
-	session := func(_ context.Context, _ factoryd.SessionInput) (factoryd.SessionResult, error) {
+	session := func(_ context.Context, _ activityio.SessionInput) (activityio.SessionResult, error) {
 		git.end("c3")
-		return factoryd.SessionResult{Outcome: factoryd.OutcomePushed, SessionID: "s-1", Commit: "c3", Summary: "pushed branch factory/t-wip at c3"}, nil
+		return activityio.SessionResult{Outcome: activityio.OutcomePushed, SessionID: "s-1", Commit: "c3", Summary: "pushed branch factory/t-wip at c3"}, nil
 	}
 
 	var suite testsuite.WorkflowTestSuite
@@ -115,7 +116,7 @@ func TestReceiptCommentOnTheMergedPullRequest(t *testing.T) {
 				}
 			}
 		}
-		env.SignalWorkflow(stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 12})
+		env.SignalWorkflow(stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 12})
 	}, 3*time.Hour)
 
 	env.ExecuteWorkflow("TaskWorkflow", "t-wip")

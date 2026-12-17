@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 const repo = "demo/demo"
@@ -39,27 +40,27 @@ func (f *flows) Start(_ context.Context, taskID string) error {
 	return nil
 }
 
-func (f *flows) Signal(_ context.Context, taskID, signal string, _ factoryd.TaskSignal) error {
+func (f *flows) Signal(_ context.Context, taskID, signal string, _ activityio.TaskSignal) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.signals = append(f.signals, taskID+" "+signal)
 	return nil
 }
 
-func (f *flows) Reopen(_ context.Context, taskID, signal string, _ factoryd.TaskSignal) error {
+func (f *flows) Reopen(_ context.Context, taskID, signal string, _ activityio.TaskSignal) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.signals = append(f.signals, taskID+" "+signal)
 	return nil
 }
 
-func (f *flows) StartRoutineRun(context.Context, factoryd.RoutineRunInput) error { return nil }
-func (f *flows) Terminate(context.Context, string, string, string) error         { return nil }
-func (f *flows) Alive(context.Context, string) (bool, error)                     { return true, nil }
+func (f *flows) StartRoutineRun(context.Context, activityio.RoutineRunInput) error { return nil }
+func (f *flows) Terminate(context.Context, string, string, string) error           { return nil }
+func (f *flows) Alive(context.Context, string) (bool, error)                       { return true, nil }
 func (f *flows) ExecutionStatus(context.Context, string, string) (string, error) {
 	return factoryd.ExecutionRunning, nil
 }
-func (f *flows) RunningRuns(context.Context) ([]factoryd.RunningRun, error) { return nil, nil }
+func (f *flows) RunningRuns(context.Context) ([]activityio.RunningRun, error) { return nil, nil }
 
 // liteHub is a LiteLLM admin with no keys, as an empty hub holds.
 func liteHub(t *testing.T) *httptest.Server {

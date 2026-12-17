@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -35,17 +36,17 @@ const DeliveryRetention = 30 * 24 * time.Hour
 // The intake paths depend on this seam, not on the Temporal client.
 type Workflows interface {
 	Start(ctx context.Context, taskID string) error
-	Signal(ctx context.Context, taskID, name string, sig TaskSignal) error
+	Signal(ctx context.Context, taskID, name string, sig activityio.TaskSignal) error
 	// Reopen starts a new run of the task's workflow after any end, with
 	// signal when it is not "".
-	Reopen(ctx context.Context, taskID, signal string, sig TaskSignal) error
-	StartRoutineRun(ctx context.Context, in RoutineRunInput) error
+	Reopen(ctx context.Context, taskID, signal string, sig activityio.TaskSignal) error
+	StartRoutineRun(ctx context.Context, in activityio.RoutineRunInput) error
 	// Terminate ends the task's running workflow with reason; a task with no
 	// workflow is not an error. With a runID it ends that run alone: a run
 	// started since is left be.
 	Terminate(ctx context.Context, taskID, runID, reason string) error
 	// RunningRuns are the TaskWorkflow runs that run now, from one list.
-	RunningRuns(ctx context.Context) ([]RunningRun, error)
+	RunningRuns(ctx context.Context) ([]activityio.RunningRun, error)
 	// Alive reports whether the task's workflow runs now.
 	Alive(ctx context.Context, taskID string) (bool, error)
 	// ExecutionStatus is the status of the workflow execution workflowID,
@@ -97,7 +98,7 @@ const signalTimeout = 10 * time.Second
 // nothing left to decide: no-op. Each attempt runs under signalTimeout and
 // an unreachable or slow frontend is retried once, so a blip costs a press
 // ten seconds, not the press.
-func (w TemporalWorkflows) Signal(ctx context.Context, taskID, name string, sig TaskSignal) error {
+func (w TemporalWorkflows) Signal(ctx context.Context, taskID, name string, sig activityio.TaskSignal) error {
 	var err error
 	for attempt := 1; attempt <= 2; attempt++ {
 		attemptCtx, cancel := context.WithTimeout(ctx, signalTimeout)
@@ -128,7 +129,7 @@ func (w TemporalWorkflows) SignalRunning(ctx context.Context, taskID, name strin
 	var err error
 	for attempt := 1; attempt <= 2; attempt++ {
 		attemptCtx, cancel := context.WithTimeout(ctx, signalTimeout)
-		err = w.Client.SignalWorkflow(attemptCtx, kernel.WorkflowID(taskID), "", name, TaskSignal{Author: "factoryd"})
+		err = w.Client.SignalWorkflow(attemptCtx, kernel.WorkflowID(taskID), "", name, activityio.TaskSignal{Author: "factoryd"})
 		cancel()
 		var missing *serviceerror.NotFound
 		if err == nil || errors.As(err, &missing) {
@@ -154,7 +155,7 @@ func retryableSignal(err error) bool {
 // one: a plan's replan, or a direct card's that already ended. With
 // signal, the run starts with it (SignalWithStartWorkflow), and a run
 // that runs takes the signal; without, a run that runs is not an error.
-func (w TemporalWorkflows) Reopen(ctx context.Context, taskID, signal string, sig TaskSignal) error {
+func (w TemporalWorkflows) Reopen(ctx context.Context, taskID, signal string, sig activityio.TaskSignal) error {
 	opts := startOptions(taskID)
 	opts.WorkflowIDReusePolicy = enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE
 	var err error
@@ -177,7 +178,7 @@ func (w TemporalWorkflows) Reopen(ctx context.Context, taskID, signal string, si
 // completed or still runs is refused by Temporal and is not an error here.
 // One whose workflow failed starts, but the failed run's row is final: the
 // restart returns its outcome. Run now is the human's retry.
-func (w TemporalWorkflows) StartRoutineRun(ctx context.Context, in RoutineRunInput) error {
+func (w TemporalWorkflows) StartRoutineRun(ctx context.Context, in activityio.RoutineRunInput) error {
 	_, err := w.Client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
 		ID:                                       RoutineRunID(in),
 		TaskQueue:                                TaskQueue,
@@ -251,12 +252,9 @@ func (w TemporalWorkflows) Terminate(ctx context.Context, taskID, runID, reason 
 	return err
 }
 
-// RunningRun is a TaskWorkflow run that runs: its task and its run id.
-type RunningRun struct{ TaskID, RunID string }
-
 // RunningRuns lists the TaskWorkflow runs that run now.
-func (w TemporalWorkflows) RunningRuns(ctx context.Context) ([]RunningRun, error) {
-	var runs []RunningRun
+func (w TemporalWorkflows) RunningRuns(ctx context.Context) ([]activityio.RunningRun, error) {
+	var runs []activityio.RunningRun
 	var token []byte
 	for {
 		res, err := w.Client.ListWorkflow(ctx, &workflowservice.ListWorkflowExecutionsRequest{
@@ -265,7 +263,7 @@ func (w TemporalWorkflows) RunningRuns(ctx context.Context) ([]RunningRun, error
 			return nil, err
 		}
 		for _, e := range res.GetExecutions() {
-			runs = append(runs, RunningRun{strings.TrimPrefix(e.GetExecution().GetWorkflowId(), kernel.WorkflowID("")), e.GetExecution().GetRunId()})
+			runs = append(runs, activityio.RunningRun{TaskID: strings.TrimPrefix(e.GetExecution().GetWorkflowId(), kernel.WorkflowID("")), RunID: e.GetExecution().GetRunId()})
 		}
 		if token = res.GetNextPageToken(); len(token) == 0 {
 			return runs, nil
@@ -501,7 +499,7 @@ func healBumpRuns(ctx context.Context, store Store, wf Workflows) {
 		if status == ExecutionRunning {
 			continue
 		}
-		in := RoutineRunInput{Project: run.Project, Routine: run.Routine, Trigger: run.Trigger, Due: run.Due}
+		in := activityio.RoutineRunInput{Project: run.Project, Routine: run.Routine, Trigger: run.Trigger, Due: run.Due}
 		if status == ExecutionDone {
 			// the workflow completed and ended its run: a row still in
 			// flight is one it wrote nothing to
@@ -699,7 +697,7 @@ func endOrphanReport(ctx context.Context, store Store, wf Workflows, in *Intake,
 	if done {
 		return
 	}
-	if err := wf.Signal(ctx, c.ID, stepnames.SignalIssueClosed, TaskSignal{Author: kernel.FactoryDecider}); err != nil {
+	if err := wf.Signal(ctx, c.ID, stepnames.SignalIssueClosed, activityio.TaskSignal{Author: kernel.FactoryDecider}); err != nil {
 		log.Printf("heal pass: stop the run of %s task %s (%s): %s", c.Source, c.ID, reason, MaskedErr(err))
 	}
 }
@@ -723,7 +721,7 @@ func reopenCompleted(ctx context.Context, store Store, wf Workflows, completed f
 	case err != nil:
 		log.Printf("heal pass: task %s: %s", t.ID, MaskedErr(err))
 	case ok && now.Status == t.Status:
-		if err := wf.Reopen(ctx, t.ID, "", TaskSignal{}); err != nil {
+		if err := wf.Reopen(ctx, t.ID, "", activityio.TaskSignal{}); err != nil {
 			log.Printf("heal pass: reopen task %s: %s", t.ID, MaskedErr(err))
 		}
 	}
@@ -807,7 +805,7 @@ func StaleSweep(ctx context.Context, store StaleCards, wf Workflows, objects obj
 			case ok && time.Since(nudge) < StaleWindow:
 				// the nudge's grace: the workflow has a window to answer
 			default:
-				sig := TaskSignal{Author: kernel.FactoryDecider, Body: fmt.Sprintf("quiet for %s while %s", staleDuration(quiet), staleState(t.Status))}
+				sig := activityio.TaskSignal{Author: kernel.FactoryDecider, Body: fmt.Sprintf("quiet for %s while %s", staleDuration(quiet), staleState(t.Status))}
 				if err := wf.Signal(ctx, t.ID, stepnames.SignalStaleNudge, sig); err != nil {
 					log.Printf("stale sweep: nudge task %s: %s", t.ID, MaskedErr(err))
 					continue
@@ -860,27 +858,17 @@ func newestStepAt(ctx context.Context, objects objects.ObjectStore, taskID strin
 // MaskedErr is err's text with credentials masked, for a log line.
 func MaskedErr(err error) string { return redact.New().String(err.Error()) }
 
-// RoutineRunInput is one run of a routine: the project's name ("" for the
-// factory's own routines) and the routine's. A run of an update routine
-// that the scan starts names the units it moves, and Found, what the scan
-// found, which its card and pull request say first.
-type RoutineRunInput struct {
-	Project, Routine string
-	Trigger          string    // cron, merges, configuration-version, push-main, run-now, scan
-	Due              time.Time // the scheduled time, the scan's for a scan, or now for the others
-	Units            []string  `json:",omitempty"`
-	Found            string    `json:",omitempty"`
-}
-
 // RoutineRunPrefix is the workflow ID of a routine's runs without the due
 // time: a schedule's action, to which Temporal appends the scheduled time.
 // The joiner is the schedule IDs' "/", which no project or routine name
 // holds, so no two routines share a prefix.
-func RoutineRunPrefix(in RoutineRunInput) string { return "routine/" + in.Project + "/" + in.Routine }
+func RoutineRunPrefix(in activityio.RoutineRunInput) string {
+	return "routine/" + in.Project + "/" + in.Routine
+}
 
 // RoutineRunID is a run's workflow ID: Temporal refuses a second start for
 // the same due time.
-func RoutineRunID(in RoutineRunInput) string {
+func RoutineRunID(in activityio.RoutineRunInput) string {
 	return RoutineRunPrefix(in) + "/" + in.Due.UTC().Format("20060102T150405")
 }
 

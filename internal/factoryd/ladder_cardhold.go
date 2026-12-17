@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -189,7 +190,7 @@ func (r *ladder) HoldCard(ctx context.Context, id, release, reason, by string) (
 		return HoldResult{Held: true}, err
 	}
 	if r.cfg.Workflows != nil {
-		if err := r.cfg.Workflows.Signal(ctx, id, stepnames.SignalHeld, TaskSignal{Author: by}); err != nil {
+		if err := r.cfg.Workflows.Signal(ctx, id, stepnames.SignalHeld, activityio.TaskSignal{Author: by}); err != nil {
 			log.Printf("task %s: signal %s after its hold: %s", id, stepnames.SignalHeld, MaskedErr(err))
 		}
 	}
@@ -214,7 +215,7 @@ func (r *ladder) ReleaseCardHold(ctx context.Context, id string) (bool, error) {
 		return ended, err
 	}
 	if t.Status == "waiting-deps" {
-		if err := r.cfg.Workflows.Signal(ctx, id, plans.SignalDepEnded, TaskSignal{}); err != nil {
+		if err := r.cfg.Workflows.Signal(ctx, id, plans.SignalDepEnded, activityio.TaskSignal{}); err != nil {
 			log.Printf("task %s: signal %s after its hold: %s", id, plans.SignalDepEnded, MaskedErr(err))
 		}
 		return true, nil

@@ -3,7 +3,7 @@ package upkeep_test
 import (
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // A run is begun once per due time: a second start of the same due — a
@@ -11,7 +11,7 @@ import (
 // files, writes and pokes nothing.
 func TestARunIsBegunOncePerDue(t *testing.T) {
 	w := newWorld(t, bumpAsHuman(t), nil)
-	in := factoryd.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: at}
+	in := activityio.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: at}
 	first, err := w.r.RoutineRun(t.Context(), in)
 	if err != nil {
 		t.Fatal(err)

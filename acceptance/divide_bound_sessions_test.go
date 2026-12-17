@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -87,11 +87,11 @@ func TestDivideConquerSessions(t *testing.T) {
 	// s1: one start, a day before the window opened
 	merged("s1", 61, accDay(3))
 	start("sa", "s1", 1, 61, accDay(-1))
-	if id := end("sa", string(factoryd.OutcomePushed), "s1", 1, 61, accDay(2)); id == 0 {
+	if id := end("sa", string(activityio.OutcomePushed), "s1", 1, 61, accDay(2)); id == 0 {
 		t.Fatal("the end recorded no row")
 	}
 	// the reattached run ends the same session again: one session, one end
-	if id := end("sa", string(factoryd.OutcomePushed), "s1", 1, 61, accDay(2).Add(3*time.Hour)); id != 0 {
+	if id := end("sa", string(activityio.OutcomePushed), "s1", 1, 61, accDay(2).Add(3*time.Hour)); id != 0 {
 		t.Fatalf("the reattached end recorded %d, want 0", id)
 	}
 	// s2: three starts, sc's retried; sd ends exactly at the window's end
@@ -102,15 +102,15 @@ func TestDivideConquerSessions(t *testing.T) {
 		t.Fatalf("the reattached start recorded %d, want 0: one session, one row", id)
 	}
 	start("sd", "s2", 3, 62, accDay(5))
-	end("sb", string(factoryd.OutcomeWallClock), "s2", 1, 62, accDay(5))
-	end("sc", string(factoryd.OutcomePushed), "s2", 2, 62, accDay(6))
-	end("sd", string(factoryd.OutcomePushed), "s2", 3, 62, accDay(14))
+	end("sb", string(activityio.OutcomeWallClock), "s2", 1, 62, accDay(5))
+	end("sc", string(activityio.OutcomePushed), "s2", 2, 62, accDay(6))
+	end("sd", string(activityio.OutcomePushed), "s2", 3, 62, accDay(14))
 	// a never-started attempt ends inside the window: no session's end
-	end("sx", string(factoryd.OutcomeNotStarted), "s2", 4, 62, accDay(7))
+	end("sx", string(activityio.OutcomeNotStarted), "s2", 4, 62, accDay(7))
 	// a session the platform ended inside the window, which writes no start
 	// row: no session of the card's, no end of its own and no hole in its
 	// starts
-	end("sy", string(factoryd.OutcomePlatformKilled), "s2", 4, 62, accDay(7))
+	end("sy", string(activityio.OutcomePlatformKilled), "s2", 4, 62, accDay(7))
 	// m1: two starts
 	merged("m1", 63, accDay(9))
 	start("se", "m1", 1, 63, accDay(7))
@@ -123,7 +123,7 @@ func TestDivideConquerSessions(t *testing.T) {
 	for i, id := range []string{"sp1", "sp2", "sp3", "sp4"} {
 		start(id, "s0", i+1, 64, accDay(-12+i))
 	}
-	end("sp1", string(factoryd.OutcomePushed), "s0", 1, 64, accDay(-1))
+	end("sp1", string(activityio.OutcomePushed), "s0", 1, 64, accDay(-1))
 
 	rig := newDivideRig(t, s, db)
 	dc := rig.report()
@@ -145,7 +145,7 @@ func TestDivideConquerSessions(t *testing.T) {
 	// seeded session's identity does not already hold, so neither the
 	// session count nor a terminal end moves
 	runner := newLedgerRunner(t, &accLedger{PGStore: s}, "", "", accKube{})
-	in := factoryd.SessionAnswerInput{TaskID: "s2", SessionID: "sc", Model: "factory/small", Attempt: 2, Since: accDay(4)}
+	in := activityio.SessionAnswerInput{TaskID: "s2", SessionID: "sc", Model: "factory/small", Attempt: 2, Since: accDay(4)}
 	if ok, err := runner.SessionAnswered(t.Context(), in); err != nil || !ok {
 		t.Fatalf("the reattached SessionAnswered = (%v, %v), want (true, nil)", ok, err)
 	}

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -23,14 +23,14 @@ func TestADeadSessionCheckinHandsItsNoteToTheNextBrief(t *testing.T) {
 		answerText(`{"decision":"handover","handover":"start from the failing test"}`),
 	}}
 	script.start(w)
-	res, err := w.run(factoryd.SessionInput{
+	res, err := w.run(activityio.SessionInput{
 		TaskID: "t1", Attempt: 1, Model: "factory/small", ParentSessionID: "s-dead-1",
 		CheckInAsk: &gateresults.CheckInAsk{Moment: sessionfacts.CheckInDead, Stop: "wall clock with the work uncommitted"},
 	}, changeLine()+doneLine())
 	if err != nil {
 		t.Fatalf("RunSession: %v", err)
 	}
-	if res.Outcome != factoryd.OutcomeNoPush || res.Summary != "done" {
+	if res.Outcome != activityio.OutcomeNoPush || res.Summary != "done" {
 		t.Fatalf("result = %+v, want the session run on to its own end", res)
 	}
 	ck := res.CheckIn

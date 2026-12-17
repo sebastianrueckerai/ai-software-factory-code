@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -30,46 +31,15 @@ import (
 
 // The screening verdicts.
 const (
-	ScreenClear   = "clear"
 	ScreenSuspect = "suspect"
 )
-
-// ScreenResult is the screening stage's verdict on the issue; Report is the
-// analyzer task that read it.
-type ScreenResult struct {
-	Verdict string
-	Reasons []string
-	Report  string
-	// Answer is the answer as ScreenAnswer judged it, its images'
-	// descriptions included
-	Answer string `json:",omitempty"`
-}
-
-// ReportResult is a report session's end: the issue comment it posted.
-type ReportResult struct {
-	// Refused: the provider refused the session's first call (Status 0:
-	// it did not).
-	Refused plans.ProviderWait
-	// Capped: the gateway refused a model call of the session at a cap,
-	// and it left no report.
-	Capped *plans.CapRefusal `json:",omitempty"`
-	// NotStarted: the session's pod never left Pending, and why.
-	NotStarted string `json:",omitempty"`
-}
 
 // screenedLine is all the issue of a suspect screening shows: its reasons
 // would teach the author what to change (review M3).
 const screenedLine = "The factory screened this report. A human looks at it first."
 
-// screeningAsks opens the escalation of a suspect screening verdict.
-const screeningAsks = "The screening finds this issue suspect: "
-
 // noVerdict heads the card finding of a review that gave no verdict.
 const noVerdict = "the review gave no verdict: "
-
-// stepAdjudicated records an approval's overrule of one review finding
-// (roadmap 192).
-const stepAdjudicated = "finding_adjudicated"
 
 // stepAuditConfirmed records a person's confirmation of one audit finding
 // (audit-confirm): the finding's text a person judged a fixture, with who,
@@ -120,13 +90,6 @@ func CheckinTimeCapStop(timeCap time.Duration) string {
 	return checkinCapStop(checkinTimeCapStop, timeCap.String())
 }
 
-// The session cap's card holds at most maxCard bytes of
-// findings, the newest, each at most maxCardLine.
-const (
-	maxCard     = 8000
-	maxCardLine = gateresults.MaxReviewFinding
-)
-
 // stages takes a pushed commit, its pull request open, through the pinned
 // workflow's stages after the session: each stage's
 // findings go where its on_findings says; approval and merge end it.
@@ -138,7 +101,7 @@ func (t *taskRun) stages(commit string) verdict {
 	// asked is withdrawn when the head goes back (the task's end closes it)
 	why := ""
 	if v.final == "" {
-		why = headBack
+		why = activityio.HeadBack
 	}
 	t.cancelBeside(why)
 	// nor a checked head: a later pass reads its own head's checks
@@ -211,7 +174,7 @@ func (t *taskRun) runStages(commit string) verdict {
 			// stage's, whose on_findings sends them where they belong
 			i := slices.IndexFunc(t.cfg.Stages, func(s policy.Stage) bool { return s.Name == policy.StageChecks })
 			if v, stop = t.onFindings(t.cfg.Stages[i], g, findings, &capped, &card); stop {
-				t.cancelBeside(checksFailed)
+				t.cancelBeside(activityio.ChecksFailed)
 				return v
 			}
 			continue
@@ -241,7 +204,7 @@ func (t *taskRun) runStages(commit string) verdict {
 			for _, f := range findings {
 				if t.overruled(f) {
 					card = append(card, s.Name+": "+f)
-					covered = appendNew(covered, f)
+					covered = activityio.AppendNew(covered, f)
 					continue
 				}
 				fresh = append(fresh, f)
@@ -253,7 +216,7 @@ func (t *taskRun) runStages(commit string) verdict {
 		}
 		if v, stop := t.onFindings(s, g, findings, &capped, &card); stop {
 			if s.Name == policy.StageChecks && v.final == "" {
-				t.cancelBeside(checksFailed)
+				t.cancelBeside(activityio.ChecksFailed)
 			}
 			return v
 		}
@@ -262,7 +225,7 @@ func (t *taskRun) runStages(commit string) verdict {
 			// at the cap or for a human): an approval over them
 			// adjudicates them
 			for _, f := range findings {
-				covered = appendNew(covered, f)
+				covered = activityio.AppendNew(covered, f)
 			}
 		}
 	}
@@ -282,7 +245,7 @@ func (t *taskRun) approval(commit string, g gateresults.GateResults, review gate
 	var res gateresults.CriteriaResult
 	v, decided, err := t.criteria(&res, commit)
 	if err != nil {
-		return verdict{final: "failed", reason: "criteria gate: " + errMessage(err)}
+		return verdict{final: "failed", reason: "criteria gate: " + activityio.ErrMessage(err)}
 	}
 	if decided {
 		return v
@@ -301,7 +264,7 @@ func (t *taskRun) approval(commit string, g gateresults.GateResults, review gate
 	if len(capped) > 0 {
 		card = append(append(capped, t.history...), card...)
 		for _, f := range historyReviewFindings(t.history) {
-			covered = appendNew(covered, f)
+			covered = activityio.AppendNew(covered, f)
 		}
 	}
 	return t.approve(commit, g, review, slices.Clone(earlier), card, covered)
@@ -340,7 +303,7 @@ func historyReviewFindings(history []string) (out []string) {
 // that repeats one bounces no session for it and a healed run rebuilds
 // the overrule. A covered line no review's finding backs (the no-verdict
 // note, a summary the review gave without findings) adjudicates nothing.
-func (t *taskRun) adjudicate(covered []string, sig TaskSignal) {
+func (t *taskRun) adjudicate(covered []string, sig activityio.TaskSignal) {
 	if len(covered) == 0 {
 		return
 	}
@@ -359,7 +322,7 @@ func (t *taskRun) adjudicate(covered []string, sig TaskSignal) {
 			t.reviews[i].Adjudicated[f] = adj
 		}
 		detail := map[string]any{"finding": f, "by": adj.By, "why": adj.Why}
-		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, stepAdjudicated, detail).Get(t.ctx, nil); err != nil {
+		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, activityio.StepAdjudicated, detail).Get(t.ctx, nil); err != nil {
 			workflow.GetLogger(t.ctx).Warn("record the adjudicated finding", "task", t.taskID, "error", err)
 		}
 	}
@@ -392,7 +355,7 @@ func (t *taskRun) onFindings(s policy.Stage, g gateresults.GateResults, findings
 			limit = fmt.Sprintf("%s reached its max_returns of %d: its findings go to a human", s.Name, *s.MaxReturns)
 		}
 		if limit != "" {
-			*capped = appendNew(*capped, limit)
+			*capped = activityio.AppendNew(*capped, limit)
 			t.recordFindings(s.Name, "card", 0, findings)
 			return verdict{}, false
 		}
@@ -440,17 +403,8 @@ func (t *taskRun) recordFindings(stage, to string, attempt int, findings []strin
 // remember adds findings from stage to the history the card shows.
 func (t *taskRun) remember(stage string, attempt int, findings []string) {
 	for _, f := range findings {
-		t.history = append(t.history, HistoryLine(stage, t.round, attempt, f))
+		t.history = append(t.history, activityio.HistoryLine(stage, t.round, attempt, f))
 	}
-}
-
-// HistoryLine is a finding as the card shows it: a session's (attempt >
-// 0) by its attempt, a stage's by its round.
-func HistoryLine(stage string, round, attempt int, finding string) string {
-	if attempt > 0 {
-		return fmt.Sprintf("%s, attempt %d: %s", stage, attempt, finding)
-	}
-	return fmt.Sprintf("%s, round %d: %s", stage, round, finding)
 }
 
 // sessionReturn keeps a session's findings in the stage memory under stage
@@ -459,14 +413,14 @@ func HistoryLine(stage string, round, attempt int, finding string) string {
 // run starts there (Reconcile's Climbed); else to the card on the last
 // attempt, else to the agent, where a redirect or no push counts as the
 // stage's return. stronger: the next session takes the stronger rung.
-func (t *taskRun) sessionReturn(res SessionResult, attempt int, last bool) (stronger bool) {
+func (t *taskRun) sessionReturn(res activityio.SessionResult, attempt int, last bool) (stronger bool) {
 	stage := "session"
 	if res.Trip != "" {
 		stage = "supervisor:" + res.Trip
 	}
 	to := "agent"
 	switch {
-	case res.Outcome == OutcomeRetryStronger:
+	case res.Outcome == activityio.OutcomeRetryStronger:
 		to = "stronger"
 	case last:
 		to = "card"
@@ -525,27 +479,12 @@ func CapStopReason(head, last string, history, findings []string) cases.Stop {
 			lines = append(lines, f)
 		}
 	}
-	packed, leftOut := packCardLines(lines)
-	head += "\nlast: " + textutil.Truncate(last, maxCardLine)
+	packed, leftOut := activityio.PackCardLines(lines)
+	head += "\nlast: " + textutil.Truncate(last, activityio.MaxCardLine)
 	if leftOut > 0 {
 		head += fmt.Sprintf("\n- (%d earlier findings left out)", leftOut)
 	}
 	return cases.Stop{Reason: head + packed, Kind: kind}
-}
-
-// packCardLines packs lines as the card's work state: each a "- " line at
-// most maxCardLine long, the newest kept when they outgrow the card.
-// leftOut counts the lines dropped off the front.
-func packCardLines(lines []string) (packed string, leftOut int) {
-	for i, l := range lines {
-		lines[i] = "\n- " + textutil.Truncate(l, maxCardLine)
-	}
-	from, size := len(lines), 0
-	for from > 0 && size+len(lines[from-1]) <= maxCard {
-		from--
-		size += len(lines[from])
-	}
-	return strings.Join(lines[from:], ""), from
 }
 
 // workStateLines is the work state a stop hands the human: each finding
@@ -558,15 +497,8 @@ func workStateLines(findings []sessionfacts.CheckFinding, review *gateresults.Re
 	if review != nil && review.Verdict != "" {
 		lines = append(lines, "review: "+review.Verdict)
 	}
-	packed, _ := packCardLines(lines)
+	packed, _ := activityio.PackCardLines(lines)
 	return packed
-}
-
-func appendNew(list []string, s string) []string {
-	if slices.Contains(list, s) {
-		return list
-	}
-	return append(list, s)
 }
 
 // skipReason is why stage s does not run for this task, "" when it runs.
@@ -627,9 +559,9 @@ func gateStages() map[string]gateStage {
 func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResults, review *gateresults.Review) (findings []string, v verdict, stop bool) {
 	commit := *head
 	failed := func(what string, err error) (verdict, bool) {
-		return verdict{final: "failed", reason: what + ": " + errMessage(err)}, true
+		return verdict{final: "failed", reason: what + ": " + activityio.ErrMessage(err)}, true
 	}
-	var checks ChecksResult
+	var checks activityio.ChecksResult
 	v, decided, err := t.gateActivity(true, t.checksOptions(), &checks, stepnames.ActivityWaitChecks, t.waitChecksArgs(commit, true)...)
 	if decided {
 		return nil, v, true
@@ -642,10 +574,10 @@ func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResu
 		return nil, verdict{final: final, reason: why}, true
 	}
 	switch checks.State {
-	case ChecksMoved:
+	case activityio.ChecksMoved:
 		*head = checks.Head
-		return t.nextHead(name, commit, head, g, review, headMoved)
-	case ChecksNoRun:
+		return t.nextHead(name, commit, head, g, review, activityio.HeadMoved)
+	case activityio.ChecksNoRun:
 		// one re-fire per head: a head the re-fire made that starts no
 		// run either ends the card
 		if commit == t.refiredHead {
@@ -656,9 +588,9 @@ func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResu
 			return nil, v, stop
 		}
 		t.refiredHead = *head
-		return t.nextHead(name, commit, head, g, review, headMoved)
+		return t.nextHead(name, commit, head, g, review, activityio.HeadMoved)
 	}
-	if checks.State == ChecksFailure {
+	if checks.State == activityio.ChecksFailure {
 		// a red head runs again when it comes back red; a bump card's
 		// runs again at once, each head but its re-run's, so a head
 		// the merge queue's sync made gets its own re-run too
@@ -677,15 +609,15 @@ func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResu
 			if t.bump {
 				t.bumpRerun = *head
 			}
-			return t.nextHead(name, commit, head, g, review, checksFailed)
+			return t.nextHead(name, commit, head, g, review, activityio.ChecksFailed)
 		}
 	}
 	switch checks.State {
-	case ChecksSuccess:
+	case activityio.ChecksSuccess:
 		g.ChecksPassed = true
-	case ChecksTimeout:
+	case activityio.ChecksTimeout:
 		return nil, verdict{final: "failed", reason: fmt.Sprintf("checks did not finish within %s", t.checksBound())}, true
-	case ChecksFailure:
+	case activityio.ChecksFailure:
 		if t.bump {
 			return nil, t.bumpRed(checks.Failed), true
 		}
@@ -706,10 +638,10 @@ func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResu
 func (t *taskRun) stagePolicy(name string, head *string, g *gateresults.GateResults, review *gateresults.Review) (findings []string, v verdict, stop bool) {
 	commit := *head
 	failed := func(what string, err error) (verdict, bool) {
-		return verdict{final: "failed", reason: what + ": " + errMessage(err)}, true
+		return verdict{final: "failed", reason: what + ": " + activityio.ErrMessage(err)}, true
 	}
 	err := workflow.ExecuteActivity(t.short, stepnames.ActivityGatePolicy, t.taskID, t.pr.Number, commit, t.cfg.PolicyVersion).Get(t.ctx, &g.Policy)
-	for err != nil && isHeadMoved(err) {
+	for err != nil && activityio.IsHeadMoved(err) {
 		// the agent moved the head past its gates: hold the head, not
 		// the task. From versionAutoMovedHead on, every stage runs
 		// again on it from the first; before, the checks run on it,
@@ -751,7 +683,7 @@ func (t *taskRun) stagePolicy(name string, head *string, g *gateresults.GateResu
 		v, stop = failed("policy gate", err)
 		// the refusal of a head the agent moved past the gates keeps
 		// its type: a resumed run's answer-verify holds it
-		v.moved = isHeadMoved(err)
+		v.moved = activityio.IsHeadMoved(err)
 		return nil, v, stop
 	}
 	// the plan card's companion pins read live at each pass,
@@ -771,7 +703,7 @@ func (t *taskRun) stagePolicy(name string, head *string, g *gateresults.GateResu
 
 func (t *taskRun) stageMigration(name string, head *string, g *gateresults.GateResults, review *gateresults.Review) (findings []string, v verdict, stop bool) {
 	failed := func(what string, err error) (verdict, bool) {
-		return verdict{final: "failed", reason: what + ": " + errMessage(err)}, true
+		return verdict{final: "failed", reason: what + ": " + activityio.ErrMessage(err)}, true
 	}
 	if len(g.Policy.Migrations) == 0 {
 		return nil, verdict{}, false
@@ -790,7 +722,7 @@ func (t *taskRun) stageMigration(name string, head *string, g *gateresults.GateR
 func (t *taskRun) stageReproduction(name string, head *string, g *gateresults.GateResults, review *gateresults.Review) (findings []string, v verdict, stop bool) {
 	commit := *head
 	failed := func(what string, err error) (verdict, bool) {
-		return verdict{final: "failed", reason: what + ": " + errMessage(err)}, true
+		return verdict{final: "failed", reason: what + ": " + activityio.ErrMessage(err)}, true
 	}
 	v, decided, err := t.reproduction(&g.Reproduction, commit)
 	if decided {
@@ -817,8 +749,8 @@ func (t *taskRun) stageReview(name string, head *string, g *gateresults.GateResu
 		return nil, v, true
 	}
 	if err != nil {
-		*review = gateresults.Review{Note: "model review failed: " + errMessage(err)}
-		t.notRunRow(policy.StageReview, t.pr.Number, commit, len(t.reviews)+1, errMessage(err))
+		*review = gateresults.Review{Note: "model review failed: " + activityio.ErrMessage(err)}
+		t.notRunRow(policy.StageReview, t.pr.Number, commit, len(t.reviews)+1, activityio.ErrMessage(err))
 		// the activity recorded nothing: a restart rebuilds the
 		// reviews from the timeline
 		detail := map[string]any{"pr": t.pr.Number, "commit": commit, "note": review.Note, "round": len(t.reviews) + 1}
@@ -893,17 +825,6 @@ type besideRun struct {
 	*gateRun
 }
 
-// checksFailed, headMoved and headBack are why a question a gate beside
-// the checks asked is withdrawn: red checks, a new head of the pull
-// request, or another stage's findings or a change request, sent the head
-// it was asked on back to the agent.
-const (
-	checksFailed = "the checks failed"
-	headMoved    = "the pull request's head moved"
-	headBack     = "the head went back to the agent"
-	toPlanner    = "the card went back to the planner"
-)
-
 // scheduleBeside starts the review and the audit beside the checks wait
 // on head, in their stages' order, under one rule: only the pinned
 // process's own order decides — the gate comes after the checks and the
@@ -965,7 +886,7 @@ func (t *taskRun) besideGate(stage, gate, head string, out any, activity string,
 		t.beside = slices.Delete(t.beside, i, i+1)
 		switch {
 		case f.head != head:
-			t.stopBeside(checksFailed, f)
+			t.stopBeside(activityio.ChecksFailed, f)
 		case f.asked.Reason != "" || f.answered:
 			if v, stop := t.besideAnswered(f); stop {
 				return v, true, nil
@@ -997,7 +918,7 @@ func (t *taskRun) askBeside(run *gateRun, s cases.Stop) (verdict, bool) {
 	t.dropTrips(run.trips...)
 	run.trips = nil
 	if err := t.ask(s, cases.EscalationQuestion(s.Reason), nil); err != nil {
-		return verdict{final: "failed", reason: escalateFailed + errMessage(err)}, true
+		return verdict{final: "failed", reason: escalateFailed + activityio.ErrMessage(err)}, true
 	}
 	if res := t.takeResolution(); res != nil {
 		// rung 0 took the stop: the gate's stage takes its resolution, no
@@ -1042,37 +963,37 @@ func (t *taskRun) answerBeside(caseID int64, res cases.Resolution) {
 }
 
 // fileAnswer files sig, a human comment, under the escalation it answers
-// by the comments' ids (answerOf), whichever wait reads it, unless that
+// by the comments' ids (activityio.AnswerOf), whichever wait reads it, unless that
 // is waiting, the escalation comment a wait reads its own answers for:
 // with the human's answers, and for a gate beside
 // the checks whose question it answers, as answered. false: sig answers
 // waiting's escalation, or none.
-func (t *taskRun) fileAnswer(sig TaskSignal, waiting int64) bool {
-	a := answerOf(t.anchors, sig.Comment)
-	if a == nil || a.comment == waiting {
+func (t *taskRun) fileAnswer(sig activityio.TaskSignal, waiting int64) bool {
+	a := activityio.AnswerOf(t.anchors, sig.Comment)
+	if a == nil || a.Comment == waiting {
 		return false
 	}
-	detail := map[string]any{"signal": stepnames.SignalHumanComment, "author": sig.Author, "comment": sig.Comment, "answers": a.comment}
+	detail := map[string]any{"signal": stepnames.SignalHumanComment, "author": sig.Author, "comment": sig.Comment, "answers": a.Comment}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, "signal", detail).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("record signal", "error", err)
 	}
-	t.insertAnswer(answerKey{escalation: a.comment, comment: sig.Comment}, answerText(sig.Author, a.question, sig.Body, sig.At))
-	if i := slices.IndexFunc(t.beside, func(f *besideRun) bool { return f.asked.Reason != "" && f.comment == a.comment }); i >= 0 {
+	t.insertAnswer(activityio.AnswerKey{Escalation: a.Comment, Comment: sig.Comment}, activityio.AnswerText(sig.Author, a.Question, sig.Body, sig.At))
+	if i := slices.IndexFunc(t.beside, func(f *besideRun) bool { return f.asked.Reason != "" && f.comment == a.Comment }); i >= 0 {
 		t.beside[i].answered = true
 	}
 	return true
 }
 
 // insertAnswer puts text, the answer k names, among the human's answers
-// in answerKey's order, ahead of those Reconcile rebuilt before this run,
+// in activityio.AnswerKey's order, ahead of those Reconcile rebuilt before this run,
 // as Reconcile rebuilds them (answersFrom). An answer it holds already, as
 // the webhook's copy of a resolution's comment, goes in once
 // (versionCases).
-func (t *taskRun) insertAnswer(k answerKey, text string) {
+func (t *taskRun) insertAnswer(k activityio.AnswerKey, text string) {
 	if slices.Contains(t.answerKeys, k) {
 		return
 	}
-	i := slices.IndexFunc(t.answerKeys, func(o answerKey) bool { return k.compare(o) < 0 })
+	i := slices.IndexFunc(t.answerKeys, func(o activityio.AnswerKey) bool { return k.Compare(o) < 0 })
 	if i < 0 {
 		i = len(t.answerKeys)
 	}
@@ -1162,12 +1083,12 @@ func (t *taskRun) stopBeside(why string, runs ...*besideRun) {
 	if len(asked) == 0 {
 		return
 	}
-	var shown TaskSignal
+	var shown activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalCaseFaced).ReceiveAsync(&shown) {
 		t.takeFaced(shown, "", asked...)
-		shown = TaskSignal{}
+		shown = activityio.TaskSignal{}
 	}
-	var sig TaskSignal
+	var sig activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalHumanComment).ReceiveAsync(&sig) {
 		if !t.fileAnswer(sig, 0) {
 			t.counted(stepnames.SignalHumanComment, sig)
@@ -1183,8 +1104,8 @@ func (t *taskRun) stopBeside(why string, runs ...*besideRun) {
 			workflow.GetLogger(t.ctx).Warn("withdraw the question", "task", t.taskID, "error", err)
 			continue
 		}
-		if i := slices.IndexFunc(t.anchors, func(a anchor) bool { return !a.request && a.comment == f.comment }); i >= 0 {
-			t.anchors[i].withdrawn = withdrawn
+		if i := slices.IndexFunc(t.anchors, func(a activityio.Anchor) bool { return !a.Request && a.Comment == f.comment }); i >= 0 {
+			t.anchors[i].Withdrawn = withdrawn
 		}
 	}
 }
@@ -1213,8 +1134,8 @@ func (t *taskRun) audit(commit string, g *gateresults.GateResults) (findings []s
 		return nil, v, true
 	}
 	if err != nil {
-		a = gateresults.AuditResult{Verdict: gateresults.AuditFindings, Findings: []gateresults.AuditFinding{{Item: gateresults.AuditNoVerdict, Why: "the audit failed: " + errMessage(err)}}}
-		t.notRunRow(policy.StageAudit, t.pr.Number, commit, t.round, "the audit failed: "+errMessage(err))
+		a = gateresults.AuditResult{Verdict: gateresults.AuditFindings, Findings: []gateresults.AuditFinding{{Item: gateresults.AuditNoVerdict, Why: "the audit failed: " + activityio.ErrMessage(err)}}}
+		t.notRunRow(policy.StageAudit, t.pr.Number, commit, t.round, "the audit failed: "+activityio.ErrMessage(err))
 		detail := map[string]any{"pr": t.pr.Number, "commit": commit, "verdict": a.Verdict, "findings": a.Findings}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, "audit", detail).Get(t.ctx, nil); err != nil {
 			workflow.GetLogger(t.ctx).Warn("record the failed audit", "error", err)
@@ -1256,29 +1177,29 @@ func (t *taskRun) audit(commit string, g *gateresults.GateResults) (findings []s
 // checked head, whose checks hold for the synced one.
 func (t *taskRun) headGreen(commit string, g gateresults.GateResults, card *[]string) (v verdict, stop, red bool) {
 	commit = cmp.Or(t.checkedHead, commit)
-	var checks ChecksResult
+	var checks activityio.ChecksResult
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityHeadChecks, t.taskID, commit).Get(t.ctx, &checks); err != nil {
-		return verdict{final: "failed", reason: "read the head's checks: " + errMessage(err)}, true, false
+		return verdict{final: "failed", reason: "read the head's checks: " + activityio.ErrMessage(err)}, true, false
 	}
 	if final, why, ok := t.decided(); ok {
 		return verdict{final: final, reason: why}, true, false
 	}
-	if checks.State == ChecksPending {
+	if checks.State == activityio.ChecksPending {
 		v, decided, err := t.gateActivity(true, t.checksOptions(), &checks, stepnames.ActivityWaitChecks, t.waitChecksArgs(commit, false)...)
 		if decided {
 			return v, true, false
 		}
 		if err != nil {
-			return verdict{final: "failed", reason: "wait for checks: " + errMessage(err)}, true, false
+			return verdict{final: "failed", reason: "wait for checks: " + activityio.ErrMessage(err)}, true, false
 		}
 		if final, why, ok := t.decided(); ok {
 			return verdict{final: final, reason: why}, true, false
 		}
 	}
 	switch checks.State {
-	case ChecksSuccess:
+	case activityio.ChecksSuccess:
 		return verdict{}, false, false
-	case ChecksTimeout:
+	case activityio.ChecksTimeout:
 		return verdict{final: "failed", reason: fmt.Sprintf("checks did not finish within %s", t.checksBound())}, true, false
 	}
 	// ChecksFailure lands here: a pending head the wait above has
@@ -1301,7 +1222,7 @@ func (t *taskRun) headGreen(commit string, g gateresults.GateResults, card *[]st
 		// the stages' pass may have put the same lines on the card
 		var lines []string
 		for _, l := range slices.Concat(capped, t.history, *card) {
-			lines = appendNew(lines, l)
+			lines = activityio.AppendNew(lines, l)
 		}
 		*card = lines
 	}
@@ -1354,14 +1275,14 @@ func (t *taskRun) approve(commit string, g gateresults.GateResults, review gater
 	for !autoMoved {
 		// an approval signalled before this request (for an earlier head)
 		// is not one of this one
-		var sig TaskSignal
+		var sig activityio.TaskSignal
 		for workflow.GetSignalChannel(t.ctx, stepnames.SignalApproved).ReceiveAsync(&sig) {
 			t.recordIgnored(stepnames.SignalApproved, sig, "sent before this approval request")
 		}
 		in := gateresults.ApprovalInput{PR: t.pr, Commit: commit, Gates: g,
 			Review: review, EarlierReviews: earlier, WhyHuman: whyHuman, RedChecks: red, Factory: t.factoryActions()}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRequestApproval, t.taskID, in).Get(t.ctx, nil); err != nil {
-			return verdict{final: "failed", reason: "request approval: " + errMessage(err)}
+			return verdict{final: "failed", reason: "request approval: " + activityio.ErrMessage(err)}
 		}
 		t.asked, t.askedCard = in, card
 		t.approvalRequested = workflow.Now(t.ctx)
@@ -1403,7 +1324,7 @@ func (t *taskRun) approve(commit string, g gateresults.GateResults, review gater
 		// head waits its checks here and asks again
 		var branch string
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityBranchHead, t.taskID).Get(t.ctx, &branch); err != nil {
-			return verdict{final: "failed", reason: "branch head: " + errMessage(err)}
+			return verdict{final: "failed", reason: "branch head: " + activityio.ErrMessage(err)}
 		}
 		if branch == "" || branch == commit {
 			return verdict{final: "failed", reason: v.reason + ", and the branch holds no other head past its base"}
@@ -1427,7 +1348,7 @@ func (t *taskRun) approve(commit string, g gateresults.GateResults, review gater
 		return t.approve(branch, g, review, earlier, card, covered)
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRerunChecks, t.taskID, commit).Get(t.ctx, &commit); err != nil {
-		return verdict{final: "failed", reason: "re-run the checks: " + errMessage(err)}
+		return verdict{final: "failed", reason: "re-run the checks: " + activityio.ErrMessage(err)}
 	}
 	// the branch's head when it moved, else an empty commit on the old one
 	if v, again := t.movedPast(commit, t.gatedChange); again {
@@ -1529,7 +1450,7 @@ func (t *taskRun) screen() (final, why string, findings []string) {
 		t.recordSkip(s.Name, r)
 		return "", "", nil
 	}
-	var res ScreenResult
+	var res activityio.ScreenResult
 	v, decided, err := t.gateActivity(true, screenOptions(t.cfg.WallClockCap), &res, stepnames.ActivityScreen, t.taskID)
 	if decided {
 		return v.final, v.reason, v.findings
@@ -1553,7 +1474,7 @@ func (t *taskRun) decideTrack() (final, why string, toPlan *plans.PlanSwitch) {
 		return v.final, v.reason, nil
 	}
 	if err != nil {
-		detail := map[string]any{"track": policy.TrackDirect, "reason": "the track step failed: " + errMessage(err), "started": textutil.RFC3339(began)}
+		detail := map[string]any{"track": policy.TrackDirect, "reason": "the track step failed: " + activityio.ErrMessage(err), "started": textutil.RFC3339(began)}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, gateresults.StepTrack, detail).Get(t.ctx, nil); err != nil {
 			workflow.GetLogger(t.ctx).Warn("record "+gateresults.StepTrack, "task", t.taskID, "error", err)
 		}
@@ -1562,16 +1483,9 @@ func (t *taskRun) decideTrack() (final, why string, toPlan *plans.PlanSwitch) {
 	return "", "", res.ToPlan
 }
 
-// sizedRun is the answer of the sizing a run from before
-// versionTrackOnce replays.
-type sizedRun struct {
-	ToPlan *plans.PlanSwitch
-	Size   string
-}
-
 // size is the sizing step a run from before versionTrackOnce replays.
 func (t *taskRun) size() (final, why string, findings []string, toPlan *plans.PlanSwitch) {
-	var res sizedRun
+	var res activityio.SizedRun
 	began := workflow.Now(t.ctx)
 	args := []any{t.taskID}
 	if info, _ := t.passedAnswers(); len(info) > 0 {
@@ -1583,7 +1497,7 @@ func (t *taskRun) size() (final, why string, findings []string, toPlan *plans.Pl
 		return v.final, v.reason, v.findings, nil
 	}
 	if err != nil {
-		detail := map[string]any{"reason": "the sizing step failed: " + errMessage(err), "started": textutil.RFC3339(began)}
+		detail := map[string]any{"reason": "the sizing step failed: " + activityio.ErrMessage(err), "started": textutil.RFC3339(began)}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, gateresults.StepSizing, detail).Get(t.ctx, nil); err != nil {
 			workflow.GetLogger(t.ctx).Warn("record "+gateresults.StepSizing, "task", t.taskID, "error", err)
 		}
@@ -1604,7 +1518,7 @@ func (t *taskRun) askThin() (final, why string, changes []string) {
 	case decided:
 		return v.final, v.reason, v.findings
 	case err != nil:
-		detail := map[string]any{"thin": false, "reason": "the thin-issue check failed: " + errMessage(err)}
+		detail := map[string]any{"thin": false, "reason": "the thin-issue check failed: " + activityio.ErrMessage(err)}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, gateresults.StepThinIssue, detail).Get(t.ctx, nil); err != nil {
 			workflow.GetLogger(t.ctx).Warn("record "+gateresults.StepThinIssue, "task", t.taskID, "error", err)
 		}
@@ -1633,7 +1547,7 @@ func (t *taskRun) screenAnswers() (final, why string, findings []string) {
 	var reasons []string
 	suspect := map[int]string{}
 	for ; t.screened < len(t.posterInfo); t.screened++ {
-		var res ScreenResult
+		var res activityio.ScreenResult
 		comment := t.answerComments[t.screened]
 		err := workflow.ExecuteActivity(ctx, stepnames.ActivityScreenAnswer, t.taskID, t.posterInfo[t.screened],
 			t.posterQuestion(comment), t.cfg.PolicyVersion, comment).Get(t.ctx, &res)
@@ -1654,8 +1568,8 @@ func (t *taskRun) screenAnswers() (final, why string, findings []string) {
 func (t *taskRun) posterQuestion(comment int64) string {
 	question := ""
 	for _, a := range t.anchors {
-		if a.request && a.comment < comment && a.question != "" {
-			question = a.question
+		if a.Request && a.Comment < comment && a.Question != "" {
+			question = a.Question
 		}
 	}
 	return question
@@ -1671,11 +1585,11 @@ func (t *taskRun) passedAnswers() ([]string, []int64) {
 
 // suspectReasons are what a screening's verdict, or its failure err, puts
 // on the card: none for clear.
-func suspectReasons(res ScreenResult, err error) []string {
+func suspectReasons(res activityio.ScreenResult, err error) []string {
 	switch {
 	case err != nil:
-		return []string{"the screening failed: " + errMessage(err)}
-	case res.Verdict == ScreenClear:
+		return []string{"the screening failed: " + activityio.ErrMessage(err)}
+	case res.Verdict == activityio.ScreenClear:
 		return nil
 	case len(res.Reasons) == 0:
 		return []string{fmt.Sprintf("the screening gave no clear verdict (%q)", res.Verdict)}
@@ -1700,7 +1614,7 @@ func (t *taskRun) awaitSuspect(reasons []string) (final, why string, findings []
 // tag is drawn from the answers' hash, as a workflow draws nothing at
 // random: no answer can hold the marker its own hash makes.
 func ScreeningReason(reasons []string, answers map[int]string) cases.Stop {
-	s := screeningAsks + strings.Join(reasons, "; ") + "\nReply on this issue to let the agent work on it, or close the issue."
+	s := activityio.ScreeningAsks + strings.Join(reasons, "; ") + "\nReply on this issue to let the agent work on it, or close the issue."
 	if len(answers) == 0 {
 		return cases.Stop{Reason: s, Kind: casekinds.CaseScreeningSuspect}
 	}
@@ -1770,7 +1684,7 @@ func screenOptions(agentTime time.Duration) workflow.ActivityOptions {
 		RetryPolicy: &temporal.RetryPolicy{
 			InitialInterval:        10 * time.Second,
 			MaximumAttempts:        2,
-			NonRetryableErrorTypes: []string{TerminalErrType},
+			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
 		},
 	}
 }
@@ -1781,9 +1695,9 @@ func screenOptions(agentTime time.Duration) workflow.ActivityOptions {
 // and one the gate supervisor stopped runs again on the human's answer.
 func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "running").Get(t.ctx, nil); err != nil {
-		return t.finish("failed", "set running: "+errMessage(err))
+		return t.finish("failed", "set running: "+activityio.ErrMessage(err))
 	}
-	var res ReportResult
+	var res activityio.ReportResult
 	model := t.reportModel(stronger)
 	t.floorModel = &model
 	args := []any{t.taskID, model, t.cfg.PolicyVersion}
@@ -1812,7 +1726,7 @@ func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 	case decided:
 		return t.finish(v.final, v.reason)
 	case err != nil:
-		return t.finish("failed", "report session: "+errMessage(err))
+		return t.finish("failed", "report session: "+activityio.ErrMessage(err))
 	case res.NotStarted != "":
 		if ask := t.notStarted(res.NotStarted); ask.Reason != "" {
 			if final, why, _ := t.awaitHuman(ask, nil); final != "" {
@@ -1856,16 +1770,16 @@ const ActivityBumpRed = "BumpRed"
 // re-run, failed: it records them (ActivityBumpRed), and the card closes,
 // which closes its pull request and deletes its branch. The bump's run
 // reads the record and reports what comes next.
-func (t *taskRun) bumpRed(failed []FailedCheck) verdict {
+func (t *taskRun) bumpRed(failed []activityio.FailedCheck) verdict {
 	if err := workflow.ExecuteActivity(t.short, ActivityBumpRed, t.taskID, failed).Get(t.ctx, nil); err != nil {
-		return verdict{final: "failed", reason: "record the red checks: " + errMessage(err)}
+		return verdict{final: "failed", reason: "record the red checks: " + activityio.ErrMessage(err)}
 	}
 	return verdict{final: "closed", reason: fmt.Sprintf("the checks %s failed after one re-run, so the factory closes the pull request, and the update's run reports what comes next", CheckNames(failed))}
 }
 
 // CheckNames are the names of checks, quoted and joined, each that fails
 // on main too marked so.
-func CheckNames(checks []FailedCheck) string {
+func CheckNames(checks []activityio.FailedCheck) string {
 	if len(checks) == 0 {
 		return "of the head"
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -75,7 +76,7 @@ func (r *ladder) atCaseOf(ctx context.Context, f *cases.CaseFacts, t kernel.Task
 	pin, _ := sessionfacts.ToInt(c.Facts["policy_version"])
 	v, err := r.pinnedVersion(ctx, int64(pin))
 	if err != nil {
-		f.Partial = append(f.Partial, cases.PartialHumanClasses+": "+r.scrub(errMessage(err)))
+		f.Partial = append(f.Partial, cases.PartialHumanClasses+": "+r.scrub(activityio.ErrMessage(err)))
 		return
 	}
 	f.HumanClasses = v.Document.Risk.HumanClasses()
@@ -92,7 +93,7 @@ func (r *ladder) approvedOn(ctx context.Context, f *cases.CaseFacts, c cases.Cas
 	}
 	ofTask, err := r.store.CasesOf(ctx, c.TaskID)
 	if err != nil {
-		f.Partial = append(f.Partial, cases.PartialApprovedCases+": "+r.scrub(errMessage(err)))
+		f.Partial = append(f.Partial, cases.PartialApprovedCases+": "+r.scrub(activityio.ErrMessage(err)))
 		return
 	}
 	for _, e := range ofTask {
@@ -114,7 +115,7 @@ func CardFacts(t kernel.Task, v policy.Version, model string) cases.CaseFacts {
 		AgentTimeS: t.Usage.AgentTime.Seconds(), Model: sessionfacts.SessionModel(v.Document, t, cmp.Or(model, t.ModelAlias)),
 		BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), LeftEUR: t.Left(), ReserveEUR: v.Document.Limits.GateReserve(), CeilingEUR: cmp.Or(t.CeilingEUR, CardCeiling(v.Document, project)),
 		Planner: t.Track == policy.TrackPlan, Running: t.Status == "running", Autonomy: project.AutonomyState(), NoIssue: t.IssueNumber == 0 && t.Status == "queued" && !kernel.IsReport(t), Report: kernel.IsReport(t),
-		PosterGrant: t.Usage.PosterAttempts < MaxPosterAttempts, DayCapEUR: v.Document.Budget.DayEUR, MonthCapEUR: v.Document.Budget.MonthEUR,
+		PosterGrant: t.Usage.PosterAttempts < activityio.MaxPosterAttempts, DayCapEUR: v.Document.Budget.DayEUR, MonthCapEUR: v.Document.Budget.MonthEUR,
 		SpendShare: v.Document.Limits.NoPushShare()}
 	if _, eur := v.ProjectCap(t.Repository); !math.IsInf(eur, 1) {
 		f.ProjectCapEUR = eur
@@ -590,9 +591,9 @@ func standingConflict(tl []byte, head string) string {
 // checksWord is a head's checks state as the facts name it.
 func checksWord(s gateresults.ChecksState) string {
 	switch s {
-	case ChecksSuccess:
+	case activityio.ChecksSuccess:
 		return "green"
-	case ChecksFailure:
+	case activityio.ChecksFailure:
 		return "red"
 	}
 	return "pending"

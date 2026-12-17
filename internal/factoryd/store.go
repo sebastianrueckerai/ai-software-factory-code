@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -309,7 +310,7 @@ type Store interface {
 	// OverHoldCall is the task's agent's newest model call since since
 	// that the gateway booked beyond its hold (COST OVER HOLD), nil for
 	// none.
-	OverHoldCall(ctx context.Context, taskID string, since time.Time) (*OverHoldCall, error)
+	OverHoldCall(ctx context.Context, taskID string, since time.Time) (*activityio.OverHoldCall, error)
 	// SetTaskModelAlias moves a running session to alias: the gateway
 	// admits the session's calls on it from the next one (the in-session
 	// climb, roadmap 222, item 5).
@@ -418,8 +419,8 @@ type Store interface {
 	// it, parked now, waiting or (a refusal) woken at once; OpenToolCard
 	// is the tool card of repository's image target that has not ended or
 	// merged.
-	ImagePark(ctx context.Context, task string) (ImagePark, bool, error)
-	ParkImage(ctx context.Context, p ImagePark, waits bool) (ImagePark, error)
+	ImagePark(ctx context.Context, task string) (activityio.ImagePark, bool, error)
+	ParkImage(ctx context.Context, p activityio.ImagePark, waits bool) (activityio.ImagePark, error)
 	OpenToolCard(ctx context.Context, repository, target string) (kernel.Task, bool, error)
 	// OpenApproval records a pending approval request and returns its id;
 	// a merge or plan request denies the task's earlier pending one of its
@@ -720,7 +721,7 @@ type Store interface {
 	EnterQueue(ctx context.Context, project, taskID string) (QueueSpot, error)
 	QueueHead(ctx context.Context, project string) (string, bool, error)
 	LeaveQueue(ctx context.Context, taskID string) (project string, left bool, err error)
-	MergeQueuePlaces(ctx context.Context) (map[string]QueuePlace, error)
+	MergeQueuePlaces(ctx context.Context) (map[string]activityio.QueuePlace, error)
 	WaitingQueueHeads(ctx context.Context) ([]string, error)
 	// RoutineRunOfTask and EndRoutineRun end the run of a routine's card
 	// when the card ends (taskEnded), and RepointRoutineRun hands the run
@@ -793,7 +794,7 @@ type Store interface {
 	// case: the sweep reads each, so a flag whose condition cleared with
 	// no event left on the card still withdraws.
 	FlaggedEnds(ctx context.Context) ([]string, error)
-	ResolveCase(ctx context.Context, id int64, r cases.CaseResolution, d *CaseDraw, st *cases.CaseStep, sig *TaskSignal) error
+	ResolveCase(ctx context.Context, id int64, r cases.CaseResolution, d *CaseDraw, st *cases.CaseStep, sig *activityio.TaskSignal) error
 	// StartRungStep appends a rung's in-progress step and gives the rung
 	// the case with its wake at the step's due, in one transaction.
 	StartRungStep(ctx context.Context, st cases.CaseStep) (int64, error)
@@ -3054,8 +3055,8 @@ func (s *storeBase) CountQueue(ctx context.Context, repository string) (int, err
 // gateway booked beyond its hold (COST OVER HOLD), nil for none.
 // RunSession's end and the report session's end read it, for the share
 // the card's budget must carry.
-func (s *storeBase) OverHoldCall(ctx context.Context, taskID string, since time.Time) (*OverHoldCall, error) {
-	var c OverHoldCall
+func (s *storeBase) OverHoldCall(ctx context.Context, taskID string, since time.Time) (*activityio.OverHoldCall, error) {
+	var c activityio.OverHoldCall
 	err := s.db.QueryRowContext(ctx,
 		`SELECT model_alias, prompt_tokens, cached_tokens, output_tokens, COALESCE(output_limit, 0), COALESCE(hold_eur, 0)::float8, COALESCE(call_cost_eur, 0)::float8
 		 FROM audit WHERE task_id = $1 AND kind = $2 AND tool = '' AND over_hold <> '' AND ts >= $3 ORDER BY ts DESC, id DESC LIMIT 1`,

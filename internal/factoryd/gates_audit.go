@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -158,10 +159,10 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr gateresults.Pul
 	// the head is checked after the read, which goes by the pull request's
 	// number, so a push before it is a moved head, never another head's diff
 	if st, err := r.headIs(ctx, repo, pr.Number, commit); err != nil {
-		if !IsTerminal(err) && !isHeadMoved(err) {
+		if !activityio.IsTerminal(err) && !activityio.IsHeadMoved(err) {
 			return gateresults.AuditResult{}, err
 		}
-		noVerdict("the audit did not run: " + errMessage(err))
+		noVerdict("the audit did not run: " + activityio.ErrMessage(err))
 		res.MovedTo = st.HeadSHA
 		return r.recordAudit(ctx, t, pr, commit, round, gates.Beside, res, redact.New())
 	}

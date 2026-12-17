@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -48,7 +48,7 @@ func TestACheckinRefusesBrokenEvidenceShapes(t *testing.T) {
 				answerText(fixed),
 			}}
 			script.start(w)
-			res, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
+			res, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
 				CheckInAsk: &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
 					{Text: "the handler leaks", Source: "review"},
 					{Text: "no test covers the handler", Source: "review"},
@@ -86,7 +86,7 @@ func TestTheStuckCheckinHandsTheWorkToTheStrongerModel(t *testing.T) {
 		answerText(`{"decision":"handover","handover":"go on from the stronger model"}`),
 	}}
 	script.start(w)
-	res, err := w.drive(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/big",
+	res, err := w.drive(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/big",
 		AgentTime: 3 * time.Hour},
 		func() error {
 			if err := waitBrief(w); err != nil {
@@ -140,14 +140,14 @@ func TestACheckinStopsAtItsCallCap(t *testing.T) {
 	script := &checkScript{answers: answers}
 	script.start(w)
 	podEvidence(w, map[string]string{"read_file path:a.go": "the line a.go holds"})
-	res, err := w.drive(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
+	res, err := w.drive(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
 		AgentTime: 3 * time.Hour},
 		tripRepetition(w, script, "", ""), tripCommands(24))
 	if err != nil {
 		t.Fatalf("RunSession: %v", err)
 	}
 	ck := res.CheckIn
-	if res.Outcome != factoryd.OutcomeCheckinHuman || ck == nil || ck.ReasonKind != sessionfacts.CheckCallCap ||
+	if res.Outcome != activityio.OutcomeCheckinHuman || ck == nil || ck.ReasonKind != sessionfacts.CheckCallCap ||
 		ck.Reason != "check-in call cap reached after 20 calls" {
 		t.Fatalf("outcome %q, check-in %+v; want the call cap's stop under its own kind", res.Outcome, ck)
 	}
@@ -175,7 +175,7 @@ func TestAnUnreadableAnswerAsksTheHumanWithItsCause(t *testing.T) {
 			checkinTask(t, w)
 			script := &checkScript{answers: []checkinAnswer{answerText(tc.first), answerText(tc.first)}}
 			script.start(w)
-			res, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
+			res, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
 				CheckInAsk: &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
 					{Text: "the handler leaks", Source: "review"},
 					{Text: "no test covers the handler", Source: "review"},
@@ -184,7 +184,7 @@ func TestAnUnreadableAnswerAsksTheHumanWithItsCause(t *testing.T) {
 				t.Fatalf("RunSession: %v", err)
 			}
 			ck := res.CheckIn
-			if res.Outcome != factoryd.OutcomeCheckinHuman || ck.Decision != cases.RungHandUp ||
+			if res.Outcome != activityio.OutcomeCheckinHuman || ck.Decision != cases.RungHandUp ||
 				ck.ReasonKind != sessionfacts.CheckUnreadable || !strings.HasPrefix(ck.Reason, "check-in answer unreadable: ") {
 				t.Fatalf("outcome %q, check-in %+v; want the human over the unreadable answer", res.Outcome, ck)
 			}

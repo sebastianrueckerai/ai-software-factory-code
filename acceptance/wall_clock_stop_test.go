@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -422,7 +423,7 @@ func TestWallClockStopShipsTheWork(t *testing.T) {
 			env.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: runner.WorkflowConfig}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
 			// whatever ask the stop's outcome feeds, the issue's close
 			// decides the card, so no second real session runs
-			env.RegisterDelayedCallback(func() { env.SignalWorkflow(stepnames.SignalIssueClosed, factoryd.TaskSignal{Author: "sebastian"}) }, 90*time.Minute)
+			env.RegisterDelayedCallback(func() { env.SignalWorkflow(stepnames.SignalIssueClosed, activityio.TaskSignal{Author: "sebastian"}) }, 90*time.Minute)
 
 			env.ExecuteWorkflow("TaskWorkflow", "t-wip")
 			if !env.IsWorkflowCompleted() {
@@ -451,7 +452,7 @@ func TestWallClockStopShipsTheWork(t *testing.T) {
 				}
 				if row.Step == "session_end" {
 					sessionEnds++
-					ended = ended || row.Outcome == string(factoryd.OutcomeWallClock)
+					ended = ended || row.Outcome == string(activityio.OutcomeWallClock)
 				}
 			}
 			if !ended {

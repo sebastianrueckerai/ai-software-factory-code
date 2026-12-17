@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 func sandboxLogs() string {
@@ -23,7 +23,7 @@ func TestASessionsPodRunsSandboxed(t *testing.T) {
 	w := newWorld(t)
 	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
-	if _, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, sandboxLogs()); err != nil {
+	if _, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, sandboxLogs()); err != nil {
 		t.Fatalf("RunSession: %v", err)
 	}
 	if len(w.podSpecs) != 1 {
@@ -83,7 +83,7 @@ func TestASessionsPodEgressIsNamedOrDenied(t *testing.T) {
 	w := newWorld(t)
 	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
-	if _, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, sandboxLogs()); err != nil {
+	if _, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, sandboxLogs()); err != nil {
 		t.Fatalf("RunSession: %v", err)
 	}
 	egress := ciliumRule(t, w, "egress")
@@ -113,7 +113,7 @@ func TestASessionsNamespaceAdmitsFactorydAlone(t *testing.T) {
 	w := newWorld(t)
 	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
-	if _, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, sandboxLogs()); err != nil {
+	if _, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, sandboxLogs()); err != nil {
 		t.Fatalf("RunSession: %v", err)
 	}
 	var labels map[string]any

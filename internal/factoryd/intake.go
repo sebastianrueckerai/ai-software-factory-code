@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -1406,7 +1407,7 @@ func (in *Intake) CloseCard(ctx context.Context, id, by string) error {
 		// no issue's close can end it, and it runs no workflow
 		return in.finishHumanTask(ctx, t, "done", "", by, nil)
 	}
-	return in.Workflows.Signal(ctx, id, stepnames.SignalIssueClosed, TaskSignal{Author: by})
+	return in.Workflows.Signal(ctx, id, stepnames.SignalIssueClosed, activityio.TaskSignal{Author: by})
 }
 
 // closeCounts tells whether closer's close of card t's issue counts, for
@@ -1945,8 +1946,8 @@ func (in *Intake) signalEvent(ctx context.Context, taskID string, e kernel.Intak
 // signalOf is the signal event e sends, "" for one that sends none, and
 // whether it is a decision that ends the task. A pull request decision
 // carries its own pull request (its CommentID), a change request pr.
-func signalOf(e kernel.IntakeEvent, pr int64) (name string, sig TaskSignal, decision bool) {
-	sig = TaskSignal{Author: e.Author, Body: e.Body, At: e.CreatedAt}
+func signalOf(e kernel.IntakeEvent, pr int64) (name string, sig activityio.TaskSignal, decision bool) {
+	sig = activityio.TaskSignal{Author: e.Author, Body: e.Body, At: e.CreatedAt}
 	switch e.Kind {
 	case "issue_comment":
 		name, sig.Comment = stepnames.SignalHumanComment, e.CommentID

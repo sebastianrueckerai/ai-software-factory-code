@@ -44,6 +44,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -66,7 +67,7 @@ type RunnerConfig struct {
 	GatewayURL           string      // http://factory-gateway.factory.svc.cluster.local:8081
 	GitBaseURL           string      // http://forgejo-http.forgejo.svc.cluster.local:3000 — sandbox clones; the public host's in-cluster DNS answer is the gateway ClusterIP, which FQDN policy cannot authorize
 	WorkerPort           int         // the worker's message port: harness.MessagePort
-	Models               ModelLadder
+	Models               activityio.ModelLadder
 	AnswerTokens         int
 	HeadroomTokens       int
 	ChecksPoll           time.Duration
@@ -623,8 +624,8 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	if cfg.ReproTimeout <= 0 {
 		cfg.ReproTimeout = 10 * time.Minute
 	}
-	if cfg.ReproTimeout > MaxReproTimeout {
-		return nil, fmt.Errorf("runner: a reproduction timeout of %s exceeds %s", cfg.ReproTimeout, MaxReproTimeout)
+	if cfg.ReproTimeout > activityio.MaxReproTimeout {
+		return nil, fmt.Errorf("runner: a reproduction timeout of %s exceeds %s", cfg.ReproTimeout, activityio.MaxReproTimeout)
 	}
 	if cfg.Metrics == nil {
 		cfg.Metrics = telemetry.Noop()
@@ -638,7 +639,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	if cfg.ChecksPoll <= 0 {
 		// each poll heartbeats: a terminal signal's cancel reaches the wait
 		// within one
-		cfg.ChecksPoll = HeartbeatEvery
+		cfg.ChecksPoll = activityio.HeartbeatEvery
 	}
 	if cfg.Timeline == nil {
 		cfg.Timeline = &Timeline{Objects: objects, Metrics: cfg.Metrics, Events: store, Store: store}
@@ -651,10 +652,10 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 
 // WorkflowConfig is what TaskWorkflow captures at its start: the limits of
 // the version in force and the version itself, which the task keeps.
-func (r *session) WorkflowConfig() WorkflowConfig {
+func (r *session) WorkflowConfig() activityio.WorkflowConfig {
 	v := r.cfg.Policy()
 	l := v.Document.Limits
-	return WorkflowConfig{
+	return activityio.WorkflowConfig{
 		Models:        r.cfg.Models,
 		MaxSessions:   l.Sessions,
 		WallClockCap:  l.AgentTime,
@@ -726,7 +727,7 @@ type sessionSpec struct {
 	// and its outcome, which it names too and which decides whether one is
 	// copied
 	parentStop    string
-	parentOutcome SessionOutcome
+	parentOutcome activityio.SessionOutcome
 	parentTrip    string
 	// parentDeadEnd: a check-in model judged the parent's approach wrong
 	parentDeadEnd bool
@@ -877,7 +878,7 @@ type sessionOutcome struct {
 	start    *sessionfacts.StartFailure  // the session could not start
 	pending  *podPending                 // its pod never left Pending: no session ran
 	model    string                      // the model the session ended on
-	overHold *OverHoldCall               // the session's newest call booked beyond its hold
+	overHold *activityio.OverHoldCall    // the session's newest call booked beyond its hold
 	ran      time.Duration               // the session's agent time: from its pod running, past a start check-in, to its end
 	reads    []string                    // the paths a report session read
 	checkIn  *gateresults.CheckInOutcome // the check-in that ran at the session's start
@@ -980,7 +981,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 	if live != nil {
 		podName, s.messageToken, consumed = live.Pod, live.MessageToken, live.Lines
 		spentAtStart = live.SpentAtStart
-		deadline = earliest(live.Deadline, activity.GetInfo(ctx).Deadline.Add(-sessionGrace))
+		deadline = activityio.Earliest(live.Deadline, activity.GetInfo(ctx).Deadline.Add(-activityio.SessionGrace))
 	} else {
 		if cur, ok, err := r.store.Task(ctx, t.ID); err != nil {
 			log.Printf("task %s: session %s: read the card's spend at the session's start: %s", t.ID, s.id, r.Scrub.String(err.Error()))
@@ -1936,7 +1937,7 @@ func (s sessionSpec) pastCheckin(t time.Time) time.Time {
 	if s.ceiling.IsZero() {
 		return t
 	}
-	return earliest(t, s.ceiling)
+	return activityio.Earliest(t, s.ceiling)
 }
 
 // lengthened is deadline moved out by d, never past the end of the
@@ -1945,7 +1946,7 @@ func (s sessionSpec) lengthened(deadline time.Time, d time.Duration) time.Time {
 	if s.ceiling.IsZero() || d <= 0 || !deadline.Before(s.ceiling) {
 		return deadline
 	}
-	return earliest(deadline.Add(d), s.ceiling)
+	return activityio.Earliest(deadline.Add(d), s.ceiling)
 }
 
 // checkinTook is the time a start check-in took that the session's deadline
@@ -1958,7 +1959,7 @@ func checkinTook(ck *gateresults.CheckInOutcome, extra time.Duration) time.Durat
 }
 
 // startCheckinTime is a start check-in's time cap: the policy's, cut at
-// the session's deadline, which sits sessionGrace before the activity's,
+// the session's deadline, which sits activityio.SessionGrace before the activity's,
 // the room the time cap's stop takes to land; 0 once the deadline passed.
 func startCheckinTime(limits policy.Limits, deadline time.Time) time.Duration {
 	return max(0, min(limits.CheckinTimeCap(), time.Until(deadline).Round(time.Second)))
@@ -2611,7 +2612,7 @@ func (r *runnerBase) pinnedVersion(ctx context.Context, id int64) (policy.Versio
 		return policy.Version{}, fmt.Errorf("read policy version %d: %w", id, err)
 	}
 	if !ok {
-		return policy.Version{}, TerminalError("policy version %d, which the task started under, does not exist", id)
+		return policy.Version{}, activityio.TerminalError("policy version %d, which the task started under, does not exist", id)
 	}
 	return v, nil
 }
@@ -2871,7 +2872,7 @@ func (r *session) setupNamespace(ctx context.Context, t *kernel.Task, base forge
 		return "", nil, err
 	}
 	if !ok {
-		return "", nil, TerminalError("task %s: repository %s is no project's", t.ID, t.Repository)
+		return "", nil, activityio.TerminalError("task %s: repository %s is no project's", t.ID, t.Repository)
 	}
 	image, m, err := r.TaskImage(ctx, *t)
 	if err != nil {
@@ -2882,7 +2883,7 @@ func (r *session) setupNamespace(ctx context.Context, t *kernel.Task, base forge
 		egress = m.Egress
 	}
 	if canary, ok := r.reachesCanary(egress); ok {
-		return "", nil, TerminalError("image %s (%s) reaches %s, the egress canary, so every sandbox on it fails its egress probe: "+
+		return "", nil, activityio.TerminalError("image %s (%s) reaches %s, the egress canary, so every sandbox on it fails its egress probe: "+
 			"drop the name from the image's egress in %s, or move EGRESS_CANARY", cmp.Or(t.Image, "default"), image, canary, sessionfacts.ImagesPath)
 	}
 	if err := r.store.SetTaskImage(ctx, t.ID, image, egress); err != nil {
@@ -2994,7 +2995,7 @@ func (r *session) TaskImage(ctx context.Context, t kernel.Task) (string, *imageg
 		}
 		var unsigned registry.ErrUnsigned
 		if errors.As(err, &unsigned) {
-			return "", nil, TerminalError("image %s of project %s is pinned at %s, which carries no signature by the images key: "+
+			return "", nil, activityio.TerminalError("image %s of project %s is pinned at %s, which carries no signature by the images key: "+
 				"no sandbox runs it until a human puts the pin or the store right (%s)", name, project, pin.Digest, err)
 		} else if err != nil {
 			return "", nil, err

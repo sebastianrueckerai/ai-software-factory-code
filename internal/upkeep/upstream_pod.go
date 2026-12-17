@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 const (
@@ -347,10 +348,10 @@ func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs kernel.Repo, urlO
 	err = u.scrubbed(err, token)
 	switch {
 	case missing:
-		return agentdoc.Result{}, factoryd.TerminalError("the agentdoc pass runs on the project that holds factoryd's code: %s does not hold commit %s", code, u.Commit)
+		return agentdoc.Result{}, activityio.TerminalError("the agentdoc pass runs on the project that holds factoryd's code: %s does not hold commit %s", code, u.Commit)
 	case refused:
 		// agentdoc refuses the same code on every retry
-		return agentdoc.Result{}, factoryd.TerminalError("%v", err)
+		return agentdoc.Result{}, activityio.TerminalError("%v", err)
 	case err != nil:
 		return agentdoc.Result{}, err
 	}
@@ -358,14 +359,14 @@ func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs kernel.Repo, urlO
 	for p, text := range res.Files {
 		rel, ok := docsPath(p)
 		if !ok {
-			return agentdoc.Result{}, factoryd.TerminalError("the agentdoc pod handed back %s, which is no file of the map or the card flow", p)
+			return agentdoc.Result{}, activityio.TerminalError("the agentdoc pod handed back %s, which is no file of the map or the card flow", p)
 		}
 		out.Files[rel] = text
 	}
 	for _, p := range res.Gone {
 		rel, ok := docsPath(p)
 		if !ok {
-			return agentdoc.Result{}, factoryd.TerminalError("the agentdoc pod dropped %s, which is no file of the map", p)
+			return agentdoc.Result{}, activityio.TerminalError("the agentdoc pod dropped %s, which is no file of the map", p)
 		}
 		out.Gone = append(out.Gone, rel)
 	}

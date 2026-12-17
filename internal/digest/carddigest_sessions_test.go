@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // refusedCall is a gateway call of the card at time at that the gateway refused with decision.
@@ -51,7 +52,7 @@ func TestADigestFlagsAGrantThatBoughtNothing(t *testing.T) {
 		}, nil},
 		{"a session whose pod never started", 5, func(g *digestWorld) {
 			answer(g)
-			g.session(11, 20, 4, string(factoryd.OutcomeNotStarted))
+			g.session(11, 20, 4, string(activityio.OutcomeNotStarted))
 		}, nil},
 		{"a session a cap refused", 5, func(g *digestWorld) {
 			g.event(10, kernel.EventSessionGranted, "sebastian", map[string]any{"comment": 27002})

@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // The event triggers start the tree's routines with their trigger: the
@@ -29,7 +29,7 @@ func TestTheEventTriggersStartTheRoutines(t *testing.T) {
 	if err := svc.ConfigurationVersion(ctx); err != nil {
 		t.Fatal(err)
 	}
-	want := []factoryd.RoutineRunInput{
+	want := []activityio.RoutineRunInput{
 		{Routine: "template-pass", Trigger: "configuration-version", Due: v.ActivatedAt},
 		{Project: "linkshort", Routine: "smoke", Trigger: "configuration-version", Due: v.ActivatedAt},
 	}
@@ -44,7 +44,7 @@ func TestTheEventTriggersStartTheRoutines(t *testing.T) {
 			t.Fatalf("%s: %v", project, err)
 		}
 	}
-	want = []factoryd.RoutineRunInput{{Project: "linkshort", Routine: "smoke", Trigger: "push-main", Due: at}}
+	want = []activityio.RoutineRunInput{{Project: "linkshort", Routine: "smoke", Trigger: "push-main", Due: at}}
 	if fmt.Sprint(w.wf.runs) != fmt.Sprint(want) {
 		t.Fatalf("the push started %+v, want %+v", w.wf.runs, want)
 	}
@@ -57,7 +57,7 @@ func TestTheEventTriggersStartTheRoutines(t *testing.T) {
 			t.Fatalf("Run now %v: %v", c, err)
 		}
 	}
-	want = []factoryd.RoutineRunInput{
+	want = []activityio.RoutineRunInput{
 		{Project: codeProject, Routine: "audit", Trigger: "run-now", Due: at},
 		{Routine: "template-pass", Trigger: "run-now", Due: at},
 		{Routine: "template-pass", Trigger: "run-now", Due: at},

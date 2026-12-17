@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -50,7 +51,7 @@ func (r *gates) gateTrigger(ctx context.Context, t kernel.Task, p plans.Plan) (b
 	}
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
-		return false, TerminalError("%v", err)
+		return false, activityio.TerminalError("%v", err)
 	}
 	pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
 	if err != nil {
@@ -79,10 +80,10 @@ func (r *gates) checkinPRFacts(ctx context.Context, t kernel.Task) (*gateresults
 	if t.PRNumber == 0 {
 		return nil, nil
 	}
-	f := &gateresults.CheckInPRFacts{Number: t.PRNumber, GateTrigger: trigger, Checks: ChecksPending}
+	f := &gateresults.CheckInPRFacts{Number: t.PRNumber, GateTrigger: trigger, Checks: activityio.ChecksPending}
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
-		return nil, TerminalError("%v", err)
+		return nil, activityio.TerminalError("%v", err)
 	}
 	// the checks are the head's the forge holds on the pull request, not
 	// the card's sha, the base its branch was cut from

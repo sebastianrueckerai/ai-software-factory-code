@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -133,7 +134,7 @@ func init() {
 					decision = d
 				}
 			}
-			lift, err := r.capLift(ctx, CapCheck{TaskID: c.TaskID, Model: model, Decision: decision, Turned: !time.Now().Before(money.CapTurn(decision, c.OpenedAt))})
+			lift, err := r.capLift(ctx, activityio.CapCheck{TaskID: c.TaskID, Model: model, Decision: decision, Turned: !time.Now().Before(money.CapTurn(decision, c.OpenedAt))})
 			if err != nil || !lift.Resume {
 				return nil, err
 			}
@@ -914,8 +915,8 @@ func (r *ladder) judgeAgain(ctx context.Context, c cases.Case) error {
 
 // facedSignal is the case_faced that tells a run the comment of case c's
 // face.
-func facedSignal(c cases.Case, comment int64) TaskSignal {
-	return TaskSignal{Author: kernel.FactoryDecider, Comment: comment, Case: &CaseSignal{CaseID: c.ID, Rung: 3, By: kernel.FactoryDecider, Comment: comment, Again: asksAgain(c)}}
+func facedSignal(c cases.Case, comment int64) activityio.TaskSignal {
+	return activityio.TaskSignal{Author: kernel.FactoryDecider, Comment: comment, Case: &activityio.CaseSignal{CaseID: c.ID, Rung: 3, By: kernel.FactoryDecider, Comment: comment, Again: asksAgain(c)}}
 }
 
 // asksAgain is the case whose question case c asks again (its fact
@@ -2030,7 +2031,7 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c cases.Case, reas
 	beside := caseBesideRun(c, t)
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
-		return 0, TerminalError("%v", err)
+		return 0, activityio.TerminalError("%v", err)
 	}
 	if !outlivesCard(c, t) {
 		// a card that cannot wait for a human (final, merged, closing) has
@@ -2430,7 +2431,7 @@ func (r *ladder) waitOnHuman(ctx context.Context, t kernel.Task) error {
 	// waiting-image: the image did not come within imageWait;
 	// waiting-agent: factoryd's own human card at its face
 	if err := r.store.TransitionTask(ctx, t.ID, []string{"queued", "waiting-deps", "running", "in-review", "waiting-poster", "waiting-image", "waiting-agent"}, "waiting-human"); err != nil {
-		return TerminalError("task %s is %s, cannot wait for a human: %v", t.ID, t.Status, err)
+		return activityio.TerminalError("task %s is %s, cannot wait for a human: %v", t.ID, t.Status, err)
 	}
 	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-human")
 	if t.Kind != "human" {

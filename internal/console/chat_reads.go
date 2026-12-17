@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -156,7 +157,7 @@ func (t *turn) cardText(in toolInput) (string, error) {
 				m := checksOn(steps, spec.HeadSHA)
 				red := redJobs(m)
 				switch {
-				case m != nil && m["state"] == string(factoryd.ChecksSuccess):
+				case m != nil && m["state"] == string(activityio.ChecksSuccess):
 					b.WriteString("; checks red at open, green since")
 				case len(red) > 0:
 					b.WriteString("; checks red: " + strings.Join(red, ", "))

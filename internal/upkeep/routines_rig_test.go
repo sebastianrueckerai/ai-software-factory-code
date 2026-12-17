@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // codeProject is the fixture tree's code project.
@@ -105,12 +106,12 @@ func (f *fakeSchedules) Delete(_ context.Context, id string) error {
 // fakeWorkflows records the routine runs and card runs started, and fails
 // while fail is set.
 type fakeWorkflows struct {
-	runs    []factoryd.RoutineRunInput
+	runs    []activityio.RoutineRunInput
 	started []string
 	fail    error
 }
 
-func (w *fakeWorkflows) StartRoutineRun(_ context.Context, in factoryd.RoutineRunInput) error {
+func (w *fakeWorkflows) StartRoutineRun(_ context.Context, in activityio.RoutineRunInput) error {
 	if w.fail != nil {
 		return w.fail
 	}
@@ -123,17 +124,17 @@ func (w *fakeWorkflows) Start(_ context.Context, taskID string) error {
 	return nil
 }
 
-func (w *fakeWorkflows) Signal(context.Context, string, string, factoryd.TaskSignal) error {
+func (w *fakeWorkflows) Signal(context.Context, string, string, activityio.TaskSignal) error {
 	return nil
 }
 
-func (w *fakeWorkflows) Reopen(context.Context, string, string, factoryd.TaskSignal) error {
+func (w *fakeWorkflows) Reopen(context.Context, string, string, activityio.TaskSignal) error {
 	return nil
 }
 
 func (w *fakeWorkflows) Terminate(context.Context, string, string, string) error { return nil }
 
-func (w *fakeWorkflows) RunningRuns(context.Context) ([]factoryd.RunningRun, error) {
+func (w *fakeWorkflows) RunningRuns(context.Context) ([]activityio.RunningRun, error) {
 	return nil, nil
 }
 
@@ -216,7 +217,7 @@ func (w *world) routines(sched *fakeSchedules) *upkeep.Routines {
 
 // run is one run of routine, due at when.
 func (w *world) run(project, routine, trigger string, when time.Time) (upkeep.RoutineRunResult, error) {
-	return w.r.RoutineRun(w.t.Context(), factoryd.RoutineRunInput{Project: project, Routine: routine, Trigger: trigger, Due: when})
+	return w.r.RoutineRun(w.t.Context(), activityio.RoutineRunInput{Project: project, Routine: routine, Trigger: trigger, Due: when})
 }
 
 // events are the details of the routine_ran events, oldest first.
