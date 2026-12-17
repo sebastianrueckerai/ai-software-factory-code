@@ -135,6 +135,37 @@ func waitEffect(f cases.Facts) string {
 	return ""
 }
 
+// CaseFaces are the faces of every case kind, ApprovalFaces those of
+// every kind of approval request and FlagFaces those of every monitor
+// flag. The init builds them with the helpers below.
+var (
+	CaseFaces     map[casekinds.CaseKind]cardfaces.FaceSpec
+	ApprovalFaces map[string]cardfaces.FaceSpec
+	FlagFaces     map[string]cardfaces.FaceSpec
+)
+
+// FaceSpecOf is the face spec of case c on facts f: a flag's own, an approval
+// kind's own, else its kind's, and the face of an open problem for a kind
+// with none.
+func FaceSpecOf(c cases.Case, f cases.Facts) cardfaces.FaceSpec {
+	switch {
+	case c.Kind == casekinds.CaseMonitorFlag:
+		if s, ok := FlagFaces[f.Flag]; ok {
+			return s
+		}
+	case f.ApprovalKind != "":
+		if s, ok := ApprovalFaces[f.ApprovalKind]; ok {
+			return s
+		}
+	case cases.ChoiceKind(c.Kind):
+		return cardfaces.HumanFace
+	}
+	if s, ok := CaseFaces[c.Kind]; ok {
+		return s
+	}
+	return CaseFaces[casekinds.CaseOther]
+}
+
 func init() {
 	capFace := func(ask string) cardfaces.FaceSpec {
 		return cardfaces.FaceSpec{Ask: cases.Fixed(ask), Why: cardfaces.CapWhy, Story: workStory, Answers: cardfaces.Keys(cases.ActNote, cases.ActClose)}
@@ -158,7 +189,7 @@ func init() {
 			return slices.Concat([]string{cases.ActResume}, holding(f, cases.ActHandover), []string{cases.ActClose, cases.ActNote})
 		}})
 	}
-	for kind, s := range map[casekinds.CaseKind]cardfaces.FaceSpec{
+	CaseFaces = map[casekinds.CaseKind]cardfaces.FaceSpec{
 		casekinds.CaseSessionCap:   limit,
 		casekinds.CaseAgentTimeCap: limit,
 		casekinds.CaseBudgetFloor:  work(cardfaces.FaceSpec{Ask: cardfaces.BudgetFaceAsk, Why: cardfaces.BudgetWhy, Answers: cases.FloorAnswers}),
@@ -244,17 +275,15 @@ func init() {
 			Answers: cardfaces.Keys(cases.ActResume, cases.ActReplan, cases.ActClose, cases.ActNote)}),
 		casekinds.CaseMonitorFlag: {Ask: cases.Fixed("The factory flagged something odd on this card. Is that fine?"),
 			Why: cases.Fixed("The factory watches every card for signs that its work is stuck."), Answers: cardfaces.Keys(cases.ActSettle, cases.ActNote)},
-	} {
-		cardfaces.CaseFaces[kind] = s
 	}
-	cardfaces.ApprovalFaces = map[string]cardfaces.FaceSpec{
+	ApprovalFaces = map[string]cardfaces.FaceSpec{
 		kernel.ApprovalMerge:         cardfaces.MergeFace,
 		kernel.ApprovalResource:      cardfaces.ResourceFace,
 		kernel.ApprovalPlan:          planConfirmFace,
 		kernel.ApprovalCriteria:      criteriaFace,
 		kernel.ApprovalCriteriaRerun: criteriaFace,
 	}
-	cardfaces.FlagFaces = flagFaces()
+	FlagFaces = flagFaces()
 }
 
 // holding are those of keys whose answers can happen on f: the answers a

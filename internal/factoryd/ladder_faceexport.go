@@ -22,7 +22,7 @@ func OfferRefusal(f cases.Facts, name string) string {
 func SpecAnswers(c cases.Case, f cases.Facts) []cases.Answer {
 	c, f = cardfaces.Facing(c, f)
 	var out []cases.Answer
-	for _, key := range cardfaces.FaceSpecOf(c, f).Answers(f) {
+	for _, key := range FaceSpecOf(c, f).Answers(f) {
 		if a, ok := AnswerFor(key, f); ok {
 			out = append(out, a)
 		}

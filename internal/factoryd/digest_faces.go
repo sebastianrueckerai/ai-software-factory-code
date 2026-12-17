@@ -26,7 +26,7 @@ func FaceOf(c cases.Case, f cases.Facts) cardfaces.AskFace {
 	said := cases.MomentsOf(c.Facts)
 	f.Said = &said
 	c, f = cardfaces.Facing(c, f)
-	spec := cardfaces.FaceSpecOf(c, f)
+	spec := FaceSpecOf(c, f)
 	face := cardfaces.AskFace{Ask: spec.Ask(f), Why: spec.Why(f), Findings: cardfaces.OpenFindingTexts(f.CaseFacts)}
 	if spec.Story != nil {
 		face.Story = spec.Story(f).Without(face.Ask, face.Why)
