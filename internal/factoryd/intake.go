@@ -2039,7 +2039,7 @@ func MovedQuestion(title, body, poster string) cases.HumanQuestion {
 	return q
 }
 
-// PlanAnswerComment is the console's comment, as the member, on the plan's
+// PlanAnswerComment is the console's comment, as the human, on the plan's
 // issue when they answer question idx with q's reply: intake knows it for
 // no change request by the answer stored before it.
 func PlanAnswerComment(idx int, q plans.PlanQuestion) string {
