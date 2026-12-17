@@ -335,12 +335,11 @@ func (r *Roller) pause(ctx context.Context, run forge.ActionRun, since time.Time
 
 // The fix-forward card's log tails: per failed job at most mainLogLines
 // lines and mainLogBytes, mainLogTotal for all of them, out of the last
-// mainLogRead bytes of its log.
+// mainLogRead bytes of its log (chain_killedcheck.go).
 const (
 	mainLogLines = 60
 	mainLogBytes = 4 << 10
 	mainLogTotal = 8 << 10
-	mainLogRead  = 64 << 10
 )
 
 // failedLogs is the fix-forward card's block of the excerpt of each red
@@ -497,11 +496,6 @@ func LostRunnerLine(job, line string, silent time.Duration, failed time.Time, sa
 	}
 	return job + ":\n\n" + gateresults.Fenced(line)
 }
-
-// runnerLogPrefix opens a line forgejo-runner writes itself, not a step's
-// output (act/runner/logger.go, runners 12 and 13): among them the error
-// each failed step ended on.
-const runnerLogPrefix = "\u2699\ufe0f [runner]:"
 
 // dockerLost are the words of the docker client and daemon (moby 28:
 // client/errors.go, client/request.go, daemon/errors.go) when the

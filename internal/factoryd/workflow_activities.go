@@ -2189,6 +2189,19 @@ func (r *flow) mergeBase(ctx context.Context, repo, fork kernel.Repo, commit, ba
 	return chain[best], nil
 }
 
+// groupRevertSessions caps a group revert's agent card: after its second
+// session a person decides, with the queue still paused.
+const groupRevertSessions = 2
+
+// SessionCap is card t's cap of sessions under limit, the policy's: a
+// group revert's agent card has its own.
+func SessionCap(t kernel.Task, limit int) int {
+	if t.Source == kernel.SourceGroupRevert {
+		return groupRevertSessions
+	}
+	return limit
+}
+
 // TaskConfig reads the task's row and its process in the pinned version:
 // the row's process, else the process the task's project follows in that
 // version (a roll's, a factory pull request's card's), and the class of

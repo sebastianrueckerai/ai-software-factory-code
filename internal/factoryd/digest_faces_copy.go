@@ -2050,6 +2050,13 @@ func storedChoices(c cases.Case) []cases.QuestionChoice {
 	return slices.DeleteFunc(out, func(q cases.QuestionChoice) bool { return q.Value == "" })
 }
 
+// The held-production ask's answers that name a replan: the value is the
+// answer, a colon and the plan's id (ReplanChoice).
+const (
+	AnswerReplanOnTop = "replan_on_top"
+	AnswerTakeOffMain = "take_off_main"
+)
+
 // choiceAnswer is the answer of a human card's stored choice valued value:
 // the vocabulary's row its label names, else the row its value routes to,
 // else the card's own words.

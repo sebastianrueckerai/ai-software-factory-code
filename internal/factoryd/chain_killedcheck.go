@@ -20,6 +20,15 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
+// mainLogRead is how many bytes of a fix-forward card's log the tails of
+// its failed jobs are read from.
+const mainLogRead = 64 << 10
+
+// runnerLogPrefix opens a line forgejo-runner writes itself, not a step's
+// output (act/runner/logger.go, runners 12 and 13): among them the error
+// each failed step ended on.
+const runnerLogPrefix = "\u2699\ufe0f [runner]:"
+
 // killMarkers match a line a tool killed by a signal ends on: the marker
 // alone or after unindented prefixes such as the package and the tool
 // ("pkg: /usr/local/go/pkg/tool/linux_amd64/vet: signal: killed"). A

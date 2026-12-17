@@ -26,26 +26,6 @@ import (
 // keeper asks a person, and again after each ask (decision 5).
 const HoldAskAfter = 6 * time.Hour
 
-// The held-production ask's answers. A replan's value is the answer, a
-// colon and the plan's id (ReplanChoice).
-const (
-	AnswerHoldWait    = "hold_wait"
-	AnswerReplanOnTop = "replan_on_top"
-	AnswerTakeOffMain = "take_off_main"
-)
-
-// ErrNotHeld refuses a Deploy now while no plan holds production.
-var ErrNotHeld = errors.New("production is not held")
-
-// ErrMainRed refuses a Deploy now while main's newest push run, of
-// Commit, concluded failure or cancelled: nothing of it would go to
-// production.
-type ErrMainRed struct{ Commit string }
-
-func (e ErrMainRed) Error() string {
-	return "main's newest push run at commit " + textutil.ShortSHA(e.Commit) + " is red"
-}
-
 // promoteJob is the job of a project's main run that asks /release and
 // rolls prod (the template's ci.yml).
 const promoteJob = "promote"
@@ -402,23 +382,6 @@ func (k *ReleaseKeeper) holdPlans(ctx context.Context, groups []gateresults.Grou
 // HoldFacts are the facts of the roll-held case: the plans and the hold's start.
 func HoldFacts(plans []HoldPlan, since time.Time) map[string]any {
 	return map[string]any{"plans": plans, "held_since": since.UTC().Format(time.RFC3339)}
-}
-
-// HoldPlan is one open plan of a held production as the roll-held case's
-// facts carry it: its name, its merged and total cards and the cards it
-// waits on.
-type HoldPlan struct {
-	Issue   int64      `json:"issue"`
-	Name    string     `json:"name,omitempty"`
-	Merged  int        `json:"merged"`
-	Total   int        `json:"total"`
-	WaitsOn []HoldWait `json:"waits_on"`
-}
-
-// HoldWait is one card a held plan waits on.
-type HoldWait struct {
-	Issue  int64  `json:"issue"`
-	Status string `json:"status"`
 }
 
 // fixRefs are the fixes' issues as a person reads them: "#40 and #41".
