@@ -99,7 +99,7 @@ func CapTurn(decision string, at time.Time) time.Time {
 // letters, digits and hyphens.
 var projectFile = regexp.MustCompile(`projects/[a-z0-9-]+\.yaml`)
 
-// capWaitReason is the reason of a card by (capGateway, capFloor) refused
+// CapWaitReason is the reason of a card by (CapGateway, CapFloor) refused
 // at the cap decision, which resets at until: its first line is the card's
 // question row (escalationQuestion), with the actions; the second names by
 // and its state.
