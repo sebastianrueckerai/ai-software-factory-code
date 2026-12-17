@@ -1,4 +1,4 @@
-package factoryd
+package alerts
 
 import (
 	"fmt"
@@ -34,64 +34,6 @@ type CardFields struct {
 	Directories  []string
 }
 
-// CardError is a card block the factory refuses: the state it found and
-// the action that fixes it. The reader adds where the fix is made.
-type CardError struct{ State, Action string }
-
-func (e *CardError) Error() string { return e.State + " " + e.Action }
-
-func cardErr(action string, f string, a ...any) *CardError {
-	return &CardError{State: fmt.Sprintf(f, a...), Action: action}
-}
-
-const cardKeyList = "budget_eur, rung, rung_reason, image, carry_pr, roadmap_item, refile_of, ships, ships_clauses and directories"
-
-// ParseCard reads the card block of text, a card's issue body or
-// objective, and returns its fields and text without the block. Text with
-// no block has no fields. A block that cannot be read is refused: an
-// unknown or repeated key, a line that is no "key: value", an empty or
-// malformed value, a second block, a block that never closes.
-func ParseCard(text string) (CardFields, string, error) {
-	var f CardFields
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	open := slices.IndexFunc(lines, func(l string) bool { return strings.TrimSpace(l) == cardFence })
-	if open < 0 {
-		return f, text, nil
-	}
-	shut := slices.IndexFunc(lines[open+1:], func(l string) bool { return strings.TrimSpace(l) == "```" })
-	if shut < 0 {
-		return f, text, cardErr("Close the block with a line of three backticks.", "The card block of this text never closes.")
-	}
-	shut += open + 1
-	if slices.ContainsFunc(lines[shut+1:], func(l string) bool { return strings.TrimSpace(l) == cardFence }) {
-		return f, text, cardErr("Keep one block and move its lines into it.", "The text holds two card blocks.")
-	}
-	seen := map[string]bool{}
-	for _, l := range lines[open+1 : shut] {
-		if strings.TrimSpace(l) == "" {
-			continue
-		}
-		key, v, ok := strings.Cut(l, ":")
-		key, v = strings.TrimSpace(key), strings.TrimSpace(v)
-		switch {
-		case !ok:
-			return f, text, cardErr("Write each line as `key: value`.", "The card block has the line %q, which is no `key: value`.", strings.TrimSpace(l))
-		case !slices.Contains(cardKeys, key):
-			return f, text, cardErr("Correct the key or delete the line; the keys are "+cardKeyList+".", "The card block has the key `%s`, and no field has that name.", key)
-		case seen[key]:
-			return f, text, cardErr("Keep one line for it.", "The card block sets `%s` twice.", key)
-		case v == "":
-			return f, text, cardErr("Give it a value or delete the line.", "The card block's `%s` has no value.", key)
-		}
-		seen[key] = true
-		if err := f.set(key, v); err != nil {
-			return f, text, err
-		}
-	}
-	before, after := strings.TrimSpace(strings.Join(lines[:open], "\n")), strings.TrimSpace(strings.Join(lines[shut+1:], "\n"))
-	return f, strings.TrimSpace(before + "\n\n" + after), nil
-}
-
 func (f *CardFields) set(key, v string) error {
 	switch key {
 	case "rung":
@@ -107,13 +49,13 @@ func (f *CardFields) set(key, v string) error {
 	case "budget_eur":
 		n, err := strconv.ParseFloat(v, 64)
 		if err != nil || n <= 0 {
-			return cardErr("Write an amount above 0 in euros, such as `3.50`.", "The card block's `budget_eur` is %q, which is no such amount.", v)
+			return CardErr("Write an amount above 0 in euros, such as `3.50`.", "The card block's `budget_eur` is %q, which is no such amount.", v)
 		}
 		f.BudgetEUR = n
 	case "carry_pr", "refile_of":
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n <= 0 {
-			return cardErr("Write the number alone, such as `9`.", "The card block's `%s` is %q, which is no issue or pull request number.", key, v)
+			return CardErr("Write the number alone, such as `9`.", "The card block's `%s` is %q, which is no issue or pull request number.", key, v)
 		}
 		if key == "carry_pr" {
 			f.CarryPR = n
@@ -123,14 +65,14 @@ func (f *CardFields) set(key, v string) error {
 	case "roadmap_item":
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
-			return cardErr("Write the item's number alone, such as `276`.", "The card block's `roadmap_item` is %q, which is no item number.", v)
+			return CardErr("Write the item's number alone, such as `276`.", "The card block's `roadmap_item` is %q, which is no item number.", v)
 		}
 		f.RoadmapItem = n
 	case "ships_clauses":
 		for c := range strings.SplitSeq(v, ",") {
 			n, err := strconv.Atoi(strings.TrimSpace(c))
 			if err != nil || n <= 0 {
-				return cardErr("Write the clause numbers, 1-based, as `1, 3`.", "The card block's `ships_clauses` is %q, which is no list of clause numbers.", v)
+				return CardErr("Write the clause numbers, 1-based, as `1, 3`.", "The card block's `ships_clauses` is %q, which is no list of clause numbers.", v)
 			}
 			f.ShipsClauses = append(f.ShipsClauses, n)
 		}
@@ -139,7 +81,7 @@ func (f *CardFields) set(key, v string) error {
 	case "directories":
 		for d := range strings.SplitSeq(v, ",") {
 			if d = strings.TrimSpace(d); d == "" {
-				return cardErr("Write the directories as `dir, dir`.", "The card block's `directories` is %q, which holds an empty entry.", v)
+				return CardErr("Write the directories as `dir, dir`.", "The card block's `directories` is %q, which holds an empty entry.", v)
 			}
 			f.Directories = append(f.Directories, d)
 		}
@@ -153,27 +95,25 @@ func (f *CardFields) set(key, v string) error {
 func (f CardFields) Validate(pins map[string]policy.ImagePin) error {
 	switch {
 	case f.Rung != "" && f.Rung != RungCheap && f.Rung != RungFrontier:
-		return cardErr("Use `cheap` or `frontier`.", "The card's `rung` is %q.", f.Rung)
+		return CardErr("Use `cheap` or `frontier`.", "The card's `rung` is %q.", f.Rung)
 	case f.Rung != "" && f.RungReason == "":
-		return cardErr("Add `rung_reason`, one line on why the card starts on that rung.", "The card sets `rung` and gives no reason.")
+		return CardErr("Add `rung_reason`, one line on why the card starts on that rung.", "The card sets `rung` and gives no reason.")
 	case f.Rung == "" && f.RungReason != "":
-		return cardErr("Add `rung`, or delete `rung_reason`.", "The card gives a `rung_reason` and no rung.")
+		return CardErr("Add `rung`, or delete `rung_reason`.", "The card gives a `rung_reason` and no rung.")
 	case f.RefileOf > 0 && f.RoadmapItem == 0:
-		return cardErr("Add `roadmap_item`, or delete `refile_of`.", "The card's `refile_of` frees a roadmap item, and the card names none.")
+		return CardErr("Add `roadmap_item`, or delete `refile_of`.", "The card's `refile_of` frees a roadmap item, and the card names none.")
 	case f.ShipsRuling != "" && (!isRulingID(f.ShipsRuling) || f.ShipsRuling != strings.ToUpper(f.ShipsRuling)):
-		return cardErr("Write a design decision's id, such as `C20`.", "The card's `ships` is %q, which is no design decision's id.", f.ShipsRuling)
+		return CardErr("Write a design decision's id, such as `C20`.", "The card's `ships` is %q, which is no design decision's id.", f.ShipsRuling)
 	case f.ShipsRuling == "" && len(f.ShipsClauses) > 0:
-		return cardErr("Add `ships`, or delete `ships_clauses`.", "The card names clauses and no design decision.")
+		return CardErr("Add `ships`, or delete `ships_clauses`.", "The card names clauses and no design decision.")
 	case f.Image != "" && len(pins) == 0:
-		return cardErr("Delete the `image` line for the default image, or add the image with `request_image`.", "This project pins no sandbox images, and the card names image %q.", f.Image)
+		return CardErr("Delete the `image` line for the default image, or add the image with `request_image`.", "This project pins no sandbox images, and the card names image %q.", f.Image)
 	case f.Image != "" && !hasKey(pins, f.Image):
-		return cardErr("Name one of them, delete the `image` line for the default image, or add the image with `request_image`.",
+		return CardErr("Name one of them, delete the `image` line for the default image, or add the image with `request_image`.",
 			"This project pins no image %q: its images are %s.", f.Image, strings.Join(slices.Sorted(maps.Keys(pins)), ", "))
 	}
 	return nil
 }
-
-func hasKey(pins map[string]policy.ImagePin, k string) bool { _, ok := pins[k]; return ok }
 
 // Block is the fields as the card block: "" when none is set.
 func (f CardFields) Block() string {
@@ -218,6 +158,66 @@ func (f CardFields) Block() string {
 	}
 	return cardFence + "\n" + strings.Join(l, "\n") + "\n```"
 }
+
+// CardError is a card block the factory refuses: the state it found and
+// the action that fixes it. The reader adds where the fix is made.
+type CardError struct{ State, Action string }
+
+func (e *CardError) Error() string { return e.State + " " + e.Action }
+
+func CardErr(action string, f string, a ...any) *CardError {
+	return &CardError{State: fmt.Sprintf(f, a...), Action: action}
+}
+
+const cardKeyList = "budget_eur, rung, rung_reason, image, carry_pr, roadmap_item, refile_of, ships, ships_clauses and directories"
+
+// ParseCard reads the card block of text, a card's issue body or
+// objective, and returns its fields and text without the block. Text with
+// no block has no fields. A block that cannot be read is refused: an
+// unknown or repeated key, a line that is no "key: value", an empty or
+// malformed value, a second block, a block that never closes.
+func ParseCard(text string) (CardFields, string, error) {
+	var f CardFields
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	open := slices.IndexFunc(lines, func(l string) bool { return strings.TrimSpace(l) == cardFence })
+	if open < 0 {
+		return f, text, nil
+	}
+	shut := slices.IndexFunc(lines[open+1:], func(l string) bool { return strings.TrimSpace(l) == "```" })
+	if shut < 0 {
+		return f, text, CardErr("Close the block with a line of three backticks.", "The card block of this text never closes.")
+	}
+	shut += open + 1
+	if slices.ContainsFunc(lines[shut+1:], func(l string) bool { return strings.TrimSpace(l) == cardFence }) {
+		return f, text, CardErr("Keep one block and move its lines into it.", "The text holds two card blocks.")
+	}
+	seen := map[string]bool{}
+	for _, l := range lines[open+1 : shut] {
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		key, v, ok := strings.Cut(l, ":")
+		key, v = strings.TrimSpace(key), strings.TrimSpace(v)
+		switch {
+		case !ok:
+			return f, text, CardErr("Write each line as `key: value`.", "The card block has the line %q, which is no `key: value`.", strings.TrimSpace(l))
+		case !slices.Contains(cardKeys, key):
+			return f, text, CardErr("Correct the key or delete the line; the keys are "+cardKeyList+".", "The card block has the key `%s`, and no field has that name.", key)
+		case seen[key]:
+			return f, text, CardErr("Keep one line for it.", "The card block sets `%s` twice.", key)
+		case v == "":
+			return f, text, CardErr("Give it a value or delete the line.", "The card block's `%s` has no value.", key)
+		}
+		seen[key] = true
+		if err := f.set(key, v); err != nil {
+			return f, text, err
+		}
+	}
+	before, after := strings.TrimSpace(strings.Join(lines[:open], "\n")), strings.TrimSpace(strings.Join(lines[shut+1:], "\n"))
+	return f, strings.TrimSpace(before + "\n\n" + after), nil
+}
+
+func hasKey(pins map[string]policy.ImagePin, k string) bool { _, ok := pins[k]; return ok }
 
 // CardText is body followed by f's block, after a blank line.
 func CardText(body string, f CardFields) string {

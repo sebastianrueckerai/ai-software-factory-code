@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // ProjectAlert is one entry of GET /projects/{name}/alerts: an alert
@@ -64,7 +65,7 @@ type DeploymentLister interface {
 // AlertRowReader reads the newest alerts row of kind of each fingerprint
 // whose detail names namespace (PGStore.NewestAlertRows).
 type AlertRowReader interface {
-	NewestAlertRows(ctx context.Context, kind, namespace string) ([]Alert, error)
+	NewestAlertRows(ctx context.Context, kind, namespace string) ([]alerts.Alert, error)
 }
 
 // ProjectReader finds a project row.
@@ -164,15 +165,15 @@ func ProjectAlertsHandler(projects ProjectReader, alerts AlertRowReader, deploys
 	})
 }
 
-func namespaceAlerts(ctx context.Context, alerts AlertRowReader, deploys DeploymentLister, ns, digest string) (list []ProjectAlert, confirmed bool, err error) {
-	rows, err := alerts.NewestAlertRows(ctx, AlertSigNoz, ns)
+func namespaceAlerts(ctx context.Context, reader AlertRowReader, deploys DeploymentLister, ns, digest string) (list []ProjectAlert, confirmed bool, err error) {
+	rows, err := reader.NewestAlertRows(ctx, alerts.AlertSigNoz, ns)
 	if err != nil {
 		return nil, false, fmt.Errorf("alerts: %w", err)
 	}
 	out := []ProjectAlert{}
 	for _, a := range rows {
 		since, firing := firingSince(a)
-		if !firing || a.Verdict == VerdictNoise {
+		if !firing || a.Verdict == alerts.VerdictNoise {
 			continue
 		}
 		source := "signoz"

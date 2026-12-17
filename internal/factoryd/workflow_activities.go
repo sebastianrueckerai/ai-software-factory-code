@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -433,8 +434,8 @@ func SuccessorObjective(old kernel.Task, findings string, pr int64, onBranch boo
 	if onBranch {
 		lines = append(lines, workLine(old))
 	}
-	return mask(CardText(IssueObjective(brief.CardTitle(old), ContinuesBody(old))+"\n\n"+strings.Join(lines, "\n"),
-		CardFields{CarryPR: pr, BudgetEUR: old.BudgetEUR}))
+	return mask(alerts.CardText(alerts.IssueObjective(brief.CardTitle(old), ContinuesBody(old))+"\n\n"+strings.Join(lines, "\n"),
+		alerts.CardFields{CarryPR: pr, BudgetEUR: old.BudgetEUR}))
 }
 
 // SuccessorID is the id of card id's successor, so a filing that stopped
@@ -665,7 +666,7 @@ func (r *flow) startFact(ctx context.Context, in SessionAnswerInput) error {
 	if r.timeline != nil {
 		entry := map[string]any{"event": kernel.EventSessionStarted}
 		maps.Copy(entry, fact.Detail())
-		if err := r.timeline.Append(ctx, in.TaskID, StepEvent, entry); err != nil {
+		if err := r.timeline.Append(ctx, in.TaskID, alerts.StepEvent, entry); err != nil {
 			log.Printf("task %s: event %s: %v", in.TaskID, kernel.EventSessionStarted, err)
 		}
 	}
@@ -762,9 +763,9 @@ func (r *flow) Funding(ctx context.Context, taskID, model string) (Funding, erro
 	default:
 		if own.Holds > 0 {
 			if free.Reserve > 0 {
-				state += fmt.Sprintf(", %s EUR is held by calls in flight (%d, the earliest expiring %s)", textutil.EUR(own.Held), own.Holds, Stamp(own.Expires))
+				state += fmt.Sprintf(", %s EUR is held by calls in flight (%d, the earliest expiring %s)", textutil.EUR(own.Held), own.Holds, alerts.Stamp(own.Expires))
 			} else {
-				state += fmt.Sprintf(" after outstanding holds of %s EUR (%d, the earliest expiring %s)", textutil.EUR(own.Held), own.Holds, Stamp(own.Expires))
+				state += fmt.Sprintf(" after outstanding holds of %s EUR (%d, the earliest expiring %s)", textutil.EUR(own.Held), own.Holds, alerts.Stamp(own.Expires))
 			}
 			act = "Wait for the holds to settle and answer (a released hold books its call's cost, an expired one is booked in full), or raise the budget and answer."
 		}
@@ -1117,7 +1118,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 	}
 	if !planned && AuthorStanding(t) == harness.StandingWriter {
 		_, body, _ := strings.Cut(t.Objective, "\n\n")
-		s.directories = CardOf(body).Directories
+		s.directories = alerts.CardOf(body).Directories
 	}
 	if t.Source == kernel.SourceAdapt {
 		if s.pins, err = r.pinFiles(ctx, repo); err != nil {
@@ -1937,7 +1938,7 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *ca
 		if thinAsked(reason) {
 			source = "factoryd"
 		}
-		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertInfoRequest, Source: source, TaskID: taskID,
+		if _, err := r.store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertInfoRequest, Source: source, TaskID: taskID,
 			Detail: map[string]any{"comment": id, "reason": textutil.Truncate(reason, 2000), "notify": notify}}); err != nil {
 			log.Printf("task %s: record the info_request alert: %v", taskID, err)
 		}
@@ -2391,7 +2392,7 @@ func (r *flow) TaskConfig(ctx context.Context, taskID string, pin int64) (TaskCo
 	}
 	tc.Session = v.Document.Classes[tc.Class].Session
 	tc.ClassModels = v.Document.Classes[tc.Class].Models
-	tc.Stronger = tc.Session == policy.SessionCode && (project.Model == policy.ModelStronger || t.Rung == RungFrontier)
+	tc.Stronger = tc.Session == policy.SessionCode && (project.Model == policy.ModelStronger || t.Rung == alerts.RungFrontier)
 	tc.AgentTime, tc.CheckIn = v.Document.TimeOf(tc.Class, p, project)
 	tc.PlanSessionTime = v.Document.Tracks.Plan.SessionTime
 	tc.ChecksBound, tc.SupervisorTimeout = v.ChecksBound(t.Repository), v.Document.Limits.SupervisorTimeout
@@ -3466,7 +3467,7 @@ func (r *flow) AlertPreCheck(ctx context.Context, taskID string) (bool, error) {
 	if !ok || t.AlertFingerprint == "" {
 		return true, nil
 	}
-	row, seen, err := r.store.AlertByFingerprint(ctx, AlertSigNoz, t.AlertFingerprint)
+	row, seen, err := r.store.AlertByFingerprint(ctx, alerts.AlertSigNoz, t.AlertFingerprint)
 	if err != nil {
 		return false, err
 	}
@@ -3589,19 +3590,19 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 		return err
 	}
 	v := alertVerdict(final, reason)
-	if v == VerdictNoise && t.Source == kernel.SourceAlert && repoErr == nil {
+	if v == alerts.VerdictNoise && t.Source == kernel.SourceAlert && repoErr == nil {
 		labels, err := r.forgejo.IssueLabels(ctx, repo.Owner, repo.Name, t.IssueNumber)
 		if err := cleanup(taskID, "read its issue's labels", err); err != nil {
 			return err
 		}
 		if slices.Contains(labels, LabelReal) {
-			v = VerdictReal
+			v = alerts.VerdictReal
 		}
 	}
-	if err := r.store.JudgeTaskAlerts(ctx, taskID, AlertSigNoz, v, kernel.FactoryDecider); err != nil {
+	if err := r.store.JudgeTaskAlerts(ctx, taskID, alerts.AlertSigNoz, v, kernel.FactoryDecider); err != nil {
 		return err
 	}
-	if err := r.store.JudgeOpenTaskAlerts(ctx, taskID, VerdictUnjudged, kernel.FactoryDecider); err != nil {
+	if err := r.store.JudgeOpenTaskAlerts(ctx, taskID, alerts.VerdictUnjudged, kernel.FactoryDecider); err != nil {
 		return err
 	}
 	if err := r.completion.Complete(ctx, taskID, state, final, reason); err != nil {

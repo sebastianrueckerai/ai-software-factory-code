@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -353,15 +354,6 @@ func priorityFromLabels(names []string) int {
 	return best
 }
 
-// IssueObjective is the objective of a card whose issue has title and
-// body: the title, then the body after a blank line.
-func IssueObjective(title, body string) string {
-	if body == "" {
-		return title
-	}
-	return title + "\n\n" + body
-}
-
 // ReproCommand is the issue body's first fenced code block labelled repro
 // (a line "```repro", the command lines, a line "```"): the task's
 // reproduction, which GateReproduction runs against the pull request head.
@@ -522,35 +514,15 @@ func splitReproSegments(cmd string) []string {
 	return segments
 }
 
-// The model rungs a card starts on (roadmap 222, item 5): the ladder's
-// start, or its stronger alias.
-const (
-	RungCheap    = "cheap"
-	RungFrontier = "frontier"
-)
-
 // rungOf is the rung a card of fields starts on: the one it names, else
 // cheap. A plan card's session runs on the stronger rung regardless
 // (planning_plan.go).
-func rungOf(f CardFields) string { return cmp.Or(f.Rung, RungCheap) }
-
-// isRulingID: a design decision's C-entry id, "C20" in any case.
-func isRulingID(s string) bool {
-	if len(s) < 2 || (s[0] != 'C' && s[0] != 'c') {
-		return false
-	}
-	for _, r := range s[1:] {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
-}
+func rungOf(f alerts.CardFields) string { return cmp.Or(f.Rung, alerts.RungCheap) }
 
 // briefBody is a card's full text as its brief carries it: without its
 // card block.
 func briefBody(body string) string {
-	_, rest, _ := ParseCard(body)
+	_, rest, _ := alerts.ParseCard(body)
 	return rest
 }
 
@@ -932,13 +904,13 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 			log.Printf("%s: issue #%d on %s: drop an outside account's writer labels: %v", via, issue.Index, repo, err)
 		}
 	}
-	fields, rest, err := ParseCard(text)
+	fields, rest, err := alerts.ParseCard(text)
 	if err == nil && !writer {
 		switch {
 		case fields.Image != "":
-			err = cardErr("Delete the `image` line: a writer sets the image.", "The card block names image %q, and only a writer's issue does.", fields.Image)
+			err = alerts.CardErr("Delete the `image` line: a writer sets the image.", "The card block names image %q, and only a writer's issue does.", fields.Image)
 		case fields.RoadmapItem != 0:
-			err = cardErr("Delete the `roadmap_item` line: a writer sets the roadmap item.", "The card block names roadmap item %d, and only a writer's issue does.", fields.RoadmapItem)
+			err = alerts.CardErr("Delete the `roadmap_item` line: a writer sets the roadmap item.", "The card block names roadmap item %d, and only a writer's issue does.", fields.RoadmapItem)
 		}
 	}
 	if err == nil && writer {
@@ -946,7 +918,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 	} else if err == nil {
 		err = fields.Validate(nil)
 	}
-	if ce, ok := err.(*CardError); ok {
+	if ce, ok := err.(*alerts.CardError); ok {
 		return in.refused(ctx, via, parts, issue, &Refusal{Kind: RefusalBlock, Block: ce})
 	}
 	rung := rungOf(fields)
@@ -958,7 +930,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 		ShipsRuling:    fields.ShipsRuling,
 		ShipsClauses:   fields.ShipsClauses,
 		CarryPR:        fields.CarryPR,
-		Objective:      IssueObjective(issue.Title, text),
+		Objective:      alerts.IssueObjective(issue.Title, text),
 		Why:            why,
 		Summary:        summary,
 		BriefUnchecked: chat && filing.Unchecked,
@@ -1099,21 +1071,8 @@ func (in *Intake) baseSHA(ctx context.Context, repo, defaultBranch string) (stri
 	return sha, nil
 }
 
-// factoryPRSourceList are the sources of the card of a pull request
-// factoryd opened itself: no session works on it, so like a roll it runs
-// the direct track's class outside the work bound (unboundSources).
-var factoryPRSourceList = []string{kernel.SourceGitHubSync, kernel.SourceSchemaCopy, kernel.SourceTemplateUpdate, kernel.SourceRevert, kernel.SourceFollow, kernel.SourceBump}
-
-// factoryPRSources reports whether source is one of factoryPRSourceList.
-func factoryPRSources(source string) bool { return slices.Contains(factoryPRSourceList, source) }
-
-// mechanicalSource: factoryd wrote the whole change (a roll, a revert, a
-// template update, a schema copy), so the merge gate ignores class and
-// review. A GitHub sync brings code committed on GitHub and is no such
-// source.
-func mechanicalSource(source string) bool {
-	return source == kernel.SourceRoll || source == kernel.SourceRevert || source == kernel.SourceSchemaCopy || source == kernel.SourceTemplateUpdate
-}
+// factoryPRSources reports whether source is one of alerts.FactoryPRSourceList.
+func factoryPRSources(source string) bool { return slices.Contains(alerts.FactoryPRSourceList, source) }
 
 // FileTask files task t of brief b the way the API, the alert intake, the
 // roller and the configuration loader do (task 42): the issue on repo
@@ -1267,7 +1226,7 @@ func admitFiling(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, 
 	if err := brief.AdmitTask(t, b, refs, try); err != nil {
 		return err
 	}
-	t.Objective = cmp.Or(t.Objective, IssueObjective(b.Title, b.Body))
+	t.Objective = cmp.Or(t.Objective, alerts.IssueObjective(b.Title, b.Body))
 	t.Moments = t.Moments.In(t.Objective)
 	return nil
 }
@@ -1514,7 +1473,7 @@ func (in *Intake) finishHumanTask(ctx context.Context, t kernel.Task, final, why
 		return nil
 	}
 	if t.Source == kernel.SourceAlert {
-		verdict := VerdictReal
+		verdict := alerts.VerdictReal
 		if t.IssueNumber != 0 {
 			repo, err := kernel.SplitRepo(t.Repository)
 			if err != nil {
@@ -1525,10 +1484,10 @@ func (in *Intake) finishHumanTask(ctx context.Context, t kernel.Task, final, why
 				return fmt.Errorf("labels of the alert's issue: %w", err)
 			}
 			if slices.Contains(labels, LabelNoise) {
-				verdict = VerdictNoise
+				verdict = alerts.VerdictNoise
 			}
 		}
-		if err := in.Store.JudgeTaskAlerts(ctx, t.ID, AlertSigNoz, verdict, closer); err != nil {
+		if err := in.Store.JudgeTaskAlerts(ctx, t.ID, alerts.AlertSigNoz, verdict, closer); err != nil {
 			return err
 		}
 	}
@@ -2316,7 +2275,7 @@ func (in *Intake) refusalText(r *Refusal) string {
 // its ask on tl, decider its poke's decider line ("" for none).
 func FileHumanTask(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, tl *Timeline, repo kernel.Repo, q HumanQuestion, labels []string, t kernel.Task, decider string) (kernel.Task, int64, error) {
 	b := HumanCardText(q, "", false)
-	t.Objective = IssueObjective(b.Title, b.Body)
+	t.Objective = alerts.IssueObjective(b.Title, b.Body)
 	ask := HumanAsk{Q: q, By: t.Source, Asker: t.Source, Via: kernel.ViaFactoryd, Decider: decider}
 	t, ref, err := FileHumanCard(ctx, store, forgejo, repo, b, append([]string{"human"}, labels...), t, ask)
 	if err != nil {

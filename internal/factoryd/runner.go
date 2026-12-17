@@ -44,6 +44,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -2650,7 +2651,7 @@ func (r *session) recordDecision(ctx context.Context, t kernel.Task, s sessionSp
 	if trip.Kind == sessionfacts.TripAgentEscalation || trip.Kind == sessionfacts.TripAgentInfoRequest || trip.Kind == sessionfacts.TripAgentToolRequest || trip.Kind == sessionfacts.TripAgentCut || trip.Kind == sessionfacts.TripAgentClose || trip.Kind == sessionfacts.TripCheckIn || trip.Kind == sessionfacts.TripReplan || trip.Kind == sessionfacts.TripHold {
 		return // the agent's ask (its case is its record; an information request has its alert), a person's replan, a human's hold, or no detector
 	}
-	a := Alert{Kind: AlertSupervisorTrip, Source: string(trip.Kind), TaskID: t.ID, Verdict: tripVerdict(d.Action), ResolvedBy: "checkin",
+	a := alerts.Alert{Kind: alerts.AlertSupervisorTrip, Source: string(trip.Kind), TaskID: t.ID, Verdict: alerts.TripVerdict(d.Action), ResolvedBy: "checkin",
 		Detail: map[string]any{"session": s.id, "action": string(d.Action), "diagnosis": cmp.Or(d.Reason, d.Guidance), "trip": trip.Detail, "called": called}}
 	if _, err := r.store.InsertAlert(ctx, a); err != nil {
 		log.Printf("task %s: record the check-in trip alert: %v", t.ID, err)

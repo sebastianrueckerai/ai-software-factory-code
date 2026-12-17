@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -683,7 +684,7 @@ func (r *gates) CloseHeldPlan(ctx context.Context, id, by, note string, approver
 	}
 	if recorded {
 		if r.timeline != nil {
-			if err := r.timeline.Append(ctx, id, StepEvent, map[string]any{"event": kernel.EventPlanClosed, "criteria": criteria}); err != nil {
+			if err := r.timeline.Append(ctx, id, alerts.StepEvent, map[string]any{"event": kernel.EventPlanClosed, "criteria": criteria}); err != nil {
 				log.Printf("plan %s: timeline plan_closed: %v", id, err)
 			}
 		}

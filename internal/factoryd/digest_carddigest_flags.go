@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -32,7 +33,7 @@ func (r *digest) expectedBudget(ctx context.Context, t kernel.Task, events []ker
 		if err != nil {
 			return 0, err
 		}
-		asked := CardOf(t.Objective).BudgetEUR
+		asked := alerts.CardOf(t.Objective).BudgetEUR
 		eur = policy.CardBudget(r.cfg.Policy().Document.Budget, p.Budget, t.Track, asked)
 	}
 	for _, e := range events {

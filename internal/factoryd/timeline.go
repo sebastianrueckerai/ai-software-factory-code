@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // Timeline is the task-level record sessions/<task-id>/timeline.jsonl: one
@@ -82,7 +83,7 @@ func (tl *Timeline) Append(ctx context.Context, taskID, step string, detail map[
 // check and the write under one lock; it tells whether it wrote.
 func (tl *Timeline) AppendOnce(ctx context.Context, taskID, step string, detail map[string]any) (bool, error) {
 	defer tl.lock(taskID)()
-	return tl.append(ctx, taskID, step, detail, func(prev []byte) bool { return LastStep(prev, step) != nil })
+	return tl.append(ctx, taskID, step, detail, func(prev []byte) bool { return alerts.LastStep(prev, step) != nil })
 }
 
 // AppendOnceFor appends the step unless the timeline's last one of its
@@ -264,16 +265,4 @@ func sameJSONValue(a, b any) bool {
 		return false
 	}
 	return bytes.Equal(ja, jb)
-}
-
-// LastStep is the timeline's last step named step, nil when none.
-func LastStep(timeline []byte, step string) map[string]any {
-	lines := bytes.Split(timeline, []byte("\n"))
-	for i := len(lines) - 1; i >= 0; i-- {
-		var m map[string]any
-		if json.Unmarshal(lines[i], &m) == nil && m["step"] == step {
-			return m
-		}
-	}
-	return nil
 }

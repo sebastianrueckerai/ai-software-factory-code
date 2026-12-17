@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -518,7 +519,7 @@ func (t *taskRun) awaitDependencies(st RunState) (final, why string, findings []
 // closedBeforeStart: a card's issue closed before it started ends the card
 // closed; any other end stays as it is.
 func closedBeforeStart(final, why string) (string, string, []string) {
-	if final == "failed" && strings.HasPrefix(why, ReasonIssueClosed) {
+	if final == "failed" && strings.HasPrefix(why, alerts.ReasonIssueClosed) {
 		return "closed", why, nil
 	}
 	return final, why, nil
@@ -534,7 +535,7 @@ func (e ErrNoRetry) Error() string { return string(e) }
 // title, its text opening with "Continues #N." (ContinuesBody), then the
 // line with reason, its final reason ("" for none), masked by mask.
 func RetryObjective(old kernel.Task, reason string, mask func(string) string) string {
-	return IssueObjective(brief.CardTitle(old), ContinuesBody(old)) + "\n\n" + mask(fmt.Sprintf("It failed: %s", cmp.Or(reason, "the timeline records no reason")))
+	return alerts.IssueObjective(brief.CardTitle(old), ContinuesBody(old)) + "\n\n" + mask(fmt.Sprintf("It failed: %s", cmp.Or(reason, "the timeline records no reason")))
 }
 
 // RetryID is the id of failed card id's replacement, so a retry that
@@ -617,7 +618,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 	if err != nil {
 		return 0, fmt.Errorf("the timeline of %s: %w", old.ID, err)
 	}
-	if LastStep(tl, "retried") != nil {
+	if alerts.LastStep(tl, "retried") != nil {
 		return 0, retried
 	}
 	t, found, err := r.store.Task(ctx, RetryID(old.ID))
@@ -633,7 +634,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 		if !ok || !has {
 			return 0, errNoTrack(p)
 		}
-		reason, _ := LastStep(tl, "final")["reason"].(string)
+		reason, _ := alerts.LastStep(tl, "final")["reason"].(string)
 		objective := RetryObjective(old, reason, func(s string) string { return r.untrusted(old, s) })
 		t = kernel.Task{ID: RetryID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass, BudgetEUR: old.BudgetEUR, Status: "queued",
 			Track: policy.TrackDirect, RequiredCapabilities: []string{class}, Process: old.Process, Objective: objective, Repository: old.Repository,
@@ -737,7 +738,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 		return 0, err
 	}
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
-	dirs := CardOf(body).Directories
+	dirs := alerts.CardOf(body).Directories
 	if planned {
 		dirs = pc.Directories
 	}
@@ -781,9 +782,9 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	// The factory's own cards outside a plan have none: the bot wrote their
 	// text, which no alert's telemetry fills. Its budget is the one its text
 	// asked for, else the direct track's
-	asked := CardOf(t.Objective).BudgetEUR
+	asked := alerts.CardOf(t.Objective).BudgetEUR
 	agent := kernel.Task{ID: kernel.NewTaskID(), Priority: t.Priority, RiskClass: t.RiskClass, BudgetEUR: policy.CardBudget(v.Document.Budget, p.Budget, policy.TrackDirect, asked),
-		Objective: IssueObjective(b.Title, b.Body), Source: t.Source, Rung: t.Rung, Image: t.Image, ToolImage: t.ToolImage, ChatFiled: t.ChatFiled}
+		Objective: alerts.IssueObjective(b.Title, b.Body), Source: t.Source, Rung: t.Rung, Image: t.Image, ToolImage: t.ToolImage, ChatFiled: t.ChatFiled}
 	inPlace := t.Source == kernel.SourcePlan && t.Parent != ""
 	if t.Author != r.forgejo.BotUser || inPlace || t.Source == kernel.SourceAlert {
 		agent.Author, agent.AuthorWriter = t.Author, t.AuthorWriter

@@ -41,6 +41,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -874,7 +875,7 @@ func (agentDocCardStore) Task(_ context.Context, id string) (kernel.Task, bool, 
 	return agentDocCard(), id == agentDocTask, nil
 }
 
-func (agentDocCardStore) InsertAlert(context.Context, factoryd.Alert) (int64, error) { return 0, nil }
+func (agentDocCardStore) InsertAlert(context.Context, alerts.Alert) (int64, error) { return 0, nil }
 
 func (agentDocCardStore) ProjectByRepository(context.Context, string) (kernel.Project, bool, error) {
 	return kernel.Project{}, false, nil

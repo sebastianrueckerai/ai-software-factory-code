@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // Digester is one Small call over text under ask on a task's account,
@@ -45,7 +46,7 @@ func refusedSentence(what string, refused *policy.Refusal) string {
 func refusalWords(what string, refused *policy.Refusal) string {
 	s := fmt.Sprintf("%s was refused (%s): %s", what, refused.Decision, refused.Reason)
 	if !refused.Until.IsZero() {
-		s = strings.TrimSuffix(s, ".") + ". The class is frozen until " + Stamp(refused.Until)
+		s = strings.TrimSuffix(s, ".") + ". The class is frozen until " + alerts.Stamp(refused.Until)
 	}
 	return s
 }

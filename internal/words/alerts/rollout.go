@@ -1,0 +1,20 @@
+package alerts
+
+import "time"
+
+// RolloutSettle is how long after a rollout settled its alerts still count
+// as the rollout's own (ten minutes): a rule reads a window of
+// samples (the 5xx rule five minutes, evaluated each minute), so a burst
+// that ends as the rollout settles fires for up to six minutes more, and
+// what a rollout restarts without Flux waiting on it (CNPG's switchover of
+// a Cluster the platform Kustomization applied) settles after Flux does.
+const RolloutSettle = 10 * time.Minute
+
+// RolloutCap is the longest a rollout's window lasts after Flux applied
+// it, settled or not. A normal apply settles well inside it and keeps its
+// whole settle: the platform pushes of 2026-10-15 settled seven and eight
+// minutes after Flux applied them, the slowest HelmRelease six and a half;
+// Helm gives up an action at its five-minute timeout and Kubernetes a
+// Deployment at its ten-minute progress deadline. A rollout not settled
+// by then holds no alert any more and raises its own (RolloutPass).
+const RolloutCap = 30 * time.Minute

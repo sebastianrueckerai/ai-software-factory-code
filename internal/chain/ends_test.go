@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // The green row follows the newest run whose commit's verdict is green: a
@@ -70,7 +70,7 @@ func TestAnUncarriedMergedCardAlertsAfterTheBound(t *testing.T) {
 	r.tick()
 	r.tick()
 	want := []string{"sf/code sf/code t-old", "sf/demo sf/demo t-demo"}
-	if got := r.openAlerts(factoryd.AlertChainUncarried); !slices.Equal(got, want) {
+	if got := r.openAlerts(alerts.AlertChainUncarried); !slices.Equal(got, want) {
 		t.Fatalf("open chain_uncarried %v, want %v", got, want)
 	}
 
@@ -83,7 +83,7 @@ func TestAnUncarriedMergedCardAlertsAfterTheBound(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.tick()
-	if got := r.openAlerts(factoryd.AlertChainUncarried); len(got) != 0 {
+	if got := r.openAlerts(alerts.AlertChainUncarried); len(got) != 0 {
 		t.Fatalf("open chain_uncarried %v once carried or done, want none", got)
 	}
 }

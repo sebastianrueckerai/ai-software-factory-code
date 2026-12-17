@@ -35,6 +35,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -154,7 +155,7 @@ func same(s string) string { return s }
 func (b *builder) card(n int64, status, source string, age time.Duration, objective string) kernel.Task {
 	t := kernel.Task{ID: TaskID(n), Kind: "agent", Status: status, Track: policy.TrackDirect, Process: "spec", Repository: Repository,
 		IssueNumber: n, Objective: objective, Source: source, Author: "sebastian", AuthorWriter: true, RiskClass: "standard",
-		BudgetEUR: 2, CreatedAt: b.now.Add(-age), RequiredCapabilities: []string{"coder"}, Rung: factoryd.RungCheap}
+		BudgetEUR: 2, CreatedAt: b.now.Add(-age), RequiredCapabilities: []string{"coder"}, Rung: alerts.RungCheap}
 	switch status {
 	case "queued":
 		t.Gate, t.GateSince, t.QueueReason, t.QueueSince = factoryd.GateIntake, b.ago(age), kernel.WorkBoundReason+"4 of 4", b.ago(age-time.Minute)
@@ -180,7 +181,7 @@ func (b *builder) card(n int64, status, source string, age time.Duration, object
 // briefed is card's card of issue n filed with brief br: its objective
 // the brief's title and text, its why line and summary the brief's.
 func (b *builder) briefed(n int64, status, source string, age time.Duration, br brief.Text) kernel.Task {
-	t := b.card(n, status, source, age, factoryd.IssueObjective(br.Title, br.Body))
+	t := b.card(n, status, source, age, alerts.IssueObjective(br.Title, br.Body))
 	t.Why, t.Summary = br.Why, br.Summary
 	return t
 }
@@ -314,7 +315,7 @@ func (b *builder) asked(group, name string, t kernel.Task, ask factoryd.HumanAsk
 // source does.
 func (b *builder) human(group, name string, n int64, source, by string, ask factoryd.HumanAsk, age time.Duration) Fixture {
 	br := factoryd.HumanCardText(ask.Q, by, ask.Via == kernel.ViaChat)
-	objective := factoryd.IssueObjective(br.Title, br.Body)
+	objective := alerts.IssueObjective(br.Title, br.Body)
 	t := kernel.Task{ID: TaskID(n), Kind: "human", Status: "waiting-human", Repository: Repository, IssueNumber: n, Source: source,
 		Objective: objective, Moments: ask.Q.Moments.In(objective), Why: br.Why, Author: "factory-agent", RiskClass: "standard", CreatedAt: b.now.Add(-age)}
 	return b.asked(group, name, t, ask, age)
@@ -336,7 +337,7 @@ func (b *builder) filedHuman(group, name string, n int64, source, decider string
 // body, asked q (the intake's CreateHumanCard).
 func (b *builder) humanIssue(group, name string, n int64, title, body string, q factoryd.HumanQuestion, age time.Duration) Fixture {
 	t := kernel.Task{ID: TaskID(n), Kind: "human", Status: "waiting-human", Repository: Repository, IssueNumber: n, Source: kernel.SourceWebhook,
-		Objective: factoryd.IssueObjective(title, body), Author: "alice", RiskClass: "standard", CreatedAt: b.now.Add(-age)}
+		Objective: alerts.IssueObjective(title, body), Author: "alice", RiskClass: "standard", CreatedAt: b.now.Add(-age)}
 	return b.asked(group, name, t, factoryd.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceWebhook, Via: kernel.ViaFactoryd}, age)
 }
 
@@ -521,7 +522,7 @@ var agentSources = []agentSource{
 			"Write the board to a JSON snapshot every night so a lost database still leaves the cards. Keep 30 snapshots.")
 	}, factoryd.BriefFacts{}},
 	{kernel.SourceAPI, func(b *builder, n int64, status string) kernel.Task {
-		return b.card(n, status, kernel.SourceAPI, 3*time.Hour, factoryd.IssueObjective("Costs: the day cap line under the table",
+		return b.card(n, status, kernel.SourceAPI, 3*time.Hour, alerts.IssueObjective("Costs: the day cap line under the table",
 			"Show today's spend against the day cap under the costs table."))
 	}, factoryd.BriefFacts{}},
 	{kernel.SourcePlan, func(b *builder, n int64, status string) kernel.Task {
@@ -746,7 +747,7 @@ var humanSources = []humanSource{
 		q := factoryd.FreezeQuestion(factoryd.FreezeEvent{Class: "coder", Reset: b.now.Add(5 * time.Hour).UTC().Format(time.RFC3339),
 			Words: "rate limit exceeded: the weekly limit resets later"}, 3, b.now, b.now.Add(-35*time.Minute))
 		fx := b.filedHuman(group, name, n, kernel.SourceFreezeCard, "", q, 35*time.Minute)
-		fx.Task.Objective = factoryd.IssueObjective(q.Ask, q.Info)
+		fx.Task.Objective = alerts.IssueObjective(q.Ask, q.Info)
 		return fx
 	}, factoryd.BriefFacts{Name: "coder"}},
 	{kernel.SourceAnswerRepair, escalates(kernel.SourceAnswerRepair, "factoryd", func(*builder) factoryd.HumanQuestion {
@@ -770,7 +771,7 @@ var humanSources = []humanSource{
 	{kernel.SourcePlatformDeaths, func(b *builder, group, name string, n int64) Fixture {
 		q := platformDeathsQuestion(b)
 		fx := b.filedHuman(group, name, n, kernel.SourcePlatformDeaths, "", q, 35*time.Minute)
-		fx.Task.Objective = factoryd.IssueObjective(q.Ask, q.Info)
+		fx.Task.Objective = alerts.IssueObjective(q.Ask, q.Info)
 		return fx
 	}, factoryd.BriefFacts{}},
 	{kernel.SourceProviderOutage, func(b *builder, group, name string, n int64) Fixture {
@@ -781,7 +782,7 @@ var humanSources = []humanSource{
 			{CaseID: 32, TaskID: TaskID(2101), Repository: Repository, Issue: 2101, Kind: casekinds.CasePlanQuestion, Problem: "Which repository do you mean?", Since: b.now.Add(-17 * time.Minute)},
 		}, since, b.now)
 		fx := b.filedHuman(group, name, n, kernel.SourceProviderOutage, "", q, 35*time.Minute)
-		fx.Task.Objective = factoryd.IssueObjective(q.Ask, q.Info)
+		fx.Task.Objective = alerts.IssueObjective(q.Ask, q.Info)
 		return fx
 	}, factoryd.BriefFacts{}},
 }
@@ -1202,7 +1203,7 @@ const (
 func (b *builder) card2004(group, name string) Fixture {
 	t := b.card(2004, "waiting-human", kernel.SourcePlan, 24*time.Hour, liveText(2004))
 	t.ID, t.Parent, t.PlanKey, t.Author = "t-e758758121d7", "t-365470f78d3b", "floor-acceptance", "controller"
-	t.BudgetEUR, t.SpentEUR, t.PRNumber, t.RiskClass, t.Rung = 5.7, 5.36452216, 2085, "normal", factoryd.RungFrontier
+	t.BudgetEUR, t.SpentEUR, t.PRNumber, t.RiskClass, t.Rung = 5.7, 5.36452216, 2085, "normal", alerts.RungFrontier
 	t.Gate, t.GateSince, t.Usage.Attempts = factoryd.GateChecks, b.ago(80*time.Minute), 2
 	t.AgentSummary = "APIError: free headroom 0.123179 EUR (task 0.123179, day 235.630250, month 449.964746) fits 392 output tokens after a request of 284912 bytes (about 72172 prompt tokens), below the minimum call of 1024; the card spent 5.18 EUR, and 0.40 EUR is held for the review and the audit (status 402)"
 	f := facts(t, casekinds.CaseBudgetFloor)
@@ -1811,7 +1812,7 @@ func (b *builder) card2101(group, name string) Fixture {
 	_, steps, _ := strings.Cut(liveText(2101), "\n\n")
 	c := plan1947Cards[slices.IndexFunc(plan1947Cards, func(c factoryd.PlanCard) bool { return c.Key == "manifests-name-the-proofs" })]
 	t := kernel.Task{ID: "t-d23e2a8d3419", Kind: "human", Status: "waiting-human", Repository: Repository, IssueNumber: 2101, Source: kernel.SourcePlan,
-		Objective: factoryd.IssueObjective(c.Title, steps), Why: c.Why, Summary: c.Summary, Parent: plan1947ID, PlanKey: c.Key, Author: "controller",
+		Objective: alerts.IssueObjective(c.Title, steps), Why: c.Why, Summary: c.Summary, Parent: plan1947ID, PlanKey: c.Key, Author: "controller",
 		RiskClass: "standard", BudgetEUR: 4, CreatedAt: b.now.Add(-75 * time.Minute)}
 	plan := kernel.Task{ID: plan1947ID, IssueNumber: 1947, PlanName: "empty commit fires gate"}
 	fx := b.asked(group, name, t, factoryd.PlanHumanAsk(plan, c.Title), 75*time.Minute)

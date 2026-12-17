@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // PlanSwitch asks for a direct card's work to go to the planner: Reason is
@@ -97,7 +98,7 @@ func (r *planning) BecomePlan(ctx context.Context, taskID string, sw PlanSwitch)
 	if err != nil {
 		return PlanSwitchResult{}, fmt.Errorf("the timeline of %s: %w", taskID, err)
 	}
-	if LastStep(tl, stepToPlan) == nil {
+	if alerts.LastStep(tl, stepToPlan) == nil {
 		if work == "" {
 			if work, err = r.workSoFar(ctx, taskID, sw); err != nil {
 				return PlanSwitchResult{}, err

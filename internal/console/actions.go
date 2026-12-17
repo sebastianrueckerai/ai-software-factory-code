@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -606,11 +607,11 @@ func (c *Console) fileCheck(ctx context.Context, a actor, project string, b brie
 	if image == "default" {
 		image = ""
 	}
-	card := factoryd.CardFields{Rung: rung, RungReason: strings.TrimSpace(rungReason), Image: image, CarryPR: carry, RoadmapItem: roadmapItem, RefileOf: refileOf}
+	card := alerts.CardFields{Rung: rung, RungReason: strings.TrimSpace(rungReason), Image: image, CarryPR: carry, RoadmapItem: roadmapItem, RefileOf: refileOf}
 	if err := card.Validate(ps[i].Images); err != nil {
 		return kernel.Project{}, brief.Text{}, nil, refuseAgent(http.StatusBadRequest, err.Error())
 	}
-	if _, rest, err := factoryd.ParseCard(body); err != nil || strings.TrimSpace(rest) != strings.TrimSpace(body) {
+	if _, rest, err := alerts.ParseCard(body); err != nil || strings.TrimSpace(rest) != strings.TrimSpace(body) {
 		msg := "The brief text carries a card block, and the call's own fields set the card's. Delete the block from the text."
 		if err != nil {
 			msg = err.Error() + " Delete the block from the text: the call's own fields set the card's."
@@ -645,7 +646,7 @@ func (c *Console) fileCheck(ctx context.Context, a actor, project string, b brie
 			detail[k] = v
 		}
 	}
-	body = factoryd.CardText(body, card)
+	body = alerts.CardText(body, card)
 	if roadmapItem > 0 {
 		holder, held, err := c.cfg.Tasks.RoadmapHolder(ctx, ps[i].Repository, roadmapItem, refileOf)
 		if err != nil {
@@ -2845,7 +2846,7 @@ func (c *Console) doEdit(ctx context.Context, a actor, id string, edit brief.Tex
 			return "", &forgejoRefusal{what: "edit the issue", err: err}
 		}
 		if _, _, text = brief.ParseIssueText(issue.Body); onIssue {
-			if err := c.cfg.Tasks.SetObjective(ctx, t.ID, factoryd.IssueObjective(issue.Title, text)); err != nil {
+			if err := c.cfg.Tasks.SetObjective(ctx, t.ID, alerts.IssueObjective(issue.Title, text)); err != nil {
 				log.Printf("console: %s edited %s, its objective: %v", a.s.user, t.ID, err)
 				return "", refuse(http.StatusInternalServerError, "The issue is edited, but the card's objective could not be stored. Edit it again.")
 			}

@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // The activities of a move.
@@ -197,12 +198,12 @@ const followJudgeSlack = 10 * time.Minute
 
 // followJudgeTimeout is the judgment's timeout: the rollout window, the
 // settling and the slack.
-const followJudgeTimeout = factoryd.RolloutCap + factoryd.RolloutSettle + followJudgeSlack
+const followJudgeTimeout = alerts.RolloutCap + alerts.RolloutSettle + followJudgeSlack
 
 // followReturnTimeout is the return's timeout: its revert's checks and
 // merge, its rollout and the slack.
 func followReturnTimeout() time.Duration {
-	return forge.LandChecksBound + forge.MergeWaitBound + factoryd.RolloutCap + followJudgeSlack
+	return forge.LandChecksBound + forge.MergeWaitBound + alerts.RolloutCap + followJudgeSlack
 }
 
 // followRepo is the repository of the move's project.
@@ -319,7 +320,7 @@ func (r *Jobs) FollowJudge(ctx context.Context, in factoryd.FollowMoveInput, lan
 		answer = "the dependencies that answered before the merge answer (" + strings.Join(landed.Down, ", ") + " did not answer before it either, which is no fault of the move)"
 	}
 	r.followStep(ctx, repo, in, answer+" and the small model class answers.")
-	until := time.Now().Add(factoryd.RolloutSettle)
+	until := time.Now().Add(alerts.RolloutSettle)
 	for time.Now().Before(until) {
 		activity.RecordHeartbeat(ctx)
 		if err := factoryd.Pause(ctx, min(factoryd.RollPoll, until.Sub(time.Now()))); err != nil {
@@ -327,7 +328,7 @@ func (r *Jobs) FollowJudge(ctx context.Context, in factoryd.FollowMoveInput, lan
 		}
 	}
 	if why := r.followAnswers(ctx, in, landed.Down); why != "" {
-		return FollowVerdict{Why: "after the " + factoryd.RolloutSettle.String() + " of settling, " + why}, nil
+		return FollowVerdict{Why: "after the " + alerts.RolloutSettle.String() + " of settling, " + why}, nil
 	}
 	fired, err := factoryd.PlatformAlertsSince(ctx, r.Follow.Rollout.Alerts, r.followNamespaces(ctx, in), landed.At)
 	if err != nil {
@@ -337,7 +338,7 @@ func (r *Jobs) FollowJudge(ctx context.Context, in factoryd.FollowMoveInput, lan
 		a := fired[0]
 		return FollowVerdict{Why: fmt.Sprintf("the alert “%s” of namespace %s fired after the merge: %s", a.Source, a.Detail["namespace"], a.Detail["summary"])}, nil
 	}
-	r.followStep(ctx, repo, in, "no alert of the project's namespaces fired in the "+factoryd.RolloutSettle.String()+" after the merge: the move is settled.")
+	r.followStep(ctx, repo, in, "no alert of the project's namespaces fired in the "+alerts.RolloutSettle.String()+" after the merge: the move is settled.")
 	return FollowVerdict{Ok: true}, nil
 }
 
@@ -399,7 +400,7 @@ func (r *Jobs) followCommits(ctx context.Context, repo kernel.Repo, commit strin
 // the run's name and link or the context and its text, and a chain that is
 // not green RolloutCap after the merge.
 func (r *Jobs) followChain(ctx context.Context, repo kernel.Repo, landed FollowLanded) (string, error) {
-	until := landed.At.Add(factoryd.RolloutCap)
+	until := landed.At.Add(alerts.RolloutCap)
 	for {
 		var red, waiting string
 		var readErr error
@@ -438,7 +439,7 @@ func (r *Jobs) followChain(ctx context.Context, repo kernel.Repo, landed FollowL
 			if readErr != nil {
 				return "", readErr
 			}
-			return fmt.Sprintf("the chain is not green on the merge commit %s within %s: %s", textutil.ShortSHA(landed.Commit), factoryd.RolloutCap, waiting), nil
+			return fmt.Sprintf("the chain is not green on the merge commit %s within %s: %s", textutil.ShortSHA(landed.Commit), alerts.RolloutCap, waiting), nil
 		}
 		if readErr != nil {
 			log.Printf("follow: the chain of %s: %v", textutil.ShortSHA(landed.Commit), readErr)
@@ -540,7 +541,7 @@ func (r *Jobs) FollowAsk(ctx context.Context, in factoryd.FollowMoveInput) error
 	}
 	refusal += ". Reject closes the pull request and leaves the part as it is until the lists carry its next version"
 	card, _, err := factoryd.FileFactoryPRTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, r.Policy().Document.Budget, p, b, nil,
-		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Objective: factoryd.IssueObjective(b.Title, b.Body), Source: kernel.SourceFollow, SHA: in.Head}, in.PR, refusal)
+		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Objective: alerts.IssueObjective(b.Title, b.Body), Source: kernel.SourceFollow, SHA: in.Head}, in.PR, refusal)
 	if err != nil {
 		return err
 	}

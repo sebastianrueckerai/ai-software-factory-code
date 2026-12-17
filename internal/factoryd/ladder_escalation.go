@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
@@ -322,12 +323,12 @@ func recordCloseAnswer(ctx context.Context, store interface {
 // the close's author where the path knows one, bot the factory's account;
 // with no record it stands, "issue closed" for none.
 func endClosed(ctx context.Context, store closeRecords, id string, from []string, reason, closer, bot string) error {
-	if reason == "" || strings.HasPrefix(reason, ReasonIssueClosed) {
+	if reason == "" || strings.HasPrefix(reason, alerts.ReasonIssueClosed) {
 		why, err := closedWhy(ctx, store, id, closer, bot)
 		if err != nil {
 			return err
 		}
-		reason = cmp.Or(why, reason, ReasonIssueClosed)
+		reason = cmp.Or(why, reason, alerts.ReasonIssueClosed)
 	}
 	return store.EndClosed(ctx, id, from, reason)
 }

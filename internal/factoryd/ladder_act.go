@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -1247,7 +1248,7 @@ func (r *ladder) conditionGone(ctx context.Context, t kernel.Task) (gone bool, w
 		pause, paused, err := r.store.QueuePause(ctx, t.Repository)
 		return !paused || pause.FixTask != t.ID, stands("main of %s is red and its merge queue paused on it", t.Repository), err
 	case kernel.SourceConfig:
-		row, ok, err := r.store.AlertByFingerprint(ctx, AlertConfigRejected, t.SHA)
+		row, ok, err := r.store.AlertByFingerprint(ctx, alerts.AlertConfigRejected, t.SHA)
 		if err != nil || !ok {
 			return false, stands("the rejection of %s is not on record", short), err
 		}
@@ -1257,7 +1258,7 @@ func (r *ladder) conditionGone(ctx context.Context, t kernel.Task) (gone bool, w
 		groups, err := r.store.OpenGroups(ctx)
 		return len(groups[t.Repository]) == 0, stands("a plan is open on main of %s", t.Repository), err
 	case kernel.SourceAlert:
-		row, ok, err := r.store.AlertByFingerprint(ctx, AlertSigNoz, t.AlertFingerprint)
+		row, ok, err := r.store.AlertByFingerprint(ctx, alerts.AlertSigNoz, t.AlertFingerprint)
 		if err != nil || !ok {
 			return false, stands("its alert is not on record"), err
 		}

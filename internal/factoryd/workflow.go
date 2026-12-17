@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -1675,7 +1676,7 @@ func (t *taskRun) lifecycle() (string, error) {
 	case st.Status == "closing":
 		return t.finish(st.closingEnd())
 	case st.IssueClosed:
-		return t.finish(t.closedWithoutMerge(), ReasonIssueClosed+" without merge")
+		return t.finish(t.closedWithoutMerge(), alerts.ReasonIssueClosed+" without merge")
 	case st.PRClosed:
 		return t.finish("failed", "pull request closed without merge")
 	case st.Roll:
@@ -5301,16 +5302,16 @@ func (t *taskRun) counted(name string, sig TaskSignal) bool {
 // from a plain close.
 func (t *taskRun) issueClosed() (final, reason string, findings []string) {
 	if t.pr.Number == 0 {
-		return "closed", ReasonIssueClosed + " without merge", nil
+		return "closed", alerts.ReasonIssueClosed + " without merge", nil
 	}
 	var merged bool
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityPullRequestMerged, t.taskID, t.pr.Number).Get(t.ctx, &merged); err != nil {
-		return "failed", ReasonIssueClosed + ReasonMergeUnknown + errMessage(err), nil
+		return "failed", alerts.ReasonIssueClosed + alerts.ReasonMergeUnknown + errMessage(err), nil
 	}
 	if merged {
 		return "done", "pull request merged", nil
 	}
-	return t.closedWithoutMerge(), ReasonIssueClosed + " without merge", nil
+	return t.closedWithoutMerge(), alerts.ReasonIssueClosed + " without merge", nil
 }
 
 // closedWithoutMerge is the final state of a task whose issue a human
@@ -5385,14 +5386,14 @@ func (t *taskRun) awaitRollout(reason string) (final, why string) {
 		return "done", live
 	}
 	var watched RollWatched
-	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, watchRollOptions()), ActivityWatchRoll, t.taskID, workflow.Now(t.ctx), RolloutSettle).Get(t.ctx, &watched); err != nil {
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, watchRollOptions()), ActivityWatchRoll, t.taskID, workflow.Now(t.ctx), alerts.RolloutSettle).Get(t.ctx, &watched); err != nil {
 		workflow.GetLogger(t.ctx).Warn("watch roll", "task", t.taskID, "error", err)
 		return "done", live
 	}
 	if watched.Why != "" {
 		return t.revertRoll(live, watched.Why)
 	}
-	return "done", live + "; no smoke check or alert failed in the " + RolloutSettle.String() + " after it"
+	return "done", live + "; no smoke check or alert failed in the " + alerts.RolloutSettle.String() + " after it"
 }
 
 // revertRoll takes the merged roll back by a pull request, waits for the
@@ -5411,9 +5412,9 @@ func (t *taskRun) revertRoll(reason, why string) (string, string) {
 		return "failed", said + "; the revert did not merge: " + rev.Why + ". Revert the roll's merge on main by hand."
 	}
 	var back RolloutResult
-	ctx := workflow.WithActivityOptions(t.ctx, rolloutWaitOptions(RolloutCap))
-	if err := workflow.ExecuteActivity(ctx, stepnames.ActivityAwaitRollout, t.taskID, rev.PR, RolloutCap).Get(t.ctx, &back); err != nil || !back.Confirmed {
-		return "failed", fmt.Sprintf("%s; pull request #%d reverted it, and the previous images do not run within %s. Look at the Deployments of the factory namespace.", said, rev.PR, RolloutCap)
+	ctx := workflow.WithActivityOptions(t.ctx, rolloutWaitOptions(alerts.RolloutCap))
+	if err := workflow.ExecuteActivity(ctx, stepnames.ActivityAwaitRollout, t.taskID, rev.PR, alerts.RolloutCap).Get(t.ctx, &back); err != nil || !back.Confirmed {
+		return "failed", fmt.Sprintf("%s; pull request #%d reverted it, and the previous images do not run within %s. Look at the Deployments of the factory namespace.", said, rev.PR, alerts.RolloutCap)
 	}
 	return "failed", fmt.Sprintf("%s; pull request #%d reverted it, and the previous images run again. The change rolls again with the next push to main.", said, rev.PR)
 }
@@ -5421,7 +5422,7 @@ func (t *taskRun) revertRoll(reason, why string) (string, string) {
 // watchRollOptions bound the watch time: its window and the slack, with a
 // heartbeat each poll.
 func watchRollOptions() workflow.ActivityOptions {
-	return FollowOptions(RolloutSettle+rollWaitSlack, time.Minute)
+	return FollowOptions(alerts.RolloutSettle+rollWaitSlack, time.Minute)
 }
 
 // rolloutWaitOptions bound a roll's rollout wait by the task's

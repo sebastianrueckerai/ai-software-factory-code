@@ -28,6 +28,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -125,7 +126,7 @@ type ImageStore interface {
 	// build the store holds.
 	ResetImageDispatches(ctx context.Context, project, image, key string) error
 	RecordImageRead(ctx context.Context, project, image, key string, at time.Time) error
-	InsertAlert(ctx context.Context, a factoryd.Alert) (int64, error)
+	InsertAlert(ctx context.Context, a alerts.Alert) (int64, error)
 	// ImageReadAt is when a pass last read key as the desired key of
 	// project's image, zero when none did.
 	ImageReadAt(ctx context.Context, project, image, key string) (time.Time, error)
@@ -469,7 +470,7 @@ func (i *Imager) removal(ctx context.Context, v policy.Version, repository strin
 	b := ImageRemovalCard(r.Image, r.Project)
 	card, ref, err := factoryd.FileAgentTask(ctx, i.Store, i.Forgejo, i.Workflows, i.Timeline, p, b, nil, kernel.Task{
 		ID: r.RemovalTask, RiskClass: "standard", BudgetEUR: policy.CardBudget(v.Document.Budget, p.Budget, policy.TrackDirect, 0),
-		Objective: factoryd.IssueObjective(b.Title, b.Body), Source: kernel.SourceImageRemoval, Rung: factoryd.RungCheap,
+		Objective: alerts.IssueObjective(b.Title, b.Body), Source: kernel.SourceImageRemoval, Rung: alerts.RungCheap,
 	})
 	if err != nil {
 		return err
@@ -625,7 +626,7 @@ func (i *Imager) declared(ctx context.Context, project, repository string) (poli
 	}
 	f, findings := policy.ParseImagesFile(raw)
 	if len(findings) > 0 {
-		i.alert(ctx, factoryd.Alert{Kind: factoryd.AlertImage, Source: "file", Fingerprint: project + " " + sessionfacts.ImagesPath + " " + blob,
+		i.alert(ctx, alerts.Alert{Kind: alerts.AlertImage, Source: "file", Fingerprint: project + " " + sessionfacts.ImagesPath + " " + blob,
 			Detail: map[string]any{"project": project, "repository": repository, "blob": blob, "findings": findings}})
 		return policy.ImagesFile{}, nil, false, nil
 	}
@@ -659,7 +660,7 @@ func (i *Imager) build(ctx context.Context, project, name string, spec policy.Im
 		return policy.ImagePin{}, false, 0, err
 	}
 	if size > policy.MaxImageBytes {
-		i.alert(ctx, factoryd.Alert{Kind: factoryd.AlertImage, Source: "size", Fingerprint: repo + "@" + m.Digest, Detail: map[string]any{
+		i.alert(ctx, alerts.Alert{Kind: alerts.AlertImage, Source: "size", Fingerprint: repo + "@" + m.Digest, Detail: map[string]any{
 			"project": project, "image": name, "digest": m.Digest, "bytes": size, "max": int64(policy.MaxImageBytes)}})
 		return policy.ImagePin{}, false, 0, nil
 	}
@@ -690,7 +691,7 @@ func (i *Imager) dispatch(ctx context.Context, project, name, key string, file [
 		wait = buildBackoff
 		if now.Sub(at) >= dispatchWait {
 			failed = n
-			i.alert(ctx, factoryd.Alert{Kind: factoryd.AlertImage, Source: "build", Fingerprint: "build " + repo + ":" + key, Detail: map[string]any{
+			i.alert(ctx, alerts.Alert{Kind: alerts.AlertImage, Source: "build", Fingerprint: "build " + repo + ":" + key, Detail: map[string]any{
 				"project": project, "image": name, "key": key, "dispatches": n,
 				"reason": fmt.Sprintf("%d builds of %s:%s left no image signed by the images key: the builder %s of %s failed, its runs say why",
 					n, repo, key, imageWorkflow, i.Builder)}})
@@ -710,7 +711,7 @@ func (i *Imager) dispatch(ctx context.Context, project, name, key string, file [
 			since, i.dispatchErrs[ref] = now, now
 		}
 		if now.Sub(since) >= dispatchWait {
-			i.alert(ctx, factoryd.Alert{Kind: factoryd.AlertImage, Source: "dispatch", Fingerprint: "dispatch " + ref, Detail: map[string]any{
+			i.alert(ctx, alerts.Alert{Kind: alerts.AlertImage, Source: "dispatch", Fingerprint: "dispatch " + ref, Detail: map[string]any{
 				"project": project, "image": name, "key": key,
 				"reason": fmt.Sprintf("the dispatch of %s of %s for %s has failed since %s: %v", imageWorkflow, i.Builder, ref, since.Format(time.RFC3339), err)}})
 		}
@@ -754,14 +755,14 @@ func (i *Imager) VerifyPin(ctx context.Context, project, image, digest string) e
 	err := i.verify(ctx, factoryd.ImageRepository(project, image), digest)
 	var unsigned registry.ErrUnsigned
 	if errors.As(err, &unsigned) {
-		i.alert(ctx, factoryd.Alert{Kind: factoryd.AlertImage, Source: "unsigned", Fingerprint: "unsigned " + factoryd.ImageRepository(project, image) + "@" + digest,
+		i.alert(ctx, alerts.Alert{Kind: alerts.AlertImage, Source: "unsigned", Fingerprint: "unsigned " + factoryd.ImageRepository(project, image) + "@" + digest,
 			Detail: map[string]any{"project": project, "image": image, "digest": digest}})
 	}
 	return err
 }
 
 // alert raises a; the alerts table keeps one row per fingerprint.
-func (i *Imager) alert(ctx context.Context, a factoryd.Alert) {
+func (i *Imager) alert(ctx context.Context, a alerts.Alert) {
 	id, err := i.Store.InsertAlert(ctx, a)
 	switch {
 	case err != nil:
@@ -933,7 +934,7 @@ func (i *Imager) merge(ctx context.Context, project string, pr forge.PullRequest
 		log.Printf("imager: %s; the next pass tries again", why)
 		return nil
 	}
-	i.alert(ctx, factoryd.Alert{Kind: factoryd.AlertImage, Source: "pin", Fingerprint: key,
+	i.alert(ctx, alerts.Alert{Kind: alerts.AlertImage, Source: "pin", Fingerprint: key,
 		Detail: map[string]any{"project": project, "pull_request": pr.Number, "reason": why}})
 	return nil
 }
@@ -1124,10 +1125,10 @@ func (s *Store) ImageUsed(ctx context.Context, repository, image, store string, 
 // project, pinned for 30 days with no card run on it.
 func ImageRemovalCard(image, project string) brief.Text {
 	b := factoryd.SourceBriefs[kernel.SourceImageRemoval](factoryd.BriefFacts{Name: image})
-	b.Body = factoryd.CardText(fmt.Sprintf("Image %s of project %s has been pinned for 30 days, and no card ran on it in that time.\n\n"+
+	b.Body = alerts.CardText(fmt.Sprintf("Image %s of project %s has been pinned for 30 days, and no card ran on it in that time.\n\n"+
 		"Delete the %s entry from %s and change nothing else; where it is the file's only entry, delete the file, as an images file declares one image at least. "+
 		"After this card merges, the factory unpins the image, keeps its last build in the store for 30 days, then deletes it.\n\n"+
 		"Acceptance:\n- %s no longer declares image %s.\n- %s passes the factory's check, which the policy gate runs on this pull request.",
-		image, project, image, sessionfacts.ImagesPath, sessionfacts.ImagesPath, image, sessionfacts.ImagesPath), factoryd.CardFields{Rung: factoryd.RungCheap, RungReason: "one entry deleted"})
+		image, project, image, sessionfacts.ImagesPath, sessionfacts.ImagesPath, image, sessionfacts.ImagesPath), alerts.CardFields{Rung: alerts.RungCheap, RungReason: "one entry deleted"})
 	return b
 }

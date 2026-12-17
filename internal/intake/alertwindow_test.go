@@ -6,13 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/signoztest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // alertsHeld reports whether row is a firing a rollout's window held, not
 // filed and not judged yet.
-func alertsHeld(row factoryd.Alert) bool {
+func alertsHeld(row alerts.Alert) bool {
 	return row.Verdict == "" && row.Detail["roll_window"] != nil
 }
 
@@ -71,7 +71,7 @@ func TestTheRestartRuleFiringInsideARollIsHeld(t *testing.T) {
 	resolved["labels"].(map[string]string)["alertname"] = rule
 	alertsDeliver(r, resolved)
 	rows = alertsRows(r)
-	if len(rows) != 1 || rows[0].Verdict != factoryd.VerdictNoise || rows[0].ResolvedBy != "factoryd" || rows[0].Detail["resolved_at"] != "2026-09-28T12:09:00Z" ||
+	if len(rows) != 1 || rows[0].Verdict != alerts.VerdictNoise || rows[0].ResolvedBy != "factoryd" || rows[0].Detail["resolved_at"] != "2026-09-28T12:09:00Z" ||
 		alertsAllIssues(r) != 0 || len(alertsTasks(r)) != 0 || len(alertsComments(r)) != 0 {
 		t.Fatalf("resolved inside the window: rows %+v, %d issues, %d cards, comments %q; want 1 noise row by factoryd, nothing filed",
 			rows, alertsAllIssues(r), len(alertsTasks(r)), alertsComments(r))

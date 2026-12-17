@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // platformDeathsFile platform deaths within platformDeathsWindow, across
@@ -125,7 +126,7 @@ func (w *PlatformCard) Check(ctx context.Context) error {
 	if open != nil {
 		var said kernel.Moments
 		info := platformDeathsInfo(deaths, hit, open.Repository, &said)
-		if face := IssueObjective(platformCardTitle, info); face != open.Objective {
+		if face := alerts.IssueObjective(platformCardTitle, info); face != open.Objective {
 			return w.Store.FacePlatformCard(ctx, open.ID, face, info, said)
 		}
 		return nil

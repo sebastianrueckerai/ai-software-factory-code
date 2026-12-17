@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // schemaBranchPrefix starts the branch of the schema pull request (roadmap
@@ -312,7 +313,7 @@ func (c *SchemaCopier) card(ctx context.Context, ref forge.PullRequestRef, paths
 	}
 	b := SchemaCopyCard(ref, repo, c.Build, paths, refusal)
 	if _, _, err := factoryd.FileFactoryPRTask(ctx, c.Store, c.Forgejo, c.Workflows, c.Timeline, c.budget(), p, b, nil,
-		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Objective: factoryd.IssueObjective(b.Title, b.Body), SHA: c.Build, Source: kernel.SourceSchemaCopy}, ref.Number, refusal); err != nil {
+		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Objective: alerts.IssueObjective(b.Title, b.Body), SHA: c.Build, Source: kernel.SourceSchemaCopy}, ref.Number, refusal); err != nil {
 		log.Printf("schema copies: file the card of pull request #%d: %v", ref.Number, err)
 	} else {
 		log.Printf("schema copies: filed the card of pull request #%d on %s", ref.Number, repo)
@@ -387,7 +388,7 @@ func (c *SchemaCopier) forgetBuildCard(ctx context.Context, repo string, number 
 			if t.SHA != c.Build {
 				continue
 			}
-			if err := c.Store.JudgeOpenTaskAlerts(ctx, t.ID, factoryd.VerdictUnjudged, kernel.FactoryDecider); err != nil {
+			if err := c.Store.JudgeOpenTaskAlerts(ctx, t.ID, alerts.VerdictUnjudged, kernel.FactoryDecider); err != nil {
 				return fmt.Errorf("close the alerts of the card %s: %w", t.ID, err)
 			}
 			if err := c.Store.EndClosed(ctx, t.ID, []string{status}, fmt.Sprintf("the factory closed pull request #%d: %s", number, why)); err != nil {

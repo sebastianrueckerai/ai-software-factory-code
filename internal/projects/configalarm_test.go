@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // policyRefuseInserts makes every insert into table that when selects fail
@@ -86,7 +87,7 @@ func TestARefusedCommitFilesOneCardAndOneAlertHoweverOftenItIsRaisedAndTheNextVa
 		task.Source != kernel.SourceConfig || task.SHA != commit || len(task.RequiredCapabilities) != 0 {
 		t.Fatalf("task = %+v", task)
 	}
-	a, ok, err := rig.store.AlertByFingerprint(ctx, factoryd.AlertConfigRejected, commit)
+	a, ok, err := rig.store.AlertByFingerprint(ctx, alerts.AlertConfigRejected, commit)
 	rows, _ := rig.store.Alerts(ctx, 10)
 	if err != nil || !ok || a.TaskID != task.ID || a.Verdict != "" || a.Detail["issue"] != float64(0) || a.Detail["current"] != float64(12) || len(rows) != 1 {
 		t.Fatalf("alert = %+v, %v, %v (%d rows), want one open row on the task", a, ok, err, len(rows))
@@ -112,8 +113,8 @@ func TestARefusedCommitFilesOneCardAndOneAlertHoweverOftenItIsRaisedAndTheNextVa
 	if err != nil || !ok || got.Status != "done" || got.FinishedAt == nil {
 		t.Fatalf("task after the fix = %+v, %v, %v, want done", got, ok, err)
 	}
-	a, _, _ = rig.store.AlertByFingerprint(ctx, factoryd.AlertConfigRejected, commit)
-	if a.Verdict != factoryd.VerdictReal || a.ResolvedBy != "factoryd" || a.Detail["fixed_by"] != "cacacacacaca" {
+	a, _, _ = rig.store.AlertByFingerprint(ctx, alerts.AlertConfigRejected, commit)
+	if a.Verdict != alerts.VerdictReal || a.ResolvedBy != "factoryd" || a.Detail["fixed_by"] != "cacacacacaca" {
 		t.Fatalf("alert after the fix = %+v", a)
 	}
 

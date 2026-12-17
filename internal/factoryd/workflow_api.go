@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // routes are the intake API's filing of a task, its read of a task, and its
@@ -78,11 +79,11 @@ func (f *flow) createTask(w http.ResponseWriter, r *http.Request) {
 	asked := in.BudgetEUR > 0
 	in.BudgetEUR = policy.CardBudget(current().Document.Budget, p.Budget, policy.TrackDirect, in.BudgetEUR)
 	if asked {
-		if _, rest, err := ParseCard(in.Objective); err != nil || strings.TrimSpace(rest) != strings.TrimSpace(in.Objective) {
+		if _, rest, err := alerts.ParseCard(in.Objective); err != nil || strings.TrimSpace(rest) != strings.TrimSpace(in.Objective) {
 			http.Error(w, "objective must not carry a card block: budget_eur sets the budget", http.StatusBadRequest)
 			return
 		}
-		in.Objective = CardText(in.Objective, CardFields{BudgetEUR: in.BudgetEUR})
+		in.Objective = alerts.CardText(in.Objective, alerts.CardFields{BudgetEUR: in.BudgetEUR})
 	}
 	sha, err := forgejo.DefaultBranchHeadSHA(r.Context(), repoParts.Owner, repoParts.Name, "")
 	if err != nil {

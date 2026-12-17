@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 func demoProject(requires ...string) map[string]policy.ProjectConfig {
@@ -96,7 +97,7 @@ func TestADismissedStallAsksNothingUntilTheHeadChanges(t *testing.T) {
 	if err := restarted.Tick(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	open, _ := r.alerts(factoryd.AlertChainStalled, verdictDemo)
+	open, _ := r.alerts(alerts.AlertChainStalled, verdictDemo)
 	if len(r.stallCards()) != 1 || len(open) != 0 || len(r.reruns()) != 1 {
 		t.Fatalf("after the dismissal: stall cards %d, open alerts %+v, reruns %q; want nothing new", len(r.stallCards()), open, r.reruns())
 	}
@@ -114,7 +115,7 @@ func TestADismissedStallAsksNothingUntilTheHeadChanges(t *testing.T) {
 	if got := r.reruns(); len(got) != 2 || got[1] != rerunPath(run2) || len(cards) != 2 || cards[1].SHA != next {
 		t.Fatalf("the new head: reruns %q, stall cards %+v; want run 2 re-run asked and its card", got, cards)
 	}
-	if open, _ := r.alerts(factoryd.AlertChainStalled, verdictDemo); len(open) != 1 {
+	if open, _ := r.alerts(alerts.AlertChainStalled, verdictDemo); len(open) != 1 {
 		t.Fatalf("open stall alerts %+v, want the new head's", open)
 	}
 }
@@ -141,7 +142,7 @@ func TestAGreenHeadClosesTheStallCard(t *testing.T) {
 	if after := len(r.requests("POST")) + len(r.requests("PATCH")); after != before {
 		t.Fatalf("forge writes %q %q, want none by the close", r.requests("POST"), r.requests("PATCH"))
 	}
-	if open, resolved := r.alerts(factoryd.AlertChainStalled, verdictDemo); len(open) != 0 || len(resolved) != 1 {
+	if open, resolved := r.alerts(alerts.AlertChainStalled, verdictDemo); len(open) != 0 || len(resolved) != 1 {
 		t.Fatalf("stall alerts open %+v resolved %+v, want the one resolved", open, resolved)
 	}
 }

@@ -8,17 +8,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
-func followAlertAt(source, namespace string, at time.Time, extra map[string]any) factoryd.Alert {
+func followAlertAt(source, namespace string, at time.Time, extra map[string]any) alerts.Alert {
 	d := map[string]any{"namespace": namespace, "starts_at": at.UTC().Format(time.RFC3339)}
 	for k, v := range extra {
 		d[k] = v
 	}
-	return factoryd.Alert{Kind: factoryd.AlertSigNoz, Source: source, Detail: d}
+	return alerts.Alert{Kind: alerts.AlertSigNoz, Source: source, Detail: d}
 }
 
 // Each check of the judgment fails it with its own text. A red chain is

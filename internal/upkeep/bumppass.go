@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -133,7 +134,7 @@ func (r *Jobs) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine
 	}
 	b.Body = text
 	t := kernel.Task{ID: id, RiskClass: "standard", BudgetEUR: r.Policy().Document.Budget.ClampBudget(0),
-		Objective: factoryd.IssueObjective(b.Title, b.Body), Source: source}
+		Objective: alerts.IssueObjective(b.Title, b.Body), Source: source}
 	b.Body += "\n\n" + RoutineProvenanceLine(rt.Name, n)
 	branch, fork := sessionfacts.TaskBranch(t), r.Forgejo.Fork(repo)
 	if err := r.Forgejo.EnsureFork(ctx, repo); err != nil {

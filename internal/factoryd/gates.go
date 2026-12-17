@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -253,7 +254,7 @@ type GateLeft struct {
 }
 
 // AutoMerge decides the merge outcome auto by who wrote the change (spec
-// 7.2). A mechanicalSource pull request has no risk class and no review:
+// 7.2). A alerts.MechanicalSource pull request has no risk class and no review:
 // the project's merge rule is auto and the checks are green. For a roll the
 // gate also checks that every changed path is under k8s/; that only image
 // digests change is RollCommit's construction. Any other change, a GitHub
@@ -291,7 +292,7 @@ func AutoMerge(g GateResults, rv Review, source string) (ok bool, met, unmet []s
 			unmet = append(unmet, fmt.Sprintf("the companion %s is still behind %s, at %s", c.Repository, textutil.ShortSHA(c.Pin), textutil.ShortSHA(c.Head)))
 		}
 	}
-	if mechanicalSource(source) {
+	if alerts.MechanicalSource(source) {
 		met = append(met, "mechanical source "+source+": factoryd wrote the change, no agent")
 		switch {
 		case source != kernel.SourceRoll:
@@ -645,7 +646,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	}
 	msg := fmt.Sprintf("The policy gate, at policy version %d, puts this change of %d paths and %d lines in risk class **%s**: %s.\n\n", v.ID, g.Changed, g.Lines, g.Class, outcomeWords(g.Outcome))
 	switch {
-	case g.Factory && !mechanicalSource(t.Source):
+	case g.Factory && !alerts.MechanicalSource(t.Source):
 		msg += "The factory opened this pull request from GitHub commits: a human approves its change to these paths at every position, which agents may not change:\n" + listPaths(g.Paths)
 	case g.Factory:
 		msg += "The factory opened this pull request, not an agent: it merges on the merge rule alone at full auto, else a human approves its change to these paths, which agents may not change:\n" + listPaths(g.Paths)
@@ -2356,7 +2357,7 @@ func MergeRequest(t kernel.Task, in ApprovalInput, failed []FailedTest, failedMo
 		in.WhyHuman, in.Review)
 	if g.Factory {
 		line := "The factory opened this pull request, not an agent: below full auto a human approves its change to paths forbidden to agents (risk class %s): %s"
-		if !mechanicalSource(t.Source) {
+		if !alerts.MechanicalSource(t.Source) {
 			line = "The factory opened this pull request from GitHub commits: a human approves its change to paths forbidden to agents at every position (risk class %s): %s"
 		}
 		whyHuman = append([]string{fmt.Sprintf(line, g.Class, strings.Join(g.Paths, ", "))}, whyHuman...)

@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 func (r *verdictRig) repairCards(repository string) []kernel.Task {
@@ -53,7 +53,7 @@ func TestARedHeadFilesOneRepairCardPerRepository(t *testing.T) {
 		t.Fatalf("started %q, want the two repair cards", started)
 	}
 	for _, repository := range []string{verdictDemo, web, code} {
-		if open, _ := r.alerts(factoryd.AlertChainRed, repository); len(open) != 1 || open[0].Source != repository {
+		if open, _ := r.alerts(alerts.AlertChainRed, repository); len(open) != 1 || open[0].Source != repository {
 			t.Fatalf("red alerts of %s %+v, want one", repository, open)
 		}
 	}
@@ -124,7 +124,7 @@ func TestAnAgentsRepairCardClosesOnAGreenHead(t *testing.T) {
 	if issue.State != "closed" || len(issue.Comments) == 0 || !strings.Contains(issue.Comments[len(issue.Comments)-1].Body, want) {
 		t.Fatalf("issue %+v, want it closed with %q", issue, want)
 	}
-	if open, resolved := r.alerts(factoryd.AlertChainRed, verdictDemo); len(open) != 0 || len(resolved) != 1 {
+	if open, resolved := r.alerts(alerts.AlertChainRed, verdictDemo); len(open) != 0 || len(resolved) != 1 {
 		t.Fatalf("red alerts open %+v resolved %+v, want the one resolved", open, resolved)
 	}
 }

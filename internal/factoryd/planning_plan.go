@@ -33,6 +33,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -962,7 +963,7 @@ func cardFindings(c PlanCard, limits policy.Limits) []string {
 	add := func(format string, args ...any) {
 		out = append(out, fmt.Sprintf("plan: card %s: "+format, append([]any{c.Key}, args...)...))
 	}
-	if c.Rung != "" && c.Rung != RungCheap && c.Rung != RungFrontier {
+	if c.Rung != "" && c.Rung != alerts.RungCheap && c.Rung != alerts.RungFrontier {
 		add("rung %s: want cheap, frontier or none", c.Rung)
 	}
 	if utf8.RuneCountInString(c.Brief) == 0 {
@@ -1425,8 +1426,8 @@ func cardFacts(c PlanCard, criteria []PlanCriterion) string {
 }
 
 // planCardFields are the fields of plan card c's issue.
-func planCardFields(c PlanCard) CardFields {
-	f := CardFields{Rung: c.Rung, Directories: c.Directories}
+func planCardFields(c PlanCard) alerts.CardFields {
+	f := alerts.CardFields{Rung: c.Rung, Directories: c.Directories}
 	if c.Rung != "" {
 		f.RungReason = cmp.Or(strings.TrimSpace(c.RungReason), "the planner's choice")
 	}
@@ -1456,7 +1457,7 @@ func CardBody(c PlanCard, criteria []PlanCriterion, of string, i, n int, author 
 	if start != "" {
 		body += "\n" + start
 	}
-	return CardText(body, planCardFields(c))
+	return alerts.CardText(body, planCardFields(c))
 }
 
 // workLine is the start line of a card that starts from old card k's
@@ -2203,7 +2204,7 @@ func (t *taskRun) planLoop() (string, error) {
 	case st.Skip:
 		return st.Status, nil
 	case st.IssueClosed:
-		return t.finish("closed", ReasonIssueClosed+" before the plan filed its cards")
+		return t.finish("closed", alerts.ReasonIssueClosed+" before the plan filed its cards")
 	}
 	u := st.Usage
 	var ref PlanRef
@@ -2752,7 +2753,7 @@ func (t *taskRun) planEnded() (final, why string, ok bool) {
 	var sig TaskSignal
 	if workflow.GetSignalChannel(t.ctx, stepnames.SignalIssueClosed).ReceiveAsync(&sig) {
 		t.counted(stepnames.SignalIssueClosed, sig)
-		return "closed", ReasonIssueClosed + " before the plan filed its cards", true
+		return "closed", alerts.ReasonIssueClosed + " before the plan filed its cards", true
 	}
 	return "", "", false
 }
@@ -3181,7 +3182,7 @@ func (r *planning) planRecord(ctx context.Context, t kernel.Task, tl []byte, fin
 		prior.Heading = "The records of the plan's old cards, as factoryd copied them when this session started."
 		fenced = append([]string{recordHead}, rec.work...)
 	}
-	if step := LastStep(tl, stepToPlan); step != nil {
+	if step := alerts.LastStep(tl, stepToPlan); step != nil {
 		work, _ := step["work_so_far"].(string)
 		fenced = append(fenced, workSoFarHead+sanitize.Inbound(work))
 	}

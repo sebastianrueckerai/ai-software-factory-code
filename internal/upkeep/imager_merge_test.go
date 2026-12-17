@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 const (
@@ -81,13 +81,13 @@ func TestImagerAutoMergeRefusals(t *testing.T) {
 				if got := imagerWithoutMerges(r.Writes()); len(got) != len(imagerPullWrites) {
 					t.Fatalf("writes %q, want the pull request's cut only", r.Writes())
 				}
-				alerts := r.Alerts()
-				if len(alerts) != 1 {
-					t.Fatalf("alerts %+v, want one", alerts)
+				raised := r.Alerts()
+				if len(raised) != 1 {
+					t.Fatalf("alerts %+v, want one", raised)
 				}
-				a := alerts[0]
+				a := raised[0]
 				reason, _ := a.Detail["reason"].(string)
-				if a.Kind != factoryd.AlertImage || a.Source != "pin" || a.Fingerprint != "demo-app "+c.code || a.Detail["project"] != "demo-app" || a.Detail["pull_request"] != float64(1) {
+				if a.Kind != alerts.AlertImage || a.Source != "pin" || a.Fingerprint != "demo-app "+c.code || a.Detail["project"] != "demo-app" || a.Detail["pull_request"] != float64(1) {
 					t.Fatalf("alert %+v", a)
 				}
 				switch c.code {

@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
@@ -146,16 +147,16 @@ func (w *followWorkflows) Runs() []factoryd.RoutineRunInput {
 // followAlerts are the alert rows the judgment reads.
 type followAlerts struct {
 	mu   sync.Mutex
-	rows []factoryd.Alert
+	rows []alerts.Alert
 }
 
-func (a *followAlerts) NewestAlertRows(context.Context, string, string) ([]factoryd.Alert, error) {
+func (a *followAlerts) NewestAlertRows(context.Context, string, string) ([]alerts.Alert, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return slices.Clone(a.rows), nil
 }
 
-func (a *followAlerts) set(rows ...factoryd.Alert) {
+func (a *followAlerts) set(rows ...alerts.Alert) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.rows = rows

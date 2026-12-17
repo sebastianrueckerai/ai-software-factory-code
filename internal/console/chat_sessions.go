@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -141,7 +142,7 @@ func startedBecause(all []sessionRef, s sessionRef, steps []map[string]any, even
 			reason = "the provider answered again"
 		case "plan_refused", "plan_invalid":
 			reason = "factoryd's findings on the plan"
-		case factoryd.StepEvent:
+		case alerts.StepEvent:
 			if m["event"] == kernel.EventCardCreated && textAt(m, "replaces") != "" {
 				reason = "a retry"
 			}

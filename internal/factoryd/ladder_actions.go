@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -1272,7 +1273,7 @@ const alertNoLongerFires = "alert no longer fires"
 // terminalEnds mark the end reasons no retry can fix: the policy gate's
 // class forbidden to agents, the issue a human closed and the alert that
 // stopped firing.
-var terminalEnds = []string{RefusedToAgents, ReasonIssueClosed, alertNoLongerFires}
+var terminalEnds = []string{RefusedToAgents, alerts.ReasonIssueClosed, alertNoLongerFires}
 
 // retryableEnd reports whether a card that ended for why may be retried:
 // why names none of terminalEnds.

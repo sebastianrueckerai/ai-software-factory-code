@@ -32,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -130,7 +131,7 @@ var funcs = template.FuncMap{
 }
 
 // alertSupervisor is what the supervisor did on a machine alert.
-func alertSupervisor(a factoryd.Alert) supervised {
+func alertSupervisor(a alerts.Alert) supervised {
 	return supervisedBy(a.Detail["action"], a.Detail["diagnosis"], a.Detail["recommendation"])
 }
 

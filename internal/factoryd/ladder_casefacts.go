@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -994,7 +995,7 @@ func standingConflict(tl []byte, head string) string {
 		if json.Unmarshal(raw, &l) != nil {
 			continue
 		}
-		moved := l.Step == stepMergeMovedHead || l.Step == StepEvent && l.Event == stepMergeMovedHead
+		moved := l.Step == stepMergeMovedHead || l.Step == alerts.StepEvent && l.Event == stepMergeMovedHead
 		switch {
 		case moved && l.Head != "" && l.Head != head:
 			return ""
@@ -1193,12 +1194,12 @@ func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused lineMa
 	case refused.backoff() <= ladderBackoffMax:
 		when := "by itself"
 		if due.After(now) {
-			when += " at " + Stamp(due)
+			when += " at " + alerts.Stamp(due)
 		}
 		return "", fmt.Sprintf("no provider freeze holds the card: its newest provider refusal named no reset beyond the ladder's longest backoff of %s, so its next session starts %s, and retry ends no freeze there",
 			MinutesWord(ladderBackoffMax), when), nil
 	case !now.Before(due):
-		return "", fmt.Sprintf("no provider freeze holds the card any more: the reset %s its provider limit named passed, so its next session starts by itself, and retry has no freeze to end", Stamp(due)), nil
+		return "", fmt.Sprintf("no provider freeze holds the card any more: the reset %s its provider limit named passed, so its next session starts by itself, and retry has no freeze to end", alerts.Stamp(due)), nil
 	}
 	v := r.cfg.Policy()
 	class, _ := v.Document.ProviderLimitOf(t.RequiredCapabilities)
@@ -1223,5 +1224,5 @@ func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused lineMa
 		return "", FreezeEnded(ownFirst(cards)), nil
 	}
 	return "", fmt.Sprintf("the card waits to the provider limit's reset %s, and no freeze card of the %s class stands open to end the freeze sooner: the card starts by itself at the reset",
-		Stamp(due), class), nil
+		alerts.Stamp(due), class), nil
 }

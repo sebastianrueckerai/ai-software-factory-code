@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
@@ -1932,7 +1933,7 @@ func init() {
 					"description": "acceptance tests, one line each"},
 				"track":        enum("how the card's work runs", policy.TrackDirect, policy.TrackPlan, factoryd.LabelHuman),
 				"track_reason": str("why that track, one line"),
-				"rung":         enum("model rung it starts on", factoryd.RungCheap, factoryd.RungFrontier),
+				"rung":         enum("model rung it starts on", alerts.RungCheap, alerts.RungFrontier),
 				"rung_reason":  str("why that rung, one line"),
 				"image":        str("a pinned sandbox image to run on, none for the default"),
 				"carry_pr":     map[string]any{"type": "integer", "minimum": 1, "description": "pull request the card carries: its head is in the clone"},

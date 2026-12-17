@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // routeParity is the routes' parity rule: each GET route names a tool the
@@ -44,13 +45,13 @@ var handBuilt = regexp.MustCompile(`mux\.Handle(Func)?\("(GET |POST )?/`)
 // policy with two projects' caps.
 func pageFixture(t *testing.T, r *rig) {
 	r.alerts(t,
-		factoryd.Alert{ID: 7, Kind: "escalation", Source: "cap", TaskID: "t-r", RaisedAt: time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC)},
-		factoryd.Alert{ID: 6, Kind: factoryd.AlertSupervisorTrip, Source: "detector", TaskID: "t-m", RaisedAt: time.Date(2026, 10, 10, 8, 0, 0, 0, time.UTC),
-			Verdict: factoryd.VerdictNoise, ResolvedBy: "sebastian"},
-		factoryd.Alert{ID: 5, Kind: "escalation", Source: "agent", TaskID: "t-e", RaisedAt: time.Date(2026, 10, 9, 7, 0, 0, 0, time.UTC),
-			Verdict: factoryd.VerdictSameCause, ResolvedBy: "sebastian", Detail: map[string]any{"same_as": "t-r"}},
-		factoryd.Alert{ID: 4, Kind: "escalation", Source: "agent", TaskID: "t-m", RaisedAt: time.Date(2026, 10, 8, 6, 0, 0, 0, time.UTC),
-			Verdict: factoryd.VerdictSameCause, ResolvedBy: "sebastian", Detail: map[string]any{"same_as": "t-n"}},
+		alerts.Alert{ID: 7, Kind: "escalation", Source: "cap", TaskID: "t-r", RaisedAt: time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC)},
+		alerts.Alert{ID: 6, Kind: alerts.AlertSupervisorTrip, Source: "detector", TaskID: "t-m", RaisedAt: time.Date(2026, 10, 10, 8, 0, 0, 0, time.UTC),
+			Verdict: alerts.VerdictNoise, ResolvedBy: "sebastian"},
+		alerts.Alert{ID: 5, Kind: "escalation", Source: "agent", TaskID: "t-e", RaisedAt: time.Date(2026, 10, 9, 7, 0, 0, 0, time.UTC),
+			Verdict: alerts.VerdictSameCause, ResolvedBy: "sebastian", Detail: map[string]any{"same_as": "t-r"}},
+		alerts.Alert{ID: 4, Kind: "escalation", Source: "agent", TaskID: "t-m", RaisedAt: time.Date(2026, 10, 8, 6, 0, 0, 0, time.UTC),
+			Verdict: alerts.VerdictSameCause, ResolvedBy: "sebastian", Detail: map[string]any{"same_as": "t-n"}},
 	)
 	r.drop(t, "t-n")
 	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-n", Kind: "agent", Status: "queued",

@@ -39,6 +39,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -412,7 +413,7 @@ type labScene struct {
 	dayReset  *policy.CapReset
 	backstop  *factoryd.Backstop
 	github    string
-	alerts    []factoryd.Alert
+	alerts    []alerts.Alert
 	resources []cloudres.Resource
 	drawer    string
 
@@ -861,7 +862,7 @@ func (r *rig) seedScene(s labScene) string {
 		title, _ := issue["title"].(string)
 		body, _ := issue["body"].(string)
 		t := kernel.Task{ID: labID(highest), Kind: "agent", Process: p.Process, Repository: repository, IssueNumber: highest,
-			Objective: factoryd.IssueObjective(title, body), Source: "webhook", Author: login, AuthorWriter: true, CreatedAt: time.Now()}
+			Objective: alerts.IssueObjective(title, body), Source: "webhook", Author: login, AuthorWriter: true, CreatedAt: time.Now()}
 		track, open := factoryd.IssueTrack(names, p.Tracks)
 		switch track {
 		case factoryd.LabelHuman:
@@ -1323,15 +1324,15 @@ func busyScene(now time.Time) labScene {
 	s.attachments = []messenger.ChatAttachment{{ID: 901, Conversation: 1, MessageID: 13, Name: "img1", FileName: "run.png",
 		ContentType: "image/png", Bytes: int64(len(shot)), At: now.Add(-4 * time.Minute)}}
 	s.objects["attachments/1/901"] = shot
-	s.alerts = []factoryd.Alert{
-		{ID: 41, Kind: factoryd.AlertInfoRequest, Source: "agent", TaskID: esc.ID, RaisedAt: ago(28 * time.Minute)},
-		{ID: 40, Kind: factoryd.AlertSupervisorTrip, Source: "no_write", TaskID: drawer.ID, RaisedAt: ago(58 * time.Minute),
-			ResolvedAt: at(57 * time.Minute), Verdict: factoryd.VerdictReal, ResolvedBy: "checkin",
+	s.alerts = []alerts.Alert{
+		{ID: 41, Kind: alerts.AlertInfoRequest, Source: "agent", TaskID: esc.ID, RaisedAt: ago(28 * time.Minute)},
+		{ID: 40, Kind: alerts.AlertSupervisorTrip, Source: "no_write", TaskID: drawer.ID, RaisedAt: ago(58 * time.Minute),
+			ResolvedAt: at(57 * time.Minute), Verdict: alerts.VerdictReal, ResolvedBy: "checkin",
 			Detail: map[string]any{"action": "redirect", "diagnosis": "stop rereading console.css; run the failing acceptance test"}},
-		{ID: 39, Kind: factoryd.AlertGateBound, Source: "WaitChecks", TaskID: review.ID, RaisedAt: ago(3 * time.Hour), BoundS: 600,
-			ResolvedAt: at(170 * time.Minute), Verdict: factoryd.VerdictNoise, ResolvedBy: "supervisor",
+		{ID: 39, Kind: alerts.AlertGateBound, Source: "WaitChecks", TaskID: review.ID, RaisedAt: ago(3 * time.Hour), BoundS: 600,
+			ResolvedAt: at(170 * time.Minute), Verdict: alerts.VerdictNoise, ResolvedBy: "supervisor",
 			Detail: map[string]any{"action": "wait", "diagnosis": "the runner queue held two jobs; both started"}},
-		{ID: 37, Kind: factoryd.AlertMonthCap, Source: "50", RaisedAt: ago(4 * 24 * time.Hour), Fingerprint: now.UTC().Format("2006-01") + "/50"},
+		{ID: 37, Kind: alerts.AlertMonthCap, Source: "50", RaisedAt: ago(4 * 24 * time.Hour), Fingerprint: now.UTC().Format("2006-01") + "/50"},
 	}
 	lease := now.Add(2 * time.Hour).Truncate(time.Minute)
 	s.resources = []cloudres.Resource{
@@ -1616,10 +1617,10 @@ func idleScene(now time.Time) labScene {
 		{Task: labCard(now, 178, "queued", "direct", 347*time.Hour, "Console: show the configuration version",
 			"Show the commit of the configuration in force in the console's footer.")},
 	}, s.tasks...)
-	s.alerts = []factoryd.Alert{
-		{ID: 62, Kind: factoryd.AlertMonthCap, Source: "100", RaisedAt: now.Add(-20 * time.Hour), Fingerprint: now.UTC().Format("2006-01") + "/100"},
-		{ID: 55, Kind: factoryd.AlertMonthCap, Source: "80", RaisedAt: now.Add(-3 * 24 * time.Hour), Fingerprint: now.UTC().Format("2006-01") + "/80"},
-		{ID: 37, Kind: factoryd.AlertMonthCap, Source: "50", RaisedAt: now.Add(-7 * 24 * time.Hour), Fingerprint: now.UTC().Format("2006-01") + "/50"},
+	s.alerts = []alerts.Alert{
+		{ID: 62, Kind: alerts.AlertMonthCap, Source: "100", RaisedAt: now.Add(-20 * time.Hour), Fingerprint: now.UTC().Format("2006-01") + "/100"},
+		{ID: 55, Kind: alerts.AlertMonthCap, Source: "80", RaisedAt: now.Add(-3 * 24 * time.Hour), Fingerprint: now.UTC().Format("2006-01") + "/80"},
+		{ID: 37, Kind: alerts.AlertMonthCap, Source: "50", RaisedAt: now.Add(-7 * 24 * time.Hour), Fingerprint: now.UTC().Format("2006-01") + "/50"},
 	}
 	return s
 }
@@ -1774,12 +1775,12 @@ func fireScene(now time.Time) labScene {
 		labStatus(604, "failed", "", ago(70*time.Minute)),
 		labStatus(609, "failed", "", ago(35*time.Minute)),
 	}
-	s.alerts = []factoryd.Alert{
-		{ID: 66, Kind: factoryd.AlertInfoRequest, Source: "cap", TaskID: capped.ID, RaisedAt: ago(12 * time.Minute)},
-		{ID: 65, Kind: factoryd.AlertSupervisorTrip, Source: "same_failure", TaskID: f2.ID, RaisedAt: ago(50 * time.Minute),
-			ResolvedAt: at(49 * time.Minute), Verdict: factoryd.VerdictReal, ResolvedBy: "supervisor",
+	s.alerts = []alerts.Alert{
+		{ID: 66, Kind: alerts.AlertInfoRequest, Source: "cap", TaskID: capped.ID, RaisedAt: ago(12 * time.Minute)},
+		{ID: 65, Kind: alerts.AlertSupervisorTrip, Source: "same_failure", TaskID: f2.ID, RaisedAt: ago(50 * time.Minute),
+			ResolvedAt: at(49 * time.Minute), Verdict: alerts.VerdictReal, ResolvedBy: "supervisor",
 			Detail: map[string]any{"action": "fail", "diagnosis": "the same assertion failed in three sessions"}},
-		{ID: 64, Kind: factoryd.AlertMonthCap, Source: "80", RaisedAt: ago(5 * time.Hour), Fingerprint: now.UTC().Format("2006-01") + "/80"},
+		{ID: 64, Kind: alerts.AlertMonthCap, Source: "80", RaisedAt: ago(5 * time.Hour), Fingerprint: now.UTC().Format("2006-01") + "/80"},
 	}
 	return s
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 const grAgentDiff = `diff --git a/slug.go b/slug.go
@@ -147,7 +148,7 @@ func (r *grPassRig) mergedAt(repository string, n int64) time.Time {
 
 func (r *grPassRig) alert(task, fingerprint string, raised *time.Time) {
 	r.t.Helper()
-	if _, err := r.s.DB().Exec(`INSERT INTO alerts (kind, source, task_id, fingerprint, raised_at) VALUES ($1, 'e', $2, $3, $4)`, factoryd.AlertSigNoz, task, fingerprint, raised); err != nil {
+	if _, err := r.s.DB().Exec(`INSERT INTO alerts (kind, source, task_id, fingerprint, raised_at) VALUES ($1, 'e', $2, $3, $4)`, alerts.AlertSigNoz, task, fingerprint, raised); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -178,7 +179,7 @@ func TestThePassMarksACardRevertedByALaterMergeWithinTheWindow(t *testing.T) {
 	r.card("t-before", grRepo, early, grDay(33, 0))
 	r.card("t-closed", grRepo, closed, grDay(30, 0))
 	r.card("t-fix", "sf/other", 4, grDay(29, 0))
-	if err := r.s.CreateTask(context.Background(), kernel.Task{ID: "t-refiled", RiskClass: "standard", BudgetEUR: 1, Status: "queued", Objective: "o", Repository: "sf/other", Source: factoryd.AlertSigNoz, Track: "direct"}); err != nil {
+	if err := r.s.CreateTask(context.Background(), kernel.Task{ID: "t-refiled", RiskClass: "standard", BudgetEUR: 1, Status: "queued", Objective: "o", Repository: "sf/other", Source: alerts.AlertSigNoz, Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
 	r.alert("t-fix", "fp1", grDay(28, 0))

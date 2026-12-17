@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registrytest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 const (
@@ -279,7 +280,7 @@ func (r *imagerRig) Publish(repository, tag string, signer *ecdsa.PrivateKey, la
 }
 
 // Alerts are the alerts raised so far, the oldest first.
-func (r *imagerRig) Alerts() []factoryd.Alert {
+func (r *imagerRig) Alerts() []alerts.Alert {
 	r.T.Helper()
 	alerts, err := r.Store.Alerts(r.Ctx, 1000)
 	if err != nil {

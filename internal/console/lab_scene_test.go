@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // labGates are the gates a task row names.
@@ -49,7 +50,7 @@ type labSceneJSON struct {
 	Spend         float64
 	ChatSpend     float64
 	GitHub        string
-	Alerts        []factoryd.Alert
+	Alerts        []alerts.Alert
 	Drawer        string
 	Autonomy      string
 	Seen          map[int64]int64

@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // The labels intake reads off a new issue (roadmap 225): human files a
@@ -68,7 +69,7 @@ func IssueTrack(names []string, tracks policy.Tracks) (track string, open bool) 
 // bound; a screening reads an issue, a plan's prover writes its blind
 // proofs and files no issue, a group revert's agent card works while the
 // merge queue stands paused, and none waits for a work slot.
-var unboundSources = append([]string{kernel.SourceRoll, kernel.SourceScreening, kernel.SourceProver, kernel.SourceGroupRevert}, factoryPRSourceList...)
+var unboundSources = append([]string{kernel.SourceRoll, kernel.SourceScreening, kernel.SourceProver, kernel.SourceGroupRevert}, alerts.FactoryPRSourceList...)
 
 // IsUnbound reports whether agent card t runs outside the work bound.
 func IsUnbound(t kernel.Task) bool { return slices.Contains(unboundSources, t.Source) }

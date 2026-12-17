@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // A repository the projects token cannot see answers its workflow list
@@ -26,7 +26,7 @@ func TestAnInvisibleRepositoryAlertsEveryPollUntilItIsSeen(t *testing.T) {
 	if n := out.count(pollDemo + " is invisible to the projects token"); n != 2 {
 		t.Fatalf("logged the invisible repository %d times over two polls, want 2", n)
 	}
-	if got := r.openAlerts(factoryd.AlertChainStalled); !slices.Equal(got, []string{pollDemo + " " + pollDemo}) {
+	if got := r.openAlerts(alerts.AlertChainStalled); !slices.Equal(got, []string{pollDemo + " " + pollDemo}) {
 		t.Fatalf("open chain_stalled %v, want one for %s", got, pollDemo)
 	}
 

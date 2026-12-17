@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/freeze"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 const (
@@ -128,7 +129,7 @@ func (r *monthRig) mustCheck() {
 // alerts are the fingerprints of the month alerts, oldest first.
 func (r *monthRig) alerts() []string {
 	r.t.Helper()
-	rows, err := r.s.DB().QueryContext(context.Background(), `SELECT fingerprint FROM alerts WHERE kind = $1 ORDER BY id`, factoryd.AlertMonthCap)
+	rows, err := r.s.DB().QueryContext(context.Background(), `SELECT fingerprint FROM alerts WHERE kind = $1 ORDER BY id`, alerts.AlertMonthCap)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func (r *monthRig) alerts() []string {
 // card is the card of the alert with fingerprint fp.
 func (r *monthRig) card(fp string) kernel.Task {
 	r.t.Helper()
-	a, ok, err := r.s.AlertByFingerprint(context.Background(), factoryd.AlertMonthCap, fp)
+	a, ok, err := r.s.AlertByFingerprint(context.Background(), alerts.AlertMonthCap, fp)
 	if err != nil || !ok || a.TaskID == "" {
 		r.t.Fatalf("alert %s: %+v, found %v, %v: no card", fp, a, ok, err)
 	}

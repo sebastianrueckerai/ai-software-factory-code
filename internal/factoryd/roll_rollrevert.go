@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"go.temporal.io/sdk/activity"
 )
 
@@ -145,17 +146,17 @@ func (r *roll) RevertRoll(ctx context.Context, taskID string, pr int64, why stri
 // PlatformAlertsSince are the alerts of namespaces that began at or after
 // since and no one judged noise, firing now or resolved since: a firing a
 // rollout's window held is a row without a card, and counts.
-func PlatformAlertsSince(ctx context.Context, rows AlertRowReader, namespaces []string, since time.Time) ([]Alert, error) {
-	all, err := rows.NewestAlertRows(ctx, AlertSigNoz, "")
+func PlatformAlertsSince(ctx context.Context, rows AlertRowReader, namespaces []string, since time.Time) ([]alerts.Alert, error) {
+	all, err := rows.NewestAlertRows(ctx, alerts.AlertSigNoz, "")
 	if err != nil {
 		return nil, fmt.Errorf("alerts: %w", err)
 	}
-	var out []Alert
+	var out []alerts.Alert
 	for _, a := range all {
 		ns, _ := a.Detail["namespace"].(string)
 		at, _ := a.Detail["starts_at"].(string)
 		start, err := time.Parse(time.RFC3339, at)
-		if err == nil && slices.Contains(namespaces, ns) && !start.Before(since) && a.Verdict != VerdictNoise {
+		if err == nil && slices.Contains(namespaces, ns) && !start.Before(since) && a.Verdict != alerts.VerdictNoise {
 			out = append(out, a)
 		}
 	}

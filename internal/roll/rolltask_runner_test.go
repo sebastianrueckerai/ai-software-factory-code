@@ -13,12 +13,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // rtAlerts serves the alert rows the watch reads.
-type rtAlerts struct{ rows []factoryd.Alert }
+type rtAlerts struct{ rows []alerts.Alert }
 
-func (a *rtAlerts) NewestAlertRows(context.Context, string, string) ([]factoryd.Alert, error) {
+func (a *rtAlerts) NewestAlertRows(context.Context, string, string) ([]alerts.Alert, error) {
 	return a.rows, nil
 }
 

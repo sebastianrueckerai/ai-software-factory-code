@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -100,7 +101,7 @@ func TestPlanLoopAsksAtTheSessionCapAndTakesAnExtend(t *testing.T) {
 			if final := r.run(); final != "closed" {
 				t.Fatalf("final %q, want closed", final)
 			}
-			if got := w.planbFinal(plan.ID); got != "closed: "+factoryd.ReasonIssueClosed+" before the plan filed its cards" {
+			if got := w.planbFinal(plan.ID); got != "closed: "+alerts.ReasonIssueClosed+" before the plan filed its cards" {
 				t.Fatalf("final %q", got)
 			}
 			sessions := 3

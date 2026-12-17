@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -76,9 +77,9 @@ var attemptEnded = GateDecision{Diagnosis: "the attempt ended before the supervi
 // attempt ended without one) is noise, like a wait.
 func (d GateDecision) verdict() string {
 	if d.Action == "" {
-		return VerdictNoise
+		return alerts.VerdictNoise
 	}
-	return tripVerdict(d.Action)
+	return alerts.TripVerdict(d.Action)
 }
 
 // detail is the decision as its alert's detail.
@@ -215,7 +216,7 @@ func (r *gates) SuperviseGate(ctx context.Context, taskID string, in GateSupervi
 	if late {
 		detail["note"] = "gate ended before the answer"
 	}
-	if err := r.store.ResolveAlert(ctx, in.Trip.AlertID, AlertGateBound, d.verdict(), "supervisor", detail); err != nil {
+	if err := r.store.ResolveAlert(ctx, in.Trip.AlertID, alerts.AlertGateBound, d.verdict(), "supervisor", detail); err != nil {
 		log.Printf("task %s: judge alert %d: %v", t.ID, in.Trip.AlertID, err)
 	}
 	detail["activity"], detail["attempt"], detail["alert"] = in.Trip.Activity, in.Trip.Attempt, in.Trip.AlertID
@@ -276,7 +277,7 @@ func (r *gates) rollChecksLine(ctx context.Context, t kernel.Task, in GateSuperv
 // before it looked: the trip's run had ended. An alert resolved already
 // (a retry of this call) stays as it is.
 func (r *gates) DropTrip(ctx context.Context, taskID string, trip GateTrip) error {
-	err := r.store.ResolveAlert(ctx, trip.AlertID, AlertGateBound, attemptEnded.verdict(), kernel.FactoryDecider, attemptEnded.detail())
+	err := r.store.ResolveAlert(ctx, trip.AlertID, alerts.AlertGateBound, attemptEnded.verdict(), kernel.FactoryDecider, attemptEnded.detail())
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil
 	}
@@ -440,7 +441,7 @@ func lastResult(model string, timeline []byte, tail json.RawMessage, step string
 	state := map[string]any{"model": model}
 	var lines []map[string]any
 	_ = json.Unmarshal(tail, &lines) // an unreadable timeline is a string: no line
-	switch last := LastStep(timeline, step); {
+	switch last := alerts.LastStep(timeline, step); {
 	case last == nil:
 		state["last_result"] = "none on this task's timeline"
 	case !slices.ContainsFunc(lines, func(m map[string]any) bool { return m["step"] == step }):

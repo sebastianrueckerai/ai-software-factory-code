@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // testPlan is a valid plan of four cards: the foundation, two features with
@@ -177,7 +178,7 @@ func (w *world) events(id string) []string {
 	w.t.Helper()
 	var out []string
 	for _, e := range w.timeline(id) {
-		if e["step"] != factoryd.StepEvent {
+		if e["step"] != alerts.StepEvent {
 			continue
 		}
 		fields := []string{e["event"].(string)}

@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // StepTrack is the timeline step of the track step: the track a card
@@ -102,7 +103,7 @@ func (r *gates) trackStep(ctx context.Context, taskID string) (map[string]any, e
 	if err != nil {
 		return nil, fmt.Errorf("the timeline of %s: %w", taskID, err)
 	}
-	return LastStep(tl, StepTrack), nil
+	return alerts.LastStep(tl, StepTrack), nil
 }
 
 // TrackDecision is card t's track step on the answers info, its gate's

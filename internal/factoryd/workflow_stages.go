@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -1380,7 +1381,7 @@ func (t *taskRun) approve(commit string, g GateResults, review Review, earlier [
 	}
 	whyHuman := card
 	autoMoved := false // the auto merge's update or turn moved the head: no human is asked
-	if len(card) == 0 || mechanicalSource(t.source) && g.Policy.MergeRule == policy.MergeAuto {
+	if len(card) == 0 || alerts.MechanicalSource(t.source) && g.Policy.MergeRule == policy.MergeAuto {
 		auto, met, unmet := AutoMerge(g, review, t.source)
 		if !auto {
 			whyHuman = slices.Concat(card, unmet)
@@ -1801,9 +1802,9 @@ func (t *taskRun) judgeScreening(final, why string, answer []string) (string, st
 	if strings.HasPrefix(why, escalateFailed) {
 		return final, why, answer // no human decided
 	}
-	judged := VerdictNoise
+	judged := alerts.VerdictNoise
 	if final != "" {
-		judged = VerdictReal
+		judged = alerts.VerdictReal
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityJudgeScreening, t.taskID, judged).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("judge the screening", "task", t.taskID, "error", err)

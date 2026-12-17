@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // The console's pages as the project agent's tools (roadmap 158):
@@ -32,7 +33,7 @@ const chatTimeLayout = "2006-01-02 15:04"
 
 // alertSeverity is an alert's class of problem: what it is, then what
 // raised it; the /alerts page's Kind and Source columns in one word.
-func alertSeverity(al factoryd.Alert) string {
+func alertSeverity(al alerts.Alert) string {
 	s := strings.ReplaceAll(al.Kind, "_", " ")
 	if al.Source != "" {
 		s += " " + al.Source
@@ -42,7 +43,7 @@ func alertSeverity(al factoryd.Alert) string {
 
 // alertTitle is an alert's one-line subject: the task it names, else its
 // fingerprint.
-func alertTitle(al factoryd.Alert) string {
+func alertTitle(al alerts.Alert) string {
 	if al.TaskID != "" {
 		return al.TaskID
 	}

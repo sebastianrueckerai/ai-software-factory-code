@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -94,7 +95,7 @@ var unboundActivities = []string{stepnames.ActivityAwaitRoom}
 // GateStore is what GateWatch writes.
 type GateStore interface {
 	SetGate(ctx context.Context, id, gate string, since time.Time) error
-	InsertAlert(ctx context.Context, a Alert) (int64, error)
+	InsertAlert(ctx context.Context, a alerts.Alert) (int64, error)
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 }
 
@@ -243,7 +244,7 @@ func (g *GateWatch) raise(info activity.Info, taskID string, started time.Time, 
 	if extended {
 		detail["extended"] = true
 	}
-	id, err := g.Store.InsertAlert(ctx, Alert{Kind: AlertGateBound, Source: name, TaskID: taskID, BoundS: int(math.Ceil(bound.Seconds())), Detail: detail})
+	id, err := g.Store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertGateBound, Source: name, TaskID: taskID, BoundS: int(math.Ceil(bound.Seconds())), Detail: detail})
 	if err != nil {
 		log.Printf("task %s: %s passed its bound of %s; the alert was not stored: %v", taskID, name, bound, err)
 		return

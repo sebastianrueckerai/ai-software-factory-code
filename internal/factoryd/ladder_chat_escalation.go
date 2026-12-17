@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
@@ -42,7 +43,7 @@ func EscalateToHumanWith(ctx context.Context, store HumanCardStore, forgejo *for
 	}
 	b := HumanCardText(q, by, card.Source == kernel.SourceChat)
 	t := card
-	t.ID, t.RiskClass, t.Objective, t.Author = cmp.Or(card.ID, kernel.NewTaskID()), "standard", IssueObjective(b.Title, b.Body), forgejo.BotUser
+	t.ID, t.RiskClass, t.Objective, t.Author = cmp.Or(card.ID, kernel.NewTaskID()), "standard", alerts.IssueObjective(b.Title, b.Body), forgejo.BotUser
 	t, _, err := FileHumanCard(ctx, store, forgejo, repo, b, append([]string{"human"}, labels...), t, HumanAsk{Q: q, By: by, Asker: asker, Via: via, Facts: facts})
 	return t, err
 }
@@ -105,7 +106,7 @@ func askQuestion(ask string) string {
 // ask's moments are q's and the card's own, which that text names.
 func Refaced(t kernel.Task, q HumanQuestion) (kernel.Task, map[string]any) {
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
-	t.Objective, t.Why = IssueObjective(askTitle(q), body), q.Why
+	t.Objective, t.Why = alerts.IssueObjective(askTitle(q), body), q.Why
 	said := slices.Clone(q.Moments)
 	for _, m := range t.Moments {
 		said.Say(m.At, m.Layout)

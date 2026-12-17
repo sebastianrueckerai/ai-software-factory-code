@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -40,7 +41,7 @@ const maxReport = 64 << 10
 func openReport(ctx context.Context, store Store, workflows Workflows, budget policy.Budget, parent kernel.Task, source, class, sha string) (kernel.Task, error) {
 	b := SourceBriefs[source](BriefFacts{})
 	t, err := store.OpenReportTask(ctx, kernel.Task{ID: kernel.NewTaskID(), Priority: parent.Priority, RequiredCapabilities: []string{class}, Track: policy.TrackDirect,
-		RiskClass: "standard", BudgetEUR: budget.ClampBudget(0), Status: "queued", Objective: IssueObjective(b.Title, parent.Objective), Repository: parent.Repository,
+		RiskClass: "standard", BudgetEUR: budget.ClampBudget(0), Status: "queued", Objective: alerts.IssueObjective(b.Title, parent.Objective), Repository: parent.Repository,
 		SHA: sha, Kind: "agent", Source: source, Author: parent.Author, AuthorWriter: parent.AuthorWriter, Parent: parent.ID, Why: b.Why, Summary: b.Summary})
 	if err != nil {
 		return kernel.Task{}, fmt.Errorf("open the %s task of %s: %w", source, parent.ID, err)
@@ -411,7 +412,7 @@ func (r *session) Screen(ctx context.Context, taskID string) (ScreenResult, erro
 	res.Report = child.ID
 	r.record(ctx, t.ID, StepScreening, gateEnd(t, GateScreening, map[string]any{"verdict": res.Verdict, "reasons": res.Reasons, "report": child.ID}))
 	if res.Verdict == ScreenSuspect {
-		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
+		if _, err := r.store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
 			Detail: map[string]any{"reasons": res.Reasons, "report": child.ID}}); err != nil {
 			log.Printf("task %s: record the screening alert: %v", t.ID, err)
 		}
@@ -422,7 +423,7 @@ func (r *session) Screen(ctx context.Context, taskID string) (ScreenResult, erro
 // JudgeScreening sets the verdict of the task's open screening alert: real
 // when a human closed the issue, noise when one let the task run.
 func (r *session) JudgeScreening(ctx context.Context, taskID, verdict string) error {
-	return r.store.JudgeTaskAlerts(ctx, taskID, AlertScreening, verdict, "human")
+	return r.store.JudgeTaskAlerts(ctx, taskID, alerts.AlertScreening, verdict, "human")
 }
 
 // noFiledAnswer is the report of a session that ended without filing its
@@ -706,7 +707,7 @@ func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question strin
 	}
 	r.record(ctx, t.ID, StepScreening, gateEnd(t, GateScreening, step))
 	if res.Verdict == ScreenSuspect {
-		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
+		if _, err := r.store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
 			Detail: map[string]any{"reasons": res.Reasons, "answer": true}}); err != nil {
 			log.Printf("task %s: record the screening alert: %v", t.ID, err)
 		}

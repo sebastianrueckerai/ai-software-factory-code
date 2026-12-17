@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -160,7 +161,7 @@ func (r *rig) approval(t testing.TB, id int64) kernel.ApprovalRequest {
 
 // alerts replaces the alerts table with rows, each at its id, its raise
 // and its resolve time.
-func (r *rig) alerts(t testing.TB, rows ...factoryd.Alert) {
+func (r *rig) alerts(t testing.TB, rows ...alerts.Alert) {
 	t.Helper()
 	ctx := context.Background()
 	r.clear(t, false, "alerts")

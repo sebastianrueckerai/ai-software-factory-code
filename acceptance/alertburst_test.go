@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"go.temporal.io/sdk/activity"
@@ -101,7 +102,7 @@ func TestAlertPreCheckClosesTransientBurst(t *testing.T) {
 	if final, _, err := rig.store.Task(context.Background(), task.ID); err != nil || final.Status != "failed" {
 		t.Fatalf("the task row is %q (%v), want failed", final.Status, err)
 	}
-	if got := rig.alert(t, "fp-burst"); got.Verdict != factoryd.VerdictUnjudged {
+	if got := rig.alert(t, "fp-burst"); got.Verdict != alerts.VerdictUnjudged {
 		t.Fatalf("the alert row's verdict %q, want unjudged: a pre-check close judged nothing, no model spent", got.Verdict)
 	}
 }
@@ -274,9 +275,9 @@ func newIntakeRig(t *testing.T) *intakeRig {
 }
 
 // alert is the newest SigNoz alert row of fingerprint.
-func (r *intakeRig) alert(t *testing.T, fingerprint string) factoryd.Alert {
+func (r *intakeRig) alert(t *testing.T, fingerprint string) alerts.Alert {
 	t.Helper()
-	row, ok, err := r.store.AlertByFingerprint(context.Background(), factoryd.AlertSigNoz, fingerprint)
+	row, ok, err := r.store.AlertByFingerprint(context.Background(), alerts.AlertSigNoz, fingerprint)
 	if err != nil || !ok {
 		t.Fatalf("no alert row of %s: %v", fingerprint, err)
 	}

@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -446,7 +447,7 @@ type Store interface {
 	SetGate(ctx context.Context, id, gate string, since time.Time) error
 	// InsertAlert records an alert and returns its id; 0 when the task
 	// has its screening alert already (one per task).
-	InsertAlert(ctx context.Context, a Alert) (int64, error)
+	InsertAlert(ctx context.Context, a alerts.Alert) (int64, error)
 	// ResolveAlert records the gate supervisor's verdict on an open
 	// gate_bound alert and merges detail into the alert's.
 	ResolveAlert(ctx context.Context, id int64, kind, verdict, by string, detail map[string]any) error
@@ -737,7 +738,7 @@ type Store interface {
 	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
 	// AlertByFingerprint is the newest alert row of kind and fingerprint:
 	// an alert card's pre-check reads whether its alert still fires.
-	AlertByFingerprint(ctx context.Context, kind, fingerprint string) (Alert, bool, error)
+	AlertByFingerprint(ctx context.Context, kind, fingerprint string) (alerts.Alert, bool, error)
 	// The cases of a card (ladder_cases.go): one record per problem, with the
 	// steps of the rungs that worked on it.
 	OpenCase(ctx context.Context, c Case) (Case, bool, error)
@@ -1007,7 +1008,7 @@ func InsertTask(ctx context.Context, db interface {
 	// item holds it, open or done, and a second filing is refused, naming
 	// the holder. A closed or failed card the filing names as its refile
 	// (`refile_of`) frees the item, and the filing takes it over.
-	refile := CardOf(t.Objective).RefileOf
+	refile := alerts.CardOf(t.Objective).RefileOf
 	if t.RoadmapItem != 0 {
 		var holder kernel.Task
 		err := db.QueryRowContext(ctx, `SELECT id, status, COALESCE(issue_number, 0) FROM tasks
