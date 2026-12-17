@@ -19,7 +19,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // ProgressDigest is what a human reviewer would read to see a circle: the
@@ -209,23 +208,6 @@ func (g ProgressDigest) Summary() string {
 	return s
 }
 
-// SupervisorModel is factoryd's model client: every call it makes (the
-// session supervisor, the gate supervisor, the model review) goes to the
-// gateway on the task's account, like an agent's. It presents the
-// gateway-factoryd token with the task and the purpose; the gateway admits
-// only the alias the task's class names for the purpose, clamps the answer
-// limit to the free headroom, holds that worst case, books the call's
-// cost to the task and audits it with the purpose as its kind.
-type SupervisorModel struct {
-	GatewayURL string
-	Token      string // the gateway-factoryd token
-	Budget     worker.TokenBudget
-	HTTP       *http.Client // nil = http.DefaultClient
-	// Timeline receives a typed answer's rungs on the task it calls for;
-	// nil records none.
-	Timeline *Timeline
-}
-
 // WireTool is t as a request's tools list carries it, in the OpenAI form.
 func WireTool(t prompts.Tool) map[string]any {
 	return map[string]any{"type": "function", "function": map[string]any{
@@ -271,52 +253,10 @@ func NoAnswerType(p prompts.Prompt) error {
 	return fmt.Errorf("step %s: its profile names no answer type", p.Step())
 }
 
-// Chat is one call of alias through the gateway on the task's account for
-// the purpose p's profile names, forcing the answer tool of p's step: its
-// arguments are the content. p's text is the system prompt and input,
-// compact JSON, the user message, cut after timeout (the task's
-// limits.supervisor_timeout: a reasoning model thinks before it answers);
-// deployment is the one that answered, as the gateway names it. A gateway
-// refusal is a *policy.Refusal in the chain; alias "" (the policy names
-// none) makes no call. The answer takes the answer ladder (answer): an
-// answer that does not fit the tool's schema is asked again, each call
-// under its own timeout, a minute clear of ctx's deadline, and one no rung
-// fixes is a *BadAnswerError; a call its timeout cut is an answerTimeout.
-func (m *SupervisorModel) Chat(ctx context.Context, taskID, alias string, timeout time.Duration, p prompts.Prompt, input any) (content, deployment string, err error) {
-	a, err := m.chat(ctx, taskID, alias, timeout, p, input)
-	return a.Content, a.Deployment, err
-}
-
 // thinkingLow is the reasoning_effort of a rung after an answer cut at
 // its limit, and the depth a gate records beside its model for an answer
 // that rung gave.
 const thinkingLow = "low"
-
-// chat is Chat with the alias that answered and whether a rung at low
-// thinking depth did, which a gate records as its model.
-func (m *SupervisorModel) chat(ctx context.Context, taskID, alias string, timeout time.Duration, p prompts.Prompt, input any) (answered, error) {
-	tool, ok := p.Answer()
-	if !ok {
-		return answered{}, NoAnswerType(p)
-	}
-	return m.answer(ctx, taskID, alias, timeout, p, tool, p.AnswerType(), input)
-}
-
-// call is one call of Chat asking limit output tokens, low at low
-// thinking depth, more after the input, cut after timeout.
-func (m *SupervisorModel) call(ctx context.Context, taskID, alias, purpose string, timeout time.Duration, system string, user []byte, limit int, low bool, answer prompts.Tool, more ...map[string]any) (completion, string, error) {
-	payload, err := chatPayload(alias, system, user, limit, low, answer, more...)
-	if err != nil {
-		return completion{}, "", err
-	}
-	callCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	c, deployment, err := postChat(callCtx, m.HTTP, m.GatewayURL, m.Token, taskID, purpose, payload)
-	if err != nil && ctx.Err() == nil && callCtx.Err() == context.DeadlineExceeded {
-		return completion{}, "", answerTimeout(timeout)
-	}
-	return c, deployment, err
-}
 
 // completion is an unstreamed answer of the gateway's chat door: its
 // first choice and why it stopped, the call's cost, and the output limit

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -100,132 +99,6 @@ func thinksLow(purpose, alias string) bool {
 	return alias == policy.Big && (purpose == policy.PurposeReview || purpose == policy.PurposeBrief)
 }
 
-// The answer ladder: each answer is checked against its schema and its
-// type's own faults (check), so a fault shows at once. Rung 0 repairs without a call what needs no judgement
-// (prompts.Tool.Check, an answer's JSON in its text); rung 1 asks the same
-// model again, rung 2 the class's bigger model, rung 3 premium
-// (policy.AnswerLadder; a purpose whose answers do not climb stays on its
-// alias), each with the model's own answer as the assistant's message and
-// its refusal after it, so the model corrects rather than thinks again; a
-// rung on the model of the rung before it is skipped, and a rung after an
-// answer cut at its limit thinks at low depth with the input alone, and
-// every call thinksLow names thinks low. A first call its timeout cuts
-// counts as a cut answer. The first call that
-// fails with neither a gateway refusal nor its timeout is made once more
-// on its rung, as a transport error or an upstream 5xx passes. Past the rungs,
-// or when a rung finds no time or its call fails, a text over its cap is
-// cut at it; otherwise a rung with no time is a context.DeadlineExceeded,
-// a failed call is the error, and any other fault is rung 4: a
-// *BadAnswerError naming the step, the card and the last refusal, which
-// the step's caller takes to a human.
-//
-// answer is that ladder on alias for p forcing tool, each answer checked
-// as a want to input.
-func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, timeout time.Duration, p prompts.Prompt, tool prompts.Tool, want reflect.Type, input any) (answered, error) {
-	purpose := p.Purpose()
-	if alias == "" {
-		return answered{}, fmt.Errorf("the policy names no %s model for the task's capability classes", purpose)
-	}
-	limit, err := m.Budget.OutputLimit()
-	if err != nil {
-		return answered{}, err
-	}
-	user, err := json.Marshal(input)
-	if err != nil {
-		return answered{}, err
-	}
-	if timeout <= 0 {
-		return answered{}, fmt.Errorf("no timeout for the %s call", purpose)
-	}
-	ladder := append([]string{alias}, policy.AnswerLadder(purpose, alias)...)
-	wait, calls, retried := timeout, 0, false
-	var more []map[string]any
-	var last reply
-	var from answered
-	for rung := 0; rung < len(ladder); rung++ {
-		if rung > 1 && ladder[rung] == ladder[rung-1] {
-			continue
-		}
-		model, low, step := alias, thinksLow(purpose, alias), map[string]any{"model": alias}
-		if rung > 0 {
-			if d, ok := ctx.Deadline(); ok {
-				wait = callTimeout(time.Now(), d, timeout)
-			}
-			if wait <= 0 {
-				late := fmt.Errorf("step %s on card %s: no time for rung %d after %d calls, the last refused for: %s: %w",
-					p.Step(), cardOf(ctx, taskID), rung, calls, strings.Join(last.lines(), "; "), context.DeadlineExceeded)
-				m.rung(ctx, taskID, p, rung, map[string]any{"model": ladder[rung], "refusal": last.lines(), "outcome": "no time for the call"})
-				return m.past(ctx, taskID, p, tool, want, input, last, from, "", late)
-			}
-			oneMoreCall(ctx, wait)
-			model, more = ladder[rung], last.retry(tool.Name)
-			low = last.cut || thinksLow(purpose, model)
-			step = map[string]any{"model": model, "refusal": last.lines()}
-		}
-		c, dep, err := m.call(ctx, taskID, model, purpose, wait, p.Text(), user, limit, low, tool, more...)
-		var refusal *policy.Refusal
-		if err != nil && !retried && ctx.Err() == nil && !errors.As(err, &refusal) && !errors.Is(err, context.DeadlineExceeded) {
-			retried = true
-			failed := maps.Clone(step)
-			failed["outcome"] = "the call failed, asked once more: " + err.Error()
-			m.rung(ctx, taskID, p, rung, failed)
-			if d, ok := ctx.Deadline(); ok {
-				wait = callTimeout(time.Now(), d, timeout)
-			}
-			if wait > 0 {
-				oneMoreCall(ctx, wait)
-				c, dep, err = m.call(ctx, taskID, model, purpose, wait, p.Text(), user, limit, low, tool, more...)
-			}
-		}
-		var late answerTimeout
-		if rung == 0 && errors.As(err, &late) {
-			calls++
-			last = reply{cut: true, faults: []prompts.Fault{{Line: err.Error()}}}
-			continue
-		}
-		if err != nil {
-			if rung > 0 {
-				step["outcome"] = "the call failed: " + err.Error()
-				m.rung(ctx, taskID, p, rung, step)
-			}
-			return m.past(ctx, taskID, p, tool, want, input, last, from, "", err)
-		}
-		calls++
-		last, from = read(c, tool, want, input), answered{Deployment: dep, Model: model, Low: low}
-		if len(last.repairs) > 0 {
-			step["repair"] = last.repairs
-		}
-		if rung > 0 || len(last.repairs) > 0 {
-			m.rung(ctx, taskID, p, rung, step)
-		}
-		if len(last.faults) == 0 {
-			from.Content = string(last.args)
-			return from, nil
-		}
-	}
-	return m.past(ctx, taskID, p, tool, want, input, last, from, fmt.Sprintf("after %d calls, the last on %s", calls, from.Model), nil)
-}
-
-// past is p's answer once no rung fixed last, which from gave: last cut at
-// its caps when its every fault is a text over its cap and the cut leaves
-// no fault; else failed, the error of a rung's call or its deadline; else
-// rung 4, the error naming the step, the card, when and the last refusal.
-func (m *SupervisorModel) past(ctx context.Context, taskID string, p prompts.Prompt, tool prompts.Tool, want reflect.Type, input any, last reply, from answered, when string, failed error) (answered, error) {
-	if last.long() {
-		fixed, faults, repairs := check(tool, want, input, last.args, true)
-		if len(faults) == 0 {
-			m.rung(ctx, taskID, p, 4, map[string]any{"refusal": last.lines(), "repair": repairs, "outcome": "cut at the cap"})
-			from.Content = string(fixed)
-			return from, nil
-		}
-	}
-	if failed != nil {
-		return answered{}, failed
-	}
-	m.rung(ctx, taskID, p, 4, map[string]any{"refusal": last.lines(), "outcome": "a human decides"})
-	return answered{}, &BadAnswerError{p.Step(), last.lines(), fmt.Sprintf("step %s on card %s: no answer of its shape %s: %s", p.Step(), cardOf(ctx, taskID), when, strings.Join(last.lines(), "; "))}
-}
-
 // answeredBy is the alias of answers, the aliases that answered a step's
 // calls on alias under purpose, highest on its ladder: alias when none
 // climbed.
@@ -235,19 +108,6 @@ func answeredBy(purpose, alias string, answers ...string) string {
 		at = max(at, slices.Index(ladder, a))
 	}
 	return ladder[at]
-}
-
-// rung records rung n of p's answer on the timeline of the card it runs
-// for.
-func (m *SupervisorModel) rung(ctx context.Context, taskID string, p prompts.Prompt, n int, detail map[string]any) {
-	if m.Timeline == nil {
-		return
-	}
-	card := cardOf(ctx, taskID)
-	detail["answer"], detail["rung"] = p.Step(), n
-	if err := m.Timeline.Append(ctx, card, StepAnswerRung, detail); err != nil {
-		log.Printf("task %s: timeline %s: %v", card, StepAnswerRung, err)
-	}
 }
 
 // reply is one call's answer as the ladder reads it: its arguments with

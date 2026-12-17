@@ -79,38 +79,6 @@ func providerStatus(reason string) int {
 	return 0
 }
 
-// RegisterActivities registers the runner's activities under the names the
-// workflow calls, on a worker or a test environment. No argument or result
-// carries a credential: each activity mints or reads the tokens it uses
-// itself, so none reaches the workflow's history
-// (TestTaskHistoryCarriesNoCredential). A zero Runner registers over an
-// empty base, so a replay that reads only the activities' types needs no
-// dependency.
-func (r *Runner) RegisterActivities(w interface {
-	RegisterActivityWithOptions(a any, options activity.RegisterOptions)
-}) {
-	base := r.runnerBase
-	if base == nil {
-		base = assemble(&runnerBase{}).runnerBase
-	}
-	for name, fn := range base.activities() {
-		w.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
-	}
-}
-
-// activities are every part's activities by name: each part lists its own.
-func (b *runnerBase) activities() map[string]any {
-	all := make(map[string]any, 99)
-	maps.Copy(all, b.flow.activities())
-	maps.Copy(all, b.gates.activities())
-	maps.Copy(all, b.planning.activities())
-	maps.Copy(all, b.ladder.activities())
-	maps.Copy(all, b.session.activities())
-	maps.Copy(all, b.roll.activities())
-	maps.Copy(all, b.proofs.activities())
-	return all
-}
-
 // TerminalForgejoErrors is the worker interceptor that ends an activity's
 // retries on a Forgejo refusal or on a Forgejo 404 that escaped it, and
 // scrubs every activity error of Scrub's secrets before it leaves the
@@ -249,21 +217,6 @@ func botRefsOf(ctx context.Context, f *forge.Forgejo, tree policy.Tree, reposito
 // steps read.
 func (r *flow) botRefs(ctx context.Context, tree policy.Tree, t kernel.Task) (*botRefs, error) {
 	return botRefsOf(ctx, r.forgejo, tree, t.Repository, taskFacts{r, t}, t.ID)
-}
-
-func (r *runnerBase) task(ctx context.Context, id string) (kernel.Task, kernel.Repo, error) {
-	t, ok, err := r.store.Task(ctx, id)
-	if err != nil {
-		return kernel.Task{}, kernel.Repo{}, err
-	}
-	if !ok {
-		return kernel.Task{}, kernel.Repo{}, activityio.TerminalError("task %s not found", id)
-	}
-	repo, err := kernel.SplitRepo(t.Repository)
-	if err != nil {
-		return kernel.Task{}, kernel.Repo{}, activityio.TerminalError("%v", err)
-	}
-	return t, repo, nil
 }
 
 // EnsureIssue checks the task is mirrored by a Forgejo issue (both intake
@@ -1979,17 +1932,6 @@ func (r *flow) CloseNotReproduced(ctx context.Context, taskID string) error {
 	}
 	r.record(ctx, taskID, "closed_not_reproduced", map[string]any{"issue": t.IssueNumber})
 	return nil
-}
-
-// record appends to the timeline; a failed append is logged, never fails
-// the step it describes.
-func (r *runnerBase) record(ctx context.Context, taskID, step string, detail map[string]any) {
-	if r.timeline == nil {
-		return
-	}
-	if err := r.timeline.Append(ctx, taskID, step, detail); err != nil {
-		log.Printf("task %s: timeline %s: %v", taskID, step, err)
-	}
 }
 
 // Timeline is the runner's task timeline, which every writer of a task's

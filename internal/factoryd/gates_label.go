@@ -191,34 +191,6 @@ func toLabel[T any](out T, field string) string {
 	return fmt.Sprint(m[field])
 }
 
-// label asks the label model question about input with choices in their
-// order, through the gateway's tool door on task taskID's account under
-// purpose: the label and its probability.
-func (m *SupervisorModel) label(ctx context.Context, taskID, purpose, question string, choices []gateway.Choice, input any) (string, float64, error) {
-	state, err := json.Marshal(input)
-	if err != nil {
-		return "", 0, err
-	}
-	payload, err := json.Marshal(gateway.LabelIn{Question: question, Choices: choices, Input: state})
-	if err != nil {
-		return "", 0, err
-	}
-	if len(payload) > gateway.MaxLabelBody {
-		return "", 0, errLabelTooLong
-	}
-	ctx, cancel := context.WithTimeout(ctx, labelTimeout)
-	defer cancel()
-	body, _, err := postDoor(ctx, m.HTTP, m.GatewayURL+"/v1/tools/label", m.Token, taskID, purpose, payload)
-	if err != nil {
-		return "", 0, err
-	}
-	var out gateway.LabelOut
-	if err := json.Unmarshal(body, &out); err != nil {
-		return "", 0, fmt.Errorf("unreadable label: %s", body)
-	}
-	return out.Choice, out.P, nil
-}
-
 var (
 	askedChoices = []gateway.Choice{
 		{Name: "true", Means: "the message asks a question"}, {Name: "false", Means: "the message asks no question"}}

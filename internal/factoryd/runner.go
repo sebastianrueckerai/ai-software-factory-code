@@ -42,6 +42,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -3875,3 +3876,86 @@ func recordEvidence(n int, line string) string {
 // evidenceOutputCap bounds the tail of a command's output a verdict
 // keeps, and the command itself.
 const evidenceOutputCap = 600
+
+// untrusted is agent-, model- or issue-written text as factoryd posts it on
+// t's repository: sanitize.Outbound, links allowed to linkHosts.
+func (r *runnerBase) untrusted(t kernel.Task, s string) string {
+	return sanitize.Outbound(s, r.linkHosts(t))
+}
+
+// linkHosts are the hosts a link in text factoryd posts on t's repository
+// may point at (OutboundHosts).
+func (r *runnerBase) linkHosts(t kernel.Task) []string {
+	public := ""
+	if r.forgejo != nil {
+		public = r.forgejo.PublicURL
+	}
+	return OutboundHosts(r.cfg.Policy().Tree, public, t.Repository)
+}
+
+// scrub is s through the runner's scrubber, the generic rules alone when it
+// has none.
+func (r *runnerBase) scrub(s string) string {
+	if r.Scrub == nil {
+		return redact.New().String(s)
+	}
+	return r.Scrub.String(s)
+}
+
+// RegisterActivities registers the runner's activities under the names the
+// workflow calls, on a worker or a test environment. No argument or result
+// carries a credential: each activity mints or reads the tokens it uses
+// itself, so none reaches the workflow's history
+// (TestTaskHistoryCarriesNoCredential). A zero Runner registers over an
+// empty base, so a replay that reads only the activities' types needs no
+// dependency.
+func (r *Runner) RegisterActivities(w interface {
+	RegisterActivityWithOptions(a any, options activity.RegisterOptions)
+}) {
+	base := r.runnerBase
+	if base == nil {
+		base = assemble(&runnerBase{}).runnerBase
+	}
+	for name, fn := range base.activities() {
+		w.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
+	}
+}
+
+// activities are every part's activities by name: each part lists its own.
+func (b *runnerBase) activities() map[string]any {
+	all := make(map[string]any, 99)
+	maps.Copy(all, b.flow.activities())
+	maps.Copy(all, b.gates.activities())
+	maps.Copy(all, b.planning.activities())
+	maps.Copy(all, b.ladder.activities())
+	maps.Copy(all, b.session.activities())
+	maps.Copy(all, b.roll.activities())
+	maps.Copy(all, b.proofs.activities())
+	return all
+}
+
+func (r *runnerBase) task(ctx context.Context, id string) (kernel.Task, kernel.Repo, error) {
+	t, ok, err := r.store.Task(ctx, id)
+	if err != nil {
+		return kernel.Task{}, kernel.Repo{}, err
+	}
+	if !ok {
+		return kernel.Task{}, kernel.Repo{}, activityio.TerminalError("task %s not found", id)
+	}
+	repo, err := kernel.SplitRepo(t.Repository)
+	if err != nil {
+		return kernel.Task{}, kernel.Repo{}, activityio.TerminalError("%v", err)
+	}
+	return t, repo, nil
+}
+
+// record appends to the timeline; a failed append is logged, never fails
+// the step it describes.
+func (r *runnerBase) record(ctx context.Context, taskID, step string, detail map[string]any) {
+	if r.timeline == nil {
+		return
+	}
+	if err := r.timeline.Append(ctx, taskID, step, detail); err != nil {
+		log.Printf("task %s: timeline %s: %v", taskID, step, err)
+	}
+}

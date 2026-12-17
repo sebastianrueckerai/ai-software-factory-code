@@ -26,7 +26,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -962,22 +961,6 @@ func (r *gates) readRunnerLog(ctx context.Context, ns, podName, taskID string, t
 			}
 		}
 	}
-}
-
-// untrusted is agent-, model- or issue-written text as factoryd posts it on
-// t's repository: sanitize.Outbound, links allowed to linkHosts.
-func (r *runnerBase) untrusted(t kernel.Task, s string) string {
-	return sanitize.Outbound(s, r.linkHosts(t))
-}
-
-// linkHosts are the hosts a link in text factoryd posts on t's repository
-// may point at (OutboundHosts).
-func (r *runnerBase) linkHosts(t kernel.Task) []string {
-	public := ""
-	if r.forgejo != nil {
-		public = r.forgejo.PublicURL
-	}
-	return OutboundHosts(r.cfg.Policy().Tree, public, t.Repository)
 }
 
 // OutboundHosts are the hosts a link in text factoryd posts on repository

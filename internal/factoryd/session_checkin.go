@@ -19,7 +19,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -956,15 +955,6 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 		repairs++
 		conv += "\n\nYour last answer was unreadable: " + strings.TrimSuffix(c.Scrub(perr.Error()), ".") + ". Answer again through the answer tool."
 	}
-}
-
-// scrub is s through the runner's scrubber, the generic rules alone when it
-// has none.
-func (r *runnerBase) scrub(s string) string {
-	if r.Scrub == nil {
-		return redact.New().String(s)
-	}
-	return r.Scrub.String(s)
 }
 
 // CheckinAnswerDue is how long after the check-in starts its answer call
