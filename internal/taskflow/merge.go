@@ -288,7 +288,7 @@ func criteriaUnmet(rv gateresults.Review) string {
 }
 
 // awaitApproval blocks, at no cost, until a terminal signal decides the
-// task, a reviewer requests changes, a member re-runs a factory pull
+// task, a reviewer requests changes, a human re-runs a factory pull
 // request's checks, a person's replan sends a
 // direct card to the planner, or an approval merges the
 // pull request as factory-merge. A queued card waits out of its merge
