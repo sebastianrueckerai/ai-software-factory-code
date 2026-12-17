@@ -1592,7 +1592,7 @@ func (in *Intake) handleReview(ctx context.Context, body []byte, eventType, deli
 	if err := json.Unmarshal(body, &p); err != nil {
 		return fmt.Errorf("decode %s: %w", eventType, err)
 	}
-	// the merge gate's approval is factoryd's own, never a member's
+	// the merge gate's approval is factoryd's own, never a human's
 	if p.Sender.UserName == in.BotUser || p.Sender.UserName == factoryd.GateUser {
 		return nil
 	}
