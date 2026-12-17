@@ -49,7 +49,7 @@ func newOutage(t *testing.T) *outage {
 	tree.Document.Waits.RungAnswer = rungAnswer
 	v := policy.Version{ID: 1, Commit: "c1", Tree: tree}
 	o := &outage{t: t, s: s, f: f}
-	o.cards = &freeze.ProviderOutageCards{Store: s, Forgejo: fj, Timeline: timeline(t, s), Policy: func() policy.Version { return v }, Now: func() time.Time { return o.now }}
+	o.cards = &freeze.ProviderOutageCards{Store: &freeze.Store{PGStore: s}, Forgejo: fj, Timeline: timeline(t, s), Policy: func() policy.Version { return v }, Now: func() time.Time { return o.now }}
 	return o
 }
 
@@ -91,7 +91,7 @@ func (o *outage) wait(said string, waiting ...cases.Case) time.Time {
 			o.t.Fatal(err)
 		}
 	}
-	waits, err := o.s.ProviderWaits(ctx)
+	waits, err := o.cards.Store.ProviderWaits(ctx)
 	if err != nil || len(waits) == 0 {
 		o.t.Fatalf("waits = %+v, %v", waits, err)
 	}
@@ -113,7 +113,7 @@ func (o *outage) check(at time.Time) {
 
 func (o *outage) open() []kernel.Task {
 	o.t.Helper()
-	cards, err := o.s.ProviderOutageCards(context.Background())
+	cards, err := o.cards.Store.ProviderOutageCards(context.Background())
 	if err != nil {
 		o.t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestAnOutagePastSixteenMinutesFilesOneCardThatBigsAnswerCloses(t *testing.T
 			t.Fatalf("card %s's case_climbed rows = %+v, want one of case %d on rung 2", c.TaskID, climbed, c.ID)
 		}
 	}
-	if waits, err := o.s.ProviderWaits(context.Background()); err != nil || len(waits) != 0 {
+	if waits, err := o.cards.Store.ProviderWaits(context.Background()); err != nil || len(waits) != 0 {
 		t.Fatalf("waits after the answer = %+v, %v; want none", waits, err)
 	}
 }

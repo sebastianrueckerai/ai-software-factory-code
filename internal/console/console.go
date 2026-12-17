@@ -414,8 +414,8 @@ type Config struct {
 	// (factoryd's Runner.MessageSession); nil offers the project agent no
 	// steer.
 	Steer func(ctx context.Context, taskID, user, text string) error
-	// SessionBriefs are the texts each session of a card got (factoryd's
-	// Store.SessionBriefs); nil shows none.
+	// SessionBriefs are the texts each session of a card got (the task
+	// store's SessionBriefs); nil shows none.
 	SessionBriefs func(ctx context.Context, taskID string) ([]factoryd.SessionBrief, error)
 	// CardDigest is a card's digest (factoryd's Runner.CardDigest), which
 	// the card read leads with; CardStep one step of it in full, a step

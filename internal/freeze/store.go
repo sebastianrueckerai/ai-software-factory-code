@@ -2,12 +2,14 @@ package freeze
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strconv"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -270,4 +272,94 @@ func (s *Store) RecordFreezeWake(ctx context.Context, resumed factoryd.FreezeEve
 func (s *Store) SettleFreezeReopen(ctx context.Context, taskID string, issue int64) error {
 	_, err := s.DB().ExecContext(ctx, `DELETE FROM intake_events WHERE task_id = $1 AND kind = $2 AND comment_id = $3`, taskID, IntakeFactoryReopened, issue)
 	return err
+}
+
+// MonthSpend is the variable spend over the ledger in the UTC calendar month of at, standing
+// lines left out, as the gateway's month headroom counts it: from the month's newest reset, which
+// it reads too, beside the whole month's. The reason and time are the newest refused_month_cap of
+// a model call since; freeze.MonthAlarm.Check and the question facts of a card stopped at the cap read
+// it, for only a model call finds the cap spent: a reservation or a tool call may be refused while
+// euros remain.
+func (s *Store) MonthSpend(ctx context.Context, at time.Time) (factoryd.MonthSpend, error) {
+	var m factoryd.MonthSpend
+	var reason sql.NullString
+	var refusedAt sql.NullTime
+	r := policy.CapReset{Cap: policy.CapMonth}
+	err := s.DB().QueryRowContext(ctx,
+		`SELECT to_char($2::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM'),
+		        `+policy.MonthSpentSQL("$2::timestamptz")+`::float8,
+		        `+policy.MonthAllSQL("$2::timestamptz")+`::float8,
+		        r.reason, r.ts,
+		        COALESCE(n.id, 0), COALESCE(n.at, 'epoch'), COALESCE(n.login, ''), COALESCE(n.before_eur, 0)
+		   FROM (SELECT 1) one
+		   LEFT JOIN LATERAL (SELECT reason, ts FROM audit WHERE decision = $1 AND tool = ''
+		                    AND ts >= `+policy.CapCountStartSQL(policy.CapMonth, "''", "$2::timestamptz")+`
+		                    AND ts < (date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC'
+		                  ORDER BY ts DESC, id DESC LIMIT 1) r ON true
+		   LEFT JOIN LATERAL (`+policy.NewestResetSQL(policy.CapMonth, "''", "$2::timestamptz")+`) n ON true`,
+		policy.RefusedMonthCap, at).Scan(&m.Month, &m.EUR, &m.AllEUR, &reason, &refusedAt, &r.ID, &r.At, &r.Login, &r.BeforeEUR)
+	if err != nil {
+		return factoryd.MonthSpend{}, err
+	}
+	m.Refusal, m.RefusedAt = reason.String, refusedAt.Time
+	if r.ID != 0 {
+		m.Reset = &r
+	}
+	return m, nil
+}
+
+// ProviderWaits lists the rung-2 steps in progress of every repository
+// that waits on its model provider, the oldest wait first and the steps
+// still running to their due last.
+func (s *Store) ProviderWaits(ctx context.Context) ([]factoryd.WaitingStep, error) {
+	rows, err := s.DB().QueryContext(ctx, `
+		SELECT s.id, s.case_id, c.task_id, t.repository, t.issue_number, c.kind, c.problem, s.waiting_since, s.found
+		FROM case_steps s JOIN cases c ON c.id = s.case_id JOIN tasks t ON t.id = c.task_id
+		WHERE s.rung = 2 AND s.outcome = $1 AND t.repository IN (
+			SELECT t2.repository FROM case_steps s2 JOIN cases c2 ON c2.id = s2.case_id JOIN tasks t2 ON t2.id = c2.task_id
+			WHERE s2.rung = 2 AND s2.outcome = $1 AND s2.waiting_since IS NOT NULL)
+		ORDER BY s.waiting_since NULLS LAST, s.id`, cases.StepInProgress)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []factoryd.WaitingStep
+	for rows.Next() {
+		var w factoryd.WaitingStep
+		var since sql.NullTime
+		if err := rows.Scan(&w.StepID, &w.CaseID, &w.TaskID, &w.Repository, &w.Issue, &w.Kind, &w.Problem, &since, &w.Found); err != nil {
+			return nil, err
+		}
+		w.Since = since.Time
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// RearmCaseSteps ends the wait of steps ids at a new due, an open case's
+// wake with it, and answers the ids it re-armed.
+func (s *Store) RearmCaseSteps(ctx context.Context, ids []int64, due time.Time) ([]int64, error) {
+	rows, err := s.DB().QueryContext(ctx, `WITH ended AS (
+			UPDATE case_steps SET due_at = $2, waiting_since = NULL WHERE id = ANY($1::bigint[]) AND outcome = $3 AND waiting_since IS NOT NULL RETURNING id, case_id),
+		woken AS (UPDATE cases SET next_wake_at = $2 WHERE status = $4 AND id IN (SELECT case_id FROM ended) RETURNING id)
+		SELECT id FROM ended`, ids, due, cases.StepInProgress, cases.CaseOpen)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// ProviderOutageCards lists the provider outage cards, every repository's
+// in any status, newest first.
+func (s *Store) ProviderOutageCards(ctx context.Context) ([]kernel.Task, error) {
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, kernel.SourceProviderOutage)
 }

@@ -91,8 +91,6 @@ type Store interface {
 	// CardBrief is card taskID's brief, as its agent and its face read it
 	// (ReadCardBrief).
 	CardBrief(ctx context.Context, taskID string) (CardBrief, error)
-	// SessionBriefs are the texts card taskID's sessions got, oldest first.
-	SessionBriefs(ctx context.Context, taskID string) ([]SessionBrief, error)
 	// TransitionTask moves a task to status `to` only from one of the
 	// statuses in from; any other current status is an error. Entering done
 	// or failed stamps the finish time and leaves the gate; entering a
@@ -395,7 +393,6 @@ type Store interface {
 	// PruneDeliveries forgets processed deliveries older than age.
 	PruneDeliveries(ctx context.Context, age time.Duration) error
 	InsertSession(ctx context.Context, s kernel.Session) error
-	Session(ctx context.Context, id string) (kernel.Session, bool, error)
 	// RecentSessions are task taskID's newest n sessions created before
 	// before, newest first by created_at.
 	RecentSessions(ctx context.Context, taskID string, before time.Time, n int) ([]kernel.Session, error)
@@ -560,9 +557,6 @@ type Store interface {
 	// ProjectMonthSpend is repository's ledger spend in the UTC month of
 	// at, as the gateway's project headroom counts it.
 	ProjectMonthSpend(ctx context.Context, repository string, at time.Time) (kernel.ProjectSpend, error)
-	// MonthSpend is the whole factory's ledger spend in the UTC month of
-	// at, as the month cap counts it.
-	MonthSpend(ctx context.Context, at time.Time) (MonthSpend, error)
 	// Enforced is the spend the day and month caps count at at, the
 	// ledger's with the open holds (policy.LedgerEnforced).
 	Enforced(ctx context.Context, at time.Time) (policy.Enforced, error)
@@ -780,15 +774,6 @@ type Store interface {
 	// WaitCaseStep puts in-progress step id on the model provider's wait: no
 	// due ends it and its case gets no wake, until RearmCaseSteps.
 	WaitCaseStep(ctx context.Context, id int64, found string) error
-	// ProviderWaits lists the rung-2 steps in progress of every repository
-	// that waits on its model provider, the oldest wait first.
-	ProviderWaits(ctx context.Context) ([]WaitingStep, error)
-	// RearmCaseSteps ends the wait of steps ids at a new due, an open case's
-	// wake with it, and answers the ids it re-armed.
-	RearmCaseSteps(ctx context.Context, ids []int64, due time.Time) ([]int64, error)
-	// ProviderOutageCards lists the provider outage cards, every
-	// repository's in any status, newest first.
-	ProviderOutageCards(ctx context.Context) ([]kernel.Task, error)
 	// MonitorEvents are the events of kinds past the monitor's cursor and
 	// past after, oldest first, at most limit. The first read plants the
 	// cursor at the newest event, so no history raises a flag.
@@ -1779,40 +1764,6 @@ func (s *storeBase) NewestCallAt(ctx context.Context, taskID string) (time.Time,
 	return at.Time, err
 }
 
-// MonthSpend is the variable spend over the ledger in the UTC calendar month of at, standing
-// lines left out, as the gateway's month headroom counts it: from the month's newest reset, which
-// it reads too, beside the whole month's. The reason and time are the newest refused_month_cap of
-// a model call since; freeze.MonthAlarm.Check and the question facts of a card stopped at the cap read
-// it, for only a model call finds the cap spent: a reservation or a tool call may be refused while
-// euros remain.
-func (s *storeBase) MonthSpend(ctx context.Context, at time.Time) (MonthSpend, error) {
-	var m MonthSpend
-	var reason sql.NullString
-	var refusedAt sql.NullTime
-	r := policy.CapReset{Cap: policy.CapMonth}
-	err := s.db.QueryRowContext(ctx,
-		`SELECT to_char($2::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM'),
-		        `+policy.MonthSpentSQL("$2::timestamptz")+`::float8,
-		        `+policy.MonthAllSQL("$2::timestamptz")+`::float8,
-		        r.reason, r.ts,
-		        COALESCE(n.id, 0), COALESCE(n.at, 'epoch'), COALESCE(n.login, ''), COALESCE(n.before_eur, 0)
-		   FROM (SELECT 1) one
-		   LEFT JOIN LATERAL (SELECT reason, ts FROM audit WHERE decision = $1 AND tool = ''
-		                    AND ts >= `+policy.CapCountStartSQL(policy.CapMonth, "''", "$2::timestamptz")+`
-		                    AND ts < (date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC'
-		                  ORDER BY ts DESC, id DESC LIMIT 1) r ON true
-		   LEFT JOIN LATERAL (`+policy.NewestResetSQL(policy.CapMonth, "''", "$2::timestamptz")+`) n ON true`,
-		policy.RefusedMonthCap, at).Scan(&m.Month, &m.EUR, &m.AllEUR, &reason, &refusedAt, &r.ID, &r.At, &r.Login, &r.BeforeEUR)
-	if err != nil {
-		return MonthSpend{}, err
-	}
-	m.Refusal, m.RefusedAt = reason.String, refusedAt.Time
-	if r.ID != 0 {
-		m.Reset = &r
-	}
-	return m, nil
-}
-
 // SetTaskModelAlias sets the model the gateway routes the card's model
 // calls to. climb, the rung ladder's step, is its sole caller — each
 // step writes the alias it moves to, and the fall back to the base.
@@ -2723,20 +2674,6 @@ func scanSession(row interface{ Scan(...any) error }) (kernel.Session, error) {
 	}
 	sess.RestartState = restart
 	return sess, nil
-}
-
-// Session reads session id of a task, ok false when there is none. The
-// gateway's cloud commissioning tool is its sole caller: it names the
-// session on the reservation row.
-func (s *storeBase) Session(ctx context.Context, id string) (kernel.Session, bool, error) {
-	sess, err := scanSession(s.db.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE id = $1`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return kernel.Session{}, false, nil
-	}
-	if err != nil {
-		return kernel.Session{}, false, err
-	}
-	return sess, true, nil
 }
 
 // RecentSessions are task taskID's newest n sessions created strictly

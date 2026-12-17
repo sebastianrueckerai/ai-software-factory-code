@@ -38,7 +38,7 @@ const providerWaitFound = "waits on the model provider, which refuses the projec
 // is not filed again for the same outage.
 type ProviderOutageCards struct {
 	mu       sync.Mutex
-	Store    factoryd.Store
+	Store    *Store
 	Forgejo  *forge.Forgejo
 	Timeline *factoryd.Timeline
 	Policy   func() policy.Version
