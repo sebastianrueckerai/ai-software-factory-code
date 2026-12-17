@@ -8,7 +8,7 @@ import (
 )
 
 // monitorKinds are the kinds the monitor reads from the board, as
-// monitor.go lists them.
+// internal/monitor's monitor.go lists them.
 var monitorKinds = []string{kernel.EventTaskStatus, kernel.EventTaskEnded, kernel.EventSessionEnd, kernel.EventSessionPushed,
 	kernel.EventGateHead, kernel.EventModelReview, kernel.EventGateAudit, kernel.EventCardFunded, kernel.EventCardExtended,
 	kernel.EventQuestionAsked, kernel.EventQuestionAnswered, kernel.EventPlanQuestionAnswered, kernel.EventApprovalRequested,

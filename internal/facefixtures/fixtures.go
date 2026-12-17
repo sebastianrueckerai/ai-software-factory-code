@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/monitor"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
@@ -1299,7 +1300,7 @@ func (b *builder) flag(group, name, flag string) Fixture {
 	}
 	maps.Copy(extra, fc.facts)
 	extra["flag"], extra["detail"], extra["state"] = flag, fc.detail, state
-	in := cases.TripInput{Reason: factoryd.MonitorFlagReason(carddigest.DigestFlag{Name: flag, Detail: fc.detail}), Kind: casekinds.CaseMonitorFlag,
+	in := cases.TripInput{Reason: monitor.MonitorFlagReason(carddigest.DigestFlag{Name: flag, Detail: fc.detail}), Kind: casekinds.CaseMonitorFlag,
 		StateKey: flag + "|" + state, Extra: extra}
 	return b.stop(group, name, n*3, t, f, in, nil, 20*time.Minute)
 }
@@ -1322,7 +1323,7 @@ const planTask = "plan"
 var flagCards = map[string]flagCard{
 	"prover_refused_thrice": {title: "The board's layered confirm view", body: "Show a plan's confirmation in layers on the board.", detail: "confirm_view_layered", plan: planTask},
 	"proof_cannot_pass": {title: "Pin the Go version in one place", body: "Read the Go version from go.mod alone.", detail: "holdout-4", plan: planTask, status: "done",
-		facts: factoryd.JudgedFacts([]gateresults.PlanProof{{Idx: 4, Origin: gateresults.ProofOriginHoldout, Claim: "No Go file holds a Go version", Result: "failed",
+		facts: monitor.JudgedFacts([]gateresults.PlanProof{{Idx: 4, Origin: gateresults.ProofOriginHoldout, Claim: "No Go file holds a Go version", Result: "failed",
 			Output: "8 files match: Dockerfile, ci/go.Dockerfile, ...", Judgment: gateresults.JudgmentCannotPass, Blocker: gateresults.BlockerOutside,
 			JudgmentReason: "At main 8 files hold a Go version, and no card of the plan changes them.", Recommendation: "Add a card that moves the 8 files to the pin."}})},
 	"grant_bought_nothing": {title: "Make the budget floor ask for the price the next session needs", body: "Make the budget floor's ask name the price the next opening needs.",

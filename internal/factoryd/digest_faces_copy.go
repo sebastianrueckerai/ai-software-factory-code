@@ -2245,7 +2245,7 @@ func judgedFact(f cases.Facts) string {
 }
 
 // judgedStory is the story of the proofs its plan's cards cannot make
-// pass, one line of each part for each proof (JudgedFacts): their
+// pass, one line of each part for each proof (monitor.JudgedFacts): their
 // promises, their runs at main with the review model's judgment, and the
 // facts the review model found.
 func judgedStory(f cases.Facts) Story {
