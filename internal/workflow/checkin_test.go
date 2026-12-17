@@ -7,8 +7,8 @@ import (
 
 	"go.temporal.io/sdk/temporal"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -52,7 +52,7 @@ func TestARestartedRunFormsTheDeadlockAskAtTheSecondEqualStop(t *testing.T) {
 	if final != "closed" || len(second.asks) == 0 {
 		t.Fatalf("the restarted run = %q with %d asks, want the deadlock ask at the equal stop", final, len(second.asks))
 	}
-	if !strings.Contains(second.asks[len(second.asks)-1], factoryd.DeadlockAskMark) {
+	if !strings.Contains(second.asks[len(second.asks)-1], taskflow.DeadlockAskMark) {
 		t.Fatalf("ask = %q, want the deadlock ask's mark", second.asks[len(second.asks)-1])
 	}
 }

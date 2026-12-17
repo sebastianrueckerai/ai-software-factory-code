@@ -4,9 +4,11 @@ The workflow part runs a card from its filing to its end: the task workflow with
 loop and its stops, the waits for a human's answer, the gate stages beside the checks, the
 merge queue's turns, the work bound and the holds, the tool parks on images, the roll flow,
 the end with its completion, the session time rows, and the Temporal client side with the
-heal and the stale sweep, and the intake API's routes for a task. Its production files are `internal/factoryd/workflow*.go`; its
-activities are registered in `workflow_activities.go` (`flow.activities()`), with the queue's
-in `workflow_queue.go` and the parks' in `workflow_toolpark.go`. The damage column is the
+heal and the stale sweep, and the intake API's routes for a task. The state machine itself, `TaskWorkflow` and
+the methods of its run, is the package `internal/taskflow`; this part's production files are
+`internal/factoryd/workflow*.go`, its activities registered in `workflow_activities.go`
+(`flow.activities()`), with the queue's in `workflow_queue.go` and the parks' in
+`workflow_toolpark.go`. The damage column is the
 measure's: 1 what the factory does outside, 2 stored state, 3 no wake or no end, 4 a
 boundary, 5 replay, 6 what a human sees or must decide. The merge decision itself, the model
 review, the audit, the criteria gate, the supervisor's verdicts and the moved-head re-gate
@@ -86,9 +88,10 @@ the replan is the planning part's.
 
 | Entry point | Behaviour | Damage | Who notices | Test |
 |---|---|---|---|---|
-| the replay | a recorded live history replays command for command, a history from before the cases change is refused, and a renamed activity fails the replay | 5,4 | the factory (a deploy that strands every running card) | the live replay test of `internal/factoryd/workflow` over its recorded live histories, unchanged; the old test that stays, `names_test.go` (`TestChangeIDsUnique`) |
+| the replay | a recorded live history replays command for command, a history from before the cases change is refused, and a renamed activity fails the replay | 5,4 | the factory (a deploy that strands every running card) | the live replay test of `internal/factoryd/workflow` over its recorded live histories, unchanged; `names_test.go` (`TestChangeIDsUnique`), a test of `internal/taskflow` |
 | the end of a card at closing | a run restarted at closing finishes with the end stored with its move there (the refusal of a session's start is the session part's) | 2 | the factory (a restart that re-runs a card already ended) | closing_test.go |
-| Stop | every stop names its kind and its facts, so the case's face offers what answers it | 6 | the human on the ask (a face whose offers answer nothing) | the old test that stays: `workflow_stop_kinds_test.go` (`TestEveryStopNamesItsKindAndFacts`, `TestAGateStopNamesTheRefusedReview`, behind the unexported stop composers) |
+| Stop | every stop names its kind and its facts, so the case's face offers what answers it | 6 | the human on the ask (a face whose offers answer nothing) | `workflow_stop_kinds_test.go` of `internal/taskflow` (`TestEveryStopNamesItsKindAndFacts`, `TestAGateStopNamesTheRefusedReview`, behind the unexported stop composers) |
+| Stop (a session's) | the stop a session's check-in composes names its kind and its facts, as the state machine's stops do | 6 | the human on the ask (a face whose offers answer nothing) | `session_stop_kinds_test.go` (`TestASessionStopNamesItsKindAndFacts`) in `internal/factoryd`, behind the unexported composer |
 | TaskWorkflow | an escalated gate or one the supervisor cannot answer asks a human | 3,1 | the factory (a gate that hangs and holds a card forever) and the human on the ask | gatetrips_test.go |
 | Finish | under a chain a merged pull request ends the card merged and stores no end until a green run covers it | 2,3 | the factory (a card done before its merge is proven; a routine run that never ends) | finish_test.go |
 | Successor | the typed answer that names the successor continues the card as a new one: the successor files once with the card's findings and its pull request, and the card ends closed into it | 2,3 | the factory (two agents on one failure, or dependents that wait forever) | successor_test.go |

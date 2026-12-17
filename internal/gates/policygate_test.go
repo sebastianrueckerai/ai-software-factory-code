@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -151,7 +151,7 @@ func TestADiffPastTheReadBoundIsUnreadAndNeedsAHuman(t *testing.T) {
 	}
 	g.MergeRule = policy.MergeAuto
 	strict := true
-	ok, _, unmet := factoryd.AutoMerge(gateresults.GateResults{Policy: g, ChecksPassed: true, Reproduction: gateresults.ReproResult{Ran: true, BaseExit: 2}},
+	ok, _, unmet := taskflow.AutoMerge(gateresults.GateResults{Policy: g, ChecksPassed: true, Reproduction: gateresults.ReproResult{Ran: true, BaseExit: 2}},
 		gateresults.Review{Verdict: "approve", StrictImprovement: &strict}, "api")
 	if ok || !slices.Equal(unmet, []string{g1Unread(210000)}) {
 		t.Fatalf("AutoMerge = %t, unmet %q", ok, unmet)

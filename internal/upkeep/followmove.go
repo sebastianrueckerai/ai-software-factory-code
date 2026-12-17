@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
@@ -99,9 +100,9 @@ type FollowEnding struct{ Outcome, Note string }
 // the merge, and the next run. A step that does not hold ends the move as
 // failed.
 func FollowMoveWorkflow(ctx workflow.Context, in factoryd.FollowMoveInput) error {
-	waits := workflow.WithActivityOptions(ctx, factoryd.FollowOptions(factoryd.FollowWaitTimeout(), 0))
-	judges := workflow.WithActivityOptions(ctx, factoryd.FollowOptions(followJudgeTimeout, 8*time.Minute))
-	ends := workflow.WithActivityOptions(ctx, factoryd.FinishOptions())
+	waits := workflow.WithActivityOptions(ctx, taskflow.FollowOptions(taskflow.FollowWaitTimeout(), 0))
+	judges := workflow.WithActivityOptions(ctx, taskflow.FollowOptions(followJudgeTimeout, 8*time.Minute))
+	ends := workflow.WithActivityOptions(ctx, taskflow.FinishOptions())
 	end := func(outcome, note string) error {
 		return workflow.ExecuteActivity(ends, ActivityFollowEnd, in, FollowEnding{outcome, note}).Get(ctx, nil)
 	}
@@ -113,9 +114,9 @@ func FollowMoveWorkflow(ctx workflow.Context, in factoryd.FollowMoveInput) error
 		if landed != nil {
 			f.Merged, f.Commit = true, landed.Commit
 			if returns {
-				rets := workflow.WithActivityOptions(ctx, factoryd.FollowOptions(followReturnTimeout(), 0))
+				rets := workflow.WithActivityOptions(ctx, taskflow.FollowOptions(followReturnTimeout(), 0))
 				if err := workflow.ExecuteActivity(rets, ActivityFollowReturn, in, *landed).Get(ctx, &f.Returned); err != nil {
-					f.Returned = FollowReturned{Why: "the return did not run: " + factoryd.FailureWords(err)}
+					f.Returned = FollowReturned{Why: "the return did not run: " + taskflow.FailureWords(err)}
 				}
 			}
 		}
@@ -130,7 +131,7 @@ func FollowMoveWorkflow(ctx workflow.Context, in factoryd.FollowMoveInput) error
 
 	var checks FollowVerdict
 	if err := workflow.ExecuteActivity(waits, ActivityFollowChecks, in).Get(ctx, &checks); err != nil {
-		return fail("the checks did not read: "+factoryd.FailureWords(err), nil, false)
+		return fail("the checks did not read: "+taskflow.FailureWords(err), nil, false)
 	}
 	if !checks.Ok {
 		return fail(checks.Why, nil, false)
@@ -139,19 +140,19 @@ func FollowMoveWorkflow(ctx workflow.Context, in factoryd.FollowMoveInput) error
 	if in.Lane == policy.LaneHuman {
 		var err error
 		if landed, err = awaitHuman(ctx, in, ends); err != nil {
-			return fail("the human's merge did not read: "+factoryd.FailureWords(err), nil, false)
+			return fail("the human's merge did not read: "+taskflow.FailureWords(err), nil, false)
 		}
 		if landed.Why != "" {
 			return end("closed", landed.Why)
 		}
 	} else if err := workflow.ExecuteActivity(waits, ActivityFollowLand, in).Get(ctx, &landed); err != nil {
-		return fail("the merge did not run: "+factoryd.FailureWords(err), nil, false)
+		return fail("the merge did not run: "+taskflow.FailureWords(err), nil, false)
 	} else if landed.Why != "" {
 		return fail(landed.Why, nil, false)
 	}
 	var judged FollowVerdict
 	if err := workflow.ExecuteActivity(judges, ActivityFollowJudge, in, landed).Get(ctx, &judged); err != nil {
-		return fail("the judgment did not run: "+factoryd.FailureWords(err), &landed, false)
+		return fail("the judgment did not run: "+taskflow.FailureWords(err), &landed, false)
 	}
 	if !judged.Ok {
 		return fail(judged.Why, &landed, true)

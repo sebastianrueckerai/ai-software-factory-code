@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -320,7 +321,7 @@ func TestWorkSurvivesTheDeadSession(t *testing.T) {
 	env := suite.NewTestWorkflowEnvironment()
 	runner.RegisterActivities(skipping{env: env, skip: stepnames.ActivityRunSession})
 	env.RegisterActivityWithOptions(session, activity.RegisterOptions{Name: stepnames.ActivityRunSession})
-	env.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: runner.WorkflowConfig}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
+	env.RegisterWorkflowWithOptions(taskflow.TaskWorkflow{Config: runner.WorkflowConfig}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
 	env.RegisterDelayedCallback(func() {
 		env.SignalWorkflow(stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 12})
 	}, 3*time.Hour)

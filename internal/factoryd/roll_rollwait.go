@@ -11,10 +11,6 @@ import (
 // RollPoll is how often a roll's rollout wait reads its state.
 const RollPoll = 15 * time.Second
 
-// rollWaitSlack is how long a roll's rollout wait may run past its own
-// bound before Temporal ends it.
-const rollWaitSlack = 5 * time.Minute
-
 var errStopping = errors.New("factoryd stopping; the wait goes on in the next")
 
 // Pause sleeps d in an activity; it ends early with an error when ctx ends

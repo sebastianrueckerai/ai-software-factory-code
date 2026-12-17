@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"go.temporal.io/sdk/workflow"
 	"gopkg.in/yaml.v3"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
@@ -21,17 +20,11 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
-
-// imageWait is how long a card parked on an image waits before a human
-// hears of it.
-const imageWait = 24 * time.Hour
 
 const (
 	RefusedClosed      activityio.ParkRefusalKind = "closed"       // the tool card closed without a merge
@@ -661,137 +654,8 @@ func (r *flow) ImageArrived(ctx context.Context, taskID, image, tool string) (st
 // ImageWaited opens the question of a card that waited imageWait for its
 // image; toolAskedAgain that of an ask for an image refused before.
 const (
-	ImageWaited    = "The card has waited 24 h for image "
 	toolAskedAgain = "The agent asks again for a tool: "
 )
-
-// ImageWaitAsk is the question of park p after imageWait.
-func ImageWaitAsk(p activityio.ImagePark) cases.Stop {
-	if p.ToolTask == "" {
-		return cases.Stop{Kind: casekinds.CaseImageWait, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which has no pin in force: is its build stuck, or is it no longer declared?\n"+
-			"Why: the card names image %[1]s and starts once the factory pins it.\n"+
-			"Recommendation: see that %[2]s declares %[1]s and the image builds; answer to try the session again, or close this issue to end the card.", p.Target, sessionfacts.ImagesPath)}
-	}
-	return cases.Stop{Kind: casekinds.CaseImageWait, Facts: map[string]any{cases.FactToolCard: int(p.ToolIssue), cases.FactTool: p.Tool}, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which tool card #%[2]d adds %[3]s to: is #%[2]d or the image's build stuck?\n"+
-		"Why: the card restarts on image %[1]s once #%[2]d has merged and the factory has built and pinned the image.\n"+
-		"Recommendation: see that #%[2]d merges and the image builds; answer to run the next session on the card's image as it is, or close this issue to end the card.",
-		p.Target, p.ToolIssue, p.Tool)}
-}
-
-// parkOnImage parks the card on the image tool goes into (ParkForTool),
-// for tool "" on the image its card names, and holds it there: the park's
-// question goes to a human, its note to the next session at once; else
-// the card waits for the image (awaitImage). notes are the next session's
-// findings.
-func (t *taskRun) parkOnImage(tool, need string) (final, why string, answer, notes []string) {
-	var p activityio.ToolPark
-	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityParkForTool, t.taskID, tool, need).Get(t.ctx, &p); err != nil {
-		return "failed", "park on an image: " + activityio.ErrMessage(err), nil, nil
-	}
-	switch {
-	case p.Ask != "":
-		final, why, answer = t.awaitHuman(cases.Stop{Reason: p.Ask, Kind: casekinds.CaseImageWait}, nil)
-		return final, why, answer, nil
-	case p.Note != "":
-		return "", "", nil, []string{p.Note}
-	}
-	return t.awaitImage(p.Park, workflow.Now(t.ctx), "")
-}
-
-// awaitImage holds the card parked on p.Target, at no cost, until the
-// imager's image_ready of this park, a terminal signal or a person's
-// replan of a direct card; imageWait after since it asks a
-// human, whose answer ends the park on the card's image as it is, while
-// the image's arrival ends that wait too. asked: a healed run's question
-// of that ask, asked again. A park the imager woke already ends at once.
-// The image's arrival puts the card on it (ImageArrived); a switch to the
-// planner left the park already (BecomePlan); every other end leaves the
-// park (leavePark).
-func (t *taskRun) awaitImage(p activityio.ImagePark, since time.Time, asked string) (final, why string, answer, notes []string) {
-	ready := &imageReady{park: p}
-	ready.start(t)
-	if p.WokenAt != nil {
-		ready.sig = &activityio.TaskSignal{Image: p.Target, Refusal: p.Refused}
-	}
-	if left := imageWait - workflow.Now(t.ctx).Sub(since); asked == "" && ready.sig == nil && left > 0 {
-		timerCtx, cancel := workflow.WithCancel(t.ctx)
-		timer := workflow.NewTimer(timerCtx, left)
-		for expired := false; !expired && ready.sig == nil; {
-			sel := workflow.NewSelector(t.ctx)
-			for _, n := range []string{stepnames.SignalPRMerged, stepnames.SignalPRClosed, stepnames.SignalIssueClosed} {
-				sel.AddReceive(workflow.GetSignalChannel(t.ctx, n), func(workflow.ReceiveChannel, bool) {})
-			}
-			if t.replans() {
-				sel.AddReceive(workflow.GetSignalChannel(t.ctx, stepnames.SignalToPlan), func(workflow.ReceiveChannel, bool) {})
-			}
-			ready.add(sel)
-			sel.AddFuture(timer, func(workflow.Future) { expired = true })
-			sel.Select(t.ctx)
-			if final, why, ok := t.decided(); ok {
-				cancel()
-				t.leavePark(p)
-				return final, why, nil, nil
-			}
-			if t.replans() {
-				// the switch leaves the park (BecomePlan)
-				if sw, step, ok := t.takeToPlan(); ok {
-					if final, why, done := t.switchFromWait(sw, step, "waiting-image"); done {
-						cancel()
-						return final, why, nil, nil
-					}
-				}
-			}
-		}
-		cancel()
-	}
-	if ready.sig == nil {
-		if asked != "" {
-			if err := t.ask(restartStop, asked, nil); err != nil {
-				t.leavePark(p)
-				return "failed", escalateFailed + activityio.ErrMessage(err), nil, nil
-			}
-			final, why, answer = t.awaitAnswer(asked, ready)
-		} else {
-			final, why, answer = t.awaitHumanUntil(ImageWaitAsk(p), nil, ready)
-		}
-		if final != "" || ready.sig == nil {
-			if t.switched == nil {
-				t.leavePark(p)
-			}
-			return final, why, answer, nil
-		}
-	}
-	if ready.sig.Refusal != "" {
-		t.leavePark(p)
-		return "", "", answer, []string{activityio.ToolRefused(p.Tool, ready.sig.Refusal)}
-	}
-	var line string
-	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityImageArrived, t.taskID, p.Target, p.Tool).Get(t.ctx, &line); err != nil {
-		return "failed", "take the image: " + activityio.ErrMessage(err), nil, nil
-	}
-	if line != "" {
-		notes = []string{line}
-	}
-	return "", "", answer, notes
-}
-
-// leavePark ends park p without its image: the card waits on its tool
-// card no more (LeaveImagePark). A leave that fails after the activity's
-// retries blocks none of the card's work: its timeline notes that the
-// issue's dependency on the tool card stays.
-func (t *taskRun) leavePark(p activityio.ImagePark) {
-	if p.ToolTask == "" {
-		return
-	}
-	err := workflow.ExecuteActivity(t.short, stepnames.ActivityLeaveImagePark, t.taskID, p.ToolTask).Get(t.ctx, nil)
-	if err == nil {
-		return
-	}
-	detail := map[string]any{"image": p.Target, "tool_card": p.ToolTask, "dependency_kept": activityio.ErrMessage(err)}
-	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, "image_park", detail).Get(t.ctx, nil); err != nil {
-		workflow.GetLogger(t.ctx).Warn("record the image park's kept dependency", "task", t.taskID, "error", err)
-	}
-}
 
 // LeaveImagePark drops card taskID's dependency on tool card toolTask, in
 // task_deps and on Forgejo, where an open dependency keeps the card's
@@ -811,37 +675,6 @@ func (r *flow) LeaveImagePark(ctx context.Context, taskID, toolTask string) erro
 	}
 	return r.forgejo.SetIssueDependency(ctx, repo, t.IssueNumber, card.IssueNumber, true)
 }
-
-// imageReady ends a park's waits on the imager's image_ready of it: its
-// image and its park's time; an earlier park's signal is passed over.
-type imageReady struct {
-	park activityio.ImagePark
-	ctx  workflow.Context
-	sig  *activityio.TaskSignal
-}
-
-func (r *imageReady) start(t *taskRun) { r.ctx = t.ctx }
-
-func (r *imageReady) name() string { return "the imager answered the park on image " + r.park.Target }
-
-func (r *imageReady) said() kernel.Moments { return nil }
-
-func (r *imageReady) add(sel workflow.Selector) {
-	if r.sig != nil {
-		return
-	}
-	sel.AddReceive(workflow.GetSignalChannel(r.ctx, stepnames.SignalImageReady), func(c workflow.ReceiveChannel, _ bool) {
-		var s activityio.TaskSignal
-		c.Receive(r.ctx, &s)
-		if s.Image == r.park.Target && s.At.Equal(r.park.CreatedAt) {
-			r.sig = &s
-		}
-	})
-}
-
-func (r *imageReady) over() bool { return r.sig != nil }
-
-func (r *imageReady) stop() {}
 
 // imageParkColumns reads an image_parks row p with its tool card's issue.
 const imageParkColumns = `p.task, p.project, p.target, p.tool, p.need, p.tool_task, COALESCE(t.issue_number, 0), p.refused, p.refused_kind, p.created_at, p.woken_at

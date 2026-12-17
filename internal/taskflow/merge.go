@@ -1,0 +1,705 @@
+package taskflow
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/workflow"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
+)
+
+// approve is the approval stage: the merge rule auto when no stage left
+// findings for a human, else the card with why, and the wait for a
+// human's approval; the merge stage follows in either. The head must be
+// green first: headGreen sends a red one back to the agent and waits a
+// pending one out before any request. covered:
+// the review findings the card shows, which an approval over it
+// adjudicates. A factory pull request's red checks
+// run again at a human's word: an empty commit
+// on its head (RerunChecks), the checks stage waits for them, and the new
+// head comes back here. A refused switch to the plan track asks for the
+// approval again. A queued card leaves its merge queue
+// before the wait, and a head its approval's turn moved runs its checks
+// and asks again (versionQueueWaits).
+func (t *taskRun) approve(commit string, g gateresults.GateResults, review gateresults.Review, earlier []gateresults.Review, card, covered []string) verdict {
+	t.head = commit
+	v, stop, red := t.headGreen(commit, g, &card)
+	if stop {
+		return v
+	}
+	whyHuman := card
+	autoMoved := false // the auto merge's update or turn moved the head: no human is asked
+	if len(card) == 0 || alerts.MechanicalSource(t.source) && g.Policy.MergeRule == policy.MergeAuto {
+		auto, met, unmet := AutoMerge(g, review, t.source)
+		if !auto {
+			whyHuman = slices.Concat(card, unmet)
+		} else {
+			var done bool
+			var failed string
+			v, done, failed = t.autoMerge(commit, g, review, met)
+			if done && !v.moved && !v.synced {
+				return v
+			}
+			autoMoved = done
+			if !done {
+				whyHuman = slices.Concat(card, []string{failed})
+				if t.humanWaitQueue >= versionHumanWaitQueue {
+					// the head the auto merge's turn made: the request
+					// names the pull request's head
+					commit = t.head
+				}
+			}
+		}
+	}
+	for !autoMoved {
+		// an approval signalled before this request (for an earlier head)
+		// is not one of this one
+		var sig activityio.TaskSignal
+		for workflow.GetSignalChannel(t.ctx, stepnames.SignalApproved).ReceiveAsync(&sig) {
+			t.recordIgnored(stepnames.SignalApproved, sig, "sent before this approval request")
+		}
+		in := gateresults.ApprovalInput{PR: t.pr, Commit: commit, Gates: g,
+			Review: review, EarlierReviews: earlier, WhyHuman: whyHuman, RedChecks: red, Factory: t.factoryActions()}
+		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRequestApproval, t.taskID, in).Get(t.ctx, nil); err != nil {
+			return verdict{final: "failed", reason: "request approval: " + activityio.ErrMessage(err)}
+		}
+		t.asked, t.askedCard = in, card
+		t.approvalRequested = workflow.Now(t.ctx)
+		if t.waitsOutOfQueue() {
+			t.leaveForHuman(approvalWaitLeft)
+		}
+		v = t.awaitApproval(commit, g, covered)
+		if t.waitsOutOfQueue() {
+			// the head the approval's turn merged on
+			commit = t.head
+		}
+		if !v.reask {
+			break
+		}
+	}
+	if !v.rerun && !v.moved && !v.recheck && !v.synced {
+		return v
+	}
+	if v.recheck {
+		// a companion reached its pin, or a human asked to check the work
+		// again, while the approval waited: the gates read again from the
+		// first stage, so the merge follows what they see now
+		return t.verify(commit)
+	}
+	if v.synced {
+		// the merge's turn merged in main's commits, which change a file
+		// of the pull request, so Forgejo dismissed an approval: the head
+		// the sync made runs its checks, holding the turn as before the
+		// first request, and comes back here (versionQueueWaits)
+		commit, t.rerunHead, t.syncedHead, t.checkedHead, g.ChecksPassed = v.head, v.head, v.head, "", false
+		if _, v, stop := t.runStage(policy.StageChecks, &commit, &g, &review); stop {
+			return v
+		}
+		return t.approve(commit, g, review, earlier, card, covered)
+	}
+	if v.moved {
+		// the merge was refused on a head the agent moved past its gates:
+		// the granted approval is void, and the new
+		// head waits its checks here and asks again
+		var branch string
+		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityBranchHead, t.taskID).Get(t.ctx, &branch); err != nil {
+			return verdict{final: "failed", reason: "branch head: " + activityio.ErrMessage(err)}
+		}
+		if branch == "" || branch == commit {
+			return verdict{final: "failed", reason: v.reason + ", and the branch holds no other head past its base"}
+		}
+		if t.autoMovedHead < versionAutoMovedHead {
+			if t.holds >= maxHeadHolds {
+				return verdict{final: "failed", reason: fmt.Sprintf("%s: %d heads held, the last move to %s not adopted", headsKeptMoving, t.holds, branch)}
+			}
+			t.holds++
+		}
+		t.checkedHead, g.ChecksPassed = "", false
+		if t.autoMovedHead >= versionAutoMovedHead {
+			if v, again := t.movedPast(branch, t.gatedChange); again {
+				return v
+			}
+			t.syncedHead = branch
+			if _, v, stop := t.runStage(policy.StageChecks, &branch, &g, &review); stop {
+				return v
+			}
+		}
+		return t.approve(branch, g, review, earlier, card, covered)
+	}
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRerunChecks, t.taskID, commit).Get(t.ctx, &commit); err != nil {
+		return verdict{final: "failed", reason: "re-run the checks: " + activityio.ErrMessage(err)}
+	}
+	// the branch's head when it moved, else an empty commit on the old one
+	if v, again := t.movedPast(commit, t.gatedChange); again {
+		return v
+	}
+	t.rerunHead, t.checkedHead, g.ChecksPassed = commit, "", false
+	if _, v, stop := t.runStage(policy.StageChecks, &commit, &g, &review); stop {
+		return v
+	}
+	return t.approve(commit, g, review, earlier, card, covered)
+}
+
+// AutoMerge decides the merge outcome auto by who wrote the change (spec
+// 7.2). A alerts.MechanicalSource pull request has no risk class and no review:
+// the project's merge rule is auto and the checks are green. For a roll the
+// gate also checks that every changed path is under k8s/; that only image
+// digests change is RollCommit's construction. Any other change, a GitHub
+// sync included, follows an agent's rules: the merge rule auto, a diff
+// the gates read, a class normal (or high, with the security audit clear),
+// green checks, an
+// approving review that finds the change a strict improvement with no
+// drawback, and proof: the reproduction failed at the base and passes at
+// the head, or the agent recorded the fault it fixed, or the plan's
+// criteria stand met or waived on the gate's rows (g.Criteria). On a card
+// the gate ran on, a criterion that stands open holds the merge whatever
+// the reproduction says. unmet names every
+// condition that sends the pull request to a human's card; met every one
+// that holds, which the gate's approval names in factoryd's
+// words alone: no command, note or summary an issue, an agent or a model
+// wrote.
+func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) (ok bool, met, unmet []string) {
+	if g.Policy.MergeRule == policy.MergeAuto {
+		met = append(met, "the project's merge rule is auto")
+	} else {
+		unmet = append(unmet, "the project's merge rule is "+cmp.Or(g.Policy.MergeRule, policy.MergeHuman))
+	}
+	if g.ChecksPassed {
+		met = append(met, "the checks ran green")
+	} else {
+		unmet = append(unmet, "the checks did not run green")
+	}
+	for _, c := range g.Companions {
+		switch {
+		case c.Unread != "":
+			unmet = append(unmet, c.Unread)
+		case c.Met:
+			met = append(met, fmt.Sprintf("the companion %s is at or after %s", c.Repository, textutil.ShortSHA(c.Pin)))
+		default:
+			unmet = append(unmet, fmt.Sprintf("the companion %s is still behind %s, at %s", c.Repository, textutil.ShortSHA(c.Pin), textutil.ShortSHA(c.Head)))
+		}
+	}
+	if alerts.MechanicalSource(source) {
+		met = append(met, "mechanical source "+source+": factoryd wrote the change, no agent")
+		switch {
+		case source != kernel.SourceRoll:
+		case len(g.Policy.OutsideK8s) > 0:
+			unmet = append(unmet, "the roll changes paths outside k8s/: "+strings.Join(g.Policy.OutsideK8s, ", "))
+		default:
+			met = append(met, "the roll changes only paths under k8s/")
+		}
+		return len(unmet) == 0, met, unmet
+	}
+	switch {
+	case g.Policy.Unread != "":
+		unmet = append(unmet, g.Policy.Unread)
+	case g.Policy.Large():
+		unmet = append(unmet, fmt.Sprintf("large change: %d lines over %d; approve it, or deny it (requesting changes sends it back to the agent)", g.Policy.Lines, g.Policy.LargeLines))
+	case g.Policy.Class == policy.ClassHigh && g.Policy.Outcome == policy.OutcomeRequiresApproval:
+		if g.Policy.MergeRule != policy.MergeAuto || g.Audit == nil || g.Audit.Verdict != gateresults.AuditClear {
+			unmet = append(unmet, "risk class high: the audit must pass for a merge without a human")
+		} else {
+			met = append(met, fmt.Sprintf("risk class high, which merges without a human on a passed security audit (policy version %d)", g.Policy.PolicyVersion))
+		}
+	case g.Policy.Outcome == policy.OutcomeForbidden:
+		unmet = append(unmet, fmt.Sprintf("risk class %s is forbidden to agents", g.Policy.Class))
+	case g.Policy.Outcome != policy.OutcomeAuto:
+		unmet = append(unmet, fmt.Sprintf("risk class %s needs a human's approval", g.Policy.Class))
+	default:
+		met = append(met, fmt.Sprintf("risk class %s, whose outcome is auto (policy version %d)", g.Policy.Class, g.Policy.PolicyVersion))
+	}
+	if g.Audit != nil && g.Audit.Verdict == gateresults.AuditClear {
+		met = append(met, "the security audit passed")
+	}
+	rp := g.Reproduction
+	switch {
+	case g.Criteria != nil && len(g.Criteria.Open) > 0:
+		// an open criterion of a card the gate ran on holds it, whatever
+		// the reproduction says
+		unmet = append(unmet, standUnmet(g.Criteria.Open))
+	case rp.Ran && rp.Exit != 0:
+		unmet = append(unmet, fmt.Sprintf("the reproduction exited %d at the head", rp.Exit))
+	case rp.Reproduced() && rp.InTest:
+		met = append(met, "the reproduction constructs the pre-fix state within the test itself and passes at the head")
+	case rp.Reproduced():
+		met = append(met, fmt.Sprintf("the reproduction failed at the base (exit %d) and passes at the head", rp.BaseExit))
+	case rp.NotReproduced != "":
+		met = append(met, "the agent recorded the fault it fixed")
+	case g.Criteria != nil:
+		met = append(met, "the plan's criteria all stand met or waived: "+strings.Join(g.Criteria.IDs, ", "))
+	case rp.Ran:
+		line := fmt.Sprintf("not reproduced at base: the reproduction exited %d before the fix, and the agent recorded no fault it fixed", rp.BaseExit)
+		if c := criteriaUnmet(rv); c != "" {
+			line += ", and " + c
+		}
+		unmet = append(unmet, line)
+	default:
+		unmet = append(unmet, cmp.Or(criteriaUnmet(rv), "no reproduction command and no fault the agent recorded"))
+	}
+	// On both routes the review must find no drawback
+	strict := rv.StrictImprovement != nil && *rv.StrictImprovement
+	if rv.Verdict != "" && !strict {
+		unmet = append(unmet, "the model review did not find the change a strict improvement with no drawback")
+	}
+	switch rv.Verdict {
+	case "approve":
+		if strict {
+			met = append(met, "the model review approves and finds the change a strict improvement with no drawback")
+		}
+	case "":
+		unmet = append(unmet, gateresults.NoVerdictLine+rv.Note)
+	default:
+		unmet = append(unmet, "the model review's verdict is "+rv.Verdict)
+	}
+	return len(unmet) == 0, met, unmet
+}
+
+// standUnmet is the line of the gate's open criteria.
+func standUnmet(open []string) string {
+	if len(open) == 1 {
+		return "the plan's criterion " + open[0] + " does not stand met or waived"
+	}
+	return "the plan's criteria " + textutil.AndList(open) + " do not stand met or waived"
+}
+
+// criteriaUnmet is why the plan's criteria do not prove the change: they
+// are the criteria gate's, whose verdicts the auto merge does not read on
+// the integration card or on a delta card; "" for a card the plan's
+// criteria do not judge.
+func criteriaUnmet(rv gateresults.Review) string {
+	switch {
+	case rv.GateCriteria != nil && rv.GateCriteria.Integration:
+		return "the auto merge does not read the criteria gate's verdicts on " + strings.Join(rv.GateCriteria.IDs, ", ")
+	case rv.GateCriteria != nil:
+		return "the auto merge does not read the criteria gate's verdicts on a delta card, and a person decides this merge"
+	}
+	return ""
+}
+
+// awaitApproval blocks, at no cost, until a terminal signal decides the
+// task, a reviewer requests changes, a member re-runs a factory pull
+// request's checks, a person's replan sends a
+// direct card to the planner, or an approval merges the
+// pull request as factory-merge. A queued card waits out of its merge
+// queue, and an approval takes a turn first (versionQueueWaits): a head
+// the turn moved merges on the approval when main's new commits share no
+// file with the pull request (the cheap turn), else it goes back to
+// approve as synced. A failed merge keeps the turn through its retries,
+// and a new approval wait leaves the queue again. An approval over
+// findings the card showed adjudicates them. A merge
+// Forgejo refuses keeps the wait, but a queue head's red checks take it
+// back through its turn while re-runs are left;
+// one that fails otherwise keeps the approval and is tried again after
+// activityio.MergeRetryAfter. A press on a plan's integration
+// card runs the criteria gate again for its own criteria and holds for a
+// human's (regate), the gate's stand kept in g, whose AutoMerge met rides
+// the merge. An answer "Check the work again" runs the gates again
+// (versionApprovalReverify).
+func (t *taskRun) awaitApproval(commit string, g gateresults.GateResults, covered []string) verdict {
+	reverify := workflow.GetVersion(t.ctx, "approval-reverify", workflow.DefaultVersion, versionApprovalReverify) >= versionApprovalReverify
+	approver := ""
+	var retry workflow.Future
+	var cancelRetry workflow.CancelFunc
+	failures := 0 // failed retries of the current approval's merge
+	for {
+		retried := false
+		sel := workflow.NewSelector(t.ctx)
+		for _, n := range []string{stepnames.SignalPRMerged, stepnames.SignalPRClosed, stepnames.SignalIssueClosed, stepnames.SignalChangesRequested, stepnames.SignalApproved} {
+			sel.AddReceive(workflow.GetSignalChannel(t.ctx, n), func(workflow.ReceiveChannel, bool) {})
+		}
+		if t.rolling {
+			sel.AddReceive(workflow.GetSignalChannel(t.ctx, stepnames.SignalRollFolded), func(workflow.ReceiveChannel, bool) {})
+		}
+		if t.factoryActions() {
+			sel.AddReceive(workflow.GetSignalChannel(t.ctx, stepnames.SignalRerunChecks), func(workflow.ReceiveChannel, bool) {})
+		}
+		if t.replans() {
+			sel.AddReceive(workflow.GetSignalChannel(t.ctx, stepnames.SignalToPlan), func(workflow.ReceiveChannel, bool) {})
+		}
+		sel.AddReceive(workflow.GetSignalChannel(t.ctx, stepnames.SignalCompanionLanded), func(workflow.ReceiveChannel, bool) {})
+		if reverify {
+			sel.AddReceive(workflow.GetSignalChannel(t.ctx, stepnames.SignalCaseResolved), func(workflow.ReceiveChannel, bool) {})
+		}
+		if retry != nil {
+			sel.AddFuture(retry, func(workflow.Future) { retried = true })
+		}
+		sel.Select(t.ctx)
+		if final, why, ok := t.decided(); ok {
+			return verdict{final: final, reason: why}
+		}
+		if findings := t.drainChanges(); len(findings) > 0 {
+			return verdict{findings: findings, reason: "changes requested", requested: true, by: t.changesBy}
+		}
+		if t.rolling && t.drainFolds() {
+			return verdict{reason: "newer images folded in"}
+		}
+		if t.factoryActions() && t.drainReruns() {
+			return verdict{rerun: true, reason: "the checks run again"}
+		}
+		if t.drainCompanions() {
+			return verdict{recheck: true, reason: "a companion reached its pin"}
+		}
+		if reverify && t.drainReverify() {
+			return verdict{recheck: true, reason: "a human asked to check the work again"}
+		}
+		if t.replans() {
+			if sw, step, ok := t.takeToPlan(); ok {
+				if final, why, done := t.switchFromWait(sw, step, "in-review"); done {
+					return verdict{final: final, reason: why}
+				}
+				return verdict{reask: true, reason: "the switch to the planner was refused"}
+			}
+		}
+		var sig activityio.TaskSignal
+		signalled := false
+		for workflow.GetSignalChannel(t.ctx, stepnames.SignalApproved).ReceiveAsync(&sig) {
+			if t.counted(stepnames.SignalApproved, sig) {
+				approver, signalled = sig.Author, true
+			}
+		}
+		if approver == "" || !signalled && !retried {
+			continue
+		}
+		// a newer approval replaces a pending retry: its timer goes, and
+		// its merge gets a fresh retry count
+		if cancelRetry != nil && !retried {
+			cancelRetry()
+		}
+		if signalled {
+			failures = 0
+			t.adjudicate(covered, sig)
+		}
+		cancelRetry = nil
+		retry = nil
+		if signalled && t.keysCard() {
+			var stand *gateresults.CriteriaStand
+			v, stop, held, stand := t.regate(commit, g, approver)
+			if stand != nil {
+				g.Criteria = stand
+			}
+			if stop {
+				return v
+			}
+			if held {
+				approver = ""
+				t.approvalRequested = workflow.Now(t.ctx)
+				continue
+			}
+		}
+		if t.humanWaitQueue < versionHumanWaitQueue {
+			// a run from before takes a turn at each approval
+			t.turnLost = signalled && t.waitsOutOfQueue()
+		}
+		var met []string
+		if g.Criteria != nil {
+			_, met, _ = AutoMerge(g, t.newestReview(), t.source)
+		}
+		var res gateresults.MergeResult
+		v, decided, err := t.mergeAtTurn(&commit, &res, approver, met)
+		if decided {
+			return v
+		}
+		if err != nil {
+			workflow.GetLogger(t.ctx).Warn("merge", "task", t.taskID, "error", err)
+			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityReportMergeFailure, t.taskID, t.pr.Number, commit, approver, activityio.ErrMessage(err)).Get(t.ctx, nil); err != nil {
+				workflow.GetLogger(t.ctx).Warn("report merge failure", "task", t.taskID, "error", err)
+			}
+			res = gateresults.MergeResult{Failed: activityio.ErrMessage(err)}
+		}
+		switch {
+		case res.Merged && res.By != "":
+			return verdict{final: "done", reason: "pull request merged by " + res.By}
+		case res.Merged:
+			return verdict{final: "done", reason: "pull request merged by factory-merge after " + approver + "'s approval"}
+		case res.Failed != "" && failures >= activityio.MaxMergeRetries:
+			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityReportMergeRetriesExhausted, t.taskID, t.pr.Number, commit, approver).Get(t.ctx, nil); err != nil {
+				workflow.GetLogger(t.ctx).Warn("report merge retries exhausted", "task", t.taskID, "error", err)
+			}
+			approver = ""
+			t.approvalRequested = workflow.Now(t.ctx)
+			if t.waitsOutOfQueue() {
+				t.leaveForHuman(approvalWaitLeft)
+			}
+		case res.Failed != "":
+			failures++
+			timerCtx, cancel := workflow.WithCancel(t.ctx)
+			retry, cancelRetry = workflow.NewTimer(timerCtx, activityio.MergeRetryAfter), cancel
+		case res.MovedHead:
+			// Merge voided the granted approval for the moved head
+			return verdict{moved: true, reason: res.Refusal}
+		case res.Conflict:
+			return conflictVerdict(res.Refusal)
+		case res.RedHead && t.restageable():
+			return verdict{restage: true, reason: res.Refusal}
+		default:
+			// refused: a new approval wait
+			approver = ""
+			t.approvalRequested = workflow.Now(t.ctx)
+			if t.waitsOutOfQueue() {
+				t.leaveForHuman(approvalWaitLeft)
+			}
+		}
+	}
+}
+
+// regate runs the gate again, on a press that would merge a plan's
+// integration card, for its never-judged criteria, and holds for a
+// human's; stand is the gate's stand after its run again, nil when it did
+// not run. The gate's findings go where approval's do: stop sends them
+// back to the agent; at the cap a new merge ask carries them, since the
+// press decided the old one, and held answers. Its card lines, which no
+// session settles, ride a new ask too, held. A criterion still without a
+// row holds the merge (HoldMerge), held too. Neither lets the merge go. A
+// failed first read of the criteria leaves the decision to the merge's
+// guard.
+func (t *taskRun) regate(commit string, g gateresults.GateResults, approver string) (v verdict, stop, held bool, stand *gateresults.CriteriaStand) {
+	var never gateresults.Unjudged
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityUnjudged, t.taskID).Get(t.ctx, &never); err != nil {
+		workflow.GetLogger(t.ctx).Warn("unjudged criteria", "task", t.taskID, "error", err)
+		return verdict{}, false, false, nil
+	}
+	if len(never.Gate) > 0 {
+		var res gateresults.CriteriaResult
+		v, decided, err := t.criteria(&res, commit)
+		if err != nil {
+			return verdict{final: "failed", reason: "criteria gate: " + activityio.ErrMessage(err)}, true, false, nil
+		}
+		if decided {
+			return v, true, false, nil
+		}
+		stand, g.Criteria = res.Stand, res.Stand
+		var capped, card []string
+		if len(res.Findings) > 0 {
+			if v, stop := t.onFindings(criteriaStage, g, res.Findings, &capped, &card); stop {
+				return v, true, false, stand
+			}
+		}
+		var lines []string
+		if len(capped) > 0 {
+			lines = slices.Concat(capped, t.history, card)
+		}
+		if lines = append(lines, res.Card...); len(lines) > 0 {
+			if err := t.askAgain(commit, g, lines); err != nil {
+				return verdict{final: "failed", reason: "request approval: " + activityio.ErrMessage(err)}, true, false, stand
+			}
+			held = true
+			if len(capped) > 0 {
+				return verdict{}, false, true, stand
+			}
+		}
+		never = gateresults.Unjudged{}
+		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityUnjudged, t.taskID).Get(t.ctx, &never); err != nil {
+			workflow.GetLogger(t.ctx).Warn("unjudged criteria", "task", t.taskID, "error", err)
+			return verdict{}, false, held, stand
+		}
+	}
+	if len(never.Gate) == 0 && len(never.Human) == 0 {
+		return verdict{}, false, held, stand
+	}
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityHoldMerge, t.taskID, t.pr.Number, commit, approver).Get(t.ctx, nil); err != nil {
+		// the press decided the request, so a hold that failed leaves the
+		// card waiting with no ask to press: the log names it
+		workflow.GetLogger(t.ctx).Error("hold the merge: the ask may be off the human's surface", "task", t.taskID, "error", err)
+	}
+	return verdict{}, false, true, stand
+}
+
+// askAgain files the merge ask on commit again, the press having decided
+// the last one: lines first, then the last ask's card lines, then why
+// AutoMerge on g leaves the merge to a human, with the last ask's reviews,
+// as approve asks. An approval sent before it is none of it.
+func (t *taskRun) askAgain(commit string, g gateresults.GateResults, lines []string) error {
+	var sig activityio.TaskSignal
+	for workflow.GetSignalChannel(t.ctx, stepnames.SignalApproved).ReceiveAsync(&sig) {
+		t.recordIgnored(stepnames.SignalApproved, sig, "sent before this approval request")
+	}
+	card := slices.Clone(lines)
+	for _, l := range t.askedCard {
+		card = activityio.AppendNew(card, l)
+	}
+	in := t.asked
+	in.Commit, in.Gates, in.WhyHuman = commit, g, slices.Clone(card)
+	_, _, unmet := AutoMerge(g, in.Review, t.source)
+	for _, l := range unmet {
+		in.WhyHuman = activityio.AppendNew(in.WhyHuman, l)
+	}
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRequestApproval, t.taskID, in).Get(t.ctx, nil); err != nil {
+		return err
+	}
+	t.asked, t.askedCard = in, card
+	return nil
+}
+
+// newestReview is the run's newest model review, none before the first.
+func (t *taskRun) newestReview() gateresults.Review {
+	if len(t.reviews) == 0 {
+		return gateresults.Review{}
+	}
+	return t.reviews[len(t.reviews)-1]
+}
+
+// autoMerge merges on the project's merge rule auto, at a turn the card
+// holds (holdTurn, mergeAtTurn): the note on the timeline naming the head
+// the turn merges, then the gate's approval naming met and the merge as
+// factory-merge. done with the task's verdict, or why it did not go
+// through: the card then. A person's replan that waited behind the gates
+// goes first: the card goes to the planner, or, on a refused switch,
+// merges.
+func (t *taskRun) autoMerge(commit string, g gateresults.GateResults, rv gateresults.Review, met []string) (v verdict, done bool, failed string) {
+	if t.replans() {
+		if sw, step, ok := t.takeToPlan(); ok {
+			if final, why, switched := t.switchFromWait(sw, step, "in-review"); switched {
+				return verdict{final: final, reason: why}, true, ""
+			}
+		}
+	}
+	commit, v, stop := t.holdTurn(commit)
+	if stop {
+		return v, true, ""
+	}
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityAutoMergeNote, t.taskID, t.pr.Number, commit, g, rv).Get(t.ctx, nil); err != nil {
+		return verdict{}, false, "the auto merge's note failed: " + activityio.ErrMessage(err)
+	}
+	var res gateresults.MergeResult
+	v, decided, err := t.mergeAtTurn(&commit, &res, gateresults.AutoApprover, met)
+	switch {
+	case decided:
+		return v, true, ""
+	case err != nil:
+		return verdict{}, false, "the auto merge failed: " + activityio.ErrMessage(err)
+	case res.Merged && res.By != "":
+		return verdict{final: "done", reason: "pull request merged by " + res.By}, true, ""
+	case res.Merged:
+		return verdict{final: "done", reason: "pull request merged by factory-merge on the merge rule auto"}, true, ""
+	case res.MovedHead && t.autoMovedHead >= versionAutoMovedHead:
+		return verdict{moved: true, reason: res.Refusal}, true, ""
+	case res.Conflict:
+		return conflictVerdict(res.Refusal), true, ""
+	case res.RedHead && t.restageable():
+		return verdict{restage: true, reason: res.Refusal}, true, ""
+	case res.RedHead:
+		return verdict{}, false, res.Refusal
+	case res.Refusal != "":
+		return verdict{}, false, "Forgejo refused the auto merge: " + res.Refusal
+	}
+	return verdict{}, false, "the auto merge failed: " + res.Failed
+}
+
+// mergeArgs are Merge's arguments: the checked head, and met, the
+// conditions the merge gate found on the merge rule auto.
+func (t *taskRun) mergeArgs(commit, approver string, met []string) []any {
+	return []any{t.taskID, t.pr.Number, commit, approver, t.checkedHead, met}
+}
+
+// mergeAtTurn runs Merge into res at a turn the card holds: holdTurn
+// before it, and again after a human answered the merge's stop, which
+// left the queue (verdict.retake); commit becomes the head the turn
+// merges. decided: v is the task's, the turn's or the merge's. A roll
+// that newer images were folded into merges nothing: the roll loop cuts
+// again (versionFoldBeforeMerge).
+func (t *taskRun) mergeAtTurn(commit *string, res *gateresults.MergeResult, approver string, met []string) (verdict, bool, error) {
+	for {
+		head, v, stop := t.holdTurn(*commit)
+		if stop {
+			return v, true, nil
+		}
+		*commit = head
+		if t.rolling && workflow.GetVersion(t.ctx, "fold-before-merge", workflow.DefaultVersion, versionFoldBeforeMerge) >= versionFoldBeforeMerge && t.drainFolds() {
+			return verdict{reason: "newer images folded in"}, true, nil
+		}
+		v, decided, err := t.gateActivity(false, mergeOptions(), res, stepnames.ActivityMerge, t.mergeArgs(head, approver, met)...)
+		if decided || err != nil || !v.retake {
+			return v, decided, err
+		}
+	}
+}
+
+// conflictVerdict sends a pull request that no longer merges into main
+// back to the agent. The worker bases its commit on the main commit the
+// merge brings in, so main's changes, .forgejo/ among them, stay main's.
+func conflictVerdict(refusal string) verdict {
+	return verdict{reason: "the pull request no longer merges into main", conflict: true, findings: []string{
+		"the pull request no longer merges into main: main moved under it (Forgejo: " + refusal + "). " +
+			"Merge main into the branch with `git merge origin/main` (the clone's origin/main is main at this session's start), " +
+			"resolve every conflict keeping both main's changes and this task's, run the tests of the packages you touched, and end the session. " +
+			"Do not rebase, and leave .forgejo/ as the merge brings it from main."}}
+}
+
+// mergeOptions: a merge is retried a few times; its last attempt reports
+// the failure (timeline, comment) instead of failing, and the workflow
+// tries again later with the same approval.
+func mergeOptions() workflow.ActivityOptions {
+	return workflow.ActivityOptions{
+		StartToCloseTimeout:    2 * time.Minute,
+		ScheduleToCloseTimeout: 20 * time.Minute,
+		RetryPolicy: &temporal.RetryPolicy{
+			InitialInterval:        10 * time.Second,
+			MaximumInterval:        time.Minute,
+			MaximumAttempts:        mergeAttempts,
+			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
+		},
+	}
+}
+
+const mergeAttempts = 5
+
+// recordIgnored records a received signal that does not count.
+func (t *taskRun) recordIgnored(name string, sig activityio.TaskSignal, why string) {
+	detail := map[string]any{"signal": name, "author": sig.Author, "pr": sig.PR, "ignored": why}
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, "signal", detail).Get(t.ctx, nil); err != nil {
+		workflow.GetLogger(t.ctx).Warn("record signal", "error", err)
+	}
+}
+
+// factoryPR runs a card for a pull request factoryd opened outside any
+// card's workflow (roadmap 187) from the head of the pull request linked
+// to it: like a roll's run it holds no session and takes the gates from
+// running (set running, then verify sets in-review and runs the stages).
+// Unlike a roll it runs no RollCommit — nothing writes its branch, the
+// pull request exists already — and no agent answers its findings: they go
+// to the human's approval, and a human's change
+// request ends the task where a roll's next round would write what it asks:
+// it closes the card and its pull request with the human's words,
+// as Finish closes a closed card's issue
+// (verify opens no pull request: the linked one is taken, t.orphanPR).
+func (t *taskRun) factoryPR(head string) (string, error) {
+	if final, why, ok := t.decided(); ok {
+		return t.finish(final, why)
+	}
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "running").Get(t.ctx, nil); err != nil {
+		return t.finish("failed", "set running: "+activityio.ErrMessage(err))
+	}
+	last := t.verify(head)
+	if last.final != "" {
+		return t.finish(last.final, last.reason)
+	}
+	if last.requested && t.factoryActions() {
+		return t.finish("closed", factoryPRClosed+": "+strings.Join(last.findings, "; "))
+	}
+	reason := last.reason
+	if reason == "" {
+		reason = "changes requested"
+	}
+	return t.finish("failed", "factory pull request: "+reason+": "+strings.Join(last.findings, "; "))
+}
+
+// factoryActions: the card's approval offers what fits a factory pull
+// request's head.
+func (t *taskRun) factoryActions() bool {
+	return t.orphanPR
+}
+
+// factoryPRClosed heads the reason of a factory pull request card a change
+// request closed.
+const factoryPRClosed = "no agent answers a change request on a pull request the factory opened, so it closes"

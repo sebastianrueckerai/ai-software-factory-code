@@ -9,8 +9,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
-	"go.temporal.io/sdk/workflow"
 )
 
 const (
@@ -117,37 +115,4 @@ func (r *flow) admitResume(ctx context.Context, t kernel.Task, since time.Time) 
 		return activityio.ResumeSlot{}, err
 	}
 	return activityio.ResumeSlot{Ahead: ahead}, nil
-}
-
-// awaitSlot is the work bound's wait before a resumed card's session:
-// AdmitResume until it grants, between asks the wait for a freed slot or a
-// terminal signal. final is set when that signal decided the card.
-func (t *taskRun) awaitSlot() (final, why string) {
-	since := t.waitEnded
-	if since.IsZero() {
-		since = workflow.Now(t.ctx)
-	}
-	t.waitEnded = time.Time{}
-	for {
-		var s activityio.ResumeSlot
-		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityAdmitResume, t.taskID, since).Get(t.ctx, &s); err != nil {
-			return "failed", "admit the resumed session: " + activityio.ErrMessage(err)
-		}
-		// a press's hold is in the store, which AdmitResume or the next
-		// session's registration reads: no later wait takes the press
-		t.dropHolds()
-		if s.Granted {
-			return "", ""
-		}
-		sel := workflow.NewSelector(t.ctx)
-		for _, n := range []string{stepnames.SignalSlotFree, stepnames.SignalPRMerged, stepnames.SignalPRClosed, stepnames.SignalIssueClosed} {
-			sel.AddReceive(workflow.GetSignalChannel(t.ctx, n), func(workflow.ReceiveChannel, bool) {})
-		}
-		sel.Select(t.ctx)
-		for workflow.GetSignalChannel(t.ctx, stepnames.SignalSlotFree).ReceiveAsync(nil) {
-		}
-		if final, why, ok := t.decided(); ok {
-			return final, why
-		}
-	}
 }

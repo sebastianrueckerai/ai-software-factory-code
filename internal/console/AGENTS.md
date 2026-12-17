@@ -9,5 +9,6 @@ One owner per contract, at the strongest boundary that can reach it.
   (the wake cap once) keeps the suite green over a production bug.
 - A Config field production never wires is a test-only seam. Delete it and
   pay the honest timing cost, or wire it. Do not keep it for tests alone.
-- Tests of `internal/factoryd` symbols belong in `internal/factoryd`. A
-  console test of a factoryd function misfiles its failures.
+- Tests of `internal/factoryd` symbols belong in `internal/factoryd`, those
+  of `internal/taskflow` in `internal/taskflow`. A console test of their
+  functions misfiles its failures.

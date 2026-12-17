@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -53,7 +54,7 @@ func (w *world) planbRunOver(id string, store factoryd.Store) *planbRun {
 		r.mu.Unlock()
 	})
 	w.planbCompletion(store)
-	r.env.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: w.runner.WorkflowConfig}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
+	r.env.RegisterWorkflowWithOptions(taskflow.TaskWorkflow{Config: w.runner.WorkflowConfig}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
 	w.runner.RegisterActivities(r.env)
 	return r
 }

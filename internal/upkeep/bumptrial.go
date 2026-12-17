@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
@@ -188,7 +189,7 @@ type BumpReport struct {
 // too. Each trial card's waits end at b.Until. Then it ends the run with
 // its report (ActivityBumpReport). Each activity is safe to run twice.
 func bumpLoop(ctx workflow.Context, in activityio.RoutineRunInput, b BumpRun) error {
-	files := workflow.WithActivityOptions(ctx, factoryd.FollowOptions(routineRunBound(), 0))
+	files := workflow.WithActivityOptions(ctx, taskflow.FollowOptions(routineRunBound(), 0))
 	rep := BumpReport{Run: b.Run, Card: b.Card, BudgetEUR: b.BudgetEUR}
 	var err error
 	if rep.End, err = awaitBumpCard(ctx, b.Card.TaskID, b.CardUntil, b.Until, bumpCardClosed); err != nil {
@@ -205,7 +206,7 @@ func bumpLoop(ctx workflow.Context, in activityio.RoutineRunInput, b BumpRun) er
 			}
 			var f BumpFiled
 			if err := workflow.ExecuteActivity(files, ActivityBumpTrial, in, b.Run, m.Group, b.Card.PR).Get(ctx, &f); err != nil {
-				tr.Why = "the factory could not file its card: " + factoryd.FailureWords(err)
+				tr.Why = "the factory could not file its card: " + taskflow.FailureWords(err)
 				rep.Tried = append(rep.Tried, tr)
 				continue
 			}
@@ -242,7 +243,7 @@ func bumpLoop(ctx workflow.Context, in activityio.RoutineRunInput, b BumpRun) er
 			rep.Tried = append(rep.Tried, tr)
 		}
 	}
-	return workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, factoryd.FinishOptions()), ActivityBumpReport, in, rep).Get(ctx, nil)
+	return workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, taskflow.FinishOptions()), ActivityBumpReport, in, rep).Get(ctx, nil)
 }
 
 // runRoom is why the run files no further card, "" while it may: a day has
@@ -265,7 +266,7 @@ func runRoom(ctx workflow.Context, b BumpRun, spent float64) string {
 // that did not end within bumpCloseGrace of its close is answered as it
 // stands, Stuck.
 func awaitBumpCard(ctx workflow.Context, taskID string, until, day time.Time, why string) (BumpCard, error) {
-	short := workflow.WithActivityOptions(ctx, factoryd.FinishOptions())
+	short := workflow.WithActivityOptions(ctx, taskflow.FinishOptions())
 	var closed time.Time
 	for {
 		var c BumpCard
@@ -517,7 +518,7 @@ func triedAgain(again []BumpDrop) string {
 	var b strings.Builder
 	b.WriteString("\n\nTried again: an earlier bump dropped these versions. The factory tries the same version again only by its checks, with no session, and that costs one run of the checks:\n")
 	for _, d := range again {
-		fmt.Fprintf(&b, "- %s: dropped on %s, after the checks %s failed on pull request #%d\n", moveText(d.Move), d.At.UTC().Format(time.DateOnly), factoryd.CheckNames(d.Checks), d.PR)
+		fmt.Fprintf(&b, "- %s: dropped on %s, after the checks %s failed on pull request #%d\n", moveText(d.Move), d.At.UTC().Format(time.DateOnly), taskflow.CheckNames(d.Checks), d.PR)
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -631,7 +632,7 @@ func (rep BumpReport) Text(title string) string {
 	case trialEnded:
 		fmt.Fprintf(&b, "Card #%d of pull request #%d, which moved every unit, ended %s with no merge, and no check failed. The factory tried no unit alone.\n", rep.Card.Issue, rep.Card.PR, rep.End.Status)
 	default:
-		fmt.Fprintf(&b, "The checks %s of pull request #%d, which moved every unit, failed after one re-run. The factory closed it and tried each unit alone on the current main, each on its own card, one after the other.\n", factoryd.CheckNames(rep.End.Checks), rep.Card.PR)
+		fmt.Fprintf(&b, "The checks %s of pull request #%d, which moved every unit, failed after one re-run. The factory closed it and tried each unit alone on the current main, each on its own card, one after the other.\n", taskflow.CheckNames(rep.End.Checks), rep.Card.PR)
 	}
 	lines := map[string][]string{}
 	for _, t := range rep.Tried {
@@ -640,9 +641,9 @@ func (rep BumpReport) Text(title string) string {
 		case trialMerged, trialNoDecision:
 			line += fmt.Sprintf(", pull request #%d", t.PR)
 		case trialAdapted:
-			line += fmt.Sprintf(", pull request #%d: the checks %s failed after one re-run, and adapt card #%d (pull request #%d) merged", t.PR, factoryd.CheckNames(t.Card.Checks), t.Adapt.Issue, t.Adapt.PR)
+			line += fmt.Sprintf(", pull request #%d: the checks %s failed after one re-run, and adapt card #%d (pull request #%d) merged", t.PR, taskflow.CheckNames(t.Card.Checks), t.Adapt.Issue, t.Adapt.PR)
 		case trialDropped:
-			line += fmt.Sprintf(", pull request #%d: the checks %s failed after one re-run", t.PR, factoryd.CheckNames(t.Card.Checks))
+			line += fmt.Sprintf(", pull request #%d: the checks %s failed after one re-run", t.PR, taskflow.CheckNames(t.Card.Checks))
 			switch {
 			case t.Adapt != nil:
 				line += fmt.Sprintf(", and adapt card #%d (pull request #%d) ended %s with no merge", t.Adapt.Issue, t.Adapt.PR, t.Adapt.Card.Status)

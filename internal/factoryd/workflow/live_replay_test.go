@@ -20,6 +20,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
@@ -96,7 +97,7 @@ func liveHistory(t *testing.T, f string) *historypb.History {
 
 func replayLive(hist *historypb.History) error {
 	r := worker.NewWorkflowReplayer()
-	r.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: func() activityio.WorkflowConfig { return activityio.WorkflowConfig{} }}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
+	r.RegisterWorkflowWithOptions(taskflow.TaskWorkflow{Config: func() activityio.WorkflowConfig { return activityio.WorkflowConfig{} }}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
 	upkeep.Register(replayer{r}, &upkeep.Jobs{})
 	return r.ReplayWorkflowHistory(tlog.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))), hist)
 }

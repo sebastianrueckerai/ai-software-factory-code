@@ -46,32 +46,6 @@ const (
 	CheckReplan = "replan"
 )
 
-// checkinFailedKind says kind is a check-in that failed.
-func checkinFailedKind(kind string) bool {
-	return kind == sessionfacts.CheckTimeCap || kind == sessionfacts.CheckCallCap || kind == sessionfacts.CheckUnreadable
-}
-
-// stopFamily is the kind the repeat guard compares: a stop recorded before
-// the failures had kinds of their own carries spend on a cap and no kind on
-// an unreadable answer.
-func stopFamily(kind string) string {
-	switch kind {
-	case sessionfacts.CheckTimeCap, sessionfacts.CheckCallCap:
-		return sessionfacts.CheckSpend
-	case sessionfacts.CheckUnreadable:
-		return ""
-	}
-	return kind
-}
-
-// checkinSpendKind says kind is a check-in stop on the card's spend or on a
-// cap of the check-in itself, whose answer buys the session: a
-// run recorded before the caps had kinds of their own carries CheckSpend
-// on them.
-func checkinSpendKind(kind string) bool {
-	return kind == sessionfacts.CheckSpend || kind == sessionfacts.CheckTimeCap || kind == sessionfacts.CheckCallCap
-}
-
 // applyVerdictGuards carries the two guards no prompt holds. A finding
 // dropped again after an earlier drop, and a finding confirmed as many
 // times as sessions grants fresh sessions, go to the hand-up. The first

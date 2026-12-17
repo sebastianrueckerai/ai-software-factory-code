@@ -849,7 +849,7 @@ next session starts from the pushed head.
 Changing `TaskWorkflow`: a running workflow can wait days for its
 reviewer and replays on the new code, so every change to the commands it
 issues is gated with `workflow.GetVersion` (see the version constants in
-`internal/factoryd/workflow.go`), and `TestLiveHistoriesReplayUnchanged`
+`internal/taskflow/workflow.go`), and `TestLiveHistoriesReplayUnchanged`
 replays histories recorded on the cluster (`internal/factoryd/workflow/testdata/live`).
 `GET /tasks/{id}/timeline` serves `sessions/<id>/timeline.jsonl`.
 
@@ -864,7 +864,7 @@ merges, intake for a human's merge in Forgejo) and `all_children_done`
 with `cards` on the plan task when the last of its cards turns done,
 which also comments on the plan's issue.
 
-The dependency wait (`internal/factoryd/planning_deps.go`):
+The dependency wait (`internal/taskflow/intake.go`):
 a card of a process with the `dependencies` block waits in the queue,
 holding no work slot, while a card it depends on (`task_deps`, which the
 plan's filing fills) is open: the admission starts it once every one is
@@ -883,7 +883,7 @@ would end. A card a human holds stays in the wait whatever its
 dependencies, none of them asked, until the hold ends; a human's release
 signals `dep_ended` to it.
 
-The planner (`internal/factoryd/planning_plan.go`): a card on
+The planner (`internal/taskflow/plan.go`): a card on
 the plan track runs report-mode sessions of its class (the `planner`) on the
 stronger rung with the plan guide: the issue is the spec, the answer one
 fenced json block (a summary and `min_cards` to `max_cards` cards, each with key,

@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -34,7 +34,7 @@ func depWorld(t *testing.T) (*world, *forgetest.Issue) {
 
 // depStop trips t-b on its failed dependency dep.
 func (w *world) depStop(dep string, issue int64) cases.TripOutcome {
-	in := factoryd.DepFailedReason(plans.Dependency{TaskID: dep, Issue: issue, Status: "failed"}).Input()
+	in := taskflow.DepFailedReason(plans.Dependency{TaskID: dep, Issue: issue, Status: "failed"}).Input()
 	in.TaskID = "t-b"
 	return w.trip(in)
 }

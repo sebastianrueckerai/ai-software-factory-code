@@ -18,6 +18,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 )
 
 // StartWake runs one turn the factory's Waker starts (the concept's
@@ -215,7 +216,7 @@ const providerTries = 4
 
 // providerWait is the wait before a turn's next call on such a provider,
 // after the refusal before it; a test shortens it.
-var providerWait = factoryd.ProviderBackoff
+var providerWait = taskflow.ProviderBackoff
 
 // providerWaited is how long a turn waited on the provider before it gave
 // up.

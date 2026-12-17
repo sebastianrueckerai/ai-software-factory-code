@@ -37,16 +37,6 @@ const (
 	AgainAskless = "askless"
 )
 
-// restartStop asks a restarted run's standing question again.
-var restartStop = cases.Stop{Reason: HealedReason, Again: cases.AgainRestart}
-
-// The check-in's spend stops, which a check-in spend case keeps in its
-// facts as checkin_stop.
-const (
-	CheckinStopCallCap = "call_cap"
-	CheckinStopTimeCap = "time_cap"
-)
-
 // tripAttempt is one attempt of a trip's activity: its id, the run's and
 // the activity's, and its number, 1 for the first.
 type tripAttempt struct {

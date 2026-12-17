@@ -2,7 +2,6 @@ package factoryd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -304,10 +303,4 @@ func (r *session) takeRoom(ctx context.Context, t kernel.Task, s sessionSpec, wo
 		return nil, temporal.NewNonRetryableApplicationError(sessionfacts.NodeWaitReason+why, sessionfacts.ErrRoomLost, nil)
 	}
 	return release, nil
-}
-
-// roomLost reports whether err is a session activity's sessionfacts.ErrRoomLost.
-func roomLost(err error) bool {
-	var app *temporal.ApplicationError
-	return errors.As(err, &app) && app.Type() == sessionfacts.ErrRoomLost
 }
