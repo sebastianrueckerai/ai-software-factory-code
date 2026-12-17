@@ -27,7 +27,7 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64) (text string, e
 	if err != nil {
 		return "", err
 	}
-	t, _, err := r.task(ctx, c.TaskID)
+	t, _, err := r.Task(ctx, c.TaskID)
 	if err != nil {
 		return "", err
 	}
@@ -143,7 +143,7 @@ func (r *ladder) HandUpRung2(ctx context.Context, taskID string, caseID int64, f
 	if own.ID == 0 || c.Status != cases.CaseOpen && c.Status != cases.CaseAtHuman {
 		return 0, nil
 	}
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return 0, err
 	}

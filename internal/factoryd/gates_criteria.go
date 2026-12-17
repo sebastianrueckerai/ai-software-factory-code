@@ -531,7 +531,7 @@ func (r *gates) proofAtHead(ctx context.Context, repo kernel.Repo, commit, path 
 func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commit, checked string) (gateresults.CriteriaResult, error) {
 	// the namespace wait, the image pull and the tests take minutes
 	defer beatUntilDone(ctx, "criteria")()
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return gateresults.CriteriaResult{}, err
 	}

@@ -87,7 +87,7 @@ func revertWaits(tl []byte, step plans.ReplanStep, pending bool) bool {
 // planner's session; a card with that much left gets nothing. It reads
 // the row itself: a caller's copy may predate another replan's funding.
 func (r *planning) fundPlanner(ctx context.Context, id string) error {
-	t, _, err := r.task(ctx, id)
+	t, _, err := r.Task(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -183,14 +183,14 @@ func goOnWith(k kernel.Task) string {
 // is recorded or moved. Safe to repeat: the join of a queued plan reopens
 // it again, so a reopen that failed before its run started is healed.
 func (r *planning) ReplanChild(ctx context.Context, childID, work string) (plans.ReplanChildResult, error) {
-	k, _, err := r.task(ctx, childID)
+	k, _, err := r.Task(ctx, childID)
 	if err != nil {
 		return plans.ReplanChildResult{}, err
 	}
 	if !kernel.IsPlanCard(k) {
 		return plans.ReplanChildResult{}, activityio.TerminalError("task %s belongs to no plan", childID)
 	}
-	p, _, err := r.task(ctx, k.Parent)
+	p, _, err := r.Task(ctx, k.Parent)
 	if err != nil {
 		return plans.ReplanChildResult{}, err
 	}
@@ -454,7 +454,7 @@ func (r *planning) commentImpasse(ctx context.Context, t kernel.Task, answer pla
 // into a successor read as that successor, have ended, so its planner may
 // run on what they left and a revision may file on their last pushes.
 func (r *planning) ReplanStopped(ctx context.Context, planID string) (plans.ReplanWait, error) {
-	p, _, err := r.task(ctx, planID)
+	p, _, err := r.Task(ctx, planID)
 	if err != nil {
 		return plans.ReplanWait{}, err
 	}
@@ -700,7 +700,7 @@ func MayReplan(t kernel.Task, planTrack bool) bool {
 // that a plan with a replan pending has its reopen healed, or the revert
 // its off-main replan waits for started.
 func (r *planning) Replan(ctx context.Context, taskID string, ask ReplanAsk) (string, error) {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return "", err
 	}
@@ -758,7 +758,7 @@ func ReplanRefusal(t kernel.Task) error {
 // main the step waits for the revert of the plan's merged cards still on
 // main (takeOffMain), and the revert's end completes it.
 func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk) (string, error) {
-	p, _, err := r.task(ctx, planID)
+	p, _, err := r.Task(ctx, planID)
 	if err != nil {
 		return "", err
 	}

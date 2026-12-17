@@ -188,7 +188,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 		}
 		defer mu.Unlock()
 	}
-	t, repo, err := r.task(ctx, in.TaskID)
+	t, repo, err := r.Task(ctx, in.TaskID)
 	if err != nil {
 		return ActResult{}, err
 	}
@@ -593,7 +593,7 @@ func (r *ladder) TryLockCase(id int64) (func(), bool) {
 // the human after Act failed a press on it, whatever refused it: the face then
 // shows what fits the state the refusal named.
 func (r *ladder) refreshOffersOf(ctx context.Context, taskID string, caseID int64) {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return
 	}
@@ -1246,7 +1246,7 @@ func (r *ladder) actOutside(ctx context.Context, t kernel.Task, f cases.CaseFact
 			}
 			id = f.Dependencies[i].TaskID
 		}
-		old, _, err := r.task(ctx, id)
+		old, _, err := r.Task(ctx, id)
 		if err != nil {
 			return nil, err
 		}
@@ -1365,7 +1365,7 @@ func (r *ladder) salvage(ctx context.Context, t kernel.Task, f cases.CaseFacts, 
 // planner (impasse) and answers what ran. It is refused when the card
 // still waits on it after, as when its plan takes no replan.
 func (r *ladder) replanDependency(ctx context.Context, t kernel.Task, id string) ([]cases.CaseAction, error) {
-	dep, _, err := r.task(ctx, id)
+	dep, _, err := r.Task(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1536,7 +1536,7 @@ func (r *ladder) AgentDraw(ctx context.Context, taskID, by string, d policy.Draw
 // draw on rung against the pool (DrawCard), keyed key, and answers the
 // card and whether the draw wrote its row.
 func (r *ladder) grantDraw(ctx context.Context, taskID string, rung int, by string, d policy.Draw, key string) (kernel.Task, bool, error) {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return t, false, err
 	}

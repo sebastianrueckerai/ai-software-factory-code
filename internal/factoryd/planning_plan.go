@@ -1451,7 +1451,7 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 	if roomWaited {
 		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
 	}
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return plans.PlanResult{}, err
 	}
@@ -2113,7 +2113,7 @@ func (r *planning) restartChildren(ctx context.Context, t kernel.Task, repo kern
 // and the task waits on a human, its work slot freed. pin is the version
 // the cards are filed under (0: the one in force).
 func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int, pin int64) (plans.PlanRef, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return plans.PlanRef{}, err
 	}

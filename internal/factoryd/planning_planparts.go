@@ -225,7 +225,7 @@ func (r *planning) readPlanFiling(ctx context.Context, t kernel.Task, repo kerne
 // finding back into the session and keeps the part with them. A filing of
 // a step other than the one the run is at is refused and kept nowhere.
 func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.RawMessage) (plans.PlanResult, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return plans.PlanResult{}, err
 	}

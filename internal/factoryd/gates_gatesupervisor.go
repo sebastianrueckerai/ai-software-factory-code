@@ -110,7 +110,7 @@ func gateDecisionTool(p prompts.Prompt, allowed []sessionfacts.SupervisorAction)
 // a malformed answer escalate. The bundle is scrubbed whole.
 func (r *gates) SuperviseGate(ctx context.Context, taskID string, in gateresults.GateSupervision) (gateresults.GateDecision, error) {
 	defer beatUntilDone(ctx, "gate supervisor")()
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return gateresults.GateDecision{}, err
 	}
@@ -261,7 +261,7 @@ func (r *gates) WithdrawQuestion(ctx context.Context, taskID, reason string, com
 // live ask an answer on the card ends still waits on it and stays where
 // it is; a flag beside it holds no card.
 func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int64, why string, said kernel.Moments, c cases.Case) (int64, error) {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return 0, err
 	}

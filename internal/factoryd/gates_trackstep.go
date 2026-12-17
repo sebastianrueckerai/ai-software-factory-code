@@ -52,7 +52,7 @@ func (r *gates) DecideTrack(ctx context.Context, taskID string, info []string) (
 		return gateresults.TrackResult{}, err
 	}
 	if step == nil {
-		t, _, err := r.task(ctx, taskID)
+		t, _, err := r.Task(ctx, taskID)
 		if err != nil {
 			return gateresults.TrackResult{}, err
 		}

@@ -512,7 +512,9 @@ func (b *runnerBase) activities() map[string]any {
 	return all
 }
 
-func (r *runnerBase) task(ctx context.Context, id string) (kernel.Task, kernel.Repo, error) {
+// Task is the task and its repository. A task that is missing, or whose
+// repository is not owner/name, ends the step that asked for it.
+func (r *runnerBase) Task(ctx context.Context, id string) (kernel.Task, kernel.Repo, error) {
 	t, ok, err := r.store.Task(ctx, id)
 	if err != nil {
 		return kernel.Task{}, kernel.Repo{}, err

@@ -197,7 +197,7 @@ var (
 // stands at the step's bound or above, and the chat model answers below it.
 // A step that fails is an error, never a no.
 func (r *gates) TextFact(ctx context.Context, taskID, purpose, text string) (bool, error) {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return false, err
 	}

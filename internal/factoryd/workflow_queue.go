@@ -24,7 +24,7 @@ import (
 // its turn. A plan's card that groupWait holds back leaves the queue and
 // answers 1, in gate merge-queue too.
 func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return 0, err
 	}
@@ -109,7 +109,7 @@ func (r *flow) groupWait(ctx context.Context, t kernel.Task) (gateresults.Group,
 // head the task's stages passed: a retry after an update that went
 // through finds the branch up to date and still answers the move.
 func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from string) (activityio.SyncResult, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return activityio.SyncResult{}, err
 	}

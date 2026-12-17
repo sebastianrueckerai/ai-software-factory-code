@@ -346,7 +346,7 @@ func caseDep(c cases.Case, f cases.CaseFacts) *cases.DepFact {
 // asked last as its own case again, which climbs (healedTrip). An attempt
 // after the first takes what the attempts before left (retriedTrip).
 func (r *ladder) OpenTrip(ctx context.Context, in cases.TripInput, at TripAttempt) (cases.TripOutcome, error) {
-	t, _, err := r.task(ctx, in.TaskID)
+	t, _, err := r.Task(ctx, in.TaskID)
 	if err != nil {
 		return cases.TripOutcome{}, err
 	}
@@ -888,7 +888,7 @@ func (r *ladder) JudgeAgain(ctx context.Context, c cases.Case) error {
 	if c, err = r.store.CaseByID(ctx, c.ID); err != nil || c.Status != cases.CaseAtHuman {
 		return CaseEnded(err)
 	}
-	t, _, err := r.task(ctx, c.TaskID)
+	t, _, err := r.Task(ctx, c.TaskID)
 	if err != nil {
 		return err
 	}
@@ -1171,7 +1171,7 @@ func (r *ladder) ClimbExpired(ctx context.Context, steps []cases.CaseStep) error
 			}
 			continue
 		}
-		t, _, err := r.task(ctx, c.TaskID)
+		t, _, err := r.Task(ctx, c.TaskID)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -1320,7 +1320,7 @@ func (r *ladder) causeGone(ctx context.Context, c cases.Case) (*cases.Resolution
 // cause that says why the case still stands (keptStep). Nothing that fires
 // and an answer that came first write nothing and answer nil.
 func (r *ladder) Retake(ctx context.Context, c cases.Case) (*cases.Resolution, error) {
-	t, _, err := r.task(ctx, c.TaskID)
+	t, _, err := r.Task(ctx, c.TaskID)
 	if err != nil {
 		return nil, err
 	}

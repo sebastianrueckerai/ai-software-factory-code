@@ -67,7 +67,7 @@ const askRecheck = time.Minute
 // refuses hands the case up with why. A card that does not run takes no
 // wait.
 func (r *ladder) waitOnAsk(ctx context.Context, c cases.Case) (bool, error) {
-	t, repo, err := r.task(ctx, c.TaskID)
+	t, repo, err := r.Task(ctx, c.TaskID)
 	if err != nil {
 		return false, err
 	}
@@ -76,7 +76,7 @@ func (r *ladder) waitOnAsk(ctx context.Context, c cases.Case) (bool, error) {
 		return true, r.store.SetCaseWake(ctx, c.ID, 0, c.WakeOn, &until)
 	}
 	if id, _ := c.Facts[factWaitsOn].(string); id != "" {
-		h, _, err := r.task(ctx, id)
+		h, _, err := r.Task(ctx, id)
 		if err != nil {
 			return false, err
 		}

@@ -83,7 +83,7 @@ func toolImage(tool string) string {
 // for a human; the refusal is spent, so the ask after the answer is judged
 // afresh.
 func (r *flow) ParkForTool(ctx context.Context, taskID, tool, need string) (activityio.ToolPark, error) {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return activityio.ToolPark{}, err
 	}
@@ -471,7 +471,7 @@ func parkRefusal(toolCard, configRepo bool, project, target string, pinned map[s
 // request_tool for tool, or where the project's image list cannot be read
 // to judge it.
 func (r *flow) admitToolAsk(ctx context.Context, taskID, tool string) error {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
@@ -632,7 +632,7 @@ func toolCardBody(a toolAsker, p activityio.ImagePark, now string, file []byte) 
 // is the next session's line on tool's arrival, naming the image's tools
 // as the policy in force pins them; "" for no tool.
 func (r *flow) ImageArrived(ctx context.Context, taskID, image, tool string) (string, error) {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return "", err
 	}
@@ -660,7 +660,7 @@ const (
 // issue from closing; a Forgejo that fails the drop fails the activity,
 // whose retry drops it.
 func (r *flow) LeaveImagePark(ctx context.Context, taskID, toolTask string) error {
-	t, repo, err := r.task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}

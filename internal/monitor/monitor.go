@@ -20,7 +20,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -329,12 +328,9 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 // for reason: the comment that withdraws its question (PostWithdrawal),
 // then the question_withdrawn row that names the case and the comment.
 func (m *Monitor) withdrawAtHuman(ctx context.Context, d carddigest.CardDigest, c cases.Case, reason string) error {
-	t, ok, err := m.Store.Task(ctx, c.TaskID)
+	t, _, err := m.Runner.Task(ctx, c.TaskID)
 	if err != nil {
 		return err
-	}
-	if !ok {
-		return activityio.TerminalError("task %s not found", c.TaskID)
 	}
 	detail := cases.WithdrawnRow(c, reason, nil)
 	detail["problem"] = c.Problem

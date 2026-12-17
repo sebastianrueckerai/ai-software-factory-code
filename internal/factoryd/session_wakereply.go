@@ -29,7 +29,7 @@ func ReplyOutcomes() []string { return []string{ReplyHandled, ReplyAsk, ReplyTel
 // so a reply opens one case. It answers the case id, 0 when the reply has a
 // case already or the judgment budget is spent.
 func (r *session) OpenWakeReply(ctx context.Context, taskID, key, text string) (int64, error) {
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return 0, err
 	}
@@ -114,7 +114,7 @@ func (r *session) ReadWakeReply(ctx context.Context, caseID int64, outcome, foun
 		if err := r.store.EndCaseStep(ctx, cases.CaseStep{ID: own.ID, Outcome: cases.StepHandedUp, Found: found, Did: did, Decision: outcome}); err != nil {
 			return false, err
 		}
-		t, _, err := r.task(ctx, c.TaskID)
+		t, _, err := r.Task(ctx, c.TaskID)
 		if err != nil {
 			return false, err
 		}
