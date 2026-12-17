@@ -20,6 +20,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // DeliveryRetention is how long a processed webhook delivery id is kept
@@ -394,7 +396,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 			continue
 		}
 		for _, t := range tasks {
-			if t.Kind == KindChat {
+			if t.Kind == kernel.KindChat {
 				continue
 			}
 			if t.Kind == "human" {
@@ -405,7 +407,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 				continue
 			}
 			// a report task whose card is gone ends here, and gets no run
-			if IsReport(t) && t.Parent != "" {
+			if kernel.IsReport(t) && t.Parent != "" {
 				gone, err := cardGone(ctx, store, t)
 				if err != nil {
 					log.Printf("heal pass: the card of %s task %s: %s", t.Source, t.ID, MaskedErr(err))
@@ -526,7 +528,7 @@ func healBumpRuns(ctx context.Context, store Store, wf Workflows) {
 // console's answer paths find an ask to press and the waiting run hears
 // its answer.
 func healParkedAsk(ctx context.Context, store Store, r *Runner, tree func() policy.Tree, t kernel.Task) {
-	if t.Kind == "human" || t.Kind == KindChat {
+	if t.Kind == "human" || t.Kind == kernel.KindChat {
 		return
 	}
 	if r == nil || tree == nil {
@@ -537,7 +539,7 @@ func healParkedAsk(ctx context.Context, store Store, r *Runner, tree func() poli
 		log.Printf("heal pass: the live cases of task %s: %s", t.ID, MaskedErr(err))
 		return
 	}
-	if slices.ContainsFunc(open, func(c Case) bool { return c.Kind != CaseMonitorFlag }) {
+	if slices.ContainsFunc(open, func(c Case) bool { return c.Kind != casekinds.CaseMonitorFlag }) {
 		return
 	}
 	if t.Track == policy.TrackPlan {
@@ -617,7 +619,7 @@ func asklessSince(ctx context.Context, store Store, taskID string) (time.Time, e
 	}
 	var since time.Time
 	for _, c := range cases {
-		if c.Kind != CaseMonitorFlag && c.ResolvedAt != nil && c.ResolvedAt.After(since) {
+		if c.Kind != casekinds.CaseMonitorFlag && c.ResolvedAt != nil && c.ResolvedAt.After(since) {
 			since = *c.ResolvedAt
 		}
 	}
@@ -694,7 +696,7 @@ func endOrphanReport(ctx context.Context, store Store, wf Workflows, in *Intake,
 	if done {
 		return
 	}
-	if err := wf.Signal(ctx, c.ID, SignalIssueClosed, TaskSignal{Author: kernel.FactoryDecider}); err != nil {
+	if err := wf.Signal(ctx, c.ID, stepnames.SignalIssueClosed, TaskSignal{Author: kernel.FactoryDecider}); err != nil {
 		log.Printf("heal pass: stop the run of %s task %s (%s): %s", c.Source, c.ID, reason, MaskedErr(err))
 	}
 }
@@ -772,7 +774,7 @@ func StaleSweep(ctx context.Context, store StaleCards, wf Workflows, objects obj
 			newest = map[string]kernel.Event{}
 		}
 		for _, t := range tasks {
-			if t.Kind == KindChat || t.Kind == "human" {
+			if t.Kind == kernel.KindChat || t.Kind == "human" {
 				continue
 			}
 			at := t.CreatedAt
@@ -803,7 +805,7 @@ func StaleSweep(ctx context.Context, store StaleCards, wf Workflows, objects obj
 				// the nudge's grace: the workflow has a window to answer
 			default:
 				sig := TaskSignal{Author: kernel.FactoryDecider, Body: fmt.Sprintf("quiet for %s while %s", staleDuration(quiet), staleState(t.Status))}
-				if err := wf.Signal(ctx, t.ID, SignalStaleNudge, sig); err != nil {
+				if err := wf.Signal(ctx, t.ID, stepnames.SignalStaleNudge, sig); err != nil {
 					log.Printf("stale sweep: nudge task %s: %s", t.ID, MaskedErr(err))
 					continue
 				}

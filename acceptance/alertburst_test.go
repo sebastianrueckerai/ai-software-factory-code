@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"go.temporal.io/sdk/activity"
 	tlog "go.temporal.io/sdk/log"
@@ -116,23 +117,23 @@ func runCardWorkflow(t *testing.T, rig *intakeRig, taskID string) int {
 	var suite testsuite.WorkflowTestSuite
 	suite.SetLogger(tlog.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
 	env := suite.NewTestWorkflowEnvironment()
-	env.RegisterActivityWithOptions(deps.runner.EnsureIssue, activity.RegisterOptions{Name: factoryd.ActivityEnsureIssue})
-	env.RegisterActivityWithOptions(deps.runner.SetState, activity.RegisterOptions{Name: factoryd.ActivitySetState})
-	env.RegisterActivityWithOptions(deps.runner.Reconcile, activity.RegisterOptions{Name: factoryd.ActivityReconcile})
-	env.RegisterActivityWithOptions(deps.runner.RecordStep, activity.RegisterOptions{Name: factoryd.ActivityRecordStep})
-	env.RegisterActivityWithOptions(deps.runner.Finish, activity.RegisterOptions{Name: factoryd.ActivityFinish})
-	env.RegisterActivityWithOptions(deps.runner.TaskConfig, activity.RegisterOptions{Name: factoryd.ActivityTaskConfig})
-	env.RegisterActivityWithOptions(deps.runner.BranchHead, activity.RegisterOptions{Name: factoryd.ActivityBranchHead})
+	env.RegisterActivityWithOptions(deps.runner.EnsureIssue, activity.RegisterOptions{Name: stepnames.ActivityEnsureIssue})
+	env.RegisterActivityWithOptions(deps.runner.SetState, activity.RegisterOptions{Name: stepnames.ActivitySetState})
+	env.RegisterActivityWithOptions(deps.runner.Reconcile, activity.RegisterOptions{Name: stepnames.ActivityReconcile})
+	env.RegisterActivityWithOptions(deps.runner.RecordStep, activity.RegisterOptions{Name: stepnames.ActivityRecordStep})
+	env.RegisterActivityWithOptions(deps.runner.Finish, activity.RegisterOptions{Name: stepnames.ActivityFinish})
+	env.RegisterActivityWithOptions(deps.runner.TaskConfig, activity.RegisterOptions{Name: stepnames.ActivityTaskConfig})
+	env.RegisterActivityWithOptions(deps.runner.BranchHead, activity.RegisterOptions{Name: stepnames.ActivityBranchHead})
 	env.RegisterActivityWithOptions(deps.runner.Dependencies, activity.RegisterOptions{Name: factoryd.ActivityDependencies})
-	env.RegisterActivityWithOptions(deps.runner.EnterQueue, activity.RegisterOptions{Name: factoryd.ActivityEnterQueue})
-	env.RegisterActivityWithOptions(deps.runner.LeaveQueue, activity.RegisterOptions{Name: factoryd.ActivityLeaveQueue})
-	env.RegisterActivityWithOptions(deps.runner.SyncWithMain, activity.RegisterOptions{Name: factoryd.ActivitySyncWithMain})
-	env.RegisterActivityWithOptions(deps.runner.PullRequestMerged, activity.RegisterOptions{Name: factoryd.ActivityPullRequestMerged})
-	env.RegisterActivityWithOptions(deps.runner.AlertPreCheck, activity.RegisterOptions{Name: factoryd.ActivityAlertPreCheck})
+	env.RegisterActivityWithOptions(deps.runner.EnterQueue, activity.RegisterOptions{Name: stepnames.ActivityEnterQueue})
+	env.RegisterActivityWithOptions(deps.runner.LeaveQueue, activity.RegisterOptions{Name: stepnames.ActivityLeaveQueue})
+	env.RegisterActivityWithOptions(deps.runner.SyncWithMain, activity.RegisterOptions{Name: stepnames.ActivitySyncWithMain})
+	env.RegisterActivityWithOptions(deps.runner.PullRequestMerged, activity.RegisterOptions{Name: stepnames.ActivityPullRequestMerged})
+	env.RegisterActivityWithOptions(deps.runner.AlertPreCheck, activity.RegisterOptions{Name: stepnames.ActivityAlertPreCheck})
 	env.RegisterActivityWithOptions(func(ctx context.Context, in factoryd.SessionInput) (factoryd.SessionResult, error) {
 		deps.sessionRuns++
 		return factoryd.SessionResult{}, nil
-	}, activity.RegisterOptions{Name: factoryd.ActivityRunSession})
+	}, activity.RegisterOptions{Name: stepnames.ActivityRunSession})
 	env.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: deps.runner.WorkflowConfig}.Run,
 		workflow.RegisterOptions{Name: "TaskWorkflow"})
 

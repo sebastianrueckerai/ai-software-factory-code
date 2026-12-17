@@ -149,11 +149,11 @@ func TestAWebhookAndACommentAreActedOnOnce(t *testing.T) {
 	if err := s.CreateTask(ctx, kernel.Task{ID: "t1", Kind: "agent", Status: "running", Track: "direct", Repository: repo, Objective: "o", IssueNumber: 3}); err != nil {
 		t.Fatal(err)
 	}
-	comment, err := s.InsertIntakeEvent(ctx, factoryd.IntakeEvent{TaskID: "t1", Kind: "pull_request_comment", Author: "sebastian", Body: "nit", CommentID: 80, Trusted: true})
+	comment, err := s.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: "t1", Kind: "pull_request_comment", Author: "sebastian", Body: "nit", CommentID: 80, Trusted: true})
 	if err != nil || comment == 0 {
 		t.Fatalf("the comment = %d, %v", comment, err)
 	}
-	if again, err := s.InsertIntakeEvent(ctx, factoryd.IntakeEvent{TaskID: "t1", Kind: "pull_request_comment", Author: "sebastian", Body: "nit", CommentID: 80, DeliveryID: "d-80"}); err != nil || again != 0 {
+	if again, err := s.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: "t1", Kind: "pull_request_comment", Author: "sebastian", Body: "nit", CommentID: 80, DeliveryID: "d-80"}); err != nil || again != 0 {
 		t.Fatalf("the same comment again = %d, %v; want 0", again, err)
 	}
 	if claimed, err := s.SetSignalled(ctx, comment, true); err != nil || !claimed {
@@ -165,7 +165,7 @@ func TestAWebhookAndACommentAreActedOnOnce(t *testing.T) {
 	if got, err := s.UnaddressedChangeRequests(ctx, "t1"); err != nil || len(got) != 1 || got[0].ID != comment {
 		t.Fatalf("unaddressed before any session = %+v, %v", got, err)
 	}
-	if err := s.InsertSession(ctx, factoryd.Session{ID: "s-after", TaskID: "t1", CreatedAt: time.Now().Add(time.Minute)}); err != nil {
+	if err := s.InsertSession(ctx, kernel.Session{ID: "s-after", TaskID: "t1", CreatedAt: time.Now().Add(time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.UnaddressedChangeRequests(ctx, "t1"); err != nil || len(got) != 0 {

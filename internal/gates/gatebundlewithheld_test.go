@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // TestTheGateBundleWithholdsWhenTheTaskTokensAreUnreadable: the bundle the gate supervisor
@@ -27,7 +28,7 @@ func TestTheGateBundleWithholdsWhenTheTaskTokensAreUnreadable(t *testing.T) {
 	var gateErr error
 	go func() {
 		defer close(done)
-		_, gateErr = r.activity(ctx, factoryd.ActivityGateCriteria, g.task, g.pr, g.head, "")
+		_, gateErr = r.activity(ctx, stepnames.ActivityGateCriteria, g.task, g.pr, g.head, "")
 	}()
 	await(t, "the gate's runner pod", func() bool {
 		select {
@@ -40,14 +41,14 @@ func TestTheGateBundleWithholdsWhenTheTaskTokensAreUnreadable(t *testing.T) {
 
 	_, id, stop := g6liveRun(t, r)
 	defer stop()
-	alert, err := r.pg.InsertAlert(t.Context(), factoryd.Alert{Kind: factoryd.AlertGateBound, Source: factoryd.ActivityGateCriteria, TaskID: r.task, BoundS: 30})
+	alert, err := r.pg.InsertAlert(t.Context(), factoryd.Alert{Kind: factoryd.AlertGateBound, Source: stepnames.ActivityGateCriteria, TaskID: r.task, BoundS: 30})
 	if err != nil {
 		t.Fatal(err)
 	}
 	in := factoryd.GateSupervision{CanWait: true, CanRetry: true, Input: []any{"x"},
-		Trip: factoryd.GateTrip{Activity: factoryd.ActivityGateCriteria, ActivityID: id, Attempt: 1, AlertID: alert,
+		Trip: factoryd.GateTrip{Activity: stepnames.ActivityGateCriteria, ActivityID: id, Attempt: 1, AlertID: alert,
 			Started: time.Now().Add(-45 * time.Second), Bound: 30 * time.Second}}
-	_, _ = run[factoryd.GateDecision](t, r, factoryd.ActivitySuperviseGate, r.task, in)
+	_, _ = run[factoryd.GateDecision](t, r, stepnames.ActivitySuperviseGate, r.task, in)
 	calls := r.gateway.asked()
 	if len(calls) == 0 {
 		t.Fatal("the gate supervisor made no call")

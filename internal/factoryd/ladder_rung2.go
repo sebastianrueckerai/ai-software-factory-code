@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // RungTwoStatement is what the factory agent's wake receives for case id:
@@ -198,12 +199,12 @@ func (r *ladder) rungTwoRecommends(ctx context.Context, t kernel.Task, c Case, r
 		return "", ErrActRefused(fmt.Sprintf("%q is no choice of card %s: recommend one of %s", rec, AgentName(t), textutil.AndList(values)))
 	}
 	switch c.Kind {
-	case CasePlanConfirmation:
+	case casekinds.CasePlanConfirmation:
 		if rec != DecisionConfirm && rec != DecisionRevise {
 			return "", ErrActRefused(fmt.Sprintf("%q is no decision of a plan's confirmation: recommend %s or %s", rec, DecisionConfirm, DecisionRevise))
 		}
 		return rec, nil
-	case CasePlanQuestion:
+	case casekinds.CasePlanQuestion:
 		if choices := FactStrings(c, "choices"); len(choices) > 0 && !slices.Contains(choices, rec) {
 			return "", ErrActRefused(fmt.Sprintf("%q is no choice of this plan question: recommend one of %s", rec, textutil.AndList(choices)))
 		}

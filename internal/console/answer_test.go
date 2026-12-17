@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // A choice of an escalation row answers its card as the board's buttons do, with no model
@@ -90,14 +91,14 @@ func TestChatAnswerRow(t *testing.T) {
 func TestChatAnswerNeedsAnApprover(t *testing.T) {
 	r, _ := newReadsRig(t)
 	r.ledger.approvers = []string{"alice"}
-	r.request(t, factoryd.ApprovalRequest{ID: 6, Kind: factoryd.ApprovalMerge, TaskID: "t-e", Project: "sf/code", PRNumber: 9, Status: "pending",
+	r.request(t, kernel.ApprovalRequest{ID: 6, Kind: kernel.ApprovalMerge, TaskID: "t-e", Project: "sf/code", PRNumber: 9, Status: "pending",
 		Spec: json.RawMessage(`{"risk_class":"low","head_sha":"abc"}`)})
 	ck, s := r.loggedIn(t)
 	ctx := t.Context()
 	inbox, _ := r.pg.EnsureInbox(ctx, "sf/code", "sebastian")
 	const question = "Merge PR #9, low risk."
 	if _, err := r.events.Record(ctx, kernel.Event{Repository: "sf/code", TaskID: "t-e", IssueNumber: 13, Kind: kernel.EventQuestionAsked,
-		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"question": question, "case_kind": string(factoryd.CaseMergeApproval)}}); err != nil {
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"question": question, "case_kind": string(casekinds.CaseMergeApproval)}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range []struct{ task, text, choice string }{

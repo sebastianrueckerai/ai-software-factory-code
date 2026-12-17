@@ -41,8 +41,8 @@ type PlatformCardStore interface {
 	// SessionsStartedSince counts the sessions of every card that started
 	// after since.
 	SessionsStartedSince(ctx context.Context, since time.Time) (int, error)
-	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
-	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
+	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
+	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
 	TransitionTask(ctx context.Context, id string, from []string, to string) error
 }
@@ -381,7 +381,7 @@ func platformCause(r kube.DeathRecord) string {
 // PlatformCards lists the platform cards, every repository's in any
 // status, newest first.
 func (s *ladderStore) PlatformCards(ctx context.Context) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, kernel.SourcePlatformDeaths)
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, kernel.SourcePlatformDeaths)
 }
 
 // FacePlatformCard writes objective on platform card id and info on the

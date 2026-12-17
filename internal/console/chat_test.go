@@ -674,7 +674,7 @@ func TestChatTextReply(t *testing.T) {
 	}
 	equal(t, "tools", tools, append(slices.Clone(coreTools), ToolSchemaName))
 	task, ok, _ := r.pg.Task(t.Context(), factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()))
-	if !ok || task.Kind != factoryd.KindChat || task.Status != "running" || task.BudgetEUR != 10 || task.Repository != "sf/code" {
+	if !ok || task.Kind != kernel.KindChat || task.Status != "running" || task.BudgetEUR != 10 || task.Repository != "sf/code" {
 		t.Fatalf("chat task = %v %+v, want kind chat, running, budget 10 on sf/code", ok, task)
 	}
 	rec := r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck)

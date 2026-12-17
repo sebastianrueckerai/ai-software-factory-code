@@ -96,7 +96,7 @@ func TestThePressAppliesWhatTheReadoutShowed(t *testing.T) {
 		t.Fatalf("the press = %d: %s", rec.Code, rec.Body)
 	}
 	card := ra.stored(t, "t-run")
-	if card.Usage.RaisedSessions != 3 || card.Usage.RaisedTime != 64*time.Minute || factoryd.Cents(card.BudgetEUR) != 760 || factoryd.Cents(card.CeilingEUR) != 1000 {
+	if card.Usage.RaisedSessions != 3 || card.Usage.RaisedTime != 64*time.Minute || kernel.Cents(card.BudgetEUR) != 760 || kernel.Cents(card.CeilingEUR) != 1000 {
 		t.Fatalf("#32 after the press: %d raised sessions, %s raised time, %.2f EUR under %.2f; want 3, 1h4m, 7.60 under 10.00",
 			card.Usage.RaisedSessions, card.Usage.RaisedTime, card.BudgetEUR, card.CeilingEUR)
 	}
@@ -118,7 +118,7 @@ func TestAPressAfterTheCardRanOnIsRefused(t *testing.T) {
 		t.Fatalf("the press after the card ran on = %d %q, trigger %q; want 409 with %q and the readout asked to read again",
 			rec.Code, rec.Body, rec.Header().Get("HX-Trigger"), want)
 	}
-	if card := ra.stored(t, "t-run"); card.Usage.RaisedSessions != 1 || card.Usage.RaisedTime != 40*time.Minute || factoryd.Cents(card.BudgetEUR) != 600 {
+	if card := ra.stored(t, "t-run"); card.Usage.RaisedSessions != 1 || card.Usage.RaisedTime != 40*time.Minute || kernel.Cents(card.BudgetEUR) != 600 {
 		t.Fatalf("the refused press changed #32: %d raised sessions, %s raised time, %.2f EUR", card.Usage.RaisedSessions, card.Usage.RaisedTime, card.BudgetEUR)
 	}
 	_, guard = readout(t, r, ck, "t-run", "2", "yes")
@@ -128,7 +128,7 @@ func TestAPressAfterTheCardRanOnIsRefused(t *testing.T) {
 	if rec := pressRoom(t, r, ck, s.csrf, "t-run", "2", guard); rec.Code != http.StatusSeeOther {
 		t.Fatalf("the second press = %d: %s", rec.Code, rec.Body)
 	}
-	if card := ra.stored(t, "t-run"); card.Usage.RaisedSessions != 2 || card.Usage.RaisedTime != 57*time.Minute || factoryd.Cents(card.BudgetEUR) != 640 {
+	if card := ra.stored(t, "t-run"); card.Usage.RaisedSessions != 2 || card.Usage.RaisedTime != 57*time.Minute || kernel.Cents(card.BudgetEUR) != 640 {
 		t.Fatalf("#32 after the second press: %d raised sessions, %s raised time, %.2f EUR; want 2, 57m and 6.40", card.Usage.RaisedSessions, card.Usage.RaisedTime, card.BudgetEUR)
 	}
 }
@@ -153,7 +153,7 @@ func TestTwoPressesAtOnceGiveOnce(t *testing.T) {
 	if !slices.Equal(got, []int{http.StatusSeeOther, http.StatusConflict}) {
 		t.Errorf("two presses at once answered %v, want one given (303) and one refused (409)", got)
 	}
-	if card := ra.stored(t, "t-run"); card.Usage.RaisedSessions != 3 || card.Usage.RaisedTime != 64*time.Minute || factoryd.Cents(card.BudgetEUR) != 760 {
+	if card := ra.stored(t, "t-run"); card.Usage.RaisedSessions != 3 || card.Usage.RaisedTime != 64*time.Minute || kernel.Cents(card.BudgetEUR) != 760 {
 		t.Fatalf("#32 after two presses at once: %d raised sessions, %s raised time, %.2f EUR; want one give: 3, 1h4m, 7.60",
 			card.Usage.RaisedSessions, card.Usage.RaisedTime, card.BudgetEUR)
 	}

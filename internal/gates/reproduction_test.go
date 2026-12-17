@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 func g2Pods(t *testing.T, r *rig) *podCluster {
@@ -31,7 +32,7 @@ func g2ReproLine(exit int, output string) string {
 
 func g2Reproduction(t *testing.T, r *rig) (factoryd.ReproResult, error) {
 	t.Helper()
-	return run[factoryd.ReproResult](t, r, factoryd.ActivityGateReproduction, r.task, r.pr, r.head)
+	return run[factoryd.ReproResult](t, r, stepnames.ActivityGateReproduction, r.task, r.pr, r.head)
 }
 
 func g2ReproCard(r *rig, command string) {

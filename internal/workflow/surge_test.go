@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // A card back from a wait takes a slot at the work bound: while the bound
@@ -14,8 +15,8 @@ func TestAResumedCardWaitsForASlotAtTheWorkBound(t *testing.T) {
 	h := newRig(t, func(h *rig) {
 		h.admitResults = []factoryd.ResumeSlot{{Granted: false}, {Granted: true}}
 	})
-	h.signalAfter(30*time.Minute, factoryd.SignalSlotFree, factoryd.TaskSignal{})
-	h.signalAfter(2*time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	h.signalAfter(30*time.Minute, stepnames.SignalSlotFree, factoryd.TaskSignal{})
+	h.signalAfter(2*time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
 	if final := h.run(); final != "done" {
 		t.Fatalf("final = %q; want done", final)
 	}

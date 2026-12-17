@@ -169,7 +169,7 @@ func (l *bumpLoopRig) titles() []string {
 	return out
 }
 
-func (l *bumpLoopRig) record(t *testing.T) (factoryd.RoutineRun, string) {
+func (l *bumpLoopRig) record(t *testing.T) (kernel.RoutineRun, string) {
 	t.Helper()
 	runs := bumpRuns(t, l.bumpRig)
 	if len(runs) != 1 {

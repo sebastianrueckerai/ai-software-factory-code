@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // The spec's verdict as data (the spec-intake concept, pieces 7 and 8,
@@ -181,11 +182,11 @@ func (s *gatesStore) ClosePlanWithWaivers(ctx context.Context, plan, by string, 
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE approval_requests SET status = 'approved', decided_by = $2, decided_at = now(), decision_note = $3
-		WHERE task_id = $1 AND kind IN ($4, $5) AND status = 'pending'`, plan, by, pc.Words, ApprovalCriteria, ApprovalCriteriaRerun); err != nil {
+		WHERE task_id = $1 AND kind IN ($4, $5) AND status = 'pending'`, plan, by, pc.Words, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun); err != nil {
 		return err
 	}
 	if !CaseLeftToAct(ctx) {
-		if err := endRequestCase(ctx, tx, plan, ApprovalCriteria, "approved", by, pc.Words); err != nil {
+		if err := endRequestCase(ctx, tx, plan, kernel.ApprovalCriteria, "approved", by, pc.Words); err != nil {
 			return err
 		}
 	}
@@ -1018,7 +1019,7 @@ func (g planGate) settling(rows []CriterionVerdict) []CriterionVerdict {
 // asks about, on rows: the person of the newest approver's row that stands
 // for one of them, a waiver or a verdict, else factoryd, whose gate's rows
 // alone settled them.
-func settledBy(p Plan, a ApprovalRequest, rows []CriterionVerdict) string {
+func settledBy(p Plan, a kernel.ApprovalRequest, rows []CriterionVerdict) string {
 	var spec CriteriaSpec
 	if err := json.Unmarshal(a.Spec, &spec); err != nil {
 		return kernel.FactoryDecider
@@ -1892,7 +1893,7 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 	}
 	// a waiver or a confirmation judged what a rerun ask named: it has
 	// nothing left to run, and the gap ask names what stays open
-	if err := r.store.ResolveApprovals(ctx, parent, ApprovalCriteriaRerun, "approved", kernel.FactoryDecider, "every criterion has a verdict row"); err != nil {
+	if err := r.store.ResolveApprovals(ctx, parent, kernel.ApprovalCriteriaRerun, "approved", kernel.FactoryDecider, "every criterion has a verdict row"); err != nil {
 		log.Printf("plan %s: resolve the criteria rerun: %v", parent, err)
 		return
 	}
@@ -1973,17 +1974,19 @@ func holdPlanAsk(ctx context.Context, store Store, tl *Timeline, scrub *redact.S
 	if err != nil {
 		return Case{}, false, err
 	}
-	if i := slices.IndexFunc(cases, func(c Case) bool { return c.Kind == CasePlanHeld && c.StateKey == key && c.Status != CaseWithdrawn }); i >= 0 {
+	if i := slices.IndexFunc(cases, func(c Case) bool {
+		return c.Kind == casekinds.CasePlanHeld && c.StateKey == key && c.Status != CaseWithdrawn
+	}); i >= 0 {
 		return cases[i], false, nil
 	}
 	for _, c := range cases {
-		if c.Kind == CasePlanHeld && (c.Status == CaseOpen || c.Status == CaseAtHuman) {
+		if c.Kind == casekinds.CasePlanHeld && (c.Status == CaseOpen || c.Status == CaseAtHuman) {
 			if err := store.WithdrawCase(ctx, c.ID, "the plan's open promises changed"); err != nil {
 				return Case{}, false, err
 			}
 		}
 	}
-	c, opened, err := store.OpenCase(ctx, Case{TaskID: t.ID, Repository: t.Repository, Kind: CasePlanHeld, StateKey: key,
+	c, opened, err := store.OpenCase(ctx, Case{TaskID: t.ID, Repository: t.Repository, Kind: casekinds.CasePlanHeld, StateKey: key,
 		Problem: "the plan holds production with open promises", Facts: map[string]any{"open": ids, "promises": promises, "met_on_main": met}})
 	if err != nil || !opened {
 		return c, false, err
@@ -2572,7 +2575,7 @@ func (r *gates) ownFailedCard(ctx context.Context, t kernel.Task, failed kernel.
 	asked := false
 	for _, c := range open {
 		switch {
-		case c.Kind != CaseDependencyFailed:
+		case c.Kind != casekinds.CaseDependencyFailed:
 		case failed.ID != "" && c.StateKey == failed.ID:
 			asked = true
 		default:
@@ -2584,7 +2587,7 @@ func (r *gates) ownFailedCard(ctx context.Context, t kernel.Task, failed kernel.
 	if failed.ID == "" || asked {
 		return
 	}
-	in := TripInput{TaskID: t.ID, Reason: planCardFailedReason(failed), Kind: CaseDependencyFailed, StateKey: failed.ID}
+	in := TripInput{TaskID: t.ID, Reason: planCardFailedReason(failed), Kind: casekinds.CaseDependencyFailed, StateKey: failed.ID}
 	if _, err := r.OpenTrip(ctx, in, tripAttempt{}); err != nil {
 		log.Printf("plan %s: the case of its failed card %s: %v", t.ID, failed.ID, err)
 	}
@@ -2620,7 +2623,7 @@ func (r *gates) closePlanIssue(ctx context.Context, t kernel.Task, repo kernel.R
 
 // criteriaKinds are the asks of a plan every card of which ended with a
 // criterion open: a gap, and criteria never judged.
-var criteriaKinds = []string{ApprovalCriteria, ApprovalCriteriaRerun}
+var criteriaKinds = []string{kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun}
 
 // openGap opens the plan's criteria approval once per shape of gap, while
 // the plan is at rest: open are criteria whose rows say not met, as spec
@@ -2628,7 +2631,7 @@ var criteriaKinds = []string{ApprovalCriteria, ApprovalCriteriaRerun}
 func (r *gates) openGap(ctx context.Context, t kernel.Task, spec CriteriaSpec, open []PlanCriterion, integration kernel.Task) {
 	ids, lines := criteriaLines(open, "")
 	spec.Criteria = ids
-	r.openPlanAsk(ctx, t, ApprovalCriteria, spec, CriteriaGapReason(ids),
+	r.openPlanAsk(ctx, t, kernel.ApprovalCriteria, spec, CriteriaGapReason(ids),
 		"Every card of the plan has ended with a criterion still unmet.\n\n"+strings.Join(lines, "\n")+
 			"\n\nGrant one more bounded card, or waive a criterion with your reason.", integration)
 }
@@ -2682,7 +2685,7 @@ func (r *gates) askRerun(ctx context.Context, t kernel.Task, spec CriteriaSpec, 
 		ids, lines = append(ids, more...), append(lines, unmetLines...)
 	}
 	spec.NotRun, spec.Criteria = notRun, ids
-	r.openPlanAsk(ctx, t, ApprovalCriteriaRerun, spec, reason,
+	r.openPlanAsk(ctx, t, kernel.ApprovalCriteriaRerun, spec, reason,
 		"Every card of the plan has ended, and no verdict on main settles these criteria: "+why+".\n\n"+
 			strings.Join(lines, "\n")+"\n\nGrant one more bounded card, waive a criterion with your reason, or confirm with your evidence that the delivered cards meet them.", integration)
 }
@@ -2722,7 +2725,7 @@ func criteriaLines(cs []PlanCriterion, tail string) (ids, lines []string) {
 
 // asksFor tells whether criteria ask q names the criteria ids, in any
 // order.
-func asksFor(q ApprovalRequest, ids []string) bool {
+func asksFor(q kernel.ApprovalRequest, ids []string) bool {
 	var spec CriteriaSpec
 	return json.Unmarshal(q.Spec, &spec) == nil && slices.Equal(slices.Sorted(slices.Values(spec.Criteria)), slices.Sorted(slices.Values(ids)))
 }
@@ -2765,7 +2768,7 @@ func (r *gates) openPlanAsk(ctx context.Context, t kernel.Task, kind string, spe
 	if err != nil {
 		return
 	}
-	a := ApprovalRequest{Kind: kind, TaskID: t.ID, Project: t.Repository, Spec: raw, Reason: reason}
+	a := kernel.ApprovalRequest{Kind: kind, TaskID: t.ID, Project: t.Repository, Spec: raw, Reason: reason}
 	if a.ID, err = r.store.OpenApproval(ctx, a); err != nil {
 		log.Printf("plan %s: open the %s approval: %v", t.ID, kind, err)
 		return
@@ -2784,7 +2787,7 @@ func (r *gates) openPlanAsk(ctx context.Context, t kernel.Task, kind string, spe
 // judged yet, the plan's count, and those a run can check. A request asked
 // before its case held them, or whose rows or proofs moved since, reads
 // them.
-func (r *gates) promisesNow(ctx context.Context, t kernel.Task, q ApprovalRequest, spec CriteriaSpec) {
+func (r *gates) promisesNow(ctx context.Context, t kernel.Task, q kernel.ApprovalRequest, spec CriteriaSpec) {
 	cases, err := r.store.OpenCasesOf(ctx, t.ID)
 	if err != nil {
 		log.Printf("plan %s: the promises its ask names: %v", t.ID, err)
@@ -2793,7 +2796,7 @@ func (r *gates) promisesNow(ctx context.Context, t kernel.Task, q ApprovalReques
 	key := fmt.Sprintf("%s:%d", q.Kind, q.ID)
 	now := OnOpen(Case{Facts: map[string]any{"runnable": spec.Runnable}}, spec.Open, spec.Unchecked, spec.Of)
 	for _, c := range cases {
-		if c.Kind != CasePlanCriteria || c.StateKey != key {
+		if c.Kind != casekinds.CasePlanCriteria || c.StateKey != key {
 			continue
 		}
 		of, _ := ToInt(c.Facts["of"])

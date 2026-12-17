@@ -19,6 +19,7 @@ var baseTree = map[string]string{
 	"internal/kernel/kernel.go":        "package kernel\n",
 	"internal/ask/ask.go":              "package ask\n",
 	"internal/roll/roll.go":            "package roll\n",
+	"internal/words/casekinds/kind.go": "package casekinds\n",
 	"cmd/factoryd/main.go":             "package main\n\nimport _ \"example.com/m/internal/factoryd\"\n\nfunc main() {}\n",
 }
 
@@ -61,6 +62,31 @@ func TestLayers(t *testing.T) {
 		want   []string
 	}{
 		{name: "the unchanged tree passes"},
+		{
+			name:   "a package under internal/words imports the engine",
+			change: map[string]string{"internal/words/casekinds/kind.go": "package casekinds\n\nimport _ \"example.com/m/internal/factoryd\"\n"},
+			want:   []string{"internal/words/casekinds imports internal/factoryd: a package under internal/words imports no part and not the engine"},
+		},
+		{
+			name:   "a package under internal/words imports a part",
+			change: map[string]string{"internal/words/casekinds/kind.go": "package casekinds\n\nimport _ \"example.com/m/internal/roll\"\n"},
+			want:   []string{"internal/words/casekinds imports internal/roll: a package under internal/words imports no part and not the engine"},
+		},
+		{
+			name: "a package under internal/words imports a part that sits on top",
+			change: map[string]string{
+				"internal/freeze/freeze.go":        "package freeze\n",
+				"internal/words/casekinds/kind.go": "package casekinds\n\nimport _ \"example.com/m/internal/freeze\"\n",
+			},
+			want: []string{"internal/words/casekinds imports internal/freeze: a package under internal/words imports no part and not the engine"},
+		},
+		{
+			name: "the engine and the kernel import a package under internal/words",
+			change: map[string]string{
+				"internal/factoryd/runner.go": "package factoryd\n\nimport _ \"example.com/m/internal/words/casekinds\"\n\n" + strings.Replace(baseTree["internal/factoryd/runner.go"], "package factoryd\n\n", "", 1),
+				"internal/kernel/kernel.go":   "package kernel\n\nimport _ \"example.com/m/internal/words/casekinds\"\n",
+			},
+		},
 		{
 			name:   "a method that moves from Runner to a part's type passes",
 			change: map[string]string{"internal/factoryd/runner.go": strings.Replace(baseTree["internal/factoryd/runner.go"], "func (Runner) B() {}", "type Routines struct{}\n\nfunc (Routines) B() {}", 1)},

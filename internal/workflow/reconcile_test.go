@@ -5,6 +5,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // A healed run rebuilds where the card stands from stored rows: the open
@@ -20,7 +21,7 @@ func TestReconcileRebuildsWhereTheCardStands(t *testing.T) {
 
 	var st factoryd.RunState
 	env := g.actEnv()
-	actOut(t, env, factoryd.ActivityReconcile, &st, cardID)
+	actOut(t, env, stepnames.ActivityReconcile, &st, cardID)
 	if st.PR.Number != pr.Number {
 		t.Fatalf("reconciled pull request = %d, want the open one %d", st.PR.Number, pr.Number)
 	}

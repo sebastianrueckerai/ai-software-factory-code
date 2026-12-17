@@ -49,7 +49,7 @@ func TestABumpCardsRedChecksAndItsClose(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return len(slices.DeleteFunc(events, func(e factoryd.IntakeEvent) bool { return e.Kind != factoryd.IntakeFactoryClosed }))
+		return len(slices.DeleteFunc(events, func(e kernel.IntakeEvent) bool { return e.Kind != factoryd.IntakeFactoryClosed }))
 	}
 	if n := closes(); n != 1 {
 		t.Errorf("%d recorded closes of the factory, want one", n)

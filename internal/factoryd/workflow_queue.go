@@ -17,6 +17,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // The merge queue (stage11-design.md 1.4, merge: {queue: project}): one
@@ -34,24 +36,12 @@ import (
 // through a gate's wait, and one from before queue-waits through the
 // approval wait and the merge too.
 
-// SignalQueueTurn wakes a task waiting in the merge queue: the entry ahead
-// of it left.
-const SignalQueueTurn = "queue_turn"
-
 // GateMergeQueue is the gate of a task waiting behind others in its
 // project's merge queue.
 
 // queueRecheck is how long a waiting task waits for queue_turn before it
 // asks for its place again.
 const queueRecheck = 5 * time.Minute
-
-// Activity names of the merge queue.
-const (
-	ActivityEnterQueue       = "EnterQueue"
-	ActivitySyncWithMain     = "SyncWithMain"
-	ActivityLeaveQueue       = "LeaveQueue"
-	ActivityWithdrawApproval = "WithdrawApproval"
-)
 
 // queuePrefix heads the findings of red checks on the head the queue's
 // sync made, in every round that checks that head.
@@ -363,7 +353,7 @@ func (r *flow) leaveQueue(ctx context.Context, taskID, why string) (bool, error)
 	if err != nil || !ok {
 		return true, err
 	}
-	if err := r.cfg.Workflows.Signal(ctx, head, SignalQueueTurn, TaskSignal{}); err != nil {
+	if err := r.cfg.Workflows.Signal(ctx, head, stepnames.SignalQueueTurn, TaskSignal{}); err != nil {
 		// the heal pass signals a waiting head within the minute
 		log.Printf("task %s: signal the queue's new head %s: %v", taskID, head, err)
 	}
@@ -382,7 +372,7 @@ func signalQueueHeads(ctx context.Context, store interface {
 		return
 	}
 	for _, id := range heads {
-		if err := wf.Signal(ctx, id, SignalQueueTurn, TaskSignal{}); err != nil {
+		if err := wf.Signal(ctx, id, stepnames.SignalQueueTurn, TaskSignal{}); err != nil {
 			log.Printf("heal pass: signal queue head %s: %s", id, MaskedErr(err))
 		}
 	}
@@ -403,7 +393,7 @@ func (r *flow) wakeHeld(ctx context.Context, repository string) {
 		if c.Repository != repository || c.Gate != GateMergeQueue {
 			continue
 		}
-		if err := r.cfg.Workflows.Signal(ctx, c.ID, SignalQueueTurn, TaskSignal{}); err != nil {
+		if err := r.cfg.Workflows.Signal(ctx, c.ID, stepnames.SignalQueueTurn, TaskSignal{}); err != nil {
 			// the card asks again within queueRecheck
 			log.Printf("wake held card %s: %s", c.ID, MaskedErr(err))
 		}
@@ -433,7 +423,7 @@ func (t *taskRun) waitsOutOfQueue() bool {
 func (t *taskRun) turn(head string) (sync SyncResult, v verdict, stop bool) {
 	for {
 		var ahead int
-		if err := workflow.ExecuteActivity(t.short, ActivityEnterQueue, t.taskID).Get(t.ctx, &ahead); err != nil {
+		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityEnterQueue, t.taskID).Get(t.ctx, &ahead); err != nil {
 			return sync, verdict{final: "failed", reason: "enter the merge queue: " + errMessage(err)}, true
 		}
 		t.inTurn = ahead == 0
@@ -443,16 +433,16 @@ func (t *taskRun) turn(head string) (sync SyncResult, v verdict, stop bool) {
 		}
 		timerCtx, cancel := workflow.WithCancel(t.ctx)
 		sel := workflow.NewSelector(t.ctx)
-		for _, n := range []string{SignalQueueTurn, SignalPRMerged, SignalPRClosed, SignalIssueClosed, SignalChangesRequested} {
+		for _, n := range []string{stepnames.SignalQueueTurn, stepnames.SignalPRMerged, stepnames.SignalPRClosed, stepnames.SignalIssueClosed, stepnames.SignalChangesRequested} {
 			sel.AddReceive(workflow.GetSignalChannel(t.ctx, n), func(workflow.ReceiveChannel, bool) {})
 		}
 		if t.replans() {
-			sel.AddReceive(workflow.GetSignalChannel(t.ctx, SignalToPlan), func(workflow.ReceiveChannel, bool) {})
+			sel.AddReceive(workflow.GetSignalChannel(t.ctx, stepnames.SignalToPlan), func(workflow.ReceiveChannel, bool) {})
 		}
 		sel.AddFuture(workflow.NewTimer(timerCtx, queueRecheck), func(workflow.Future) {})
 		sel.Select(t.ctx)
 		cancel()
-		for workflow.GetSignalChannel(t.ctx, SignalQueueTurn).ReceiveAsync(nil) {
+		for workflow.GetSignalChannel(t.ctx, stepnames.SignalQueueTurn).ReceiveAsync(nil) {
 		}
 		if final, why, ok := t.decided(); ok {
 			return sync, verdict{final: final, reason: why}, true
@@ -468,7 +458,7 @@ func (t *taskRun) turn(head string) (sync SyncResult, v verdict, stop bool) {
 			}
 		}
 	}
-	if err := workflow.ExecuteActivity(t.short, ActivitySyncWithMain, t.taskID, t.pr.Number, head).Get(t.ctx, &sync); err != nil {
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySyncWithMain, t.taskID, t.pr.Number, head).Get(t.ctx, &sync); err != nil {
 		return sync, verdict{final: "failed", reason: "merge main into the pull request: " + errMessage(err)}, true
 	}
 	if sync.Conflict != "" {
@@ -595,7 +585,7 @@ func (t *taskRun) restage(commit string, g GateResults, review Review, reviewed 
 	var last []string // what ended the last turn red: its checks, or its merge's refusal
 	moves, reruns := 0, 0
 	for n := 1; ; n++ {
-		if err := workflow.ExecuteActivity(t.short, ActivityWithdrawApproval, t.taskID).Get(t.ctx, nil); err != nil {
+		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityWithdrawApproval, t.taskID).Get(t.ctx, nil); err != nil {
 			return verdict{final: "failed", reason: "withdraw the approval request: " + errMessage(err)}
 		}
 		if n > maxTurns {
@@ -644,7 +634,7 @@ func (t *taskRun) restage(commit string, g GateResults, review Review, reviewed 
 		if moved || len(red) > 0 {
 			if moved {
 				commit, t.syncedHead = sync.To, sync.To
-			} else if err := workflow.ExecuteActivity(t.short, ActivityRerunChecks, t.taskID, commit).Get(t.ctx, &commit); err != nil {
+			} else if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRerunChecks, t.taskID, commit).Get(t.ctx, &commit); err != nil {
 				return verdict{final: "failed", reason: "re-run the checks: " + errMessage(err)}
 			} else if v, again := t.movedPast(commit, t.gatedChange); again {
 				return v
@@ -663,7 +653,7 @@ func (t *taskRun) restage(commit string, g GateResults, review Review, reviewed 
 					checks[i] = textutil.FirstLine(f)
 				}
 				detail := map[string]any{"commit": from, "head": commit, "checks": checks}
-				if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, "checks_flaky", detail).Get(t.ctx, nil); err != nil {
+				if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, "checks_flaky", detail).Get(t.ctx, nil); err != nil {
 					workflow.GetLogger(t.ctx).Warn("record flaky checks", "task", t.taskID, "error", err)
 				}
 			}
@@ -687,7 +677,7 @@ func (t *taskRun) leaveRed(turns, moves, reruns int, red []string) (v verdict, s
 	why := fmt.Sprintf("%s: main moved on %d of %d turns, and the red checks ran again on %d, so the pull request left the queue until a human answers",
 		leftQueue, moves, turns, reruns)
 	t.leaveQueue(why)
-	return t.gateEscalated(Stop{Reason: why + "\n\n" + strings.Join(red, "\n\n"), Kind: CaseGateStop, Facts: map[string]any{FactLeftQueue: true}})
+	return t.gateEscalated(Stop{Reason: why + "\n\n" + strings.Join(red, "\n\n"), Kind: casekinds.CaseGateStop, Facts: map[string]any{FactLeftQueue: true}})
 }
 
 // WithdrawApproval withdraws the task's pending merge approval request
@@ -695,14 +685,14 @@ func (t *taskRun) leaveRed(turns, moves, reruns int, red []string) (v verdict, s
 // an approval sent meanwhile finds no request open, and a green head gets
 // a new one.
 func (r *flow) WithdrawApproval(ctx context.Context, taskID string) error {
-	return r.store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", kernel.FactoryDecider, approvalWithdrawn)
+	return r.store.ResolveApprovals(ctx, taskID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, approvalWithdrawn)
 }
 
 // leaveQueue takes the task out of its project's merge queue on its way
 // out of the turn; a failure is logged: Finish leaves the queue too, and
 // a card still in its turn leaves at its next wait for a human.
 func (t *taskRun) leaveQueue(why string) {
-	if err := workflow.ExecuteActivity(t.short, ActivityLeaveQueue, t.taskID, why).Get(t.ctx, nil); err != nil {
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityLeaveQueue, t.taskID, why).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("leave the merge queue", "task", t.taskID, "error", err)
 		return
 	}

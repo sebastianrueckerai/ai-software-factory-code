@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 var (
@@ -83,7 +84,7 @@ func (r *rig) realChatClock(t testing.TB) {
 // row, and the approval_requested row that opens a merge or criteria
 // request's case; a decided request is decided. A request filed again at
 // its id replaces the first, its case and its row.
-func (r *rig) request(t testing.TB, q factoryd.ApprovalRequest) {
+func (r *rig) request(t testing.TB, q kernel.ApprovalRequest) {
 	t.Helper()
 	ctx := context.Background()
 	db := r.pg.DB()
@@ -110,7 +111,7 @@ func (r *rig) request(t testing.TB, q factoryd.ApprovalRequest) {
 			t.Fatal(err)
 		}
 	}
-	if q.Kind != factoryd.ApprovalResource {
+	if q.Kind != kernel.ApprovalResource {
 		row, err := factoryd.RequestRow(q)
 		if err != nil {
 			t.Fatal(err)
@@ -140,7 +141,7 @@ func (r *rig) request(t testing.TB, q factoryd.ApprovalRequest) {
 }
 
 // approval reads request id as it stands.
-func (r *rig) approval(t testing.TB, id int64) factoryd.ApprovalRequest {
+func (r *rig) approval(t testing.TB, id int64) kernel.ApprovalRequest {
 	t.Helper()
 	for _, status := range []string{"pending", "approved", "denied"} {
 		rows, err := r.pg.ApprovalRequests(context.Background(), status)
@@ -153,7 +154,7 @@ func (r *rig) approval(t testing.TB, id int64) factoryd.ApprovalRequest {
 			}
 		}
 	}
-	return factoryd.ApprovalRequest{}
+	return kernel.ApprovalRequest{}
 }
 
 // alerts replaces the alerts table with rows, each at its id, its raise
@@ -267,7 +268,7 @@ func (r *rig) ask(t testing.TB, bt factoryd.BoardTask) int64 {
 		}
 		detail := factoryd.HumanAsk{Q: q, Asker: "agent", Via: kernel.ViaChat}.Event(k).Detail
 		if k.Kind != "human" {
-			detail["case_kind"] = string(factoryd.CaseAgentEscalate)
+			detail["case_kind"] = string(casekinds.CaseAgentEscalate)
 			detail["reason"], detail["choices"] = bt.Escalation, bt.Choices
 		}
 		if bt.QuestionComment != 0 {
@@ -285,7 +286,7 @@ func (r *rig) ask(t testing.TB, bt factoryd.BoardTask) int64 {
 	default:
 		v, _, _ := r.ledger.CurrentPolicy(ctx)
 		c, err := factoryd.TripCase(k, factoryd.CardFacts(k, v, ""), factoryd.TripInput{TaskID: k.ID, Reason: bt.Escalation, Choices: bt.Choices,
-			Kind: cmp.Or(bt.AskKind, factoryd.CaseOther)}, func(s string) string { return s })
+			Kind: cmp.Or(bt.AskKind, casekinds.CaseOther)}, func(s string) string { return s })
 		if err != nil {
 			t.Fatalf("card %s: %v", k.ID, err)
 		}
@@ -445,7 +446,7 @@ func (r *rig) patch(t testing.TB, id, set string, args ...any) {
 }
 
 // ownCase is the live case of kind of card id.
-func (r *rig) ownCase(t testing.TB, id string, kind factoryd.CaseKind) factoryd.Case {
+func (r *rig) ownCase(t testing.TB, id string, kind casekinds.CaseKind) factoryd.Case {
 	t.Helper()
 	cs, err := r.pg.OpenCasesOf(context.Background(), id)
 	if err != nil {

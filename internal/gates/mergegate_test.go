@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // g1Plan stores plan t-plan with plan and makes the card a plan card of key key.
@@ -38,12 +39,12 @@ func g1Press(r *rig, spec factoryd.MergeSpec) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	id, err := r.pg.OpenApproval(r.t.Context(), factoryd.ApprovalRequest{Kind: factoryd.ApprovalMerge, TaskID: r.task, Project: repoFull, PRNumber: r.pr,
+	id, err := r.pg.OpenApproval(r.t.Context(), kernel.ApprovalRequest{Kind: kernel.ApprovalMerge, TaskID: r.task, Project: repoFull, PRNumber: r.pr,
 		Spec: b, Reason: fmt.Sprintf("pull request #%d at %s at the card", r.pr, r.head) + " at " + r.head + " is on the card (risk class normal): a human decides the merge"})
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	if err := r.pg.DecideApproval(r.t.Context(), id, factoryd.ApprovalMerge, "approved", "sebastian", factoryd.ConsoleApproved); err != nil {
+	if err := r.pg.DecideApproval(r.t.Context(), id, kernel.ApprovalMerge, "approved", "sebastian", factoryd.ConsoleApproved); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -69,7 +70,7 @@ func TestTheMergeGuardHoldsWhileACriterionHasNoRowAndMergesOnceJudged(t *testing
 			}
 			g1Green(r)
 			g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head, Review: factoryd.Review{Verdict: "approve", Summary: "fine"}})
-			res, err := run[factoryd.MergeResult](t, r, factoryd.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
+			res, err := run[factoryd.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,7 +98,7 @@ func TestTheMergeNamesTheApproverAndItsTrailers(t *testing.T) {
 	g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head})
 	g1InGate(r, factoryd.GateMerge)
 	from := time.Now()
-	res, err := run[factoryd.MergeResult](t, r, factoryd.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
+	res, err := run[factoryd.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
 	if err != nil || !res.Merged {
 		t.Fatalf("result = %+v, %v", res, err)
 	}

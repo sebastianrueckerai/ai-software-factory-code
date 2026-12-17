@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // ErrNoStep refuses a step number the card's digest lacks.
@@ -515,7 +516,7 @@ func MovesOn(ask, e kernel.Event) bool {
 	rev, _ := ToInt(e.Detail["revision"])
 	own, _ := ToInt(ask.Detail["case_id"])
 	named, _ := ToInt(e.Detail["case_id"])
-	beside := func(x kernel.Event) bool { return x.Detail["case_kind"] == string(CaseMonitorFlag) }
+	beside := func(x kernel.Event) bool { return x.Detail["case_kind"] == string(casekinds.CaseMonitorFlag) }
 	switch {
 	case revision > 0:
 		return rev > revision
@@ -532,7 +533,7 @@ func MovesOn(ask, e kernel.Event) bool {
 func CaseEnds(ask kernel.Event, events []kernel.Event) func(kernel.Event) bool {
 	monitor := map[int]bool{}
 	for _, e := range append([]kernel.Event{ask}, events...) {
-		if id, _ := ToInt(e.Detail["case_id"]); e.Kind == kernel.EventQuestionAsked && e.Detail["case_kind"] == string(CaseMonitorFlag) {
+		if id, _ := ToInt(e.Detail["case_id"]); e.Kind == kernel.EventQuestionAsked && e.Detail["case_kind"] == string(casekinds.CaseMonitorFlag) {
 			monitor[id] = true
 		}
 	}

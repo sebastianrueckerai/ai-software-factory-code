@@ -7,6 +7,8 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // The salvage ends a stuck run and files its successor: the successor
@@ -19,7 +21,7 @@ func TestTheSalvageEndsTheStuckRunAndFilesTheSuccessor(t *testing.T) {
 	w.repo()
 	w.task("t-b", "waiting-human", func(t *kernel.Task) { t.IssueNumber = 1 })
 	w.fj.AddIssue(demoRepo, "factory-agent", "the run of #6 is stuck", "") // the card's issue, for the face comment
-	c := w.openCase(factoryd.CaseAgentRequestInfo, "t-b", "the agent asked for information")
+	c := w.openCase(casekinds.CaseAgentRequestInfo, "t-b", "the agent asked for information")
 	// the climb hands the case up and writes the ask the face answers
 	card, _, taskErr := w.pg.Task(ctx, "t-b")
 	if taskErr != nil {
@@ -42,7 +44,7 @@ func TestTheSalvageEndsTheStuckRunAndFilesTheSuccessor(t *testing.T) {
 	if !strings.Contains(got.Text, "Salvaged: the run of card #1 ended, and its successor #2 starts from main's tip.") {
 		t.Fatalf("the answer %q, want it to say what was salvaged", got.Text)
 	}
-	if slices.Contains(w.wf.signalled, "t-b "+factoryd.SignalCaseResolved) {
+	if slices.Contains(w.wf.signalled, "t-b "+stepnames.SignalCaseResolved) {
 		t.Fatal("a salvaged card's run hears case_resolved")
 	}
 	card, _, err := w.pg.Task(ctx, "t-b")

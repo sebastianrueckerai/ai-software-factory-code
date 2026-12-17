@@ -12,6 +12,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // IsHoldable reports whether t may take a hold, as SetCardHold judges it
@@ -177,12 +179,12 @@ func holdRefusal(f CaseFacts, rung int, action string, args map[string]any) stri
 		if partial == partialPlanHold {
 			what = "the holds of its plan's cards"
 		}
-		return fmt.Sprintf("%s could not be read, so %s takes no `%s` on %s: try again in a minute, or hand it up to the human", what, who(rung), action, on)
+		return fmt.Sprintf("%s could not be read, so %s takes no `%s` on %s: try again in a minute, or hand it up to the human", what, casekinds.Who(rung), action, on)
 	}
 	if held == "" {
 		return ""
 	}
-	return fmt.Sprintf("%s. Only a human releases a held card, starts it or closes it, so %s takes no `%s` on %s: %s", held, who(rung), action, on, holdFit(f, rung))
+	return fmt.Sprintf("%s. Only a human releases a held card, starts it or closes it, so %s takes no `%s` on %s: %s", held, casekinds.Who(rung), action, on, holdFit(f, rung))
 }
 
 // holdFit is what fits rung on f instead of an answer a hold refuses: the
@@ -264,8 +266,8 @@ func (r *ladder) HoldCard(ctx context.Context, id, release, reason, by string) (
 		return HoldResult{Held: true}, err
 	}
 	if r.cfg.Workflows != nil {
-		if err := r.cfg.Workflows.Signal(ctx, id, SignalHeld, TaskSignal{Author: by}); err != nil {
-			log.Printf("task %s: signal %s after its hold: %s", id, SignalHeld, MaskedErr(err))
+		if err := r.cfg.Workflows.Signal(ctx, id, stepnames.SignalHeld, TaskSignal{Author: by}); err != nil {
+			log.Printf("task %s: signal %s after its hold: %s", id, stepnames.SignalHeld, MaskedErr(err))
 		}
 	}
 	return HoldResult{Held: true}, nil

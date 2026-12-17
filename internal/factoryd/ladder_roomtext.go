@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -55,7 +56,7 @@ func ReadoutOf(f CaseFacts, r Room) Readout {
 // to add the money is enough.
 func MoneyRow(left, eur float64) RoomRow {
 	row := RoomRow{Left: eurShown(left)}
-	if Cents(eur) <= 0 {
+	if kernel.Cents(eur) <= 0 {
 		row.Not, row.Then = "enough", row.Left
 		return row
 	}
@@ -139,7 +140,7 @@ func minShown(d time.Duration) string {
 
 // eurShown says eur in EUR, "none" when its cents are not above 0.
 func eurShown(eur float64) string {
-	if Cents(eur) <= 0 {
+	if kernel.Cents(eur) <= 0 {
 		return "none"
 	}
 	return textutil.EUR(eur) + " EUR"

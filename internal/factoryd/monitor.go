@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // monitorKinds are the events that move a card's flags: task_status,
@@ -107,7 +108,7 @@ func (m *Monitor) Sweep(ctx context.Context) error {
 			continue
 		}
 		for _, c := range cards {
-			if _, _, ok := tree.ProjectOf(c.Repository); !ok || c.Kind == KindChat {
+			if _, _, ok := tree.ProjectOf(c.Repository); !ok || c.Kind == kernel.KindChat {
 				continue
 			}
 			if err := m.logged(ctx, c.ID); err != nil {
@@ -239,7 +240,7 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 	forgeClosed := m.closedOnForge(ctx, taskID, d)
 	held := map[string]bool{}
 	for _, c := range d.cases {
-		if c.Kind == CaseMonitorFlag && c.Status != CaseOpen {
+		if c.Kind == casekinds.CaseMonitorFlag && c.Status != CaseOpen {
 			held[c.StateKey] = true
 		}
 	}
@@ -269,7 +270,7 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 		// the flag's condition there, though the digest, which reads rows
 		// alone, still raises the flag
 		cleared := !holds[c.StateKey] || c.Facts["flag"] == "issue_open_after_end" && forgeClosed
-		if c.Kind != CaseMonitorFlag || c.Status != CaseOpen && c.Status != CaseAtHuman || !cleared {
+		if c.Kind != casekinds.CaseMonitorFlag || c.Status != CaseOpen && c.Status != CaseAtHuman || !cleared {
 			continue
 		}
 		reason := "the flag no longer holds"
@@ -306,7 +307,7 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 	head = cmp.Or(head, digestHeadCommit(d))
 	for _, o := range opens {
 		o.facts["flag"], o.facts["detail"], o.facts["state"], o.facts["digest"] = o.f.Name, o.f.Detail, o.state, d.Render()
-		in := TripInput{TaskID: taskID, Reason: MonitorFlagReason(o.f), Head: head, Kind: CaseMonitorFlag, StateKey: o.key, Extra: o.facts}
+		in := TripInput{TaskID: taskID, Reason: MonitorFlagReason(o.f), Head: head, Kind: casekinds.CaseMonitorFlag, StateKey: o.key, Extra: o.facts}
 		if _, err := m.Runner.OpenTrip(ctx, in, tripAttempt{}); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", o.key, err))
 		}
@@ -346,7 +347,7 @@ func (m *Monitor) closedOnForge(ctx context.Context, taskID string, d CardDigest
 		return false
 	}
 	live := slices.ContainsFunc(d.cases, func(c Case) bool {
-		return c.Kind == CaseMonitorFlag && c.Facts["flag"] == "issue_open_after_end" &&
+		return c.Kind == casekinds.CaseMonitorFlag && c.Facts["flag"] == "issue_open_after_end" &&
 			(c.Status == CaseOpen || c.Status == CaseAtHuman)
 	})
 	if !live {
@@ -422,7 +423,7 @@ func flagCase(d CardDigest, f DigestFlag) (string, map[string]any, bool) {
 		w, ok := d.ownedWait()
 		since := w.Since.UTC().Format(time.RFC3339)
 		facts := map[string]any{"wait": w.Kind, "owner_rung": w.Rung, "since": since, "bound": textutil.DurationText(d.Waits.Bound(w.Kind))}
-		if f.Name == "queued_over_bound" && d.Head.QueueReason == QueueNoIssue {
+		if f.Name == "queued_over_bound" && d.Head.QueueReason == kernel.QueueNoIssue {
 			facts["no_issue"] = true
 		}
 		return w.Kind + "|" + since, facts, ok && !(f.Name == "wait_over_bound" && w.Kind == "queued")
@@ -480,7 +481,7 @@ func (s *storeBase) FlaggedEnds(ctx context.Context) ([]string, error) {
 	return queryAll(ctx, s.db, `SELECT c.task_id FROM cases c JOIN tasks t ON t.id = c.task_id
 		WHERE c.kind = $1 AND c.status IN `+caseLiveStatuses+` AND t.status = ANY($2) AND t.kind <> $3
 		GROUP BY c.task_id ORDER BY c.task_id`,
-		[]any{CaseMonitorFlag, FinalStatuses, KindChat}, func(row rowScanner) (id string, err error) {
+		[]any{casekinds.CaseMonitorFlag, FinalStatuses, kernel.KindChat}, func(row rowScanner) (id string, err error) {
 			return id, row.Scan(&id)
 		})
 }

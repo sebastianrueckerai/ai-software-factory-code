@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // rolled pushes a green commit whose images are pins, lets the roller file
@@ -25,7 +26,7 @@ func (w *rtWorld) rolled(message string, files map[string]string, pins rtPins) (
 func (w *rtWorld) rollCommit(task string) (string, error) {
 	w.t.Helper()
 	var head string
-	err := rtActivity(w.t, w.rtRunnerOf("", nil, nil), factoryd.ActivityRollCommit, &head, task)
+	err := rtActivity(w.t, w.rtRunnerOf("", nil, nil), stepnames.ActivityRollCommit, &head, task)
 	return head, err
 }
 

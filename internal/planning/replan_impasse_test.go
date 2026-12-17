@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // impasse is the world with c failed and s, its waiting dependent, queued: the dead card whose
@@ -70,7 +71,7 @@ func TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(cases) != 1 || cases[0].Kind != factoryd.CaseDependencyFailed || cases[0].StateKey != "c" ||
+			if len(cases) != 1 || cases[0].Kind != casekinds.CaseDependencyFailed || cases[0].StateKey != "c" ||
 				cases[0].Status != factoryd.CaseOpen ||
 				cases[0].Problem != "A card of this plan failed. Try it again, or end it so the plan goes on?" {
 				t.Fatalf("the plan's cases %+v, want the failed card's ask at the human", cases)

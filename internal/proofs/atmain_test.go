@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 func atMainPlan() factoryd.Plan {
@@ -39,7 +40,7 @@ func TestACardClosesOnAFullPassAtMain(t *testing.T) {
 	r.seedPlan(atMainPlan(), "running", atMainRows()...)
 	r.cardOf("c-"+r.task, "sizes", "running")
 	r.cluster.script(runs(proofLines(passedRun(t, "size_bound", "TestSizeBound"))))
-	val, err := r.activity(context.Background(), factoryd.ActivityProofsAtMain, "c-"+r.task)
+	val, err := r.activity(context.Background(), stepnames.ActivityProofsAtMain, "c-"+r.task)
 	if err != nil {
 		t.Fatal(err)
 	}

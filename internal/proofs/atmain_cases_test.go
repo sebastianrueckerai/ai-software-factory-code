@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // atMainWide is the plan whose feature card sizes cites all_green,
@@ -50,7 +51,7 @@ func atMain(t *testing.T, key string, p factoryd.Plan, rows ...factoryd.PlanProo
 // atMainRun runs the activity on the card of the rig.
 func (r *rig) atMainRun(t *testing.T, id string) (factoryd.ProofsAtMain, error) {
 	t.Helper()
-	val, err := r.activity(context.Background(), factoryd.ActivityProofsAtMain, id)
+	val, err := r.activity(context.Background(), stepnames.ActivityProofsAtMain, id)
 	var got factoryd.ProofsAtMain
 	if err == nil {
 		err = val.Get(&got)

@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
@@ -73,7 +74,7 @@ func (s *chainStore) MergedCardCommits(ctx context.Context, repository string, s
 // request and no carry row, the merge commit recorded or not: the cards
 // the late mapping gives a row, and those a silent chain alerts for.
 func (s *chainStore) UncarriedMerged(ctx context.Context, repository string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks
 		WHERE repository = $1 AND status = 'merged' AND pr_number > 0
 		AND NOT EXISTS (SELECT 1 FROM chain_runs c WHERE c.repository = tasks.repository AND c.pr_number = tasks.pr_number)
 		ORDER BY id`, repository)
@@ -388,10 +389,10 @@ type ChainStore interface {
 	ChainCard(ctx context.Context, repository, source string) (kernel.Task, bool, error)
 	ChainLadder(ctx context.Context, repository, sha string) (ChainLadder, error)
 	MarkChainRerun(ctx context.Context, repository, sha string) error
-	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
+	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
-	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
+	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	ChainCarriedIssues(ctx context.Context, repository, sha string) ([]int64, error)
 	ChainHeldIssues(ctx context.Context, repository string) ([]int64, error)
 	HeldPlanCards(ctx context.Context, repository string) ([]kernel.Task, error)
@@ -710,7 +711,7 @@ func (p *ChainPoller) companions(ctx context.Context, proj kernel.Project) {
 		if !met {
 			continue
 		}
-		if err := p.Workflows.Signal(ctx, card.ID, SignalCompanionLanded, TaskSignal{}); err != nil {
+		if err := p.Workflows.Signal(ctx, card.ID, stepnames.SignalCompanionLanded, TaskSignal{}); err != nil {
 			log.Printf("chain poller: %s: wake %s on a landed companion: %v", proj.Repository, card.ID, err)
 			continue
 		}

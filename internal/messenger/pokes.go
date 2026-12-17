@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // Pokes (roadmap 239): factoryd's own turns in the inbox thread of each
@@ -291,10 +292,10 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 		}
 		suggested := factoryd.Suggestion(e.Detail, factoryd.OffersOf(e.Detail["offers"]))
 		switch e.Detail["case_kind"] {
-		case string(factoryd.CasePlanCriteria), string(factoryd.CasePlanQuestion), string(factoryd.CasePlanConfirmation):
+		case string(casekinds.CasePlanCriteria), string(casekinds.CasePlanQuestion), string(casekinds.CasePlanConfirmation):
 			// the face of a request's case says the request's ask
 			step = str("ask")
-		case string(factoryd.CaseMergeApproval):
+		case string(casekinds.CaseMergeApproval):
 			step, why, suggested, m.Choices = mergePoke(e, t)
 		}
 		m.Content = askMessage(name, step, why, suggested)
@@ -316,7 +317,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 		// the reason is the human's record: past a notice's length the card
 		// keeps its number alone, and only past that the reason goes
 		noMore := func(card string) string {
-			if e.Detail["case_kind"] == string(factoryd.CaseMonitorFlag) {
+			if e.Detail["case_kind"] == string(casekinds.CaseMonitorFlag) {
 				return "The flag on " + card + " needs you no more"
 			}
 			return textutil.Capitalize(card) + " needs you no more"
@@ -349,7 +350,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 				reason = rest
 			}
 			m.Content = notice(textutil.Capitalize(name)+" failed: "+strings.TrimSuffix(reason, ".")+".", textutil.Capitalize(name)+" failed.")
-			if !factoryd.IsReport(t) {
+			if !kernel.IsReport(t) {
 				// a helper's report is no work card: no retry files it again
 				m.Choices = []string{factoryd.LabelOf(factoryd.ActRetry), factoryd.LabelOf(factoryd.ActNote)}
 			}
@@ -502,7 +503,7 @@ func RoutineDecider(routine string, n int, schedule string) string {
 // judges first opens on the first one's page, as its card does, and
 // offers no press.
 func mergePoke(e kernel.Event, t kernel.Task) (ask, why, suggested string, choices []string) {
-	c := factoryd.Case{TaskID: e.TaskID, Repository: e.Repository, Status: factoryd.CaseAtHuman, Kind: factoryd.CaseMergeApproval, Facts: e.Detail}
+	c := factoryd.Case{TaskID: e.TaskID, Repository: e.Repository, Status: factoryd.CaseAtHuman, Kind: casekinds.CaseMergeApproval, Facts: e.Detail}
 	if open := factoryd.FactStrings(c, "open"); len(open) > 0 {
 		c = factoryd.OnPromise(c, factoryd.PromiseFact{ID: open[0], Kind: factoryd.CriterionHuman})
 		face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: t})

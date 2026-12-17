@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // stepReplan is the timeline step of a replan, on the plan card or on the
@@ -112,7 +113,7 @@ func (r *planning) fundPlanner(ctx context.Context, id string) error {
 	}
 	v := r.cfg.Policy()
 	_, project, _ := v.ProjectOf(t.Repository)
-	short := Cents(policy.CardBudget(v.Document.Budget, project.Budget, policy.TrackPlan, 0)) - (Cents(t.BudgetEUR) - Cents(t.EnforcedSpent()))
+	short := kernel.Cents(policy.CardBudget(v.Document.Budget, project.Budget, policy.TrackPlan, 0)) - (kernel.Cents(t.BudgetEUR) - kernel.Cents(t.EnforcedSpent()))
 	if short <= 0 {
 		return nil
 	}
@@ -1126,12 +1127,12 @@ func (r *planning) replanDirect(ctx context.Context, t kernel.Task, ask ReplanAs
 			return "", err
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "queued")
-		if err := r.cfg.Workflows.Reopen(ctx, t.ID, SignalToPlan, sig); err != nil {
+		if err := r.cfg.Workflows.Reopen(ctx, t.ID, stepnames.SignalToPlan, sig); err != nil {
 			return "", err
 		}
 		return card + " goes to the planner, which plans on top of its branch.", nil
 	}
-	if err := r.cfg.Workflows.Reopen(ctx, t.ID, SignalToPlan, sig); err != nil {
+	if err := r.cfg.Workflows.Reopen(ctx, t.ID, stepnames.SignalToPlan, sig); err != nil {
 		return "", err
 	}
 	switch err := r.EscalateSession(ctx, t.ID, AgentAsk{Kind: AskReplan, Reason: "replanned by " + ask.By + ": " + ask.Comment}); {

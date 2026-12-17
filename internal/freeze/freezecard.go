@@ -123,19 +123,19 @@ type FreezeCardStore interface {
 	ReopenFreezeCard(ctx context.Context, t kernel.Task, face, comment string, ask factoryd.HumanAsk) (owed string, err error)
 	// OwedFreezeReopens lists the owed reopens, oldest first, and
 	// SettleFreezeReopen deletes the one of task taskID's issue.
-	OwedFreezeReopens(ctx context.Context) ([]factoryd.IntakeEvent, error)
+	OwedFreezeReopens(ctx context.Context) ([]kernel.IntakeEvent, error)
 	SettleFreezeReopen(ctx context.Context, taskID string, issue int64) error
 	// UnconfirmedFreezeCloses lists the closes of freeze cards that stand
 	// on their issues unconfirmed for olderThan, oldest first: the closes
 	// Forgejo did not take yet.
-	UnconfirmedFreezeCloses(ctx context.Context, olderThan time.Duration) ([]factoryd.IntakeEvent, error)
+	UnconfirmedFreezeCloses(ctx context.Context, olderThan time.Duration) ([]kernel.IntakeEvent, error)
 	// HeldResumes lists the class_resumed rows that are the newest row of
 	// their class at the stored cursor and whose wake is not recorded,
 	// oldest first; RecordFreezeWake records the wake of one.
 	HeldResumes(ctx context.Context) ([]factoryd.FreezeEvent, error)
 	RecordFreezeWake(ctx context.Context, resumed factoryd.FreezeEvent) error
-	InsertIntakeEvent(context.Context, factoryd.IntakeEvent) (int64, error)
-	IntakeEvents(context.Context, string) ([]factoryd.IntakeEvent, error)
+	InsertIntakeEvent(context.Context, kernel.IntakeEvent) (int64, error)
+	IntakeEvents(context.Context, string) ([]kernel.IntakeEvent, error)
 	ConfirmFactoryClose(context.Context, string, int64) error
 	// Task reads a card: the one a retry press names, and the watcher's
 	// own while it waits.
@@ -533,7 +533,7 @@ func (w *FreezeCard) rehydrate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		closing := slices.IndexFunc(events, func(e factoryd.IntakeEvent) bool {
+		closing := slices.IndexFunc(events, func(e kernel.IntakeEvent) bool {
 			return e.Kind == factoryd.IntakeFactoryClosed && e.CommentID == t.IssueNumber
 		})
 		if closing >= 0 && !w.Now().Before(events[closing].CreatedAt.Add(factoryd.CloseHealAge)) {
@@ -583,14 +583,14 @@ func (w *FreezeCard) askIfAskless(ctx context.Context, t kernel.Task, st *freeze
 			body += "\n\n" + freezeSpoken(st.class, w.providerLimit(st.repo), st.frozenAt, &said)
 		}
 	}
-	return w.Store.AskFreezeCard(ctx, t, factoryd.FreezeCardTitle(st.class)+"\n\n"+body, freezeAsk(factoryd.FreezeFaceQuestion(st.class, body, said)))
+	return w.Store.AskFreezeCard(ctx, t, kernel.FreezeCardTitle(st.class)+"\n\n"+body, freezeAsk(factoryd.FreezeFaceQuestion(st.class, body, said)))
 }
 
 // setFace writes body as the face of the class's card and as what its
 // ask knows, which the opened card shows, with the instants it names, in
 // one write (FaceFreezeCard).
 func (w *FreezeCard) setFace(ctx context.Context, st *freezeClass, body string, said kernel.Moments) error {
-	return w.Store.FaceFreezeCard(ctx, st.taskID, factoryd.FreezeCardTitle(st.class)+"\n\n"+body, body, said)
+	return w.Store.FaceFreezeCard(ctx, st.taskID, kernel.FreezeCardTitle(st.class)+"\n\n"+body, body, said)
 }
 
 // waitingCards counts the cards of the class's repository its hold freezes.
@@ -895,7 +895,7 @@ func (w *FreezeCard) frozen(ctx context.Context, st *freezeClass, ev factoryd.Fr
 		// follows.
 		t := kernel.Task{ID: st.taskID, Repository: st.repo, IssueNumber: st.issue}
 		comment := fmt.Sprintf("The provider's limit holds the class again after the retry: at %s it named the reset %s. %s.", factoryd.Stamp(ev.At), freezeResetStamp(ev.Reset), factoryd.CardsWait(count))
-		owed, err := w.Store.ReopenFreezeCard(ctx, t, factoryd.FreezeCardTitle(st.class)+"\n\n"+body, comment, freezeAsk(q))
+		owed, err := w.Store.ReopenFreezeCard(ctx, t, kernel.FreezeCardTitle(st.class)+"\n\n"+body, comment, freezeAsk(q))
 		if err != nil {
 			return err
 		}
@@ -1391,7 +1391,7 @@ func (w *FreezeCard) file(ctx context.Context, st *freezeClass, ev factoryd.Free
 	if err != nil {
 		return kernel.Task{}, err
 	}
-	title := factoryd.FreezeCardTitle(st.class)
+	title := kernel.FreezeCardTitle(st.class)
 	t := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Repository: ev.Repository,
 		Source: kernel.SourceFreezeCard, Author: w.Forgejo.BotUser, Objective: title + "\n\n" + q.Info}
 	got, _, err := factoryd.FileHumanCard(ctx, w.Store, w.Forgejo, repo, brief.Text{Title: q.Ask, Why: q.Why, Body: q.Info}, []string{"human"}, t, freezeAsk(q))

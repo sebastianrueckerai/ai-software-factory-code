@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
@@ -26,10 +25,10 @@ import (
 type fakeRoutines struct {
 	mu     sync.Mutex
 	views  []upkeep.RoutineView
-	runs   map[string][]factoryd.RoutineRun
+	runs   map[string][]kernel.RoutineRun
 	skips  map[string]string
 	ran    []string
-	runNow func(project, routine string) (factoryd.RoutineRun, error)
+	runNow func(project, routine string) (kernel.RoutineRun, error)
 	// limits are the limits Runs was asked for, runsErr its failure, and
 	// onSkip changes the views when a Skip once is set or undone, under mu
 	limits  []int
@@ -61,7 +60,7 @@ func (f *fakeRoutines) Views(_ context.Context, project string) ([]upkeep.Routin
 	return out, nil
 }
 
-func (f *fakeRoutines) Runs(_ context.Context, project, routine string, limit int) ([]factoryd.RoutineRun, error) {
+func (f *fakeRoutines) Runs(_ context.Context, project, routine string, limit int) ([]kernel.RoutineRun, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.known(project, routine); err != nil {
@@ -75,10 +74,10 @@ func (f *fakeRoutines) Runs(_ context.Context, project, routine string, limit in
 	return slices.Clone(runs[:min(limit, len(runs))]), nil
 }
 
-func (f *fakeRoutines) RunOfTask(_ context.Context, taskID string) (factoryd.RoutineRun, bool, error) {
+func (f *fakeRoutines) RunOfTask(_ context.Context, taskID string) (kernel.RoutineRun, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var first factoryd.RoutineRun
+	var first kernel.RoutineRun
 	for _, runs := range f.runs {
 		for _, run := range runs {
 			if run.TaskID == taskID && (first.Run == 0 || run.Run < first.Run) {
@@ -130,13 +129,13 @@ func (f *fakeRoutines) RunNow(_ context.Context, project, routine string) error 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.runs == nil {
-		f.runs = map[string][]factoryd.RoutineRun{}
+		f.runs = map[string][]kernel.RoutineRun{}
 	}
 	run.Project, run.Routine, run.Run, run.Trigger = project, routine, 1, cmp.Or(run.Trigger, upkeep.TriggerRunNow)
 	if runs := f.runs[key]; len(runs) > 0 {
 		run.Run = runs[0].Run + 1
 	}
-	f.runs[key] = append([]factoryd.RoutineRun{run}, f.runs[key]...)
+	f.runs[key] = append([]kernel.RoutineRun{run}, f.runs[key]...)
 	return nil
 }
 

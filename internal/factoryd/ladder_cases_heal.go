@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // CaseHealReport counts what ReconcileCases changed: Withdrawn the cases
@@ -32,7 +33,7 @@ func (s *storeBase) ReconcileCases(ctx context.Context, repository string) (Case
 	denied, err := s.db.ExecContext(ctx, `UPDATE approval_requests a SET status = 'denied', decided_by = $3, decided_at = now(),
 		decision_note = 'the card ended ' || t.status FROM tasks t
 		WHERE t.id = a.task_id AND t.repository = $1 AND a.kind = $2 AND a.status = 'pending' AND t.status IN ('done', 'failed', 'closed')`,
-		repository, ApprovalMerge, kernel.FactoryDecider)
+		repository, kernel.ApprovalMerge, kernel.FactoryDecider)
 	if err != nil {
 		return r, err
 	}
@@ -53,14 +54,14 @@ func (s *storeBase) ReconcileCases(ctx context.Context, repository string) (Case
 	ended, err := s.withdrawCases(ctx, false, `SELECT c.id, 'card ended ' || t.status FROM cases c JOIN tasks t ON t.id = c.task_id
 		WHERE c.repository = $1 AND c.status IN `+caseLiveStatuses+` AND t.status IN ('done', 'failed', 'closed') AND c.kind NOT IN ($2, $3, $6)
 		AND NOT (c.kind = $4 AND t.track = $5)`,
-		repository, CaseMonitorFlag, CasePlanCriteria, CaseDependencyFailed, policy.TrackPlan, CasePlanHeld)
+		repository, casekinds.CaseMonitorFlag, casekinds.CasePlanCriteria, casekinds.CaseDependencyFailed, policy.TrackPlan, casekinds.CasePlanHeld)
 	if err != nil {
 		return r, err
 	}
 	replaced, err := s.withdrawCases(ctx, false, `SELECT c.id, 'plan revision ' || p.revision || ' replaced it'
 		FROM cases c JOIN LATERAL (SELECT max(revision) AS revision FROM plan_revisions WHERE task_id = c.task_id) p ON true
 		WHERE c.repository = $1 AND c.status IN `+caseLiveStatuses+` AND c.kind IN ($2, $3) AND (c.facts->>'revision')::int < p.revision`,
-		repository, CasePlanQuestion, CasePlanConfirmation)
+		repository, casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation)
 	if err != nil {
 		return r, err
 	}
@@ -84,7 +85,7 @@ func (s *storeBase) ReconcileCases(ctx context.Context, repository string) (Case
 		AND NOT (c.owner_rung < 3 AND c.next_wake_at IS NOT NULL AND t.status <> 'merged')
 		AND NOT (t.status <> 'merged' AND EXISTS (SELECT 1 FROM case_steps s WHERE s.case_id = c.id AND s.outcome = $8 AND s.waiting_since IS NOT NULL))
 		AND (c.status = $5 AND (case_face_comment(c.id) <> 0 OR t.issue_number = 0) OR c.opened_at < now() - interval '10 minutes')`,
-		repository, CaseMergeApproval, CasePlanQuestion, CasePlanConfirmation, CaseAtHuman, CaseMonitorFlag, CasePlanCriteria, StepInProgress); err != nil {
+		repository, casekinds.CaseMergeApproval, casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation, CaseAtHuman, casekinds.CaseMonitorFlag, casekinds.CasePlanCriteria, StepInProgress); err != nil {
 		return r, err
 	}
 	r.Opened, err = s.openMissedMerges(ctx, repository)
@@ -96,13 +97,13 @@ func (s *storeBase) ReconcileCases(ctx context.Context, repository string) (Case
 func (s *storeBase) endDecidedMergeCases(ctx context.Context, repository string) (resolved, withdrawn int, err error) {
 	type decision struct {
 		id               int64
-		kind             CaseKind
+		kind             casekinds.CaseKind
 		status, by, note string
 	}
 	ds, err := queryAll(ctx, s.db, `SELECT c.id, c.kind, a.status, a.decided_by, a.decision_note
 		FROM cases c JOIN approval_requests a ON a.id = (c.facts->>'approval')::bigint
 		WHERE c.repository = $1 AND c.kind IN ($2, $3) AND c.status IN `+caseLiveStatuses+` AND a.status <> 'pending'`,
-		[]any{repository, CaseMergeApproval, CasePlanCriteria}, func(row rowScanner) (d decision, err error) {
+		[]any{repository, casekinds.CaseMergeApproval, casekinds.CasePlanCriteria}, func(row rowScanner) (d decision, err error) {
 			return d, row.Scan(&d.id, &d.kind, &d.status, &d.by, &d.note)
 		})
 	if err != nil {
@@ -126,7 +127,7 @@ func (s *storeBase) endDecidedMergeCases(ctx context.Context, repository string)
 // endDecidedCase ends case id by its request's decision under the lock Act
 // holds while it answers the case. A case Act is answering is Act's to end:
 // the heal skips it ("") and the next pass takes it.
-func (s *storeBase) endDecidedCase(ctx context.Context, id int64, kind CaseKind, status, by, note string) (string, error) {
+func (s *storeBase) endDecidedCase(ctx context.Context, id int64, kind casekinds.CaseKind, status, by, note string) (string, error) {
 	if s.TryLockCase != nil {
 		unlock, ok := s.TryLockCase(id)
 		if !ok {
@@ -205,7 +206,7 @@ func (s *storeBase) openMissedMerges(ctx context.Context, repository string) (in
 		AND (a.kind <> $2 OR t.status NOT IN ('done', 'failed', 'closed'))
 		AND NOT EXISTS (SELECT 1 FROM cases c WHERE c.task_id = a.task_id AND c.kind IN ($5, $6) AND (c.status IN `+caseLiveStatuses+` OR c.status = $7 AND c.resolution->>'action' = $8)
 		    AND (c.facts->>'approval')::bigint = a.id)`,
-		[]any{repository, ApprovalMerge, ApprovalCriteria, ApprovalCriteriaRerun, CaseMergeApproval, CasePlanCriteria, CaseResolved, ActConfirmCriteria}, func(row rowScanner) (id int64, err error) {
+		[]any{repository, kernel.ApprovalMerge, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun, casekinds.CaseMergeApproval, casekinds.CasePlanCriteria, CaseResolved, ActConfirmCriteria}, func(row rowScanner) (id int64, err error) {
 			return id, row.Scan(&id)
 		})
 	if err != nil {

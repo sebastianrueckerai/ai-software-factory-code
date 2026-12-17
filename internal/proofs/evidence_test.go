@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // chat is the check-in's model: it answers each call with the next scripted response and keeps what it was asked.
@@ -102,7 +103,7 @@ func newCheckinRig(t *testing.T, ch *chat, findings ...string) *checkinRig {
 // climb opens the trip of the session cap and returns the steps of its case once rung 1's has ended.
 func (g *checkinRig) climb(t *testing.T) []factoryd.CaseStep {
 	t.Helper()
-	in := factoryd.Stop{Reason: "the session cap", Kind: factoryd.CaseSessionCap}.Input()
+	in := factoryd.Stop{Reason: "the session cap", Kind: casekinds.CaseSessionCap}.Input()
 	in.TaskID, in.Head = g.id, g.head
 	val, err := g.activity(context.Background(), factoryd.ActivityOpenTrip, in)
 	if err != nil {

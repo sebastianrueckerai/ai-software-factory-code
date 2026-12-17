@@ -12,6 +12,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 var oneSession = factoryd.Resolution{Action: factoryd.ActExtend, Args: map[string]any{"sessions": 1}}
@@ -89,7 +91,7 @@ func (w *world) drawRowsOf(id string) []map[string]any {
 // raises the card's caps itself.
 func (w *world) tripCapCase(taskID string) factoryd.Case {
 	w.t.Helper()
-	c, _, err := w.pg.OpenCase(w.t.Context(), factoryd.Case{TaskID: taskID, Repository: demoRepo, Kind: factoryd.CaseSessionCap,
+	c, _, err := w.pg.OpenCase(w.t.Context(), factoryd.Case{TaskID: taskID, Repository: demoRepo, Kind: casekinds.CaseSessionCap,
 		StateKey: taskID, Problem: "the card used its sessions", Facts: map[string]any{"trip": true}})
 	if err != nil {
 		w.t.Fatal(err)
@@ -130,7 +132,7 @@ func TestAnAnswerPostsOneCommentTellsTheRunAndWritesOneRow(t *testing.T) {
 	if got.Comment == 0 || comments() != 1 {
 		t.Fatalf("comment %d, %d on the issue; want factoryd's one comment", got.Comment, comments())
 	}
-	if want := []string{"t-cap " + factoryd.SignalCaseResolved, "t-cap " + factoryd.SignalAnswerWhole}; !slices.Equal(w.wf.signalled, want) {
+	if want := []string{"t-cap " + stepnames.SignalCaseResolved, "t-cap " + stepnames.SignalAnswerWhole}; !slices.Equal(w.wf.signalled, want) {
 		t.Fatalf("the run was told %v, want %v", w.wf.signalled, want)
 	}
 	rows := w.eventRows(kernel.EventSessionGranted)
@@ -139,14 +141,14 @@ func TestAnAnswerPostsOneCommentTellsTheRunAndWritesOneRow(t *testing.T) {
 	}
 
 	w.wf.signalled = nil
-	second := w.humanCase("t-cap", factoryd.CaseAgentEscalate, "Which file?")
+	second := w.humanCase("t-cap", casekinds.CaseAgentEscalate, "Which file?")
 	res := w.act(factoryd.ActInput{TaskID: "t-cap", CaseID: second.ID, By: "sebastian", Rung: 3,
 		Res:  factoryd.Resolution{Action: factoryd.ActContinue, Note: "the one under cmd"},
 		Post: func(ctx context.Context) (int64, error) { return 88, nil }})
 	if res.Comment != 88 || comments() != 1 {
 		t.Fatalf("comment %d, %d on the issue; want the caller's 88 and no second comment", res.Comment, comments())
 	}
-	if want := []string{"t-cap " + factoryd.SignalCaseResolved, "t-cap " + factoryd.SignalAnswerWhole}; !slices.Equal(w.wf.signalled, want) {
+	if want := []string{"t-cap " + stepnames.SignalCaseResolved, "t-cap " + stepnames.SignalAnswerWhole}; !slices.Equal(w.wf.signalled, want) {
 		t.Fatalf("the run was told %v, want %v", w.wf.signalled, want)
 	}
 }
@@ -173,8 +175,8 @@ func TestRung2DecidesNoMergeWhereAHumanKeepsIt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			id, err := w.pg.OpenApproval(t.Context(), factoryd.ApprovalRequest{
-				Kind: factoryd.ApprovalMerge, TaskID: "t-merge", Project: demoRepo, PRNumber: pull.Number, Spec: spec})
+			id, err := w.pg.OpenApproval(t.Context(), kernel.ApprovalRequest{
+				Kind: kernel.ApprovalMerge, TaskID: "t-merge", Project: demoRepo, PRNumber: pull.Number, Spec: spec})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -237,14 +239,14 @@ func TestAnAnswersSignalLostToTheRunIsSentAgainByTheHealPass(t *testing.T) {
 		}
 		return p
 	}
-	if p := pending(); len(p) == 0 || p[0].CaseID != c.ID || p[0].Name != factoryd.SignalCaseResolved {
+	if p := pending(); len(p) == 0 || p[0].CaseID != c.ID || p[0].Name != stepnames.SignalCaseResolved {
 		t.Fatalf("pending %+v, want case %d's case_resolved", p, c.ID)
 	}
 	w.wf.signalled = nil
 	w.exec(`UPDATE case_signals SET pending_since = now() - interval '2 minutes'`)
 	in := &factoryd.Intake{Store: w.pg, Forgejo: w.f, Workflows: flaky, BotUser: w.fj.BotUser}
 	factoryd.HealPass(ctx, w.pg, flaky, in, nil, func(context.Context, string) (bool, error) { return false, nil }, nil)
-	if !slices.Contains(w.wf.signalled, "t-cap "+factoryd.SignalCaseResolved) || len(pending()) != 0 {
+	if !slices.Contains(w.wf.signalled, "t-cap "+stepnames.SignalCaseResolved) || len(pending()) != 0 {
 		t.Fatalf("the run was told %v, pending %+v; want case_resolved sent and nothing pending", w.wf.signalled, pending())
 	}
 }

@@ -5,20 +5,21 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
-// CaseKinds are every kind a case is opened as, in the order ladder_cases.go
+// CaseKinds are every kind a case is opened as, in the order casekinds
 // declares them.
-func CaseKinds() []CaseKind {
-	return []CaseKind{
-		CaseSessionCap, CaseAgentTimeCap, CaseBudgetFloor, CaseDayCap, CaseMonthCap, CaseFactoryMonthCap, CaseProjectCap,
-		CaseCheckinHuman, CaseCheckinShare, CaseCheckinFailed, CaseGateStop, CaseFindingsRepeated,
-		CaseDependencyClosed, CaseDependencyFailed, CaseWaitExpired, CasePodNeverStarted, CaseProviderRefused,
-		CaseNoAnswer, CaseContentFilter, CaseImageWait, CaseScreeningSuspect, CaseAgentEscalate,
-		CaseAgentRequestInfo, CasePlanQuestion, CasePlanConfirmation, CaseMergeApproval, CaseHumanCard,
-		CaseOther, CaseMonitorFlag, CaseJudgmentBudget, CasePolicyClass, CaseRedMain, CaseRollHeld,
-		CaseConfigRefused, CasePlanCriteria, CasePlanHeld, CaseProviderFreeze, CasePlatformFault, CasePlatformDeaths,
-		CaseProviderOutage, CaseWakeReply,
+func CaseKinds() []casekinds.CaseKind {
+	return []casekinds.CaseKind{
+		casekinds.CaseSessionCap, casekinds.CaseAgentTimeCap, casekinds.CaseBudgetFloor, casekinds.CaseDayCap, casekinds.CaseMonthCap, casekinds.CaseFactoryMonthCap, casekinds.CaseProjectCap,
+		casekinds.CaseCheckinHuman, casekinds.CaseCheckinShare, casekinds.CaseCheckinFailed, casekinds.CaseGateStop, casekinds.CaseFindingsRepeated,
+		casekinds.CaseDependencyClosed, casekinds.CaseDependencyFailed, casekinds.CaseWaitExpired, casekinds.CasePodNeverStarted, casekinds.CaseProviderRefused,
+		casekinds.CaseNoAnswer, casekinds.CaseContentFilter, casekinds.CaseImageWait, casekinds.CaseScreeningSuspect, casekinds.CaseAgentEscalate,
+		casekinds.CaseAgentRequestInfo, casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation, casekinds.CaseMergeApproval, casekinds.CaseHumanCard,
+		casekinds.CaseOther, casekinds.CaseMonitorFlag, casekinds.CaseJudgmentBudget, casekinds.CasePolicyClass, casekinds.CaseRedMain, casekinds.CaseRollHeld,
+		casekinds.CaseConfigRefused, casekinds.CasePlanCriteria, casekinds.CasePlanHeld, casekinds.CaseProviderFreeze, casekinds.CasePlatformFault, casekinds.CasePlatformDeaths,
+		casekinds.CaseProviderOutage, casekinds.CaseWakeReply,
 	}
 }
 
@@ -50,7 +51,7 @@ func HumanActions() []string {
 
 // ApprovalKinds are every kind of approval request.
 func ApprovalKinds() []string {
-	return []string{ApprovalMerge, ApprovalResource, ApprovalPlan, ApprovalCriteria, ApprovalCriteriaRerun}
+	return []string{kernel.ApprovalMerge, kernel.ApprovalResource, kernel.ApprovalPlan, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun}
 }
 
 // MonitorFlags are every flag the card digest raises, each a sub-kind of

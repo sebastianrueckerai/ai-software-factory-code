@@ -194,7 +194,7 @@ func TestTheBoardsReadsPutHelpersOnTheirParentAndNetTheHolds(t *testing.T) {
 		t.Fatalf("the list holds %v EUR, want 0.40", board[0].HeldEUR)
 	}
 	b, ok, err := s.BoardTask(ctx, "h-card")
-	if err != nil || !ok || b.HeldEUR != 0.4 || b.EnforcedSpent() != 4.9 || factoryd.Cents(b.Left()) != 10 {
+	if err != nil || !ok || b.HeldEUR != 0.4 || b.EnforcedSpent() != 4.9 || kernel.Cents(b.Left()) != 10 {
 		t.Fatalf("BoardTask = held %v, enforced %v, left %v (%v); want 0.40, 4.90 and 0.10", b.HeldEUR, b.EnforcedSpent(), b.Left(), err)
 	}
 	if got := boardIDs(b.Helpers); !slices.Equal(got, []string{"h-screen"}) {

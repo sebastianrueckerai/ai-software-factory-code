@@ -36,7 +36,7 @@ func TestAWorkersBriefReachesItsCardThroughTheGateway(t *testing.T) {
 		Objective: "Count the skipped rows\n\nThe nightly report skips rows."}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.pg.InsertSession(ctx, factoryd.Session{ID: "s-1", TaskID: "t-1", Model: "factory/factory-main"}); err != nil {
+	if err := w.pg.InsertSession(ctx, kernel.Session{ID: "s-1", TaskID: "t-1", Model: "factory/factory-main"}); err != nil {
 		t.Fatal(err)
 	}
 	fd := httptest.NewServer(factoryd.SessionBriefHandler(w.pg.PGStore))

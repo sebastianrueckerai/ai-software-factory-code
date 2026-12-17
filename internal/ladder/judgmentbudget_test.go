@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // A chat task with no money left sends a case to the human unjudged: no conversation
@@ -21,7 +22,7 @@ func TestASpentJudgmentBudgetFacesTheHumanUnjudged(t *testing.T) {
 	}
 	w.exec(`UPDATE tasks SET spent_eur = budget_eur WHERE id = $1`, chat.ID)
 	w.task("t-spent", "running")
-	out := w.trip(factoryd.TripInput{TaskID: "t-spent", Reason: factoryd.CapReached, Kind: factoryd.CaseSessionCap})
+	out := w.trip(factoryd.TripInput{TaskID: "t-spent", Reason: factoryd.CapReached, Kind: casekinds.CaseSessionCap})
 	c := w.caseByID(out.CaseID)
 	if out.Rung != 3 || c.Status != factoryd.CaseAtHuman || strings.Contains(c.Problem, "not judged") {
 		t.Fatalf("outcome %+v, case %s %q; want at the human with no mark in the problem", out, c.Status, c.Problem)

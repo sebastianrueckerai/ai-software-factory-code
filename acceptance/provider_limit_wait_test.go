@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	sandbox "github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"go.temporal.io/sdk/interceptor"
 	tlog "go.temporal.io/sdk/log"
@@ -99,7 +100,7 @@ func plWaitEnv(t *testing.T, store *factoryd.PGStore, objects *stubObjects, star
 	env = suite.NewTestWorkflowEnvironment()
 	env.SetStartTime(start)
 	env.SetWorkerOptions(worker.Options{Interceptors: []interceptor.WorkerInterceptor{gates}})
-	runner.RegisterActivities(skipping{env: env, skip: factoryd.ActivityRunSession})
+	runner.RegisterActivities(skipping{env: env, skip: stepnames.ActivityRunSession})
 	env.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: runner.WorkflowConfig}.Run, workflow.RegisterOptions{Name: "TaskWorkflow"})
 	return env, func() {
 		mu.Lock()

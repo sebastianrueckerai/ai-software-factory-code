@@ -56,7 +56,7 @@ func eventsTask(t *testing.T, r *rig, id string) kernel.Task {
 }
 
 // eventsRecorded are card id's intake events, oldest first.
-func eventsRecorded(t *testing.T, r *rig, id string) []factoryd.IntakeEvent {
+func eventsRecorded(t *testing.T, r *rig, id string) []kernel.IntakeEvent {
 	t.Helper()
 	es, err := r.pg.IntakeEvents(context.Background(), id)
 	if err != nil {

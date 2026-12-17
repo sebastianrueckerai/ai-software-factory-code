@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -425,13 +426,13 @@ func (r *fixtureRun) asks(events []kernel.Event, cases map[int64]factoryd.Case) 
 // beside it. A decision of another kind (a resource request's) settles no
 // case: none, like a close.
 func approvalCaseKind(ev kernel.Event) string {
-	if kind := detailText(ev, "kind"); kind != "" && kind != factoryd.ApprovalMerge && kind != factoryd.ApprovalPlan {
+	if kind := detailText(ev, "kind"); kind != "" && kind != kernel.ApprovalMerge && kind != kernel.ApprovalPlan {
 		return ""
 	}
 	if ev.Kind == kernel.EventPlanChangesRequested {
-		return string(factoryd.CasePlanConfirmation)
+		return string(casekinds.CasePlanConfirmation)
 	}
-	return string(factoryd.CaseMergeApproval)
+	return string(casekinds.CaseMergeApproval)
 }
 
 // answers are the card's answers in order: the events of answerKinds. A
@@ -537,7 +538,7 @@ func (r *fixtureRun) fromTimeline(ctx context.Context, tl []byte, events []kerne
 		}
 		f.Sessions = append(f.Sessions, fs)
 	}
-	approval, haveApproval, err := r.Store.NewestApproval(ctx, r.t.ID, factoryd.ApprovalMerge)
+	approval, haveApproval, err := r.Store.NewestApproval(ctx, r.t.ID, kernel.ApprovalMerge)
 	if err != nil {
 		return err
 	}

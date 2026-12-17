@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // FactAbout is the fact of a chat escalation's ask row, and so of its
@@ -250,11 +251,11 @@ const (
 
 // AskCap is the cap the ask of a case of kind stops at, "" for none: the
 // agent time's (an agent's cap, or a planner's), else a session's.
-func AskCap(kind CaseKind) string {
+func AskCap(kind casekinds.CaseKind) string {
 	switch kind {
-	case CaseAgentTimeCap:
+	case casekinds.CaseAgentTimeCap:
 		return CapTime
-	case CaseSessionCap:
+	case casekinds.CaseSessionCap:
 		return CapSession
 	}
 	return ""
@@ -425,7 +426,7 @@ func (r *ladder) openAskAbout(ctx context.Context, t kernel.Task) (kernel.Task, 
 	}
 	for _, c := range cases {
 		about, _ := c.Facts[FactAbout].(string)
-		if c.Kind != CaseHumanCard || c.Status != CaseAtHuman || about == "" {
+		if c.Kind != casekinds.CaseHumanCard || c.Status != CaseAtHuman || about == "" {
 			continue
 		}
 		same := about == t.ID || plan != "" && about == plan
@@ -460,7 +461,7 @@ func (r *ladder) askEnd(ctx context.Context, h kernel.Task) (note string, over b
 	}
 	var ask Case
 	for _, c := range cases {
-		if c.Kind == CaseHumanCard && c.ID > ask.ID {
+		if c.Kind == casekinds.CaseHumanCard && c.ID > ask.ID {
 			ask = c
 		}
 	}

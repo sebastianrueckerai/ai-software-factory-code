@@ -187,7 +187,7 @@ func (c *Console) faceOf(ctx context.Context, v *boardView, n need, needs bool) 
 			c.askFace(ctx, v, &f, k, *row)
 		} else {
 			// as the opened card: a card a request waits on took no answer
-			f.Sent = k.Status == "waiting-human" && !slices.ContainsFunc(v.pending, func(a factoryd.ApprovalRequest) bool { return a.TaskID == k.ID })
+			f.Sent = k.Status == "waiting-human" && !slices.ContainsFunc(v.pending, func(a kernel.ApprovalRequest) bool { return a.TaskID == k.ID })
 		}
 		return f
 	}
@@ -280,7 +280,7 @@ func (c *Console) approvalFace(ctx context.Context, v *boardView, a approvalCard
 	t := v.byID[a.TaskID]
 	t.ID, t.Repository = cmp.Or(t.ID, a.TaskID), cmp.Or(t.Repository, a.Project)
 	f.Link = c.cardLink(ctx, v, t.Repository, a.TaskID, a.Issue)
-	page := factoryd.CardPages(factoryd.BoardTask{Task: t}, nil, nil, []factoryd.ApprovalRequest{a.ApprovalRequest}, func(factoryd.ApprovalRequest) factoryd.Request { return a.Request })[0]
+	page := factoryd.CardPages(factoryd.BoardTask{Task: t}, nil, nil, []kernel.ApprovalRequest{a.ApprovalRequest}, func(kernel.ApprovalRequest) factoryd.Request { return a.Request })[0]
 	k, face := page.Case, page.Face
 	f.Place = c.placeOf(ctx, v, card{Task: t, PlanName: a.PlanName}, true)
 	c.askFace(ctx, v, &f, card{Task: t, MayWriteSummary: a.Writer, Filter: a.Filter}, caseRow{Case: k, Face: v.scrubbed(face), At: 1, Of: 1, Approval: &a})
@@ -520,13 +520,13 @@ func queueWait(t kernel.Task, slot string) string {
 	switch r := t.QueueReason; {
 	case slot != "":
 		return slot
-	case r == "" || strings.HasPrefix(r, factoryd.WorkBoundReason):
+	case r == "" || strings.HasPrefix(r, kernel.WorkBoundReason):
 		return "waits for its turn to start"
 	case r == factoryd.QueueMonthCap:
 		return "waits for the project's month cap to rise"
 	case strings.HasPrefix(r, factoryd.QueueWaitsOn):
 		return "waits for #" + strings.TrimPrefix(r, factoryd.QueueWaitsOn)
-	case r == factoryd.QueueNoIssue:
+	case r == kernel.QueueNoIssue:
 		return "waits for its issue to be filed"
 	}
 	return ""

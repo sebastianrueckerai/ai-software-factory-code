@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // The run's newest ask is the card's ask: a monitor flag beside it, newer
@@ -12,7 +13,7 @@ import (
 func TestTheNewestAskLeavesAMonitorCaseOut(t *testing.T) {
 	r := newPokeRig(t, pokeTree("sebastian"))
 	ctx, s := r.ctx, r.s
-	atHuman := func(kind factoryd.CaseKind, key string) factoryd.Case {
+	atHuman := func(kind casekinds.CaseKind, key string) factoryd.Case {
 		r.t.Helper()
 		got, _, err := s.OpenCase(ctx, factoryd.Case{TaskID: "t-1", Repository: "sf/code", Kind: kind, StateKey: key, Problem: "p"})
 		if err != nil {
@@ -27,8 +28,8 @@ func TestTheNewestAskLeavesAMonitorCaseOut(t *testing.T) {
 		}
 		return got
 	}
-	run := atHuman(factoryd.CaseSessionCap, "cap")
-	atHuman(factoryd.CaseMonitorFlag, "checkin_cut|+0:20")
+	run := atHuman(casekinds.CaseSessionCap, "cap")
+	atHuman(casekinds.CaseMonitorFlag, "checkin_cut|+0:20")
 	if got, err := s.NewestAskCase(ctx, "t-1"); err != nil || got.ID != run.ID {
 		r.t.Fatalf("NewestAskCase = case %d (%s), %v; want the run's case %d", got.ID, got.Kind, err, run.ID)
 	}

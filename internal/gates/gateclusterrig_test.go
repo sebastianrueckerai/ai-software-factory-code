@@ -197,7 +197,7 @@ func (g *g4Rig) ran() []string {
 }
 
 // pending are the plan's pending approval requests.
-func (g *g4Rig) pending() []factoryd.ApprovalRequest {
+func (g *g4Rig) pending() []kernel.ApprovalRequest {
 	g.t.Helper()
 	out, err := g.pg.ApprovalRequests(context.Background(), "pending")
 	if err != nil {

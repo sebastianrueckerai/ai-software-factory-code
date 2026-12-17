@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // runWriteOn runs tool on turn t with in as every run does: its check,
@@ -114,7 +115,7 @@ func TestAWriteIsCheckedAtItsOffer(t *testing.T) {
 // change and the fitting action. The tools are edit, hold_card, release_hold, tell_card,
 // routine_write, routine_delete, github_export and answer.
 func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
-	ask := func(id factoryd.CaseKind) func(r *rig) {
+	ask := func(id casekinds.CaseKind) func(r *rig) {
 		return func(r *rig) { seatAsk(r.t, r, "t-e", id, nil) }
 	}
 	nightly := policy.Routine{Name: "nightly", Title: "Nightly check", Why: "The build breaks at night.", Files: policy.FilesReport,
@@ -161,7 +162,7 @@ func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
 				r.hold(r.t, "t-a", kernel.CardHold{Reason: "The schema is late.", By: "ada"})
 			},
 			"Card #21's hold changed since the offer: it is held now for “The schema is late.”" + holdMoved},
-		{"tell_card after the card ran", ask(factoryd.CaseAgentEscalate), "tell_card", toolInput{TaskID: "t-e", Text: "Use one replica."},
+		{"tell_card after the card ran", ask(casekinds.CaseAgentEscalate), "tell_card", toolInput{TaskID: "t-e", Text: "Use one replica."},
 			kernel.EventQuestionAnswered + " {ask}",
 			func(r *rig) { r.patch(r.t, "t-e", `status = $2`, "running") },
 			"Card #13 runs an agent session now, or waits on another request or question, so the text would go elsewhere than the offer said. Offer tell_card again."},
@@ -173,10 +174,10 @@ func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
 		{"github_export after another export", export("acme/old", factoryd.ModeMirror), "github_export", toolInput{Remote: "acme/app"}, "acme/old mirror",
 			export("acme/new", factoryd.ModePullRequests),
 			"The export of ai-software-factory-code changed since the offer: it exports to acme/new in mode pull_requests now. Read the projects page, then offer the export again."},
-		{"answer after another ask", ask(factoryd.CaseAgentEscalate), "answer", toolInput{TaskID: "t-e", Text: "Use one replica."}, "{ask}",
-			func(r *rig) { r.seat(r.t, factoryd.Case{TaskID: "t-e", Kind: factoryd.CaseFindingsRepeated}, true) },
+		{"answer after another ask", ask(casekinds.CaseAgentEscalate), "answer", toolInput{TaskID: "t-e", Text: "Use one replica."}, "{ask}",
+			func(r *rig) { r.seat(r.t, factoryd.Case{TaskID: "t-e", Kind: casekinds.CaseFindingsRepeated}, true) },
 			"Card #13 asks another question since the offer: “The review keeps raising the same findings. How should the card go on?”. Read the card, then offer the answer again."},
-		{"answer after the ask ended", ask(factoryd.CaseAgentEscalate), "answer", toolInput{TaskID: "t-e", Text: "Use one replica."}, "{ask}",
+		{"answer after the ask ended", ask(casekinds.CaseAgentEscalate), "answer", toolInput{TaskID: "t-e", Text: "Use one replica."}, "{ask}",
 			func(r *rig) { r.endCases(r.t, "t-e") },
 			"Card #13 asks nothing since the offer. Read the card, then offer the action its state needs."},
 	} {

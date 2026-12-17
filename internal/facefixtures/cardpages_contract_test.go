@@ -36,7 +36,7 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 		return out
 	}
 	switch a.Kind {
-	case factoryd.ApprovalMerge:
+	case kernel.ApprovalMerge:
 		if err := json.Unmarshal(a.Spec, &base.Merge); err != nil {
 			panic(err)
 		}
@@ -47,7 +47,7 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 		healed := base
 		healed.Healed = base.Merge.RedChecks
 		out["as filed"], out["a human promise waits"], out["healed"] = base, waiting, healed
-	case factoryd.ApprovalPlan:
+	case kernel.ApprovalPlan:
 		base.Plan, base.PlanSpec = plan, factoryd.PlanSpec{Revision: 1}
 		confirm := factoryd.PlanQuestion{Kind: factoryd.QuestionConfirmation, Text: factoryd.ConfirmationQuestion(1, plan)}
 		question := factoryd.PlanQuestion{Text: "How far back does the feed page by default?", Choices: []string{"One day", "The 500 newest rows"}}
@@ -59,7 +59,7 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 		asking := base
 		asking.PlanQuestions = []factoryd.PlanQuestion{question, confirm}
 		out["the confirmation alone"], out["an extra promise waits"], out["an open question"] = alone, extra, asking
-	case factoryd.ApprovalCriteria, factoryd.ApprovalCriteriaRerun:
+	case kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun:
 		var spec factoryd.CriteriaSpec
 		if err := json.Unmarshal(a.Spec, &spec); err != nil {
 			panic(err)
@@ -90,7 +90,7 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 			settled := state(delivered, func(factoryd.PlanCriterion) string { return "waived" }, nil)
 			settled.ClosesItself = true
 			out["all settled"+at] = settled
-			if a.Kind == factoryd.ApprovalCriteriaRerun {
+			if a.Kind == kernel.ApprovalCriteriaRerun {
 				for _, outcome := range []string{"asked", "started", "ran", "cut", "no_room"} {
 					out["a run "+outcome+at] = state(delivered, none, &factoryd.RunFact{Outcome: outcome, By: "sebastian", At: time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)})
 				}
@@ -150,11 +150,11 @@ func TestEveryPageOffersTwoToFourAnswers(t *testing.T) {
 			states = requestStates(fx)
 		}
 		for state, r := range states {
-			var pending []factoryd.ApprovalRequest
+			var pending []kernel.ApprovalRequest
 			if fx.Approval != nil {
-				pending = []factoryd.ApprovalRequest{*fx.Approval}
+				pending = []kernel.ApprovalRequest{*fx.Approval}
 			}
-			read := func(factoryd.ApprovalRequest) factoryd.Request { return r }
+			read := func(kernel.ApprovalRequest) factoryd.Request { return r }
 			for _, h := range holders {
 				asks := map[int64]factoryd.CaseAsk{}
 				if fx.Ask != nil && fx.Case != nil {

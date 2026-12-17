@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // g8bigDiff commits a card branch head whose diff is over the review's
@@ -25,7 +26,7 @@ func TestTheReviewReadsABigDiffInPartsAndJoinsTheVerdicts(t *testing.T) {
 	r.gateway.answer(`{"verdict":"approve","summary":"part one is fine","findings":[],"strict_improvement":true}`,
 		`{"verdict":"approve","summary":"part two is fine","findings":[],"strict_improvement":true}`,
 		`{"verdict":"approve","summary":"part three is fine","findings":[],"strict_improvement":true}`)
-	rv, err := run[factoryd.Review](t, r, factoryd.ActivityModelReview, r.task, r.pull(), head, g8normal(), []factoryd.Review(nil), 1)
+	rv, err := run[factoryd.Review](t, r, stepnames.ActivityModelReview, r.task, r.pull(), head, g8normal(), []factoryd.Review(nil), 1)
 	if err != nil {
 		t.Fatal(err)
 	}

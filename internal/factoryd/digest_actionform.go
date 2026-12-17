@@ -1,5 +1,7 @@
 package factoryd
 
+import "github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+
 // AsWritten is file_card's box a human ticks to file a brief the filing
 // door refused as it stands, marked unchecked, as the New task form's File
 // as written does.
@@ -19,8 +21,8 @@ type AskOffer struct {
 // flag.
 func AnswersByOffers(c Case) bool {
 	k := c.Kind
-	return !ChoiceKind(k) && k != CaseMergeApproval && k != CasePlanCriteria && k != CaseMonitorFlag &&
-		k != CasePlanQuestion && k != CasePlanConfirmation
+	return !ChoiceKind(k) && k != casekinds.CaseMergeApproval && k != casekinds.CasePlanCriteria && k != casekinds.CaseMonitorFlag &&
+		k != casekinds.CasePlanQuestion && k != casekinds.CasePlanConfirmation
 }
 
 // FaceKeys are the keys an ask row stores of face: the ask, the why line,

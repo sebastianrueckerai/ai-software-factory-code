@@ -25,7 +25,7 @@ func tellRig(t *testing.T) (*rig, *chatGateway, int) {
 		PRNumber: 12, Objective: "Cache the board."}})
 	r.cards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-x", Kind: "agent", Status: "done",
 		Repository: "sf/code", IssueNumber: 9, Objective: "Done work."}})
-	r.request(t, factoryd.ApprovalRequest{ID: 6, Kind: factoryd.ApprovalMerge, TaskID: "t-g",
+	r.request(t, kernel.ApprovalRequest{ID: 6, Kind: kernel.ApprovalMerge, TaskID: "t-g",
 		Project: "sf/code", PRNumber: 12, Status: "pending", Spec: json.RawMessage(`{"head_sha":"c0ffee1","risk_class":"low"}`)})
 	return r, g, r.events.count()
 }

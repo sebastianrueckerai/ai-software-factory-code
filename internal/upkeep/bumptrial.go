@@ -365,7 +365,7 @@ func (r *Jobs) bumpFiled(ctx context.Context, id string) (BumpFiled, bool, error
 // works from (BumpRun), in time zone loc: nil for a run whose card is a
 // routine card, filed by a factoryd from before the bump's loop, which ends
 // its run when it ends.
-func (r *Jobs) bumpRunOf(ctx context.Context, rt policy.Routine, run factoryd.RoutineRun, loc *time.Location) (*BumpRun, error) {
+func (r *Jobs) bumpRunOf(ctx context.Context, rt policy.Routine, run kernel.RoutineRun, loc *time.Location) (*BumpRun, error) {
 	t, ok, err := r.Store.Task(ctx, run.TaskID)
 	if err != nil || !ok || t.Source != kernel.SourceBump {
 		return nil, err

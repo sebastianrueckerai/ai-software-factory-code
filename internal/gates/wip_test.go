@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 const notFound = `{"message":"object does not exist"}`
@@ -30,18 +31,21 @@ func TestEveryGateRefusesAnInterimHead(t *testing.T) {
 	read := "GET /api/v1/repos/" + repoFull + "/git/commits/" + head
 	for name, call := range map[string]func() error{
 		"approval": func() error {
-			_, err := r.activity(t.Context(), factoryd.ActivityRequestApproval, r.task, factoryd.ApprovalInput{PR: pr, Commit: head})
+			_, err := r.activity(t.Context(), stepnames.ActivityRequestApproval, r.task, factoryd.ApprovalInput{PR: pr, Commit: head})
 			return err
 		},
 		"review": func() error {
-			_, err := r.activity(t.Context(), factoryd.ActivityModelReview, r.task, pr, head, factoryd.GateResults{}, []factoryd.Review(nil), 1)
+			_, err := r.activity(t.Context(), stepnames.ActivityModelReview, r.task, pr, head, factoryd.GateResults{}, []factoryd.Review(nil), 1)
 			return err
 		},
 		"audit": func() error {
-			_, err := r.activity(t.Context(), factoryd.ActivityGateAudit, r.task, pr, head, factoryd.GateResults{}, 1)
+			_, err := r.activity(t.Context(), stepnames.ActivityGateAudit, r.task, pr, head, factoryd.GateResults{}, 1)
 			return err
 		},
-		"checks wait": func() error { _, err := r.activity(t.Context(), factoryd.ActivityWaitChecks, r.task, head); return err },
+		"checks wait": func() error {
+			_, err := r.activity(t.Context(), stepnames.ActivityWaitChecks, r.task, head)
+			return err
+		},
 	} {
 		r.fj.FailTimes(read, 1, http.StatusNotFound, notFound)
 		if err := call(); err == nil || !strings.Contains(err.Error(), refusal) || !strings.Contains(err.Error(), head) {
@@ -53,7 +57,7 @@ func TestEveryGateRefusesAnInterimHead(t *testing.T) {
 		t.Errorf("approvals = %+v, want none opened for an interim head", pending)
 	}
 	r.fj.FailTimes(read, 1, http.StatusNotFound, notFound)
-	res, err := run[factoryd.MergeResult](t, r, factoryd.ActivityMerge, r.task, r.pr, head, "sebastian", "", []string(nil))
+	res, err := run[factoryd.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, head, "sebastian", "", []string(nil))
 	if err != nil || res.Merged || !strings.Contains(res.Refusal, refusal) {
 		t.Fatalf("merge = %+v, %v, want the refusal", res, err)
 	}
@@ -70,13 +74,13 @@ func TestAFailedCommitReadRetriesTheMerge(t *testing.T) {
 	g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head})
 	g1InGate(r, factoryd.GateMerge)
 	r.fj.FailTimes("GET /api/v1/repos/sf/repo/git/commits/"+r.head, 1, 500, `{"message":"blip"}`)
-	if _, err := run[factoryd.MergeResult](t, r, factoryd.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil)); err == nil {
+	if _, err := run[factoryd.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil)); err == nil {
 		t.Fatal("the first read failed and the merge neither merged nor errored")
 	}
 	if main := r.fj.Branch(repoFull, "main"); main != r.base {
 		t.Fatalf("main moved to %s after a failed read", main)
 	}
-	res, err := run[factoryd.MergeResult](t, r, factoryd.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
+	res, err := run[factoryd.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
 	if err != nil || !res.Merged {
 		t.Fatalf("second try = %+v, %v; want it merged", res, err)
 	}
@@ -92,14 +96,14 @@ func TestTheChecksWaitReadsARerunsHeadOnceTheBaseHoldsIt(t *testing.T) {
 	head := r.fj.Commit(fork, branch, "the update", map[string]string{"x.go": "package x\n"})
 	pr := r.fj.AddPull(repoFull, fork, branch, "main", r.fj.BotUser, "the update").Number
 	r.card(func(c *kernel.Task) { c.Source, c.PRNumber = kernel.SourceTemplateUpdate, pr })
-	rerun, err := run[string](t, r, factoryd.ActivityRerunChecks, r.task, head)
+	rerun, err := run[string](t, r, stepnames.ActivityRerunChecks, r.task, head)
 	if err != nil || rerun == head || r.fj.Branch(fork, branch) != rerun {
 		t.Fatalf("rerun = %q, %v; want a new head on %s's %s", rerun, err, fork, branch)
 	}
 	read := "GET /api/v1/repos/" + repoFull + "/git/commits/" + rerun
 	r.fj.FailTimes(read, 2, http.StatusNotFound, notFound)
 	r.fj.AddStatus(repoFull, rerun, "ci / check", "success")
-	res, err := run[factoryd.ChecksResult](t, r, factoryd.ActivityWaitChecks, r.task, rerun, true)
+	res, err := run[factoryd.ChecksResult](t, r, stepnames.ActivityWaitChecks, r.task, rerun, true)
 	if err != nil || res.State != factoryd.ChecksSuccess {
 		t.Fatalf("checks wait = %+v, %v; want green once %s holds %s", res, err, repoFull, rerun)
 	}
@@ -114,7 +118,7 @@ func TestTheChecksWaitReadsARerunsHeadOnceTheBaseHoldsIt(t *testing.T) {
 	}
 	r.fj.Unhandle(read)
 	r.fj.Fail(read, http.StatusNotFound, notFound)
-	if _, err := run[factoryd.ChecksResult](t, r, factoryd.ActivityWaitChecks, r.task, rerun, true); err == nil ||
+	if _, err := run[factoryd.ChecksResult](t, r, stepnames.ActivityWaitChecks, r.task, rerun, true); err == nil ||
 		!strings.Contains(err.Error(), rerun) || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("err = %v, want the 404 of %s", err, rerun)
 	}

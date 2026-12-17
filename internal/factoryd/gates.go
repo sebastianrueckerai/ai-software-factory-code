@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -2380,12 +2381,12 @@ func (r *gates) openMergeRequest(ctx context.Context, t kernel.Task, pr int64, c
 	if err != nil {
 		return err
 	}
-	id, err := r.store.OpenApproval(ctx, ApprovalRequest{Kind: ApprovalMerge, TaskID: t.ID, Project: t.Repository, PRNumber: pr, Spec: b, Reason: reason})
+	id, err := r.store.OpenApproval(ctx, kernel.ApprovalRequest{Kind: kernel.ApprovalMerge, TaskID: t.ID, Project: t.Repository, PRNumber: pr, Spec: b, Reason: reason})
 	if err != nil {
 		return err
 	}
 	r.record(ctx, t.ID, "approval_requested", map[string]any{"approval": id, "pr": pr, "commit": commit, "class": spec.RiskClass})
-	row, err := RequestRow(ApprovalRequest{ID: id, Kind: ApprovalMerge, TaskID: t.ID, Project: t.Repository, PRNumber: pr, Spec: b})
+	row, err := RequestRow(kernel.ApprovalRequest{ID: id, Kind: kernel.ApprovalMerge, TaskID: t.ID, Project: t.Repository, PRNumber: pr, Spec: b})
 	if err != nil {
 		return err
 	}
@@ -2468,7 +2469,7 @@ func (r *gates) reportMergeFailure(ctx context.Context, t kernel.Task, repo kern
 // note puts the console's merge card back with why the approval has not
 // merged: it waits for an approval again.
 func (r *gates) note(ctx context.Context, t kernel.Task, note string) {
-	if err := r.store.ReopenApproval(ctx, t.ID, ApprovalMerge, note); err != nil {
+	if err := r.store.ReopenApproval(ctx, t.ID, kernel.ApprovalMerge, note); err != nil {
 		log.Printf("task %s: note the approval request: %v", t.ID, err)
 	}
 }
@@ -2666,7 +2667,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	}
 	r.recordMergeCommit(ctx, t, repo, pr)
 	r.recordReceipt(ctx, t.ID, pr)
-	if err := r.store.ResolveApprovals(ctx, t.ID, ApprovalMerge, "approved", approver, "merged by "+MergeUser+" at "+commit); err != nil {
+	if err := r.store.ResolveApprovals(ctx, t.ID, kernel.ApprovalMerge, "approved", approver, "merged by "+MergeUser+" at "+commit); err != nil {
 		log.Printf("task %s: resolve the approval request: %v", t.ID, err)
 	}
 	r.record(ctx, t.ID, "merged", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "merged_by": MergeUser}))
@@ -2681,7 +2682,7 @@ func (r *gates) mergedAlready(ctx context.Context, t kernel.Task, pr int64, comm
 	r.writeMergeCommit(ctx, t.ID, st.MergeCommit)
 	r.recordReceipt(ctx, t.ID, pr)
 	if st.MergedBy == MergeUser {
-		if err := r.store.ResolveApprovals(ctx, t.ID, ApprovalMerge, "approved", approver, "merged by "+MergeUser+" at "+commit); err != nil {
+		if err := r.store.ResolveApprovals(ctx, t.ID, kernel.ApprovalMerge, "approved", approver, "merged by "+MergeUser+" at "+commit); err != nil {
 			log.Printf("task %s: resolve the approval request: %v", t.ID, err)
 		}
 		r.record(ctx, t.ID, "merged", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "merged_by": MergeUser}))
@@ -2693,7 +2694,7 @@ func (r *gates) mergedAlready(ctx context.Context, t kernel.Task, pr int64, comm
 	if st.HeadSHA != commit {
 		note += ", not the gated " + commit
 	}
-	if err := r.store.ResolveApprovals(ctx, t.ID, ApprovalMerge, "approved", by, note); err != nil {
+	if err := r.store.ResolveApprovals(ctx, t.ID, kernel.ApprovalMerge, "approved", by, note); err != nil {
 		log.Printf("task %s: resolve the approval request: %v", t.ID, err)
 	}
 	r.record(ctx, t.ID, "merged", gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": st.HeadSHA, "gated": commit, "merged_by": by}))
@@ -2823,7 +2824,7 @@ func (r *gates) movedHead(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 	note := fmt.Sprintf("withdrawn: the head moved to %s after its gates. The new head is judged again, and a green head gets a new request", head)
 	r.comment(ctx, t, repo, pr, fmt.Sprintf("The merge of %s after %s's approval was refused: %s\n\nThe approval request is %s.",
 		commit, approver, res.Refusal, note))
-	if err := r.store.ResolveApprovals(ctx, t.ID, ApprovalMerge, "denied", kernel.FactoryDecider, note); err != nil {
+	if err := r.store.ResolveApprovals(ctx, t.ID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, note); err != nil {
 		log.Printf("task %s: void the approval request: %v", t.ID, err)
 	}
 	r.record(ctx, t.ID, stepMergeMovedHead, gateEnd(t, GateMerge, map[string]any{"pr": pr, "commit": commit, "head": head, "approver": approver}))
@@ -2997,7 +2998,7 @@ func ApproveMerge(ctx context.Context, store Store, policyAt PolicyAt, wf Workfl
 	if err != nil {
 		return err
 	}
-	return decideAndSignal(ctx, store, wf, q, "approved", approver, note, SignalApproved, TaskSignal{Author: approver, PR: pr})
+	return decideAndSignal(ctx, store, wf, q, "approved", approver, note, stepnames.SignalApproved, TaskSignal{Author: approver, PR: pr})
 }
 
 // CheckMergeApproval reads task taskID's review and audit rows before
@@ -3087,7 +3088,7 @@ func RerunFactoryChecks(ctx context.Context, store Store, wf Workflows, taskID s
 	if err != nil {
 		return err
 	}
-	return decideAndSignal(ctx, store, wf, q, "denied", by, "the checks run again; a new request follows", SignalRerunChecks, TaskSignal{Author: by, PR: pr})
+	return decideAndSignal(ctx, store, wf, q, "denied", by, "the checks run again; a new request follows", stepnames.SignalRerunChecks, TaskSignal{Author: by, PR: pr})
 }
 
 // CloseFactoryPR is the console's close of a factory pull request card, a
@@ -3101,27 +3102,27 @@ func CloseFactoryPR(ctx context.Context, store Store, wf Workflows, taskID strin
 	if err != nil {
 		return err
 	}
-	return decideAndSignal(ctx, store, wf, q, "denied", by, "closed: "+words, SignalChangesRequested, TaskSignal{Author: by, Body: words, PR: pr, At: time.Now().UTC()})
+	return decideAndSignal(ctx, store, wf, q, "denied", by, "closed: "+words, stepnames.SignalChangesRequested, TaskSignal{Author: by, Body: words, PR: pr, At: time.Now().UTC()})
 }
 
 // pendingMerge is task taskID's pending merge request for pull request pr.
-func pendingMerge(ctx context.Context, store Store, taskID string, pr int64) (ApprovalRequest, error) {
+func pendingMerge(ctx context.Context, store Store, taskID string, pr int64) (kernel.ApprovalRequest, error) {
 	pending, err := store.ApprovalRequests(ctx, "pending")
 	if err != nil {
-		return ApprovalRequest{}, err
+		return kernel.ApprovalRequest{}, err
 	}
-	i := slices.IndexFunc(pending, func(a ApprovalRequest) bool {
-		return a.Kind == ApprovalMerge && a.TaskID == taskID && a.PRNumber == pr
+	i := slices.IndexFunc(pending, func(a kernel.ApprovalRequest) bool {
+		return a.Kind == kernel.ApprovalMerge && a.TaskID == taskID && a.PRNumber == pr
 	})
 	if i < 0 {
-		return ApprovalRequest{}, fmt.Errorf("task %s has no pending merge approval for pull request #%d", taskID, pr)
+		return kernel.ApprovalRequest{}, fmt.Errorf("task %s has no pending merge approval for pull request #%d", taskID, pr)
 	}
 	return pending[i], nil
 }
 
 // decideAndSignal records by's decision on request q, then signals its
 // workflow; a signal that fails undoes the decision.
-func decideAndSignal(ctx context.Context, store Store, wf Workflows, q ApprovalRequest, status, by, note, signal string, sig TaskSignal) error {
+func decideAndSignal(ctx context.Context, store Store, wf Workflows, q kernel.ApprovalRequest, status, by, note, signal string, sig TaskSignal) error {
 	if err := store.DecideApproval(ctx, q.ID, q.Kind, status, by, note); err != nil {
 		return err
 	}

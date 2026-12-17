@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // roundsAsked is roundsWorld whose revision 1 asked its confirmation: the
@@ -56,7 +57,7 @@ func TestAConfirmationFilesThroughItsDecision(t *testing.T) {
 	if n, _ := w.pg.OpenPlanQuestions(ctx, "t-plan", 1); n != 0 {
 		t.Fatalf("%d questions still open after the confirm", n)
 	}
-	a, ok, _ := w.pg.NewestApproval(ctx, "t-plan", factoryd.ApprovalPlan)
+	a, ok, _ := w.pg.NewestApproval(ctx, "t-plan", kernel.ApprovalPlan)
 	if !ok || a.Status != "denied" || !strings.Contains(a.DecisionNote, "revision 1 is confirmed") {
 		t.Fatalf("the approval after the confirm: %+v %v", a, ok)
 	}

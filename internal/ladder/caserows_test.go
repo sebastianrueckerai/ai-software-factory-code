@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // A case opens once on its key: the same key again reads the standing case,
@@ -15,7 +16,7 @@ func TestACaseOpensOnceOnItsKey(t *testing.T) {
 	w := newWorld(t)
 	ctx := w.t.Context()
 	w.task("t-cap", "waiting-agent")
-	capped := factoryd.Case{TaskID: "t-cap", Repository: demoRepo, Kind: factoryd.CaseSessionCap,
+	capped := factoryd.Case{TaskID: "t-cap", Repository: demoRepo, Kind: casekinds.CaseSessionCap,
 		StateKey: "session cap", Problem: "the session cap stopped the card", Facts: map[string]any{"session": "s-1"},
 		Money: &factoryd.CaseMoney{Kind: "session", BudgetEUR: 2.5, SpentEUR: 2.5}}
 	a, opened, err := w.pg.OpenCase(ctx, capped)
@@ -33,12 +34,12 @@ func TestACaseOpensOnceOnItsKey(t *testing.T) {
 	}
 	// a key with a different kind is another case
 	other, opened, err := w.pg.OpenCase(ctx, factoryd.Case{TaskID: "t-cap", Repository: demoRepo,
-		Kind: factoryd.CaseGateStop, StateKey: "session cap", Problem: "the gate stopped the card"})
+		Kind: casekinds.CaseGateStop, StateKey: "session cap", Problem: "the gate stopped the card"})
 	if err != nil || !opened || other.ID == a.ID {
 		t.Fatalf("OpenCase of another kind = %d, %v, %v; want a second case", other.ID, opened, err)
 	}
 	// the race: two trips on a new key open one case between them
-	racing := factoryd.Case{TaskID: "t-cap", Repository: demoRepo, Kind: factoryd.CaseSessionCap, StateKey: "raced", Problem: "the same stop"}
+	racing := factoryd.Case{TaskID: "t-cap", Repository: demoRepo, Kind: casekinds.CaseSessionCap, StateKey: "raced", Problem: "the same stop"}
 	var raced [2]factoryd.Case
 	var opens [2]bool
 	var wg sync.WaitGroup
@@ -88,8 +89,8 @@ func TestACardGetsItsRung1LimitAndNotOneMore(t *testing.T) {
 	ctx := t.Context()
 	const limit = 3
 	w.task("t-r1", "running")
-	first := w.openCase(factoryd.CaseOther, "t-r1", "the first stop")
-	second, _, err := w.pg.OpenCase(ctx, factoryd.Case{TaskID: "t-r1", Repository: demoRepo, Kind: factoryd.CaseGateStop, StateKey: "gate", Problem: "the second stop"})
+	first := w.openCase(casekinds.CaseOther, "t-r1", "the first stop")
+	second, _, err := w.pg.OpenCase(ctx, factoryd.Case{TaskID: "t-r1", Repository: demoRepo, Kind: casekinds.CaseGateStop, StateKey: "gate", Problem: "the second stop"})
 	if err != nil {
 		t.Fatal(err)
 	}

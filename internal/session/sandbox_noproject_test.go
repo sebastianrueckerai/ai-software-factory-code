@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // runActivity calls the runner's RunSession activity with no pod worker at
@@ -16,7 +17,7 @@ func runActivity(t *testing.T, w *world, in factoryd.SessionInput) error {
 	var err error
 	synctest.Test(t, func(t *testing.T) {
 		env := w.actEnv()
-		_, err = env.ExecuteActivity(factoryd.ActivityRunSession, in)
+		_, err = env.ExecuteActivity(stepnames.ActivityRunSession, in)
 	})
 	return err
 }

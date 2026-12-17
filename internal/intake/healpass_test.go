@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -48,7 +47,7 @@ func eventsResync(t *testing.T, r *rig, id string) {
 }
 
 // eventsRecord stores intake event e of a card and answers its id.
-func eventsRecord(t *testing.T, r *rig, e factoryd.IntakeEvent) int64 {
+func eventsRecord(t *testing.T, r *rig, e kernel.IntakeEvent) int64 {
 	t.Helper()
 	id, err := r.pg.InsertIntakeEvent(context.Background(), e)
 	if err != nil || id == 0 {
@@ -94,7 +93,7 @@ func eventsMissed(t *testing.T, r *rig, closer string) (pr, issue int64) {
 func TestTheHealPassSignalsWhatTheWebhooksMissed(t *testing.T) {
 	r := newRig(t)
 	pr, _ := eventsMissed(t, r, writer)
-	eventsRecord(t, r, factoryd.IntakeEvent{TaskID: "t1", Kind: "issue_comment", Author: writer, Body: "answer: do X", CommentID: 80, Trusted: true})
+	eventsRecord(t, r, kernel.IntakeEvent{TaskID: "t1", Kind: "issue_comment", Author: writer, Body: "answer: do X", CommentID: 80, Trusted: true})
 	reads := eventsWriterReads(r)
 	eventsResync(t, r, "t1")
 	want := []string{

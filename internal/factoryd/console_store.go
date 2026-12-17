@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // BoardTask is a task on the console's board with the reason of its live
@@ -48,7 +49,7 @@ type BoardTask struct {
 	EscalatedAt  time.Time
 	Choices      []string
 	AskCase      int64
-	AskKind      CaseKind
+	AskKind      casekinds.CaseKind
 	WaitingOn    string
 	Dependencies []DepFact
 	QueueAhead   int
@@ -124,7 +125,7 @@ var boardTaskQuery = `SELECT ` + boardTaskColumns + boardTaskFrom
 
 // boardTaskColumns and boardTaskFrom are boardTaskQuery's two halves, so
 // FinishedTasks reads one column more.
-var boardTaskColumns = TaskColumns + `, esc.at, esc.ask, COALESCE(esc.case_id, 0),
+var boardTaskColumns = kernel.TaskColumns + `, esc.at, esc.ask, COALESCE(esc.case_id, 0),
 		        CASE WHEN status = 'waiting-deps' THEN COALESCE((SELECT string_agg('#' || d.issue_number, ', ' ORDER BY d.issue_number)
 		        FROM task_deps td JOIN tasks d ON d.id = td.depends_on WHERE td.task_id = tasks.id AND d.status <> 'done'), '') ELSE '' END,
 		        COALESCE((SELECT json_agg(json_build_object('task_id', d.id, 'issue', d.issue_number, 'status', d.status) ORDER BY d.issue_number, d.id)
@@ -222,7 +223,7 @@ func BoardAsk(c Case, ask map[string]any) (escalation string, choices []string, 
 func (s *consoleStore) BoardTasks(ctx context.Context, repository string) ([]BoardTask, error) {
 	tasks, err := s.boardTasks(ctx, `
 		 WHERE repository = $2 AND kind <> $1 AND status NOT IN ('done', 'failed', 'closed') AND tasks.source NOT IN `+reportSourcesSQL+`
-		 ORDER BY priority DESC, finished_at DESC NULLS LAST, tasks.id`, KindChat, repository)
+		 ORDER BY priority DESC, finished_at DESC NULLS LAST, tasks.id`, kernel.KindChat, repository)
 	if err != nil {
 		return nil, err
 	}
@@ -309,7 +310,7 @@ func (s *consoleStore) fillCards(ctx context.Context, tasks []BoardTask) error {
 func HelpersOf(tasks []BoardTask, id string) []BoardTask {
 	var out []BoardTask
 	for _, h := range tasks {
-		if h.Parent == id && IsReport(h.Task) && !kernel.Final(h.Status) {
+		if h.Parent == id && kernel.IsReport(h.Task) && !kernel.Final(h.Status) {
 			out = append(out, h)
 		}
 	}
@@ -374,7 +375,7 @@ func setSlotWaits(tasks []BoardTask) {
 		case b.Held():
 		case b.Status == "queued" && b.ResumedAt != nil:
 			resumed = append(resumed, i)
-		case waitsForSlot(b.Task) && strings.HasPrefix(b.QueueReason, WorkBoundReason):
+		case waitsForSlot(b.Task) && strings.HasPrefix(b.QueueReason, kernel.WorkBoundReason):
 			fresh = append(fresh, i)
 		}
 	}
@@ -393,7 +394,7 @@ func setSlotWaits(tasks []BoardTask) {
 // RollCarries are the cards the requests of roll task id carry: those
 // whose pull request one of them lists, by issue.
 func (s *consoleStore) RollCarries(ctx context.Context, id string) ([]kernel.Task, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE EXISTS (SELECT 1 FROM roll_requests rr
+	rows, err := s.db.QueryContext(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE EXISTS (SELECT 1 FROM roll_requests rr
 		WHERE (rr.task_id = $1 OR $1 = ANY(rr.failed_tasks)) AND `+rollCarries+`) ORDER BY tasks.issue_number, tasks.id`, id)
 	if err != nil {
 		return nil, err
@@ -460,7 +461,7 @@ func (s *consoleStore) FinishedTasks(ctx context.Context, q FinishedQuery) ([]Bo
 		       OR CASE WHEN $7 THEN COALESCE(finished_at, created_at) > $5 ELSE COALESCE(finished_at, created_at) < $5 END)
 		 ORDER BY CASE WHEN $7 THEN COALESCE(finished_at, created_at) END, COALESCE(finished_at, created_at) DESC, tasks.id
 		 LIMIT NULLIF($8, 0)`,
-		q.Repository, q.Statuses, KindChat, q.Since, q.After.At, q.After.ID, q.Oldest, q.Limit)
+		q.Repository, q.Statuses, kernel.KindChat, q.Since, q.After.At, q.After.ID, q.Oldest, q.Limit)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -484,7 +485,7 @@ func (s *consoleStore) FinishedTasks(ctx context.Context, q FinishedQuery) ([]Bo
 // lists it; false when there is no such task, or it is a chat task.
 func (s *consoleStore) BoardTask(ctx context.Context, id string) (BoardTask, bool, error) {
 	b, err := scanBoardTask(s.db.QueryRowContext(ctx, boardTaskQuery+` WHERE tasks.id = $1 AND kind <> $2`,
-		id, KindChat).Scan)
+		id, kernel.KindChat).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return BoardTask{}, false, nil
 	}
@@ -584,7 +585,7 @@ func FinishedPage(tasks []BoardTask, q FinishedQuery) ([]BoardTask, int) {
 	var out []BoardTask
 	for _, t := range tasks {
 		t.Helpers = HelpersOf(tasks, t.ID)
-		if t.Repository == q.Repository && slices.Contains(q.Statuses, t.Status) && t.Kind != KindChat && !IsReport(t.Task) &&
+		if t.Repository == q.Repository && slices.Contains(q.Statuses, t.Status) && t.Kind != kernel.KindChat && !kernel.IsReport(t.Task) &&
 			(t.FinishedAt == nil || t.FinishedAt.After(q.Since) || len(t.Helpers) > 0) && (q.After.ID == "" || order(kernel.Task{ID: q.After.ID, FinishedAt: &q.After.At}, t.Task) < 0) &&
 			(t.Status != "done" || DeployLive(tasks, t)) {
 			out = append(out, t)

@@ -6,12 +6,13 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // doorFacts are a running card's facts with room: every rung's answer the
 // table may offer is on offer.
 func doorFacts() factoryd.CaseFacts {
-	return factoryd.CaseFacts{Kind: factoryd.CaseGateStop, Gate: "review", Attempts: 1, SessionCap: 3, SessionLeastS: 300,
+	return factoryd.CaseFacts{Kind: casekinds.CaseGateStop, Gate: "review", Attempts: 1, SessionCap: 3, SessionLeastS: 300,
 		AgentTimeS: 300, AgentTimeCapS: 3600, BudgetEUR: 5, SpentEUR: 1, LeftEUR: 4, FloorEUR: 0.3, CeilingEUR: 7, MonthLeftEUR: 40,
 		PROpen: true, Head: "c1", PR: 9, Checks: "green", Findings: []string{"a1"},
 		CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 4}, PoolLeft: policy.Draw{Sessions: 30, AgentTime: 30 * time.Hour, EUR: 60}}
@@ -38,7 +39,7 @@ func TestTheDoorRefusesMoneyBelowItsRungAndAMergeApprovedOrUnreviewed(t *testing
 	capped := poor
 	capped.CeilingEUR = capped.BudgetEUR
 	merge := doorFacts()
-	merge.Kind, merge.Autonomy = factoryd.CaseMergeApproval, policy.AutonomyFullAuto
+	merge.Kind, merge.Autonomy = casekinds.CaseMergeApproval, policy.AutonomyFullAuto
 	approved := merge
 	approved.ApprovedOn = 41
 	unread := merge

@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // StepThinIssue is the timeline step of a card's thin-issue check: thin,
@@ -35,7 +36,7 @@ const (
 
 // thinCase tells a case of factoryd's thin-issue request.
 func thinCase(c Case) bool {
-	return c.Kind == CaseAgentRequestInfo && thinAsked(factString(c, "reason"))
+	return c.Kind == casekinds.CaseAgentRequestInfo && thinAsked(factString(c, "reason"))
 }
 
 // thinChoices are the thin-issue check's two sides, yes first.

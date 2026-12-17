@@ -80,7 +80,7 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 	if err != nil {
 		return ReportResult{}, err
 	}
-	if !IsReport(t) {
+	if !kernel.IsReport(t) {
 		return ReportResult{}, TerminalError("task %s is no report task", taskID)
 	}
 	parent, _, err := r.task(ctx, t.Parent)

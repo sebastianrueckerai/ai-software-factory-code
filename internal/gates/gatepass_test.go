@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 const (
@@ -67,7 +67,7 @@ func TestTheGatePassRunsAndAsksOnWhatTheRunLeaves(t *testing.T) {
 		kind, reason string
 		budget       float64
 	}{
-		{"cut twice", 5, statusDown, 4, []string{"started#1", "cut#1", "started#2", "cut#2"}, 1, factoryd.ApprovalCriteriaRerun, "", 5.4},
+		{"cut twice", 5, statusDown, 4, []string{"started#1", "cut#1", "started#2", "cut#2"}, 1, kernel.ApprovalCriteriaRerun, "", 5.4},
 		{"a card ceiling with no room", 5, func(g *g4Rig) {
 			exec(g.t, g.pg, `UPDATE tasks SET ceiling_eur = 5.2, issue_number = 2 WHERE id = 't-int'`)
 		}, 1, []string{"no_room#1"}, 1, "", g4NoRoom, 5},

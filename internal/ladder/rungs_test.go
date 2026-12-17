@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // depWorld is a manual-autonomy project with a failed card t-a on a filed
@@ -78,7 +79,7 @@ func TestADependencyStopRetriesOnceThenHandsUp(t *testing.T) {
 	if r2, ok, _ := w.pg.Task(ctx, factoryd.RetryID(again)); ok {
 		t.Fatalf("a second replacement %+v stands, want none", r2)
 	}
-	if got := w.caseByID(out.CaseID); got.Kind != factoryd.CaseDependencyFailed || got.StateKey != again {
+	if got := w.caseByID(out.CaseID); got.Kind != casekinds.CaseDependencyFailed || got.StateKey != again {
 		t.Fatalf("the second case is %s on %q, want the failed dependency on %q", got.Kind, got.StateKey, again)
 	}
 	step := w.stepsOfRung(out.CaseID, 0)

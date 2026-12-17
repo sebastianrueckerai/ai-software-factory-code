@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // A card that waits on two dependencies enters waiting-deps once, the next
@@ -31,7 +32,7 @@ func TestDependenciesActivityFollowsTheWait(t *testing.T) {
 	if got.Status != "waiting-deps" || got.Gate != factoryd.GateDependencies || !slices.Contains(w.f.Issue(repo, c.IssueNumber).Labels, "state/waiting-deps") {
 		t.Fatalf("card = %s in gate %q, labels %v; want waiting-deps in gate dependencies", got.Status, got.Gate, w.f.Issue(repo, c.IssueNumber).Labels)
 	}
-	if err := w.activity(factoryd.ActivityFinish, nil, "t-a", "done", "merged"); err != nil {
+	if err := w.activity(stepnames.ActivityFinish, nil, "t-a", "done", "merged"); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.wf.signalLines(); !slices.Equal(got, []string{"t-c dep_ended "}) {
@@ -40,7 +41,7 @@ func TestDependenciesActivityFollowsTheWait(t *testing.T) {
 	if d := w.depsAsk("t-c"); !slices.Equal(d.Waiting, []int64{b.IssueNumber}) {
 		t.Fatalf("second ask = %+v, want waiting on #%d", d, b.IssueNumber)
 	}
-	if err := w.activity(factoryd.ActivityFinish, nil, "t-b", "done", "merged"); err != nil {
+	if err := w.activity(stepnames.ActivityFinish, nil, "t-b", "done", "merged"); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.wf.signalLines(); len(got) != 2 {
@@ -49,7 +50,7 @@ func TestDependenciesActivityFollowsTheWait(t *testing.T) {
 	if d := w.depsAsk("t-c"); len(d.Waiting) != 0 || d.Ended != nil {
 		t.Fatalf("third ask = %+v, want the card free to start", d)
 	}
-	if err := w.activity(factoryd.ActivitySetState, nil, "t-c", "running"); err != nil {
+	if err := w.activity(stepnames.ActivitySetState, nil, "t-c", "running"); err != nil {
 		t.Fatalf("waiting-deps to running: %v", err)
 	}
 	want := []string{fmt.Sprintf("dependencies_wait [%d %d]", a.IssueNumber, b.IssueNumber), "dependencies_done started"}

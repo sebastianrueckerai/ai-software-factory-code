@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -222,12 +223,12 @@ func (c *Console) resolveChoice(ctx context.Context, a actor, id, choice string,
 	for _, q := range pending {
 		switch {
 		case q.TaskID != id:
-		case q.Kind == factoryd.ApprovalMerge && choice == factoryd.LabelOf(factoryd.ActApproveMerge):
+		case q.Kind == kernel.ApprovalMerge && choice == factoryd.LabelOf(factoryd.ActApproveMerge):
 			if err := c.admit(ctx, accessTable["approve_merge"], a, t.Repository, "card "+cardRef(a, t)); err != nil {
 				return "", err
 			}
 			return c.doApprove(ctx, a, q.ID)
-		case q.Kind == factoryd.ApprovalMerge && choice == factoryd.LabelOf(factoryd.ActRerunChecks):
+		case q.Kind == kernel.ApprovalMerge && choice == factoryd.LabelOf(factoryd.ActRerunChecks):
 			if err := c.admit(ctx, accessTable["rerun_checks"], a, t.Repository, "card "+cardRef(a, t)); err != nil {
 				return "", err
 			}
@@ -508,7 +509,7 @@ func (t *turn) asksAlready(k kernel.Task) error {
 	}
 	asking := []factoryd.BoardTask{bt}
 	for _, c := range cs.desk.Cases {
-		if about, _ := c.Facts[factoryd.FactAbout].(string); about != k.ID || c.Kind != factoryd.CaseHumanCard || c.Status != factoryd.CaseAtHuman {
+		if about, _ := c.Facts[factoryd.FactAbout].(string); about != k.ID || c.Kind != casekinds.CaseHumanCard || c.Status != factoryd.CaseAtHuman {
 			continue
 		}
 		h, ok, err := t.c.cfg.Tasks.BoardTask(ctx, c.TaskID)

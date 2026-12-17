@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // Three sessions in a row with no model answer take no number of the
@@ -22,7 +24,7 @@ func TestThreeSessionsWithNoModelAnswerAskAHuman(t *testing.T) {
 			pushed("s4", "c1"),
 		}
 	})
-	h.signalAfter(time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	h.signalAfter(time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
 	h.answerCaseAfter(30*time.Minute, 701)
 	if final := h.run(); final != "done" {
 		t.Fatalf("final = %q; want done", final)
@@ -37,7 +39,7 @@ func TestThreeSessionsWithNoModelAnswerAskAHuman(t *testing.T) {
 	if len(h.asks) != 1 || !strings.Contains(h.asks[0], "No session got a model answer") {
 		t.Fatalf("asks = %v, want the no-answer ask once", h.asks)
 	}
-	if k := h.tripInputs[0].Kind; k != factoryd.CaseNoAnswer {
+	if k := h.tripInputs[0].Kind; k != casekinds.CaseNoAnswer {
 		t.Fatalf("ask kind = %q, want no_answer", k)
 	}
 }
@@ -60,7 +62,7 @@ func TestReturnsPastStrongerAfterTakeTheStrongerRung(t *testing.T) {
 				pushed("s3", "c1"),
 			}
 		})
-		h.signalAfter(time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+		h.signalAfter(time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
 		if final := h.run(); final != "done" {
 			t.Fatalf("second trip %s: final = %q; want done", c.second, final)
 		}
@@ -91,7 +93,7 @@ func TestTheSessionCapCardListsEachFindingOnceAndAsksOnce(t *testing.T) {
 			pushed("s2", "c2"),
 		}
 	})
-	h.signalAfter(4*time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	h.signalAfter(4*time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
 	// the console's answer to a cap card extends the card: the raise is on
 	// the row, which ReadUsage reads back. Each answer buys one session.
 	h.answerCaseAfter(30*time.Minute, 701)

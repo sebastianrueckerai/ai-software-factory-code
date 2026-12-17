@@ -34,6 +34,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // HeartbeatEvery is how often a long activity reports progress and the
@@ -272,7 +275,7 @@ func (r *flow) EnsureIssue(ctx context.Context, taskID string) error {
 		return err
 	}
 	// a report task comments on its parent's issue
-	if t.IssueNumber == 0 && !IsReport(t) {
+	if t.IssueNumber == 0 && !kernel.IsReport(t) {
 		return TerminalError("task %s has no linked issue", taskID)
 	}
 	return r.timeline.Append(ctx, taskID, "intake", map[string]any{"source": t.Source, "issue": t.IssueNumber, "started": textutil.RFC3339(t.CreatedAt)})
@@ -318,7 +321,7 @@ func (r *flow) SetState(ctx context.Context, taskID, state string) error {
 	if state == "running" {
 		// the pull request's head is about to change: its approval
 		// request is moot
-		if err := r.store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", kernel.FactoryDecider, "superseded: a new attempt changes the pull request"); err != nil {
+		if err := r.store.ResolveApprovals(ctx, taskID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, "superseded: a new attempt changes the pull request"); err != nil {
 			return err
 		}
 		err = r.store.MarkStarted(ctx, taskID)
@@ -614,9 +617,9 @@ func (f Funding) Budget() bool { return f.Why != "" && f.Decision == "" && !f.Un
 // unread floor as its fact (floor_unread).
 func (f Funding) Stop() Stop {
 	if f.Budget() {
-		return Stop{Reason: f.Why, Kind: CaseBudgetFloor}
+		return Stop{Reason: f.Why, Kind: casekinds.CaseBudgetFloor}
 	}
-	return Stop{Reason: f.Why, Kind: CaseOther, Facts: map[string]any{FactFloorUnread: true}}
+	return Stop{Reason: f.Why, Kind: casekinds.CaseOther, Facts: map[string]any{casekinds.FactFloorUnread: true}}
 }
 
 // openingRefused is the start failure of a fresh session the task's own
@@ -915,11 +918,11 @@ func (r *flow) CapResume(ctx context.Context, in CapCheck) (CapResumed, error) {
 // end says why: the reset of the cap's count that lifted it, who made it
 // and when, the cap in force, or the turn.
 func (r *flow) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
-	o, known := capOpenings[in.Decision]
+	o, known := money.CapOpenings[in.Decision]
 	if !known {
 		return CapResumed{}, TerminalError("no cap is named %q", in.Decision)
 	}
-	why := "the UTC " + o.period + " turned"
+	why := "the UTC " + o.Period + " turned"
 	var said kernel.Moments
 	if !in.Turned {
 		if r.cfg.Prices == nil {
@@ -933,7 +936,7 @@ func (r *flow) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
 		} else if !in.RefusedAt.IsZero() && !in.RefusedAt.Before(settles) {
 			// a reset changes no version, yet restarts the count the
 			// refusal came under
-			if reset, err = r.newestReset(ctx, in.TaskID, o.cap); err != nil {
+			if reset, err = r.newestReset(ctx, in.TaskID, o.Cap); err != nil {
 				return CapResumed{}, err
 			}
 			if reset == nil || !reset.At.After(in.RefusedAt) {
@@ -954,22 +957,22 @@ func (r *flow) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
 		if err != nil {
 			return CapResumed{}, err
 		}
-		why = fmt.Sprintf("the %s of %s EUR in policy version %d leaves room for a session", o.name, textutil.EUR(eur), v.ID)
+		why = fmt.Sprintf("the %s of %s EUR in policy version %d leaves room for a session", o.Name, textutil.EUR(eur), v.ID)
 		if f.Why != "" {
 			why = "the attempt's floor refuses otherwise: " + strings.SplitN(f.Why, "\n", 2)[0]
 		} else if reset == nil {
 			// a wait's own check: the period's newest reset is the likelier
 			// lift when it is newer than the version in force; it only
 			// words the end, so a failed read leaves the version's words
-			found, err := r.newestReset(ctx, in.TaskID, o.cap)
+			found, err := r.newestReset(ctx, in.TaskID, o.Cap)
 			if err != nil {
-				log.Printf("task %s: the %s's newest reset: %v", in.TaskID, o.name, err)
+				log.Printf("task %s: the %s's newest reset: %v", in.TaskID, o.Name, err)
 			} else if found != nil && !found.At.Before(v.ActivatedAt) {
 				reset = found
 			}
 		}
 		if reset != nil && f.Why == "" {
-			why = fmt.Sprintf("the %s's count was reset at %s by %s", o.name, said.Say(reset.At, ResetLayout(reset.At, time.Now())), reset.Login)
+			why = fmt.Sprintf("the %s's count was reset at %s by %s", o.Name, said.Say(reset.At, ResetLayout(reset.At, time.Now())), reset.Login)
 		}
 	}
 	return CapResumed{Resume: true, Why: why, Moments: said}, nil
@@ -1353,7 +1356,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 		case refused.Decision == policy.RefusedDayCap:
 			res.Outcome, res.Capped = OutcomeDayCap, refused
 		default:
-			res.Outcome, res.Reason, res.Kind, res.Capped = OutcomeEscalate, capRefused(refused.Refusal), capKind(refused.Decision), refused
+			res.Outcome, res.Reason, res.Kind, res.Capped = OutcomeEscalate, money.CapRefused(refused.Refusal), money.CapKind(refused.Decision), refused
 		}
 	}
 	if res.Outcome == OutcomeNoPush {
@@ -1740,7 +1743,7 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 		}
 		switch {
 		case out.trip.Kind == TripAgentInfoRequest:
-			res.Outcome, res.Reason, res.Asked, res.Kind = OutcomeNeedsInfo, d.Reason, d.Asked, CaseAgentRequestInfo
+			res.Outcome, res.Reason, res.Asked, res.Kind = OutcomeNeedsInfo, d.Reason, d.Asked, casekinds.CaseAgentRequestInfo
 		case out.trip.Kind == TripAgentToolRequest:
 			res.Outcome, res.Reason, res.Tool, res.Need, res.Commit = OutcomeMissingTool, d.Reason, d.Tool, d.Need, cmp.Or(out.commit, out.wip)
 		case d.Action == ActionRedirect:
@@ -1754,9 +1757,9 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 		case d.Action == ActionHold:
 			res.Outcome, res.Reason, res.Commit = OutcomeHeld, d.Reason, cmp.Or(out.commit, out.wip)
 		default:
-			res.Outcome, res.Choices, res.Asked, res.Kind = OutcomeEscalate, d.Choices, d.Asked, CaseOther
+			res.Outcome, res.Choices, res.Asked, res.Kind = OutcomeEscalate, d.Choices, d.Asked, casekinds.CaseOther
 			if out.trip.Kind == TripAgentEscalation {
-				res.Kind = CaseAgentEscalate
+				res.Kind = casekinds.CaseAgentEscalate
 			}
 			res.Reason = fmt.Sprintf("%s\n\nDetector: %s (%s)\nProgress: %s", d.Reason, out.trip.Kind, out.trip.Detail, out.digest)
 		}
@@ -1765,7 +1768,7 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 		res.Summary = out.result.Summary
 		if !out.result.Success && contentFiltered(res.Summary) {
 			// the same brief is refused the same way: only a human helps
-			res.Outcome, res.Kind = OutcomeEscalate, CaseContentFilter
+			res.Outcome, res.Kind = OutcomeEscalate, casekinds.CaseContentFilter
 			res.Reason = ContentFilterReason(res.Summary)
 			return res
 		}
@@ -1891,7 +1894,7 @@ func (r *flow) lastToolRefusal(ctx context.Context, taskID string) (tool, refusa
 // board. It returns the comment's id: only later comments answer it. A
 // retry of the activity finds its own anchor by its mark and posts
 // nothing again.
-func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *AskFacts) (int64, error) {
+func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *casekinds.AskFacts) (int64, error) {
 	lock := r.requestLock(taskID)
 	lock.Lock()
 	defer lock.Unlock()
@@ -1925,7 +1928,7 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *As
 		r.record(ctx, taskID, "info_requested", map[string]any{"reason": reason, "comment": id, "notify": notify})
 		// the durable anchor Reconcile rebuilds the wait from and the
 		// board's ask is written from
-		a = &IntakeEvent{TaskID: taskID, Kind: IntakeInfoRequest, Author: "factoryd", Body: reason, CommentID: id, DeliveryID: mark, CreatedAt: time.Now(), Asked: asked}
+		a = &kernel.IntakeEvent{TaskID: taskID, Kind: IntakeInfoRequest, Author: "factoryd", Body: reason, CommentID: id, DeliveryID: mark, CreatedAt: time.Now(), Asked: asked}
 		if _, err := r.store.InsertIntakeEvent(ctx, *a); err != nil {
 			return 0, fmt.Errorf("record information request comment %d: %w", id, err)
 		}
@@ -1963,7 +1966,7 @@ func requestMark(ctx context.Context) string {
 
 // markedRequest is the anchor of task taskID's request mark, nil for none
 // or for no mark.
-func (r *flow) markedRequest(ctx context.Context, taskID, mark string) (*IntakeEvent, error) {
+func (r *flow) markedRequest(ctx context.Context, taskID, mark string) (*kernel.IntakeEvent, error) {
 	if mark == "" {
 		return nil, nil
 	}
@@ -1971,7 +1974,7 @@ func (r *flow) markedRequest(ctx context.Context, taskID, mark string) (*IntakeE
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(events, func(e IntakeEvent) bool { return e.Kind == IntakeInfoRequest && e.DeliveryID == mark })
+	i := slices.IndexFunc(events, func(e kernel.IntakeEvent) bool { return e.Kind == IntakeInfoRequest && e.DeliveryID == mark })
 	if i < 0 {
 		return nil, nil
 	}
@@ -1988,7 +1991,7 @@ func (r *flow) requestLock(id string) *sync.Mutex {
 
 // newestInfoRequest is the anchor of task taskID's newest information
 // request, nil for none.
-func (r *flow) newestInfoRequest(ctx context.Context, taskID string) (*IntakeEvent, error) {
+func (r *flow) newestInfoRequest(ctx context.Context, taskID string) (*kernel.IntakeEvent, error) {
 	events, err := r.store.IntakeEvents(ctx, taskID)
 	if err != nil {
 		return nil, err
@@ -2005,7 +2008,7 @@ func (r *flow) newestInfoRequest(ctx context.Context, taskID string) (*IntakeEve
 // ask row opens the agent_request_info case at the human, whose answer
 // posts the human's words on the issue, where the wait reads them. A case
 // whose face is a's comment asked it already.
-func (r *flow) askRequest(ctx context.Context, t kernel.Task, a IntakeEvent) error {
+func (r *flow) askRequest(ctx context.Context, t kernel.Task, a kernel.IntakeEvent) error {
 	cases, err := r.store.CasesOf(ctx, t.ID)
 	if err != nil {
 		return err
@@ -2376,9 +2379,9 @@ func (r *flow) TaskConfig(ctx context.Context, taskID string, pin int64) (TaskCo
 		tc.PlanShape = plan.Plan
 	}
 	switch track, ok := p.Tracks.Track(t.Track); {
-	case IsReport(t) && len(t.RequiredCapabilities) == 0:
+	case kernel.IsReport(t) && len(t.RequiredCapabilities) == 0:
 		return TaskConfig{}, TerminalError("task %s: a report task with no class", t.ID)
-	case IsReport(t):
+	case kernel.IsReport(t):
 		tc.Class = t.RequiredCapabilities[0]
 	case !ok:
 		return TaskConfig{}, TerminalError("task %s: process %s has no track %q in configuration version %d", t.ID, name, t.Track, v.ID)
@@ -2406,7 +2409,7 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 	if err != nil {
 		return RunState{}, err
 	}
-	st := RunState{Status: t.Status, Usage: t.Usage, TrackOpen: t.TrackOpen, Standing: AuthorStanding(t), Report: IsReport(t), Stronger: t.Source == kernel.SourceScreening,
+	st := RunState{Status: t.Status, Usage: t.Usage, TrackOpen: t.TrackOpen, Standing: AuthorStanding(t), Report: kernel.IsReport(t), Stronger: t.Source == kernel.SourceScreening,
 		Roll: t.Source == kernel.SourceRoll, FactoryPR: factoryPRSources(t.Source), Bump: t.Source == kernel.SourceBump, Source: t.Source, PlanCard: kernel.IsPlanCard(t)}
 	if t.Status == "closing" {
 		st.ClosingFinal, st.ClosingReason = t.ClosingFinal, t.ClosingReason
@@ -2429,9 +2432,9 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 		if open.ID != 0 {
 			reason, choices := faceOf(open)
 			st.Question, st.Choices, st.Ask = caseQuestion(open), choices, StopOfCase(open)
-			if d := factString(open, FactCapResumes); d != "" {
+			if d := factString(open, money.FactCapResumes); d != "" {
 				// a cap's stop also ends at the turn of the cap's period
-				st.Cap, st.CapUntil, st.CapDecision = reason, CapTurn(d, open.OpenedAt), d
+				st.Cap, st.CapUntil, st.CapDecision = reason, money.CapTurn(d, open.OpenedAt), d
 			}
 		}
 		return st, nil
@@ -2639,19 +2642,19 @@ func stageMemoryOf(tl []byte, st *RunState) {
 
 // waitsOnScreening: the task's last ask is its screening's suspect verdict.
 func waitsOnScreening(asks []AskAnchor) bool {
-	return len(asks) > 0 && asks[len(asks)-1].Stop.Kind == CaseScreeningSuspect
+	return len(asks) > 0 && asks[len(asks)-1].Stop.Kind == casekinds.CaseScreeningSuspect
 }
 
 // screeningAnswered: a person answered the task's last ask: a trusted
 // comment answers one of its faces (answerOf).
-func screeningAnswered(events []IntakeEvent, asks []AskAnchor) bool {
+func screeningAnswered(events []kernel.IntakeEvent, asks []AskAnchor) bool {
 	if len(asks) == 0 {
 		return false
 	}
 	anchors, _, _ := escalationAnchors(events, asks)
 	asked := asks[len(asks)-1].CaseID
 	first := slices.IndexFunc(asks, func(a AskAnchor) bool { return a.CaseID == asked })
-	return slices.ContainsFunc(events, func(e IntakeEvent) bool {
+	return slices.ContainsFunc(events, func(e kernel.IntakeEvent) bool {
 		a := answerOf(anchors, e.CommentID)
 		return e.Kind == "issue_comment" && e.Trusted && a != nil && a.comment >= asks[first].Comment
 	})
@@ -2664,7 +2667,7 @@ func screeningAnswered(events []IntakeEvent, asks []AskAnchor) bool {
 // (resolvedNotes), in answerKey's order. question is the last one asked,
 // choices the answers its agent offered. The live run tags and keys its
 // answers alike (awaitHuman, awaitHumanAgain, resolutionKey).
-func AnswersFrom(events []IntakeEvent, asks []AskAnchor, cases []Case) (answers []string, question string, choices []string) {
+func AnswersFrom(events []kernel.IntakeEvent, asks []AskAnchor, cases []Case) (answers []string, question string, choices []string) {
 	anchors, question, choices := escalationAnchors(events, asks)
 	got := resolvedNotes(cases)
 	for _, e := range events {
@@ -2711,7 +2714,7 @@ func resolvedNotes(cases []Case) (got []keyedAnswer) {
 // escalationAnchors are the anchors of a task's comments: each face of an
 // ask (the case's withdrawal ends them all) and each information request;
 // question and choices are the last ask's.
-func escalationAnchors(events []IntakeEvent, asks []AskAnchor) (anchors []anchor, question string, choices []string) {
+func escalationAnchors(events []kernel.IntakeEvent, asks []AskAnchor) (anchors []anchor, question string, choices []string) {
 	for _, a := range asks {
 		question, choices = a.Question, a.Choices
 		anchors = append(anchors, anchor{comment: a.Comment, question: a.Question, withdrawn: a.Withdrawn})
@@ -2769,7 +2772,7 @@ func (k answerKey) compare(o answerKey) int {
 // it, the next face of an ask or the first of starts, the times its
 // stages began (StageStarts), after the request; and the last request's
 // comment and time.
-func PosterInfoFrom(events []IntakeEvent, asks []AskAnchor, starts []time.Time) (request int64, at time.Time, info []string, comments []int64, answered bool) {
+func PosterInfoFrom(events []kernel.IntakeEvent, asks []AskAnchor, starts []time.Time) (request int64, at time.Time, info []string, comments []int64, answered bool) {
 	var since int64
 	var until time.Time
 	for _, e := range events {
@@ -3738,41 +3741,41 @@ func andSentence(text, sentence string) string {
 // activities are the workflow part's Temporal activities by name: RegisterActivities sums them.
 func (p *flow) activities() map[string]any {
 	return map[string]any{
-		ActivityEnsureIssue:        p.EnsureIssue,
-		ActivitySetState:           p.SetState,
-		ActivitySetGate:            p.SetGate,
-		ActivityRunSession:         p.RunSession,
-		ActivityRunningTime:        p.RunningTime,
-		ActivityOpenPullRequest:    p.OpenPullRequest,
-		ActivityWaitChecks:         p.WaitChecks,
-		ActivityHeadChecks:         p.HeadChecks,
-		ActivityRerunChecks:        p.RerunChecks,
-		ActivityBranchHead:         p.BranchHead,
-		ActivityPullRequestMerged:  p.PullRequestMerged,
-		ActivityRecordStep:         p.RecordStep,
-		ActivityRecordNotRun:       p.RecordNotRun,
-		ActivityFinish:             p.Finish,
-		ActivityReconcile:          p.Reconcile,
-		ActivityRecordUsage:        p.RecordUsage,
-		ActivityReadUsage:          p.ReadUsage,
-		ActivitySuccessor:          p.Successor,
-		ActivityRequestInfo:        p.RequestInfo,
-		ActivityCloseNotReproduced: p.CloseNotReproduced,
-		ActivityTaskConfig:         p.TaskConfig,
-		ActivityEnterQueue:         p.EnterQueue,
-		ActivityAdmitResume:        p.AdmitResume,
-		ActivitySyncWithMain:       p.SyncWithMain,
-		ActivityLeaveQueue:         p.LeaveQueue,
-		ActivityWithdrawApproval:   p.WithdrawApproval,
-		ActivityProviderWait:       p.ProviderWait,
-		ActivityAlertPreCheck:      p.AlertPreCheck,
-		ActivityFunding:            p.Funding,
-		ActivitySessionAnswered:    p.SessionAnswered,
-		ActivityCapResume:          p.CapResume,
-		ActivityLimitResume:        p.LimitResume,
-		ActivityParkForTool:        p.ParkForTool,
-		ActivityImageArrived:       p.ImageArrived,
-		ActivityLeaveImagePark:     p.LeaveImagePark,
+		stepnames.ActivityEnsureIssue:        p.EnsureIssue,
+		stepnames.ActivitySetState:           p.SetState,
+		stepnames.ActivitySetGate:            p.SetGate,
+		stepnames.ActivityRunSession:         p.RunSession,
+		stepnames.ActivityRunningTime:        p.RunningTime,
+		stepnames.ActivityOpenPullRequest:    p.OpenPullRequest,
+		stepnames.ActivityWaitChecks:         p.WaitChecks,
+		stepnames.ActivityHeadChecks:         p.HeadChecks,
+		stepnames.ActivityRerunChecks:        p.RerunChecks,
+		stepnames.ActivityBranchHead:         p.BranchHead,
+		stepnames.ActivityPullRequestMerged:  p.PullRequestMerged,
+		stepnames.ActivityRecordStep:         p.RecordStep,
+		stepnames.ActivityRecordNotRun:       p.RecordNotRun,
+		stepnames.ActivityFinish:             p.Finish,
+		stepnames.ActivityReconcile:          p.Reconcile,
+		stepnames.ActivityRecordUsage:        p.RecordUsage,
+		stepnames.ActivityReadUsage:          p.ReadUsage,
+		stepnames.ActivitySuccessor:          p.Successor,
+		stepnames.ActivityRequestInfo:        p.RequestInfo,
+		stepnames.ActivityCloseNotReproduced: p.CloseNotReproduced,
+		stepnames.ActivityTaskConfig:         p.TaskConfig,
+		stepnames.ActivityEnterQueue:         p.EnterQueue,
+		stepnames.ActivityAdmitResume:        p.AdmitResume,
+		stepnames.ActivitySyncWithMain:       p.SyncWithMain,
+		stepnames.ActivityLeaveQueue:         p.LeaveQueue,
+		stepnames.ActivityWithdrawApproval:   p.WithdrawApproval,
+		stepnames.ActivityProviderWait:       p.ProviderWait,
+		stepnames.ActivityAlertPreCheck:      p.AlertPreCheck,
+		stepnames.ActivityFunding:            p.Funding,
+		stepnames.ActivitySessionAnswered:    p.SessionAnswered,
+		stepnames.ActivityCapResume:          p.CapResume,
+		stepnames.ActivityLimitResume:        p.LimitResume,
+		stepnames.ActivityParkForTool:        p.ParkForTool,
+		stepnames.ActivityImageArrived:       p.ImageArrived,
+		stepnames.ActivityLeaveImagePark:     p.LeaveImagePark,
 	}
 }
 

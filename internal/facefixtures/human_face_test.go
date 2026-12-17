@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // Every human card of the census, and a bare chat question, holds a case from its filing. A card that asks
@@ -47,7 +48,7 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 		_, _, err := s.CreateHumanCard(ctx, bare, factoryd.HumanAsk{Q: q, By: "sebastian", Asker: "agent", Via: kernel.ViaChat})
 		return err
 	}})
-	info := fixture(t, facefixtures.GroupCase, string(factoryd.CaseAgentRequestInfo)).fx
+	info := fixture(t, facefixtures.GroupCase, string(casekinds.CaseAgentRequestInfo)).fx
 	cards = append(cards, filed{"after request_info", info.Task, func() error {
 		if err := s.CreateTask(ctx, info.Task); err != nil {
 			return err

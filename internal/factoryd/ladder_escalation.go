@@ -20,13 +20,14 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
 // EscalationStore is what the escalation endpoint reads and records.
 type EscalationStore interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
-	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
+	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 }
 
 // SessionEscalator hands an escalation to a task's running session; nil
@@ -71,40 +72,13 @@ type AgentAsk struct {
 	Unchecked []string `json:"-"`
 }
 
-// AskFacts are the typed facts of a question to a human, kept on its case
-// under FactAsked from the call to the card's face: an agent's question,
-// why and recommendation with the number of the choice it picks, or what
-// it tried and needs on a request for information, and the gate
-// supervisor's recommendation with the answer it names. No reader takes
-// them from a reason's prose.
-type AskFacts struct {
-	Question       string `json:"question,omitempty"`
-	Why            string `json:"why,omitempty"`
-	Recommendation string `json:"recommendation,omitempty"`
-	// Choice is the number from 1 of the case's choice the agent picks, 0
-	// for none.
-	Choice int    `json:"choice,omitempty"`
-	Tried  string `json:"tried,omitempty"`
-	Needs  string `json:"needs,omitempty"`
-	// Answer is the answer key the gate supervisor's decision names.
-	Answer string `json:"answer,omitempty"`
-	// Unchecked names the fields that passed the door unchecked on the
-	// agent's last try, and the face marks each of them: the question, or
-	// a request for information's needs.
-	Unchecked []string `json:"unchecked,omitempty"`
-}
-
-// unchecked says whether field passed the door unchecked on the agent's
-// last try.
-func (a AskFacts) unchecked(field string) bool { return slices.Contains(a.Unchecked, field) }
-
 // FactAsked is the case fact that holds its AskFacts.
 const FactAsked = "asked"
 
 // askedOf are case c's typed ask facts, ok false for a case stored
 // without them.
-func askedOf(c Case) (AskFacts, bool) {
-	var a AskFacts
+func askedOf(c Case) (casekinds.AskFacts, bool) {
+	var a casekinds.AskFacts
 	raw, ok := c.Facts[FactAsked]
 	if !ok || raw == nil {
 		return a, false
@@ -118,12 +92,12 @@ func askedOf(c Case) (AskFacts, bool) {
 
 // facts are the typed facts of an escalation or a request for
 // information, nil for every other kind.
-func (a AgentAsk) facts() *AskFacts {
+func (a AgentAsk) facts() *casekinds.AskFacts {
 	switch a.Kind {
 	case AskEscalation:
-		return &AskFacts{Question: a.Question, Why: a.Reason, Recommendation: a.Recommendation, Choice: a.Choice, Unchecked: a.Unchecked}
+		return &casekinds.AskFacts{Question: a.Question, Why: a.Reason, Recommendation: a.Recommendation, Choice: a.Choice, Unchecked: a.Unchecked}
 	case AskInfo:
-		return &AskFacts{Question: a.Question, Tried: a.Tried, Needs: a.Needs, Unchecked: a.Unchecked}
+		return &casekinds.AskFacts{Question: a.Question, Tried: a.Tried, Needs: a.Needs, Unchecked: a.Unchecked}
 	}
 	return nil
 }
@@ -201,9 +175,9 @@ func (a AgentAsk) validate() error {
 // (the agent's escalation, or its request for information) and the typed
 // facts of its question.
 func (a AgentAsk) Stop() Stop {
-	kind := CaseAgentEscalate
+	kind := casekinds.CaseAgentEscalate
 	if a.Kind == AskInfo {
-		kind = CaseAgentRequestInfo
+		kind = casekinds.CaseAgentRequestInfo
 	}
 	return Stop{Reason: a.reason(), Kind: kind, Asked: a.facts()}
 }
@@ -270,8 +244,8 @@ const IntakeHandover = "handover"
 
 // BotCloseRecorded reports whether events hold factoryd's record of
 // closing t's issue itself.
-func BotCloseRecorded(events []IntakeEvent, t kernel.Task) bool {
-	return slices.ContainsFunc(events, func(e IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == t.IssueNumber })
+func BotCloseRecorded(events []kernel.IntakeEvent, t kernel.Task) bool {
+	return slices.ContainsFunc(events, func(e kernel.IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == t.IssueNumber })
 }
 
 // DependencyEdges are the Forgejo calls that read and remove an issue's
@@ -328,7 +302,7 @@ func NoLongerWaits(numbers []int64) string {
 // closeRecords are the reads that say why a card ended closed (closedWhy)
 // and the one write that ends it closed.
 type closeRecords interface {
-	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
+	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	EndClosed(ctx context.Context, id string, from []string, reason string) error
 }
 
@@ -336,9 +310,9 @@ type closeRecords interface {
 // the close it makes (IntakeCloseAnswer), and answers the row's id, which
 // a close that fails deletes.
 func recordCloseAnswer(ctx context.Context, store interface {
-	InsertIntakeEvent(context.Context, IntakeEvent) (int64, error)
+	InsertIntakeEvent(context.Context, kernel.IntakeEvent) (int64, error)
 }, id, by, note string) (int64, error) {
-	return store.InsertIntakeEvent(ctx, IntakeEvent{TaskID: id, Kind: IntakeCloseAnswer, Author: by, Body: answerReason(by, note)})
+	return store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: id, Kind: IntakeCloseAnswer, Author: by, Body: answerReason(by, note)})
 }
 
 // endClosed ends card id closed from one of from for reason, the reason of
@@ -369,7 +343,7 @@ func closedWhy(ctx context.Context, store closeRecords, id, closer, bot string) 
 	if err != nil {
 		return "", err
 	}
-	var answer, record, closed *IntakeEvent
+	var answer, record, closed *kernel.IntakeEvent
 	for i, e := range slices.Backward(rows) {
 		switch {
 		case e.Kind == IntakeCloseAnswer && answer == nil:
@@ -471,8 +445,8 @@ func leadSentence(text string) string {
 // issue's timeline in Forgejo shows each removal. A card with no issue gets
 // the record alone, with no forge call.
 func CloseIssueAsFactory(ctx context.Context, store interface {
-	InsertIntakeEvent(context.Context, IntakeEvent) (int64, error)
-	IntakeEvents(context.Context, string) ([]IntakeEvent, error)
+	InsertIntakeEvent(context.Context, kernel.IntakeEvent) (int64, error)
+	IntakeEvents(context.Context, string) ([]kernel.IntakeEvent, error)
 	ConfirmFactoryClose(context.Context, string, int64) error
 }, forgejo *forge.Forgejo, t kernel.Task, comment string) error {
 	if t.IssueNumber == 0 {
@@ -482,7 +456,7 @@ func CloseIssueAsFactory(ctx context.Context, store interface {
 		if err != nil || BotCloseRecorded(events, t) {
 			return err
 		}
-		_, err = store.InsertIntakeEvent(ctx, IntakeEvent{TaskID: t.ID, Kind: IntakeFactoryClosed, Author: "factoryd", Body: comment})
+		_, err = store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: t.ID, Kind: IntakeFactoryClosed, Author: "factoryd", Body: comment})
 		return err
 	}
 	repo, err := kernel.SplitRepo(t.Repository)
@@ -496,7 +470,7 @@ func CloseIssueAsFactory(ctx context.Context, store interface {
 	if len(freed) > 0 {
 		comment = strings.TrimSpace(comment + "\n\n" + NoLongerWaits(freed))
 	}
-	id, err := store.InsertIntakeEvent(ctx, IntakeEvent{TaskID: t.ID, Kind: IntakeFactoryClosed, Author: "factoryd", CommentID: t.IssueNumber, Body: comment})
+	id, err := store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: t.ID, Kind: IntakeFactoryClosed, Author: "factoryd", CommentID: t.IssueNumber, Body: comment})
 	if err != nil {
 		return err
 	}
@@ -507,7 +481,7 @@ func CloseIssueAsFactory(ctx context.Context, store interface {
 			return err
 		}
 		comment = ""
-		if i := slices.IndexFunc(events, func(e IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == t.IssueNumber }); i >= 0 {
+		if i := slices.IndexFunc(events, func(e kernel.IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == t.IssueNumber }); i >= 0 {
 			comment = events[i].Body
 		}
 		for _, e := range events {
@@ -679,7 +653,7 @@ func EscalationHandler(store EscalationStore, sessions SessionEscalator) http.Ha
 		}
 		log.Printf("task %s: the agent asked (%s): %s", t.ID, ask.Kind, textutil.Truncate(asked, 200))
 		// the session already took it: a failed record is logged, not undone
-		if _, err := store.InsertIntakeEvent(context.WithoutCancel(r.Context()), IntakeEvent{
+		if _, err := store.InsertIntakeEvent(context.WithoutCancel(r.Context()), kernel.IntakeEvent{
 			TaskID: t.ID, Kind: kind, Author: "agent", Body: body,
 		}); err != nil {
 			log.Printf("task %s: record the agent escalation: %v", t.ID, err)

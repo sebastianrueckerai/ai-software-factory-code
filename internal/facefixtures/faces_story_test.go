@@ -7,13 +7,14 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // The card editor's edit of the newest ask stands over the composed face. The headline is
 // the ask, no why line stands, and the summary, detail and offers are the edit's. The story
 // keeps only texts quoted under their writer. An edit of an older ask leaves the face.
 func TestAnEditStandsOverTheComposedFace(t *testing.T) {
-	x := fixture(t, facefixtures.GroupCase, string(factoryd.CaseCheckinHuman))
+	x := fixture(t, facefixtures.GroupCase, string(casekinds.CaseCheckinHuman))
 	c := *x.fx.Case
 	composed := factoryd.CaseFace(c, x.fx.Task, *x.fx.Ask)
 	effects := map[string]string{}

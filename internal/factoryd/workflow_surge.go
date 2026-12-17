@@ -6,20 +6,15 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"go.temporal.io/sdk/workflow"
 )
 
 const (
-	// ActivityAdmitResume is the one admission of a session start by a card
-	// back from a wait.
-	ActivityAdmitResume = "AdmitResume"
 	// ResumedWaitReason starts the reason of a resumed card the work bound
 	// holds back, "resumed: work bound N of M live, K ahead", so the
 	// monitor's queued_over_bound names a resumed wait as such.
 	ResumedWaitReason = "resumed: work bound "
-	// SignalSlotFree wakes a card waiting queued to resume: a slot may be
-	// free for it.
-	SignalSlotFree = "slot_free"
 )
 
 // ResumeSlot is AdmitResume's answer: Granted when the card holds a slot (a
@@ -139,7 +134,7 @@ func (t *taskRun) awaitSlot() (final, why string) {
 	t.waitEnded = time.Time{}
 	for {
 		var s ResumeSlot
-		if err := workflow.ExecuteActivity(t.short, ActivityAdmitResume, t.taskID, since).Get(t.ctx, &s); err != nil {
+		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityAdmitResume, t.taskID, since).Get(t.ctx, &s); err != nil {
 			return "failed", "admit the resumed session: " + errMessage(err)
 		}
 		// a press's hold is in the store, which AdmitResume or the next
@@ -149,11 +144,11 @@ func (t *taskRun) awaitSlot() (final, why string) {
 			return "", ""
 		}
 		sel := workflow.NewSelector(t.ctx)
-		for _, n := range []string{SignalSlotFree, SignalPRMerged, SignalPRClosed, SignalIssueClosed} {
+		for _, n := range []string{stepnames.SignalSlotFree, stepnames.SignalPRMerged, stepnames.SignalPRClosed, stepnames.SignalIssueClosed} {
 			sel.AddReceive(workflow.GetSignalChannel(t.ctx, n), func(workflow.ReceiveChannel, bool) {})
 		}
 		sel.Select(t.ctx)
-		for workflow.GetSignalChannel(t.ctx, SignalSlotFree).ReceiveAsync(nil) {
+		for workflow.GetSignalChannel(t.ctx, stepnames.SignalSlotFree).ReceiveAsync(nil) {
 		}
 		if final, why, ok := t.decided(); ok {
 			return final, why

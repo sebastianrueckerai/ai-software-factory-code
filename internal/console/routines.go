@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
@@ -148,24 +147,24 @@ func (c *Console) doRoutineRun(ctx context.Context, a actor, project, name strin
 // awaitRun is the run-now run of project's routine name numbered above
 // after once its outcome is in; false when none came within runNowWait.
 // It reads the newest five runs, as a cron or merges run may land after it.
-func (c *Console) awaitRun(ctx context.Context, project, name string, after int) (factoryd.RoutineRun, bool) {
+func (c *Console) awaitRun(ctx context.Context, project, name string, after int) (kernel.RoutineRun, bool) {
 	for deadline := time.Now().Add(runNowWait); ; {
 		runs, err := c.cfg.Routines.Runs(ctx, project, name, 5)
 		if err != nil {
 			log.Printf("console: the runs of routine %s of %s: %v", name, project, err)
-			return factoryd.RoutineRun{}, false
+			return kernel.RoutineRun{}, false
 		}
-		if i := slices.IndexFunc(runs, func(run factoryd.RoutineRun) bool {
+		if i := slices.IndexFunc(runs, func(run kernel.RoutineRun) bool {
 			return run.Run > after && run.Trigger == upkeep.TriggerRunNow && run.Outcome != ""
 		}); i >= 0 {
 			return runs[i], true
 		}
 		if time.Now().After(deadline) {
-			return factoryd.RoutineRun{}, false
+			return kernel.RoutineRun{}, false
 		}
 		select {
 		case <-ctx.Done():
-			return factoryd.RoutineRun{}, false
+			return kernel.RoutineRun{}, false
 		case <-time.After(runNowPoll):
 		}
 	}
@@ -173,7 +172,7 @@ func (c *Console) awaitRun(ctx context.Context, project, name string, after int)
 
 // runNote is what run did as a's note: the card it filed and the column
 // it waits in, else its note or its outcome.
-func (c *Console) runNote(ctx context.Context, a actor, run factoryd.RoutineRun) string {
+func (c *Console) runNote(ctx context.Context, a actor, run kernel.RoutineRun) string {
 	switch {
 	case run.Outcome == "filed" && run.Issue > 0:
 		note := fmt.Sprintf("Filed #%d", run.Issue)

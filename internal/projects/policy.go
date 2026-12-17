@@ -385,11 +385,11 @@ type ConfigBook interface {
 	// to its detail.
 	ResolveAlert(ctx context.Context, id int64, kind, verdict, by string, detail map[string]any) error
 	// InsertIntakeEvent records e, answered with its id.
-	InsertIntakeEvent(ctx context.Context, e factoryd.IntakeEvent) (int64, error)
+	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	// IntakeEvents are task taskID's intake events, oldest first.
-	IntakeEvents(ctx context.Context, taskID string) ([]factoryd.IntakeEvent, error)
+	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	// ConfirmFactoryClose confirms task taskID's factory-close intake
 	// event of comment issue.
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error

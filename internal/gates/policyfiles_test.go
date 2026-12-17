@@ -6,13 +6,14 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 func TestTheMigrationGateFlagsTheMigrationsForAHuman(t *testing.T) {
 	r := newRig(t, g1Classes(0))
 	g1InGate(r, factoryd.GateMigration)
 	from := time.Now()
-	if _, err := r.activity(t.Context(), factoryd.ActivityGateMigration, r.task, r.pr, []string{"internal/factoryd/migrations/0016_x.sql"}); err != nil {
+	if _, err := r.activity(t.Context(), stepnames.ActivityGateMigration, r.task, r.pr, []string{"internal/factoryd/migrations/0016_x.sql"}); err != nil {
 		t.Fatal(err)
 	}
 	g1Started(r, "gate_migration", from)

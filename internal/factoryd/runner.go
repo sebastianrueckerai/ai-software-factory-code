@@ -44,6 +44,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -2893,11 +2894,11 @@ func (f *startFailure) escalation(then string) string {
 
 // caseKind is the kind of the case the failure's escalation opens: the
 // budget's floor, else other.
-func (f *startFailure) caseKind() CaseKind {
+func (f *startFailure) caseKind() casekinds.CaseKind {
 	if f.step == stepBudget {
-		return CaseBudgetFloor
+		return casekinds.CaseBudgetFloor
 	}
-	return CaseOther
+	return casekinds.CaseOther
 }
 
 // StartRefusedReason is the escalation of a session that cannot start at
@@ -3852,7 +3853,7 @@ func (r *session) takeRaise(ctx context.Context, t kernel.Task, s sessionSpec, w
 	if !ok {
 		return kernel.Task{}, false
 	}
-	grew, cents := cur.Usage.TimeAdded()-w.added, Cents(cur.BudgetEUR)-Cents(w.budget)
+	grew, cents := cur.Usage.TimeAdded()-w.added, kernel.Cents(cur.BudgetEUR)-kernel.Cents(w.budget)
 	if grew <= 0 && cents <= 0 {
 		return cur, true
 	}

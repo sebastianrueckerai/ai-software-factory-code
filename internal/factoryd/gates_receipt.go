@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // The receipt of a merged task (roadmap 66): the deterministic facts of
@@ -151,7 +152,7 @@ func (r *gates) BuildMergeReceipt(ctx context.Context, taskID string, pr int64) 
 	// second decision, and a lower rung's answer — the factory's, the
 	// agent's, the agent's for a member over the chat — is no human one,
 	// whoever's name it carries.
-	var decided []ApprovalRequest
+	var decided []kernel.ApprovalRequest
 	for _, status := range []string{"approved", "denied"} {
 		as, err := r.store.ApprovalRequests(ctx, status)
 		if err != nil {
@@ -163,7 +164,7 @@ func (r *gates) BuildMergeReceipt(ctx context.Context, taskID string, pr int64) 
 			}
 		}
 	}
-	slices.SortStableFunc(decided, func(a, b ApprovalRequest) int { return int(a.ID - b.ID) })
+	slices.SortStableFunc(decided, func(a, b kernel.ApprovalRequest) int { return int(a.ID - b.ID) })
 	for _, a := range decided {
 		rec.Facts.Decisions = append(rec.Facts.Decisions, ReceiptDecision{Kind: a.Kind, Decision: a.Status, By: a.DecidedBy,
 			Note: a.DecisionNote, At: a.DecidedAt})
@@ -178,7 +179,7 @@ func (r *gates) BuildMergeReceipt(ctx context.Context, taskID string, pr int64) 
 	}
 	for _, c := range cases {
 		res := c.Resolution
-		if res == nil || res.Rung != 3 || !isPerson(res.By) || c.Kind == CaseMergeApproval {
+		if res == nil || res.Rung != 3 || !isPerson(res.By) || c.Kind == casekinds.CaseMergeApproval {
 			continue
 		}
 		rec.Facts.Decisions = append(rec.Facts.Decisions, ReceiptDecision{Kind: "case", Decision: res.Action, By: res.By,

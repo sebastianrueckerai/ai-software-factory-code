@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // caseRow is the case of a card that Needs you shows: its five parts, its
@@ -137,7 +139,7 @@ func (cs caseSet) faceAt(k factoryd.Case) time.Time {
 func (c *Console) caseNeed(ctx context.Context, v *boardView, act actor, bt factoryd.BoardTask, k card, cs caseSet, inView string) need {
 	// each request whose body answers a page, read once
 	read := map[int64]*approvalCard{}
-	pages := factoryd.CardPages(bt, cs.byCard[bt.ID], cs.desk.Asks, v.pending, func(a factoryd.ApprovalRequest) factoryd.Request {
+	pages := factoryd.CardPages(bt, cs.byCard[bt.ID], cs.desk.Asks, v.pending, func(a kernel.ApprovalRequest) factoryd.Request {
 		ap, ok := v.requests[a.ID]
 		if !ok {
 			ap = c.approvalCard(ctx, a, act, v.byID, v.csrf, v.approves(k.Repository), true)
@@ -148,7 +150,7 @@ func (c *Console) caseNeed(ctx context.Context, v *boardView, act actor, bt fact
 	})
 	// a plan's case that names no open question of its pending revision
 	// asks nothing, on the small card and on the opened one
-	if slices.ContainsFunc(v.pending, func(a factoryd.ApprovalRequest) bool { return a.TaskID == bt.ID }) {
+	if slices.ContainsFunc(v.pending, func(a kernel.ApprovalRequest) bool { return a.TaskID == bt.ID }) {
 		pages = slices.DeleteFunc(pages, func(p factoryd.CardPage) bool {
 			_, part := factoryd.HoldoutOn(p.Case)
 			return factoryd.PlanCase(p.Case) && !part && planSlotOf(p.Face, p.Case) == nil
@@ -209,7 +211,7 @@ func planSlotOf(face factoryd.Face, k factoryd.Case) *planSlot {
 	if revision == 0 || index == 0 {
 		return nil
 	}
-	confirm := k.Kind == factoryd.CasePlanConfirmation
+	confirm := k.Kind == casekinds.CasePlanConfirmation
 	slot := &planSlot{Revision: revision, Index: index, Confirm: confirm}
 	if confirm {
 		return slot
@@ -248,14 +250,14 @@ func casesInView(r *http.Request) map[string]string {
 // waitsForFace says request a shows through its case's pages alone, once
 // the case is at the human: a merge's, a plan's and a plan's criteria
 // request's. A resource request opens no case and has its own page.
-func waitsForFace(a factoryd.ApprovalRequest) bool {
-	return a.Kind == factoryd.ApprovalMerge || a.Kind == factoryd.ApprovalPlan || a.Kind == factoryd.ApprovalCriteria ||
-		a.Kind == factoryd.ApprovalCriteriaRerun
+func waitsForFace(a kernel.ApprovalRequest) bool {
+	return a.Kind == kernel.ApprovalMerge || a.Kind == kernel.ApprovalPlan || a.Kind == kernel.ApprovalCriteria ||
+		a.Kind == kernel.ApprovalCriteriaRerun
 }
 
 // climbing is the live case that holds request q while it climbs its
 // rungs, false once it is at the human or with no live case.
-func (c *Console) climbing(ctx context.Context, q factoryd.ApprovalRequest) (factoryd.Case, bool, error) {
+func (c *Console) climbing(ctx context.Context, q kernel.ApprovalRequest) (factoryd.Case, bool, error) {
 	open, err := c.cfg.OpenCasesOf(ctx, q.TaskID)
 	if err != nil {
 		return factoryd.Case{}, false, err
@@ -268,7 +270,7 @@ func (c *Console) climbing(ctx context.Context, q factoryd.ApprovalRequest) (fac
 }
 
 // faced says a case at the human holds request a.
-func (cs caseSet) faced(a factoryd.ApprovalRequest) bool {
+func (cs caseSet) faced(a kernel.ApprovalRequest) bool {
 	return slices.ContainsFunc(cs.desk.Cases, func(k factoryd.Case) bool {
 		return k.Status == factoryd.CaseAtHuman && k.TaskID == a.TaskID && factoryd.RequestAnswers(a, k)
 	})
@@ -277,8 +279,8 @@ func (cs caseSet) faced(a factoryd.ApprovalRequest) bool {
 // planFaced says a pending plan request of card taskID has its face: a
 // case of its revision at the human.
 func planFaced(v *boardView, cs caseSet, taskID string) bool {
-	return slices.ContainsFunc(v.pending, func(a factoryd.ApprovalRequest) bool {
-		return a.Kind == factoryd.ApprovalPlan && a.TaskID == taskID && cs.faced(a)
+	return slices.ContainsFunc(v.pending, func(a kernel.ApprovalRequest) bool {
+		return a.Kind == kernel.ApprovalPlan && a.TaskID == taskID && cs.faced(a)
 	})
 }
 

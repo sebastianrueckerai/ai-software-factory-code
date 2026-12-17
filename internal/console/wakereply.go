@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // A wake turn that ends in text opens a case. The project agent reads it in
@@ -93,7 +94,7 @@ func (t *turn) reader() (caseID int64, read int) {
 	}
 	for _, id := range t.wakeCases {
 		k, err := t.c.cfg.CaseByID(t.r.Context(), id)
-		if err != nil || k.Kind != factoryd.CaseWakeReply {
+		if err != nil || k.Kind != casekinds.CaseWakeReply {
 			continue
 		}
 		if n, err := t.c.cfg.WakeReplyRead(t.r.Context(), id); err == nil && n > 0 {

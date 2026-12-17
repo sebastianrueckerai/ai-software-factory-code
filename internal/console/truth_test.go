@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // A plan that is done planning while some of its cards are queued reads a count of cards done,
@@ -118,7 +119,7 @@ func TestFindingsPassTheFaceScrubber(t *testing.T) {
 	})
 	r.replaceCards(t, factoryd.BoardTask{Task: kernel.Task{ID: "t-f", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 41,
 		Objective: "Import a snapshot back", BudgetEUR: 2, CreatedAt: time.Now()}})
-	seatAsk(t, r, "t-f", factoryd.CaseSessionCap, facts)
+	seatAsk(t, r, "t-f", casekinds.CaseSessionCap, facts)
 	opened := drawer(t, r, ck, "t-f", "overview")
 	if !strings.Contains(opened, "<h4>The 2 open findings</h4>") {
 		t.Fatalf("the opened card lists no findings:\n%s", opened)

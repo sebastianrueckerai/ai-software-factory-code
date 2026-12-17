@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // The card's end judges its alerts: an unjudged alert closes with the card
@@ -35,8 +36,8 @@ func TestFinishClosesEveryOpenAlertOfTheCardAndKeepsTheJudgedOnes(t *testing.T) 
 	if _, err := g.pg.InsertAlert(ctx, factoryd.Alert{Kind: factoryd.AlertGateBound, Source: "WaitChecks", TaskID: "t2", BoundS: 600}); err != nil {
 		t.Fatal(err)
 	}
-	g.runAct(factoryd.ActivityFinish, cardID, "failed", factoryd.ReasonIssueClosed+" by a human")
-	g.runAct(factoryd.ActivityFinish, cardID, "failed", factoryd.ReasonIssueClosed+" by a human")
+	g.runAct(stepnames.ActivityFinish, cardID, "failed", factoryd.ReasonIssueClosed+" by a human")
+	g.runAct(stepnames.ActivityFinish, cardID, "failed", factoryd.ReasonIssueClosed+" by a human")
 
 	rows, err := g.pg.DB().QueryContext(ctx, `SELECT task_id, kind, COALESCE(verdict, ''), COALESCE(resolved_by, '') FROM alerts WHERE task_id = $1 OR task_id = 't2' ORDER BY task_id, kind, verdict`, cardID)
 	if err != nil {

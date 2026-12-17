@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // Roll request states: the task a commit's images opened or were folded
@@ -363,7 +364,7 @@ func (s *rollStore) RollRetirees(ctx context.Context, repository string) (roll k
 	if err != nil || !ok {
 		return kernel.Task{}, nil, err
 	}
-	cards, err = s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE repository = $1 AND (
+	cards, err = s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE repository = $1 AND (
 			source = $2 AND status = 'failed' AND created_at < $5 AND NOT EXISTS (SELECT 1 FROM roll_requests r
 				WHERE r.repository = $1 AND r.run_id > $6 AND (r.task_id = tasks.id OR tasks.id = ANY(r.failed_tasks)))
 			OR source = $3 AND status = ANY($8) AND created_at < $7
@@ -439,11 +440,11 @@ type RollerStore interface {
 	ForgetRollRequest(ctx context.Context, sha string) error
 	StandingQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error)
 	RollRetirees(ctx context.Context, repository string) (kernel.Task, []kernel.Task, error)
-	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
+	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
 	// the backstop of the cheap merge turn (roll_mainfix.go)
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
-	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
+	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
 	// a revert on a project without agents is a human card (FileFactoryPRTask)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
@@ -1048,8 +1049,8 @@ type RollRetryStore interface {
 	FailedRolls(ctx context.Context, repository string) ([]RollRequest, error)
 	DeleteRollRequest(ctx context.Context, sha string) error
 	OpenGroups(ctx context.Context) (map[string][]Group, error)
-	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
-	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
+	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
+	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
 }
 
@@ -1558,7 +1559,7 @@ func (r *Roller) fold(ctx context.Context, open kernel.Task, req RollRequest) er
 	if _, err := r.Forgejo.CreateIssueComment(ctx, r.Repo.Owner, r.Repo.Name, open.PRNumber, "Folded into this roll:\n\n"+req.Summary); err != nil {
 		log.Printf("roller: task %s: comment the fold of %s: %v", open.ID, req.SHA, err)
 	}
-	if err := r.Workflows.Signal(ctx, open.ID, SignalRollFolded, TaskSignal{Author: r.Forgejo.BotUser, Body: title + " folded in", PR: open.PRNumber}); err != nil {
+	if err := r.Workflows.Signal(ctx, open.ID, stepnames.SignalRollFolded, TaskSignal{Author: r.Forgejo.BotUser, Body: title + " folded in", PR: open.PRNumber}); err != nil {
 		log.Printf("roller: task %s: signal the fold of %s: %v", open.ID, req.SHA, err)
 	}
 	log.Printf("roller: %s (run %d): folded into roll task %s: %s", req.SHA, req.RunID, open.ID, title)

@@ -5,7 +5,8 @@ rung 0 reads the kind's facts and answers, a human or the project agent answers
 on the rungs, and Act carries the answer out. The part's production files are
 `internal/factoryd/ladder*.go` (25 files); its activities are registered in
 `internal/factoryd/ladder_activities.go`. The case kinds are the table
-`ladder_cases.go` declares; the store rows run on Postgres in the fresh suite.
+`internal/words/casekinds/casekind.go` declares; the store rows run on Postgres
+in the fresh suite.
 
 Damage codes: 1 the factory acts outside its mandate, 2 stored state wrong or
 lost, 3 no wake, no card, no end, 4 money past its cap, 5 an open history no

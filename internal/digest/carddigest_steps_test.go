@@ -32,7 +32,7 @@ func TestADigestReadsEveryStepKind(t *testing.T) {
 		"findings": []factoryd.AuditFinding{{Item: "Token in a log line", Why: "leaks"}}})
 	g.line(9, "handover", map[string]any{"handover": "Fix the vet finding first.\nThen rerun.", "session": "s-1"})
 	g.line(10, "escalated", map[string]any{"reason": "the agent asks", "comment": 27009})
-	g.event(11, kernel.EventApprovalRequested, kernel.FactoryDecider, map[string]any{"approval": 3, "kind": factoryd.ApprovalMerge, "pr": 12})
+	g.event(11, kernel.EventApprovalRequested, kernel.FactoryDecider, map[string]any{"approval": 3, "kind": kernel.ApprovalMerge, "pr": 12})
 	g.event(12, kernel.EventCardRetried, "sebastian", map[string]any{"replacement": 1411})
 	g.event(13, kernel.EventCardReplanned, "sebastian", map[string]any{"comment": 27010})
 	g.event(14, kernel.EventCut, kernel.FactoryDecider, map[string]any{"plan": "t1344", "revision": 3, "into": []any{1412.0, 1413.0}, "session": 2})

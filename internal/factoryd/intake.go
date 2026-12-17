@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // Intake is the Forgejo webhook endpoint: every issue becomes a card on
@@ -771,7 +772,7 @@ func (in *Intake) HealFactoryCloses(ctx context.Context) error {
 // issue (comment_id 0): a human card ends on it, and one whose face filed
 // its issue since has that issue closed. A record whose task is gone is
 // confirmed. No freeze card's row comes here: the heal's read lists none.
-func (in *Intake) healIssuelessClose(ctx context.Context, row IntakeEvent) error {
+func (in *Intake) healIssuelessClose(ctx context.Context, row kernel.IntakeEvent) error {
 	t, ok, err := in.Store.Task(ctx, row.TaskID)
 	if err != nil {
 		return err
@@ -800,10 +801,10 @@ const CloseHealAge = 2 * time.Minute
 // other error is returned and the record stays for the next pass.
 func HealFactoryClose(ctx context.Context, store interface {
 	TaskReader
-	InsertIntakeEvent(context.Context, IntakeEvent) (int64, error)
-	IntakeEvents(context.Context, string) ([]IntakeEvent, error)
+	InsertIntakeEvent(context.Context, kernel.IntakeEvent) (int64, error)
+	IntakeEvents(context.Context, string) ([]kernel.IntakeEvent, error)
 	ConfirmFactoryClose(context.Context, string, int64) error
-}, forgejo *forge.Forgejo, row IntakeEvent, settles func(error) bool) error {
+}, forgejo *forge.Forgejo, row kernel.IntakeEvent, settles func(error) bool) error {
 	t, ok, err := store.Task(ctx, row.TaskID)
 	if err != nil {
 		return err
@@ -1397,8 +1398,10 @@ func (in *Intake) endByClose(ctx context.Context, t kernel.Task, closer string) 
 
 // untrustedCloseRecorded reports whether events hold the record of the close
 // at at as one by a user who cannot write.
-func untrustedCloseRecorded(events []IntakeEvent, at time.Time) bool {
-	return slices.ContainsFunc(events, func(e IntakeEvent) bool { return e.Kind == IntakeUntrustedClose && e.CommentID == at.UnixMicro() })
+func untrustedCloseRecorded(events []kernel.IntakeEvent, at time.Time) bool {
+	return slices.ContainsFunc(events, func(e kernel.IntakeEvent) bool {
+		return e.Kind == IntakeUntrustedClose && e.CommentID == at.UnixMicro()
+	})
 }
 
 // healClosed is the heal pass's act on the close of t's issue by closer at
@@ -1407,7 +1410,7 @@ func untrustedCloseRecorded(events []IntakeEvent, at time.Time) bool {
 // says so once; the issue gets no reply. A recorded close is skipped, so
 // each pass makes no Writers call for it, and a close after a reopen is
 // another record.
-func (in *Intake) healClosed(ctx context.Context, t kernel.Task, closer string, at time.Time, known []IntakeEvent) error {
+func (in *Intake) healClosed(ctx context.Context, t kernel.Task, closer string, at time.Time, known []kernel.IntakeEvent) error {
 	if untrustedCloseRecorded(known, at) {
 		return nil
 	}
@@ -1415,7 +1418,7 @@ func (in *Intake) healClosed(ctx context.Context, t kernel.Task, closer string, 
 	if err != nil || counted || closer == in.BotUser {
 		return err
 	}
-	_, fresh, err := in.record(ctx, IntakeEvent{TaskID: t.ID, Kind: IntakeUntrustedClose, Author: closer, CommentID: at.UnixMicro()})
+	_, fresh, err := in.record(ctx, kernel.IntakeEvent{TaskID: t.ID, Kind: IntakeUntrustedClose, Author: closer, CommentID: at.UnixMicro()})
 	if err != nil || !fresh {
 		return err
 	}
@@ -1441,7 +1444,7 @@ func (in *Intake) CloseCard(ctx context.Context, id, by string) error {
 		// no issue's close can end it, and it runs no workflow
 		return in.finishHumanTask(ctx, t, "done", "", by, nil)
 	}
-	return in.Workflows.Signal(ctx, id, SignalIssueClosed, TaskSignal{Author: by})
+	return in.Workflows.Signal(ctx, id, stepnames.SignalIssueClosed, TaskSignal{Author: by})
 }
 
 // closeCounts tells whether closer's close of card t's issue counts, for
@@ -1451,7 +1454,7 @@ func (in *Intake) CloseCard(ctx context.Context, id, by string) error {
 // close as its own (IntakeFactoryClosed): a leaked bot login ends no
 // task.
 func closeCounts(ctx context.Context, store interface {
-	IntakeEvents(context.Context, string) ([]IntakeEvent, error)
+	IntakeEvents(context.Context, string) ([]kernel.IntakeEvent, error)
 }, bot string, writes func(ctx context.Context, repository, user string) (bool, error), t kernel.Task, closer string) (bool, error) {
 	if closer != bot {
 		return writes(ctx, t.Repository, closer)
@@ -1491,7 +1494,7 @@ func (in *Intake) closeFailed(ctx context.Context, id, reason, closer string) er
 // the heal passes that read the same state off Forgejo, and not again on
 // every pass while the workflow winds the task down.
 func (in *Intake) decide(ctx context.Context, taskID, kind, author string, number int64) (fresh bool, err error) {
-	e, fresh, err := in.record(ctx, IntakeEvent{TaskID: taskID, Kind: kind, Author: author, CommentID: number, Trusted: true})
+	e, fresh, err := in.record(ctx, kernel.IntakeEvent{TaskID: taskID, Kind: kind, Author: author, CommentID: number, Trusted: true})
 	if err != nil {
 		return false, err
 	}
@@ -1714,7 +1717,7 @@ func (in *Intake) withdrawMovedHead(ctx context.Context, p *pullRequestPayload) 
 		return
 	}
 	note := movedHeadWithdrawn(p.PullRequest.Head.SHA)
-	if err := in.Store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", kernel.FactoryDecider, note); err != nil {
+	if err := in.Store.ResolveApprovals(ctx, taskID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, note); err != nil {
 		log.Printf("task %s: withdraw the merge approval on a moved head: %v", taskID, err)
 	}
 	in.Timeline.RecordEvent(ctx, taskID, stepMergeMovedHead, map[string]any{"pr": p.PullRequest.Index, "head": p.PullRequest.Head.SHA, "note": note})
@@ -1837,7 +1840,7 @@ func (in *Intake) recordComment(ctx context.Context, t kernel.Task, onPR bool, n
 			return err
 		}
 	}
-	e, fresh, err := in.record(ctx, IntakeEvent{
+	e, fresh, err := in.record(ctx, kernel.IntakeEvent{
 		TaskID: t.ID, Kind: kind, Author: c.Author, Body: c.Body, DeliveryID: delivery, CommentID: c.ID, Trusted: trusted, Signalled: answer,
 	})
 	if err != nil {
@@ -1927,10 +1930,10 @@ func (in *Intake) intervened(ctx context.Context, t kernel.Task, author, kind st
 // or the one an earlier delivery of the same webhook or a heal-pass
 // re-read of the same comment left, so that a signal that failed then is
 // sent now.
-func (in *Intake) record(ctx context.Context, e IntakeEvent) (IntakeEvent, bool, error) {
+func (in *Intake) record(ctx context.Context, e kernel.IntakeEvent) (kernel.IntakeEvent, bool, error) {
 	id, err := in.Store.InsertIntakeEvent(ctx, e)
 	if err != nil {
-		return IntakeEvent{}, false, err
+		return kernel.IntakeEvent{}, false, err
 	}
 	if id != 0 {
 		e.ID = id
@@ -1938,14 +1941,14 @@ func (in *Intake) record(ctx context.Context, e IntakeEvent) (IntakeEvent, bool,
 	}
 	events, err := in.Store.IntakeEvents(ctx, e.TaskID)
 	if err != nil {
-		return IntakeEvent{}, false, err
+		return kernel.IntakeEvent{}, false, err
 	}
-	i := slices.IndexFunc(events, func(have IntakeEvent) bool {
+	i := slices.IndexFunc(events, func(have kernel.IntakeEvent) bool {
 		return (e.DeliveryID != "" && have.DeliveryID == e.DeliveryID) ||
 			(e.CommentID != 0 && have.Kind == e.Kind && have.CommentID == e.CommentID)
 	})
 	if i < 0 {
-		return IntakeEvent{}, false, fmt.Errorf("intake event for task %s (%s, delivery %q, comment %d) recorded before but not found", e.TaskID, e.Kind, e.DeliveryID, e.CommentID)
+		return kernel.IntakeEvent{}, false, fmt.Errorf("intake event for task %s (%s, delivery %q, comment %d) recorded before but not found", e.TaskID, e.Kind, e.DeliveryID, e.CommentID)
 	}
 	return events[i], false, nil
 }
@@ -1957,7 +1960,7 @@ func (in *Intake) record(ctx context.Context, e IntakeEvent) (IntakeEvent, bool,
 // claimed before the signal, so the webhook path and a heal pass holding
 // the same one send it once between them; a failed signal releases the
 // claim.
-func (in *Intake) signalEvent(ctx context.Context, taskID string, e IntakeEvent, pr int64) error {
+func (in *Intake) signalEvent(ctx context.Context, taskID string, e kernel.IntakeEvent, pr int64) error {
 	if !e.Trusted && e.Kind != IntakePosterComment || e.Signalled {
 		return nil
 	}
@@ -1980,21 +1983,21 @@ func (in *Intake) signalEvent(ctx context.Context, taskID string, e IntakeEvent,
 // signalOf is the signal event e sends, "" for one that sends none, and
 // whether it is a decision that ends the task. A pull request decision
 // carries its own pull request (its CommentID), a change request pr.
-func signalOf(e IntakeEvent, pr int64) (name string, sig TaskSignal, decision bool) {
+func signalOf(e kernel.IntakeEvent, pr int64) (name string, sig TaskSignal, decision bool) {
 	sig = TaskSignal{Author: e.Author, Body: e.Body, At: e.CreatedAt}
 	switch e.Kind {
 	case "issue_comment":
-		name, sig.Comment = SignalHumanComment, e.CommentID
+		name, sig.Comment = stepnames.SignalHumanComment, e.CommentID
 	case IntakePosterComment:
-		name, sig.Comment = SignalPosterComment, e.CommentID
+		name, sig.Comment = stepnames.SignalPosterComment, e.CommentID
 	case "pull_request_comment", "pull_request_review_rejected":
-		name, sig.PR = SignalChangesRequested, pr
+		name, sig.PR = stepnames.SignalChangesRequested, pr
 	case "issue_closed":
-		name, decision = SignalIssueClosed, true
+		name, decision = stepnames.SignalIssueClosed, true
 	case "pull_request_merged":
-		name, sig.PR, decision = SignalPRMerged, e.CommentID, true
+		name, sig.PR, decision = stepnames.SignalPRMerged, e.CommentID, true
 	case "pull_request_closed":
-		name, sig.PR, decision = SignalPRClosed, e.CommentID, true
+		name, sig.PR, decision = stepnames.SignalPRClosed, e.CommentID, true
 	}
 	return name, sig, decision
 }
@@ -2007,12 +2010,12 @@ const decisionResignalAfter = 15 * time.Minute
 // resignalDecision sends decision e again: claimed but never delivered
 // (factoryd died between the claim and the signal), it would otherwise
 // strand the task. The workflow ignores a decision it already acted on.
-func (in *Intake) resignalDecision(ctx context.Context, t kernel.Task, e IntakeEvent) error {
+func (in *Intake) resignalDecision(ctx context.Context, t kernel.Task, e kernel.IntakeEvent) error {
 	name, sig, decision := signalOf(e, t.PRNumber)
 	// a decision on another pull request of the task branch was ignored
 	// by the workflow and stays ignored
 	if !decision || !e.Trusted || !e.Signalled || time.Since(e.CreatedAt) < decisionResignalAfter ||
-		!slices.Contains([]string{"waiting-deps", "in-review", "waiting-human", "waiting-poster", "waiting-image"}, t.Status) || (name != SignalIssueClosed && sig.PR != t.PRNumber) {
+		!slices.Contains([]string{"waiting-deps", "in-review", "waiting-human", "waiting-poster", "waiting-image"}, t.Status) || (name != stepnames.SignalIssueClosed && sig.PR != t.PRNumber) {
 		return nil
 	}
 	log.Printf("intake: task %s still %s after decision %d (%s): signalling it again", t.ID, t.Status, e.ID, e.Kind)
@@ -2059,7 +2062,7 @@ func (in *Intake) handleReview(ctx context.Context, body []byte, eventType, deli
 	if err != nil {
 		return err
 	}
-	e, fresh, err := in.record(ctx, IntakeEvent{
+	e, fresh, err := in.record(ctx, kernel.IntakeEvent{
 		TaskID: taskID, Kind: eventType, Author: p.Sender.UserName, Body: reviewBody, DeliveryID: delivery, Trusted: trusted,
 		CommentID: reviewKey(p.Sender.UserName, p.PullRequest.Head.SHA, reviewBody),
 	})
@@ -2195,7 +2198,7 @@ func (in *Intake) healPRClosed(ctx context.Context, t kernel.Task, repo kernel.R
 // recorded before comment ids were (migration 0010) has id 0 and matches
 // no comment, so any comment no newer than the latest such event counts
 // as covered rather than recorded and signalled twice.
-func (in *Intake) resyncComments(ctx context.Context, t kernel.Task, onPR bool, number int64, known []IntakeEvent) error {
+func (in *Intake) resyncComments(ctx context.Context, t kernel.Task, onPR bool, number int64, known []kernel.IntakeEvent) error {
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return err
@@ -2215,7 +2218,7 @@ func (in *Intake) resyncComments(ctx context.Context, t kernel.Task, onPR bool, 
 		}
 	}
 	for _, c := range comments {
-		if c.Author == in.BotUser || !c.CreatedAt.After(idless) || slices.ContainsFunc(known, func(e IntakeEvent) bool {
+		if c.Author == in.BotUser || !c.CreatedAt.After(idless) || slices.ContainsFunc(known, func(e kernel.IntakeEvent) bool {
 			return (e.Kind == kind || !onPR && e.Kind == IntakePosterComment) && e.CommentID == c.ID
 		}) {
 			continue

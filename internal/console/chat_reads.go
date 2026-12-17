@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // cardText is the card tool's answer: the card's digest, a blank line,
@@ -134,11 +135,11 @@ func (t *turn) cardText(in toolInput) (string, error) {
 		}
 		fmt.Fprintf(&b, "\n%s request %d pending", q.Kind, q.ID)
 		var plan factoryd.PlanSpec
-		if q.Kind == factoryd.ApprovalPlan && json.Unmarshal(q.Spec, &plan) == nil && plan.Revision > 0 {
+		if q.Kind == kernel.ApprovalPlan && json.Unmarshal(q.Spec, &plan) == nil && plan.Revision > 0 {
 			fmt.Fprintf(&b, " for revision %d", plan.Revision)
 		}
 		var spec factoryd.MergeSpec
-		if q.Kind == factoryd.ApprovalMerge && json.Unmarshal(q.Spec, &spec) == nil {
+		if q.Kind == kernel.ApprovalMerge && json.Unmarshal(q.Spec, &spec) == nil {
 			fmt.Fprintf(&b, " for pull request #%d, risk %s, review %s", q.PRNumber, spec.RiskClass, cmp.Or(spec.Review.Verdict, "none"))
 			if spec.Review.Verdict != "" {
 				strict := "no"
@@ -390,9 +391,9 @@ func prHead(steps []map[string]any) string {
 func prState(steps []map[string]any) string {
 	for i := len(steps) - 1; i >= 0; i-- {
 		switch m := steps[i]; {
-		case m["step"] == "merged" || m["step"] == "signal" && m["signal"] == factoryd.SignalPRMerged && m["ignored"] == nil:
+		case m["step"] == "merged" || m["step"] == "signal" && m["signal"] == stepnames.SignalPRMerged && m["ignored"] == nil:
 			return "merged"
-		case m["step"] == "signal" && m["signal"] == factoryd.SignalPRClosed && m["ignored"] == nil:
+		case m["step"] == "signal" && m["signal"] == stepnames.SignalPRClosed && m["ignored"] == nil:
 			return "closed"
 		}
 	}

@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -39,15 +40,15 @@ func humanOnly(c Case, f CaseFacts) (bool, string) {
 		return true, row.Rung2Why
 	}
 	switch c.Kind {
-	case CaseCheckinHuman:
+	case casekinds.CaseCheckinHuman:
 		kind, _ := c.Facts["reason_kind"].(string)
 		why, ok := humanOnlyReasons[kind]
 		return ok, why
-	case CaseMonitorFlag:
+	case casekinds.CaseMonitorFlag:
 		if c.Facts["flag"] == "faced_unjudged" {
 			return true, "only a commit fixes the door"
 		}
-	case CaseBudgetFloor:
+	case casekinds.CaseBudgetFloor:
 		if slices.Contains(f.Partial, "pool") {
 			return true, "the pool could not be read, so the card's need of money cannot be weighed against it"
 		}
@@ -90,7 +91,7 @@ func (r *ladder) statementOf(c Case, f CaseFacts, digest string, steps []CaseSte
 	if judged, _ := c.Facts["judgment"].(string); judged != "" {
 		line("%s", r.Scrub.String(judged))
 	}
-	if c.Kind == CaseRollHeld {
+	if c.Kind == casekinds.CaseRollHeld {
 		rollHeldLines(c, line)
 	}
 	// the board's figures: a session's worth on this card, and the money a room of 1 adds
@@ -190,7 +191,7 @@ func answersByChoices(c Case) bool {
 
 // planAsk says case c is a plan's question or its confirmation.
 func planAsk(c Case) bool {
-	return c.Kind == CasePlanQuestion || c.Kind == CasePlanConfirmation
+	return c.Kind == casekinds.CasePlanQuestion || c.Kind == casekinds.CasePlanConfirmation
 }
 
 // caseAsk is the newest question_asked of case c, read through the events

@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -20,7 +21,7 @@ import (
 func TestTheCardEditorPutsEachEffectUnderItsOwnChoice(t *testing.T) {
 	g := newDigest(t, 10, func(c *kernel.Task) { c.Status = "waiting-human" })
 	ctx := t.Context()
-	c, _, err := g.pg.OpenCase(ctx, factoryd.Case{TaskID: cardID, Repository: "sf/app", Kind: factoryd.CaseSessionCap,
+	c, _, err := g.pg.OpenCase(ctx, factoryd.Case{TaskID: cardID, Repository: "sf/app", Kind: casekinds.CaseSessionCap,
 		StateKey: cardID, Problem: "the card used its sessions", Facts: map[string]any{"trip": true}})
 	if err != nil {
 		t.Fatal(err)

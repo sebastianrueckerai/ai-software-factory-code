@@ -32,6 +32,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 var funcs = template.FuncMap{
@@ -375,12 +378,12 @@ func faceWords(k card, a *approvalCard, f faceView) string {
 	w := []string{f.text()}
 	if a != nil {
 		switch a.Kind {
-		case factoryd.ApprovalMerge:
+		case kernel.ApprovalMerge:
 			w = append(w, fmt.Sprintf("merge pr #%d", a.PRNumber), a.Merge.RiskClass+" risk", a.TaskID)
 			if a.Merge.Migration {
 				w = append(w, "migration")
 			}
-		case factoryd.ApprovalPlan:
+		case kernel.ApprovalPlan:
 			w = append(w, fmt.Sprintf("plan #%d %s %s %s", a.Issue, a.PlanName, a.PlanSummary, a.TaskID))
 		default:
 			w = append(w, "resource request", a.Resource.ServerType, a.Resource.Purpose, a.TaskID)
@@ -1124,7 +1127,7 @@ type statusLine struct {
 	// Spend is the month's count against CapEUR, the month cap: since
 	// Spend.Reset, the newest reset of that cap this month, when one
 	// restarted it, Spend.AllEUR the month's whole.
-	Spend  factoryd.ProjectSpend
+	Spend  kernel.ProjectSpend
 	CapEUR float64
 	// FactoryCap: the month cap is the policy's factory-wide one, not a
 	// project file's, so the spend it stands next to is the factory's
@@ -1725,7 +1728,7 @@ type boardView struct {
 	policyOK        bool // the policy could be read; false leaves the board's version line off
 	filter          boardFilter
 	byID            map[string]kernel.Task
-	pending         []factoryd.ApprovalRequest
+	pending         []kernel.ApprovalRequest
 	carded, planned map[string]bool
 	writes          bool // the viewer writes the shown project
 	unchecked       bool // a writers check failed, logged once per render
@@ -1764,7 +1767,7 @@ func (c *Console) viewOf(r *http.Request, f boardFilter) (*boardView, []kernel.P
 	}
 	for _, a := range v.pending {
 		v.carded[a.TaskID] = true
-		v.planned[a.TaskID] = v.planned[a.TaskID] || a.Kind == factoryd.ApprovalPlan
+		v.planned[a.TaskID] = v.planned[a.TaskID] || a.Kind == kernel.ApprovalPlan
 	}
 	return v, all, nil
 }
@@ -2416,7 +2419,7 @@ func (c *Console) statusLine(ctx context.Context, v *boardView, f boardFilter, p
 	}
 	s.TodayEUR, s.DayHit = e.Day, policy.CapHit(e.Day, s.DayCapEUR, e.DayHit)
 	s.DayReset, s.MonthReset = resetLineOf(e.DayReset, e.DayAll, "today"), resetLineOf(s.Spend.Reset, s.Spend.AllEUR, "this month")
-	turn := func(decision string) template.HTML { return moment(factoryd.CapTurn(decision, now), momentWords) }
+	turn := func(decision string) template.HTML { return moment(money.CapTurn(decision, now), momentWords) }
 	s.DayTurn, s.MonthTurn = turn(policy.RefusedDayCap), turn(policy.RefusedMonthCap)
 	s.UTCMonthTurn = s.MonthTurn
 	if !s.FactoryCap {
@@ -2479,10 +2482,10 @@ func (c *Console) statusLine(ctx context.Context, v *boardView, f boardFilter, p
 		if v.policyOK {
 			monthly = v.policy.Document.ChatOf(v.policy.Projects[p.Name]).MonthlyEUR
 		}
-		if s.ChatBudgetEUR = monthly; stop.task.Kind == factoryd.KindChat {
+		if s.ChatBudgetEUR = monthly; stop.task.Kind == kernel.KindChat {
 			s.ChatEUR, s.ChatBudgetEUR = stop.task.EnforcedSpent(), stop.task.BudgetEUR
 		}
-		if eur := chatResetEUR(stop.task, monthly); s.Approver && stop.task.Kind == factoryd.KindChat && eur > 0 {
+		if eur := chatResetEUR(stop.task, monthly); s.Approver && stop.task.Kind == kernel.KindChat && eur > 0 {
 			s.ChatPress = &capPress{Action: "/projects/" + p.Name + "/chat/reset", Label: "Reset the judgment budget", CapEUR: monthly, Hit: s.ChatSpent, CSRF: d.CSRF, Filter: f,
 				Words: escaped(fmt.Sprintf("The judgment budget rises by %s EUR to %s EUR, so the chat has %s EUR again before ", textutil.EUR(eur), textutil.EUR(stop.task.BudgetEUR+eur), textutil.EUR(monthly))) +
 					s.UTCMonthTurn + ". Every turn the budget stopped goes on. The caps still hold."}
@@ -2646,7 +2649,7 @@ func nextWords(rv upkeep.RoutineView, now time.Time) (when template.HTML, in, ki
 
 // runWords are run l's card, outcome and the card's time once it ended
 // ("#781 done in 2 d", "held"), "" before a routine's first run.
-func runWords(l factoryd.RoutineRun) string {
+func runWords(l kernel.RoutineRun) string {
 	if l.Run == 0 {
 		return ""
 	}
@@ -2672,13 +2675,13 @@ func cellWord(name string) string { return name[strings.LastIndex(name, "-")+1:]
 // factory's whole ledger with its holds — so the meter reads what the cap
 // stops. The third return says the cap is the factory's, not a project
 // file's.
-func (c *Console) monthFigures(ctx context.Context, v policy.Version, p kernel.Project, e policy.Enforced, now time.Time) (factoryd.ProjectSpend, float64, bool, error) {
+func (c *Console) monthFigures(ctx context.Context, v policy.Version, p kernel.Project, e policy.Enforced, now time.Time) (kernel.ProjectSpend, float64, bool, error) {
 	if _, eur := v.ProjectCap(p.Repository); !math.IsInf(eur, 1) {
 		spend, err := c.cfg.Chat.ProjectMonthSpend(ctx, p.Repository, now)
 		spend.Hit = policy.CapHit(spend.EUR, eur, spend.Hit)
 		return spend, eur, false, err
 	}
-	return factoryd.ProjectSpend{EUR: e.Month, AllEUR: e.MonthAll, Hit: policy.CapHit(e.Month, v.Document.Budget.MonthEUR, e.MonthHit), Reset: e.MonthReset},
+	return kernel.ProjectSpend{EUR: e.Month, AllEUR: e.MonthAll, Hit: policy.CapHit(e.Month, v.Document.Budget.MonthEUR, e.MonthHit), Reset: e.MonthReset},
 		v.Document.Budget.MonthEUR, true, nil
 }
 
@@ -2687,7 +2690,7 @@ func (c *Console) monthFigures(ctx context.Context, v policy.Version, p kernel.P
 // the project's own split, which does not sum to it. Once a reset
 // restarted the cap's count, the spend this month is the month's whole and
 // the count since the reset (CapResetWords) stands apart.
-func spendWords(spend factoryd.ProjectSpend, capEUR float64, factory bool, now time.Time) string {
+func spendWords(spend kernel.ProjectSpend, capEUR float64, factory bool, now time.Time) string {
 	cards := fmt.Sprintf("the cards %s EUR, the chat %s EUR", textutil.EUR(spend.EUR-spend.ChatEUR), textutil.EUR(spend.ChatEUR))
 	if spend.Reset == nil {
 		head := fmt.Sprintf("spend this month %s of %s EUR", textutil.EUR(spend.EUR), textutil.EUR(capEUR))
@@ -2726,7 +2729,7 @@ func resetWords(cap string, capEUR float64, now time.Time, b *factoryd.Backstop)
 	case policy.CapPremium:
 		decision, count, on, stays = policy.RefusedPremiumCap, "This month's premium count", " on premium", "The premium cap stays "+eur+" EUR; the day cap and the month cap still hold."
 	}
-	turn := factoryd.CapTurn(decision, now)
+	turn := money.CapTurn(decision, now)
 	w := fmt.Sprintf(", in %s. %s", minutes(turn.Sub(now)), stays)
 	if b != nil && b.MaxUSD-b.SpendUSD < capEUR {
 		w += fmt.Sprintf(" LiteLLM's backstop leaves %s USD this month.", textutil.EUR(max(b.MaxUSD-b.SpendUSD, 0)))
@@ -2915,11 +2918,11 @@ func stepOutcome(step string, m map[string]any) string {
 		return cmp.Or(str("verdict"), "no verdict")
 	case "signal":
 		switch str("signal") {
-		case factoryd.SignalApproved:
+		case stepnames.SignalApproved:
 			return "approved by " + str("author")
-		case factoryd.SignalChangesRequested:
+		case stepnames.SignalChangesRequested:
 			return "changes requested by " + str("author")
-		case factoryd.SignalPRMerged:
+		case stepnames.SignalPRMerged:
 			return "merged by " + str("author")
 		}
 		return "closed"
@@ -3592,7 +3595,7 @@ func (c *Console) seedCardAsk(ctx context.Context, bt factoryd.BoardTask, who st
 	for i := range events { // newest first
 		// a monitor's ask sits beside the card's run and is answered by its
 		// case's number: the thread is the card's own ask's
-		if events[i].Kind == kernel.EventQuestionAsked && events[i].Detail["case_kind"] != string(factoryd.CaseMonitorFlag) {
+		if events[i].Kind == kernel.EventQuestionAsked && events[i].Detail["case_kind"] != string(casekinds.CaseMonitorFlag) {
 			ask = &events[i]
 			break
 		}

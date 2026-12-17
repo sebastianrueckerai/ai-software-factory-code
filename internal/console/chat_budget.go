@@ -67,7 +67,7 @@ func (c *Console) chatStopOf(ctx context.Context, task kernel.Task) (chatStop, e
 // chat task is not filed yet is not stopped.
 func (c *Console) chatStopNow(ctx context.Context, p kernel.Project) (chatStop, error) {
 	task, ok, err := c.cfg.Tasks.Task(ctx, factoryd.ChatTaskID(p.Name, p.CreatedAt, time.Now()))
-	if err != nil || !ok || task.Kind != factoryd.KindChat || task.Status != "running" {
+	if err != nil || !ok || task.Kind != kernel.KindChat || task.Status != "running" {
 		return chatStop{task: task}, err
 	}
 	return c.chatStopOf(ctx, task)

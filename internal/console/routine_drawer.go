@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
@@ -46,7 +47,7 @@ func (c *Console) routineLineOf(ctx context.Context, taskID string) (*routinePro
 	if err != nil {
 		return nil, err
 	}
-	if j := slices.IndexFunc(runs, func(o factoryd.RoutineRun) bool { return o.Run != run.Run }); j >= 0 {
+	if j := slices.IndexFunc(runs, func(o kernel.RoutineRun) bool { return o.Run != run.Run }); j >= 0 {
 		l.LastWords = runWords(runs[j])
 	}
 	return l, nil
@@ -285,7 +286,7 @@ func routineAnswers(rv upkeep.RoutineView, f boardFilter, csrf, tab string) []an
 
 // routineRunOf is run of project's routine as its drawer row, its due time
 // its moment.
-func routineRunOf(project string, run factoryd.RoutineRun) routineRun {
+func routineRunOf(project string, run kernel.RoutineRun) routineRun {
 	o := cmp.Or(run.Outcome, "running")
 	row := routineRun{Due: moment(run.Due, runDue), Outcome: o, Class: cmp.Or(outcomeClasses[o], "st-closed"), Note: run.Note,
 		Link: factoryd.CardLink(project, run.TaskID, run.Issue), Issue: run.Issue, EUR: run.CostEUR, Costs: run.TaskID != "" && !run.Ended.IsZero()}

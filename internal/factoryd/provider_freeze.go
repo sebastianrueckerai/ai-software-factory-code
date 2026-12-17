@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // FreezeResumedSentence is the resumed face's tell: the sentence a done
@@ -45,7 +46,7 @@ func FreezePressedBody(class, by string, at time.Time, reset string, said *kerne
 	if r, err := time.Parse(time.RFC3339, reset); err == nil {
 		body += fmt.Sprintf("\n\nThe class resets at %s (the reset the provider named): if the provider refuses a call before then, this card opens again, and a limit after then files a new card.", said.Say(r, kernel.LayoutRFC3339))
 	}
-	return FreezeCardTitle(class) + "\n\n" + body
+	return kernel.FreezeCardTitle(class) + "\n\n" + body
 }
 
 // FreezePressedFace and FreezeRefusedFace are the faces of class's done
@@ -67,7 +68,7 @@ func FreezeRefusedFace(class string, issue int64, reset string, since time.Time)
 	if at, err := time.Parse(time.RFC3339, reset); err == nil {
 		body += fmt.Sprintf(FreezeRefusedReset+"%s (the reset the provider named).\n%s%s.", said.Say(at, kernel.LayoutRFC3339), FreezeStarted, said.Say(since, kernel.LayoutRFC3339))
 	}
-	return FreezeCardTitle(class) + "\n\n" + body, said
+	return kernel.FreezeCardTitle(class) + "\n\n" + body, said
 }
 
 // FreezeCardHolds reports whether t is a freeze card whose class's hold
@@ -81,12 +82,6 @@ func FreezeCardHolds(t kernel.Task) bool {
 // its class, the line that matches a later event of the class to the
 // class's open card.
 func freezeClassMarker(class string) string { return "Class: " + class + "\n" }
-
-// FreezeCardTitle is the stable title of a class's freeze card, true
-// while the card is open and once it is done.
-func FreezeCardTitle(class string) string {
-	return "Model calls of the " + class + " class froze at the provider's limit"
-}
 
 // FreezeEvent is one class_frozen or class_resumed row the gateway wrote
 // on the shared events table (gateway.EventRow, actor gateway).
@@ -245,7 +240,7 @@ type WaitingStep struct {
 	TaskID         string
 	Repository     string
 	Issue          int64
-	Kind           CaseKind
+	Kind           casekinds.CaseKind
 	Problem        string
 	Since          time.Time
 	Found          string

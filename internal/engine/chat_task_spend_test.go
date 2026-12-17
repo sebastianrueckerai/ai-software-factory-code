@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -22,7 +21,7 @@ func TestAChatTaskIsFiledOncePerMonthAndItsBudgetNeverFalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ID != "t-chat-linkshort-2026-10" || got.Kind != factoryd.KindChat || got.Status != "running" || got.BudgetEUR != 5 ||
+	if got.ID != "t-chat-linkshort-2026-10" || got.Kind != kernel.KindChat || got.Status != "running" || got.BudgetEUR != 5 ||
 		got.Repository != "linkshort/linkshort" || got.Gate != "" || !slices.Equal(got.RequiredCapabilities, []string{policy.ClassChat}) {
 		t.Fatalf("chat task = %+v", got)
 	}
@@ -112,7 +111,7 @@ func TestASpendSumsTheLedgerRowsOfItsTasksAndItsTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != (factoryd.ProjectSpend{EUR: 2.25, ChatEUR: 0.75, AllEUR: 2.25}) {
+	if got != (kernel.ProjectSpend{EUR: 2.25, ChatEUR: 0.75, AllEUR: 2.25}) {
 		t.Fatalf("spend = %+v, want 2.25 with the chat's 0.75, 2.25 in all", got)
 	}
 
@@ -165,7 +164,7 @@ func TestAProjectsMonthSpendCountsFromItsNewestReset(t *testing.T) {
 	if _, err := s.DB().ExecContext(ctx, `INSERT INTO audit (ts, task_id, decision, reason) VALUES ($1, 't-ra', $2, 'x')`, month, policy.RefusedProjectCap); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.ProjectMonthSpend(ctx, "a", time.Now()); err != nil || got != (factoryd.ProjectSpend{EUR: 30, ChatEUR: 30, AllEUR: 30, Hit: true}) {
+	if got, err := s.ProjectMonthSpend(ctx, "a", time.Now()); err != nil || got != (kernel.ProjectSpend{EUR: 30, ChatEUR: 30, AllEUR: 30, Hit: true}) {
 		t.Fatalf("before the reset = %+v, %v, want 30 EUR, all of it the chat's, hit", got, err)
 	}
 	r, err := s.ResetCap(ctx, policy.CapProject, "a", "sebastian", 0)
@@ -180,10 +179,10 @@ func TestAProjectsMonthSpendCountsFromItsNewestReset(t *testing.T) {
 	if got.Reset == nil || *got.Reset != (policy.CapReset{ID: r.ID, Cap: policy.CapProject, Repository: "a", At: r.At, Login: "sebastian", BeforeEUR: 30}) {
 		t.Fatalf("reset = %+v, want %+v with 30 EUR before", got.Reset, r)
 	}
-	if got.Reset = nil; got != (factoryd.ProjectSpend{EUR: 10, AllEUR: 40}) {
+	if got.Reset = nil; got != (kernel.ProjectSpend{EUR: 10, AllEUR: 40}) {
 		t.Fatalf("after the reset = %+v, want 10 EUR counted, none of it the chat's, 40 in all, no hit", got)
 	}
-	if got, err := s.ProjectMonthSpend(ctx, "b", r.At); err != nil || got != (factoryd.ProjectSpend{EUR: 5, AllEUR: 5}) {
+	if got, err := s.ProjectMonthSpend(ctx, "b", r.At); err != nil || got != (kernel.ProjectSpend{EUR: 5, AllEUR: 5}) {
 		t.Fatalf("b = %+v, %v, want 5 EUR whole and no reset", got, err)
 	}
 }

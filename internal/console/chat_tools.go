@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -1239,21 +1240,21 @@ func (in toolInput) limit() int {
 
 // pending is the pending approval request of card in's in the chat's
 // project whose kind is one of kinds, the card, and whether one pends.
-func (t *turn) pending(in toolInput, kinds ...string) (factoryd.ApprovalRequest, kernel.Task, bool, error) {
+func (t *turn) pending(in toolInput, kinds ...string) (kernel.ApprovalRequest, kernel.Task, bool, error) {
 	k, err := t.card(in)
 	if err != nil {
-		return factoryd.ApprovalRequest{}, k, false, err
+		return kernel.ApprovalRequest{}, k, false, err
 	}
 	all, err := t.c.cfg.Approvals.ApprovalRequests(t.r.Context(), "pending")
 	if err != nil {
 		log.Printf("console: approvals: %v", err)
-		return factoryd.ApprovalRequest{}, k, false, refuse(http.StatusInternalServerError, "cannot read the approval requests")
+		return kernel.ApprovalRequest{}, k, false, refuse(http.StatusInternalServerError, "cannot read the approval requests")
 	}
-	i := slices.IndexFunc(all, func(q factoryd.ApprovalRequest) bool {
+	i := slices.IndexFunc(all, func(q kernel.ApprovalRequest) bool {
 		return q.TaskID == k.ID && slices.Contains(kinds, q.Kind) && q.Project == t.p.Repository
 	})
 	if i < 0 {
-		return factoryd.ApprovalRequest{}, k, false, nil
+		return kernel.ApprovalRequest{}, k, false, nil
 	}
 	return all[i], k, true, nil
 }
@@ -1261,8 +1262,8 @@ func (t *turn) pending(in toolInput, kinds ...string) (factoryd.ApprovalRequest,
 // mergeRequest is the pending merge approval request of card id in the
 // chat's project, refused while its case climbs its rungs (mergeOnRungs),
 // and refused when the call's offer captured another request (Request).
-func (t *turn) mergeRequest(in toolInput) (factoryd.ApprovalRequest, error) {
-	q, k, ok, err := t.pending(in, factoryd.ApprovalMerge)
+func (t *turn) mergeRequest(in toolInput) (kernel.ApprovalRequest, error) {
+	q, k, ok, err := t.pending(in, kernel.ApprovalMerge)
 	if err == nil && !ok {
 		err = wrongState(k, t.c.capFactsOf(t.r.Context(), k), "a pending merge request")
 	}
@@ -1281,7 +1282,7 @@ func (t *turn) mergeRequest(in toolInput) (factoryd.ApprovalRequest, error) {
 // planRequest is the id of plan card in's pending plan request, 0 for
 // none, refused when the call's offer captured another one (Request).
 func (t *turn) planRequest(in toolInput) (int64, error) {
-	q, k, ok, err := t.pending(in, factoryd.ApprovalPlan)
+	q, k, ok, err := t.pending(in, kernel.ApprovalPlan)
 	switch {
 	case err != nil || in.Request == 0 || ok && q.ID == in.Request:
 		return q.ID, err
@@ -1298,7 +1299,7 @@ func (t *turn) planRequest(in toolInput) (int64, error) {
 // case climbs its rungs: the merge reaches a human only through the
 // case's face, once a rung hands it up. In rung 2's wake the refusal names
 // the case's own ends.
-func (t *turn) mergeOnRungs(k kernel.Task, q factoryd.ApprovalRequest) error {
+func (t *turn) mergeOnRungs(k kernel.Task, q kernel.ApprovalRequest) error {
 	c, climbs, err := t.c.climbing(t.r.Context(), q)
 	switch {
 	case err != nil:
@@ -1345,8 +1346,8 @@ func (t *turn) planOnRungs(k kernel.Task, in toolInput) error {
 
 // criteriaRequest is the pending criteria or criteria_rerun approval
 // request of plan id in the chat's project.
-func (t *turn) criteriaRequest(in toolInput) (factoryd.ApprovalRequest, error) {
-	q, k, ok, err := t.pending(in, factoryd.ApprovalCriteria, factoryd.ApprovalCriteriaRerun)
+func (t *turn) criteriaRequest(in toolInput) (kernel.ApprovalRequest, error) {
+	q, k, ok, err := t.pending(in, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun)
 	if err == nil && !ok {
 		err = wrongState(k, t.c.capFactsOf(t.r.Context(), k), "a pending criteria request")
 	}
@@ -1358,9 +1359,9 @@ func (t *turn) criteriaRequest(in toolInput) (factoryd.ApprovalRequest, error) {
 // where the card's merge request pends and the action may judge one, else
 // a plan's criteria case.
 func (t *turn) criteriaWordRefusal(in toolInput) string {
-	kind := factoryd.CasePlanCriteria
-	if _, _, merge, err := t.pending(in, factoryd.ApprovalMerge); err == nil && merge && in.Action != "confirm" {
-		kind = factoryd.CaseMergeApproval
+	kind := casekinds.CasePlanCriteria
+	if _, _, merge, err := t.pending(in, kernel.ApprovalMerge); err == nil && merge && in.Action != "confirm" {
+		kind = casekinds.CaseMergeApproval
 	}
 	why := factoryd.CriteriaWordRefusal(kind)
 	return strings.ToUpper(why[:1]) + why[1:] + "."

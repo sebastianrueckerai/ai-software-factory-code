@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // TestAChangeSetNamesAHeadByItsTrees: the same trees name the same change set, a moved tree
@@ -28,17 +28,17 @@ func TestAChangeSetNamesAHeadByItsTrees(t *testing.T) {
 	}
 	fork := r.fj.BotUser + "/repo"
 	head := r.fj.Commit(fork, "factory/"+r.task, "the card's work", map[string]string{"x.go": "package x\n"})
-	first, err := run[string](t, r, factoryd.ActivityChangeSet, r.task, head)
+	first, err := run[string](t, r, stepnames.ActivityChangeSet, r.task, head)
 	if err != nil || !strings.HasPrefix(first, "sha256:") {
 		t.Fatalf("change set = %q, %v; want sha256 of the head's trees", first, err)
 	}
 	same := r.fj.Commit(fork, "factory/"+r.task, "no change of content", nil)
-	again, err := run[string](t, r, factoryd.ActivityChangeSet, r.task, same)
+	again, err := run[string](t, r, stepnames.ActivityChangeSet, r.task, same)
 	if err != nil || again != first {
 		t.Fatalf("change set of the same trees = %q, %v; want %q", again, err, first)
 	}
 	moved := r.fj.Commit(fork, "factory/"+r.task, "one more file", map[string]string{"y.go": "package y\n"})
-	other, err := run[string](t, r, factoryd.ActivityChangeSet, r.task, moved)
+	other, err := run[string](t, r, stepnames.ActivityChangeSet, r.task, moved)
 	if err != nil || other == "" || other == first {
 		t.Fatalf("change set of a moved tree = %q, %v; want another than %q", other, err, first)
 	}

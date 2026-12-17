@@ -53,7 +53,7 @@ type RoutineStore interface {
 	// began true. A run of the same due returns that run with began false.
 	// With skip a pending Skip once is consumed: the new run's outcome is
 	// "skipped" with the note "skipped once by <SkipBy>".
-	BeginRoutineRun(ctx context.Context, r factoryd.RoutineRun, skip bool) (run factoryd.RoutineRun, began bool, err error)
+	BeginRoutineRun(ctx context.Context, r kernel.RoutineRun, skip bool) (run kernel.RoutineRun, began bool, err error)
 	// RoutineRunFiled records the card a run filed and leaves the run open
 	// until EndRoutineRun. ErrNotFound for a run that never began or ended.
 	RoutineRunFiled(ctx context.Context, project, routine string, run int, taskID string, issue int64, note string) error
@@ -63,18 +63,18 @@ type RoutineStore interface {
 	// keeps holding and the run ends with the card that ran the work.
 	RepointRoutineRun(ctx context.Context, taskID, newTaskID string, issue int64) error
 	// RoutineRuns are the routine's last limit runs, newest first.
-	RoutineRuns(ctx context.Context, project, routine string, limit int) ([]factoryd.RoutineRun, error)
+	RoutineRuns(ctx context.Context, project, routine string, limit int) ([]kernel.RoutineRun, error)
 	// RoutineRunOfTask is the run that filed the task.
-	RoutineRunOfTask(ctx context.Context, taskID string) (factoryd.RoutineRun, bool, error)
+	RoutineRunOfTask(ctx context.Context, taskID string) (kernel.RoutineRun, bool, error)
 	// OpenRoutineRun is the newest run of the routine numbered below
 	// before that is in flight, with its card.
-	OpenRoutineRun(ctx context.Context, project, routine string, before int) (factoryd.RoutineRun, kernel.Task, bool, error)
+	OpenRoutineRun(ctx context.Context, project, routine string, before int) (kernel.RoutineRun, kernel.Task, bool, error)
 	// SetBumpLoopRun names the workflow execution that runs the loop of
 	// run, workflowID and runID.
 	SetBumpLoopRun(ctx context.Context, project, routine string, run int, workflowID, runID string) error
 	// BumpRunsInFlight are the runs of bump routines that are in flight,
 	// oldest first, each with the execution that runs its loop.
-	BumpRunsInFlight(ctx context.Context) ([]factoryd.RoutineRun, error)
+	BumpRunsInFlight(ctx context.Context) ([]kernel.RoutineRun, error)
 	RoutineMergeCursor(ctx context.Context) (int64, error)
 	// CountRoutineMerges adds merged[project] to the merges of every state
 	// row of each project and moves the merge pass's cursor to through, in
@@ -191,15 +191,15 @@ func (s *Store) SetRoutineNeedsMe(ctx context.Context, project, routine string, 
 // of the same due returns that run with began false, so a retry and two
 // racing triggers begin one. The run workflow calls it — skip false only
 // for a Run now — consuming a pending Skip once as outcome "skipped".
-func (s *Store) BeginRoutineRun(ctx context.Context, r factoryd.RoutineRun, skip bool) (factoryd.RoutineRun, bool, error) {
+func (s *Store) BeginRoutineRun(ctx context.Context, r kernel.RoutineRun, skip bool) (kernel.RoutineRun, bool, error) {
 	tx, err := s.DB().BeginTx(ctx, nil)
 	if err != nil {
-		return factoryd.RoutineRun{}, false, err
+		return kernel.RoutineRun{}, false, err
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
 	st, err := routineState(ctx, tx, r.Project, r.Routine)
 	if err != nil {
-		return factoryd.RoutineRun{}, false, err
+		return kernel.RoutineRun{}, false, err
 	}
 	outcome, note := "", ""
 	if skip && st.SkipNext {
@@ -215,14 +215,14 @@ func (s *Store) BeginRoutineRun(ctx context.Context, r factoryd.RoutineRun, skip
 		return run, false, err
 	}
 	if err != nil {
-		return factoryd.RoutineRun{}, false, err
+		return kernel.RoutineRun{}, false, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE routine_state SET runs = runs + 1, skip_next = $3, skip_by = $4
 		WHERE project = $1 AND routine = $2`, r.Project, r.Routine, st.SkipNext, st.SkipBy); err != nil {
-		return factoryd.RoutineRun{}, false, err
+		return kernel.RoutineRun{}, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return factoryd.RoutineRun{}, false, err
+		return kernel.RoutineRun{}, false, err
 	}
 	return run, true, nil
 }
@@ -240,14 +240,14 @@ func (s *Store) RoutineRunFiled(ctx context.Context, project, routine string, ru
 // RoutineRuns is the routine's last limit runs, newest first (the run
 // numbers descend): the schedules listing reads the newest, the
 // console's routine drawer the history.
-func (s *Store) RoutineRuns(ctx context.Context, project, routine string, limit int) ([]factoryd.RoutineRun, error) {
+func (s *Store) RoutineRuns(ctx context.Context, project, routine string, limit int) ([]kernel.RoutineRun, error) {
 	rows, err := s.DB().QueryContext(ctx, `SELECT `+factoryd.RoutineRunColumns+` FROM routine_runs
 		WHERE project = $1 AND routine = $2 ORDER BY run DESC LIMIT $3`, project, routine, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []factoryd.RoutineRun
+	var out []kernel.RoutineRun
 	for rows.Next() {
 		r, err := factoryd.ScanRoutineRun(rows.Scan)
 		if err != nil {
@@ -264,19 +264,19 @@ func (s *Store) RoutineRuns(ctx context.Context, project, routine string, limit 
 // whose run ends with it. A bump's run stays in flight while its loop
 // runs, whatever its combined card did. A later run holds while one is in
 // flight, and the schedule listing shows its card.
-func (s *Store) OpenRoutineRun(ctx context.Context, project, routine string, before int) (factoryd.RoutineRun, kernel.Task, bool, error) {
+func (s *Store) OpenRoutineRun(ctx context.Context, project, routine string, before int) (kernel.RoutineRun, kernel.Task, bool, error) {
 	run, err := factoryd.ScanRoutineRun(s.DB().QueryRowContext(ctx, `SELECT `+factoryd.RoutineRunColumns+` FROM routine_runs r WHERE project = $1 AND routine = $2 AND run < $3
 		AND ended IS NULL AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND (t.source = $4 OR t.status <> ALL($5)))
 		ORDER BY run DESC LIMIT 1`, project, routine, before, kernel.SourceBump, factoryd.FinalStatuses).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
-		return factoryd.RoutineRun{}, kernel.Task{}, false, nil
+		return kernel.RoutineRun{}, kernel.Task{}, false, nil
 	}
 	if err != nil {
-		return factoryd.RoutineRun{}, kernel.Task{}, false, err
+		return kernel.RoutineRun{}, kernel.Task{}, false, err
 	}
 	t, ok, err := s.Task(ctx, run.TaskID)
 	if err != nil || !ok {
-		return factoryd.RoutineRun{}, kernel.Task{}, false, cmp.Or(err, fmt.Errorf("routine run %s/%s #%d: task %s: %w", project, routine, run.Run, run.TaskID, kernel.ErrNotFound))
+		return kernel.RoutineRun{}, kernel.Task{}, false, cmp.Or(err, fmt.Errorf("routine run %s/%s #%d: task %s: %w", project, routine, run.Run, run.TaskID, kernel.ErrNotFound))
 	}
 	return run, t, true, nil
 }
@@ -336,7 +336,7 @@ type RoutineRunStore interface {
 }
 
 func (s *Store) LastQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error) {
-	cards, err := s.QueryTasks(ctx, `SELECT `+factoryd.TaskColumns+` FROM tasks
+	cards, err := s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks
 		WHERE repository = $1 AND kind = 'human' AND objective LIKE '%' || $2 || '%' ORDER BY created_at DESC, id DESC LIMIT 1`, repository, marker)
 	if err != nil || len(cards) == 0 {
 		return kernel.Task{}, false, err

@@ -12,6 +12,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // The actions a case is answered with: what every rung picks from, and
@@ -170,11 +172,11 @@ func (r Room) draw() policy.Draw {
 func lifts(f CaseFacts, r Resolution) bool {
 	room, ok := r.room(f)
 	switch f.Kind {
-	case CaseSessionCap:
+	case casekinds.CaseSessionCap:
 		return ok && room.Starts > 0
-	case CaseAgentTimeCap:
+	case casekinds.CaseAgentTimeCap:
 		return ok && room.AgentTime > 0
-	case CaseBudgetFloor:
+	case casekinds.CaseBudgetFloor:
 		return ok && room.EUR > 0
 	}
 	return false
@@ -197,7 +199,7 @@ func (f CaseFacts) atCap() CaseFacts {
 // information request buys while the run grants it (PosterGrant): one
 // more session, and the agent time a session needs.
 func (f CaseFacts) authorGranted() CaseFacts {
-	if f.Kind != CaseAgentRequestInfo || !f.PosterGrant {
+	if f.Kind != casekinds.CaseAgentRequestInfo || !f.PosterGrant {
 		return f
 	}
 	if f.SessionCap > 0 {
@@ -245,13 +247,13 @@ var Actions = []Action{
 		switch {
 		case f.MergeConflict != "":
 			return conflictRefusal(f, ActRouteApproval)
-		case f.Kind == CaseGateStop && f.Gate == ActivityWaitChecks:
+		case f.Kind == casekinds.CaseGateStop && f.Gate == stepnames.ActivityWaitChecks:
 			return "a checks wait's stop does not go to the approval (`route_approval`): it goes on with `wait_checks`"
 		case !f.PROpen:
 			return "no pull request is open"
 		case f.Checks != "green":
 			return fmt.Sprintf("the checks on the head are %s, not green", cmp.Or(f.Checks, "not known yet"))
-		case !f.ReviewApproved && f.Kind != CasePolicyClass:
+		case !f.ReviewApproved && f.Kind != casekinds.CasePolicyClass:
 			return "the newest review of the head did not approve it"
 		}
 		return ""
@@ -284,7 +286,7 @@ var Actions = []Action{
 	}},
 	{Name: ActWaitChecks, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, _ Resolution) string {
 		switch {
-		case f.Kind != CaseGateStop || f.Gate != ActivityWaitChecks:
+		case f.Kind != casekinds.CaseGateStop || f.Gate != stepnames.ActivityWaitChecks:
 			return "`wait_checks` runs a stopped checks wait again, and this ask is no checks wait's stop"
 		case !f.PROpen:
 			return "no pull request is open"
@@ -383,7 +385,7 @@ var Actions = []Action{
 	{Name: ActClose, Rungs: rungs(2, 3), Applies: applyAlways},
 	{Name: ActApproveMerge, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
 		switch {
-		case f.Kind != CaseMergeApproval:
+		case f.Kind != casekinds.CaseMergeApproval:
 			return "`approve_merge` decides a merge request, and this ask is no merge approval"
 		case !f.PROpen:
 			return "the pull request is not open, so there is nothing to approve"
@@ -394,7 +396,7 @@ var Actions = []Action{
 	}},
 	{Name: ActDenyMerge, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
 		switch a, _ := r.Args["action"].(string); {
-		case f.Kind != CaseMergeApproval:
+		case f.Kind != casekinds.CaseMergeApproval:
 			return "`deny_merge` decides a merge request, and this ask is no merge approval"
 		case !f.PROpen:
 			return "the pull request is not open, so there is nothing to deny"
@@ -466,8 +468,8 @@ var Actions = []Action{
 	}},
 	{Name: ActRunCriteria, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
 		switch {
-		case f.Kind == CaseMonitorFlag && f.Flag == "criterion_unproven":
-		case f.Kind != CasePlanCriteria || f.ApprovalKind != ApprovalCriteriaRerun:
+		case f.Kind == casekinds.CaseMonitorFlag && f.Flag == "criterion_unproven":
+		case f.Kind != casekinds.CasePlanCriteria || f.ApprovalKind != kernel.ApprovalCriteriaRerun:
 			return "Run the tests now runs the tests of a plan's promises no test checked, and this ask asks about none"
 		case len(f.Runnable) == 0:
 			return "no promise of this plan has a test the factory can run: build the missing part, or drop the promise"
@@ -475,7 +477,7 @@ var Actions = []Action{
 		return ""
 	}},
 	{Name: ActDeployNow, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
-		if f.Kind != CaseRollHeld {
+		if f.Kind != casekinds.CaseRollHeld {
 			return "`deploy_now` releases a held production, and this ask is no roll hold's"
 		}
 		return ""
@@ -486,7 +488,7 @@ var Actions = []Action{
 	// park arg, so the table offers settle on a monitor flag's case
 	// alone.
 	{Name: ActSettle, Rungs: rungs(0, 1, 2, 3), Applies: func(f CaseFacts, r Resolution) string {
-		if f.Kind != CaseMonitorFlag && f.Kind != CasePlanHeld && argString(r.Args, "park") == "" {
+		if f.Kind != casekinds.CaseMonitorFlag && f.Kind != casekinds.CasePlanHeld && argString(r.Args, "park") == "" {
 			return "settle ends a monitor flag's ask alone, a held plan's ask, or the ask a park settles, and this ask is none of them"
 		}
 		return ""
@@ -497,7 +499,7 @@ var Actions = []Action{
 			return "this card ended " + f.Final + " and no run of it is left to end"
 		case f.Report:
 			return "a report card pushes no branch, so no new card can go on from it: resume it or close it"
-		case f.Kind == CaseMonitorFlag && (f.Flag == "wait_over_bound" && f.Wait == "run_quiet" || f.Flag == "finding_confirmed_twice"), f.RunGone:
+		case f.Kind == casekinds.CaseMonitorFlag && (f.Flag == "wait_over_bound" && f.Wait == "run_quiet" || f.Flag == "finding_confirmed_twice"), f.RunGone:
 			return ""
 		}
 		return "`salvage` answers only a run that neither moves nor answers, or one the review keeps failing on the same finding: the monitor's flag of a quiet run or of a finding confirmed twice, or a live card whose run is gone"
@@ -570,7 +572,7 @@ func checksRunRefusal(f CaseFacts, rung int, action string, args map[string]any)
 		return factsUnread("the checks on the head", "they still run", action, rung)
 	case f.Checks == "pending":
 		return fmt.Sprintf("the checks on %s are pending: a replan would close pull request #%d before they judge its work, so %s takes no `replan` until they settle. "+
-			"Once they settle red on a test outside the diff, `rerun_checks` runs them again", textutil.ShortSHA(f.Head), f.PR, who(rung))
+			"Once they settle red on a test outside the diff, `rerun_checks` runs them again", textutil.ShortSHA(f.Head), f.PR, casekinds.Who(rung))
 	}
 	return ""
 }
@@ -582,11 +584,11 @@ func checksRunRefusal(f CaseFacts, rung int, action string, args map[string]any)
 func conflictFit(f CaseFacts) string {
 	const session = "the card needs a session that merges main into the branch"
 	switch {
-	case f.Kind == CaseSessionCap || f.Kind == CaseAgentTimeCap || f.Kind == CaseBudgetFloor:
+	case f.Kind == casekinds.CaseSessionCap || f.Kind == casekinds.CaseAgentTimeCap || f.Kind == casekinds.CaseBudgetFloor:
 		return session + stopAnswers(f.Kind, f)
 	case kindRow(f.Kind).Extend:
 		return session + ", which `" + ActExtend + "` buys"
-	case f.Kind == CaseDayCap || f.Kind == CaseMonthCap || f.Kind == CaseProjectCap:
+	case f.Kind == casekinds.CaseDayCap || f.Kind == casekinds.CaseMonthCap || f.Kind == casekinds.CaseProjectCap:
 		return "the card's next session, once the cap turns, merges main into the branch"
 	}
 	return "continue the card with a note for a session that merges main into the branch"
@@ -639,9 +641,9 @@ var probes = map[string]Resolution{
 // delivered.
 func criteriaCaseRefusal(f CaseFacts, action string) string {
 	switch {
-	case action == ActAnswerCriteria && f.Kind != CasePlanCriteria && !(f.Kind == CaseMergeApproval && f.Criteria):
+	case action == ActAnswerCriteria && f.Kind != casekinds.CasePlanCriteria && !(f.Kind == casekinds.CaseMergeApproval && f.Criteria):
 		return "`answer_criteria` judges a plan's criteria, and this ask holds none"
-	case action != ActAnswerCriteria && f.Kind != CasePlanCriteria:
+	case action != ActAnswerCriteria && f.Kind != casekinds.CasePlanCriteria:
 		return "`" + action + "` answers a plan's criteria request, and this ask is none"
 	case action == ActGrantCriteria && f.Settled:
 		return "every promise is met or dropped, so no card is left to build"
@@ -674,7 +676,7 @@ func promiseDropRefusal(f CaseFacts, rung int, action string) string {
 }
 
 func mergeRuleRefusal(f CaseFacts, rung int, action string) string {
-	if rung != 2 || f.Kind != CaseMergeApproval || action != ActApproveMerge && action != ActDenyMerge || f.Autonomy == policy.AutonomyFullAuto {
+	if rung != 2 || f.Kind != casekinds.CaseMergeApproval || action != ActApproveMerge && action != ActDenyMerge || f.Autonomy == policy.AutonomyFullAuto {
 		return ""
 	}
 	return "the merge rule is human at `" + f.Autonomy + "`: hand the case up (`hand_up`) with `" + ActApproveMerge + "` or `" + ActDenyMerge + "` as the recommendation"
@@ -689,9 +691,9 @@ var humanWordActions = []string{ActAnswerCriteria, ActConfirmCriteria}
 // word on a case of kind k, which names what rung 2 may do instead: on a
 // plan's criteria case the grant or the hand-up, on a criteria card's
 // merge the hand-up.
-func CriteriaWordRefusal(k CaseKind) string {
+func CriteriaWordRefusal(k casekinds.CaseKind) string {
 	const human = "settling a plan's criteria by word is the human's: "
-	if k == CasePlanCriteria {
+	if k == casekinds.CasePlanCriteria {
 		return human + "take `" + ActGrantCriteria + "` for one more bounded card, or hand the case up (`hand_up`) with `" +
 			ActAnswerCriteria + "` (waive) or `" + ActConfirmCriteria + "` as the recommendation"
 	}
@@ -817,7 +819,7 @@ func (a Action) refusal(f CaseFacts, rung int, r Resolution) string {
 	// rung 0 closes what an ended card left open, and no live card
 	ended := rung == 0 && a.Name == ActClose && f.Final != ""
 	if !a.Rungs[rung] && !ended {
-		return fmt.Sprintf("%s may not pick `%s`: %s may", who(rung), a.Name, rungsText(a.Rungs))
+		return fmt.Sprintf("%s may not pick `%s`: %s may", casekinds.Who(rung), a.Name, rungsText(a.Rungs))
 	}
 	if why := holdRefusal(f, rung, a.Name, r.Args); why != "" {
 		return why
@@ -828,10 +830,10 @@ func (a Action) refusal(f CaseFacts, rung int, r Resolution) string {
 	// Act's rule for an ended card's case (endedRefusal), read before a cap
 	// stands in for the case's kind; a press with no case is the card's own
 	onCase := f.Kind != ""
-	if rung == 1 && a.Name == ActWithdraw && f.Kind != CaseMonitorFlag {
+	if rung == 1 && a.Name == ActWithdraw && f.Kind != casekinds.CaseMonitorFlag {
 		return "A withdrawal (`withdraw`) ends a monitor flag's ask alone: the card's run waits on this ask, so the check-in answers it or hands it up"
 	}
-	if f.Kind == CaseMonitorFlag {
+	if f.Kind == casekinds.CaseMonitorFlag {
 		switch {
 		case a.Name == ActClose && f.Final == "" && !f.NoIssue:
 			return "`close` ends the card, not the flag's ask: answer it with `settle`, which ends the ask, and the card goes on"
@@ -882,7 +884,7 @@ func (a Action) refusal(f CaseFacts, rung int, r Resolution) string {
 		return "the card " + why
 	}
 	if a.Name == ActRetry && rung < 2 && endsFreeze(f, r) {
-		return who(rung) + " ends no provider freeze, which a human's press or the factory agent's ends: hand it up (`hand_up`) with `retry` as the recommendation"
+		return casekinds.Who(rung) + " ends no provider freeze, which a human's press or the factory agent's ends: hand it up (`hand_up`) with `retry` as the recommendation"
 	}
 	if i := slices.IndexFunc(f.Partial, func(p string) bool { return strings.HasPrefix(p, partialHumanClasses) }); rung == 2 && a.Name == ActApproveMerge && i >= 0 {
 		return fmt.Sprintf("the classes that keep a human on a merge could not be read (%s), so the factory agent cannot tell whether class %s keeps one: hand it up (`hand_up`) with `approve_merge` as the recommendation",
@@ -931,7 +933,7 @@ func (a Action) refusal(f CaseFacts, rung int, r Resolution) string {
 	case room.Money && slices.Contains(f.Partial, "floor"):
 		return "the money a session of the card needs to open could not be read, so the room's money cannot be worked out: try again in a minute, or give the room without its money"
 	case room.EUR > 0 && !moneyRungs[rung]:
-		return fmt.Sprintf("%s may not draw money: %s may", who(rung), rungsText(moneyRungs))
+		return fmt.Sprintf("%s may not draw money: %s may", casekinds.Who(rung), rungsText(moneyRungs))
 	case room.Limit > 0 && !limitRungs[rung]:
 		return "only the factory agent or a human raises the spend limit: " + fitWords(f, room, "fits under it", func(o Room) bool { return o.Limit == 0 })
 	case unread >= 0:
@@ -980,7 +982,7 @@ func guardHolds(k, posted, now string) bool {
 	}
 	a, errA := strconv.ParseFloat(posted, 64)
 	b, errB := strconv.ParseFloat(now, 64)
-	return errA == nil && errB == nil && max(Cents(a)-Cents(b), Cents(b)-Cents(a)) <= guardDriftCents
+	return errA == nil && errB == nil && max(kernel.Cents(a)-kernel.Cents(b), kernel.Cents(b)-kernel.Cents(a)) <= guardDriftCents
 }
 
 // moneyRungs are the deciders who draw money for a card, limitRungs those
@@ -1026,7 +1028,7 @@ func roomFit(rooms []Room, fits func(Room) bool) (Room, bool) {
 // EUR", the money left out when r has none or a session's worth costs none.
 func (r Room) worthText() string {
 	words := MinutesWord(time.Duration(r.N) * r.Est.Time)
-	if eur := float64(r.N) * r.Est.EUR; r.Money && Cents(eur) > 0 {
+	if eur := float64(r.N) * r.Est.EUR; r.Money && kernel.Cents(eur) > 0 {
 		words += " and " + textutil.EUR(eur) + " EUR"
 	}
 	return words
@@ -1052,10 +1054,10 @@ func monthWithin(f CaseFacts, room Room) string {
 		return "the project's money left this month could not be read, so a room's money cannot be weighed against it: try again in a minute, or give the room without its money"
 	}
 	left := max(0, f.MonthLeftEUR)
-	if Cents(room.EUR) <= Cents(left) {
+	if kernel.Cents(room.EUR) <= kernel.Cents(left) {
 		return ""
 	}
-	fit, ok := roomFit(below(f, room), func(o Room) bool { return Cents(o.EUR) <= Cents(left) })
+	fit, ok := roomFit(below(f, room), func(o Room) bool { return kernel.Cents(o.EUR) <= kernel.Cents(left) })
 	if !ok {
 		return fmt.Sprintf("the project has %s EUR left this month, which pays for no session's worth: raise the month cap by a commit (`budget.month_eur`)", textutil.EUR(left))
 	}
@@ -1092,17 +1094,17 @@ func sessionRoom(f CaseFacts) string {
 		// the cap's own line names the cap, its turn and its lift
 		return strings.ToLower(f.CapWait[:1]) + f.CapWait[1:]
 	case f.Attempts >= f.SessionCap:
-		return fmt.Sprintf("the session cap of %d is reached", f.SessionCap) + stopAnswers(CaseSessionCap, f)
+		return fmt.Sprintf("the session cap of %d is reached", f.SessionCap) + stopAnswers(casekinds.CaseSessionCap, f)
 	case slices.Contains(f.Partial, "config"):
 		return "the agent time cap could not be read: try again in a minute, or close the card"
 	case left <= 0:
-		return fmt.Sprintf("the agent time cap of %s is reached", MinutesWord(limit)) + stopAnswers(CaseAgentTimeCap, f)
+		return fmt.Sprintf("the agent time cap of %s is reached", MinutesWord(limit)) + stopAnswers(casekinds.CaseAgentTimeCap, f)
 	case left < need:
-		return fmt.Sprintf("the agent time cap of %s leaves %s and a session needs %s", MinutesWord(limit), MinutesWord(left), MinutesWord(need)) + stopAnswers(CaseAgentTimeCap, f)
+		return fmt.Sprintf("the agent time cap of %s leaves %s and a session needs %s", MinutesWord(limit), MinutesWord(left), MinutesWord(need)) + stopAnswers(casekinds.CaseAgentTimeCap, f)
 	case slices.Contains(f.Partial, "floor"):
 		return "what an opening needs could not be read: try again in a minute, or close the card"
 	case f.unfunded():
-		return fmt.Sprintf("%s EUR is left for a session and an opening needs %s EUR", textutil.EUR(f.SessionLeft()), textutil.EUR(f.FloorEUR)) + stopAnswers(CaseBudgetFloor, f)
+		return fmt.Sprintf("%s EUR is left for a session and an opening needs %s EUR", textutil.EUR(f.SessionLeft()), textutil.EUR(f.FloorEUR)) + stopAnswers(casekinds.CaseBudgetFloor, f)
 	}
 	return ""
 }
@@ -1113,11 +1115,11 @@ func sessionRoom(f CaseFacts) string {
 // answers their rung may take (forRung). "" when the list holds none. It is
 // set in init because the action table's rows call it and it reads the
 // table.
-var stopAnswers func(kind CaseKind, f CaseFacts) string
+var stopAnswers func(kind casekinds.CaseKind, f CaseFacts) string
 
 func init() { stopAnswers = faceAnswerKeys }
 
-func faceAnswerKeys(kind CaseKind, f CaseFacts) string {
+func faceAnswerKeys(kind casekinds.CaseKind, f CaseFacts) string {
 	rung := f.answersFor
 	f.Kind, f.answersFor = kind, 0
 	facts := Facts{CaseFacts: f}
@@ -1135,7 +1137,7 @@ func faceAnswerKeys(kind CaseKind, f CaseFacts) string {
 		return ""
 	}
 	if rung != 0 {
-		return " (the card's answers at this stop that " + who(rung) + " may take: " + textutil.AndList(names) + ")"
+		return " (the card's answers at this stop that " + casekinds.Who(rung) + " may take: " + textutil.AndList(names) + ")"
 	}
 	return " (the card's answers at this stop: " + textutil.AndList(names) + ")"
 }
@@ -1202,9 +1204,9 @@ func boughtNothing(f CaseFacts) bool {
 func weighedDraw(f CaseFacts) (DrawFacts, bool) {
 	var d DrawFacts
 	switch {
-	case f.Kind == CaseAgentTimeCap && f.TimeDraw != nil:
+	case f.Kind == casekinds.CaseAgentTimeCap && f.TimeDraw != nil:
 		d = *f.TimeDraw
-	case f.Kind != CaseAgentTimeCap && f.LastDrawAt != nil:
+	case f.Kind != casekinds.CaseAgentTimeCap && f.LastDrawAt != nil:
 		d = DrawFacts{At: *f.LastDrawAt, Head: f.DrawHead, Checks: f.DrawChecks, Findings: f.DrawFindings, FromSessions: f.DrawFromSessions,
 			Pushed: f.PushedSinceDraw, Revised: f.RevisedSinceDraw}
 	default:
@@ -1218,7 +1220,7 @@ func weighedDraw(f CaseFacts) (DrawFacts, bool) {
 func boughtNothingText(f CaseFacts) string {
 	d, _ := weighedDraw(f)
 	what, since := "draw", "push"
-	if f.Kind == CaseAgentTimeCap {
+	if f.Kind == casekinds.CaseAgentTimeCap {
 		what = "agent-time draw"
 	}
 	if f.Planner {
@@ -1242,17 +1244,12 @@ func drawWithin(f CaseFacts, rung int, room Room) string {
 // fitsIn is policy.Draw.Fits with money compared in cents, as the store
 // keeps it.
 func fitsIn(d, in policy.Draw) bool {
-	return d.Sessions <= in.Sessions && d.AgentTime <= in.AgentTime && Cents(d.EUR) <= Cents(in.EUR)
+	return d.Sessions <= in.Sessions && d.AgentTime <= in.AgentTime && kernel.Cents(d.EUR) <= kernel.Cents(in.EUR)
 }
 
 // drawText says draw d's three parts.
 func drawText(d policy.Draw) string {
 	return fmt.Sprintf("%s, %s of agent time and %s EUR", textutil.Plural(d.Sessions, "session", "sessions"), MinutesWord(d.AgentTime), textutil.EUR(d.EUR))
-}
-
-// who is rung as a refusal names it.
-func who(rung int) string {
-	return []string{"the factory", "the check-in", "the factory agent", "the human"}[min(max(rung, 0), 3)]
 }
 
 // rungsText names the deciders of: "the factory, the check-in and the
@@ -1261,7 +1258,7 @@ func rungsText(of [4]bool) string {
 	var items []string
 	for n, ok := range of {
 		if ok {
-			items = append(items, who(n))
+			items = append(items, casekinds.Who(n))
 		}
 	}
 	return textutil.AndList(items)

@@ -20,6 +20,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // The dependency wait (stage11-design.md section 1.5): a card of a process
@@ -348,7 +350,7 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (DepState, e
 // DepEndedReason is the card's question when dependency d ended closed.
 func DepEndedReason(d Dependency) Stop {
 	return Stop{Reason: fmt.Sprintf("dependency #%d (%s) ended %s: close this card, or answer to start it anyway", d.Issue, d.Key, d.Status),
-		Kind: CaseDependencyClosed}
+		Kind: casekinds.CaseDependencyClosed}
 }
 
 // depFailed opens the question of a card whose dependency failed with no
@@ -363,7 +365,7 @@ const (
 // retry replaced it.
 func DepFailedReason(d Dependency) Stop {
 	return Stop{Reason: fmt.Sprintf(depFailed+"%s, card %s, ended %s with no replacement. Retry it, close this card, or answer to start it anyway.", depName(d), d.TaskID, d.Status),
-		Kind: CaseDependencyFailed}
+		Kind: casekinds.CaseDependencyFailed}
 }
 
 // planCardFailedReason is a plan's question when its card k failed and the
@@ -485,7 +487,7 @@ func (t *taskRun) awaitDependencies(st RunState) (final, why string, findings []
 				healed = false
 				continue
 			}
-			if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, stepDepsStarted, map[string]any{"reason": stop.Reason}).Get(t.ctx, nil); err != nil {
+			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, stepDepsStarted, map[string]any{"reason": stop.Reason}).Get(t.ctx, nil); err != nil {
 				workflow.GetLogger(t.ctx).Warn("record dependencies_started", "task", t.taskID, "error", err)
 			}
 			return "", "", append([]string{stop.Reason}, answer...)
@@ -498,7 +500,7 @@ func (t *taskRun) awaitDependencies(st RunState) (final, why string, findings []
 		healed = false
 		timerCtx, cancel := workflow.WithCancel(t.ctx)
 		sel := workflow.NewSelector(t.ctx)
-		for _, n := range []string{SignalDepEnded, SignalIssueClosed} {
+		for _, n := range []string{SignalDepEnded, stepnames.SignalIssueClosed} {
 			sel.AddReceive(workflow.GetSignalChannel(t.ctx, n), func(workflow.ReceiveChannel, bool) {})
 		}
 		sel.AddFuture(workflow.NewTimer(timerCtx, depRecheck), func(workflow.Future) {})
@@ -554,7 +556,7 @@ func RetryRefusal(old kernel.Task) error {
 	switch {
 	case old.Track == policy.TrackPlan:
 		return ErrNoRetry(fmt.Sprintf("Card #%d is a plan: ask for changes to it, or replan it.", old.IssueNumber))
-	case IsReport(old):
+	case kernel.IsReport(old):
 		return ErrNoRetry(fmt.Sprintf("Task %s is the %s report of task %s, not a work card: retry that card if it failed.", old.ID, old.Source, old.Parent))
 	case old.Source == kernel.SourceAdapt:
 		return ErrNoRetry(fmt.Sprintf("Card #%d adapts the code to a move of the bump, and the factory closed it when its sessions did not get the checks green: run the routine again, and its lookup tries the group again.", old.IssueNumber))
@@ -798,7 +800,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 		agent.Parent, agent.PlanKey = t.Parent, t.PlanKey
 		into = handOver{r.store, t, plan.Process}
 	}
-	claim, err := r.store.InsertIntakeEvent(ctx, IntakeEvent{TaskID: taskID, Kind: IntakeHandover, Author: by, Body: "handed to the factory"})
+	claim, err := r.store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: taskID, Kind: IntakeHandover, Author: by, Body: "handed to the factory"})
 	if err != nil {
 		return 0, err
 	}

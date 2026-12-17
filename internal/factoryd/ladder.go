@@ -22,6 +22,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // ActivityOpenTrip is OpenTrip's activity.
@@ -34,12 +37,12 @@ const ActivityOpenTrip = "OpenTrip"
 // the stop it asks again (healedTrip).
 type Stop struct {
 	Reason string
-	Kind   CaseKind
+	Kind   casekinds.CaseKind
 	Facts  map[string]any
 	Again  string
 	// Asked are the typed facts of the question, nil for a stop that
 	// carries none: the case keeps them under FactAsked.
-	Asked *AskFacts
+	Asked *casekinds.AskFacts
 }
 
 // Input is the trip of stop s, for the caller to add the card and the run's
@@ -73,7 +76,7 @@ type TripInput struct {
 	// Kind is the case's kind, which every trip but one that asks again
 	// names (healedTrip finds it). Extra are facts the case carries beside
 	// the card's: the kind's own among them.
-	Kind     CaseKind
+	Kind     casekinds.CaseKind
 	StateKey string
 	Extra    map[string]any
 	// Again is how the trip asks the card's standing question again
@@ -88,7 +91,7 @@ type TripInput struct {
 	Model string `json:",omitempty"`
 	// Asked are the typed facts of the question, nil for a stop that
 	// carries none: the case keeps them under FactAsked.
-	Asked *AskFacts `json:",omitempty"`
+	Asked *casekinds.AskFacts `json:",omitempty"`
 }
 
 // The check-in's spend stops, which a check-in spend case keeps in its
@@ -152,7 +155,7 @@ func init() {
 			return rungZeroTakes(f, Resolution{Action: ActRouteApproval}), nil
 		}, Took: func(_ Case, f CaseFacts, _ Resolution) string {
 			found := "every check on head " + textutil.ShortSHA(f.Head) + " is green"
-			if f.Kind != CasePolicyClass {
+			if f.Kind != casekinds.CasePolicyClass {
 				found += ", its newest review approved it"
 			}
 			return found + " and it still merges into main, so the factory sent it to the approval"
@@ -199,7 +202,7 @@ func init() {
 					decision = d
 				}
 			}
-			lift, err := r.capLift(ctx, CapCheck{TaskID: c.TaskID, Model: model, Decision: decision, Turned: !time.Now().Before(CapTurn(decision, c.OpenedAt))})
+			lift, err := r.capLift(ctx, CapCheck{TaskID: c.TaskID, Model: model, Decision: decision, Turned: !time.Now().Before(money.CapTurn(decision, c.OpenedAt))})
 			if err != nil || !lift.Resume {
 				return nil, err
 			}
@@ -337,7 +340,7 @@ func (r *ladder) expireCardSteps(ctx context.Context, taskID string) ([]string, 
 			}
 			st.Found = found
 			expired = append(expired, st)
-			words := fmt.Sprintf("%s did not answer within %s", who(st.Rung), textutil.DurationText(st.DueAt.Sub(st.StartedAt).Round(time.Minute)))
+			words := fmt.Sprintf("%s did not answer within %s", casekinds.Who(st.Rung), textutil.DurationText(st.DueAt.Sub(st.StartedAt).Round(time.Minute)))
 			if took != "" {
 				words = expiredWords(st.Rung, took, st.DueAt.Sub(st.StartedAt))
 			}
@@ -392,7 +395,7 @@ func (row resolver) tries(c Case) bool { return slices.Contains(kindRow(c.Kind).
 // caseDep is the dependency a case of a dependency kind is about, the one
 // its state key names, and nil for any other case.
 func caseDep(c Case, f CaseFacts) *DepFact {
-	if c.Kind != CaseDependencyFailed && c.Kind != CaseDependencyClosed {
+	if c.Kind != casekinds.CaseDependencyFailed && c.Kind != casekinds.CaseDependencyClosed {
 		return nil
 	}
 	i := slices.IndexFunc(f.Dependencies, func(d DepFact) bool { return d.TaskID == c.StateKey })
@@ -505,7 +508,7 @@ func (r *ladder) waitsOnRung(ctx context.Context, c Case) (TripOutcome, bool, er
 // case at the human climbs nowhere, but rung 2's hand-up on it faces it
 // again, unless no rung judged it, and its face stands.
 func (r *ladder) Climb(ctx context.Context, t kernel.Task, c Case, f CaseFacts, from int, found string) (TripOutcome, error) {
-	if c.Kind == CaseWakeReply {
+	if c.Kind == casekinds.CaseWakeReply {
 		// the reply text stands in the human's thread already: a read that
 		// did not answer leaves it there
 		return TripOutcome{CaseID: c.ID, Rung: 2}, r.store.WithdrawCase(ctx, c.ID, "no reader answered")
@@ -741,11 +744,11 @@ func (r *ladder) capRefusesJudgment(ctx context.Context, c Case, steps []CaseSte
 	if !errors.As(err, &refused) {
 		return nil, err
 	}
-	o, capped := capOpenings[refused.Decision]
+	o, capped := money.CapOpenings[refused.Decision]
 	if !capped {
 		return nil, nil
 	}
-	line := "The factory agent did not judge it: the " + o.name + " refuses its model calls too."
+	line := "The factory agent did not judge it: the " + o.Name + " refuses its model calls too."
 	if slices.ContainsFunc(steps, func(s CaseStep) bool { return s.Rung == 1 && s.Outcome == StepHandedUp && s.Decision != "" }) {
 		return &HandUp{Note: line}, r.stepOnce(ctx, c, steps, line, line+" "+r.scrub(refused.Reason))
 	}
@@ -830,12 +833,12 @@ func (r *ladder) signalFaced(ctx context.Context, taskID string, c Case, comment
 	sig := facedSignal(c, comment)
 	pause := FacedBackoff
 	for try := 1; ; try++ {
-		err := r.cfg.Workflows.Signal(ctx, taskID, SignalCaseFaced, sig)
+		err := r.cfg.Workflows.Signal(ctx, taskID, stepnames.SignalCaseFaced, sig)
 		if err == nil {
-			r.settleSignal(ctx, c.ID, SignalCaseFaced)
+			r.settleSignal(ctx, c.ID, stepnames.SignalCaseFaced)
 			return
 		}
-		log.Printf("task %s: signal %s of case %d (try %d): %s", taskID, SignalCaseFaced, c.ID, try, r.scrub(err.Error()))
+		log.Printf("task %s: signal %s of case %d (try %d): %s", taskID, stepnames.SignalCaseFaced, c.ID, try, r.scrub(err.Error()))
 		if try == FacedTries {
 			return
 		}
@@ -850,7 +853,7 @@ func (r *ladder) signalFaced(ctx context.Context, taskID string, c Case, comment
 
 // ChoiceKind reports whether a case of kind k is answered with a value of
 // its question's choices: the kind table's choice column.
-func ChoiceKind(k CaseKind) bool { return kindRow(k).Choices }
+func ChoiceKind(k casekinds.CaseKind) bool { return kindRow(k).Choices }
 
 // rungTwoFlags are the monitor flags that skip rung 1 and go to rung 2:
 // one about the board, not one card's work, and one a model judged
@@ -860,7 +863,7 @@ var rungTwoFlags = []string{"queued_over_bound", "proof_cannot_pass"}
 // rungTwoFlag says case c is a monitor flag of rungTwoFlags.
 func rungTwoFlag(c Case) bool {
 	flag, _ := c.Facts["flag"].(string)
-	return c.Kind == CaseMonitorFlag && slices.Contains(rungTwoFlags, flag)
+	return c.Kind == casekinds.CaseMonitorFlag && slices.Contains(rungTwoFlags, flag)
 }
 
 // rungTwoTakes reports whether rung 2 takes case c: at every autonomy
@@ -1411,7 +1414,7 @@ func (r *ladder) firing(ctx context.Context, c Case, f CaseFacts, cases []Case) 
 const noRowFits = "no resolver fits"
 
 // firesOn says rung 0 tries a row that fires on a case of kind k.
-func firesOn(k CaseKind) bool {
+func firesOn(k casekinds.CaseKind) bool {
 	return slices.ContainsFunc(rung0, func(row resolver) bool { return row.Fire != nil && row.tries(Case{Kind: k}) })
 }
 
@@ -1630,7 +1633,7 @@ func (r *ladder) restartedStop(ctx context.Context, t kernel.Task, in TripInput)
 		s.Reason, s.Asked = asks[i].Body, asks[i].Facts
 		return s, asks[i].CaseID, nil
 	}
-	return Stop{Reason: in.Reason, Kind: CaseOther, Again: in.Again}, 0, nil
+	return Stop{Reason: in.Reason, Kind: casekinds.CaseOther, Again: in.Again}, 0, nil
 }
 
 // The facts a stop's kind reads beside the card's own, which the code that
@@ -1641,7 +1644,6 @@ func (r *ladder) restartedStop(ctx context.Context, t kernel.Task, in TripInput)
 // for with its tool.
 const (
 	FactLeftQueue     = "left_queue"
-	FactFloorUnread   = "floor_unread"
 	FactInARow        = "in_a_row"
 	FactAttempt       = "attempt"
 	FactBound         = "bound"
@@ -1660,7 +1662,7 @@ const (
 
 // stopFacts are the facts a stop's kind reads, which the code that words
 // the stop sets (Stop.Facts).
-var stopFacts = []string{"gate", "reason_kind", FactLeftQueue, FactFloorUnread, FactCapAtCall, FactAtCap}
+var stopFacts = []string{"gate", "reason_kind", FactLeftQueue, casekinds.FactFloorUnread, FactCapAtCall, FactAtCap}
 
 // StopOfCase is the stop that opened case c as c names it: its kind and
 // its stop facts, with no words of its own (the case keeps them).
@@ -1773,7 +1775,7 @@ func TripCase(t kernel.Task, f CaseFacts, in TripInput, scrub func(string) strin
 		return Case{}, err
 	}
 	maps.Copy(facts, in.Extra)
-	if d := tripDep(kind, f); kind == CaseDependencyClosed && d != nil && d.Why != "" {
+	if d := tripDep(kind, f); kind == casekinds.CaseDependencyClosed && d != nil && d.Why != "" {
 		facts["closed_why"] = d.Why
 	}
 	facts["reason"] = textutil.Truncate(scrub(in.Reason), 300)
@@ -1802,15 +1804,15 @@ func TripCase(t kernel.Task, f CaseFacts, in TripInput, scrub func(string) strin
 // for a provider's refusal, else the
 // first line of the stop's reason (caseStateKey), never the face's words,
 // so a change of the register's copy opens no second case.
-func tripKey(kind CaseKind, reason string, asked *AskFacts, head string, f CaseFacts) string {
+func tripKey(kind casekinds.CaseKind, reason string, asked *casekinds.AskFacts, head string, f CaseFacts) string {
 	switch {
 	case kindRow(kind).Head && head != "":
 		return head
-	case kind == CaseDependencyFailed || kind == CaseDependencyClosed:
+	case kind == casekinds.CaseDependencyFailed || kind == casekinds.CaseDependencyClosed:
 		if d := tripDep(kind, f); d != nil {
 			return d.TaskID
 		}
-	case kind == CaseProviderRefused && f.Model != "":
+	case kind == casekinds.CaseProviderRefused && f.Model != "":
 		return caseStateKey(kind, "model "+f.Model, "")
 	}
 	if asked != nil && asked.Question != "" {
@@ -1822,9 +1824,9 @@ func tripKey(kind CaseKind, reason string, asked *AskFacts, head string, f CaseF
 // tripDep is the dependency a trip of a dependency kind stops on, as the
 // Dependencies activity names it: the first failed one with no
 // replacement, the first closed one.
-func tripDep(kind CaseKind, f CaseFacts) *DepFact {
+func tripDep(kind casekinds.CaseKind, f CaseFacts) *DepFact {
 	i := slices.IndexFunc(f.Dependencies, func(d DepFact) bool {
-		if kind == CaseDependencyFailed {
+		if kind == casekinds.CaseDependencyFailed {
 			return d.Status == "failed" && d.Replaced == ""
 		}
 		return d.Status == "closed"
@@ -1839,9 +1841,9 @@ func tripDep(kind CaseKind, f CaseFacts) *DepFact {
 // the card's budget and what is spent, and at a budget floor what one
 // more session buys. The face reads the amount it names from the live
 // facts (shortfall).
-func tripMoney(kind CaseKind, f CaseFacts) *CaseMoney {
+func tripMoney(kind casekinds.CaseKind, f CaseFacts) *CaseMoney {
 	switch {
-	case kind == CaseBudgetFloor:
+	case kind == casekinds.CaseBudgetFloor:
 		buys := "one session"
 		if f.Model != "" {
 			buys += " on " + f.Model
@@ -1861,9 +1863,9 @@ func replyNext(c Case) string {
 	switch {
 	case c.Facts[FactLeftQueue] == true:
 		return "Reply on this issue to put the pull request back at the end of the merge queue, request changes on it to send the task back to the agent, or close the issue to end the task."
-	case factString(c, FactCapResumes) != "":
+	case factString(c, money.FactCapResumes) != "":
 		return "The task resumes on its own as above. Reply on this issue to start a new attempt sooner with your comment as guidance, or close the issue to end the task."
-	case c.Kind == CaseBudgetFloor || kindRow(c.Kind).SpendCap:
+	case c.Kind == casekinds.CaseBudgetFloor || kindRow(c.Kind).SpendCap:
 		// no answer can run: the card names why and the way out
 		return "An answer starts an attempt only once the budget can fund a call, as above. Close this issue to end the task."
 	}
@@ -1882,18 +1884,18 @@ func noRoom(c Case, refund, waiting bool) string {
 	switch kind, read := f.noSession(refund, waiting); {
 	case !read:
 		return "The card's limits could not be read, so a reply alone may start no attempt. " + boardMove(c) + " Close this issue to end the task."
-	case kind == CaseDayCap, kind == CaseMonthCap, kind == CaseProjectCap:
+	case kind == casekinds.CaseDayCap, kind == casekinds.CaseMonthCap, kind == casekinds.CaseProjectCap:
 		// the cap wait's own question line: when it lifts, what raises it
 		line := strings.ToUpper(f.CapWait[:1]) + f.CapWait[1:] + " A reply alone starts no attempt while the cap holds."
 		if f.unfunded() {
 			line += " Once it lifts, the task asks the budget floor next."
 		}
 		return line
-	case kind == CaseBudgetFloor:
+	case kind == casekinds.CaseBudgetFloor:
 		lead, asked = "The card's budget no longer funds a session.", "budget floor"
-	case kind == CaseSessionCap:
+	case kind == casekinds.CaseSessionCap:
 		lead, asked = "The card's sessions are used up.", "session cap"
-	case kind == CaseAgentTimeCap:
+	case kind == casekinds.CaseAgentTimeCap:
 		lead, asked = "The card's agent time is spent.", "agent-time cap"
 	default:
 		return ""
@@ -1988,19 +1990,19 @@ func tripNext(c Case) string {
 		return "This card is yours: answer with a choice on the card or reply to leave a note. No attempt starts. Close this issue to end it."
 	}
 	switch c.Kind {
-	case CaseMonitorFlag:
+	case casekinds.CaseMonitorFlag:
 		return flagNext(c, offersOfAnswers(FaceOf(c, Facts{CaseFacts: FactsOf(c)}).Answers))
-	case CaseWakeReply:
+	case casekinds.CaseWakeReply:
 		return "No attempt starts: the project agent reads a wake's reply in the chat."
-	case CaseSessionCap, CaseAgentTimeCap, CaseBudgetFloor:
+	case casekinds.CaseSessionCap, casekinds.CaseAgentTimeCap, casekinds.CaseBudgetFloor:
 		return boardMove(c) + " A reply alone starts no attempt. Close this issue to end the task."
-	case CaseCheckinFailed:
+	case casekinds.CaseCheckinFailed:
 		const failed = "The factory's own check-in failed, not the card's work. "
 		if no := noRoom(c, false, false); no != "" {
 			return failed + no
 		}
 		return failed + "Reply on this issue to start a new attempt with your comment as guidance, or close the issue to end the task."
-	case CaseCheckinShare:
+	case casekinds.CaseCheckinShare:
 		if f := factsOf(c); f.PROpen && f.Head != "" {
 			// a spend stop's reply verifies the open head, no session
 			return "Reply on this issue to take the pull request's head through the gates again with your comment as guidance, or close the issue to end the task."
@@ -2008,24 +2010,24 @@ func tripNext(c Case) string {
 		if no := noRoom(c, false, false); no != "" {
 			return no
 		}
-	case CaseCheckinHuman, CasePolicyClass, CasePodNeverStarted, CaseProviderRefused, CasePlatformFault,
-		CaseContentFilter, CaseAgentEscalate, CaseOther:
+	case casekinds.CaseCheckinHuman, casekinds.CasePolicyClass, casekinds.CasePodNeverStarted, casekinds.CaseProviderRefused, casekinds.CasePlatformFault,
+		casekinds.CaseContentFilter, casekinds.CaseAgentEscalate, casekinds.CaseOther:
 		if no := noRoom(c, false, false); no != "" {
 			return no
 		}
-	case CaseNoAnswer, CaseImageWait:
+	case casekinds.CaseNoAnswer, casekinds.CaseImageWait:
 		if no := noRoom(c, true, false); no != "" {
 			return no
 		}
-	case CaseDayCap, CaseMonthCap, CaseProjectCap:
-		if no := noRoom(c, false, true); factString(c, FactCapResumes) != "" && no != "" {
+	case casekinds.CaseDayCap, casekinds.CaseMonthCap, casekinds.CaseProjectCap:
+		if no := noRoom(c, false, true); factString(c, money.FactCapResumes) != "" && no != "" {
 			return "The task resumes on its own as above. " + no
 		}
-	case CaseGateStop:
+	case casekinds.CaseGateStop:
 		if c.Facts[FactLeftQueue] != true {
 			return "Reply on this issue to run the gate again with your comment as guidance, or close the issue to end the task."
 		}
-	case CaseFindingsRepeated:
+	case casekinds.CaseFindingsRepeated:
 		if no := noRoom(c, false, false); no != "" {
 			return no
 		}
@@ -2034,13 +2036,13 @@ func tripNext(c Case) string {
 			exits = "Press " + press + " on the board"
 		}
 		return "A reply alone changes nothing: the stop repeats until the card's limits or the review's word change. " + exits + ", or close this issue to end the task."
-	case CaseScreeningSuspect:
+	case casekinds.CaseScreeningSuspect:
 		return "A human reads the screening first: reply on this issue to let the agent work on it, or close the issue to end the task."
-	case CaseWaitExpired, CaseMergeApproval, CasePlanCriteria, CasePlanHeld, CaseAgentRequestInfo:
+	case casekinds.CaseWaitExpired, casekinds.CaseMergeApproval, casekinds.CasePlanCriteria, casekinds.CasePlanHeld, casekinds.CaseAgentRequestInfo:
 		return "This stop is answered on its own form, not by a reply on this issue. Close this issue to end the task."
-	case CasePlanQuestion, CasePlanConfirmation:
+	case casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation:
 		return "A reply on this issue asks the planner for a new revision instead. Closing the issue ends the plan."
-	case CaseDependencyClosed, CaseDependencyFailed:
+	case casekinds.CaseDependencyClosed, casekinds.CaseDependencyFailed:
 		return "Reply on this issue to start the card anyway with your comment as guidance, or close the issue to end the task."
 	}
 	return replyNext(c)
@@ -2111,7 +2113,7 @@ func QuotedWriter(lead string) (writer, what string) {
 // PlanWaitCase says case c is the case of plan t's wait on its failed card
 // (ownFailedCard): it sits beside the plan, which no run holds.
 func PlanWaitCase(c Case, t kernel.Task) bool {
-	return c.Kind == CaseDependencyFailed && t.Track == policy.TrackPlan
+	return c.Kind == casekinds.CaseDependencyFailed && t.Track == policy.TrackPlan
 }
 
 // EndedCardCase says case c is a flag on ended card t about what the card
@@ -2120,7 +2122,7 @@ func PlanWaitCase(c Case, t kernel.Task) bool {
 // stands beside the card at rest.
 func EndedCardCase(c Case, t kernel.Task) bool {
 	flag, _ := c.Facts["flag"].(string)
-	return kernel.Final(t.Status) && c.Kind == CaseMonitorFlag && (flag == "issue_open_after_end" || slices.Contains(DonePlanFlags, flag))
+	return kernel.Final(t.Status) && c.Kind == casekinds.CaseMonitorFlag && (flag == "issue_open_after_end" || slices.Contains(DonePlanFlags, flag))
 }
 
 // DonePlanFlags are the monitor flags a done plan opens a case for: its
@@ -2144,13 +2146,13 @@ func endedAlsoOf(c Case, t kernel.Task) string {
 // Its face moves no card, writes no escalated step and sends no
 // case_faced.
 func caseBesideRun(c Case, t kernel.Task) bool {
-	return c.Kind == CaseMonitorFlag || c.Kind == CasePlanCriteria || c.Kind == CaseMergeApproval || planAsk(c) || PlanWaitCase(c, t)
+	return c.Kind == casekinds.CaseMonitorFlag || c.Kind == casekinds.CasePlanCriteria || c.Kind == casekinds.CaseMergeApproval || planAsk(c) || PlanWaitCase(c, t)
 }
 
 // outlivesCard says case c stays live after card t ended: it is woken,
 // climbed and faced on a card that cannot wait for a human.
 func outlivesCard(c Case, t kernel.Task) bool {
-	return c.Kind == CaseMonitorFlag || c.Kind == CasePlanCriteria || PlanWaitCase(c, t)
+	return c.Kind == casekinds.CaseMonitorFlag || c.Kind == casekinds.CasePlanCriteria || PlanWaitCase(c, t)
 }
 
 // askHuman is a case's human face (architecture 6.6): state
@@ -2199,7 +2201,7 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c Case, reason, ag
 	}
 	held := r.heldAsk(ctx, t, c)
 	var face map[string]any
-	whole := (again == "" || c.Status == CaseOpen) && c.Kind != CaseScreeningSuspect
+	whole := (again == "" || c.Status == CaseOpen) && c.Kind != casekinds.CaseScreeningSuspect
 	if whole {
 		// the register writes the face on the facts Act judges, as the case
 		// reaches the human; a render reads it as stored
@@ -2241,7 +2243,7 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c Case, reason, ag
 				face["info"] = strings.TrimSpace(view + "\n\nThe session's last tool call (" + tool + ") was refused:\n\n" + fenced(refusal))
 			}
 		}
-		if offers, ok := face["offers"].([]AskOffer); ok && c.Kind == CaseMonitorFlag {
+		if offers, ok := face["offers"].([]AskOffer); ok && c.Kind == casekinds.CaseMonitorFlag {
 			// the issue names the answers the inbox and the board offer
 			next = flagNext(c, offers)
 		}
@@ -2250,11 +2252,11 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c Case, reason, ag
 	if note != "" {
 		body += "\n\n" + note
 	}
-	if c.Kind == CaseScreeningSuspect {
+	if c.Kind == casekinds.CaseScreeningSuspect {
 		// the reasons go to the card only: they would teach the author
 		body = screenedLine
 	}
-	if c.Kind == CasePlanCriteria {
+	if c.Kind == casekinds.CasePlanCriteria {
 		// the plan's criteria in factoryd's own words, as its request wrote them
 		body = reason
 	}
@@ -2339,13 +2341,13 @@ func AskRow(c Case, t kernel.Task, reason, question string, comment int64, face 
 	} else if c.Kind != "" {
 		asked["case_kind"] = string(c.Kind)
 	}
-	if caseBesideRun(c, t) || c.Kind == CasePlanHeld {
+	if caseBesideRun(c, t) || c.Kind == casekinds.CasePlanHeld {
 		asked["case_kind"], asked["flag"] = string(c.Kind), c.Facts["flag"]
 	}
 	switch {
-	case c.Kind == CasePlanCriteria:
+	case c.Kind == casekinds.CasePlanCriteria:
 		asked["approval"] = c.Facts["approval"]
-	case c.Kind == CaseMergeApproval:
+	case c.Kind == casekinds.CaseMergeApproval:
 		// the promises a human judges first, which the inbox's message opens on
 		asked["approval"], asked["open"] = c.Facts["approval"], c.Facts["open"]
 	case planAsk(c):
@@ -2374,7 +2376,7 @@ func AskRow(c Case, t kernel.Task, reason, question string, comment int64, face 
 // secrets.
 func FaceRow(c Case, t kernel.Task, f CaseFacts, note string, up *HandUp, fence, scrub func(string) string) map[string]any {
 	rec := up.recommend(fence, scrub)
-	if c.Kind == CasePlanQuestion && rec.Action != "" {
+	if c.Kind == casekinds.CasePlanQuestion && rec.Action != "" {
 		// a rung recommends a plan question's choice by its words
 		rec.Action = planPrefix + rec.Action
 	}
@@ -2389,9 +2391,9 @@ func FaceRow(c Case, t kernel.Task, f CaseFacts, note string, up *HandUp, fence,
 // reason on card t, asked by comment at asked, with the register's face of
 // its case on facts f: the row opens the agent_request_info case at the
 // human (askCase). fence fences agent text, scrub masks secrets.
-func InfoRequestRow(t kernel.Task, f CaseFacts, reason string, words *AskFacts, comment int64, asked time.Time, fence, scrub func(string) string) map[string]any {
+func InfoRequestRow(t kernel.Task, f CaseFacts, reason string, words *casekinds.AskFacts, comment int64, asked time.Time, fence, scrub func(string) string) map[string]any {
 	at := asked.UTC().Format(time.RFC3339)
-	c := Case{TaskID: t.ID, Repository: t.Repository, Kind: CaseAgentRequestInfo, Status: CaseAtHuman, Facts: map[string]any{"reason": reason, "asked_at": at}}
+	c := Case{TaskID: t.ID, Repository: t.Repository, Kind: casekinds.CaseAgentRequestInfo, Status: CaseAtHuman, Facts: map[string]any{"reason": reason, "asked_at": at}}
 	if words != nil {
 		c.Facts[FactAsked] = *words
 	}
@@ -2463,7 +2465,7 @@ func agentView(note string, up *HandUp, fence, scrub func(string) string) string
 // one face comment, and a card without an issue (a report task) has its
 // question on the card alone.
 func facesByComment(t kernel.Task, c Case) bool {
-	return t.IssueNumber != 0 && c.Kind != CaseMergeApproval && !planAsk(c)
+	return t.IssueNumber != 0 && c.Kind != casekinds.CaseMergeApproval && !planAsk(c)
 }
 
 // heldAsk is the held question_asked row of case c of card t: factoryd's

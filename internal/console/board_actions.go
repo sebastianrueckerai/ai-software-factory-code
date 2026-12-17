@@ -14,11 +14,12 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // answerRequest answers approval request q's case with res through Act: a
 // board action with its work, any other as Act runs it.
-func (c *Console) answerRequest(ctx context.Context, a actor, q factoryd.ApprovalRequest, res factoryd.Resolution) (string, error) {
+func (c *Console) answerRequest(ctx context.Context, a actor, q kernel.ApprovalRequest, res factoryd.Resolution) (string, error) {
 	if len(res.Note) > factoryd.MaxAnswer {
 		return "", answerFits(res.Note)
 	}
@@ -46,7 +47,7 @@ func (c *Console) answerRequest(ctx context.Context, a actor, q factoryd.Approva
 // k: a board action, and the re-run of a merge case's checks, which
 // decides the case's request.
 func boardWorks(k factoryd.Case, res factoryd.Resolution) bool {
-	return factoryd.IsBoardAction(res.Action) || res.Action == factoryd.ActRerunChecks && k.Kind == factoryd.CaseMergeApproval
+	return factoryd.IsBoardAction(res.Action) || res.Action == factoryd.ActRerunChecks && k.Kind == casekinds.CaseMergeApproval
 }
 
 // boardAct answers case k of card t with board action res through Act,

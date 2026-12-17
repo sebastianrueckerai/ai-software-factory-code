@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // columnItems are the cards of the column titled title, in order: each
@@ -112,7 +113,7 @@ func TestFourColumnsPlaceEveryStatus(t *testing.T) {
 	// review approved: Needs you holds that press alone, the other answers
 	// are the opened cards'
 	if strings.Count(needs, "<form") != 1 || !strings.Contains(needs, `action="/tasks/t-m/resolve"`) ||
-		!strings.Contains(needs, fmt.Sprintf(`<input type="hidden" name="case_id" value="%d"><input type="hidden" name="action" value="approve_merge">`, r.ownCase(t, "t-m", factoryd.CaseMergeApproval).ID)) {
+		!strings.Contains(needs, fmt.Sprintf(`<input type="hidden" name="case_id" value="%d"><input type="hidden" name="action" value="approve_merge">`, r.ownCase(t, "t-m", casekinds.CaseMergeApproval).ID)) {
 		t.Errorf("Needs you holds a form other than the merge's press:\n%s", needs)
 	}
 	if !strings.Contains(drawer(t, r, ck, "t-esc", "overview"), `action="/tasks/t-esc/resolve"`) {

@@ -68,7 +68,7 @@ func planGuardRig(t *testing.T, confirmation bool, takeOff ...string) (*rig, *tu
 	r.patch(t, "t-p", `status = 'waiting-human'`)
 	r.rewritePlan(t, "t-p", 1, plan)
 	r.questions(t, "t-p", 1, qs...)
-	r.request(t, factoryd.ApprovalRequest{ID: 40, Kind: factoryd.ApprovalPlan, TaskID: "t-p", Project: "sf/code", Status: "pending"})
+	r.request(t, kernel.ApprovalRequest{ID: 40, Kind: kernel.ApprovalPlan, TaskID: "t-p", Project: "sf/code", Status: "pending"})
 	_, s := r.loggedIn(t)
 	var events []string
 	trn := r.chatTurnOf(t, s, &events)

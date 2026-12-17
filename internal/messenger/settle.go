@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // The settling rule of roadmap 292, in one place: the console derives its
@@ -165,7 +166,7 @@ func PlanWaitAsk(m ChatMessage, events []kernel.Event, t kernel.Task) bool {
 	if !kernel.Final(t.Status) || t.Track != policy.TrackPlan {
 		return false
 	}
-	return birthOf(m, events).Detail["case_kind"] == string(factoryd.CaseDependencyFailed)
+	return birthOf(m, events).Detail["case_kind"] == string(casekinds.CaseDependencyFailed)
 }
 
 func SettleOf(m ChatMessage, events []kernel.Event, status string, approvalWaits bool) PokeSettle {
@@ -173,7 +174,7 @@ func SettleOf(m ChatMessage, events []kernel.Event, status string, approvalWaits
 	cardWaits := status == "waiting-human"
 	birth := birthOf(m, events)
 	ends := factoryd.CaseEnds(birth, events)
-	monitor := birth.Detail["case_kind"] == string(factoryd.CaseMonitorFlag)
+	monitor := birth.Detail["case_kind"] == string(casekinds.CaseMonitorFlag)
 	from := m.At
 	if birth.ID != 0 {
 		from = birth.At
@@ -206,8 +207,8 @@ func SettleOf(m ChatMessage, events []kernel.Event, status string, approvalWaits
 	}
 	flag, _ := birth.Detail["flag"].(string)
 	if monitor && (!kernel.Final(status) || flag == "issue_open_after_end" || slices.Contains(factoryd.DonePlanFlags, flag)) ||
-		(birth.Detail["case_kind"] == string(factoryd.CaseDependencyFailed) || birth.Detail["case_kind"] == string(factoryd.CasePlanHeld)) && kernel.Final(status) ||
-		(birth.Detail["case_kind"] == string(factoryd.CasePlanCriteria) || birth.Detail["case_kind"] == string(factoryd.CaseMergeApproval)) && approvalWaits {
+		(birth.Detail["case_kind"] == string(casekinds.CaseDependencyFailed) || birth.Detail["case_kind"] == string(casekinds.CasePlanHeld)) && kernel.Final(status) ||
+		(birth.Detail["case_kind"] == string(casekinds.CasePlanCriteria) || birth.Detail["case_kind"] == string(casekinds.CaseMergeApproval)) && approvalWaits {
 		return PokeSettle{Open: true}
 	}
 	if cardWaits && (family == "question" || family == "" && m.Kind == MessagePoke) || approvalWaits && family == "approval" {
@@ -305,6 +306,6 @@ func SettleLine(reason string, at time.Time) string {
 }
 
 // ApprovalWaits reports whether a pending approval request names id.
-func ApprovalWaits(pending []factoryd.ApprovalRequest, id string) bool {
-	return slices.ContainsFunc(pending, func(q factoryd.ApprovalRequest) bool { return q.TaskID == id })
+func ApprovalWaits(pending []kernel.ApprovalRequest, id string) bool {
+	return slices.ContainsFunc(pending, func(q kernel.ApprovalRequest) bool { return q.TaskID == id })
 }

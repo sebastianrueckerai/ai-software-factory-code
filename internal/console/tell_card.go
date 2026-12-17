@@ -52,7 +52,7 @@ func tellMeaning(state string) string {
 type tellBranch struct {
 	about string
 	event string
-	run   func(t *turn, in toolInput, k kernel.Task, q factoryd.ApprovalRequest) (string, error)
+	run   func(t *turn, in toolInput, k kernel.Task, q kernel.ApprovalRequest) (string, error)
 }
 
 // tellRoutes maps (status, has-pending-merge) to the action that fits it;
@@ -68,19 +68,19 @@ func init() {
 		{status: "running"}: {
 			about: "its session reads the message",
 			event: kernel.EventCardSteered,
-			run: func(t *turn, in toolInput, _ kernel.Task, _ factoryd.ApprovalRequest) (string, error) {
+			run: func(t *turn, in toolInput, _ kernel.Task, _ kernel.ApprovalRequest) (string, error) {
 				return t.c.doSteer(t.r.Context(), t.a, in.TaskID, in.Text)
 			}},
 		{status: "in-review", merge: true}: {
 			about: "the text denies its merge request, changes requested",
 			event: kernel.EventMergeDenied,
-			run: func(t *turn, in toolInput, _ kernel.Task, q factoryd.ApprovalRequest) (string, error) {
+			run: func(t *turn, in toolInput, _ kernel.Task, q kernel.ApprovalRequest) (string, error) {
 				return t.c.doDeny(t.r.Context(), t.a, q.ID, "request_changes", in.Text)
 			}},
 		{status: "waiting-human"}: {
 			about: "the text answers the question it waits on",
 			event: kernel.EventQuestionAnswered,
-			run: func(t *turn, in toolInput, k kernel.Task, _ factoryd.ApprovalRequest) (string, error) {
+			run: func(t *turn, in toolInput, k kernel.Task, _ kernel.ApprovalRequest) (string, error) {
 				return t.tellAnswer(in, k)
 			}},
 	}
@@ -111,34 +111,34 @@ func (t *turn) tellAnswer(in toolInput, k kernel.Task) (string, error) {
 // pendingMergeOf is card k's pending merge approval request of the chat's
 // project, false when it holds none; a store that cannot be read answers
 // the refusal of the branch that needs it.
-func (t *turn) pendingMergeOf(k kernel.Task) (factoryd.ApprovalRequest, bool, error) {
+func (t *turn) pendingMergeOf(k kernel.Task) (kernel.ApprovalRequest, bool, error) {
 	all, err := t.c.cfg.Approvals.ApprovalRequests(t.r.Context(), "pending")
 	if err != nil {
 		log.Printf("console: approvals: %v", err)
-		return factoryd.ApprovalRequest{}, false, refuse(http.StatusInternalServerError, "cannot read the approval requests")
+		return kernel.ApprovalRequest{}, false, refuse(http.StatusInternalServerError, "cannot read the approval requests")
 	}
-	i := slices.IndexFunc(all, func(q factoryd.ApprovalRequest) bool {
-		return q.TaskID == k.ID && q.Kind == factoryd.ApprovalMerge && q.Project == t.p.Repository
+	i := slices.IndexFunc(all, func(q kernel.ApprovalRequest) bool {
+		return q.TaskID == k.ID && q.Kind == kernel.ApprovalMerge && q.Project == t.p.Repository
 	})
 	if i < 0 {
-		return factoryd.ApprovalRequest{}, false, nil
+		return kernel.ApprovalRequest{}, false, nil
 	}
 	return all[i], true, nil
 }
 
 // tellRoute is the turn's card with the branch its state picks: the card
 // read once here, so the routing and the proposal's line agree on it.
-func (t *turn) tellRoute(in toolInput) (tellBranch, kernel.Task, factoryd.ApprovalRequest, error) {
+func (t *turn) tellRoute(in toolInput) (tellBranch, kernel.Task, kernel.ApprovalRequest, error) {
 	k, err := t.card(in)
 	if err != nil {
-		return tellBranch{}, k, factoryd.ApprovalRequest{}, err
+		return tellBranch{}, k, kernel.ApprovalRequest{}, err
 	}
 	key := tellKey{status: k.Status}
-	var q factoryd.ApprovalRequest
+	var q kernel.ApprovalRequest
 	if tellGateStatus(key.status) {
 		pending, has, err := t.pendingMergeOf(k)
 		if err != nil {
-			return tellBranch{}, k, factoryd.ApprovalRequest{}, err
+			return tellBranch{}, k, kernel.ApprovalRequest{}, err
 		}
 		key.merge, q = has, pending
 		if has {
@@ -157,7 +157,7 @@ func (t *turn) tellRoute(in toolInput) (tellBranch, kernel.Task, factoryd.Approv
 	} else if key.status == "waiting-human" {
 		pending, has, err := t.pendingMergeOf(k)
 		if err != nil {
-			return tellBranch{}, k, factoryd.ApprovalRequest{}, err
+			return tellBranch{}, k, kernel.ApprovalRequest{}, err
 		}
 		if has {
 			// a card whose merge request came to a human is decided there

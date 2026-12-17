@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // A run restarted at a check-in stop with the kept mark asks at the second
@@ -25,7 +26,7 @@ func TestARestartedRunFormsTheDeadlockAskAtTheSecondEqualStop(t *testing.T) {
 			Session: policy.SessionCode, Stages: rigStages(), Queue: policy.QueueNone, CheckIn: time.Minute}
 		h.sessionResults = []factoryd.SessionResult{stop("s1")}
 	})
-	first.signalAfter(time.Hour, factoryd.SignalIssueClosed, factoryd.TaskSignal{Author: "sebastian"})
+	first.signalAfter(time.Hour, stepnames.SignalIssueClosed, factoryd.TaskSignal{Author: "sebastian"})
 	if final := first.run(); final != "closed" || len(first.asks) != 1 {
 		t.Fatalf("the first run = %q with %d asks, want closed at its one stop", final, len(first.asks))
 	}
@@ -41,8 +42,8 @@ func TestARestartedRunFormsTheDeadlockAskAtTheSecondEqualStop(t *testing.T) {
 			PR:          factoryd.PullRequest{Number: 9}, Head: "c1"}
 		h.sessionResults = []factoryd.SessionResult{stop("s1")}
 	})
-	second.signalAfter(30*time.Minute, factoryd.SignalHumanComment, factoryd.TaskSignal{Author: "sebastian", Body: "go on", Comment: 602, At: second.now()})
-	second.signalAfter(24*time.Hour, factoryd.SignalIssueClosed, factoryd.TaskSignal{Author: "sebastian"})
+	second.signalAfter(30*time.Minute, stepnames.SignalHumanComment, factoryd.TaskSignal{Author: "sebastian", Body: "go on", Comment: 602, At: second.now()})
+	second.signalAfter(24*time.Hour, stepnames.SignalIssueClosed, factoryd.TaskSignal{Author: "sebastian"})
 	final := second.run()
 	if final != "closed" || len(second.asks) == 0 {
 		t.Fatalf("the restarted run = %q with %d asks, want the deadlock ask at the equal stop", final, len(second.asks))
@@ -67,7 +68,7 @@ func TestVerifyReturnsTheAdoptedHead(t *testing.T) {
 			return temporal.NewNonRetryableApplicationError("pull request #9's head moved to c2 after its checks passed on c1", "head-moved", nil)
 		}
 	})
-	h.signalAfter(2*time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	h.signalAfter(2*time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
 	if final := h.run(); final != "done" {
 		t.Fatalf("final = %q; want done on the adopted head", final)
 	}

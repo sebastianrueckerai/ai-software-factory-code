@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // The fold of a card's life answers a writer of the card's project with the card's digest in plain words,
@@ -23,9 +24,9 @@ func TestCardLifeFoldReadsTheDigestAndTheOpenCases(t *testing.T) {
 			{N: 3, At: at.Add(2 * time.Hour), Kind: "handover", Outcome: "Fix the vet finding first.", Count: 1},
 		}}, nil
 	}
-	gate := r.seat(t, factoryd.Case{TaskID: "t-c", Kind: factoryd.CaseGateStop}, false)
-	cap := r.seat(t, factoryd.Case{TaskID: "t-c", Kind: factoryd.CaseSessionCap}, false)
-	r.seat(t, factoryd.Case{TaskID: "t-c", Kind: factoryd.CaseBudgetFloor}, false)
+	gate := r.seat(t, factoryd.Case{TaskID: "t-c", Kind: casekinds.CaseGateStop}, false)
+	cap := r.seat(t, factoryd.Case{TaskID: "t-c", Kind: casekinds.CaseSessionCap}, false)
+	r.seat(t, factoryd.Case{TaskID: "t-c", Kind: casekinds.CaseBudgetFloor}, false)
 	for _, st := range []factoryd.CaseStep{
 		{CaseID: gate.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: factoryd.StepHandedUp, Found: "the review & the tests disagree"},
 		{CaseID: cap.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: factoryd.StepHandedUp},

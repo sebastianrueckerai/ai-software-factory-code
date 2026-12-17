@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // BoundedWorkflows is Workflows under the work bound (roadmap 225), the
@@ -56,20 +57,11 @@ type BoundedWorkflows struct {
 	Places func(ctx context.Context) (*nodeRoom, error)
 }
 
-// WorkBoundReason starts the reason of a card the count refused, "work
-// bound N of M" with N the slots held and M the project's bound, "work
-// bound N of N on the nodes" with N the slots held across every project
-// when the nodes have no room left for the card's session pod, or "work
-// bound nodes unreadable": one kind of reason whatever its numbers, so its
-// first refusal's time holds.
-const WorkBoundReason = "work bound "
-
 // The refusals admit records on a queued card beside the work bound's
 // (admissionWait): it has no issue yet, it waits on an open dependency
 // (QueueWaitsOn and the dependency's number), or its project spent its
 // month cap.
 const (
-	QueueNoIssue  = "no issue"
 	QueueWaitsOn  = "waits on #"
 	QueueMonthCap = "project month cap"
 )
@@ -93,13 +85,13 @@ func (w BoundedWorkflows) Start(ctx context.Context, taskID string) error {
 // queued for good: the workflow it starts finds the issue closed and ends
 // the card before any session, holding no slot.
 func (w BoundedWorkflows) Signal(ctx context.Context, taskID, name string, sig TaskSignal) error {
-	if name == SignalSlotFree {
+	if name == stepnames.SignalSlotFree {
 		room, err := w.slotRoom(ctx, taskID)
 		if err != nil || !room {
 			return err
 		}
 	}
-	if name != SignalIssueClosed {
+	if name != stepnames.SignalIssueClosed {
 		admit, err := w.admit(ctx, taskID)
 		if err != nil || !admit {
 			return err
@@ -197,7 +189,7 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 		if resumed {
 			return fmt.Sprintf(ResumedWaitReason+"%s, %d ahead", what, ahead)
 		}
-		return WorkBoundReason + what
+		return kernel.WorkBoundReason + what
 	}
 	bound := tree.WorkInProgressOf(t.Repository)
 	if n >= bound || ahead > 0 {
@@ -283,7 +275,7 @@ func wakeResumed(ctx context.Context, store Store, wf Workflows, repository stri
 				continue
 			}
 		}
-		if err := wf.Signal(ctx, c.ID, SignalSlotFree, TaskSignal{}); err != nil {
+		if err := wf.Signal(ctx, c.ID, stepnames.SignalSlotFree, TaskSignal{}); err != nil {
 			log.Printf("wake %s: signal %s: %v", repository, c.ID, err)
 		}
 	}
@@ -307,7 +299,7 @@ func admissionWait(ctx context.Context, store Store, tree policy.Tree, now time.
 	// card holds no slot until its issue is filed, and the next sweep
 	// starts it. A report card never reaches here: it is unbound.
 	if t.IssueNumber == 0 {
-		return QueueNoIssue, nil
+		return kernel.QueueNoIssue, nil
 	}
 	if held, err := cardHoldWait(ctx, store, t); err != nil || held != "" {
 		return held, err

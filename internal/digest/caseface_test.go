@@ -7,13 +7,14 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // An agent's words that read as an answer of the vocabulary leave its
 // answers: the face's "End the card" stays the card's own end, never a
 // session that reads the words.
 func TestAnAgentsWordsNeverStandForTheCardsOwnAnswer(t *testing.T) {
-	c := factoryd.Case{Kind: factoryd.CaseAgentEscalate, Facts: map[string]any{"reason": factoryd.AgentAsks + "Ship A or B?", "choices": []any{"Ship A", "end the card.", "Not now"}}}
+	c := factoryd.Case{Kind: casekinds.CaseAgentEscalate, Facts: map[string]any{"reason": factoryd.AgentAsks + "Ship A or B?", "choices": []any{"Ship A", "end the card.", "Not now"}}}
 	room := factoryd.CaseFacts{Attempts: 1, SessionCap: 3, AgentTimeCapS: 7200, SessionLeastS: 300, BudgetEUR: 2, LeftEUR: 1.5, FloorEUR: 0.3}
 	face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: room, Card: kernel.Task{ID: "t1", Kind: "agent"}})
 	var keys []string
@@ -29,12 +30,12 @@ func TestAnAgentsWordsNeverStandForTheCardsOwnAnswer(t *testing.T) {
 // model review, on a line composed from the review's facts. Red checks, a
 // review with concerns and a review that did not run suggest nothing.
 func TestAMergeSuggestsWhatItsReviewApproved(t *testing.T) {
-	request := func(spec factoryd.MergeSpec) factoryd.ApprovalRequest {
+	request := func(spec factoryd.MergeSpec) kernel.ApprovalRequest {
 		b, err := json.Marshal(spec)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return factoryd.ApprovalRequest{ID: 4, Kind: factoryd.ApprovalMerge, TaskID: "t-m", Project: "sf/r", PRNumber: 9, Spec: b}
+		return kernel.ApprovalRequest{ID: 4, Kind: kernel.ApprovalMerge, TaskID: "t-m", Project: "sf/r", PRNumber: 9, Spec: b}
 	}
 	approved := factoryd.Review{Verdict: "approve", Summary: "Adds the column safely."}
 	for name, c := range map[string]struct {

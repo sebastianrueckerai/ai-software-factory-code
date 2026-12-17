@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // An outsider's card is screened before its first session: a suspect
@@ -17,7 +18,7 @@ func TestASuspectScreeningWaitsForAHumanAndTheAnswerRunsTheSession(t *testing.T)
 		h.sessionResults = []factoryd.SessionResult{pushed("s1", "c1")}
 	})
 	h.answerCaseAfter(30*time.Minute, 701)
-	h.signalAfter(2*time.Hour, factoryd.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
+	h.signalAfter(2*time.Hour, stepnames.SignalApproved, factoryd.TaskSignal{Author: "sebastian", PR: 9})
 	if final := h.run(); final != "done" {
 		t.Fatalf("final = %q; want done", final)
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // g2Green makes the checks of the card's head green.
@@ -16,7 +17,7 @@ func g2Green(r *rig) { r.fj.AddStatus(repoFull, r.head, "ci", "success") }
 // g2Merge runs the Merge activity on the card's head.
 func g2Merge(t *testing.T, r *rig, approver string, met ...string) (factoryd.MergeResult, error) {
 	t.Helper()
-	return run[factoryd.MergeResult](t, r, factoryd.ActivityMerge, r.task, r.pr, r.head, approver, "", met)
+	return run[factoryd.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, approver, "", met)
 }
 
 func g2Merged(r *rig) bool { return r.fj.Issue(repoFull, r.pr).Pull.Merged }
@@ -24,12 +25,12 @@ func g2Merged(r *rig) bool { return r.fj.Issue(repoFull, r.pr).Pull.Merged }
 // g2OpenApproval opens the card's merge approval request.
 func g2OpenApproval(t *testing.T, r *rig) {
 	t.Helper()
-	if _, err := r.pg.OpenApproval(t.Context(), factoryd.ApprovalRequest{Kind: "merge", TaskID: r.task, PRNumber: r.pr}); err != nil {
+	if _, err := r.pg.OpenApproval(t.Context(), kernel.ApprovalRequest{Kind: "merge", TaskID: r.task, PRNumber: r.pr}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func g2Approval(t *testing.T, r *rig) factoryd.ApprovalRequest {
+func g2Approval(t *testing.T, r *rig) kernel.ApprovalRequest {
 	t.Helper()
 	a, ok, err := r.pg.NewestApproval(t.Context(), r.task, "merge")
 	if err != nil || !ok {

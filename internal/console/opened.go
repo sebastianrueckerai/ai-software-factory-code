@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // openedView is the opened card (C46), the drawer's first tab: the head,
@@ -222,13 +223,13 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 		}
 		v.requests[a.ID] = ap
 		ap.Filter, ap.Writer, ap.IDSuffix = k.Filter, true, "-d"
-		if a.Kind == factoryd.ApprovalMerge && a.DecisionNote != "" {
+		if a.Kind == kernel.ApprovalMerge && a.DecisionNote != "" {
 			o.Problems = append(o.Problems, a.DecisionNote)
 		}
 		if ap.Problem != "" {
 			o.Problems = append(o.Problems, ap.Problem)
 		}
-		if a.Kind == factoryd.ApprovalPlan {
+		if a.Kind == kernel.ApprovalPlan {
 			ap.scrubLayers(v.policy.Document.LinkHosts)
 		}
 		o.Brief.Approvals = append(o.Brief.Approvals, ap)
@@ -304,7 +305,7 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 		// a monitor's flag sits beside the card's run, so the card's own
 		// actions stand beside its answers; a helper's page ends its step,
 		// so of the card's own actions only its end stands beside it
-		onCase = row.Case.Kind != factoryd.CaseMonitorFlag || row.Owner != nil
+		onCase = row.Case.Kind != casekinds.CaseMonitorFlag || row.Owner != nil
 		helperPage = row.Owner != nil
 		late := func(a factoryd.Answer) answerView {
 			return c.answerOf(ctx, v, k, k.ID, a.Key(), a, f, func(a factoryd.Answer, key string) (*pressForm, func(string) string) {
@@ -329,15 +330,15 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 	// alone; a resource request opens no case and asks by itself
 	asking := slices.DeleteFunc(slices.Clone(o.Brief.Approvals), func(ap approvalCard) bool { return waitsForFace(ap.ApprovalRequest) })
 	if o.Ask == nil && !o.Sent && len(asking) > 0 {
-		pending := make([]factoryd.ApprovalRequest, len(asking))
+		pending := make([]kernel.ApprovalRequest, len(asking))
 		for i, ap := range asking {
 			pending[i] = ap.ApprovalRequest
 		}
 		// a resource request opens no case of its own: it leads the card's
 		// asks, as the first page of its cases (pagesOf) or of its requests
-		lead := max(slices.IndexFunc(asking, func(ap approvalCard) bool { return ap.Kind == factoryd.ApprovalResource }), 0)
+		lead := max(slices.IndexFunc(asking, func(ap approvalCard) bool { return ap.Kind == kernel.ApprovalResource }), 0)
 		ap := asking[lead]
-		page := factoryd.CardPages(bt, nil, nil, pending, func(a factoryd.ApprovalRequest) factoryd.Request {
+		page := factoryd.CardPages(bt, nil, nil, pending, func(a kernel.ApprovalRequest) factoryd.Request {
 			return asking[slices.IndexFunc(asking, func(ap approvalCard) bool { return ap.ID == a.ID })].Request
 		})[lead]
 		kase, face := page.Case, page.Face
@@ -754,7 +755,7 @@ func casePress(v *boardView, k card, row caseRow, a factoryd.Answer, key string)
 		return p, named("note")
 	}
 	switch {
-	case row.Plan != nil && a.Action == factoryd.AnswerRevisePlan && row.Case.Kind == factoryd.CasePlanQuestion:
+	case row.Plan != nil && a.Action == factoryd.AnswerRevisePlan && row.Case.Kind == casekinds.CasePlanQuestion:
 		// a question's page sends the whole plan back with the human's words
 		p.Post = "/tasks/" + k.ID + "/plan/changes"
 		return p, named("text")
@@ -836,7 +837,7 @@ func (c *Console) pinMerge(ctx context.Context, a actor, t kernel.Task, answers 
 // now: Merge it waits on its head's checks and on each human promise's
 // verdict, which the pages before it take.
 func requestAsk(ask *askBlock, ap approvalCard) {
-	if ap.Kind == factoryd.ApprovalMerge && (len(ap.Unsettled) > 0 || ap.HeadUnread) {
+	if ap.Kind == kernel.ApprovalMerge && (len(ap.Unsettled) > 0 || ap.HeadUnread) {
 		for i := range ask.Answers {
 			if ask.Answers[i].Action == factoryd.ActApproveMerge {
 				ask.Answers[i].Press, ask.Answers[i].Fields = nil, nil
@@ -1000,8 +1001,8 @@ func (c *Console) planFoldOf(ctx context.Context, v *boardView, k card, p *facto
 }
 
 // requestHints are what the full brief holds of each kind of request.
-var requestHints = map[string]string{factoryd.ApprovalMerge: "the pull request", factoryd.ApprovalResource: "the server",
-	factoryd.ApprovalPlan: "the plan", factoryd.ApprovalCriteria: "the promises", factoryd.ApprovalCriteriaRerun: "the promises"}
+var requestHints = map[string]string{kernel.ApprovalMerge: "the pull request", kernel.ApprovalResource: "the server",
+	kernel.ApprovalPlan: "the plan", kernel.ApprovalCriteria: "the promises", kernel.ApprovalCriteriaRerun: "the promises"}
 
 // briefHint is the full brief's hint: what it holds, counted.
 func briefHint(b briefFold) string {

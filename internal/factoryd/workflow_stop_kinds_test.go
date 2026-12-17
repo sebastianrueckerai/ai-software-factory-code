@@ -9,6 +9,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // Every composer of a stop names the kind of its case and the facts that kind reads. Each
@@ -42,50 +45,50 @@ func TestEveryStopNamesItsKindAndFacts(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		stop  Stop
-		kind  CaseKind
+		kind  casekinds.CaseKind
 		facts map[string]any
 	}{
-		{"the agent's ask", session(escalate(TripAgentEscalation, AgentAsk{Question: "Which file?", Reason: "open", Recommendation: "a.txt"}.reason())), CaseAgentEscalate, nil},
-		{"the agent's question to the author", session(escalate(TripAgentInfoRequest, InfoRequestReason("Which browser?", "the steps", "the version"))), CaseAgentRequestInfo, nil},
-		{"the supervisor's escalation", session(escalate(TripLoop, "the agent runs one command again and again")), CaseOther, nil},
-		{"a refused start", session(sessionOutcome{start: &startFailure{step: StepImagePull, text: "start failed: image pull: not found"}}), CaseOther, nil},
-		{"the budget's refused start", session(sessionOutcome{start: &startFailure{step: stepBudget, text: BudgetRefused + ": 0.02 EUR left"}}), CaseBudgetFloor, nil},
-		{"the content filter", session(sessionOutcome{result: &harness.Result{Summary: "error 1301: unsafe or sensitive content"}}), CaseContentFilter, nil},
-		{"the session cap", CapStopReason(CapReachedLadder, "the review asked for changes", nil, []string{"the test is red"}), CaseSessionCap, nil},
-		{"the session cap of a run from before the ladder", run.sessionCapCard(CapReached, "the review asked for changes", nil), CaseSessionCap, nil},
-		{"the agent-time cap", CapStopReason(TimeCapReachedLadder, "the session ran out of time", nil, nil), CaseAgentTimeCap, nil},
-		{"the agent-time cap of a run from before the ladder", CapStopReason(TimeCapReached, "the session ran out of time", nil, nil), CaseAgentTimeCap, nil},
-		{"the planner out of time", run.plannerTimeCard(kernel.TaskUsage{}), CaseAgentTimeCap, nil},
-		{"the day cap", capped(policy.RefusedDayCap), CaseDayCap, map[string]any{FactCapResumes: policy.RefusedDayCap, FactCapAtCall: true}},
-		{"the month cap", capped(policy.RefusedMonthCap), CaseMonthCap, map[string]any{FactCapResumes: policy.RefusedMonthCap, FactCapAtCall: true}},
-		{"the project's month cap", capped(policy.RefusedProjectCap), CaseProjectCap, map[string]any{FactCapResumes: policy.RefusedProjectCap, FactCapAtCall: true}},
-		{"the month cap a human answers", Stop{Reason: capRefused(policy.Refusal{Decision: policy.RefusedMonthCap, Reason: "the state"}), Kind: capKind(policy.RefusedMonthCap)}, CaseMonthCap, nil},
-		{"the floor's wait on the day cap", capWaitStop(policy.RefusedDayCap, CapWaitReason(policy.RefusedDayCap, capFloor(policy.RefusedDayCap), "the state", at)), CaseDayCap, map[string]any{FactCapResumes: policy.RefusedDayCap}},
-		{"the budget's floor", (Funding{Why: BudgetRefused + ": 0.02 EUR left"}).Stop(), CaseBudgetFloor, nil},
-		{"a model the floor cannot price", (Funding{Why: floorUnread + "big cannot be read: no price", Unread: true}).Stop(), CaseOther, map[string]any{FactFloorUnread: true}},
-		{"the provider's refusals", ProviderRefusedReason(6, 429, "budget exhausted"), CaseProviderRefused, map[string]any{FactInARow: 6}},
-		{"no model answer", NoAnswerReason(3, "the stream ended"), CaseNoAnswer, map[string]any{FactInARow: 3}},
-		{"a pod that never started", PodNeverStartedReason(3, "0/3 nodes are available"), CasePodNeverStarted, map[string]any{FactInARow: 3}},
-		{"the platform's ends", PlatformEndedReason(deaths), CasePlatformFault, map[string]any{FactInARow: 3}},
-		{"an image with no pin", ImageWaitAsk(ImagePark{Target: "rg"}), CaseImageWait, nil},
-		{"an image a tool card adds", ImageWaitAsk(ImagePark{Target: "rg", Tool: "ripgrep", ToolTask: "t9", ToolIssue: 9}), CaseImageWait, map[string]any{FactToolCard: 9, FactTool: "ripgrep"}},
-		{"a failed dependency", DepFailedReason(Dependency{TaskID: "t-a", Issue: 5, Key: "links", Status: "failed"}), CaseDependencyFailed, nil},
-		{"a closed dependency", DepEndedReason(Dependency{Issue: 5, Key: "links", Status: "closed"}), CaseDependencyClosed, nil},
-		{"the gate supervisor's stop", GateStopReason(GateTrip{Activity: ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}, GateDecision{Diagnosis: "the review timed out"}),
-			CaseGateStop, map[string]any{"gate": ActivityModelReview, FactAttempt: 3, FactBound: "20m0s", FactDiagnosis: "the review timed out"}},
-		{"the screening", ScreeningReason([]string{"the issue asks for a token"}, nil), CaseScreeningSuspect, nil},
-		{"the spend's share", checkin(CheckSpend, spentStop), CaseCheckinShare, nil},
-		{"the call cap", checkin(CheckCallCap, "check-in call cap reached after 20 calls"), CaseCheckinFailed, map[string]any{"reason_kind": CheckCallCap, FactAtCap: true}},
-		{"the time cap", checkin(CheckTimeCap, CheckinTimeCapStop(10*time.Minute)), CaseCheckinFailed, map[string]any{"reason_kind": CheckTimeCap, FactAtCap: true, FactCap: "10m0s"}},
-		{"an unreadable answer", checkin(CheckUnreadable, "check-in answer unreadable: no JSON"), CaseCheckinFailed, kinds(CheckUnreadable)},
-		{"a policy class", checkin(CheckPolicyClass, "the change touches a migration"), CasePolicyClass, kinds(CheckPolicyClass)},
-		{"a key the factory lacks", checkin(CheckAccess, "the card needs a key the factory lacks"), CaseCheckinHuman, kinds(CheckAccess)},
-		{"a gate's check-in", checkin(CheckInGate, "the review keeps its concerns"), CaseCheckinHuman, kinds(CheckInGate)},
-		{"the restart's repeat", repeat(CheckSpend, true), CaseCheckinShare, nil},
-		{"the deadlock's repeat", repeat(CheckSpend, false), CaseFindingsRepeated, nil},
-		{"a policy class's restart repeat", repeat(CheckPolicyClass, true), CaseCheckinShare, nil},
-		{"the time cap's restart repeat", repeat(CheckTimeCap, true), CaseCheckinFailed, kinds(CheckTimeCap)},
-		{"an unreadable answer's restart repeat", repeat(CheckUnreadable, true), CaseCheckinFailed, kinds(CheckUnreadable)},
+		{"the agent's ask", session(escalate(TripAgentEscalation, AgentAsk{Question: "Which file?", Reason: "open", Recommendation: "a.txt"}.reason())), casekinds.CaseAgentEscalate, nil},
+		{"the agent's question to the author", session(escalate(TripAgentInfoRequest, InfoRequestReason("Which browser?", "the steps", "the version"))), casekinds.CaseAgentRequestInfo, nil},
+		{"the supervisor's escalation", session(escalate(TripLoop, "the agent runs one command again and again")), casekinds.CaseOther, nil},
+		{"a refused start", session(sessionOutcome{start: &startFailure{step: StepImagePull, text: "start failed: image pull: not found"}}), casekinds.CaseOther, nil},
+		{"the budget's refused start", session(sessionOutcome{start: &startFailure{step: stepBudget, text: BudgetRefused + ": 0.02 EUR left"}}), casekinds.CaseBudgetFloor, nil},
+		{"the content filter", session(sessionOutcome{result: &harness.Result{Summary: "error 1301: unsafe or sensitive content"}}), casekinds.CaseContentFilter, nil},
+		{"the session cap", CapStopReason(CapReachedLadder, "the review asked for changes", nil, []string{"the test is red"}), casekinds.CaseSessionCap, nil},
+		{"the session cap of a run from before the ladder", run.sessionCapCard(CapReached, "the review asked for changes", nil), casekinds.CaseSessionCap, nil},
+		{"the agent-time cap", CapStopReason(TimeCapReachedLadder, "the session ran out of time", nil, nil), casekinds.CaseAgentTimeCap, nil},
+		{"the agent-time cap of a run from before the ladder", CapStopReason(TimeCapReached, "the session ran out of time", nil, nil), casekinds.CaseAgentTimeCap, nil},
+		{"the planner out of time", run.plannerTimeCard(kernel.TaskUsage{}), casekinds.CaseAgentTimeCap, nil},
+		{"the day cap", capped(policy.RefusedDayCap), casekinds.CaseDayCap, map[string]any{money.FactCapResumes: policy.RefusedDayCap, FactCapAtCall: true}},
+		{"the month cap", capped(policy.RefusedMonthCap), casekinds.CaseMonthCap, map[string]any{money.FactCapResumes: policy.RefusedMonthCap, FactCapAtCall: true}},
+		{"the project's month cap", capped(policy.RefusedProjectCap), casekinds.CaseProjectCap, map[string]any{money.FactCapResumes: policy.RefusedProjectCap, FactCapAtCall: true}},
+		{"the month cap a human answers", Stop{Reason: money.CapRefused(policy.Refusal{Decision: policy.RefusedMonthCap, Reason: "the state"}), Kind: money.CapKind(policy.RefusedMonthCap)}, casekinds.CaseMonthCap, nil},
+		{"the floor's wait on the day cap", capWaitStop(policy.RefusedDayCap, money.CapWaitReason(policy.RefusedDayCap, money.CapFloor(policy.RefusedDayCap), "the state", at)), casekinds.CaseDayCap, map[string]any{money.FactCapResumes: policy.RefusedDayCap}},
+		{"the budget's floor", (Funding{Why: BudgetRefused + ": 0.02 EUR left"}).Stop(), casekinds.CaseBudgetFloor, nil},
+		{"a model the floor cannot price", (Funding{Why: floorUnread + "big cannot be read: no price", Unread: true}).Stop(), casekinds.CaseOther, map[string]any{casekinds.FactFloorUnread: true}},
+		{"the provider's refusals", ProviderRefusedReason(6, 429, "budget exhausted"), casekinds.CaseProviderRefused, map[string]any{FactInARow: 6}},
+		{"no model answer", NoAnswerReason(3, "the stream ended"), casekinds.CaseNoAnswer, map[string]any{FactInARow: 3}},
+		{"a pod that never started", PodNeverStartedReason(3, "0/3 nodes are available"), casekinds.CasePodNeverStarted, map[string]any{FactInARow: 3}},
+		{"the platform's ends", PlatformEndedReason(deaths), casekinds.CasePlatformFault, map[string]any{FactInARow: 3}},
+		{"an image with no pin", ImageWaitAsk(ImagePark{Target: "rg"}), casekinds.CaseImageWait, nil},
+		{"an image a tool card adds", ImageWaitAsk(ImagePark{Target: "rg", Tool: "ripgrep", ToolTask: "t9", ToolIssue: 9}), casekinds.CaseImageWait, map[string]any{FactToolCard: 9, FactTool: "ripgrep"}},
+		{"a failed dependency", DepFailedReason(Dependency{TaskID: "t-a", Issue: 5, Key: "links", Status: "failed"}), casekinds.CaseDependencyFailed, nil},
+		{"a closed dependency", DepEndedReason(Dependency{Issue: 5, Key: "links", Status: "closed"}), casekinds.CaseDependencyClosed, nil},
+		{"the gate supervisor's stop", GateStopReason(GateTrip{Activity: stepnames.ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}, GateDecision{Diagnosis: "the review timed out"}),
+			casekinds.CaseGateStop, map[string]any{"gate": stepnames.ActivityModelReview, FactAttempt: 3, FactBound: "20m0s", FactDiagnosis: "the review timed out"}},
+		{"the screening", ScreeningReason([]string{"the issue asks for a token"}, nil), casekinds.CaseScreeningSuspect, nil},
+		{"the spend's share", checkin(CheckSpend, spentStop), casekinds.CaseCheckinShare, nil},
+		{"the call cap", checkin(CheckCallCap, "check-in call cap reached after 20 calls"), casekinds.CaseCheckinFailed, map[string]any{"reason_kind": CheckCallCap, FactAtCap: true}},
+		{"the time cap", checkin(CheckTimeCap, CheckinTimeCapStop(10*time.Minute)), casekinds.CaseCheckinFailed, map[string]any{"reason_kind": CheckTimeCap, FactAtCap: true, FactCap: "10m0s"}},
+		{"an unreadable answer", checkin(CheckUnreadable, "check-in answer unreadable: no JSON"), casekinds.CaseCheckinFailed, kinds(CheckUnreadable)},
+		{"a policy class", checkin(CheckPolicyClass, "the change touches a migration"), casekinds.CasePolicyClass, kinds(CheckPolicyClass)},
+		{"a key the factory lacks", checkin(CheckAccess, "the card needs a key the factory lacks"), casekinds.CaseCheckinHuman, kinds(CheckAccess)},
+		{"a gate's check-in", checkin(CheckInGate, "the review keeps its concerns"), casekinds.CaseCheckinHuman, kinds(CheckInGate)},
+		{"the restart's repeat", repeat(CheckSpend, true), casekinds.CaseCheckinShare, nil},
+		{"the deadlock's repeat", repeat(CheckSpend, false), casekinds.CaseFindingsRepeated, nil},
+		{"a policy class's restart repeat", repeat(CheckPolicyClass, true), casekinds.CaseCheckinShare, nil},
+		{"the time cap's restart repeat", repeat(CheckTimeCap, true), casekinds.CaseCheckinFailed, kinds(CheckTimeCap)},
+		{"an unreadable answer's restart repeat", repeat(CheckUnreadable, true), casekinds.CaseCheckinFailed, kinds(CheckUnreadable)},
 	} {
 		if tc.stop.Reason == "" || tc.stop.Kind != tc.kind || !reflect.DeepEqual(tc.stop.Facts, tc.facts) {
 			t.Errorf("%s: %q names %s %v; want %s %v", tc.name, tc.stop.Reason, tc.stop.Kind, tc.stop.Facts, tc.kind, tc.facts)
@@ -97,7 +100,7 @@ func TestEveryStopNamesItsKindAndFacts(t *testing.T) {
 // review of the head raised findings: its face then offers to overrule the
 // review. A review of another head, or one with no findings, does not.
 func TestAGateStopNamesTheRefusedReview(t *testing.T) {
-	trip := GateTrip{Activity: ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}
+	trip := GateTrip{Activity: stepnames.ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}
 	d := GateDecision{Diagnosis: "the review hangs", Answer: "continue"}
 	concerns := Review{Commit: "c1", Verdict: "concerns", Findings: []string{"the test is red"}}
 	for name, tc := range map[string]struct {
@@ -112,7 +115,7 @@ func TestAGateStopNamesTheRefusedReview(t *testing.T) {
 		"no review":                   {&taskRun{head: "c1"}, false},
 	} {
 		s := tc.run.gateStop(trip, d)
-		if _, got := s.Facts[FactReviewRefused]; got != tc.want || s.Kind != CaseGateStop || s.Reason != GateStopReason(trip, d).Reason {
+		if _, got := s.Facts[FactReviewRefused]; got != tc.want || s.Kind != casekinds.CaseGateStop || s.Reason != GateStopReason(trip, d).Reason {
 			t.Errorf("%s: the stop is %s with facts %v, want the gate stop %s the refused review's fact", name, s.Kind, s.Facts,
 				map[bool]string{true: "with", false: "without"}[tc.want])
 		}

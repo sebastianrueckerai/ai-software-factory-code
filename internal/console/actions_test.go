@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // A human's work card offers its way out and a factory pull request's card its decision.
@@ -278,7 +279,7 @@ func TestAgentCannotApproveAFactoryPullRequest(t *testing.T) {
 func overruleCard(t *testing.T) *rig {
 	t.Helper()
 	r := fundRig(t)
-	seatAsk(t, r, "t-e", factoryd.CaseFindingsRepeated, roomyFacts(func(f *factoryd.CaseFacts) {
+	seatAsk(t, r, "t-e", casekinds.CaseFindingsRepeated, roomyFacts(func(f *factoryd.CaseFacts) {
 		f.Head, f.PR, f.PROpen, f.Checks = "a1b2c3d", 9, true, "red"
 		f.Findings, f.ReviewFindings = []string{"c1", "r1", "r2"}, []string{"r1", "r2"}
 		f.FindingTexts = map[string]string{"c1": "checks: TestFlag failed", "r1": "rename the flag", "r2": "the flag lacks a test"}
@@ -303,7 +304,7 @@ func TestAFacePressAnswersAsItsAnswer(t *testing.T) {
 		t.Helper()
 		r := overruleCard(t)
 		ck, s := r.loggedIn(t)
-		return r, r.do(post("/tasks/t-e/resolve", url.Values{"csrf": {s.csrf}, "case_id": {strconv.FormatInt(r.ownCase(t, "t-e", factoryd.CaseFindingsRepeated).ID, 10)}, "action": {action}, action + ".note": {note}}), ck)
+		return r, r.do(post("/tasks/t-e/resolve", url.Values{"csrf": {s.csrf}, "case_id": {strconv.FormatInt(r.ownCase(t, "t-e", casekinds.CaseFindingsRepeated).ID, 10)}, "action": {action}, action + ".note": {note}}), ck)
 	}
 	r, rec := press(t, factoryd.ActReverify+"/overrule", "the spec names the flag")
 	if rec.Code != http.StatusSeeOther {

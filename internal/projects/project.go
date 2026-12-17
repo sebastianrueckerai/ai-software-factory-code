@@ -35,8 +35,8 @@ type FactoryPRCardStore interface {
 	// ReachedReview reports whether task id ever moved to in-review: its
 	// pull request reached the gates.
 	ReachedReview(ctx context.Context, id string) (bool, error)
-	InsertIntakeEvent(ctx context.Context, e factoryd.IntakeEvent) (int64, error)
-	IntakeEvents(ctx context.Context, taskID string) ([]factoryd.IntakeEvent, error)
+	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
+	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
 	// a project without agents gets a human card (FileFactoryPRTask)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)

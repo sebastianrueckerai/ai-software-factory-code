@@ -23,7 +23,7 @@ func TestRetiringAProjectsRowsKeepsThemUnderAKeyNoRegistrationHolds(t *testing.T
 	s := &projects.Store{PGStore: factorydtest.Store(t, "projects")}
 	for _, tk := range []kernel.Task{
 		{ID: "t-old-plan", Repository: "sf/a", IssueNumber: 2, Kind: "agent", Status: "closed", Objective: "p", Track: "plan"},
-		{ID: "t-chat-a-2026-12", Repository: "sf/a", Kind: factoryd.KindChat, Status: "closed", Objective: "chat"},
+		{ID: "t-chat-a-2026-12", Repository: "sf/a", Kind: kernel.KindChat, Status: "closed", Objective: "chat"},
 		{ID: "t-b-plan", Repository: "sf/b", IssueNumber: 2, Kind: "agent", Status: "closed", Objective: "p", Track: "plan"},
 	} {
 		if err := s.InsertTask(ctx, tk, ""); err != nil {
@@ -41,7 +41,7 @@ func TestRetiringAProjectsRowsKeepsThemUnderAKeyNoRegistrationHolds(t *testing.T
 	if _, err := db.ExecContext(ctx, `INSERT INTO routine_state (project, routine) VALUES ('a', 'nightly'), ('b', 'nightly')`); err != nil {
 		t.Fatal(err)
 	}
-	ask, err := s.OpenApproval(ctx, factoryd.ApprovalRequest{Kind: factoryd.ApprovalCriteriaRerun, TaskID: "t-old-plan", Project: "sf/a"})
+	ask, err := s.OpenApproval(ctx, kernel.ApprovalRequest{Kind: kernel.ApprovalCriteriaRerun, TaskID: "t-old-plan", Project: "sf/a"})
 	if err != nil {
 		t.Fatal(err)
 	}

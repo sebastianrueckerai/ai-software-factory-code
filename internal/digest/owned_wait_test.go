@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // proofHeld writes the queue reason and the time it has held since onto the card.
@@ -34,7 +35,7 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 	rungStep := func(status string, rung, due int) func(g *digestWorld) {
 		return func(g *digestWorld) {
 			g.line(40, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
-			id := g.caseRow(factoryd.Case{TaskID: cardID, Kind: factoryd.CaseMonitorFlag, StateKey: "k1", Status: status, OpenedAt: g.at(10)})
+			id := g.caseRow(factoryd.Case{TaskID: cardID, Kind: casekinds.CaseMonitorFlag, StateKey: "k1", Status: status, OpenedAt: g.at(10)})
 			dueAt := g.at(due)
 			g.caseStep(factoryd.CaseStep{CaseID: id, Rung: rung, StartedAt: g.at(10), Outcome: factoryd.StepInProgress, DueAt: &dueAt})
 		}

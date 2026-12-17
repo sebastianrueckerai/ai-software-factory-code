@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 const g6secretLine = "password = \"hunter2hunter2\"\n_ = password\n"
@@ -35,7 +36,7 @@ func g6AuditRig(t *testing.T, files map[string]string) *rig {
 
 func g6Audit(t *testing.T, r *rig) factoryd.AuditResult {
 	t.Helper()
-	res, err := run[factoryd.AuditResult](t, r, factoryd.ActivityGateAudit, r.task, r.pull(), r.head, factoryd.GateResults{Pin: r.v.ID}, 1)
+	res, err := run[factoryd.AuditResult](t, r, stepnames.ActivityGateAudit, r.task, r.pull(), r.head, factoryd.GateResults{Pin: r.v.ID}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
