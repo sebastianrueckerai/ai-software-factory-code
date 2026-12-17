@@ -63,7 +63,7 @@ func (p Plan) FilingOrder() []PlanCard { return PlanOrder(p, PlanEdges(p)) }
 
 // Spec is the spec the planning session drafts (the spec-intake
 // concept, piece 5): the outcome in a few sentences and a glossary that
-// names each component once, the members' confirmation question carries
+// names each component once, the human's confirmation question carries
 // it and the criteria beside it. Deploy is whether the work changes the
 // manifests under deploy/, which one card then owns (deployOwner). Sites
 // are the numbers of the code memory's places the work changes.
@@ -116,8 +116,8 @@ type PlanCriterion struct {
 // criterion is empty where none is cited: a foundation card's contracts.
 type PlanItem = answers.Item
 
-// PlanQuestion is an open point the spec leaves to the member, with the
-// choices the planner offers; the store adds the member's answer, "" until
+// PlanQuestion is an open point the spec leaves to a human, with the
+// choices the planner offers; the store adds the human's answer, "" until
 // it is given. Origin self_attack marks a question the planner's own
 // attack on its draft found (piece 5); the catch ledger carries it as the
 // self-attack's kind.

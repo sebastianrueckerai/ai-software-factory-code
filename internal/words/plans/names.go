@@ -7,7 +7,7 @@ package plans
 // the planner revises it with.
 const (
 	// SignalPlanAnswered is the console's answer to a plan's question
-	// (AnswerPlan): Author the member, Revision and Index the question.
+	// (AnswerPlan): Author the human, Revision and Index the question.
 	SignalPlanAnswered = "plan_answered"
 
 	ActivityRunPlan     = "RunPlan"
