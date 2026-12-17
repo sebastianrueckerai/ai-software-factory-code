@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
@@ -30,6 +31,22 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
+
+// AuthorStanding is the issue author's standing: telemetry for an
+// alert card, writer for an author who could write the repository,
+// outside otherwise, "" from before authors were kept — a fold of the
+// row's Author, AuthorWriter and Source the session briefs read.
+func AuthorStanding(t kernel.Task) string {
+	switch {
+	case t.Author == "":
+		return ""
+	case t.Source == kernel.SourceAlert:
+		return harness.StandingTelemetry
+	case t.AuthorWriter:
+		return harness.StandingWriter
+	}
+	return harness.StandingOutside
+}
 
 // kernel.ReportSources are the sources of the report tasks; reportSourcesSQL
 // is the same list in SQL.

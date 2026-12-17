@@ -3038,7 +3038,7 @@ func (r *planning) planStep(ctx context.Context, t kernel.Task, repo kernel.Repo
 	if extra.memory, err = r.stepMemory(ctx, t.ID, step); err != nil {
 		return PlanResult{}, false, err
 	}
-	end, err := r.reportSession(ctx, t, repo, run.model, kernel.AuthorStanding(t), step, run.pin, PlanGuide(step, shape, ProjectPins(r.cfg.Policy(), t.Repository), earlier), findings, answers, extra)
+	end, err := r.reportSession(ctx, t, repo, run.model, AuthorStanding(t), step, run.pin, PlanGuide(step, shape, ProjectPins(r.cfg.Policy(), t.Repository), earlier), findings, answers, extra)
 	if err != nil {
 		return PlanResult{}, false, err
 	}

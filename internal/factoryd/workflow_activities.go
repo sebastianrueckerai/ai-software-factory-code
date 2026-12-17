@@ -1114,7 +1114,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 			t.PlanRevision = rev.Revision
 		}
 	}
-	if !planned && kernel.AuthorStanding(t) == harness.StandingWriter {
+	if !planned && AuthorStanding(t) == harness.StandingWriter {
 		_, body, _ := strings.Cut(t.Objective, "\n\n")
 		s.directories = CardOf(body).Directories
 	}
@@ -2409,7 +2409,7 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 	if err != nil {
 		return RunState{}, err
 	}
-	st := RunState{Status: t.Status, Usage: t.Usage, TrackOpen: t.TrackOpen, Standing: kernel.AuthorStanding(t), Report: kernel.IsReport(t), Stronger: t.Source == kernel.SourceScreening,
+	st := RunState{Status: t.Status, Usage: t.Usage, TrackOpen: t.TrackOpen, Standing: AuthorStanding(t), Report: kernel.IsReport(t), Stronger: t.Source == kernel.SourceScreening,
 		Roll: t.Source == kernel.SourceRoll, FactoryPR: factoryPRSources(t.Source), Bump: t.Source == kernel.SourceBump, Source: t.Source, PlanCard: kernel.IsPlanCard(t)}
 	if t.Status == "closing" {
 		st.ClosingFinal, st.ClosingReason = t.ClosingFinal, t.ClosingReason

@@ -3273,7 +3273,7 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 		{"name": "POSTER_INFO", "value": fit.List("POSTER_INFO", s.posterInfo, MaxCarriedAnswers, true, "oldest", "answers of the issue's author")},
 		{"name": "TOOLS", "value": string(toolsJSON)},
 		{"name": "AUTHOR", "value": t.Author},
-		{"name": "AUTHOR_STANDING", "value": cmp.Or(s.standing, kernel.AuthorStanding(t))},
+		{"name": "AUTHOR_STANDING", "value": cmp.Or(s.standing, AuthorStanding(t))},
 		// each of these opencode fetches phones home past the egress
 		// allowlist and stalls on the drop, whatever image the pod runs
 		{"name": "OPENCODE_DISABLE_AUTOUPDATE", "value": "1"},

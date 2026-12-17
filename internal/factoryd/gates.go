@@ -2112,7 +2112,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr PullRequest, 
 		return Review{}, fmt.Errorf("the brief of %s: %w", t.ID, err)
 	}
 	first := ReviewInput{
-		Brief: worker.InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), Repository: t.Repository, SHA: t.SHA, Author: t.Author, AuthorStanding: kernel.AuthorStanding(t)}),
+		Brief: worker.InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), Repository: t.Repository, SHA: t.SHA, Author: t.Author, AuthorStanding: AuthorStanding(t)}),
 		PR:    pr.Number, Commit: commit, Concurrency: ConcurrencyBlock(ConcurrencySites(prFiles)),
 		Gates: ReviewGates{Policy: ReviewPolicyOf(gates.Policy), Reproduction: ReviewRepro(gates.Reproduction), Audit: gates.Audit, Companions: gates.Companions}, LastReview: last,
 		CarriedRuns: carriedParts[0], Checks: checks, LostTests: namedLost(lost),

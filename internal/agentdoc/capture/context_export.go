@@ -22,12 +22,13 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/inroot"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
-	"golang.org/x/text/unicode/norm"
 )
 
 // contextThreadRows is how many of the thread's newest rows the export
@@ -81,7 +82,7 @@ func (e *FixtureExporter) ExportContext(ctx context.Context, repository string, 
 // contextCard is the card's own row.
 func (e *FixtureExporter) contextCard(t kernel.Task) ContextCard {
 	return ContextCard{ID: t.ID, Issue: t.IssueNumber, IssueURL: e.issueURL(t), Repository: t.Repository, SHA: t.SHA, Status: t.Status, Source: t.Source,
-		Author: t.Author, AuthorWriter: t.AuthorWriter, Standing: kernel.AuthorStanding(t), BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(),
+		Author: t.Author, AuthorWriter: t.AuthorWriter, Standing: factoryd.AuthorStanding(t), BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(),
 		Attempt: t.Usage.Attempts + t.Usage.ExtraAttempts, RequiredCapabilities: t.RequiredCapabilities}
 }
 
