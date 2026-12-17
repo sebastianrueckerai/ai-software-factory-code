@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // A human's work card offers its way out and a factory pull request's card its decision.
@@ -291,9 +292,9 @@ func overruleCard(t *testing.T) *rig {
 // reason takes: a re-verify with a drop verdict on each review finding, the
 // reason the human's, and none on the red check's.
 func overruleOf(reason string) factoryd.Resolution {
-	drop := factoryd.CheckVerdict{State: factoryd.CheckDropped, Evidence: "the human overruled the review: " + reason}
+	drop := sessionfacts.CheckVerdict{State: sessionfacts.CheckDropped, Evidence: "the human overruled the review: " + reason}
 	return factoryd.Resolution{Action: factoryd.ActReverify, Note: reason,
-		Verdicts: map[string]factoryd.CheckVerdict{"rename the flag": drop, "the flag lacks a test": drop}}
+		Verdicts: map[string]sessionfacts.CheckVerdict{"rename the flag": drop, "the flag lacks a test": drop}}
 }
 
 // A case's form posts the answer its button names with its note. The overrule re-verifies

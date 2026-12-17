@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // reportParent is the card a report task reads: the webhook's task of an
@@ -56,7 +57,7 @@ func TestAReportSessionHoldsTheReadTokenOnly(t *testing.T) {
 			if errors.Is(err, factoryd.ErrNoImageWait) {
 				break
 			}
-			if !errors.Is(err, factoryd.ErrNoLiveSession) || time.Now().After(deadline) {
+			if !errors.Is(err, sessionfacts.ErrNoLiveSession) || time.Now().After(deadline) {
 				t.Fatalf("a report session's request_tool = %v, want ErrNoImageWait", err)
 			}
 		}

@@ -40,6 +40,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // labPull is the factory pull request of the lab's and the gallery's
@@ -1158,7 +1159,7 @@ func busyScene(now time.Time) labScene {
 
 	esc := factoryd.BoardTask{Task: labCard(now, 603, "waiting-human", "direct", 95*time.Minute, "Board export: keep the nightly snapshots",
 		"Write the board to a JSON snapshot every night so a lost database still leaves the cards. Keep 30 snapshots."),
-		Escalation: factoryd.AgentAsks + "Which store keeps the nightly board snapshots? Postgres shares the factory's backups; " +
+		Escalation: sessionfacts.AgentAsks + "Which store keeps the nightly board snapshots? Postgres shares the factory's backups; " +
 			"SQLite keeps them beside the export and off the cluster.",
 		EscalatedAt: ago(28 * time.Minute), Choices: []string{"Postgres", "SQLite", "Ask the author"}, AskCase: 41}
 	esc.SpentEUR, esc.Usage.Attempts = 0.64, 1

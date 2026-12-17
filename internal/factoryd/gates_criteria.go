@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // The criteria gate (the spec-intake concept, piece 4): on the plan's
@@ -681,12 +682,12 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 		// a sandbox that cannot start is the start escalation, as a
 		// reproduction's is
 		cannotStart := func(err error) (CriteriaResult, error) {
-			var f *startFailure
+			var f *sessionfacts.StartFailure
 			if !errors.As(err, &f) {
 				return CriteriaResult{}, err
 			}
-			r.record(ctx, t.ID, "gate_criteria", gateEnd(t, GateCriteria, map[string]any{"pr": pr, "commit": commit, "start_failed": f.text}))
-			return CriteriaResult{Escalate: f.escalation(thenCriteria)}, nil
+			r.record(ctx, t.ID, "gate_criteria", gateEnd(t, GateCriteria, map[string]any{"pr": pr, "commit": commit, "start_failed": f.Text}))
+			return CriteriaResult{Escalate: f.Escalation(sessionfacts.ThenCriteria)}, nil
 		}
 		done, err := r.reproSandbox(ctx, &t, repo)
 		if err != nil {

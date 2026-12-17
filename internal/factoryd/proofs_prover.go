@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // The prover (blind proofs): once a plan's foundation card is done, or
@@ -558,7 +559,7 @@ func (r *proofs) runAtMain(ctx context.Context, t kernel.Task, repo kernel.Repo,
 	var (
 		refused *podRefused
 		pending *podPending
-		start   *startFailure
+		start   *sessionfacts.StartFailure
 	)
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
@@ -571,7 +572,7 @@ func (r *proofs) runAtMain(ctx context.Context, t kernel.Task, repo kernel.Repo,
 	case errors.As(err, &pending):
 		return each(proofNotRun, fmt.Sprintf("the runner pod waited %s to start, for a node or its image, and did not start", pending.after)), nil
 	case errors.As(err, &start):
-		return each(proofNotRun, "the runner pod ran no test ("+start.text+")"), nil
+		return each(proofNotRun, "the runner pod ran no test ("+start.Text+")"), nil
 	case err != nil:
 		return nil, err
 	}

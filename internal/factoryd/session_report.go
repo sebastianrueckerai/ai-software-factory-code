@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -171,7 +172,7 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 // leave no report.
 type reportEnd struct {
 	report, why, escalate string
-	start                 *startFailure
+	start                 *sessionfacts.StartFailure
 	pending               *podPending
 	capped                *CapRefusal
 	reads                 []string
@@ -185,7 +186,7 @@ type reportEnd struct {
 // memory its brief carries.
 type reportExtra struct {
 	branches  []string
-	record    *carryState
+	record    *sessionfacts.CarryState
 	role      string        // the session's role on its timeline lines; "" for none
 	room      time.Duration // the raise headroom the activity's window holds past the session's own time
 	added     time.Duration // with room, the agent time added to the card's cap when the session was scheduled
@@ -225,7 +226,7 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 		return reportEnd{}, err
 	}
 	s.policy, s.change = v.Document, v.StepChangeOf(t.Repository, step)
-	s.model = SessionModel(s.policy, t, s.model)
+	s.model = sessionfacts.SessionModel(s.policy, t, s.model)
 	if extra.alias != "" {
 		s.model = policy.OnAlias(s.model, extra.alias)
 	}
@@ -314,7 +315,7 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 		end.report = out.result.Summary
 	case out.decision != nil && out.trip != nil:
 		end.report = fmt.Sprintf("The session stopped (%s, %s): %s", out.trip.Kind, out.decision.Action, cmp.Or(out.decision.Reason, out.decision.Guidance, out.trip.Detail))
-		if out.decision.Action == ActionEscalate {
+		if out.decision.Action == sessionfacts.ActionEscalate {
 			end.escalate = end.report
 		}
 	case out.start != nil:

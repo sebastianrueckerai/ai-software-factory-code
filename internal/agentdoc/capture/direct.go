@@ -42,6 +42,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -287,9 +288,9 @@ func agentDocCheckin(ctx context.Context, gwURL string, v policy.Version, hc *ht
 		return nil, fmt.Errorf("agentdoc: the policy names no %s model for class %v", policy.PurposeCheckin, agentDocClasses)
 	}
 	ask := &factoryd.CheckInAsk{
-		Moment:        factoryd.CheckInSession,
+		Moment:        sessionfacts.CheckInSession,
 		ParentSession: "s-fixture-01",
-		Trip:          &factoryd.TripReport{Detector: factoryd.TripSize, Detail: "the card's remaining work against its bounds"},
+		Trip:          &sessionfacts.TripReport{Detector: sessionfacts.TripSize, Detail: "the card's remaining work against its bounds"},
 		Messages:      []string{"Wrap the change up; the session's budget is thin."},
 	}
 	parent := []byte("2026-10-31T12:00:00Z agent message: the fix is half done\n")
@@ -426,8 +427,8 @@ func agentDocGateSupervisor(ctx context.Context, gwURL string, v policy.Version,
 		Timeline:  json.RawMessage(`[{"step": "session", "summary": "the fix landed"}, {"step": "check", "summary": "waiting on CI"}]`),
 		LastError: "fixture last error",
 		State:     map[string]any{"check runs": []string{"build: running"}},
-		Cost:      &factoryd.CostState{BudgetEUR: 3, SpentEUR: 0.41, RemainingEUR: 2.59, Calls: 12, PromptTokens: 90000, OutputTokens: 4000, State: "in-review"},
-		Allowed:   []factoryd.SupervisorAction{factoryd.ActionWait, factoryd.ActionCancel, factoryd.ActionEscalate},
+		Cost:      &sessionfacts.CostState{BudgetEUR: 3, SpentEUR: 0.41, RemainingEUR: 2.59, Calls: 12, PromptTokens: 90000, OutputTokens: 4000, State: "in-review"},
+		Allowed:   []sessionfacts.SupervisorAction{sessionfacts.ActionWait, factoryd.ActionCancel, sessionfacts.ActionEscalate},
 		Answers:   factoryd.GateAnswerChoices(stepnames.ActivityWaitChecks),
 	}
 	user := factoryd.Scrubbed(bundle, redact.New())
@@ -887,8 +888,8 @@ func (agentDocCardStore) EnsureChatTask(_ context.Context, _, repository string,
 	return kernel.Task{ID: agentDocTask, Repository: repository, RequiredCapabilities: []string{policy.ClassChat}}, nil
 }
 
-func (agentDocCardStore) LiveSession(context.Context, string) (factoryd.LiveSession, bool, error) {
-	return factoryd.LiveSession{TaskID: agentDocTask, SessionID: "s-fixture-01", Namespace: "factory-agents-fixture", Pod: "agent-fixture",
+func (agentDocCardStore) LiveSession(context.Context, string) (sessionfacts.LiveSession, bool, error) {
+	return sessionfacts.LiveSession{TaskID: agentDocTask, SessionID: "s-fixture-01", Namespace: "factory-agents-fixture", Pod: "agent-fixture",
 		MessageToken: "agentdoc"}, true, nil
 }
 
@@ -1019,8 +1020,8 @@ func DirectMoment(ctx context.Context, id, moment string, v policy.Version, hc *
 	if alias == "" {
 		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: the policy names no %s model for class %v", policy.PurposeCheckin, agentDocClasses)
 	}
-	ask := &factoryd.CheckInAsk{Moment: cmp.Or(ck.Moment, factoryd.CheckInSession), ParentSession: ck.ParentSession,
-		Trip: &factoryd.TripReport{Detector: factoryd.TripKind(ck.Detector), Detail: ck.Trip}}
+	ask := &factoryd.CheckInAsk{Moment: cmp.Or(ck.Moment, sessionfacts.CheckInSession), ParentSession: ck.ParentSession,
+		Trip: &sessionfacts.TripReport{Detector: sessionfacts.TripKind(ck.Detector), Detail: ck.Trip}}
 	parent := []byte(ck.Tail)
 	callsLeft, eurLeft, handoverCap := v.Document.Limits.CheckinCallCap(), card.Card.BudgetEUR-card.Card.SpentEUR, v.Document.Limits.CheckinHandoverCap()
 	timeCap := v.Document.Limits.CheckinTimeCap()

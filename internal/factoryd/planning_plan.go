@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
@@ -2164,7 +2165,7 @@ func (t *taskRun) replanCut(res SessionResult) (final, refused string, done bool
 	}
 	reason, work := sanitize.Inbound(res.Reason), sanitize.Inbound(res.Replan)
 	sw, step := PlanSwitch{Reason: "cut: " + reason, Work: work}, ReplanStep{Origin: kernel.ReplanCut, Card: t.taskID, Work: work}
-	if res.Trip == string(TripReplan) {
+	if res.Trip == string(sessionfacts.TripReplan) {
 		var ok bool
 		if sw, step, ok = t.takeToPlan(); !ok {
 			sw, step = PlanSwitch{Reason: reason, Work: work}, ReplanStep{Origin: kernel.ReplanPerson, Comment: reason, Card: t.taskID}
@@ -3045,7 +3046,7 @@ func (r *planning) planStep(ctx context.Context, t kernel.Task, repo kernel.Repo
 	text, why := end.report, end.why
 	if end.start != nil {
 		reason := r.startEscalated(ctx, t.ID, end.start)
-		return PlanResult{Escalate: reason, EscalateKind: end.start.caseKind(), StartFailed: true}, false, nil
+		return PlanResult{Escalate: reason, EscalateKind: end.start.CaseKind(), StartFailed: true}, false, nil
 	}
 	if text == "" {
 		if refused, err := r.providerRefusal(ctx, t.ID, began, why); err != nil || refused.Status != 0 {
@@ -3078,8 +3079,8 @@ func (r *planning) planStep(ctx context.Context, t kernel.Task, repo kernel.Repo
 
 // startEscalated is the escalation of a plan step whose start failed,
 // recorded on the timeline.
-func (r *planning) startEscalated(ctx context.Context, taskID string, start *startFailure) string {
-	reason := start.escalation(ThenAnswer)
+func (r *planning) startEscalated(ctx context.Context, taskID string, start *sessionfacts.StartFailure) string {
+	reason := start.Escalation(sessionfacts.ThenAnswer)
 	r.record(ctx, taskID, "plan_escalated", map[string]any{"reason": reason})
 	return reason
 }
@@ -3186,7 +3187,7 @@ func (r *planning) planRecord(ctx context.Context, t kernel.Task, tl []byte, fin
 	}
 	if len(fenced) > 0 {
 		prior.Body = strings.Join(fenced, "\n\n")
-		extra.record = &carryState{Prior: prior, Files: rec.files}
+		extra.record = &sessionfacts.CarryState{Prior: prior, Files: rec.files}
 	}
 	return extra, findings, nil
 }
@@ -3549,7 +3550,7 @@ func (r *planning) restartChildren(ctx context.Context, t kernel.Task, repo kern
 		// read that fails rebriefs it without the line
 		start := ""
 		if from, named := byRef[c.From]; c.From != "" && named {
-			switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, TaskBranch(k)); {
+			switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(k)); {
 			case errors.Is(err, kernel.ErrNotFound):
 				start = goneLine(from)
 			case err != nil:
@@ -4019,7 +4020,7 @@ func (r *planning) putMarked(ctx context.Context, t kernel.Task, repo kernel.Rep
 // later one edits it, so a face that runs again writes no second one. It
 // answers the comment's id.
 func (r *planning) planFaceComment(ctx context.Context, t kernel.Task, repo kernel.Repo, c Case, row map[string]any, next string) (int64, error) {
-	revision, _ := ToInt(c.Facts["revision"])
+	revision, _ := sessionfacts.ToInt(c.Facts["revision"])
 	open, err := r.store.OpenCasesOf(ctx, t.ID)
 	if err != nil {
 		return 0, err
@@ -4040,20 +4041,20 @@ func (r *planning) planFaceComment(ctx context.Context, t kernel.Task, repo kern
 	}
 	recs := map[int64]string{c.ID: suggested(row)}
 	for _, e := range asked { // newest first: a case's face row
-		id, _ := ToInt(e.Detail["case_id"])
+		id, _ := sessionfacts.ToInt(e.Detail["case_id"])
 		if _, done := recs[int64(id)]; done || e.Detail["case_kind"] == nil {
 			continue
 		}
 		recs[int64(id)] = suggested(e.Detail)
 	}
 	listed := slices.DeleteFunc(open, func(k Case) bool {
-		rev, _ := ToInt(k.Facts["revision"])
+		rev, _ := sessionfacts.ToInt(k.Facts["revision"])
 		return !planAsk(k) || rev != revision || k.Status != CaseAtHuman && k.ID != c.ID
 	})
 	if !slices.ContainsFunc(listed, func(k Case) bool { return k.ID == c.ID }) {
 		listed = append(listed, c)
 	}
-	index := func(k Case) int { n, _ := ToInt(k.Facts["index"]); return n }
+	index := func(k Case) int { n, _ := sessionfacts.ToInt(k.Facts["index"]); return n }
 	slices.SortFunc(listed, func(a, b Case) int { return cmp.Compare(index(a), index(b)) })
 	var b strings.Builder
 	fmt.Fprintf(&b, "Revision %d of the plan waits for the humans' answers in Needs you on the factory console.\n\n", revision)
@@ -4286,7 +4287,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		case continues && from.RevertedAt != nil:
 			start, continues = againLine(from), false
 		case continues:
-			switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, TaskBranch(from)); {
+			switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(from)); {
 			case errors.Is(err, kernel.ErrNotFound):
 				start, continues = goneLine(from), false
 			case err != nil:

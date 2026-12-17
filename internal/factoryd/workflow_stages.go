@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -118,7 +119,7 @@ func (s Stop) spend() bool {
 	if s.Kind == casekinds.CaseCheckinShare || s.Kind == casekinds.CaseFindingsRepeated {
 		return true
 	}
-	return s.Kind == casekinds.CaseCheckinFailed && (s.Facts["reason_kind"] == CheckCallCap || s.Facts["reason_kind"] == CheckTimeCap)
+	return s.Kind == casekinds.CaseCheckinFailed && (s.Facts["reason_kind"] == sessionfacts.CheckCallCap || s.Facts["reason_kind"] == sessionfacts.CheckTimeCap)
 }
 
 // callCapped says stop s is a failed check-in's cap's own ask (FactAtCap),
@@ -151,7 +152,7 @@ func (s Stop) screenStop() bool {
 
 // CheckinSpendAsk opens the question a check-in stopped at its spent
 // budget asks (checkinBlock in the runner).
-const CheckinSpendAsk = "check-in: " + CheckSpend + ": "
+const CheckinSpendAsk = "check-in: " + sessionfacts.CheckSpend + ": "
 
 // checkinCallCapStop is the reason a check-in gave no answer within its
 // calls.
@@ -600,7 +601,7 @@ func packCardLines(lines []string) (packed string, leftOut int) {
 
 // workStateLines is the work state a stop hands the human: each finding
 // and the last review's verdict as a "- " line, the newest kept.
-func workStateLines(findings []CheckFinding, review *Review) string {
+func workStateLines(findings []sessionfacts.CheckFinding, review *Review) string {
 	lines := make([]string, 0, len(findings)+1)
 	for _, f := range findings {
 		lines = append(lines, f.Text)

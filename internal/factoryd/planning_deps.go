@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -686,7 +687,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 			return 0, stopped("labelling its issue", err)
 		}
 	}
-	if err := r.forgejo.CopyBranch(ctx, r.forgejo.Fork(repo), TaskBranch(old), TaskBranch(t)); err != nil {
+	if err := r.forgejo.CopyBranch(ctx, r.forgejo.Fork(repo), sessionfacts.TaskBranch(old), sessionfacts.TaskBranch(t)); err != nil {
 		return 0, stopped("copying the branch", err)
 	}
 	if err := r.cfg.Workflows.Start(ctx, t.ID); err != nil {
@@ -860,20 +861,20 @@ func (r *planning) ContinueBranch(ctx context.Context, from, to kernel.Task) (st
 		return "", err
 	}
 	fork := r.forgejo.Fork(repo)
-	if head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, TaskBranch(to)); err == nil {
+	if head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(to)); err == nil {
 		return head, nil
 	} else if !errors.Is(err, kernel.ErrNotFound) {
 		return "", fmt.Errorf("branch head of %s: %w", to.ID, err)
 	}
-	if _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, TaskBranch(from)); errors.Is(err, kernel.ErrNotFound) {
+	if _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(from)); errors.Is(err, kernel.ErrNotFound) {
 		return "", ErrNoBranch
 	} else if err != nil {
 		return "", fmt.Errorf("branch head of %s: %w", from.ID, err)
 	}
-	if err := r.forgejo.CopyBranch(ctx, fork, TaskBranch(from), TaskBranch(to)); err != nil {
+	if err := r.forgejo.CopyBranch(ctx, fork, sessionfacts.TaskBranch(from), sessionfacts.TaskBranch(to)); err != nil {
 		return "", fmt.Errorf("copy the branch of %s: %w", from.ID, err)
 	}
-	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, TaskBranch(to))
+	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(to))
 	if errors.Is(err, kernel.ErrNotFound) {
 		return "", ErrNoBranch
 	}

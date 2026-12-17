@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"go.temporal.io/sdk/temporal"
 )
@@ -306,7 +307,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 			return ActResult{}, err
 		}
 		if planAsk(c) && in.Rung != 3 {
-			revision, _ := ToInt(c.Facts["revision"])
+			revision, _ := sessionfacts.ToInt(c.Facts["revision"])
 			off, err := RevisionTakesOffMain(ctx, r.store, t.ID, revision)
 			if err != nil {
 				return ActResult{}, err
@@ -315,7 +316,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 				return ActResult{}, ErrActRefused(why)
 			}
 			if res.Action != ActNote {
-				index, _ := ToInt(c.Facts["index"])
+				index, _ := sessionfacts.ToInt(c.Facts["index"])
 				return ActResult{}, agentRefused(fmt.Sprintf("`case_id` %d is the plan's %s: answer it with the `answer` tool (`revision` %d, `question` %d), note it, or hand it up with `attach_analysis`. `%s` answers no plan question without answering the plan.",
 					c.ID, strings.ReplaceAll(string(c.Kind), "_", " "), revision, index, res.Action))
 			}
@@ -1250,7 +1251,7 @@ func (r *ladder) conditionGone(ctx context.Context, t kernel.Task) (gone bool, w
 		if err != nil || !ok {
 			return false, stands("the rejection of %s is not on record", short), err
 		}
-		current, _ := ToInt(row.Detail["current"])
+		current, _ := sessionfacts.ToInt(row.Detail["current"])
 		return row.Verdict != "" || r.cfg.Policy().ID > int64(current), stands("no valid commit loaded after %s", short), nil
 	case kernel.SourceProductionHeld:
 		groups, err := r.store.OpenGroups(ctx)

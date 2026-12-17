@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // fakeForgejo is the OAuth2 provider and the API, recording what it was asked.
@@ -641,7 +642,7 @@ type rig struct {
 	// deaths are the session death records by task id and session id
 	deaths map[[2]string]kube.DeathRecord
 	// lives are the running sessions by task id
-	lives map[string]factoryd.LiveSession
+	lives map[string]sessionfacts.LiveSession
 	// cardSteps are card_step's answers by task id, step 1 first, and
 	// boardDigests the board digests by repository
 	cardSteps    map[string][]string
@@ -1434,7 +1435,7 @@ func (rigCluster) PlatformIncidents(context.Context, time.Time, time.Time, int) 
 // rigLive is the running sessions of rig.lives.
 type rigLive struct{ r *rig }
 
-func (l rigLive) LiveSession(_ context.Context, taskID string) (factoryd.LiveSession, bool, error) {
+func (l rigLive) LiveSession(_ context.Context, taskID string) (sessionfacts.LiveSession, bool, error) {
 	s, ok := l.r.lives[taskID]
 	return s, ok, nil
 }

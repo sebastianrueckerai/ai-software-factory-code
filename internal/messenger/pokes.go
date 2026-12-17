@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // Pokes (roadmap 239): factoryd's own turns in the inbox thread of each
@@ -279,7 +280,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 			// the factory answered the ask as it asked it: no one is needed
 			return m, false
 		}
-		if revision, _ := factoryd.ToInt(e.Detail["revision"]); revision > 0 && str("case_kind") == "" || bl("held") {
+		if revision, _ := sessionfacts.ToInt(e.Detail["revision"]); revision > 0 && str("case_kind") == "" || bl("held") {
 			// the planner's row or factoryd's own human card's: its case
 			// climbs, and its face's row asks
 			return m, false

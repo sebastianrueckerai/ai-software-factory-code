@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -774,14 +775,14 @@ func cmpNote(field, note string) string {
 // Overruled are the drop verdicts a human's overrule of the review carries
 // on facts f: one on each finding the head's newest review raised, the
 // human's reason its evidence; nil when the review raised none.
-func Overruled(f CaseFacts, reason string) map[string]CheckVerdict {
-	var out map[string]CheckVerdict
+func Overruled(f CaseFacts, reason string) map[string]sessionfacts.CheckVerdict {
+	var out map[string]sessionfacts.CheckVerdict
 	for _, id := range f.ReviewFindings {
 		if text := f.FindingTexts[id]; text != "" {
 			if out == nil {
-				out = map[string]CheckVerdict{}
+				out = map[string]sessionfacts.CheckVerdict{}
 			}
-			out[text] = CheckVerdict{State: CheckDropped, Evidence: "the human overruled the review: " + reason}
+			out[text] = sessionfacts.CheckVerdict{State: sessionfacts.CheckDropped, Evidence: "the human overruled the review: " + reason}
 		}
 	}
 	return out

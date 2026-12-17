@@ -17,54 +17,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
-)
-
-// TripKind names why a session was killed mid-run.
-type TripKind string
-
-const (
-	TripNoProgress TripKind = "no_progress"
-	TripWallClock  TripKind = "wall_clock"
-	TripRepetition TripKind = "repetition"
-	TripShutdown   TripKind = "shutdown" // not a detector: factoryd is stopping
-	// TripAgentEscalation: the agent called escalate,
-	// TripAgentInfoRequest request_info and TripAgentToolRequest
-	// request_tool; decided already, no supervisor call
-	TripAgentEscalation  TripKind = "agent_escalation"
-	TripAgentInfoRequest TripKind = "agent_info_request"
-	TripAgentToolRequest TripKind = "agent_tool_request"
-	// TripAgentCut: the agent called request_cut, TripAgentClose
-	// request_close; the check-in judges it
-	TripAgentCut   TripKind = "agent_cut"
-	TripAgentClose TripKind = "agent_close"
-	// TripLoop: loopNudges nudges delivered with no new file content in between
-	// (NudgeSent), or the provider's refusal of repeated calls
-	// (sessionResult); a redirect, no supervisor call
-	TripLoop TripKind = "loop"
-	// TripSize: the card's diff passed the direct track's line bound, once a session
-	TripSize TripKind = "size"
-	// TripReplan: a person asked for the card's replan, TripHold a human
-	// put the card on hold; decided already, no supervisor call
-	TripReplan TripKind = "replan"
-	TripHold   TripKind = "hold"
 )
 
 // loopNudges delivered nudges with no new file content in between end
 // the session.
 const loopNudges = 3
-
-// Trip is a detector firing: the kind, what it saw, and the session's
-// findings so far. A wall-clock trip ends the session; every other trip
-// goes to the supervisor model.
-type Trip struct {
-	Kind     TripKind
-	Findings []string
-	Detail   string // what the detector saw, for the supervisor and the record
-	Stuck    string // the stuck rule's line, "" when the rule did not hold
-	key      string // which evidence tripped, so a continue resets only that
-	decided  *Decision
-}
 
 // SupervisorConfig must be validated at task start so a misconfigured
 // watchdog fails the task loudly instead of never firing.
@@ -154,7 +113,7 @@ type Supervisor struct {
 	sinceChange int
 	traces      *traceDetectors
 	findings    []string
-	tripped     *Trip
+	tripped     *sessionfacts.Trip
 	// messaged: a supervisor's message was delivered (at messagedAt) and
 	// no file written since; the next detector trip is stuck (the stuck
 	// rule). messagedOnce: a message was delivered in this session.
@@ -216,16 +175,16 @@ func (s *Supervisor) scheduleCheckIn(t time.Time) {
 	s.checkAt = s.anchor.Add((t.Sub(s.anchor)/s.cfg.CheckIn + 1) * s.cfg.CheckIn)
 }
 
-func (s *Supervisor) checkIn(now time.Time) *Trip {
+func (s *Supervisor) checkIn(now time.Time) *sessionfacts.Trip {
 	if s.checkAt.IsZero() || now.Before(s.checkAt) {
 		return nil
 	}
 	s.scheduleCheckIn(now)
-	return s.trip(&Trip{Kind: TripCheckIn, Detail: "scheduled check-in, no detector tripped"})
+	return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripCheckIn, Detail: "scheduled check-in, no detector tripped"})
 }
 
 // Event observes one harness event. A nil return means the session may run on.
-func (s *Supervisor) Event(ev harness.Event, at time.Time) *Trip {
+func (s *Supervisor) Event(ev harness.Event, at time.Time) *sessionfacts.Trip {
 	if s.tripped != nil {
 		return s.tripped
 	}
@@ -296,11 +255,11 @@ func (s *Supervisor) Event(ev harness.Event, at time.Time) *Trip {
 		return s.trip(traced)
 	}
 	if !s.cfg.ReadOnly && s.sinceChange >= s.cfg.RepetitionEvents {
-		return s.trip(&Trip{Kind: TripRepetition, Detail: fmt.Sprintf("%d tool calls and commands without a file change", s.sinceChange)})
+		return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripRepetition, Detail: fmt.Sprintf("%d tool calls and commands without a file change", s.sinceChange)})
 	}
 	agent := ev.Kind == harness.EventToolCall || ev.Kind == harness.EventCommand || ev.Kind == harness.EventModelCall
 	if agent && !s.cfg.ReadOnly && at.Sub(s.noWriteFrom) >= s.cfg.NoWriteAfter {
-		return s.trip(&Trip{Kind: TripNoWrite, Detail: fmt.Sprintf("agent events for %s without a file write or edit", at.Sub(s.noWriteFrom).Round(time.Second))})
+		return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripNoWrite, Detail: fmt.Sprintf("agent events for %s without a file write or edit", at.Sub(s.noWriteFrom).Round(time.Second))})
 	}
 	if trip := s.sizeTrip(); trip != nil {
 		return trip
@@ -310,12 +269,12 @@ func (s *Supervisor) Event(ev harness.Event, at time.Time) *Trip {
 
 // sizeTrip trips once per session when the card's diff passes the line
 // bound its size plans.
-func (s *Supervisor) sizeTrip() *Trip {
+func (s *Supervisor) sizeTrip() *sessionfacts.Trip {
 	if s.sizeTripped || s.cfg.SizeLines <= 0 || s.cardLines <= s.cfg.SizeLines {
 		return nil
 	}
 	s.sizeTripped = true
-	return s.trip(&Trip{Kind: TripSize, Detail: fmt.Sprintf("the card's diff is %d changed lines (added plus deleted), over the %d of the direct track's line bound",
+	return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripSize, Detail: fmt.Sprintf("the card's diff is %d changed lines (added plus deleted), over the %d of the direct track's line bound",
 		s.cardLines, s.cfg.SizeLines)})
 }
 
@@ -351,7 +310,7 @@ func commandDuration(ev harness.Event) time.Duration {
 
 // Tick is the heartbeat check between (or instead of) events: it catches a
 // harness that went silent, the check-in and the wall-clock cap.
-func (s *Supervisor) Tick(now time.Time) *Trip {
+func (s *Supervisor) Tick(now time.Time) *sessionfacts.Trip {
 	if s.tripped != nil {
 		return s.tripped
 	}
@@ -375,7 +334,7 @@ func (s *Supervisor) Tick(now time.Time) *Trip {
 			}
 			detail += fmt.Sprintf(", a %s call open for %s", call.tool, age.Round(time.Second))
 		}
-		return s.trip(&Trip{Kind: TripNoProgress, Detail: detail})
+		return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripNoProgress, Detail: detail})
 	}
 	return nil
 }
@@ -394,21 +353,21 @@ func (s *Supervisor) oldestOpen() (openCall, bool) {
 
 // limits are the caps every event and tick checks: the task's wall clock,
 // then the cheap rung's.
-func (s *Supervisor) limits(at time.Time) *Trip {
+func (s *Supervisor) limits(at time.Time) *sessionfacts.Trip {
 	if !at.Before(s.deadline) {
-		return s.trip(&Trip{Kind: TripWallClock, Detail: "the task's wall-clock cap is reached"})
+		return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripWallClock, Detail: "the task's wall-clock cap is reached"})
 	}
 	return s.cheapCap(at)
 }
 
 // cheapCap trips once the start rung's first attempt ran CheapCap without
 // a push: the decision is the climb, no supervisor call.
-func (s *Supervisor) cheapCap(at time.Time) *Trip {
+func (s *Supervisor) cheapCap(at time.Time) *sessionfacts.Trip {
 	if s.cfg.CheapCap <= 0 || s.pushed || at.Sub(s.started) < s.cfg.CheapCap {
 		return nil
 	}
 	detail := fmt.Sprintf("the cheap model's cap of %s passed without a push", s.cfg.CheapCap)
-	return s.trip(&Trip{Kind: TripCheapCap, Detail: detail, decided: &Decision{Action: ActionRetryStronger, Reason: detail}})
+	return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripCheapCap, Detail: detail, Decided: &sessionfacts.Decision{Action: sessionfacts.ActionRetryStronger, Reason: detail}})
 }
 
 // Spent trips once per session when the session's own spend passes the
@@ -416,7 +375,7 @@ func (s *Supervisor) cheapCap(at time.Time) *Trip {
 // nothing pushed (roadmap 199). A fund during the session raises budget
 // and so what the card had left. A report session pushes nothing and is
 // warned instead.
-func (s *Supervisor) Spent(spent, budget float64) *Trip {
+func (s *Supervisor) Spent(spent, budget float64) *sessionfacts.Trip {
 	left := budget - s.cfg.SpentAtStart
 	own := spent - s.cfg.SpentAtStart
 	if s.tripped != nil || s.spendTripped || s.cfg.NoPushSpend <= 0 || s.cfg.ReadOnly || s.cfg.PriorPush || s.pushed ||
@@ -424,7 +383,7 @@ func (s *Supervisor) Spent(spent, budget float64) *Trip {
 		return nil
 	}
 	s.spendTripped = true
-	return s.trip(&Trip{Kind: TripSpendNoPush, Detail: fmt.Sprintf("this session spent %s EUR of the %s EUR the card had left at its start (%.0f percent, the line is %.0f) and no work is pushed",
+	return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripSpendNoPush, Detail: fmt.Sprintf("this session spent %s EUR of the %s EUR the card had left at its start (%.0f percent, the line is %.0f) and no work is pushed",
 		textutil.EUR(own), textutil.EUR(left), 100*own/left, 100*s.cfg.NoPushSpend)})
 }
 
@@ -436,33 +395,26 @@ func (s *Supervisor) Climbed() { s.cfg.CheapCap = 0 }
 // card's agent time the session took.
 func (s *Supervisor) Lengthen(d time.Duration) { s.deadline = s.deadline.Add(d) }
 
-// AgentAsks opens an agent escalation's reason, before its question;
-// agentAsksAuthor an information request's.
-const (
-	AgentAsks       = "The agent asks: "
-	agentAsksAuthor = "The agent asks the issue's author: "
-)
-
 // AgentAsk trips on the agent's own escalate, request_info or
 // request_tool: an escalation with its question, the information request,
 // or the tool request with its tool and need; or on a person's replan or a
 // human's hold with its reason. The supervisor model is not asked. The
 // agent's request_cut trips undecided, for the check-in, with its reason
 // and parts.
-func (s *Supervisor) AgentAsk(a AgentAsk) *Trip {
+func (s *Supervisor) AgentAsk(a AgentAsk) *sessionfacts.Trip {
 	if s.tripped != nil {
 		return s.tripped
 	}
-	kind, detail, action := TripAgentEscalation, "the agent called escalate", ActionEscalate
+	kind, detail, action := sessionfacts.TripAgentEscalation, "the agent called escalate", sessionfacts.ActionEscalate
 	switch a.Kind {
 	case AskInfo:
-		kind, detail = TripAgentInfoRequest, "the agent asked for information"
+		kind, detail = sessionfacts.TripAgentInfoRequest, "the agent asked for information"
 	case AskTool:
-		kind, detail = TripAgentToolRequest, "the agent asked for a tool"
+		kind, detail = sessionfacts.TripAgentToolRequest, "the agent asked for a tool"
 	case AskReplan:
-		kind, detail, action = TripReplan, "a person asked for the replan", ActionReplan
+		kind, detail, action = sessionfacts.TripReplan, "a person asked for the replan", sessionfacts.ActionReplan
 	case AskHold:
-		kind, detail, action = TripHold, "a human put the card on hold", ActionHold
+		kind, detail, action = sessionfacts.TripHold, "a human put the card on hold", sessionfacts.ActionHold
 	case AskCut:
 		parts := make([]string, len(a.Parts))
 		for i, p := range a.Parts {
@@ -471,13 +423,13 @@ func (s *Supervisor) AgentAsk(a AgentAsk) *Trip {
 		// one line: the parts are bounded already, and the reason is cut so
 		// they always follow it
 		why := strings.TrimSuffix(textutil.OneLine(sanitize.Inbound(a.Reason)), ".")
-		return s.trip(&Trip{Kind: TripAgentCut, Detail: "the agent asks to cut the card: " + textutil.Truncate(why, 1000) + ". Its parts: " + strings.Join(parts, "; ")})
+		return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripAgentCut, Detail: "the agent asks to cut the card: " + textutil.Truncate(why, 1000) + ". Its parts: " + strings.Join(parts, "; ")})
 	case AskClose:
 		why := strings.TrimSuffix(textutil.OneLine(sanitize.Inbound(a.Reason)), ".")
 		evidence := strings.TrimSuffix(textutil.OneLine(sanitize.Inbound(a.Evidence)), ".")
-		return s.trip(&Trip{Kind: TripAgentClose, Detail: "the agent asks to close the card: " + textutil.Truncate(why, 1000) + ". Its evidence: " + textutil.Truncate(evidence, 1000)})
+		return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripAgentClose, Detail: "the agent asks to close the card: " + textutil.Truncate(why, 1000) + ". Its evidence: " + textutil.Truncate(evidence, 1000)})
 	}
-	return s.trip(&Trip{Kind: kind, Detail: detail, decided: &Decision{Action: action, Reason: a.reason(), Choices: a.Choices, Tool: a.Tool, Need: a.Need, Asked: a.facts()}})
+	return s.trip(&sessionfacts.Trip{Kind: kind, Detail: detail, Decided: &sessionfacts.Decision{Action: action, Reason: a.reason(), Choices: a.Choices, Tool: a.Tool, Need: a.Need, Asked: a.facts()}})
 }
 
 // TakeNudge is the nudge the last event earned, once.
@@ -490,7 +442,7 @@ func (s *Supervisor) TakeNudge() *Nudge {
 // NudgeSent counts n against its repetition's nudges: only a nudge the
 // session took is spent. The loopNudges-th since the last new file
 // content trips loop; a report session writes no file, so its nudges never do.
-func (s *Supervisor) NudgeSent(n Nudge) *Trip {
+func (s *Supervisor) NudgeSent(n Nudge) *sessionfacts.Trip {
 	s.traces.nudged[n.key]++
 	if s.cfg.ReadOnly {
 		return nil
@@ -502,17 +454,17 @@ func (s *Supervisor) NudgeSent(n Nudge) *Trip {
 	for i, n := range s.nudges {
 		calls[i] = fmt.Sprintf("%s `%s` %d times", n.Tool, textutil.Truncate(n.Call, 200), n.Count)
 	}
-	return s.trip(&Trip{Kind: TripLoop, Detail: countWords[loopNudges] + " nudges without new file content in between: " + strings.Join(calls, "; "),
-		decided: &Decision{Action: ActionRedirect}})
+	return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripLoop, Detail: countWords[loopNudges] + " nudges without new file content in between: " + strings.Join(calls, "; "),
+		Decided: &sessionfacts.Decision{Action: sessionfacts.ActionRedirect}})
 }
 
 // nudgeUndelivered trips on a nudge that did not reach the session: a
 // harness without messages gets the redirect with the nudge's text, decided
 // already; any other failure asks the supervisor.
-func (s *Supervisor) nudgeUndelivered(n Nudge, err error) *Trip {
-	t := &Trip{Kind: TripSameCall, key: n.key, Detail: fmt.Sprintf("%s: the same call %d times in a row, and the nudge was not delivered: %v", n.Tool, n.Count, err)}
+func (s *Supervisor) nudgeUndelivered(n Nudge, err error) *sessionfacts.Trip {
+	t := &sessionfacts.Trip{Kind: sessionfacts.TripSameCall, Key: n.key, Detail: fmt.Sprintf("%s: the same call %d times in a row, and the nudge was not delivered: %v", n.Tool, n.Count, err)}
 	if errors.Is(err, harness.ErrNotSupported) {
-		t.decided = &Decision{Action: ActionRedirect, Guidance: n.Text()}
+		t.Decided = &sessionfacts.Decision{Action: sessionfacts.ActionRedirect, Guidance: n.Text()}
 	}
 	return s.trip(t)
 }
@@ -528,9 +480,9 @@ func podBefore(ev harness.Event, t time.Time) bool {
 // answer count for no detector.
 func (s *Supervisor) Resume(now time.Time) {
 	switch s.tripped.Kind {
-	case TripRepetition:
+	case sessionfacts.TripRepetition:
 		s.sinceChange = 0
-	case TripNoWrite:
+	case sessionfacts.TripNoWrite:
 		s.noWriteFrom = now
 	default:
 		s.traces.reset(s.tripped)
@@ -570,20 +522,20 @@ func (s *Supervisor) messagedInTrip(now time.Time) {
 // stuck is the stuck rule: after a delivered message, a detector trip with
 // no write since, or a circle of writes (flip_flop, churn).
 // Silence (no_progress: a long command) and the clock are no evidence.
-func (s *Supervisor) stuck(t *Trip) bool {
+func (s *Supervisor) stuck(t *sessionfacts.Trip) bool {
 	switch t.Kind {
-	case TripCheckIn, TripWallClock, TripNoProgress, TripSpendNoPush, TripSize, TripAgentCut, TripAgentClose:
+	case sessionfacts.TripCheckIn, sessionfacts.TripWallClock, sessionfacts.TripNoProgress, sessionfacts.TripSpendNoPush, sessionfacts.TripSize, sessionfacts.TripAgentCut, sessionfacts.TripAgentClose:
 		return false
-	case TripFlipFlop, TripChurn:
+	case sessionfacts.TripFlipFlop, sessionfacts.TripChurn:
 		return s.messagedOnce
 	}
 	return s.messaged
 }
 
-func (s *Supervisor) trip(t *Trip) *Trip {
+func (s *Supervisor) trip(t *sessionfacts.Trip) *sessionfacts.Trip {
 	s.traces.nudge = nil // the trip decides; a nudge earned with it is not sent
 	t.Findings = append([]string(nil), s.findings...)
-	if t.decided == nil && s.stuck(t) {
+	if t.Decided == nil && s.stuck(t) {
 		stuck := fmt.Sprintf("stuck after the supervisor's message: %s: %s", t.Kind, t.Detail)
 		t.Findings, t.Stuck = append(t.Findings, stuck), stuck
 	}
@@ -637,25 +589,6 @@ func (s *Supervisor) noteRead(ev harness.Event) {
 }
 
 func (s *Supervisor) Reads() []string { return slices.Clone(s.reads) }
-
-// Trace detectors (architecture 6.6): cheap checks over the event stream
-// for the trace a circling agent leaves. A trip of any of them, like a
-// stall or reading without writing, calls the supervisor model.
-const (
-	TripSameFailure TripKind = "same_failure"
-	TripSameCall    TripKind = "same_call"
-	TripFlipFlop    TripKind = "flip_flop"
-	TripChurn       TripKind = "churn"
-	// TripCheckIn: no detector, the scheduled check-in (SupervisorConfig.CheckIn)
-	TripCheckIn TripKind = "check_in"
-	// progress detectors, their waits in the policy
-	TripNoWrite TripKind = "no_write"
-	// TripCheapCap: the start rung's first attempt ran its cap without a
-	// push (roadmap 222, item 5)
-	TripCheapCap TripKind = "cheap_cap"
-	// TripSpendNoPush: the session spent its policy share of what the card had left at its start and nothing is pushed
-	TripSpendNoPush TripKind = "spend_no_push"
-)
 
 // Detector defaults; each has an env override in cmd/factoryd.
 const (
@@ -742,7 +675,7 @@ func (n Nudge) Text() string {
 // trip; a nudge the event earns waits in d.nudge until the next event. A
 // repeated call, in a row (NudgeAfter) or across the session (SameCall
 // tool calls), gets its nudges before it trips same_call.
-func (d *traceDetectors) observe(ev harness.Event) *Trip {
+func (d *traceDetectors) observe(ev harness.Event) *sessionfacts.Trip {
 	d.nudge = nil
 	trip := d.detect(ev)
 	tool, key := callKey(ev)
@@ -769,9 +702,9 @@ func (d *traceDetectors) observe(ev harness.Event) *Trip {
 	}
 	nudges := textutil.Plural(d.nudged[key], "nudge", "nudges")
 	if inRow {
-		return &Trip{Kind: TripSameCall, key: key, Detail: fmt.Sprintf("%s: the same call %d times in a row after %s", tool, count, nudges)}
+		return &sessionfacts.Trip{Kind: sessionfacts.TripSameCall, Key: key, Detail: fmt.Sprintf("%s: the same call %d times in a row after %s", tool, count, nudges)}
 	}
-	return &Trip{Kind: TripSameCall, key: key,
+	return &sessionfacts.Trip{Kind: sessionfacts.TripSameCall, Key: key,
 		Detail: fmt.Sprintf("tool %s called %d times with the same arguments %s after %s", tool, count, textutil.Truncate(callText(ev), 300), nudges)}
 }
 
@@ -810,7 +743,7 @@ func callKey(ev harness.Event) (tool, key string) {
 	return "", ""
 }
 
-func (d *traceDetectors) detect(ev harness.Event) *Trip {
+func (d *traceDetectors) detect(ev harness.Event) *sessionfacts.Trip {
 	switch ev.Kind {
 	case harness.EventCommand:
 		return d.command(ev)
@@ -885,7 +818,7 @@ func (d *traceDetectors) changed() {
 // pass ends the run, unless the command masks its own exit status (`;`,
 // `|`, `||`, `&`, `&&`, a second line, `$?`, as in `cmd; echo $?`): then
 // only its output tells.
-func (d *traceDetectors) command(ev harness.Event) *Trip {
+func (d *traceDetectors) command(ev harness.Event) *sessionfacts.Trip {
 	cmd := detailString(ev, "command")
 	exit, hasExit := detailInt(ev, "exit")
 	if hasExit && exit == 0 {
@@ -914,7 +847,7 @@ func (d *traceDetectors) command(ev harness.Event) *Trip {
 		run.n++
 		d.runs[gitRefusalKey] = run
 		if run.n >= d.cfg.SameFailure {
-			return &Trip{Kind: TripSameFailure, key: gitRefusalKey,
+			return &sessionfacts.Trip{Kind: sessionfacts.TripSameFailure, Key: gitRefusalKey,
 				Detail: fmt.Sprintf("%d git commands were refused authentication (last: `%s`): the sandbox holds no git credential, so no edit can fix this. A card that carries an existing pull request names it on its issue (Carries line), which puts its head in the clone", run.n, CommandLine(cmd))}
 		}
 		return nil
@@ -936,7 +869,7 @@ func (d *traceDetectors) command(ev harness.Event) *Trip {
 	run.changed = false
 	d.runs[cmd] = run
 	if run.n >= d.cfg.SameFailure {
-		return &Trip{Kind: TripSameFailure, key: cmd,
+		return &sessionfacts.Trip{Kind: sessionfacts.TripSameFailure, Key: cmd,
 			Detail: fmt.Sprintf("`%s` gave the same output %d times, with file changes in between (exit %s, signature %s)", CommandLine(cmd), run.n, code, sig)}
 	}
 	return nil
@@ -960,7 +893,7 @@ func (d *traceDetectors) passed(cmd string) bool {
 
 // toolCall counts the call for same_call, which observe judges with the
 // nudge.
-func (d *traceDetectors) toolCall(ev harness.Event) *Trip {
+func (d *traceDetectors) toolCall(ev harness.Event) *sessionfacts.Trip {
 	_, key := callKey(ev)
 	d.calls[key]++
 	return nil
@@ -970,7 +903,7 @@ func (d *traceDetectors) toolCall(ev harness.Event) *Trip {
 // path returned to a content it had before, and it was failing when the
 // path returned. The paths whose return it completes leave the pending
 // set with the trip.
-func (d *traceDetectors) refail(cmd string) *Trip {
+func (d *traceDetectors) refail(cmd string) *sessionfacts.Trip {
 	var paths []string
 	for p, cmds := range d.pending {
 		if slices.Contains(cmds, cmd) {
@@ -982,7 +915,7 @@ func (d *traceDetectors) refail(cmd string) *Trip {
 	}
 	slices.Sort(paths)
 	clear(d.pending)
-	return &Trip{Kind: TripFlipFlop, key: paths[0],
+	return &sessionfacts.Trip{Kind: sessionfacts.TripFlipFlop, Key: paths[0],
 		Detail: fmt.Sprintf("after %s returned to a content it had before, `%s` failed again, unchanged", strings.Join(paths, ", "), CommandLine(cmd))}
 }
 
@@ -1000,11 +933,11 @@ func (d *traceDetectors) disarm(cmd string) {
 	}
 }
 
-func (d *traceDetectors) fileChange(ev harness.Event) *Trip {
+func (d *traceDetectors) fileChange(ev harness.Event) *sessionfacts.Trip {
 	path, h := detailString(ev, "path"), detailString(ev, "sha256")
 	d.churn++
 	d.changed()
-	var trip *Trip
+	var trip *sessionfacts.Trip
 	if h != "" {
 		seen := d.contents[path]
 		switch {
@@ -1022,7 +955,7 @@ func (d *traceDetectors) fileChange(ev harness.Event) *Trip {
 		}
 	}
 	if trip == nil && d.churn >= d.cfg.Churn {
-		trip = &Trip{Kind: TripChurn,
+		trip = &sessionfacts.Trip{Kind: sessionfacts.TripChurn,
 			Detail: fmt.Sprintf("%d file changes since the diff against the base last grew (largest: %d lines), and no command newly passes", d.churn, d.maxDiff)}
 	}
 	return trip
@@ -1030,18 +963,18 @@ func (d *traceDetectors) fileChange(ev harness.Event) *Trip {
 
 // reset clears the tripped detector after a supervisor's continue, so the
 // same evidence does not trip it again at once; the others keep their state.
-func (d *traceDetectors) reset(trip *Trip) {
+func (d *traceDetectors) reset(trip *sessionfacts.Trip) {
 	switch trip.Kind {
-	case TripSameFailure:
-		delete(d.runs, trip.key)
-	case TripSameCall:
-		delete(d.calls, trip.key)
-	case TripFlipFlop:
-		if seen := d.contents[trip.key]; len(seen) > 0 {
-			d.contents[trip.key] = seen[len(seen)-1:]
+	case sessionfacts.TripSameFailure:
+		delete(d.runs, trip.Key)
+	case sessionfacts.TripSameCall:
+		delete(d.calls, trip.Key)
+	case sessionfacts.TripFlipFlop:
+		if seen := d.contents[trip.Key]; len(seen) > 0 {
+			d.contents[trip.Key] = seen[len(seen)-1:]
 		}
 		clear(d.pending)
-	case TripChurn:
+	case sessionfacts.TripChurn:
 		d.churn = 0
 	}
 }
@@ -1114,8 +1047,8 @@ func changedLines(ev harness.Event, key string) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	ins, ok1 := ToInt(diff["insertions"])
-	del, ok2 := ToInt(diff["deletions"])
+	ins, ok1 := sessionfacts.ToInt(diff["insertions"])
+	del, ok2 := sessionfacts.ToInt(diff["deletions"])
 	return ins + del, ok1 && ok2
 }
 
@@ -1130,19 +1063,5 @@ func detailBool(ev harness.Event, key string) bool {
 }
 
 func detailInt(ev harness.Event, key string) (int, bool) {
-	return ToInt(ev.Detail[key])
-}
-
-// ToInt reads a number from an event detail: float64 after a JSON trip,
-// int or int64 when built in process.
-func ToInt(v any) (int, bool) {
-	switch n := v.(type) {
-	case float64:
-		return int(n), true
-	case int:
-		return n, true
-	case int64:
-		return int(n), true
-	}
-	return 0, false
+	return sessionfacts.ToInt(ev.Detail[key])
 }

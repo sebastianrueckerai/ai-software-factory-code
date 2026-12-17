@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // The receipt of a merged task (roadmap 66): the deterministic facts of
@@ -230,12 +231,12 @@ func caseDrawWords(ctx context.Context, events interface {
 			return nil, err
 		}
 		for _, e := range rows {
-			id, _ := ToInt(e.Detail["case_id"])
+			id, _ := sessionfacts.ToInt(e.Detail["case_id"])
 			if id == 0 {
 				continue
 			}
-			sessions, _ := ToInt(e.Detail["sessions"])
-			secs, _ := ToInt(e.Detail["agent_time_s"])
+			sessions, _ := sessionfacts.ToInt(e.Detail["sessions"])
+			secs, _ := sessionfacts.ToInt(e.Detail["agent_time_s"])
 			eur, _ := e.Detail["amount_eur"].(float64)
 			drawn[int64(id)] = drawn[int64(id)].Plus(policy.Draw{Sessions: sessions, AgentTime: time.Duration(secs) * time.Second, EUR: eur})
 			if ceiling, ok := e.Detail["ceiling_eur"].(float64); ok {

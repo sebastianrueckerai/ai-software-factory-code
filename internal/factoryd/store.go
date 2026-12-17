@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // AuthorStanding is the issue author's standing: telemetry for an
@@ -340,12 +341,12 @@ type Store interface {
 	// and the deadline that moment set, SetLiveSessionStopping,
 	// for the owner, when factoryd sent its stop, and the session's end
 	// deletes it.
-	PutLiveSession(ctx context.Context, l LiveSession) error
+	PutLiveSession(ctx context.Context, l sessionfacts.LiveSession) error
 	SetLiveSessionLines(ctx context.Context, taskID string, lines int) error
 	SetLiveSessionDeadline(ctx context.Context, taskID, owner string, deadline time.Time, added time.Duration, budget float64) error
 	SetLiveSessionPod(ctx context.Context, taskID, owner, uid, node, boot string, running, deadline time.Time) error
 	SetLiveSessionStopping(ctx context.Context, taskID, owner string, at time.Time) error
-	LiveSession(ctx context.Context, taskID string) (LiveSession, bool, error)
+	LiveSession(ctx context.Context, taskID string) (sessionfacts.LiveSession, bool, error)
 	DeleteLiveSession(ctx context.Context, taskID string) error
 	// ReleaseLiveSession deletes the row only while owner holds it and
 	// answers whether it did: an attempt that deletes none holds nothing
@@ -2391,7 +2392,7 @@ func (s *storeBase) HeldOn(ctx context.Context, release string) ([]kernel.Task, 
 // none.
 func (s *storeBase) SetResumeWait(ctx context.Context, id, reason string, now time.Time) (bool, error) {
 	return s.changeStatus(ctx, `status = 'queued', resumed_at = COALESCE(resumed_at, $3::timestamptz), queue_reason = $2, queue_since = COALESCE(resumed_at, $3::timestamptz)`,
-		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND (hold_at IS NOT NULL OR starts_with($2, $4)))`, id, reason, now, NodeWaitReason)
+		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND (hold_at IS NOT NULL OR starts_with($2, $4)))`, id, reason, now, sessionfacts.NodeWaitReason)
 }
 
 // ResumeWaiters lists repository's bound cards waiting queued to resume,

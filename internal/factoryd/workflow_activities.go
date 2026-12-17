@@ -36,6 +36,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -627,12 +628,12 @@ func (f Funding) Stop() Stop {
 // binds: at a cap the gateway refuses the session's first call, and the
 // loop waits on the cap; a model the floor cannot price is not about the
 // task's money, and opens too.
-func (r *flow) openingRefused(ctx context.Context, taskID, model string) (*startFailure, error) {
+func (r *flow) openingRefused(ctx context.Context, taskID, model string) (*sessionfacts.StartFailure, error) {
 	f, err := r.Funding(ctx, taskID, model)
 	if err != nil || !f.Budget() {
 		return nil, err
 	}
-	return &startFailure{step: stepBudget, text: f.Why}, nil
+	return &sessionfacts.StartFailure{Step: sessionfacts.StepBudget, Text: f.Why}, nil
 }
 
 // SessionAnswered reports whether the session of a task that began at in.Since
@@ -715,7 +716,7 @@ func (r *flow) Funding(ctx context.Context, taskID, model string) (Funding, erro
 	// its task's pinned one (reportSession), which differs only when a
 	// commit changed the class's session_model since the task started
 	v := r.cfg.Policy()
-	model = SessionModel(v.Document, t, model)
+	model = sessionfacts.SessionModel(v.Document, t, model)
 	if model == "" {
 		return Funding{}, nil
 	}
@@ -1170,7 +1171,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 	// not read. Another activity's row, a session that ended without its
 	// release or a pod whose delete is pending, is no session of this one:
 	// it goes, and its pod with the fresh start's namespace, unread
-	var live *LiveSession
+	var live *sessionfacts.LiveSession
 	if l, ok, err := r.store.LiveSession(ctx, t.ID); err != nil {
 		return SessionResult{}, named("live session", err)
 	} else if ok {
@@ -1203,8 +1204,8 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 				if s.startRef != s.base {
 					last = s.startRef
 				}
-				death := r.deathOf(ctx, deathInput{ns: l.Namespace, pod: l.Pod, uid: l.PodUID, node: l.Node, boot: l.BootID,
-					started: l.StartedAt, ended: time.Now(), stoppedByFactory: l.StoppingAt != nil, afterRestart: true})
+				death := r.deathOf(ctx, sessionfacts.DeathInput{Ns: l.Namespace, Pod: l.Pod, Uid: l.PodUID, Node: l.Node, Boot: l.BootID,
+					Started: l.StartedAt, Ended: time.Now(), StoppedByFactory: l.StoppingAt != nil, AfterRestart: true})
 				// a fresh session replaces it: its end went free
 				death.Lines = kube.GateLines(death, last, true)
 				r.putDeath(ctx, t.ID, l.SessionID, death)
@@ -1411,7 +1412,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 		}
 	}
 	if res.Outcome == OutcomePushed {
-		r.record(ctx, t.ID, "pushed", map[string]any{"session": s.id, "branch": TaskBranch(t), "commit": res.Commit})
+		r.record(ctx, t.ID, "pushed", map[string]any{"session": s.id, "branch": sessionfacts.TaskBranch(t), "commit": res.Commit})
 		// a session that ended without its last word keeps the one before
 		if out.agentText != "" {
 			if err := r.store.SetAgentSummary(ctx, t.ID, textutil.Truncate(out.agentText, maxAgentSummary)); err != nil {
@@ -1509,7 +1510,7 @@ func (r *flow) LimitResume(ctx context.Context, taskID, model string) (bool, err
 // re-stamp a base the branch was not cut from.
 func (r *flow) startRef(ctx context.Context, t *kernel.Task, repo kernel.Repo, given string) (string, error) {
 	fork := r.forgejo.Fork(repo)
-	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, TaskBranch(*t))
+	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(*t))
 	switch {
 	case err == nil:
 		return head, nil
@@ -1540,7 +1541,7 @@ func (r *flow) startRef(ctx context.Context, t *kernel.Task, repo kernel.Repo, g
 // result reads the push from the branch, and no interim push replaces it,
 // since none descends from it. A head from another history is no push of
 // this session: the start stays the pod's, and nothing landed.
-func (r *flow) reattachStart(ctx context.Context, t kernel.Task, repo kernel.Repo, l LiveSession) (string, *wipTip, error) {
+func (r *flow) reattachStart(ctx context.Context, t kernel.Task, repo kernel.Repo, l sessionfacts.LiveSession) (string, *wipTip, error) {
 	env, err := r.kube.PodEnv(ctx, l.Namespace, l.Pod, workerContainer)
 	if err != nil {
 		return "", nil, err
@@ -1550,7 +1551,7 @@ func (r *flow) reattachStart(ctx context.Context, t kernel.Task, repo kernel.Rep
 		return "", nil, fmt.Errorf("pod %s holds no REPO_SHA", l.Pod)
 	}
 	fork := r.forgejo.Fork(repo)
-	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, TaskBranch(t))
+	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(t))
 	switch {
 	case errors.Is(err, kernel.ErrNotFound):
 		return start, landed, nil
@@ -1683,7 +1684,7 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 	if out.start != nil {
 		// every next session would fail the same way: a human fixes the
 		// cause, and the answer starts the next session
-		res.Outcome, res.Summary, res.Reason, res.Kind, res.StartFailed = OutcomeEscalate, out.start.Error(), out.start.escalation(ThenAnswer), out.start.caseKind(), true
+		res.Outcome, res.Summary, res.Reason, res.Kind, res.StartFailed = OutcomeEscalate, out.start.Error(), out.start.Escalation(sessionfacts.ThenAnswer), out.start.CaseKind(), true
 		return res
 	}
 	// a session that finished and pushed goes to verification, even when a
@@ -1718,19 +1719,19 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 		case ActReverify:
 			res.Outcome, res.Summary = OutcomeCheckinDropped, "the check-in dropped every finding"
 			return res
-		case CheckHandover:
+		case sessionfacts.CheckHandover:
 			// a mid-session handover is not the escalate a stop would read;
 			// a start-moment one falls through to the result's own shape,
 			// as does a later stop of its session
-			if out.trip != nil && out.checkIn.Record != nil && out.checkIn.Record.Moment == CheckInSession {
+			if out.trip != nil && out.checkIn.Record != nil && out.checkIn.Record.Moment == sessionfacts.CheckInSession {
 				res.Summary = fmt.Sprintf("check-in: handover after %s", out.trip.Kind)
 				return res
 			}
 		}
 	}
 	switch {
-	case out.trip != nil && out.trip.Kind == TripWallClock:
-		res.Outcome, res.Summary = OutcomeWallClock, "supervision trip: "+string(TripWallClock)
+	case out.trip != nil && out.trip.Kind == sessionfacts.TripWallClock:
+		res.Outcome, res.Summary = OutcomeWallClock, "supervision trip: "+string(sessionfacts.TripWallClock)
 		return res
 	case out.trip != nil && out.decision != nil:
 		d := out.decision
@@ -1738,27 +1739,27 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 		if d.Guidance != "" {
 			res.Findings = append(res.Findings, "supervisor guidance: "+d.Guidance)
 		}
-		if out.trip.Kind == TripLoop {
+		if out.trip.Kind == sessionfacts.TripLoop {
 			res.Findings = append(res.Findings, loopFinding(out.trip.Detail))
 		}
 		switch {
-		case out.trip.Kind == TripAgentInfoRequest:
+		case out.trip.Kind == sessionfacts.TripAgentInfoRequest:
 			res.Outcome, res.Reason, res.Asked, res.Kind = OutcomeNeedsInfo, d.Reason, d.Asked, casekinds.CaseAgentRequestInfo
-		case out.trip.Kind == TripAgentToolRequest:
+		case out.trip.Kind == sessionfacts.TripAgentToolRequest:
 			res.Outcome, res.Reason, res.Tool, res.Need, res.Commit = OutcomeMissingTool, d.Reason, d.Tool, d.Need, cmp.Or(out.commit, out.wip)
-		case d.Action == ActionRedirect:
+		case d.Action == sessionfacts.ActionRedirect:
 			res.Outcome, res.DeadEnd = OutcomeRedirect, d.Judged
-		case d.Action == ActionRetryStronger:
+		case d.Action == sessionfacts.ActionRetryStronger:
 			res.Outcome, res.DeadEnd = OutcomeRetryStronger, d.Judged
-		case d.Action == ActionClose:
+		case d.Action == sessionfacts.ActionClose:
 			res.Outcome, res.Reason = OutcomeClosed, d.Reason
-		case d.Action == ActionReplan:
+		case d.Action == sessionfacts.ActionReplan:
 			res.Outcome, res.Reason, res.Replan = OutcomeReplan, d.Reason, replanText(out.trip, *d)
-		case d.Action == ActionHold:
+		case d.Action == sessionfacts.ActionHold:
 			res.Outcome, res.Reason, res.Commit = OutcomeHeld, d.Reason, cmp.Or(out.commit, out.wip)
 		default:
 			res.Outcome, res.Choices, res.Asked, res.Kind = OutcomeEscalate, d.Choices, d.Asked, casekinds.CaseOther
-			if out.trip.Kind == TripAgentEscalation {
+			if out.trip.Kind == sessionfacts.TripAgentEscalation {
 				res.Kind = casekinds.CaseAgentEscalate
 			}
 			res.Reason = fmt.Sprintf("%s\n\nDetector: %s (%s)\nProgress: %s", d.Reason, out.trip.Kind, out.trip.Detail, out.digest)
@@ -1806,8 +1807,8 @@ const replanGuidanceMarker = "\nIts guidance: "
 // request_cut, the parts it proposes. That detail stands whole outside
 // the bound, which would drop parts: its reason and parts are bounded
 // already. Every other detail can quote the agent's calls.
-func replanText(trip *Trip, d Decision) string {
-	if trip.Kind == TripReplan {
+func replanText(trip *sessionfacts.Trip, d sessionfacts.Decision) string {
+	if trip.Kind == sessionfacts.TripReplan {
 		return textutil.Truncate(d.Reason, maxHandoverMessage)
 	}
 	judged := d.Reason
@@ -1816,9 +1817,9 @@ func replanText(trip *Trip, d Decision) string {
 	}
 	after := string(trip.Kind) + " trip"
 	switch trip.Kind {
-	case TripSize:
+	case sessionfacts.TripSize:
 		after += " (" + trip.Detail + ")"
-	case TripAgentCut:
+	case sessionfacts.TripAgentCut:
 		return "The check-in decided replan after the " + after + " (" + trip.Detail + "): " + textutil.Truncate(judged, maxHandoverMessage)
 	}
 	return textutil.Truncate("The check-in decided replan after the "+after+": "+judged, maxHandoverMessage)
@@ -2041,7 +2042,7 @@ func infoRequestComment(t kernel.Task, reason string, notify []string) string {
 	}
 	return fmt.Sprintf("The agent could not reproduce this issue and found no fault. It needs more information from the issue's author.\n\n%s\n\n"+
 		"Reply on this issue with what is asked, and the card goes on with your comment. Without an answer in 14 days the issue closes as not reproducible.\n\ncc %s",
-		fenced(strings.TrimPrefix(reason, agentAsksAuthor)), strings.Join(mentions, " "))
+		fenced(strings.TrimPrefix(reason, sessionfacts.AgentAsksAuthor)), strings.Join(mentions, " "))
 }
 
 // CloseNotReproduced closes the task's issue, unanswered for 14 days, as
@@ -2200,7 +2201,7 @@ func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (Pull
 	if err := r.refuseWip(ctx, r.forgejo.Fork(repo), commit); err != nil {
 		return PullRequest{}, err
 	}
-	branch, fork := TaskBranch(t), r.forgejo.Fork(repo)
+	branch, fork := sessionfacts.TaskBranch(t), r.forgejo.Fork(repo)
 	existing, err := r.forgejo.FindOpenPullRequestForBranch(ctx, repo.Owner, repo.Name, fork, branch)
 	if err != nil {
 		return PullRequest{}, err
@@ -2283,7 +2284,7 @@ func (r *flow) refuseWorkflowDirChange(ctx context.Context, t kernel.Task, repo 
 			continue
 		}
 		return TerminalError("branch %s changes %s/ (commit %s against base %s, main %s and their merge-base %s); factoryd opens no pull request that edits a workflow directory",
-			TaskBranch(t), dir, commit, base, mainHead, mergeBase)
+			sessionfacts.TaskBranch(t), dir, commit, base, mainHead, mergeBase)
 	}
 	return nil
 }
@@ -2458,7 +2459,7 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 		}
 		pr = &got
 	case !st.FactoryPR: // a card of a factory pull request has the one on its row
-		if pr, err = r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, kernel.MainBranch, r.forgejo.Fork(repo), TaskBranch(t)); err != nil {
+		if pr, err = r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, kernel.MainBranch, r.forgejo.Fork(repo), sessionfacts.TaskBranch(t)); err != nil {
 			return RunState{}, err
 		}
 	}
@@ -2589,7 +2590,7 @@ func stageMemoryOf(tl []byte, st *RunState) {
 			Round, Attempt                                  int
 			Answer                                          bool
 			Findings                                        []string
-			Verdicts                                        map[string]CheckVerdict
+			Verdicts                                        map[string]sessionfacts.CheckVerdict
 			Dropped                                         []Dropped
 			Unsettled, Upheld                               []string
 			Pending                                         []PendingClaim
@@ -3080,7 +3081,7 @@ func (r *flow) branchHead(ctx context.Context, t kernel.Task, repo kernel.Repo) 
 		return "", nil
 	}
 	fork := r.forgejo.Fork(repo)
-	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, TaskBranch(t))
+	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(t))
 	switch {
 	case errors.Is(err, kernel.ErrNotFound):
 		return "", nil
@@ -3126,7 +3127,7 @@ func (r *flow) RerunChecks(ctx context.Context, taskID, sha string) (string, err
 // opened it. A head on any other fork is no one's factoryd writes.
 func (r *flow) headBranch(ctx context.Context, t kernel.Task, repo kernel.Repo) (*forge.Forgejo, kernel.Repo, string, error) {
 	if !factoryPRSources(t.Source) {
-		return r.forgejo, r.forgejo.Fork(repo), TaskBranch(t), nil
+		return r.forgejo, r.forgejo.Fork(repo), sessionfacts.TaskBranch(t), nil
 	}
 	pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
 	if err != nil {
@@ -3576,7 +3577,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 		// either up
 		if merged || t.Source == kernel.SourceBump || t.Source == kernel.SourceAdapt {
 			fork := r.forgejo.Fork(repo)
-			if err := cleanup(taskID, "delete its branch", r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, TaskBranch(t))); err != nil {
+			if err := cleanup(taskID, "delete its branch", r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(t))); err != nil {
 				return err
 			}
 		}
@@ -3709,7 +3710,7 @@ func (r *flow) closeTaskPullRequest(ctx context.Context, repo kernel.Repo, t ker
 		pr = &state
 	} else {
 		var err error
-		if pr, err = r.forgejo.FindOpenPullRequestForBranch(ctx, repo.Owner, repo.Name, r.forgejo.Fork(repo), TaskBranch(t)); err != nil {
+		if pr, err = r.forgejo.FindOpenPullRequestForBranch(ctx, repo.Owner, repo.Name, r.forgejo.Fork(repo), sessionfacts.TaskBranch(t)); err != nil {
 			return err
 		}
 	}

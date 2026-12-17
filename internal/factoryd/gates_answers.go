@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 func init() {
@@ -109,7 +110,7 @@ type GateDecisionAnswer struct {
 // Faults are what a's schema cannot say: escalate names its
 // recommendation.
 func (a GateDecisionAnswer) Faults(any) []string {
-	if a.Action == string(ActionEscalate) && strings.TrimSpace(a.Recommendation) == "" {
+	if a.Action == string(sessionfacts.ActionEscalate) && strings.TrimSpace(a.Recommendation) == "" {
 		return []string{"recommendation: empty"}
 	}
 	return nil

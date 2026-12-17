@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -67,7 +68,7 @@ type Resolution struct {
 	Moments kernel.Moments `json:"moments,omitempty"`
 	// Verdicts are a rung's verdicts on the findings it judged, keyed by
 	// the finding's text.
-	Verdicts map[string]CheckVerdict `json:"verdicts,omitempty"`
+	Verdicts map[string]sessionfacts.CheckVerdict `json:"verdicts,omitempty"`
 }
 
 // Action is one row of the action table.
@@ -106,7 +107,7 @@ func (r Resolution) roomAsk() (ask RoomAsk, asked bool, why string) {
 		}
 		return *r.Room, true, ""
 	}
-	n, ok := ToInt(r.Args["sessions"])
+	n, ok := sessionfacts.ToInt(r.Args["sessions"])
 	if f, fraction := r.Args["sessions"].(float64); fraction && f != math.Trunc(f) || !ok || n < 1 || n > MaxRoomSessions {
 		return RoomAsk{}, true, roomCountRefusal
 	}

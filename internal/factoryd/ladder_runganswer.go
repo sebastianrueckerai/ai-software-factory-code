@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -30,7 +31,7 @@ var answerReasonKinds = func() []string {
 	for _, k := range CaseKinds() {
 		out = append(out, string(k))
 	}
-	return append(out, CheckGoalConflict, CheckSpend, CheckAccess)
+	return append(out, CheckGoalConflict, sessionfacts.CheckSpend, CheckAccess)
 }()
 
 // answerDecisions are the decision enum's values: the actions Offered
@@ -287,12 +288,12 @@ func (v rungVerdictJSON) citation() (verdictCitation, error) {
 	if v.Why != nil {
 		out.Why = *v.Why
 	}
-	if v.Verdict != nil && *v.Verdict == CheckDropped && v.Evidence != nil {
+	if v.Verdict != nil && *v.Verdict == sessionfacts.CheckDropped && v.Evidence != nil {
 		if err := json.Unmarshal(*v.Evidence, &out.Evidence); err != nil {
 			return out, fmt.Errorf("the evidence on the finding is not one object with its kind: %s", textutil.Truncate(string(*v.Evidence), 200))
 		}
 	}
-	if v.Verdict != nil && *v.Verdict == CheckRemark && v.Evidence != nil {
+	if v.Verdict != nil && *v.Verdict == sessionfacts.CheckRemark && v.Evidence != nil {
 		out.Evidence = worker.RawEvidence(string(*v.Evidence))
 	}
 	return out, nil

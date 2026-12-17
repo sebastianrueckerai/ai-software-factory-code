@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -39,8 +40,8 @@ func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e kernel.Eve
 		// a grant is the console's answer at a session cap, as
 		// question_answered is the webhook's: one row per answer comment.
 		// Act's row names the case it resolved itself.
-		comment, _ := ToInt(e.Detail["comment"])
-		id, named := ToInt(e.Detail["case_id"])
+		comment, _ := sessionfacts.ToInt(e.Detail["comment"])
+		id, named := sessionfacts.ToInt(e.Detail["case_id"])
 		if named {
 			if mine, err := taskCase(ctx, tx, id, e.TaskID); !mine {
 				return err
@@ -71,7 +72,7 @@ func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e kernel.Eve
 		// a row that names its case withdraws that one, a monitor's beside
 		// the card's own ask, else the card's newest ask
 		reason, _ := e.Detail["reason"].(string)
-		if id, _ := ToInt(e.Detail["case_id"]); id != 0 {
+		if id, _ := sessionfacts.ToInt(e.Detail["case_id"]); id != 0 {
 			if mine, err := taskCase(ctx, tx, id, e.TaskID); !mine {
 				return err
 			}
@@ -87,7 +88,7 @@ func (s *storeBase) casesFromEvent(ctx context.Context, tx *sql.Tx, e kernel.Eve
 	case kernel.EventPlanClosed:
 		return endHoldCase(ctx, tx, e)
 	case kernel.EventApprovalRequested:
-		id, _ := ToInt(e.Detail["approval"])
+		id, _ := sessionfacts.ToInt(e.Detail["approval"])
 		_, err := openRequestCase(ctx, tx, int64(id))
 		return err
 	}
@@ -124,11 +125,11 @@ func WithdrawnRow(c Case, reason string, said kernel.Moments) map[string]any {
 // step, for the agent worked the problem and chose to ask, and a kind the
 // kind table names an exception go through the door at once.
 func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
-	if id, _ := ToInt(e.Detail["case_id"]); id != 0 {
+	if id, _ := sessionfacts.ToInt(e.Detail["case_id"]); id != 0 {
 		mine, err := taskCase(ctx, tx, id, e.TaskID)
 		if mine && err == nil {
 			if err = toHuman(ctx, tx, int64(id)); err == nil {
-				comment, _ := ToInt(e.Detail["comment"])
+				comment, _ := sessionfacts.ToInt(e.Detail["comment"])
 				if err := pendFaced(ctx, tx, int64(id), int64(comment)); err != nil {
 					return false, err
 				}
@@ -143,7 +144,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			return false, err
 		}
-		if revision, _ := ToInt(e.Detail["revision"]); revision > 0 {
+		if revision, _ := sessionfacts.ToInt(e.Detail["revision"]); revision > 0 {
 			return false, nil
 		}
 		var named casekinds.CaseKind
@@ -173,7 +174,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 		// a card that asks holds a case: an ask with no words is no ask
 		return false, err
 	}
-	comment, _ := ToInt(e.Detail["comment"])
+	comment, _ := sessionfacts.ToInt(e.Detail["comment"])
 	step := CaseStep{Rung: 3, Actor: kernel.FactoryDecider, CommentID: int64(comment)}
 	again, _ := e.Detail["asked_again"].(string)
 	healed := again != ""
@@ -254,7 +255,7 @@ func HumanCardKind(kind casekinds.CaseKind, t kernel.Task) casekinds.CaseKind {
 func stampAsk(ctx context.Context, tx *sql.Tx, e kernel.Event, caseID int64) error {
 	stamp := jsonStamp(caseID)
 	if named, ok := e.Detail["case_id"]; ok {
-		if id, _ := ToInt(named); int64(id) == caseID {
+		if id, _ := sessionfacts.ToInt(named); int64(id) == caseID {
 			return nil
 		}
 	}
@@ -277,7 +278,7 @@ func CaseFromAsk(t kernel.Task, e kernel.Event, head string) (Case, error) {
 		return Case{}, fmt.Errorf("task %s: question_asked names no ask", t.ID)
 	}
 	str := func(k string) string { s, _ := e.Detail[k].(string); return s }
-	revision, _ := ToInt(e.Detail["revision"])
+	revision, _ := sessionfacts.ToInt(e.Detail["revision"])
 	facts := map[string]any{}
 	maps.Copy(facts, e.Detail)
 	var kind casekinds.CaseKind
@@ -333,8 +334,8 @@ func planHead(revision int) string { return fmt.Sprintf("r%d", revision) }
 // question with no answer stored resolves nothing.
 func resolvePlanCase(ctx context.Context, q rowQuerier, e kernel.Event) error {
 	var text, kind, by string
-	revision, _ := ToInt(e.Detail["revision"])
-	index, _ := ToInt(e.Detail["index"])
+	revision, _ := sessionfacts.ToInt(e.Detail["revision"])
+	index, _ := sessionfacts.ToInt(e.Detail["index"])
 	err := q.QueryRowContext(ctx, `SELECT text, COALESCE(kind, ''), COALESCE(answered_by, '') FROM plan_questions WHERE task_id = $1 AND revision = $2 AND idx = $3`,
 		e.TaskID, revision, index).Scan(&text, &kind, &by)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && by == "" {

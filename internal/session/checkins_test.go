@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // TestADeadSessionCheckinHandsItsNoteToTheNextBrief runs a session that
@@ -23,7 +24,7 @@ func TestADeadSessionCheckinHandsItsNoteToTheNextBrief(t *testing.T) {
 	script.start(w)
 	res, err := w.run(factoryd.SessionInput{
 		TaskID: "t1", Attempt: 1, Model: "factory/small", ParentSessionID: "s-dead-1",
-		CheckInAsk: &factoryd.CheckInAsk{Moment: factoryd.CheckInDead, Stop: "wall clock with the work uncommitted"},
+		CheckInAsk: &factoryd.CheckInAsk{Moment: sessionfacts.CheckInDead, Stop: "wall clock with the work uncommitted"},
 	}, changeLine()+doneLine())
 	if err != nil {
 		t.Fatalf("RunSession: %v", err)
@@ -32,10 +33,10 @@ func TestADeadSessionCheckinHandsItsNoteToTheNextBrief(t *testing.T) {
 		t.Fatalf("result = %+v, want the session run on to its own end", res)
 	}
 	ck := res.CheckIn
-	if ck == nil || ck.Decision != factoryd.CheckHandover || ck.Handover != "start from the failing test" {
+	if ck == nil || ck.Decision != sessionfacts.CheckHandover || ck.Handover != "start from the failing test" {
 		t.Fatalf("check-in = %+v, want the answer's handover", ck)
 	}
-	if ck.Record == nil || ck.Record.Moment != factoryd.CheckInDead || ck.Record.ParentSession != "s-dead-1" ||
+	if ck.Record == nil || ck.Record.Moment != sessionfacts.CheckInDead || ck.Record.ParentSession != "s-dead-1" ||
 		ck.Record.Session != res.SessionID || len(ck.Record.Calls) != 1 || ck.Record.Calls[0].Name != "big" {
 		t.Fatalf("record = %+v, want the dead moment's one call on the big alias", ck.Record)
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // messageTokenHash is what the worker pod gets of the session's message
@@ -150,13 +151,13 @@ func postFinal(err error) bool {
 // text (a fresh session), and a nudge that cannot be delivered trips the
 // supervisor; both come back as the trip, as does the loop a delivered
 // nudge closes. A session that ended meanwhile needs none.
-func (r *messenger) nudge(ctx context.Context, t kernel.Task, s sessionSpec, sup *Supervisor, ns, pod, token string, n Nudge) *Trip {
+func (r *messenger) nudge(ctx context.Context, t kernel.Task, s sessionSpec, sup *Supervisor, ns, pod, token string, n Nudge) *sessionfacts.Trip {
 	detail := map[string]any{"session": s.id, "tool": n.Tool, "count": n.Count}
 	p, err := prompts.Build("nudge", n.Text())
 	if err == nil {
 		err = r.messageWorker(ctx, ns, pod, token, p)
 	}
-	var loop *Trip
+	var loop *sessionfacts.Trip
 	switch {
 	case err == nil:
 		loop = sup.NudgeSent(n)
@@ -188,7 +189,7 @@ func (r *messenger) MessageSession(ctx context.Context, taskID, user, text strin
 	case !ok && starting:
 		return &SessionStartingError{Since: since}
 	case !ok:
-		return ErrNoLiveSession
+		return sessionfacts.ErrNoLiveSession
 	}
 	w := ls.worker
 	step := "message-responder-human"

@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 const planAgentStep = " Record your analysis and the option you recommend (`attach_analysis`)."
@@ -100,8 +101,8 @@ func RevisionTakesOffMain(ctx context.Context, s planRevisions, taskID string, n
 // claim, its inputs and what it expects where HoldoutRefusal lets the agent
 // keep or drop it.
 func planOffer(c Case, autonomy string, takesOffMain bool, open []PlanProof) string {
-	revision, _ := ToInt(c.Facts["revision"])
-	index, _ := ToInt(c.Facts["index"])
+	revision, _ := sessionfacts.ToInt(c.Facts["revision"])
+	index, _ := sessionfacts.ToInt(c.Facts["index"])
 	at := fmt.Sprintf("revision %d, question %d", revision, index)
 	if c.Kind == casekinds.CasePlanQuestion {
 		if why := PlanAnswerRefusal(2, autonomy, false, false); why != "" {

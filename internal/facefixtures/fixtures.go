@@ -36,6 +36,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -849,10 +850,10 @@ var caseStops = map[casekinds.CaseKind]caseStop{
 			t.SpentEUR, t.PRNumber, f.SpentEUR, f.LeftEUR = 1.4, 0, 1.4, 0.6
 			f.PR, f.PROpen, f.Head, f.Pushed, f.Checks = 0, false, "", false, ""
 			f.LastSession = &factoryd.LastSessionFacts{CostEUR: 1.4}
-			return factoryd.CheckinReason(factoryd.CheckSpend, "the session spent 1.40 EUR of the card's 2.00 EUR in 9 minutes, most of it on reads of the vendored SDK", 0, nil, nil).Input()
+			return factoryd.CheckinReason(sessionfacts.CheckSpend, "the session spent 1.40 EUR of the card's 2.00 EUR in 9 minutes, most of it on reads of the vendored SDK", 0, nil, nil).Input()
 		}},
 	casekinds.CaseCheckinFailed: {"Intake: refuse an issue without a body", "An issue with no body files a card no agent can work. Refuse it with a comment.",
-		checkin(factoryd.CheckTimeCap, factoryd.CheckinTimeCapStop(2*time.Minute), 2*time.Minute)},
+		checkin(sessionfacts.CheckTimeCap, factoryd.CheckinTimeCapStop(2*time.Minute), 2*time.Minute)},
 	casekinds.CaseGateStop: {"Pulse: recompute on a card's status change", "The pulse recomputes only every ten minutes. Recompute it on each status change of a card, at most once a minute.",
 		gateStop(stepnames.ActivityModelReview, "the review keeps one finding the agent says main already fixes", "the limiter in pulse.go:88 holds the bound", factoryd.ActReverify)},
 	casekinds.CaseFindingsRepeated: {"Drawer: the Activity tab", "Show the card's gates and steps in the drawer's Activity tab.",
@@ -860,7 +861,7 @@ var caseStops = map[casekinds.CaseKind]caseStop{
 			t.Usage.Attempts, f.Attempts = 3, 3
 			withFindings(f, false, "drawer_test.go: no test of the gates' order", "drawer.go: the steps lose their durations")
 			f.LastSession = &factoryd.LastSessionFacts{CostEUR: 0.39, Pushed: true, Judged: reviewed(*f), Review: slices.Clone(f.ReviewFindings)}
-			mark := factoryd.CheckinStopMark{Kind: factoryd.CheckSpend, Tip: f.Head}
+			mark := factoryd.CheckinStopMark{Kind: sessionfacts.CheckSpend, Tip: f.Head}
 			return factoryd.RepeatAsk(mark, mark).Input()
 		}},
 	casekinds.CaseDependencyClosed: {"Board export: a download button on the costs page", "Add a download of the newest snapshot beside the costs table.",
@@ -930,11 +931,11 @@ var caseStops = map[casekinds.CaseKind]caseStop{
 		}},
 	casekinds.CaseOther: {"Console: show the configuration version", "Show the commit of the configuration in force in the console's footer.",
 		func(*builder, *kernel.Task, *factoryd.CaseFacts) factoryd.TripInput {
-			return factoryd.TripInput{Reason: factoryd.StartRefusedReason(factoryd.StepImagePull, factoryd.ThenAnswer,
+			return factoryd.TripInput{Reason: sessionfacts.StartRefusedReason(sessionfacts.StepImagePull, sessionfacts.ThenAnswer,
 				"Back-off pulling image \"git.example/sf/opencode-worker@sha256:aecb2876\": not found"), Kind: casekinds.CaseOther}
 		}},
 	casekinds.CasePolicyClass: {"Policy: a project may lower its pool", "Let a project's file set escalation.pool below the factory's default.",
-		checkin(factoryd.CheckPolicyClass, "the change touches internal/policy, and the factory's rules let only a human approve such changes", 0)},
+		checkin(sessionfacts.CheckPolicyClass, "the change touches internal/policy, and the factory's rules let only a human approve such changes", 0)},
 }
 
 // failedWhy is the reason a card failed with: its session cap.
@@ -977,7 +978,7 @@ func capWait(decision string) func(*builder, *kernel.Task, *factoryd.CaseFacts) 
 // reason, the work state with it.
 func checkin(kind, reason string, cap time.Duration) func(*builder, *kernel.Task, *factoryd.CaseFacts) factoryd.TripInput {
 	return func(*builder, *kernel.Task, *factoryd.CaseFacts) factoryd.TripInput {
-		return factoryd.CheckinReason(kind, reason, cap, []factoryd.CheckFinding{{Text: "pulse_test.go: no test of the bound"}}, &factoryd.Review{Verdict: "concerns"}).Input()
+		return factoryd.CheckinReason(kind, reason, cap, []sessionfacts.CheckFinding{{Text: "pulse_test.go: no test of the bound"}}, &factoryd.Review{Verdict: "concerns"}).Input()
 	}
 }
 
@@ -1075,8 +1076,8 @@ func (b *builder) variants() {
 		func(_ *builder, t *kernel.Task, f *factoryd.CaseFacts) factoryd.TripInput {
 			t.Usage.Attempts, f.Attempts = 2, 2
 			withFindings(f, false, "drawer.go: the durations round to the hour")
-			return factoryd.TripInput{Kind: casekinds.CaseGateStop, StateKey: "gate", Reason: factoryd.CheckinReason(factoryd.CheckInGate, "the review keeps its concerns on the head", 0,
-				[]factoryd.CheckFinding{{Text: "drawer.go: the durations round to the hour"}}, &factoryd.Review{Verdict: "concerns"}).Reason}
+			return factoryd.TripInput{Kind: casekinds.CaseGateStop, StateKey: "gate", Reason: factoryd.CheckinReason(sessionfacts.CheckInGate, "the review keeps its concerns on the head", 0,
+				[]sessionfacts.CheckFinding{{Text: "drawer.go: the durations round to the hour"}}, &factoryd.Review{Verdict: "concerns"}).Reason}
 		}}
 	red := b.merge(GroupVariant, "merge_approval with red checks")
 	var spec factoryd.MergeSpec
@@ -1257,7 +1258,7 @@ func (b *builder) card2091(group, name string) Fixture {
 	f := facts(t, "")
 	question := "The weekly bump needs network access to the upstream registries and file hosts (docker.io, quay.io, ghcr.io, gcr.io, registry.k8s.io, deb.debian.org, snapshot.debian.org, go.dev, github.com, objects.githubusercontent.com), " +
 		"none of which resolve in this sandbox. How should the new digests, sha256 sums and versions be obtained?"
-	in := factoryd.TripInput{Kind: casekinds.CaseAgentEscalate, Reason: factoryd.AgentAsks + question, Asked: &casekinds.AskFacts{Question: question},
+	in := factoryd.TripInput{Kind: casekinds.CaseAgentEscalate, Reason: sessionfacts.AgentAsks + question, Asked: &casekinds.AskFacts{Question: question},
 		Choices: []string{"Open the upstream hosts to this sandbox", "Provide the new pins; I apply and test them", "Refile the card to run where registry access exists"}}
 	up := &factoryd.HandUp{Action: factoryd.ActHandover, Rung: 2, ActionRung: 2,
 		Grounds: "The stop is real and structural: only you hold the sandbox's network policy. No model change, replan or new session can fetch a digest this DNS refuses.",

@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 var (
@@ -256,8 +257,8 @@ func (r *rig) ask(t testing.TB, bt factoryd.BoardTask) int64 {
 	k := bt.Task
 	var id int64
 	switch {
-	case k.Kind == "human" || strings.HasPrefix(bt.Escalation, factoryd.AgentAsks) || bt.Question != nil:
-		q := factoryd.HumanQuestion{Ask: cmp.Or(strings.TrimPrefix(bt.Escalation, factoryd.AgentAsks), "What next?")}
+	case k.Kind == "human" || strings.HasPrefix(bt.Escalation, sessionfacts.AgentAsks) || bt.Question != nil:
+		q := factoryd.HumanQuestion{Ask: cmp.Or(strings.TrimPrefix(bt.Escalation, sessionfacts.AgentAsks), "What next?")}
 		if bt.Question != nil {
 			q = *bt.Question
 		}

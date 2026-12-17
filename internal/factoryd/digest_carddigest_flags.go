@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // expectedBudget is the budget card t holds when nothing moved it but its
@@ -88,7 +89,7 @@ func (d CardDigest) ownedWait() (ownedWait, bool) {
 	switch {
 	case h.Hold != "" && (h.Status == "queued" || h.Status == "waiting-deps"):
 		return ownedWait{}, false
-	case h.Status == "queued" && strings.HasPrefix(h.QueueReason, NodeWaitReason):
+	case h.Status == "queued" && strings.HasPrefix(h.QueueReason, sessionfacts.NodeWaitReason):
 		// the wait for a node's room is the factory's: no row, so no
 		// queued_over_bound and no run_quiet
 		return ownedWait{}, false

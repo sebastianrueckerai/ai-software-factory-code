@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // deathReader reads how a pod ended: the pod, its node, its kills in the
@@ -31,21 +32,6 @@ type deathReader struct {
 	scrub *redact.Scrubber
 }
 
-// deathInput names the pod and what factoryd knows of it: its UID, node and
-// the node's boot when it started, empty when unknown, and its life. live
-// is a read of a pod that may still run. It and a pod factoryd stopped are
-// classed by the end's evidence alone: a node that went NotReady and
-// answers again ended nothing. reported is an end the worker reported
-// itself, which nothing killed (DeathFacts.Reported); decided a stop this
-// factoryd sent for a decision it holds (DeathFacts.Decided).
-type deathInput struct {
-	ns, pod                                                 string
-	uid, node, boot                                         string
-	started, ended                                          time.Time
-	stoppedByFactory, afterRestart, live, reported, decided bool
-	lastCommand                                             string
-}
-
 const (
 	// deathWait bounds the wait for a kill line of a pod that a kill
 	// ended: a memory guard's kill reaches SigNoz seconds after it.
@@ -63,7 +49,7 @@ const (
 )
 
 // deathOf reads the death of a session's pod.
-func (r *session) deathOf(ctx context.Context, in deathInput) kube.DeathRecord {
+func (r *session) deathOf(ctx context.Context, in sessionfacts.DeathInput) kube.DeathRecord {
 	return deathReader{kube: r.kube, cluster: r.cfg.Cluster, kernel: r.cfg.Kernel, wait: deathWait, margin: deathMargin, scrub: r.Scrub}.read(ctx, in)
 }
 
@@ -84,7 +70,7 @@ func (d deathReader) logf(format string, a ...any) {
 	log.Print(d.scrub.String(fmt.Sprintf(format, a...)))
 }
 
-func (d deathReader) read(ctx context.Context, in deathInput) kube.DeathRecord {
+func (d deathReader) read(ctx context.Context, in sessionfacts.DeathInput) kube.DeathRecord {
 	// the wait for a kill line ends at waitEnd, and no kernel read outlasts
 	// it; the first read may take one poll when the wait is shorter. Both
 	// leave the margin before the context's deadline.
@@ -93,24 +79,24 @@ func (d deathReader) read(ctx context.Context, in deathInput) kube.DeathRecord {
 	if dl, ok := ctx.Deadline(); ok {
 		waitEnd, firstEnd = earliest(waitEnd, dl.Add(-d.margin)), earliest(firstEnd, dl.Add(-d.margin))
 	}
-	f := kube.DeathFacts{StoppedByFactory: in.stoppedByFactory, AfterRestart: in.afterRestart, Reported: in.reported, Decided: in.decided, BootAtStart: in.boot,
-		Started: in.started, Ended: in.ended, LastCommand: in.lastCommand}
-	pod, err := d.kube.PodDiagnosis(ctx, in.ns, in.pod)
+	f := kube.DeathFacts{StoppedByFactory: in.StoppedByFactory, AfterRestart: in.AfterRestart, Reported: in.Reported, Decided: in.Decided, BootAtStart: in.Boot,
+		Started: in.Started, Ended: in.Ended, LastCommand: in.LastCommand}
+	pod, err := d.kube.PodDiagnosis(ctx, in.Ns, in.Pod)
 	switch {
 	case errors.Is(err, kernel.ErrNotFound):
 		f.PodGone = true
 	case err != nil:
-		d.logf("death of pod %s/%s: read the pod: %v", in.ns, in.pod, err)
+		d.logf("death of pod %s/%s: read the pod: %v", in.Ns, in.Pod, err)
 	}
 	f.Pod = pod
-	if in.uid != "" {
-		f.Pod.UID = in.uid
+	if in.Uid != "" {
+		f.Pod.UID = in.Uid
 	}
-	if in.node != "" {
-		f.Pod.Node = in.node
+	if in.Node != "" {
+		f.Pod.Node = in.Node
 	}
 	// no rule reads the node of an end the worker reported
-	if f.Pod.Node != "" && !in.reported {
+	if f.Pod.Node != "" && !in.Reported {
 		n, err := d.kube.NodeState(ctx, f.Pod.Node)
 		switch {
 		case err == nil:
@@ -118,23 +104,23 @@ func (d deathReader) read(ctx context.Context, in deathInput) kube.DeathRecord {
 		case errors.Is(err, kernel.ErrNotFound):
 			f.NodeGone = true
 		default:
-			d.logf("death of pod %s/%s: read node %s: %v", in.ns, in.pod, f.Pod.Node, err)
+			d.logf("death of pod %s/%s: read node %s: %v", in.Ns, in.Pod, f.Pod.Node, err)
 		}
 	}
 	var life []kube.PlatformIncident
 	if d.cluster != nil {
-		if life, err = d.cluster.PlatformIncidents(ctx, in.started, in.ended, 0); err != nil {
-			d.logf("death of pod %s/%s: read the incidents of its life: %v", in.ns, in.pod, err)
+		if life, err = d.cluster.PlatformIncidents(ctx, in.Started, in.Ended, 0); err != nil {
+			d.logf("death of pod %s/%s: read the incidents of its life: %v", in.Ns, in.Pod, err)
 		}
 	}
 	// a flip of the node counts in the session's last minutes only: an
 	// early one the session outlived does not outrank its own later end
-	flips := in.ended.Add(-notReadyWindow)
-	if flips.Before(in.started) {
-		flips = in.started
+	flips := in.Ended.Add(-notReadyWindow)
+	if flips.Before(in.Started) {
+		flips = in.Started
 	}
-	f.NodeNotReadyDuring = !(in.live || in.stoppedByFactory) && f.Pod.Node != "" && slices.ContainsFunc(life, func(p kube.PlatformIncident) bool {
-		return p.Kind == kube.IncidentNodeNotReady && (p.Subject == f.Pod.Node || p.Node == f.Pod.Node) && !p.At.Before(flips) && !p.At.After(in.ended)
+	f.NodeNotReadyDuring = !(in.Live || in.StoppedByFactory) && f.Pod.Node != "" && slices.ContainsFunc(life, func(p kube.PlatformIncident) bool {
+		return p.Kind == kube.IncidentNodeNotReady && (p.Subject == f.Pod.Node || p.Node == f.Pod.Node) && !p.At.Before(flips) && !p.At.After(in.Ended)
 	})
 	seen := map[string]bool{}
 	add := func(key string, k kube.KernelKill) {
@@ -150,7 +136,7 @@ func (d deathReader) read(ctx context.Context, in deathInput) kube.DeathRecord {
 		}
 		incidents, err := d.cluster.PodIncidents(ctx, f.Pod.UID)
 		if err != nil {
-			d.logf("death of pod %s/%s: read its incidents: %v", in.ns, in.pod, err)
+			d.logf("death of pod %s/%s: read its incidents: %v", in.Ns, in.Pod, err)
 		}
 		for _, p := range incidents {
 			if k, ok := killOfIncident(p); ok {
@@ -166,9 +152,9 @@ func (d deathReader) read(ctx context.Context, in deathInput) kube.DeathRecord {
 		}
 		kctx, cancel := context.WithDeadline(ctx, end)
 		defer cancel()
-		lines, err := d.kernel.KernelLines(kctx, in.started.Add(-time.Minute), time.Now(), f.Pod.UID)
+		lines, err := d.kernel.KernelLines(kctx, in.Started.Add(-time.Minute), time.Now(), f.Pod.UID)
 		if err != nil {
-			d.logf("death of pod %s/%s: read the kernel lines: %v", in.ns, in.pod, err)
+			d.logf("death of pod %s/%s: read the kernel lines: %v", in.Ns, in.Pod, err)
 			return false
 		}
 		for _, k := range lines {
@@ -180,7 +166,7 @@ func (d deathReader) read(ctx context.Context, in deathInput) kube.DeathRecord {
 	}
 	// no kill line names an end the worker reported
 	asked := false
-	if !in.reported {
+	if !in.Reported {
 		readStored()
 		asked = readKernel(firstEnd)
 	}
@@ -191,7 +177,7 @@ func (d deathReader) read(ctx context.Context, in deathInput) kube.DeathRecord {
 	killed := slices.ContainsFunc(f.Pod.Containers, func(c kube.ContainerState) bool {
 		return c.State == "terminated" && (c.ExitCode == 137 || c.ExitCode == 128 && c.Reason != "StartError")
 	})
-	if asked && !in.stoppedByFactory && r.Rule == kube.RuleNone && killed {
+	if asked && !in.StoppedByFactory && r.Rule == kube.RuleNone && killed {
 	wait:
 		for time.Now().Before(waitEnd) {
 			select {
@@ -211,15 +197,15 @@ func (d deathReader) read(ctx context.Context, in deathInput) kube.DeathRecord {
 			}
 		}
 	}
-	events, err := d.kube.PodEvents(ctx, in.ns, in.pod)
+	events, err := d.kube.PodEvents(ctx, in.Ns, in.Pod)
 	if err != nil {
-		d.logf("death of pod %s/%s: read its events: %v", in.ns, in.pod, err)
+		d.logf("death of pod %s/%s: read its events: %v", in.Ns, in.Pod, err)
 	}
 	for _, e := range events {
 		e.Message = ""
 		r.Events = append(r.Events, e)
 	}
-	r.Started = in.started
+	r.Started = in.Started
 	r.Restarts = d.restarts(ctx, in, life)
 	return r
 }
@@ -227,7 +213,7 @@ func (d deathReader) read(ctx context.Context, in deathInput) kube.DeathRecord {
 // restarts are the watched services' restarts among the incidents of the
 // pod's life, each with the kill of its own pod within a minute of it as
 // its cause.
-func (d deathReader) restarts(ctx context.Context, in deathInput, life []kube.PlatformIncident) []kube.ServiceRestart {
+func (d deathReader) restarts(ctx context.Context, in sessionfacts.DeathInput, life []kube.PlatformIncident) []kube.ServiceRestart {
 	var out []kube.ServiceRestart
 	for _, p := range life {
 		if p.Kind != kube.IncidentRestart {
@@ -240,7 +226,7 @@ func (d deathReader) restarts(ctx context.Context, in deathInput, life []kube.Pl
 		if p.PodUID != "" {
 			own, err := d.cluster.PodIncidents(ctx, p.PodUID)
 			if err != nil {
-				d.logf("death of pod %s/%s: read the incidents of %s's pod: %v", in.ns, in.pod, p.Subject, err)
+				d.logf("death of pod %s/%s: read the incidents of %s's pod: %v", in.Ns, in.Pod, p.Subject, err)
 			}
 			for _, q := range own {
 				if k, ok := killOfIncident(q); ok && k.At.Sub(p.At).Abs() <= restartKill {

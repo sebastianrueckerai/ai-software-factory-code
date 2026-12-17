@@ -29,6 +29,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -1596,7 +1597,7 @@ func (r *roll) RollCommit(ctx context.Context, taskID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	fork, branch := r.forgejo.Fork(repo), TaskBranch(t)
+	fork, branch := r.forgejo.Fork(repo), sessionfacts.TaskBranch(t)
 	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, branch)
 	exists := err == nil
 	if err != nil && !errors.Is(err, kernel.ErrNotFound) {

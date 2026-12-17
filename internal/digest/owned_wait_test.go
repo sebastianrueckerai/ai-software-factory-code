@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // proofHeld writes the queue reason and the time it has held since onto the card.
@@ -78,7 +79,7 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 		}, 51, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since +0:20"}}},
 		{"queued while its next session waits for a node", func(c *kernel.Task) { c.Status = "queued" },
-			func(g *digestWorld) { queued(g, factoryd.NodeWaitReason+"no node has 4Gi of memory free") }, 90 * 24 * 60, nil},
+			func(g *digestWorld) { queued(g, sessionfacts.NodeWaitReason+"no node has 4Gi of memory free") }, 90 * 24 * 60, nil},
 		{"a run that moves", nil, func(g *digestWorld) {
 			g.line(40, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 		}, 60, nil},

@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -189,15 +190,15 @@ func (a AgentAsk) reason() string {
 	case AskInfo:
 		return InfoRequestReason(a.Question, a.Tried, a.Needs)
 	case AskTool:
-		return AgentAsks + "a sandbox with " + a.Tool + "\nWhy: " + a.Need
+		return sessionfacts.AgentAsks + "a sandbox with " + a.Tool + "\nWhy: " + a.Need
 	}
-	return AgentAsks + a.Question
+	return sessionfacts.AgentAsks + a.Question
 }
 
 // InfoRequestReason is the reason of the agent's request for information:
 // its question to the issue's author, what it tried and what it needs.
 func InfoRequestReason(question, tried, needs string) string {
-	return agentAsksAuthor + question + "\nTried: " + tried + "\nNeeds: " + needs
+	return sessionfacts.AgentAsksAuthor + question + "\nTried: " + tried + "\nNeeds: " + needs
 }
 
 // IntakeAgentEscalation is the intake event of an agent's escalate,
@@ -630,7 +631,7 @@ func EscalationHandler(store EscalationStore, sessions SessionEscalator) http.Ha
 		if err := sessions.EscalateSession(r.Context(), t.ID, ask); err != nil {
 			status := http.StatusServiceUnavailable
 			switch {
-			case errors.Is(err, ErrNoLiveSession):
+			case errors.Is(err, sessionfacts.ErrNoLiveSession):
 				status = http.StatusConflict
 			case errors.Is(err, ErrNoImageWait), errors.Is(err, ErrNoCut), errors.Is(err, ErrNoClose), errors.As(err, new(ErrImageRequest)):
 				status = http.StatusUnprocessableEntity

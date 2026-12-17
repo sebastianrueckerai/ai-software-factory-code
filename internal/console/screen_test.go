@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // columnItems are the cards of the column titled title, in order: each
@@ -42,7 +43,7 @@ func screenRig(t *testing.T) (*rig, *http.Cookie) {
 	task := func(id, status, track string) kernel.Task {
 		return kernel.Task{ID: id, Kind: "agent", Status: status, Track: track, Repository: "sf/code", Objective: id, CreatedAt: now}
 	}
-	esc := factoryd.BoardTask{Task: task("t-esc", "waiting-human", "direct"), Escalation: factoryd.AgentAsks + "which region?",
+	esc := factoryd.BoardTask{Task: task("t-esc", "waiting-human", "direct"), Escalation: sessionfacts.AgentAsks + "which region?",
 		EscalatedAt: now.Add(-2 * time.Hour), AskCase: 7}
 	esc.IssueNumber = 12 // an answer goes on the issue
 	me := factoryd.BoardTask{Task: task("t-me", "waiting-poster", "direct")}

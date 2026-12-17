@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // The spec's verdict as data (the spec-intake concept, pieces 7 and 8,
@@ -2799,7 +2800,7 @@ func (r *gates) promisesNow(ctx context.Context, t kernel.Task, q kernel.Approva
 		if c.Kind != casekinds.CasePlanCriteria || c.StateKey != key {
 			continue
 		}
-		of, _ := ToInt(c.Facts["of"])
+		of, _ := sessionfacts.ToInt(c.Facts["of"])
 		if of == spec.Of && !slices.ContainsFunc([]string{"runnable", "open", "unchecked"}, func(k string) bool {
 			return !slices.Equal(FactStrings(c, k), FactStrings(now, k))
 		}) {

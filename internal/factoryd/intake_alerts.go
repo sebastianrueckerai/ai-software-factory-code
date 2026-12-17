@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
@@ -86,8 +87,8 @@ type Alert struct {
 // tripVerdict is a supervisor decision as an alert verdict: a continue or
 // a gate's wait found the trip was noise, every other action acted on a
 // real problem.
-func tripVerdict(a SupervisorAction) string {
-	if a == ActionContinue || a == ActionWait {
+func tripVerdict(a sessionfacts.SupervisorAction) string {
+	if a == sessionfacts.ActionContinue || a == sessionfacts.ActionWait {
 		return VerdictNoise
 	}
 	return VerdictReal

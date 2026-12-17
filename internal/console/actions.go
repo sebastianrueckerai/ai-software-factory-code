@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // The console's actions: one function each, which a button's handler and
@@ -3341,7 +3342,7 @@ func (c *Console) doSteer(ctx context.Context, a actor, id, text string) (string
 	case errors.As(err, &starting):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d is in its start check-in, which decides whether the agent starts; it began %s ago. Send it once the agent starts, or comment on the card.",
 			t.IssueNumber, minutes(c.clock().Sub(starting.Since))))
-	case errors.Is(err, factoryd.ErrNoLiveSession):
+	case errors.Is(err, sessionfacts.ErrNoLiveSession):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d is between sessions. Comment on the card, and the next session reads it.", t.IssueNumber))
 	case errors.Is(err, harness.ErrNotRunning):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d's session just ended. Comment on the card, and the next session reads it.", t.IssueNumber))

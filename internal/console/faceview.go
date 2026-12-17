@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // faceView is a board item's small card (C46): one paragraph of the title
@@ -491,7 +492,7 @@ func (c *Console) waitsOf(ctx context.Context, v *boardView, k card) template.HT
 		words = "waits for " + k.WaitingOn
 	case k.Blocked > 0 && k.Status == "queued":
 		words = "waits for " + k.BlockedOn
-	case k.Status == "queued" && strings.HasPrefix(k.QueueReason, factoryd.NodeWaitReason):
+	case k.Status == "queued" && strings.HasPrefix(k.QueueReason, sessionfacts.NodeWaitReason):
 		words = k.QueueReason
 	case k.Status == "waiting-image":
 		words = "waits for its image"

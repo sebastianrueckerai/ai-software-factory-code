@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -570,7 +571,7 @@ func (r *planning) stopForReplan(ctx context.Context, k, p kernel.Task, why stri
 	switch {
 	case errors.Is(err, errReplanAsked):
 		return false, nil
-	case !errors.Is(err, ErrNoLiveSession):
+	case !errors.Is(err, sessionfacts.ErrNoLiveSession):
 		return err == nil, err
 	}
 	if err := r.moveDependents(ctx, k, p); err != nil {
@@ -1138,7 +1139,7 @@ func (r *planning) replanDirect(ctx context.Context, t kernel.Task, ask ReplanAs
 	switch err := r.EscalateSession(ctx, t.ID, AgentAsk{Kind: AskReplan, Reason: "replanned by " + ask.By + ": " + ask.Comment}); {
 	case err == nil || errors.Is(err, errReplanAsked):
 		return card + " stops its session and goes to the planner.", nil
-	case errors.Is(err, ErrNoLiveSession):
+	case errors.Is(err, sessionfacts.ErrNoLiveSession):
 		return card + " goes to the planner at its next step.", nil
 	default:
 		return "", err
@@ -1736,7 +1737,7 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 		work, onBranch := "no commit past its base", ""
 		if head != "" {
 			work, onBranch = fmt.Sprintf("its work on the branch of #%d", k.IssueNumber), fmt.Sprintf(", its work on the branch of #%d", k.IssueNumber)
-			rec.branches = append(rec.branches, fmt.Sprintf("%s:card/%d", TaskBranch(k), k.IssueNumber))
+			rec.branches = append(rec.branches, fmt.Sprintf("%s:card/%d", sessionfacts.TaskBranch(k), k.IssueNumber))
 		}
 		tl, err := r.objects.Get(ctx, "sessions/"+k.ID+"/timeline.jsonl")
 		if err != nil {

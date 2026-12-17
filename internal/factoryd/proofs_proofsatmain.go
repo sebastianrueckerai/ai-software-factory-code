@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // A plan card's session that ends without a push may have found its work
@@ -96,9 +97,9 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain,
 	}
 	if len(entries) > 0 {
 		_, ran, err := r.runAt(ctx, t, repo, "", head, entries)
-		var f *startFailure
+		var f *sessionfacts.StartFailure
 		if errors.As(err, &f) {
-			r.record(ctx, t.ID, "proofs_at_main", map[string]any{"head": head, "start_failed": f.text})
+			r.record(ctx, t.ID, "proofs_at_main", map[string]any{"head": head, "start_failed": f.Text})
 			return ProofsAtMain{}, nil
 		}
 		if err != nil {

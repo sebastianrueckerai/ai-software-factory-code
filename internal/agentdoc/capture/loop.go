@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -507,7 +508,7 @@ func agentDocLoopSessionModel(id string, v policy.Version) string {
 	if v.Document.Classes[class].Session == policy.SessionCode {
 		return base
 	}
-	return factoryd.SessionModel(v.Document, kernel.Task{RequiredCapabilities: []string{class}}, base)
+	return sessionfacts.SessionModel(v.Document, kernel.Task{RequiredCapabilities: []string{class}}, base)
 }
 
 // loopDayLine is the harness's environment-block line that carries the

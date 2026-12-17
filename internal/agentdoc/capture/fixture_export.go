@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -56,29 +57,29 @@ const maxFixtureSummary = 2 << 10
 
 // fixtureLine is the part of a timeline line the export reads.
 type fixtureLine struct {
-	Step       string                           `json:"step"`
-	Time       time.Time                        `json:"time"`
-	Session    string                           `json:"session"`
-	Model      string                           `json:"model"`
-	Attempt    int                              `json:"attempt"`
-	Round      int                              `json:"round"`
-	Outcome    string                           `json:"outcome"`
-	Summary    string                           `json:"summary"`
-	Commit     string                           `json:"commit"`
-	State      string                           `json:"state"`
-	Verdict    string                           `json:"verdict"`
-	Note       string                           `json:"note"`
-	Moment     string                           `json:"moment"`
-	Findings   json.RawMessage                  `json:"findings"`
-	Decision   string                           `json:"decision"`
-	ReasonKind string                           `json:"reason_kind"`
-	Reason     string                           `json:"reason"`
-	Status     string                           `json:"status"`
-	BackoffS   float64                          `json:"backoff_s"`
-	StartFail  string                           `json:"start_failed"`
-	Verdicts   map[string]factoryd.CheckVerdict `json:"verdicts"`
-	Record     *factoryd.CheckInRecord          `json:"record"`
-	Class      string                           `json:"class"`
+	Step       string                               `json:"step"`
+	Time       time.Time                            `json:"time"`
+	Session    string                               `json:"session"`
+	Model      string                               `json:"model"`
+	Attempt    int                                  `json:"attempt"`
+	Round      int                                  `json:"round"`
+	Outcome    string                               `json:"outcome"`
+	Summary    string                               `json:"summary"`
+	Commit     string                               `json:"commit"`
+	State      string                               `json:"state"`
+	Verdict    string                               `json:"verdict"`
+	Note       string                               `json:"note"`
+	Moment     string                               `json:"moment"`
+	Findings   json.RawMessage                      `json:"findings"`
+	Decision   string                               `json:"decision"`
+	ReasonKind string                               `json:"reason_kind"`
+	Reason     string                               `json:"reason"`
+	Status     string                               `json:"status"`
+	BackoffS   float64                              `json:"backoff_s"`
+	StartFail  string                               `json:"start_failed"`
+	Verdicts   map[string]sessionfacts.CheckVerdict `json:"verdicts"`
+	Record     *sessionfacts.CheckInRecord          `json:"record"`
+	Class      string                               `json:"class"`
 }
 
 // fixtureRun is one export: the card, and the logins its records name.
@@ -391,7 +392,7 @@ func detailText(ev kernel.Event, keys ...string) string {
 // gives it (caseFromAsk, which the writers' own rows open cases by), none
 // when it names no ask.
 func fixtureAskKind(t kernel.Task, ask kernel.Event, cases map[int64]factoryd.Case) string {
-	if id, _ := factoryd.ToInt(ask.Detail["case_id"]); id != 0 {
+	if id, _ := sessionfacts.ToInt(ask.Detail["case_id"]); id != 0 {
 		if c, ok := cases[int64(id)]; ok {
 			return string(c.Kind)
 		}
@@ -447,7 +448,7 @@ func (r *fixtureRun) answers(events []kernel.Event, cases map[int64]factoryd.Cas
 			continue
 		}
 		role := fixtureRole(-1, ev.Actor, ev.Via)
-		id, _ := factoryd.ToInt(ev.Detail["case_id"])
+		id, _ := sessionfacts.ToInt(ev.Detail["case_id"])
 		a := FixtureAnswer{AtS: int64(ev.At.Sub(r.t.CreatedAt) / time.Second), By: role, Action: cmp.Or(detailText(ev, "action"), ev.Kind),
 			Note: r.by(role, detailText(ev, "answer", "note", "reason")), Args: map[string]any{}}
 		c, named := cases[int64(id)]
@@ -471,7 +472,7 @@ func (r *fixtureRun) answers(events []kernel.Event, cases map[int64]factoryd.Cas
 			}
 		}
 		for _, f := range events {
-			if n, _ := factoryd.ToInt(f.Detail["case_id"]); f.Kind == kernel.EventCardFunded && n == id && id != 0 {
+			if n, _ := sessionfacts.ToInt(f.Detail["case_id"]); f.Kind == kernel.EventCardFunded && n == id && id != 0 {
 				eur, _ := f.Detail["amount_eur"].(float64)
 				a.DrawnEUR += eur
 			}
@@ -600,7 +601,7 @@ func (r *fixtureRun) gates(events []kernel.Event, lines []fixtureLine) []Fixture
 			continue
 		}
 		commit := detailText(ev, "commit")
-		round, _ := factoryd.ToInt(ev.Detail["round"])
+		round, _ := sessionfacts.ToInt(ev.Detail["round"])
 		line := take(step, commit, round)
 		g := FixtureGate{Head: commit, Gate: gate, Findings: []FixtureFinding{}}
 		if ran, _ := ev.Detail[ranKey].(bool); ran {

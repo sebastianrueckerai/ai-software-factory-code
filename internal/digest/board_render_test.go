@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 const (
@@ -40,9 +41,9 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 	g.boardMoved("t1410", "in-review", factoryd.GateApproval, 9*time.Hour+40*time.Minute)
 	g.boardLine("t1410", 10*time.Hour, "model_review", map[string]any{"verdict": "concerns", "findings": []string{boardFindingA}, "round": 1})
 	for _, ago := range []time.Duration{9*time.Hour + 59*time.Minute, 9*time.Hour + 50*time.Minute} {
-		g.boardLine("t1410", ago, "checkin", map[string]any{"round": 1, "decision": factoryd.CheckHandover,
-			"verdicts": map[string]factoryd.CheckVerdict{boardFindingA: {State: factoryd.CheckConfirmed}},
-			"record":   factoryd.CheckInRecord{Moment: factoryd.CheckInGate, Decision: factoryd.CheckHandover}})
+		g.boardLine("t1410", ago, "checkin", map[string]any{"round": 1, "decision": sessionfacts.CheckHandover,
+			"verdicts": map[string]sessionfacts.CheckVerdict{boardFindingA: {State: sessionfacts.CheckConfirmed}},
+			"record":   sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, Decision: sessionfacts.CheckHandover}})
 	}
 	floor := g.caseRow(factoryd.Case{TaskID: "t1410", Kind: casekinds.CaseBudgetFloor, StateKey: "k-floor", Status: factoryd.CaseAtHuman,
 		Money: &factoryd.CaseMoney{Kind: string(casekinds.CaseBudgetFloor), BudgetEUR: 5, SpentEUR: 4.9}})

@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -278,7 +279,7 @@ type SessionInput struct {
 	StartRef        string
 	ParentSessionID string
 	// ParentStop, ParentOutcome and ParentTrip are how the parent session
-	// ended: its SessionResult's Summary cut at carryStopBytes, its Outcome
+	// ended: its SessionResult's Summary cut at sessionfacts.CarryStopBytes, its Outcome
 	// and its Trip; the working state copied from its record names them.
 	// All "" for a first session.
 	ParentStop    string         `json:",omitempty"`
@@ -332,7 +333,7 @@ type SessionInput struct {
 	Close bool `json:",omitempty"`
 	// RoomWaited: the workflow waited for room in its own step before this
 	// activity (versionRoomStep), so the session claims that room and fails
-	// with errRoomLost when it is gone; a run from before it waits itself.
+	// with sessionfacts.ErrRoomLost when it is gone; a run from before it waits itself.
 	RoomWaited bool `json:",omitempty"`
 }
 
@@ -462,7 +463,7 @@ type RunState struct {
 	Round   int
 	// CheckinVerdicts: every check-in's verdicts in timeline order (plan
 	// D), the priors its guards read, rebuilt as the reviews' are.
-	CheckinVerdicts []map[string]CheckVerdict
+	CheckinVerdicts []map[string]sessionfacts.CheckVerdict
 	// Roll: a roll task, whose commit RollCommit writes.
 	Roll bool
 	// FactoryPR: the task's card of a pull request factoryd opened outside
@@ -1019,7 +1020,7 @@ const (
 	// (runSession), so no clock of the card runs in it: the activity's
 	// window and bound start when the room is held, and its agent time at
 	// its pod. The activity claims the room the step held and fails with
-	// errRoomLost when it is gone. A run from before it waits inside the
+	// sessionfacts.ErrRoomLost when it is gone. A run from before it waits inside the
 	// activity.
 	versionRoomStep workflow.Version = 1
 	// versionThinIssue (change id "thin-issue"): a fresh card a person or
@@ -1143,11 +1144,11 @@ type taskRun struct {
 	gateFindings      bool     // findings wait for the check-in of the next session (plan D); not rebuilt by Reconcile
 	deadFrom          string   // the session that ended without a push and without a check-in (plan E); not rebuilt by Reconcile
 	lastGates         GateResults
-	checkinVerdicts   []map[string]CheckVerdict // every check-in's verdicts, the priors the guards read
-	screened          int                       // how many of posterInfo passed the screening, or need none
-	providerFreeze    workflow.Version          // versionProviderFreeze: the provider-limit hold to a named reset
-	noTypedSuccessor  workflow.Version          // versionNoTypedSuccessor: a typed successor answer continues
-	retryPressDrop    workflow.Version          // versionRetryPressDrop: a session's start drops the presses before it
+	checkinVerdicts   []map[string]sessionfacts.CheckVerdict // every check-in's verdicts, the priors the guards read
+	screened          int                                    // how many of posterInfo passed the screening, or need none
+	providerFreeze    workflow.Version                       // versionProviderFreeze: the provider-limit hold to a named reset
+	noTypedSuccessor  workflow.Version                       // versionNoTypedSuccessor: a typed successor answer continues
+	retryPressDrop    workflow.Version                       // versionRetryPressDrop: a session's start drops the presses before it
 	// checkedHead is the head whose checks hold for the synced head the
 	// cheap turn merges; "" when the merged head's own
 	// checks ran
@@ -2105,7 +2106,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			case OutcomeNoPush, OutcomeRedirect, OutcomeRetryStronger, OutcomeProviderRefused, OutcomePlatformKilled, OutcomeDayCap, OutcomeWallClock, OutcomeHeld:
 				startRef = res.Commit
 				if res.Outcome == OutcomeProviderRefused || res.Outcome == OutcomePlatformKilled {
-					parent, parentStop, parentOutcome, parentTrip, parentDeadEnd = res.SessionID, textutil.Truncate(res.Summary, carryStopBytes), res.Outcome, res.Trip, res.DeadEnd
+					parent, parentStop, parentOutcome, parentTrip, parentDeadEnd = res.SessionID, textutil.Truncate(res.Summary, sessionfacts.CarryStopBytes), res.Outcome, res.Trip, res.DeadEnd
 				}
 			}
 		}
@@ -2197,10 +2198,10 @@ func (t *taskRun) lifecycle() (string, error) {
 			}
 			continue
 		}
-		ran := res.Outcome == OutcomeCheckinHuman && res.CheckIn != nil && res.CheckIn.Record != nil && res.CheckIn.Record.Moment == CheckInSession
+		ran := res.Outcome == OutcomeCheckinHuman && res.CheckIn != nil && res.CheckIn.Record != nil && res.CheckIn.Record.Moment == sessionfacts.CheckInSession
 		if !res.StartFailed && (res.Outcome != OutcomeCheckinHuman && res.Outcome != OutcomeCheckinDropped ||
 			ran) {
-			parent, parentStop, parentOutcome, parentTrip, parentDeadEnd = res.SessionID, textutil.Truncate(res.Summary, carryStopBytes), res.Outcome, res.Trip, res.DeadEnd
+			parent, parentStop, parentOutcome, parentTrip, parentDeadEnd = res.SessionID, textutil.Truncate(res.Summary, sessionfacts.CarryStopBytes), res.Outcome, res.Trip, res.DeadEnd
 		}
 		if res.Model != "" {
 			model = res.Model
@@ -2215,7 +2216,7 @@ func (t *taskRun) lifecycle() (string, error) {
 		// them, and an earlier session's lines are stale. One that never
 		// started has no lines of its own; a pushed one's commit goes to
 		// verification, whose apply drops them.
-		midNote := res.CheckIn != nil && res.CheckIn.Record != nil && res.CheckIn.Record.Moment == CheckInSession
+		midNote := res.CheckIn != nil && res.CheckIn.Record != nil && res.CheckIn.Record.Moment == sessionfacts.CheckInSession
 		if !res.StartFailed {
 			own = res.Findings
 			if !checkinPending && !midNote {
@@ -2506,15 +2507,15 @@ func (t *taskRun) handoverLines(res SessionResult) []string {
 // guards read, the last review's verdict, and the gates that raised them.
 // parent: the session whose work the findings judge.
 func (t *taskRun) checkinAsk(parent string, findings, sources []string, g GateResults) *CheckInAsk {
-	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: parent, Gates: &g}
+	ask := &CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: parent, Gates: &g}
 	byID := workflow.GetVersion(t.ctx, "checkin-priors", workflow.DefaultVersion, versionCheckinPriors) >= versionCheckinPriors
-	var groups map[string]*PriorFinding
+	var groups map[string]*sessionfacts.PriorFinding
 	var alias map[string]string
 	if byID {
 		ask.Priors, groups, alias = t.priorFindings()
 	}
 	for i, f := range findings {
-		c := CheckFinding{Text: f}
+		c := sessionfacts.CheckFinding{Text: f}
 		if i < len(sources) {
 			c.Source = sources[i]
 		}
@@ -2528,9 +2529,9 @@ func (t *taskRun) checkinAsk(parent string, findings, sources []string, g GateRe
 		} else {
 			for _, verdicts := range t.checkinVerdicts {
 				switch verdicts[f].State {
-				case CheckConfirmed:
+				case sessionfacts.CheckConfirmed:
 					c.PriorConfirmed++
-				case CheckDropped:
+				case sessionfacts.CheckDropped:
 					c.PriorDropped++
 				}
 			}
@@ -2565,8 +2566,8 @@ func canonicalFinding(alias map[string]string, id string) string {
 // repeats. A check-in's verdicts on one finding count once. It returns the
 // maxPriorFindings groups judged most recently, newest first, all groups by
 // id, and the aliases that made them.
-func (t *taskRun) priorFindings() (list []PriorFinding, groups map[string]*PriorFinding, alias map[string]string) {
-	groups, alias = map[string]*PriorFinding{}, map[string]string{}
+func (t *taskRun) priorFindings() (list []sessionfacts.PriorFinding, groups map[string]*sessionfacts.PriorFinding, alias map[string]string) {
+	groups, alias = map[string]*sessionfacts.PriorFinding{}, map[string]string{}
 	var order []string
 	for _, verdicts := range t.checkinVerdicts {
 		for _, text := range slices.Sorted(maps.Keys(verdicts)) {
@@ -2581,7 +2582,7 @@ func (t *taskRun) priorFindings() (list []PriorFinding, groups map[string]*Prior
 			id := canonicalFinding(alias, FindingID(text))
 			p := groups[id]
 			if p == nil {
-				p = &PriorFinding{ID: id, Text: text}
+				p = &sessionfacts.PriorFinding{ID: id, Text: text}
 				groups[id] = p
 			}
 			if counted[id] {
@@ -2590,9 +2591,9 @@ func (t *taskRun) priorFindings() (list []PriorFinding, groups map[string]*Prior
 			counted[id] = true
 			order = append(slices.DeleteFunc(order, func(o string) bool { return o == id }), id)
 			switch verdicts[text].State {
-			case CheckConfirmed:
+			case sessionfacts.CheckConfirmed:
 				p.Confirmed++
-			case CheckDropped:
+			case sessionfacts.CheckDropped:
 				p.Dropped++
 			}
 		}
@@ -2607,7 +2608,7 @@ func (t *taskRun) priorFindings() (list []PriorFinding, groups map[string]*Prior
 // deadAsk is the dead moment's ask (plan E): no findings wait, the stop
 // reason is what the last session stopped on, and the handover is the ask.
 func (t *taskRun) deadAsk(stop string, gates *GateResults) *CheckInAsk {
-	return &CheckInAsk{Moment: CheckInDead, ParentSession: t.deadFrom, Stop: stop, Gates: gates}
+	return &CheckInAsk{Moment: sessionfacts.CheckInDead, ParentSession: t.deadFrom, Stop: stop, Gates: gates}
 }
 
 // takeCheckin records the check-in a session ran, if any, and keeps its
@@ -2642,7 +2643,7 @@ func (t *taskRun) recordCheckin(res SessionResult) {
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, "checkin", detail).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("record check-in", "error", err)
 	}
-	if t.momentDecision(ck) != CheckHandover {
+	if t.momentDecision(ck) != sessionfacts.CheckHandover {
 		return
 	}
 	handover := map[string]any{"handover": ck.Handover, "session": res.SessionID}
@@ -3055,7 +3056,7 @@ func RepeatAsk(prev, mark CheckinStopMark) Stop {
 	}
 	same := prev.RaisedSessions == mark.RaisedSessions
 	sha := textutil.ShortSHA(mark.Tip)
-	kind := CheckSpend
+	kind := sessionfacts.CheckSpend
 	if checkinFailedKind(mark.Kind) {
 		kind = mark.Kind
 	}
@@ -3094,7 +3095,7 @@ func (t *taskRun) checkinAnswer(u *kernel.TaskUsage, s checkinStop, open bool, p
 // of the card (versionCheckinClock): the check-in is the factory's own work,
 // and a mid-session one runs inside the session's own clock.
 func (t *taskRun) checkinTime(res SessionResult) time.Duration {
-	if t.checkinClock < versionCheckinClock || res.CheckIn == nil || res.CheckIn.Record == nil || res.CheckIn.Record.Moment == CheckInSession {
+	if t.checkinClock < versionCheckinClock || res.CheckIn == nil || res.CheckIn.Record == nil || res.CheckIn.Record.Moment == sessionfacts.CheckInSession {
 		return 0
 	}
 	return res.CheckIn.Record.Duration
@@ -3107,9 +3108,9 @@ func checkinStopOf(res SessionResult) string {
 		return ""
 	}
 	switch res.CheckIn.ReasonKind {
-	case CheckCallCap:
+	case sessionfacts.CheckCallCap:
 		return CheckinStopCallCap
-	case CheckTimeCap:
+	case sessionfacts.CheckTimeCap:
 		return CheckinStopTimeCap
 	}
 	return ""
@@ -4128,7 +4129,7 @@ const GateStopped = "The gate supervisor stopped "
 func (t *taskRun) gateAnswer(ask workflow.Future) GateDecision {
 	var d GateDecision
 	if err := ask.Get(t.ctx, &d); err != nil {
-		return GateDecision{Action: ActionEscalate, Diagnosis: "the gate supervisor failed: " + errMessage(err),
+		return GateDecision{Action: sessionfacts.ActionEscalate, Diagnosis: "the gate supervisor failed: " + errMessage(err),
 			Recommendation: "look at the activity and its alert yourself"}
 	}
 	return d
@@ -4140,9 +4141,9 @@ func (t *taskRun) gateAnswer(ask workflow.Future) GateDecision {
 // CheckinReason is the stop of a check-in of kind that asks reason, at the
 // time cap when cap is the time cap's, with the work state of findings and
 // review.
-func CheckinReason(kind, reason string, cap time.Duration, findings []CheckFinding, review *Review) Stop {
+func CheckinReason(kind, reason string, cap time.Duration, findings []sessionfacts.CheckFinding, review *Review) Stop {
 	s := checkinCase(kind, false, "check-in: "+kind+": "+reason+workStateLines(findings, review))
-	if s.Kind == casekinds.CaseCheckinFailed && kind != CheckUnreadable {
+	if s.Kind == casekinds.CaseCheckinFailed && kind != sessionfacts.CheckUnreadable {
 		s.Facts[FactAtCap] = true
 	}
 	if cap > 0 {
@@ -4162,9 +4163,9 @@ func checkinCase(kind string, deadlock bool, reason string) Stop {
 		s.Kind = casekinds.CaseCheckinFailed
 	case deadlock:
 		s.Kind, s.Facts = casekinds.CaseFindingsRepeated, nil
-	case kind == CheckSpend:
+	case kind == sessionfacts.CheckSpend:
 		s.Kind, s.Facts = casekinds.CaseCheckinShare, nil
-	case kind == CheckPolicyClass:
+	case kind == sessionfacts.CheckPolicyClass:
 		s.Kind = casekinds.CasePolicyClass
 	}
 	return s
@@ -4214,13 +4215,13 @@ func GateAsked(d GateDecision) *casekinds.AskFacts {
 // the task's verdict on cancel and escalate.
 func (t *taskRun) actOnGate(trip GateTrip, d GateDecision, run *gateRun) (verdict, bool) {
 	switch d.Action {
-	case ActionWait:
+	case sessionfacts.ActionWait:
 		run.waited = true
 	case ActionRetry:
 		run.retried = true
 	case ActionCancel:
 		return verdict{final: "failed", reason: "the gate supervisor cancelled " + trip.Activity + ": " + d.Diagnosis, cancelled: true}, true
-	case ActionEscalate:
+	case sessionfacts.ActionEscalate:
 		if workflow.GetVersion(t.ctx, "gate-asked", workflow.DefaultVersion, versionGateAsked) < versionGateAsked {
 			// a run from before the change keeps the recommendation and the
 			// answer as lines of the reason, as its history holds them
@@ -5529,7 +5530,7 @@ func drawRefused(err error) bool {
 // no pin in force (ErrImageNotPinned).
 func imageNotPinned(err error) bool {
 	var app *temporal.ApplicationError
-	return errors.As(err, &app) && app.Type() == errImageNotPinned
+	return errors.As(err, &app) && app.Type() == sessionfacts.ErrImageNotPinned
 }
 
 // escalateFailed opens the final reason of a task whose escalation failed:

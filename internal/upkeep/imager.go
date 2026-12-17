@@ -28,6 +28,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -615,7 +616,7 @@ func (i *Imager) declared(ctx context.Context, project, repository string) (poli
 	if err != nil {
 		return policy.ImagesFile{}, nil, false, err
 	}
-	raw, blob, err := i.Forgejo.FileContent(ctx, repo.Owner, repo.Name, branch, factoryd.ImagesPath)
+	raw, blob, err := i.Forgejo.FileContent(ctx, repo.Owner, repo.Name, branch, sessionfacts.ImagesPath)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return policy.ImagesFile{}, nil, true, nil
 	}
@@ -624,7 +625,7 @@ func (i *Imager) declared(ctx context.Context, project, repository string) (poli
 	}
 	f, findings := policy.ParseImagesFile(raw)
 	if len(findings) > 0 {
-		i.alert(ctx, factoryd.Alert{Kind: factoryd.AlertImage, Source: "file", Fingerprint: project + " " + factoryd.ImagesPath + " " + blob,
+		i.alert(ctx, factoryd.Alert{Kind: factoryd.AlertImage, Source: "file", Fingerprint: project + " " + sessionfacts.ImagesPath + " " + blob,
 			Detail: map[string]any{"project": project, "repository": repository, "blob": blob, "findings": findings}})
 		return policy.ImagesFile{}, nil, false, nil
 	}
@@ -881,7 +882,7 @@ func (i *Imager) open(ctx context.Context, project, repository string, fork kern
 	}
 	body := fmt.Sprintf("The factory pins the sandbox images that %s of %s declares. This pull request changes only the images block of %s.\n\n"+
 		"The factory merges it itself once it has checked that, and once the tree at its head passes the factory's config check. Otherwise it stays open, and the factory raises an alert that names why.\n",
-		factoryd.ImagesPath, repository, path)
+		sessionfacts.ImagesPath, repository, path)
 	ref, err := i.Forgejo.CreatePullRequest(ctx, infra.Owner, infra.Name, fork.Owner+":"+branch, "main", title, body)
 	if err != nil {
 		return err
@@ -1127,6 +1128,6 @@ func ImageRemovalCard(image, project string) brief.Text {
 		"Delete the %s entry from %s and change nothing else; where it is the file's only entry, delete the file, as an images file declares one image at least. "+
 		"After this card merges, the factory unpins the image, keeps its last build in the store for 30 days, then deletes it.\n\n"+
 		"Acceptance:\n- %s no longer declares image %s.\n- %s passes the factory's check, which the policy gate runs on this pull request.",
-		image, project, image, factoryd.ImagesPath, factoryd.ImagesPath, image, factoryd.ImagesPath), factoryd.CardFields{Rung: factoryd.RungCheap, RungReason: "one entry deleted"})
+		image, project, image, sessionfacts.ImagesPath, sessionfacts.ImagesPath, image, sessionfacts.ImagesPath), factoryd.CardFields{Rung: factoryd.RungCheap, RungReason: "one entry deleted"})
 	return b
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -965,7 +966,7 @@ func (s *CISpawner) recordDeath(ctx context.Context, ns, phase string, gone bool
 	if started.IsZero() {
 		started = s.now()
 	}
-	death := s.deaths.read(rctx, deathInput{ns: ns, pod: ciPodName, uid: pod.UID, node: pod.Node, started: started, ended: s.now()})
+	death := s.deaths.read(rctx, sessionfacts.DeathInput{Ns: ns, Pod: ciPodName, Uid: pod.UID, Node: pod.Node, Started: started, Ended: s.now()})
 	death.Started = pod.StartedAt
 	if err := s.deaths.cluster.PutPodDeath(ctx, kube.PodDeath{Kind: "ci", Runner: runner, Record: death}); err != nil {
 		log.Printf("ci spawner: %s: store the death of runner %s: %s", ns, runner, s.deaths.scrub.String(err.Error()))

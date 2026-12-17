@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -262,7 +263,7 @@ func (r *ladder) HoldCard(ctx context.Context, id, release, reason, by string) (
 	switch err := r.EscalateSession(ask, id, holdAsk(h)); {
 	case err == nil:
 		return HoldResult{Held: true, Stopped: true}, nil
-	case !errors.Is(err, ErrNoLiveSession) && !errors.Is(err, context.DeadlineExceeded):
+	case !errors.Is(err, sessionfacts.ErrNoLiveSession) && !errors.Is(err, context.DeadlineExceeded):
 		return HoldResult{Held: true}, err
 	}
 	if r.cfg.Workflows != nil {

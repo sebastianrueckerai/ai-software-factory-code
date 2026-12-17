@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // CaseFacts is what the ladder knows about a case when it decides: the
@@ -382,7 +383,7 @@ func (r *ladder) atCaseOf(ctx context.Context, f *CaseFacts, t kernel.Task, c Ca
 		return
 	}
 	r.approvedOn(ctx, f, c)
-	pin, _ := ToInt(c.Facts["policy_version"])
+	pin, _ := sessionfacts.ToInt(c.Facts["policy_version"])
 	v, err := r.pinnedVersion(ctx, int64(pin))
 	if err != nil {
 		f.Partial = append(f.Partial, partialHumanClasses+": "+r.scrub(errMessage(err)))
@@ -453,7 +454,7 @@ func CardFacts(t kernel.Task, v policy.Version, model string) CaseFacts {
 	_, project, _ := v.ProjectOf(t.Repository)
 	f := CaseFacts{PR: t.PRNumber, PROpen: t.PRNumber > 0 && t.Status != "merged" && !kernel.Final(t.Status), Stage: t.Gate,
 		Attempts: t.Usage.Attempts, SessionCap: SessionCap(t, v.Document.Limits.Sessions) + t.Usage.SessionsAdded(),
-		AgentTimeS: t.Usage.AgentTime.Seconds(), Model: SessionModel(v.Document, t, cmp.Or(model, t.ModelAlias)),
+		AgentTimeS: t.Usage.AgentTime.Seconds(), Model: sessionfacts.SessionModel(v.Document, t, cmp.Or(model, t.ModelAlias)),
 		BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), LeftEUR: t.Left(), ReserveEUR: v.Document.Limits.GateReserve(), CeilingEUR: cmp.Or(t.CeilingEUR, CardCeiling(v.Document, project)),
 		Planner: t.Track == policy.TrackPlan, Running: t.Status == "running", Autonomy: project.AutonomyState(), NoIssue: t.IssueNumber == 0 && t.Status == "queued" && !kernel.IsReport(t), Report: kernel.IsReport(t),
 		PosterGrant: t.Usage.PosterAttempts < MaxPosterAttempts, DayCapEUR: v.Document.Budget.DayEUR, MonthCapEUR: v.Document.Budget.MonthEUR,
@@ -759,7 +760,7 @@ func (r *ladder) floorFacts(ctx context.Context, v policy.Version, t kernel.Task
 	}
 	// the model the next session opens on, resolved as the run resolves
 	// it; only none at all falls back to the policy's floor
-	m := SessionModel(v.Document, t, cmp.Or(model, t.ModelAlias))
+	m := sessionfacts.SessionModel(v.Document, t, cmp.Or(model, t.ModelAlias))
 	if m == "" {
 		f.FloorEUR = v.Document.Budget.SessionFloor(false)
 		return nil
@@ -816,8 +817,8 @@ func (f *CaseFacts) eventFacts(events []kernel.Event) {
 	}
 	drawn := func(timeOnly bool) int {
 		return slices.IndexFunc(events, func(e kernel.Event) bool {
-			sessions, _ := ToInt(e.Detail["sessions"])
-			seconds, _ := ToInt(e.Detail["agent_time_s"])
+			sessions, _ := sessionfacts.ToInt(e.Detail["sessions"])
+			seconds, _ := sessionfacts.ToInt(e.Detail["agent_time_s"])
 			eur, _ := e.Detail["amount_eur"].(float64)
 			return (e.Kind == kernel.EventCardFunded || e.Kind == kernel.EventCardExtended) && e.Detail["pool"] == true &&
 				(seconds != 0 || !timeOnly && (sessions != 0 || eur != 0))
@@ -841,7 +842,7 @@ func drawFactsAt(events []kernel.Event, i int, pushed func(kernel.Event) bool) *
 	if !hasHead || !hasChecks {
 		return nil
 	}
-	from, _ := ToInt(events[i].Detail["from_sessions"])
+	from, _ := sessionfacts.ToInt(events[i].Detail["from_sessions"])
 	d := &DrawFacts{At: events[i].At, Head: head, Checks: checks, FromSessions: from, Pushed: slices.ContainsFunc(events[:i], pushed),
 		Revised: slices.ContainsFunc(events[:i], func(e kernel.Event) bool { return e.Kind == kernel.EventPlanRevision })}
 	switch ids := events[i].Detail["findings"].(type) {

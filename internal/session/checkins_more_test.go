@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // dropWith renders a gate answer that confirms finding f1 and drops f2 on
@@ -46,7 +47,7 @@ func TestACheckinRefusesBrokenEvidenceShapes(t *testing.T) {
 			}}
 			script.start(w)
 			res, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
-				CheckInAsk: &factoryd.CheckInAsk{Moment: factoryd.CheckInGate, Findings: []factoryd.CheckFinding{
+				CheckInAsk: &factoryd.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
 					{Text: "the handler leaks", Source: "review"},
 					{Text: "no test covers the handler", Source: "review"},
 				}}}, changeLine()+doneLine())
@@ -54,7 +55,7 @@ func TestACheckinRefusesBrokenEvidenceShapes(t *testing.T) {
 				t.Fatalf("RunSession: %v", err)
 			}
 			ck := res.CheckIn
-			if ck == nil || ck.Decision != factoryd.CheckHandover || ck.Handover != "n" {
+			if ck == nil || ck.Decision != sessionfacts.CheckHandover || ck.Handover != "n" {
 				t.Fatalf("check-in = %+v, want the repaired handover", ck)
 			}
 			if script.taken() != 2 {
@@ -144,7 +145,7 @@ func TestACheckinStopsAtItsCallCap(t *testing.T) {
 		t.Fatalf("RunSession: %v", err)
 	}
 	ck := res.CheckIn
-	if res.Outcome != factoryd.OutcomeCheckinHuman || ck == nil || ck.ReasonKind != factoryd.CheckCallCap ||
+	if res.Outcome != factoryd.OutcomeCheckinHuman || ck == nil || ck.ReasonKind != sessionfacts.CheckCallCap ||
 		ck.Reason != "check-in call cap reached after 20 calls" {
 		t.Fatalf("outcome %q, check-in %+v; want the call cap's stop under its own kind", res.Outcome, ck)
 	}
@@ -173,7 +174,7 @@ func TestAnUnreadableAnswerAsksTheHumanWithItsCause(t *testing.T) {
 			script := &checkScript{answers: []checkinAnswer{answerText(tc.first), answerText(tc.first)}}
 			script.start(w)
 			res, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
-				CheckInAsk: &factoryd.CheckInAsk{Moment: factoryd.CheckInGate, Findings: []factoryd.CheckFinding{
+				CheckInAsk: &factoryd.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
 					{Text: "the handler leaks", Source: "review"},
 					{Text: "no test covers the handler", Source: "review"},
 				}}})
@@ -182,7 +183,7 @@ func TestAnUnreadableAnswerAsksTheHumanWithItsCause(t *testing.T) {
 			}
 			ck := res.CheckIn
 			if res.Outcome != factoryd.OutcomeCheckinHuman || ck.Decision != factoryd.RungHandUp ||
-				ck.ReasonKind != factoryd.CheckUnreadable || !strings.HasPrefix(ck.Reason, "check-in answer unreadable: ") {
+				ck.ReasonKind != sessionfacts.CheckUnreadable || !strings.HasPrefix(ck.Reason, "check-in answer unreadable: ") {
 				t.Fatalf("outcome %q, check-in %+v; want the human over the unreadable answer", res.Outcome, ck)
 			}
 			if !strings.Contains(ck.Reason, tc.cause) {

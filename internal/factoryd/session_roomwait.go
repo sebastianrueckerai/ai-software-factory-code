@@ -16,13 +16,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
-
-// NodeWaitReason starts the line of a card that waits for a node to have
-// room for its next session pod: "waits for a node: no node has 4Gi of
-// memory free". The card is queued, resumed first (SetResumeWait), and the
-// line rides its queue_reason, which the card's face reads.
-const NodeWaitReason = "waits for a node: "
 
 // roomPoll is how often a waiting session reads the nodes again, the CI
 // spawner's poll interval.
@@ -196,7 +191,7 @@ func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need 
 			release()
 			r.rooms.back(w)
 			shown = ""
-		} else if line := NodeWaitReason + why; line != shown {
+		} else if line := sessionfacts.NodeWaitReason + why; line != shown {
 			at := time.Now()
 			if !since.IsZero() {
 				at = since
@@ -283,14 +278,10 @@ func (r *session) AwaitRoom(ctx context.Context, taskID string) error {
 
 type roomWaitedKey struct{}
 
-// errRoomLost is the activity error type of a session activity that found
-// no room: the workflow waits for room again and schedules it anew.
-const errRoomLost = "room_lost"
-
 // takeRoom is the room for the session's pod, promised until the pod is
 // scheduled (runSession calls the release). An activity the workflow
 // scheduled after its wait step (ctx from roomWaited) claims the room that
-// step held, or else takes room now and fails with errRoomLost when a node
+// step held, or else takes room now and fails with sessionfacts.ErrRoomLost when a node
 // has none or a card is ahead in line. An activity of a run from before the
 // wait step waits here itself. With no node bound (Placer nil) it waits for
 // nothing.
@@ -309,13 +300,13 @@ func (r *session) takeRoom(ctx context.Context, t kernel.Task, s sessionSpec, wo
 	defer r.rooms.leave(w)
 	release, why := r.rooms.try(ctx, w, r.Placer)
 	if release == nil {
-		return nil, temporal.NewNonRetryableApplicationError(NodeWaitReason+why, errRoomLost, nil)
+		return nil, temporal.NewNonRetryableApplicationError(sessionfacts.NodeWaitReason+why, sessionfacts.ErrRoomLost, nil)
 	}
 	return release, nil
 }
 
-// roomLost reports whether err is a session activity's errRoomLost.
+// roomLost reports whether err is a session activity's sessionfacts.ErrRoomLost.
 func roomLost(err error) bool {
 	var app *temporal.ApplicationError
-	return errors.As(err, &app) && app.Type() == errRoomLost
+	return errors.As(err, &app) && app.Type() == sessionfacts.ErrRoomLost
 }

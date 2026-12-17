@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // CardDigest is a card's whole life read from every row it is written in
@@ -439,7 +440,7 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, ca
 	status := ""
 	for _, e := range events {
 		word := func(k string) string { s, _ := e.Detail[k].(string); return s }
-		number := func(k string) int { n, _ := ToInt(e.Detail[k]); return n }
+		number := func(k string) int { n, _ := sessionfacts.ToInt(e.Detail[k]); return n }
 		amount, _ := e.Detail["amount_eur"].(float64)
 		s := DigestStep{At: e.At, Actor: eventActor(e), Ref: DigestRef{Event: strconv.FormatInt(e.ID, 10)}}
 		comment := number("comment")
@@ -483,7 +484,7 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, ca
 			into, _ := e.Detail["into"].([]any)
 			issues := make([]string, len(into))
 			for i, n := range into {
-				v, _ := ToInt(n)
+				v, _ := sessionfacts.ToInt(n)
 				issues[i] = fmt.Sprintf("#%d", v)
 			}
 			s.Kind, s.Outcome = "cut", fmt.Sprintf("revision %d into %s at session %d", number("revision"), strings.Join(issues, ", "), number("session"))
@@ -738,10 +739,10 @@ func factoryClosedReason(c Case) string {
 // the time it was asked, as a plan question's or a human card's ask, which
 // have no comment.
 func askCaseIndex(t kernel.Task, e kernel.Event, cases []Case) int {
-	if id, _ := ToInt(e.Detail["case_id"]); id > 0 {
+	if id, _ := sessionfacts.ToInt(e.Detail["case_id"]); id > 0 {
 		return slices.IndexFunc(cases, func(c Case) bool { return c.ID == int64(id) })
 	}
-	if comment, _ := ToInt(e.Detail["comment"]); comment > 0 {
+	if comment, _ := sessionfacts.ToInt(e.Detail["comment"]); comment > 0 {
 		return slices.IndexFunc(cases, func(c Case) bool { return c.CommentID == int64(comment) })
 	}
 	want, err := CaseFromAsk(t, e, "")

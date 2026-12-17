@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // PromiseRow is one promise of a plan as its rows stand now: the plan's
@@ -510,7 +511,7 @@ func PlanCase(c Case) bool {
 
 // FactInt is case c's fact key as a number, 0 for none.
 func FactInt(c Case, key string) int {
-	n, _ := ToInt(c.Facts[key])
+	n, _ := sessionfacts.ToInt(c.Facts[key])
 	return n
 }
 

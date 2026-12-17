@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
@@ -825,14 +826,14 @@ func uncheckedGates(f Facts) string {
 // checkFailedLine names how the check of the last session failed.
 func checkFailedLine(f Facts) string {
 	switch factString(f.Case, "reason_kind") {
-	case CheckTimeCap:
+	case sessionfacts.CheckTimeCap:
 		if d, err := time.ParseDuration(factString(f.Case, FactCap)); err == nil {
 			return "The check of the last session stopped at its time limit of " + MinutesWord(d) + "."
 		}
 		return "The check of the last session stopped at its time limit."
-	case CheckCallCap:
+	case sessionfacts.CheckCallCap:
 		return "The check of the last session stopped at its limit of model calls."
-	case CheckUnreadable:
+	case sessionfacts.CheckUnreadable:
 		return "The check of the last session answered in a form the factory could not read."
 	}
 	return ""
@@ -854,7 +855,7 @@ func gateLine(f Facts) string {
 	if f.Gate == stepnames.ActivityWaitChecks {
 		return "The checks ran longer than their " + spanWords(d) + "."
 	}
-	n, ok := ToInt(f.Case.Facts[FactAttempt])
+	n, ok := sessionfacts.ToInt(f.Case.Facts[FactAttempt])
 	if !ok {
 		return ""
 	}
@@ -893,7 +894,7 @@ func endedWords(status string) string {
 // a row that never reached a model answer (FactInARow): they are starts,
 // not the sessions the money line counts.
 func inARow(f Facts) string {
-	n, ok := ToInt(f.Case.Facts[FactInARow])
+	n, ok := sessionfacts.ToInt(f.Case.Facts[FactInARow])
 	if !ok {
 		return ""
 	}
@@ -903,7 +904,7 @@ func inARow(f Facts) string {
 // platformLine names the sessions in a row the platform ended and how it
 // ended the last, the death the case's facts carry.
 func platformLine(f Facts) string {
-	n, ok := ToInt(f.Case.Facts[FactInARow])
+	n, ok := sessionfacts.ToInt(f.Case.Facts[FactInARow])
 	if !ok {
 		return ""
 	}
@@ -916,7 +917,7 @@ func platformLine(f Facts) string {
 // imageWaitLine names the card and the tool an image wait waits for, the
 // tool card its case names (FactToolCard, FactTool).
 func imageWaitLine(f Facts) string {
-	if card, ok := ToInt(f.Case.Facts[FactToolCard]); ok && card > 0 {
+	if card, ok := sessionfacts.ToInt(f.Case.Facts[FactToolCard]); ok && card > 0 {
 		return fmt.Sprintf("It waited 24 hours for #%d to add %s to its image, then stopped.", card, factString(f.Case, FactTool))
 	}
 	return "It waited 24 hours for its image, then stopped."
@@ -1442,7 +1443,7 @@ func asksLead(f Facts, lead string) string {
 func agentStory(f Facts) Story {
 	s := workStory(f)
 	if before, _ := agentParts(f); before != "" {
-		s.Happened = agentWhole(f, asksLead(f, AgentAsks))
+		s.Happened = agentWhole(f, asksLead(f, sessionfacts.AgentAsks))
 	}
 	return s
 }
@@ -1478,9 +1479,9 @@ func infoStory(f Facts) Story {
 // asks opens the story line that quotes the agent's question of kind.
 func asks(kind casekinds.CaseKind) string {
 	if kind == casekinds.CaseAgentRequestInfo {
-		return agentAsksAuthor
+		return sessionfacts.AgentAsksAuthor
 	}
-	return AgentAsks
+	return sessionfacts.AgentAsks
 }
 
 // agentWhole is the agent's question whole, on one line, after lead: the
@@ -2061,7 +2062,7 @@ func untilSettled(n int) string {
 var criteriaFace = FaceSpec{
 	Ask: func(f Facts) string {
 		open, unchecked := len(promisesOpen(f)), len(FactStrings(f.Case, "unchecked"))
-		of, _ := ToInt(f.Case.Facts["of"])
+		of, _ := sessionfacts.ToInt(f.Case.Facts["of"])
 		if f.ApprovalKind != kernel.ApprovalCriteriaRerun {
 			// a gap's promises with no result are not met either
 			unchecked = 0

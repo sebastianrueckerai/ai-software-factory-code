@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 const (
@@ -162,7 +163,7 @@ func (r *Registrar) exportCard(ctx context.Context, p kernel.Project, m factoryd
 	}
 	dir, err := forge.BareRepo(ctx)
 	defer os.RemoveAll(dir) // #nosec G104 -- a temporary directory
-	branch := factoryd.TaskBranch(t)
+	branch := sessionfacts.TaskBranch(t)
 	if err == nil {
 		_, err = forge.Git(ctx, dir, forge.BasicLogin(r.ProjectsUser, r.Forgejo.ProjectsToken), "fetch", "-q",
 			r.GitHub.Forgejo+"/"+p.Repository+".git", fmt.Sprintf("refs/pull/%d/head:refs/heads/%s", t.PRNumber, branch))

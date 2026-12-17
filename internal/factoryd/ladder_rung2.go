@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // RungTwoStatement is what the factory agent's wake receives for case id:
@@ -49,7 +50,7 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64) (text string, e
 	}
 	text = r.statementOf(c, f, DigestText(r.Scrub, d, derr), steps, 2, choices)
 	if planAsk(c) {
-		revision, _ := ToInt(c.Facts["revision"])
+		revision, _ := sessionfacts.ToInt(c.Facts["revision"])
 		off, err := RevisionTakesOffMain(ctx, r.store, t.ID, revision)
 		if err != nil {
 			return "", err
