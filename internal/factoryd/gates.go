@@ -1794,7 +1794,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 	if t.Source == kernel.SourceRoll {
 		rv := gateresults.Review{Note: "no model review: a roll task only bumps image digests main CI built, and makes no model call"}
 		r.record(ctx, t.ID, "model_review", reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "note": rv.Note}))
-		r.record(ctx, t.ID, metrics.StepStageSkipped, map[string]any{"stage": policy.StageReview, "reason": "a roll task makes no model call"})
+		r.record(ctx, t.ID, kernel.StepStageSkipped, map[string]any{"stage": policy.StageReview, "reason": "a roll task makes no model call"})
 		return rv, nil
 	}
 	pinned, err := r.pinned(ctx, gates.Pin)

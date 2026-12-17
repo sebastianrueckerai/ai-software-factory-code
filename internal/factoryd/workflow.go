@@ -19,7 +19,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -2683,7 +2682,7 @@ func (t *taskRun) recordAgentDraw(by string, d policy.Draw, u kernel.TaskUsage) 
 // it: the run and the grant's own counters, which every grant raises, so
 // two grants at one attempt are two rows and a retry of one meets its own.
 func GrantKey(runID string, u kernel.TaskUsage) string {
-	return metrics.IdentityKey(kernel.EventCardExtended, runID, strconv.Itoa(u.ExtraAttempts), u.ExtraTime.String())
+	return kernel.IdentityKey(kernel.EventCardExtended, runID, strconv.Itoa(u.ExtraAttempts), u.ExtraTime.String())
 }
 
 // recordUsage puts the usage on the task row for the next run; the row is

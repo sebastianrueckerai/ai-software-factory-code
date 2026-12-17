@@ -7,7 +7,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -115,5 +114,5 @@ func (f SessionTimeFact) Event(task, repository string, issue int64, ended time.
 	}
 	return kernel.Event{Repository: repository, TaskID: task, IssueNumber: issue, Kind: kernel.EventSessionTime,
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, At: ended, Detail: detail,
-		IdentityKey: metrics.IdentityKey(kernel.EventSessionTime, f.Session, fmt.Sprintf("%d", f.Attempt))}
+		IdentityKey: kernel.IdentityKey(kernel.EventSessionTime, f.Session, fmt.Sprintf("%d", f.Attempt))}
 }

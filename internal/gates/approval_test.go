@@ -10,7 +10,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -100,7 +99,7 @@ func TestTheProjectAgentsApproveNeedsTheReviewAndTheAuditToHaveRun(t *testing.T)
 		both     = "The review and the audit did not run, so the project agent cannot approve this merge."
 	)
 	skipAudit := func(t *testing.T, r *rig) {
-		g2Event(t, r, metrics.EventStageSkipped, map[string]any{"stage": "audit", "reason": "the project does not switch the audit on"})
+		g2Event(t, r, kernel.EventStageSkipped, map[string]any{"stage": "audit", "reason": "the project does not switch the audit on"})
 	}
 	cases := []struct {
 		name     string

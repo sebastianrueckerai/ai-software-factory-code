@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -277,7 +276,7 @@ func unreadGates(events []kernel.Event, unlisted map[string]bool) []string {
 		case kernel.EventGateAudit:
 			ran["audit"], _ = e.Detail["ran"].(bool)
 			delete(skipped, "audit")
-		case metrics.EventStageSkipped:
+		case kernel.EventStageSkipped:
 			if stage, _ := e.Detail["stage"].(string); stage != "" {
 				skipped[stage] = true
 			}

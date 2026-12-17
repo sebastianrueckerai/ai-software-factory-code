@@ -3515,7 +3515,7 @@ func (r *planning) confirmedRow(ctx context.Context, t kernel.Task, revision int
 	}
 	return r.timeline.RecordFactRow(ctx, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: kernel.EventPlanQuestionAnswered,
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"revision": revision, "index": idx, "answer": qs[idx-1].Answer, "decision": plans.DecisionConfirm},
-		IdentityKey: metrics.IdentityKey(kernel.EventPlanQuestionAnswered, t.ID, strconv.Itoa(revision), strconv.Itoa(idx))})
+		IdentityKey: kernel.IdentityKey(kernel.EventPlanQuestionAnswered, t.ID, strconv.Itoa(revision), strconv.Itoa(idx))})
 }
 
 // confirms reports whether plan p of task t asks the confirmation: it

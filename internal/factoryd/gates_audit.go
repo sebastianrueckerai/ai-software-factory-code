@@ -145,7 +145,7 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr gateresults.Pul
 		return gateresults.AuditResult{}, err
 	}
 	if _, p, _ := v.ProjectOf(t.Repository); !p.Audit {
-		r.record(ctx, t.ID, metrics.StepStageSkipped, map[string]any{"stage": policy.StageAudit, "reason": gateresults.AuditNotSwitchedOn})
+		r.record(ctx, t.ID, kernel.StepStageSkipped, map[string]any{"stage": policy.StageAudit, "reason": gateresults.AuditNotSwitchedOn})
 		return gateresults.AuditResult{Skipped: gateresults.AuditNotSwitchedOn}, nil
 	}
 	confirmed, err := r.auditConfirmations(ctx, taskID)
@@ -420,5 +420,5 @@ func (r *gates) auditFact(ctx context.Context, t kernel.Task, pr gateresults.Pul
 		detail["ran"], detail["verdict"], detail["reason"] = false, "", textutil.Truncate(res.Findings[i].Why, metrics.MaxFactReason)
 	}
 	return r.timeline.RecordFactRow(ctx, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: kernel.EventGateAudit,
-		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail, IdentityKey: metrics.IdentityKey(kernel.EventGateAudit, t.ID, commit, strconv.Itoa(round))})
+		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail, IdentityKey: kernel.IdentityKey(kernel.EventGateAudit, t.ID, commit, strconv.Itoa(round))})
 }

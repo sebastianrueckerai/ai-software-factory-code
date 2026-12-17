@@ -14,7 +14,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
@@ -505,7 +505,7 @@ func (t *taskRun) skipReason(s policy.Stage) string {
 
 func (t *taskRun) recordSkip(stage, why string) {
 	detail := map[string]any{"stage": stage, "reason": why}
-	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, metrics.StepStageSkipped, detail).Get(t.ctx, nil); err != nil {
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, kernel.StepStageSkipped, detail).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("record skipped stage", "error", err)
 	}
 }
