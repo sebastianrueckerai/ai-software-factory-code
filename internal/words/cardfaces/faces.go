@@ -1,3 +1,8 @@
+// Package cardfaces holds the words and faces a card shows a human: a
+// case's face with its ask, its why, its story and its answers, the texts
+// of the card's pages and the board's digest. The engine fills the faces
+// of each case kind (CaseFaces). It sits below the run engine (internal/factoryd) and imports no part and
+// not the engine, so any package may import it.
 package cardfaces
 
 import (

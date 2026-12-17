@@ -1,3 +1,11 @@
+// Package factoryd is the run engine: the Runner, the store, and the
+// activities through which the state machine (internal/taskflow) carries a
+// card from its issue to its merge. Only cmd/factoryd, the console and the
+// parts on top of the engine import it, and it imports none of them.
+//
+// Five groups stay inside the engine: the ladder, the gates, planning, the
+// proofs and the digest reader. They stay together because they call 85 of
+// each other's methods; their files carry the group's prefix.
 package factoryd
 
 import (

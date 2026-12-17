@@ -1,3 +1,9 @@
+// Package activityio holds what the state machine (internal/taskflow) and
+// the run engine's Temporal activities pass each other: the activities'
+// inputs and results, the signals' payloads, the run's state and its
+// configuration. Temporal stores these values in a run's history, so a
+// field keeps its name. It sits below the run engine (internal/factoryd) and imports no part and
+// not the engine, so any package may import it.
 package activityio
 
 import (

@@ -1,3 +1,8 @@
+// Package alerts holds the words of the factory's alerts and of a card's
+// issue text: the alert kinds and their texts, the fields a card's issue
+// body carries, and the reads of a card's timeline that an alert's text
+// needs. It sits below the run engine (internal/factoryd) and imports no part and
+// not the engine, so any package may import it.
 package alerts
 
 import (

@@ -1,3 +1,7 @@
+// Package sessionfacts holds the facts of an agent session: its start and
+// pace, the trips that stop it, its check-ins, the findings it carries and
+// the death of its pod. It sits below the run engine (internal/factoryd) and imports no part and
+// not the engine, so any package may import it.
 package sessionfacts
 
 import (

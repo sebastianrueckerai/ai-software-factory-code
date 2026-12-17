@@ -1,3 +1,7 @@
+// Package gateresults holds the gates a card passes and what each returns:
+// the checks, the review, the audit, the criteria, the proofs, the check-in
+// and the merge, with the words a human reads them in. It sits below the run engine (internal/factoryd) and imports no part and
+// not the engine, so any package may import it.
 package gateresults
 
 import (

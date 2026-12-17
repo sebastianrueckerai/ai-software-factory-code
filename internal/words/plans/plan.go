@@ -1,3 +1,7 @@
+// Package plans holds the vocabulary of a plan: the plan and its cards,
+// its criteria and questions, a card's dependencies and the waits on them,
+// and the refusals of a plan's answers. It sits below the run engine (internal/factoryd) and imports no part and
+// not the engine, so any package may import it.
 package plans
 
 import (

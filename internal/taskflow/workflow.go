@@ -1,6 +1,8 @@
 // Package taskflow is the state machine of a card: TaskWorkflow takes a
 // card from issue to merge under Temporal, and taskRun holds the state of
-// one run. Its files follow the card's path.
+// one run. Its files follow the card's path. It imports no part and not
+// the run engine (internal/factoryd), and the engine does not import it:
+// it calls the engine's activities by their names.
 package taskflow
 
 import (

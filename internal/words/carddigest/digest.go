@@ -1,3 +1,7 @@
+// Package carddigest holds a card's digest: its head, its steps and the
+// flags the steps raise, and the lines a human reads it in (the card's
+// life, a step's line, a flag's text). It sits below the run engine (internal/factoryd) and imports no part and
+// not the engine, so any package may import it.
 package carddigest
 
 import (

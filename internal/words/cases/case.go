@@ -1,3 +1,8 @@
+// Package cases holds the vocabulary of a case, the problem a card stopped
+// on: the case and its facts, the action table with each action's
+// refusals, the answers a human or a rung may give, the ask, and the room
+// of sessions, time and money an answer may draw. It sits below the run engine (internal/factoryd) and imports no part and
+// not the engine, so any package may import it.
 package cases
 
 import (
