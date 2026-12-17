@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
@@ -261,7 +262,7 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 	var said kernel.Moments
 	since := ""
 	if m.Reset != nil {
-		since = fmt.Sprintf("counted since %s, when %s reset the month's count", said.Say(m.Reset.At, ResetLayout(m.Reset.At, now)), m.Reset.Login)
+		since = fmt.Sprintf("counted since %s, when %s reset the month's count", said.Say(m.Reset.At, carddigest.ResetLayout(m.Reset.At, now)), m.Reset.Login)
 	}
 	if OuterGuardRefused(m.Refusal, m.EUR, limit) {
 		of := whole + " EUR"

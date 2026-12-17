@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
@@ -614,7 +615,7 @@ func (in *AlertIntake) closeCleared(ctx context.Context, row alerts.Alert, at st
 	var said kernel.Moments
 	words := at
 	if cleared, err := time.Parse(time.RFC3339, at); err == nil {
-		words = said.Say(cleared, ResetLayout(cleared, time.Now()))
+		words = said.Say(cleared, carddigest.ResetLayout(cleared, time.Now()))
 	}
 	return in.closeQuiet(ctx, row, t, "The alert cleared at "+words+".", said,
 		"the alert cleared at "+at, "The alert cleared at "+at+". Nobody touched the card, so it closes.")

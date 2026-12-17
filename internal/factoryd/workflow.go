@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -1978,7 +1979,7 @@ func (t *taskRun) checkinAsk(parent string, findings, sources []string, g gatere
 			c.Source = sources[i]
 		}
 		if byID {
-			c.Group = canonicalFinding(alias, FindingID(f))
+			c.Group = canonicalFinding(alias, carddigest.FindingID(f))
 			if p := groups[c.Group]; p != nil {
 				c.PriorConfirmed, c.PriorDropped = p.Confirmed, p.Dropped
 			} else {
@@ -2029,7 +2030,7 @@ func (t *taskRun) priorFindings() (list []sessionfacts.PriorFinding, groups map[
 	var order []string
 	for _, verdicts := range t.checkinVerdicts {
 		for _, text := range slices.Sorted(maps.Keys(verdicts)) {
-			if id := FindingID(text); verdicts[text].Repeats != "" && verdicts[text].Repeats != id {
+			if id := carddigest.FindingID(text); verdicts[text].Repeats != "" && verdicts[text].Repeats != id {
 				alias[id] = verdicts[text].Repeats
 			}
 		}
@@ -2037,7 +2038,7 @@ func (t *taskRun) priorFindings() (list []sessionfacts.PriorFinding, groups map[
 	for _, verdicts := range t.checkinVerdicts {
 		counted := map[string]bool{}
 		for _, text := range slices.Sorted(maps.Keys(verdicts)) {
-			id := canonicalFinding(alias, FindingID(text))
+			id := canonicalFinding(alias, carddigest.FindingID(text))
 			p := groups[id]
 			if p == nil {
 				p = &sessionfacts.PriorFinding{ID: id, Text: text}

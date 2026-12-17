@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -79,9 +80,9 @@ func auditConfirmedOf(f gateresults.AuditFinding, confirmed map[string]gateresul
 	if f.File == "" {
 		return false
 	}
-	id := FindingID(f.Text())
+	id := carddigest.FindingID(f.Text())
 	for text := range confirmed {
-		if FindingID(text) == id {
+		if carddigest.FindingID(text) == id {
 			return true
 		}
 	}

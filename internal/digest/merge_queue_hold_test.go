@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -46,15 +46,15 @@ func TestTheMonitorWatchesAHeldCardUntilItParks(t *testing.T) {
 		change func(*kernel.Task)
 		seed   func(g *digestWorld)
 		at     int
-		flags  []factoryd.DigestFlag
+		flags  []carddigest.DigestFlag
 	}{
 		{"running", nil, func(g *digestWorld) {
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
-		}, 51, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since +0:20"}}},
+		}, 51, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since +0:20"}}},
 		{"in review", func(c *kernel.Task) { c.Status, c.Gate = "in-review", gateresults.GateReview }, func(g *digestWorld) {
 			exec(g.t, g.pg, `UPDATE tasks SET gate_since = NULL WHERE id = $1`, cardID)
 			g.event(30, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "in-review", "gate": gateresults.GateReview})
-		}, 6*60 + 31, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "gate since +0:30"}}},
+		}, 6*60 + 31, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "gate since +0:30"}}},
 		{"parked", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) {
 			g.proofHeld("on hold: after the split", g.at(60))
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})

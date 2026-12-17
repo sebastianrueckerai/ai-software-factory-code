@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -241,14 +242,14 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 	}
 	forgeClosed := m.closedOnForge(ctx, taskID, d)
 	held := map[string]bool{}
-	for _, c := range d.cases {
+	for _, c := range d.Cases {
 		if c.Kind == casekinds.CaseMonitorFlag && c.Status != cases.CaseOpen {
 			held[c.StateKey] = true
 		}
 	}
 	type opening struct {
 		key, state string
-		f          DigestFlag
+		f          carddigest.DigestFlag
 		facts      map[string]any
 	}
 	var opens []opening
@@ -267,7 +268,7 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 	}
 	var errs []error
 	// first what ended, so a withdrawal settles no ask this pass opens
-	for _, c := range d.cases {
+	for _, c := range d.Cases {
 		// the issue closed on the forge with no row on the card cleared
 		// the flag's condition there, though the digest, which reads rows
 		// alone, still raises the flag
@@ -279,7 +280,7 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 		switch flag := c.Facts["flag"]; {
 		case flag == "wait_over_bound" || flag == "queued_over_bound":
 			reason = "the wait ended"
-		case flag == "issue_open_after_end" && d.issueClosed || flag == "issue_open_after_end" && forgeClosed:
+		case flag == "issue_open_after_end" && d.IssueClosed || flag == "issue_open_after_end" && forgeClosed:
 			reason = "the issue is closed"
 		}
 		var err error
@@ -320,7 +321,7 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 // withdrawAtHuman withdraws monitor case c at the human of digest d's card
 // for reason: the comment that withdraws its question (postWithdrawal),
 // then the question_withdrawn row that names the case and the comment.
-func (m *Monitor) withdrawAtHuman(ctx context.Context, d CardDigest, c cases.Case, reason string) error {
+func (m *Monitor) withdrawAtHuman(ctx context.Context, d carddigest.CardDigest, c cases.Case, reason string) error {
 	t, _, err := m.Runner.task(ctx, c.TaskID)
 	if err != nil {
 		return err
@@ -344,11 +345,11 @@ func (m *Monitor) withdrawAtHuman(ctx context.Context, d CardDigest, c cases.Cas
 // — is closed on the forge: the condition of a live issue_open_after_end
 // case that cleared there. It asks only a card with such a case, and a
 // failed read answers false: the next pass asks again.
-func (m *Monitor) closedOnForge(ctx context.Context, taskID string, d CardDigest) bool {
-	if d.issueClosed || m.Runner.forgejo == nil {
+func (m *Monitor) closedOnForge(ctx context.Context, taskID string, d carddigest.CardDigest) bool {
+	if d.IssueClosed || m.Runner.forgejo == nil {
 		return false
 	}
-	live := slices.ContainsFunc(d.cases, func(c cases.Case) bool {
+	live := slices.ContainsFunc(d.Cases, func(c cases.Case) bool {
 		return c.Kind == casekinds.CaseMonitorFlag && c.Facts["flag"] == "issue_open_after_end" &&
 			(c.Status == cases.CaseOpen || c.Status == cases.CaseAtHuman)
 	})
@@ -410,11 +411,11 @@ var eventFlags = []string{"checkin_cut", "checkin_refused", "session_no_push", "
 // The proofs of a plan that its cards cannot make pass are
 // one case, keyed by them all, with the judgment's facts (JudgedFacts). An event flag keys on its detail, and any other flag,
 // about the head's state, on the head.
-func flagCase(d CardDigest, f DigestFlag) (string, map[string]any, bool) {
+func flagCase(d carddigest.CardDigest, f carddigest.DigestFlag) (string, map[string]any, bool) {
 	switch status := d.Head.Status; {
 	case kernel.Final(status):
 		if f.Name != "faced_unjudged" && (!slices.Contains(cases.DonePlanFlags, f.Name) || status != "done") &&
-			(f.Name != "issue_open_after_end" || !d.issueCloses || d.issueClosed) {
+			(f.Name != "issue_open_after_end" || !d.IssueCloses || d.IssueClosed) {
 			return "", nil, false
 		}
 	case status == "merged", status == "closing", f.Name == "dependency_failed":
@@ -422,7 +423,7 @@ func flagCase(d CardDigest, f DigestFlag) (string, map[string]any, bool) {
 	}
 	switch {
 	case f.Name == "wait_over_bound" || f.Name == "queued_over_bound":
-		w, ok := d.ownedWait()
+		w, ok := d.OwnedWait()
 		since := w.Since.UTC().Format(time.RFC3339)
 		facts := map[string]any{"wait": w.Kind, "owner_rung": w.Rung, "since": since, "bound": textutil.DurationText(d.Waits.Bound(w.Kind))}
 		if f.Name == "queued_over_bound" && d.Head.QueueReason == kernel.QueueNoIssue {
@@ -432,7 +433,7 @@ func flagCase(d CardDigest, f DigestFlag) (string, map[string]any, bool) {
 	case f.Name == "proof_cannot_pass":
 		var named []gateresults.PlanProof
 		for _, id := range strings.Fields(f.Detail) {
-			if pp, ok := d.judged[id]; ok {
+			if pp, ok := d.Judged[id]; ok {
 				named = append(named, pp)
 			}
 		}
@@ -448,10 +449,10 @@ func flagCase(d CardDigest, f DigestFlag) (string, map[string]any, bool) {
 
 // digestHeadCommit is the head the newest judged line of digest d names,
 // "" before the gates judged one.
-func digestHeadCommit(d CardDigest) string {
+func digestHeadCommit(d carddigest.CardDigest) string {
 	for _, s := range slices.Backward(d.Steps) {
-		if s.commit != "" {
-			return s.commit
+		if s.Commit != "" {
+			return s.Commit
 		}
 	}
 	return ""
@@ -492,6 +493,6 @@ func (s *storeBase) FlaggedEnds(ctx context.Context) ([]string, error) {
 const monitorFlagPrefix = "Monitor flag: "
 
 // MonitorFlagReason is the reason of flag f's monitor case.
-func MonitorFlagReason(f DigestFlag) string {
-	return monitorFlagPrefix + flagsText([]DigestFlag{f})
+func MonitorFlagReason(f carddigest.DigestFlag) string {
+	return monitorFlagPrefix + carddigest.FlagsText([]carddigest.DigestFlag{f})
 }

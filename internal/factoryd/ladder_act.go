@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -956,7 +957,7 @@ func (r *ladder) confirmAudit(ctx context.Context, t kernel.Task, in ActInput, f
 	}
 	done := map[string]bool{}
 	for text := range seen {
-		done[FindingID(text)] = true
+		done[carddigest.FindingID(text)] = true
 	}
 	for _, id := range cases.ConfirmAuditFindings(in.Res.Args) {
 		if done[id] {

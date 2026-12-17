@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -794,9 +795,9 @@ func newRig(t *testing.T) *rig {
 			return factoryd.ClusterFactsReader{Store: rigCluster{r: r}, Live: rigLive{r}}.Text(ctx, taskID, sessionID, since, until, time.Date(2026, 10, 22, 22, 0, 0, 0, time.UTC), hideCommand)
 		},
 		Projects: r.projects, Events: r.pg, Figures: r.pg, Bus: r.events.bus, Chat: r.pg, ChatTokens: r.pg, Mirrors: r.mirrors, Routines: r.routines,
-		CardDigest: func(ctx context.Context, taskID string) (factoryd.CardDigest, error) {
+		CardDigest: func(ctx context.Context, taskID string) (carddigest.CardDigest, error) {
 			k, _, err := r.pg.Task(ctx, taskID)
-			return factoryd.CardDigest{Head: factoryd.DigestHead{Issue: int(k.IssueNumber), BudgetEUR: k.BudgetEUR, SpentEUR: k.SpentEUR,
+			return carddigest.CardDigest{Head: carddigest.DigestHead{Issue: int(k.IssueNumber), BudgetEUR: k.BudgetEUR, SpentEUR: k.SpentEUR,
 				Status: k.Status, Gate: k.Gate}}, err
 		},
 		CardStep: func(ctx context.Context, taskID string, n int, cardRead string, _ factoryd.TranscriptPointer) (string, error) {

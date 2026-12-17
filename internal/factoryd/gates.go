@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -1736,7 +1737,7 @@ func (r *gates) reviewOfTheHead(ctx context.Context, taskID, commit string, earl
 	if n == 0 || earlier[n-1].Verdict == "" || earlier[n-1].Commit != commit || len(earlier[n-1].Verdicts) > 0 || commit == "" {
 		return gateresults.Review{}, false
 	}
-	events, err := r.store.TaskEvents(ctx, taskID, CardDigestEvents)
+	events, err := r.store.TaskEvents(ctx, taskID, carddigest.CardDigestEvents)
 	i := slices.IndexFunc(events, func(e kernel.Event) bool { return e.Kind == kernel.EventModelReview })
 	if err != nil || i < 0 {
 		return gateresults.Review{}, false
@@ -2737,7 +2738,7 @@ func ApproveMerge(ctx context.Context, store Store, policyAt PolicyAt, wf Workfl
 // review or the audit did not run (UnreviewedMergeError); a human's
 // approval passes with a decision note that names what did not run.
 func CheckMergeApproval(ctx context.Context, store Store, policyAt PolicyAt, pin int64, taskID, approver string) (string, error) {
-	events, err := store.TaskEvents(ctx, taskID, CardDigestEvents)
+	events, err := store.TaskEvents(ctx, taskID, carddigest.CardDigestEvents)
 	if err != nil {
 		return "", err
 	}

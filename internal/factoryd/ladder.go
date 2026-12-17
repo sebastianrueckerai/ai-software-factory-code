@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -154,7 +155,7 @@ func init() {
 				return nil, err
 			}
 			var said kernel.Moments
-			note := "a call on " + model + " answered at " + said.Say(at, ResetLayout(at, time.Now())) + ", so the provider answers again"
+			note := "a call on " + model + " answered at " + said.Say(at, carddigest.ResetLayout(at, time.Now())) + ", so the provider answers again"
 			return rungZeroMay(f, cases.Resolution{Action: cases.ActResume, Note: note, Moments: said})
 		}, Took: func(_ cases.Case, _ cases.CaseFacts, res cases.Resolution) string { return res.Note }},
 		// a card whose pods did not start, or whose sessions the platform

@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -251,9 +252,9 @@ func TestClearingTheAuditClearsOnlyTheTickedFindings(t *testing.T) {
 	if _, err := clear.Press(x.facts, map[string]string{"findings": ""}, "The rig's fakes."); err == nil || err.Error() != "Tick at least one finding to clear" {
 		t.Errorf("no box ticked = %v, want the refusal to tick at least one", err)
 	}
-	two := factoryd.FindingID("secrets at acceptance/price_floor_acceptance_test.go:71") + "\n" + factoryd.FindingID("loopback endpoint at acceptance/price_floor_acceptance_test.go:64")
+	two := carddigest.FindingID("secrets at acceptance/price_floor_acceptance_test.go:71") + "\n" + carddigest.FindingID("loopback endpoint at acceptance/price_floor_acceptance_test.go:64")
 	for _, o := range clear.Fields[0].Options {
-		if o.Value != factoryd.FindingID(o.Label) {
+		if o.Value != carddigest.FindingID(o.Label) {
 			t.Errorf("box %q posts %q, want its finding's id", o.Label, o.Value)
 		}
 	}
@@ -323,7 +324,7 @@ func TestBudgetFloorWithFindingsAsksOnce(t *testing.T) {
 	for _, s := range []string{"a literal token in price_floor_test.go:88", "a literal token in price_floor_test.go:107", "secrets at price_floor_test.go:71",
 		"secrets at price_floor_test.go:104", "secrets at price_floor_test.go:107", "loopback endpoint at price_floor_test.go:64",
 		"loopback endpoint at price_floor_test.go:93", "test-only credential at pool_gateway_rig_test.go:41"} {
-		id := factoryd.FindingID(s)
+		id := carddigest.FindingID(s)
 		f.Findings, f.ReviewFindings, f.FindingTexts[id] = append(f.Findings, id), append(f.ReviewFindings, id), s
 		texts = append(texts, s)
 	}

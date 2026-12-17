@@ -15,9 +15,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // expectedBudget is the budget card t holds when nothing moved it but its
@@ -58,156 +57,15 @@ func copiesBudget(t kernel.Task, events []kernel.Event) bool {
 	})
 }
 
-// ownedWait is a wait the AI owns: its kind, a policy.Waits key, the rung
-// that owns it, and since when.
-type ownedWait struct {
-	Kind  string
-	Rung  int
-	Since time.Time
-}
-
-// ownedWait is the card's one wait the AI owns at d.at, the first row
-// that holds. A failed merge waits for its retry in the merge gate, so
-// its row comes before the gate's. A named provider limit freezes the
-// card until the reset it named, so its row comes before the quiet one
-// and carries no bound: the freeze card owns the one escalation. A
-// ladder backoff ages from the time its retry is due. A queued card whose
-// next session pod waits for a node's room (NodeWaitReason) owns no wait:
-// the factory waits, not an agent. A run is quiet
-// since it last moved, by a timeline line or a status move, or answered,
-// by a model call: a session writes no line between its check-ins. A
-// card in gate merge-queue owns the wait only at the front of its queue:
-// one behind another, or held back by its plan, waits for a card that
-// owns the wait. A wait at the human, a step at rung 3 among them, has
-// no row, and neither has a card a human holds while it is parked, queued
-// or in waiting-deps: a held card that runs or is in review holds a slot
-// and can hang.
-func (d CardDigest) ownedWait() (ownedWait, bool) {
-	h := d.Head
-	quiet := h.StatusSince
-	for _, at := range []time.Time{d.LastStepAt, d.lastCallAt} {
-		if at.After(quiet) {
-			quiet = at
-		}
-	}
-	switch {
-	case h.Hold != "" && (h.Status == "queued" || h.Status == "waiting-deps"):
-		return ownedWait{}, false
-	case h.Status == "queued" && strings.HasPrefix(h.QueueReason, sessionfacts.NodeWaitReason):
-		// the wait for a node's room is the factory's: no row, so no
-		// queued_over_bound and no run_quiet
-		return ownedWait{}, false
-	case h.Status == "queued" && h.QueueReason != "" && h.QueueSince != nil:
-		return ownedWait{"queued", 0, *h.QueueSince}, true
-	case h.Status == "waiting-deps":
-		return ownedWait{"dependency", 0, h.StatusSince}, true
-	case h.Status == "in-review" && d.LastStep == "merge_failed":
-		return ownedWait{"merge_retry", 0, d.LastStepAt}, true
-	case h.Status == "in-review" && h.Gate == gateresults.GateMergeQueue && h.MergeQueue != nil && h.MergeQueue.Ahead == 0:
-		return ownedWait{"gate", 0, cmp.Or(h.Since, h.StatusSince)}, true
-	case h.Status == "in-review" && h.Gate != gateresults.GateApproval && h.Gate != gateresults.GateMergeQueue:
-		return ownedWait{"gate", 0, cmp.Or(h.Since, h.StatusSince)}, true
-	case h.Status == "running" && d.providerRefused() && d.frozen():
-		return ownedWait{"provider_limit", 0, d.refusedAt}, true
-	case h.Status == "running" && d.providerRefused():
-		return ownedWait{"provider_backoff", 0, cmp.Or(d.retryDue, d.LastStepAt)}, true
-	case h.Status == "running" && d.at.Sub(quiet) > d.Waits.RunQuiet:
-		return ownedWait{"run_quiet", 0, quiet}, true
-	}
-	var oldest *cases.CaseStep
-	for i, s := range d.caseSteps {
-		if s.Rung < 3 && s.Outcome == cases.StepInProgress && s.DueAt != nil && d.at.After(*s.DueAt) && (oldest == nil || s.StartedAt.Before(oldest.StartedAt)) {
-			oldest = &d.caseSteps[i]
-		}
-	}
-	if oldest == nil {
-		return ownedWait{}, false
-	}
-	return ownedWait{"rung_answer", oldest.Rung, oldest.StartedAt}, true
-}
-
-// providerRefused: the card's newest session ended on a provider refusal,
-// by its session_end's outcome.
-func (d CardDigest) providerRefused() bool {
-	for i := len(d.Steps) - 1; i >= 0; i-- {
-		if d.Steps[i].Kind == "session" {
-			return d.Steps[i].state == string(activityio.OutcomeProviderRefused)
-		}
-	}
-	return false
-}
-
-// frozen: the card's newest refusal named a limit whose reset is still
-// ahead — its backoff outlasts the ladder's longest — so the card waits
-// on the provider-limit wait, owned by the freeze card's one escalation.
-func (d CardDigest) frozen() bool {
-	return limitAhead(d.refusedAt, d.refusedBackoff, d.at)
-}
-
-// frozenAt reports whether a freeze covers the moment at: a check-in the
-// limit refused inside its interval. A check-in stands at its moment, so
-// one a freeze only opens after still flags.
-func (d CardDigest) frozenAt(at time.Time) bool {
-	for _, f := range d.freezes {
-		if !f.since.After(at) && at.Before(f.until) {
-			return true
-		}
-	}
-	return false
-}
-
-// frozenOver reports whether a freeze covers the moment at or opens
-// between at and next: a session whose end the refusal froze the card
-// on, though its step stands at its start. A session with no next runs
-// to now, so a zero next bounds nothing.
-func (d CardDigest) frozenOver(at, next time.Time) bool {
-	for _, f := range d.freezes {
-		if !f.since.After(at) && at.Before(f.until) {
-			return true
-		}
-		if at.Before(f.since) && (next.IsZero() || !f.since.After(next)) {
-			return true
-		}
-	}
-	return false
-}
-
-// noneRan reports whether sessions started in (from, to] and the agent of
-// none of them ran: what came after an answer then never tried it.
-func (d CardDigest) noneRan(from, to time.Time) bool {
-	tried, ran := false, false
-	for _, s := range d.Steps {
-		if s.Kind == "session" && s.At.After(from) && !s.At.After(to) {
-			tried, ran = true, ran || s.notRun == ""
-		}
-	}
-	return tried && !ran
-}
-
-// passedOver names how the queue passed over a card queued since since:
-// a card with no issue, which admission always passes over, or a card the
-// queue puts after it that started while it waited for a work slot. It is
-// "" for a card that waits its turn, and for one that waits for its
-// dependency or the project's month cap.
-func (d CardDigest) passedOver(since time.Time) string {
-	switch {
-	case d.Head.QueueReason == kernel.QueueNoIssue:
-		return kernel.QueueNoIssue + " for " + textutil.DurationText(d.at.Sub(since).Truncate(time.Minute))
-	case d.passedBy > 0:
-		return fmt.Sprintf("#%d started ahead of it", d.passedBy)
-	}
-	return ""
-}
-
 // digestFlags are the patterns the card's life d shows, by name: one pass
 // over its steps, then t's cases, its row, its dependencies, its owned
 // wait, its events oldest first, and a plan's proofs, all read from
 // rows. Unproven are the plan's criteria no verdict row holds.
-func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget float64, unproven []string) []DigestFlag {
+func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardRows, budget float64, unproven []string) []carddigest.DigestFlag {
 	t, cardCases, deps := rows.task, rows.cases, rows.deps
-	events, now := rows.events, d.at
-	var flags []DigestFlag
-	add := func(name, detail string) { flags = append(flags, DigestFlag{name, detail}) }
+	events, now := rows.events, d.At
+	var flags []carddigest.DigestFlag
+	add := func(name, detail string) { flags = append(flags, carddigest.DigestFlag{Name: name, Detail: detail}) }
 	steps := d.Steps
 	confirmed := map[string]int{}
 	// a grant is open until a session pushes, or, on a plan, the planner's
@@ -230,13 +88,13 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 			if s.Actor != kernel.FactoryDecider {
 				continue
 			}
-			for _, id := range strings.Fields(s.state) {
+			for _, id := range strings.Fields(s.State) {
 				add("prover_refused_thrice", id)
 			}
 		case "judged":
-			if s.state != "" {
+			if s.State != "" {
 				// one case for the plan, each proof a line of it
-				add("proof_cannot_pass", s.state)
+				add("proof_cannot_pass", s.State)
 			}
 		case "answer", "granted", "funded", "extended":
 			if granted && afterNoPush != "" {
@@ -248,17 +106,17 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 			// grant closes on the revision, as on a push
 			granted, afterNoPush = false, ""
 		case "session":
-			if s.state == "" || s.notRun != "" {
+			if s.State == "" || s.NotRun != "" {
 				continue
 			}
 			attempt, _, _ := strings.Cut(s.Actor, " ")
 			name := "session " + attempt
-			if s.state == string(activityio.OutcomePushed) {
+			if s.State == string(activityio.OutcomePushed) {
 				granted = false
-			} else if granted && afterNoPush == "" && s.state != "reported" && !d.frozenOver(s.At, next) {
+			} else if granted && afterNoPush == "" && s.State != "reported" && !d.FrozenOver(s.At, next) {
 				afterNoPush = name
 			}
-			if s.state != string(activityio.OutcomeNoPush) {
+			if s.State != string(activityio.OutcomeNoPush) {
 				run = 0
 				continue
 			}
@@ -273,11 +131,11 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 			// a check-in inside a freeze the limit refused flags nothing:
 			// the hold answered it, not the card — a check-in stands at its
 			// moment, so only a freeze covering it quiets it
-			if s.refused && !d.frozenAt(s.At) {
-				refusedAt = OffsetText(s.Offset)
+			if s.Refused && !d.FrozenAt(s.At) {
+				refusedAt = carddigest.OffsetText(s.Offset)
 			}
-			if s.state == "" {
-				add("checkin_cut", OffsetText(s.Offset))
+			if s.State == "" {
+				add("checkin_cut", carddigest.OffsetText(s.Offset))
 			}
 			for _, id := range s.Findings {
 				if confirmed[id]++; confirmed[id] == 2 {
@@ -295,18 +153,18 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 	redAt := map[string]map[string]bool{}
 	newest := -1
 	for i, s := range steps {
-		if s.Kind != "proofs" || len(s.gate) == 0 {
+		if s.Kind != "proofs" || len(s.Gate) == 0 {
 			continue
 		}
 		newest = i
-		for _, p := range s.gate {
+		for _, p := range s.Gate {
 			if p.State != proofOpen || p.Met {
 				continue
 			}
 			if redAt[p.ID] == nil {
 				redAt[p.ID] = map[string]bool{}
 			}
-			redAt[p.ID][s.commit] = true
+			redAt[p.ID][s.Commit] = true
 		}
 	}
 	for id, heads := range redAt {
@@ -315,7 +173,7 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 		}
 	}
 	if newest >= 0 {
-		for _, p := range steps[newest].gate {
+		for _, p := range steps[newest].Gate {
 			if p.Changed {
 				add("opened_proof_changed", p.ID+" "+p.Path)
 			}
@@ -329,7 +187,7 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 			continue
 		}
 		if slices.ContainsFunc(cardCases, func(o cases.Case) bool {
-			return o.ID < c.ID && o.Status == cases.CaseResolved && o.StateKey == c.StateKey && !(o.ResolvedAt != nil && d.noneRan(*o.ResolvedAt, c.OpenedAt))
+			return o.ID < c.ID && o.Status == cases.CaseResolved && o.StateKey == c.StateKey && !(o.ResolvedAt != nil && d.NoneRan(*o.ResolvedAt, c.OpenedAt))
 		}) {
 			add("answer_changed_nothing", c.StateKey)
 		}
@@ -359,10 +217,10 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 	// a rung's step is past its bound once its wait holds: it carries its
 	// own due_at. A provider-limit freeze carries no bound: the freeze
 	// card owns the one escalation, however long the provider holds.
-	if w, ok := d.ownedWait(); ok && w.Kind != "provider_limit" && (w.Kind == "rung_answer" || d.at.Sub(w.Since) > d.Waits.Bound(w.Kind)) {
-		since := " since " + OffsetText(w.Since.Sub(steps[0].At))
+	if w, ok := d.OwnedWait(); ok && w.Kind != "provider_limit" && (w.Kind == "rung_answer" || d.At.Sub(w.Since) > d.Waits.Bound(w.Kind)) {
+		since := " since " + carddigest.OffsetText(w.Since.Sub(steps[0].At))
 		add("wait_over_bound", w.Kind+since)
-		if detail := d.passedOver(w.Since); w.Kind == "queued" && detail != "" {
+		if detail := d.PassedOver(w.Since); w.Kind == "queued" && detail != "" {
 			add("queued_over_bound", detail)
 		}
 	}
@@ -392,7 +250,7 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 			add("review_refused_not_run", row.stage+": "+digestText(scrub, strings.TrimPrefix(reason, reviewNotStarted)))
 		}
 	}
-	slices.SortFunc(flags, func(a, b DigestFlag) int {
+	slices.SortFunc(flags, func(a, b carddigest.DigestFlag) int {
 		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Detail, b.Detail))
 	})
 	return slices.Compact(flags)

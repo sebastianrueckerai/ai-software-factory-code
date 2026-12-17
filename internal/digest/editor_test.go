@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -42,7 +43,7 @@ func TestTheCardEditorPutsEachEffectUnderItsOwnChoice(t *testing.T) {
 	t.Cleanup(gw.Close)
 	editor := &digest.CardEditor{Store: &digest.Store{PGStore: g.pg}, Current: func() policy.Version { return g.v },
 		Model:      &factoryd.SupervisorModel{GatewayURL: gw.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 8192, HeadroomTokens: 16384}},
-		CardDigest: func(context.Context, string) (factoryd.CardDigest, error) { return factoryd.CardDigest{}, nil }}
+		CardDigest: func(context.Context, string) (carddigest.CardDigest, error) { return carddigest.CardDigest{}, nil }}
 	if err := editor.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}

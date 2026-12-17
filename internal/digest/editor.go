@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -75,7 +76,7 @@ type CardEditor struct {
 	Store      EditStore
 	Model      *factoryd.SupervisorModel
 	Current    func() policy.Version
-	CardDigest func(ctx context.Context, taskID string) (factoryd.CardDigest, error)
+	CardDigest func(ctx context.Context, taskID string) (carddigest.CardDigest, error)
 	Scrub      *redact.Scrubber
 	Clock      func() time.Time
 	// spent holds the projects whose chat task refused a call for want of

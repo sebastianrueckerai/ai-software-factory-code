@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -546,7 +547,7 @@ func (r *flow) RecordUsage(ctx context.Context, taskID string, u kernel.TaskUsag
 // factory's own. A card with no answer row, or whose rows cannot be read,
 // has none.
 func (r *flow) personAnswered(ctx context.Context, id string) bool {
-	events, err := r.store.TaskEvents(ctx, id, CardDigestEvents)
+	events, err := r.store.TaskEvents(ctx, id, carddigest.CardDigestEvents)
 	if err != nil {
 		log.Printf("task %s: the answer behind its time grant: %v", id, err)
 		return false
@@ -911,7 +912,7 @@ func (r *flow) capLift(ctx context.Context, in activityio.CapCheck) (activityio.
 			}
 		}
 		if reset != nil && f.Why == "" {
-			why = fmt.Sprintf("the %s's count was reset at %s by %s", o.Name, said.Say(reset.At, ResetLayout(reset.At, time.Now())), reset.Login)
+			why = fmt.Sprintf("the %s's count was reset at %s by %s", o.Name, said.Say(reset.At, carddigest.ResetLayout(reset.At, time.Now())), reset.Login)
 		}
 	}
 	return activityio.CapResumed{Resume: true, Why: why, Moments: said}, nil

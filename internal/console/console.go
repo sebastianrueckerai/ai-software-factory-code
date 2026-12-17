@@ -33,6 +33,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -421,7 +422,7 @@ type Config struct {
 	// the digest lacks factoryd.ErrNoStep naming cardRead
 	// (Runner.CardStep); BoardDigest a project's board in a few lines
 	// (Runner.BoardDigest). New refuses a Config without any of them.
-	CardDigest  func(ctx context.Context, taskID string) (factoryd.CardDigest, error)
+	CardDigest  func(ctx context.Context, taskID string) (carddigest.CardDigest, error)
 	CardStep    func(ctx context.Context, taskID string, n int, cardRead string, transcript factoryd.TranscriptPointer) (string, error)
 	BoardDigest func(ctx context.Context, repository string) (factoryd.BoardDigest, error)
 	// OpenCasesOf are a card's open and at_human cases, oldest first, and

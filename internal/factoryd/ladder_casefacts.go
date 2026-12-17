@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -31,7 +32,7 @@ import (
 
 // lastSession is the newest of sessions at head, as the timeline's steps
 // read it, without its cost; nil for none.
-func lastSession(steps []DigestStep, sessions []*DigestSession, head string) *cases.LastSessionFacts {
+func lastSession(steps []carddigest.DigestStep, sessions []*DigestSession, head string) *cases.LastSessionFacts {
 	if len(sessions) == 0 {
 		return nil
 	}
@@ -40,9 +41,9 @@ func lastSession(steps []DigestStep, sessions []*DigestSession, head string) *ca
 	before := ""
 	for _, st := range steps {
 		switch {
-		case st.Kind != "review" && st.Kind != "audit" || st.commit == "":
-		case st.commit != head:
-			before = st.commit
+		case st.Kind != "review" && st.Kind != "audit" || st.Commit == "":
+		case st.Commit != head:
+			before = st.Commit
 		case !slices.Contains(out.Judged, st.Kind):
 			out.Judged = append(out.Judged, st.Kind)
 		}
@@ -146,7 +147,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 	// the readers in order, each after the head the events name
 	readers := []factReader{
 		{"events", func() error {
-			events, err := r.store.TaskEvents(ctx, t.ID, CardDigestEvents)
+			events, err := r.store.TaskEvents(ctx, t.ID, carddigest.CardDigestEvents)
 			if err == nil {
 				f.EventFacts(events)
 			}
@@ -159,7 +160,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 				f.Findings, reran = headFindings(lines, f.Head), rerunHeads(tl)
 				f.FindingTexts, f.FindingOrder = headFindingTexts(lines, f.Head, f.Findings)
 				review, audit := newestOfKind(lines, f.Head, "review"), newestOfKind(lines, f.Head, "audit")
-				f.ReviewFindings, f.AuditFindings, f.AuditConfirmable = review.Findings, audit.Findings, audit.atFile
+				f.ReviewFindings, f.AuditFindings, f.AuditConfirmable = review.Findings, audit.Findings, audit.AtFile
 				pushed = pushedCommit(tl)
 				refused = newestLine(tl, StepProviderRefused)
 				if f.PROpen {
@@ -454,22 +455,22 @@ func (r *ladder) monthFacts(ctx context.Context, v policy.Version, t kernel.Task
 
 // headFindingTexts maps each of ids, the finding ids headFindings named for
 // head, to its text, and lists them in the order the gates raised them.
-func headFindingTexts(steps []DigestStep, head string, ids []string) (map[string]string, []string) {
+func headFindingTexts(steps []carddigest.DigestStep, head string, ids []string) (map[string]string, []string) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	var newest []DigestStep
+	var newest []carddigest.DigestStep
 	seen := map[string]bool{}
 	for _, s := range slices.Backward(steps) {
-		if s.commit == head && !seen[s.Kind] && slices.Contains([]string{"checks", "proofs", "review", "audit"}, s.Kind) {
+		if s.Commit == head && !seen[s.Kind] && slices.Contains([]string{"checks", "proofs", "review", "audit"}, s.Kind) {
 			seen[s.Kind] = true
 			newest = append(newest, s)
 		}
 	}
 	texts, order := map[string]string{}, []string{}
 	for _, s := range slices.Backward(newest) {
-		for _, text := range s.texts {
-			if id := FindingID(text); slices.Contains(ids, id) && texts[id] == "" {
+		for _, text := range s.Texts {
+			if id := carddigest.FindingID(text); slices.Contains(ids, id) && texts[id] == "" {
 				texts[id] = text
 				order = append(order, id)
 			}
@@ -514,29 +515,29 @@ func commitsAfter(commits []forge.PRCommit, head, pushed string, scrub *redact.S
 
 // newestOfKind is head's newest step of kind (review, audit), none before
 // one of that kind judged head.
-func newestOfKind(steps []DigestStep, head, kind string) DigestStep {
+func newestOfKind(steps []carddigest.DigestStep, head, kind string) carddigest.DigestStep {
 	if head == "" {
-		return DigestStep{}
+		return carddigest.DigestStep{}
 	}
 	for _, s := range slices.Backward(steps) {
-		if s.commit == head && s.Kind == kind {
+		if s.Commit == head && s.Kind == kind {
 			return s
 		}
 	}
-	return DigestStep{}
+	return carddigest.DigestStep{}
 }
 
 // headFindings are the sorted finding ids that head's newest checks, its
 // newest criteria gate run, its newest review and its newest audit
 // raised, of the timeline's steps in line order.
-func headFindings(steps []DigestStep, head string) []string {
+func headFindings(steps []carddigest.DigestStep, head string) []string {
 	if head == "" {
 		return nil
 	}
 	var ids []string
 	seen := map[string]bool{}
 	for _, s := range slices.Backward(steps) {
-		if s.commit != head || seen[s.Kind] || !slices.Contains([]string{"checks", "proofs", "review", "audit"}, s.Kind) {
+		if s.Commit != head || seen[s.Kind] || !slices.Contains([]string{"checks", "proofs", "review", "audit"}, s.Kind) {
 			continue
 		}
 		seen[s.Kind] = true
@@ -643,7 +644,7 @@ func (r *ladder) depFacts(ctx context.Context, id string) ([]cases.DepFact, erro
 				fact.Ask, fact.Since = r.Scrub.String(textutil.Truncate(open[i].Problem, 300)), &open[i].OpenedAt
 			}
 		} else {
-			events, err := r.store.TaskEvents(ctx, d.TaskID, CardDigestEvents)
+			events, err := r.store.TaskEvents(ctx, d.TaskID, carddigest.CardDigestEvents)
 			if err != nil {
 				return nil, err
 			}
@@ -677,7 +678,7 @@ func (r *ladder) depFactOf(ctx context.Context, id string) (cases.DepFact, error
 		return cases.DepFact{}, err
 	}
 	fact := cases.DepFact{TaskID: t.ID, Issue: t.IssueNumber, Status: t.Status, Title: brief.CardTitle(t)}
-	events, err := r.store.TaskEvents(ctx, id, CardDigestEvents)
+	events, err := r.store.TaskEvents(ctx, id, carddigest.CardDigestEvents)
 	if err != nil {
 		return cases.DepFact{}, err
 	}
@@ -749,13 +750,13 @@ func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused lineMa
 	case refused.Time.IsZero():
 		return "", "the card waits on the provider, but its timeline records no provider refusal, so retry cannot tell a freeze from the ladder's backoff: " +
 			"its wait ends by itself, or Retry now on its class's open freeze card ends a freeze", nil
-	case refused.backoff() <= ladderBackoffMax:
+	case refused.backoff() <= carddigest.LadderBackoffMax:
 		when := "by itself"
 		if due.After(now) {
 			when += " at " + alerts.Stamp(due)
 		}
 		return "", fmt.Sprintf("no provider freeze holds the card: its newest provider refusal named no reset beyond the ladder's longest backoff of %s, so its next session starts %s, and retry ends no freeze there",
-			cases.MinutesWord(ladderBackoffMax), when), nil
+			cases.MinutesWord(carddigest.LadderBackoffMax), when), nil
 	case !now.Before(due):
 		return "", fmt.Sprintf("no provider freeze holds the card any more: the reset %s its provider limit named passed, so its next session starts by itself, and retry has no freeze to end", alerts.Stamp(due)), nil
 	}

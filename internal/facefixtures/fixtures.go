@@ -37,6 +37,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -243,7 +244,7 @@ func unanswered(f *cases.CaseFacts) {
 func withFindings(f *cases.CaseFacts, audit bool, texts ...string) {
 	f.FindingTexts = map[string]string{}
 	for _, s := range texts {
-		id := factoryd.FindingID(s)
+		id := carddigest.FindingID(s)
 		f.Findings, f.FindingOrder, f.FindingTexts[id] = append(f.Findings, id), append(f.FindingOrder, id), s
 		if audit {
 			f.AuditFindings, f.AuditConfirmable = append(f.AuditFindings, id), append(f.AuditConfirmable, id)
@@ -441,7 +442,7 @@ func capStop(f *cases.CaseFacts) cases.TripInput {
 	findings := []string{"TestExportRoundTrip fails on the second import", "the importer drops a card's accent"}
 	withFindings(f, false, findings...)
 	f.LastSession = &cases.LastSessionFacts{CostEUR: 0.41, Pushed: true, Judged: reviewed(*f),
-		Review: append(slices.Clone(f.ReviewFindings), factoryd.FindingID("the export skips archived cards"))}
+		Review: append(slices.Clone(f.ReviewFindings), carddigest.FindingID("the export skips archived cards"))}
 	var history []string
 	for _, s := range findings {
 		history = append(history, activityio.HistoryLine("review", 3, 0, s))
@@ -1297,7 +1298,7 @@ func (b *builder) flag(group, name, flag string) Fixture {
 	}
 	maps.Copy(extra, fc.facts)
 	extra["flag"], extra["detail"], extra["state"] = flag, fc.detail, state
-	in := cases.TripInput{Reason: factoryd.MonitorFlagReason(factoryd.DigestFlag{Name: flag, Detail: fc.detail}), Kind: casekinds.CaseMonitorFlag,
+	in := cases.TripInput{Reason: factoryd.MonitorFlagReason(carddigest.DigestFlag{Name: flag, Detail: fc.detail}), Kind: casekinds.CaseMonitorFlag,
 		StateKey: flag + "|" + state, Extra: extra}
 	return b.stop(group, name, n*3, t, f, in, nil, 20*time.Minute)
 }
@@ -1327,11 +1328,11 @@ var flagCards = map[string]flagCard{
 		detail: "session 3"},
 	"session_no_push": {title: "Move the second group of pg tests into internal/factoryd/pg", body: "Move the Postgres-backed tests of the second group into their own package.",
 		detail: "session 2"},
-	"checkin_cut": {title: "Make a chat answer settle the question it answers", body: "A chat answer on an ask settles the question it answers.", detail: factoryd.OffsetText(4*time.Hour + 12*time.Minute)},
+	"checkin_cut": {title: "Make a chat answer settle the question it answers", body: "A chat answer on an ask settles the question it answers.", detail: carddigest.OffsetText(4*time.Hour + 12*time.Minute)},
 	"finding_confirmed_twice": {title: "The heal pass re-asks a card parked with no live ask", body: "The heal pass re-asks a parked card whose ask ended.",
-		detail: factoryd.FindingID("the heal pass skips a card whose ask was withdrawn")},
+		detail: carddigest.FindingID("the heal pass skips a card whose ask was withdrawn")},
 	"checkin_refused": {title: "Pause and re-queue: a human and chat control", body: "A human pauses a card and re-queues it from the board or the chat.",
-		detail: factoryd.OffsetText(2*time.Hour + 5*time.Minute)},
+		detail: carddigest.OffsetText(2*time.Hour + 5*time.Minute)},
 	"opened_proof_red_twice": {key: "reconciled-head-merge", detail: "confirm_view_layered"},
 	"opened_proof_changed":   {key: "reconciled-head-merge", detail: "confirmation_lead proofs/confirmation_lead_test.go"},
 	"criterion_unproven": {title: "Acceptance: every criterion of the plan holds on the landed cards", body: "Prove every criterion of plan #1947 on main.",
@@ -1346,7 +1347,7 @@ var flagCards = map[string]flagCard{
 	"budget_moved_no_event": {title: "Briefs, gate retries and check-ins schedule at the reset", body: "Schedule the briefs, the gate retries and the check-ins at the provider's reset.",
 		detail: "2.70 EUR not 2.00 EUR"},
 	"wait_over_bound": {title: "Rebuild the wall-clock stop test so the real session stops at the cap", body: "Rebuild the wall-clock stop test on the merged rig.",
-		wait: "run_quiet", since: 41 * time.Minute, detail: "run_quiet since " + factoryd.OffsetText(5*time.Hour+19*time.Minute)},
+		wait: "run_quiet", since: 41 * time.Minute, detail: "run_quiet since " + carddigest.OffsetText(5*time.Hour+19*time.Minute)},
 	"queued_over_bound": {title: "One freeze card speaks for the whole class and carries the retry switch", body: "File one freeze card for a frozen class.", status: "queued",
 		wait: "queued", since: 2*time.Hour + 10*time.Minute, detail: "#2104 started ahead of it"},
 	"review_refused_not_run": {title: "Read the provider's limit in the digest and split the frozen clock on the face", body: "Read the provider's limit in the digest and split the frozen clock on the face.",
