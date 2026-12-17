@@ -322,11 +322,11 @@ func (t *turn) checkCriteria(in *toolInput) error {
 // criteriaPending is the request answer_criteria decides: a row's verdict
 // the integration card's pending merge, off its rungs, when it has one,
 // else the plan's criteria request.
-func (t *turn) criteriaPending(in toolInput) (factoryd.ApprovalRequest, error) {
+func (t *turn) criteriaPending(in toolInput) (kernel.ApprovalRequest, error) {
 	if in.Action == "confirm" {
 		return t.criteriaRequest(in)
 	}
-	q, k, ok, err := t.pending(in, factoryd.ApprovalMerge)
+	q, k, ok, err := t.pending(in, kernel.ApprovalMerge)
 	switch {
 	case err != nil:
 		return q, err

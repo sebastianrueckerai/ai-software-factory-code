@@ -50,7 +50,7 @@ func (c *Console) ProjectPool(ctx context.Context, v policy.Version, p kernel.Pr
 	out := poolLine{Month: now.UTC().Format("2006-01"), Policy: fmt.Sprintf("policy version %d (commit %s)", v.ID, textutil.ShortSHA(v.Commit)),
 		Pool: v.Tree.EscalationOf(p.Repository).Pool}
 	if pc, ok := v.Tree.Projects[p.Name]; ok && pc.Escalation != nil {
-		out.Present = factoryd.Cents(pc.Escalation.Pool.EUR) > 0
+		out.Present = kernel.Cents(pc.Escalation.Pool.EUR) > 0
 	}
 	drawn, err := c.cfg.PoolDrawn(ctx, p.Repository, now)
 	if err != nil {
@@ -77,7 +77,7 @@ func (c *Console) ProjectPool(ctx context.Context, v policy.Version, p kernel.Pr
 	if drawn.AgentTime > out.Pool.AgentTime {
 		over = append(over, "agent time")
 	}
-	if factoryd.Cents(drawn.EUR) > factoryd.Cents(out.Pool.EUR) {
+	if kernel.Cents(drawn.EUR) > kernel.Cents(out.Pool.EUR) {
 		over = append(over, "money")
 	}
 	if len(over) > 0 {
@@ -213,7 +213,7 @@ func (c *Console) doSetPool(ctx context.Context, name string, ch poolChange, a a
 	if v, ok := c.inForce(ctx); ok {
 		if p, ok := v.Projects[name]; ok {
 			held = v.EscalationOf(p.Repository).Pool.EUR
-			res.loaded = factoryd.Cents(held) == amounts.to
+			res.loaded = kernel.Cents(held) == amounts.to
 		}
 	}
 	detail := map[string]any{"action": ch.action, "from_eur": res.from, "confirmed_eur": res.confirmed, "to_eur": res.to,
@@ -255,7 +255,7 @@ func poolCents(ch poolChange) (int64, error) {
 	case ch.eur*100 > poolMaxCents:
 		return 0, refuse(http.StatusBadRequest, "a pool change's amount is too large")
 	}
-	cents := factoryd.Cents(ch.eur)
+	cents := kernel.Cents(ch.eur)
 	if poolEUR(cents) != ch.eur {
 		return 0, refuse(http.StatusBadRequest, "a pool change's amount is whole cents")
 	}
@@ -387,7 +387,7 @@ func (t *turn) poolLanded(p messenger.ChatProposal, fix *poolCorrection, pr pool
 // the reason, and the ceiling the change would stand at — what a Do it,
 // as-is or with the amount corrected, writes.
 func (t *turn) poolDesc(title string) string {
-	cents := factoryd.Cents(t.pool.EUR)
+	cents := kernel.Cents(t.pool.EUR)
 	to := cents
 	op := fmt.Sprintf("set it at %s EUR", textutil.EUR(t.pool.EUR))
 	if t.pool.Action == poolTopUp {

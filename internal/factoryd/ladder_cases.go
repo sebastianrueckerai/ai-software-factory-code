@@ -1100,7 +1100,7 @@ func (s *storeBase) caseSteps(ctx context.Context, query string, args ...any) ([
 // FreezeCards lists the freeze cards (source provider_freeze) in status,
 // every repository's, in id order.
 func (s *ladderStore) FreezeCards(ctx context.Context, status string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE source = $1 AND status = $2 ORDER BY id`, kernel.SourceFreezeCard, status)
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE source = $1 AND status = $2 ORDER BY id`, kernel.SourceFreezeCard, status)
 }
 
 // WaitCaseStep puts in-progress step id on the model provider's wait with
@@ -1167,5 +1167,5 @@ func (s *ladderStore) RearmCaseSteps(ctx context.Context, ids []int64, due time.
 // ProviderOutageCards lists the provider outage cards, every repository's
 // in any status, newest first.
 func (s *ladderStore) ProviderOutageCards(ctx context.Context) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, kernel.SourceProviderOutage)
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, kernel.SourceProviderOutage)
 }

@@ -114,7 +114,7 @@ func TestExportFixtureOfASeededCardEqualsItsGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.store.OpenApproval(ctx, factoryd.ApprovalRequest{Kind: factoryd.ApprovalMerge, TaskID: "t-fx", Project: "sf/r", PRNumber: 3, Spec: spec}); err != nil {
+	if _, err := g.store.OpenApproval(ctx, kernel.ApprovalRequest{Kind: kernel.ApprovalMerge, TaskID: "t-fx", Project: "sf/r", PRNumber: 3, Spec: spec}); err != nil {
 		t.Fatalf("OpenApproval: %v", err)
 	}
 	c, _, err := g.store.OpenCase(ctx, factoryd.Case{TaskID: "t-fx", Repository: "sf/r", Kind: casekinds.CaseSessionCap, StateKey: "attempts 3 of 3",
@@ -226,7 +226,7 @@ func TestExportFixtureMasksEveryTextPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.store.OpenApproval(ctx, factoryd.ApprovalRequest{Kind: factoryd.ApprovalMerge, TaskID: "t-lk", Project: "sf/r", PRNumber: 3, Spec: spec}); err != nil {
+	if _, err := g.store.OpenApproval(ctx, kernel.ApprovalRequest{Kind: kernel.ApprovalMerge, TaskID: "t-lk", Project: "sf/r", PRNumber: 3, Spec: spec}); err != nil {
 		t.Fatal(err)
 	}
 	g.event(t, "t-lk", 1420, 20, kernel.EventModelReview, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"commit": "c2", "reviewed": false, "reason": canary()})

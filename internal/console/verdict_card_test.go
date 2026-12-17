@@ -46,10 +46,10 @@ func humanBoard() labScene {
 				Kind: factoryd.CriterionInvariant, Source: factoryd.CriteriaSourceGate},
 		}},
 		objects: map[string]string{factoryd.ArtifactKey("t-int", "pages_ok"): pagesOK("sizes: 3 rows\ndoors: 2 rows")},
-		approvals: []factoryd.ApprovalRequest{
-			{ID: 31, Kind: factoryd.ApprovalMerge, TaskID: "t-int", Project: "sf/code", PRNumber: 12, Status: "pending",
+		approvals: []kernel.ApprovalRequest{
+			{ID: 31, Kind: kernel.ApprovalMerge, TaskID: "t-int", Project: "sf/code", PRNumber: 12, Status: "pending",
 				Reason: "the project's merge rule is human", Spec: spec},
-			{ID: 32, Kind: factoryd.ApprovalMerge, TaskID: "t-sizes", Project: "sf/code", PRNumber: 13, Status: "pending",
+			{ID: 32, Kind: kernel.ApprovalMerge, TaskID: "t-sizes", Project: "sf/code", PRNumber: 13, Status: "pending",
 				Reason: "the project's merge rule is human", Spec: spec},
 		},
 	}

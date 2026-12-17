@@ -39,12 +39,12 @@ func g1Press(r *rig, spec factoryd.MergeSpec) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	id, err := r.pg.OpenApproval(r.t.Context(), factoryd.ApprovalRequest{Kind: factoryd.ApprovalMerge, TaskID: r.task, Project: repoFull, PRNumber: r.pr,
+	id, err := r.pg.OpenApproval(r.t.Context(), kernel.ApprovalRequest{Kind: kernel.ApprovalMerge, TaskID: r.task, Project: repoFull, PRNumber: r.pr,
 		Spec: b, Reason: fmt.Sprintf("pull request #%d at %s at the card", r.pr, r.head) + " at " + r.head + " is on the card (risk class normal): a human decides the merge"})
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	if err := r.pg.DecideApproval(r.t.Context(), id, factoryd.ApprovalMerge, "approved", "sebastian", factoryd.ConsoleApproved); err != nil {
+	if err := r.pg.DecideApproval(r.t.Context(), id, kernel.ApprovalMerge, "approved", "sebastian", factoryd.ConsoleApproved); err != nil {
 		r.t.Fatal(err)
 	}
 }

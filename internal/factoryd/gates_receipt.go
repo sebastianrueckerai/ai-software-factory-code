@@ -152,7 +152,7 @@ func (r *gates) BuildMergeReceipt(ctx context.Context, taskID string, pr int64) 
 	// second decision, and a lower rung's answer — the factory's, the
 	// agent's, the agent's for a member over the chat — is no human one,
 	// whoever's name it carries.
-	var decided []ApprovalRequest
+	var decided []kernel.ApprovalRequest
 	for _, status := range []string{"approved", "denied"} {
 		as, err := r.store.ApprovalRequests(ctx, status)
 		if err != nil {
@@ -164,7 +164,7 @@ func (r *gates) BuildMergeReceipt(ctx context.Context, taskID string, pr int64) 
 			}
 		}
 	}
-	slices.SortStableFunc(decided, func(a, b ApprovalRequest) int { return int(a.ID - b.ID) })
+	slices.SortStableFunc(decided, func(a, b kernel.ApprovalRequest) int { return int(a.ID - b.ID) })
 	for _, a := range decided {
 		rec.Facts.Decisions = append(rec.Facts.Decisions, ReceiptDecision{Kind: a.Kind, Decision: a.Status, By: a.DecidedBy,
 			Note: a.DecisionNote, At: a.DecidedAt})

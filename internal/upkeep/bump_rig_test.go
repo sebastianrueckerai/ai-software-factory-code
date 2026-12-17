@@ -407,7 +407,7 @@ func bumpPull(t *testing.T, b *bumpRig, n int64) *forgetest.Issue {
 }
 
 // bumpRuns are the weekly bump's runs in the store, newest first.
-func bumpRuns(t *testing.T, b *bumpRig) []factoryd.RoutineRun {
+func bumpRuns(t *testing.T, b *bumpRig) []kernel.RoutineRun {
 	t.Helper()
 	runs, err := b.store.RoutineRuns(t.Context(), bumpProject, "weekly-bump", 10)
 	if err != nil {

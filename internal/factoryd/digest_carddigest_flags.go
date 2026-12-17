@@ -186,8 +186,8 @@ func (d CardDigest) noneRan(from, to time.Time) bool {
 // dependency or the project's month cap.
 func (d CardDigest) passedOver(since time.Time) string {
 	switch {
-	case d.Head.QueueReason == QueueNoIssue:
-		return QueueNoIssue + " for " + textutil.DurationText(d.at.Sub(since).Truncate(time.Minute))
+	case d.Head.QueueReason == kernel.QueueNoIssue:
+		return kernel.QueueNoIssue + " for " + textutil.DurationText(d.at.Sub(since).Truncate(time.Minute))
 	case d.passedBy > 0:
 		return fmt.Sprintf("#%d started ahead of it", d.passedBy)
 	}
@@ -348,7 +348,7 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 	case rows.proofsStored == 0 && !rows.proverDue.IsZero() && since > time.Hour:
 		add("proofs_missing", textutil.Plural(int(since/time.Hour), "hour", "hours"))
 	}
-	if defaultKind(t.Kind) == "agent" && Cents(t.BudgetEUR) != Cents(budget) {
+	if defaultKind(t.Kind) == "agent" && kernel.Cents(t.BudgetEUR) != kernel.Cents(budget) {
 		add("budget_moved_no_event", fmt.Sprintf("%s EUR not %s EUR", textutil.EUR(t.BudgetEUR), textutil.EUR(budget)))
 	}
 	// a rung's step is past its bound once its wait holds: it carries its

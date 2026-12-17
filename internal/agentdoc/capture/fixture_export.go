@@ -426,7 +426,7 @@ func (r *fixtureRun) asks(events []kernel.Event, cases map[int64]factoryd.Case) 
 // beside it. A decision of another kind (a resource request's) settles no
 // case: none, like a close.
 func approvalCaseKind(ev kernel.Event) string {
-	if kind := detailText(ev, "kind"); kind != "" && kind != factoryd.ApprovalMerge && kind != factoryd.ApprovalPlan {
+	if kind := detailText(ev, "kind"); kind != "" && kind != kernel.ApprovalMerge && kind != kernel.ApprovalPlan {
 		return ""
 	}
 	if ev.Kind == kernel.EventPlanChangesRequested {
@@ -538,7 +538,7 @@ func (r *fixtureRun) fromTimeline(ctx context.Context, tl []byte, events []kerne
 		}
 		f.Sessions = append(f.Sessions, fs)
 	}
-	approval, haveApproval, err := r.Store.NewestApproval(ctx, r.t.ID, factoryd.ApprovalMerge)
+	approval, haveApproval, err := r.Store.NewestApproval(ctx, r.t.ID, kernel.ApprovalMerge)
 	if err != nil {
 		return err
 	}

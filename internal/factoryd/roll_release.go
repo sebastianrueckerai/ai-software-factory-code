@@ -190,7 +190,7 @@ func (s *rollStore) ClearToldHeld(ctx context.Context, repository, commit string
 }
 
 func (s *rollStore) FixesMergedSince(ctx context.Context, repository string, since time.Time) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks
 		CROSS JOIN LATERAL (SELECT COALESCE(min(e.at), CASE WHEN tasks.merge_commit <> '' THEN tasks.finished_at END) AS merged_at
 			FROM events e WHERE e.task_id = tasks.id AND e.kind = 'pull_request_merged') m
 		WHERE repository = $1 AND source = ANY($2) AND m.merged_at > $3

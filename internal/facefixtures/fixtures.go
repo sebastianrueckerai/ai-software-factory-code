@@ -55,7 +55,7 @@ type Fixture struct {
 	Case        *factoryd.Case
 	Facts       factoryd.CaseFacts
 	Ask         *factoryd.CaseAsk
-	Approval    *factoryd.ApprovalRequest
+	Approval    *kernel.ApprovalRequest
 	Plan        *factoryd.Plan
 	Brief       factoryd.BriefFacts
 	Parent      *kernel.Task
@@ -156,7 +156,7 @@ func (b *builder) card(n int64, status, source string, age time.Duration, object
 		BudgetEUR: 2, CreatedAt: b.now.Add(-age), RequiredCapabilities: []string{"coder"}, Rung: factoryd.RungCheap}
 	switch status {
 	case "queued":
-		t.Gate, t.GateSince, t.QueueReason, t.QueueSince = factoryd.GateIntake, b.ago(age), factoryd.WorkBoundReason+"4 of 4", b.ago(age-time.Minute)
+		t.Gate, t.GateSince, t.QueueReason, t.QueueSince = factoryd.GateIntake, b.ago(age), kernel.WorkBoundReason+"4 of 4", b.ago(age-time.Minute)
 	case "running":
 		t.Gate, t.GateSince, t.AdmittedAt, t.ModelAlias, t.SpentEUR = factoryd.GateSession, b.ago(18*time.Minute), b.ago(20*time.Minute), "big", 0.74
 		t.Usage.Attempts = 1
@@ -196,7 +196,7 @@ func (b *builder) issue(n int64, status string, age time.Duration, title, body s
 func facts(t kernel.Task, kind casekinds.CaseKind) factoryd.CaseFacts {
 	f := factoryd.CaseFacts{Kind: kind, Attempts: t.Usage.Attempts, SessionCap: 3, AgentTimeS: 1500, AgentTimeCapS: 7200, OwnTimeS: 7200, SessionLeastS: 300,
 		Model: "big", BudgetEUR: t.BudgetEUR, SpentEUR: t.SpentEUR, LeftEUR: t.BudgetEUR - t.SpentEUR, FloorEUR: 0.3, CeilingEUR: 18,
-		Autonomy: policy.AutonomyManual, Stage: t.Gate, Running: t.Status == "running", PosterGrant: t.Usage.PosterAttempts < factoryd.MaxPosterAttempts, Report: factoryd.IsReport(t),
+		Autonomy: policy.AutonomyManual, Stage: t.Gate, Running: t.Status == "running", PosterGrant: t.Usage.PosterAttempts < factoryd.MaxPosterAttempts, Report: kernel.IsReport(t),
 		DayCapEUR: 40, MonthCapEUR: 450, ProjectCapEUR: 100, SpendShare: 0.6, MonthLeftEUR: 41.2,
 		PoolLeft:     policy.Draw{Sessions: 30, AgentTime: 30 * time.Hour, EUR: 60},
 		CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 4}}
@@ -459,7 +459,7 @@ func (b *builder) sources() {
 			t.Usage.Attempts = 3
 			f := facts(t, "")
 			var in factoryd.TripInput
-			if factoryd.IsReport(t) {
+			if kernel.IsReport(t) {
 				// a helper's session pushes nothing and has no review:
 				// its stop is a start that found no machine
 				t.Usage.Attempts, f.Attempts = 1, 1
@@ -651,7 +651,7 @@ func (b *builder) helperParent(source string) kernel.Task {
 // onParent is fx with the parent it stands on when its card is a helper
 // task.
 func (b *builder) onParent(fx Fixture) Fixture {
-	if factoryd.IsReport(fx.Task) {
+	if kernel.IsReport(fx.Task) {
 		p := b.helperParent(fx.Task.Source)
 		fx.Parent = &p
 	}
@@ -1086,8 +1086,8 @@ func (b *builder) variants() {
 	spec.RedChecks = true
 	red.Approval.Spec = marshal(spec)
 	red = b.request(GroupVariant, red.Kind, red.Task, red.Approval, 25*time.Minute)
-	gap := b.criteriaGap(GroupVariant, factoryd.ApprovalCriteria)
-	never := b.neverJudged(GroupVariant, factoryd.ApprovalCriteriaRerun)
+	gap := b.criteriaGap(GroupVariant, kernel.ApprovalCriteria)
+	never := b.neverJudged(GroupVariant, kernel.ApprovalCriteriaRerun)
 	merge := b.humanMerge(gap.Plan)
 	b.out = append(b.out,
 		b.agentStop(GroupVariant, "budget_floor without findings", floor, nil),
@@ -1376,7 +1376,7 @@ func (b *builder) merge(group, name string) Fixture {
 	in := factoryd.ApprovalInput{PR: factoryd.PullRequest{Number: t.PRNumber, URL: fmt.Sprintf("https://git.example/sf/code/pulls/%d", t.PRNumber)},
 		Commit: "4be1c07e2a9f63d1b0c58e7a2f4d9c31a6b8e054", Gates: gates, Review: review, WhyHuman: unmet}
 	reason, spec := factoryd.MergeRequest(t, in, nil, 0)
-	a := &factoryd.ApprovalRequest{ID: n, Kind: factoryd.ApprovalMerge, TaskID: t.ID, Project: Repository, PRNumber: t.PRNumber, Status: "pending",
+	a := &kernel.ApprovalRequest{ID: n, Kind: kernel.ApprovalMerge, TaskID: t.ID, Project: Repository, PRNumber: t.PRNumber, Status: "pending",
 		Reason: reason, Spec: marshal(spec), CreatedAt: b.now.Add(-25 * time.Minute)}
 	return b.request(group, name, t, a, 25*time.Minute)
 }
@@ -1384,7 +1384,7 @@ func (b *builder) merge(group, name string) Fixture {
 // humanMerge is the merge request of plan p's card whose human promises
 // wait for a verdict, each a page before the merge's.
 func (b *builder) humanMerge(p *factoryd.Plan) Fixture {
-	fx := b.merge(GroupVariant, factoryd.ApprovalMerge)
+	fx := b.merge(GroupVariant, kernel.ApprovalMerge)
 	var spec factoryd.MergeSpec
 	if err := json.Unmarshal(fx.Approval.Spec, &spec); err != nil {
 		panic(err)
@@ -1403,14 +1403,14 @@ func (b *builder) humanMerge(p *factoryd.Plan) Fixture {
 // request is card t holding the case its pending request a opens. A
 // merge's and a criteria request's case reaches the human through its
 // face, so it holds the ask AskHuman writes then.
-func (b *builder) request(group, name string, t kernel.Task, a *factoryd.ApprovalRequest, age time.Duration) Fixture {
+func (b *builder) request(group, name string, t kernel.Task, a *kernel.ApprovalRequest, age time.Duration) Fixture {
 	opened, err := factoryd.RequestCase(*a)
 	if err != nil {
 		panic(err)
 	}
 	c := b.atHuman(opened, 7000+a.ID, age)
 	fx := Fixture{Group: group, Kind: name, Task: t, Facts: factoryd.FactsOf(*c), Case: c, Approval: a}
-	if a.Kind != factoryd.ApprovalResource {
+	if a.Kind != kernel.ApprovalResource {
 		face := factoryd.FaceRow(*c, t, fx.Facts, "", nil, same, same)
 		ask, _ := face["ask"].(string)
 		fx.Ask = &factoryd.CaseAsk{At: c.OpenedAt, Detail: roundTrip(factoryd.AskRow(*c, t, a.Reason, ask, c.CommentID, face, nil, nil, same))}
@@ -1451,7 +1451,7 @@ func (b *builder) planAsk(group, name string, confirm bool) Fixture {
 		panic(err)
 	}
 	c := b.atHuman(opened, 500, 12*time.Minute)
-	a := &factoryd.ApprovalRequest{ID: n, Kind: factoryd.ApprovalPlan, TaskID: t.ID, Project: Repository, Status: "pending",
+	a := &kernel.ApprovalRequest{ID: n, Kind: kernel.ApprovalPlan, TaskID: t.ID, Project: Repository, Status: "pending",
 		Reason: factoryd.PlanApprovalReason(1, t.IssueNumber, len(p.Cards), len(p.Questions)), Spec: marshal(factoryd.PlanSpec{Revision: 1, SHA256: PlanSHA}),
 		CreatedAt: b.now.Add(-12 * time.Minute)}
 	return Fixture{Group: group, Kind: name, Task: t, Facts: factoryd.FactsOf(*c), Case: c, Ask: &factoryd.CaseAsk{At: c.OpenedAt, Detail: e.Detail}, Approval: a, Plan: p}
@@ -1479,7 +1479,7 @@ func (b *builder) heldPlan(group, name string) Fixture {
 func (b *builder) neverJudged(group, name string) Fixture {
 	fx := b.criteriaGap(group, name)
 	a := fx.Approval
-	a.Kind = factoryd.ApprovalCriteriaRerun
+	a.Kind = kernel.ApprovalCriteriaRerun
 	a.Reason = "criteria never judged: the criteria gate has not settled " + strings.TrimPrefix(a.Reason, "criteria not met with the plan's cards done: ")
 	ids := idsOf(fx.Plan.Criteria)
 	a.Spec = marshal(factoryd.CriteriaSpec{Task: TaskID(fx.Task.IssueNumber + 1),
@@ -1516,7 +1516,7 @@ func (b *builder) criteriaGap(group, name string) Fixture {
 			{Key: "integration", Role: kernel.RoleIntegration, Title: "Metrics: the panels on the page", DependsOn: []string{"foundation"}},
 		}}
 	ids := idsOf(p.Criteria)
-	a := &factoryd.ApprovalRequest{ID: n, Kind: factoryd.ApprovalCriteria, TaskID: t.ID, Project: Repository, Status: "pending",
+	a := &kernel.ApprovalRequest{ID: n, Kind: kernel.ApprovalCriteria, TaskID: t.ID, Project: Repository, Status: "pending",
 		Reason: factoryd.CriteriaGapReason(ids), Spec: marshal(factoryd.CriteriaSpec{Task: TaskID(n + 1), Open: ids, Of: len(ids)}), CreatedAt: b.now.Add(-3 * time.Minute)}
 	fx := b.request(group, name, t, a, 3*time.Minute)
 	fx.Plan = p
@@ -1559,7 +1559,7 @@ func (b *builder) card1850(group, name string) Fixture {
 			{Key: "face-conformance-green", Role: kernel.RoleIntegration, Title: "The face contract green on every kind: close what the conformance run names",
 				DependsOn: []string{"decide-partial", "asking-face-fix", "face-conformance-write"}},
 		}}
-	a := &factoryd.ApprovalRequest{ID: 1302, Kind: factoryd.ApprovalCriteriaRerun, TaskID: t.ID, Project: Repository, Status: "pending",
+	a := &kernel.ApprovalRequest{ID: 1302, Kind: kernel.ApprovalCriteriaRerun, TaskID: t.ID, Project: Repository, Status: "pending",
 		Reason: "criteria never judged: the criteria gate has not settled one_face_every_asking_kind_suite, plain_cards_whisper, plan_card_audit_closes_gaps, bound_ask_button_only_suite, face_conformance_pinned_suite",
 		Spec:   marshal(factoryd.CriteriaSpec{Task: "t-20d760a69088", Open: idsOf(p.Criteria), Unchecked: idsOf(p.Criteria), Of: len(p.Criteria)}), CreatedAt: b.now.Add(-9 * time.Hour)}
 	fx := b.request(group, name, t, a, 9*time.Hour)
@@ -1583,7 +1583,7 @@ func (b *builder) resource(group, name string) Fixture {
 	spec := marshal(cloudres.ResourceSpec{ServerType: "cx33", Purpose: purpose, LeaseMinutes: 300, Location: "fsn1",
 		HourlyEUR: 0.0144, ReservationEUR: 0.072, BeyondEnvelope: beyond, BeyondKinds: kinds})
 	monthly := 8.99
-	a := &factoryd.ApprovalRequest{ID: n, Kind: factoryd.ApprovalResource, TaskID: t.ID, Project: Repository, Status: "pending", MonthlyEUR: &monthly,
+	a := &kernel.ApprovalRequest{ID: n, Kind: kernel.ApprovalResource, TaskID: t.ID, Project: Repository, Status: "pending", MonthlyEUR: &monthly,
 		Reason: cloudres.RequestReason(purpose, beyond), Spec: spec, CreatedAt: b.now.Add(-38 * time.Minute)}
 	return Fixture{Group: group, Kind: name, Task: t, Facts: facts(t, ""), Approval: a}
 }
@@ -1591,15 +1591,15 @@ func (b *builder) resource(group, name string) Fixture {
 func (b *builder) approvals() {
 	for _, kind := range factoryd.ApprovalKinds() {
 		switch kind {
-		case factoryd.ApprovalMerge:
+		case kernel.ApprovalMerge:
 			b.out = append(b.out, b.merge(GroupApproval, kind))
-		case factoryd.ApprovalResource:
+		case kernel.ApprovalResource:
 			b.out = append(b.out, b.resource(GroupApproval, kind))
-		case factoryd.ApprovalPlan:
+		case kernel.ApprovalPlan:
 			b.out = append(b.out, b.planAsk(GroupApproval, kind, true))
-		case factoryd.ApprovalCriteria:
+		case kernel.ApprovalCriteria:
 			b.out = append(b.out, b.criteriaGap(GroupApproval, kind))
-		case factoryd.ApprovalCriteriaRerun:
+		case kernel.ApprovalCriteriaRerun:
 			b.out = append(b.out, b.card1850(GroupApproval, kind))
 		}
 	}

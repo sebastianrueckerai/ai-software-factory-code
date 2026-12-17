@@ -59,7 +59,7 @@ type RoutineView struct {
 	// for a routine whose next run is a time or an event.
 	MergesLeft int
 	// Last is the newest run, zero before the first.
-	Last factoryd.RoutineRun
+	Last kernel.RoutineRun
 	// Open is the open card of the routine's runs, nil for none, and Held
 	// says the newest run was held: it filed nothing, as the card of a run
 	// before is still open. Last.Note says so ("held: #781 is still
@@ -349,7 +349,7 @@ func (r *Routines) NeedsMe(ctx context.Context, project, routine string, needsMe
 func (rv RoutineView) FilesInForce() string { return filesInForce(rv.Routine, rv.State) }
 
 // Runs are project's routine's last limit runs, newest first.
-func (r *Routines) Runs(ctx context.Context, project, routine string, limit int) ([]factoryd.RoutineRun, error) {
+func (r *Routines) Runs(ctx context.Context, project, routine string, limit int) ([]kernel.RoutineRun, error) {
 	key, err := r.key(project, routine)
 	if err != nil {
 		return nil, err
@@ -358,7 +358,7 @@ func (r *Routines) Runs(ctx context.Context, project, routine string, limit int)
 }
 
 // RunOfTask is the routine run that filed the task.
-func (r *Routines) RunOfTask(ctx context.Context, taskID string) (factoryd.RoutineRun, bool, error) {
+func (r *Routines) RunOfTask(ctx context.Context, taskID string) (kernel.RoutineRun, bool, error) {
 	return r.Store.RoutineRunOfTask(ctx, taskID)
 }
 

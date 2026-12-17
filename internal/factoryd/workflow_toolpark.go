@@ -942,7 +942,7 @@ func (s *workflowStore) WakeImagePark(ctx context.Context, task string, created 
 // it (a retry's replacement, a successor, a hand-over), which carries its
 // image.
 func (s *workflowStore) OpenToolCard(ctx context.Context, repository, target string) (kernel.Task, bool, error) {
-	tasks, err := s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE repository = $1
+	tasks, err := s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE repository = $1
 		AND tool_image = $2 AND status <> ALL($3) AND status <> 'merged'
 		ORDER BY created_at DESC LIMIT 1`, repository, target, FinalStatuses)
 	if err != nil || len(tasks) == 0 {

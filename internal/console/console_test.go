@@ -757,7 +757,7 @@ func newRig(t *testing.T) *rig {
 	r.events = rigEvents{PGStore: r.pg.PGStore, t: t, bus: factoryd.NewEventBus()}
 	r.pg.SetBus(r.events.bus)
 	r.cards(t, reviewedCard())
-	for _, q := range []factoryd.ApprovalRequest{
+	for _, q := range []kernel.ApprovalRequest{
 		{ID: 3, Kind: "resource", TaskID: "t-res", Project: "sf/code", Status: "pending", MonthlyEUR: &monthly,
 			Reason: "load test (beyond the envelope: a lease of 300 minutes exceeds the envelope's 4 h)",
 			Spec: json.RawMessage(`{"server_type":"cx33","purpose":"load test","lease_minutes":300,"volume_gb":0,"location":"fsn1",` +
@@ -907,7 +907,7 @@ func newRig(t *testing.T) *rig {
 				return err
 			}
 			for _, q := range pending {
-				if q.Kind == factoryd.ApprovalMerge && q.TaskID == taskID && q.PRNumber == pr {
+				if q.Kind == kernel.ApprovalMerge && q.TaskID == taskID && q.PRNumber == pr {
 					return r.pg.DecideApproval(context.Background(), q.ID, q.Kind, "approved", approver, "")
 				}
 			}

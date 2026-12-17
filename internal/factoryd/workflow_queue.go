@@ -685,7 +685,7 @@ func (t *taskRun) leaveRed(turns, moves, reruns int, red []string) (v verdict, s
 // an approval sent meanwhile finds no request open, and a green head gets
 // a new one.
 func (r *flow) WithdrawApproval(ctx context.Context, taskID string) error {
-	return r.store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", kernel.FactoryDecider, approvalWithdrawn)
+	return r.store.ResolveApprovals(ctx, taskID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, approvalWithdrawn)
 }
 
 // leaveQueue takes the task out of its project's merge queue on its way

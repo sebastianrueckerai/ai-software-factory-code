@@ -170,16 +170,16 @@ func (c *Console) capFactsOf(ctx context.Context, t kernel.Task) capFacts {
 // it has one), the kind of its live ask's case and the pending approval
 // requests; a card neither waiting on a human nor in review has none, and
 // only one waiting on a human is capped.
-func capFactsFrom(t kernel.Task, sessions int, askKind casekinds.CaseKind, pending []factoryd.ApprovalRequest) capFacts {
+func capFactsFrom(t kernel.Task, sessions int, askKind casekinds.CaseKind, pending []kernel.ApprovalRequest) capFacts {
 	if t.Status != "waiting-human" && t.Status != "in-review" {
 		return capFacts{}
 	}
 	f := capFacts{attempts: t.Usage.Attempts, sessions: factoryd.SessionCap(t, sessions), extra: t.Usage.SessionsAdded()}
 	for _, q := range pending {
-		f.merge = f.merge || q.TaskID == t.ID && q.Kind == factoryd.ApprovalMerge
-		f.plan = f.plan || q.TaskID == t.ID && q.Kind == factoryd.ApprovalPlan
+		f.merge = f.merge || q.TaskID == t.ID && q.Kind == kernel.ApprovalMerge
+		f.plan = f.plan || q.TaskID == t.ID && q.Kind == kernel.ApprovalPlan
 		var spec factoryd.MergeSpec
-		if q.TaskID == t.ID && q.Kind == factoryd.ApprovalMerge && json.Unmarshal(q.Spec, &spec) == nil {
+		if q.TaskID == t.ID && q.Kind == kernel.ApprovalMerge && json.Unmarshal(q.Spec, &spec) == nil {
 			f.rerun = spec.Factory && spec.RedChecks
 			f.returns = !spec.Factory && spec.RedChecks
 		}
@@ -358,7 +358,7 @@ func (c *Console) cardIn(ctx context.Context, a actor, id string) (kernel.Task, 
 	case err != nil:
 		log.Printf("console: task %s: %v", id, err)
 		return t, refuse(http.StatusInternalServerError, "cannot read the task")
-	case !ok || t.Kind == factoryd.KindChat || a.repository != "" && t.Repository != a.repository:
+	case !ok || t.Kind == kernel.KindChat || a.repository != "" && t.Repository != a.repository:
 		return t, refuse(http.StatusNotFound, "There is no card "+id+" in this project.")
 	}
 	return t, nil
@@ -1236,7 +1236,7 @@ func (c *Console) doRequestChanges(ctx context.Context, a actor, id, text string
 	}
 	pending, err := c.cfg.Approvals.ApprovalRequests(ctx, "pending")
 	for _, q := range pending {
-		if q.TaskID == t.ID && q.Kind == factoryd.ApprovalPlan {
+		if q.TaskID == t.ID && q.Kind == kernel.ApprovalPlan {
 			err = c.cfg.Approvals.DecideApproval(ctx, q.ID, q.Kind, "denied", a.approver(), "changes requested: "+text)
 		}
 	}
@@ -2236,7 +2236,7 @@ func (c *Console) doChatFund(ctx context.Context, a actor, name string, eur floa
 	case err != nil:
 		log.Printf("console: %s funds the chat of %s: %v", a.s.user, p.Repository, err)
 		return 0, 0, refuse(http.StatusInternalServerError, "cannot read the chat task")
-	case !ok || t.Kind != factoryd.KindChat || t.Status != "running":
+	case !ok || t.Kind != kernel.KindChat || t.Status != "running":
 		return 0, 0, refuse(http.StatusConflict, "the project's chat has spent no budget: its task starts with the chat's first turn of the month")
 	}
 	from, to, err = c.cfg.Tasks.RaiseTaskBudget(ctx, t.ID, eur)
@@ -3126,7 +3126,7 @@ func (c *Console) releaseCard(ctx context.Context, a actor, t kernel.Task, name 
 	if n, perr := strconv.ParseInt(name, 10, 64); perr == nil && n > 0 {
 		var ok bool
 		rel, ok, err = c.cfg.Tasks.TaskByIssue(ctx, t.Repository, n)
-		if err == nil && (!ok || rel.Kind == factoryd.KindChat) {
+		if err == nil && (!ok || rel.Kind == kernel.KindChat) {
 			err = refuse(http.StatusNotFound, fmt.Sprintf("There is no card #%d in this project: a release card is a card of #%d's project.", n, t.IssueNumber))
 		}
 	} else {
@@ -3393,18 +3393,18 @@ func accentCheck(accent string) error {
 
 // pendingRequest is pending approval request id for a: 409 when it is
 // not pending (any more), 404 when a's chat is another project's.
-func (c *Console) pendingRequest(ctx context.Context, a actor, id int64) (factoryd.ApprovalRequest, error) {
+func (c *Console) pendingRequest(ctx context.Context, a actor, id int64) (kernel.ApprovalRequest, error) {
 	all, err := c.cfg.Approvals.ApprovalRequests(ctx, "pending")
 	if err != nil {
 		log.Printf("console: approvals: %v", err)
-		return factoryd.ApprovalRequest{}, refuse(http.StatusInternalServerError, "cannot read the approval requests")
+		return kernel.ApprovalRequest{}, refuse(http.StatusInternalServerError, "cannot read the approval requests")
 	}
-	i := slices.IndexFunc(all, func(q factoryd.ApprovalRequest) bool { return q.ID == id })
+	i := slices.IndexFunc(all, func(q kernel.ApprovalRequest) bool { return q.ID == id })
 	switch {
 	case i < 0:
-		return factoryd.ApprovalRequest{}, refuse(http.StatusConflict, fmt.Sprintf("Approval request %d waits for no answer any more. Reload the board.", id))
+		return kernel.ApprovalRequest{}, refuse(http.StatusConflict, fmt.Sprintf("Approval request %d waits for no answer any more. Reload the board.", id))
 	case a.repository != "" && all[i].Project != a.repository:
-		return factoryd.ApprovalRequest{}, refuse(http.StatusNotFound, fmt.Sprintf("There is no approval request %d in this project.", id))
+		return kernel.ApprovalRequest{}, refuse(http.StatusNotFound, fmt.Sprintf("There is no approval request %d in this project.", id))
 	}
 	return all[i], nil
 }
@@ -3424,10 +3424,10 @@ func (a actor) approver() string {
 // decide records a's decision on q under a.approver(); a request the
 // factory decided meanwhile (a new attempt superseded it) is logged, not
 // an error: Forgejo already carries the human's action.
-func (c *Console) decide(ctx context.Context, a actor, q factoryd.ApprovalRequest, status, note string) error {
+func (c *Console) decide(ctx context.Context, a actor, q kernel.ApprovalRequest, status, note string) error {
 	err := c.cfg.Approvals.DecideApproval(ctx, q.ID, q.Kind, status, a.approver(), note)
 	switch {
-	case errors.Is(err, kernel.ErrNotFound) && q.Kind == factoryd.ApprovalMerge:
+	case errors.Is(err, kernel.ErrNotFound) && q.Kind == kernel.ApprovalMerge:
 		log.Printf("console: approval request %d was decided by the factory before %s's %s was recorded", q.ID, a.s.user, status)
 	case errors.Is(err, factoryd.ErrNotPerson):
 		return refuse(http.StatusConflict, err.Error())
@@ -3468,15 +3468,15 @@ func (c *Console) doApprove(ctx context.Context, a actor, id int64) (string, err
 		return "", err
 	}
 	switch q.Kind {
-	case factoryd.ApprovalResource:
+	case kernel.ApprovalResource:
 		if err := c.decide(ctx, a, q, "approved", "approved for the task"); err != nil {
 			return "", err
 		}
 		c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventMergeApproved, map[string]any{"approval": q.ID, "kind": "resource"})
 		return "Approved the resource for its task.", nil
-	case factoryd.ApprovalCriteria, factoryd.ApprovalCriteriaRerun:
+	case kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun:
 		return c.answerRequest(ctx, a, q, factoryd.Resolution{Action: factoryd.ActGrantCriteria})
-	case factoryd.ApprovalMerge:
+	case kernel.ApprovalMerge:
 		return c.answerRequest(ctx, a, q, factoryd.Resolution{Action: factoryd.ActApproveMerge})
 	}
 	return "", refuse(http.StatusConflict, fmt.Sprintf("approval request %d is a %s request, which the board decides", q.ID, q.Kind))
@@ -3496,7 +3496,7 @@ func (c *Console) doApprove(ctx context.Context, a actor, id int64) (string, err
 // Its one row on the card (EventMergeApproved) carries the pull request
 // and its note, which an empty note omits — the resource face's row its
 // own shape.
-func (c *Console) approveMerge(ctx context.Context, a actor, q factoryd.ApprovalRequest, note string) (string, error) {
+func (c *Console) approveMerge(ctx context.Context, a actor, q kernel.ApprovalRequest, note string) (string, error) {
 	t, _, err := c.cfg.Tasks.Task(ctx, q.TaskID)
 	if err != nil {
 		log.Printf("console: task %s: %v", q.TaskID, err)
@@ -3569,7 +3569,7 @@ func (c *Console) approveMerge(ctx context.Context, a actor, q factoryd.Approval
 }
 
 // grantCriteria is the work of the grant Act runs for a on criteria request q.
-func (c *Console) grantCriteria(ctx context.Context, a actor, q factoryd.ApprovalRequest) (string, error) {
+func (c *Console) grantCriteria(ctx context.Context, a actor, q kernel.ApprovalRequest) (string, error) {
 	// the grant runs first and reports what it answered: one more
 	// card for an open criterion, nothing when every criterion is met
 	// or waived already — a request that closes on the next sweep
@@ -3646,15 +3646,15 @@ func (c *Console) doDeny(ctx context.Context, a actor, id int64, action, note st
 		return "", err
 	}
 	switch q.Kind {
-	case factoryd.ApprovalResource:
+	case kernel.ApprovalResource:
 		if err := c.decide(ctx, a, q, "denied", note); err != nil {
 			return "", err
 		}
 		c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventMergeDenied, map[string]any{"approval": q.ID, "kind": "resource"})
 		return "Denied the resource.", nil
-	case factoryd.ApprovalCriteria, factoryd.ApprovalCriteriaRerun:
+	case kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun:
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d's promises take no denial: drop a promise with your reason, build the missing part, or run the tests.", c.issueOf(ctx, q.TaskID)))
-	case factoryd.ApprovalMerge:
+	case kernel.ApprovalMerge:
 		return c.answerRequest(ctx, a, q, factoryd.Resolution{Action: factoryd.ActDenyMerge, Args: map[string]any{"action": action}, Note: note})
 	}
 	return "", refuse(http.StatusConflict, fmt.Sprintf("approval request %d is a %s request, which the board decides", q.ID, q.Kind))
@@ -3667,7 +3667,7 @@ func (c *Console) doDeny(ctx context.Context, a actor, id int64, action, note st
 // (action reject). A factory pull request's has no agent to send it back
 // to: either action closes the card and its pull request with the reason
 // (roadmap 264).
-func (c *Console) denyMerge(ctx context.Context, a actor, q factoryd.ApprovalRequest, action, note string) (string, error) {
+func (c *Console) denyMerge(ctx context.Context, a actor, q kernel.ApprovalRequest, action, note string) (string, error) {
 	var spec factoryd.MergeSpec
 	if err := json.Unmarshal(q.Spec, &spec); err != nil {
 		return "", refuse(http.StatusInternalServerError, "cannot read the merge request")
@@ -3749,7 +3749,7 @@ func (c *Console) doDecide(ctx context.Context, a actor, id int64, cid, verb, re
 	switch {
 	case err != nil:
 		return "", err
-	case !slices.Contains([]string{factoryd.ApprovalMerge, factoryd.ApprovalCriteria, factoryd.ApprovalCriteriaRerun}, q.Kind):
+	case !slices.Contains([]string{kernel.ApprovalMerge, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun}, q.Kind):
 		return "", refuse(http.StatusConflict, noRows)
 	}
 	return c.answerRequest(ctx, a, q, factoryd.Resolution{Action: factoryd.ActAnswerCriteria,
@@ -3762,11 +3762,11 @@ var criteriaVerdicts = map[string]string{"met": "met", "not_met": "not_met", "wa
 
 // criterionVerdict is the work of a criterion verdict Act runs for a on
 // request q.
-func (c *Console) criterionVerdict(ctx context.Context, a actor, q factoryd.ApprovalRequest, cid, verb, reason string) (string, error) {
+func (c *Console) criterionVerdict(ctx context.Context, a actor, q kernel.ApprovalRequest, cid, verb, reason string) (string, error) {
 	plan := q.TaskID
 	var row *criterionRow
 	switch q.Kind {
-	case factoryd.ApprovalCriteria, factoryd.ApprovalCriteriaRerun:
+	case kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun:
 		switch verb {
 		case "met":
 			return "", refuse(http.StatusConflict, "This request records no Met for one criterion. Confirm the delivered cards with your evidence, "+
@@ -3775,7 +3775,7 @@ func (c *Console) criterionVerdict(ctx context.Context, a actor, q factoryd.Appr
 			return "", refuse(http.StatusConflict, "This request records no Not met for one criterion. Grant one more bounded card for the open criteria, "+
 				"or waive this criterion with your reason.")
 		}
-	case factoryd.ApprovalMerge:
+	case kernel.ApprovalMerge:
 		t, _, err := c.cfg.Tasks.Task(ctx, q.TaskID)
 		if err != nil {
 			log.Printf("console: task %s: %v", q.TaskID, err)
@@ -3858,14 +3858,14 @@ func (c *Console) doConfirmCriteria(ctx context.Context, a actor, id int64, line
 	if err != nil {
 		return "", err
 	}
-	if q.Kind != factoryd.ApprovalCriteria && q.Kind != factoryd.ApprovalCriteriaRerun {
+	if q.Kind != kernel.ApprovalCriteria && q.Kind != kernel.ApprovalCriteriaRerun {
 		return "", refuse(http.StatusConflict, fmt.Sprintf("approval request %d is a %s request, which confirms nothing", q.ID, q.Kind))
 	}
 	return c.answerRequest(ctx, a, q, factoryd.Resolution{Action: factoryd.ActConfirmCriteria, Note: line})
 }
 
 // confirmCriteria is the work of the confirmation Act runs for a on request q.
-func (c *Console) confirmCriteria(ctx context.Context, a actor, q factoryd.ApprovalRequest, line string) (string, error) {
+func (c *Console) confirmCriteria(ctx context.Context, a actor, q kernel.ApprovalRequest, line string) (string, error) {
 	n, err := c.cfg.ConfirmDeliveredCriteria(ctx, q.TaskID, a.approver(), line)
 	switch {
 	case errors.Is(err, factoryd.ErrChildOpen):
@@ -3903,9 +3903,9 @@ func (c *Console) doRerun(ctx context.Context, a actor, id int64) (string, error
 // the request, whose head cannot merge, is decided as the human's, the
 // card's run hears the re-run, and the card asks again once the checks
 // settle. Any other request refuses, naming what decides it.
-func (c *Console) rerunChecks(ctx context.Context, a actor, q factoryd.ApprovalRequest) (string, error) {
+func (c *Console) rerunChecks(ctx context.Context, a actor, q kernel.ApprovalRequest) (string, error) {
 	var spec factoryd.MergeSpec
-	if q.Kind == factoryd.ApprovalMerge {
+	if q.Kind == kernel.ApprovalMerge {
 		if err := json.Unmarshal(q.Spec, &spec); err != nil {
 			return "", refuse(http.StatusInternalServerError, "cannot read the merge request")
 		}

@@ -57,20 +57,11 @@ type BoundedWorkflows struct {
 	Places func(ctx context.Context) (*nodeRoom, error)
 }
 
-// WorkBoundReason starts the reason of a card the count refused, "work
-// bound N of M" with N the slots held and M the project's bound, "work
-// bound N of N on the nodes" with N the slots held across every project
-// when the nodes have no room left for the card's session pod, or "work
-// bound nodes unreadable": one kind of reason whatever its numbers, so its
-// first refusal's time holds.
-const WorkBoundReason = "work bound "
-
 // The refusals admit records on a queued card beside the work bound's
 // (admissionWait): it has no issue yet, it waits on an open dependency
 // (QueueWaitsOn and the dependency's number), or its project spent its
 // month cap.
 const (
-	QueueNoIssue  = "no issue"
 	QueueWaitsOn  = "waits on #"
 	QueueMonthCap = "project month cap"
 )
@@ -198,7 +189,7 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 		if resumed {
 			return fmt.Sprintf(ResumedWaitReason+"%s, %d ahead", what, ahead)
 		}
-		return WorkBoundReason + what
+		return kernel.WorkBoundReason + what
 	}
 	bound := tree.WorkInProgressOf(t.Repository)
 	if n >= bound || ahead > 0 {
@@ -308,7 +299,7 @@ func admissionWait(ctx context.Context, store Store, tree policy.Tree, now time.
 	// card holds no slot until its issue is filed, and the next sweep
 	// starts it. A report card never reaches here: it is unbound.
 	if t.IssueNumber == 0 {
-		return QueueNoIssue, nil
+		return kernel.QueueNoIssue, nil
 	}
 	if held, err := cardHoldWait(ctx, store, t); err != nil || held != "" {
 		return held, err

@@ -22,7 +22,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
@@ -32,35 +31,11 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
-// reportSources are the sources of the report tasks; reportSourcesSQL
+// kernel.ReportSources are the sources of the report tasks; reportSourcesSQL
 // is the same list in SQL.
 var (
-	reportSources    = []string{kernel.SourceScreening, kernel.SourceSizing, kernel.SourceProver}
-	reportSourcesSQL = "('" + strings.Join(reportSources, "', '") + "')"
+	reportSourcesSQL = "('" + strings.Join(kernel.ReportSources, "', '") + "')"
 )
-
-// IsReport tells a report task by its source: a plan's cards
-// have a parent too and are no report. The report flow, the analytics
-// and the runner's RunState ask it; it folds Source alone, no row read.
-// A report task is a step of its parent's life: the board shows it on
-// its parent, never as a card.
-func IsReport(t kernel.Task) bool { return slices.Contains(reportSources, t.Source) }
-
-// AuthorStanding is the issue author's standing: telemetry for an
-// alert card, writer for an author who could write the repository,
-// outside otherwise, "" from before authors were kept — a fold of the
-// row's Author, AuthorWriter and Source the session briefs read.
-func AuthorStanding(t kernel.Task) string {
-	switch {
-	case t.Author == "":
-		return ""
-	case t.Source == kernel.SourceAlert:
-		return harness.StandingTelemetry
-	case t.AuthorWriter:
-		return harness.StandingWriter
-	}
-	return harness.StandingOutside
-}
 
 // maxAgentSummary bounds the agent's last word kept on the task row.
 const maxAgentSummary = 2000
@@ -68,56 +43,9 @@ const maxAgentSummary = 2000
 // maxHandoverMessage bounds the agent's last message handed to the next session.
 const maxHandoverMessage = 2000
 
-// IntakeEvent is a Forgejo comment, review or decision (issue closed, pull
-// request merged or closed) recorded against a task's issue or pull
-// request; the ones that steer or end the task are also signalled to the
-// task's workflow.
-type IntakeEvent struct {
-	ID        int64
-	TaskID    string
-	Kind      string // issue_comment, pull_request_comment, issue_closed, pull_request_merged, pull_request_closed, or the review's X-Forgejo-Event-Type
-	Author    string
-	Body      string
-	CreatedAt time.Time
-	// DeliveryID is the webhook delivery that produced it, or the mark of
-	// the information request whose anchor it is (requestMark): a
-	// redelivery or a retry inserts no second row.
-	DeliveryID string
-	// CommentID is Forgejo's id of the comment (0 for a review; for a
-	// decision, the number of the issue or pull request it ended): the
-	// heal pass re-reads comments and states, and each is recorded once
-	// whether the webhook or the re-read saw it first.
-	CommentID int64
-	// Trusted: the author could steer the task when the event was recorded.
-	Trusted bool
-	// Signalled: the task's workflow received it; a trusted event not yet
-	// signalled (factoryd was down or erroring at delivery) is signalled by
-	// the heal pass.
-	Signalled bool
-	// Asked are the typed facts of an agent's request for information,
-	// whose anchor the event is; nil for every other event.
-	Asked *casekinds.AskFacts
-}
-
 // changeRequestKinds are the intake event kinds that ask for changes on
 // the task's pull request.
 var changeRequestKinds = []string{"pull_request_comment", "pull_request_review_rejected"}
-
-// Session is one agent worker run of a task. ParentSessionID chains a
-// supervision-triggered resume to the session it continues; Findings is the
-// compact snapshot carried into the next attempt; RestartState is the small
-// JSON blob the harness resumes from. The full history lives in S3.
-type Session struct {
-	ID              string
-	TaskID          string
-	ParentSessionID string
-	Findings        []string
-	RestartState    []byte
-	CreatedAt       time.Time
-	// Model is the gateway alias the session runs on; inserting the
-	// session makes it the task's ModelAlias.
-	Model string
-}
 
 // TaskCallTotals is the count of a task's model calls (audit rows with
 // tool = ”) and the sums of their token columns, as the cost and state
@@ -253,7 +181,7 @@ type Store interface {
 	TasksByRuling(ctx context.Context, repository, ruling string) ([]kernel.Task, error)
 	// InsertIntakeEvent records e and returns its id; 0 when the same
 	// delivery or comment was recorded before.
-	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
+	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	// DeleteIntakeEvent deletes intake row id: a close answer whose close
 	// failed (closeCard).
 	DeleteIntakeEvent(ctx context.Context, id int64) error
@@ -275,12 +203,12 @@ type Store interface {
 	// UnconfirmedFactoryCloses lists up to limit factory_closed rows not
 	// yet confirmed, oldest first: one of an issue created more than
 	// olderThan ago, one of a card with no issue at any age.
-	UnconfirmedFactoryCloses(ctx context.Context, olderThan time.Duration, limit int) ([]IntakeEvent, error)
+	UnconfirmedFactoryCloses(ctx context.Context, olderThan time.Duration, limit int) ([]kernel.IntakeEvent, error)
 	// ReleaseHandover deletes the card's hand-over claim, the failed
 	// filing's, so a retry can claim it again.
 	ReleaseHandover(ctx context.Context, taskID string) error
 	// IntakeEvents lists a task's events, oldest first.
-	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
+	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	// AskAnchors are the faces of a task's ask cases that its issue comments
 	// answer (askAnchorsOf), oldest comment first.
 	AskAnchors(ctx context.Context, taskID string) ([]AskAnchor, error)
@@ -295,7 +223,7 @@ type Store interface {
 	SetSignalled(ctx context.Context, id int64, signalled bool) (bool, error)
 	// UnaddressedChangeRequests lists the signalled change requests no
 	// session has started on yet: newer than the task's latest session.
-	UnaddressedChangeRequests(ctx context.Context, taskID string) ([]IntakeEvent, error)
+	UnaddressedChangeRequests(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	// SetTaskPR records the pull request a task's workflow opened.
 	SetTaskPR(ctx context.Context, id string, number int64) error
 	// SetAgentSummary records the agent's last message of its latest
@@ -438,11 +366,11 @@ type Store interface {
 	RecordDelivery(ctx context.Context, id string) error
 	// PruneDeliveries forgets processed deliveries older than age.
 	PruneDeliveries(ctx context.Context, age time.Duration) error
-	InsertSession(ctx context.Context, s Session) error
-	Session(ctx context.Context, id string) (Session, bool, error)
+	InsertSession(ctx context.Context, s kernel.Session) error
+	Session(ctx context.Context, id string) (kernel.Session, bool, error)
 	// RecentSessions are task taskID's newest n sessions created before
 	// before, newest first by created_at.
-	RecentSessions(ctx context.Context, taskID string, before time.Time, n int) ([]Session, error)
+	RecentSessions(ctx context.Context, taskID string, before time.Time, n int) ([]kernel.Session, error)
 	UpdateSession(ctx context.Context, id string, findings []string, restartState []byte) error
 	// SetTaskRisk records the risk class GatePolicy gave the task's pull
 	// request.
@@ -474,7 +402,7 @@ type Store interface {
 	// OpenApproval records a pending approval request and returns its id;
 	// a merge or plan request denies the task's earlier pending one of its
 	// kind (a retry, a new head, a new plan revision) as superseded.
-	OpenApproval(ctx context.Context, a ApprovalRequest) (int64, error)
+	OpenApproval(ctx context.Context, a kernel.ApprovalRequest) (int64, error)
 	// ResolveApprovals decides the task's pending approval requests of
 	// kind ("" = every kind): status approved or denied, by whom
 	// ("factoryd" for the factory's own decisions) and why.
@@ -491,10 +419,10 @@ type Store interface {
 	ReopenApproval(ctx context.Context, taskID, kind, note string) error
 	// ApprovalRequests lists the requests in status, oldest first: the
 	// console's approval cards.
-	ApprovalRequests(ctx context.Context, status string) ([]ApprovalRequest, error)
+	ApprovalRequests(ctx context.Context, status string) ([]kernel.ApprovalRequest, error)
 	// NewestApproval is the task's newest request of kind, whatever its
 	// status; false when it has none.
-	NewestApproval(ctx context.Context, taskID, kind string) (ApprovalRequest, bool, error)
+	NewestApproval(ctx context.Context, taskID, kind string) (kernel.ApprovalRequest, bool, error)
 	// SetGate records that the task entered gate at since; a finished
 	// task enters none.
 	SetGate(ctx context.Context, id, gate string, since time.Time) error
@@ -603,7 +531,7 @@ type Store interface {
 	RemoveTaskDeps(ctx context.Context, id string, dependsOn []string) error
 	// ProjectMonthSpend is repository's ledger spend in the UTC month of
 	// at, as the gateway's project headroom counts it.
-	ProjectMonthSpend(ctx context.Context, repository string, at time.Time) (ProjectSpend, error)
+	ProjectMonthSpend(ctx context.Context, repository string, at time.Time) (kernel.ProjectSpend, error)
 	// MonthSpend is the whole factory's ledger spend in the UTC month of
 	// at, as the month cap counts it.
 	MonthSpend(ctx context.Context, at time.Time) (MonthSpend, error)
@@ -776,10 +704,10 @@ type Store interface {
 	// when the card ends (taskEnded), and RepointRoutineRun hands the run
 	// to the agent card a go files (Runner.Go). BumpRunsInFlight finds the
 	// loops of bump runs (healBumpRuns).
-	RoutineRunOfTask(ctx context.Context, taskID string) (RoutineRun, bool, error)
+	RoutineRunOfTask(ctx context.Context, taskID string) (kernel.RoutineRun, bool, error)
 	EndRoutineRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64) error
 	RepointRoutineRun(ctx context.Context, taskID, newTaskID string, issue int64) error
-	BumpRunsInFlight(ctx context.Context) ([]RoutineRun, error)
+	BumpRunsInFlight(ctx context.Context) ([]kernel.RoutineRun, error)
 	// Project is the project row of name.
 	Project(ctx context.Context, name string) (kernel.Project, bool, error)
 	// Record writes an event row: the runner's Timeline records factoryd's
@@ -860,46 +788,6 @@ type Store interface {
 	CaseSteps(ctx context.Context, caseID int64) ([]CaseStep, error)
 	OpenCasesIn(ctx context.Context, repository string) ([]Case, error)
 	ReconcileCases(ctx context.Context, repository string) (CaseHealReport, error)
-}
-
-// Approval kinds: a task's pull request through its gates, a commissioning
-// request (cloudres files these), a planner's plan.
-const (
-	ApprovalMerge    = "merge"
-	ApprovalResource = "resource"
-	// ApprovalPlan is a plan revision that waits for its open questions'
-	// answers (Spec a PlanSpec).
-	ApprovalPlan = "plan"
-	// ApprovalCriteria is a plan's gap question (the spec-intake concept,
-	// pieces 7 and 8): every card of it ended with a criterion still open;
-	// the approver grants one more bounded card or waives (Spec a
-	// CriteriaSpec).
-	ApprovalCriteria = "criteria"
-	// ApprovalCriteriaRerun is a plan every card of which ended with
-	// criteria no verdict row holds, a review that never judged them: the approver
-	// grants one more bounded card, waives, or confirms the delivered cards
-	// (Spec a CriteriaSpec).
-	ApprovalCriteriaRerun = "criteria_rerun"
-)
-
-// ApprovalRequest is a decision the factory waits on a human for:
-// kind merge is a task's pull request through its gates (Spec a
-// MergeSpec), kind resource a commissioning request (Task 53). Status:
-// pending, approved or denied.
-type ApprovalRequest struct {
-	ID           int64
-	Kind         string
-	TaskID       string
-	Project      string // owner/name
-	PRNumber     int64  // 0 (null) for a resource
-	Spec         json.RawMessage
-	Reason       string
-	MonthlyEUR   *float64
-	Status       string
-	DecidedBy    string
-	DecidedAt    *time.Time
-	DecisionNote string
-	CreatedAt    time.Time
 }
 
 // storeBase is what every part's store holds: the pool, the event bus and
@@ -1192,7 +1080,7 @@ func (s *storeBase) RoadmapHolder(ctx context.Context, repository string, item i
 // source — the partial unique conflict clause — and answers the parent's
 // report task of that source. openReport, the screening and prover
 // sessions' opener, is its sole caller; a re-read that finds none errors.
-// The clause names the index's predicate, reportSources.
+// The clause names the index's predicate, kernel.ReportSources.
 func (s *storeBase) OpenReportTask(ctx context.Context, t kernel.Task) (kernel.Task, error) {
 	if err := s.InsertTask(ctx, t, `ON CONFLICT (parent_task, source) WHERE parent_task IS NOT NULL AND source IN ('screening', 'sizing', 'prover') DO NOTHING`); err != nil {
 		return kernel.Task{}, err
@@ -1216,7 +1104,7 @@ func (s *storeBase) ReportOf(ctx context.Context, parent, source string) (kernel
 // ordered by id, so a retried card's replacement sits in its place. The
 // plan's verdict, rounds and replan passes are its callers.
 func (s *storeBase) PlanCards(ctx context.Context, plan string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE parent_task = $1 AND source = $2 AND plan_key IS NOT NULL ORDER BY id`, plan, kernel.SourcePlan)
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE parent_task = $1 AND source = $2 AND plan_key IS NOT NULL ORDER BY id`, plan, kernel.SourcePlan)
 }
 
 // PlanDelivered says whether every card plan filed is delivered — done,
@@ -1229,7 +1117,7 @@ func (s *storeBase) PlanDelivered(ctx context.Context, plan string) (bool, kerne
 // approval, a successor that carries a plan card's key among them, the
 // cards a landed companion pin can wake.
 func (s *storeBase) HeldPlanCards(ctx context.Context, repository string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE repository = $1 AND parent_task IS NOT NULL
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE repository = $1 AND parent_task IS NOT NULL
 		AND (source = $2 OR source = $3 AND plan_key IS NOT NULL) AND status = $4 AND gate = $5 ORDER BY id`,
 		repository, kernel.SourcePlan, kernel.SourceSuccessor, "waiting-human", GateApproval)
 }
@@ -1243,7 +1131,7 @@ func (s *storeBase) SetPlanName(ctx context.Context, id, name string) error {
 }
 
 func (s *storeBase) OpenPlans(ctx context.Context, repository string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks
 		WHERE repository = $1 AND track = 'plan'
 			AND NOT EXISTS (SELECT 1 FROM events WHERE task_id = tasks.id AND kind = 'plan_closed')
 		ORDER BY created_at, issue_number, id`, repository)
@@ -1307,25 +1195,6 @@ func defaultKind(kind string) string {
 	return kind
 }
 
-// heldEURSQL is the task row's holds, the calls in flight that the
-// gateway's caps and the floor count before the ledger settles them. It
-// binds to tasks by name: a query that selects TaskColumns gives the
-// table no alias. The money the row carries is rounded to the micro-euro
-// in SQL, as the floor's read is (policy.readTaskFree), so every float sits
-// on the grid money compares at and the ask and the floor read one left.
-const heldEURSQL = "(SELECT round(COALESCE(sum(eur), 0), 6)::float8 FROM holds WHERE holds.task_id = tasks.id)"
-
-// TaskColumns are the tasks columns a task read selects, in scanTask's
-// order (QueryTasks).
-const TaskColumns = `id, priority, required_capabilities, risk_class, round(budget_eur, 6)::float8, round(spent_eur, 6)::float8, ` + heldEURSQL + `, status,
-	objective, repository, sha, COALESCE(repro_base, ''), kind, issue_number, source, pr_number, carry_pr,
-	agent_time_ns, attempts, extra_time_ns, retry_time_ns, extra_attempts, poster_attempts, last_uncounted, repro_command, proof_lines, raised_sessions, raised_time_s * 1000000000, COALESCE(ceiling_eur, 0)::float8, created_at, finished_at, gate, gate_since,
-	author, author_writer, agent_summary, COALESCE(parent_task, ''), model_alias, reverted_at, COALESCE(track, ''), COALESCE(process, ''), COALESCE(plan_key, ''), COALESCE(plan_name, ''),
-	why, summary, brief_unchecked, chat_filed, COALESCE(tool_image, ''), COALESCE(accent, ''), github_pr, github_pr_url, github_pr_state,
-	COALESCE(alert_fingerprint, ''), admitted_at, rung, track_open, plan_revision, ships_ruling, ships_clauses, COALESCE(merge_commit, ''),
-	image, image_digest, image_egress, COALESCE(roadmap_item, 0), queue_reason, queue_since, resumed_at, closing_final, closing_reason,
-	hold_at, hold_by, hold_reason, COALESCE(hold_release, ''), moments, agent_repro_command, agent_repro_in_test, agent_not_reproduced`
-
 // scanTask scans one TaskColumns row into a Task: oneTask and the task
 // lists scan through it here, the console's two reads in console_store.
 // The row must carry TaskColumns' shape — COALESCE keeps the nullable
@@ -1382,7 +1251,7 @@ func scanTask(scan func(dest ...any) error) (kernel.Task, error) {
 // (a unique key) is what makes the one row the right one, and where it
 // does not (TaskByIssue) the tail's order picks it.
 func (s *storeBase) oneTask(ctx context.Context, where string, args ...any) (kernel.Task, bool, error) {
-	t, err := scanTask(s.db.QueryRowContext(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE `+where, args...).Scan)
+	t, err := scanTask(s.db.QueryRowContext(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE `+where, args...).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return kernel.Task{}, false, nil
 	}
@@ -1476,7 +1345,7 @@ func IssueCardOrder(a, b kernel.Task) int {
 // index binds (repository, pr_number) to one row. The template update's
 // cardByPR and cardDue, and the intake's taskOfHead, read them.
 func (s *storeBase) TasksByPR(ctx context.Context, repository string, pr int64) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE repository = $1 AND pr_number = $2 ORDER BY created_at DESC, id DESC`, repository, pr)
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE repository = $1 AND pr_number = $2 ORDER BY created_at DESC, id DESC`, repository, pr)
 }
 
 // TasksByRuling lists repository's cards that cite design ruling ruling
@@ -1484,19 +1353,19 @@ func (s *storeBase) TasksByPR(ctx context.Context, repository string, pr int64) 
 // gate (design.go) unions their stated clauses over the ruling's screen
 // after; ships_ruling carries the ruling verbatim, empty for none.
 func (s *storeBase) TasksByRuling(ctx context.Context, repository, ruling string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE repository = $1 AND ships_ruling = $2 ORDER BY created_at, id`, repository, ruling)
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE repository = $1 AND ships_ruling = $2 ORDER BY created_at, id`, repository, ruling)
 }
 
 // TasksByParent is the tasks whose parent is task id, in any status.
 func (s *storeBase) TasksByParent(ctx context.Context, id string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE parent_task = $1 ORDER BY created_at, id`, id)
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE parent_task = $1 ORDER BY created_at, id`, id)
 }
 
 // InsertIntakeEvent inserts e; a whole-column retry answers id 0, no
 // row, no error. The intake's delivery dedup (delivery_id, comment_id)
 // rides the ON CONFLICT DO NOTHING. The intake recorder's every event,
 // the question, escalation and hand-over paths call it.
-func (s *storeBase) InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error) {
+func (s *storeBase) InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error) {
 	var asked []byte
 	if e.Asked != nil {
 		var err error
@@ -1607,7 +1476,7 @@ func (s *storeBase) ConfirmFactoryClose(ctx context.Context, taskID string, issu
 // watcher's (UnconfirmedFreezeCloses), and its record off its issue
 // (comment_id 0) is the card's earlier end, not the close of a card with
 // no issue.
-func (s *storeBase) UnconfirmedFactoryCloses(ctx context.Context, olderThan time.Duration, limit int) ([]IntakeEvent, error) {
+func (s *storeBase) UnconfirmedFactoryCloses(ctx context.Context, olderThan time.Duration, limit int) ([]kernel.IntakeEvent, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+IntakeColumns+`
 		 FROM intake_events WHERE kind = $1 AND confirmed_at IS NULL AND (comment_id = 0 OR created_at < now() - $2 * interval '1 second')
@@ -1644,7 +1513,7 @@ const IntakeColumns = `id, task_id, kind, author, body, created_at, delivery_id,
 // runner's session guide and reconcile, the intake's own resolvers, the
 // roll, replan and chain-poll passes read them — the same stream that
 // fed a session re-reads whole on a retry.
-func (s *storeBase) IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error) {
+func (s *storeBase) IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+IntakeColumns+` FROM intake_events WHERE task_id = $1 ORDER BY id`, taskID)
 	return ScanIntakeEvents(rows, err)
@@ -1654,7 +1523,7 @@ func (s *storeBase) IntakeEvents(ctx context.Context, taskID string) ([]IntakeEv
 // than its newest session — what arrived while no session ran. The
 // runner's reconcile (RunState) is its sole caller; '-infinity' covers
 // a card no session has run on yet.
-func (s *storeBase) UnaddressedChangeRequests(ctx context.Context, taskID string) ([]IntakeEvent, error) {
+func (s *storeBase) UnaddressedChangeRequests(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+IntakeColumns+`
 		 FROM intake_events WHERE task_id = $1 AND signalled AND kind = ANY($2)
@@ -1666,14 +1535,14 @@ func (s *storeBase) UnaddressedChangeRequests(ctx context.Context, taskID string
 // ScanIntakeEvents scans the rows of an IntakeColumns read: the three
 // intake-event reads here scan through it. The row must carry
 // IntakeColumns' shape.
-func ScanIntakeEvents(rows *sql.Rows, err error) ([]IntakeEvent, error) {
+func ScanIntakeEvents(rows *sql.Rows, err error) ([]kernel.IntakeEvent, error) {
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []IntakeEvent
+	var out []kernel.IntakeEvent
 	for rows.Next() {
-		var e IntakeEvent
+		var e kernel.IntakeEvent
 		var asked []byte
 		if err := rows.Scan(&e.ID, &e.TaskID, &e.Kind, &e.Author, &e.Body, &e.CreatedAt, &e.DeliveryID, &e.CommentID, &e.Trusted, &e.Signalled, &asked); err != nil {
 			return nil, err
@@ -1969,11 +1838,6 @@ func (s *storeBase) RaiseTaskBudget(ctx context.Context, id string, eur float64)
 	return from, to, err
 }
 
-// Cents is eur in whole cents — math.Round, half away from zero — the
-// unit money compares in: the size gate's held budget, a replan's
-// carry, the question cost checks and the console's fund answers.
-func Cents(eur float64) int64 { return int64(math.Round(eur * 100)) }
-
 // CardCapError is a fund's refusal past the card's ceiling: Budget is what
 // the card held when the raise met it.
 type CardCapError struct{ Budget float64 }
@@ -2031,7 +1895,7 @@ func (s *storeBase) fundCard(ctx context.Context, tx *sql.Tx, id string, eur, ce
 		`UPDATE tasks SET budget_eur = budget_eur + $2 WHERE id = $1
 		   AND (round(budget_eur * 100) + $4::bigint <= COALESCE(round(ceiling_eur * 100), NULLIF($3::bigint, 0))) IS NOT FALSE
 		 RETURNING (budget_eur - $2::numeric)::float8, budget_eur::float8`,
-		id, eur, Cents(ceiling), Cents(eur)).Scan(&from, &to)
+		id, eur, kernel.Cents(ceiling), kernel.Cents(eur)).Scan(&from, &to)
 	if errors.Is(err, sql.ErrNoRows) {
 		var held float64
 		if err := tx.QueryRowContext(ctx, `SELECT budget_eur::float8 FROM tasks WHERE id = $1`, id).Scan(&held); err != nil {
@@ -2095,7 +1959,7 @@ func (s *storeBase) extendCard(ctx context.Context, tx *sql.Tx, id string, d pol
 // ceiling. A raise of no whole cent above zero is refused. No task:
 // ErrNotFound.
 func (s *storeBase) raiseCeiling(ctx context.Context, tx *sql.Tx, taskID string, eur, policyCeiling float64, e kernel.Event) (stored kernel.Event, err error) {
-	if math.IsNaN(eur) || math.IsInf(eur, 0) || Cents(eur) <= 0 {
+	if math.IsNaN(eur) || math.IsInf(eur, 0) || kernel.Cents(eur) <= 0 {
 		return kernel.Event{}, fmt.Errorf("a raise of the ceiling by %v EUR is no amount above zero: raise it by at least 0.01 EUR", eur)
 	}
 	var ceiling, budget float64
@@ -2500,7 +2364,7 @@ func (s *storeBase) EndCardHold(ctx context.Context, id, release string) (bool, 
 }
 
 func (s *storeBase) HeldOn(ctx context.Context, release string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE hold_release = $1 AND hold_at IS NOT NULL AND status <> ALL($2) ORDER BY id`, release, FinalStatuses)
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE hold_release = $1 AND hold_at IS NOT NULL AND status <> ALL($2) ORDER BY id`, release, FinalStatuses)
 }
 
 // SetResumeWait is the store's: a parked card, or one already waiting to
@@ -2516,7 +2380,7 @@ func (s *storeBase) SetResumeWait(ctx context.Context, id, reason string, now ti
 // ResumeWaiters lists repository's bound cards waiting queued to resume,
 // the oldest resumption first; repository "" lists every project's.
 func (s *storeBase) ResumeWaiters(ctx context.Context, repository string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+`
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+`
 		FROM tasks WHERE ($1 = '' OR repository = $1) AND `+boundCards+` AND status = 'queued' AND resumed_at IS NOT NULL
 		ORDER BY resumed_at, id`, repository) // #nosec G202 -- boundCards is built from constants
 }
@@ -2531,7 +2395,7 @@ func (s *storeBase) ResumeWaiters(ctx context.Context, repository string) ([]ker
 func (s *storeBase) SetQueueReason(ctx context.Context, id, reason string, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET queue_reason = $2, queue_since = CASE
 		WHEN starts_with(queue_reason, $4) AND starts_with($2, $4) THEN queue_since ELSE $3::timestamptz END
-		WHERE id = $1 AND queue_reason <> $2 AND admitted_at IS NULL`, id, reason, now, WorkBoundReason)
+		WHERE id = $1 AND queue_reason <> $2 AND admitted_at IS NULL`, id, reason, now, kernel.WorkBoundReason)
 	return err
 }
 
@@ -2561,7 +2425,7 @@ func (s *storeBase) CountAdmitted(ctx context.Context, repository string) (int, 
 }
 
 func (s *storeBase) SlotHolders(ctx context.Context) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL+` ORDER BY created_at, id`, "", GateApproval) // #nosec G202 -- the columns and holdsSlotSQL are built from constants
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL+` ORDER BY created_at, id`, "", GateApproval) // #nosec G202 -- the columns and holdsSlotSQL are built from constants
 }
 
 // holdsSlotSQL is HoldsSlot as a condition, with the approval gate as $2.
@@ -2577,7 +2441,7 @@ var holdsSlotSQL = slotCards + `
 // last), waits for its issue: it holds no slot. pullQueued, the bound's
 // admission pass, is its sole caller.
 func (s *storeBase) ListQueuedByRepository(ctx context.Context, repository string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+`
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+`
 		FROM tasks WHERE repository = $1 AND `+boundCards+` AND status = 'queued' AND issue_number > 0 AND resumed_at IS NULL
 		ORDER BY created_at, issue_number, id`, repository) // #nosec G202 -- boundCards is built from constants
 }
@@ -2638,7 +2502,7 @@ func (s *storeBase) RecordStatus(ctx context.Context, events []kernel.Event) {
 // close pass, the merge queue's review and the answer path's
 // waiting-human scan read it.
 func (s *storeBase) ListTasksByStatus(ctx context.Context, status string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE status = $1 ORDER BY priority DESC, id`, status)
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE status = $1 ORDER BY priority DESC, id`, status)
 }
 
 // QueryTasks runs query — which selects TaskColumns — and scans its rows:
@@ -2824,7 +2688,7 @@ func OneRow(res sql.Result, err error, what string) error {
 // start, is its sole caller; a session factoryd adopts after a restart
 // inserts no row and keeps its filing. A fresh session's restart state is
 // "{}", never NULL (the column refuses it).
-func (s *storeBase) InsertSession(ctx context.Context, sess Session) error {
+func (s *storeBase) InsertSession(ctx context.Context, sess kernel.Session) error {
 	findings, err := toJSON(sess.Findings)
 	if err != nil {
 		return err
@@ -2855,15 +2719,15 @@ const sessionColumns = `id, task_id, parent_session_id, findings, restart_state,
 // scanSession scans one sessionColumns row into a Session: the Session
 // and RecentSessions reads call it. Empty findings answer none; the
 // restart state passes through as it lies, {} or a blob.
-func scanSession(row interface{ Scan(...any) error }) (Session, error) {
-	var sess Session
+func scanSession(row interface{ Scan(...any) error }) (kernel.Session, error) {
+	var sess kernel.Session
 	var findings, restart []byte
 	if err := row.Scan(&sess.ID, &sess.TaskID, &sess.ParentSessionID, &findings, &restart, &sess.CreatedAt); err != nil {
-		return Session{}, err
+		return kernel.Session{}, err
 	}
 	var err error
 	if sess.Findings, err = fromJSON(findings); err != nil {
-		return Session{}, fmt.Errorf("findings: %w", err)
+		return kernel.Session{}, fmt.Errorf("findings: %w", err)
 	}
 	sess.RestartState = restart
 	return sess, nil
@@ -2872,13 +2736,13 @@ func scanSession(row interface{ Scan(...any) error }) (Session, error) {
 // Session reads session id of a task, ok false when there is none. The
 // gateway's cloud commissioning tool is its sole caller: it names the
 // session on the reservation row.
-func (s *storeBase) Session(ctx context.Context, id string) (Session, bool, error) {
+func (s *storeBase) Session(ctx context.Context, id string) (kernel.Session, bool, error) {
 	sess, err := scanSession(s.db.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE id = $1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return Session{}, false, nil
+		return kernel.Session{}, false, nil
 	}
 	if err != nil {
-		return Session{}, false, err
+		return kernel.Session{}, false, err
 	}
 	return sess, true, nil
 }
@@ -2886,14 +2750,14 @@ func (s *storeBase) Session(ctx context.Context, id string) (Session, bool, erro
 // RecentSessions are task taskID's newest n sessions created strictly
 // before before, newest first. The runner's lastToolRefusal and a
 // replan's oldCardText read them.
-func (s *storeBase) RecentSessions(ctx context.Context, taskID string, before time.Time, n int) ([]Session, error) {
+func (s *storeBase) RecentSessions(ctx context.Context, taskID string, before time.Time, n int) ([]kernel.Session, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE task_id = $1 AND created_at < $2 ORDER BY created_at DESC LIMIT $3`,
 		taskID, before, n)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Session
+	var out []kernel.Session
 	for rows.Next() {
 		sess, err := scanSession(rows)
 		if err != nil {
@@ -2956,21 +2820,21 @@ const supersededNote = "superseded by a newer request"
 // plan kind as superseded (a retry, a new head, a new revision), and
 // resolves a superseded merge request's case.
 // RequestApproval, RequestPlan and the verdict's gap question call it.
-func (s *storeBase) OpenApproval(ctx context.Context, a ApprovalRequest) (int64, error) {
+func (s *storeBase) OpenApproval(ctx context.Context, a kernel.ApprovalRequest) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
-	if a.Kind == ApprovalMerge || a.Kind == ApprovalPlan {
+	if a.Kind == kernel.ApprovalMerge || a.Kind == kernel.ApprovalPlan {
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE approval_requests SET status = 'denied', decided_by = $2, decided_at = now(), decision_note = $4
 			 WHERE task_id = $1 AND kind = $3 AND status = 'pending'`, a.TaskID, kernel.FactoryDecider, a.Kind, supersededNote); err != nil {
 			return 0, err
 		}
 	}
-	if a.Kind == ApprovalMerge {
-		if err := endRequestCase(ctx, tx, a.TaskID, ApprovalMerge, "denied", kernel.FactoryDecider, supersededNote); err != nil {
+	if a.Kind == kernel.ApprovalMerge {
+		if err := endRequestCase(ctx, tx, a.TaskID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, supersededNote); err != nil {
 			return 0, err
 		}
 	}
@@ -3006,16 +2870,16 @@ func (s *storeBase) ResolveApprovals(ctx context.Context, taskID, kind, status, 
 		     WHERE task_id = $1 AND ($2 = '' OR kind = $2) AND status = 'pending' RETURNING kind
 		 )
 		 SELECT count(*) FILTER (WHERE kind = $6), count(*) FILTER (WHERE kind = ANY($7::text[])) FROM decided`,
-		taskID, kind, status, by, note, ApprovalMerge, criteriaKinds).Scan(&merges, &criteria); err != nil {
+		taskID, kind, status, by, note, kernel.ApprovalMerge, criteriaKinds).Scan(&merges, &criteria); err != nil {
 		return err
 	}
 	if merges > 0 {
-		if err := endRequestCase(ctx, tx, taskID, ApprovalMerge, status, by, note); err != nil {
+		if err := endRequestCase(ctx, tx, taskID, kernel.ApprovalMerge, status, by, note); err != nil {
 			return err
 		}
 	}
 	if criteria > 0 {
-		if err := endRequestCase(ctx, tx, taskID, ApprovalCriteria, status, by, note); err != nil {
+		if err := endRequestCase(ctx, tx, taskID, kernel.ApprovalCriteria, status, by, note); err != nil {
 			return err
 		}
 	}
@@ -3104,13 +2968,13 @@ func (s *storeBase) DecideApproval(ctx context.Context, id int64, kind, status, 
 // ApprovalRequests lists the requests in status, oldest first (by id):
 // the console's board, chat and answer pages and factoryd's senders,
 // gates and plan passes read them. Rows are read whole, spec included.
-func (s *storeBase) ApprovalRequests(ctx context.Context, status string) ([]ApprovalRequest, error) {
+func (s *storeBase) ApprovalRequests(ctx context.Context, status string) ([]kernel.ApprovalRequest, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+approvalColumns+` FROM approval_requests WHERE status = $1 ORDER BY id`, status)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []ApprovalRequest
+	var out []kernel.ApprovalRequest
 	for rows.Next() {
 		a, err := scanApproval(rows)
 		if err != nil {
@@ -3124,11 +2988,11 @@ func (s *storeBase) ApprovalRequests(ctx context.Context, status string) ([]Appr
 // NewestApproval is task taskID's newest request of kind, whatever its
 // status; false when it has none. The merge hold reads the request a
 // press decided.
-func (s *storeBase) NewestApproval(ctx context.Context, taskID, kind string) (ApprovalRequest, bool, error) {
+func (s *storeBase) NewestApproval(ctx context.Context, taskID, kind string) (kernel.ApprovalRequest, bool, error) {
 	a, err := scanApproval(s.db.QueryRowContext(ctx, `SELECT `+approvalColumns+` FROM approval_requests
 		WHERE task_id = $1 AND kind = $2 ORDER BY id DESC LIMIT 1`, taskID, kind))
 	if errors.Is(err, sql.ErrNoRows) {
-		return ApprovalRequest{}, false, nil
+		return kernel.ApprovalRequest{}, false, nil
 	}
 	return a, err == nil, err
 }
@@ -3139,8 +3003,8 @@ const approvalColumns = `id, kind, task_id, project, COALESCE(pr_number, 0), spe
 	status, decided_by, decided_at, decision_note, created_at`
 
 // scanApproval reads one row of approvalColumns.
-func scanApproval(row interface{ Scan(...any) error }) (ApprovalRequest, error) {
-	var a ApprovalRequest
+func scanApproval(row interface{ Scan(...any) error }) (kernel.ApprovalRequest, error) {
+	var a kernel.ApprovalRequest
 	var spec []byte
 	err := row.Scan(&a.ID, &a.Kind, &a.TaskID, &a.Project, &a.PRNumber, &spec, &a.Reason, &a.MonthlyEUR,
 		&a.Status, &a.DecidedBy, &a.DecidedAt, &a.DecisionNote, &a.CreatedAt)

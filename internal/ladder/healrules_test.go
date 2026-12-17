@@ -74,7 +74,7 @@ func TestTheHealWithdrawsTheAsksOfACardThatMovedOn(t *testing.T) {
 	w.planAsk("t-run", "Which database?", 1, 1, "")
 	mergeID := w.openMerge("t-run", "abc1479")
 	w.record("t-run", kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
-		"approval": mergeID, "kind": factoryd.ApprovalMerge, "pr": int64(1479)})
+		"approval": mergeID, "kind": kernel.ApprovalMerge, "pr": int64(1479)})
 
 	w.card("t-trip", "running")
 	trip := w.openCase(casekinds.CaseSessionCap, "t-trip", askedCap)

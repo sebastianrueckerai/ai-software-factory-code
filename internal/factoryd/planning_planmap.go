@@ -133,7 +133,7 @@ func (r *planning) explore(ctx context.Context, t kernel.Task, repo kernel.Repo,
 		return reportEnd{}, err == nil, err
 	}
 	t.SHA = head
-	end, err = r.reportSession(ctx, t, repo, run.model, AuthorStanding(t), stepRepoMap, run.pin, "", nil, nil,
+	end, err = r.reportSession(ctx, t, repo, run.model, kernel.AuthorStanding(t), stepRepoMap, run.pin, "", nil, nil,
 		reportExtra{role: stepRepoMap, alias: policy.Small, directories: []string{"."}, memory: memoryText(held, nil, false), room: run.room, added: run.added, remaining: run.remaining})
 	if err != nil {
 		return end, false, err

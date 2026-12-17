@@ -71,8 +71,8 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 		}
 		return all[i]
 	}
-	capped, merge, plan := fixture(facefixtures.GroupCase, string(casekinds.CaseSessionCap)), fixture(facefixtures.GroupApproval, factoryd.ApprovalMerge),
-		fixture(facefixtures.GroupApproval, factoryd.ApprovalPlan)
+	capped, merge, plan := fixture(facefixtures.GroupCase, string(casekinds.CaseSessionCap)), fixture(facefixtures.GroupApproval, kernel.ApprovalMerge),
+		fixture(facefixtures.GroupApproval, kernel.ApprovalPlan)
 	card := capped.Task
 	ref := "#" + strconv.FormatInt(card.IssueNumber, 10)
 	poke := func(e kernel.Event, t kernel.Task) messenger.ChatMessage {
@@ -104,7 +104,7 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 		kernel.EventCardFiled:         {poke(kernel.Event{Kind: kernel.EventCardFiled, Detail: agent}, card)},
 		kernel.EventCardRetried:       {poke(kernel.Event{Kind: kernel.EventCardRetried, Detail: agent}, card)},
 		kernel.EventSessionGranted:    {poke(kernel.Event{Kind: kernel.EventSessionGranted, Detail: agent}, card)},
-		kernel.EventChatBudgetSpent:   {poke(kernel.Event{Kind: kernel.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 5.0, "spent_eur": 5.0}}, kernel.Task{ID: "t-chat-code", Kind: factoryd.KindChat})},
+		kernel.EventChatBudgetSpent:   {poke(kernel.Event{Kind: kernel.EventChatBudgetSpent, Detail: map[string]any{"budget_eur": 5.0, "spent_eur": 5.0}}, kernel.Task{ID: "t-chat-code", Kind: kernel.KindChat})},
 		kernel.EventPullRequestMerged: {poke(kernel.Event{Kind: kernel.EventPullRequestMerged, Detail: map[string]any{"chain": "failure", "repair": float64(2190)}}, merged)},
 		kernel.EventRoutineRan: {poke(kernel.Event{Kind: kernel.EventRoutineRan, Detail: map[string]any{"routine": "long-waits", "run": float64(3), "schedule": "every day at 08:00",
 			"poke": "Cards that wait long for a human\n\n- " + ref + " “" + brief.CardTitle(card) + "” · code · since 09:12 · waits for: a human's answer"}}, kernel.Task{})},
@@ -130,7 +130,7 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 			if birth == kernel.EventChatBudgetSpent {
 				// the chat stands stopped, so its row offers the fund
 				now := time.Now()
-				chat := kernel.Task{ID: factoryd.ChatTaskID(labCodeProject.Name, time.Time{}, now), Kind: factoryd.KindChat, Status: "running", Repository: facefixtures.Repository,
+				chat := kernel.Task{ID: factoryd.ChatTaskID(labCodeProject.Name, time.Time{}, now), Kind: kernel.KindChat, Status: "running", Repository: facefixtures.Repository,
 					BudgetEUR: 5, SpentEUR: 5, Source: kernel.SourceChat, CreatedAt: now.Add(-10 * 24 * time.Hour)}
 				s.tasks = append(s.tasks, factoryd.BoardTask{Task: chat})
 				s.events = append(s.events, kernel.Event{At: now.Add(-30 * time.Minute), TaskID: chat.ID, Kind: kernel.EventChatBudgetSpent,
@@ -336,7 +336,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 		}},
 		{galleryBoard, "status: Fund the chat", func(r *rig) string {
 			s := galleryScene()
-			chat := kernel.Task{ID: factoryd.ChatTaskID(labCodeProject.Name, time.Time{}, now), Kind: factoryd.KindChat, Status: "running", Repository: facefixtures.Repository,
+			chat := kernel.Task{ID: factoryd.ChatTaskID(labCodeProject.Name, time.Time{}, now), Kind: kernel.KindChat, Status: "running", Repository: facefixtures.Repository,
 				BudgetEUR: 5, SpentEUR: 5.02, Source: kernel.SourceChat, CreatedAt: now.Add(-10 * 24 * time.Hour)}
 			s.tasks = []factoryd.BoardTask{{Task: chat}}
 			s.events = []kernel.Event{{At: now.Add(-30 * time.Minute), TaskID: chat.ID, Kind: kernel.EventChatBudgetSpent, Actor: kernel.FactoryDecider,

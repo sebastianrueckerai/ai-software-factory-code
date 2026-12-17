@@ -40,7 +40,7 @@ type labSceneJSON struct {
 	Deps          map[string][]string
 	Plans         map[string][]factoryd.PlanRevision
 	Questions     map[string][]factoryd.PlanQuestion
-	Approvals     []factoryd.ApprovalRequest
+	Approvals     []kernel.ApprovalRequest
 	Objects       map[string]string
 	Events        []kernel.Event
 	Chat          []messenger.ChatMessage
@@ -57,7 +57,7 @@ type labSceneJSON struct {
 	Inbox, Open   int64
 	Archived      []int64
 	Routines      []upkeep.RoutineView
-	Runs          map[string][]factoryd.RoutineRun
+	Runs          map[string][]kernel.RoutineRun
 	RoutinesAt    time.Time
 	Metrics       metrics.MetricsReport
 	Costs         *policy.Costs

@@ -135,7 +135,7 @@ func (r *digest) BoardDigest(ctx context.Context, repository string) (BoardDiges
 		case t.QueueSince != nil:
 			q.Age = max(now.Sub(*t.QueueSince), 0)
 		case t.IssueNumber == 0:
-			q.Reason = QueueNoIssue
+			q.Reason = kernel.QueueNoIssue
 		default:
 			q.Reason = "next"
 		}

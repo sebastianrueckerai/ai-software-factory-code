@@ -135,11 +135,11 @@ func (t *turn) cardText(in toolInput) (string, error) {
 		}
 		fmt.Fprintf(&b, "\n%s request %d pending", q.Kind, q.ID)
 		var plan factoryd.PlanSpec
-		if q.Kind == factoryd.ApprovalPlan && json.Unmarshal(q.Spec, &plan) == nil && plan.Revision > 0 {
+		if q.Kind == kernel.ApprovalPlan && json.Unmarshal(q.Spec, &plan) == nil && plan.Revision > 0 {
 			fmt.Fprintf(&b, " for revision %d", plan.Revision)
 		}
 		var spec factoryd.MergeSpec
-		if q.Kind == factoryd.ApprovalMerge && json.Unmarshal(q.Spec, &spec) == nil {
+		if q.Kind == kernel.ApprovalMerge && json.Unmarshal(q.Spec, &spec) == nil {
 			fmt.Fprintf(&b, " for pull request #%d, risk %s, review %s", q.PRNumber, spec.RiskClass, cmp.Or(spec.Review.Verdict, "none"))
 			if spec.Review.Verdict != "" {
 				strict := "no"

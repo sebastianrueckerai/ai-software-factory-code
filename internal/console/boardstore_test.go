@@ -58,7 +58,7 @@ func TestTheBoardHoldsOneProjectsOpenCardsMostUrgentFirst(t *testing.T) {
 		kernel.Task{ID: "waits", Priority: 1, Status: "waiting-deps", IssueNumber: 4},
 		kernel.Task{ID: "high", Priority: 3, Status: "running"},
 		kernel.Task{ID: "done", Priority: 5, Status: "done"},
-		kernel.Task{ID: "chat", Priority: 5, Status: "running", Kind: factoryd.KindChat},
+		kernel.Task{ID: "chat", Priority: 5, Status: "running", Kind: kernel.KindChat},
 		kernel.Task{ID: "theirs", Priority: 5, Status: "queued", IssueNumber: 9, Repository: "sf/other"})
 	if err := pg.AddTaskDeps(ctx, "waits", []string{"theirs"}); err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func TestTheDoneColumnIsNewestFirstAndPagesDropAndRepeatNoCard(t *testing.T) {
 		{kernel.Task{ID: "e", Priority: 9, Status: "done"}, ptr(minute(2))},
 		{kernel.Task{ID: "g", Status: "done"}, ptr(base.AddDate(0, 0, -8))},
 		{kernel.Task{ID: "h", Status: "done", Kind: "human"}, ptr(minute(0))},
-		{kernel.Task{ID: "i", Status: "closed", Kind: factoryd.KindChat}, ptr(minute(0))},
+		{kernel.Task{ID: "i", Status: "closed", Kind: kernel.KindChat}, ptr(minute(0))},
 		{kernel.Task{ID: "j", Status: "done", Repository: "sf/other"}, ptr(minute(0))},
 		{kernel.Task{ID: "k", Status: "running"}, nil},
 	}
@@ -130,7 +130,7 @@ func TestAHandOverIsClaimedOncePerCard(t *testing.T) {
 	pg := boardStore(t)
 	make1(t, pg, kernel.Task{ID: "t-go", Kind: "human", Status: "waiting-human"})
 	claim := func() int64 {
-		id, err := pg.InsertIntakeEvent(ctx, factoryd.IntakeEvent{TaskID: "t-go", Kind: factoryd.IntakeHandover, Author: "sebastian", Body: "handed to the factory"})
+		id, err := pg.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: "t-go", Kind: factoryd.IntakeHandover, Author: "sebastian", Body: "handed to the factory"})
 		if err != nil {
 			t.Fatal(err)
 		}

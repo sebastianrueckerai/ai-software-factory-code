@@ -27,7 +27,7 @@ import (
 // EscalationStore is what the escalation endpoint reads and records.
 type EscalationStore interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
-	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
+	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 }
 
 // SessionEscalator hands an escalation to a task's running session; nil
@@ -244,8 +244,8 @@ const IntakeHandover = "handover"
 
 // BotCloseRecorded reports whether events hold factoryd's record of
 // closing t's issue itself.
-func BotCloseRecorded(events []IntakeEvent, t kernel.Task) bool {
-	return slices.ContainsFunc(events, func(e IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == t.IssueNumber })
+func BotCloseRecorded(events []kernel.IntakeEvent, t kernel.Task) bool {
+	return slices.ContainsFunc(events, func(e kernel.IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == t.IssueNumber })
 }
 
 // DependencyEdges are the Forgejo calls that read and remove an issue's
@@ -302,7 +302,7 @@ func NoLongerWaits(numbers []int64) string {
 // closeRecords are the reads that say why a card ended closed (closedWhy)
 // and the one write that ends it closed.
 type closeRecords interface {
-	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
+	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	EndClosed(ctx context.Context, id string, from []string, reason string) error
 }
 
@@ -310,9 +310,9 @@ type closeRecords interface {
 // the close it makes (IntakeCloseAnswer), and answers the row's id, which
 // a close that fails deletes.
 func recordCloseAnswer(ctx context.Context, store interface {
-	InsertIntakeEvent(context.Context, IntakeEvent) (int64, error)
+	InsertIntakeEvent(context.Context, kernel.IntakeEvent) (int64, error)
 }, id, by, note string) (int64, error) {
-	return store.InsertIntakeEvent(ctx, IntakeEvent{TaskID: id, Kind: IntakeCloseAnswer, Author: by, Body: answerReason(by, note)})
+	return store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: id, Kind: IntakeCloseAnswer, Author: by, Body: answerReason(by, note)})
 }
 
 // endClosed ends card id closed from one of from for reason, the reason of
@@ -343,7 +343,7 @@ func closedWhy(ctx context.Context, store closeRecords, id, closer, bot string) 
 	if err != nil {
 		return "", err
 	}
-	var answer, record, closed *IntakeEvent
+	var answer, record, closed *kernel.IntakeEvent
 	for i, e := range slices.Backward(rows) {
 		switch {
 		case e.Kind == IntakeCloseAnswer && answer == nil:
@@ -445,8 +445,8 @@ func leadSentence(text string) string {
 // issue's timeline in Forgejo shows each removal. A card with no issue gets
 // the record alone, with no forge call.
 func CloseIssueAsFactory(ctx context.Context, store interface {
-	InsertIntakeEvent(context.Context, IntakeEvent) (int64, error)
-	IntakeEvents(context.Context, string) ([]IntakeEvent, error)
+	InsertIntakeEvent(context.Context, kernel.IntakeEvent) (int64, error)
+	IntakeEvents(context.Context, string) ([]kernel.IntakeEvent, error)
 	ConfirmFactoryClose(context.Context, string, int64) error
 }, forgejo *forge.Forgejo, t kernel.Task, comment string) error {
 	if t.IssueNumber == 0 {
@@ -456,7 +456,7 @@ func CloseIssueAsFactory(ctx context.Context, store interface {
 		if err != nil || BotCloseRecorded(events, t) {
 			return err
 		}
-		_, err = store.InsertIntakeEvent(ctx, IntakeEvent{TaskID: t.ID, Kind: IntakeFactoryClosed, Author: "factoryd", Body: comment})
+		_, err = store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: t.ID, Kind: IntakeFactoryClosed, Author: "factoryd", Body: comment})
 		return err
 	}
 	repo, err := kernel.SplitRepo(t.Repository)
@@ -470,7 +470,7 @@ func CloseIssueAsFactory(ctx context.Context, store interface {
 	if len(freed) > 0 {
 		comment = strings.TrimSpace(comment + "\n\n" + NoLongerWaits(freed))
 	}
-	id, err := store.InsertIntakeEvent(ctx, IntakeEvent{TaskID: t.ID, Kind: IntakeFactoryClosed, Author: "factoryd", CommentID: t.IssueNumber, Body: comment})
+	id, err := store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: t.ID, Kind: IntakeFactoryClosed, Author: "factoryd", CommentID: t.IssueNumber, Body: comment})
 	if err != nil {
 		return err
 	}
@@ -481,7 +481,7 @@ func CloseIssueAsFactory(ctx context.Context, store interface {
 			return err
 		}
 		comment = ""
-		if i := slices.IndexFunc(events, func(e IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == t.IssueNumber }); i >= 0 {
+		if i := slices.IndexFunc(events, func(e kernel.IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == t.IssueNumber }); i >= 0 {
 			comment = events[i].Body
 		}
 		for _, e := range events {
@@ -653,7 +653,7 @@ func EscalationHandler(store EscalationStore, sessions SessionEscalator) http.Ha
 		}
 		log.Printf("task %s: the agent asked (%s): %s", t.ID, ask.Kind, textutil.Truncate(asked, 200))
 		// the session already took it: a failed record is logged, not undone
-		if _, err := store.InsertIntakeEvent(context.WithoutCancel(r.Context()), IntakeEvent{
+		if _, err := store.InsertIntakeEvent(context.WithoutCancel(r.Context()), kernel.IntakeEvent{
 			TaskID: t.ID, Kind: kind, Author: "agent", Body: body,
 		}); err != nil {
 			log.Printf("task %s: record the agent escalation: %v", t.ID, err)

@@ -223,12 +223,12 @@ func (c *Console) resolveChoice(ctx context.Context, a actor, id, choice string,
 	for _, q := range pending {
 		switch {
 		case q.TaskID != id:
-		case q.Kind == factoryd.ApprovalMerge && choice == factoryd.LabelOf(factoryd.ActApproveMerge):
+		case q.Kind == kernel.ApprovalMerge && choice == factoryd.LabelOf(factoryd.ActApproveMerge):
 			if err := c.admit(ctx, accessTable["approve_merge"], a, t.Repository, "card "+cardRef(a, t)); err != nil {
 				return "", err
 			}
 			return c.doApprove(ctx, a, q.ID)
-		case q.Kind == factoryd.ApprovalMerge && choice == factoryd.LabelOf(factoryd.ActRerunChecks):
+		case q.Kind == kernel.ApprovalMerge && choice == factoryd.LabelOf(factoryd.ActRerunChecks):
 			if err := c.admit(ctx, accessTable["rerun_checks"], a, t.Repository, "card "+cardRef(a, t)); err != nil {
 				return "", err
 			}

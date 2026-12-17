@@ -306,6 +306,6 @@ func SettleLine(reason string, at time.Time) string {
 }
 
 // ApprovalWaits reports whether a pending approval request names id.
-func ApprovalWaits(pending []factoryd.ApprovalRequest, id string) bool {
-	return slices.ContainsFunc(pending, func(q factoryd.ApprovalRequest) bool { return q.TaskID == id })
+func ApprovalWaits(pending []kernel.ApprovalRequest, id string) bool {
+	return slices.ContainsFunc(pending, func(q kernel.ApprovalRequest) bool { return q.TaskID == id })
 }

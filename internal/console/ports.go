@@ -22,7 +22,7 @@ import (
 // Approvals are the approval_requests rows (factoryd.PGStore).
 type Approvals interface {
 	// ApprovalRequests lists the requests in status, oldest first.
-	ApprovalRequests(ctx context.Context, status string) ([]factoryd.ApprovalRequest, error)
+	ApprovalRequests(ctx context.Context, status string) ([]kernel.ApprovalRequest, error)
 	// DecideApproval decides one pending request of kind as by;
 	// factoryd.ErrNotFound when it is no longer pending.
 	DecideApproval(ctx context.Context, id int64, kind, status, by, note string) error
@@ -175,7 +175,7 @@ type Chat interface {
 	// are no private ones.
 	ProjectConversations(ctx context.Context, repository string) ([]messenger.ChatConversation, error)
 	ProposalStates(ctx context.Context, repository, login string, tokens []string, now time.Time) ([]messenger.ProposalState, error)
-	ProjectMonthSpend(ctx context.Context, repository string, at time.Time) (factoryd.ProjectSpend, error)
+	ProjectMonthSpend(ctx context.Context, repository string, at time.Time) (kernel.ProjectSpend, error)
 	// TaskSpendSince is a task's ledger spend from a time on: the chat
 	// task's, which the fund its stop offers carries to the month's end
 	TaskSpendSince(ctx context.Context, id string, since time.Time) (float64, error)
@@ -318,9 +318,9 @@ type Routines interface {
 	// Views are the project's routines as its board shows them.
 	Views(ctx context.Context, project string) ([]upkeep.RoutineView, error)
 	// Runs are the routine's last limit runs, newest first.
-	Runs(ctx context.Context, project, routine string, limit int) ([]factoryd.RoutineRun, error)
+	Runs(ctx context.Context, project, routine string, limit int) ([]kernel.RoutineRun, error)
 	// RunOfTask is the run that filed the task.
-	RunOfTask(ctx context.Context, taskID string) (factoryd.RoutineRun, bool, error)
+	RunOfTask(ctx context.Context, taskID string) (kernel.RoutineRun, bool, error)
 	// Skip sets the routine's Skip once for by, or with skip false
 	// clears it.
 	Skip(ctx context.Context, project, routine string, skip bool, by string) error

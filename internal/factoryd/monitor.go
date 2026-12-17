@@ -108,7 +108,7 @@ func (m *Monitor) Sweep(ctx context.Context) error {
 			continue
 		}
 		for _, c := range cards {
-			if _, _, ok := tree.ProjectOf(c.Repository); !ok || c.Kind == KindChat {
+			if _, _, ok := tree.ProjectOf(c.Repository); !ok || c.Kind == kernel.KindChat {
 				continue
 			}
 			if err := m.logged(ctx, c.ID); err != nil {
@@ -423,7 +423,7 @@ func flagCase(d CardDigest, f DigestFlag) (string, map[string]any, bool) {
 		w, ok := d.ownedWait()
 		since := w.Since.UTC().Format(time.RFC3339)
 		facts := map[string]any{"wait": w.Kind, "owner_rung": w.Rung, "since": since, "bound": textutil.DurationText(d.Waits.Bound(w.Kind))}
-		if f.Name == "queued_over_bound" && d.Head.QueueReason == QueueNoIssue {
+		if f.Name == "queued_over_bound" && d.Head.QueueReason == kernel.QueueNoIssue {
 			facts["no_issue"] = true
 		}
 		return w.Kind + "|" + since, facts, ok && !(f.Name == "wait_over_bound" && w.Kind == "queued")
@@ -481,7 +481,7 @@ func (s *storeBase) FlaggedEnds(ctx context.Context) ([]string, error) {
 	return queryAll(ctx, s.db, `SELECT c.task_id FROM cases c JOIN tasks t ON t.id = c.task_id
 		WHERE c.kind = $1 AND c.status IN `+caseLiveStatuses+` AND t.status = ANY($2) AND t.kind <> $3
 		GROUP BY c.task_id ORDER BY c.task_id`,
-		[]any{casekinds.CaseMonitorFlag, FinalStatuses, KindChat}, func(row rowScanner) (id string, err error) {
+		[]any{casekinds.CaseMonitorFlag, FinalStatuses, kernel.KindChat}, func(row rowScanner) (id string, err error) {
 			return id, row.Scan(&id)
 		})
 }

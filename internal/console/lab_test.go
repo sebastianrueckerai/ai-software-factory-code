@@ -386,7 +386,7 @@ type labScene struct {
 	questions map[string][]factoryd.PlanQuestion
 	// criteria are the criteria verdict rows by task
 	criteria  map[string][]factoryd.CriterionVerdict
-	approvals []factoryd.ApprovalRequest
+	approvals []kernel.ApprovalRequest
 	// briefs are the texts each card's sessions got, by task id
 	briefs    map[string][]factoryd.SessionBrief
 	objects   map[string]string
@@ -438,7 +438,7 @@ type labScene struct {
 	// at the design round's time routinesAt, which now stands for, and
 	// runs their runs by routine, newest first (C16)
 	routines   []upkeep.RoutineView
-	runs       map[string][]factoryd.RoutineRun
+	runs       map[string][]kernel.RoutineRun
 	routinesAt time.Time
 	// metrics is the figures the project's metrics page answers (round
 	// 13, C30); zero: every figure absent
@@ -886,9 +886,9 @@ func (r *rig) seedScene(s labScene) string {
 	for key, qs := range s.questions {
 		id, _, _ := strings.Cut(key, " ")
 		waiting := slices.ContainsFunc(s.tasks, func(b factoryd.BoardTask) bool { return b.ID == id && b.Status == "waiting-human" })
-		filed := slices.ContainsFunc(s.approvals, func(q factoryd.ApprovalRequest) bool { return q.TaskID == id && q.Kind == factoryd.ApprovalPlan })
+		filed := slices.ContainsFunc(s.approvals, func(q kernel.ApprovalRequest) bool { return q.TaskID == id && q.Kind == kernel.ApprovalPlan })
 		if len(qs) > 0 && waiting && !filed {
-			r.request(r.t, factoryd.ApprovalRequest{ID: 9000 + int64(len(s.approvals)), Kind: factoryd.ApprovalPlan, TaskID: id, Project: repository, Status: "pending"})
+			r.request(r.t, kernel.ApprovalRequest{ID: 9000 + int64(len(s.approvals)), Kind: kernel.ApprovalPlan, TaskID: id, Project: repository, Status: "pending"})
 		}
 	}
 	labObjects.Lock()
@@ -973,7 +973,7 @@ func (r *rig) seedScene(s labScene) string {
 			LastSuccessful: nightly(30).AddDate(0, 0, -1)},
 	}}
 	r.routines.mu.Lock()
-	r.routines.views, r.routines.runs, r.routines.skips, r.routines.ran = slices.Clone(s.routines), map[string][]factoryd.RoutineRun{}, nil, nil
+	r.routines.views, r.routines.runs, r.routines.skips, r.routines.ran = slices.Clone(s.routines), map[string][]kernel.RoutineRun{}, nil, nil
 	for name, runs := range s.runs {
 		r.routines.runs[project.Name+"/"+name] = runs
 	}
@@ -1291,9 +1291,9 @@ func busyScene(now time.Time) labScene {
 			{"item": "token stored in clear", "file": "internal/factoryd/chat.go", "line": 268,
 				"why": "the proposal row keeps its token unhashed; a database reader could replay a Do it within its 30 minutes"}}},
 	})
-	s.approvals = []factoryd.ApprovalRequest{
-		{ID: 51, Kind: factoryd.ApprovalMerge, TaskID: merge.ID, Project: "sf/code", PRNumber: 612, Status: "pending", Spec: mergeSpec, CreatedAt: ago(25 * time.Minute)},
-		{ID: 52, Kind: factoryd.ApprovalPlan, TaskID: plan.ID, Project: "sf/code", Status: "pending",
+	s.approvals = []kernel.ApprovalRequest{
+		{ID: 51, Kind: kernel.ApprovalMerge, TaskID: merge.ID, Project: "sf/code", PRNumber: 612, Status: "pending", Spec: mergeSpec, CreatedAt: ago(25 * time.Minute)},
+		{ID: 52, Kind: kernel.ApprovalPlan, TaskID: plan.ID, Project: "sf/code", Status: "pending",
 			Spec: json.RawMessage(`{"revision":1,"sha256":"` + planSHA + `"}`), CreatedAt: ago(12 * time.Minute)},
 	}
 
@@ -1502,8 +1502,8 @@ func (s *labScene) addRoutines(now time.Time, held bool) {
 		at = labMonday
 	}
 	s.routinesAt = at
-	run := func(rt policy.Routine, n int, trigger string, due time.Time, took time.Duration, outcome, note string, issue int64) factoryd.RoutineRun {
-		r := factoryd.RoutineRun{Project: labCodeProject.Name, Routine: rt.Name, Run: n, Due: due, Started: due, Ended: due.Add(took), Trigger: trigger,
+	run := func(rt policy.Routine, n int, trigger string, due time.Time, took time.Duration, outcome, note string, issue int64) kernel.RoutineRun {
+		r := kernel.RoutineRun{Project: labCodeProject.Name, Routine: rt.Name, Run: n, Due: due, Started: due, Ended: due.Add(took), Trigger: trigger,
 			Outcome: outcome, Note: note, Issue: issue}
 		if issue > 0 {
 			r.TaskID = labID(issue)
@@ -1512,7 +1512,7 @@ func (s *labScene) addRoutines(now time.Time, held bool) {
 	}
 	week := func(n int) time.Time { return labMonday.AddDate(0, 0, 7*(n-15)) }
 	thursday := labMonday.AddDate(0, 0, -4)
-	s.runs = map[string][]factoryd.RoutineRun{
+	s.runs = map[string][]kernel.RoutineRun{
 		labBump.Name: {
 			run(labBump, 14, "cron", week(14), 51*time.Hour, "done", "", 781),
 			run(labBump, 13, "cron", week(13), 33*time.Hour, "done", "", 742),
@@ -1533,7 +1533,7 @@ func (s *labScene) addRoutines(now time.Time, held bool) {
 	}
 	s.runs[labDeps.Name][0].CostEUR, s.runs[labAudit.Name][0].CostEUR = 0.94, 1.37
 
-	card := func(rt policy.Routine, r factoryd.RoutineRun, status, title, body string) kernel.Task {
+	card := func(rt policy.Routine, r kernel.RoutineRun, status, title, body string) kernel.Task {
 		track := policy.TrackDirect
 		if rt.Files == policy.FilesHuman {
 			// a human card's body ends in the line factoryd files it with
@@ -1558,7 +1558,7 @@ func (s *labScene) addRoutines(now time.Time, held bool) {
 		"Dependency update: go.mod and package.json, patch and minor", "Update the dependencies and run the tests.")})
 	var open *kernel.Task
 	if held {
-		s.runs[labBump.Name] = append([]factoryd.RoutineRun{run(labBump, 15, "cron", labMonday, 0, "held", "held: #781 is still open", 0)}, bump...)
+		s.runs[labBump.Name] = append([]kernel.RoutineRun{run(labBump, 15, "cron", labMonday, 0, "held", "held: #781 is still open", 0)}, bump...)
 		open = &k781
 	}
 
@@ -1664,7 +1664,7 @@ func criteriaScene(now time.Time) labScene {
 			{Criterion: "ledger_retry_integrity", Verdict: "partial", Kind: factoryd.CriterionTest, Source: "review",
 				Evidence: "acceptance/divide_ledger_test.go adds the named test, but exercises only SettleSpendFinal, SessionAnswered starts and AutoMergeNote readings."},
 		}},
-		approvals: []factoryd.ApprovalRequest{{ID: 1040, Kind: factoryd.ApprovalCriteria, TaskID: plan.ID, Project: "sf/code", Status: "pending",
+		approvals: []kernel.ApprovalRequest{{ID: 1040, Kind: kernel.ApprovalCriteria, TaskID: plan.ID, Project: "sf/code", Status: "pending",
 			Reason: "criteria not met once every card of the plan ended: size_bound_escape, window_and_existing_figures, ledger_retry_integrity",
 			Spec:   json.RawMessage(`{"revision":0,"task":"` + integ.ID + `"}`), CreatedAt: now.Add(-3 * time.Minute)}},
 	})
@@ -1757,7 +1757,7 @@ func fireScene(now time.Time) labScene {
 	s.addRoutines(now, true)
 
 	monthly := 8.99
-	s.approvals = []factoryd.ApprovalRequest{{ID: 67, Kind: factoryd.ApprovalResource, TaskID: stale.ID, Project: "sf/code", Status: "pending",
+	s.approvals = []kernel.ApprovalRequest{{ID: 67, Kind: kernel.ApprovalResource, TaskID: stale.ID, Project: "sf/code", Status: "pending",
 		MonthlyEUR: &monthly, CreatedAt: ago(38 * time.Minute),
 		Reason: "load test (beyond the envelope: a lease of 300 minutes exceeds the envelope's 4 h)",
 		Spec: json.RawMessage(`{"server_type":"cx33","purpose":"load test of the event stream","lease_minutes":300,"volume_gb":0,"location":"fsn1",` +
@@ -2098,7 +2098,7 @@ func roomMoneyScene(now time.Time) labScene {
 // the project's month of 120.00 - 4.10 = 115.90 EUR.
 func roomChatScene(now time.Time) labScene {
 	s := quietScene(now)
-	chat := kernel.Task{ID: factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, now), Kind: factoryd.KindChat, Status: "running", Repository: "sf/code",
+	chat := kernel.Task{ID: factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, now), Kind: kernel.KindChat, Status: "running", Repository: "sf/code",
 		BudgetEUR: 5, SpentEUR: 5}
 	q := factoryd.ChatBudgetQuestion(chat)
 	k := labCard(now, 642, "waiting-human", "direct", 2*time.Hour, q.Ask, q.Why)

@@ -279,7 +279,7 @@ func reverts(agent, later string) bool {
 }
 
 func (s *rollStore) RevertCandidates(ctx context.Context, since time.Time) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks
 		WHERE status = 'done' AND pr_number <> 0 AND reverted_at IS NULL AND source <> $2 AND finished_at >= $1
 		ORDER BY finished_at, id`, since, kernel.SourceRoll)
 }
@@ -311,7 +311,7 @@ func (s *rollStore) MarkRefiledFixes(ctx context.Context, since time.Time, withi
 		        AND a2.raised_at > f.finished_at AND a2.raised_at <= f.finished_at + make_interval(secs => $2)
 		      GROUP BY a1.task_id) r
 		WHERE tasks.id = r.task_id AND tasks.reverted_at IS NULL
-		RETURNING `+TaskColumns, AlertSigNoz, within.Seconds(), since)
+		RETURNING `+kernel.TaskColumns, AlertSigNoz, within.Seconds(), since)
 }
 
 var _ RevertBook = (*PGStore)(nil)

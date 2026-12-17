@@ -130,14 +130,14 @@ func (k approvalCard) Waiting() string {
 // checks, whose approval offers their re-run instead of a merge (roadmap
 // 264) — unless the head's checks healed (#1013), when it merges again.
 func (k approvalCard) Rerun() bool {
-	return k.Kind == factoryd.ApprovalMerge && k.Merge.Factory && k.Merge.RedChecks && !k.Healed
+	return k.Kind == kernel.ApprovalMerge && k.Merge.Factory && k.Merge.RedChecks && !k.Healed
 }
 
 // Returns: the card is an agent's merge request on red checks, which cannot
 // merge: it offers the return to the agent and the close, not Approve —
 // unless the head's checks healed (#1013), when it merges again.
 func (k approvalCard) Returns() bool {
-	return k.Kind == factoryd.ApprovalMerge && !k.Merge.Factory && k.Merge.RedChecks && !k.Healed
+	return k.Kind == kernel.ApprovalMerge && !k.Merge.Factory && k.Merge.RedChecks && !k.Healed
 }
 
 // planQuestion is a plan's question as its card shows it, numbered from 1.
@@ -169,7 +169,7 @@ type planHoldout struct {
 // holdoutBlurbs are the hold-out states' words.
 var holdoutBlurbs = map[string]string{factoryd.ProofProposed: "waits for your answer", factoryd.ProofOkayed: "kept", factoryd.ProofDropped: "dropped"}
 
-func (c *Console) approvalCard(ctx context.Context, a factoryd.ApprovalRequest, act actor, tasks map[string]kernel.Task, csrf string, approver, face bool) approvalCard {
+func (c *Console) approvalCard(ctx context.Context, a kernel.ApprovalRequest, act actor, tasks map[string]kernel.Task, csrf string, approver, face bool) approvalCard {
 	t, ok := tasks[a.TaskID]
 	r, err := factoryd.ReadRequest(ctx, requestReads{c.cfg.Tasks, c.cfg.Events}, a, t, func(ctx context.Context, project, sha string) (bool, error) {
 		return c.headChecksGreen(ctx, act, project, sha)
@@ -191,7 +191,7 @@ func (c *Console) approvalCard(ctx context.Context, a factoryd.ApprovalRequest, 
 		k.HeadUnread, k.HeadUnreadWhy = true, forgejoCause(r.HeadErr)
 	}
 	switch a.Kind {
-	case factoryd.ApprovalMerge:
+	case kernel.ApprovalMerge:
 		k.PRURL = fmt.Sprintf("%s/pulls/%d", base, a.PRNumber)
 		if errors.Is(err, factoryd.ErrRequestSpec) {
 			k.Problem = "The console could not read the merge request: " + errText(err) + "."
@@ -210,14 +210,14 @@ func (c *Console) approvalCard(ctx context.Context, a factoryd.ApprovalRequest, 
 		if err != nil {
 			k.Problem = "The console could not read the criterion rows: " + errText(err) + ". Reload the board."
 		}
-	case factoryd.ApprovalResource:
+	case kernel.ApprovalResource:
 		err = json.Unmarshal(a.Spec, &k.Resource)
-	case factoryd.ApprovalPlan:
+	case kernel.ApprovalPlan:
 		if err != nil {
 			k.Problem = "The plan could not be read: " + errText(err) + ". Open the plan's approval again, or read the plan on its issue."
 		}
 		k.planOf()
-	case factoryd.ApprovalCriteria, factoryd.ApprovalCriteriaRerun:
+	case kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun:
 		for _, p := range r.Promises {
 			row := evidenceRow(criterionRow{PlanCriterion: p.PlanCriterion, Verdict: p.Verdict, Evidence: p.Evidence})
 			if p.GateLine() {
@@ -235,7 +235,7 @@ func (c *Console) approvalCard(ctx context.Context, a factoryd.ApprovalRequest, 
 	// the top findings alone — the drawer carries the whole text.
 	// This is the one place a merge face is assembled, so a field
 	// that grows cannot grow the column's card.
-	if face && k.Kind == factoryd.ApprovalMerge {
+	if face && k.Kind == kernel.ApprovalMerge {
 		for i, w := range k.Merge.WhyHuman {
 			k.Merge.WhyHuman[i] = faceLine(w, 200)
 		}
@@ -487,7 +487,7 @@ func (c *Console) resourceRequest(ctx context.Context, a actor, id int64) error 
 	if err != nil {
 		return err
 	}
-	if q.Kind != factoryd.ApprovalResource {
+	if q.Kind != kernel.ApprovalResource {
 		return refuse(http.StatusConflict, "This request takes its answer on its card's ask, not here. Open the card and press the answer there.")
 	}
 	return nil
@@ -507,7 +507,7 @@ func (c *Console) decideButton(w http.ResponseWriter, r *http.Request, decision 
 
 // review submits a pull request review on q's pull request as its decider
 // (posterOf), so the agent's decision is never the human's review.
-func (c *Console) review(ctx context.Context, a actor, q factoryd.ApprovalRequest, event, body, commit string) error {
+func (c *Console) review(ctx context.Context, a actor, q kernel.ApprovalRequest, event, body, commit string) error {
 	repo, err := kernel.SplitRepo(q.Project)
 	if err != nil {
 		return err

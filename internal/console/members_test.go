@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -105,8 +104,8 @@ func TestMemberSeesTheirProjectsOnly(t *testing.T) {
 func TestApproversArePerProject(t *testing.T) {
 	r := newRig(t)
 	members(r)
-	r.request(t, factoryd.ApprovalRequest{ID: 6, Kind: "resource", TaskID: "t-d", Project: "demo/demo", Status: "pending"})
-	r.request(t, factoryd.ApprovalRequest{ID: 7, Kind: "resource", TaskID: "t-a", Project: "demo-app/demo-app", Status: "pending"})
+	r.request(t, kernel.ApprovalRequest{ID: 6, Kind: "resource", TaskID: "t-d", Project: "demo/demo", Status: "pending"})
+	r.request(t, kernel.ApprovalRequest{ID: 7, Kind: "resource", TaskID: "t-a", Project: "demo-app/demo-app", Status: "pending"})
 	as := func(user string) actor { return actor{s: &session{user: user}, via: kernel.ViaButton} }
 	repo := map[int64]string{3: "sf/code", 6: "demo/demo", 7: "demo-app/demo-app"}
 	for _, c := range []struct {

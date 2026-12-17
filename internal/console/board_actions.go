@@ -19,7 +19,7 @@ import (
 
 // answerRequest answers approval request q's case with res through Act: a
 // board action with its work, any other as Act runs it.
-func (c *Console) answerRequest(ctx context.Context, a actor, q factoryd.ApprovalRequest, res factoryd.Resolution) (string, error) {
+func (c *Console) answerRequest(ctx context.Context, a actor, q kernel.ApprovalRequest, res factoryd.Resolution) (string, error) {
 	if len(res.Note) > factoryd.MaxAnswer {
 		return "", answerFits(res.Note)
 	}

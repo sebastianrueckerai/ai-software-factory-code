@@ -52,7 +52,7 @@ type TaskReader interface {
 // processTrack are the process and track a task's metrics carry, none
 // where its row holds none: a report task carries its parent's.
 func processTrack(ctx context.Context, store TaskReader, t kernel.Task) (process, track string) {
-	if IsReport(t) {
+	if kernel.IsReport(t) {
 		parent, ok, err := store.Task(ctx, t.Parent)
 		if err != nil {
 			log.Printf("metrics: parent %s of task %s: %v", t.Parent, t.ID, err)
@@ -111,14 +111,14 @@ func (r *metricsRun) countReview(ctx context.Context, rv Review, round int, proc
 func CountHumanEnd(ctx context.Context, m *telemetry.Metrics, store interface {
 	ProjectLookup
 	TaskReader
-	IntakeEvents(context.Context, string) ([]IntakeEvent, error)
+	IntakeEvents(context.Context, string) ([]kernel.IntakeEvent, error)
 }, t kernel.Task, final string) {
 	if t.Source == kernel.SourceFreezeCard {
 		events, err := store.IntakeEvents(ctx, t.ID)
 		if err != nil {
 			log.Printf("metrics: the earlier ends of freeze card %s: %v", t.ID, err)
 		}
-		if slices.ContainsFunc(events, func(e IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == 0 }) {
+		if slices.ContainsFunc(events, func(e kernel.IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == 0 }) {
 			return
 		}
 	}

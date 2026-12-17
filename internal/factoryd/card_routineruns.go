@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -19,33 +18,14 @@ func RoutineSource(source string) bool {
 	return source == kernel.SourceRoutine || source == kernel.SourceBump
 }
 
-// RoutineRun is one run of a routine, written when it begins and ended
-// when its card ends.
-type RoutineRun struct {
-	Project, Routine string
-	Run              int
-	Due              time.Time
-	Started          time.Time
-	Ended            time.Time // zero while the card is open
-	Trigger          string    // cron, merges, configuration-version, push-main, run-now
-	TaskID           string
-	Issue            int64
-	Outcome          string // filed, held, skipped, no change, reported, gone, merged, closed, failed, done
-	Note             string
-	CostEUR          float64
-	// LoopWorkflowID and LoopRunID name the workflow execution that runs
-	// the loop of a bump run (bumpLoop), "" for a run that files none.
-	LoopWorkflowID, LoopRunID string
-}
-
 // RoutineRunColumns are the columns of a routine_runs row in the order
 // ScanRoutineRun reads them.
 const RoutineRunColumns = `project, routine, run, due, started, ended, trigger, task_id, issue_number, outcome, note, cost_eur::float8, loop_workflow_id, loop_run_id`
 
 // ScanRoutineRun scans one row of RoutineRunColumns into a RoutineRun,
 // Ended from its null time; every read of a run row goes through it.
-func ScanRoutineRun(scan func(dest ...any) error) (RoutineRun, error) {
-	var r RoutineRun
+func ScanRoutineRun(scan func(dest ...any) error) (kernel.RoutineRun, error) {
+	var r kernel.RoutineRun
 	var ended sql.NullTime
 	err := scan(&r.Project, &r.Routine, &r.Run, &r.Due, &r.Started, &ended, &r.Trigger, &r.TaskID, &r.Issue, &r.Outcome, &r.Note, &r.CostEUR, &r.LoopWorkflowID, &r.LoopRunID)
 	r.Ended = ended.Time
@@ -87,11 +67,11 @@ func RoutineRunChanged(res sql.Result, err error, project, routine string, run i
 // RoutineRunOfTask is the earliest run that filed the task, ok false
 // for a task no run filed: endRoutineRun ends a routine card's run
 // through it, and the go action tells a routine's card by it.
-func (s *cardStore) RoutineRunOfTask(ctx context.Context, taskID string) (RoutineRun, bool, error) {
+func (s *cardStore) RoutineRunOfTask(ctx context.Context, taskID string) (kernel.RoutineRun, bool, error) {
 	r, err := ScanRoutineRun(s.db.QueryRowContext(ctx, `SELECT `+RoutineRunColumns+` FROM routine_runs
 		WHERE task_id = $1 AND task_id <> '' ORDER BY run LIMIT 1`, taskID).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
-		return RoutineRun{}, false, nil
+		return kernel.RoutineRun{}, false, nil
 	}
 	return r, err == nil, err
 }
@@ -99,14 +79,14 @@ func (s *cardStore) RoutineRunOfTask(ctx context.Context, taskID string) (Routin
 // BumpRunsInFlight are the runs of bump routines that are in flight, oldest
 // first: a run that filed a card of source bump and has not ended, whatever
 // its card did.
-func (s *cardStore) BumpRunsInFlight(ctx context.Context) ([]RoutineRun, error) {
+func (s *cardStore) BumpRunsInFlight(ctx context.Context) ([]kernel.RoutineRun, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+RoutineRunColumns+` FROM routine_runs r WHERE ended IS NULL AND task_id <> ''
 		AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND t.source = $1) ORDER BY project, routine, run`, kernel.SourceBump)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []RoutineRun
+	var out []kernel.RoutineRun
 	for rows.Next() {
 		r, err := ScanRoutineRun(rows.Scan)
 		if err != nil {

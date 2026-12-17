@@ -155,7 +155,7 @@ func askCase(ctx context.Context, tx *sql.Tx, e kernel.Event) (bool, error) {
 			e.Detail["case_kind"] = string(named)
 		}
 	}
-	t, err := scanTask(tx.QueryRowContext(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE id = $1`, e.TaskID).Scan)
+	t, err := scanTask(tx.QueryRowContext(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE id = $1`, e.TaskID).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -369,9 +369,9 @@ func resolvePlanCase(ctx context.Context, q rowQuerier, e kernel.Event) error {
 // request at the head the gates passed, or a plan's criteria request's
 // plan_criteria case, with the words its face posts. A resource request's
 // holds the request's spec at the human and opens no row.
-func RequestCase(a ApprovalRequest) (Case, error) {
+func RequestCase(a kernel.ApprovalRequest) (Case, error) {
 	c := Case{TaskID: a.TaskID, Repository: a.Project, Status: CaseOpen, NextWakeAt: &a.CreatedAt}
-	if a.Kind == ApprovalMerge {
+	if a.Kind == kernel.ApprovalMerge {
 		var spec MergeSpec
 		if err := json.Unmarshal(a.Spec, &spec); err != nil {
 			return Case{}, err
@@ -410,7 +410,7 @@ func RequestCase(a ApprovalRequest) (Case, error) {
 		}
 		return c, nil
 	}
-	if a.Kind == ApprovalResource {
+	if a.Kind == kernel.ApprovalResource {
 		// a resource request opens no case: its face is the request's own
 		c.Status, c.NextWakeAt = CaseAtHuman, nil
 		c.StateKey, c.Problem, c.Facts = fmt.Sprintf("%s:%d", a.Kind, a.ID), a.Reason, map[string]any{}
@@ -443,7 +443,7 @@ func RequestCase(a ApprovalRequest) (Case, error) {
 
 // RequestRow is the approval_requested row of request a: its case's facts
 // (RequestCase) and its kind.
-func RequestRow(a ApprovalRequest) (map[string]any, error) {
+func RequestRow(a kernel.ApprovalRequest) (map[string]any, error) {
 	c, err := RequestCase(a)
 	if err != nil {
 		return nil, err
@@ -455,10 +455,10 @@ func RequestRow(a ApprovalRequest) (map[string]any, error) {
 // openRequestCase opens the case of approval request id while it is
 // pending, as RequestCase makes it. It tells whether it opened one.
 func openRequestCase(ctx context.Context, q rowQuerier, id int64) (bool, error) {
-	a := ApprovalRequest{ID: id}
+	a := kernel.ApprovalRequest{ID: id}
 	var raw []byte
 	err := q.QueryRowContext(ctx, `SELECT kind, task_id, project, COALESCE(pr_number, 0), spec, reason, created_at FROM approval_requests
-		WHERE id = $1 AND kind IN ($2, $3, $4) AND status = 'pending'`, id, ApprovalMerge, ApprovalCriteria, ApprovalCriteriaRerun).
+		WHERE id = $1 AND kind IN ($2, $3, $4) AND status = 'pending'`, id, kernel.ApprovalMerge, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun).
 		Scan(&a.Kind, &a.TaskID, &a.Project, &a.PRNumber, &raw, &a.Reason, &a.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -514,14 +514,14 @@ func reopenMergeCase(ctx context.Context, q rowQuerier, id int64, reason string)
 
 // requestCaseKinds are the cases the decision of an approval request ends,
 // by the request's kind.
-var requestCaseKinds = map[string]casekinds.CaseKind{ApprovalMerge: casekinds.CaseMergeApproval, ApprovalCriteria: casekinds.CasePlanCriteria, ApprovalCriteriaRerun: casekinds.CasePlanCriteria}
+var requestCaseKinds = map[string]casekinds.CaseKind{kernel.ApprovalMerge: casekinds.CaseMergeApproval, kernel.ApprovalCriteria: casekinds.CasePlanCriteria, kernel.ApprovalCriteriaRerun: casekinds.CasePlanCriteria}
 
 // endRequestCase ends task taskID's live case of approval request kind by
 // the request's decision: status approved or denied, by whom, with note. A
 // plan's request denied by its decider (request_changes) ends every live
 // case of the plan's questions with that decider's revise.
 func endRequestCase(ctx context.Context, q rowQuerier, taskID, kind, status, by, note string) error {
-	if kind == ApprovalPlan && status == "denied" {
+	if kind == kernel.ApprovalPlan && status == "denied" {
 		return revisePlanCases(ctx, q, taskID, by, note)
 	}
 	ck, ok := requestCaseKinds[kind]
@@ -706,7 +706,7 @@ func pendFaced(ctx context.Context, tx *sql.Tx, id, comment int64) error {
 	if err != nil {
 		return err
 	}
-	t, err := scanTask(tx.QueryRowContext(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE id = $1`, c.TaskID).Scan)
+	t, err := scanTask(tx.QueryRowContext(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE id = $1`, c.TaskID).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

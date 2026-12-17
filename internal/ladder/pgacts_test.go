@@ -175,8 +175,8 @@ func TestRung2DecidesNoMergeWhereAHumanKeepsIt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			id, err := w.pg.OpenApproval(t.Context(), factoryd.ApprovalRequest{
-				Kind: factoryd.ApprovalMerge, TaskID: "t-merge", Project: demoRepo, PRNumber: pull.Number, Spec: spec})
+			id, err := w.pg.OpenApproval(t.Context(), kernel.ApprovalRequest{
+				Kind: kernel.ApprovalMerge, TaskID: "t-merge", Project: demoRepo, PRNumber: pull.Number, Spec: spec})
 			if err != nil {
 				t.Fatal(err)
 			}

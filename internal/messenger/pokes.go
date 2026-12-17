@@ -350,7 +350,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 				reason = rest
 			}
 			m.Content = notice(textutil.Capitalize(name)+" failed: "+strings.TrimSuffix(reason, ".")+".", textutil.Capitalize(name)+" failed.")
-			if !factoryd.IsReport(t) {
+			if !kernel.IsReport(t) {
 				// a helper's report is no work card: no retry files it again
 				m.Choices = []string{factoryd.LabelOf(factoryd.ActRetry), factoryd.LabelOf(factoryd.ActNote)}
 			}

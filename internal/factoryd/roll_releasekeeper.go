@@ -78,8 +78,8 @@ type ReleaseStore interface {
 	ChainCard(ctx context.Context, repository, source string) (kernel.Task, bool, error)
 	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
 	CreateTask(ctx context.Context, t kernel.Task) error
-	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
-	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
+	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
+	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
 	EndClosed(ctx context.Context, id string, from []string, reason string) error
 }

@@ -64,7 +64,7 @@ func (s *projectsStore) EndProjectWork(ctx context.Context, repository, reason s
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
 	if err := tx.QueryRowContext(ctx, `WITH c AS (UPDATE tasks SET status = 'closed', finished_at = now(), closing_reason = $3
 		WHERE repository = $1 AND kind = $2 AND status = 'running' RETURNING id)
-		SELECT COALESCE(array_agg(id ORDER BY id), '{}') FROM c`, repository, KindChat, reason).Scan(pgtype.NewMap().SQLScanner(&w.Chats)); err != nil {
+		SELECT COALESCE(array_agg(id ORDER BY id), '{}') FROM c`, repository, kernel.KindChat, reason).Scan(pgtype.NewMap().SQLScanner(&w.Chats)); err != nil {
 		return w, err
 	}
 	if w.Cases, err = s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE repository = $1 AND `+caseLive+` ORDER BY id`, repository); err != nil {
@@ -160,7 +160,7 @@ func FindProject(ctx context.Context, s interface {
 // first: remove-project refuses while one is open and names their tasks'
 // LiteLLM keys.
 func (s *projectsStore) ProjectTasks(ctx context.Context, repository string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+TaskColumns+` FROM tasks WHERE repository = $1 ORDER BY created_at, id`, repository)
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE repository = $1 ORDER BY created_at, id`, repository)
 }
 
 // ProjectTokens: an empty field leaves the stored one.

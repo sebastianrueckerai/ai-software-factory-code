@@ -60,7 +60,7 @@ type HoldoutRow struct {
 // close check closes the plan by itself once every promise is settled
 // (closesItself), and Run the newest run of its tests a human asked for.
 type Request struct {
-	ApprovalRequest
+	kernel.ApprovalRequest
 	Merge                    MergeSpec
 	PlanSpec                 PlanSpec
 	CriteriaSpec             CriteriaSpec
@@ -100,10 +100,10 @@ type ChecksRead func(ctx context.Context, project, sha string) (bool, error)
 
 // ReadRequest is pending request a of card t with its rows, read through
 // s and checks. A read that fails leaves the rows read before it.
-func ReadRequest(ctx context.Context, s RequestReads, a ApprovalRequest, t kernel.Task, checks ChecksRead) (Request, error) {
+func ReadRequest(ctx context.Context, s RequestReads, a kernel.ApprovalRequest, t kernel.Task, checks ChecksRead) (Request, error) {
 	r := Request{ApprovalRequest: a}
 	switch a.Kind {
-	case ApprovalMerge:
+	case kernel.ApprovalMerge:
 		if err := json.Unmarshal(a.Spec, &r.Merge); err != nil {
 			return r, fmt.Errorf("%w: %v", ErrRequestSpec, err)
 		}
@@ -116,9 +116,9 @@ func ReadRequest(ctx context.Context, s RequestReads, a ApprovalRequest, t kerne
 		var err error
 		r.Promises, r.Unsettled, r.Integration, err = MergeRows(ctx, s, t)
 		return r, err
-	case ApprovalPlan:
+	case kernel.ApprovalPlan:
 		return r, r.planRows(ctx, s)
-	case ApprovalCriteria, ApprovalCriteriaRerun:
+	case kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun:
 		return r, r.criteriaRows(ctx, s)
 	}
 	return r, nil
@@ -260,7 +260,7 @@ func (r *Request) criteriaRows(ctx context.Context, s RequestReads) error {
 		v, _ := StandingRow(rows, c)
 		r.Promises = append(r.Promises, PromiseRow{PlanCriterion: c, Verdict: v.Verdict, Evidence: v.Evidence})
 	}
-	if r.Kind != ApprovalCriteriaRerun {
+	if r.Kind != kernel.ApprovalCriteriaRerun {
 		return nil
 	}
 	runs, err := s.TaskEventsOfKind(ctx, r.TaskID, kernel.EventCriteriaGateRun, 50)
@@ -283,21 +283,21 @@ func (r *Request) criteriaRows(ctx context.Context, s RequestReads) error {
 // plan's of a question or the confirmation of its revision, or of one that
 // names no revision. The case names the request by its id however its
 // facts decode the number.
-func RequestAnswers(a ApprovalRequest, c Case) bool {
+func RequestAnswers(a kernel.ApprovalRequest, c Case) bool {
 	id, named := c.Facts["approval"]
 	raw, _ := json.Marshal(id)
 	mine := string(raw) == fmt.Sprint(a.ID)
 	switch c.Kind {
 	case casekinds.CaseMergeApproval:
-		return a.Kind == ApprovalMerge && mine
-	case casekinds.CaseKind(ApprovalResource):
-		return a.Kind == ApprovalResource && (!named || mine)
+		return a.Kind == kernel.ApprovalMerge && mine
+	case casekinds.CaseKind(kernel.ApprovalResource):
+		return a.Kind == kernel.ApprovalResource && (!named || mine)
 	case casekinds.CasePlanCriteria:
-		return (a.Kind == ApprovalCriteria || a.Kind == ApprovalCriteriaRerun) && mine
+		return (a.Kind == kernel.ApprovalCriteria || a.Kind == kernel.ApprovalCriteriaRerun) && mine
 	case casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation:
 		var spec PlanSpec
 		revision := planCaseRevision(c)
-		return a.Kind == ApprovalPlan && json.Unmarshal(a.Spec, &spec) == nil && spec.Revision == revision
+		return a.Kind == kernel.ApprovalPlan && json.Unmarshal(a.Spec, &spec) == nil && spec.Revision == revision
 	}
 	return false
 }
@@ -486,7 +486,7 @@ func AskingCards(ctx context.Context, s interface {
 			continue
 		}
 		b, ok := read(id)
-		if ok && IsReport(b.Task) {
+		if ok && kernel.IsReport(b.Task) {
 			if held[b.Parent] {
 				continue
 			}
@@ -536,7 +536,7 @@ func withPlanSlot(c Case, r *Request) Case {
 		return c
 	}
 	revision := planCaseRevision(c)
-	if r == nil || r.Kind != ApprovalPlan || revision == 0 || r.PlanSpec.Revision != revision {
+	if r == nil || r.Kind != kernel.ApprovalPlan || revision == 0 || r.PlanSpec.Revision != revision {
 		return c
 	}
 	ask := strings.Join(strings.Fields(c.Problem), " ")
@@ -620,9 +620,9 @@ func (p CardPage) Key() string {
 // of its own; a merge's, a plan's and a criteria request show through
 // their cases alone. asks are the cases' newest asks, pending every
 // pending request, read reads one with its rows.
-func CardPages(card BoardTask, cases []Case, asks map[int64]CaseAsk, pending []ApprovalRequest, read func(ApprovalRequest) Request) []CardPage {
+func CardPages(card BoardTask, cases []Case, asks map[int64]CaseAsk, pending []kernel.ApprovalRequest, read func(kernel.ApprovalRequest) Request) []CardPage {
 	requests := map[int64]*Request{}
-	request := func(a ApprovalRequest) *Request {
+	request := func(a kernel.ApprovalRequest) *Request {
 		if r, ok := requests[a.ID]; ok {
 			return r
 		}
@@ -633,7 +633,7 @@ func CardPages(card BoardTask, cases []Case, asks map[int64]CaseAsk, pending []A
 	var out []CardPage
 	if len(cases) == 0 {
 		for _, a := range pending {
-			if a.TaskID == card.ID && a.Kind == ApprovalResource {
+			if a.TaskID == card.ID && a.Kind == kernel.ApprovalResource {
 				out = append(out, requestPage(card, request(a)))
 			}
 		}
@@ -641,14 +641,14 @@ func CardPages(card BoardTask, cases []Case, asks map[int64]CaseAsk, pending []A
 	}
 	var shown []Case
 	for _, a := range pending {
-		if a.TaskID != card.ID || a.Kind != ApprovalResource {
+		if a.TaskID != card.ID || a.Kind != kernel.ApprovalResource {
 			continue
 		}
 		c, err := RequestCase(a)
 		if err != nil {
 			continue
 		}
-		c.ID, c.Kind, c.OpenedAt = -a.ID, casekinds.CaseKind(ApprovalResource), a.CreatedAt
+		c.ID, c.Kind, c.OpenedAt = -a.ID, casekinds.CaseKind(kernel.ApprovalResource), a.CreatedAt
 		shown = append(shown, c)
 	}
 	answers := func(c Case) *Request {
@@ -689,7 +689,7 @@ func CardPages(card BoardTask, cases []Case, asks map[int64]CaseAsk, pending []A
 // the ask the case stored (rungsAsk).
 func casePage(owner BoardTask, c Case, part int, r *Request, asks map[int64]CaseAsk) CardPage {
 	k := withDeps(c, owner)
-	if r != nil && r.Kind == ApprovalPlan {
+	if r != nil && r.Kind == kernel.ApprovalPlan {
 		k = OnPlan(k, r.planFacts())
 	}
 	ask := asks[c.ID]

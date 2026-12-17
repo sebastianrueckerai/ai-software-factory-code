@@ -246,7 +246,7 @@ func (w *world) events() []map[string]any {
 }
 
 // runs are the routine's runs oldest first.
-func (w *world) runs(project, routine string) []factoryd.RoutineRun {
+func (w *world) runs(project, routine string) []kernel.RoutineRun {
 	w.t.Helper()
 	rs, err := w.pg.RoutineRuns(w.t.Context(), project, routine, 100)
 	if err != nil {

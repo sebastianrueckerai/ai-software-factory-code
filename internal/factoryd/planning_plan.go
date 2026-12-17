@@ -1718,17 +1718,17 @@ func storePlanAnswers(ctx context.Context, store Store, taskID string, revision 
 var ErrNoPlanWaiting = errors.New("has no plan waiting for answers")
 
 // pendingPlan is the task's pending approval request of kind plan.
-func pendingPlan(ctx context.Context, store Store, taskID string) (ApprovalRequest, error) {
+func pendingPlan(ctx context.Context, store Store, taskID string) (kernel.ApprovalRequest, error) {
 	pending, err := store.ApprovalRequests(ctx, "pending")
 	if err != nil {
-		return ApprovalRequest{}, err
+		return kernel.ApprovalRequest{}, err
 	}
 	for _, a := range pending {
-		if a.Kind == ApprovalPlan && a.TaskID == taskID {
+		if a.Kind == kernel.ApprovalPlan && a.TaskID == taskID {
 			return a, nil
 		}
 	}
-	return ApprovalRequest{}, fmt.Errorf("task %s %w", taskID, ErrNoPlanWaiting)
+	return kernel.ApprovalRequest{}, fmt.Errorf("task %s %w", taskID, ErrNoPlanWaiting)
 }
 
 func (s *planningStore) AddPlanRevision(ctx context.Context, id string, plan json.RawMessage, sha string) (int, error) {
@@ -2626,7 +2626,7 @@ func resolveAnswered(ctx context.Context, store Store, taskID string, revision i
 	default:
 		reason = fmt.Sprintf("superseded: revision %d is confirmed, its cards file", revision)
 	}
-	return store.ResolveApprovals(ctx, taskID, ApprovalPlan, "denied", kernel.FactoryDecider, reason)
+	return store.ResolveApprovals(ctx, taskID, kernel.ApprovalPlan, "denied", kernel.FactoryDecider, reason)
 }
 
 // planRequested reads what RequestPlan made of revision ref: filed cards
@@ -3038,7 +3038,7 @@ func (r *planning) planStep(ctx context.Context, t kernel.Task, repo kernel.Repo
 	if extra.memory, err = r.stepMemory(ctx, t.ID, step); err != nil {
 		return PlanResult{}, false, err
 	}
-	end, err := r.reportSession(ctx, t, repo, run.model, AuthorStanding(t), step, run.pin, PlanGuide(step, shape, ProjectPins(r.cfg.Policy(), t.Repository), earlier), findings, answers, extra)
+	end, err := r.reportSession(ctx, t, repo, run.model, kernel.AuthorStanding(t), step, run.pin, PlanGuide(step, shape, ProjectPins(r.cfg.Policy(), t.Repository), earlier), findings, answers, extra)
 	if err != nil {
 		return PlanResult{}, false, err
 	}
@@ -3662,18 +3662,18 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 	if err != nil {
 		return PlanRef{}, err
 	}
-	if !slices.ContainsFunc(pending, func(a ApprovalRequest) bool {
+	if !slices.ContainsFunc(pending, func(a kernel.ApprovalRequest) bool {
 		var have PlanSpec
-		return a.Kind == ApprovalPlan && a.TaskID == taskID && json.Unmarshal(a.Spec, &have) == nil && have == want
+		return a.Kind == kernel.ApprovalPlan && a.TaskID == taskID && json.Unmarshal(a.Spec, &have) == nil && have == want
 	}) {
-		id, err := r.store.OpenApproval(ctx, ApprovalRequest{Kind: ApprovalPlan, TaskID: taskID, Project: t.Repository, Spec: spec,
+		id, err := r.store.OpenApproval(ctx, kernel.ApprovalRequest{Kind: kernel.ApprovalPlan, TaskID: taskID, Project: t.Repository, Spec: spec,
 			Reason: PlanApprovalReason(rev.Revision, t.IssueNumber, len(p.Cards), open)})
 		if err != nil {
 			return PlanRef{}, err
 		}
 		r.record(ctx, taskID, "approval_requested", map[string]any{"approval": id, "revision": rev.Revision, "sha256": rev.SHA256})
 		r.timeline.RecordRow(ctx, taskID, kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd,
-			map[string]any{"approval": id, "kind": ApprovalPlan, "revision": rev.Revision, "cards": len(p.Cards)})
+			map[string]any{"approval": id, "kind": kernel.ApprovalPlan, "revision": rev.Revision, "cards": len(p.Cards)})
 	}
 	if t.Status != "waiting-human" {
 		if err := r.store.TransitionTask(ctx, taskID, []string{"queued", "running"}, "waiting-human"); err != nil {

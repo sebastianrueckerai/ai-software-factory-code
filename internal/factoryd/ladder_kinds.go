@@ -51,7 +51,7 @@ func HumanActions() []string {
 
 // ApprovalKinds are every kind of approval request.
 func ApprovalKinds() []string {
-	return []string{ApprovalMerge, ApprovalResource, ApprovalPlan, ApprovalCriteria, ApprovalCriteriaRerun}
+	return []string{kernel.ApprovalMerge, kernel.ApprovalResource, kernel.ApprovalPlan, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun}
 }
 
 // MonitorFlags are every flag the card digest raises, each a sub-kind of

@@ -108,8 +108,8 @@ func TestReceiptCommentOnTheMergedPullRequest(t *testing.T) {
 			t.Errorf("ApprovalRequests: %v", err)
 		}
 		for _, a := range as {
-			if a.TaskID == "t-wip" && a.Kind == factoryd.ApprovalMerge {
-				if err := store.DecideApproval(ctx, a.ID, factoryd.ApprovalMerge, "approved", "sebastian", "the change holds"); err != nil {
+			if a.TaskID == "t-wip" && a.Kind == kernel.ApprovalMerge {
+				if err := store.DecideApproval(ctx, a.ID, kernel.ApprovalMerge, "approved", "sebastian", "the change holds"); err != nil {
 					t.Errorf("DecideApproval: %v", err)
 				}
 			}

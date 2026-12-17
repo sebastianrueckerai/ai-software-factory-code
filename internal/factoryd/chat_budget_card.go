@@ -20,8 +20,8 @@ type ChatBudgetBook interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
-	InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error)
-	IntakeEvents(ctx context.Context, taskID string) ([]IntakeEvent, error)
+	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
+	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
 	ListTasksByStatus(ctx context.Context, status string) ([]kernel.Task, error)
 	TasksByParent(ctx context.Context, id string) ([]kernel.Task, error)
@@ -111,7 +111,7 @@ func (c *ChatBudgetCards) stoppedWithoutCard(ctx context.Context, now time.Time)
 	}
 	var errs []error
 	for _, chat := range running {
-		if chat.Kind != KindChat || chatMonth(chat.ID) < now.UTC().Format("2006-01") {
+		if chat.Kind != kernel.KindChat || chatMonth(chat.ID) < now.UTC().Format("2006-01") {
 			continue
 		}
 		stops, err := c.Store.TaskEventsOfKind(ctx, chat.ID, kernel.EventChatBudgetSpent, 1)

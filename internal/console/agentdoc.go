@@ -455,7 +455,7 @@ func (s *agentDocChat) ChatIntake(context.Context, string) (factoryd.IntakeRow, 
 }
 
 func (s *agentDocChat) EnsureChatTask(context.Context, string, string, float64, time.Time) (kernel.Task, error) {
-	return kernel.Task{ID: agentDocTask, Kind: factoryd.KindChat, Status: "running"}, nil
+	return kernel.Task{ID: agentDocTask, Kind: kernel.KindChat, Status: "running"}, nil
 }
 
 func (s *agentDocChat) AddChatMessage(_ context.Context, _ string, _ string, m messenger.ChatMessage) (int64, error) {
@@ -514,8 +514,8 @@ func (s *agentDocChat) Conversation(context.Context, string, string, int64) (mes
 	return s.thread, true, nil
 }
 
-func (s *agentDocChat) ProjectMonthSpend(context.Context, string, time.Time) (factoryd.ProjectSpend, error) {
-	return factoryd.ProjectSpend{}, nil
+func (s *agentDocChat) ProjectMonthSpend(context.Context, string, time.Time) (kernel.ProjectSpend, error) {
+	return kernel.ProjectSpend{}, nil
 }
 
 func (s *agentDocChat) ThreadTokens(context.Context, string, time.Time) (int, error) {
@@ -604,7 +604,7 @@ func (agentDocRoutines) Views(context.Context, string) ([]upkeep.RoutineView, er
 
 type agentDocApprovals struct{ Approvals }
 
-func (agentDocApprovals) ApprovalRequests(context.Context, string) ([]factoryd.ApprovalRequest, error) {
+func (agentDocApprovals) ApprovalRequests(context.Context, string) ([]kernel.ApprovalRequest, error) {
 	return nil, nil
 }
 

@@ -30,12 +30,12 @@ func TestAnAgentsWordsNeverStandForTheCardsOwnAnswer(t *testing.T) {
 // model review, on a line composed from the review's facts. Red checks, a
 // review with concerns and a review that did not run suggest nothing.
 func TestAMergeSuggestsWhatItsReviewApproved(t *testing.T) {
-	request := func(spec factoryd.MergeSpec) factoryd.ApprovalRequest {
+	request := func(spec factoryd.MergeSpec) kernel.ApprovalRequest {
 		b, err := json.Marshal(spec)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return factoryd.ApprovalRequest{ID: 4, Kind: factoryd.ApprovalMerge, TaskID: "t-m", Project: "sf/r", PRNumber: 9, Spec: b}
+		return kernel.ApprovalRequest{ID: 4, Kind: kernel.ApprovalMerge, TaskID: "t-m", Project: "sf/r", PRNumber: 9, Spec: b}
 	}
 	approved := factoryd.Review{Verdict: "approve", Summary: "Adds the column safely."}
 	for name, c := range map[string]struct {

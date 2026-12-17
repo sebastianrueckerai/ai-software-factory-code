@@ -38,7 +38,7 @@ func newChatBudget(t *testing.T) *chatBudget {
 // chat stores the running chat task of November at budget and spent.
 func (c *chatBudget) chat(t *testing.T, budget, spent float64) kernel.Task {
 	t.Helper()
-	chat := kernel.Task{ID: chatID, Kind: factoryd.KindChat, Status: "running", Repository: "sf/linkshort", BudgetEUR: budget, SpentEUR: spent}
+	chat := kernel.Task{ID: chatID, Kind: kernel.KindChat, Status: "running", Repository: "sf/linkshort", BudgetEUR: budget, SpentEUR: spent}
 	create(t, c.s, chat)
 	return chat
 }

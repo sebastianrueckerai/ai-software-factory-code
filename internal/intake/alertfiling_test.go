@@ -281,7 +281,7 @@ func TestAFiringFilesABugIssueThatStartsAnAgentCard(t *testing.T) {
 	task := tasks[0]
 	if task.Repository != demoRepo || task.IssueNumber != 1 || task.Kind != "agent" || task.Status != "queued" ||
 		task.SHA != r.fj.Branch(demoRepo, "main") || task.Source != kernel.SourceAlert || task.ReproCommand != "" || task.BudgetEUR != 1.5 ||
-		task.Author != r.fj.BotUser || task.AuthorWriter || factoryd.AuthorStanding(task) != harness.StandingTelemetry || !strings.Contains(task.Objective, "value=14.29") {
+		task.Author != r.fj.BotUser || task.AuthorWriter || kernel.AuthorStanding(task) != harness.StandingTelemetry || !strings.Contains(task.Objective, "value=14.29") {
 		t.Fatalf("task %+v", task)
 	}
 	// the card keeps the alert's start beside its firing line, which a

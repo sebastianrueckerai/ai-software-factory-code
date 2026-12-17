@@ -35,7 +35,7 @@ func TestStaleCardMergeApprovalRefuses(t *testing.T) {
 			Parent: "t-plan", Source: kernel.SourcePlan, PlanKey: "links-api", PlanRevision: 1, PRNumber: 9}})
 	r.plan(t, "t-plan", both, "sha-1")
 	r.plan(t, "t-plan", foundation, "sha-2")
-	r.request(t, factoryd.ApprovalRequest{ID: 31, Kind: factoryd.ApprovalMerge, TaskID: "t-card",
+	r.request(t, kernel.ApprovalRequest{ID: 31, Kind: kernel.ApprovalMerge, TaskID: "t-card",
 		Project: "sf/code", PRNumber: 9, Status: "pending", Spec: json.RawMessage(`{"head_sha":"b7e04c19d2a3"}`)})
 	var merged []string
 	r.c.cfg.ApproveMerge = func(_ context.Context, id string, pr int64, by string) error {

@@ -88,7 +88,7 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 	for _, q := range d.Queue {
 		queue = append(queue, fmt.Sprintf("%d %s %s %v", q.Issue, q.TaskID, q.Reason, q.Age.Truncate(time.Minute)))
 	}
-	if want := []string{"1414 t1414 work bound 3 of 3 2h0m0s", "1453 t1453 waits on #1451 40m0s", "0 t-noissue " + factoryd.QueueNoIssue + " 0s"}; !slices.Equal(queue, want) {
+	if want := []string{"1414 t1414 work bound 3 of 3 2h0m0s", "1453 t1453 waits on #1451 40m0s", "0 t-noissue " + kernel.QueueNoIssue + " 0s"}; !slices.Equal(queue, want) {
 		t.Errorf("queue = %q, want %q", queue, want)
 	}
 	if d.Slots != (factoryd.BoardDigestSlots{Held: 1, Bound: 3}) {

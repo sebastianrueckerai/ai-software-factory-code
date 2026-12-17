@@ -332,7 +332,7 @@ func (m *followMoves) fail(err error) {
 }
 
 // lastRun is the newest run row of the follow routine.
-func (r *followRig) lastRun() factoryd.RoutineRun {
+func (r *followRig) lastRun() kernel.RoutineRun {
 	r.t.Helper()
 	runs, err := r.pg.RoutineRuns(context.Background(), followProject, "follow", 1)
 	if err != nil || len(runs) != 1 {

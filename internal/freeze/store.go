@@ -89,7 +89,7 @@ func (s *Store) SetFreezeCursor(ctx context.Context, cursor int64) error {
 // class, in every repository, in id order: the cards that hold a work slot
 // or wait for one.
 func (s *Store) ListFrozenCards(ctx context.Context, class string) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+factoryd.TaskColumns+` FROM tasks
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks
 		WHERE status IN ('running', 'queued') AND required_capabilities @> jsonb_build_array($1::text) ORDER BY id`, class)
 }
 
@@ -227,7 +227,7 @@ func (s *Store) AskFreezeCard(ctx context.Context, t kernel.Task, face string, a
 }
 
 // OwedFreezeReopens lists the reopens factoryd owes Forgejo, oldest first.
-func (s *Store) OwedFreezeReopens(ctx context.Context) ([]factoryd.IntakeEvent, error) {
+func (s *Store) OwedFreezeReopens(ctx context.Context) ([]kernel.IntakeEvent, error) {
 	rows, err := s.DB().QueryContext(ctx, `SELECT `+factoryd.IntakeColumns+` FROM intake_events WHERE kind = 'factory_reopened' ORDER BY id`)
 	return factoryd.ScanIntakeEvents(rows, err)
 }
@@ -235,7 +235,7 @@ func (s *Store) OwedFreezeReopens(ctx context.Context) ([]factoryd.IntakeEvent, 
 // UnconfirmedFreezeCloses lists the closes of freeze cards that stand on
 // their issues unconfirmed for olderThan (on the store's clock), oldest
 // first.
-func (s *Store) UnconfirmedFreezeCloses(ctx context.Context, olderThan time.Duration) ([]factoryd.IntakeEvent, error) {
+func (s *Store) UnconfirmedFreezeCloses(ctx context.Context, olderThan time.Duration) ([]kernel.IntakeEvent, error) {
 	rows, err := s.DB().QueryContext(ctx, `SELECT `+factoryd.IntakeColumns+` FROM intake_events
 		WHERE kind = $1 AND comment_id <> 0 AND confirmed_at IS NULL AND created_at < now() - $2 * interval '1 second'
 		  AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = intake_events.task_id AND t.source = $3)

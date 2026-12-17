@@ -469,7 +469,7 @@ var Actions = []Action{
 	{Name: ActRunCriteria, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
 		switch {
 		case f.Kind == casekinds.CaseMonitorFlag && f.Flag == "criterion_unproven":
-		case f.Kind != casekinds.CasePlanCriteria || f.ApprovalKind != ApprovalCriteriaRerun:
+		case f.Kind != casekinds.CasePlanCriteria || f.ApprovalKind != kernel.ApprovalCriteriaRerun:
 			return "Run the tests now runs the tests of a plan's promises no test checked, and this ask asks about none"
 		case len(f.Runnable) == 0:
 			return "no promise of this plan has a test the factory can run: build the missing part, or drop the promise"
@@ -982,7 +982,7 @@ func guardHolds(k, posted, now string) bool {
 	}
 	a, errA := strconv.ParseFloat(posted, 64)
 	b, errB := strconv.ParseFloat(now, 64)
-	return errA == nil && errB == nil && max(Cents(a)-Cents(b), Cents(b)-Cents(a)) <= guardDriftCents
+	return errA == nil && errB == nil && max(kernel.Cents(a)-kernel.Cents(b), kernel.Cents(b)-kernel.Cents(a)) <= guardDriftCents
 }
 
 // moneyRungs are the deciders who draw money for a card, limitRungs those
@@ -1028,7 +1028,7 @@ func roomFit(rooms []Room, fits func(Room) bool) (Room, bool) {
 // EUR", the money left out when r has none or a session's worth costs none.
 func (r Room) worthText() string {
 	words := MinutesWord(time.Duration(r.N) * r.Est.Time)
-	if eur := float64(r.N) * r.Est.EUR; r.Money && Cents(eur) > 0 {
+	if eur := float64(r.N) * r.Est.EUR; r.Money && kernel.Cents(eur) > 0 {
 		words += " and " + textutil.EUR(eur) + " EUR"
 	}
 	return words
@@ -1054,10 +1054,10 @@ func monthWithin(f CaseFacts, room Room) string {
 		return "the project's money left this month could not be read, so a room's money cannot be weighed against it: try again in a minute, or give the room without its money"
 	}
 	left := max(0, f.MonthLeftEUR)
-	if Cents(room.EUR) <= Cents(left) {
+	if kernel.Cents(room.EUR) <= kernel.Cents(left) {
 		return ""
 	}
-	fit, ok := roomFit(below(f, room), func(o Room) bool { return Cents(o.EUR) <= Cents(left) })
+	fit, ok := roomFit(below(f, room), func(o Room) bool { return kernel.Cents(o.EUR) <= kernel.Cents(left) })
 	if !ok {
 		return fmt.Sprintf("the project has %s EUR left this month, which pays for no session's worth: raise the month cap by a commit (`budget.month_eur`)", textutil.EUR(left))
 	}
@@ -1244,7 +1244,7 @@ func drawWithin(f CaseFacts, rung int, room Room) string {
 // fitsIn is policy.Draw.Fits with money compared in cents, as the store
 // keeps it.
 func fitsIn(d, in policy.Draw) bool {
-	return d.Sessions <= in.Sessions && d.AgentTime <= in.AgentTime && Cents(d.EUR) <= Cents(in.EUR)
+	return d.Sessions <= in.Sessions && d.AgentTime <= in.AgentTime && kernel.Cents(d.EUR) <= kernel.Cents(in.EUR)
 }
 
 // drawText says draw d's three parts.

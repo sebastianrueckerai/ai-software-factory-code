@@ -78,7 +78,7 @@ func TestRequestPlanAsksTheQuestionsCleanedOnceAndWaits(t *testing.T) {
 		t.Fatalf("the recording rule's catches %q", got)
 	}
 	pending, _ := w.pg.ApprovalRequests(ctx, "pending")
-	if len(pending) != 1 || pending[0].Kind != factoryd.ApprovalPlan || pending[0].TaskID != "t-plan" || w.task("t-plan").Status != "waiting-human" {
+	if len(pending) != 1 || pending[0].Kind != kernel.ApprovalPlan || pending[0].TaskID != "t-plan" || w.task("t-plan").Status != "waiting-human" {
 		t.Fatalf("approvals %+v, plan %s", pending, w.task("t-plan").Status)
 	}
 }

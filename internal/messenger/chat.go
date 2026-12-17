@@ -1532,7 +1532,7 @@ func (p *PoolCapture) Preview() *PoolPreview {
 		(p.Action == poolActionSet && p.EUR < 0) || (p.Action == poolActionTopUp && p.EUR <= 0) {
 		return nil
 	}
-	cents := factoryd.Cents(p.EUR)
+	cents := kernel.Cents(p.EUR)
 	if float64(cents)/100 != p.EUR {
 		return nil
 	}

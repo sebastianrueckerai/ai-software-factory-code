@@ -25,12 +25,12 @@ func g2Merged(r *rig) bool { return r.fj.Issue(repoFull, r.pr).Pull.Merged }
 // g2OpenApproval opens the card's merge approval request.
 func g2OpenApproval(t *testing.T, r *rig) {
 	t.Helper()
-	if _, err := r.pg.OpenApproval(t.Context(), factoryd.ApprovalRequest{Kind: "merge", TaskID: r.task, PRNumber: r.pr}); err != nil {
+	if _, err := r.pg.OpenApproval(t.Context(), kernel.ApprovalRequest{Kind: "merge", TaskID: r.task, PRNumber: r.pr}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func g2Approval(t *testing.T, r *rig) factoryd.ApprovalRequest {
+func g2Approval(t *testing.T, r *rig) kernel.ApprovalRequest {
 	t.Helper()
 	a, ok, err := r.pg.NewestApproval(t.Context(), r.task, "merge")
 	if err != nil || !ok {

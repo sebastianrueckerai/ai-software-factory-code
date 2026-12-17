@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -95,7 +96,7 @@ func RoomFor(f CaseFacts, n int, money bool) Room {
 		r.EUR = fundFor(float64(r.Now+n)*est.EUR, r.MoneyLeft)
 	}
 	if r.EUR > 0 {
-		r.Limit = float64(max(0, Cents(f.BudgetEUR+r.EUR-f.CeilingEUR))) / 100
+		r.Limit = float64(max(0, kernel.Cents(f.BudgetEUR+r.EUR-f.CeilingEUR))) / 100
 	}
 	return r
 }

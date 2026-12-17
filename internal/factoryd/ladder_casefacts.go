@@ -455,7 +455,7 @@ func CardFacts(t kernel.Task, v policy.Version, model string) CaseFacts {
 		Attempts: t.Usage.Attempts, SessionCap: SessionCap(t, v.Document.Limits.Sessions) + t.Usage.SessionsAdded(),
 		AgentTimeS: t.Usage.AgentTime.Seconds(), Model: SessionModel(v.Document, t, cmp.Or(model, t.ModelAlias)),
 		BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), LeftEUR: t.Left(), ReserveEUR: v.Document.Limits.GateReserve(), CeilingEUR: cmp.Or(t.CeilingEUR, CardCeiling(v.Document, project)),
-		Planner: t.Track == policy.TrackPlan, Running: t.Status == "running", Autonomy: project.AutonomyState(), NoIssue: t.IssueNumber == 0 && t.Status == "queued" && !IsReport(t), Report: IsReport(t),
+		Planner: t.Track == policy.TrackPlan, Running: t.Status == "running", Autonomy: project.AutonomyState(), NoIssue: t.IssueNumber == 0 && t.Status == "queued" && !kernel.IsReport(t), Report: kernel.IsReport(t),
 		PosterGrant: t.Usage.PosterAttempts < MaxPosterAttempts, DayCapEUR: v.Document.Budget.DayEUR, MonthCapEUR: v.Document.Budget.MonthEUR,
 		SpendShare: v.Document.Limits.NoPushShare()}
 	if _, eur := v.ProjectCap(t.Repository); !math.IsInf(eur, 1) {
@@ -1133,7 +1133,7 @@ var runGoneStatuses = []string{"running", "in-review", "waiting-human", "waiting
 // runs. A workflow that cannot be read is unknown: false, the error logged,
 // and nothing else is told of it.
 func (r *ladder) runGone(ctx context.Context, t kernel.Task) bool {
-	if r.cfg.Workflows == nil || t.Kind == "human" || t.Kind == KindChat || !slices.Contains(runGoneStatuses, t.Status) {
+	if r.cfg.Workflows == nil || t.Kind == "human" || t.Kind == kernel.KindChat || !slices.Contains(runGoneStatuses, t.Status) {
 		return false
 	}
 	alive, err := r.cfg.Workflows.Alive(ctx, t.ID)

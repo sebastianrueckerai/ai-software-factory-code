@@ -166,7 +166,7 @@ func (f *flaky) ReopenFreezeCard(ctx context.Context, t kernel.Task, face, comme
 	return f.Store.ReopenFreezeCard(ctx, t, face, comment, a)
 }
 
-func (f *flaky) OwedFreezeReopens(ctx context.Context) ([]factoryd.IntakeEvent, error) {
+func (f *flaky) OwedFreezeReopens(ctx context.Context) ([]kernel.IntakeEvent, error) {
 	if err := f.hit("OwedFreezeReopens"); err != nil {
 		return nil, err
 	}
@@ -180,7 +180,7 @@ func (f *flaky) SettleFreezeReopen(ctx context.Context, id string, issue int64) 
 	return f.Store.SettleFreezeReopen(ctx, id, issue)
 }
 
-func (f *flaky) UnconfirmedFreezeCloses(ctx context.Context, d time.Duration) ([]factoryd.IntakeEvent, error) {
+func (f *flaky) UnconfirmedFreezeCloses(ctx context.Context, d time.Duration) ([]kernel.IntakeEvent, error) {
 	if err := f.hit("UnconfirmedFreezeCloses"); err != nil {
 		return nil, err
 	}
@@ -194,7 +194,7 @@ func (f *flaky) RecordFreezeWake(ctx context.Context, ev factoryd.FreezeEvent) e
 	return f.Store.RecordFreezeWake(ctx, ev)
 }
 
-func (f *flaky) IntakeEvents(ctx context.Context, id string) ([]factoryd.IntakeEvent, error) {
+func (f *flaky) IntakeEvents(ctx context.Context, id string) ([]kernel.IntakeEvent, error) {
 	if err := f.hit("IntakeEvents"); err != nil {
 		return nil, err
 	}

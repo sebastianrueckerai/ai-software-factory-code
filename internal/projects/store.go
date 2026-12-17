@@ -37,7 +37,7 @@ func (s *Store) SetMirrorSynced(ctx context.Context, project, sha, result string
 // finished since since and have no GitHub pull request yet or an open
 // one, oldest first.
 func (s *Store) GitHubCards(ctx context.Context, repository string, since time.Time) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+factoryd.TaskColumns+` FROM tasks WHERE repository = $1 AND status = 'done' AND pr_number > 0
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE repository = $1 AND status = 'done' AND pr_number > 0
 		AND finished_at >= $2 AND github_pr_state IN ('', 'open') ORDER BY finished_at, id`, repository, since)
 }
 

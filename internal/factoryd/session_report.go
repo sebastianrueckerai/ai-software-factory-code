@@ -80,7 +80,7 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 	if err != nil {
 		return ReportResult{}, err
 	}
-	if !IsReport(t) {
+	if !kernel.IsReport(t) {
 		return ReportResult{}, TerminalError("task %s is no report task", taskID)
 	}
 	parent, _, err := r.task(ctx, t.Parent)
@@ -113,7 +113,7 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 			// the session reads the parent's text, which its card's brief heads
 			reads := t
 			reads.Objective = parent.Objective
-			end, err := r.reportSession(ctx, reads, repo, model, AuthorStanding(parent), step, pin, guide, nil, answers, extra)
+			end, err := r.reportSession(ctx, reads, repo, model, kernel.AuthorStanding(parent), step, pin, guide, nil, answers, extra)
 			if err != nil {
 				return ReportResult{}, err
 			}
@@ -410,7 +410,7 @@ func (r *session) Screen(ctx context.Context, taskID string) (ScreenResult, erro
 	res.Report = child.ID
 	r.record(ctx, t.ID, StepScreening, gateEnd(t, GateScreening, map[string]any{"verdict": res.Verdict, "reasons": res.Reasons, "report": child.ID}))
 	if res.Verdict == ScreenSuspect {
-		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
+		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertScreening, Source: kernel.AuthorStanding(t), TaskID: t.ID,
 			Detail: map[string]any{"reasons": res.Reasons, "report": child.ID}}); err != nil {
 			log.Printf("task %s: record the screening alert: %v", t.ID, err)
 		}
@@ -705,7 +705,7 @@ func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question strin
 	}
 	r.record(ctx, t.ID, StepScreening, gateEnd(t, GateScreening, step))
 	if res.Verdict == ScreenSuspect {
-		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
+		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertScreening, Source: kernel.AuthorStanding(t), TaskID: t.ID,
 			Detail: map[string]any{"reasons": res.Reasons, "answer": true}}); err != nil {
 			log.Printf("task %s: record the screening alert: %v", t.ID, err)
 		}

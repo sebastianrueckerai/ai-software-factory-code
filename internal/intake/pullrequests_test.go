@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
@@ -46,13 +45,13 @@ func TestASynchronizeWithdrawsTheMergeApproval(t *testing.T) {
 	ctx := context.Background()
 	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review"})
 	eventsCard(t, r, kernel.Task{ID: "t2", Status: "in-review"})
-	for _, a := range []factoryd.ApprovalRequest{{TaskID: "t1", Kind: factoryd.ApprovalMerge}, {TaskID: "t1", Kind: factoryd.ApprovalResource}, {TaskID: "t2", Kind: factoryd.ApprovalMerge}} {
+	for _, a := range []kernel.ApprovalRequest{{TaskID: "t1", Kind: kernel.ApprovalMerge}, {TaskID: "t1", Kind: kernel.ApprovalResource}, {TaskID: "t2", Kind: kernel.ApprovalMerge}} {
 		a.Status, a.Project, a.PRNumber, a.Reason = "pending", codeRepo, 5, "merge"
 		if _, err := r.pg.OpenApproval(ctx, a); err != nil {
 			t.Fatal(err)
 		}
 	}
-	approval := func(id, kind string) factoryd.ApprovalRequest {
+	approval := func(id, kind string) kernel.ApprovalRequest {
 		a, ok, err := r.pg.NewestApproval(ctx, id, kind)
 		if err != nil || !ok {
 			t.Fatalf("approval %s %s: %v, %v", id, kind, ok, err)
@@ -66,16 +65,16 @@ func TestASynchronizeWithdrawsTheMergeApproval(t *testing.T) {
 			"repository":   map[string]any{"full_name": codeRepo}, "sender": map[string]string{"login": writer}}
 	}
 	eventsDeliver(t, r, "pull_request_sync", sync("factory/t1"))
-	if a := approval("t1", factoryd.ApprovalMerge); a.Status != "denied" || a.DecidedBy != kernel.FactoryDecider ||
+	if a := approval("t1", kernel.ApprovalMerge); a.Status != "denied" || a.DecidedBy != kernel.FactoryDecider ||
 		a.DecisionNote != "withdrawn: superseded by head c2deadbe; the checks run on c2deadbe, and a green head gets a new request" {
 		t.Fatalf("merge approval of t1 %+v, want denied by factoryd as superseded by the new head", a)
 	}
-	if a, b := approval("t1", factoryd.ApprovalResource), approval("t2", factoryd.ApprovalMerge); a.Status != "pending" || b.Status != "pending" {
+	if a, b := approval("t1", kernel.ApprovalResource), approval("t2", kernel.ApprovalMerge); a.Status != "pending" || b.Status != "pending" {
 		t.Fatalf("only t1's merge approval was withdrawn: %+v %+v", a, b)
 	}
 	eventsDeliver(t, r, "pull_request_sync", sync("factory/t1"))
 	eventsDeliver(t, r, "pull_request_sync", sync("feature/x"))
-	if a := approval("t2", factoryd.ApprovalMerge); a.Status != "pending" || a.DecisionNote != "" {
+	if a := approval("t2", kernel.ApprovalMerge); a.Status != "pending" || a.DecisionNote != "" {
 		t.Fatalf("merge approval of t2 %+v, want pending and untouched", a)
 	}
 	if got := eventsSignals(r); len(got) != 0 {

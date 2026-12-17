@@ -275,7 +275,7 @@ func (r *flow) EnsureIssue(ctx context.Context, taskID string) error {
 		return err
 	}
 	// a report task comments on its parent's issue
-	if t.IssueNumber == 0 && !IsReport(t) {
+	if t.IssueNumber == 0 && !kernel.IsReport(t) {
 		return TerminalError("task %s has no linked issue", taskID)
 	}
 	return r.timeline.Append(ctx, taskID, "intake", map[string]any{"source": t.Source, "issue": t.IssueNumber, "started": textutil.RFC3339(t.CreatedAt)})
@@ -321,7 +321,7 @@ func (r *flow) SetState(ctx context.Context, taskID, state string) error {
 	if state == "running" {
 		// the pull request's head is about to change: its approval
 		// request is moot
-		if err := r.store.ResolveApprovals(ctx, taskID, ApprovalMerge, "denied", kernel.FactoryDecider, "superseded: a new attempt changes the pull request"); err != nil {
+		if err := r.store.ResolveApprovals(ctx, taskID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, "superseded: a new attempt changes the pull request"); err != nil {
 			return err
 		}
 		err = r.store.MarkStarted(ctx, taskID)
@@ -1114,7 +1114,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 			t.PlanRevision = rev.Revision
 		}
 	}
-	if !planned && AuthorStanding(t) == harness.StandingWriter {
+	if !planned && kernel.AuthorStanding(t) == harness.StandingWriter {
 		_, body, _ := strings.Cut(t.Objective, "\n\n")
 		s.directories = CardOf(body).Directories
 	}
@@ -1928,7 +1928,7 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *ca
 		r.record(ctx, taskID, "info_requested", map[string]any{"reason": reason, "comment": id, "notify": notify})
 		// the durable anchor Reconcile rebuilds the wait from and the
 		// board's ask is written from
-		a = &IntakeEvent{TaskID: taskID, Kind: IntakeInfoRequest, Author: "factoryd", Body: reason, CommentID: id, DeliveryID: mark, CreatedAt: time.Now(), Asked: asked}
+		a = &kernel.IntakeEvent{TaskID: taskID, Kind: IntakeInfoRequest, Author: "factoryd", Body: reason, CommentID: id, DeliveryID: mark, CreatedAt: time.Now(), Asked: asked}
 		if _, err := r.store.InsertIntakeEvent(ctx, *a); err != nil {
 			return 0, fmt.Errorf("record information request comment %d: %w", id, err)
 		}
@@ -1966,7 +1966,7 @@ func requestMark(ctx context.Context) string {
 
 // markedRequest is the anchor of task taskID's request mark, nil for none
 // or for no mark.
-func (r *flow) markedRequest(ctx context.Context, taskID, mark string) (*IntakeEvent, error) {
+func (r *flow) markedRequest(ctx context.Context, taskID, mark string) (*kernel.IntakeEvent, error) {
 	if mark == "" {
 		return nil, nil
 	}
@@ -1974,7 +1974,7 @@ func (r *flow) markedRequest(ctx context.Context, taskID, mark string) (*IntakeE
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(events, func(e IntakeEvent) bool { return e.Kind == IntakeInfoRequest && e.DeliveryID == mark })
+	i := slices.IndexFunc(events, func(e kernel.IntakeEvent) bool { return e.Kind == IntakeInfoRequest && e.DeliveryID == mark })
 	if i < 0 {
 		return nil, nil
 	}
@@ -1991,7 +1991,7 @@ func (r *flow) requestLock(id string) *sync.Mutex {
 
 // newestInfoRequest is the anchor of task taskID's newest information
 // request, nil for none.
-func (r *flow) newestInfoRequest(ctx context.Context, taskID string) (*IntakeEvent, error) {
+func (r *flow) newestInfoRequest(ctx context.Context, taskID string) (*kernel.IntakeEvent, error) {
 	events, err := r.store.IntakeEvents(ctx, taskID)
 	if err != nil {
 		return nil, err
@@ -2008,7 +2008,7 @@ func (r *flow) newestInfoRequest(ctx context.Context, taskID string) (*IntakeEve
 // ask row opens the agent_request_info case at the human, whose answer
 // posts the human's words on the issue, where the wait reads them. A case
 // whose face is a's comment asked it already.
-func (r *flow) askRequest(ctx context.Context, t kernel.Task, a IntakeEvent) error {
+func (r *flow) askRequest(ctx context.Context, t kernel.Task, a kernel.IntakeEvent) error {
 	cases, err := r.store.CasesOf(ctx, t.ID)
 	if err != nil {
 		return err
@@ -2379,9 +2379,9 @@ func (r *flow) TaskConfig(ctx context.Context, taskID string, pin int64) (TaskCo
 		tc.PlanShape = plan.Plan
 	}
 	switch track, ok := p.Tracks.Track(t.Track); {
-	case IsReport(t) && len(t.RequiredCapabilities) == 0:
+	case kernel.IsReport(t) && len(t.RequiredCapabilities) == 0:
 		return TaskConfig{}, TerminalError("task %s: a report task with no class", t.ID)
-	case IsReport(t):
+	case kernel.IsReport(t):
 		tc.Class = t.RequiredCapabilities[0]
 	case !ok:
 		return TaskConfig{}, TerminalError("task %s: process %s has no track %q in configuration version %d", t.ID, name, t.Track, v.ID)
@@ -2409,7 +2409,7 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 	if err != nil {
 		return RunState{}, err
 	}
-	st := RunState{Status: t.Status, Usage: t.Usage, TrackOpen: t.TrackOpen, Standing: AuthorStanding(t), Report: IsReport(t), Stronger: t.Source == kernel.SourceScreening,
+	st := RunState{Status: t.Status, Usage: t.Usage, TrackOpen: t.TrackOpen, Standing: kernel.AuthorStanding(t), Report: kernel.IsReport(t), Stronger: t.Source == kernel.SourceScreening,
 		Roll: t.Source == kernel.SourceRoll, FactoryPR: factoryPRSources(t.Source), Bump: t.Source == kernel.SourceBump, Source: t.Source, PlanCard: kernel.IsPlanCard(t)}
 	if t.Status == "closing" {
 		st.ClosingFinal, st.ClosingReason = t.ClosingFinal, t.ClosingReason
@@ -2647,14 +2647,14 @@ func waitsOnScreening(asks []AskAnchor) bool {
 
 // screeningAnswered: a person answered the task's last ask: a trusted
 // comment answers one of its faces (answerOf).
-func screeningAnswered(events []IntakeEvent, asks []AskAnchor) bool {
+func screeningAnswered(events []kernel.IntakeEvent, asks []AskAnchor) bool {
 	if len(asks) == 0 {
 		return false
 	}
 	anchors, _, _ := escalationAnchors(events, asks)
 	asked := asks[len(asks)-1].CaseID
 	first := slices.IndexFunc(asks, func(a AskAnchor) bool { return a.CaseID == asked })
-	return slices.ContainsFunc(events, func(e IntakeEvent) bool {
+	return slices.ContainsFunc(events, func(e kernel.IntakeEvent) bool {
 		a := answerOf(anchors, e.CommentID)
 		return e.Kind == "issue_comment" && e.Trusted && a != nil && a.comment >= asks[first].Comment
 	})
@@ -2667,7 +2667,7 @@ func screeningAnswered(events []IntakeEvent, asks []AskAnchor) bool {
 // (resolvedNotes), in answerKey's order. question is the last one asked,
 // choices the answers its agent offered. The live run tags and keys its
 // answers alike (awaitHuman, awaitHumanAgain, resolutionKey).
-func AnswersFrom(events []IntakeEvent, asks []AskAnchor, cases []Case) (answers []string, question string, choices []string) {
+func AnswersFrom(events []kernel.IntakeEvent, asks []AskAnchor, cases []Case) (answers []string, question string, choices []string) {
 	anchors, question, choices := escalationAnchors(events, asks)
 	got := resolvedNotes(cases)
 	for _, e := range events {
@@ -2714,7 +2714,7 @@ func resolvedNotes(cases []Case) (got []keyedAnswer) {
 // escalationAnchors are the anchors of a task's comments: each face of an
 // ask (the case's withdrawal ends them all) and each information request;
 // question and choices are the last ask's.
-func escalationAnchors(events []IntakeEvent, asks []AskAnchor) (anchors []anchor, question string, choices []string) {
+func escalationAnchors(events []kernel.IntakeEvent, asks []AskAnchor) (anchors []anchor, question string, choices []string) {
 	for _, a := range asks {
 		question, choices = a.Question, a.Choices
 		anchors = append(anchors, anchor{comment: a.Comment, question: a.Question, withdrawn: a.Withdrawn})
@@ -2772,7 +2772,7 @@ func (k answerKey) compare(o answerKey) int {
 // it, the next face of an ask or the first of starts, the times its
 // stages began (StageStarts), after the request; and the last request's
 // comment and time.
-func PosterInfoFrom(events []IntakeEvent, asks []AskAnchor, starts []time.Time) (request int64, at time.Time, info []string, comments []int64, answered bool) {
+func PosterInfoFrom(events []kernel.IntakeEvent, asks []AskAnchor, starts []time.Time) (request int64, at time.Time, info []string, comments []int64, answered bool) {
 	var since int64
 	var until time.Time
 	for _, e := range events {

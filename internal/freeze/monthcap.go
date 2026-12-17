@@ -27,7 +27,7 @@ type MonthBook interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask factoryd.HumanAsk) (kernel.Task, bool, error)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
-	InsertIntakeEvent(ctx context.Context, e factoryd.IntakeEvent) (int64, error)
+	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	MonthSpend(ctx context.Context, at time.Time) (factoryd.MonthSpend, error)
 	ModelAnsweredSince(ctx context.Context, alias string, since time.Time) (time.Time, error)
 	InsertAlert(ctx context.Context, a factoryd.Alert) (int64, error)
@@ -37,7 +37,7 @@ type MonthBook interface {
 	AlertByTask(ctx context.Context, kind, taskID string) (factoryd.Alert, bool, error)
 	ListTasksByStatus(ctx context.Context, status string) ([]kernel.Task, error)
 	TransitionTask(ctx context.Context, id string, from []string, to string) error
-	IntakeEvents(ctx context.Context, taskID string) ([]factoryd.IntakeEvent, error)
+	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
 	factoryd.ProjectLookup
 	factoryd.TaskReader

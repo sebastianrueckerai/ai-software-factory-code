@@ -44,7 +44,7 @@ func TestAMergeCaseFollowsItsApprovalThroughEveryWayOutOfPending(t *testing.T) {
 	file := func(head string) int64 {
 		id := w.openMerge("t-mg", head)
 		w.record("t-mg", kernel.EventApprovalRequested, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
-			"approval": id, "kind": factoryd.ApprovalMerge, "pr": int64(1479), "class": "standard", "factory": false, "red_checks": true})
+			"approval": id, "kind": kernel.ApprovalMerge, "pr": int64(1479), "class": "standard", "factory": false, "red_checks": true})
 		return id
 	}
 	only := func() factoryd.Case {
@@ -71,13 +71,13 @@ func TestAMergeCaseFollowsItsApprovalThroughEveryWayOutOfPending(t *testing.T) {
 		t.Fatalf("a comment answer ended the merge case: %+v", got)
 	}
 
-	if err := w.pg.ResolveApprovals(ctx, "t-mg", factoryd.ApprovalMerge, "approved", "sebastian", "merged by factory-merge at h2"); err != nil {
+	if err := w.pg.ResolveApprovals(ctx, "t-mg", kernel.ApprovalMerge, "approved", "sebastian", "merged by factory-merge at h2"); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.caseByID(second.ID); got.Status != factoryd.CaseResolved || got.Resolution.Action != factoryd.ActApproveMerge {
 		t.Fatalf("the merged case = %+v, want resolved approve", got)
 	}
-	if err := w.pg.ReopenApproval(ctx, "t-mg", factoryd.ApprovalMerge, "waiting: Forgejo refused the merge"); err != nil {
+	if err := w.pg.ReopenApproval(ctx, "t-mg", kernel.ApprovalMerge, "waiting: Forgejo refused the merge"); err != nil {
 		t.Fatal(err)
 	}
 	third := only()
@@ -85,7 +85,7 @@ func TestAMergeCaseFollowsItsApprovalThroughEveryWayOutOfPending(t *testing.T) {
 		t.Fatalf("the reopened case = %+v, want pr:1479@h2 following %d", third, second.ID)
 	}
 
-	if err := w.pg.DecideApproval(ctx, b, factoryd.ApprovalMerge, "denied", "sebastian", "changes requested: no"); err != nil {
+	if err := w.pg.DecideApproval(ctx, b, kernel.ApprovalMerge, "denied", "sebastian", "changes requested: no"); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.caseByID(third.ID); got.Status != factoryd.CaseResolved || got.Resolution.Action != factoryd.ActDenyMerge {

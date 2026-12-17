@@ -29,7 +29,7 @@ func eventsClose(t *testing.T, r *rig, n int64, closer string) {
 // with body.
 func eventsFactoryClosed(t *testing.T, r *rig, id string, n int64, body string) {
 	t.Helper()
-	if _, err := r.pg.InsertIntakeEvent(context.Background(), factoryd.IntakeEvent{TaskID: id, Kind: factoryd.IntakeFactoryClosed,
+	if _, err := r.pg.InsertIntakeEvent(context.Background(), kernel.IntakeEvent{TaskID: id, Kind: factoryd.IntakeFactoryClosed,
 		Author: kernel.FactoryDecider, CommentID: n, Body: body}); err != nil {
 		t.Fatal(err)
 	}

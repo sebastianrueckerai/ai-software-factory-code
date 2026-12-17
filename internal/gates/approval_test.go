@@ -49,7 +49,7 @@ func g2Audit(t *testing.T, r *rig, head string, ran bool) {
 
 func g2OpenWithSpec(t *testing.T, r *rig, spec string) {
 	t.Helper()
-	if _, err := r.pg.OpenApproval(t.Context(), factoryd.ApprovalRequest{Kind: "merge", TaskID: r.task, PRNumber: r.pr, Spec: json.RawMessage(spec)}); err != nil {
+	if _, err := r.pg.OpenApproval(t.Context(), kernel.ApprovalRequest{Kind: "merge", TaskID: r.task, PRNumber: r.pr, Spec: json.RawMessage(spec)}); err != nil {
 		t.Fatal(err)
 	}
 }

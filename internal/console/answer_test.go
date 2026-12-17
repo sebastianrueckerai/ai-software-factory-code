@@ -91,7 +91,7 @@ func TestChatAnswerRow(t *testing.T) {
 func TestChatAnswerNeedsAnApprover(t *testing.T) {
 	r, _ := newReadsRig(t)
 	r.ledger.approvers = []string{"alice"}
-	r.request(t, factoryd.ApprovalRequest{ID: 6, Kind: factoryd.ApprovalMerge, TaskID: "t-e", Project: "sf/code", PRNumber: 9, Status: "pending",
+	r.request(t, kernel.ApprovalRequest{ID: 6, Kind: kernel.ApprovalMerge, TaskID: "t-e", Project: "sf/code", PRNumber: 9, Status: "pending",
 		Spec: json.RawMessage(`{"risk_class":"low","head_sha":"abc"}`)})
 	ck, s := r.loggedIn(t)
 	ctx := t.Context()

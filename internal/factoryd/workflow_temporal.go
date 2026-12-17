@@ -396,7 +396,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 			continue
 		}
 		for _, t := range tasks {
-			if t.Kind == KindChat {
+			if t.Kind == kernel.KindChat {
 				continue
 			}
 			if t.Kind == "human" {
@@ -407,7 +407,7 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 				continue
 			}
 			// a report task whose card is gone ends here, and gets no run
-			if IsReport(t) && t.Parent != "" {
+			if kernel.IsReport(t) && t.Parent != "" {
 				gone, err := cardGone(ctx, store, t)
 				if err != nil {
 					log.Printf("heal pass: the card of %s task %s: %s", t.Source, t.ID, MaskedErr(err))
@@ -528,7 +528,7 @@ func healBumpRuns(ctx context.Context, store Store, wf Workflows) {
 // console's answer paths find an ask to press and the waiting run hears
 // its answer.
 func healParkedAsk(ctx context.Context, store Store, r *Runner, tree func() policy.Tree, t kernel.Task) {
-	if t.Kind == "human" || t.Kind == KindChat {
+	if t.Kind == "human" || t.Kind == kernel.KindChat {
 		return
 	}
 	if r == nil || tree == nil {
@@ -774,7 +774,7 @@ func StaleSweep(ctx context.Context, store StaleCards, wf Workflows, objects obj
 			newest = map[string]kernel.Event{}
 		}
 		for _, t := range tasks {
-			if t.Kind == KindChat || t.Kind == "human" {
+			if t.Kind == kernel.KindChat || t.Kind == "human" {
 				continue
 			}
 			at := t.CreatedAt

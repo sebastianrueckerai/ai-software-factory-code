@@ -113,7 +113,7 @@ func (r *planning) fundPlanner(ctx context.Context, id string) error {
 	}
 	v := r.cfg.Policy()
 	_, project, _ := v.ProjectOf(t.Repository)
-	short := Cents(policy.CardBudget(v.Document.Budget, project.Budget, policy.TrackPlan, 0)) - (Cents(t.BudgetEUR) - Cents(t.EnforcedSpent()))
+	short := kernel.Cents(policy.CardBudget(v.Document.Budget, project.Budget, policy.TrackPlan, 0)) - (kernel.Cents(t.BudgetEUR) - kernel.Cents(t.EnforcedSpent()))
 	if short <= 0 {
 		return nil
 	}

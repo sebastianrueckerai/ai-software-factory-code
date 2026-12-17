@@ -84,7 +84,7 @@ func (r *rig) realChatClock(t testing.TB) {
 // row, and the approval_requested row that opens a merge or criteria
 // request's case; a decided request is decided. A request filed again at
 // its id replaces the first, its case and its row.
-func (r *rig) request(t testing.TB, q factoryd.ApprovalRequest) {
+func (r *rig) request(t testing.TB, q kernel.ApprovalRequest) {
 	t.Helper()
 	ctx := context.Background()
 	db := r.pg.DB()
@@ -111,7 +111,7 @@ func (r *rig) request(t testing.TB, q factoryd.ApprovalRequest) {
 			t.Fatal(err)
 		}
 	}
-	if q.Kind != factoryd.ApprovalResource {
+	if q.Kind != kernel.ApprovalResource {
 		row, err := factoryd.RequestRow(q)
 		if err != nil {
 			t.Fatal(err)
@@ -141,7 +141,7 @@ func (r *rig) request(t testing.TB, q factoryd.ApprovalRequest) {
 }
 
 // approval reads request id as it stands.
-func (r *rig) approval(t testing.TB, id int64) factoryd.ApprovalRequest {
+func (r *rig) approval(t testing.TB, id int64) kernel.ApprovalRequest {
 	t.Helper()
 	for _, status := range []string{"pending", "approved", "denied"} {
 		rows, err := r.pg.ApprovalRequests(context.Background(), status)
@@ -154,7 +154,7 @@ func (r *rig) approval(t testing.TB, id int64) factoryd.ApprovalRequest {
 			}
 		}
 	}
-	return factoryd.ApprovalRequest{}
+	return kernel.ApprovalRequest{}
 }
 
 // alerts replaces the alerts table with rows, each at its id, its raise

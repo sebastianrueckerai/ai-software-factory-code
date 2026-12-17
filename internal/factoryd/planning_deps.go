@@ -556,7 +556,7 @@ func RetryRefusal(old kernel.Task) error {
 	switch {
 	case old.Track == policy.TrackPlan:
 		return ErrNoRetry(fmt.Sprintf("Card #%d is a plan: ask for changes to it, or replan it.", old.IssueNumber))
-	case IsReport(old):
+	case kernel.IsReport(old):
 		return ErrNoRetry(fmt.Sprintf("Task %s is the %s report of task %s, not a work card: retry that card if it failed.", old.ID, old.Source, old.Parent))
 	case old.Source == kernel.SourceAdapt:
 		return ErrNoRetry(fmt.Sprintf("Card #%d adapts the code to a move of the bump, and the factory closed it when its sessions did not get the checks green: run the routine again, and its lookup tries the group again.", old.IssueNumber))
@@ -800,7 +800,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 		agent.Parent, agent.PlanKey = t.Parent, t.PlanKey
 		into = handOver{r.store, t, plan.Process}
 	}
-	claim, err := r.store.InsertIntakeEvent(ctx, IntakeEvent{TaskID: taskID, Kind: IntakeHandover, Author: by, Body: "handed to the factory"})
+	claim, err := r.store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: taskID, Kind: IntakeHandover, Author: by, Body: "handed to the factory"})
 	if err != nil {
 		return 0, err
 	}

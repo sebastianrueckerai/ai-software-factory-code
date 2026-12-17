@@ -185,7 +185,7 @@ type cardRows struct {
 // project's month cap.
 func slotWaiter(t kernel.Task) bool {
 	return t.Status == "queued" && t.QueueSince != nil && t.Hold == nil &&
-		(strings.HasPrefix(t.QueueReason, WorkBoundReason) || strings.HasPrefix(t.QueueReason, ResumedWaitReason))
+		(strings.HasPrefix(t.QueueReason, kernel.WorkBoundReason) || strings.HasPrefix(t.QueueReason, ResumedWaitReason))
 }
 
 // readCard reads task taskID's rows; ErrNotFound when there is no such
@@ -229,7 +229,7 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardRows, error) 
 		return cardRows{}, err
 	}
 	for _, h := range children {
-		if IsReport(h) {
+		if kernel.IsReport(h) {
 			rows.helpers = append(rows.helpers, h)
 		}
 	}

@@ -11,12 +11,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// KindChat is the kind of a project's chat task: the standing task the
-// project agent's model calls book under, its one capability
-// policy.ClassChat. It runs no workflow and is no card: the board, the
-// heal pass and the card actions leave it out.
-const KindChat = "chat"
-
 // ChatTaskID is project name's chat task in the UTC month of at: a new
 // task each month, so its budget is the month's. In the month the
 // project's registration began (registered), the id also names that
@@ -43,14 +37,14 @@ func (s *storeBase) EnsureChatTask(ctx context.Context, name, repository string,
 	if err := s.db.QueryRowContext(ctx, `SELECT created_at FROM projects WHERE name = $1`, name).Scan(&registered); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return kernel.Task{}, err
 	}
-	t := kernel.Task{ID: ChatTaskID(name, registered, at), Kind: KindChat, Status: "running", BudgetEUR: budget, Repository: repository,
+	t := kernel.Task{ID: ChatTaskID(name, registered, at), Kind: kernel.KindChat, Status: "running", BudgetEUR: budget, Repository: repository,
 		RequiredCapabilities: []string{policy.ClassChat},
 		Objective:            "the project agent's chat of " + name + " in " + at.UTC().Format("2006-01"), Source: kernel.SourceChat}
 	if err := s.InsertTask(ctx, t, `ON CONFLICT (id) DO UPDATE SET budget_eur = EXCLUDED.budget_eur WHERE tasks.budget_eur < EXCLUDED.budget_eur`); err != nil {
 		return kernel.Task{}, err
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE tasks SET status = 'closed', finished_at = now(), closing_reason = 'its month ended'
-		WHERE kind = $1 AND repository = $2 AND id <> $3 AND status = 'running'`, KindChat, repository, t.ID); err != nil {
+		WHERE kind = $1 AND repository = $2 AND id <> $3 AND status = 'running'`, kernel.KindChat, repository, t.ID); err != nil {
 		return kernel.Task{}, err
 	}
 	got, ok, err := s.Task(ctx, t.ID)
@@ -67,21 +61,10 @@ const CurrentConversationSQL = `coalesce(
 	(SELECT conversation FROM chat_conversations WHERE repository = $1 AND login = $2 AND current),
 	(SELECT max(conversation) + 1 FROM chat_conversations WHERE repository = $1 AND login = $2), 1)`
 
-// ProjectSpend is a project's ledger spend in one UTC month: EUR is the
-// project cap's count, from the project's newest reset in the month
-// (Reset, nil without one), ChatEUR the part of it its chat tasks
-// booked, and AllEUR the month's whole. Hit says the gateway refused a
-// call at the project's month cap since its count started.
-type ProjectSpend struct {
-	EUR, ChatEUR, AllEUR float64
-	Hit                  bool
-	Reset                *policy.CapReset
-}
-
 // ProjectMonthSpend is repository's spend over the ledger in the UTC month
 // of at, as the gateway's project headroom counts it.
-func (s *storeBase) ProjectMonthSpend(ctx context.Context, repository string, at time.Time) (ProjectSpend, error) {
-	var p ProjectSpend
+func (s *storeBase) ProjectMonthSpend(ctx context.Context, repository string, at time.Time) (kernel.ProjectSpend, error) {
+	var p kernel.ProjectSpend
 	r := policy.CapReset{Cap: policy.CapProject, Repository: repository}
 	counted := policy.CountedSQL(policy.CapProject, "$1", "$2::timestamptz", "t.finished_at")
 	err := s.db.QueryRowContext(ctx, `SELECT s.eur, s.chat, s.whole,
@@ -95,9 +78,9 @@ func (s *storeBase) ProjectMonthSpend(ctx context.Context, repository string, at
 			WHERE t.repository = $1 AND l.day >= date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date
 			AND l.day < (date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC') + interval '1 month')::date) s
 		LEFT JOIN LATERAL (`+policy.NewestResetSQL(policy.CapProject, "$1", "$2::timestamptz")+`) n ON true`,
-		repository, at, KindChat, policy.RefusedProjectCap).Scan(&p.EUR, &p.ChatEUR, &p.AllEUR, &p.Hit, &r.ID, &r.At, &r.Login, &r.BeforeEUR)
+		repository, at, kernel.KindChat, policy.RefusedProjectCap).Scan(&p.EUR, &p.ChatEUR, &p.AllEUR, &p.Hit, &r.ID, &r.At, &r.Login, &r.BeforeEUR)
 	if err != nil {
-		return ProjectSpend{}, err
+		return kernel.ProjectSpend{}, err
 	}
 	if r.ID != 0 {
 		p.Reset = &r

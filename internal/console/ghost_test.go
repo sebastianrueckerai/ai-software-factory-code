@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
@@ -31,7 +31,7 @@ func soonBump() upkeep.RoutineView {
 	v := weeklyBump()
 	v.Next, v.Soon, v.NextWords, v.NextLayout = time.Now().Add(20*time.Minute+30*time.Second), true, "Mon 06:00", "Mon 15:04"
 	filed := time.Now().Add(-7 * 24 * time.Hour)
-	v.Last = factoryd.RoutineRun{Project: v.Project, Routine: v.Routine.Name, Run: 14, Started: filed, Ended: filed.Add(50 * time.Hour),
+	v.Last = kernel.RoutineRun{Project: v.Project, Routine: v.Routine.Name, Run: 14, Started: filed, Ended: filed.Add(50 * time.Hour),
 		Trigger: "cron", TaskID: "t-781", Issue: 781, Outcome: "done"}
 	return v
 }

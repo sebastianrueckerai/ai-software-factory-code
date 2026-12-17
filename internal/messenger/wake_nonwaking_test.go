@@ -33,7 +33,7 @@ func TestNoAskAndNoApprovalWakesTheAgent(t *testing.T) {
 	} {
 		events = append(events, kernel.Event{Repository: "sf/wake", TaskID: "t-ask", Kind: kernel.EventQuestionAsked, Via: kernel.ViaFactoryd, Detail: detail})
 	}
-	for i, kind := range []string{factoryd.ApprovalMerge, factoryd.ApprovalPlan, factoryd.ApprovalCriteria, factoryd.ApprovalCriteriaRerun} {
+	for i, kind := range []string{kernel.ApprovalMerge, kernel.ApprovalPlan, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun} {
 		events = append(events, kernel.Event{Repository: "sf/wake", TaskID: "t-plan", IssueNumber: 50, Kind: kernel.EventApprovalRequested,
 			Via: kernel.ViaFactoryd, Detail: map[string]any{"approval": int64(i + 3), "kind": kind}})
 	}

@@ -182,11 +182,11 @@ func (s *gatesStore) ClosePlanWithWaivers(ctx context.Context, plan, by string, 
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE approval_requests SET status = 'approved', decided_by = $2, decided_at = now(), decision_note = $3
-		WHERE task_id = $1 AND kind IN ($4, $5) AND status = 'pending'`, plan, by, pc.Words, ApprovalCriteria, ApprovalCriteriaRerun); err != nil {
+		WHERE task_id = $1 AND kind IN ($4, $5) AND status = 'pending'`, plan, by, pc.Words, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun); err != nil {
 		return err
 	}
 	if !CaseLeftToAct(ctx) {
-		if err := endRequestCase(ctx, tx, plan, ApprovalCriteria, "approved", by, pc.Words); err != nil {
+		if err := endRequestCase(ctx, tx, plan, kernel.ApprovalCriteria, "approved", by, pc.Words); err != nil {
 			return err
 		}
 	}
@@ -1019,7 +1019,7 @@ func (g planGate) settling(rows []CriterionVerdict) []CriterionVerdict {
 // asks about, on rows: the person of the newest approver's row that stands
 // for one of them, a waiver or a verdict, else factoryd, whose gate's rows
 // alone settled them.
-func settledBy(p Plan, a ApprovalRequest, rows []CriterionVerdict) string {
+func settledBy(p Plan, a kernel.ApprovalRequest, rows []CriterionVerdict) string {
 	var spec CriteriaSpec
 	if err := json.Unmarshal(a.Spec, &spec); err != nil {
 		return kernel.FactoryDecider
@@ -1893,7 +1893,7 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 	}
 	// a waiver or a confirmation judged what a rerun ask named: it has
 	// nothing left to run, and the gap ask names what stays open
-	if err := r.store.ResolveApprovals(ctx, parent, ApprovalCriteriaRerun, "approved", kernel.FactoryDecider, "every criterion has a verdict row"); err != nil {
+	if err := r.store.ResolveApprovals(ctx, parent, kernel.ApprovalCriteriaRerun, "approved", kernel.FactoryDecider, "every criterion has a verdict row"); err != nil {
 		log.Printf("plan %s: resolve the criteria rerun: %v", parent, err)
 		return
 	}
@@ -2623,7 +2623,7 @@ func (r *gates) closePlanIssue(ctx context.Context, t kernel.Task, repo kernel.R
 
 // criteriaKinds are the asks of a plan every card of which ended with a
 // criterion open: a gap, and criteria never judged.
-var criteriaKinds = []string{ApprovalCriteria, ApprovalCriteriaRerun}
+var criteriaKinds = []string{kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun}
 
 // openGap opens the plan's criteria approval once per shape of gap, while
 // the plan is at rest: open are criteria whose rows say not met, as spec
@@ -2631,7 +2631,7 @@ var criteriaKinds = []string{ApprovalCriteria, ApprovalCriteriaRerun}
 func (r *gates) openGap(ctx context.Context, t kernel.Task, spec CriteriaSpec, open []PlanCriterion, integration kernel.Task) {
 	ids, lines := criteriaLines(open, "")
 	spec.Criteria = ids
-	r.openPlanAsk(ctx, t, ApprovalCriteria, spec, CriteriaGapReason(ids),
+	r.openPlanAsk(ctx, t, kernel.ApprovalCriteria, spec, CriteriaGapReason(ids),
 		"Every card of the plan has ended with a criterion still unmet.\n\n"+strings.Join(lines, "\n")+
 			"\n\nGrant one more bounded card, or waive a criterion with your reason.", integration)
 }
@@ -2685,7 +2685,7 @@ func (r *gates) askRerun(ctx context.Context, t kernel.Task, spec CriteriaSpec, 
 		ids, lines = append(ids, more...), append(lines, unmetLines...)
 	}
 	spec.NotRun, spec.Criteria = notRun, ids
-	r.openPlanAsk(ctx, t, ApprovalCriteriaRerun, spec, reason,
+	r.openPlanAsk(ctx, t, kernel.ApprovalCriteriaRerun, spec, reason,
 		"Every card of the plan has ended, and no verdict on main settles these criteria: "+why+".\n\n"+
 			strings.Join(lines, "\n")+"\n\nGrant one more bounded card, waive a criterion with your reason, or confirm with your evidence that the delivered cards meet them.", integration)
 }
@@ -2725,7 +2725,7 @@ func criteriaLines(cs []PlanCriterion, tail string) (ids, lines []string) {
 
 // asksFor tells whether criteria ask q names the criteria ids, in any
 // order.
-func asksFor(q ApprovalRequest, ids []string) bool {
+func asksFor(q kernel.ApprovalRequest, ids []string) bool {
 	var spec CriteriaSpec
 	return json.Unmarshal(q.Spec, &spec) == nil && slices.Equal(slices.Sorted(slices.Values(spec.Criteria)), slices.Sorted(slices.Values(ids)))
 }
@@ -2768,7 +2768,7 @@ func (r *gates) openPlanAsk(ctx context.Context, t kernel.Task, kind string, spe
 	if err != nil {
 		return
 	}
-	a := ApprovalRequest{Kind: kind, TaskID: t.ID, Project: t.Repository, Spec: raw, Reason: reason}
+	a := kernel.ApprovalRequest{Kind: kind, TaskID: t.ID, Project: t.Repository, Spec: raw, Reason: reason}
 	if a.ID, err = r.store.OpenApproval(ctx, a); err != nil {
 		log.Printf("plan %s: open the %s approval: %v", t.ID, kind, err)
 		return
@@ -2787,7 +2787,7 @@ func (r *gates) openPlanAsk(ctx context.Context, t kernel.Task, kind string, spe
 // judged yet, the plan's count, and those a run can check. A request asked
 // before its case held them, or whose rows or proofs moved since, reads
 // them.
-func (r *gates) promisesNow(ctx context.Context, t kernel.Task, q ApprovalRequest, spec CriteriaSpec) {
+func (r *gates) promisesNow(ctx context.Context, t kernel.Task, q kernel.ApprovalRequest, spec CriteriaSpec) {
 	cases, err := r.store.OpenCasesOf(ctx, t.ID)
 	if err != nil {
 		log.Printf("plan %s: the promises its ask names: %v", t.ID, err)

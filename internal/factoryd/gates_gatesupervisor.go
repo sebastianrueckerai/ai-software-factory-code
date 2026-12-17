@@ -369,7 +369,7 @@ func (r *gates) gateBundle(ctx context.Context, t kernel.Task, workflowID string
 	if brief, err := r.store.CardBrief(ctx, t.ID); err != nil {
 		objective += err.Error()
 	} else {
-		objective = worker.InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), AuthorStanding: AuthorStanding(t)}).Objective
+		objective = worker.InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), AuthorStanding: kernel.AuthorStanding(t)}).Objective
 	}
 	b := GateBundle{Activity: in.Trip.Activity, Attempt: in.Trip.Attempt, Bound: in.Trip.Bound.String(),
 		Elapsed: time.Since(in.Trip.Started).Round(time.Second).String(), Objective: objective,

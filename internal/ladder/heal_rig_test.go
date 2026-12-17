@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // backdateApproval makes the approval older than the heal's minute: the
@@ -33,8 +34,8 @@ func (w *world) openMerge(taskID, head string) int64 {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	id, err := w.pg.OpenApproval(w.t.Context(), factoryd.ApprovalRequest{
-		Kind: factoryd.ApprovalMerge, TaskID: taskID, Project: demoRepo, PRNumber: 1479, Spec: spec})
+	id, err := w.pg.OpenApproval(w.t.Context(), kernel.ApprovalRequest{
+		Kind: kernel.ApprovalMerge, TaskID: taskID, Project: demoRepo, PRNumber: 1479, Spec: spec})
 	if err != nil {
 		w.t.Fatal(err)
 	}

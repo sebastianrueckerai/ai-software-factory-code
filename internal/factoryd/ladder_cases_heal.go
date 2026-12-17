@@ -33,7 +33,7 @@ func (s *storeBase) ReconcileCases(ctx context.Context, repository string) (Case
 	denied, err := s.db.ExecContext(ctx, `UPDATE approval_requests a SET status = 'denied', decided_by = $3, decided_at = now(),
 		decision_note = 'the card ended ' || t.status FROM tasks t
 		WHERE t.id = a.task_id AND t.repository = $1 AND a.kind = $2 AND a.status = 'pending' AND t.status IN ('done', 'failed', 'closed')`,
-		repository, ApprovalMerge, kernel.FactoryDecider)
+		repository, kernel.ApprovalMerge, kernel.FactoryDecider)
 	if err != nil {
 		return r, err
 	}
@@ -206,7 +206,7 @@ func (s *storeBase) openMissedMerges(ctx context.Context, repository string) (in
 		AND (a.kind <> $2 OR t.status NOT IN ('done', 'failed', 'closed'))
 		AND NOT EXISTS (SELECT 1 FROM cases c WHERE c.task_id = a.task_id AND c.kind IN ($5, $6) AND (c.status IN `+caseLiveStatuses+` OR c.status = $7 AND c.resolution->>'action' = $8)
 		    AND (c.facts->>'approval')::bigint = a.id)`,
-		[]any{repository, ApprovalMerge, ApprovalCriteria, ApprovalCriteriaRerun, casekinds.CaseMergeApproval, casekinds.CasePlanCriteria, CaseResolved, ActConfirmCriteria}, func(row rowScanner) (id int64, err error) {
+		[]any{repository, kernel.ApprovalMerge, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun, casekinds.CaseMergeApproval, casekinds.CasePlanCriteria, CaseResolved, ActConfirmCriteria}, func(row rowScanner) (id int64, err error) {
 			return id, row.Scan(&id)
 		})
 	if err != nil {

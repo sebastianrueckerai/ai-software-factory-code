@@ -242,7 +242,7 @@ func cardPlan(ctx context.Context, s interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
 }, t kernel.Task) (plan kernel.Task, p Plan, revision int, err error) {
-	if IsReport(t) || t.Track == policy.TrackPlan {
+	if kernel.IsReport(t) || t.Track == policy.TrackPlan {
 		return kernel.Task{}, Plan{}, 0, nil
 	}
 	seen := map[string]bool{t.ID: true}

@@ -557,11 +557,11 @@ func init() {
 		CaseFaces[kind] = s
 	}
 	ApprovalFaces = map[string]FaceSpec{
-		ApprovalMerge:         mergeFace,
-		ApprovalResource:      resourceFace,
-		ApprovalPlan:          planConfirmFace,
-		ApprovalCriteria:      criteriaFace,
-		ApprovalCriteriaRerun: criteriaFace,
+		kernel.ApprovalMerge:         mergeFace,
+		kernel.ApprovalResource:      resourceFace,
+		kernel.ApprovalPlan:          planConfirmFace,
+		kernel.ApprovalCriteria:      criteriaFace,
+		kernel.ApprovalCriteriaRerun: criteriaFace,
 	}
 	FlagFaces = flagFaces()
 }
@@ -2062,7 +2062,7 @@ var criteriaFace = FaceSpec{
 	Ask: func(f Facts) string {
 		open, unchecked := len(promisesOpen(f)), len(FactStrings(f.Case, "unchecked"))
 		of, _ := ToInt(f.Case.Facts["of"])
-		if f.ApprovalKind != ApprovalCriteriaRerun {
+		if f.ApprovalKind != kernel.ApprovalCriteriaRerun {
 			// a gap's promises with no result are not met either
 			unchecked = 0
 		}
@@ -2128,7 +2128,7 @@ var criteriaFace = FaceSpec{
 		switch {
 		case !ok && f.Settled:
 			return []string{AnswerClosePlan, ActNote}
-		case !ok && f.ApprovalKind == ApprovalCriteriaRerun && len(f.Runnable) > 0:
+		case !ok && f.ApprovalKind == kernel.ApprovalCriteriaRerun && len(f.Runnable) > 0:
 			return []string{ActRunCriteria, waive}
 		case !ok:
 			return []string{ActGrantCriteria, waive}
@@ -2235,7 +2235,7 @@ func promiseState(f Facts, p PromiseFact) (int, RunFact) {
 	switch {
 	case p.Verdict != "":
 		return stateJudged, run
-	case f.ApprovalKind != ApprovalCriteriaRerun:
+	case f.ApprovalKind != kernel.ApprovalCriteriaRerun:
 		return stateGapOpen, run
 	case p.Kind == CriterionHuman:
 		return stateHuman, run
