@@ -736,3 +736,7 @@ func (r *session) routes(store *PGStore, op *OperatorModel) []Route {
 		{"POST /internal/image-look", BearerGateway, r.ImageLookHandler(op)},
 	}
 }
+
+// ReasonCardGone opens the closing reason of a report task the factory
+// ended because its card was gone.
+const ReasonCardGone = "its card is gone: "

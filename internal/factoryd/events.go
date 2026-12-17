@@ -7,10 +7,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"slices"
-	"sync"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -131,110 +128,5 @@ func (tl *Timeline) RecordFact(ctx context.Context, e kernel.Event) {
 	}
 	if _, err := tl.Events.Record(ctx, e); err != nil {
 		log.Printf("task %s: event %s: the fact row: %v", e.TaskID, e.Kind, err)
-	}
-}
-
-// allDoneMu holds taskEnded's check and record of all_children_done
-// together: the last two cards ending side by side both find every card
-// done (one factoryd replica).
-var allDoneMu sync.Mutex
-
-// ReasonCardGone opens the closing reason of a report task the factory
-// ended because its card was gone.
-const ReasonCardGone = "its card is gone: "
-
-// cardGone tells why report task c's card is gone, "" while it is not:
-// closed, or failed for a screening, whose gate belongs to the card's
-// run. A failed plan keeps its prover, which a replan of the
-// plan takes up again, and a done plan's prover still writes its proofs.
-func cardGone(ctx context.Context, store Store, c kernel.Task) (string, error) {
-	parent, ok, err := store.Task(ctx, c.Parent)
-	switch {
-	case err != nil:
-		return "", err
-	case !ok:
-		return ReasonCardGone + c.Parent + " is not there", nil
-	case parent.Status == "closed" || parent.Status == "failed" && c.Source != kernel.SourceProver:
-		return ReasonCardGone + cases.ShownName(parent) + " ended " + parent.Status, nil
-	}
-	return "", nil
-}
-
-// taskEnded records task t's end in state final, with why when one is
-// told (a failure's reason as its issue comment carries it, which its
-// poke tells), and on each card a hold keeps until t that a failed or
-// closed t strands, ends the run of a routine's card and wakes the cards
-// waiting on it (wf nil wakes none). When t is the last of a plan's cards
-// to turn done, a card cut into a successor done through it, and the
-// plan's newest revision leaves no part to a later round, the plan records
-// all_children_done and its issue says so.
-func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *forge.Forgejo, wf Workflows, t kernel.Task, final, why string) {
-	detail := map[string]any{"state": final}
-	if why != "" {
-		detail["reason"] = why
-	}
-	tl.RecordEvent(ctx, t.ID, kernel.EventTaskEnded, detail)
-	if final == "failed" || final == "closed" {
-		strandedHolds(ctx, tl, store, t, final)
-	}
-	if t.Source == kernel.SourceRoutine {
-		endRoutineRun(ctx, store, t, final)
-	}
-	signalDependents(ctx, store, wf, t.ID)
-	// the freed slot goes to the oldest queued card of the same project
-	pullQueued(ctx, store, wf, t.Repository)
-	if !kernel.IsPlanCard(t) || final != "done" {
-		return
-	}
-	allDoneMu.Lock()
-	defer allDoneMu.Unlock()
-	if tl != nil {
-		if b, err := tl.Objects.Get(ctx, "sessions/"+t.Parent+"/timeline.jsonl"); err != nil || bytes.Contains(b, []byte(`"event":"`+kernel.EventAllChildrenDone+`"`)) {
-			if err != nil {
-				log.Printf("task %s: timeline of plan %s: %v", t.ID, t.Parent, err)
-			}
-			return
-		}
-	}
-	cards, err := PlanWaits(ctx, store, t.Parent)
-	if err != nil {
-		log.Printf("task %s: the cards of plan %s: %v", t.ID, t.Parent, err)
-		return
-	}
-	if len(cards) == 0 || slices.ContainsFunc(cards, func(c kernel.Task) bool { return c.Status != "done" }) {
-		return
-	}
-	switch later, err := leavesRounds(ctx, store, t.Parent); {
-	case err != nil:
-		log.Printf("task %s: the newest revision of plan %s: %v", t.ID, t.Parent, err)
-		return
-	case later:
-		return
-	}
-	tl.RecordEvent(ctx, t.Parent, kernel.EventAllChildrenDone, map[string]any{"cards": len(cards)})
-	plan, ok, err := store.Task(ctx, t.Parent)
-	if err != nil || !ok || plan.IssueNumber == 0 {
-		log.Printf("task %s: plan %s has no issue to tell (%v)", t.ID, t.Parent, err)
-		return
-	}
-	repo, err := kernel.SplitRepo(plan.Repository)
-	if err == nil {
-		_, err = forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, plan.IssueNumber, fmt.Sprintf("All %d cards of this plan are done.", len(cards)))
-	}
-	if err != nil {
-		log.Printf("task %s: comment all_children_done on plan %s: %v", t.ID, t.Parent, err)
-	}
-}
-
-// endRoutineRun ends the run that filed routine card t, which ended in
-// state final: the state is the run's outcome, the card's spend its cost.
-// A failure is logged, as taskEnded's are.
-func endRoutineRun(ctx context.Context, store Store, t kernel.Task, final string) {
-	run, ok, err := store.RoutineRunOfTask(ctx, t.ID)
-	if err == nil && ok {
-		err = store.EndRoutineRun(ctx, run.Project, run.Routine, run.Run, final, run.Note, t.ID, t.IssueNumber, t.SpentEUR)
-	}
-	if err != nil {
-		log.Printf("task %s: the run of its routine: %v", t.ID, err)
 	}
 }
