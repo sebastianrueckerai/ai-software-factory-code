@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -300,6 +301,26 @@ func (r *planning) nextRound(ctx context.Context, parent string) error {
 		}
 	}
 	return r.requeuePlan(ctx, t, closed)
+}
+
+// steer counts, and the bot account only where factoryd recorded the
+// close as its own (IntakeFactoryClosed): a leaked bot login ends no
+// task.
+func closeCounts(ctx context.Context, store interface {
+	IntakeEvents(context.Context, string) ([]kernel.IntakeEvent, error)
+}, bot string, writes func(ctx context.Context, repository, user string) (bool, error), t kernel.Task, closer string) (bool, error) {
+	if closer != bot {
+		return writes(ctx, t.Repository, closer)
+	}
+	events, err := store.IntakeEvents(ctx, t.ID)
+	switch {
+	case err != nil:
+		return false, err
+	case cases.BotCloseRecorded(events, t):
+		return true, nil
+	}
+	log.Printf("issue #%d on %s closed by %s, which factoryd did not record as its own: task %s left as it is", t.IssueNumber, t.Repository, closer, t.ID)
+	return false, nil
 }
 
 // personClosedIssue reads plan t's issue: closed says it is closed, counts

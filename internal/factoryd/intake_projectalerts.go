@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
@@ -60,17 +59,6 @@ type AlertSource interface {
 // DeploymentLister lists a namespace's Deployments with their rollout.
 type DeploymentLister interface {
 	Deployments(ctx context.Context, namespace string) ([]kube.DeploymentState, error)
-}
-
-// AlertRowReader reads the newest alerts row of kind of each fingerprint
-// whose detail names namespace (PGStore.NewestAlertRows).
-type AlertRowReader interface {
-	NewestAlertRows(ctx context.Context, kind, namespace string) ([]alerts.Alert, error)
-}
-
-// ProjectReader finds a project row.
-type ProjectReader interface {
-	Project(ctx context.Context, name string) (kernel.Project, bool, error)
 }
 
 // alertsCacheFor is how long one namespace's answer serves.

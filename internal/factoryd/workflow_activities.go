@@ -2918,6 +2918,17 @@ func (r *flow) RerunChecks(ctx context.Context, taskID, sha string) (string, err
 	return head, nil
 }
 
+// factoryPRSources reports whether source is one of alerts.FactoryPRSourceList.
+func factoryPRSources(source string) bool { return slices.Contains(alerts.FactoryPRSourceList, source) }
+
+// untrustedCloseRecorded reports whether events hold the record of the close
+// at at as one by a user who cannot write.
+func untrustedCloseRecorded(events []kernel.IntakeEvent, at time.Time) bool {
+	return slices.ContainsFunc(events, func(e kernel.IntakeEvent) bool {
+		return e.Kind == IntakeUntrustedClose && e.CommentID == at.UnixMicro()
+	})
+}
+
 // headBranch is where task t's head is written, as whom: its branch on the
 // bot's fork, or for a factory pull request card (roadmap 264) its pull
 // request's head, on the fork of the bot or of the projects user that

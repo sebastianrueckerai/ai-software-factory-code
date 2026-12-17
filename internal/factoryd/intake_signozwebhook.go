@@ -951,15 +951,6 @@ func (in *AlertIntake) RunnerPass(ctx context.Context, holds []RunnerHold, start
 	return errors.Join(errs...)
 }
 
-// firingSince is the start alerts row a records, and whether it still
-// fires: no resolve recorded at or after that start.
-func firingSince(a alerts.Alert) (time.Time, bool) {
-	at, _ := a.Detail["starts_at"].(string)
-	resolved, _ := a.Detail["resolved_at"].(string)
-	start, err := time.Parse(time.RFC3339, at)
-	return start, err == nil && resolved < at
-}
-
 // held reports whether row is a firing a rollout's window held, not
 // filed and not judged yet.
 func held(row alerts.Alert) bool {
@@ -1401,6 +1392,19 @@ func Refaced(t kernel.Task, q cases.HumanQuestion) (kernel.Task, map[string]any)
 		said.Say(m.At, m.Layout)
 	}
 	return t, map[string]any{"ask": q.Ask, "question": cases.AskQuestion(q.Ask), "why": q.Why, "happened": q.Happened, "moments": said}
+}
+
+// firedLine is the story line of alert a that fires, its start kept in
+// said; "" without its start.
+func firedLine(a SigNozAlert, said *kernel.Moments) string {
+	if a.StartsAt.IsZero() {
+		return ""
+	}
+	line := "It has fired since " + said.Say(a.StartsAt, kernel.LayoutWords)
+	if v := textutil.OneLine(a.Annotations["value"]); v != "" {
+		line += ", at " + v
+	}
+	return line + "."
 }
 
 // AlertQuestion is the human card of alert a on project in namespace ns,

@@ -1178,6 +1178,15 @@ func (r *ladder) conditionGone(ctx context.Context, t kernel.Task) (gone bool, w
 	return false, fmt.Sprintf("no code checks card %s's condition", cases.ShownName(t)), nil
 }
 
+// firingSince is the start alerts row a records, and whether it still
+// fires: no resolve recorded at or after that start.
+func firingSince(a alerts.Alert) (time.Time, bool) {
+	at, _ := a.Detail["starts_at"].(string)
+	resolved, _ := a.Detail["resolved_at"].(string)
+	start, err := time.Parse(time.RFC3339, at)
+	return start, err == nil && resolved < at
+}
+
 // choiceRefusal says card t takes one of offers, with a note beside it.
 func choiceRefusal(t kernel.Task, offers []cases.QuestionChoice) string {
 	choices := make([]string, 0, len(offers))

@@ -125,6 +125,8 @@ type DeploymentHealthReader interface {
 
 var dnsSubdomain = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
 
+var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
 // DeploymentHealthText reads deployment of project p: in namespace, which
 // must be one of the project's, or, with none given, in the first of the
 // project's namespaces that holds it. A *HealthRefusal says what to change.

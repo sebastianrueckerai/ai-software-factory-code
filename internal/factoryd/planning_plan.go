@@ -663,6 +663,33 @@ func citationFindings(p plans.Plan) []string {
 	return out
 }
 
+// workflowPath tells whether p, a path in the repository, sits under a
+// workflow directory; an absolute path is none.
+func workflowPath(p string) bool {
+	clean := path.Clean(p)
+	top, _, _ := strings.Cut(clean, "/")
+	_, ok := kernel.WorkflowDir(top)
+	return ok
+}
+
+// workflowOnly tells whether every path in paths sits under a workflow
+// directory; no paths is false. The worker refuses a push that changes
+// one, so no session lands such a card.
+func workflowOnly(paths []string) bool {
+	return len(paths) > 0 && !slices.ContainsFunc(paths, func(p string) bool { return !workflowPath(p) })
+}
+
+// WorkflowQuestion is the person's card of a card whose files all sit
+// under a workflow directory: the factory's push rule refuses them, so a
+// human does the work its title names and its brief lists.
+func WorkflowQuestion(title string) cases.HumanQuestion {
+	return cases.HumanQuestion{
+		Ask:     textutil.OneLine(title),
+		Why:     "The factory's push rule keeps agents out of workflow files, so a human does this card",
+		Choices: HumanWorkChoices(false),
+	}
+}
+
 // cardFindings are one card's findings on its own fields.
 func cardFindings(c plans.PlanCard, limits policy.Limits) []string {
 	var out []string

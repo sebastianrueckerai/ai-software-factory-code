@@ -527,6 +527,90 @@ func (r *session) fileRepro(ctx context.Context, t kernel.Task, raw json.RawMess
 	return nil, r.store.SetAgentRepro(ctx, t.ID, a)
 }
 
+// sandboxCheckoutRule is the sandbox rule every reproduction refusal
+// names: the sandbox has one checkout, the command runs in place.
+const sandboxCheckoutRule = "the sandbox has one checkout, the command runs in place"
+
+// ValidateReproCommand is the static check on a reproduction command at
+// filing: it returns the refusal reason, or "" when the command may run.
+// GateReproduction runs the command in place in the checked-out worktree:
+// one that chains cd across a mount point, or creates a git worktree under
+// /tmp, exits 128 ("not a git repository") in the agent sandbox, so a
+// session would only discover what this check names here. Each cd is
+// counted, each cd - undoes one, and a command that does not end where it
+// started (pending 0) is refused: a cd the command undoes itself
+// (cd x && cmd && cd -) passes.
+// The reason is the sentence between "command <reason>;"; intakeIssue
+// wraps it into the filing refusal.
+func ValidateReproCommand(cmd string) string {
+	if cmd == "" {
+		return ""
+	}
+	pending := 0
+	for _, seg := range splitReproSegments(cmd) {
+		var words []string
+		for _, f := range strings.Fields(seg) {
+			// a leading VAR=value assignment is env, not the command
+			if _, val, ok := strings.Cut(f, "="); ok && val != "" && !strings.ContainsAny(f[:strings.Index(f, "=")], "=/") {
+				continue
+			}
+			words = append(words, f)
+		}
+		if len(words) == 0 {
+			continue
+		}
+		if strings.EqualFold(words[0], "cd") {
+			if len(words) > 1 && words[1] == "-" {
+				// cd - undoes one cd even when none is open: a
+				// leading or doubled one moves the shell, too
+				pending--
+				continue
+			}
+			pending++
+			continue
+		}
+		if strings.EqualFold(words[0], "git") {
+			for _, w := range words[1:] {
+				if strings.EqualFold(w, "worktree") {
+					return "creates a git worktree: " + sandboxCheckoutRule
+				}
+			}
+		}
+	}
+	if pending != 0 {
+		return "runs cd out of the checked-out worktree: " + sandboxCheckoutRule
+	}
+	return ""
+}
+
+// reproChainOperators are the shell operators a reproduction command may
+// chain segments with: &&, ;, || and newlines.
+var reproChainOperators = []string{"&&", "||", ";"}
+
+// splitReproSegments cuts a reproduction command at its chain operators
+// and newlines, leaving the segments between them.
+func splitReproSegments(cmd string) []string {
+	var segments []string
+	for _, line := range strings.Split(cmd, "\n") {
+		rest := line
+		for {
+			cut, op := -1, ""
+			for _, o := range reproChainOperators {
+				if i := strings.Index(rest, o); i >= 0 && (cut < 0 || i < cut) {
+					cut, op = i, o
+				}
+			}
+			if cut < 0 {
+				segments = append(segments, rest)
+				break
+			}
+			segments = append(segments, rest[:cut])
+			rest = rest[cut+len(op):]
+		}
+	}
+	return segments
+}
+
 // decodeFiling decodes a filed object into v, refusing a field it lacks.
 func decodeFiling(tool string, raw json.RawMessage, v any) []string {
 	dec := json.NewDecoder(bytes.NewReader(raw))

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -26,6 +27,11 @@ type ReleaseReader interface {
 }
 
 var releaseCommitRe = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+
+// ProjectReader finds a project row.
+type ProjectReader interface {
+	Project(ctx context.Context, name string) (kernel.Project, bool, error)
+}
 
 // ProjectReleaseHandler serves GET /projects/{name}/release?commit=: the
 // bearer is the project's FACTORY_READ_TOKEN (401 otherwise, an unknown
