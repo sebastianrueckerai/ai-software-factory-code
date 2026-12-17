@@ -75,7 +75,7 @@ type Document struct {
 	// other link is defanged (hxxps://evil[.]example).
 	LinkHosts []string `yaml:"link_hosts,omitempty" json:"link_hosts"`
 	// Chat is the project agent's block: its model, its monthly budget and
-	// the tools that need the member's OK. Absent: DefaultChat.
+	// the tools that need the human's OK. Absent: DefaultChat.
 	Chat *ChatConfig `yaml:"chat,omitempty" json:"chat,omitempty"`
 	// TimeZone is the IANA zone of every routine's cron schedule, such as
 	// Europe/Berlin. Absent: UTC.
@@ -156,7 +156,7 @@ func (d Document) Location() (*time.Location, error) {
 // monthly_eur, which may not exceed the policy's.
 type ChatConfig struct {
 	// Model is the class the project agent calls (purpose operator) in a
-	// member's own turn, the one a member typed in the console or answered
+	// human's own turn, the one a human typed in the console or answered
 	// a card into; the compaction of its threads calls Small.
 	Model string `yaml:"model,omitempty" json:"model,omitempty"`
 	// MCPModel is the class of a turn an MCP client asks for on a chat
@@ -166,14 +166,14 @@ type ChatConfig struct {
 	// or a fund's resume. Absent: Model.
 	WakeModel string `yaml:"wake_model,omitempty" json:"wake_model,omitempty"`
 	// VisionModel is the alias a chat turn's image look runs on (purpose
-	// vision); the member who pasted the image approved its spend.
+	// vision); the human who pasted the image approved its spend.
 	VisionModel string `yaml:"vision_model,omitempty" json:"vision_model,omitempty"`
 	// MonthlyEUR is the budget of the project's chat task each UTC month,
 	// the judgment budget that pays the chat, rung 1, the check-in's
 	// judgment and the card editor; absent or 0: the policy's, in code 10.
 	MonthlyEUR float64 `yaml:"monthly_eur,omitempty" json:"monthly_eur,omitempty"`
-	// Confirm are the tools a member must OK: a call proposes, and the
-	// member's Do it runs it. The always-confirm set is confirmed at every
+	// Confirm are the tools a human must OK: a call proposes, and the
+	// human's Do it runs it. The always-confirm set is confirmed at every
 	// autonomy level, so an empty list confirms that set only.
 	Confirm []string `yaml:"confirm,omitempty" json:"confirm"`
 	// DocRepo is the owner/name of the repository write_doc commits
@@ -181,7 +181,7 @@ type ChatConfig struct {
 	// first); empty: the project's chat writes no documents.
 	DocRepo string `yaml:"doc_repo,omitempty" json:"doc_repo,omitempty"`
 	// ParallelTurns bounds the project's chat turns that call the model at
-	// once, across its threads and members, which guards the chat task's
+	// once, across its threads and humans, which guards the chat task's
 	// month budget (roadmap 239). Absent: DefaultParallelTurns.
 	ParallelTurns int `yaml:"parallel_turns,omitempty" json:"parallel_turns,omitempty"`
 	// Window is the context window in tokens of the alias the project
@@ -226,7 +226,7 @@ var DefaultChat = ChatConfig{Model: Big, VisionModel: "vision", MonthlyEUR: 10,
 		"promote_resource", "release_resource", "write_doc", "set_autonomy", "routine_write", "routine_delete", "routine_run", "routine_skip", "set_pool"}}
 
 // The autonomy levels of a project (roadmap 239): how much the project
-// agent may do without its member's OK. Full auto is no level of its
+// agent may do without its human's OK. Full auto is no level of its
 // own: it is autonomous with merge_rule auto, shown as one state.
 const (
 	AutonomyManual     = "manual"
@@ -1081,7 +1081,7 @@ const (
 	// return (the escalation ladder's plan D).
 	PurposeCheckin = "checkin"
 	// PurposeVision is a look at one image: a chat turn's at an image the
-	// member pasted, a session's analyze_image at a card's image or a
+	// human pasted, a session's analyze_image at a card's image or a
 	// workspace file. The only purpose an image part may ride.
 	PurposeVision = "vision"
 	// PurposeTitle is a naming call: a chat thread's (roadmap 304), one
@@ -1810,7 +1810,7 @@ const ClassChat = "chat"
 // FactoryModel is the alias factoryd calls for purpose on a task of
 // classes: the first of classes that names one; "" when none does. The
 // digest's and the naming's are Small, on any task. The project agent's
-// (operator) is the chat block's model, a member's own turn's
+// (operator) is the chat block's model, a human's own turn's
 // (PurposeModels has every turn's); the compaction's is Small, for a chat
 // task only; a chat task's look is the chat block's vision model, a
 // session's its class's. The text facts' (asked-question, several-asks) are

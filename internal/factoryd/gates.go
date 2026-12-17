@@ -2441,7 +2441,7 @@ func (r *gates) comment(ctx context.Context, t kernel.Task, repo kernel.Repo, pr
 	}
 }
 
-// ApproveMerge is the console's approve, after it submitted the member's
+// ApproveMerge is the console's approve, after it submitted the human's
 // APPROVED review on the pull request through their own token, or with no
 // review when the project agent decided (approver ChatUser, whose approval
 // the merge gate's review carries at the merge): it decides the request as

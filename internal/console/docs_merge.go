@@ -1,12 +1,12 @@
 package console
 
 // The door's three-way merge of a stale save (roadmap 277, the
-// 2026-10-15 plan, item 5): the member's whole-text save over the text
+// 2026-10-15 plan, item 5): the human's whole-text save over the text
 // at the commit it names, against master's current text, git merge-file
 // over the three in a private temp directory. A clean merge is the
-// member's save, committed through the same door; a clash refuses with
+// human's save, committed through the same door; a clash refuses with
 // the clashing lines' ranges in master's text, which the editor marks
-// when it lays that text beside the member's own.
+// when it lays that text beside the human's own.
 
 import (
 	"context"
@@ -18,7 +18,7 @@ import (
 )
 
 // docMerge merges mine over base against theirs — base the text at the
-// commit the save names, mine the member's text, theirs master's current
+// commit the save names, mine the human's text, theirs master's current
 // one. A clean merge answers the merged text and no clashes; a clash
 // answers the clashing lines' 1-based [first, last] ranges in theirs, in
 // order; a git that does not run answers an error.

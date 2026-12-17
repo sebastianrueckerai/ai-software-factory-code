@@ -11,7 +11,7 @@ import (
 
 // The naming call (roadmap 304): a thread's first message names the
 // thread once, through the cheap rung on the chat's account, while its
-// title still is the head that message wrote. A member's rename in
+// title still is the head that message wrote. A human's rename in
 // between, a card thread's "#task" and the inbox's title no longer match
 // it, so they win and the model names no thread twice. A failed, refused
 // or empty answer leaves today's head standing; nothing waits on the

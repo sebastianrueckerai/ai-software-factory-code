@@ -325,7 +325,7 @@ func (r *session) landWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 const wipRefused = "factoryd's interim push of your work in progress was refused: "
 
 // wipFailure records one interim push that did not land: logged for the
-// operator, and a wip_push_failed timeline step for the session's story.
+// human, and a wip_push_failed timeline step for the session's story.
 func (r *session) wipFailure(ctx context.Context, t kernel.Task, s sessionSpec, at, text string) {
 	log.Printf("task %s: session %s: interim push, at the %s: %s", t.ID, s.id, at, text)
 	r.record(ctx, t.ID, "wip_push_failed", map[string]any{"session": s.id, "at": at, "error": text})

@@ -55,7 +55,7 @@ func eventsOf(r *rig, kind string) []kernel.Event {
 	return rows
 }
 
-// chatRead is GET path's answer to the member of ck.
+// chatRead is GET path's answer to the human of ck.
 func chatRead(t *testing.T, r *rig, ck *http.Cookie, path string) chatGetAnswer {
 	t.Helper()
 	rec := r.do(httptest.NewRequest(http.MethodGet, path, nil), ck)

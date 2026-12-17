@@ -107,7 +107,7 @@ var funcs = template.FuncMap{
 	// the gateway refused a call at it (hit)
 	"pct":    pct,
 	"pct100": func(spent, cap float64) int { return min(pct(spent, cap), 100) },
-	// initial is a member's avatar letter
+	// initial is a human's avatar letter
 	"initial": func(s string) string { return strings.ToUpper(string([]rune(s)[:min(1, len([]rune(s)))])) },
 	// words is a stored word of the factory's, its underscores spaces
 	"words": func(s string) string { return strings.ReplaceAll(s, "_", " ") },
@@ -898,7 +898,7 @@ type need struct {
 	Face     faceView // the item's small card (cases.FaceOf)
 }
 
-// Waiting is how long the item has waited for a member, in minutes or
+// Waiting is how long the item has waited for a human, in minutes or
 // hours and minutes; empty when the item's start is unknown.
 func (n need) Waiting() string {
 	if n.Since.IsZero() || n.Case != nil { // a case row waits as its case does, in its head
@@ -2087,7 +2087,7 @@ func callsLine(t policy.CallTotals) string {
 // writes — with projects, the top bar's select choices, every project the
 // viewer writes and the shown one, and writable saying each project by
 // name. A project whose writers could not be checked is offered, its
-// buttons hidden, rather than an empty board; a member sees only a
+// buttons hidden, rather than an empty board; a human sees only a
 // project they write or read, the factory's writers every
 // board, read-only where they do not write; errNoProject is the refusal.
 // The whole board and a page of finished cards show the same one.
@@ -2114,7 +2114,7 @@ func (c *Console) shownProject(ctx context.Context, r *http.Request, v *boardVie
 	if f.Project != "" && shown.Name == "" {
 		return shown, projects, writable, errNoProject
 	}
-	// a member sees only the projects they write or read; the
+	// a human sees only the projects they write or read; the
 	// factory's writers see every board, read-only where they do not write
 	if shown.Name != "" && !writable[shown.Name] && v.user != "" && !c.factoryWriter(r) {
 		if reads, rerr := c.reads(ctx, current(r), shown); rerr != nil || !reads {
@@ -2973,7 +2973,7 @@ func (c *Console) timeline(w http.ResponseWriter, r *http.Request) {
 		"Card": c.card(t), "Face": c.faceOf(r.Context(), v, need{Card: c.card(t)}, false), "Entries": entries, "Gates": gates, "Longest": longest, "Chain": chain})
 }
 
-// userCall is a call as member s in the shape factoryd.GetPages calls.
+// userCall is a call as human s in the shape factoryd.GetPages calls.
 func (c *Console) userCall(s *session) func(context.Context, string, string, []byte, int) ([]byte, error) {
 	return func(ctx context.Context, method, path string, _ []byte, want int) ([]byte, error) {
 		var raw json.RawMessage
@@ -2982,7 +2982,7 @@ func (c *Console) userCall(s *session) func(context.Context, string, string, []b
 	}
 }
 
-// labels lists repo's labels as member s, all pages.
+// labels lists repo's labels as human s, all pages.
 func (c *Console) labels(ctx context.Context, s *session, repo kernel.Repo) (map[string]int64, error) {
 	ls, err := forge.GetPages[forge.RepoLabel](ctx, c.userCall(s),
 		fmt.Sprintf("/api/v1/repos/%s/%s/labels?", url.PathEscape(repo.Owner), url.PathEscape(repo.Name)))
@@ -3013,7 +3013,7 @@ func (c *Console) activeProjects(ctx context.Context) ([]kernel.Project, error) 
 }
 
 // newTask is the New task form's values, kept when the form answers the
-// findings of a first submit with the text as the member wrote it
+// findings of a first submit with the text as the human wrote it
 // (roadmap 125).
 type newTask struct {
 	Project, Title, Why, Summary, Body, Track, Priority string
@@ -3497,7 +3497,7 @@ func (c *Console) chainOf(ctx context.Context, v *boardView, bt cardfaces.BoardT
 }
 
 // threadLink is the chat thread behind a card as its drawer names it:
-// the member's whose it is, its number, and for the viewer's own thread
+// the human whose it is, its number, and for the viewer's own thread
 // its title, "" once deleted.
 type threadLink struct {
 	Number     int64
@@ -3559,7 +3559,7 @@ func (c *Console) cardDrawer(w http.ResponseWriter, r *http.Request) {
 }
 
 // cardThreadStart answers POST /cards/{id}/thread, the card door: the
-// card's own conversation, made for the member when the card has none
+// card's own conversation, made for the human when the card has none
 // (the main agent concept). Its first row, written by code from the
 // card's open ask, holds the ask's five parts with its choices, so an
 // answer through the thread settles the card as the inbox's buttons do;

@@ -92,7 +92,7 @@ func reads(t *testing.T, r *rig, g *chatGateway, nameArgs ...string) []string {
 	return out
 }
 
-// refused runs tool name on in as the rig's member, outside a chat turn
+// refused runs tool name on in as the rig's human, outside a chat turn
 // but with the project's chat block, and answers its refusal's status and
 // sentence.
 func refused(t *testing.T, r *rig, name string, in toolInput) (int, string) {

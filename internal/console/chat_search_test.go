@@ -24,7 +24,7 @@ func seedThread(t *testing.T, chat *messenger.Store, login string, n int64, rows
 	}
 }
 
-// chat_search reads every thread of the project, every member's: a hit
+// chat_search reads every thread of the project, every human's: a hit
 // names its thread's owner and title, its excerpt runs to 100 bytes, and
 // a 21st hit is counted but not shown.
 func TestChatSearchFindsAcrossMembers(t *testing.T) {

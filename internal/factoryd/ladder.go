@@ -2025,7 +2025,7 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c cases.Case, reas
 			return 0, err
 		}
 	}
-	// a clicked choice is posted as the member's comment: agent text,
+	// a clicked choice is posted as the human's comment: agent text,
 	// sanitised like the reason
 	choices = slices.Clone(choices)
 	for i, c := range choices {

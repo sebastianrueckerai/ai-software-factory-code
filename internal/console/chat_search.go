@@ -13,11 +13,11 @@ import (
 )
 
 // chat_search (the main-agent concept): the project's threads are one
-// space, so a member asks for a text and gets every thread's rows that
+// space, so a human asks for a text and gets every thread's rows that
 // hold it, the owner's name on each hit. The scan walks the listing's
 // order, each conversation's live rows read up to chatSearchRead, and
 // stops at searchHits hits with the rest counted; a thread argument
-// narrows it to one of the member's own threads.
+// narrows it to one of the human's own threads.
 
 // chatSearchRead bounds the rows the search reads of one thread, so a
 // huge thread cannot hold the turn.

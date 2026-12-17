@@ -15,14 +15,14 @@ import (
 var notifyLevels = []string{messenger.LevelOff, messenger.LevelNeedsYou, messenger.LevelAll}
 
 // projectLevel is one project's row of the notifications panel: the
-// level the member set, "" for none, and the derived default.
+// level the human set, "" for none, and the derived default.
 type projectLevel struct {
 	Name, Repository, Level string
 	Default                 string
 	Writes                  bool // the human writes the project: what a chat token needs
 }
 
-// notifications answers GET /notifications: the member's connections
+// notifications answers GET /notifications: the human's connections
 // and their level per project they read, with the derived default
 // where they set none. Without the messengers there is no panel.
 func (c *Console) notifications(w http.ResponseWriter, r *http.Request) {
@@ -103,7 +103,7 @@ func (c *Console) chatTokensOn() bool {
 }
 
 // telegramCode answers POST /notifications/telegram/code: it hands the
-// member a one-time code the bot's Start carries back.
+// human a one-time code the bot's Start carries back.
 func (c *Console) telegramCode(w http.ResponseWriter, r *http.Request) {
 	m := c.cfg.Messengers
 	if m == nil || m.Store == nil || m.TelegramName == "" {
@@ -120,7 +120,7 @@ func (c *Console) telegramCode(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/notifications?code="+url.QueryEscape(code), http.StatusSeeOther)
 }
 
-// disconnect answers POST /notifications/disconnect: the member takes
+// disconnect answers POST /notifications/disconnect: the human takes
 // one of their connections.
 func (c *Console) disconnect(w http.ResponseWriter, r *http.Request) {
 	m := c.cfg.Messengers
@@ -141,7 +141,7 @@ func (c *Console) disconnect(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/notifications", http.StatusSeeOther)
 }
 
-// notifyLevel answers POST /notifications/level: the member sets their
+// notifyLevel answers POST /notifications/level: the human sets their
 // level for one project they read, as follows judges the reading.
 func (c *Console) notifyLevel(w http.ResponseWriter, r *http.Request) {
 	m := c.cfg.Messengers

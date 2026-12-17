@@ -15,7 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
-// TriggerRunNow is the trigger of a member's Run now, the one run that
+// TriggerRunNow is the trigger of a human's Run now, the one run that
 // leaves a pending Skip once for the run it was set for.
 const TriggerRunNow = "run-now"
 
@@ -165,7 +165,7 @@ func (s *Store) SetRoutineMerges(ctx context.Context, project, routine string, m
 }
 
 // SetRoutineSkip arms or clears the routine's Skip once, recorded with
-// who set it ("" when cleared): a member's skip action writes it and
+// who set it ("" when cleared): a human's skip action writes it and
 // BeginRoutineRun consumes it on the next run it begins.
 func (s *Store) SetRoutineSkip(ctx context.Context, project, routine string, skip bool, by string) error {
 	if !skip {

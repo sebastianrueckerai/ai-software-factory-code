@@ -17,7 +17,7 @@ import (
 )
 
 // Telegram is the factory's bot on one venue (roadmap 145): it connects a
-// member's private chat with a one-time code and carries the outbox's
+// human's private chat with a one-time code and carries the outbox's
 // notifications there. The bot token never reaches a log or an error.
 
 // TelegramSecret is the webhook's header secret, derived from the bot
@@ -75,7 +75,7 @@ func (t *Telegram) Boot(ctx context.Context, publicURL string) error {
 }
 
 // Update handles one webhook update: /start with a code binds the private
-// chat to the member whose code it is, /stop drops the bind, anything
+// chat to the human whose code it is, /stop drops the bind, anything
 // else draws the one fixed line. A chat that is not private gets nothing.
 func (t *Telegram) Update(ctx context.Context, body []byte) error {
 	var u struct {

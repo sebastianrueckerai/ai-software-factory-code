@@ -98,10 +98,10 @@ func runFollow(args []string, stdout, stderr io.Writer) int {
 			if write {
 				verb = "wrote"
 				mode := os.FileMode(0o644)
-				if st, err := os.Stat(filepath.Join(dir, name)); err == nil { // #nosec G703 -- the operator's own tree
+				if st, err := os.Stat(filepath.Join(dir, name)); err == nil { // #nosec G703 -- the human's own tree
 					mode = st.Mode().Perm()
 				}
-				if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), r.Changes[name], mode); err != nil { // #nosec G306 G703 -- the operator's own tree
+				if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), r.Changes[name], mode); err != nil { // #nosec G306 G703 -- the human's own tree
 					fmt.Fprintln(stderr, err)
 					return 1
 				}

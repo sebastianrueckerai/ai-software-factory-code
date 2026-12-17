@@ -24,7 +24,7 @@ import (
 )
 
 // Pokes (roadmap 239): factoryd's own turns in the inbox thread of each
-// member a project tells, its notify list else its approvers, on 145's
+// human a project tells, its notify list else its approvers, on 145's
 // event classes: a card that needs a human (and one that needs them no
 // more, its question withdrawn), a card stopped by its budget, a terminal
 // failure, a card or plan done, the agent's own starts and filings at
@@ -38,11 +38,11 @@ import (
 const (
 	// MessagePoke is a poke's kind; MessageEscalation a poke about a card
 	// that waits for a person, which the chat marks "needs you";
-	// MessageAsk the chat's own question to the thread's member;
+	// MessageAsk the chat's own question to the thread's human;
 	// MessageBudget the row a turn ends on when the gateway refuses its
 	// call for money, the chat task's budget (birth kind
 	// EventChatBudgetSpent, which a fund resumes) or a factory cap;
-	// MessageStop the row a member's stop ends a turn on, which the next
+	// MessageStop the row a human's stop ends a turn on, which the next
 	// turn's context leaves out as the budget row's.
 	MessagePoke       = "poke"
 	MessageEscalation = "escalation"
@@ -54,9 +54,9 @@ const (
 // agentVerbs are the agent's own actions a poke tells, by event kind.
 var agentVerbs = map[string]string{kernel.EventCardFiled: "filed", kernel.EventCardRetried: "retried", kernel.EventSessionGranted: "granted"}
 
-// PokeDelivery is a poke's messenger half (roadmap 145): the member level
+// PokeDelivery is a poke's messenger half (roadmap 145): the notify level
 // its row asks (empty for a row that never leaves the factory), the
-// members whose derived default is needs-you (the resolved notify list),
+// humans whose derived default is needs-you (the resolved notify list),
 // and whether the project's file allows delivery.
 type PokeDelivery struct {
 	RowLevel string
@@ -72,7 +72,7 @@ type PokeStore interface {
 	PokeEvents(ctx context.Context, limit int) ([]kernel.Event, error)
 	EnsureInbox(ctx context.Context, repository, login string) (int64, error)
 	// PokeRecipients are a poke's recipients on repository: base plus every
-	// member whose explicit level row (needs-you or all) joins them.
+	// human whose explicit level row (needs-you or all) joins them.
 	PokeRecipients(ctx context.Context, repository string, base []string) ([]string, error)
 	// ChainInform is the merged inform's words: the status of the task's
 	// own carry row, the issue of the repository's repair card on the red
@@ -81,7 +81,7 @@ type PokeStore interface {
 	ChainInform(ctx context.Context, repository string, pr int64, taskID string) (state string, repair int64, covered bool, err error)
 	// Poke writes m into the inbox thread of each of logins on repository,
 	// queued where queued says so, one pending delivery row per connection
-	// whose member's level passes plan's row level, and moves the cursor
+	// whose human's level passes plan's row level, and moves the cursor
 	// past event id, in one transaction; it answers each login's new row,
 	// 0 for a repeat.
 	Poke(ctx context.Context, id int64, repository string, logins []string, queued []bool, m ChatMessage, plan PokeDelivery) ([]int64, error)
@@ -188,7 +188,7 @@ func (p *Poker) poke(ctx context.Context, e kernel.Event, logins []string, m Cha
 		logins = joined
 	}
 	if e.Kind == kernel.EventAutonomyChanged {
-		// the member who set the level knows it: the row tells the others
+		// the human who set the level knows it: the row tells the others
 		logins = slices.DeleteFunc(slices.Clone(logins), func(login string) bool { return login == e.Actor })
 	}
 	queued, ids := make([]bool, len(logins)), make([]int64, len(logins))
@@ -249,7 +249,7 @@ func deliveryLevel(m ChatMessage) string {
 	return ""
 }
 
-// pokeTo are the members a poke on repository tells: its project's
+// pokeTo are the humans a poke on repository tells: its project's
 // notify list, else its approvers.
 func pokeTo(tree policy.Tree, repository string) []string {
 	if _, c, ok := tree.ProjectOf(repository); ok && len(c.Notify) > 0 {
@@ -603,7 +603,7 @@ func (s *Store) Poke(ctx context.Context, id int64, repository string, logins []
 		}
 	}
 	// the card's own thread takes every ask too (the card door): the row
-	// lands on the binding member's thread beside the inboxes'
+	// lands on the binding human's thread beside the inboxes'
 	if m.Kind == MessageEscalation && m.TaskID != "" {
 		if who, n, ok, err := cardThreadOf(ctx, tx, repository, m.TaskID); err != nil {
 			return nil, err

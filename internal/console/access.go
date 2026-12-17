@@ -47,7 +47,7 @@ const (
 // writers, the project's, its approvers). Scope is where; what names an
 // approver's action in its
 // refusal; hide answers a GET's refusal as 404, so a card's existence
-// stays hidden from a member who may not see it.
+// stays hidden from a human who may not see it.
 type accessRule struct {
 	need  role
 	scope scope
@@ -100,9 +100,9 @@ var accessTable = map[string]accessRule{
 	"GET /routines/{project}/{name}/drawer":        rProject,
 	"GET /projects/{name}/chat":                    rProject,
 	"GET /projects/{name}/chat/conversations":      rProject,
-	"GET /projects/{name}/chat/attachments/{id}":   rProject, // any member reads any thread's images, as its rows
+	"GET /projects/{name}/chat/attachments/{id}":   rProject, // any human reads any thread's images, as its rows
 	"GET /projects/{name}/docs/{path...}":          rMember,  // docRead judges the project's sight, as the stream does
-	"POST /projects/{name}/docs/{path...}":         rMember,  // docWrite judges the project's sight; Forgejo the member's commit
+	"POST /projects/{name}/docs/{path...}":         rMember,  // docWrite judges the project's sight; Forgejo the human's commit
 
 	// POST routes
 	"POST /messengers/telegram":                 {}, // the header secret is the route's own check
@@ -348,7 +348,7 @@ func (c *Console) checkAccess() error {
 	return errors.Join(errs...)
 }
 
-// admit refuses the turn's member tool name's table roles, its card
+// admit refuses the turn's human tool name's table roles, its card
 // scope read from in: the chat dispatch's one check (roadmap 185).
 func (t *turn) admitTool(name string, in toolInput) error {
 	if !policy.OffersTool(name, t.p.Namespaces) {
@@ -365,7 +365,7 @@ func (t *turn) admitTool(name string, in toolInput) error {
 	return t.c.admit(t.r.Context(), rule, t.a, repository, subject)
 }
 
-// offers reports whether the turn's member holds tool name's table roles
+// offers reports whether the turn's human holds tool name's table roles
 // over the chat's project, as admitTool judges them before a card is
 // named: a card the turn reaches is the chat project's. A tool that reads
 // where the project runs is offered only where it runs (policy.OffersTool).

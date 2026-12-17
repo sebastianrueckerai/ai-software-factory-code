@@ -25,7 +25,7 @@ type Messengers struct {
 }
 
 // MessengerStore is the panel's half of the messenger tables: the codes
-// and the connections, and the member's notify levels. The PGStore
+// and the connections, and the human's notify levels. The PGStore
 // carries it.
 type MessengerStore interface {
 	IssueMessengerCode(ctx context.Context, login string) (string, error)
@@ -36,7 +36,7 @@ type MessengerStore interface {
 }
 
 // DiscordConnect is the console's handle on Discord's OAuth2 flow: the
-// page it sends the member to, and the bind the callback makes of the
+// page it sends the human to, and the bind the callback makes of the
 // code (factoryd's Discord.Connect).
 type DiscordConnect struct {
 	AuthorizeURL func(state string) string
@@ -76,7 +76,7 @@ func (c *Console) discord() *DiscordConnect {
 	return c.cfg.Messengers.Discord
 }
 
-// discordStart sends the member to Discord's OAuth2 page with a state
+// discordStart sends the human to Discord's OAuth2 page with a state
 // bound to their session.
 func (c *Console) discordStart(w http.ResponseWriter, r *http.Request) {
 	d := c.discord()
@@ -88,7 +88,7 @@ func (c *Console) discordStart(w http.ResponseWriter, r *http.Request) {
 }
 
 // discordCallback binds the DM channel Discord's code opens to the
-// member, once the state proves this session started the connect.
+// human, once the state proves this session started the connect.
 func (c *Console) discordCallback(w http.ResponseWriter, r *http.Request) {
 	d := c.discord()
 	if d == nil {

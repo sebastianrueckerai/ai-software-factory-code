@@ -322,7 +322,7 @@ func TestDocsReadAccess(t *testing.T) {
 		"/projects/demo/docs/docs/roadmap.md", nil), bob).Code, http.StatusOK)
 }
 
-// saveDoc posts the editor's save of path as the member of ck and answers
+// saveDoc posts the editor's save of path as the human of ck and answers
 // the status with the answer's JSON.
 func saveDoc(t *testing.T, r *rig, ck *http.Cookie, s *session, path string, save docSave) (int, struct {
 	Reason  string   `json:"reason"`
@@ -366,7 +366,7 @@ func TestDocsSaveRefusesConflict(t *testing.T) {
 	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
 	f := withDocs(t, r, map[string]string{"docs/plans/cache.md": docsPlan})
 	ck, s := r.loggedIn(t)
-	// Sebastian changed the very line the member's save changes
+	// Sebastian changed the very line the human's save changes
 	outside := strings.Replace(docsPlan, "one week", "two weeks", 1)
 	f.outside("docs/plans/cache.md", outside, "Sebastian", "2026-10-15T14:08:00Z")
 	before := r.events.count()

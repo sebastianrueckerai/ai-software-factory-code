@@ -67,7 +67,7 @@ func (r *gates) BuildMergeReceipt(ctx context.Context, taskID string, pr int64) 
 	// (the typed action, what it drew, the note). A case the merge
 	// approval ended is that approval's own record, so its row adds no
 	// second decision, and a lower rung's answer — the factory's, the
-	// agent's, the agent's for a member over the chat — is no human one,
+	// agent's, the agent's for a human over the chat — is no human one,
 	// whoever's name it carries.
 	var decided []kernel.ApprovalRequest
 	for _, status := range []string{"approved", "denied"} {

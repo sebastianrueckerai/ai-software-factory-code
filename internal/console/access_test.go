@@ -19,7 +19,7 @@ import (
 )
 
 // The access table guards every route and every write tool. Each refuses a human who
-// lacks a role of the table's rule, by the role's words: a member who writes another
+// lacks a role of the table's rule, by the role's words: a human who writes another
 // project, and for an approver's rule a writer of the project who is no approver. A
 // hidden card's page answers as a page that is not there. Nothing underneath runs: no
 // event row, no Forgejo call, no recorded action.

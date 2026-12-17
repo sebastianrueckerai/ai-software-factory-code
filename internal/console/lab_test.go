@@ -372,7 +372,7 @@ func (o lockedObjects) Delete(ctx context.Context, k string) error {
 }
 
 // labProject names the project a scene shows, its repository and the
-// member who views it.
+// human who views it.
 type labProject struct{ Name, Repository, Login string }
 
 type labScene struct {
@@ -403,7 +403,7 @@ type labScene struct {
 	proposals []messenger.ChatProposal
 	// replies are the model's scripted answers, one per chat turn
 	replies []labReply
-	// usedProposals are the scene's proposals the member already pressed,
+	// usedProposals are the scene's proposals the human already pressed,
 	// their do- row among the chat's
 	usedProposals []messenger.ChatProposal
 	// attachments are the conversation's image rows, their bytes in objects
@@ -431,16 +431,16 @@ type labScene struct {
 	// autonomy is the project's autonomy level for the scene (roadmap
 	// 239); empty: manual.
 	autonomy string
-	// seen are the member's seen markers by thread, the rows up to which
+	// seen are the human's seen markers by thread, the rows up to which
 	// they read it; working the threads with a turn in flight
 	seen    map[int64]int64
 	working []int64
 	// summaries are the compacted threads' summaries by thread
 	summaries map[int64]messenger.ThreadSummary
-	// inbox is the member's inbox thread, 0 for one the list makes; open
+	// inbox is the human's inbox thread, 0 for one the list makes; open
 	// the thread the chat opens, 0 for the last message's
 	inbox, open int64
-	// archived are the member's archived threads
+	// archived are the human's archived threads
 	archived []int64
 	// routines are the code project's routines as its board shows them
 	// at the design round's time routinesAt, which now stands for, and
@@ -646,7 +646,7 @@ func compactedScene(now time.Time) labScene {
 
 // stoppedScene is the threads scene with the planning thread's turn
 // stopped: the partial answer stays, cut mid-sentence under the grey
-// stopped mark, the factory's stop row names the member, and no turn
+// stopped mark, the factory's stop row names the human, and no turn
 // runs (the 2026-10-31 stop plan).
 func stoppedScene(now time.Time) labScene {
 	s := threadsScene(now)

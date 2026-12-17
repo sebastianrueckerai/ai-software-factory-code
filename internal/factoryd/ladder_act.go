@@ -1309,7 +1309,7 @@ func (e ErrMainRed) Error() string {
 }
 
 // deployNow releases held production of card t's repository for in.By: the
-// agent decides for rung 2, the stored member for the human. Its refusals
+// agent decides for rung 2, the stored login for the human. Its refusals
 // come back as Act's, the secrets of any other failure masked.
 func (r *ladder) deployNow(ctx context.Context, t kernel.Task, in ActInput) ([]cases.CaseAction, error) {
 	if r.DeployNow == nil {

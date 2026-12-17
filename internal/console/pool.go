@@ -120,7 +120,7 @@ func (c *Console) poolChat(ctx context.Context, v policy.Version, p kernel.Proje
 // routes confirm writes escalation.pool.eur of the project's file into
 // the configuration repository's main, one commit,
 // through the same per-repository lock as every project-file write, and
-// records the pool_changed row that names the member who confirmed it.
+// records the pool_changed row that names the human who confirmed it.
 // The proposal routes capture the file the change read; this core guards
 // the commit on that source, so a top-up is never added to a pool the
 // proposal never saw.
@@ -141,8 +141,8 @@ const poolMaxCents = 90_000_000_000_000 // EUR 900 000 000 000
 
 // poolChange is one confirmed change of a project's escalation pool: the
 // action, its amount in EUR (a set's target, a top-up's increment), the
-// member's reason and the blob sha of the project file the proposal read
-// when it captured the change. The member who confirmed it is not the
+// human's reason and the blob sha of the project file the proposal read
+// when it captured the change. The human who confirmed it is not the
 // change's to name: the actor is.
 type poolChange struct {
 	action string
@@ -152,7 +152,7 @@ type poolChange struct {
 }
 
 // poolArgs is a set_pool call's arguments as a confirmed press runs them:
-// the captured action and reason with the amount the member confirmed,
+// the captured action and reason with the amount the human confirmed,
 // theirs when they corrected it, in the tool's own order.
 type poolArgs struct {
 	Action string  `json:"action"`
@@ -165,7 +165,7 @@ type poolArgs struct {
 type poolAmounts struct{ from, to int64 }
 
 // poolResult is what a landed pool change answers: the pool before and
-// after it and the amount the member confirmed, in EUR, the pull request
+// after it and the amount the human confirmed, in EUR, the pull request
 // that landed it, and whether the policy in force already holds the
 // after — a reload's acknowledgement is not activation, so the loaded
 // policy is read.
@@ -275,7 +275,7 @@ func poolMessage(name string, ch poolChange) string {
 // the project file read from infra's main with the blob sha its Do it
 // guards on, the pool it holds with the bounds the write needs checked,
 // and the call's amount judged by poolCents — all at the proposal, so the
-// member reads the operation, the suggestion, the reason and the ceiling
+// human reads the operation, the suggestion, the reason and the ceiling
 // the change would stand at before anything writes. A top-up over the
 // pool's bound refuses here with the write's own words.
 func (t *turn) capturePool(in toolInput) error {
@@ -329,7 +329,7 @@ func (t *turn) readmit(tool string) error {
 }
 
 // poolPress is the confirmed pool press's one write: the captured change
-// with the amount the member confirmed, theirs when they corrected it,
+// with the amount the human confirmed, theirs when they corrected it,
 // through the guarded writer once — no second approval, no fresh source
 // read, no replay, and no second call inside apply or runTool. The
 // guarded writer's own guard answers the stale source; its refusals are
@@ -360,7 +360,7 @@ func (t *turn) poolWords(res poolResult) string {
 
 // poolLanded streams a pool press's already-landed result: the tool block and
 // the applied line of the write that happened before the stream opened,
-// the row in the conversation naming the member who pressed, and done.
+// the row in the conversation naming the human who pressed, and done.
 // Nothing writes here.
 func (t *turn) poolLanded(p messenger.ChatProposal, fix *poolCorrection, pr poolPress) {
 	t.a.decider = "member"
@@ -382,7 +382,7 @@ func (t *turn) poolLanded(p messenger.ChatProposal, fix *poolCorrection, pr pool
 	t.send("done", struct{}{})
 }
 
-// poolDesc is the set_pool proposal's line for the member: the standing
+// poolDesc is the set_pool proposal's line for the human: the standing
 // pool the proposal captured, the operation with its suggested amount,
 // the reason, and the ceiling the change would stand at — what a Do it,
 // as-is or with the amount corrected, writes.

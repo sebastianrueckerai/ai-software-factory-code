@@ -22,9 +22,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
-// ChatMessage is one row of a member's conversation with the project
-// agent: the member's text (role user), or the agent's text and the tool
-// calls it made with their results (role assistant), in the member's
+// ChatMessage is one row of a human's conversation with the project
+// agent: the human's text (role user), or the agent's text and the tool
+// calls it made with their results (role assistant), in the human's
 // conversation numbered Conversation.
 type ChatMessage struct {
 	ID           int64          `json:"id"`
@@ -34,7 +34,7 @@ type ChatMessage struct {
 	At           time.Time      `json:"at"`
 	Conversation int64          `json:"conversation"`
 	// Kind names a row factoryd wrote itself: a deterministic poke, an
-	// escalation's face; "" for a member's or a turn's row.
+	// escalation's face; "" for a human's or a turn's row.
 	Kind string `json:"kind,omitempty"`
 	// Queued: the row waits for the turn before it to end (roadmap 263):
 	// stored at once, it moves to the end of its thread when its place
@@ -57,7 +57,7 @@ type ChatMessage struct {
 	// Waker passed them (WakeStarter): the turn's cards and the inbox
 	// line's.
 	Cards []string `json:"-"`
-	// Cut marks an answer a member's stop cut short: the row keeps the
+	// Cut marks an answer a human's stop cut short: the row keeps the
 	// words that had arrived when the model call ended.
 	Cut bool `json:"cut,omitempty"`
 	// Presses is the row whose choice this human row pressed, 0 for typed
@@ -89,10 +89,10 @@ type ChatMessage struct {
 	// Thread is the conversation bound to the ask's card (the card door),
 	// the reader's own; derived, never stored.
 	Thread int64 `json:"thread,omitempty"`
-	// ThreadOwner is that thread's member when it is another member's;
+	// ThreadOwner is that thread's human when it is another human's;
 	// derived, never stored.
 	ThreadOwner string `json:"thread_owner,omitempty"`
-	// Attachments are the images this row's member sent with it, named
+	// Attachments are the images this row's human sent with it, named
 	// img1.., laid under the row at read; never stored on it.
 	Attachments []ChatAttachment `json:"attachments,omitempty"`
 	// Token names the chat token whose session wrote the row; "" for the
@@ -100,8 +100,8 @@ type ChatMessage struct {
 	Token string `json:"token,omitempty"`
 }
 
-// ChatAttachment is an image a member sent with a chat message: the
-// member's name for it (img1, img2, …), the file's own name, its sniffed
+// ChatAttachment is an image a human sent with a chat message: the
+// human's name for it (img1, img2, …), the file's own name, its sniffed
 // type and size, its bytes in the object store under
 // attachments/{conversation}/{id}.
 type ChatAttachment struct {
@@ -135,7 +135,7 @@ type ChatToolCall struct {
 	// Handed is the skill whose text the call answered with in place of
 	// running: the first call of a tool with instructions in its thread.
 	Handed string `json:"handed,omitempty"`
-	// Proposal is the token of a call proposed to the member.
+	// Proposal is the token of a call proposed to the human.
 	Proposal string `json:"proposal,omitempty"`
 	// Status is the HTTP status a refused call answered, 0 for one that
 	// ran: the machine fact behind the refusal's sentence, kept with the
@@ -205,16 +205,16 @@ const (
 	ThreadArchived = "archived"
 )
 
-// ChatConversation is one thread of a member on a project (roadmap 239):
-// its number, title, state, whether it is the member's inbox and their
+// ChatConversation is one thread of a human on a project (roadmap 239):
+// its number, title, state, whether it is the human's inbox and their
 // current thread, its first and last message's times (the thread's own
-// when it has none), its rows, and its unread turns after the member's
+// when it has none), its rows, and its unread turns after the human's
 // seen marker. Working is the console's: a turn runs on it now. NeedsYou
 // and NewRows are the console's too: the settle rule's split of the
 // unread turns, the open asks and the rest (the notification-settling
 // concept).
 type ChatConversation struct {
-	// Login is the thread's owner, the member whose conversation number
+	// Login is the thread's owner, the human whose conversation number
 	// it is; every listing fills it, the project's threads included.
 	Login   string `json:"login,omitempty"`
 	Number  int64  `json:"number"`
@@ -237,7 +237,7 @@ type ChatConversation struct {
 	// NeedsYou, which counts the open asks and pokes with choices only.
 	WaitsYou int64 `json:"waits_you,omitempty"`
 	SeenUpto int64 `json:"-"`
-	// ClearedUpto is the member's cleared marker: the console's Clear old
+	// ClearedUpto is the human's cleared marker: the console's Clear old
 	// swept the rows up to it from view, the record keeps them. Cleared is
 	// the console's count of the rows the marker hid on this read.
 	ClearedUpto int64 `json:"-"`
@@ -258,12 +258,12 @@ type ChatConversation struct {
 	CostEUR float64 `json:"cost_eur,omitempty"`
 }
 
-// unreadTurn is a row that ends a turn of the agent the member may not have
+// unreadTurn is a row that ends a turn of the agent the human may not have
 // read: an agent row of text or with a proposal, a poke, never a queued
 // row.
 const unreadTurn = `m.role = 'assistant' AND NOT m.queued AND (m.tool_calls IS NULL OR m.tool_calls @? '$[*].proposal')`
 
-// seenUpto is the member's seen marker as every count reads it: a row
+// seenUpto is the human's seen marker as every count reads it: a row
 // their Clear old swept reads as read.
 const seenUpto = `coalesce(greatest(seen.last_seen_message_id, seen.cleared_message_id), 0)`
 
@@ -279,7 +279,7 @@ const conversationSelect = `SELECT c.login, c.conversation, c.title, c.state, c.
 
 // conversationGroup is every conversation query's grouping and order: the
 // inbox first, then the threads by their last message, newest first, the
-// archived last, each member's threads their own.
+// archived last, each human's threads their own.
 const conversationGroup = ` GROUP BY c.login, c.conversation, c.title, c.state, c.inbox, c.current, c.task_id, c.summary, c.summary_upto, c.summary_at, c.compact_count, c.created_at, seen.last_seen_message_id, seen.cleared_message_id
 	ORDER BY c.inbox DESC, c.state = 'archived', coalesce(max(m.at), c.created_at) DESC, c.login DESC, c.conversation DESC`
 
@@ -312,7 +312,7 @@ func (s *Store) Conversations(ctx context.Context, repository, login string) ([]
 	return out, rows.Err()
 }
 
-// ProjectConversations lists every member's threads on repository, each
+// ProjectConversations lists every human's threads on repository, each
 // named by its owner, the busiest first; there are no private threads.
 func (s *Store) ProjectConversations(ctx context.Context, repository string) ([]ChatConversation, error) {
 	rows, err := s.DB().QueryContext(ctx, conversationSelect+conversationGroup, repository)
@@ -369,7 +369,7 @@ func (s *Store) RenameConversation(ctx context.Context, repository, login string
 
 // ModelTitle writes the naming call's title to thread n while its title
 // is still derived, the head the thread's first message wrote (roadmap
-// 304): a member's rename in between, a card thread's "#task" or the
+// 304): a human's rename in between, a card thread's "#task" or the
 // inbox's title no longer match, so they win, and the model names a
 // thread once. The inbox never takes a model's title. False when the
 // title was someone's already.
@@ -546,7 +546,7 @@ func (s *Store) MarkSeen(ctx context.Context, repository, login string, n int64)
 
 // MarkCleared moves login's cleared marker of thread n on repository to
 // its newest row: the console's Clear old sweeps the thread's old rows
-// from the member's view, the record keeps them. An open ask never leaves
+// from the human's view, the record keeps them. An open ask never leaves
 // with the sweep; the console's read keeps it whatever the marker says.
 func (s *Store) MarkCleared(ctx context.Context, repository, login string, n int64) error {
 	_, err := s.DB().ExecContext(ctx, `INSERT INTO chat_seen (repository, login, conversation, last_seen_message_id, cleared_message_id)
@@ -557,7 +557,7 @@ func (s *Store) MarkCleared(ctx context.Context, repository, login string, n int
 	return err
 }
 
-// InboxTitle is the inbox thread's title until the member renames it.
+// InboxTitle is the inbox thread's title until the human renames it.
 const InboxTitle = "Inbox"
 
 // EnsureInbox is login's inbox thread on repository, created the first
@@ -615,7 +615,7 @@ func (s *Store) CardThreadFor(ctx context.Context, repository, taskID string) (s
 	return cardThreadOf(ctx, s.DB(), repository, taskID)
 }
 
-// CardThread is a card's bound thread: the member whose thread it is and
+// CardThread is a card's bound thread: the human whose thread it is and
 // its conversation number.
 type CardThread struct {
 	Login        string
@@ -674,7 +674,7 @@ func (s *Store) EnsureCardThread(ctx context.Context, repository, login, taskID 
 // lands (roadmap 304): the first message's words on one line, at most 80
 // characters. insertChatMessage writes it for the thread's first row and
 // the console's naming call hands it back, so the store can tell the
-// model's write apart from a member's rename.
+// model's write apart from a human's rename.
 func ThreadTitle(content string) string {
 	return textutil.Truncate(strings.Join(strings.Fields(content), " "), 80)
 }
@@ -721,7 +721,7 @@ func (s *Store) PutChatQuestion(ctx context.Context, repository, login string, c
 	return err
 }
 
-// ChatWatch is a member's stored subscription on a card: the card's
+// ChatWatch is a human's stored subscription on a card: the card's
 // moves wake the watching thread (the timers concept).
 type ChatWatch struct {
 	Repository   string
@@ -766,8 +766,8 @@ func wakeCapped(n int) error {
 	return fmt.Errorf("%w: it holds %d of %d, end one first", ErrChatWakeCap, n, WakeTimersMax)
 }
 
-// WatchTakenError names the member whose watch already holds a card:
-// one watch per card, a second member's row would wake nobody new.
+// WatchTakenError names the human whose watch already holds a card:
+// one watch per card, a second human's row would wake nobody new.
 type WatchTakenError struct{ Login string }
 
 func (e *WatchTakenError) Error() string {
@@ -776,7 +776,7 @@ func (e *WatchTakenError) Error() string {
 
 // AddChatWatch stores login's watch of taskID on the thread
 // conversation, the row it already has for the card when there is one.
-// A card another member watches is refused with the watcher named.
+// A card another human watches is refused with the watcher named.
 func (s *Store) AddChatWatch(ctx context.Context, repository, login string, conversation int64, taskID string) error {
 	var other string
 	err := s.DB().QueryRowContext(ctx, `SELECT login FROM chat_watches
@@ -788,7 +788,7 @@ func (s *Store) AddChatWatch(ctx context.Context, repository, login string, conv
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	// a watch the member already holds replaces itself, so it never meets
+	// a watch the human already holds replaces itself, so it never meets
 	// the cap
 	var n int
 	if err := s.DB().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM chat_watches WHERE repository = $1)
@@ -911,7 +911,7 @@ func (s *Store) DeleteChatWatchesOfTask(ctx context.Context, repository, taskID 
 // AddChatMessage appends m to login's thread m.Conversation on
 // repository, their current one for 0, and answers its id; the thread's
 // row is made with its first message's title when it has none, the
-// member's current one when they have none.
+// human's current one when they have none.
 func (s *Store) AddChatMessage(ctx context.Context, repository, login string, m ChatMessage) (int64, error) {
 	tx, err := s.DB().BeginTx(ctx, nil)
 	if err != nil {
@@ -1141,7 +1141,7 @@ func (s *Store) ChatAttachments(ctx context.Context, repository, login string, c
 }
 
 // ChatAttachmentByID is id's image row on repository — a row of any
-// member's thread, as threads are project-visible — ok false when no
+// human's thread, as threads are project-visible — ok false when no
 // such row is the project's.
 func (s *Store) ChatAttachmentByID(ctx context.Context, repository string, id int64) (ChatAttachment, bool, error) {
 	var a ChatAttachment
@@ -1393,7 +1393,7 @@ func (s *Store) AttachAnalysis(ctx context.Context, taskID, found, recommendatio
 type ProposalState struct {
 	Token string `json:"token"`
 	State string `json:"state"`
-	// Pool is the row's captured pool change as the member reads it —
+	// Pool is the row's captured pool change as the human reads it —
 	// the display fields alone, never the capture's source. A preview
 	// rides every state of its row, pending, used or expired, and only
 	// the owner's rows answer one.
@@ -1447,10 +1447,10 @@ func (s *Store) ProposalStates(ctx context.Context, repository, login string, to
 }
 
 // ChatProposal is a proposal of the project agent waiting for its
-// member's Do it (kind proposal), an applied action's undo (kind undo),
+// human's Do it (kind proposal), an applied action's undo (kind undo),
 // or an ask's bound action (kind ask): tool with args, bound to the
-// member and the project until it expires. Description is a proposal's
-// line for the member, or the name of the tool whose action an undo
+// human and the project until it expires. Description is a proposal's
+// line for the human, or the name of the tool whose action an undo
 // undoes.
 type ChatProposal struct {
 	Token, Kind, Repository, Login, Tool string
@@ -1460,13 +1460,13 @@ type ChatProposal struct {
 	// ask stands open: until a press takes it.
 	ExpiresAt time.Time
 	// Conversation is the thread that raised it, where its Do it's or its
-	// undo's row lands (roadmap 239); 0: the member's current one.
+	// undo's row lands (roadmap 239); 0: the human's current one.
 	Conversation int64
 	// Choice is the ask binding's choice: the one of the ask row's
 	// choices whose press runs Tool, as the ask tool bound it.
 	Choice string
 	// Pool is the pool change a set_pool row captured, a proposal's or
-	// an ask binding's: what the row itself holds, so the member's Do
+	// an ask binding's: what the row itself holds, so the human's Do
 	// it — the amount the one thing it may correct — or their one
 	// press of the bound choice writes the operation, the reason and
 	// the baseline the offer read, not ones a request names. nil for
@@ -1478,7 +1478,7 @@ type ChatProposal struct {
 // PoolCapture is the pool change a set_pool offer carries, a proposal's
 // or an ask binding's: the action, the suggested amount and the reason
 // of the call, with the blob sha of the project file and the pool in
-// cents the offer read — the baseline the member's Do it or bound press
+// cents the offer read — the baseline the human's Do it or bound press
 // writes against and a correction's amount is judged with.
 type PoolCapture struct {
 	Action string  `json:"action"`
@@ -1508,7 +1508,7 @@ const (
 )
 
 // PoolPreview is a pool capture's safe display projection, the read-only
-// half the member reads beside a proposal: the action, the suggested
+// half the human reads beside a proposal: the action, the suggested
 // replacement (a set) or increment (a top-up) in EUR, the allowance the
 // capture read, the ceiling the change would stand at and the reason,
 // fixed at the capture. Derived, never stored, it exposes those five

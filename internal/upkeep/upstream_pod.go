@@ -37,7 +37,7 @@ const (
 	upstreamNamespacePrefix = "factory-agents-upstream-"
 	upstreamPodName         = "upstream-copy"
 	upstreamSecretName      = "upstream-copy-login" // #nosec G101 -- a secret's name
-	// UpstreamUser is the Forgejo user the copy writes as: a member of a
+	// UpstreamUser is the Forgejo user the copy writes as: it belongs to a
 	// package-write-only team of org upstream and nothing else.
 	UpstreamUser = "factory-upstream-copy"
 	upstreamOrg  = "upstream"

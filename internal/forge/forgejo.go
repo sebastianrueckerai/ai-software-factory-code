@@ -64,7 +64,7 @@ type Forgejo struct {
 	// its merge and push whitelists do not); forgejo-chat, factory-chat's
 	// write:repository and write:issue on the code and the infra
 	// repository (a writer on neither's whitelists: the project agent's
-	// turns no member started); forgejo-config, factory-config's
+	// turns no human started); forgejo-config, factory-config's
 	// read:repository on the infra repository.
 	Seeded map[string]string
 	// token, when set, is the one call authenticates with instead of the
@@ -93,7 +93,7 @@ type ProjectAccess struct {
 	// merges.
 	Gate string
 	// Chat is the project agent's own identity, factory-chat, in every
-	// turn no member started: it reads, comments, files and closes as a
+	// turn no human started: it reads, comments, files and closes as a
 	// writer on no whitelist.
 	Chat string
 }
@@ -2301,7 +2301,7 @@ type FileChange struct {
 
 // Attribution names who a commit the factory writes is for (roadmap 41):
 // the factory role that wrote it, the task and the session it was made
-// in, the human behind it (the task's issue author, or the member whose
+// in, the human behind it (the task's issue author, or the human whose
 // action wrote it) and a merge's approver.
 type Attribution struct {
 	Role, Task, Session, Human, Approver string

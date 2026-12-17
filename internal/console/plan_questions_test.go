@@ -26,7 +26,7 @@ func askedQuestions() []plans.PlanQuestion {
 	}
 }
 
-// chatTurnOf is the member's turn on the chat project, as the route builds
+// chatTurnOf is the human's turn on the chat project, as the route builds
 // it; its stream events land in events.
 func (r *rig) chatTurnOf(t *testing.T, s *session, events *[]string) *turn {
 	t.Helper()

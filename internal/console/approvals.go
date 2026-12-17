@@ -120,7 +120,7 @@ type proofView struct {
 	Missing, Changed                      bool
 }
 
-// Waiting is how long the request has waited for a member, in minutes
+// Waiting is how long the request has waited for a human, in minutes
 // or hours and minutes; empty when its filing time is unknown.
 func (k approvalCard) Waiting() string {
 	if k.CreatedAt.IsZero() {
@@ -523,11 +523,11 @@ func (c *Console) review(ctx context.Context, a actor, q kernel.ApprovalRequest,
 }
 
 // headChecksGreen reads whether commit sha's checks are green in project
-// now, as a's member: a merge request opened on red checks heals once the
+// now, as a's human: a merge request opened on red checks heals once the
 // same head's checks turn green (#1013: a re-run) and may merge then. An
-// actor that carries no session — the pulse's render, which no member
+// actor that carries no session — the pulse's render, which no human
 // asked for — fails closed as unread instead of following the nil
-// session: a member session is not required to paint a card. Green is
+// session: a human session is not required to paint a card. Green is
 // factoryd.ChecksGreen.
 func (c *Console) headChecksGreen(ctx context.Context, a actor, project, sha string) (bool, error) {
 	if a.s == nil {

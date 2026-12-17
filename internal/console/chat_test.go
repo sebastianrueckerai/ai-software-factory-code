@@ -93,7 +93,7 @@ type chatGateway struct {
 	// hears of each call before it waits
 	hold    chan struct{}
 	arrived chan struct{}
-	// slow, the lab's, delays each answer, so a member can write while a
+	// slow, the lab's, delays each answer, so a human can write while a
 	// turn runs
 	slow time.Duration
 	// lineSlow, the lab's, paces a streamed answer line by line, so a
@@ -445,7 +445,7 @@ var (
 )
 
 // chatPost posts form, the session's CSRF token added, to path on a real
-// server as the member of ck. It answers the status, the stream's events
+// server as the human of ck. It answers the status, the stream's events
 // as "event data" with every duration 0, every proposal id and undo
 // token TOKEN and every expiry EXPIRES, and those tokens in order.
 func chatPost(t *testing.T, r *rig, ck *http.Cookie, s *session, path string, form url.Values) (int, []string, []string) {
@@ -496,7 +496,7 @@ func chatPostDocs(t *testing.T, r *rig, ck *http.Cookie, s *session, path string
 }
 
 // chatPostRaw posts body, raw with the session's CSRF token as a header,
-// to path on a real server as the member of ck: a corrected Do it's
+// to path on a real server as the human of ck: a corrected Do it's
 // press, whose body is the correction object. It answers as chatPost
 // does.
 func chatPostRaw(t *testing.T, r *rig, ck *http.Cookie, s *session, path, body string) (int, []string, []string) {
@@ -846,7 +846,7 @@ func TestChatRefusesAnotherProjectsCard(t *testing.T) {
 	}
 }
 
-// A proposal is its member's: another writer's Do it is refused 403 and
+// A proposal is its human's: another writer's Do it is refused 403 and
 // leaves it, an expired or unknown one is 404, and an undo token goes the
 // same way.
 func TestChatProposalIsTheMembersOnce(t *testing.T) {

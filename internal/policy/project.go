@@ -254,7 +254,7 @@ type ProjectConfig struct {
 	Notify []string `yaml:"notify,omitempty" json:"notify"`
 	// Approvers are the Forgejo users who may authorize the project's
 	// spend in the console (approve its merges and resource requests,
-	// accept and start its plans) and invite its members; empty: the
+	// accept and start its plans) and invite humans to it; empty: the
 	// policy's approvers.
 	Approvers []string `yaml:"approvers,omitempty" json:"approvers"`
 	// Namespaces are the cluster namespaces the project deploys into.
@@ -324,7 +324,7 @@ type ProjectConfig struct {
 	// Chat is the project agent's block for this project; its keys
 	// replace the policy's.
 	Chat *ChatConfig `yaml:"chat,omitempty" json:"chat,omitempty"`
-	// Autonomy is how much the project agent may do without its member's
+	// Autonomy is how much the project agent may do without its human's
 	// OK: manual confirms everything, assisted starts and files ready
 	// work itself, autonomous runs the chat within the always-confirm
 	// set. Absent: manual.
@@ -639,7 +639,7 @@ type SeedTokens struct {
 	// the merge rule auto; absent: such a merge is refused.
 	Gate string `yaml:"gate,omitempty" json:"gate,omitempty"`
 	// Chat is the project agent's own identity factory-chat in every turn
-	// no member started; absent: such a turn is refused.
+	// no human started; absent: such a turn is refused.
 	Chat string `yaml:"chat,omitempty" json:"chat,omitempty"`
 }
 

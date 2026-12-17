@@ -173,7 +173,7 @@ func nextMessage(t *testing.T, br *bufio.Reader) []string {
 // at is a fixed event time, so a message's JSON is known to the byte.
 var at = time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC)
 
-// The stream answers 403 to a member who neither writes the project, nor
+// The stream answers 403 to a human who neither writes the project, nor
 // the factory's code, nor reads its repository.
 func TestStreamAnswers403ForNonMember(t *testing.T) {
 	r := newRig(t)
@@ -212,7 +212,7 @@ func TestStreamStopsRowsToAFormerWriter(t *testing.T) {
 		_, br := streamAt(t, r, "demo", "", "")
 		r.repoWriters["demo/demo"] = nil
 		r.forgetWriters()
-		// the second heartbeat after it checked the member again
+		// the second heartbeat after it checked the human again
 		for pings := 0; pings < 2; {
 			if got := nextMessage(t, br); slices.Equal(got, pinged) {
 				pings++

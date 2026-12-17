@@ -20,7 +20,7 @@ import (
 // written by bob, the policy's approvers [alice] and demo's file's [bob];
 // demo-app's file names none, so it keeps the policy's.
 
-// readerForgejo shows the member repository sf/code, as Forgejo does a
+// readerForgejo shows the human the repository sf/code, as Forgejo does a
 // repository they read.
 type readerForgejo struct{ http.RoundTripper }
 

@@ -358,7 +358,7 @@ func decodeAnswer(method, path string, b []byte, out any) error {
 }
 
 // call is api's request and answer: it sends the call as the token's
-// member and reads at most limit bytes of the answer, an apiError for a
+// human and reads at most limit bytes of the answer, an apiError for a
 // status other than want.
 func (c *Console) call(ctx context.Context, token, method, path string, payload any, want int, limit int64) ([]byte, error) {
 	var body io.Reader

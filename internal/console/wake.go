@@ -22,7 +22,7 @@ import (
 )
 
 // StartWake runs one turn the factory's Waker starts (the concept's
-// wake): the member's turn without their request, on conversation, its
+// wake): the human's turn without their request, on conversation, its
 // user row carrying birth as the birth kind, its Forgejo calls the project
 // agent's own (wakeTurn). A chat its budget stopped refuses the wake
 // before any row, factoryd.ErrChatUnfunded. The turn queues behind one
@@ -335,9 +335,9 @@ func (t *turn) settleCost() {
 	}
 }
 
-// answerInChatTurn stores the member's words as a user row on their
+// answerInChatTurn stores the human's words as a user row on their
 // current thread before it returns, runs the turn on without the request,
-// and answers the note the answer route reads to land the member on the
+// and answers the note the answer route reads to land the human on the
 // chat page, where the agent reads the card and answers with its own
 // judgement.
 func (c *Console) answerInChatTurn(ctx context.Context, a actor, t kernel.Task, text string) (string, error) {
@@ -405,9 +405,9 @@ func (c *Console) answerInChatTurn(ctx context.Context, a actor, t kernel.Task, 
 }
 
 // wakeTurn is a turn on login's thread conversation of project p without
-// the member's request, a wake's or a fund's resume: its rows the
-// member's, its Forgejo calls the project agent's own on p's chat token
-// (wakeSession), the member never having asked.
+// the human's request, a wake's or a fund's resume: its rows the
+// human's, its Forgejo calls the project agent's own on p's chat token
+// (wakeSession), the human never having asked.
 func (c *Console) wakeTurn(ctx context.Context, p kernel.Project, login string, conversation int64) (*turn, error) {
 	s, err := c.wakeSession(p, login)
 	if err != nil {
@@ -433,10 +433,10 @@ func (c *Console) sessionTurn(ctx context.Context, p kernel.Project, s *session,
 	return t
 }
 
-// wakeSession is the session a wake on p runs on: the woken member's
+// wakeSession is the session a wake on p runs on: the woken human's
 // name, so the turn's rows and events stay theirs, on p's chat token, so
 // every Forgejo call goes out as factoryd.ChatUser whether or not the
-// member is logged in. Without a chat token the wake is refused.
+// human is logged in. Without a chat token the wake is refused.
 func (c *Console) wakeSession(p kernel.Project, login string) (*session, error) {
 	var token string
 	if c.cfg.ChatToken != nil {

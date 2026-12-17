@@ -48,7 +48,7 @@ func TestCardLifeFoldReadsTheDigestAndTheOpenCases(t *testing.T) {
 		t.Fatalf("the fold for alice = %d\n%s\nwant 200\n%s", rec.Code, rec.Body, want)
 	}
 	bk, _ := memberLogin(t, r, "bob")
-	// the fold follows the board's sight: a member who cannot read the project has no card there
+	// the fold follows the board's sight: a human who cannot read the project has no card there
 	if rec := getPage(r, bk, "/tasks/t-c/digest"); rec.Code != http.StatusNotFound {
 		t.Fatalf("the fold for bob, who writes only demo = %d, want 404:\n%s", rec.Code, rec.Body)
 	}
