@@ -471,7 +471,7 @@ func (r *planning) ReplanStopped(ctx context.Context, planID string) (plans.Repl
 		if err != nil {
 			return plans.ReplanWait{}, err
 		}
-		if ok && stoppable(k) {
+		if ok && Stoppable(k) {
 			w.Open = append(w.Open, id)
 		}
 	}
@@ -500,7 +500,7 @@ func (r *planning) ReplanStopped(ctx context.Context, planID string) (plans.Repl
 	return w, nil
 }
 
-// dropped tells whether plan card k started, still runs (stoppable), and
+// dropped tells whether plan card k started, still runs (Stoppable), and
 // has its key in the revision it started against but not in next, as
 // RevisionDrops judges a stale card: a delta card, in no revision, is
 // never dropped. revisions caches the plan's revisions read, by number.
@@ -508,7 +508,7 @@ func (r *planning) dropped(ctx context.Context, planID string, k kernel.Task, ne
 	holds := func(p *plans.Plan) bool {
 		return p != nil && slices.ContainsFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == k.PlanKey })
 	}
-	if k.PlanKey == "" || k.PlanRevision == 0 || !stoppable(k) || holds(&next) {
+	if k.PlanKey == "" || k.PlanRevision == 0 || !Stoppable(k) || holds(&next) {
 		return false, nil
 	}
 	ran, read := revisions[k.PlanRevision]
@@ -545,13 +545,13 @@ func (r *planning) stopForReplan(ctx context.Context, k, p kernel.Task, why stri
 	return true, r.Finish(ctx, k.ID, "closed", why)
 }
 
-// stoppable: card k's work still runs, so a replan stops it; a merged
+// Stoppable: card k's work still runs, so a replan stops it; a merged
 // card's work is on main, and a closing card is ending.
-func stoppable(k kernel.Task) bool {
+func Stoppable(k kernel.Task) bool {
 	return !kernel.Final(k.Status) && k.Status != "merged" && k.Status != "closing"
 }
 
-// replanStoppable folds gateTrigger into stoppable: origin names the ask
+// replanStoppable folds gateTrigger into Stoppable: origin names the ask
 // behind the stop, and a machine origin — a check-in's cut, a round, a
 // plan-wide stop that names no card — never stops a card whose open pull
 // request is its plan's criteria-gate trigger, for its merge press runs
@@ -560,7 +560,7 @@ func stoppable(k kernel.Task) bool {
 // fails, replanStoppable returns the error and never a false — a caller
 // refuses toward preservation, so the stop is never taken on a guess.
 func (r *planning) replanStoppable(ctx context.Context, k, p kernel.Task, origin string) (bool, error) {
-	if !stoppable(k) {
+	if !Stoppable(k) {
 		return false, nil
 	}
 	if origin == kernel.ReplanPerson {
@@ -816,7 +816,7 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 	step = plans.ReplanStep{Origin: kernel.ReplanPerson, By: ask.By, Comment: ask.Comment, OffMain: ask.OffMain, Revision: revision}
 	var spared []kernel.Task
 	for _, k := range cards {
-		if k.PlanRevision <= 0 || !stoppable(k) {
+		if k.PlanRevision <= 0 || !Stoppable(k) {
 			continue
 		}
 		// the person's ask names a card: their press stays free and stops
@@ -988,7 +988,7 @@ func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans
 		if ok && k.Kind == "human" {
 			branchless++
 		}
-		if !ok || !stoppable(k) {
+		if !ok || !Stoppable(k) {
 			continue
 		}
 		may, err := r.replanStoppable(ctx, k, p, step.Origin)
@@ -1238,7 +1238,7 @@ func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of
 		if k.RevertedAt != nil {
 			st.reverted[k.ID] = true
 		}
-		if k.PlanKey == "" || k.PlanRevision == 0 || !stoppable(k) {
+		if k.PlanKey == "" || k.PlanRevision == 0 || !Stoppable(k) {
 			continue
 		}
 		ran, err := at(k.PlanRevision)

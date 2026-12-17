@@ -24,22 +24,22 @@ import (
 // its failed jobs are read from.
 const mainLogRead = 64 << 10
 
-// runnerLogPrefix opens a line forgejo-runner writes itself, not a step's
+// RunnerLogPrefix opens a line forgejo-runner writes itself, not a step's
 // output (act/runner/logger.go, runners 12 and 13): among them the error
 // each failed step ended on.
-const runnerLogPrefix = "\u2699\ufe0f [runner]:"
+const RunnerLogPrefix = "\u2699\ufe0f [runner]:"
 
 // killMarkers match a line a tool killed by a signal ends on: the marker
 // alone or after unindented prefixes such as the package and the tool
 // ("pkg: /usr/local/go/pkg/tool/linux_amd64/vet: signal: killed"). A
 // test's own output is indented, so it is not one. The runner's own
 // step-exit line counts too: a killed top process leaves no other.
-var killMarkers = regexp.MustCompile(`(?i)^(?:` + regexp.QuoteMeta(runnerLogPrefix) + ` RUN )?(?:\S+: )*(signal: killed|exit (?:status|code) 137|OOMKilled)\s*$`)
+var killMarkers = regexp.MustCompile(`(?i)^(?:` + regexp.QuoteMeta(RunnerLogPrefix) + ` RUN )?(?:\S+: )*(signal: killed|exit (?:status|code) 137|OOMKilled)\s*$`)
 
 // killMarker is the kill marker a line of log shows, "" for none.
 func killMarker(log []byte) string {
 	for _, line := range strings.Split(string(log), "\n") {
-		if m := killMarkers.FindStringSubmatch(stripLogTimestamp(strings.TrimRight(line, "\r"))); m != nil {
+		if m := killMarkers.FindStringSubmatch(StripLogTimestamp(strings.TrimRight(line, "\r"))); m != nil {
 			return m[1]
 		}
 	}
@@ -53,7 +53,7 @@ const ciPlatformReruns = 2
 // runnerOpening matches the line forgejo-runner 13 opens a job's log
 // with, which names the runner by its registration's UUID: "Runner <uuid>
 // (version:<v>) received task <n> of job <job>, triggered by event: <e>".
-var runnerOpening = regexp.MustCompile(`^(?:` + regexp.QuoteMeta(runnerLogPrefix) + ` )?Runner ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}) \(version:[^)]*\) received task `)
+var runnerOpening = regexp.MustCompile(`^(?:` + regexp.QuoteMeta(RunnerLogPrefix) + ` )?Runner ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}) \(version:[^)]*\) received task `)
 
 // logHeadRead bounds the read of a long log's head for its opening line.
 const logHeadRead = 4 << 10
@@ -71,7 +71,7 @@ const (
 // comes after it and names no runner.
 func runnerUUIDOfLog(log []byte) string {
 	first, _, _ := bytes.Cut(log, []byte("\n"))
-	if m := runnerOpening.FindStringSubmatch(stripLogTimestamp(strings.TrimRight(string(first), "\r"))); m != nil {
+	if m := runnerOpening.FindStringSubmatch(StripLogTimestamp(strings.TrimRight(string(first), "\r"))); m != nil {
 		return m[1]
 	}
 	return ""

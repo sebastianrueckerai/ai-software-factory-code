@@ -44,9 +44,9 @@ var RollTargets = []RollTarget{
 	{Name: "fake-provider", File: "k8s/fake-provider.yaml", Image: "fake-provider", Deployment: "fake-provider"},
 }
 
-// pinnedRef finds the one digest-pinned reference to image in a manifest:
+// PinnedRef finds the one digest-pinned reference to image in a manifest:
 // host/path/image@sha256:<64 hex>.
-func pinnedRef(content []byte, image string) (ref, digest string, err error) {
+func PinnedRef(content []byte, image string) (ref, digest string, err error) {
 	re := regexp.MustCompile(`[A-Za-z0-9.:-]+(?:/[a-z0-9._-]+)*/` + regexp.QuoteMeta(image) + `@(sha256:[0-9a-f]{64})`)
 	found := re.FindAllSubmatch(content, -1)
 	if len(found) != 1 {
@@ -90,13 +90,13 @@ type RollWatcher struct {
 	parent   string
 	deadline time.Time
 	done     bool
-	pending  map[string][]rollChange // Deployment -> its changed targets
+	pending  map[string][]RollChange // Deployment -> its changed targets
 	pushed   time.Time
 }
 
-type rollChange struct {
-	target RollTarget
-	ref    string
+type RollChange struct {
+	Target RollTarget
+	Ref    string
 }
 
 // Run polls until ctx ends.
@@ -215,7 +215,7 @@ func (w *RollWatcher) landed(ctx context.Context, path string, parent *string) (
 // judge finds the targets the commit changed and not yet recorded, by
 // Deployment.
 func (w *RollWatcher) judge(ctx context.Context, parent string) error {
-	pending := map[string][]rollChange{}
+	pending := map[string][]RollChange{}
 	changed := false
 	for _, t := range RollTargets {
 		now, err := w.refAt(ctx, w.sha, t)
@@ -236,7 +236,7 @@ func (w *RollWatcher) judge(ctx context.Context, parent string) error {
 			return err
 		}
 		if !recorded {
-			pending[t.Deployment] = append(pending[t.Deployment], rollChange{t, now})
+			pending[t.Deployment] = append(pending[t.Deployment], RollChange{Target: t, Ref: now})
 		}
 	}
 	if !changed {
@@ -251,7 +251,7 @@ func (w *RollWatcher) refAt(ctx context.Context, ref string, t RollTarget) (stri
 	if err != nil {
 		return "", err
 	}
-	pinned, _, err := pinnedRef(raw, t.Image)
+	pinned, _, err := PinnedRef(raw, t.Image)
 	if err != nil {
 		return "", fmt.Errorf("%s at %s: %w", t.File, ref, err)
 	}
@@ -260,13 +260,13 @@ func (w *RollWatcher) refAt(ctx context.Context, ref string, t RollTarget) (stri
 
 // measure records dep's roll once it runs every changed reference and is
 // available after Flux applied it.
-func (w *RollWatcher) measure(ctx context.Context, dep string, changes []rollChange) (bool, error) {
+func (w *RollWatcher) measure(ctx context.Context, dep string, changes []RollChange) (bool, error) {
 	d, err := w.Kube.Deployment(ctx, w.Namespace, dep)
 	if err != nil {
 		return false, err
 	}
 	for _, c := range changes {
-		if !d.Carries(c.ref) {
+		if !d.Carries(c.Ref) {
 			return false, nil
 		}
 	}
@@ -294,12 +294,12 @@ func (w *RollWatcher) measure(ctx context.Context, dep string, changes []rollCha
 	inserted := false
 	var names []string
 	for _, c := range changes {
-		ok, err := w.Store.RecordRoll(ctx, Roll{SHA: w.sha, Image: c.target.Name, Deployment: dep, PushedAt: w.pushed, AppliedAt: applied, LiveAt: live})
+		ok, err := w.Store.RecordRoll(ctx, Roll{SHA: w.sha, Image: c.Target.Name, Deployment: dep, PushedAt: w.pushed, AppliedAt: applied, LiveAt: live})
 		if err != nil {
 			return false, err
 		}
 		inserted = inserted || ok
-		names = append(names, c.target.Name)
+		names = append(names, c.Target.Name)
 	}
 	if !inserted {
 		return true, nil

@@ -66,14 +66,14 @@ func (r *roll) salvagePair(ctx context.Context, repo kernel.Repo, plan string) (
 	return salvageBranch(plan) + ":salvage", nil
 }
 
-// groupRevertBranch reverts shas on a full clone of main as the bot,
+// GroupRevertBranch reverts shas on a full clone of main as the bot,
 // newest first by their place in main's first-parent history; it sorts
 // shas in place in that order. A merge commit reverts with -m 1. Before
 // it, main's head goes to the fork's salvage branch unless salvage is ""
 // or salvageExists. A revert that fails is aborted and answered as
 // conflict, and the reverts are not pushed; else they go to the fork's
 // branch. It makes no API call; a test substitutes it.
-var groupRevertBranch = func(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, shas []string, salvage string, salvageExists bool, branch string) (conflict string, err error) {
+var GroupRevertBranch = func(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, shas []string, salvage string, salvageExists bool, branch string) (conflict string, err error) {
 	dir, err := os.MkdirTemp("", "revert-")
 	if err != nil {
 		return "", err
@@ -157,8 +157,8 @@ func (r *roll) RevertGroup(ctx context.Context, p kernel.Task, cards []kernel.Ta
 		issue, opened, err = r.fileGroupRevert(ctx, p, repo, cards, why, id)
 	}
 	if err != nil {
-		if unfiled(ctx, r.store, id) {
-			closeOpened(ctx, r.forgejo, repo, opened)
+		if Unfiled(ctx, r.store, id) {
+			CloseOpened(ctx, r.forgejo, repo, opened)
 			if cerr := r.store.ClearRevertPause(context.WithoutCancel(ctx), p.Repository, id); cerr != nil {
 				log.Printf("plan %s: lift the merge queue's pause of %s: %v", p.ID, p.Repository, cerr)
 			} else {
@@ -206,10 +206,10 @@ func (r *roll) revertUnstarted(ctx context.Context, p kernel.Task, cause error) 
 	r.commentOnce(ctx, p, repo, p.IssueNumber, fmt.Sprintf("The revert of plan #%d could not start: %v. Its cards stay on main. Replan the plan again.", p.IssueNumber, cause))
 }
 
-// unfiled tells that card id has no row, read past ctx's end: a call that
+// Unfiled tells that card id has no row, read past ctx's end: a call that
 // failed before it filed the card undoes what it began. A read that fails
 // tells nothing, and nothing is undone.
-func unfiled(ctx context.Context, store interface {
+func Unfiled(ctx context.Context, store interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 }, id string) bool {
 	_, ok, err := store.Task(context.WithoutCancel(ctx), id)
@@ -219,10 +219,10 @@ func unfiled(ctx context.Context, store interface {
 	return err == nil && !ok
 }
 
-// closeOpened closes pull request pr of repo, which a call that failed
+// CloseOpened closes pull request pr of repo, which a call that failed
 // before it filed the pull request's card opened, past ctx's end; 0 is
 // none. A failure is logged.
-func closeOpened(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, pr int64) {
+func CloseOpened(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, pr int64) {
 	if pr == 0 {
 		return
 	}
@@ -310,7 +310,7 @@ func (r *roll) fileGroupRevert(ctx context.Context, p kernel.Task, repo kernel.R
 	for i, c := range cards {
 		shas[i], bySHA[c.MergeCommit] = c.MergeCommit, c
 	}
-	conflict, err := groupRevertBranch(ctx, r.forgejo, repo, shas, salvage, salvageExists, branch)
+	conflict, err := GroupRevertBranch(ctx, r.forgejo, repo, shas, salvage, salvageExists, branch)
 	if err != nil {
 		return 0, 0, fmt.Errorf("revert plan #%d's merges: %w", p.IssueNumber, err)
 	}
@@ -439,7 +439,7 @@ func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause cases.Qu
 				return err
 			}
 			if marked {
-				countReverted(ctx, r.cfg.Metrics, r.store, p.Repository)
+				CountReverted(ctx, r.cfg.Metrics, r.store, p.Repository)
 			}
 		}
 	} else {
@@ -465,7 +465,7 @@ func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause cases.Qu
 		// of a newer one started after an earlier run of this end; a card cut
 		// into a successor stops as the successor
 		for _, k := range cards {
-			if k.PlanRevision > 0 && k.PlanRevision <= replan.Revision && stoppable(k) && !slices.Contains(replan.Stops, k.ID) {
+			if k.PlanRevision > 0 && k.PlanRevision <= replan.Revision && Stoppable(k) && !slices.Contains(replan.Stops, k.ID) {
 				replan.Stops = append(replan.Stops, k.ID)
 			}
 		}

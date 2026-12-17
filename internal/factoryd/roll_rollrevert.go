@@ -177,7 +177,7 @@ func LandRevert(ctx context.Context, f *forge.Forgejo, projects interface {
 	if err := f.EnsureFork(ctx, repo); err != nil {
 		return forge.PullRequestRef{}, "", err
 	}
-	conflict, err := groupRevertBranch(ctx, f, repo, []string{commit}, "", false, branch)
+	conflict, err := GroupRevertBranch(ctx, f, repo, []string{commit}, "", false, branch)
 	if err != nil {
 		return forge.PullRequestRef{}, "", err
 	}

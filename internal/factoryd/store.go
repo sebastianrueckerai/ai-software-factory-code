@@ -65,8 +65,8 @@ func AuthorStanding(t kernel.Task) string {
 	return harness.StandingOutside
 }
 
-// maxAgentSummary bounds the agent's last word kept on the task row.
-const maxAgentSummary = 2000
+// MaxAgentSummary bounds the agent's last word kept on the task row.
+const MaxAgentSummary = 2000
 
 // maxHandoverMessage bounds the agent's last message handed to the next session.
 const maxHandoverMessage = 2000

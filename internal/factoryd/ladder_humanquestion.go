@@ -120,8 +120,8 @@ func IssueQuestion(title, body, poster string, agents bool) cases.HumanQuestion 
 	}
 }
 
-// carry is "carries" for one, else "carry".
-func carry(n int) string {
+// Carry is "carries" for one, else "carry".
+func Carry(n int) string {
 	if n == 1 {
 		return "carries"
 	}
@@ -152,8 +152,8 @@ func WaitOnChain(cards []int64) string {
 // The lines of a red main's human card: the merge queue waits on it, and a
 // green push run ends the wait.
 const (
-	queuePaused    = "The merge queue stays paused until a push run of main is green."
-	mainRunChecked = "Closes the card. The factory reads main's next push run, and a green one ends the queue's pause."
+	QueuePaused    = "The merge queue stays paused until a push run of main is green."
+	MainRunChecked = "Closes the card. The factory reads main's next push run, and a green one ends the queue's pause."
 )
 
 // HumanDoneChoices are the answers of a card whose work a human does where

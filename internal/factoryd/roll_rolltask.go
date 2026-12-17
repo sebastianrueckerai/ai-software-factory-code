@@ -51,7 +51,7 @@ const (
 // bumpDigest points the one pinned reference to image in a manifest at
 // digest, and changes nothing else.
 func bumpDigest(content []byte, image, digest string) ([]byte, error) {
-	ref, old, err := pinnedRef(content, image)
+	ref, old, err := PinnedRef(content, image)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ type Roller struct {
 	// when main's head moves, and its wait is logged once
 	waited map[int64]string
 	// main is main's head as a roll reads it, read once per poll
-	main *mainHead
+	main *MainHead
 	// conflicted is "<red sha> <main's head>" of the main-red revert that
 	// last conflicted: the revert clones main again only once main moved
 	conflicted string
@@ -393,7 +393,7 @@ func (r *Roller) markHeld(ctx context.Context, runs []forge.ActionRun, groups []
 	case !seen && head.CommitSHA == r.heldPosted:
 		return nil
 	case !seen:
-		mark := forge.CommitStatus{State: "success", Context: rollStatusContext, Description: "held: " + reason + "; the roll follows once no plan is open on main"}
+		mark := forge.CommitStatus{State: "success", Context: RollStatusContext, Description: "held: " + reason + "; the roll follows once no plan is open on main"}
 		if err := r.Forgejo.CreateCommitStatus(ctx, r.Repo.Owner, r.Repo.Name, head.CommitSHA, mark); err != nil {
 			if err.Error() != r.heldErr {
 				log.Printf("roller: %s: mark %s held: %v: the next poll posts it again", reason, head.CommitSHA, err)
@@ -567,21 +567,21 @@ func (r *Roller) imagesGreen(ctx context.Context, sha string) (bool, error) {
 	return len(green) == len(imageContexts), nil
 }
 
-// rollStatusContext is the commit-status context the roller reports its
+// RollStatusContext is the commit-status context the roller reports its
 // verdict under, and the factory's project file requires: success means the
 // commit's change runs live or, with a description starting held:, that the
 // roller does not block the commit while no roll may start; its runs alone
 // decide its chain verdict. Failure means it will not run live, pending
 // means a roll task is carrying it or, with held:, that the open roll is cut
 // before it and its later runs carry the change.
-const rollStatusContext = "factory/roll"
+const RollStatusContext = "factory/roll"
 
 // rollStatus reports the roller's verdict on sha as a commit status. A
 // status the API refuses is logged, not fatal: the card and the roll
 // request, not the status, are the record.
 func (r *Roller) rollStatus(ctx context.Context, sha, state, description string) {
 	if err := r.Forgejo.CreateCommitStatus(ctx, r.Repo.Owner, r.Repo.Name, sha,
-		forge.CommitStatus{State: state, Context: rollStatusContext, Description: description}); err != nil {
+		forge.CommitStatus{State: state, Context: RollStatusContext, Description: description}); err != nil {
 		log.Printf("roller: %s: report %s: %v", sha, state, err)
 	}
 }
@@ -793,21 +793,21 @@ func (r *Roller) judge(ctx context.Context, run forge.ActionRun, runs []forge.Ac
 		prs[i] = p.Number
 	}
 	req := RollRequest{SHA: run.CommitSHA, Repository: r.Repo.String(), RunID: run.ID, State: RollSkipped, PRs: prs}
-	// a roll that has no commit to be cut at (rollBase) would conflict with
+	// a roll that has no commit to be cut at (RollBase) would conflict with
 	// main: the run waits, and the next run, which descends from main's
 	// change, rolls
-	m, err := r.mainHead(ctx)
+	m, err := r.MainHead(ctx)
 	if err != nil {
 		return false, err
 	}
-	if at, moved, err := rollBase(ctx, r.Forgejo, r.Repo, run.CommitSHA, *m); err != nil {
+	if at, moved, err := RollBase(ctx, r.Forgejo, r.Repo, run.CommitSHA, *m); err != nil {
 		return false, err
 	} else if at == "" {
 		if r.waited == nil {
 			r.waited = map[int64]string{}
 		}
 		if _, logged := r.waited[run.ID]; !logged {
-			log.Printf("roller: run %d (%s) predates a change on main to %s: it waits for a run that holds it", run.ID, run.CommitSHA, movedWhy(ctx, r.Forgejo, r.Repo, moved))
+			log.Printf("roller: run %d (%s) predates a change on main to %s: it waits for a run that holds it", run.ID, run.CommitSHA, MovedWhy(ctx, r.Forgejo, r.Repo, moved))
 		}
 		if head := newestMain(runs); head != nil {
 			r.waited[run.ID] = head.CommitSHA
@@ -840,10 +840,10 @@ func (r *Roller) judge(ctx context.Context, run forge.ActionRun, runs []forge.Ac
 	return true, r.file(ctx, req)
 }
 
-// mainHead is main's head as a roll reads it, read once per poll.
-func (r *Roller) mainHead(ctx context.Context) (*mainHead, error) {
+// MainHead is main's head as a roll reads it, read once per poll.
+func (r *Roller) MainHead(ctx context.Context) (*MainHead, error) {
 	if r.main == nil {
-		m, err := readMain(ctx, r.Forgejo, r.Repo)
+		m, err := ReadMain(ctx, r.Forgejo, r.Repo)
 		if err != nil {
 			return nil, err
 		}
@@ -898,19 +898,19 @@ func (r *Roller) retriedNotRunning(ctx context.Context, sha string) (string, err
 	if !slices.ContainsFunc(failed, func(f RollRequest) bool { return f.SHA == sha }) {
 		return "", nil
 	}
-	pending := map[string][]rollChange{}
+	pending := map[string][]RollChange{}
 	for _, t := range RollTargets {
 		raw, err := r.Forgejo.FileAt(ctx, r.Repo.Owner, r.Repo.Name, kernel.MainBranch, t.File)
 		if err != nil {
 			return "", err
 		}
-		pinned, _, err := pinnedRef(raw, t.Image)
+		pinned, _, err := PinnedRef(raw, t.Image)
 		if err != nil {
 			return "", fmt.Errorf("%s at %s: %w", t.File, kernel.MainBranch, err)
 		}
-		pending[t.Deployment] = append(pending[t.Deployment], rollChange{target: t, ref: pinned})
+		pending[t.Deployment] = append(pending[t.Deployment], RollChange{Target: t, Ref: pinned})
 	}
-	live, err := liveDeployments(ctx, r.Kube, r.Namespace, pending)
+	live, err := LiveDeployments(ctx, r.Kube, r.Namespace, pending)
 	if err != nil {
 		return "", err
 	}
@@ -980,7 +980,7 @@ func (r *Roller) changes(ctx context.Context, repo kernel.Repo, ref, tag string)
 			}
 			files[t.File] = content
 		}
-		pinned, digest, err := pinnedRef(content, t.Image)
+		pinned, digest, err := PinnedRef(content, t.Image)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("%s at %s: %w", t.File, ref, err)
 		}
@@ -1017,14 +1017,14 @@ func (r *Roller) changes(ctx context.Context, repo kernel.Repo, ref, tag string)
 // RollRefusal are the roll targets unsigned refuses, by name, and the line
 // of each: its name and why.
 func RollRefusal(unsigned map[string]string) (names, lines []string) {
-	names = rollNames(unsigned)
+	names = RollNames(unsigned)
 	for _, name := range names {
 		lines = append(lines, name+": "+unsigned[name])
 	}
 	return names, lines
 }
 
-func rollNames(changes map[string]string) []string {
+func RollNames(changes map[string]string) []string {
 	var names []string
 	for _, t := range RollTargets {
 		if _, ok := changes[t.Name]; ok {
@@ -1080,8 +1080,8 @@ func RollSummary(run forge.ActionRun, changes, refs map[string]string, commits [
 		ran = fmt.Sprintf("CI run %d on main", run.Index)
 	}
 	fmt.Fprintf(&b, "roll %s: %s\n\n%s published the images of commit %s. The digests under k8s/ that change:\n",
-		textutil.ShortSHA(run.CommitSHA), cmp.Or(strings.Join(rollNames(changes), ", "), "no image changed"), ran, run.CommitSHA)
-	for _, name := range rollNames(changes) {
+		textutil.ShortSHA(run.CommitSHA), cmp.Or(strings.Join(RollNames(changes), ", "), "no image changed"), ran, run.CommitSHA)
+	for _, name := range RollNames(changes) {
 		fmt.Fprintf(&b, "\n- %s: %s", name, refs[name])
 	}
 	if len(changes) == 0 {
@@ -1110,7 +1110,7 @@ func RollSummary(run forge.ActionRun, changes, refs map[string]string, commits [
 // (RollSummary), which changes the images of changes: its text is the
 // summary's after the first line, which the roll's commit takes.
 func RollBrief(summary string, changes map[string]string) brief.Text {
-	b := cases.SourceBriefs[kernel.SourceRoll](cases.BriefFacts{Name: strings.Join(rollNames(changes), ", ")})
+	b := cases.SourceBriefs[kernel.SourceRoll](cases.BriefFacts{Name: strings.Join(RollNames(changes), ", ")})
 	_, b.Body, _ = strings.Cut(summary, "\n\n")
 	return b
 }
@@ -1185,7 +1185,7 @@ func (r *Roller) file(ctx context.Context, req RollRequest) error {
 	if err != nil {
 		return errors.Join(err, r.Store.ForgetRollRequest(ctx, req.SHA))
 	}
-	if err := r.Store.SetAgentSummary(ctx, t.ID, textutil.Truncate(req.Summary, maxAgentSummary)); err != nil {
+	if err := r.Store.SetAgentSummary(ctx, t.ID, textutil.Truncate(req.Summary, MaxAgentSummary)); err != nil {
 		log.Printf("roller: task %s: summary: %v", t.ID, err)
 	}
 	log.Printf("roller: %s (run %d): roll task %s, issue #%d: %s", req.SHA, req.RunID, t.ID, ref.Number, b.Title)
@@ -1212,7 +1212,7 @@ func (r *Roller) refuse(ctx context.Context, run forge.ActionRun, req RollReques
 		return errors.Join(err, r.Store.ForgetRollRequest(ctx, req.SHA))
 	}
 	log.Printf("roller: %s (run %d): refused, human card %s: %s", run.CommitSHA, run.ID, cases.CardLogName(t), title)
-	r.rollStatus(ctx, req.SHA, "failure", "roll refused: "+strings.Join(rollNames(unsigned), ", ")+" not signed")
+	r.rollStatus(ctx, req.SHA, "failure", "roll refused: "+strings.Join(RollNames(unsigned), ", ")+" not signed")
 	return nil
 }
 
@@ -1443,40 +1443,40 @@ func movedFiles(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, ref str
 	return moved, nil
 }
 
-// mainHead is main's head as a roll reads it: the commit, the commit its
+// MainHead is main's head as a roll reads it: the commit, the commit its
 // main CI run stands for (TestedCommit), and the files a roll edits.
-type mainHead struct {
+type MainHead struct {
 	sha, tested string
 	files       map[string][]byte
 }
 
-// readMain reads main's head as a roll reads it.
-func readMain(ctx context.Context, f *forge.Forgejo, repo kernel.Repo) (mainHead, error) {
+// ReadMain reads main's head as a roll reads it.
+func ReadMain(ctx context.Context, f *forge.Forgejo, repo kernel.Repo) (MainHead, error) {
 	sha, err := f.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
 	if err != nil {
-		return mainHead{}, err
+		return MainHead{}, err
 	}
 	tested, err := f.TestedCommit(ctx, repo, sha)
 	if err != nil {
-		return mainHead{}, err
+		return MainHead{}, err
 	}
 	files := map[string][]byte{}
 	for _, name := range rollFileNames() {
 		content, err := f.FileAt(ctx, repo.Owner, repo.Name, kernel.MainBranch, name)
 		if err != nil {
-			return mainHead{}, err
+			return MainHead{}, err
 		}
 		files[name] = content
 	}
-	return mainHead{sha: sha, tested: tested, files: files}, nil
+	return MainHead{sha: sha, tested: tested, files: files}, nil
 }
 
-// rollBase is the commit a roll of sha's build is cut at, so that its pull
+// RollBase is the commit a roll of sha's build is cut at, so that its pull
 // request merges and its diff is only the roll's pins: main's head when sha
 // is the commit main's run stands for, main having moved past sha only
 // under k8s/; sha itself when it holds main's roll files; "" with the files
 // main changed since sha otherwise.
-func rollBase(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, sha string, m mainHead) (string, []string, error) {
+func RollBase(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, sha string, m MainHead) (string, []string, error) {
 	if sha == m.tested {
 		return m.sha, nil, nil
 	}
@@ -1487,9 +1487,9 @@ func rollBase(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, sha strin
 	return sha, nil, nil
 }
 
-// movedWhy names each moved file with the newest commit on main that
+// MovedWhy names each moved file with the newest commit on main that
 // changed it, as far as Forgejo answers.
-func movedWhy(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, files []string) string {
+func MovedWhy(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, files []string) string {
 	var parts []string
 	for _, name := range files {
 		sha, subject, err := f.LatestCommitSubject(ctx, repo.Owner, repo.Name, kernel.MainBranch, name)
@@ -1505,7 +1505,7 @@ func movedWhy(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, files []s
 // pinsMoved reads whether main changed a file a roll edits since the commit
 // its branch is cut at.
 func (r *roll) pinsMoved(ctx context.Context, repo kernel.Repo, cut string) (bool, error) {
-	m, err := readMain(ctx, r.forgejo, repo)
+	m, err := ReadMain(ctx, r.forgejo, repo)
 	if err != nil {
 		return false, err
 	}
@@ -1514,20 +1514,20 @@ func (r *roll) pinsMoved(ctx context.Context, repo kernel.Repo, cut string) (boo
 }
 
 // rollCut is the request of the task's newest run that has a commit to be
-// cut at (rollBase), and that commit, at: there the branch is cut, so that
+// cut at (RollBase), and that commit, at: there the branch is cut, so that
 // its pull request merges and its diff is only the roll's pins. carried are
 // the requests the cut carries, its own and the older runs', oldest first:
 // on main a run's commit descends from every older run's. dropped are the
 // newer runs' requests, whose commits the cut lacks. No request has a
 // commit to be cut at: at is "".
 func (r *roll) rollCut(ctx context.Context, repo kernel.Repo, reqs []RollRequest) (at string, cut RollRequest, carried, dropped []RollRequest, err error) {
-	m, err := readMain(ctx, r.forgejo, repo)
+	m, err := ReadMain(ctx, r.forgejo, repo)
 	if err != nil {
 		return "", RollRequest{}, nil, nil, err
 	}
 	sorted := slices.SortedFunc(slices.Values(reqs), func(a, b RollRequest) int { return cmp.Compare(a.RunID, b.RunID) })
 	for i := len(sorted) - 1; i >= 0; i-- {
-		at, _, err := rollBase(ctx, r.forgejo, repo, sorted[i].SHA, m)
+		at, _, err := RollBase(ctx, r.forgejo, repo, sorted[i].SHA, m)
 		if err != nil {
 			return "", RollRequest{}, nil, nil, err
 		}
@@ -1549,7 +1549,7 @@ func (r *roll) rollCut(ctx context.Context, repo kernel.Repo, reqs []RollRequest
 func (r *roll) takeBack(ctx context.Context, repo kernel.Repo, t kernel.Task, reqs []RollRequest, state, why string) error {
 	for _, req := range reqs {
 		if err := r.forgejo.CreateCommitStatus(ctx, repo.Owner, repo.Name, req.SHA,
-			forge.CommitStatus{State: state, Context: rollStatusContext, Description: textutil.Truncate("held: "+why, 200)}); err != nil {
+			forge.CommitStatus{State: state, Context: RollStatusContext, Description: textutil.Truncate("held: "+why, 200)}); err != nil {
 			log.Printf("roll task %s: %s: report held: %v", t.ID, req.SHA, err)
 		}
 		if err := r.store.ForgetRollRequest(ctx, req.SHA); err != nil {
@@ -1564,7 +1564,7 @@ func (r *roll) takeBack(ctx context.Context, repo kernel.Repo, t kernel.Task, re
 // files. Its requests are taken back (takeBack), so the next run that holds
 // main's files rolls and the end counts no failed attempt.
 func (r *roll) endMoved(ctx context.Context, repo kernel.Repo, t kernel.Task, reqs []RollRequest) error {
-	m, err := readMain(ctx, r.forgejo, repo)
+	m, err := ReadMain(ctx, r.forgejo, repo)
 	if err != nil {
 		return err
 	}
@@ -1572,7 +1572,7 @@ func (r *roll) endMoved(ctx context.Context, repo kernel.Repo, t kernel.Task, re
 	if err != nil {
 		return err
 	}
-	why := fmt.Sprintf("main changed %s since %s: the next run that holds it rolls", movedWhy(ctx, r.forgejo, repo, moved), textutil.ShortSHA(t.SHA))
+	why := fmt.Sprintf("main changed %s since %s: the next run that holds it rolls", MovedWhy(ctx, r.forgejo, repo, moved), textutil.ShortSHA(t.SHA))
 	if err := r.takeBack(ctx, repo, t, reqs, "success", why); err != nil {
 		return err
 	}
@@ -1687,7 +1687,7 @@ func (r *roll) rollEdits(ctx context.Context, fork kernel.Repo, at string, cut R
 			return nil, err
 		}
 		content := was
-		for _, name := range rollNames(cut.Changes) {
+		for _, name := range RollNames(cut.Changes) {
 			if target, _ := rollTarget(name); target.File == path {
 				if content, err = bumpDigest(content, target.Image, cut.Changes[name]); err != nil {
 					return nil, activityio.TerminalError("%s: %v", path, err)
@@ -1812,7 +1812,7 @@ func (r *roll) rolloutConfirmed(ctx context.Context, repo kernel.Repo, pr int64)
 	if len(parents) == 0 {
 		return false, nil, fmt.Errorf("merge %s of pull request %d has no parent", state.MergeCommit, pr)
 	}
-	pending := map[string][]rollChange{}
+	pending := map[string][]RollChange{}
 	for _, t := range RollTargets {
 		now, err := r.rollRefAt(ctx, repo, state.MergeCommit, t)
 		if err != nil {
@@ -1823,19 +1823,19 @@ func (r *roll) rolloutConfirmed(ctx context.Context, repo kernel.Repo, pr int64)
 			return false, nil, err
 		}
 		if before != now {
-			pending[t.Deployment] = append(pending[t.Deployment], rollChange{target: t, ref: now})
+			pending[t.Deployment] = append(pending[t.Deployment], RollChange{Target: t, Ref: now})
 		}
 	}
-	live, err := liveDeployments(ctx, r.kube, r.cfg.FactoryNamespace, pending)
+	live, err := LiveDeployments(ctx, r.kube, r.cfg.FactoryNamespace, pending)
 	if err != nil {
 		return false, nil, err
 	}
 	return len(live) == len(pending), live, nil
 }
 
-// liveDeployments are the Deployments of pending that run every reference
+// LiveDeployments are the Deployments of pending that run every reference
 // the merge changed and are available after Flux applied it.
-func liveDeployments(ctx context.Context, kube DeploymentReader, namespace string, pending map[string][]rollChange) ([]string, error) {
+func LiveDeployments(ctx context.Context, kube DeploymentReader, namespace string, pending map[string][]RollChange) ([]string, error) {
 	live := []string{}
 	for dep, changes := range pending {
 		d, err := kube.Deployment(ctx, namespace, dep)
@@ -1844,7 +1844,7 @@ func liveDeployments(ctx context.Context, kube DeploymentReader, namespace strin
 		}
 		ready := true
 		for _, c := range changes {
-			ready = ready && d.Carries(c.ref)
+			ready = ready && d.Carries(c.Ref)
 		}
 		applied, ok := d.Applied()
 		if !ok {
@@ -1864,7 +1864,7 @@ func (r *roll) rollRefAt(ctx context.Context, repo kernel.Repo, ref string, t Ro
 	if err != nil {
 		return "", err
 	}
-	pinned, _, err := pinnedRef(raw, t.Image)
+	pinned, _, err := PinnedRef(raw, t.Image)
 	if err != nil {
 		return "", fmt.Errorf("%s at %s: %w", t.File, ref, err)
 	}
@@ -1884,7 +1884,7 @@ func RollRefusedQuestion(short string, names, lines []string, runURL string) cas
 			"A signature by another key means the code repository's Actions secret `COSIGN_PRIVATE_KEY` is not the key k8s/cosign.pub holds. " +
 			"Find which, fix it, and close this issue. The next green push run of main is judged again, and an empty commit on main starts one.",
 		Choices:  HumanDoneChoices,
-		Happened: fmt.Sprintf("Main's run is green at commit %s, and %s of it %s no signature by the factory's key.", short, textutil.Plural(len(names), "image", "images"), carry(len(names))),
+		Happened: fmt.Sprintf("Main's run is green at commit %s, and %s of it %s no signature by the factory's key.", short, textutil.Plural(len(names), "image", "images"), Carry(len(names))),
 		Waits:    "The new images stay off the cluster until they are signed.",
 		Check:    "Closes the card. The factory judges the images of main's next green run again.",
 	}
