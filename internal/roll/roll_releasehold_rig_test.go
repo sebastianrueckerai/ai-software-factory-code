@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -36,7 +37,7 @@ type rkRig struct {
 	t   *testing.T
 	s   *factoryd.PGStore
 	f   *forgetest.Forgejo
-	k   *factoryd.ReleaseKeeper
+	k   *roll.ReleaseKeeper
 	now time.Time
 }
 
@@ -66,7 +67,7 @@ func newRkRig(t *testing.T) *rkRig {
 	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.Client()}, Store: pg, Events: pg}
 	own, _ := kernel.SplitRepo(rkCode)
 	r := &rkRig{t: t, s: pg, f: f, now: rkAt(11, 0)}
-	r.k = &factoryd.ReleaseKeeper{Store: r.s, Forgejo: fj, Timeline: tl, Own: own, Now: func() time.Time { return r.now }}
+	r.k = &roll.ReleaseKeeper{Store: r.s, Forgejo: fj, Timeline: tl, Own: own, Now: func() time.Time { return r.now }}
 	old := log.Writer()
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(old) })

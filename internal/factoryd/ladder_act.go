@@ -111,6 +111,9 @@ func lockWithin(ctx context.Context, mu *sync.Mutex) error {
 	return nil
 }
 
+// AnswerHoldWait is the held-production ask's answer that waits.
+const AnswerHoldWait = "hold_wait"
+
 // keepsWaiting are the choices of a human card that answer it and leave its
 // case live: the card goes on waiting, a park's "Not now" among them.
 var keepsWaiting = []string{cases.AnswerRerunAgain, cases.AnswerPark, AnswerKeepWaiting, AnswerHoldWait}
@@ -1290,6 +1293,18 @@ func (r *ladder) actOutside(ctx context.Context, t kernel.Task, f cases.CaseFact
 		return []cases.CaseAction{{Action: cases.ActReplan, Result: said}}, nil
 	}
 	return nil, nil
+}
+
+// ErrNotHeld refuses a Deploy now while no plan holds production.
+var ErrNotHeld = errors.New("production is not held")
+
+// ErrMainRed refuses a Deploy now while main's newest push run, of
+// Commit, concluded failure or cancelled: nothing of it would go to
+// production.
+type ErrMainRed struct{ Commit string }
+
+func (e ErrMainRed) Error() string {
+	return "main's newest push run at commit " + textutil.ShortSHA(e.Commit) + " is red"
 }
 
 // deployNow releases held production of card t's repository for in.By: the

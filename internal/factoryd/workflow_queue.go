@@ -50,7 +50,7 @@ func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 	if spot.New {
 		r.record(ctx, t.ID, "queue_entered", map[string]any{"project": t.Repository, "ahead": spot.Ahead})
 	}
-	// a paused queue (main is red, roll_mainfix.go, or a plan's revert,
+	// a paused queue (main is red, internal/roll's mainfix.go, or a plan's revert,
 	// roll_grouprevert.go) counts as one entry ahead of every task but the
 	// pause's own cards
 	if p, paused, err := r.store.QueuePause(ctx, t.Repository); err != nil {

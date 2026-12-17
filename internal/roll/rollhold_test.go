@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 )
 
 const rtKustomization = "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/flux-system/kustomizations/factory"
@@ -73,7 +73,7 @@ func TestARollWaitsWhileAPlanIsOpenOnMainAndRollsWhenItCloses(t *testing.T) {
 
 	w.rtClosePlan("t-plan")
 	w.polls(2)
-	if r, ok := w.request(sha); !ok || r.State != factoryd.RollOpened {
+	if r, ok := w.request(sha); !ok || r.State != roll.RollOpened {
 		t.Fatalf("request after the plan closed = %+v, %v\nlog: %s", r, ok, w.logged())
 	}
 	if w.suspended() {

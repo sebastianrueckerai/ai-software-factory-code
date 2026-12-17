@@ -1303,7 +1303,7 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 		r.record(ctx, t.ID, "pushed", map[string]any{"session": s.id, "branch": sessionfacts.TaskBranch(t), "commit": res.Commit})
 		// a session that ended without its last word keeps the one before
 		if out.agentText != "" {
-			if err := r.store.SetAgentSummary(ctx, t.ID, textutil.Truncate(out.agentText, maxAgentSummary)); err != nil {
+			if err := r.store.SetAgentSummary(ctx, t.ID, textutil.Truncate(out.agentText, MaxAgentSummary)); err != nil {
 				return activityio.SessionResult{}, err
 			}
 		}
@@ -2080,20 +2080,20 @@ func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (gate
 // merged — and only an entry no main ever held is the task's own change.
 func (r *flow) refuseWorkflowDirChange(ctx context.Context, t kernel.Task, repo kernel.Repo, commit string) error {
 	base := t.SHA
-	mainHead, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
+	MainHead, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
 	if err != nil {
 		return err
 	}
 	if base == "" {
-		base = mainHead
+		base = MainHead
 	}
 	was, err := r.forgejo.WorkflowTreeEntries(ctx, repo.Owner, repo.Name, base)
 	if err != nil {
 		return err
 	}
 	var main map[string]string
-	if mainHead != base {
-		if main, err = r.forgejo.WorkflowTreeEntries(ctx, repo.Owner, repo.Name, mainHead); err != nil {
+	if MainHead != base {
+		if main, err = r.forgejo.WorkflowTreeEntries(ctx, repo.Owner, repo.Name, MainHead); err != nil {
 			return err
 		}
 	}
@@ -2109,7 +2109,7 @@ func (r *flow) refuseWorkflowDirChange(ctx context.Context, t kernel.Task, repo 
 			continue
 		}
 		if merged == nil {
-			if mergeBase, err = r.mergeBase(ctx, repo, fork, commit, base, mainHead); err != nil {
+			if mergeBase, err = r.mergeBase(ctx, repo, fork, commit, base, MainHead); err != nil {
 				return err
 			}
 			if merged, err = r.forgejo.WorkflowTreeEntries(ctx, repo.Owner, repo.Name, mergeBase); err != nil {
@@ -2120,7 +2120,7 @@ func (r *flow) refuseWorkflowDirChange(ctx context.Context, t kernel.Task, repo 
 			continue
 		}
 		return activityio.TerminalError("branch %s changes %s/ (commit %s against base %s, main %s and their merge-base %s); factoryd opens no pull request that edits a workflow directory",
-			sessionfacts.TaskBranch(t), dir, commit, base, mainHead, mergeBase)
+			sessionfacts.TaskBranch(t), dir, commit, base, MainHead, mergeBase)
 	}
 	return nil
 }
@@ -2144,11 +2144,11 @@ const (
 // base, so the base is its merge-base. The chain walk stops at the base —
 // a main older than the task is not the branch's merge — and the fork
 // walk stops at any chain commit it reaches, whose history is main's own.
-func (r *flow) mergeBase(ctx context.Context, repo, fork kernel.Repo, commit, base, mainHead string) (string, error) {
-	if mainHead == base {
+func (r *flow) mergeBase(ctx context.Context, repo, fork kernel.Repo, commit, base, MainHead string) (string, error) {
+	if MainHead == base {
 		return base, nil
 	}
-	chain := []string{mainHead}
+	chain := []string{MainHead}
 	for chain[len(chain)-1] != base && len(chain) < mainChainDepth {
 		parents, err := r.forgejo.CommitParents(ctx, repo.Owner, repo.Name, chain[len(chain)-1])
 		if err != nil {
@@ -2187,6 +2187,19 @@ func (r *flow) mergeBase(ctx context.Context, repo, fork kernel.Repo, commit, ba
 		return base, nil
 	}
 	return chain[best], nil
+}
+
+// groupRevertSessions caps a group revert's agent card: after its second
+// session a person decides, with the queue still paused.
+const groupRevertSessions = 2
+
+// SessionCap is card t's cap of sessions under limit, the policy's: a
+// group revert's agent card has its own.
+func SessionCap(t kernel.Task, limit int) int {
+	if t.Source == kernel.SourceGroupRevert {
+		return groupRevertSessions
+	}
+	return limit
 }
 
 // TaskConfig reads the task's row and its process in the pinned version:
@@ -2765,7 +2778,7 @@ func noRunner(cs forge.CombinedStatus) bool {
 }
 
 // jobExcerptOf is excerptOf for a head's failed checks: the excerpt of a
-// check's job (jobLogBlocks), when its target is a job of an actions run of
+// check's job (JobLogBlocks), when its target is a job of an actions run of
 // the task's own repository (statusJob).
 func (r *flow) jobExcerptOf(ctx context.Context, t kernel.Task, repo kernel.Repo) func(target string) (string, error) {
 	return func(target string) (string, error) {
@@ -2774,12 +2787,12 @@ func (r *flow) jobExcerptOf(ctx context.Context, t kernel.Task, repo kernel.Repo
 			log.Printf("task %s: job log %s: %v", t.ID, target, err)
 			return "", err
 		}
-		blocks, err := jobLogBlocks(ctx, r.forgejo, token, repo, j, r.Scrub.String)
+		blocks, err := JobLogBlocks(ctx, r.forgejo, token, repo, j, r.Scrub.String)
 		if err != nil {
 			log.Printf("task %s: job log %s: %v", t.ID, target, err)
 			return "", err
 		}
-		return excerpt(blocks, jobLogMaxLines, jobLogMaxBytes), nil
+		return Excerpt(blocks, jobLogMaxLines, jobLogMaxBytes), nil
 	}
 }
 
@@ -3155,7 +3168,7 @@ var (
 // leaves neither.
 func runnerDied(log []byte) bool {
 	for _, line := range strings.Split(string(log), "\n") {
-		line = stripLogTimestamp(strings.TrimRight(line, "\r"))
+		line = StripLogTimestamp(strings.TrimRight(line, "\r"))
 		if closingLine.MatchString(line) || failLine.MatchString(line) {
 			return false
 		}
@@ -3163,7 +3176,7 @@ func runnerDied(log []byte) bool {
 	return true
 }
 
-// jobLogBlocks are the parts of the excerpt of job j's log at its attempt,
+// JobLogBlocks are the parts of the excerpt of job j's log at its attempt,
 // each scrubbed. Forgejo's own steps of the attempt say which failed: the
 // log of each failed step that wrote a line is a block, and the tail of the
 // whole log follows them when the runner died (runnerDied), for the kill
@@ -3173,7 +3186,7 @@ func runnerDied(log []byte) bool {
 // whose steps Forgejo lists for another attempt or not at all, has the
 // tail of its whole log alone. The log itself never divides the excerpt:
 // a pull request writes it.
-func jobLogBlocks(ctx context.Context, f *forge.Forgejo, token string, repo kernel.Repo, j forge.ActionJob, scrub func(string) string) ([]logBlock, error) {
+func JobLogBlocks(ctx context.Context, f *forge.Forgejo, token string, repo kernel.Repo, j forge.ActionJob, scrub func(string) string) ([]logBlock, error) {
 	whole, err := f.ActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, forge.WholeLog, mainLogRead)
 	if err != nil {
 		return nil, err
@@ -3213,13 +3226,13 @@ func jobLogBlocks(ctx context.Context, f *forge.Forgejo, token string, repo kern
 // stepNameMax bounds a step's name in its block's opening line.
 const stepNameMax = 80
 
-// excerpt joins blocks, each its opening line over the last lines of its
+// Excerpt joins blocks, each its opening line over the last lines of its
 // log (logTail), at most maxLines lines and maxBytes bytes in all. Past
 // maxExcerptBlocks it keeps the first blocks and the last. Each block has
 // an even share of the lines and of the bytes and is cut from its own
 // front, so the long lines of one block never push out another. An
 // opening line that does not fit its block's share is left out.
-func excerpt(blocks []logBlock, maxLines, maxBytes int) string {
+func Excerpt(blocks []logBlock, maxLines, maxBytes int) string {
 	if len(blocks) > maxExcerptBlocks {
 		blocks = append(blocks[:maxExcerptBlocks-1:maxExcerptBlocks-1], blocks[len(blocks)-1])
 	}
@@ -3248,7 +3261,7 @@ func logTail(log string, maxLines, maxBytes int) string {
 	lines := strings.Split(strings.TrimRight(log, "\n"), "\n")
 	lines = lines[max(0, len(lines)-maxLines):]
 	for i, line := range lines {
-		lines[i] = stripLogTimestamp(line)
+		lines[i] = StripLogTimestamp(line)
 	}
 	tail := strings.Join(lines, "\n")
 	for len(tail) > maxBytes {
@@ -3265,12 +3278,12 @@ func logTail(log string, maxLines, maxBytes int) string {
 	return tail
 }
 
-// stripLogTimestamp removes line's leading RFC3339Nano timestamp and
+// StripLogTimestamp removes line's leading RFC3339Nano timestamp and
 // space, Forgejo's raw Actions log format (e.g.
 // "2026-09-30T22:50:22.9434409Z go test ./..."), which otherwise spends
 // about 1.1 KiB of jobLogMaxBytes across a full 40-line tail on timestamps
 // alone (M2, review-task115.md). A line without one is kept as-is.
-func stripLogTimestamp(line string) string {
+func StripLogTimestamp(line string) string {
 	ts, rest, ok := strings.Cut(line, " ")
 	if !ok {
 		return line
@@ -3756,7 +3769,7 @@ func (s *failScan) add(f gateresults.FailedTest) {
 }
 
 func (s *failScan) line(raw string) {
-	line := stripLogTimestamp(strings.TrimRight(raw, "\r\n"))
+	line := StripLogTimestamp(strings.TrimRight(raw, "\r\n"))
 	if s.running {
 		if m := runningLine.FindStringSubmatch(line); m != nil {
 			name, _, _ := strings.Cut(m[1], "/")

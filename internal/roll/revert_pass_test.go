@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
@@ -75,7 +76,7 @@ type grPassRig struct {
 	f       *forgetest.Forgejo
 	c       *forge.Forgejo
 	s       *factoryd.PGStore
-	pass    *factoryd.RevertPass
+	pass    *roll.RevertPass
 	reader  func(name string) map[string]float64
 	counter int
 }
@@ -86,7 +87,7 @@ func newGrPassRig(t *testing.T, repos ...string) *grPassRig {
 	s, _ := grStore(t, map[string]string{"demo": grRepo})
 	m, reader := grMetrics(t)
 	return &grPassRig{t: t, f: f, c: c, s: s,
-		pass:   &factoryd.RevertPass{Book: s, Forgejo: c, Metrics: m, Now: func() time.Time { return grPassNow }},
+		pass:   &roll.RevertPass{Book: s, Forgejo: c, Metrics: m, Now: func() time.Time { return grPassNow }},
 		reader: func(name string) map[string]float64 { return grSums(t, reader, name) }}
 }
 

@@ -1,4 +1,4 @@
-package factoryd
+package roll
 
 import (
 	"cmp"
@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -22,29 +23,21 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
+// Hold is what holds a project's production now: the groups open on main,
+// since the clock's start. DeployNow is the commit an approver's Deploy
+// now released, DeployAt its press, zero when no window stands.
+type Hold struct {
+	Since     time.Time
+	Groups    []gateresults.Group
+	DeployNow string
+	DeployAt  time.Time
+}
+
+func (h Hold) Held() bool { return len(h.Groups) > 0 }
+
 // HoldAskAfter is how long production waits on open plans before the
 // keeper asks a person, and again after each ask (decision 5).
 const HoldAskAfter = 6 * time.Hour
-
-// The held-production ask's answers. A replan's value is the answer, a
-// colon and the plan's id (ReplanChoice).
-const (
-	AnswerHoldWait    = "hold_wait"
-	AnswerReplanOnTop = "replan_on_top"
-	AnswerTakeOffMain = "take_off_main"
-)
-
-// ErrNotHeld refuses a Deploy now while no plan holds production.
-var ErrNotHeld = errors.New("production is not held")
-
-// ErrMainRed refuses a Deploy now while main's newest push run, of
-// Commit, concluded failure or cancelled: nothing of it would go to
-// production.
-type ErrMainRed struct{ Commit string }
-
-func (e ErrMainRed) Error() string {
-	return "main's newest push run at commit " + textutil.ShortSHA(e.Commit) + " is red"
-}
 
 // promoteJob is the job of a project's main run that asks /release and
 // rolls prod (the template's ci.yml).
@@ -54,10 +47,10 @@ const promoteJob = "promote"
 // merged cards come off main first.
 func ReplanChoice(value string) (plan string, takeOff bool, ok bool) {
 	answer, plan, _ := strings.Cut(value, ":")
-	if plan == "" || answer != AnswerReplanOnTop && answer != AnswerTakeOffMain {
+	if plan == "" || answer != factoryd.AnswerReplanOnTop && answer != factoryd.AnswerTakeOffMain {
 		return "", false, false
 	}
-	return plan, answer == AnswerTakeOffMain, true
+	return plan, answer == factoryd.AnswerTakeOffMain, true
 }
 
 // ReleaseStore is what the ReleaseKeeper reads and writes.
@@ -65,8 +58,8 @@ type ReleaseStore interface {
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	OpenGroups(ctx context.Context) (map[string][]gateresults.Group, error)
-	Release(ctx context.Context, repository string) (Release, error)
-	Releases(ctx context.Context) ([]Release, error)
+	Release(ctx context.Context, repository string) (factoryd.Release, error)
+	Releases(ctx context.Context) ([]factoryd.Release, error)
 	PutReleaseHold(ctx context.Context, repository string, since, asked, was, wasHeld time.Time) (bool, error)
 	SetDeployNow(ctx context.Context, repository, commit string, since time.Time, ended kernel.Event) error
 	EndReleaseHold(ctx context.Context, repository string, ended kernel.Event) error
@@ -94,7 +87,7 @@ type ReleaseStore interface {
 type ReleaseKeeper struct {
 	Store    ReleaseStore
 	Forgejo  *forge.Forgejo
-	Timeline *Timeline
+	Timeline *factoryd.Timeline
 	Own      kernel.Repo
 	Now      func() time.Time
 }
@@ -112,7 +105,7 @@ func (k *ReleaseKeeper) Pass(ctx context.Context) error {
 		return err
 	}
 	own := k.Own.String()
-	kept := map[string]Release{own: {Repository: own}}
+	kept := map[string]factoryd.Release{own: {Repository: own}}
 	for _, r := range rows {
 		if r.Repository == own || !r.AsksAt.IsZero() {
 			kept[r.Repository] = r
@@ -137,7 +130,7 @@ func (k *ReleaseKeeper) Pass(ctx context.Context) error {
 // hold's end an empty ToldHeld is unknown (a failed ask record leaves it
 // unwritten), so the newest run's promote job runs again. Own's roll is
 // the roller's.
-func (k *ReleaseKeeper) keep(ctx context.Context, row Release, groups []gateresults.Group) error {
+func (k *ReleaseKeeper) keep(ctx context.Context, row factoryd.Release, groups []gateresults.Group) error {
 	// at Postgres's precision, so a time this pass writes reads back equal
 	now, repository := k.Now().Truncate(time.Microsecond), row.Repository
 	var err error
@@ -150,7 +143,7 @@ func (k *ReleaseKeeper) keep(ctx context.Context, row Release, groups []gateresu
 		if err := k.withdrawAsk(ctx, repository, gone); err != nil {
 			return err
 		}
-		if err := k.closeAsk(ctx, repository, gone); ForgejoTerminal(err) {
+		if err := k.closeAsk(ctx, repository, gone); factoryd.ForgejoTerminal(err) {
 			log.Printf("release keeper: %s: Forgejo refused the ask's close for good: %v; the hold ends without it", repository, err)
 		} else if err != nil {
 			return err
@@ -178,7 +171,7 @@ func (k *ReleaseKeeper) keep(ctx context.Context, row Release, groups []gateresu
 // so the next comes HoldAskAfter later, not each minute. A new ask whose
 // time is gone from the row once filed was overtaken by a Deploy now, and
 // closes.
-func (k *ReleaseKeeper) hold(ctx context.Context, row Release, groups []gateresults.Group, now time.Time) error {
+func (k *ReleaseKeeper) hold(ctx context.Context, row factoryd.Release, groups []gateresults.Group, now time.Time) error {
 	repository, since := row.Repository, row.HeldSince
 	if since.IsZero() {
 		since = groups[0].FirstMerge
@@ -221,7 +214,7 @@ func (k *ReleaseKeeper) hold(ctx context.Context, row Release, groups []gateresu
 	}
 	repo := p.Repo()
 	var q cases.HumanQuestion
-	var plans []HoldPlan
+	var plans []factoryd.HoldPlan
 	if !standing {
 		if q, plans, err = k.question(ctx, p.Name, since, now, groups, fixes); err != nil {
 			return err
@@ -240,10 +233,10 @@ func (k *ReleaseKeeper) hold(ctx context.Context, row Release, groups []gateresu
 	case standing:
 		// a card that waits for its face has no issue to say it on
 	default:
-		_, err = EscalateToHumanWith(ctx, k.Store, k.Forgejo, repo, q, "the production hold", kernel.Task{Source: kernel.SourceProductionHeld},
+		_, err = factoryd.EscalateToHumanWith(ctx, k.Store, k.Forgejo, repo, q, "the production hold", kernel.Task{Source: kernel.SourceProductionHeld},
 			HoldFacts(plans, since))
 	}
-	if ForgejoTerminal(err) {
+	if factoryd.ForgejoTerminal(err) {
 		log.Printf("release keeper: %s: Forgejo refused the standing ask's note for good: %v; the next ask comes after %s", repository, err, hours(HoldAskAfter))
 		return nil
 	}
@@ -295,7 +288,7 @@ func (k *ReleaseKeeper) refreshFacts(ctx context.Context, card kernel.Task, grou
 
 // question is the hold's ask on project name (HoldQuestion), over the
 // open plans of groups as the hold stands.
-func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now time.Time, groups []gateresults.Group, fixes []kernel.Task) (cases.HumanQuestion, []HoldPlan, error) {
+func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now time.Time, groups []gateresults.Group, fixes []kernel.Task) (cases.HumanQuestion, []factoryd.HoldPlan, error) {
 	plans, err := k.holdPlans(ctx, groups)
 	if err != nil {
 		return cases.HumanQuestion{}, nil, err
@@ -309,13 +302,13 @@ func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now ti
 // plan that holds longest (OpenGroups orders by first merge). Within
 // MaxChoices, the other plans are named, to be replanned from their
 // drawers.
-func HoldQuestion(name string, since, now time.Time, groups []gateresults.Group, fixes []kernel.Task, plans []HoldPlan) cases.HumanQuestion {
+func HoldQuestion(name string, since, now time.Time, groups []gateresults.Group, fixes []kernel.Task, plans []factoryd.HoldPlan) cases.HumanQuestion {
 	b := cases.SourceBriefs[kernel.SourceProductionHeld](cases.BriefFacts{Name: name})
 	q := cases.HumanQuestion{
 		Ask:     b.Title,
-		Choices: []cases.QuestionChoice{{Value: AnswerHoldWait, Label: cases.Choices(cases.KeyPark)[0].Label}, cases.Choices(cases.ActDeployNow)[0]},
+		Choices: []cases.QuestionChoice{{Value: factoryd.AnswerHoldWait, Label: cases.Choices(cases.KeyPark)[0].Label}, cases.Choices(cases.ActDeployNow)[0]},
 	}
-	why := []string{fmt.Sprintf("Production of %s has waited %s: %s.", name, hours(now.Sub(since)), HoldReason(groups))}
+	why := []string{fmt.Sprintf("Production of %s has waited %s: %s.", name, hours(now.Sub(since)), factoryd.HoldReason(groups))}
 	if len(fixes) > 0 {
 		merged := "Fixes " + fixRefs(fixes)
 		if len(fixes) == 1 {
@@ -333,14 +326,14 @@ func HoldQuestion(name string, since, now time.Time, groups []gateresults.Group,
 	q.Why = b.Why
 	for _, g := range groups[:1] {
 		q.Choices = append(q.Choices,
-			cases.QuestionChoice{Value: AnswerReplanOnTop + ":" + g.Plan, Label: fmt.Sprintf("Replan plan #%d on top", g.Issue)},
-			cases.QuestionChoice{Value: AnswerTakeOffMain + ":" + g.Plan, Label: fmt.Sprintf("Take plan #%d off main and replan", g.Issue)})
+			cases.QuestionChoice{Value: factoryd.AnswerReplanOnTop + ":" + g.Plan, Label: fmt.Sprintf("Replan plan #%d on top", g.Issue)},
+			cases.QuestionChoice{Value: factoryd.AnswerTakeOffMain + ":" + g.Plan, Label: fmt.Sprintf("Take plan #%d off main and replan", g.Issue)})
 	}
-	q.Happened = fmt.Sprintf("Production of %s has waited %s: %s.", name, hours(now.Sub(since)), HoldReason(groups))
+	q.Happened = fmt.Sprintf("Production of %s has waited %s: %s.", name, hours(now.Sub(since)), factoryd.HoldReason(groups))
 	if len(plans) == 1 {
-		q.Happened = fmt.Sprintf("Production of %s has waited %s for %s, which has %d of %d cards merged.", name, hours(now.Sub(since)), PlanWords(plans[0].Name, plans[0].Issue), plans[0].Merged, plans[0].Total)
+		q.Happened = fmt.Sprintf("Production of %s has waited %s for %s, which has %d of %d cards merged.", name, hours(now.Sub(since)), factoryd.PlanWords(plans[0].Name, plans[0].Issue), plans[0].Merged, plans[0].Total)
 	}
-	q.Waits = fmt.Sprintf("Production of %s stays held while %s.", name, HoldReason(groups))
+	q.Waits = fmt.Sprintf("Production of %s stays held while %s.", name, factoryd.HoldReason(groups))
 	q.Info = strings.Join(append(why, fmt.Sprintf("Merged is not live: while a plan is open on main, no merge of %s goes to production. Production has waited since %s.",
 		name, q.Moments.Say(since, kernel.LayoutStamp))), " ") + "\n\n" + holdInfo(plans)
 	return q
@@ -349,7 +342,7 @@ func HoldQuestion(name string, since, now time.Time, groups []gateresults.Group,
 // holdInfo is the ask's info: the open plans and what each waits on, what
 // each answer does, and the plans beside the longest-held, which are
 // replanned from their drawers.
-func holdInfo(plans []HoldPlan) string {
+func holdInfo(plans []factoryd.HoldPlan) string {
 	info := []string{"The open plans and what each waits on:"}
 	var others []string
 	for i, plan := range plans {
@@ -361,7 +354,7 @@ func holdInfo(plans []HoldPlan) string {
 			}
 			waits = "waits on " + strings.Join(on, ", ")
 		}
-		info = append(info, fmt.Sprintf("- %s: %d of %d cards merged; %s.", PlanWords(plan.Name, plan.Issue), plan.Merged, plan.Total, waits))
+		info = append(info, fmt.Sprintf("- %s: %d of %d cards merged; %s.", factoryd.PlanWords(plan.Name, plan.Issue), plan.Merged, plan.Total, waits))
 		if i > 0 {
 			others = append(others, fmt.Sprintf("#%d", plan.Issue))
 		}
@@ -381,44 +374,27 @@ func holdInfo(plans []HoldPlan) string {
 
 // holdPlans are the open plans of groups as the hold stands: each one's
 // merged and total cards and the cards it waits on, by issue.
-func (k *ReleaseKeeper) holdPlans(ctx context.Context, groups []gateresults.Group) ([]HoldPlan, error) {
-	plans := make([]HoldPlan, len(groups))
+func (k *ReleaseKeeper) holdPlans(ctx context.Context, groups []gateresults.Group) ([]factoryd.HoldPlan, error) {
+	plans := make([]factoryd.HoldPlan, len(groups))
 	for i, g := range groups {
-		cards, err := PlanWaits(ctx, k.Store, g.Plan)
+		cards, err := factoryd.PlanWaits(ctx, k.Store, g.Plan)
 		if err != nil {
 			return nil, err
 		}
 		cards = slices.DeleteFunc(cards, func(c kernel.Task) bool { return c.Status == "merged" || c.Status == "done" || c.Status == "closed" })
 		slices.SortFunc(cards, func(a, b kernel.Task) int { return cmp.Compare(a.IssueNumber, b.IssueNumber) })
 		merged, total := g.Merged()
-		plans[i] = HoldPlan{Issue: g.Issue, Name: g.Name, Merged: merged, Total: total, WaitsOn: make([]HoldWait, len(cards))}
+		plans[i] = factoryd.HoldPlan{Issue: g.Issue, Name: g.Name, Merged: merged, Total: total, WaitsOn: make([]factoryd.HoldWait, len(cards))}
 		for j, c := range cards {
-			plans[i].WaitsOn[j] = HoldWait{Issue: c.IssueNumber, Status: c.Status}
+			plans[i].WaitsOn[j] = factoryd.HoldWait{Issue: c.IssueNumber, Status: c.Status}
 		}
 	}
 	return plans, nil
 }
 
 // HoldFacts are the facts of the roll-held case: the plans and the hold's start.
-func HoldFacts(plans []HoldPlan, since time.Time) map[string]any {
+func HoldFacts(plans []factoryd.HoldPlan, since time.Time) map[string]any {
 	return map[string]any{"plans": plans, "held_since": since.UTC().Format(time.RFC3339)}
-}
-
-// HoldPlan is one open plan of a held production as the roll-held case's
-// facts carry it: its name, its merged and total cards and the cards it
-// waits on.
-type HoldPlan struct {
-	Issue   int64      `json:"issue"`
-	Name    string     `json:"name,omitempty"`
-	Merged  int        `json:"merged"`
-	Total   int        `json:"total"`
-	WaitsOn []HoldWait `json:"waits_on"`
-}
-
-// HoldWait is one card a held plan waits on.
-type HoldWait struct {
-	Issue  int64  `json:"issue"`
-	Status string `json:"status"`
 }
 
 // fixRefs are the fixes' issues as a person reads them: "#40 and #41".
@@ -524,7 +500,7 @@ func (k *ReleaseKeeper) DeployNow(ctx context.Context, repository, by, via, deci
 		return "", err
 	}
 	if !h.Held() {
-		return "", ErrNotHeld
+		return "", factoryd.ErrNotHeld
 	}
 	_, runs, err := k.pushRuns(ctx, repository)
 	if err != nil {
@@ -535,7 +511,7 @@ func (k *ReleaseKeeper) DeployNow(ctx context.Context, repository, by, via, deci
 		return "", fmt.Errorf("main of %s has no push run, so no commit can go to production: push to main first", repository)
 	}
 	if head.Status == "failure" || head.Status == "cancelled" {
-		return "", ErrMainRed{Commit: head.CommitSHA}
+		return "", factoryd.ErrMainRed{Commit: head.CommitSHA}
 	}
 	now, commit := k.Now(), head.CommitSHA
 	if err := k.Store.SetDeployNow(ctx, repository, commit, now, released(repository, "deploy_now", h.Since, now, by, via, commit, decider)); err != nil {
@@ -608,8 +584,8 @@ func (k *ReleaseKeeper) closeAsk(ctx context.Context, repository, comment string
 	if err != nil || !ok || kernel.Final(card.Status) {
 		return err
 	}
-	err = CloseIssueAsFactory(ctx, k.Store, k.Forgejo, card, comment)
-	if !ForgejoTerminal(err) {
+	err = factoryd.CloseIssueAsFactory(ctx, k.Store, k.Forgejo, card, comment)
+	if !factoryd.ForgejoTerminal(err) {
 		return err
 	}
 	if end := k.Store.EndClosed(ctx, card.ID, []string{card.Status}, cases.CloseBodyReason(comment)); end != nil {

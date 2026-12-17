@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -47,7 +48,7 @@ func TestAnUnsignedImageRefusesTheCommitWithAHumanCard(t *testing.T) {
 	}
 	w.polls(2)
 	r, ok := w.request(sha)
-	if !ok || r.State != factoryd.RollRefused || r.TaskID == "" {
+	if !ok || r.State != roll.RollRefused || r.TaskID == "" {
 		t.Fatalf("request = %+v, %v; want refused with its card", r, ok)
 	}
 	card, _, err := w.store.Task(context.Background(), r.TaskID)

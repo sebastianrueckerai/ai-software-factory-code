@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
@@ -1800,7 +1801,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	case !choiceCard(t) && slices.Contains([]string{cases.AnswerRerunAgain, cases.AnswerDismiss, cases.AnswerRetryRoll, cases.AnswerCheckAgain}, value):
 		work = closing
 	case t.Source == kernel.SourceProductionHeld && isReplanChoice(value):
-		plan, takeOff, _ := factoryd.ReplanChoice(value)
+		plan, takeOff, _ := roll.ReplanChoice(value)
 		work = func(ctx context.Context) (int64, error) {
 			var posted int64
 			var err error
@@ -1984,7 +1985,7 @@ func (c *Console) mergeRead(ctx context.Context, a actor, repo kernel.Repo, numb
 
 // isReplanChoice says choice value names a replan.
 func isReplanChoice(value string) bool {
-	_, _, ok := factoryd.ReplanChoice(value)
+	_, _, ok := roll.ReplanChoice(value)
 	return ok
 }
 

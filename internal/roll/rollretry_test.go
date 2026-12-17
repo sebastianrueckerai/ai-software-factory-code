@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 )
 
 // rtFailedRoll files a roll for a green commit with new images, fails its
@@ -17,7 +17,7 @@ func (w *rtWorld) rtFailedRoll() (sha string, pins rtPins) {
 	sha, task := w.rolled("one", map[string]string{"a.go": "package a\n"}, pins)
 	w.rtSetStatus(task, "failed")
 	w.polls(1)
-	if r, ok := w.request(sha); !ok || r.State != factoryd.RollFailed {
+	if r, ok := w.request(sha); !ok || r.State != roll.RollFailed {
 		w.t.Fatalf("request = %+v, %v; want failed\nlog: %s", r, ok, w.logged())
 	}
 	if st, d := w.status(sha); st != "failure" || !strings.Contains(d, "roll task failed") {
@@ -36,7 +36,7 @@ func TestAFailedRollOnAQuietMainIsRetriedAfterTheBackoff(t *testing.T) {
 	sha, _ := w.rtFailedRoll()
 	w.polls(1)
 	r, ok := w.request(sha)
-	if !ok || r.State != factoryd.RollOpened {
+	if !ok || r.State != roll.RollOpened {
 		t.Fatalf("request = %+v, %v; want opened again\nlog: %s", r, ok, w.logged())
 	}
 	failed, err := w.store.FailedRolls(context.Background(), rtCode)
