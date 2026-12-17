@@ -110,8 +110,8 @@ func workerStartFailure(res harness.Result) error {
 	return &sessionfacts.StartFailure{Step: res.Step, Text: res.Summary}
 }
 
-// agentCacheName is the claim of project name's agent cache.
-func agentCacheName(name string) string { return "cache-agent-" + name }
+// AgentCacheName is the claim of project name's agent cache.
+func AgentCacheName(name string) string { return "cache-agent-" + name }
 
 // setupNamespace builds the session's sandbox on t's image (taskImage),
 // which it records on t and its row with the registries the sandbox
@@ -142,7 +142,7 @@ func (r *session) setupNamespace(ctx context.Context, t *kernel.Task, base forge
 		return "", nil, fmt.Errorf("record the image: %w", err)
 	}
 	t.ImageDigest, t.ImageEgress = image, egress
-	cache := agentCacheName(p.Name)
+	cache := AgentCacheName(p.Name)
 	ns := r.agentNamespace(t.ID)
 	if err := r.freshNamespace(ctx, ns, map[string]string{
 		"factory.ai/task":                    t.ID,
@@ -586,7 +586,7 @@ func (r *session) TrackNeed(track string) kube.PodNeed {
 }
 
 func (r *session) sessionNeed(step string) kube.PodNeed {
-	return podNeedOf(r.sandboxPodSpec(kernel.Task{}, step, "", "cache", nil, true))
+	return PodNeedOf(r.sandboxPodSpec(kernel.Task{}, step, "", "cache", nil, true))
 }
 
 // SessionNamespace is the namespace of the pods of task id's sessions.

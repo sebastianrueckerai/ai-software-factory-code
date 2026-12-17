@@ -278,8 +278,8 @@ func (r *session) AwaitRoom(ctx context.Context, taskID string) error {
 
 type roomWaitedKey struct{}
 
-// podNeedOf is what the first container of pod requests.
-func podNeedOf(pod map[string]any) kube.PodNeed {
+// PodNeedOf is what the first container of pod requests.
+func PodNeedOf(pod map[string]any) kube.PodNeed {
 	c := pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
 	requests := c["resources"].(map[string]any)["requests"].(map[string]any)
 	storage, _ := requests["ephemeral-storage"].(string)
@@ -303,7 +303,7 @@ func (r *session) takeRoom(ctx context.Context, t kernel.Task, s sessionSpec, wo
 	if r.Placer == nil {
 		return func() {}, nil
 	}
-	pod, need := r.agentNamespace(t.ID)+"/"+gateway.SessionPod+s.id, podNeedOf(r.workerPodSpec(t, s))
+	pod, need := r.agentNamespace(t.ID)+"/"+gateway.SessionPod+s.id, PodNeedOf(r.workerPodSpec(t, s))
 	if ctx.Value(roomWaitedKey{}) == nil {
 		return r.waitRoom(ctx, t, pod, need, "session "+s.id, workerStop)
 	}

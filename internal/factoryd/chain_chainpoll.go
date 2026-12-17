@@ -357,7 +357,7 @@ func (p *ChainPoller) companions(ctx context.Context, proj kernel.Project) {
 		if p.woken[card.ID] {
 			continue
 		}
-		pins, err := cardCompanions(ctx, p.Store, card)
+		pins, err := CardCompanions(ctx, p.Store, card)
 		if err != nil {
 			continue
 		}
@@ -676,7 +676,7 @@ func (p *ChainPoller) record(ctx context.Context, proj kernel.Project, cfg polic
 func (p *ChainPoller) mainRuns(ctx context.Context, proj kernel.Project) ([]forge.ActionRun, error) {
 	repo := proj.Repo()
 	runs, err := p.Forgejo.ActionRuns(ctx, p.Forgejo.Access(proj).Actions, repo.Owner, repo.Name,
-		url.Values{"event": {"push"}, "limit": {strconv.Itoa(runsPage)}})
+		url.Values{"event": {"push"}, "limit": {strconv.Itoa(RunsPage)}})
 	if err != nil {
 		return nil, err
 	}
@@ -735,7 +735,7 @@ func (p *ChainPoller) backfillRepository(ctx context.Context, proj kernel.Projec
 	oldest := slices.Min(ids)
 	for page := 1; len(want) > 0; page++ {
 		runs, err := p.Forgejo.ActionRuns(ctx, p.Forgejo.Access(proj).Actions, repo.Owner, repo.Name,
-			url.Values{"event": {"push"}, "limit": {strconv.Itoa(runsPage)}, "page": {strconv.Itoa(page)}})
+			url.Values{"event": {"push"}, "limit": {strconv.Itoa(RunsPage)}, "page": {strconv.Itoa(page)}})
 		if err != nil {
 			log.Printf("chain poller: %s: backfill page %d: %v", proj.Repository, page, err)
 			break
@@ -1297,7 +1297,7 @@ func (p *ChainPoller) settleChainCards(ctx context.Context, repository, sha, ver
 		switch {
 		case repair && card.Status == "merged":
 		case repair && verdict == "success", !repair && card.SHA == sha && verdict != "pending":
-			p.closeChainCard(ctx, repository, card, fmt.Sprintf("the chain of %s concluded %s at %s", repository, verdictWord(verdict), sha))
+			p.closeChainCard(ctx, repository, card, fmt.Sprintf("the chain of %s concluded %s at %s", repository, VerdictWord(verdict), sha))
 		case card.SHA != sha && (!repair || card.Kind == "human"):
 			p.closeChainCard(ctx, repository, card, fmt.Sprintf("the head of %s moved on to %s", repository, textutil.ShortSHA(sha)))
 		}
@@ -1380,7 +1380,7 @@ func (p *ChainPoller) RerunStall(ctx context.Context, repository, sha string) er
 	case err != nil:
 		return err
 	case verdict != "pending":
-		return ErrStallGone{Head: sha, Verdict: verdictWord(verdict)}
+		return ErrStallGone{Head: sha, Verdict: VerdictWord(verdict)}
 	case len(stuck) == 0:
 		return ErrNothingToRerun
 	}
@@ -1598,9 +1598,9 @@ func RepairQuestion(repository, sha string, findings []string, runURL string, ca
 		Info: fmt.Sprintf("The chain of %s is red at commit %s: %s. The project runs no agents, so a human repairs it.", repository, short, textutil.AndList(findings)) +
 			"\n\n" + carried + "\n\nRead the run's log or the red status, find the cause, fix it from main's head, and push: the fix rides the chain again, and a green chain ends every wait. " +
 			"A green head closes this card by itself, and so does a head that moves on. Closing it yourself dismisses the red at commit " + short + ": no new card asks until the head changes.",
-		Choices:  humanDoneChoices,
+		Choices:  HumanDoneChoices,
 		Happened: fmt.Sprintf("The chain of %s is red at commit %s, with %s.", repository, short, textutil.Plural(len(findings), "failed check", "failed checks")),
-		Waits:    waitOnChain(cards),
+		Waits:    WaitOnChain(cards),
 		Check:    fmt.Sprintf("Closes the card and lets the red at commit %s stand. A red chain at a newer head files a new card.", short),
 	}
 }

@@ -464,12 +464,12 @@ type planCards interface {
 	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 }
 
-// cardCompanions are the companion pins t's plan card carries: the pins
+// CardCompanions are the companion pins t's plan card carries: the pins
 // stamped on the card at the plan revision the card runs, a plan card's
 // successor carrying its key's. A task with no plan card carries none; a
 // plan card the store cannot read, or a revision without the card, is an
 // error, for its pins are unknown, not absent.
-func cardCompanions(ctx context.Context, store planCards, t kernel.Task) ([]plans.CardCompanion, error) {
+func CardCompanions(ctx context.Context, store planCards, t kernel.Task) ([]plans.CardCompanion, error) {
 	if !kernel.IsPlanCard(t) || t.PlanKey == "" || t.PlanRevision == 0 {
 		return nil, nil
 	}
@@ -503,7 +503,7 @@ func (r *gates) GateCompanion(ctx context.Context, taskID string) ([]gateresults
 	if err != nil {
 		return nil, err
 	}
-	pins, err := cardCompanions(ctx, r.store, t)
+	pins, err := CardCompanions(ctx, r.store, t)
 	if err != nil {
 		cs := []gateresults.CompanionGate{{Unread: "the plan card cannot be read, so its companion pins are unknown"}}
 		r.record(ctx, t.ID, "gate_companion", map[string]any{"verdicts": cs, "reads": []string{"the plan card: " + err.Error()}})
@@ -805,7 +805,7 @@ func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]an
 	if started.IsZero() {
 		started = created
 	}
-	death := deathReader{kube: r.kube, cluster: r.cfg.Cluster, kernel: r.cfg.Kernel, margin: deathMargin, scrub: r.Scrub}.read(ctx,
+	death := DeathReader{Kube: r.kube, Cluster: r.cfg.Cluster, Kernel: r.cfg.Kernel, Margin: deathMargin, Scrub: r.Scrub}.Read(ctx,
 		sessionfacts.DeathInput{Ns: ns, Pod: podName, Uid: pod.UID, Node: pod.Node, Started: started, Ended: time.Now()})
 	if r.cfg.Cluster != nil {
 		if err := r.cfg.Cluster.PutPodDeath(ctx, kube.PodDeath{Kind: "gate", TaskID: t.ID, Record: death}); err != nil {

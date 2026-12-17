@@ -111,7 +111,7 @@ func TestTheLiveGVisorEndsClassify(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := sessionfacts.DeathInput{Ns: "cf-probe", Pod: tc.pod, Uid: tc.uid, Node: "sf-2", Started: started, Ended: ended}
-			r := deathReader{kube: gvisorAPI(t, tc.gone), kernel: gvisorKernel{t}}.read(context.Background(), in)
+			r := DeathReader{Kube: gvisorAPI(t, tc.gone), Kernel: gvisorKernel{t}}.Read(context.Background(), in)
 			got := kube.DeathRecord{Class: r.Class, Rule: r.Rule, KillSource: r.KillSource, Resource: r.Resource, Limit: r.Limit,
 				Container: r.Container, Reason: r.Reason, ExitCode: r.ExitCode, PodUID: r.PodUID}
 			if !reflect.DeepEqual(got, tc.want) || r.Node != "sf-2" {
@@ -156,7 +156,7 @@ func TestASandboxKilledUnderGVisorWaitsForItsKillLine(t *testing.T) {
 				}
 				return []kube.KernelKill{{Source: "guard", Node: "sf-1", PodUID: deathUID, At: in.Ended.Add(-time.Second), Seq: 9}}
 			}}
-			r := deathReader{kube: k, kernel: kernel, wait: time.Hour, poll: 100 * time.Millisecond, margin: deathMargin}.read(context.Background(), in)
+			r := DeathReader{Kube: k, Kernel: kernel, Wait: time.Hour, Poll: 100 * time.Millisecond, Margin: deathMargin}.Read(context.Background(), in)
 			if r.Class != tc.class || r.Rule != tc.rule || r.ExitCode != 128 || kernel.called() != tc.reads {
 				t.Fatalf("%s %s, exit %d after %d kernel reads; want %s %s after %d", r.Class, r.Rule, r.ExitCode, kernel.called(), tc.class, tc.rule, tc.reads)
 			}

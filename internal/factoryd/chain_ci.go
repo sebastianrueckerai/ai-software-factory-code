@@ -116,7 +116,7 @@ func CIReposOf(f *forge.Forgejo, projects interface {
 			if !p.Coder() {
 				continue
 			}
-			r := CIRepo{Repo: p.Repo(), Token: f.Access(p).Actions, AgentCache: agentCacheName(p.Name), CacheGiB: p.CacheGiB, CI: p.CI}
+			r := CIRepo{Repo: p.Repo(), Token: f.Access(p).Actions, AgentCache: AgentCacheName(p.Name), CacheGiB: p.CacheGiB, CI: p.CI}
 			if p.Objects == policy.ObjectsFactory {
 				r.Project = p.Name
 				if e, ok := p.Staging(); ok {
@@ -177,7 +177,7 @@ type CISpawner struct {
 	raise func(ctx context.Context, holds []RunnerHold, started bool, now time.Time) error
 	// deaths reads how a runner pod ended, within deathBound
 	// (ciDeathBound); it never waits for a kill line
-	deaths     deathReader
+	deaths     DeathReader
 	deathBound time.Duration
 }
 
@@ -303,7 +303,7 @@ func NewCISpawner(cfg CIConfig, forgejo *forge.Forgejo, kube kube.Kube, builds *
 	if cfg.Placer == nil {
 		return nil, fmt.Errorf("ci spawner: the placer is required")
 	}
-	return &CISpawner{cfg: cfg, kube: kube, forgejo: forgejo, builds: builds, deaths: deathReader{kube: kube, cluster: cfg.Cluster, kernel: cfg.Kernel, margin: ciDeathMargin, scrub: cfg.Scrub}, deathBound: ciDeathBound, now: time.Now, tornDown: map[int64]time.Time{}, vmTries: map[int64]int{}, pullFails: map[int64]pullFail{}, pullSeen: map[string]time.Time{}, smokeDone: map[int64]string{}, smokeMissed: map[int64]string{}}, nil
+	return &CISpawner{cfg: cfg, kube: kube, forgejo: forgejo, builds: builds, deaths: DeathReader{Kube: kube, Cluster: cfg.Cluster, Kernel: cfg.Kernel, Margin: ciDeathMargin, Scrub: cfg.Scrub}, deathBound: ciDeathBound, now: time.Now, tornDown: map[int64]time.Time{}, vmTries: map[int64]int{}, pullFails: map[int64]pullFail{}, pullSeen: map[string]time.Time{}, smokeDone: map[int64]string{}, smokeMissed: map[int64]string{}}, nil
 }
 
 // Run polls until ctx ends. A poll failure logs and waits for the next
@@ -462,7 +462,7 @@ func (s *CISpawner) unserved(ctx context.Context, job forge.CIJob, label string,
 // promise lasts until the poll ends (promised). A job no node has room for
 // stays queued in Forgejo, and the log names the shortfall.
 func (s *CISpawner) spawnPlaced(ctx context.Context, repo CIRepo, jobID int64, kind ciJobKind, starts *runnerStarts, promised *[]func()) bool {
-	node, release, why, err := s.cfg.Placer.Take(ctx, s.namespaceFor(jobID)+"/"+ciPodName, podNeedOf(s.runnerPodSpec(kind, repo, nil, false)))
+	node, release, why, err := s.cfg.Placer.Take(ctx, s.namespaceFor(jobID)+"/"+ciPodName, PodNeedOf(s.runnerPodSpec(kind, repo, nil, false)))
 	switch {
 	case err != nil:
 		log.Printf("ci spawner: job %d (%s) stays queued: the nodes cannot be read: %v", jobID, kind.label, err)
@@ -874,7 +874,7 @@ const (
 // kernel logs hold a kill of it, a gone one only when its events show it
 // existed.
 func (s *CISpawner) recordDeath(ctx context.Context, ns, phase string, gone bool) {
-	if s.deaths.cluster == nil {
+	if s.deaths.Cluster == nil {
 		return
 	}
 	rctx, cancel := context.WithTimeout(ctx, s.deathBound)
@@ -907,20 +907,20 @@ func (s *CISpawner) recordDeath(ctx context.Context, ns, phase string, gone bool
 	if started.IsZero() {
 		started = s.now()
 	}
-	death := s.deaths.read(rctx, sessionfacts.DeathInput{Ns: ns, Pod: ciPodName, Uid: pod.UID, Node: pod.Node, Started: started, Ended: s.now()})
+	death := s.deaths.Read(rctx, sessionfacts.DeathInput{Ns: ns, Pod: ciPodName, Uid: pod.UID, Node: pod.Node, Started: started, Ended: s.now()})
 	death.Started = pod.StartedAt
-	if err := s.deaths.cluster.PutPodDeath(ctx, kube.PodDeath{Kind: "ci", Runner: runner, Record: death}); err != nil {
-		log.Printf("ci spawner: %s: store the death of runner %s: %s", ns, runner, s.deaths.scrub.String(err.Error()))
+	if err := s.deaths.Cluster.PutPodDeath(ctx, kube.PodDeath{Kind: "ci", Runner: runner, Record: death}); err != nil {
+		log.Printf("ci spawner: %s: store the death of runner %s: %s", ns, runner, s.deaths.Scrub.String(err.Error()))
 	}
 }
 
 // killedIn says whether the nodes' kernel logs hold a kill of pod in its
 // life.
 func (s *CISpawner) killedIn(ctx context.Context, ns string, pod kube.PodDiagnosis) bool {
-	if s.deaths.kernel == nil || pod.UID == "" || pod.StartedAt.IsZero() {
+	if s.deaths.Kernel == nil || pod.UID == "" || pod.StartedAt.IsZero() {
 		return false
 	}
-	kills, err := s.deaths.kernel.KernelLines(ctx, pod.StartedAt, s.now(), pod.UID)
+	kills, err := s.deaths.Kernel.KernelLines(ctx, pod.StartedAt, s.now(), pod.UID)
 	if err != nil {
 		log.Printf("ci spawner: %s: read the kernel lines of the ended runner pod: %v", ns, err)
 	}

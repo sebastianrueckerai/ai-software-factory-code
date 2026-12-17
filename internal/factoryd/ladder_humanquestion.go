@@ -27,7 +27,7 @@ func ConfigRejectedQuestion(dir, short, link, stays, reasons string) cases.Human
 		Why: b.Why,
 		Info: fmt.Sprintf("The commit %s of %s/ was rejected. ", short, dir) + stays + "\n\nReasons (`factoryd config check " + dir + "` shows the same):\n\n" + gateresults.Fenced(reasons) + "\n\n" +
 			"Fix the files and push. The next valid commit on main becomes current within 30 s and closes this issue. The tree: " + link,
-		Choices:  humanDoneChoices,
+		Choices:  HumanDoneChoices,
 		Happened: fmt.Sprintf("The factory refused commit %s of %s/. %s", short, dir, stays),
 		Waits:    "The configuration before it stays in force.",
 		Check:    fmt.Sprintf("Closes the card. The factory checks each new commit of %s/, and a valid one takes effect within 30 seconds.", dir),
@@ -137,9 +137,9 @@ func IssueRefs(issues []int64) string {
 	return strings.Join(refs, ", ")
 }
 
-// waitOnChain is what waits on a chain that is not green: the merged cards
+// WaitOnChain is what waits on a chain that is not green: the merged cards
 // it holds, "" for none.
-func waitOnChain(cards []int64) string {
+func WaitOnChain(cards []int64) string {
 	switch len(cards) {
 	case 0:
 		return ""
@@ -156,9 +156,9 @@ const (
 	mainRunChecked = "Closes the card. The factory reads main's next push run, and a green one ends the queue's pause."
 )
 
-// humanDoneChoices are the answers of a card whose work a human does where
+// HumanDoneChoices are the answers of a card whose work a human does where
 // no agent may: "I did it" and "Not now".
-var humanDoneChoices = cases.Choices(cases.ActClose+"/"+cases.VariantDone, cases.KeyPark)
+var HumanDoneChoices = cases.Choices(cases.ActClose+"/"+cases.VariantDone, cases.KeyPark)
 
 // HumanWorkChoices are the answers of a card a human does: "I did it", the
 // factory's hand-over only where the project runs agents, and "Not now".

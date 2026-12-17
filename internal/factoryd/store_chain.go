@@ -287,7 +287,7 @@ func (s *chainStore) DismissChainStall(ctx context.Context, repository, sha, by 
 	case head != sha:
 		return ErrStallGone{Head: head}
 	case status != "pending" && status != "stalled":
-		return ErrStallGone{Head: head, Verdict: verdictWord(status)}
+		return ErrStallGone{Head: head, Verdict: VerdictWord(status)}
 	}
 	return nil
 }
@@ -354,8 +354,8 @@ func (e ErrStallGone) Error() string {
 	return "the head moved on to " + textutil.ShortSHA(e.Head) + "; this stall no longer stands"
 }
 
-// verdictWord is a concluded head verdict as a person reads it.
-func verdictWord(verdict string) string {
+// VerdictWord is a concluded head verdict as a person reads it.
+func VerdictWord(verdict string) string {
 	if verdict == "success" {
 		return "green"
 	}

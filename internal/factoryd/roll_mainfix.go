@@ -807,7 +807,7 @@ func RerunQuestion(index int64, sha, failed string, lost []string, said kernel.M
 			"\n\n" + strings.Join(lost, "\n\n") + "\n\n" +
 			"Re-run each job from its page. The project's merge queue is paused until a push run of main is green: the re-run's green " +
 			"result ends the pause, and the factory closes this issue.",
-		Choices:  humanDoneChoices,
+		Choices:  HumanDoneChoices,
 		Happened: fmt.Sprintf("CI run %d on main failed in %s, and each failed job lost its runner while it ran.", index, failed),
 		Waits:    queuePaused,
 		Check:    mainRunChecked,
@@ -826,7 +826,7 @@ func StillRedQuestion(index int64, sha, remedy, link string) cases.HumanQuestion
 			"the fix-forward card or the revert after it, and main stayed red after it, so a human decides.", index, textutil.ShortSHA(sha), remedy) +
 			"\n\nThe run: " + link + "\n\nRead its log, then fix main or revert by hand. The project's merge queue is paused until a push run of " +
 			"main is green: that run ends the pause, and the factory closes this issue.",
-		Choices:  humanDoneChoices,
+		Choices:  HumanDoneChoices,
 		Happened: fmt.Sprintf("CI run %d on main failed at commit %s after %s merged.", index, textutil.ShortSHA(sha), remedy),
 		Waits:    queuePaused,
 		Check:    mainRunChecked,
