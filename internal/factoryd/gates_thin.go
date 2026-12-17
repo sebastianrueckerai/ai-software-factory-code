@@ -10,19 +10,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
-
-// thinIssueAsk is factoryd's request to the author of a thin issue
-// through the information request, before any session: its reason, which
-// thinAsked tells from an agent's request.
-const thinIssueAsk = "Please reply on this issue with the steps that show the problem, what you expected and what happened instead, and where it happens."
-
-// thinAsked tells factoryd's own thin-issue request from an agent's
-// request for information.
-func thinAsked(reason string) bool { return reason == thinIssueAsk }
 
 // The thin-issue request's case on the board: its face's ask and why, the
 // effect of a human's answer in their own words, and the kind's words.
@@ -30,13 +19,7 @@ const (
 	thinFaceAsk      = "What reproduces the fault this issue reports: the steps, what was expected and what happened, and where?"
 	thinFaceWhy      = "The issue gives nothing to reproduce its fault by, so no session starts until someone says how."
 	thinAnswerEffect = "Posts your answer on the issue as you, and the card starts."
-	thinKindWords    = "request for reproduction steps"
 )
-
-// thinCase tells a case of factoryd's thin-issue request.
-func thinCase(c cases.Case) bool {
-	return c.Kind == casekinds.CaseAgentRequestInfo && thinAsked(cases.FactString(c, "reason"))
-}
 
 // thinChoices are the thin-issue check's two sides, yes first.
 var thinChoices = []gateway.Choice{

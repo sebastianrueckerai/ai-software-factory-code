@@ -55,17 +55,6 @@ func pinnedRef(content []byte, image string) (ref, digest string, err error) {
 	return string(found[0][0]), string(found[0][1]), nil
 }
 
-// Roll is one image's roll: the push of the commit that changed it, Flux
-// applying it, and its Deployment available on it.
-type Roll struct {
-	SHA        string
-	Image      string // the roll target's name
-	Deployment string
-	PushedAt   time.Time
-	AppliedAt  time.Time
-	LiveAt     time.Time
-}
-
 type DeploymentReader interface {
 	Deployment(ctx context.Context, namespace, name string) (kube.Deployment, error)
 }

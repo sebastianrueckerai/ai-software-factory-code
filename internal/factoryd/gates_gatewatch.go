@@ -24,17 +24,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
-// StepGates are the timeline steps that end a gate, each carrying the
-// gate's start as started: the signal step for an approval, the others
-// by name.
-var StepGates = map[string]string{
-	"intake": gateresults.GateIntake, "session_end": gateresults.GateSession, "checks": gateresults.GateChecks,
-	"gate_policy": gateresults.GatePolicy, "gate_migration": gateresults.GateMigration, "gate_reproduction": gateresults.GateReproduction, "gate_criteria": gateresults.GateCriteria,
-	"model_review": gateresults.GateReview, "signal": gateresults.GateApproval, "merged": gateresults.GateMerge,
-	"merge_failed": gateresults.GateMerge, "merge_refused": gateresults.GateMerge, "commissioned": gateresults.GateCommissioning, "screening": gateresults.GateScreening,
-	"audit": gateresults.GateAudit, "dependencies_done": gateresults.GateDependencies, "queue_turn": gateresults.GateMergeQueue, gateresults.StepTrack: gateresults.GateTrack,
-}
-
 // activityGates are the gates the activities open: the task's row is in
 // the gate from the activity's schedule until the next one opens. A gate
 // beside the checks wait (the review, the audit) opens none
@@ -347,18 +336,6 @@ type wavesKey struct{}
 func boundByParts(ctx context.Context, waves int) {
 	if f, ok := ctx.Value(wavesKey{}).(func(int)); ok {
 		f(waves)
-	}
-}
-
-// oneMoreKey carries an activity's call to move its end out.
-type oneMoreKey struct{}
-
-// oneMoreCall tells the running activity that one of its calls is asked
-// once more (a rung of the answer ladder): its wave runs up to timeout
-// longer.
-func oneMoreCall(ctx context.Context, timeout time.Duration) {
-	if f, ok := ctx.Value(oneMoreKey{}).(func(time.Duration)); ok {
-		f(timeout)
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -1428,11 +1427,6 @@ func askedPlan(f cases.Facts) string {
 	return "plan \u201c" + name + "\u201d"
 }
 
-// planName is plan p's name: its short name, else its title.
-func planName(p kernel.Task) string {
-	return strings.TrimSpace(cmp.Or(p.PlanName, strings.TrimRight(brief.CardTitle(p), ".?! ")))
-}
-
 // PlanWords names the plan of issue in a card that is not its own: plan
 // “<name>” (#N), plan #N for a plan without a name. The name is text an
 // agent wrote, and these words reach Forgejo in a commit status, an issue
@@ -1616,16 +1610,6 @@ func OnPromise(c cases.Case, p PromiseFact) cases.Case {
 	return c
 }
 
-// OnOpen is case c of a plan's request with the promises it asks about:
-// open those still open, in the plan's order, unchecked those of them
-// nothing judged yet, of how many promises the plan makes (0: not told).
-// Its request holds them as they stood when it was asked, its card's rows
-// as they stand now.
-func OnOpen(c cases.Case, open, unchecked []string, of int) cases.Case {
-	c.Facts = withFacts(c.Facts, map[string]any{"open": open, "unchecked": unchecked, "of": of})
-	return c
-}
-
 // promisesOpen are the promises request f asks about still open (OnOpen).
 func promisesOpen(f cases.Facts) []string { return FactStrings(f.Case, "open") }
 
@@ -1688,15 +1672,6 @@ type PlanFacts struct {
 func OnPlan(c cases.Case, p PlanFacts) cases.Case {
 	c.Facts = withFacts(c.Facts, map[string]any{"page_plan": p})
 	return c
-}
-
-func withFacts(facts, more map[string]any) map[string]any {
-	out := maps.Clone(facts)
-	if out == nil {
-		out = map[string]any{}
-	}
-	maps.Copy(out, more)
-	return out
 }
 
 func promiseOn(f cases.Facts) (PromiseFact, bool) { return PromiseOn(f.Case) }

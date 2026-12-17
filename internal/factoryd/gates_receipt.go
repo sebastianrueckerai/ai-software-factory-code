@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -34,90 +33,6 @@ import (
 // MergeReceiptVersion is the receipt document's format version. Version 2
 // moved the task inside facts and named the diff's hash diff_sha256.
 const MergeReceiptVersion = 2
-
-// MergeReceipt is one merged task's receipt: its deterministic facts,
-// every one derived from the task's records, and beside them, labelled
-// by source, the model's assessments (evidence, never authority).
-type MergeReceipt struct {
-	Version int `json:"version"`
-	// Facts are the deterministic facts of the merge, one nested
-	// document of declared fields.
-	Facts       ReceiptFacts        `json:"facts"`
-	Assessments []ReceiptAssessment `json:"assessments,omitempty"`
-}
-
-// ReceiptFacts are the receipt's facts: every field derived again from
-// the task's records.
-type ReceiptFacts struct {
-	TaskID     string `json:"task"`
-	Repository string `json:"repository"`
-	Issue      int64  `json:"issue"`
-	PR         int64  `json:"pr"`
-	// Base is the commit the branch was cut from (the task's base SHA),
-	// Head the head the merge merged, and MergeCommit the commit the
-	// merge made on the base.
-	Base        string `json:"base"`
-	Head        string `json:"head"`
-	MergeCommit string `json:"merge_commit,omitempty"`
-	// DiffSHA256 is sha256 over the pull request's unified diff; "" for
-	// a diff past the most factoryd reads (PolicyGate.Unread).
-	DiffSHA256 string `json:"diff_sha256,omitempty"`
-	// PolicyVersion is the policy version the policy gate classified the
-	// diff under, the newest of its runs.
-	PolicyVersion int64 `json:"policy_version,omitempty"`
-	// Gates holds every gate run the timeline recorded, oldest first:
-	// the command it ran and that command's exit code where it ran one,
-	// and its verdict.
-	Gates []ReceiptGate `json:"gates,omitempty"`
-	// CostEUR is the task's booked spend (the settled ledger sum) at the
-	// merge.
-	CostEUR float64 `json:"cost_eur"`
-	// Decisions are the human decisions on the task's road to its merge,
-	// oldest first.
-	Decisions []ReceiptDecision `json:"decisions,omitempty"`
-}
-
-// ReceiptGate is one gate run's facts in the receipt.
-type ReceiptGate struct {
-	Gate string `json:"gate"`
-	// Command is the command the gate ran (the reproduction's); "" when
-	// it ran none.
-	Command string `json:"command,omitempty"`
-	// Exit is the command's exit code at the head; nil when the gate ran
-	// no command.
-	Exit *int `json:"exit,omitempty"`
-	// Verdict is the gate's own outcome word.
-	Verdict string `json:"verdict"`
-}
-
-// ReceiptDecision is one human decision on the task's road to its merge:
-// an approval request a person decided, or a case the human (rung 3)
-// answered.
-type ReceiptDecision struct {
-	Kind     string `json:"kind"`
-	Decision string `json:"decision"`
-	// Draw is what the answer's case drew, read off the rows the draw
-	// wrote: the starts, the agent time and the money, and the spend
-	// limit a raise set, in the factory's own words.
-	Draw string     `json:"draw,omitempty"`
-	By   string     `json:"by"`
-	Note string     `json:"note,omitempty"`
-	At   *time.Time `json:"at,omitempty"`
-}
-
-// ReceiptAssessment is one model assessment the receipt carries beside
-// the facts, labelled by its source.
-type ReceiptAssessment struct {
-	Source string `json:"source"` // review, audit, judgement
-	// Criterion is the criterion a judgement assessment judged; "" for a
-	// review's or an audit's.
-	Criterion string `json:"criterion,omitempty"`
-	Verdict   string `json:"verdict"`
-	// Note is the review's summary, or why a review gave no verdict;
-	// Evidence a judgement's evidence.
-	Note     string `json:"note,omitempty"`
-	Evidence string `json:"evidence,omitempty"`
-}
 
 // BuildMergeReceipt builds the task's receipt from its records: the task
 // row (the base SHA, the cost), the pull request (the head, the merge
@@ -466,42 +381,4 @@ func diffHash(files []forge.FileDiff) string {
 		h.Write([]byte(f.Text))
 	}
 	return hex.EncodeToString(h.Sum(nil))
-}
-
-// PutMergeReceipt stores the task's merge receipt; the first write
-// stands (ON CONFLICT DO NOTHING), so a merge path that runs again — the
-// merge queue, the merge webhook — writes nothing over the receipt it
-// already wrote. It reports true only when this call stored the receipt.
-func (s *gatesStore) PutMergeReceipt(ctx context.Context, taskID string, receipt MergeReceipt) (bool, error) {
-	b, err := json.Marshal(receipt)
-	if err != nil {
-		return false, err
-	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO merge_receipts (task_id, document) VALUES ($1, $2)
-		ON CONFLICT (task_id) DO NOTHING`, taskID, string(b))
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-	return n > 0, nil
-}
-
-// MergeReceipt is the task's stored receipt; false when it has none.
-func (s *gatesStore) MergeReceipt(ctx context.Context, taskID string) (MergeReceipt, bool, error) {
-	var b []byte
-	err := s.db.QueryRowContext(ctx, `SELECT document FROM merge_receipts WHERE task_id = $1`, taskID).Scan(&b)
-	if errors.Is(err, sql.ErrNoRows) {
-		return MergeReceipt{}, false, nil
-	}
-	if err != nil {
-		return MergeReceipt{}, false, err
-	}
-	var r MergeReceipt
-	if err := json.Unmarshal(b, &r); err != nil {
-		return MergeReceipt{}, false, err
-	}
-	return r, true, nil
 }

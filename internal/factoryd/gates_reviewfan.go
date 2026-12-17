@@ -133,12 +133,6 @@ func (r *gates) CallAll(ctx context.Context, taskID, model string, timeout time.
 	return results, nil
 }
 
-// callTimeout is the timeout of a call made at now that must end a minute
-// before deadline: timeout, or less.
-func callTimeout(now, deadline time.Time, timeout time.Duration) time.Duration {
-	return min(timeout, deadline.Sub(now)-time.Minute)
-}
-
 // unfunded says why the card's free headroom cannot pay for calls, before
 // the first is made; "" when it can, or when their model has no price,
 // whose calls the gateway refuses itself. The need is what the calls are

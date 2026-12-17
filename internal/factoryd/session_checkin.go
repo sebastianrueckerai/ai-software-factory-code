@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"net/http"
 	"reflect"
 	"regexp"
 	"slices"
@@ -19,7 +18,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -264,35 +262,6 @@ type podTools interface {
 	Tool(ctx context.Context, name string, args map[string]any) (string, bool, error)
 }
 
-// CheckinRequest is one call of the check-in's conversation: the system
-// persona, the conversation so far as the user turn, the tools, and
-// tool_choice when the call forces one of them.
-type CheckinRequest struct {
-	System     string
-	Input      string
-	Tools      []CheckinTool
-	ToolChoice any
-}
-
-// CheckinResponse is the model's answer: its text, or the one tool call it
-// wants answered next, and the call's estimated cost.
-type CheckinResponse struct {
-	Text     string
-	ToolName string
-	ToolArgs map[string]any
-	// ToolErr and ToolRaw are the parse error and the raw text of a tool
-	// call whose arguments were not one JSON object; the loop scrubs them
-	// before the model or the record sees them.
-	ToolErr, ToolRaw string
-	UsageEUR         float64
-	// Cut is the output limit an answer stopped at (finish_reason
-	// length), as the gateway named it; 0 for an answer that ended.
-	Cut int
-}
-
-// CheckinTool is one tool the check-in may call, in the OpenAI form.
-type CheckinTool = OperatorTool
-
 // momentDecisions is one moment's closed decision vocabulary, derived the
 // way the rungs' decisionEnum is: the names of the actions the moment
 // offers — from the rungs' one action list (Offered) — plus hand_up. The
@@ -359,17 +328,6 @@ func enumCheck(kind, value string, of []string) error {
 	}
 	allowed := slices.DeleteFunc(slices.Clone(of), func(v string) bool { return v == "" })
 	return fmt.Errorf("unknown %s %q; allowed: %s", kind, value, strings.Join(allowed, ", "))
-}
-
-// CheckinAnswerTool is the answer tool's name: every check-in call posts
-// it beside the evidence tools, and the last call forces it with
-// tool_choice, so the answer arrives as its arguments against a schema.
-const CheckinAnswerTool = "answer"
-
-// ForcedToolChoice is tool_choice in its named-function form: the call
-// answers through the named tool and through nothing else.
-func ForcedToolChoice(name string) map[string]any {
-	return map[string]any{"type": "function", "function": map[string]any{"name": name}}
 }
 
 // The moments' answer tools, derived from their answer types: a session
@@ -958,15 +916,6 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 	}
 }
 
-// scrub is s through the runner's scrubber, the generic rules alone when it
-// has none.
-func (r *runnerBase) scrub(s string) string {
-	if r.Scrub == nil {
-		return redact.New().String(s)
-	}
-	return r.Scrub.String(s)
-}
-
 // CheckinAnswerDue is how long after the check-in starts its answer call
 // is due: the time cap less the answer's reserve, twice the longest call so
 // far, at least policy.CheckinCallTime, at most half the cap. The answer
@@ -1044,59 +993,6 @@ func withNamedRepeats(ask *gateresults.CheckInAsk, a checkinAnswer) []sessionfac
 		out[i].PriorDropped += ask.Priors[j].Dropped
 	}
 	return out
-}
-
-// CheckinGateway is the production checkinChat: the gateway's chat
-// completions under purpose checkin, unstreamed, the answer's first tool
-// call read beside its text, or of an answer cut at its limit the limit
-// alone. The cost is the response's own figure when the upstream echoes
-// one — the ledger books the true cost.
-type CheckinGateway struct {
-	URL, Token string
-	HTTP       *http.Client
-}
-
-func (g *CheckinGateway) Call(ctx context.Context, taskID, alias string, in CheckinRequest) (CheckinResponse, error) {
-	body := map[string]any{
-		"model":    alias,
-		"messages": []map[string]string{{"role": "system", "content": in.System}, {"role": "user", "content": in.Input}},
-		"stream":   false,
-	}
-	if len(in.Tools) > 0 {
-		body["tools"] = in.Tools
-	}
-	if in.ToolChoice != nil {
-		body["tool_choice"] = in.ToolChoice
-	}
-	payload, err := json.Marshal(body)
-	if err != nil {
-		return CheckinResponse{}, err
-	}
-	out, _, err := postChat(ctx, g.HTTP, g.URL, g.Token, taskID, policy.PurposeCheckin, payload)
-	if err != nil {
-		return CheckinResponse{}, err
-	}
-	if out.cut() {
-		return CheckinResponse{UsageEUR: out.Usage.Cost, Cut: out.limit(0)}, nil
-	}
-	msg := out.Choices[0].Message
-	resp := CheckinResponse{Text: msg.Content, UsageEUR: out.Usage.Cost}
-	if len(msg.ToolCalls) > 0 {
-		resp.ToolName = msg.ToolCalls[0].Function.Name
-		if args := msg.ToolCalls[0].Function.Arguments; args != "" {
-			if err := json.Unmarshal([]byte(args), &resp.ToolArgs); err != nil {
-				if resp.ToolName != CheckinAnswerTool {
-					resp.ToolErr, resp.ToolRaw = err.Error(), args
-					return resp, nil
-				}
-				// a malformed answer reaches the parser as text, so it gets
-				// its repair round and then fails the check-in
-				// (checkin_unreadable)
-				resp.ToolName, resp.ToolArgs, resp.Text = "", nil, args
-			}
-		}
-	}
-	return resp, nil
 }
 
 // toolNames are the names of tools, in order.

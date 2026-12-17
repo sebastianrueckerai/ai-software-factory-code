@@ -271,20 +271,6 @@ func (r *digest) digestHead(ctx context.Context, t kernel.Task, events []kernel.
 	return h, nil
 }
 
-// HoldsSlot is CountAdmitted's rule for one card.
-func HoldsSlot(t kernel.Task) bool {
-	if defaultKind(t.Kind) != "agent" || IsSlotFree(t) {
-		return false
-	}
-	switch t.Status {
-	case "running", "closing":
-		return true
-	case "in-review":
-		return t.Gate != gateresults.GateApproval
-	}
-	return t.Status == "queued" && t.AdmittedAt != nil && t.ResumedAt == nil
-}
-
 // filedStep is the card's filing: by its source, against its plan
 // revision, on its dependencies with their statuses.
 func filedStep(t kernel.Task, deps []plans.Dependency) carddigest.DigestStep {

@@ -193,11 +193,6 @@ func answersByChoices(c cases.Case) bool {
 	return cases.ChoiceKind(c.Kind) || planAsk(c)
 }
 
-// planAsk says case c is a plan's question or its confirmation.
-func planAsk(c cases.Case) bool {
-	return c.Kind == casekinds.CasePlanQuestion || c.Kind == casekinds.CasePlanConfirmation
-}
-
 // caseAsk is the newest question_asked of case c, read through the events
 // the face reads its ask from; false when it has none.
 func (r *ladder) CaseAsk(ctx context.Context, c cases.Case) (cases.CaseAsk, bool) {

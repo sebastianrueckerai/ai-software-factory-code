@@ -1,25 +1,16 @@
 package factoryd
 
 import (
-	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // ProgressDigest is what a human reviewer would read to see a circle: the
@@ -209,48 +200,6 @@ func (g ProgressDigest) Summary() string {
 	return s
 }
 
-// SupervisorModel is factoryd's model client: every call it makes (the
-// session supervisor, the gate supervisor, the model review) goes to the
-// gateway on the task's account, like an agent's. It presents the
-// gateway-factoryd token with the task and the purpose; the gateway admits
-// only the alias the task's class names for the purpose, clamps the answer
-// limit to the free headroom, holds that worst case, books the call's
-// cost to the task and audits it with the purpose as its kind.
-type SupervisorModel struct {
-	GatewayURL string
-	Token      string // the gateway-factoryd token
-	Budget     worker.TokenBudget
-	HTTP       *http.Client // nil = http.DefaultClient
-	// Timeline receives a typed answer's rungs on the task it calls for;
-	// nil records none.
-	Timeline *Timeline
-}
-
-// WireTool is t as a request's tools list carries it, in the OpenAI form.
-func WireTool(t prompts.Tool) map[string]any {
-	return map[string]any{"type": "function", "function": map[string]any{
-		"name": t.Name, "description": t.Description, "parameters": t.Parameters}}
-}
-
-// chatPayload builds one call's body; low asks the model to think at low
-// depth (reasoning_effort low). The call forces the answer tool, the user
-// message is the input alone, and more follow it: a rung's answer and its
-// refusal.
-func chatPayload(alias, system string, user []byte, limit int, low bool, answer prompts.Tool, more ...map[string]any) ([]byte, error) {
-	body := map[string]any{"model": alias, "max_tokens": limit,
-		"tools":       []any{WireTool(answer)},
-		"tool_choice": ForcedToolChoice(answer.Name),
-		"messages": append([]map[string]any{
-			{"role": "system", "content": system},
-			{"role": "user", "content": string(user)},
-		}, more...),
-	}
-	if low {
-		body["reasoning_effort"] = thinkingLow
-	}
-	return json.Marshal(body)
-}
-
 // chatBody is the body of Chat's call on p: input, compact JSON, as the
 // user message.
 func chatBody(alias string, p prompts.Prompt, input any, limit int) ([]byte, error) {
@@ -265,140 +214,6 @@ func chatBody(alias string, p prompts.Prompt, input any, limit int) ([]byte, err
 	return chatPayload(alias, p.Text(), user, limit, false, tool)
 }
 
-// NoAnswerType is the error of a direct call on a step whose profile names
-// no answer type.
-func NoAnswerType(p prompts.Prompt) error {
-	return fmt.Errorf("step %s: its profile names no answer type", p.Step())
-}
-
-// Chat is one call of alias through the gateway on the task's account for
-// the purpose p's profile names, forcing the answer tool of p's step: its
-// arguments are the content. p's text is the system prompt and input,
-// compact JSON, the user message, cut after timeout (the task's
-// limits.supervisor_timeout: a reasoning model thinks before it answers);
-// deployment is the one that answered, as the gateway names it. A gateway
-// refusal is a *policy.Refusal in the chain; alias "" (the policy names
-// none) makes no call. The answer takes the answer ladder (answer): an
-// answer that does not fit the tool's schema is asked again, each call
-// under its own timeout, a minute clear of ctx's deadline, and one no rung
-// fixes is a *BadAnswerError; a call its timeout cut is an answerTimeout.
-func (m *SupervisorModel) Chat(ctx context.Context, taskID, alias string, timeout time.Duration, p prompts.Prompt, input any) (content, deployment string, err error) {
-	a, err := m.chat(ctx, taskID, alias, timeout, p, input)
-	return a.Content, a.Deployment, err
-}
-
-// thinkingLow is the reasoning_effort of a rung after an answer cut at
-// its limit, and the depth a gate records beside its model for an answer
-// that rung gave.
-const thinkingLow = "low"
-
-// chat is Chat with the alias that answered and whether a rung at low
-// thinking depth did, which a gate records as its model.
-func (m *SupervisorModel) chat(ctx context.Context, taskID, alias string, timeout time.Duration, p prompts.Prompt, input any) (answered, error) {
-	tool, ok := p.Answer()
-	if !ok {
-		return answered{}, NoAnswerType(p)
-	}
-	return m.answer(ctx, taskID, alias, timeout, p, tool, p.AnswerType(), input)
-}
-
-// call is one call of Chat asking limit output tokens, low at low
-// thinking depth, more after the input, cut after timeout.
-func (m *SupervisorModel) call(ctx context.Context, taskID, alias, purpose string, timeout time.Duration, system string, user []byte, limit int, low bool, answer prompts.Tool, more ...map[string]any) (completion, string, error) {
-	payload, err := chatPayload(alias, system, user, limit, low, answer, more...)
-	if err != nil {
-		return completion{}, "", err
-	}
-	callCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	c, deployment, err := postChat(callCtx, m.HTTP, m.GatewayURL, m.Token, taskID, purpose, payload)
-	if err != nil && ctx.Err() == nil && callCtx.Err() == context.DeadlineExceeded {
-		return completion{}, "", answerTimeout(timeout)
-	}
-	return c, deployment, err
-}
-
-// completion is an unstreamed answer of the gateway's chat door: its
-// first choice and why it stopped, the call's cost, and the output limit
-// the gateway gave the call (gateway.HeaderOutputLimit), 0 when unnamed.
-type completion struct {
-	Choices []struct {
-		Message struct {
-			Content   string `json:"content"`
-			ToolCalls []struct {
-				ID       string `json:"id"`
-				Function struct {
-					Name      string `json:"name"`
-					Arguments string `json:"arguments"`
-				} `json:"function"`
-			} `json:"tool_calls"`
-		} `json:"message"`
-		FinishReason string `json:"finish_reason"`
-	} `json:"choices"`
-	Usage struct {
-		Cost float64 `json:"cost"`
-	} `json:"usage"`
-	outputLimit int
-}
-
-// cut says the answer stopped at its output limit (finish_reason length).
-func (c completion) cut() bool { return c.Choices[0].FinishReason == "length" }
-
-// limit is the output limit the call got, asked when the gateway named
-// none.
-func (c completion) limit(asked int) int { return cmp.Or(c.outputLimit, asked) }
-
-// postChat posts payload to the chat door of the gateway at url as token,
-// on task taskID's account under purpose, and reads its one unstreamed
-// completion; deployment is the one that answered, as the gateway names
-// it. A gateway refusal is a *policy.Refusal in the chain.
-func postChat(ctx context.Context, client *http.Client, url, token, taskID, purpose string, payload []byte) (completion, string, error) {
-	body, header, err := postDoor(ctx, client, url+"/v1/chat/completions", token, taskID, purpose, payload)
-	if err != nil {
-		return completion{}, "", err
-	}
-	var c completion
-	if err := json.Unmarshal(body, &c); err != nil || len(c.Choices) == 0 {
-		return completion{}, "", fmt.Errorf("unreadable completion: %s", textutil.Truncate(string(body), 300))
-	}
-	c.outputLimit, _ = strconv.Atoi(header.Get(gateway.HeaderOutputLimit))
-	return c, header.Get(gateway.HeaderDeployment), nil
-}
-
-// postDoor posts payload to the gateway door at target as token, on task
-// taskID's account under purpose, and answers the body of its 200 and its
-// header. A gateway refusal is a *policy.Refusal in the chain.
-func postDoor(ctx context.Context, client *http.Client, target, token, taskID, purpose string, payload []byte) ([]byte, http.Header, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(payload))
-	if err != nil {
-		return nil, nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(gateway.HeaderFactoryTask, taskID)
-	req.Header.Set(gateway.HeaderFactoryPurpose, purpose)
-	setCard(ctx, req)
-	if client == nil {
-		client = http.DefaultClient
-	}
-	res, err := client.Do(req)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if err != nil {
-		return nil, nil, err
-	}
-	if res.StatusCode != http.StatusOK {
-		if err := gatewayRefused(res.Header, body); err != nil {
-			return nil, nil, err
-		}
-		return nil, nil, fmt.Errorf("status %d: %s", res.StatusCode, textutil.Truncate(string(bytes.TrimSpace(body)), 300))
-	}
-	return body, res.Header, nil
-}
-
 // cutAnswerError is a model call whose answer stopped at its output limit:
 // a reasoning model can think the whole limit away before it answers.
 type cutAnswerError struct{ limit int }
@@ -407,46 +222,10 @@ func (e *cutAnswerError) Error() string {
 	return fmt.Sprintf("the model used its whole answer limit of %d tokens before it answered", e.limit)
 }
 
-// answerTimeout is a model call its timeout cut; it is a
-// context.DeadlineExceeded to the callers that read one.
-type answerTimeout time.Duration
-
-func (d answerTimeout) Error() string {
-	return "the model did not answer within " + textutil.DurationText(time.Duration(d))
-}
-
-func (answerTimeout) Unwrap() error { return context.DeadlineExceeded }
-
-// forCardKey carries the card a call on the project's chat task runs for.
-type forCardKey struct{}
-
 // ForCard marks ctx's gateway calls as made for card t: a brief or a
 // check-in on the project's chat task names t's classes, so the gateway's
 // provider-limit hold holds it under t's class, and a typed answer's
 // refusal names t.
 func ForCard(ctx context.Context, t kernel.Task) context.Context {
 	return context.WithValue(ctx, forCardKey{}, t)
-}
-
-// cardOf is the card ctx's calls run for, taskID when they run for their
-// own task.
-func cardOf(ctx context.Context, taskID string) string {
-	if t, ok := ctx.Value(forCardKey{}).(kernel.Task); ok {
-		return t.ID
-	}
-	return taskID
-}
-
-// cardHeader is the X-Factory-Card value of the card ctx carries: its
-// classes, comma-separated, "" for none.
-func cardHeader(ctx context.Context) string {
-	t, _ := ctx.Value(forCardKey{}).(kernel.Task)
-	return strings.Join(t.RequiredCapabilities, ",")
-}
-
-// setCard names the card ctx carries on req, when it carries one.
-func setCard(ctx context.Context, req *http.Request) {
-	if h := cardHeader(ctx); h != "" {
-		req.Header.Set(gateway.HeaderFactoryCard, h)
-	}
 }

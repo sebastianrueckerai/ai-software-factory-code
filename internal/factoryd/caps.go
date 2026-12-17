@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 )
@@ -29,29 +28,6 @@ func capWaitOf(asks []cases.AskAnchor, ofCard []cases.Case) (reason string, unti
 		return cases.AskBody(c), money.CapTurn(d, last.Asked), d
 	}
 	return "", time.Time{}, ""
-}
-
-// MonthSpend is the UTC calendar month's variable spend: Month as
-// YYYY-MM, EUR booked in the ledger since the month's newest reset (Reset,
-// nil without one) and AllEUR in the whole month, and Refusal the reason
-// of the newest refused_month_cap of a model call since, made at RefusedAt
-// ("" for none): the gateway's headroom, or LiteLLM's proxy-wide budget.
-type MonthSpend struct {
-	Month     string
-	EUR       float64
-	AllEUR    float64
-	Refusal   string
-	RefusedAt time.Time
-	Reset     *policy.CapReset
-}
-
-// whole is the month's whole spend: EUR, the count, unless a reset
-// started it.
-func (m MonthSpend) whole() float64 {
-	if m.Reset == nil {
-		return m.EUR
-	}
-	return m.AllEUR
 }
 
 // OuterGuardRefused reports whether refusal is LiteLLM's outer guard firing

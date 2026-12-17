@@ -3,7 +3,6 @@ package factoryd
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -35,32 +34,6 @@ func ended(deps []plans.Dependency) *plans.Dependency {
 	return nil
 }
 
-// planningStore is the planning part's store: its SQL on the base's pool.
-type planningStore struct{ *storeBase }
-
-func (s *planningStore) AddTaskDeps(ctx context.Context, id string, dependsOn []string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO task_deps (task_id, depends_on) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING`, id, dependsOn)
-	return err
-}
-
-func (s *planningStore) RemoveTaskDeps(ctx context.Context, id string, dependsOn []string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM task_deps WHERE task_id = $1 AND depends_on = ANY($2::text[])`, id, dependsOn)
-	return err
-}
-
-func (s *planningStore) OpenDependencies(ctx context.Context, id string) ([]plans.Dependency, error) {
-	return s.dependencies(ctx, `SELECT t.id, t.issue_number, COALESCE(t.plan_key, ''), t.status
-		FROM task_deps d JOIN tasks t ON t.id = d.depends_on
-		WHERE d.task_id = $1 AND t.status <> 'done' ORDER BY t.issue_number, t.id`, id)
-}
-
-// Dependencies are the cards task id depends on, those not done first.
-func (s *planningStore) Dependencies(ctx context.Context, id string) ([]plans.Dependency, error) {
-	return s.dependencies(ctx, `SELECT t.id, t.issue_number, COALESCE(t.plan_key, ''), t.status
-		FROM task_deps d JOIN tasks t ON t.id = d.depends_on
-		WHERE d.task_id = $1 ORDER BY t.status = 'done', t.issue_number, t.id`, id)
-}
-
 // LiveDependents counts the cards of deps that have not ended.
 func LiveDependents(deps []plans.Dependency) int {
 	n := 0
@@ -70,110 +43,6 @@ func LiveDependents(deps []plans.Dependency) int {
 		}
 	}
 	return n
-}
-
-// Dependents are the cards that depend on task id.
-func (s *planningStore) Dependents(ctx context.Context, id string) ([]plans.Dependency, error) {
-	return s.dependencies(ctx, `SELECT t.id, t.issue_number, COALESCE(t.plan_key, ''), t.status
-		FROM task_deps d JOIN tasks t ON t.id = d.task_id
-		WHERE d.depends_on = $1 ORDER BY t.issue_number, t.id`, id)
-}
-
-// dependencies are the cards query selects (id, issue, plan key, status)
-// for task id.
-func (s *planningStore) dependencies(ctx context.Context, query, id string) ([]plans.Dependency, error) {
-	rows, err := s.db.QueryContext(ctx, query, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []plans.Dependency
-	for rows.Next() {
-		var d plans.Dependency
-		if err := rows.Scan(&d.TaskID, &d.Issue, &d.Key, &d.Status); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
-}
-
-func (s *planningStore) WaitingDependents(ctx context.Context, id string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT d.task_id FROM task_deps d JOIN tasks t ON t.id = d.task_id
-		WHERE d.depends_on = $1 AND t.status = 'waiting-deps' ORDER BY d.task_id`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
-}
-
-func (s *planningStore) ReplaceCard(ctx context.Context, id, status string, t kernel.Task) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
-	// the key's unique index holds at every statement: the replaced card lets go first
-	res, err := tx.ExecContext(ctx, `UPDATE tasks SET plan_key = NULL WHERE id = $1 AND status = $3 AND plan_key IS NOT DISTINCT FROM NULLIF($2, '')`,
-		id, t.PlanKey, status)
-	if err != nil {
-		return false, err
-	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return false, err
-	}
-	// a card outside a plan has no key to let go: the row lock orders two
-	// retries of it, and the second finds the first's replacement
-	var replaced bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM tasks WHERE id = $1)`, t.ID).Scan(&replaced); err != nil || replaced {
-		return false, err
-	}
-	if err := InsertTask(ctx, tx, t, ""); err != nil {
-		return false, err
-	}
-	if err := takeOverEdges(ctx, tx, id, t.ID); err != nil {
-		return false, err
-	}
-	return true, tx.Commit()
-}
-
-func (s *planningStore) CreateSuccessor(ctx context.Context, id string, t kernel.Task) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
-	if err := InsertTask(ctx, tx, t, ""); err != nil {
-		return err
-	}
-	if err := takeOverEdges(ctx, tx, id, t.ID); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// takeOverEdges gives card to, inside tx, every dependency of card from,
-// and points every card that waits on from at to, a hold whose release
-// card from is too.
-func takeOverEdges(ctx context.Context, tx *sql.Tx, from, to string) error {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO task_deps (task_id, depends_on) SELECT $2, depends_on FROM task_deps WHERE task_id = $1`,
-		from, to); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE task_deps SET depends_on = $2 WHERE depends_on = $1`, from, to); err != nil {
-		return err
-	}
-	_, err := tx.ExecContext(ctx, `UPDATE tasks SET hold_release = $2 WHERE hold_release = $1`, from, to)
-	return err
 }
 
 // showTakeOver shows on Forgejo the waits card to took over from card
@@ -207,28 +76,6 @@ func (r *planning) showTakeOver(ctx context.Context, from, to kernel.Task) {
 		issues[i] = d.Issue
 	}
 	r.repointIssues(ctx, repo, issues, from.IssueNumber, to.IssueNumber)
-}
-
-func (s *planningStore) MoveDependents(ctx context.Context, from, to string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `WITH moved AS (
-			DELETE FROM task_deps d USING tasks c
-			WHERE d.depends_on = $1 AND c.id = d.task_id AND `+kernel.PlanCardRow+` AND c.parent_task = $2
-			RETURNING d.task_id),
-		added AS (INSERT INTO task_deps (task_id, depends_on) SELECT task_id, $2 FROM moved ON CONFLICT DO NOTHING)
-		SELECT task_id FROM moved ORDER BY task_id`, from, to)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var moved []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		moved = append(moved, id)
-	}
-	return moved, rows.Err()
 }
 
 // Dependencies tells the workflow where the card's dependencies stand,
@@ -304,13 +151,6 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 	r.record(ctx, taskID, "dependencies_wait", wait)
 	return st, nil
 }
-
-// plans.DepFailed opens the question of a card whose dependency failed with no
-// replacement (versionCases); depFailedSource the source of its ask rows
-// written before every ask named its kind.
-const (
-	depFailedSource = "dependency_failed"
-)
 
 // planCardFailedReason is a plan's question when its card k failed and the
 // plan's close or its next round waits on it.

@@ -65,11 +65,6 @@ func (s *storeBase) Publish(e kernel.Event) {
 	}
 }
 
-// rowQuerier is the one-row query of a database or a transaction.
-type rowQuerier interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
 // InsertEventTx writes e as a row of tx, and the cases it opens, appends
 // to or ends (casesFromEvent); inserted is false for the row a conflict
 // dropped, which touches no case.
@@ -117,46 +112,10 @@ func (s *storeBase) InsertEventTx(ctx context.Context, tx *sql.Tx, e kernel.Even
 	return e, true, nil
 }
 
-// nullTime is t, or SQL NULL for the zero time.
-func nullTime(t time.Time) any {
-	if t.IsZero() {
-		return nil
-	}
-	return t
-}
-
-// EventColumns are the columns of an events row a query returns for
-// QueryEvents, in its order.
-const EventColumns = `id, at, repository, COALESCE(task_id, ''), COALESCE(issue_number, 0), kind, actor, via, detail`
-
-func scanEvent(scan func(dest ...any) error) (kernel.Event, error) {
-	var e kernel.Event
-	var detail []byte
-	if err := scan(&e.ID, &e.At, &e.Repository, &e.TaskID, &e.IssueNumber, &e.Kind, &e.Actor, &e.Via, &detail); err != nil {
-		return kernel.Event{}, err
-	}
-	if len(detail) > 0 {
-		if err := json.Unmarshal(detail, &e.Detail); err != nil {
-			return kernel.Event{}, err
-		}
-	}
-	return e, nil
-}
-
 func (s *storeBase) ProjectEvents(ctx context.Context, repository string, after int64, limit int) ([]kernel.Event, error) {
 	return s.QueryEvents(ctx, `SELECT `+EventColumns+` FROM events WHERE repository = $1 AND id > $2
 		AND kind NOT IN ('`+kernel.EventPulse+`', '`+kernel.EventPulseComputing+`') ORDER BY id DESC LIMIT $3`,
 		repository, after, limit)
-}
-
-// Filing is the console's card_filed row of an issue as the intake reads
-// it: By, the human a chat filing was made for, Unchecked, a brief that
-// filed on its writer's last try with its refusals standing, and Chat,
-// the project agent wrote the card's text, whoever confirmed it.
-type Filing struct {
-	By        string
-	Unchecked bool
-	Chat      bool
 }
 
 // FiledFor is the console's card_filed row of repository's issue.
@@ -284,16 +243,6 @@ func (s *storeBase) NewestTaskEvents(ctx context.Context, tasks []string) (map[s
 	return out, rows.Err()
 }
 
-// A ClosedAsk is the factory's close of a card's ask at the human: when it
-// closed it, its reason, the moments the reason names and how many distinct
-// statuses the card's task_status rows have named since.
-type ClosedAsk struct {
-	At       time.Time
-	Reason   string
-	Moments  kernel.Moments
-	Statuses int
-}
-
 // ClosedAsks is read as the Events interface says: a card is in the map
 // when its newest question_asked or settling event is a question_withdrawn
 // by factoryd with a reason.
@@ -338,16 +287,3 @@ func (s *storeBase) SessionsStartedSince(ctx context.Context, since time.Time) (
 	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM events WHERE kind = $1 AND at > $2`, kernel.EventSessionStarted, since).Scan(&n)
 	return n, err
 }
-
-// eventRecorder is the Timeline's sink: the store that turns factoryd's own
-// events into rows beside their timeline lines. A nil recorder records
-// nothing, so a Timeline without one keeps writing only timeline lines.
-type eventRecorder interface {
-	Record(ctx context.Context, e kernel.Event) (int64, error)
-}
-
-// AnswerKinds are the events that settle an escalation: an answer on any
-// venue, or factoryd's withdrawal of the question. The first one after
-// the escalation wins.
-var AnswerKinds = []string{kernel.EventQuestionAnswered, kernel.EventSessionGranted, kernel.EventMergeApproved, kernel.EventMergeDenied,
-	kernel.EventPlanChangesRequested, kernel.EventCardClosed, kernel.EventQuestionWithdrawn, kernel.EventPlanClosed}

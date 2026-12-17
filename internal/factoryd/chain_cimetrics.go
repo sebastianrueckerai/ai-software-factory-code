@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -42,7 +41,6 @@ const (
 	ciRunsInterval = time.Minute
 	// ciRunsPages bounds one poll's read; older entries count as handled.
 	ciRunsPages = 10
-	ciMemory    = 24 * time.Hour
 )
 
 // idFloor remembers which entries of a newest-first list were handled:
@@ -174,124 +172,6 @@ func (c *CIRuns) pollRuns(ctx context.Context) error {
 	return nil
 }
 
-// CIQueue measures how long each Actions job waits for a runner: from the
-// first poll that sees it waiting to the first that sees it taken (the
-// spawner's 10 s poll is the resolution). It emits factory.ci.job.queue
-// and remembers the result by task id for the checks step. A job already
-// taken when first seen has no measurable queue (the list carries no
-// creation time): it counts in factory.ci.job.queue.unmeasured instead, so
-// the share of short queues the histogram misses stays visible. In memory
-// only: a restart loses the jobs waiting across it.
-type CIQueue struct {
-	metrics *telemetry.Metrics
-	now     func() time.Time
-	mu      sync.Mutex
-	waiting map[int64]waitingJob // job id
-	// taken: job id → label of jobs seen taken and still listed
-	taken   map[int64]string
-	started map[string]bool // labels observed at least once
-	byTask  map[int64]queued
-}
-
-type waitingJob struct {
-	label, name string
-	since       time.Time
-}
-
-type queued struct {
-	seconds float64
-	at      time.Time
-}
-
-func NewCIQueue(m *telemetry.Metrics) *CIQueue {
-	return &CIQueue{metrics: m, now: time.Now, waiting: map[int64]waitingJob{}, taken: map[int64]string{},
-		started: map[string]bool{}, byTask: map[int64]queued{}}
-}
-
-// Observe takes one poll's jobs for label. A job that vanishes while
-// waiting (cancelled, or taken and finished between two polls) is dropped
-// unmeasured. At a label's first poll the jobs already taken were queued
-// before factoryd looked: neither measured nor counted.
-func (q *CIQueue) Observe(ctx context.Context, label string, jobs []forge.CIJob) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	now := q.now()
-	boot := !q.started[label]
-	q.started[label] = true
-	listed := map[int64]bool{}
-	for _, j := range jobs {
-		listed[j.ID] = true
-		w, tracked := q.waiting[j.ID]
-		if j.Status == "waiting" {
-			if !tracked {
-				q.waiting[j.ID] = waitingJob{label: label, name: j.Name, since: now}
-			}
-			continue
-		}
-		if _, seen := q.taken[j.ID]; seen {
-			continue
-		}
-		q.taken[j.ID] = label
-		if !tracked {
-			if !boot {
-				q.metrics.CIJobQueueUnmeasured.Add(ctx, 1, metric.WithAttributes(attribute.String("label", label), attribute.String("job", j.Name)))
-			}
-			continue
-		}
-		delete(q.waiting, j.ID)
-		s := now.Sub(w.since).Seconds()
-		q.metrics.CIJobQueue.Record(ctx, s, metric.WithAttributes(attribute.String("label", label), attribute.String("job", w.name)))
-		if j.TaskID != 0 {
-			q.byTask[j.TaskID] = queued{seconds: s, at: now}
-		}
-	}
-	for id, w := range q.waiting {
-		if w.label == label && !listed[id] {
-			delete(q.waiting, id)
-		}
-	}
-	for id, l := range q.taken {
-		if l == label && !listed[id] {
-			delete(q.taken, id)
-		}
-	}
-	for id, e := range q.byTask {
-		if now.Sub(e.at) > ciMemory {
-			delete(q.byTask, id)
-		}
-	}
-}
-
-// QueuedJob is a job waiting for a runner, as the spawner last saw it.
-type QueuedJob struct {
-	Label    string `json:"label"`
-	Job      string `json:"job"`
-	WaitingS int    `json:"waiting_s"`
-}
-
-// Waiting lists the jobs Waiting for a runner now, longest Waiting first.
-func (q *CIQueue) Waiting() []QueuedJob {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	now := q.now()
-	out := []QueuedJob{}
-	for _, w := range q.waiting {
-		out = append(out, QueuedJob{Label: w.label, Job: w.name, WaitingS: int(now.Sub(w.since).Seconds())})
-	}
-	slices.SortFunc(out, func(a, b QueuedJob) int {
-		return cmp.Or(cmp.Compare(b.WaitingS, a.WaitingS), cmp.Compare(a.Job, b.Job))
-	})
-	return out
-}
-
-// Seconds is the measured queue time of the job actions/tasks lists as taskID.
-func (q *CIQueue) Seconds(taskID int64) (float64, bool) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	e, ok := q.byTask[taskID]
-	return e.seconds, ok
-}
-
 // ciJobsPages bounds the search for a head's jobs, newest first.
 const ciJobsPages = 3
 
@@ -324,14 +204,4 @@ func CIJobsOf(ctx context.Context, f *forge.Forgejo, token, owner, repo, sha str
 		jobs = append(jobs, j)
 	}
 	return jobs, nil
-}
-
-// RecordCIRun appends a finished run to ci_runs: the first run of a
-// (repository, commit) stands, a re-run writes nothing.
-func (s *chainStore) RecordCIRun(ctx context.Context, repository, commit string, pushedAt time.Time, durationMS int64) error {
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO ci_runs (repository, commit, pushed_at, duration_ms) VALUES ($1, $2, $3, $4)
-		 ON CONFLICT (repository, commit) DO NOTHING`,
-		repository, commit, pushedAt, durationMS)
-	return err
 }

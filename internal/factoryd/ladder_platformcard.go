@@ -380,28 +380,3 @@ func platformCause(r kube.DeathRecord) string {
 	}
 	return r.Short() + " on " + r.Node
 }
-
-// PlatformCards lists the platform cards, every repository's in any
-// status, newest first.
-func (s *ladderStore) PlatformCards(ctx context.Context) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE source = $1 ORDER BY created_at DESC, id DESC`, kernel.SourcePlatformDeaths)
-}
-
-// FacePlatformCard writes objective on platform card id and info on the
-// card's newest ask of its own, with the moments said of info, in one
-// transaction. A card that is no platform card is ErrNotFound.
-func (s *ladderStore) FacePlatformCard(ctx context.Context, id, objective, info string, said kernel.Moments) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, SourceFaceSQL, id, objective, kernel.SourcePlatformDeaths, MomentsJSON(said.In(objective)))
-	if err := OneRow(res, err, "platform card "+id); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, AskInfoSQL, id, info, kernel.EventQuestionAsked, kernel.SourcePlatformDeaths, MomentsJSON(said)); err != nil {
-		return err
-	}
-	return tx.Commit()
-}

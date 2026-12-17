@@ -3,7 +3,6 @@ package factoryd
 import (
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -61,23 +60,6 @@ func IssueTrack(names []string, tracks policy.Tracks) (track string, open bool) 
 	}
 	return policy.TrackDirect, tracks.Plan != nil
 }
-
-// slotFreeSources are the sources whose cards take no work slot: the unbound
-// ones, and the fix-forward card of a red main, which a pause of the merge
-// queue must not hold behind cards waiting in the merge gate. It keeps what
-// Unbound takes away: its card_created event, its line bound, the work
-// bound, replan and the heal pass's pull.
-var slotFreeSources = append(slices.Clone(plans.UnboundSources), kernel.SourceMainFix)
-
-// IsSlotFree reports whether agent card t is left out of the work bound's
-// slots.
-func IsSlotFree(t kernel.Task) bool { return slices.Contains(slotFreeSources, t.Source) }
-
-// boundCards is the SQL condition of the cards the work bound covers.
-var boundCards = "kind = 'agent' AND source NOT IN ('" + strings.Join(plans.UnboundSources, "', '") + "')"
-
-// slotCards is the SQL condition of the cards that can hold a work slot.
-var slotCards = "kind = 'agent' AND source NOT IN ('" + strings.Join(slotFreeSources, "', '") + "')"
 
 // trackSteps are the harness steps whose session pods a card on track can
 // run: a direct card's coding (RunSession) and every path

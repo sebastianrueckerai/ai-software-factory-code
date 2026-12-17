@@ -3,9 +3,7 @@ package factoryd
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -17,79 +15,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
-
-// CodeMemory is a card's code memory: the exploration step's map of the
-// repository and the places of the code the card's work touches, each with
-// its excerpt. Every step after the exploration starts from it. Head is the
-// commit the exploration read, "" for a memory no exploration filed, such
-// as the project agent's reads. At is its last write.
-type CodeMemory struct {
-	Head string
-	At   time.Time
-	answers.MapAnswer
-}
-
-// CodeMemory is card id's code memory.
-func (s *planningStore) CodeMemory(ctx context.Context, id string) (CodeMemory, bool, error) {
-	var m CodeMemory
-	var raw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT head, at, memory FROM code_memories WHERE task_id = $1`, id).Scan(&m.Head, &m.At, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return CodeMemory{}, false, nil
-	}
-	if err != nil {
-		return CodeMemory{}, false, err
-	}
-	return m, true, json.Unmarshal(raw, &m.MapAnswer)
-}
-
-// SetCodeMemory replaces card id's code memory with m.
-func (s *planningStore) SetCodeMemory(ctx context.Context, id string, m CodeMemory) error {
-	raw, err := json.Marshal(wholeMemory(m.MapAnswer))
-	if err != nil {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO code_memories (task_id, head, memory) VALUES ($1, $2, $3::jsonb)
-		ON CONFLICT (task_id) DO UPDATE SET head = EXCLUDED.head, memory = EXCLUDED.memory, at = now()`, id, m.Head, raw)
-	return err
-}
-
-// AddPlace adds p to card id's code memory, a memory of p alone when the
-// card holds none. It reports false when the memory holds
-// answers.MaxPlaces places already.
-func (s *planningStore) AddPlace(ctx context.Context, id string, p answers.Place) (bool, error) {
-	place, err := json.Marshal([]answers.Place{p})
-	if err != nil {
-		return false, err
-	}
-	fresh, err := json.Marshal(wholeMemory(answers.MapAnswer{Memory: []answers.Place{p}}))
-	if err != nil {
-		return false, err
-	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO code_memories (task_id, memory) VALUES ($1, $2::jsonb)
-		ON CONFLICT (task_id) DO UPDATE SET memory = jsonb_set(code_memories.memory, '{memory}', code_memories.memory->'memory' || $3::jsonb), at = now()
-		WHERE jsonb_array_length(code_memories.memory->'memory') < $4`, id, fresh, place, answers.MaxPlaces)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n > 0, err
-}
-
-// wholeMemory is a with an empty list for each list it lacks, so the store
-// appends to its places.
-func wholeMemory(a answers.MapAnswer) answers.MapAnswer {
-	if a.Directories == nil {
-		a.Directories = []answers.DirNote{}
-	}
-	if a.Conventions == nil {
-		a.Conventions = []string{}
-	}
-	if a.Memory == nil {
-		a.Memory = []answers.Place{}
-	}
-	return a
-}
 
 // codeMemory is the code memory card t reads, the card that holds it and
 // the sites of the spec of t's plan: t's own memory, else its plan's.

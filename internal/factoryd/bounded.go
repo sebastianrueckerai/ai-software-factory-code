@@ -14,7 +14,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -281,12 +280,6 @@ func wakeResumed(ctx context.Context, store Store, wf Workflows, repository stri
 			log.Printf("wake %s: signal %s: %v", repository, c.ID, err)
 		}
 	}
-}
-
-// waitsForSlot reports whether card t is one admit judges: a queued agent
-// card in the bound's reach, not admitted yet.
-func waitsForSlot(t kernel.Task) bool {
-	return t.Kind == "agent" && !plans.IsUnbound(t) && t.Status == "queued" && t.AdmittedAt == nil && t.ResumedAt == nil
 }
 
 // admissionWait is what keeps card t, one waitsForSlot names, from a

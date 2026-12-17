@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -52,213 +51,10 @@ const (
 // criteria gate's run, the judgement call over a proof's artifact, the
 // review's reading of a run from before.
 const (
-	CriteriaSourceApprover  = "approver"
 	CriteriaSourceGate      = "gate"
 	CriteriaSourceJudgement = "judgement"
 	CriteriaSourceReview    = "review"
 )
-
-// PutCriteriaVerdicts stores task's verdict rows of one source, each row
-// over the row of the same criterion and source.
-func (s *gatesStore) PutCriteriaVerdicts(ctx context.Context, taskID, source, by string, rows []gateresults.CriterionVerdict) error {
-	return putCriteriaVerdicts(ctx, s.db, taskID, source, by, rows)
-}
-
-func putCriteriaVerdicts(ctx context.Context, db interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}, taskID, source, by string, rows []gateresults.CriterionVerdict) error {
-	if len(rows) == 0 {
-		return nil
-	}
-	b, err := json.Marshal(rows)
-	if err != nil {
-		return err
-	}
-	_, err = db.ExecContext(ctx, `INSERT INTO criteria_verdicts (task_id, criterion_id, kind, verdict, evidence, fix, source, decided_by)
-		SELECT $1, (v->>'criterion'), COALESCE(v->>'kind', ''), COALESCE(v->>'verdict', ''), COALESCE(v->>'evidence', ''), COALESCE(v->>'fix', ''), $2, $3
-		FROM jsonb_array_elements($4::jsonb) AS a(v)
-		ON CONFLICT (task_id, criterion_id, source) DO UPDATE SET verdict = EXCLUDED.verdict, evidence = EXCLUDED.evidence,
-			fix = EXCLUDED.fix, decided_by = EXCLUDED.decided_by, created_at = now()`,
-		taskID, source, by, string(b))
-	return err
-}
-
-// ErrCardEnded refuses the rows of a gate run on the pull request of a
-// card that ended undelivered: closed, failed, or done with nothing
-// merged, as an attempt still running after a human closed the card. It
-// is terminal: a retry would run the proofs pod again to the same refusal.
-var ErrCardEnded = activityio.TerminalError("the card ended undelivered: its gate run writes no row")
-
-func (s *gatesStore) PutGateVerdicts(ctx context.Context, writer, taskID, source string, rows []gateresults.CriterionVerdict, drop []string) error {
-	if len(rows) == 0 && len(drop) == 0 {
-		return nil
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if writer != "" {
-		var ended bool
-		if err := tx.QueryRowContext(ctx, `SELECT status IN ('done', 'failed', 'closed') AND NOT (status = 'done' AND merge_commit <> '')
-			FROM tasks WHERE id = $1 FOR SHARE`, writer).Scan(&ended); err != nil {
-			return err
-		}
-		if ended {
-			return ErrCardEnded
-		}
-	}
-	if err := putCriteriaVerdicts(ctx, tx, taskID, source, kernel.FactoryDecider, rows); err != nil {
-		return err
-	}
-	if len(drop) > 0 {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM criteria_verdicts WHERE task_id = $1 AND criterion_id = ANY($2) AND source <> $3`,
-			taskID, drop, CriteriaSourceApprover); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
-// PlanClose is what a plan's Close writes: waiver rows on card Home, the
-// plan's plan_closed event (nil while a card of the plan is not final) and
-// the Words that end its pending criteria asks.
-type PlanClose struct {
-	Home   string
-	Waive  []gateresults.CriterionVerdict
-	Closed *kernel.Event
-	Words  string
-}
-
-// ClosePlanWithWaivers writes what prepare decides and ends plan's pending
-// criteria asks in one transaction under a lock on the plan's task row: a
-// plan not at rest, or closed already, is refused (ErrNotDonePlan,
-// ErrPlanClosed), and prepare reads the open criteria after the lock. The
-// close check never sees the waivers without the close.
-func (s *gatesStore) ClosePlanWithWaivers(ctx context.Context, plan, by string, prepare func(context.Context) (PlanClose, error)) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
-	var status, track string
-	switch err := tx.QueryRowContext(ctx, `SELECT status, COALESCE(track, '') FROM tasks WHERE id = $1 FOR UPDATE`, plan).Scan(&status, &track); {
-	case errors.Is(err, sql.ErrNoRows):
-		return kernel.ErrNotFound
-	case err != nil:
-		return err
-	case !plans.ClosablePlan(kernel.Task{Track: track, Status: status}):
-		return ErrNotDonePlan
-	}
-	var stands bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events WHERE task_id = $1 AND kind = $2)`, plan, kernel.EventPlanClosed).Scan(&stands); err != nil {
-		return err
-	}
-	if stands {
-		return ErrPlanClosed
-	}
-	pc, err := prepare(ctx)
-	if err != nil {
-		return err
-	}
-	if err := putCriteriaVerdicts(ctx, tx, pc.Home, CriteriaSourceApprover, by, pc.Waive); err != nil {
-		return err
-	}
-	var e kernel.Event
-	var inserted bool
-	if pc.Closed != nil {
-		if e, inserted, err = s.InsertEventTx(ctx, tx, *pc.Closed); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE approval_requests SET status = 'approved', decided_by = $2, decided_at = now(), decision_note = $3
-		WHERE task_id = $1 AND kind IN ($4, $5) AND status = 'pending'`, plan, by, pc.Words, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun); err != nil {
-		return err
-	}
-	if !CaseLeftToAct(ctx) {
-		if err := endRequestCase(ctx, tx, plan, kernel.ApprovalCriteria, "approved", by, pc.Words); err != nil {
-			return err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	if inserted {
-		s.Publish(e)
-	}
-	return nil
-}
-
-func (s *gatesStore) DeleteVerdictsButApprover(ctx context.Context, taskID, criterion string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM criteria_verdicts WHERE task_id = $1 AND criterion_id = $2 AND source <> $3`, taskID, criterion, CriteriaSourceApprover)
-	return err
-}
-
-// CriteriaVerdicts are task's verdict rows, in criterion order.
-func (s *gatesStore) CriteriaVerdicts(ctx context.Context, taskID string) ([]gateresults.CriterionVerdict, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT criterion_id, COALESCE(kind, ''), verdict, evidence, fix, source, COALESCE(decided_by, ''), created_at
-		FROM criteria_verdicts WHERE task_id = $1 ORDER BY criterion_id, source`, taskID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []gateresults.CriterionVerdict
-	for rows.Next() {
-		var v gateresults.CriterionVerdict
-		if err := rows.Scan(&v.Criterion, &v.Kind, &v.Verdict, &v.Evidence, &v.Fix, &v.Source, &v.DecidedBy, &v.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
-}
-
-// CriteriaVerdictTasks are the tasks that carry verdict rows, the plans
-// whose criteria the sweep judges.
-func (s *gatesStore) CriteriaVerdictTasks(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT task_id FROM criteria_verdicts`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
-}
-
-// PlanCatch is one row of the recording rule's ledger.
-type PlanCatch struct {
-	TaskID   string
-	Revision int
-	Kind     string
-	Finder   string
-	Detail   string
-}
-
-// PlanCatches are plan task id's catches, revision, kind and idx order.
-func (s *gatesStore) PlanCatches(ctx context.Context, id string) ([]PlanCatch, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT task_id, revision, kind, finder, detail FROM plan_catches
-		WHERE task_id = $1 ORDER BY revision, kind, idx`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []PlanCatch
-	for rows.Next() {
-		var c PlanCatch
-		if err := rows.Scan(&c.TaskID, &c.Revision, &c.Kind, &c.Finder, &c.Detail); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
-}
 
 // ErrNoCriterion refuses a decision on a criterion the plan does not hold.
 var ErrNoCriterion = errors.New("the plan holds no such criterion")
@@ -272,12 +68,6 @@ var ErrCriterionMet = errors.New("the criterion is met already")
 // criteria gate owns.
 var ErrNotHuman = errors.New("only a human criterion's verdict is the approver's to record")
 
-// ErrNotPerson refuses a plan's criteria settled by word — a verdict on a
-// criterion, a waiver among them, or a confirmation of a criteria request
-// — by anyone but a person (gateresults.IsPerson): factoryd, the check-in and the
-// project agent hand it up.
-var ErrNotPerson = errors.New("settling a plan's criteria by word is the human's, who waives or confirms them: hand it up with your recommendation")
-
 // planOfStore is plan task parent's newest plan revision, the one that
 // filed its cards, and its number; child names the card that reads it. A
 // read that fails is a terminal one.
@@ -290,16 +80,6 @@ func planOfStore(ctx context.Context, store interface {
 	}
 	p, err := revisionPlan(rev)
 	return p, rev.Revision, err
-}
-
-// revisionPlan is the plan revision rev holds; a revision that does not
-// read as one is a terminal error.
-func revisionPlan(rev plans.PlanRevision) (plans.Plan, error) {
-	var p plans.Plan
-	if err := json.Unmarshal(rev.Plan, &p); err != nil {
-		return plans.Plan{}, activityio.TerminalError("plan %s revision %d: %v", rev.TaskID, rev.Revision, err)
-	}
-	return p, nil
 }
 
 // DecideCriterion records a person's decision on one criterion of plan
@@ -366,13 +146,6 @@ var ErrNotApprover = errors.New("only an approver may waive criteria")
 
 // ErrNoteTooLong refuses a close note beyond MaxWaiverNote bytes.
 var ErrNoteTooLong = fmt.Errorf("a close note is at most %d bytes", MaxWaiverNote)
-
-// ErrNotDonePlan refuses a close of a card that is not a plan at rest
-// (done, failed or closed).
-var ErrNotDonePlan = errors.New("the card is not a plan at rest")
-
-// ErrPlanClosed refuses a close of a plan whose plan_closed row stands.
-var ErrPlanClosed = errors.New("the plan is closed already")
 
 // MaxWaiverNote is the longest note a plan's Close takes: it becomes each
 // waiver's reason.
@@ -734,89 +507,6 @@ var ErrChildOpen = errors.New("a card of the plan is still open or failed")
 // ErrNoEvidence refuses a confirmation without its line on a plan a card
 // of which ended closed: the line is the evidence that main holds the work.
 var ErrNoEvidence = errors.New("a confirmation over closed cards needs your evidence")
-
-// PlanDelivered says whether every card of plan task id is delivered —
-// done, merged or closed, or cut into a successor that is, the successor
-// chain SuccessorID names — and open, the first card that is not. A closed
-// card is the decision that no work of it is left; the criteria are judged
-// on main. A card with no successor row stands for itself.
-func PlanDelivered(ctx context.Context, store interface {
-	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
-	Task(ctx context.Context, id string) (kernel.Task, bool, error)
-}, id string) (delivered bool, open kernel.Task, err error) {
-	cards, err := PlanWaits(ctx, store, id)
-	if err != nil {
-		return false, kernel.Task{}, fmt.Errorf("the cards of %s: %w", id, err)
-	}
-	open, undelivered := firstUndelivered(cards)
-	return !undelivered, open, nil
-}
-
-// firstUndelivered is the first of a plan's cards, read through their
-// successors, that is not done, merged or closed.
-func firstUndelivered(cards []kernel.Task) (kernel.Task, bool) {
-	i := slices.IndexFunc(cards, func(c kernel.Task) bool { return c.Status != "done" && c.Status != "merged" && c.Status != "closed" })
-	if i < 0 {
-		return kernel.Task{}, false
-	}
-	return cards[i], true
-}
-
-// ThroughSuccessors is card c read through the successors it was cut
-// into and the replacements its retries filed: while a card of the chain
-// is neither done nor merged and has a successor, else a replacement
-// (RetryID), that card stands for it. A chain that loops into itself
-// reads as no end: ok false.
-func ThroughSuccessors(ctx context.Context, store interface {
-	Task(ctx context.Context, id string) (kernel.Task, bool, error)
-}, c kernel.Task) (end kernel.Task, ok bool, err error) {
-	seen := map[string]bool{}
-	for c.Status != "done" && c.Status != "merged" {
-		if seen[c.ID] {
-			return kernel.Task{}, false, nil
-		}
-		seen[c.ID] = true
-		next, found, err := store.Task(ctx, activityio.SuccessorID(c.ID))
-		if err != nil {
-			return kernel.Task{}, false, fmt.Errorf("the successor of %s: %w", c.ID, err)
-		}
-		if !found {
-			if next, found, err = store.Task(ctx, plans.RetryID(c.ID)); err != nil {
-				return kernel.Task{}, false, fmt.Errorf("the replacement of %s: %w", c.ID, err)
-			}
-		}
-		if !found {
-			break
-		}
-		c = next
-	}
-	return c, true, nil
-}
-
-// PlanWaits are plan's cards, each key read as its live card: each one cut
-// into a successor, or retried, stands as its chain's end
-// (ThroughSuccessors) under its own key, so whatever waits on, counts or
-// shows the plan's cards sees the work, not the card that handed it on.
-func PlanWaits(ctx context.Context, store interface {
-	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
-	Task(ctx context.Context, id string) (kernel.Task, bool, error)
-}, plan string) ([]kernel.Task, error) {
-	cards, err := store.PlanCards(ctx, plan)
-	if err != nil {
-		return nil, err
-	}
-	for i, c := range cards {
-		end, ok, err := ThroughSuccessors(ctx, store, c)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			end.PlanKey = c.PlanKey
-			cards[i] = end
-		}
-	}
-	return cards, nil
-}
 
 // ConfirmDeliveredCriteria records the human's confirmation that the
 // plan's delivered cards meet its criteria: every criterion still open,
@@ -1631,31 +1321,6 @@ func duesDetail(dues []PlanCatch) []string {
 		}
 	}
 	return out
-}
-
-// CriteriaSpec is the criteria approval's spec: the plan revision the gap
-// is under, the task that carries the verdict rows, the criteria the ask
-// names, which a denied ask is matched on, why no test ran, and the words
-// its case's face posts on the plan's issue.
-type CriteriaSpec struct {
-	Revision int    `json:"revision"`
-	Task     string `json:"task"`
-	// Criteria are the criteria the ask named when it opened.
-	Criteria []string `json:"criteria,omitempty"`
-	// NotRun says in words why no test ran for the promises a request
-	// of criteria never judged names, "" when only humans judge them.
-	NotRun string `json:"not_run,omitempty"`
-	// Runnable are the promises it names that a run of the factory
-	// checks (runnableRuns).
-	Runnable []string `json:"runnable,omitempty"`
-	// Open are the promises it asks about, in the plan's order, Unchecked
-	// those of them no row judged when it was asked, Of how many promises
-	// the plan makes: what its ask counts, in the inbox as on the card.
-	Open      []string `json:"open,omitempty"`
-	Unchecked []string `json:"unchecked,omitempty"`
-	Of        int      `json:"of,omitempty"`
-	// Face are the words the case's face posts on the plan's issue.
-	Face string `json:"face,omitempty"`
 }
 
 // planClosed says plan id has its plan_closed row, the fact the open
@@ -2602,10 +2267,6 @@ func (r *gates) closePlanIssue(ctx context.Context, t kernel.Task, repo kernel.R
 	log.Printf("plan %s: close issue #%d (the heal pass finishes it: %t): %v", t.ID, t.IssueNumber, recorded, err)
 	return recorded
 }
-
-// criteriaKinds are the asks of a plan every card of which ended with a
-// criterion open: a gap, and criteria never judged.
-var criteriaKinds = []string{kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun}
 
 // openGap opens the plan's criteria approval once per shape of gap, while
 // the plan is at rest: open are criteria whose rows say not met, as spec

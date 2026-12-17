@@ -71,18 +71,6 @@ func (c OperatorCall) MarshalJSON() ([]byte, error) {
 		"function": map[string]string{"name": c.Name, "arguments": c.Arguments}})
 }
 
-// OperatorTool is one tool the model may call: its name, what it does and
-// its arguments' JSON Schema.
-type OperatorTool struct {
-	Name, Description string
-	Parameters        any
-}
-
-func (t OperatorTool) MarshalJSON() ([]byte, error) {
-	return json.Marshal(map[string]any{"type": "function",
-		"function": map[string]any{"name": t.Name, "description": t.Description, "parameters": t.Parameters}})
-}
-
 // StatusError is the gateway's answer with a status outside 200: Code its
 // HTTP status, Body the answer's first bytes. A caller tells a model's
 // refusal, which a retry cannot change, from a gateway or provider it
@@ -94,25 +82,6 @@ type StatusError struct {
 
 func (e *StatusError) Error() string {
 	return fmt.Sprintf("status %d: %s", e.Code, e.Body)
-}
-
-// gatewayRefused is the gateway's refusal of a call as a *policy.Refusal
-// in the chain: the decision its header names, its body's message, and the
-// reset a refused_provider_limit names (server.go's writeProviderLimit),
-// which a caller holds its retry to. nil when no decision names one.
-func gatewayRefused(h http.Header, body []byte) error {
-	var refused struct {
-		Error struct {
-			Message string `json:"message"`
-		} `json:"error"`
-		Reset string `json:"reset"`
-	}
-	d := h.Get(gateway.HeaderDecision)
-	if d == "" || json.Unmarshal(body, &refused) != nil {
-		return nil
-	}
-	until, _ := time.Parse(time.RFC3339, refused.Reset)
-	return fmt.Errorf("gateway %s: %w", d, &policy.Refusal{Decision: d, Reason: refused.Error.Message, Until: until})
 }
 
 // Stream is one call of alias on task taskID's account with messages and

@@ -523,13 +523,6 @@ func splitReproSegments(cmd string) []string {
 // (planning_plan.go).
 func rungOf(f alerts.CardFields) string { return cmp.Or(f.Rung, alerts.RungCheap) }
 
-// briefBody is a card's full text as its brief carries it: without its
-// card block.
-func briefBody(body string) string {
-	_, rest, _ := alerts.ParseCard(body)
-	return rest
-}
-
 // pushPayload is a push webhook's body: the ref, the repository and the
 // push's commits, each with the paths it added, removed and changed.
 type pushPayload struct {

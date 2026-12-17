@@ -218,19 +218,6 @@ func namespaceAlerts(ctx context.Context, reader AlertRowReader, deploys Deploym
 	return out, confirmed, nil
 }
 
-// RecordProjectRoll writes the project roll a CI rollout wait confirmed:
-// one row per repository and digest; the first confirmation wins, and a
-// later one repairs an empty commit (a poll whose workflow predates the
-// template's commit parameter).
-func (s *intakeStore) RecordProjectRoll(ctx context.Context, repository, namespace, digest, commit string, readyAt time.Time) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO project_rolls (repository, namespace, digest, commit, ready_at)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (repository, digest) DO UPDATE
-		SET commit = EXCLUDED.commit WHERE project_rolls.commit = ''`,
-		repository, namespace, digest, commit, readyAt)
-	return err
-}
-
 // digestRunning reports whether every one of a Deployment's images ends in
 // @digest; when one does not, it also gives what that image runs instead
 // (or "no image" / "no digest" when there is none to compare).

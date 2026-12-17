@@ -6,9 +6,44 @@ import (
 	"slices"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
+
+// askStore is the ask part's store: its SQL on the base's pool.
+type askStore struct{ *storeBase }
+
+// AskAnchors are card taskID's ask anchors (askAnchorsOf), read from its
+// record.
+func (s *askStore) AskAnchors(ctx context.Context, taskID string) ([]cases.AskAnchor, error) {
+	cases, err := s.CasesOf(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	faces, err := s.caseSteps(ctx, `SELECT `+caseStepColumns+` FROM case_steps WHERE rung = 3 AND actor = $2
+		AND case_id IN (SELECT id FROM cases WHERE task_id = $1) ORDER BY id`, taskID, kernel.FactoryDecider)
+	if err != nil {
+		return nil, err
+	}
+	newest := func(kind, where string) (map[int64]kernel.Event, error) {
+		evs, err := s.QueryEvents(ctx, `SELECT DISTINCT ON (detail->>'case_id') `+EventColumns+` FROM events
+			WHERE task_id = $1 AND kind = $2 AND detail->>'case_id' IS NOT NULL `+where+` ORDER BY detail->>'case_id', id DESC`, taskID, kind)
+		if err != nil {
+			return nil, err
+		}
+		return byCase(evs), nil
+	}
+	asks, err := newest(kernel.EventQuestionAsked, "")
+	if err != nil {
+		return nil, err
+	}
+	withdrawn, err := newest(kernel.EventQuestionWithdrawn, "AND detail->>'withdrawal' IS NOT NULL")
+	if err != nil {
+		return nil, err
+	}
+	return askAnchorsOf(cases, faces, asksOf(asks), withdrawalsOf(withdrawn)), nil
+}
 
 // askAnchorsOf is the one function that builds the anchors of a card from
 // its record: its cases, the face steps (a rung-3 step the factory took,
@@ -52,67 +87,6 @@ func withdrawalComment(e kernel.Event) int64 {
 	return int64(id)
 }
 
-// askChoices are the answers the agent offered with the stop: the case's
-// own facts, else the labels its newest ask row carries.
-func askChoices(c cases.Case, ask map[string]any) []string {
-	if _, choices := cases.FaceOf(c); len(choices) > 0 {
-		return choices
-	}
-	return stringsOf(ask["choices"])
-}
-
-// stringsOf is a row's list of strings, as written or as read back from
-// its JSON.
-func stringsOf(v any) []string {
-	switch raw := v.(type) {
-	case []string:
-		return raw
-	case []any:
-		var out []string
-		for _, x := range raw {
-			if s, ok := x.(string); ok {
-				out = append(out, s)
-			}
-		}
-		return out
-	}
-	return nil
-}
-
-// askStore is the ask part's store: its SQL on the base's pool.
-type askStore struct{ *storeBase }
-
-// AskAnchors are card taskID's ask anchors (askAnchorsOf), read from its
-// record.
-func (s *askStore) AskAnchors(ctx context.Context, taskID string) ([]cases.AskAnchor, error) {
-	cases, err := s.CasesOf(ctx, taskID)
-	if err != nil {
-		return nil, err
-	}
-	faces, err := s.caseSteps(ctx, `SELECT `+caseStepColumns+` FROM case_steps WHERE rung = 3 AND actor = $2
-		AND case_id IN (SELECT id FROM cases WHERE task_id = $1) ORDER BY id`, taskID, kernel.FactoryDecider)
-	if err != nil {
-		return nil, err
-	}
-	newest := func(kind, where string) (map[int64]kernel.Event, error) {
-		evs, err := s.QueryEvents(ctx, `SELECT DISTINCT ON (detail->>'case_id') `+EventColumns+` FROM events
-			WHERE task_id = $1 AND kind = $2 AND detail->>'case_id' IS NOT NULL `+where+` ORDER BY detail->>'case_id', id DESC`, taskID, kind)
-		if err != nil {
-			return nil, err
-		}
-		return byCase(evs), nil
-	}
-	asks, err := newest(kernel.EventQuestionAsked, "")
-	if err != nil {
-		return nil, err
-	}
-	withdrawn, err := newest(kernel.EventQuestionWithdrawn, "AND detail->>'withdrawal' IS NOT NULL")
-	if err != nil {
-		return nil, err
-	}
-	return askAnchorsOf(cases, faces, asksOf(asks), withdrawalsOf(withdrawn)), nil
-}
-
 // byCase keys events by the case they name.
 func byCase(evs []kernel.Event) map[int64]kernel.Event {
 	out := map[int64]kernel.Event{}
@@ -139,4 +113,23 @@ func withdrawalsOf(evs map[int64]kernel.Event) map[int64]int64 {
 		out[id] = withdrawalComment(e)
 	}
 	return out
+}
+
+// stopFacts are the facts a stop's kind reads, which the code that words
+// the stop sets (Stop.Facts).
+var stopFacts = []string{"gate", "reason_kind", cases.FactLeftQueue, casekinds.FactFloorUnread, cases.FactCapAtCall, cases.FactAtCap}
+
+// StopOfCase is the stop that opened case c as c names it: its kind and
+// its stop facts, with no words of its own (the case keeps them).
+func StopOfCase(c cases.Case) cases.Stop {
+	s := cases.Stop{Kind: c.Kind}
+	for _, k := range stopFacts {
+		if v, ok := c.Facts[k]; ok {
+			if s.Facts == nil {
+				s.Facts = map[string]any{}
+			}
+			s.Facts[k] = v
+		}
+	}
+	return s
 }

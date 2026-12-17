@@ -24,10 +24,6 @@ import (
 // decided, "by <alias>: <why>" when a chat model did, or why none did}.
 const StepLabel = "label"
 
-// labelTimeout bounds one label call: Jev answers in half a second at 32k
-// tokens.
-const labelTimeout = time.Minute
-
 // labeled is who answered a label step: Model policy.Label at P, or the
 // chat alias that answered, with Why it answered; P is the label model's
 // probability, 0 when none came.
@@ -128,10 +124,6 @@ func labelAnswer[T any](ctx context.Context, r *runnerBase, t kernel.Task, timeo
 	return out, by, err
 }
 
-// errLabelTooLong is a label request the label model cannot read whole,
-// which is not sent.
-var errLabelTooLong = fmt.Errorf("label not asked: the request is over %d bytes, the most the label model reads", gateway.MaxLabelBody)
-
 // noChatModelError is a label step's label that cannot stand while the
 // card's classes name no chat model for its purpose to answer it.
 type noChatModelError struct{ purpose string }
@@ -189,34 +181,6 @@ func toLabel[T any](out T, field string) string {
 	b, _ := json.Marshal(out)
 	_ = json.Unmarshal(b, &m)
 	return fmt.Sprint(m[field])
-}
-
-// label asks the label model question about input with choices in their
-// order, through the gateway's tool door on task taskID's account under
-// purpose: the label and its probability.
-func (m *SupervisorModel) label(ctx context.Context, taskID, purpose, question string, choices []gateway.Choice, input any) (string, float64, error) {
-	state, err := json.Marshal(input)
-	if err != nil {
-		return "", 0, err
-	}
-	payload, err := json.Marshal(gateway.LabelIn{Question: question, Choices: choices, Input: state})
-	if err != nil {
-		return "", 0, err
-	}
-	if len(payload) > gateway.MaxLabelBody {
-		return "", 0, errLabelTooLong
-	}
-	ctx, cancel := context.WithTimeout(ctx, labelTimeout)
-	defer cancel()
-	body, _, err := postDoor(ctx, m.HTTP, m.GatewayURL+"/v1/tools/label", m.Token, taskID, purpose, payload)
-	if err != nil {
-		return "", 0, err
-	}
-	var out gateway.LabelOut
-	if err := json.Unmarshal(body, &out); err != nil {
-		return "", 0, fmt.Errorf("unreadable label: %s", body)
-	}
-	return out.Choice, out.P, nil
 }
 
 var (

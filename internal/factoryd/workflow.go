@@ -8,9 +8,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
-// TaskQueue is the Temporal task queue factoryd's worker polls.
-const TaskQueue = "factory-tasks"
-
 func headMovedError(format string, args ...any) error {
 	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), activityio.ErrHeadMoved, nil)
 }
@@ -27,7 +24,3 @@ const StepProviderRefused = "provider_refused"
 // fund a call: an answer would start an attempt whose first
 // call the gateway must refuse, so none is granted.
 const BudgetRefused = "the remaining budget cannot fund a call"
-
-// AsklessReason is what the heal pass asks again of a card that waits for
-// a human with no live ask.
-const AsklessReason = "the task waited for a human with no question open; the question above still stands."
