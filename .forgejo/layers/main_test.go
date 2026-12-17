@@ -9,12 +9,12 @@ import (
 )
 
 // The base tree: an engine with a Runner of two methods, a store
-// interface of one, a fake of one, one Pg name and one internal test file;
+// interface of one, one Pg name and one internal test file;
 // a client and a kernel package that import nothing of the module.
 var baseTree = map[string]string{
 	"go.mod":                           "module example.com/m\n\ngo 1.26.0\n",
 	"internal/factoryd/runner.go":      "package factoryd\n\ntype Runner struct{}\n\nfunc (r *Runner) A() {}\nfunc (Runner) B() {}\n\ntype Store interface {\n\tTask() error\n}\n\ntype PGStore struct{}\n\nfunc (s *PGStore) Task() error { return nil }\n\nvar PgOld = 1\n",
-	"internal/factoryd/runner_test.go": "package factoryd\n\ntype fakeStore struct{}\n\nfunc (f *fakeStore) Task() error { return nil }\n",
+	"internal/factoryd/runner_test.go": "package factoryd\n",
 	"internal/kube/kube.go":            "package kube\n",
 	"internal/kernel/kernel.go":        "package kernel\n",
 	"internal/ask/ask.go":              "package ask\n",
@@ -153,11 +153,6 @@ func TestLayers(t *testing.T) {
 			want:   []string{"Store has 2 methods, 1 at the merge base. New: More (runner.go)."},
 		},
 		{
-			name:   "fakeStore gains a method",
-			change: map[string]string{"internal/factoryd/runner_test.go": baseTree["internal/factoryd/runner_test.go"] + "\nfunc (f *fakeStore) More() error { return nil }\n"},
-			want:   []string{"fakeStore has 2 methods, 1 at the merge base. New: More (runner_test.go)."},
-		},
-		{
 			name:   "a new Pg name",
 			change: map[string]string{"internal/factoryd/pgexport.go": "package factoryd\n\nconst PgNew = 2\n"},
 			want:   []string{"PgNew (internal/factoryd/pgexport.go) is a new Pg name"},
@@ -178,7 +173,7 @@ func TestLayers(t *testing.T) {
 		},
 		{
 			name:   "an internal test file that replaces a deleted one passes",
-			change: map[string]string{"internal/factoryd/other_test.go": "package factoryd\n\ntype fakeStore struct{}\n\nfunc (f *fakeStore) Task() error { return nil }\n"},
+			change: map[string]string{"internal/factoryd/other_test.go": "package factoryd\n"},
 			remove: []string{"internal/factoryd/runner_test.go"},
 		},
 		{

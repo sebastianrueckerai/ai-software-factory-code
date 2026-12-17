@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -294,7 +295,7 @@ func (w *world) trip(in cases.TripInput) cases.TripOutcome {
 	w.t.Helper()
 	env := new(testsuite.WorkflowTestSuite).NewTestActivityEnvironment()
 	w.r.RegisterActivities(env)
-	enc, err := env.ExecuteActivity(cases.ActivityOpenTrip, in)
+	enc, err := env.ExecuteActivity(stepnames.ActivityOpenTrip, in)
 	if err != nil {
 		w.t.Fatalf("the trip: %v", err)
 	}

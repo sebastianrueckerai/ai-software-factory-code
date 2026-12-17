@@ -1,9 +1,8 @@
 package factoryd
 
-import "github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
-
 import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // activities are the planning part's Temporal activities by name: RegisterActivities sums them.

@@ -1,9 +1,8 @@
 package factoryd
 
-import "github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
-
 import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // For the tests of internal/facefixtures: they import that package, which

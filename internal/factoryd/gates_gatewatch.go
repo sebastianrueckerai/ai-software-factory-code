@@ -18,7 +18,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -40,7 +39,7 @@ var activityGates = map[string]string{
 	stepnames.ActivityModelReview:       gateresults.GateReview,
 	stepnames.ActivityRequestApproval:   gateresults.GateApproval,
 	stepnames.ActivityMerge:             gateresults.GateMerge,
-	cases.ActivityOpenTrip:              gateresults.GateHuman,
+	stepnames.ActivityOpenTrip:          gateresults.GateHuman,
 	stepnames.ActivityScreen:            gateresults.GateScreening,
 	stepnames.ActivityScreenAnswer:      gateresults.GateScreening,
 	stepnames.ActivitySizeCard:          gateresults.GateTrack,

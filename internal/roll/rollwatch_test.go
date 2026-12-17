@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // rtWatchWindow is the watch's window of these tests: the watch ends when
@@ -25,7 +26,7 @@ func rtWatch(t *testing.T, w *rtWorld, r *factoryd.Runner, from time.Time) cases
 func rtWatchFor(t *testing.T, r *factoryd.Runner, from time.Time, window time.Duration) cases.RollWatched {
 	t.Helper()
 	var got cases.RollWatched
-	if err := rtActivity(t, r, cases.ActivityWatchRoll, &got, "t-roll", from, window); err != nil {
+	if err := rtActivity(t, r, stepnames.ActivityWatchRoll, &got, "t-roll", from, window); err != nil {
 		t.Fatalf("WatchRoll: %v", err)
 	}
 	return got

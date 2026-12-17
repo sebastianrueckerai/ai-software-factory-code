@@ -14,7 +14,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -116,7 +115,7 @@ func TestPlanLoopAsksAtTheSessionCapAndTakesAnExtend(t *testing.T) {
 			if len(given) != sessions || tc.fourth != nil && !slices.Equal(given[3], tc.fourth) {
 				t.Fatalf("planner sessions were given %q, want %d, a fourth with %q", given, sessions, tc.fourth)
 			}
-			if asks := r.at[cases.ActivityOpenTrip]; len(asks) != tc.asks {
+			if asks := r.at[stepnames.ActivityOpenTrip]; len(asks) != tc.asks {
 				t.Fatalf("the card asked at %v, want %d asks", asks, tc.asks)
 			} else if tc.again != 0 && asks[1] != tc.again {
 				t.Fatalf("asked again %s after the start, want %s", asks[1], tc.again)

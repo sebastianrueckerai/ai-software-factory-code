@@ -54,7 +54,7 @@ type Document struct {
 	// a resource; a project file's approvers replace them for its project.
 	// Empty: nobody.
 	Approvers []string `yaml:"approvers,omitempty" json:"approvers"`
-	// AIMembers are the console members an AI works through (the
+	// AIMembers are the console logins an AI works through (the
 	// controller sessions): their acts read as an AI's on the metrics
 	// page, beside the project agent's own.
 	AIMembers []string `yaml:"ai_members,omitempty" json:"ai_members"`

@@ -1,3 +1,7 @@
+// Package stepnames names the steps of a card's run as Temporal knows them:
+// the activities, the signals and the gates that verify a head. A name is
+// stored in a run's history, so its value never changes. It imports
+// nothing of the module, and any package may import it.
 package stepnames
 
 // Activity names, registered by Runner.RegisterActivities.
@@ -65,6 +69,14 @@ const (
 	ActivitySupersedeApproval           = "SupersedeApproval"
 	ActivityReplanStopped               = "ReplanStopped"
 	ActivityProofsAtMain                = "ProofsAtMain"
+	ActivityEndCase                     = "EndCase"
+	ActivityCaseState                   = "CaseState"
+	ActivityRecordGrant                 = "RecordGrant"
+	ActivityAuditDraw                   = "AuditDraw"
+	ActivityAgentDraw                   = "AgentDraw"
+	ActivityWatchRoll                   = "WatchRoll"
+	ActivityRevertRoll                  = "RevertRoll"
+	ActivityOpenTrip                    = "OpenTrip"
 )
 
 // Activity names of the merge queue.

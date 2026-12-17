@@ -140,7 +140,7 @@ func (a Answer) Press(f Facts, values map[string]string, note string) (Resolutio
 		}
 		res.Args["eur"] = eur
 	case a.Action == ActReverify && a.Variant == VariantOverrule:
-		res.Verdicts = Overruled(f.CaseFacts, res.Note)
+		res.Verdicts = overruled(f.CaseFacts, res.Note)
 	}
 	return res, nil
 }
@@ -223,10 +223,10 @@ func cmpNote(field, note string) string {
 	return field
 }
 
-// Overruled are the drop verdicts a human's overrule of the review carries
+// overruled are the drop verdicts a human's overrule of the review carries
 // on facts f: one on each finding the head's newest review raised, the
 // human's reason its evidence; nil when the review raised none.
-func Overruled(f CaseFacts, reason string) map[string]sessionfacts.CheckVerdict {
+func overruled(f CaseFacts, reason string) map[string]sessionfacts.CheckVerdict {
 	var out map[string]sessionfacts.CheckVerdict
 	for _, id := range f.ReviewFindings {
 		if text := f.FindingTexts[id]; text != "" {

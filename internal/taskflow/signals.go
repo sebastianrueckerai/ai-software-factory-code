@@ -119,7 +119,7 @@ func (t *taskRun) ask(s cases.Stop, question string, choices []string) error {
 		}
 		in.Extra[activityio.FactCheckinMark], t.tripMark = *t.tripMark, nil
 	}
-	if err := workflow.ExecuteActivity(t.short, cases.ActivityOpenTrip, in).Get(t.ctx, &out); err != nil {
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityOpenTrip, in).Get(t.ctx, &out); err != nil {
 		return err
 	}
 	if out.Resolution != nil {
@@ -363,7 +363,7 @@ func (t *taskRun) caseHeld() bool {
 // (versionCaseHeld); none when the read fails.
 func (t *taskRun) caseState() cases.CaseState {
 	var face cases.CaseState
-	if err := workflow.ExecuteActivity(t.short, cases.ActivityCaseState, t.caseID).Get(t.ctx, &face); err != nil {
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityCaseState, t.caseID).Get(t.ctx, &face); err != nil {
 		workflow.GetLogger(t.ctx).Warn("read the case's face", "task", t.taskID, "case", t.caseID, "error", err)
 	}
 	return face
@@ -403,7 +403,7 @@ func (t *taskRun) endCase(reason string, said kernel.Moments) {
 	if len(said) > 0 {
 		args = append(args, said)
 	}
-	if err := workflow.ExecuteActivity(t.short, cases.ActivityEndCase, args...).Get(t.ctx, nil); err != nil {
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityEndCase, args...).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("end the case", "task", t.taskID, "case", t.caseID, "error", err)
 	}
 }

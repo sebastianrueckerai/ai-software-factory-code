@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // chat is the check-in's model: it answers each call with the next scripted response and keeps what it was asked.
@@ -109,7 +110,7 @@ func (g *checkinRig) climb(t *testing.T) []cases.CaseStep {
 	t.Helper()
 	in := cases.Stop{Reason: "the session cap", Kind: casekinds.CaseSessionCap}.Input()
 	in.TaskID, in.Head = g.id, g.head
-	val, err := g.activity(context.Background(), cases.ActivityOpenTrip, in)
+	val, err := g.activity(context.Background(), stepnames.ActivityOpenTrip, in)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -583,6 +583,12 @@ func (r ActionRun) PushedRef() string {
 	return p.Ref
 }
 
+// RunsPage is how many runs one read of the runs list asks for: a run
+// carries its event payload, so a page of 20 answers about 470 KB and a
+// page of 50 passes MaxForgejoAnswer.
+// Walking pages by (page-1)*n needs the forge to honor the limit asked.
+const RunsPage = 20
+
 // ActionRuns reads owner/repo's actions/runs, newest first, filtered by
 // query (page, limit, event, head_sha, ...). Forgejo 15 honours limit only
 // with a page, so page 1 is asked when query names none. Forgejo files a

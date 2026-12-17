@@ -1,3 +1,6 @@
+// Package casekinds names the kinds of case a card can stop on, the facts a
+// kind's ask reads, and who answers at each rung. It imports nothing of
+// the module, and any package may import it.
 package casekinds
 
 // CaseKind names the problem a case is about.

@@ -1,3 +1,7 @@
+// Package money holds the words of the spending limits: which case a cap's
+// refusal opens, when the cap turns, and the line a card waiting on it
+// shows. It sits below the run engine (internal/factoryd) and imports no part and
+// not the engine, so any package may import it.
 package money
 
 import (

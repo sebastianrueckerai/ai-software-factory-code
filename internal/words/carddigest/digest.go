@@ -1,3 +1,7 @@
+// Package carddigest holds a card's digest: its head, its steps and the
+// flags the steps raise, and the lines a human reads it in (the card's
+// life, a step's line, a flag's text). It sits below the run engine (internal/factoryd) and imports no part and
+// not the engine, so any package may import it.
 package carddigest
 
 import (
@@ -347,7 +351,8 @@ func FindingID(text string) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-// ResetLayout is the layout of ResetStamp.
+// ResetLayout is the layout a line says the time at of a reset in: dated
+// when that was on another UTC day than now's.
 func ResetLayout(at, now time.Time) string {
 	if at.UTC().Format(time.DateOnly) != now.UTC().Format(time.DateOnly) {
 		return kernel.LayoutDay

@@ -194,12 +194,6 @@ func (r *Roller) Run(ctx context.Context) {
 	}
 }
 
-// RunsPage is how many runs one read of the runs list asks for: a run
-// carries its event payload, so a page of 20 answers about 470 KB and a
-// page of 50 passes MaxForgejoAnswer.
-// Walking pages by (page-1)*n needs the forge to honor the limit asked.
-const RunsPage = 20
-
 func (r *Roller) poll(ctx context.Context) error {
 	settled, err := r.Store.SettleRollRequests(ctx)
 	if err != nil {
@@ -248,7 +242,7 @@ func (r *Roller) poll(ctx context.Context) error {
 	if early {
 		_, level = r.setFlux(ctx, nil, groups, queued, "")
 	}
-	runs, err := r.Forgejo.ActionRuns(ctx, r.Token, r.Repo.Owner, r.Repo.Name, url.Values{"event": {"push"}, "limit": {strconv.Itoa(RunsPage)}})
+	runs, err := r.Forgejo.ActionRuns(ctx, r.Token, r.Repo.Owner, r.Repo.Name, url.Values{"event": {"push"}, "limit": {strconv.Itoa(forge.RunsPage)}})
 	if err != nil {
 		return errors.Join(level, err)
 	}

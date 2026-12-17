@@ -68,7 +68,7 @@ const HealedLeft = "The checks healed after a re-run."
 // case.
 func ShowsCases(t kernel.Task, ofCard []cases.Case) bool {
 	return slices.ContainsFunc(ofCard, func(o cases.Case) bool {
-		return !kernel.Final(t.Status) || cases.PlanWaitCase(o, t) || o.Kind == casekinds.CasePlanCriteria || o.Kind == casekinds.CasePlanHeld || EndedCardCase(o, t) || o.TaskID != t.ID
+		return !kernel.Final(t.Status) || cases.PlanWaitCase(o, t) || o.Kind == casekinds.CasePlanCriteria || o.Kind == casekinds.CasePlanHeld || endedCardCase(o, t) || o.TaskID != t.ID
 	})
 }
 
@@ -152,11 +152,11 @@ func RungsAsk(ask cases.CaseAsk, page cases.Case, recommended bool) cases.CaseAs
 	return out
 }
 
-// EndedCardCase says case c is a flag on ended card t about what the card
+// endedCardCase says case c is a flag on ended card t about what the card
 // left: the issue it left open (issue_open_after_end), or a promise of a
 // done plan without a test its cards can make pass (DonePlanFlags). It
 // stands beside the card at rest.
-func EndedCardCase(c cases.Case, t kernel.Task) bool {
+func endedCardCase(c cases.Case, t kernel.Task) bool {
 	flag, _ := c.Facts["flag"].(string)
 	return kernel.Final(t.Status) && c.Kind == casekinds.CaseMonitorFlag && (flag == "issue_open_after_end" || slices.Contains(cases.DonePlanFlags, flag))
 }
@@ -306,14 +306,14 @@ func (b BoardDigest) Render() string {
 	return s.String()
 }
 
-// CapResetWords says reset r as of now: its time in UTC (ResetStamp), who
+// CapResetWords says reset r as of now: its time in UTC (resetStamp), who
 // pressed it and the count it ended.
 func CapResetWords(r policy.CapReset, now time.Time) string {
-	return fmt.Sprintf("reset %s by %s, %s EUR before", ResetStamp(r.At, now), r.Login, textutil.EUR(r.BeforeEUR))
+	return fmt.Sprintf("reset %s by %s, %s EUR before", resetStamp(r.At, now), r.Login, textutil.EUR(r.BeforeEUR))
 }
 
-// ResetStamp is the time in UTC of a reset pressed at at, dated when that
+// resetStamp is the time in UTC of a reset pressed at at, dated when that
 // was on another UTC day than now's.
-func ResetStamp(at, now time.Time) string {
+func resetStamp(at, now time.Time) string {
 	return kernel.Moment{At: at, Layout: carddigest.ResetLayout(at, now)}.Words()
 }
