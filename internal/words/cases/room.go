@@ -258,7 +258,7 @@ const sessionRuns = "a session is running: wait for it to end, then answer again
 // sessionRoom is why f leaves no room to open a session, "" when it has
 // it: none running, an attempt under the cap, the agent time a session
 // needs (SessionLeastS), and the money an opening needs, each stop with
-// the answers it holds (StopAnswers).
+// the answers it holds (stopAnswers).
 func sessionRoom(f CaseFacts) string {
 	limit, left, need := f.agentTime()
 	switch {
@@ -268,17 +268,17 @@ func sessionRoom(f CaseFacts) string {
 		// the cap's own line names the cap, its turn and its lift
 		return strings.ToLower(f.CapWait[:1]) + f.CapWait[1:]
 	case f.Attempts >= f.SessionCap:
-		return fmt.Sprintf("the session cap of %d is reached", f.SessionCap) + StopAnswers(casekinds.CaseSessionCap, f)
+		return fmt.Sprintf("the session cap of %d is reached", f.SessionCap) + stopAnswers(casekinds.CaseSessionCap, f)
 	case slices.Contains(f.Partial, "config"):
 		return "the agent time cap could not be read: try again in a minute, or close the card"
 	case left <= 0:
-		return fmt.Sprintf("the agent time cap of %s is reached", MinutesWord(limit)) + StopAnswers(casekinds.CaseAgentTimeCap, f)
+		return fmt.Sprintf("the agent time cap of %s is reached", MinutesWord(limit)) + stopAnswers(casekinds.CaseAgentTimeCap, f)
 	case left < need:
-		return fmt.Sprintf("the agent time cap of %s leaves %s and a session needs %s", MinutesWord(limit), MinutesWord(left), MinutesWord(need)) + StopAnswers(casekinds.CaseAgentTimeCap, f)
+		return fmt.Sprintf("the agent time cap of %s leaves %s and a session needs %s", MinutesWord(limit), MinutesWord(left), MinutesWord(need)) + stopAnswers(casekinds.CaseAgentTimeCap, f)
 	case slices.Contains(f.Partial, "floor"):
 		return "what an opening needs could not be read: try again in a minute, or close the card"
 	case f.Unfunded():
-		return fmt.Sprintf("%s EUR is left for a session and an opening needs %s EUR", textutil.EUR(f.SessionLeft()), textutil.EUR(f.FloorEUR)) + StopAnswers(casekinds.CaseBudgetFloor, f)
+		return fmt.Sprintf("%s EUR is left for a session and an opening needs %s EUR", textutil.EUR(f.SessionLeft()), textutil.EUR(f.FloorEUR)) + stopAnswers(casekinds.CaseBudgetFloor, f)
 	}
 	return ""
 }

@@ -167,7 +167,7 @@ type CaseFacts struct {
 	// Waiters counts the cards that wait for this one and have not ended
 	Waiters int `json:"waiters,omitempty"`
 	// AnswersFor is the rung a refusal lists a stop's answers for
-	// (StopAnswers), 0 for the card's whole list
+	// (stopAnswers), 0 for the card's whole list
 	AnswersFor int    `json:"-"`
 	Planner    bool   `json:"planner,omitempty"` // the card is a plan, whose sessions file revisions and push nothing
 	Plan       string `json:"plan,omitempty"`    // the plan's task id, for a plan or a plan's card
@@ -222,6 +222,10 @@ type CaseFacts struct {
 	// admits calls against it (policy.ReadFree): the smaller of the
 	// project's headroom under its cap and the factory's month headroom.
 	MonthLeftEUR float64 `json:"month_left_eur"`
+
+	// weighing: the facts are those a stop's answer list is weighed on,
+	// whose refusals list no answers of their own (stopAnswers)
+	weighing bool
 }
 
 // ReadWhole says f holds every read a question's face weighs: its limits,

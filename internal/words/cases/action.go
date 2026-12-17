@@ -347,316 +347,322 @@ func ActionByName(name string) (Action, bool) {
 	return Actions[i], true
 }
 
-// Actions is the action table, in the order Offered lists it.
-var Actions = []Action{
-	{Name: ActResume, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, r Resolution) string { return sessionRoom(f.withDraw(r)) }},
-	{Name: ActContinue, Rungs: rungs(1, 2, 3), InRun: true, Applies: func(f CaseFacts, r Resolution) string {
-		switch {
-		case strings.TrimSpace(r.Note) == "":
-			return "the answer carries no note for the session"
-		case f.Running:
-			return ""
-		}
-		return sessionRoom(f.authorGranted().withDraw(r))
-	}},
-	{Name: ActHandover, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, r Resolution) string {
-		if f.Report {
-			return reportRuns
-		}
-		if why := sessionRoom(f.withDraw(r)); why != "" {
-			return why
-		}
-		if model, _ := r.Args["model"].(string); !slices.Contains(HandoverModels, model) {
-			return fmt.Sprintf("a handover names its model as same, stronger or cheaper, not %q", model)
-		}
-		return ""
-	}},
-	{Name: ActRouteApproval, Rungs: rungs(0, 1, 2), InRun: true, Applies: func(f CaseFacts, _ Resolution) string {
-		switch {
-		case f.MergeConflict != "":
-			return conflictRefusal(f, ActRouteApproval)
-		case f.Kind == casekinds.CaseGateStop && f.Gate == stepnames.ActivityWaitChecks:
-			return "a checks wait's stop does not go to the approval (`route_approval`): it goes on with `wait_checks`"
-		case !f.PROpen:
-			return "no pull request is open"
-		case f.Checks != "green":
-			return fmt.Sprintf("the checks on the head are %s, not green", cmp.Or(f.Checks, "not known yet"))
-		case !f.ReviewApproved && f.Kind != casekinds.CasePolicyClass:
-			return "the newest review of the head did not approve it"
-		}
-		return ""
-	}},
-	{Name: ActReverify, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, _ Resolution) string {
-		switch {
-		case f.MergeConflict != "":
-			return conflictRefusal(f, ActReverify)
-		case !f.PROpen:
-			return "no pull request is open"
-		case f.Head == "":
-			return "no head reached the gates"
-		case f.Running:
-			return sessionRuns
-		}
-		return ""
-	}},
-	{Name: ActRerunChecks, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, _ Resolution) string {
-		switch {
-		case !f.PROpen:
-			return "no pull request is open"
-		case f.Checks != "red":
-			return fmt.Sprintf("the checks on the head are %s, so there is nothing to run again", cmp.Or(f.Checks, "not known yet"))
-		case f.RerunOnHead:
-			return "the checks on this head were run again once already"
-		case slices.Contains(f.Partial, PartialTimeline) || slices.Contains(f.Partial, "cases"):
-			return "the card's record could not be read, so it is unknown whether the checks on this head ran again already, which `" + ActRerunChecks + "` needs: try again in a minute"
-		}
-		return ""
-	}},
-	{Name: ActWaitChecks, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, _ Resolution) string {
-		switch {
-		case f.Kind != casekinds.CaseGateStop || f.Gate != stepnames.ActivityWaitChecks:
-			return "`wait_checks` runs a stopped checks wait again, and this ask is no checks wait's stop"
-		case !f.PROpen:
-			return "no pull request is open"
-		}
-		return ""
-	}},
-	// The human's alone, and never a machine's: the audit's checklist says
-	// the human decides whether a finding is a fixture.
-	{Name: ActConfirmAudit, Rungs: rungs(3), Applies: func(f CaseFacts, r Resolution) string {
-		switch {
-		case slices.Contains(f.Partial, PartialTimeline):
-			return "the card's timeline could not be read, so the head's audit findings and whether the pull request still merges into main are unknown: try again in a minute"
-		case f.MergeConflict != "":
-			return conflictRefusal(f, ActConfirmAudit)
-		case len(f.AuditConfirmable) == 0:
-			return "the head's newest audit holds no finding at a file a human could confirm: reverify runs the audit on the head again"
-		case strings.TrimSpace(r.Note) == "":
-			return "a one-line reason is required"
-		case len(ConfirmAuditFindings(r.Args)) == 0:
-			return "no finding is ticked: tick at least one finding to clear"
-		}
-		for _, id := range ConfirmAuditFindings(r.Args) {
+// Actions is the action table, in the order Offered lists it. init sets
+// it: a row's refusal at a stop lists the stop's answers, which it
+// weighs on the table.
+var Actions []Action
+
+func init() {
+	Actions = []Action{
+		{Name: ActResume, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, r Resolution) string { return sessionRoom(f.withDraw(r)) }},
+		{Name: ActContinue, Rungs: rungs(1, 2, 3), InRun: true, Applies: func(f CaseFacts, r Resolution) string {
 			switch {
-			case !slices.Contains(f.AuditFindings, id) || f.FindingTexts[id] == "":
-				return fmt.Sprintf("finding %s is not open on the head's newest audit: open the card again and tick the findings it shows now", id)
-			case !slices.Contains(f.AuditConfirmable, id):
-				return fmt.Sprintf("finding %s names no file, which no confirmation covers: tick the findings at a file", id)
-			}
-		}
-		return ""
-	}},
-	{Name: ActExtend, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, r Resolution) string {
-		ask, _, _ := r.RoomAsk()
-		switch {
-		case f.Final != "":
-			return "this card ended " + f.Final + ": more room buys nothing, file a new card"
-		case f.Report:
-			return reportRuns
-		case KindRow(f.Kind).SpendCap:
-			return capLiftsNot
-		case f.Kind != "" && !KindRow(f.Kind).Extend:
-			return "this card asked a question, not for room: answer it, or give room at its cap"
-		case !ask.Money && f.Unfunded():
-			return "this card lacks the money to open a session: give the room with its money"
-		}
-		return ""
-	}},
-	{Name: ActSuccessor, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, _ Resolution) string {
-		if !f.PROpen && !f.Pushed && f.Head == "" && f.BranchHead == "" {
-			return "no pull request is open and the card's branch holds no work"
-		}
-		return ""
-	}},
-	{Name: ActRetry, Rungs: rungs(0, 1, 2, 3), Applies: func(f CaseFacts, r Resolution) string {
-		id, _ := r.Args["task_id"].(string)
-		if id == "" {
-			switch {
-			case f.FreezeCard != "" || slices.ContainsFunc(f.Dependencies, func(d DepFact) bool { return RetryRefusal(d) == "" }):
+			case strings.TrimSpace(r.Note) == "":
+				return "the answer carries no note for the session"
+			case f.Running:
 				return ""
-			case f.NoFreeze != "":
-				return f.NoFreeze
 			}
-			return "no failed dependency is open to a retry, and no provider freeze holds the card: retry files a failed dependency again or ends a freeze, so pick the action the card's wait needs"
-		}
-		if _, ok := RetriedAs(f, id); ok {
+			return sessionRoom(f.authorGranted().withDraw(r))
+		}},
+		{Name: ActHandover, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, r Resolution) string {
+			if f.Report {
+				return reportRuns
+			}
+			if why := sessionRoom(f.withDraw(r)); why != "" {
+				return why
+			}
+			if model, _ := r.Args["model"].(string); !slices.Contains(HandoverModels, model) {
+				return fmt.Sprintf("a handover names its model as same, stronger or cheaper, not %q", model)
+			}
 			return ""
-		}
-		i := slices.IndexFunc(f.Dependencies, func(d DepFact) bool { return d.TaskID == id })
-		if i < 0 {
-			return "the card does not depend on " + id
-		}
-		return RetryRefusal(f.Dependencies[i])
-	}},
-	{Name: ActReplan, Rungs: rungs(0, 1, 2, 3), Applies: func(f CaseFacts, r Resolution) string {
-		if f.Report {
-			return reportRuns
-		}
-		if id, _ := r.Args["task_id"].(string); id != "" {
+		}},
+		{Name: ActRouteApproval, Rungs: rungs(0, 1, 2), InRun: true, Applies: func(f CaseFacts, _ Resolution) string {
+			switch {
+			case f.MergeConflict != "":
+				return conflictRefusal(f, ActRouteApproval)
+			case f.Kind == casekinds.CaseGateStop && f.Gate == stepnames.ActivityWaitChecks:
+				return "a checks wait's stop does not go to the approval (`route_approval`): it goes on with `wait_checks`"
+			case !f.PROpen:
+				return "no pull request is open"
+			case f.Checks != "green":
+				return fmt.Sprintf("the checks on the head are %s, not green", cmp.Or(f.Checks, "not known yet"))
+			case !f.ReviewApproved && f.Kind != casekinds.CasePolicyClass:
+				return "the newest review of the head did not approve it"
+			}
+			return ""
+		}},
+		{Name: ActReverify, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, _ Resolution) string {
+			switch {
+			case f.MergeConflict != "":
+				return conflictRefusal(f, ActReverify)
+			case !f.PROpen:
+				return "no pull request is open"
+			case f.Head == "":
+				return "no head reached the gates"
+			case f.Running:
+				return sessionRuns
+			}
+			return ""
+		}},
+		{Name: ActRerunChecks, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, _ Resolution) string {
+			switch {
+			case !f.PROpen:
+				return "no pull request is open"
+			case f.Checks != "red":
+				return fmt.Sprintf("the checks on the head are %s, so there is nothing to run again", cmp.Or(f.Checks, "not known yet"))
+			case f.RerunOnHead:
+				return "the checks on this head were run again once already"
+			case slices.Contains(f.Partial, PartialTimeline) || slices.Contains(f.Partial, "cases"):
+				return "the card's record could not be read, so it is unknown whether the checks on this head ran again already, which `" + ActRerunChecks + "` needs: try again in a minute"
+			}
+			return ""
+		}},
+		{Name: ActWaitChecks, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, _ Resolution) string {
+			switch {
+			case f.Kind != casekinds.CaseGateStop || f.Gate != stepnames.ActivityWaitChecks:
+				return "`wait_checks` runs a stopped checks wait again, and this ask is no checks wait's stop"
+			case !f.PROpen:
+				return "no pull request is open"
+			}
+			return ""
+		}},
+		// The human's alone, and never a machine's: the audit's checklist says
+		// the human decides whether a finding is a fixture.
+		{Name: ActConfirmAudit, Rungs: rungs(3), Applies: func(f CaseFacts, r Resolution) string {
+			switch {
+			case slices.Contains(f.Partial, PartialTimeline):
+				return "the card's timeline could not be read, so the head's audit findings and whether the pull request still merges into main are unknown: try again in a minute"
+			case f.MergeConflict != "":
+				return conflictRefusal(f, ActConfirmAudit)
+			case len(f.AuditConfirmable) == 0:
+				return "the head's newest audit holds no finding at a file a human could confirm: reverify runs the audit on the head again"
+			case strings.TrimSpace(r.Note) == "":
+				return "a one-line reason is required"
+			case len(ConfirmAuditFindings(r.Args)) == 0:
+				return "no finding is ticked: tick at least one finding to clear"
+			}
+			for _, id := range ConfirmAuditFindings(r.Args) {
+				switch {
+				case !slices.Contains(f.AuditFindings, id) || f.FindingTexts[id] == "":
+					return fmt.Sprintf("finding %s is not open on the head's newest audit: open the card again and tick the findings it shows now", id)
+				case !slices.Contains(f.AuditConfirmable, id):
+					return fmt.Sprintf("finding %s names no file, which no confirmation covers: tick the findings at a file", id)
+				}
+			}
+			return ""
+		}},
+		{Name: ActExtend, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, r Resolution) string {
+			ask, _, _ := r.RoomAsk()
+			switch {
+			case f.Final != "":
+				return "this card ended " + f.Final + ": more room buys nothing, file a new card"
+			case f.Report:
+				return reportRuns
+			case KindRow(f.Kind).SpendCap:
+				return capLiftsNot
+			case f.Kind != "" && !KindRow(f.Kind).Extend:
+				return "this card asked a question, not for room: answer it, or give room at its cap"
+			case !ask.Money && f.Unfunded():
+				return "this card lacks the money to open a session: give the room with its money"
+			}
+			return ""
+		}},
+		{Name: ActSuccessor, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, _ Resolution) string {
+			if !f.PROpen && !f.Pushed && f.Head == "" && f.BranchHead == "" {
+				return "no pull request is open and the card's branch holds no work"
+			}
+			return ""
+		}},
+		{Name: ActRetry, Rungs: rungs(0, 1, 2, 3), Applies: func(f CaseFacts, r Resolution) string {
+			id, _ := r.Args["task_id"].(string)
+			if id == "" {
+				switch {
+				case f.FreezeCard != "" || slices.ContainsFunc(f.Dependencies, func(d DepFact) bool { return RetryRefusal(d) == "" }):
+					return ""
+				case f.NoFreeze != "":
+					return f.NoFreeze
+				}
+				return "no failed dependency is open to a retry, and no provider freeze holds the card: retry files a failed dependency again or ends a freeze, so pick the action the card's wait needs"
+			}
+			if _, ok := RetriedAs(f, id); ok {
+				return ""
+			}
 			i := slices.IndexFunc(f.Dependencies, func(d DepFact) bool { return d.TaskID == id })
+			if i < 0 {
+				return "the card does not depend on " + id
+			}
+			return RetryRefusal(f.Dependencies[i])
+		}},
+		{Name: ActReplan, Rungs: rungs(0, 1, 2, 3), Applies: func(f CaseFacts, r Resolution) string {
+			if f.Report {
+				return reportRuns
+			}
+			if id, _ := r.Args["task_id"].(string); id != "" {
+				i := slices.IndexFunc(f.Dependencies, func(d DepFact) bool { return d.TaskID == id })
+				switch {
+				case f.Plan == "":
+					return "the card is in no plan, so no planner takes the work of " + id + ": retry it instead"
+				case i < 0:
+					return "the card does not depend on " + id + ": name a failed dependency's task id, or replan the card itself with no task id"
+				case f.Dependencies[i].Status != "failed":
+					return fmt.Sprintf("dependency #%d is %s, not failed, so the planner has none of its work to take: replan the card itself with no task id",
+						f.Dependencies[i].Issue, f.Dependencies[i].Status)
+				}
+				return ""
+			}
+			if f.Plan == "" && f.Running {
+				return "a session is running on this direct card: wait for it to end, then answer again"
+			}
+			return ""
+		}},
+		{Name: ActClose, Rungs: rungs(2, 3), Applies: applyAlways},
+		{Name: ActApproveMerge, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
+			switch {
+			case f.Kind != casekinds.CaseMergeApproval:
+				return "`approve_merge` decides a merge request, and this ask is no merge approval"
+			case !f.PROpen:
+				return "the pull request is not open, so there is nothing to approve"
+			case f.Checks != "green":
+				return fmt.Sprintf("the checks on %s are %s, not green: `approve_merge` waits for green checks on the head", textutil.ShortSHA(f.Head), cmp.Or(f.Checks, "not known yet"))
+			}
+			return ""
+		}},
+		{Name: ActDenyMerge, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
+			switch a, _ := r.Args["action"].(string); {
+			case f.Kind != casekinds.CaseMergeApproval:
+				return "`deny_merge` decides a merge request, and this ask is no merge approval"
+			case !f.PROpen:
+				return "the pull request is not open, so there is nothing to deny"
+			case strings.TrimSpace(r.Note) == "":
+				return "a denial carries its reason: the note"
+			case a != "" && a != "request_changes" && a != "reject":
+				return "`deny_merge` takes its action (`request_changes` or `reject`)"
+			}
+			return ""
+		}},
+		{Name: ActSetDependency, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
+			switch {
+			case f.Kind != "" && !KindRow(f.Kind).Dependency, f.Final != "" || f.Running || f.Attempts > 0:
+				return "`set_dependency` makes a card that has not started wait for another"
+			case strings.TrimSpace(argString(r.Args, "depends_on")) == "":
+				return "`set_dependency` names the card to wait for (`depends_on`)"
+			}
+			return ""
+		}},
+		{Name: ActRemoveDependency, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
+			switch {
+			case f.Kind != "" && !KindRow(f.Kind).Dependency, f.Final != "" || f.Running || f.Attempts > 0:
+				return "`remove_dependency` frees a card that has not started"
+			case len(f.Dependencies) == 0 && argString(r.Args, "task_id") == "":
+				return "the card waits on no dependency, so there is no edge to remove"
+			case strings.TrimSpace(argString(r.Args, "depends_on")) == "":
+				return "`remove_dependency` names the dependency to remove (`depends_on`)"
+			}
+			return ""
+		}},
+		{Name: ActFileCard, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
+			switch {
+			case !KindRow(f.Kind).FileCard:
+				return "`file_card` files the work of a root cause outside the card, and this ask names none"
+			case strings.TrimSpace(argString(r.Args, "title")) == "":
+				return "`file_card` needs a title"
+			}
+			return ""
+		}},
+		{Name: ActRestartPlan, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
 			switch {
 			case f.Plan == "":
-				return "the card is in no plan, so no planner takes the work of " + id + ": retry it instead"
-			case i < 0:
-				return "the card does not depend on " + id + ": name a failed dependency's task id, or replan the card itself with no task id"
-			case f.Dependencies[i].Status != "failed":
-				return fmt.Sprintf("dependency #%d is %s, not failed, so the planner has none of its work to take: replan the card itself with no task id",
-					f.Dependencies[i].Issue, f.Dependencies[i].Status)
+				return "`restart_plan` ends a plan and files it anew, and this card is neither a plan nor a plan's card"
+			case !plans.ClosablePlan(kernel.Task{Track: policy.TrackPlan, Status: f.PlanStatus}):
+				return "the plan is not at rest, so it cannot be closed to restart it: wait for its cards to end, or replan it"
+			case strings.TrimSpace(r.Note) == "":
+				return "`restart_plan` carries the shape the new plan takes: the note"
 			}
 			return ""
-		}
-		if f.Plan == "" && f.Running {
-			return "a session is running on this direct card: wait for it to end, then answer again"
-		}
-		return ""
-	}},
-	{Name: ActClose, Rungs: rungs(2, 3), Applies: applyAlways},
-	{Name: ActApproveMerge, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
-		switch {
-		case f.Kind != casekinds.CaseMergeApproval:
-			return "`approve_merge` decides a merge request, and this ask is no merge approval"
-		case !f.PROpen:
-			return "the pull request is not open, so there is nothing to approve"
-		case f.Checks != "green":
-			return fmt.Sprintf("the checks on %s are %s, not green: `approve_merge` waits for green checks on the head", textutil.ShortSHA(f.Head), cmp.Or(f.Checks, "not known yet"))
-		}
-		return ""
-	}},
-	{Name: ActDenyMerge, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
-		switch a, _ := r.Args["action"].(string); {
-		case f.Kind != casekinds.CaseMergeApproval:
-			return "`deny_merge` decides a merge request, and this ask is no merge approval"
-		case !f.PROpen:
-			return "the pull request is not open, so there is nothing to deny"
-		case strings.TrimSpace(r.Note) == "":
-			return "a denial carries its reason: the note"
-		case a != "" && a != "request_changes" && a != "reject":
-			return "`deny_merge` takes its action (`request_changes` or `reject`)"
-		}
-		return ""
-	}},
-	{Name: ActSetDependency, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
-		switch {
-		case f.Kind != "" && !KindRow(f.Kind).Dependency, f.Final != "" || f.Running || f.Attempts > 0:
-			return "`set_dependency` makes a card that has not started wait for another"
-		case strings.TrimSpace(argString(r.Args, "depends_on")) == "":
-			return "`set_dependency` names the card to wait for (`depends_on`)"
-		}
-		return ""
-	}},
-	{Name: ActRemoveDependency, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
-		switch {
-		case f.Kind != "" && !KindRow(f.Kind).Dependency, f.Final != "" || f.Running || f.Attempts > 0:
-			return "`remove_dependency` frees a card that has not started"
-		case len(f.Dependencies) == 0 && argString(r.Args, "task_id") == "":
-			return "the card waits on no dependency, so there is no edge to remove"
-		case strings.TrimSpace(argString(r.Args, "depends_on")) == "":
-			return "`remove_dependency` names the dependency to remove (`depends_on`)"
-		}
-		return ""
-	}},
-	{Name: ActFileCard, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
-		switch {
-		case !KindRow(f.Kind).FileCard:
-			return "`file_card` files the work of a root cause outside the card, and this ask names none"
-		case strings.TrimSpace(argString(r.Args, "title")) == "":
-			return "`file_card` needs a title"
-		}
-		return ""
-	}},
-	{Name: ActRestartPlan, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
-		switch {
-		case f.Plan == "":
-			return "`restart_plan` ends a plan and files it anew, and this card is neither a plan nor a plan's card"
-		case !plans.ClosablePlan(kernel.Task{Track: policy.TrackPlan, Status: f.PlanStatus}):
-			return "the plan is not at rest, so it cannot be closed to restart it: wait for its cards to end, or replan it"
-		case strings.TrimSpace(r.Note) == "":
-			return "`restart_plan` carries the shape the new plan takes: the note"
-		}
-		return ""
-	}},
-	{Name: ActAnswerCriteria, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
-		switch verdict := argString(r.Args, "verdict"); {
-		case criteriaCaseRefusal(f, ActAnswerCriteria) != "":
-			return criteriaCaseRefusal(f, ActAnswerCriteria)
-		case verdict != "met" && verdict != "not_met" && verdict != "waive":
-			return "an answer to a promise takes one verdict: `answer_criteria` with `met`, `answer_criteria` with `not_met` or `answer_criteria` with `waive`"
-		case argString(r.Args, "criterion") == "":
-			return "`answer_criteria` names the criterion"
-		case verdict != "met" && strings.TrimSpace(r.Note) == "":
-			return "a promise judged not met or waived carries its reason (`not_met` or `waive`): the note"
-		}
-		return ""
-	}},
-	{Name: ActGrantCriteria, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
-		return criteriaCaseRefusal(f, ActGrantCriteria)
-	}},
-	{Name: ActConfirmCriteria, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
-		return cmp.Or(criteriaCaseRefusal(f, ActConfirmCriteria), noEvidenceRefusal(f, r.Note))
-	}},
-	{Name: ActRunCriteria, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
-		switch {
-		case f.Kind == casekinds.CaseMonitorFlag && f.Flag == "criterion_unproven":
-		case f.Kind != casekinds.CasePlanCriteria || f.ApprovalKind != kernel.ApprovalCriteriaRerun:
-			return "Run the tests now runs the tests of a plan's promises no test checked, and this ask asks about none"
-		case len(f.Runnable) == 0:
-			return "no promise of this plan has a test the factory can run: build the missing part, or drop the promise"
-		}
-		return ""
-	}},
-	{Name: ActDeployNow, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
-		if f.Kind != casekinds.CaseRollHeld {
-			return "`deploy_now` releases a held production, and this ask is no roll hold's"
-		}
-		return ""
-	}},
-	// settle is a monitor flag's own and a park's: it ends the case
-	// alone and leaves the card going on, where close would end the
-	// card itself. A park's settle carries the choice it settled as its
-	// park arg, so the table offers settle on a monitor flag's case
-	// alone.
-	{Name: ActSettle, Rungs: rungs(0, 1, 2, 3), Applies: func(f CaseFacts, r Resolution) string {
-		if f.Kind != casekinds.CaseMonitorFlag && f.Kind != casekinds.CasePlanHeld && argString(r.Args, "park") == "" {
-			return "settle ends a monitor flag's ask alone, a held plan's ask, or the ask a park settles, and this ask is none of them"
-		}
-		return ""
-	}},
-	{Name: ActSalvage, Rungs: rungs(3), Applies: func(f CaseFacts, _ Resolution) string {
-		switch {
-		case f.Final != "":
-			return "this card ended " + f.Final + " and no run of it is left to end"
-		case f.Report:
-			return "a report card pushes no branch, so no new card can go on from it: resume it or close it"
-		case f.Kind == casekinds.CaseMonitorFlag && (f.Flag == "wait_over_bound" && f.Wait == "run_quiet" || f.Flag == "finding_confirmed_twice"), f.RunGone:
+		}},
+		{Name: ActAnswerCriteria, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
+			switch verdict := argString(r.Args, "verdict"); {
+			case criteriaCaseRefusal(f, ActAnswerCriteria) != "":
+				return criteriaCaseRefusal(f, ActAnswerCriteria)
+			case verdict != "met" && verdict != "not_met" && verdict != "waive":
+				return "an answer to a promise takes one verdict: `answer_criteria` with `met`, `answer_criteria` with `not_met` or `answer_criteria` with `waive`"
+			case argString(r.Args, "criterion") == "":
+				return "`answer_criteria` names the criterion"
+			case verdict != "met" && strings.TrimSpace(r.Note) == "":
+				return "a promise judged not met or waived carries its reason (`not_met` or `waive`): the note"
+			}
 			return ""
-		}
-		return "`salvage` answers only a run that neither moves nor answers, or one the review keeps failing on the same finding: the monitor's flag of a quiet run or of a finding confirmed twice, or a live card whose run is gone"
-	}},
-	// withdraw is the factory's own: Act signals no run for it, so neither
-	// the chat's agent nor the human takes it
-	{Name: ActDropPromise, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
-		if f.Flag != "proof_cannot_pass" {
-			return "`" + ActDropPromise + "` drops the extra promises of an ask about a test the plan's cards cannot make pass, and this ask is no such ask"
-		}
-		if len(f.Holdouts) == 0 {
-			return "this ask names no extra promise, so there is none to drop: send the plan back to its planner (`" + ActReplan + "`) or settle the ask"
-		}
-		return ""
-	}},
-	{Name: ActWithdraw, Rungs: rungs(0, 1), Applies: applyAlways},
-	// a note with no words is the human's "Not now": the press is the record
-	{Name: ActNote, Rungs: rungs(2, 3), Applies: applyAlways},
-	{Name: ActHandBack, Rungs: rungs(3), Applies: func(f CaseFacts, r Resolution) string {
-		switch {
-		case !ChoiceKind(f.Kind):
-			return "`hand_back` returns a human's work card to its planner, and this ask is no human card's: answer the ask"
-		case f.Plan == "":
-			return "this card is in no plan, so no planner takes it back: have the factory do it, or end the card with your note"
-		case strings.TrimSpace(r.Note) == "":
-			return "`hand_back` carries what stops you, for the planner: the note"
-		}
-		return ""
-	}},
+		}},
+		{Name: ActGrantCriteria, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
+			return criteriaCaseRefusal(f, ActGrantCriteria)
+		}},
+		{Name: ActConfirmCriteria, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
+			return cmp.Or(criteriaCaseRefusal(f, ActConfirmCriteria), noEvidenceRefusal(f, r.Note))
+		}},
+		{Name: ActRunCriteria, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
+			switch {
+			case f.Kind == casekinds.CaseMonitorFlag && f.Flag == "criterion_unproven":
+			case f.Kind != casekinds.CasePlanCriteria || f.ApprovalKind != kernel.ApprovalCriteriaRerun:
+				return "Run the tests now runs the tests of a plan's promises no test checked, and this ask asks about none"
+			case len(f.Runnable) == 0:
+				return "no promise of this plan has a test the factory can run: build the missing part, or drop the promise"
+			}
+			return ""
+		}},
+		{Name: ActDeployNow, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
+			if f.Kind != casekinds.CaseRollHeld {
+				return "`deploy_now` releases a held production, and this ask is no roll hold's"
+			}
+			return ""
+		}},
+		// settle is a monitor flag's own and a park's: it ends the case
+		// alone and leaves the card going on, where close would end the
+		// card itself. A park's settle carries the choice it settled as its
+		// park arg, so the table offers settle on a monitor flag's case
+		// alone.
+		{Name: ActSettle, Rungs: rungs(0, 1, 2, 3), Applies: func(f CaseFacts, r Resolution) string {
+			if f.Kind != casekinds.CaseMonitorFlag && f.Kind != casekinds.CasePlanHeld && argString(r.Args, "park") == "" {
+				return "settle ends a monitor flag's ask alone, a held plan's ask, or the ask a park settles, and this ask is none of them"
+			}
+			return ""
+		}},
+		{Name: ActSalvage, Rungs: rungs(3), Applies: func(f CaseFacts, _ Resolution) string {
+			switch {
+			case f.Final != "":
+				return "this card ended " + f.Final + " and no run of it is left to end"
+			case f.Report:
+				return "a report card pushes no branch, so no new card can go on from it: resume it or close it"
+			case f.Kind == casekinds.CaseMonitorFlag && (f.Flag == "wait_over_bound" && f.Wait == "run_quiet" || f.Flag == "finding_confirmed_twice"), f.RunGone:
+				return ""
+			}
+			return "`salvage` answers only a run that neither moves nor answers, or one the review keeps failing on the same finding: the monitor's flag of a quiet run or of a finding confirmed twice, or a live card whose run is gone"
+		}},
+		// withdraw is the factory's own: Act signals no run for it, so neither
+		// the chat's agent nor the human takes it
+		{Name: ActDropPromise, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
+			if f.Flag != "proof_cannot_pass" {
+				return "`" + ActDropPromise + "` drops the extra promises of an ask about a test the plan's cards cannot make pass, and this ask is no such ask"
+			}
+			if len(f.Holdouts) == 0 {
+				return "this ask names no extra promise, so there is none to drop: send the plan back to its planner (`" + ActReplan + "`) or settle the ask"
+			}
+			return ""
+		}},
+		{Name: ActWithdraw, Rungs: rungs(0, 1), Applies: applyAlways},
+		// a note with no words is the human's "Not now": the press is the record
+		{Name: ActNote, Rungs: rungs(2, 3), Applies: applyAlways},
+		{Name: ActHandBack, Rungs: rungs(3), Applies: func(f CaseFacts, r Resolution) string {
+			switch {
+			case !ChoiceKind(f.Kind):
+				return "`hand_back` returns a human's work card to its planner, and this ask is no human card's: answer the ask"
+			case f.Plan == "":
+				return "this card is in no plan, so no planner takes it back: have the factory do it, or end the card with your note"
+			case strings.TrimSpace(r.Note) == "":
+				return "`hand_back` carries what stops you, for the planner: the note"
+			}
+			return ""
+		}},
+	}
 }
 
 // lifts reports whether r's room lifts the cap f stops at: starts the
@@ -736,7 +742,7 @@ func ConflictFit(f CaseFacts) string {
 	const session = "the card needs a session that merges main into the branch"
 	switch {
 	case f.Kind == casekinds.CaseSessionCap || f.Kind == casekinds.CaseAgentTimeCap || f.Kind == casekinds.CaseBudgetFloor:
-		return session + StopAnswers(f.Kind, f)
+		return session + stopAnswers(f.Kind, f)
 	case KindRow(f.Kind).Extend:
 		return session + ", which `" + ActExtend + "` buys"
 	case f.Kind == casekinds.CaseDayCap || f.Kind == casekinds.CaseMonthCap || f.Kind == casekinds.CaseProjectCap:

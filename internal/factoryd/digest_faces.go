@@ -36,7 +36,7 @@ func FaceOf(c cases.Case, f cases.Facts) cardfaces.AskFace {
 	}
 	var answers []cases.Answer
 	for _, key := range spec.Answers(f) {
-		if a, ok := AnswerFor(key, f); ok && cardfaces.AnswerHolds(a, f) && !slices.ContainsFunc(answers, func(o cases.Answer) bool { return o.Key() == a.Key() || o.Label == a.Label }) {
+		if a, ok := AnswerFor(key, f); ok && cases.AnswerHolds(a, f) && !slices.ContainsFunc(answers, func(o cases.Answer) bool { return o.Key() == a.Key() || o.Label == a.Label }) {
 			answers = append(answers, a)
 		}
 	}
@@ -51,7 +51,7 @@ func FaceOf(c cases.Case, f cases.Facts) cardfaces.AskFace {
 				return false
 			}
 			if i = slices.IndexFunc(answers, func(o cases.Answer) bool { return o.Label == a.Label }); i < 0 {
-				if !cardfaces.AnswerHolds(a, f) {
+				if !cases.AnswerHolds(a, f) {
 					return false
 				}
 				answers, i = append(answers, a), len(answers)
@@ -78,7 +78,7 @@ func FaceOf(c cases.Case, f cases.Facts) cardfaces.AskFace {
 	}
 	if len(answers) < 2 && f.ApprovalKind == "" && cases.AnsweredOnCard(c.Kind) {
 		for _, key := range []string{cases.ActNote, cases.ActClose} {
-			if a, ok := AnswerFor(key, f); ok && cardfaces.AnswerHolds(a, f) && !slices.ContainsFunc(answers, func(o cases.Answer) bool { return o.Action == a.Action }) {
+			if a, ok := AnswerFor(key, f); ok && cases.AnswerHolds(a, f) && !slices.ContainsFunc(answers, func(o cases.Answer) bool { return o.Action == a.Action }) {
 				answers = append(answers, a)
 			}
 		}
@@ -97,7 +97,7 @@ func FaceOf(c cases.Case, f cases.Facts) cardfaces.AskFace {
 	}
 	if spec.More != nil {
 		for _, key := range spec.More(f) {
-			if a, ok := AnswerFor(key, f); ok && cardfaces.AnswerHolds(a, f) {
+			if a, ok := AnswerFor(key, f); ok && cases.AnswerHolds(a, f) {
 				more = append(more, a)
 			}
 		}
@@ -208,7 +208,7 @@ func AnswerFor(key string, f cases.Facts) (cases.Answer, bool) {
 func moreActions(f cases.Facts) []cases.Answer {
 	var out []cases.Answer
 	for _, name := range cardfaces.HumanActions() {
-		if a, ok := AnswerFor(name, f); ok && cardfaces.AnswerHolds(a, f) {
+		if a, ok := AnswerFor(name, f); ok && cases.AnswerHolds(a, f) {
 			out = append(out, a)
 		}
 	}

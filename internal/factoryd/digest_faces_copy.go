@@ -145,7 +145,7 @@ func init() {
 		}
 		return s
 	}
-	limit := work(cardfaces.FaceSpec{Ask: cardfaces.LimitAsk, Why: cardfaces.LimitWhy, Answers: cardfaces.Keys(cases.ActExtend, cases.ActSuccessor, cases.ActClose, cases.ActNote)})
+	limit := work(cardfaces.FaceSpec{Ask: cardfaces.LimitAsk, Why: cardfaces.LimitWhy, Answers: cardfaces.Keys(cases.LimitAnswers...)})
 	modelStop := func(stop, why string) cardfaces.FaceSpec {
 		ask := func(f cases.Facts) string {
 			if len(holding(f, cases.ActHandover)) > 0 {
@@ -161,7 +161,7 @@ func init() {
 	for kind, s := range map[casekinds.CaseKind]cardfaces.FaceSpec{
 		casekinds.CaseSessionCap:   limit,
 		casekinds.CaseAgentTimeCap: limit,
-		casekinds.CaseBudgetFloor:  work(cardfaces.FaceSpec{Ask: cardfaces.BudgetFaceAsk, Why: cardfaces.BudgetWhy, Answers: cardfaces.FloorAnswers}),
+		casekinds.CaseBudgetFloor:  work(cardfaces.FaceSpec{Ask: cardfaces.BudgetFaceAsk, Why: cardfaces.BudgetWhy, Answers: cases.FloorAnswers}),
 		casekinds.CaseDayCap:       capFace("The factory's spending limit for today is reached. Wait for it to reset, or end the card?"),
 		casekinds.CaseMonthCap:     capFace("The factory's spending limit for this month is reached. Wait for it to reset, or end the card?"),
 		casekinds.CaseProjectCap:   capFace("This project's spending limit for the month is reached. Wait for it to reset, or end the card?"),
@@ -262,7 +262,7 @@ func init() {
 func holding(f cases.Facts, keys ...string) []string {
 	return slices.DeleteFunc(keys, func(key string) bool {
 		a, ok := AnswerFor(key, f)
-		return !ok || !cardfaces.AnswerHolds(a, f)
+		return !ok || !cases.AnswerHolds(a, f)
 	})
 }
 
@@ -936,7 +936,7 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 	} {
 		offers := func(key string, f cases.Facts) bool {
 			a, ok := AnswerFor(key, f)
-			return key != "" && ok && cardfaces.AnswerHolds(a, f)
+			return key != "" && ok && cases.AnswerHolds(a, f)
 		}
 		fits := func(f cases.Facts) bool { return offers(ff.Fitting, f) }
 		if ff.Story == nil {
