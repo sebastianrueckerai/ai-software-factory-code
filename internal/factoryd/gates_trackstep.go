@@ -12,25 +12,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
-
-// StepTrack is the timeline step of the track step: the track a card
-// whose filer named none goes on, direct or plan, and who decided it.
-const StepTrack = "track"
-
-// stepSizing is the step a run from before versionTrackOnce records.
-const stepSizing = "sizing"
 
 // issueSources are the sources of the cards filed from an issue or the
 // API, whose issue the thin-issue check reads before the first session.
 var issueSources = []string{kernel.SourceWebhook, kernel.SourceAPI}
-
-// TrackResult is the track step's answer to the workflow: the switch of a
-// card the step puts on the plan track, nil when the card stays direct.
-type TrackResult struct {
-	ToPlan *plans.PlanSwitch
-}
 
 // IssueInput is the state of a label step on a card's issue, the track
 // step's and the thin-issue check's: the card's repository, its issue, its
@@ -60,36 +48,36 @@ func trackChoices(lines int) []gateway.Choice {
 // recorded once and first: a call that finds it answers from it. info are
 // the author's answers the workflow's screening passed, which the label
 // reads beside the issue.
-func (r *gates) DecideTrack(ctx context.Context, taskID string, info []string) (TrackResult, error) {
-	defer beatUntilDone(ctx, StepTrack)()
+func (r *gates) DecideTrack(ctx context.Context, taskID string, info []string) (gateresults.TrackResult, error) {
+	defer beatUntilDone(ctx, gateresults.StepTrack)()
 	step, err := r.trackStep(ctx, taskID)
 	if err != nil {
-		return TrackResult{}, err
+		return gateresults.TrackResult{}, err
 	}
 	if step == nil {
 		t, _, err := r.task(ctx, taskID)
 		if err != nil {
-			return TrackResult{}, err
+			return gateresults.TrackResult{}, err
 		}
 		detail, err := r.TrackDecision(ctx, t, info)
 		if err != nil {
-			return TrackResult{}, err
+			return gateresults.TrackResult{}, err
 		}
-		if _, err := r.timeline.AppendOnce(ctx, taskID, StepTrack, detail); err != nil {
-			return TrackResult{}, fmt.Errorf("record %s: %w", StepTrack, err)
+		if _, err := r.timeline.AppendOnce(ctx, taskID, gateresults.StepTrack, detail); err != nil {
+			return gateresults.TrackResult{}, fmt.Errorf("record %s: %w", gateresults.StepTrack, err)
 		}
 		if step, err = r.trackStep(ctx, taskID); err == nil && step == nil {
-			err = fmt.Errorf("the timeline of %s holds no %s step after its record", taskID, StepTrack)
+			err = fmt.Errorf("the timeline of %s holds no %s step after its record", taskID, gateresults.StepTrack)
 		}
 		if err != nil {
-			return TrackResult{}, err
+			return gateresults.TrackResult{}, err
 		}
 	}
 	if track, _ := step["track"].(string); track != policy.TrackPlan {
-		return TrackResult{}, nil
+		return gateresults.TrackResult{}, nil
 	}
 	reason, _ := step["reason"].(string)
-	return TrackResult{ToPlan: &plans.PlanSwitch{Reason: "the track step chose plan, " + reason}}, nil
+	return gateresults.TrackResult{ToPlan: &plans.PlanSwitch{Reason: "the track step chose plan, " + reason}}, nil
 }
 
 // sizeCardReplay answers the sizing a run from before versionTrackOnce
@@ -104,7 +92,7 @@ func (r *gates) trackStep(ctx context.Context, taskID string) (map[string]any, e
 	if err != nil {
 		return nil, fmt.Errorf("the timeline of %s: %w", taskID, err)
 	}
-	return alerts.LastStep(tl, StepTrack), nil
+	return alerts.LastStep(tl, gateresults.StepTrack), nil
 }
 
 // TrackDecision is card t's track step on the answers info, its gate's
@@ -112,7 +100,7 @@ func (r *gates) trackStep(ctx context.Context, taskID string) (map[string]any, e
 // alias and the label's probability.
 func (r *gates) TrackDecision(ctx context.Context, t kernel.Task, info []string) (map[string]any, error) {
 	stays := func(reason string) map[string]any {
-		return gateEnd(t, GateTrack, map[string]any{"track": policy.TrackDirect, "reason": reason})
+		return gateresults.GateEnd(t, gateresults.GateTrack, map[string]any{"track": policy.TrackDirect, "reason": reason})
 	}
 	if t.CarryPR > 0 {
 		return stays(fmt.Sprintf("the card carries pull request #%d, whose work exists", t.CarryPR)), nil
@@ -142,5 +130,5 @@ func (r *gates) TrackDecision(ctx context.Context, t kernel.Task, info []string)
 	if by.P > 0 {
 		detail["p"] = by.P
 	}
-	return gateEnd(t, GateTrack, detail), nil
+	return gateresults.GateEnd(t, gateresults.GateTrack, detail), nil
 }

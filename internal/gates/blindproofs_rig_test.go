@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -35,18 +36,18 @@ func g5BlindPlan() plans.Plan {
 
 // g5BlindRows are the rows of g5BlindPlan: size_bound stored, group_open opened, door stored but flagged with its run at main,
 // no row for no_proof; the hold-outs key_log and lock_log stored.
-func g5BlindRows() []factoryd.PlanProof {
-	return []factoryd.PlanProof{
-		{Idx: 1, Origin: factoryd.ProofOriginCriterion, Criterion: "size_bound", ID: "size_bound", State: factoryd.ProofStored, Suite: "proofs/size_bound", Name: "TestSizeBound",
+func g5BlindRows() []gateresults.PlanProof {
+	return []gateresults.PlanProof{
+		{Idx: 1, Origin: gateresults.ProofOriginCriterion, Criterion: "size_bound", ID: "size_bound", State: gateresults.ProofStored, Suite: "proofs/size_bound", Name: "TestSizeBound",
 			Path: "proofs/size_bound/size_bound_test.go", Code: g5sizeBoundCode},
-		{Idx: 2, Origin: factoryd.ProofOriginCriterion, Criterion: "group_open", ID: "group_open", State: factoryd.ProofOpened, Suite: "./acceptance", Name: "TestGroupOpen",
+		{Idx: 2, Origin: gateresults.ProofOriginCriterion, Criterion: "group_open", ID: "group_open", State: gateresults.ProofOpened, Suite: "./acceptance", Name: "TestGroupOpen",
 			Path: "acceptance/group_open_test.go", Code: "package acceptance // group_open v1"},
-		{Idx: 3, Origin: factoryd.ProofOriginCriterion, Criterion: "door", ID: "door", State: factoryd.ProofStored, Flag: factoryd.ProofFlagUnrunnable, Suite: "proofs/door", Name: "TestDoor",
+		{Idx: 3, Origin: gateresults.ProofOriginCriterion, Criterion: "door", ID: "door", State: gateresults.ProofStored, Flag: factoryd.ProofFlagUnrunnable, Suite: "proofs/door", Name: "TestDoor",
 			Path: "proofs/door/door_test.go", Code: "package door // flagged"},
-		{Idx: 4, Origin: factoryd.ProofOriginHoldout, ID: "key_log", Claim: "Every key turn lands in the log", Inputs: "three turns of key 7", Expected: "three log rows",
-			State: factoryd.ProofStored, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"},
-		{Idx: 5, Origin: factoryd.ProofOriginHoldout, ID: "lock_log", Claim: "Each lock turn lands", Inputs: "one turn", Expected: "one row",
-			State: factoryd.ProofStored, Suite: "proofs/lock_log", Name: "TestLockLog", Path: "proofs/lock_log/lock_log_test.go", Code: "package lock_log"},
+		{Idx: 4, Origin: gateresults.ProofOriginHoldout, ID: "key_log", Claim: "Every key turn lands in the log", Inputs: "three turns of key 7", Expected: "three log rows",
+			State: gateresults.ProofStored, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"},
+		{Idx: 5, Origin: gateresults.ProofOriginHoldout, ID: "lock_log", Claim: "Each lock turn lands", Inputs: "one turn", Expected: "one row",
+			State: gateresults.ProofStored, Suite: "proofs/lock_log", Name: "TestLockLog", Path: "proofs/lock_log/lock_log_test.go", Code: "package lock_log"},
 	}
 }
 

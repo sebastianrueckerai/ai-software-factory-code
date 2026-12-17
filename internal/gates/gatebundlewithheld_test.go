@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -46,10 +46,10 @@ func TestTheGateBundleWithholdsWhenTheTaskTokensAreUnreadable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := factoryd.GateSupervision{CanWait: true, CanRetry: true, Input: []any{"x"},
-		Trip: factoryd.GateTrip{Activity: stepnames.ActivityGateCriteria, ActivityID: id, Attempt: 1, AlertID: alert,
+	in := gateresults.GateSupervision{CanWait: true, CanRetry: true, Input: []any{"x"},
+		Trip: gateresults.GateTrip{Activity: stepnames.ActivityGateCriteria, ActivityID: id, Attempt: 1, AlertID: alert,
 			Started: time.Now().Add(-45 * time.Second), Bound: 30 * time.Second}}
-	_, _ = run[factoryd.GateDecision](t, r, stepnames.ActivitySuperviseGate, r.task, in)
+	_, _ = run[gateresults.GateDecision](t, r, stepnames.ActivitySuperviseGate, r.task, in)
 	calls := r.gateway.asked()
 	if len(calls) == 0 {
 		t.Fatal("the gate supervisor made no call")

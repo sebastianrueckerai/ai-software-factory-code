@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // monitorKinds are the events that move a card's flags: task_status,
@@ -428,7 +429,7 @@ func flagCase(d CardDigest, f DigestFlag) (string, map[string]any, bool) {
 		}
 		return w.Kind + "|" + since, facts, ok && !(f.Name == "wait_over_bound" && w.Kind == "queued")
 	case f.Name == "proof_cannot_pass":
-		var named []PlanProof
+		var named []gateresults.PlanProof
 		for _, id := range strings.Fields(f.Detail) {
 			if pp, ok := d.judged[id]; ok {
 				named = append(named, pp)

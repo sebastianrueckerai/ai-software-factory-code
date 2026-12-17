@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // Release is the stored state of a project's production hold, its row of
@@ -29,26 +30,15 @@ type Release struct {
 // now released, DeployAt its press, zero when no window stands.
 type Hold struct {
 	Since     time.Time
-	Groups    []Group
+	Groups    []gateresults.Group
 	DeployNow string
 	DeployAt  time.Time
 }
 
 func (h Hold) Held() bool { return len(h.Groups) > 0 }
 
-// Merged is how many of the group's children reached main, of total: every
-// child but a closed one. A reverted child still counts as merged.
-func (g Group) Merged() (merged, total int) {
-	for status, n := range g.Children {
-		if status != "closed" {
-			total += n
-		}
-	}
-	return g.Children["merged"] + g.Children["done"], total
-}
-
 // HoldReason names the plans that hold production.
-func HoldReason(groups []Group) string {
+func HoldReason(groups []gateresults.Group) string {
 	if len(groups) == 1 {
 		return PlanWords(groups[0].Name, groups[0].Issue) + " is open on main"
 	}

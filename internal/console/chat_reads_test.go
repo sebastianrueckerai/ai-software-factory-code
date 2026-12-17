@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -50,7 +51,7 @@ func newReadsRig(t *testing.T) (*rig, *chatGateway) {
 	for _, k := range []kernel.Task{
 		{ID: "t-p", Status: "done", Track: policy.TrackPlan, Process: "spec", IssueNumber: 20, Objective: "Build the link shortener."},
 		{ID: "t-d", Status: "done", IssueNumber: 19, Objective: "Add the schema."},
-		{ID: "t-c1", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 21,
+		{ID: "t-c1", Status: "running", Gate: gateresults.GateSession, Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 21,
 			Source: kernel.SourcePlan, Parent: "t-p", PlanKey: "api", BudgetEUR: 2, SpentEUR: 0.5,
 			Usage: kernel.TaskUsage{Attempts: 3, ExtraAttempts: 1}, Objective: "Build the API."},
 		{ID: "t-c2", Status: "waiting-deps", Track: policy.TrackDirect, Process: "maintenance", IssueNumber: 22,

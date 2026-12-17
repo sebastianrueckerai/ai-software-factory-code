@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -76,7 +77,7 @@ func TestEveryStopNamesItsKindAndFacts(t *testing.T) {
 		{"an image a tool card adds", ImageWaitAsk(ImagePark{Target: "rg", Tool: "ripgrep", ToolTask: "t9", ToolIssue: 9}), casekinds.CaseImageWait, map[string]any{FactToolCard: 9, FactTool: "ripgrep"}},
 		{"a failed dependency", DepFailedReason(plans.Dependency{TaskID: "t-a", Issue: 5, Key: "links", Status: "failed"}), casekinds.CaseDependencyFailed, nil},
 		{"a closed dependency", DepEndedReason(plans.Dependency{Issue: 5, Key: "links", Status: "closed"}), casekinds.CaseDependencyClosed, nil},
-		{"the gate supervisor's stop", GateStopReason(GateTrip{Activity: stepnames.ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}, GateDecision{Diagnosis: "the review timed out"}),
+		{"the gate supervisor's stop", GateStopReason(gateresults.GateTrip{Activity: stepnames.ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}, gateresults.GateDecision{Diagnosis: "the review timed out"}),
 			casekinds.CaseGateStop, map[string]any{"gate": stepnames.ActivityModelReview, FactAttempt: 3, FactBound: "20m0s", FactDiagnosis: "the review timed out"}},
 		{"the screening", ScreeningReason([]string{"the issue asks for a token"}, nil), casekinds.CaseScreeningSuspect, nil},
 		{"the spend's share", checkin(sessionfacts.CheckSpend, spentStop), casekinds.CaseCheckinShare, nil},
@@ -102,18 +103,18 @@ func TestEveryStopNamesItsKindAndFacts(t *testing.T) {
 // review of the head raised findings: its face then offers to overrule the
 // review. A review of another head, or one with no findings, does not.
 func TestAGateStopNamesTheRefusedReview(t *testing.T) {
-	trip := GateTrip{Activity: stepnames.ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}
-	d := GateDecision{Diagnosis: "the review hangs", Answer: "continue"}
-	concerns := Review{Commit: "c1", Verdict: "concerns", Findings: []string{"the test is red"}}
+	trip := gateresults.GateTrip{Activity: stepnames.ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}
+	d := gateresults.GateDecision{Diagnosis: "the review hangs", Answer: "continue"}
+	concerns := gateresults.Review{Commit: "c1", Verdict: "concerns", Findings: []string{"the test is red"}}
 	for name, tc := range map[string]struct {
 		run  *taskRun
 		want bool
 	}{
-		"the head's refused review":   {&taskRun{head: "c1", reviews: []Review{concerns}}, true},
-		"a review that names no head": {&taskRun{head: "c1", reviews: []Review{{Verdict: "concerns", Findings: []string{"x"}}}}, true},
-		"another head's review":       {&taskRun{head: "c2", reviews: []Review{concerns}}, false},
-		"a review with no findings":   {&taskRun{head: "c1", reviews: []Review{{Commit: "c1", Verdict: "concerns"}}}, false},
-		"an approving review":         {&taskRun{head: "c1", reviews: []Review{{Commit: "c1", Verdict: "approve", Findings: []string{"x"}}}}, false},
+		"the head's refused review":   {&taskRun{head: "c1", reviews: []gateresults.Review{concerns}}, true},
+		"a review that names no head": {&taskRun{head: "c1", reviews: []gateresults.Review{{Verdict: "concerns", Findings: []string{"x"}}}}, true},
+		"another head's review":       {&taskRun{head: "c2", reviews: []gateresults.Review{concerns}}, false},
+		"a review with no findings":   {&taskRun{head: "c1", reviews: []gateresults.Review{{Commit: "c1", Verdict: "concerns"}}}, false},
+		"an approving review":         {&taskRun{head: "c1", reviews: []gateresults.Review{{Commit: "c1", Verdict: "approve", Findings: []string{"x"}}}}, false},
 		"no review":                   {&taskRun{head: "c1"}, false},
 	} {
 		s := tc.run.gateStop(trip, d)

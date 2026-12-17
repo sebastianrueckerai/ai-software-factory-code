@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -1353,7 +1354,7 @@ func (r *ladder) actOutside(ctx context.Context, t kernel.Task, f CaseFacts, in 
 		return []CaseAction{{Action: ActRetry, Args: map[string]any{"task_id": id, "replacement": issue},
 			Result: fmt.Sprintf("Filed #%d in place of #%d.", issue, old.IssueNumber)}}, nil
 	case ActHandBack:
-		said, err := r.replanPlan(ctx, GroupOf(t), ReplanAsk{By: in.By, Comment: ReplanComment(in.Res.Note), Card: t.ID})
+		said, err := r.replanPlan(ctx, gateresults.GroupOf(t), ReplanAsk{By: in.By, Comment: ReplanComment(in.Res.Note), Card: t.ID})
 		if no := plans.ErrNoReplan(""); errors.As(err, &no) {
 			return nil, ErrActRefused(string(no))
 		}
@@ -1595,7 +1596,7 @@ func (r *ladder) RecordGrant(ctx context.Context, taskID, by string, d policy.Dr
 	if err != nil {
 		return err
 	}
-	if wrote && d.AgentTime > 0 && isPerson(by) {
+	if wrote && d.AgentTime > 0 && gateresults.IsPerson(by) {
 		process, track := processTrack(ctx, r.store, t)
 		r.cfg.Metrics.Intervened(ctx, InterventionExtraTime, process, track)
 	}
@@ -1727,10 +1728,10 @@ func AnswerWords(action string) string {
 func (r *ladder) answerComment(t kernel.Task, by string, res Resolution, note, added string) string {
 	body := fmt.Sprintf("%s answered with %s.", deciderLead(by), res.Sentence())
 	if note = strings.TrimSpace(note); note != "" {
-		body += "\n\n" + fenced(r.untrusted(t, note))
+		body += "\n\n" + gateresults.Fenced(r.untrusted(t, note))
 	}
 	if added != "" {
-		body += "\n\nThe factory added for the session:\n\n" + fenced(r.untrusted(t, added))
+		body += "\n\nThe factory added for the session:\n\n" + gateresults.Fenced(r.untrusted(t, added))
 	}
 	return body
 }

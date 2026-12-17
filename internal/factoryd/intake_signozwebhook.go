@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // refileAfter is how long after its task merged an alert still firing from
@@ -403,7 +404,7 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 				return err
 			}
 		}
-		msg := "The alert fired again at " + at + ".\n\n" + fenced(sanitize.Outbound("value="+textutil.OneLine(a.Annotations["value"]), in.hostsFor(p)))
+		msg := "The alert fired again at " + at + ".\n\n" + gateresults.Fenced(sanitize.Outbound("value="+textutil.OneLine(a.Annotations["value"]), in.hostsFor(p)))
 		if t.IssueNumber != 0 {
 			if _, err := in.Forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, msg); err != nil {
 				return err
@@ -1215,7 +1216,7 @@ func (in *AlertIntake) healthSection(ctx context.Context, a SigNozAlert, p kerne
 	if err != nil {
 		text = fmt.Sprintf("The factory could not read the Deployment `%s` in `%s`: %s", dep, ns, textutil.OneLine(err.Error()))
 	} else {
-		text = fmt.Sprintf("The Deployment `%s` in `%s` as the factory read it when it filed this card:\n\n%s", dep, ns, fenced(text))
+		text = fmt.Sprintf("The Deployment `%s` in `%s` as the factory read it when it filed this card:\n\n%s", dep, ns, gateresults.Fenced(text))
 	}
 	return "\n\n" + sanitize.Outbound(text, in.hostsFor(p))
 }
@@ -1258,7 +1259,7 @@ func (in *AlertIntake) spansSection(ctx context.Context, a SigNozAlert) string {
 		}
 		lines = append(lines, line)
 	}
-	return fmt.Sprintf("\n\nThe error spans of service `%s` %s, as SigNoz counted them by operation and status:\n\n%s", service, window, fenced(strings.Join(lines, "\n")))
+	return fmt.Sprintf("\n\nThe error spans of service `%s` %s, as SigNoz counted them by operation and status:\n\n%s", service, window, gateresults.Fenced(strings.Join(lines, "\n")))
 }
 
 // alertService is the alert's service label: the first of service,
@@ -1313,7 +1314,7 @@ func AlertIssue(a SigNozAlert, project, ns string, hosts []string) brief.Text {
 		}
 	}
 	fmt.Fprintf(&b, "\n\nValue and annotations:\n\n%s\n\nLabels:\n\n%s\n\nFiled by the factory from the %s alert %s.",
-		fenced(strings.Join(notes, "\n")), fenced(strings.Join(labels, "\n")), source, textutil.OneLine(a.Fingerprint))
+		gateresults.Fenced(strings.Join(notes, "\n")), gateresults.Fenced(strings.Join(labels, "\n")), source, textutil.OneLine(a.Fingerprint))
 	ab := alertBrief(a, ns)
 	return brief.Text{Title: sanitize.Outbound(ab.Title, hosts), Why: sanitize.Outbound(ab.Why, hosts), Summary: ab.Summary,
 		Body: sanitize.Outbound(b.String(), hosts)}

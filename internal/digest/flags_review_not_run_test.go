@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -40,7 +41,7 @@ func flagFlags(t *testing.T, g *digestWorld, want ...factoryd.DigestFlag) {
 // A review or an audit that failed for want of a model leaves its did-not-run row through
 // the workflow's activity; the digest flags each, and a later row that ran clears its stage.
 func TestTheNotRunActivitysRowFlagsTheInReviewCard(t *testing.T) {
-	g := newDigest(t, 40, func(c *kernel.Task) { c.Status, c.Gate = "in-review", factoryd.GateChecks })
+	g := newDigest(t, 40, func(c *kernel.Task) { c.Status, c.Gate = "in-review", gateresults.GateChecks })
 	g.event(10, kernel.EventSessionPushed, kernel.FactoryDecider, map[string]any{"session": "s-1", "attempt": 1})
 	flagNotRun(g, policy.StageReview, 1, "litellm down")
 	flagFlags(t, g, factoryd.DigestFlag{Name: "review_refused_not_run", Detail: "review: litellm down"})
@@ -50,6 +51,6 @@ func TestTheNotRunActivitysRowFlagsTheInReviewCard(t *testing.T) {
 	flagFlags(t, g, both...)
 	g.event(50, kernel.EventModelReview, kernel.FactoryDecider, map[string]any{"commit": "c1", "round": 2, "verdict": "approve", "reviewed": true})
 	flagFlags(t, g, both[:1]...)
-	g.event(51, kernel.EventGateAudit, kernel.FactoryDecider, map[string]any{"commit": "c1", "ran": true, "verdict": factoryd.AuditClear})
+	g.event(51, kernel.EventGateAudit, kernel.FactoryDecider, map[string]any{"commit": "c1", "ran": true, "verdict": gateresults.AuditClear})
 	flagFlags(t, g)
 }

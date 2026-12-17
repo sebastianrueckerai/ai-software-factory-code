@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -2855,7 +2856,7 @@ func gateRows(steps []map[string]any, t kernel.Task, now time.Time) (rows []gate
 		}
 		row := gateRow{Gate: gate, Start: moment(start, momentSecond), Outcome: stepOutcome(step, m),
 			Seconds: int(end.Sub(start).Seconds())}
-		if gate != factoryd.GateIntake {
+		if gate != gateresults.GateIntake {
 			row.Attempt = attempt
 		}
 		row.Duration = span(end.Sub(start))

@@ -20,20 +20,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
-
-// A Claim is a review finding's machine-readable assertion: that a name is
-// absent (Symbol is a bare identifier), or that a Go test has an outcome at
-// a ref (Symbol is the test's name, Package its directory, Ref base or head,
-// Outcome pass or fail). Finding indexes the review's findings.
-type Claim struct {
-	Finding int    `json:"finding" desc:"the index of the finding in findings, from 0"`
-	Kind    string `json:"kind" enum:"undefined,uncalled,test" desc:"undefined: the symbol is defined nowhere in the repository. uncalled: it is defined and nothing calls it. test: the finding says a named test passes or fails at the base or at the head"`
-	Symbol  string `json:"symbol" desc:"the bare identifier, or for kind test the Go test's name, a subtest as Test/sub"`
-	Package string `json:"package,omitempty" desc:"kind test only: the test's package directory, relative to the repository root"`
-	Ref     string `json:"ref,omitempty" enum:"base,head" desc:"kind test only"`
-	Outcome string `json:"outcome,omitempty" enum:"pass,fail" desc:"kind test only: what the finding says the test does at the ref"`
-}
 
 const (
 	ClaimUndefined   = "undefined"
@@ -58,7 +46,7 @@ var (
 	packagePath = regexp.MustCompile(`^(?:\.|(?:\./)?[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}(?:/[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}){0,15})$`)
 )
 
-func validClaim(c Claim) bool {
+func validClaim(c gateresults.Claim) bool {
 	if c.Kind == ClaimTestOutcome {
 		return testName.MatchString(c.Symbol) && packagePath.MatchString(c.Package) &&
 			(c.Ref == RefBase || c.Ref == RefHead) && (c.Outcome == OutcomePass || c.Outcome == OutcomeFail) && !strings.Contains(c.Package, "...")
@@ -67,18 +55,10 @@ func validClaim(c Claim) bool {
 		c.Package == "" && c.Ref == "" && c.Outcome == ""
 }
 
-// PendingClaim is a test-outcome claim no run settled, carried on the
-// review to the next round: the claim itself and its finding's text,
-// the one a re-filed finding is matched by.
-type PendingClaim struct {
-	Claim   Claim  `json:"claim"`
-	Finding string `json:"finding"`
-}
-
 // claimKey is c's substance without its finding index: an index the
 // next review's answer names is that answer's own, the substance the
 // claim's, so a run settles the re-filed claim's key.
-func claimKey(c Claim) Claim {
+func claimKey(c gateresults.Claim) gateresults.Claim {
 	c.Finding = 0
 	return c
 }
@@ -95,7 +75,7 @@ type claimOutcome struct {
 // no shell reads it. Each subtest element is anchored, for go test matches
 // the elements of -run apart; go's own timeout is off, so the run's bound
 // alone ends an overlong run, and a killed run is unsettled.
-func testArgv(c Claim) []string {
+func testArgv(c gateresults.Claim) []string {
 	pkg := "./" + strings.TrimPrefix(strings.TrimPrefix(c.Package, "."), "/")
 	parts := strings.Split(c.Symbol, "/")
 	for i, p := range parts {
@@ -127,15 +107,6 @@ func (t claimRun) outcome() (outcome, why string) {
 		return OutcomePass, ""
 	}
 	return OutcomeFail, ""
-}
-
-// Dropped is a review finding the repository contradicts: dropped by code,
-// never given to a session. Evidence is "file:line at head|main: line".
-type Dropped struct {
-	Finding  string `json:"finding"`
-	Kind     string `json:"kind"`
-	Symbol   string `json:"symbol"`
-	Evidence string `json:"evidence"`
 }
 
 type grepHit struct {
@@ -172,7 +143,7 @@ func removesSymbol(diff, symbol string) bool {
 // symbol (undefined) or a use that is neither declaration nor comment
 // (uncalled), at the head, or at main unless the diff removes the symbol's
 // declaration (removed): the head then lacks it on purpose.
-func contradiction(c Claim, hits []grepHit, removed bool) (evidence string, ok bool) {
+func contradiction(c gateresults.Claim, hits []grepHit, removed bool) (evidence string, ok bool) {
 	decl, word := declaration(c.Symbol), regexp.MustCompile(`\b`+regexp.QuoteMeta(c.Symbol)+`\b`)
 	for _, h := range hits {
 		if h.Ref == "main" && removed {
@@ -196,13 +167,13 @@ func contradiction(c Claim, hits []grepHit, removed bool) (evidence string, ok b
 // its claim to the next round on rv.Pending. A concerns review whose
 // every finding was dropped turns approve (turnVerdict). The claims are
 // spent either way.
-func applyClaims(rv Review, files []forge.FileDiff, grep func(symbol string) ([]grepHit, error), settle func(Claim) (claimRun, error)) Review {
-	total, refuted := map[int]int{}, map[int]Dropped{}
+func applyClaims(rv gateresults.Review, files []forge.FileDiff, grep func(symbol string) ([]grepHit, error), settle func(gateresults.Claim) (claimRun, error)) gateresults.Review {
+	total, refuted := map[int]int{}, map[int]gateresults.Dropped{}
 	counted := map[int]int{}
 	// note is one claim's refutation of finding: a finding bundling
 	// several claims keeps one drop whose evidence names each run (or
 	// grep hit) that refuted it, in claim order
-	note := func(finding int, d Dropped) {
+	note := func(finding int, d gateresults.Dropped) {
 		if prior, ok := refuted[finding]; ok {
 			prior.Evidence += "\n" + d.Evidence
 			prior.Symbol += ", " + d.Symbol
@@ -215,12 +186,12 @@ func applyClaims(rv Review, files []forge.FileDiff, grep func(symbol string) ([]
 		if c.Kind == ClaimTestOutcome {
 			if ev, ok, upheld, why := settleTest(c, settle); ok {
 				counted[c.Finding]++
-				note(c.Finding, Dropped{Finding: rv.Findings[c.Finding], Kind: c.Kind, Symbol: c.Symbol, Evidence: ev})
+				note(c.Finding, gateresults.Dropped{Finding: rv.Findings[c.Finding], Kind: c.Kind, Symbol: c.Symbol, Evidence: ev})
 			} else if upheld != "" {
 				rv.Upheld = append(rv.Upheld, fmt.Sprintf("%s: %s", rv.Findings[c.Finding], upheld))
 			} else {
 				rv.Unsettled = append(rv.Unsettled, fmt.Sprintf("%s: %s", rv.Findings[c.Finding], why))
-				rv.Pending = append(rv.Pending, PendingClaim{Claim: c, Finding: rv.Findings[c.Finding]})
+				rv.Pending = append(rv.Pending, gateresults.PendingClaim{Claim: c, Finding: rv.Findings[c.Finding]})
 			}
 			continue
 		}
@@ -232,7 +203,7 @@ func applyClaims(rv Review, files []forge.FileDiff, grep func(symbol string) ([]
 		removed := slices.ContainsFunc(files, func(f forge.FileDiff) bool { return removesSymbol(f.Text, c.Symbol) })
 		if ev, ok := contradiction(c, hits, removed); ok {
 			counted[c.Finding]++
-			note(c.Finding, Dropped{Finding: rv.Findings[c.Finding], Kind: c.Kind, Symbol: c.Symbol, Evidence: ev})
+			note(c.Finding, gateresults.Dropped{Finding: rv.Findings[c.Finding], Kind: c.Kind, Symbol: c.Symbol, Evidence: ev})
 		}
 	}
 	var kept []string
@@ -254,7 +225,7 @@ func applyClaims(rv Review, files []forge.FileDiff, grep func(symbol string) ([]
 // record keeps what the model said: TurnedFrom names its verdict beside
 // the turned one, and the drops and the summary stay. A review with a
 // finding standing, or none it ever held, is not turned.
-func turnVerdict(rv *Review) {
+func turnVerdict(rv *gateresults.Review) {
 	if rv.Verdict != "concerns" || len(rv.Findings) > 0 || len(rv.Dropped) == 0 || rv.TurnedFrom != "" {
 		return
 	}
@@ -266,7 +237,7 @@ func turnVerdict(rv *Review) {
 // the claim stands unsettled ("" when the run settled it for the finding),
 // or upheld, the run's own words, when the run showed the outcome the claim
 // asserts.
-func settleTest(c Claim, settle func(Claim) (claimRun, error)) (evidence string, ok bool, upheld, why string) {
+func settleTest(c gateresults.Claim, settle func(gateresults.Claim) (claimRun, error)) (evidence string, ok bool, upheld, why string) {
 	name := fmt.Sprintf("%s in %s at %s", c.Symbol, c.Package, c.Ref)
 	if settle == nil {
 		return "", false, "", fmt.Sprintf("%s could not be run: no sandbox", name)
@@ -368,12 +339,12 @@ var CheckoutRefs = func(ctx context.Context, f *forge.Forgejo, repo kernel.Repo,
 // a run in the task's sandbox at its ref. cache answers a claim whose
 // substance an earlier run this round settled (a carried claim's) without a
 // second run.
-func (r *gates) dropContradicted(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit string, call time.Duration, told int, rv Review, files []forge.FileDiff, cache map[Claim]claimOutcome) Review {
+func (r *gates) dropContradicted(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit string, call time.Duration, told int, rv gateresults.Review, files []forge.FileDiff, cache map[gateresults.Claim]claimOutcome) gateresults.Review {
 	if len(rv.Claims) == 0 {
 		return rv
 	}
 	grep := func(string) ([]grepHit, error) { return nil, errors.New("no checkout") }
-	if slices.ContainsFunc(rv.Claims, func(c Claim) bool { return c.Kind != ClaimTestOutcome }) {
+	if slices.ContainsFunc(rv.Claims, func(c gateresults.Claim) bool { return c.Kind != ClaimTestOutcome }) {
 		if dir, refs, cleanup, err := CheckoutRefs(ctx, r.forgejo, repo, pr, commit); err != nil {
 			log.Printf("review claims of pull request %d: %v", pr, err)
 		} else {
@@ -387,7 +358,7 @@ func (r *gates) dropContradicted(ctx context.Context, t kernel.Task, repo kernel
 			}
 		}
 	}
-	var settle func(Claim) (claimRun, error)
+	var settle func(gateresults.Claim) (claimRun, error)
 	testClaims := 0
 	for _, c := range rv.Claims {
 		if c.Kind == ClaimTestOutcome {
@@ -411,7 +382,7 @@ func (r *gates) dropContradicted(ctx context.Context, t kernel.Task, repo kernel
 	}
 	if cache != nil && settle != nil {
 		base := settle
-		settle = func(c Claim) (claimRun, error) {
+		settle = func(c gateresults.Claim) (claimRun, error) {
 			if o, ok := cache[claimKey(c)]; ok {
 				return o.run, o.err
 			}
@@ -428,7 +399,7 @@ func (r *gates) dropContradicted(ctx context.Context, t kernel.Task, repo kernel
 // refutes it, the run's own words upholding it, or why no run settled
 // it (refuted names the first).
 type carriedRun struct {
-	pending PendingClaim
+	pending gateresults.PendingClaim
 	shown   string
 	refuted bool
 }
@@ -438,8 +409,8 @@ type carriedRun struct {
 // reads, each once in the task's sandbox, before the review's model
 // call. The cache it answers an identical re-filed claim without a
 // second run (dropContradicted reads it).
-func (r *gates) settleCarried(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit string, call time.Duration, told int, earlier []Review) ([]carriedRun, map[Claim]claimOutcome) {
-	found := lastVerdict(earlier)
+func (r *gates) settleCarried(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit string, call time.Duration, told int, earlier []gateresults.Review) ([]carriedRun, map[gateresults.Claim]claimOutcome) {
+	found := gateresults.LastVerdict(earlier)
 	if found == nil || len(found[0].Pending) == 0 {
 		return nil, nil
 	}
@@ -454,8 +425,8 @@ func (r *gates) settleCarried(ctx context.Context, t kernel.Task, repo kernel.Re
 	defer cancel()
 	base, done := r.testSettler(ctx, t, repo, pr, commit)
 	defer done()
-	cache := map[Claim]claimOutcome{}
-	settle := func(c Claim) (claimRun, error) {
+	cache := map[gateresults.Claim]claimOutcome{}
+	settle := func(c gateresults.Claim) (claimRun, error) {
 		if o, ok := cache[claimKey(c)]; ok {
 			return o.run, o.err
 		}
@@ -482,14 +453,14 @@ func (r *gates) settleCarried(ctx context.Context, t kernel.Task, repo kernel.Re
 // head refuted, matched by the finding's text, with the run's evidence:
 // the one the model re-filed without its claim — a re-filed claim is
 // dropped by its own run (dropContradicted, the cache answering it).
-func dropCarried(rv Review, carried []carriedRun) Review {
+func dropCarried(rv gateresults.Review, carried []carriedRun) gateresults.Review {
 	for _, c := range carried {
 		if !c.refuted {
 			continue
 		}
 		if i := slices.Index(rv.Findings, c.pending.Finding); i >= 0 {
 			rv.Findings = slices.Delete(rv.Findings, i, i+1)
-			rv.Dropped = append(rv.Dropped, Dropped{Finding: c.pending.Finding,
+			rv.Dropped = append(rv.Dropped, gateresults.Dropped{Finding: c.pending.Finding,
 				Kind: c.pending.Claim.Kind, Symbol: c.pending.Claim.Symbol, Evidence: c.shown})
 		}
 	}
@@ -501,7 +472,7 @@ func dropCarried(rv Review, carried []carriedRun) Review {
 // claimed package over the base's tree: the question is whether the head's
 // test fails on the base's code. The sandbox is built on the first run and torn down by done; a
 // sandbox that cannot start fails every run. Its output is scrubbed.
-func (r *gates) testSettler(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit string) (settle func(Claim) (claimRun, error), done func()) {
+func (r *gates) testSettler(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit string) (settle func(gateresults.Claim) (claimRun, error), done func()) {
 	var (
 		sandboxDone func()
 		sandboxErr  error
@@ -512,7 +483,7 @@ func (r *gates) testSettler(ctx context.Context, t kernel.Task, repo kernel.Repo
 			sandboxDone()
 		}
 	}
-	return func(c Claim) (claimRun, error) {
+	return func(c gateresults.Claim) (claimRun, error) {
 		if !started {
 			started = true
 			sandboxDone, sandboxErr = r.reproSandbox(ctx, &t, repo)

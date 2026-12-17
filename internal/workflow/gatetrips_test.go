@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -23,9 +24,9 @@ func slowChecks(h *rig, d time.Duration) {
 
 // supervisorAnswers answers each SuperviseGate call in order, the last repeating,
 // and records what it was offered.
-func supervisorAnswers(h *rig, offered *[]string, decisions ...factoryd.GateDecision) {
+func supervisorAnswers(h *rig, offered *[]string, decisions ...gateresults.GateDecision) {
 	h.env.OnActivity(stepnames.ActivitySuperviseGate, mock.Anything, "t1", mock.Anything).Return(
-		func(_ context.Context, _ string, in factoryd.GateSupervision) (factoryd.GateDecision, error) {
+		func(_ context.Context, _ string, in gateresults.GateSupervision) (gateresults.GateDecision, error) {
 			*offered = append(*offered, fmt.Sprintf("%s wait=%v retry=%v", in.Trip.Activity, in.CanWait, in.CanRetry))
 			return decisions[min(len(*offered), len(decisions))-1], nil
 		})
@@ -34,7 +35,7 @@ func supervisorAnswers(h *rig, offered *[]string, decisions ...factoryd.GateDeci
 // tripAfter signals the trip of activity's nth run after d.
 func tripAfter(h *rig, d time.Duration, activity string, n int, alert int64) {
 	h.env.RegisterDelayedCallback(func() {
-		h.env.SignalWorkflow(factoryd.SignalGateBound, factoryd.GateTrip{Activity: activity, ActivityID: fmt.Sprintf("%s-%d", activity, n),
+		h.env.SignalWorkflow(gateresults.SignalGateBound, gateresults.GateTrip{Activity: activity, ActivityID: fmt.Sprintf("%s-%d", activity, n),
 			Attempt: 1, AlertID: alert, Bound: 30 * time.Second})
 	}, d)
 }
@@ -50,12 +51,12 @@ func TestAnEscalatedOrUnansweredGateAsksAHuman(t *testing.T) {
 	}{
 		{"escalate", func(h *rig) {
 			var offered []string
-			supervisorAnswers(h, &offered, factoryd.GateDecision{Action: sessionfacts.ActionEscalate,
+			supervisorAnswers(h, &offered, gateresults.GateDecision{Action: sessionfacts.ActionEscalate,
 				Diagnosis: "the worker pod waits for an image", Recommendation: "check the pull secret"})
 		}, "The gate supervisor stopped WaitChecks (attempt 1) past its bound of 30s: the worker pod waits for an image"},
 		{"failure", func(h *rig) {
 			h.env.OnActivity(stepnames.ActivitySuperviseGate, mock.Anything, "t1", mock.Anything).
-				Return(factoryd.GateDecision{}, errors.New("store down"))
+				Return(gateresults.GateDecision{}, errors.New("store down"))
 		}, "the gate supervisor failed: store down"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

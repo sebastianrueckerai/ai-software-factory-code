@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // chat is the check-in's model: it answers each call with the next scripted response and keeps what it was asked.
@@ -85,7 +86,7 @@ func newCheckinRig(t *testing.T, ch *chat, findings ...string) *checkinRig {
 		t.Fatal(err)
 	}
 	for _, e := range []kernel.Event{
-		{Kind: kernel.EventGateHead, Detail: map[string]any{"gate": factoryd.GateMerge, "head": head}},
+		{Kind: kernel.EventGateHead, Detail: map[string]any{"gate": gateresults.GateMerge, "head": head}},
 		{Kind: kernel.EventModelReview, Detail: map[string]any{"commit": head, "round": 1, "reviewed": true, "verdict": "concerns"}},
 	} {
 		e.Repository, e.TaskID, e.IssueNumber, e.Actor, e.Via = r.repo, g.id, pr.Number, kernel.FactoryDecider, kernel.ViaFactoryd

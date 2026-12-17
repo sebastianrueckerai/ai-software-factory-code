@@ -7,6 +7,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -48,20 +49,20 @@ func flagPlanCard(t *testing.T, now int, key string, change func(*kernel.Task)) 
 // no row holds flags, and a human criterion does not.
 func TestADigestOfASuccessorReadsTheIntegrationCardsRows(t *testing.T) {
 	g := flagPlanCard(t, 60, "integ", func(c *kernel.Task) {
-		c.Source, c.Status, c.Gate = kernel.SourceSuccessor, "in-review", factoryd.GateApproval
+		c.Source, c.Status, c.Gate = kernel.SourceSuccessor, "in-review", gateresults.GateApproval
 	})
 	g.task(kernel.Task{ID: "t-int", Kind: "agent", Repository: "sf/app", IssueNumber: 1400, Source: kernel.SourcePlan, Parent: "plan1", PlanKey: "integ", Status: "failed"})
-	var rows []factoryd.CriterionVerdict
+	var rows []gateresults.CriterionVerdict
 	for _, c := range flagPlan().Criteria {
 		if c.ID != "pages_ok" && c.ID != "group_open" {
-			rows = append(rows, factoryd.CriterionVerdict{Criterion: c.ID, Verdict: "met", Kind: c.Kind})
+			rows = append(rows, gateresults.CriterionVerdict{Criterion: c.ID, Verdict: "met", Kind: c.Kind})
 		}
 	}
 	if err := g.pg.PutCriteriaVerdicts(t.Context(), "t-int", factoryd.CriteriaSourceGate, kernel.FactoryDecider, rows); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.pg.PutPlanProofs(t.Context(), "plan1", 1, []factoryd.PlanProof{{Idx: 1, Origin: factoryd.ProofOriginCriterion, Criterion: "group_open", ID: "group_open",
-		State: factoryd.ProofStored, Suite: "proofs/group_open", Name: "TestGroupOpen", Path: "proofs/group_open/group_open_test.go", Code: "package group_open"}}); err != nil {
+	if _, err := g.pg.PutPlanProofs(t.Context(), "plan1", 1, []gateresults.PlanProof{{Idx: 1, Origin: gateresults.ProofOriginCriterion, Criterion: "group_open", ID: "group_open",
+		State: gateresults.ProofStored, Suite: "proofs/group_open", Name: "TestGroupOpen", Path: "proofs/group_open/group_open_test.go", Code: "package group_open"}}); err != nil {
 		t.Fatal(err)
 	}
 	d := g.digest()

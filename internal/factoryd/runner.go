@@ -45,6 +45,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -828,10 +829,10 @@ type sessionSpec struct {
 	messageToken string
 	// checkInAsk is the check-in the workflow asks of the session's start;
 	// nil: none runs
-	checkInAsk *CheckInAsk
+	checkInAsk *gateresults.CheckInAsk
 	// lastGates are the gates of the round that gated and sent this
 	// session back to the agent; nil when no round gated
-	lastGates *GateResults
+	lastGates *gateresults.GateResults
 	// handover is the note the workflow hands the session as its brief's
 	// first section (a mid-session handover); "" when none
 	handover string
@@ -872,14 +873,14 @@ type sessionOutcome struct {
 	decision *sessionfacts.Decision
 	digest   string
 	noResult string
-	start    *sessionfacts.StartFailure // the session could not start
-	pending  *podPending                // its pod never left Pending: no session ran
-	model    string                     // the model the session ended on
-	overHold *OverHoldCall              // the session's newest call booked beyond its hold
-	ran      time.Duration              // the session's agent time: from its pod running, past a start check-in, to its end
-	reads    []string                   // the paths a report session read
-	checkIn  *CheckInOutcome            // the check-in that ran at the session's start
-	death    *kube.DeathRecord          // how the pod ended: read when it ended without a result or on a stop factoryd did not send
+	start    *sessionfacts.StartFailure  // the session could not start
+	pending  *podPending                 // its pod never left Pending: no session ran
+	model    string                      // the model the session ended on
+	overHold *OverHoldCall               // the session's newest call booked beyond its hold
+	ran      time.Duration               // the session's agent time: from its pod running, past a start check-in, to its end
+	reads    []string                    // the paths a report session read
+	checkIn  *gateresults.CheckInOutcome // the check-in that ran at the session's start
+	death    *kube.DeathRecord           // how the pod ended: read when it ended without a result or on a stop factoryd did not send
 	// superseded: another attempt holds the session's row, so this one's
 	// cleanup left the pod, the namespace and the tokens alone
 	superseded bool
@@ -1478,7 +1479,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		callCtx, cancel := context.WithDeadline(ctx, deadline)
 		defer cancel()
 		var d sessionfacts.Decision
-		var ck *CheckInOutcome
+		var ck *gateresults.CheckInOutcome
 		var ride bool
 		// the agent was told "escalated" once the session took it: its
 		// escalation during the conversation wins over whatever the
@@ -1865,7 +1866,7 @@ func keepOn(kind sessionfacts.TripKind, reason string) string {
 // record is delivered whole to the pod and its tail to the conversation,
 // and a human or dropped-all decision stops the pod with nothing of the
 // conversation spent. stop says the session ends here.
-func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, workerStop <-chan struct{}, deadline time.Time, parentRecord func() ([]byte, error)) (ck *CheckInOutcome, stop bool) {
+func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, workerStop <-chan struct{}, deadline time.Time, parentRecord func() ([]byte, error)) (ck *gateresults.CheckInOutcome, stop bool) {
 	limits := s.policy.Limits
 	ask := *s.checkInAsk
 	ask.ParentSession = s.parent
@@ -1882,7 +1883,7 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 		rec := &sessionfacts.CheckInRecord{Model: r.callModel(t, policy.PurposeCheckin), Session: s.id, ParentSession: s.parent, Moment: ask.Moment,
 			Decision: sessionfacts.CheckHandover, Reason: CheckinRefusedReason + r.scrub(err.Error())}
 		brief("")
-		return &CheckInOutcome{Decision: sessionfacts.CheckHandover, Record: rec}, false
+		return &gateresults.CheckInOutcome{Decision: sessionfacts.CheckHandover, Record: rec}, false
 	}
 	if alias := r.callModel(t, policy.PurposeCheckin); alias != "" {
 		lines := -1
@@ -1907,7 +1908,7 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 			}
 		}
 		tools := &runnerTools{r: r, taskID: t.ID, ns: ns, pod: pod, token: s.messageToken, parent: parent, head: s.startRef, ask: &ask}
-		out := r.judged(ctx, t, s, &ask, eurLeft, func(eurLeft float64) CheckInOutcome {
+		out := r.judged(ctx, t, s, &ask, eurLeft, func(eurLeft float64) gateresults.CheckInOutcome {
 			ask.Pace, ask.CostState = r.pace(ctx, t, s, lines, time.Now(), deadline), r.costState(ctx, t, limits.GateReserve())
 			row, now := r.cardNow(ctx, t, s)
 			tools.facts = checkinFacts(row, now, wipOutcome{})
@@ -1948,7 +1949,7 @@ func (s sessionSpec) lengthened(deadline time.Time, d time.Duration) time.Time {
 
 // checkinTook is the time a start check-in took that the session's deadline
 // moves out by: all of it, up to the extra the workflow gave the session.
-func checkinTook(ck *CheckInOutcome, extra time.Duration) time.Duration {
+func checkinTook(ck *gateresults.CheckInOutcome, extra time.Duration) time.Duration {
 	if ck == nil || ck.Record == nil {
 		return 0
 	}
@@ -1994,7 +1995,7 @@ func (r *session) cardNow(ctx context.Context, t kernel.Task, s sessionSpec) (ke
 // that answer read: an extend answered the hand-up during
 // the conversation. Each run after the first reads the judgment budget
 // again. The record holds every run's calls, cost and time.
-func (r *session) judged(ctx context.Context, t kernel.Task, s sessionSpec, ask *CheckInAsk, eurLeft float64, run func(eurLeft float64) CheckInOutcome) CheckInOutcome {
+func (r *session) judged(ctx context.Context, t kernel.Task, s sessionSpec, ask *gateresults.CheckInAsk, eurLeft float64, run func(eurLeft float64) gateresults.CheckInOutcome) gateresults.CheckInOutcome {
 	out := run(eurLeft)
 	for out.Decision == RungHandUp && ask.Pace != nil {
 		read, now := ask.Pace, r.pace(ctx, t, s, 0, time.Now(), time.Now())
@@ -2084,12 +2085,12 @@ func closeOffered(s sessionSpec) bool {
 // ask's facts name it. d is the action for the trip switch; ck the
 // conversation's outcome with its record (nil only under no alias); ride
 // says the outcome stops the session and rides SessionResult.CheckIn.
-func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, rec *SessionRecorder, trip *sessionfacts.Trip, messages []string, workerStop <-chan struct{}, deadline time.Time, lines int, started time.Time, wip wipOutcome) (d sessionfacts.Decision, ck *CheckInOutcome, ride bool) {
+func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, rec *SessionRecorder, trip *sessionfacts.Trip, messages []string, workerStop <-chan struct{}, deadline time.Time, lines int, started time.Time, wip wipOutcome) (d sessionfacts.Decision, ck *gateresults.CheckInOutcome, ride bool) {
 	limits := s.policy.Limits
 	// a handover's next session runs on the stronger rung, or on the
 	// session_model of a plan or report class, which this session runs on
 	climbs := r.cfg.Models.Stronger != "" && s.model != sessionfacts.SessionModel(s.policy, t, r.cfg.Models.Stronger)
-	ask := CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: s.id,
+	ask := gateresults.CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: s.id,
 		Trip: &sessionfacts.TripReport{Detector: trip.Kind, Detail: trip.Detail, Stuck: trip.Stuck, Climbs: climbs}, Messages: messages, Gates: s.lastGates,
 		Replan: cuttable(t, s), Close: closeOffered(s) && s.landed.get() == "" && wip.head == "" && wip.unpushed == ""}
 	if r.callModel(t, policy.PurposeCheckin) == "" {
@@ -2101,7 +2102,7 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 	if err != nil {
 		log.Printf("task %s: the check-in's chat task: %s", t.ID, r.scrub(err.Error()))
 		reason := CheckinRefusedReason + r.scrub(err.Error())
-		return unjudged(trip, reason), &CheckInOutcome{Decision: sessionfacts.CheckHandover, Reason: reason, Findings: ask.Findings, Review: ask.Review,
+		return unjudged(trip, reason), &gateresults.CheckInOutcome{Decision: sessionfacts.CheckHandover, Reason: reason, Findings: ask.Findings, Review: ask.Review,
 			Record: &sessionfacts.CheckInRecord{Model: r.callModel(t, policy.PurposeCheckin), Session: s.id, ParentSession: s.id, Moment: sessionfacts.CheckInSession,
 				Decision: sessionfacts.CheckHandover, Reason: reason}}, false
 	}
@@ -2116,13 +2117,13 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 	if err != nil {
 		log.Printf("task %s: the check-in's pull request facts: %s", t.ID, r.scrub(err.Error()))
 		reason := CheckinRefusedReason + r.scrub(err.Error())
-		return unjudged(trip, reason), &CheckInOutcome{Decision: sessionfacts.CheckHandover, Reason: reason, Findings: ask.Findings, Review: ask.Review,
+		return unjudged(trip, reason), &gateresults.CheckInOutcome{Decision: sessionfacts.CheckHandover, Reason: reason, Findings: ask.Findings, Review: ask.Review,
 			Record: &sessionfacts.CheckInRecord{Model: r.callModel(t, policy.PurposeCheckin), Session: s.id, ParentSession: s.id, Moment: sessionfacts.CheckInSession,
 				Decision: sessionfacts.CheckHandover, Reason: reason}}, false
 	}
 	ask.PR = pr
 	tools := &runnerTools{r: r, taskID: t.ID, ns: ns, pod: pod, token: s.messageToken, head: cmp.Or(wip.head, s.startRef), ask: &ask, parent: tr}
-	out := r.judged(ctx, t, s, &ask, eurLeft, func(eurLeft float64) CheckInOutcome {
+	out := r.judged(ctx, t, s, &ask, eurLeft, func(eurLeft float64) gateresults.CheckInOutcome {
 		ask.Pace, ask.CostState = r.pace(ctx, t, s, lines, started, deadline), r.costState(ctx, t, limits.GateReserve())
 		row, now := r.cardNow(ctx, t, s)
 		tools.facts = checkinFacts(row, now, wip)
@@ -2370,7 +2371,7 @@ type runnerTools struct {
 	parent         []byte
 	facts          string
 	head           string
-	ask            *CheckInAsk
+	ask            *gateresults.CheckInAsk
 }
 
 // record is the session's record the transcript tools and a record
@@ -2432,12 +2433,12 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 			return "no gates for the round", false, nil
 		}
 		results := struct {
-			*GateResults
-			ReviewDropped    []Dropped      `json:"review_dropped,omitempty"`
-			ReviewUnsettled  []string       `json:"review_unsettled,omitempty"`
-			ReviewUpheld     []string       `json:"review_upheld,omitempty"`
-			ReviewPending    []PendingClaim `json:"review_pending,omitempty"`
-			ReviewTurnedFrom string         `json:"review_turned_from,omitempty"`
+			*gateresults.GateResults
+			ReviewDropped    []gateresults.Dropped      `json:"review_dropped,omitempty"`
+			ReviewUnsettled  []string                   `json:"review_unsettled,omitempty"`
+			ReviewUpheld     []string                   `json:"review_upheld,omitempty"`
+			ReviewPending    []gateresults.PendingClaim `json:"review_pending,omitempty"`
+			ReviewTurnedFrom string                     `json:"review_turned_from,omitempty"`
 		}{GateResults: p.ask.Gates}
 		if p.ask.Review != nil {
 			results.ReviewDropped, results.ReviewUnsettled, results.ReviewUpheld = p.ask.Review.Dropped, p.ask.Review.Unsettled, p.ask.Review.Upheld
@@ -2628,7 +2629,7 @@ func (r *runnerBase) callModel(t kernel.Task, purpose string) string {
 // the timeline and, for a detector's trip, an alert the decision judged.
 // The timeline step is the runner's only when the outcome does not ride —
 // a riding outcome's step is the workflow's.
-func (r *session) recordDecision(ctx context.Context, t kernel.Task, s sessionSpec, recorder *SessionRecorder, trip *sessionfacts.Trip, d sessionfacts.Decision, ck *CheckInOutcome, ride bool, digest string) {
+func (r *session) recordDecision(ctx context.Context, t kernel.Task, s sessionSpec, recorder *SessionRecorder, trip *sessionfacts.Trip, d sessionfacts.Decision, ck *gateresults.CheckInOutcome, ride bool, digest string) {
 	refused := ck != nil && ck.Decision == sessionfacts.CheckHandover && ck.Handover == "" && len(ck.Verdicts) == 0
 	called := ck != nil && !refused
 	decision := string(d.Action)

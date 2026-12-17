@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -2229,7 +2230,7 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c Case, reason, ag
 		// links the sanitiser keeps follow it
 		safe := r.untrusted(t, reason)
 		if _, details, ok := strings.Cut(safe, "\n\n"); ok && strings.TrimSpace(details) != "" {
-			body += "\n\nWhat the factory saw:\n\n" + fenced(strings.TrimSpace(details))
+			body += "\n\nWhat the factory saw:\n\n" + gateresults.Fenced(strings.TrimSpace(details))
 		}
 		if links := sanitize.Links(safe, r.linkHosts(t)); len(links) > 0 {
 			body += "\n\nLinks:\n- " + strings.Join(links, "\n- ")
@@ -2241,7 +2242,7 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c Case, reason, ag
 		if t.Source != kernel.SourceProver && !planAsk(c) {
 			if tool, refusal, ok := r.lastToolRefusal(ctx, t.ID); ok {
 				view, _ := face["info"].(string)
-				face["info"] = strings.TrimSpace(view + "\n\nThe session's last tool call (" + tool + ") was refused:\n\n" + fenced(refusal))
+				face["info"] = strings.TrimSpace(view + "\n\nThe session's last tool call (" + tool + ") was refused:\n\n" + gateresults.Fenced(refusal))
 			}
 		}
 		if offers, ok := face["offers"].([]AskOffer); ok && c.Kind == casekinds.CaseMonitorFlag {

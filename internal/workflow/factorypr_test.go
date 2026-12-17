@@ -7,11 +7,12 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 func factoryPRCard(h *rig, st factoryd.RunState) {
-	st.FactoryPR, st.PR, st.Head = true, factoryd.PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, "c7"
+	st.FactoryPR, st.PR, st.Head = true, gateresults.PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, "c7"
 	if st.Source == "" {
 		st.Source = kernel.SourceTemplateUpdate
 	}

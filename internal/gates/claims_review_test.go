@@ -6,13 +6,14 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // g8normal is the gate results a review reads: the change is of the normal
 // class and needs a person's approval.
-func g8normal() factoryd.GateResults {
-	return factoryd.GateResults{Policy: factoryd.PolicyGate{Class: "normal", Outcome: policy.OutcomeRequiresApproval}}
+func g8normal() gateresults.GateResults {
+	return gateresults.GateResults{Policy: gateresults.PolicyGate{Class: "normal", Outcome: policy.OutcomeRequiresApproval}}
 }
 
 func TestTheReviewDropsAFindingTheRepositoryContradictsAndTurnsTheVerdict(t *testing.T) {
@@ -23,14 +24,14 @@ func TestTheReviewDropsAFindingTheRepositoryContradictsAndTurnsTheVerdict(t *tes
 	head := r.fj.Commit(repoFull, "card", "define Sym", map[string]string{"sym.go": "package x\n\nfunc Sym() {}\n",
 		"zmany.go": "package x\n\n" + strings.Repeat("// Sym\n", 250)})
 	r.gateway.answer(`{"verdict":"concerns","summary":"Sym is missing","findings":["sym.go: Sym is never defined"],"claims":[{"finding":0,"kind":"undefined","symbol":"Sym"}],"strict_improvement":false}`)
-	rv, err := run[factoryd.Review](t, r, stepnames.ActivityModelReview, r.task, r.pull(), head, g8normal(), []factoryd.Review(nil), 1)
+	rv, err := run[gateresults.Review](t, r, stepnames.ActivityModelReview, r.task, r.pull(), head, g8normal(), []gateresults.Review(nil), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rv.Verdict != "approve" || rv.TurnedFrom != "concerns" || len(rv.Findings) != 0 || len(rv.Claims) != 0 {
 		t.Fatalf("review = %+v, want the false finding dropped and the concerns turned", rv)
 	}
-	want := factoryd.Dropped{Finding: "sym.go: Sym is never defined", Kind: factoryd.ClaimUndefined, Symbol: "Sym", Evidence: "sym.go:3 at head: func Sym() {}"}
+	want := gateresults.Dropped{Finding: "sym.go: Sym is never defined", Kind: factoryd.ClaimUndefined, Symbol: "Sym", Evidence: "sym.go:3 at head: func Sym() {}"}
 	if len(rv.Dropped) != 1 || rv.Dropped[0] != want {
 		t.Fatalf("dropped = %+v, want %+v", rv.Dropped, want)
 	}
@@ -61,7 +62,7 @@ func TestARefutedTestClaimCannotHoldTheReview(t *testing.T) {
 	for range 4 {
 		c.script(g8reports(0, "ok  \tinternal/x\t0.01s"))
 	}
-	rv, err := run[factoryd.Review](t, r, stepnames.ActivityModelReview, r.task, r.pull(), r.head, g8normal(), []factoryd.Review(nil), 1)
+	rv, err := run[gateresults.Review](t, r, stepnames.ActivityModelReview, r.task, r.pull(), r.head, g8normal(), []gateresults.Review(nil), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +118,7 @@ func TestAReviewKeepsItsFindingsWhenTheSandboxCannotStart(t *testing.T) {
 	r.fj.FailTimes("POST /api/v1/users/"+r.fj.BotUser+"/tokens", 1, 500, "down")
 	r.gateway.answer(`{"verdict":"concerns","summary":"s","findings":["internal/x: TestY fails at head"],"claims":[
 		{"finding":0,"kind":"test","symbol":"TestY","package":"internal/x","ref":"head","outcome":"fail"}],"strict_improvement":false}`)
-	rv, err := run[factoryd.Review](t, r, stepnames.ActivityModelReview, r.task, r.pull(), r.head, g8normal(), []factoryd.Review(nil), 1)
+	rv, err := run[gateresults.Review](t, r, stepnames.ActivityModelReview, r.task, r.pull(), r.head, g8normal(), []gateresults.Review(nil), 1)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -45,7 +46,7 @@ func g1Press(r *rig, spec factoryd.MergeSpec) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	if err := r.pg.DecideApproval(r.t.Context(), id, kernel.ApprovalMerge, "approved", "sebastian", factoryd.ConsoleApproved); err != nil {
+	if err := r.pg.DecideApproval(r.t.Context(), id, kernel.ApprovalMerge, "approved", "sebastian", gateresults.ConsoleApproved); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -57,7 +58,7 @@ func g1Green(r *rig) {
 }
 
 func TestTheMergeGuardHoldsWhileACriterionHasNoRowAndMergesOnceJudged(t *testing.T) {
-	for name, rows := range map[string][]factoryd.CriterionVerdict{
+	for name, rows := range map[string][]gateresults.CriterionVerdict{
 		"held":                   nil,
 		"every criterion judged": {{Criterion: "c2", Verdict: "met", Kind: plans.CriterionHuman}},
 	} {
@@ -70,8 +71,8 @@ func TestTheMergeGuardHoldsWhileACriterionHasNoRowAndMergesOnceJudged(t *testing
 				g3Put(r, r.task, factoryd.CriteriaSourceReview, kernel.FactoryDecider, rows...)
 			}
 			g1Green(r)
-			g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head, Review: factoryd.Review{Verdict: "approve", Summary: "fine"}})
-			res, err := run[factoryd.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
+			g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head, Review: gateresults.Review{Verdict: "approve", Summary: "fine"}})
+			res, err := run[gateresults.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -85,7 +86,7 @@ func TestTheMergeGuardHoldsWhileACriterionHasNoRowAndMergesOnceJudged(t *testing
 				t.Fatalf("result = %+v, want merged", res)
 			}
 			pull := r.fj.Issue(repoFull, r.pr).Pull
-			if !pull.Merged || pull.MergedBy != factoryd.MergeUser {
+			if !pull.Merged || pull.MergedBy != gateresults.MergeUser {
 				t.Fatalf("pull merged=%t by %q", pull.Merged, pull.MergedBy)
 			}
 		})
@@ -97,9 +98,9 @@ func TestTheMergeNamesTheApproverAndItsTrailers(t *testing.T) {
 	r.card(func(k *kernel.Task) { k.Author = "alice" })
 	g1Green(r)
 	g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head})
-	g1InGate(r, factoryd.GateMerge)
+	g1InGate(r, gateresults.GateMerge)
 	from := time.Now()
-	res, err := run[factoryd.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
+	res, err := run[gateresults.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
 	if err != nil || !res.Merged {
 		t.Fatalf("result = %+v, %v", res, err)
 	}
@@ -109,7 +110,7 @@ func TestTheMergeNamesTheApproverAndItsTrailers(t *testing.T) {
 	if got := r.fj.Message(repoFull, pull.MergeCommit); !strings.HasSuffix(got, want) {
 		t.Fatalf("merge message = %q, want it to end %q", got, want)
 	}
-	if pull.MergedBy != factoryd.MergeUser {
+	if pull.MergedBy != gateresults.MergeUser {
 		t.Fatalf("merged by %q", pull.MergedBy)
 	}
 	if got, _, _ := r.pg.Task(t.Context(), r.task); got.MergeCommit != pull.MergeCommit {

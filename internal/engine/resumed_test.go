@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -21,15 +22,15 @@ func TestACardBackFromAWaitTakesItsSlotBack(t *testing.T) {
 	w.task(kernel.Task{ID: "t-run", Kind: "agent", Track: "direct", Repository: repo,
 		Status: "running", CreatedAt: base, IssueNumber: 1})
 	w.task(kernel.Task{ID: "t-appr", Kind: "agent", Track: "direct", Repository: repo,
-		Status: "in-review", Gate: factoryd.GateApproval, CreatedAt: base, IssueNumber: 2})
-	if err := w.pg.SetGate(ctx, "t-appr", factoryd.GateApproval, base); err != nil {
+		Status: "in-review", Gate: gateresults.GateApproval, CreatedAt: base, IssueNumber: 2})
+	if err := w.pg.SetGate(ctx, "t-appr", gateresults.GateApproval, base); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.pg.SetAdmitted(ctx, "t-appr"); err != nil {
 		t.Fatal(err)
 	}
 	w.task(kernel.Task{ID: "t-deps", Kind: "agent", Track: "direct", Repository: repo,
-		Status: "waiting-deps", Gate: factoryd.GateDependencies, CreatedAt: base, IssueNumber: 3})
+		Status: "waiting-deps", Gate: gateresults.GateDependencies, CreatedAt: base, IssueNumber: 3})
 	if err := w.pg.SetAdmitted(ctx, "t-deps"); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +54,7 @@ func TestACardBackFromAWaitTakesItsSlotBack(t *testing.T) {
 	if got := w.flows.signals; !slices.Equal(got, []string{"t-appr approved"}) {
 		t.Fatalf("signals = %v, want the approval through the bound", got)
 	}
-	if err := w.pg.SetGate(ctx, "t-appr", factoryd.GateMergeQueue, time.Now()); err != nil {
+	if err := w.pg.SetGate(ctx, "t-appr", gateresults.GateMergeQueue, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	count("the approved card in its turn", 2)

@@ -41,6 +41,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -109,7 +110,7 @@ func TestLab(t *testing.T) {
 		}
 		for _, t := range r.allCards(r.t) {
 			if t.Parent == id && t.PlanKey == "integration" {
-				return r.pg.PutCriteriaVerdicts(ctx, t.ID, factoryd.CriteriaSourceApprover, by, []factoryd.CriterionVerdict{{Criterion: cid, Verdict: verdict,
+				return r.pg.PutCriteriaVerdicts(ctx, t.ID, factoryd.CriteriaSourceApprover, by, []gateresults.CriterionVerdict{{Criterion: cid, Verdict: verdict,
 					Evidence: reason, Kind: p.Criteria[i].Kind}})
 			}
 		}
@@ -388,7 +389,7 @@ type labScene struct {
 	plans     map[string][]plans.PlanRevision
 	questions map[string][]plans.PlanQuestion
 	// criteria are the criteria verdict rows by task
-	criteria  map[string][]factoryd.CriterionVerdict
+	criteria  map[string][]gateresults.CriterionVerdict
 	approvals []kernel.ApprovalRequest
 	// briefs are the texts each card's sessions got, by task id
 	briefs    map[string][]factoryd.SessionBrief
@@ -709,7 +710,7 @@ func tokensScene(now time.Time) labScene {
 // shows the level.
 func assistedScene(now time.Time) labScene {
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
-	running := factoryd.BoardTask{Task: kernel.Task{ID: "t-a1", Kind: "agent", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect,
+	running := factoryd.BoardTask{Task: kernel.Task{ID: "t-a1", Kind: "agent", Status: "running", Gate: gateresults.GateSession, Track: policy.TrackDirect,
 		Process: "spec", Repository: "sf/code", IssueNumber: 7, BudgetEUR: 2, SpentEUR: 0.31, CreatedAt: ago(40 * time.Minute),
 		Objective: "Speed up the find box.\n\nAcceptance:\n- The find answers in under 100 ms\n"}}
 	moved := factoryd.BoardTask{Task: kernel.Task{ID: "t-a2", Kind: "agent", Status: "queued", Track: policy.TrackDirect,
@@ -950,7 +951,7 @@ func (r *rig) seedScene(s labScene) string {
 		if repository != project.Repository {
 			return factoryd.Hold{}, nil
 		}
-		return factoryd.Hold{Since: time.Now().Add(-7 * time.Hour), Groups: []factoryd.Group{
+		return factoryd.Hold{Since: time.Now().Add(-7 * time.Hour), Groups: []gateresults.Group{
 			{Plan: "t-pl", Issue: 12, Name: "link shortener", Children: map[string]int{"merged": 2, "done": 1, "queued": 2}}}}, nil
 	}
 	r.alerts(r.t, s.alerts...)
@@ -1156,7 +1157,7 @@ func busyScene(now time.Time) labScene {
 	merge := labCard(now, 607, "in-review", "direct", 3*time.Hour, "Chat proposals survive a restart: keep them in Postgres",
 		"The proposals live in the console's memory, so a restart between a proposal and its Do it loses it. Store them in a table "+
 			"with their expiry and purge the old ones in the settlement pass.")
-	merge.PRNumber, merge.Gate, merge.GateSince, merge.SpentEUR, merge.ModelAlias = 612, factoryd.GateApproval, at(25*time.Minute), 1.31, "big"
+	merge.PRNumber, merge.Gate, merge.GateSince, merge.SpentEUR, merge.ModelAlias = 612, gateresults.GateApproval, at(25*time.Minute), 1.31, "big"
 	s.objects["sessions/"+merge.ID+"/timeline.jsonl"] = jsonl(pushedTimeline(merge.CreatedAt, "big", "")...)
 
 	esc := factoryd.BoardTask{Task: labCard(now, 603, "waiting-human", "direct", 95*time.Minute, "Board export: keep the nightly snapshots",
@@ -1184,7 +1185,7 @@ func busyScene(now time.Time) labScene {
 
 	drawer := labCard(now, 606, "running", "direct", 72*time.Minute, "Console polish: clamp board chip objectives, theme the scrollbar",
 		"Long objectives push the chips off the card; clamp them at three lines. Theme every scrollbar with the page's colours.")
-	drawer.PRNumber, drawer.Gate, drawer.GateSince, drawer.SpentEUR, drawer.ModelAlias = 609, factoryd.GateSession, at(37*time.Minute), 1.72, "big"
+	drawer.PRNumber, drawer.Gate, drawer.GateSince, drawer.SpentEUR, drawer.ModelAlias = 609, gateresults.GateSession, at(37*time.Minute), 1.72, "big"
 	tl := pushedTimeline(drawer.CreatedAt, "small", "acceptance")
 	s2 := ago(37 * time.Minute)
 	tl = append(tl, map[string]any{"step": "session_start", "time": stamp(s2), "session": "s-2", "model": "big", "attempt": 2},
@@ -1224,10 +1225,10 @@ func busyScene(now time.Time) labScene {
 
 	run2 := labCard(now, 611, "running", "direct", 22*time.Minute, "Live check 3.11: split pre-check runs on the parent diff",
 		"The split's pre-check reads the child's diff, so a split card fails a check its parent passed. Run it on the parent's diff.")
-	run2.Gate, run2.GateSince, run2.SpentEUR = factoryd.GateSession, at(21*time.Minute), 0.41
+	run2.Gate, run2.GateSince, run2.SpentEUR = gateresults.GateSession, at(21*time.Minute), 0.41
 	run3 := labCard(now, 614, "running", "direct", 47*time.Minute, "Fresh-context and aged-read acceptance tests, the five defects fixed",
 		"Add the acceptance tests for a fresh context and an aged read, and fix the five defects the review found.")
-	run3.Gate, run3.GateSince, run3.SpentEUR = factoryd.GateSession, at(9*time.Minute), 0.93
+	run3.Gate, run3.GateSince, run3.SpentEUR = gateresults.GateSession, at(9*time.Minute), 0.93
 
 	backlog := labCard(now, 598, "queued", "direct", 50*time.Hour, "README.md: extend the intro",
 		"Say in the first paragraph what the factory is for and who runs it.")
@@ -1252,7 +1253,7 @@ func busyScene(now time.Time) labScene {
 	}
 	review := labCard(now, 601, "in-review", "direct", 4*time.Hour, "Pulse: recompute on a card's status change",
 		"The pulse recomputes every ten minutes; a card that fails waits that long to show. Recompute on each task_status row, at most once a minute.")
-	review.PRNumber, review.Gate, review.GateSince, review.SpentEUR = 605, factoryd.GateMergeQueue, at(8*time.Minute), 0.87
+	review.PRNumber, review.Gate, review.GateSince, review.SpentEUR = 605, gateresults.GateMergeQueue, at(8*time.Minute), 0.87
 	s.objects["sessions/"+review.ID+"/timeline.jsonl"] = jsonl(pushedTimeline(review.CreatedAt, "small", "")...)
 
 	planDone := finished(labCard(now, 531, "done", "plan", 30*time.Hour, "Console: the card drawer",
@@ -1303,18 +1304,18 @@ func busyScene(now time.Time) labScene {
 	s.events = []kernel.Event{
 		labEvent(603, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, ago(28*time.Minute),
 			map[string]any{"question": "Which store keeps the nightly board snapshots?", "choices": esc.Choices}),
-		labStatus(606, "running", factoryd.GateSession, s2),
+		labStatus(606, "running", gateresults.GateSession, s2),
 		labEvent(606, kernel.EventCardSteered, "sebastian", kernel.ViaButton, ago(17*time.Minute),
 			map[string]any{"text": "Keep the clamp CSS-only; the drawer shows the whole objective."}),
-		labStatus(607, "in-review", factoryd.GateApproval, ago(25*time.Minute)),
-		labStatus(611, "running", factoryd.GateSession, ago(21*time.Minute)),
+		labStatus(607, "in-review", gateresults.GateApproval, ago(25*time.Minute)),
+		labStatus(611, "running", gateresults.GateSession, ago(21*time.Minute)),
 		labEvent(611, kernel.EventCardSteered, "sebastian", kernel.ViaChat, ago(3*time.Minute),
 			map[string]any{"text": "Compare against the parent's merge base, not main."}),
-		labStatus(614, "running", factoryd.GateSession, ago(9*time.Minute)),
+		labStatus(614, "running", gateresults.GateSession, ago(9*time.Minute)),
 		labEvent(616, kernel.EventDependencySet, "sebastian", kernel.ViaChat, ago(26*time.Minute), nil),
 		labEvent(617, kernel.EventCardRetried, "sebastian", kernel.ViaButton, ago(12*time.Minute), map[string]any{"replacement": 618}),
 		labStatus(533, "queued", "", ago(24*time.Minute)),
-		labStatus(601, "in-review", factoryd.GateMergeQueue, ago(8*time.Minute)),
+		labStatus(601, "in-review", gateresults.GateMergeQueue, ago(8*time.Minute)),
 		labEvent(598, kernel.EventCardFiled, "sebastian", kernel.ViaChat, ago(50*time.Hour), nil),
 	}
 
@@ -1659,7 +1660,7 @@ func criteriaScene(now time.Time) labScene {
 		tasks:  []factoryd.BoardTask{{Task: plan}, {Task: found}, {Task: integ}},
 		events: []kernel.Event{ran},
 		plans:  map[string][]plans.PlanRevision{plan.ID: {{TaskID: plan.ID, Revision: 0, Plan: planJSON, SHA256: "sha-lab", CreatedAt: now.Add(-30 * time.Hour)}}},
-		criteria: map[string][]factoryd.CriterionVerdict{integ.ID: {
+		criteria: map[string][]gateresults.CriterionVerdict{integ.ID: {
 			{Criterion: "size_bound_escape", Verdict: "partial", Kind: plans.CriterionTest, Source: "review",
 				Evidence: "acceptance/divide_size_sessions_test.go adds the named proof using authenticated real-console HTML with both fake figures and actual PGStore. It seeds no missing-bound or unsized cases."},
 			{Criterion: "window_and_existing_figures", Verdict: "partial", Kind: plans.CriterionTest, Source: "review",
@@ -1709,13 +1710,13 @@ func fireScene(now time.Time) labScene {
 
 	stale := labCard(now, 619, "running", "direct", 90*time.Minute, "Load test: the event stream under 200 followers",
 		"Open 200 followers on one project's stream and measure the heartbeat's board reads.")
-	stale.Gate, stale.GateSince, stale.SpentEUR = factoryd.GateSession, at(41*time.Minute), 0.88
+	stale.Gate, stale.GateSince, stale.SpentEUR = gateresults.GateSession, at(41*time.Minute), 0.88
 	s.objects["sessions/"+stale.ID+"/timeline.jsonl"] = jsonl(map[string]any{"step": "session_start", "time": stamp(ago(41 * time.Minute)),
 		"session": "s-1", "model": "small", "attempt": 1})
 
 	near := labCard(now, 620, "running", "direct", 65*time.Minute, "Pulse: name the failed cards first",
 		"A pulse that lists a failure after the running cards hides it; name failed cards first.")
-	near.PRNumber, near.Gate, near.GateSince, near.SpentEUR, near.ModelAlias = 622, factoryd.GateSession, at(14*time.Minute), 1.95, "big"
+	near.PRNumber, near.Gate, near.GateSince, near.SpentEUR, near.ModelAlias = 622, gateresults.GateSession, at(14*time.Minute), 1.95, "big"
 	tl := pushedTimeline(near.CreatedAt, "small", "test")
 	tl = append(tl, map[string]any{"step": "session_start", "time": stamp(ago(14 * time.Minute)), "session": "s-2", "model": "big", "attempt": 2})
 	s.objects["sessions/"+near.ID+"/timeline.jsonl"] = jsonl(tl...)
@@ -1733,11 +1734,11 @@ func fireScene(now time.Time) labScene {
 	}
 	wait1 := labCard(now, 615, "running", "direct", 25*time.Minute, "Gateway: count the provider's 429s per model",
 		"Count each refusal per model alias so the pulse can name a provider that is down.")
-	wait1.Gate, wait1.GateSince, wait1.SpentEUR, wait1.ModelAlias = factoryd.GateProvider, at(2*time.Minute), 0.06, "big"
+	wait1.Gate, wait1.GateSince, wait1.SpentEUR, wait1.ModelAlias = gateresults.GateProvider, at(2*time.Minute), 0.06, "big"
 	s.objects["sessions/"+wait1.ID+"/timeline.jsonl"] = refused(2 * time.Minute)
 	wait2 := labCard(now, 621, "running", "direct", 18*time.Minute, "Review: retry the review on a provider refusal",
 		"A refused review call fails the gate; retry it after the provider's backoff.")
-	wait2.Gate, wait2.GateSince, wait2.SpentEUR, wait2.ModelAlias = factoryd.GateProvider, at(1*time.Minute), 0.02, "big"
+	wait2.Gate, wait2.GateSince, wait2.SpentEUR, wait2.ModelAlias = gateresults.GateProvider, at(1*time.Minute), 0.02, "big"
 	s.objects["sessions/"+wait2.ID+"/timeline.jsonl"] = refused(time.Minute)
 
 	capped := factoryd.BoardTask{Task: labCard(now, 610, "waiting-human", "direct", 5*time.Hour, "Board export: import a snapshot back",
@@ -1766,11 +1767,11 @@ func fireScene(now time.Time) labScene {
 		Spec: json.RawMessage(`{"server_type":"cx33","purpose":"load test of the event stream","lease_minutes":300,"volume_gb":0,"location":"fsn1",` +
 			`"reservation_eur":0.072,"hourly_eur":0.0144,"beyond_envelope":["a lease of 300 minutes exceeds the envelope's 4 h"]}`)}}
 	s.events = []kernel.Event{
-		labStatus(619, "running", factoryd.GateSession, ago(41*time.Minute)),
-		labStatus(620, "running", factoryd.GateSession, ago(14*time.Minute)),
+		labStatus(619, "running", gateresults.GateSession, ago(41*time.Minute)),
+		labStatus(620, "running", gateresults.GateSession, ago(14*time.Minute)),
 		labEvent(620, kernel.EventCardSteered, "sebastian", kernel.ViaButton, ago(4*time.Minute), map[string]any{"text": "Push what you have."}),
-		labStatus(615, "running", factoryd.GateProvider, ago(2*time.Minute)),
-		labStatus(621, "running", factoryd.GateProvider, ago(time.Minute)),
+		labStatus(615, "running", gateresults.GateProvider, ago(2*time.Minute)),
+		labStatus(621, "running", gateresults.GateProvider, ago(time.Minute)),
 		labEvent(610, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, ago(12*time.Minute), nil),
 		labEvent(623, kernel.EventDependencySet, "sebastian", kernel.ViaButton, ago(20*time.Minute), nil),
 		labStatus(604, "failed", "", ago(70*time.Minute)),
@@ -1790,7 +1791,7 @@ func quietScene(now time.Time) labScene {
 	s := labScene{drawer: labID(624), spend: 4.10, chatSpend: 0.40, objects: map[string]string{}}
 	run := labCard(now, 624, "running", "direct", 16*time.Minute, "README.md: extend the intro",
 		"Say in the first paragraph what the factory is for and who runs it.")
-	run.Gate, run.GateSince, run.SpentEUR = factoryd.GateSession, &run.CreatedAt, 0.22
+	run.Gate, run.GateSince, run.SpentEUR = gateresults.GateSession, &run.CreatedAt, 0.22
 	s.objects["sessions/"+run.ID+"/timeline.jsonl"] = jsonl(map[string]any{"step": "session_start", "time": stamp(now.Add(-15 * time.Minute)),
 		"session": "s-1", "model": "small", "attempt": 1})
 	s.objects["sessions/"+run.ID+"/s-1.jsonl"] = jsonl(map[string]any{"time": stamp(now.Add(-14 * time.Minute)), "kind": "model_call",
@@ -1820,7 +1821,7 @@ func quietScene(now time.Time) labScene {
 	s.config = &policy.ProjectConfig{Repository: "sf/code", MergeRule: "human", Objects: "seed",
 		Agents: "coder", Process: "spec", Namespaces: []string{"factory"},
 		Chain: policy.ChainConfig{Requires: []string{"factory/roll"}}}
-	s.events = []kernel.Event{labStatus(624, "running", factoryd.GateSession, now.Add(-3*time.Minute))}
+	s.events = []kernel.Event{labStatus(624, "running", gateresults.GateSession, now.Add(-3*time.Minute))}
 	return s
 }
 
@@ -1981,7 +1982,7 @@ func closedAsksScene(now time.Time) labScene {
 	since := ago(28 * time.Minute)
 	run := labCard(now, 640, "running", "direct", 3*time.Hour, "Costs page: a from and a to date",
 		"Give the costs page a from and a to date, both UTC days, both included.")
-	run.Gate, run.GateSince, run.SpentEUR = factoryd.GateSession, &since, 0.92
+	run.Gate, run.GateSince, run.SpentEUR = gateresults.GateSession, &since, 0.92
 	capCard := finished(labCard(now, 641, "done", "direct", 4*time.Hour, "The month cap cannot fund a call",
 		"Reset the month's count, or raise the cap."), now, 20*time.Minute, 0)
 	capCard.Kind, capCard.Source, capCard.BudgetEUR, capCard.ModelAlias = "human", kernel.SourceMonthCap, 0, ""
@@ -1996,11 +1997,11 @@ func closedAsksScene(now time.Time) labScene {
 	s.chat = append(s.chat, s.poke(640, ago(90*time.Minute), kernel.Event{Kind: kernel.EventQuestionAsked, Detail: asked}))
 	s.seen[5] = int64(len(s.chat))
 	s.events = append(s.events, labEvent(640, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, ago(90*time.Minute), asked),
-		withdrawn(640, 29*time.Minute), labStatus(640, "running", factoryd.GateSession, ago(28*time.Minute)),
+		withdrawn(640, 29*time.Minute), labStatus(640, "running", gateresults.GateSession, ago(28*time.Minute)),
 		withdrawn(641, 29*time.Minute), labStatus(641, "done", "", ago(20*time.Minute)),
 		labEvent(642, kernel.EventQuestionAnswered, "sebastian", kernel.ViaButton, ago(70*time.Minute), map[string]any{"answer": "Postgres"}),
 		labStatus(642, "done", "", ago(time.Hour)),
-		withdrawn(643, 50*time.Minute), labStatus(643, "running", factoryd.GateSession, ago(49*time.Minute)),
+		withdrawn(643, 50*time.Minute), labStatus(643, "running", gateresults.GateSession, ago(49*time.Minute)),
 		labStatus(643, "done", "", ago(10*time.Minute)))
 	return s
 }
@@ -2065,11 +2066,11 @@ func labRoomFacts(s labScene, k kernel.Task, sessionCap int, capMin float64) fac
 func roomAheadScene(now time.Time) labScene {
 	s, k := labRoomCard(now, 640, "running", "Board export: stream the snapshot to the bucket",
 		"Write the nightly snapshot to the object store as it is read, so a large board needs no temporary file.", 6)
-	k.Gate, k.GateSince = factoryd.GateSession, &k.CreatedAt
+	k.Gate, k.GateSince = gateresults.GateSession, &k.CreatedAt
 	e := labCard(now, 643, "running", "direct", 2*time.Hour, "Board export: name each snapshot by its night",
 		"Name each nightly snapshot by the night it was written, so a restore finds the one it needs.")
 	e.BudgetEUR, e.SpentEUR, e.CeilingEUR, e.Usage.Attempts, e.Usage.AgentTime = 4.70, 2.40, 8, 3, 42*time.Minute
-	e.Gate, e.GateSince = factoryd.GateSession, &e.CreatedAt
+	e.Gate, e.GateSince = gateresults.GateSession, &e.CreatedAt
 	s.spend += e.SpentEUR
 	s.tasks = append([]factoryd.BoardTask{{Task: k}, {Task: e}}, s.tasks...)
 	s.room = map[string]factoryd.CaseFacts{k.ID: labRoomFacts(s, k, 4, 60), e.ID: labRoomFacts(s, e, 4, 60)}
@@ -2146,7 +2147,7 @@ func (r *rig) seedStore(s labScene) (askRows func()) {
 	}
 	for id, rows := range s.criteria {
 		for _, source := range []string{factoryd.CriteriaSourceReview, factoryd.CriteriaSourceApprover} {
-			var of []factoryd.CriterionVerdict
+			var of []gateresults.CriterionVerdict
 			for _, v := range rows {
 				if cmp.Or(v.Source, factoryd.CriteriaSourceReview) == source {
 					of = append(of, v)

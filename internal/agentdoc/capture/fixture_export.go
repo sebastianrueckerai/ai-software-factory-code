@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"golang.org/x/text/unicode/norm"
 )
@@ -628,8 +629,8 @@ func (r *fixtureRun) gates(events []kernel.Event, lines []fixtureLine) []Fixture
 			}
 		case "audit":
 			g.Gate, g.Verdict = "audit", l.Verdict
-			if len(texts) == 1 && texts[0] == factoryd.AuditNoVerdict {
-				g.Verdict, g.NotRun, texts = "", r.text(factoryd.AuditNoVerdict), nil
+			if len(texts) == 1 && texts[0] == gateresults.AuditNoVerdict {
+				g.Verdict, g.NotRun, texts = "", r.text(gateresults.AuditNoVerdict), nil
 			}
 		case "gate_criteria":
 			g.Gate, g.Verdict, g.NotRun = "criteria", l.Verdict, r.text(l.StartFail)
@@ -655,7 +656,7 @@ func (r *fixtureRun) gates(events []kernel.Event, lines []fixtureLine) []Fixture
 // gateTexts are the finding texts of a review, audit or criteria line.
 func gateTexts(l fixtureLine) []string {
 	if l.Step == "audit" {
-		var found []factoryd.AuditFinding
+		var found []gateresults.AuditFinding
 		_ = json.Unmarshal(l.Findings, &found)
 		texts := make([]string, len(found))
 		for i, a := range found {

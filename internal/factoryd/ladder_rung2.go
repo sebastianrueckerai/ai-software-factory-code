@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -60,8 +61,8 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64) (text string, e
 		if err != nil {
 			return "", err
 		}
-		open := slices.DeleteFunc(proofs, func(p PlanProof) bool {
-			return p.Origin != ProofOriginHoldout || p.Round != revision || p.State != ProofProposed
+		open := slices.DeleteFunc(proofs, func(p gateresults.PlanProof) bool {
+			return p.Origin != gateresults.ProofOriginHoldout || p.Round != revision || p.State != gateresults.ProofProposed
 		})
 		text += r.scrub(planOffer(c, f.Autonomy, off, open)) + "\n"
 	}

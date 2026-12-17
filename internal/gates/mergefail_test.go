@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -15,9 +16,9 @@ import (
 func g2Green(r *rig) { r.fj.AddStatus(repoFull, r.head, "ci", "success") }
 
 // g2Merge runs the Merge activity on the card's head.
-func g2Merge(t *testing.T, r *rig, approver string, met ...string) (factoryd.MergeResult, error) {
+func g2Merge(t *testing.T, r *rig, approver string, met ...string) (gateresults.MergeResult, error) {
 	t.Helper()
-	return run[factoryd.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, approver, "", met)
+	return run[gateresults.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, approver, "", met)
 }
 
 func g2Merged(r *rig) bool { return r.fj.Issue(repoFull, r.pr).Pull.Merged }
@@ -75,7 +76,7 @@ func TestAMergeRefusesAHeadWhoseChecksAreNotGreen(t *testing.T) {
 				t.Fatal(err)
 			}
 			line := "the checks are red on " + r.head + ": the merge waits for a green head"
-			if res != (factoryd.MergeResult{Refusal: line, RedHead: true}) || g2Merged(r) {
+			if res != (gateresults.MergeResult{Refusal: line, RedHead: true}) || g2Merged(r) {
 				t.Fatalf("result %+v, merged %v; want the red head refused before any merge", res, g2Merged(r))
 			}
 			if a := g2Approval(t, r); a.Status != "pending" || a.DecisionNote != line {
@@ -89,7 +90,7 @@ func TestAMergeRefusesAHeadWhoseChecksAreNotGreen(t *testing.T) {
 				t.Fatalf("merge_red_head step = %v", step)
 			}
 			got, _, err := r.pg.Task(t.Context(), r.task)
-			if err != nil || got.Gate != factoryd.GateApproval || got.GateSince.Before(from) {
+			if err != nil || got.Gate != gateresults.GateApproval || got.GateSince.Before(from) {
 				t.Fatalf("the card is in %q since %v (%v), want the approval gate since the refusal", got.Gate, got.GateSince, err)
 			}
 		})
@@ -104,7 +105,7 @@ func TestARevertCardMergesUnlessItsFixForwardCardLanded(t *testing.T) {
 		refusal string
 	}{
 		{"fix merged", kernel.Task{Status: "merged", MergeCommit: "m9"}, false, "fix-forward card #40 (fix1)"},
-		{"fix merging", kernel.Task{Status: "in-review", Gate: factoryd.GateMerge}, false, "fix-forward card #40 (fix1)"},
+		{"fix merging", kernel.Task{Status: "in-review", Gate: gateresults.GateMerge}, false, "fix-forward card #40 (fix1)"},
 		{"fix closed", kernel.Task{Status: "closed"}, false, ""},
 		{"the pause ended", kernel.Task{Status: "closed"}, true, "no pause of the merge queue names this revert"},
 	} {

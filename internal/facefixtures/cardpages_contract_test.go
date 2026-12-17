@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -55,8 +56,8 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 		alone := base
 		alone.PlanQuestions = []plans.PlanQuestion{confirm}
 		extra := alone
-		extra.HoldoutRows = []factoryd.HoldoutRow{{PlanProof: factoryd.PlanProof{Idx: 1, Round: 1, Origin: factoryd.ProofOriginHoldout,
-			Claim: "The feed shows a deleted card's events.", State: factoryd.ProofProposed}, Index: 1, Decides: true}}
+		extra.HoldoutRows = []factoryd.HoldoutRow{{PlanProof: gateresults.PlanProof{Idx: 1, Round: 1, Origin: gateresults.ProofOriginHoldout,
+			Claim: "The feed shows a deleted card's events.", State: gateresults.ProofProposed}, Index: 1, Decides: true}}
 		asking := base
 		asking.PlanQuestions = []plans.PlanQuestion{question, confirm}
 		out["the confirmation alone"], out["an extra promise waits"], out["an open question"] = alone, extra, asking

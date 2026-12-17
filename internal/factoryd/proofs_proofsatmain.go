@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -27,14 +28,6 @@ import (
 // counts for nothing: it holds before the work as after it. The run is
 // blind: it opens no proof, writes no row and records no event, and its
 // line and its finding name the criteria alone.
-
-// ProofsAtMain is the proofs of a plan card's cited criteria run at main's head after a session ended without a push.
-type ProofsAtMain struct {
-	Head     string   `json:",omitempty"`
-	Met      bool     `json:",omitempty"`
-	Reason   string   `json:",omitempty"` // the done close's reason
-	Findings []string `json:",omitempty"` // the next session's: the criteria not met, by id alone
-}
 
 // proofNone is the outcome of a cited criterion with no proof to run.
 const proofNone = "no proof"
@@ -55,19 +48,19 @@ type mainOutcome struct {
 // its error. A pod that ended early leaves the criteria it did not reach
 // no report. A sandbox that cannot start is its line and ProofsAtMain{},
 // so the card goes on.
-func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain, error) {
+func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (gateresults.ProofsAtMain, error) {
 	defer beatUntilDone(ctx, "proofs at main")()
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil || !kernel.IsPlanCard(t) {
-		return ProofsAtMain{}, err
+		return gateresults.ProofsAtMain{}, err
 	}
 	p, _, err := planOfStore(ctx, r.store, t.Parent, t.ID)
-	if err != nil || roleOf(p, t.PlanKey) == kernel.RoleIntegration {
-		return ProofsAtMain{}, err
+	if err != nil || gateresults.RoleOf(p, t.PlanKey) == kernel.RoleIntegration {
+		return gateresults.ProofsAtMain{}, err
 	}
 	rows, err := r.store.PlanProofs(ctx, t.Parent)
 	if err != nil {
-		return ProofsAtMain{}, err
+		return gateresults.ProofsAtMain{}, err
 	}
 	runs := gateRuns(p, rows)
 	ids, err := r.cardCriteria(ctx, t, p)
@@ -75,14 +68,14 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain,
 		return slices.ContainsFunc(runs, func(c criterionRun) bool { return c.id == id && c.kind == plans.CriterionInvariant })
 	})
 	if err != nil || len(ids) == 0 {
-		return ProofsAtMain{}, err
+		return gateresults.ProofsAtMain{}, err
 	}
 	if ahead, err := r.workAhead(ctx, t); ahead != "" || err != nil {
-		return ProofsAtMain{}, err
+		return gateresults.ProofsAtMain{}, err
 	}
 	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
 	if err != nil {
-		return ProofsAtMain{}, err
+		return gateresults.ProofsAtMain{}, err
 	}
 	outcomes := map[string]string{}
 	var entries []harness.Proof
@@ -101,10 +94,10 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain,
 		var f *sessionfacts.StartFailure
 		if errors.As(err, &f) {
 			r.record(ctx, t.ID, "proofs_at_main", map[string]any{"head": head, "start_failed": f.Text})
-			return ProofsAtMain{}, nil
+			return gateresults.ProofsAtMain{}, nil
 		}
 		if err != nil {
-			return ProofsAtMain{}, err
+			return gateresults.ProofsAtMain{}, err
 		}
 		for id, o := range ran {
 			outcomes[id] = o.Outcome
@@ -113,7 +106,7 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain,
 	line := make([]mainOutcome, len(ids))
 	var unmet []string
 	for i, id := range ids {
-		if line[i] = (mainOutcome{id, outcomes[id]}); outcomes[id] != proofPassed {
+		if line[i] = (mainOutcome{id, outcomes[id]}); outcomes[id] != gateresults.ProofPassed {
 			unmet = append(unmet, id)
 		}
 	}
@@ -121,11 +114,11 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain,
 	at := textutil.ShortSHA(head)
 	switch len(unmet) {
 	case 0:
-		return ProofsAtMain{Head: head, Met: true, Reason: "proofs met at " + at + ": " + strings.Join(ids, ", ")}, nil
+		return gateresults.ProofsAtMain{Head: head, Met: true, Reason: "proofs met at " + at + ": " + strings.Join(ids, ", ")}, nil
 	case 1:
-		return ProofsAtMain{Head: head, Findings: []string{"the proof of " + unmet[0] + " is not met at main " + at}}, nil
+		return gateresults.ProofsAtMain{Head: head, Findings: []string{"the proof of " + unmet[0] + " is not met at main " + at}}, nil
 	}
-	return ProofsAtMain{Head: head, Findings: []string{"the proofs of " + textutil.AndList(unmet) + " are not met at main " + at}}, nil
+	return gateresults.ProofsAtMain{Head: head, Findings: []string{"the proofs of " + textutil.AndList(unmet) + " are not met at main " + at}}, nil
 }
 
 // workAhead is the head of card t's branch on the fork while main lacks
@@ -194,7 +187,7 @@ func (r *proofs) cardCriteria(ctx context.Context, t kernel.Task, p plans.Plan) 
 // runnableRuns are the runs of plan p's promises no verdict of rows judged
 // that a run of the factory checks: a test, an invariant or a judgement
 // whose proof is stored, opened or carried, neither held nor flagged.
-func runnableRuns(p plans.Plan, proofs []PlanProof, rows []CriterionVerdict) []criterionRun {
+func runnableRuns(p plans.Plan, proofs []gateresults.PlanProof, rows []gateresults.CriterionVerdict) []criterionRun {
 	never := neverJudged(p, rows)
 	return slices.DeleteFunc(gateRuns(p, proofs), func(c criterionRun) bool {
 		return c.holdout() || c.held != "" || c.flagged() || c.kind == plans.CriterionHuman ||

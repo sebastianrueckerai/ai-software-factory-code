@@ -33,6 +33,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"golang.org/x/net/html"
 )
 
@@ -354,11 +355,13 @@ var (
 	agentDoors = []string{"refuseAgent", "agentRefused"}
 	// factorydPath is the import path of package factoryd
 	factorydPath = reflect.TypeFor[factoryd.Runner]().PkgPath()
+	// gateresultsPath is the import path of package gateresults
+	gateresultsPath = reflect.TypeFor[gateresults.GateResults]().PkgPath()
 	// exactCalls are the functions that mark their text as exact or as a
 	// writer's words, in a code fence or as a quote of markup, which the
 	// checks pass as written: each by its package's path and its
 	// name, so a function of the same name elsewhere marks nothing
-	exactCalls = []string{factorydPath + ".fenced", factorydPath + ".Quoted"}
+	exactCalls = []string{gateresultsPath + ".Fenced", factorydPath + ".Quoted"}
 	// agentTypes are the types of the chat's tools: code that takes one
 	// answers the chat's agent
 	agentTypes = []string{"turn", "toolInput"}
@@ -800,7 +803,7 @@ func (printer) Sprintf(format string, a ...any) string { return "" }
 
 var fmt printer
 
-func fenced(s string) string { return "` + "```" + `\n" + s + "\n` + "```" + `" }
+func Fenced(s string) string { return "` + "```" + `\n" + s + "\n` + "```" + `" }
 
 func cause(n int) string {
 	if n > 1 {
@@ -821,7 +824,7 @@ func press(no refusal, name string) {
 	_ = refuse(409, name)
 	_ = refuse(409, "The card waits: "+cause(2)+".")
 	_ = refuse(409, fmt.Sprintf("Card %d waits, and %s.", 3, cause(1)))
-	_ = refuse(409, "The run's log:\n\n"+fenced("exit 1; the run ended"))
+	_ = refuse(409, "The run's log:\n\n"+Fenced("exit 1; the run ended"))
 }
 `
 	fs := token.NewFileSet()
@@ -847,10 +850,10 @@ func press(no refusal, name string) {
 		{"Card X waits, and X.", "its checks are red"},
 		{"The run's log:\n\nX"},
 	}
-	if got := texts(factorydPath); !reflect.DeepEqual(got, want) {
-		t.Errorf("as package factoryd, the doors' texts are\n%q\nwant\n%q", got, want)
+	if got := texts(gateresultsPath); !reflect.DeepEqual(got, want) {
+		t.Errorf("as package gateresults, the doors' texts are\n%q\nwant\n%q", got, want)
 	}
-	// a fenced of another package is a function like any other: its
+	// a Fenced of another package is a function like any other: its
 	// argument is read, and the fence around one value is no text
 	want[len(want)-1] = []string{"The run's log:\n\nX", "exit 1; the run ended"}
 	if got := texts("doors"); !reflect.DeepEqual(got, want) {

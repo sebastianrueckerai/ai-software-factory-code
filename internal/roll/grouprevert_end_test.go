@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -42,7 +43,7 @@ func newEndRig(t *testing.T) *endRig {
 	if err := g.s.CreateTask(ctx, w1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.s.DB().Exec(`UPDATE tasks SET status = 'in-review', gate = $1 WHERE id = 'w1'`, factoryd.GateMergeQueue); err != nil {
+	if _, err := g.s.DB().Exec(`UPDATE tasks SET status = 'in-review', gate = $1 WHERE id = 'w1'`, gateresults.GateMergeQueue); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.s.EnterQueue(ctx, grRepo, "w1"); err != nil {

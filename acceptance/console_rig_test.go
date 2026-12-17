@@ -33,6 +33,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 const accProjectName = "ai-software-factory-" + "code"
@@ -91,7 +92,7 @@ func NewAcceptanceRig(t *testing.T, steer bool) (*AcceptanceRig, string) {
 		{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
 			Repository: "sf/code", IssueNumber: 5, BudgetEUR: 3, Source: "api",
 			Objective: "Fix the cache. It drops entries.\n\nAcceptance:\n- The cache keeps entries across a restart\n"},
-		{ID: "t-r", Kind: "agent", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect, Source: "api",
+		{ID: "t-r", Kind: "agent", Status: "running", Gate: gateresults.GateSession, Track: policy.TrackDirect, Source: "api",
 			Process: "maintenance", Repository: "sf/code", IssueNumber: 11, PRNumber: 9, BudgetEUR: 3, Objective: "Speed up the board."},
 		{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, BudgetEUR: 3, Source: "api",
 			Track: policy.TrackDirect, Objective: "Use a replica?"},

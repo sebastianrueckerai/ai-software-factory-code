@@ -13,21 +13,22 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const redMessage = "Failed\nwant 400, got 404"
 
 // stored is a criterion's proof row: its test written at main and run there.
-func stored(id, result, output string) factoryd.PlanProof {
-	return factoryd.PlanProof{Round: 1, ID: id, Origin: factoryd.ProofOriginCriterion, Criterion: id, Claim: "claim of " + id, Inputs: "inputs of " + id, Expected: "expected of " + id,
+func stored(id, result, output string) gateresults.PlanProof {
+	return gateresults.PlanProof{Round: 1, ID: id, Origin: gateresults.ProofOriginCriterion, Criterion: id, Claim: "claim of " + id, Inputs: "inputs of " + id, Expected: "expected of " + id,
 		Path: "proofs/" + id + "/" + id + "_test.go", Suite: "./proofs/" + id, Name: "Test" + id, Code: "package " + id, Result: result, Output: output}
 }
 
 // holdout is the extra promise key_log's proof row at idx.
-func holdout(idx int, id, claim string) factoryd.PlanProof {
-	return factoryd.PlanProof{Idx: idx, Round: 1, Origin: factoryd.ProofOriginHoldout, ID: id, Claim: claim, Inputs: "three turns of key 7", Expected: "three log rows",
-		State: factoryd.ProofOkayed, Path: "proofs/key_log/key_log_test.go", Suite: "./proofs/key_log", Name: "TestKeyLog", Code: "package key_log"}
+func holdout(idx int, id, claim string) gateresults.PlanProof {
+	return gateresults.PlanProof{Idx: idx, Round: 1, Origin: gateresults.ProofOriginHoldout, ID: id, Claim: claim, Inputs: "three turns of key 7", Expected: "three log rows",
+		State: gateresults.ProofOkayed, Path: "proofs/key_log/key_log_test.go", Suite: "./proofs/key_log", Name: "TestKeyLog", Code: "package key_log"}
 }
 
 // judgedPlan is the plan the judgment reads: its cards and their briefs.
@@ -40,7 +41,7 @@ func judgedPlan() plans.Plan {
 
 // judgedRig is a plan at status with its cards and its proofs filed and
 // stored, the holdouts first.
-func judgedRig(t *testing.T, status string, criteria []factoryd.PlanProof, holdouts ...factoryd.PlanProof) *rig {
+func judgedRig(t *testing.T, status string, criteria []gateresults.PlanProof, holdouts ...gateresults.PlanProof) *rig {
 	t.Helper()
 	ctx := context.Background()
 	r := newRig(t, false)

@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -102,8 +103,8 @@ type CaseFacts struct {
 	// FailedTests are the tests the red checks on Head failed, read when
 	// Checks is red; HeadCommits are the pull request's commits after the
 	// newest session's push, each "<sha8> <author> <subject>".
-	FailedTests []FailedTest `json:"failed_tests,omitempty"`
-	HeadCommits []string     `json:"head_commits,omitempty"`
+	FailedTests []gateresults.FailedTest `json:"failed_tests,omitempty"`
+	HeadCommits []string                 `json:"head_commits,omitempty"`
 	// LastDrawAt is the time of the card's newest draw from the pool when
 	// its row recorded the head and the checks then: DrawHead and
 	// DrawChecks. A draw from before rows recorded them leaves all three
@@ -467,8 +468,8 @@ func CardFacts(t kernel.Task, v policy.Version, model string) CaseFacts {
 	if kernel.Final(t.Status) {
 		f.Final = t.Status
 	}
-	if InPlan(t) {
-		f.Plan = GroupOf(t)
+	if gateresults.InPlan(t) {
+		f.Plan = gateresults.GroupOf(t)
 	}
 	return f
 }
@@ -599,7 +600,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 				return nil
 			}
 			_, err := CheckMergeApproval(ctx, r.store, func(context.Context, int64) (policy.Version, bool) { return v, true }, 0, t.ID, kernel.ChatUser)
-			var unread *UnreviewedMergeError
+			var unread *gateresults.UnreviewedMergeError
 			if errors.As(err, &unread) {
 				f.UnreadGates, err = unread.Stages, nil
 			}
@@ -1008,7 +1009,7 @@ func standingConflict(tl []byte, head string) string {
 }
 
 // checksWord is a head's checks state as the facts name it.
-func checksWord(s ChecksState) string {
+func checksWord(s gateresults.ChecksState) string {
 	switch s {
 	case ChecksSuccess:
 		return "green"
@@ -1184,7 +1185,7 @@ func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused lineMa
 		}
 		return t.ID, "", nil
 	}
-	if t.Status != "running" || t.Gate != GateProvider || !read {
+	if t.Status != "running" || t.Gate != gateresults.GateProvider || !read {
 		return "", "", nil // an unread timeline is actRefusal's to name
 	}
 	due, now := refused.Time.Add(refused.backoff()), time.Now()

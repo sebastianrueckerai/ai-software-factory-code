@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // answerRequest answers approval request q's case with res through Act: a
@@ -191,9 +192,9 @@ func (c *Console) fileFromCase(ctx context.Context, a actor, t kernel.Task, k fa
 // the old plan's text, which no writer corrects now, files as it stands.
 func (c *Console) restartPlan(ctx context.Context, a actor, t kernel.Task, note string) (string, error) {
 	plan := t
-	if factoryd.InPlan(t) && t.Track != policy.TrackPlan {
+	if gateresults.InPlan(t) && t.Track != policy.TrackPlan {
 		var err error
-		if plan, err = c.cardIn(ctx, a, factoryd.GroupOf(t)); err != nil {
+		if plan, err = c.cardIn(ctx, a, gateresults.GroupOf(t)); err != nil {
 			return "", err
 		}
 	}

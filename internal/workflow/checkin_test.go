@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -17,7 +18,7 @@ import (
 func TestARestartedRunFormsTheDeadlockAskAtTheSecondEqualStop(t *testing.T) {
 	stop := func(session string) factoryd.SessionResult {
 		return factoryd.SessionResult{Outcome: factoryd.OutcomeCheckinHuman, SessionID: session,
-			CheckIn: &factoryd.CheckInOutcome{Decision: factoryd.RungHandUp, ReasonKind: factoryd.CheckGoalConflict,
+			CheckIn: &gateresults.CheckInOutcome{Decision: factoryd.RungHandUp, ReasonKind: factoryd.CheckGoalConflict,
 				Reason: "the objective contradicts the review"}}
 	}
 	// the first run stops and asks once
@@ -39,7 +40,7 @@ func TestARestartedRunFormsTheDeadlockAskAtTheSecondEqualStop(t *testing.T) {
 			Status:      "waiting-human",
 			Question:    "the objective contradicts the review",
 			CheckinMark: &factoryd.CheckinStopMark{Kind: factoryd.CheckGoalConflict, Tip: "c1"},
-			PR:          factoryd.PullRequest{Number: 9}, Head: "c1"}
+			PR:          gateresults.PullRequest{Number: 9}, Head: "c1"}
 		h.sessionResults = []factoryd.SessionResult{stop("s1")}
 	})
 	second.signalAfter(30*time.Minute, stepnames.SignalHumanComment, factoryd.TaskSignal{Author: "sebastian", Body: "go on", Comment: 602, At: second.now()})
@@ -57,7 +58,7 @@ func TestARestartedRunFormsTheDeadlockAskAtTheSecondEqualStop(t *testing.T) {
 // verify returns the head it adopted and the stages run on it.
 func TestVerifyReturnsTheAdoptedHead(t *testing.T) {
 	h := newRig(t, func(h *rig) {
-		h.state = factoryd.RunState{Status: "in-review", PR: factoryd.PullRequest{Number: 9}, Head: "c1"}
+		h.state = factoryd.RunState{Status: "in-review", PR: gateresults.PullRequest{Number: 9}, Head: "c1"}
 		h.branchHead = "c2"
 		moved := false
 		h.policyErr = func() error {

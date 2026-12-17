@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -99,7 +99,7 @@ func TestTheGateReadsEachRunByItsReportAndOnlyAPassMeetsItsCriterion(t *testing.
 		if proofs[i]["line"] != line || proofs[i]["met"] != rd.met {
 			t.Errorf("proof %s = %v, want line %q met %v", rd.id, proofs[i], line, rd.met)
 		}
-		i2 := slices.IndexFunc(rows, func(v factoryd.CriterionVerdict) bool { return v.Criterion == rd.id })
+		i2 := slices.IndexFunc(rows, func(v gateresults.CriterionVerdict) bool { return v.Criterion == rd.id })
 		verdict := "unmet"
 		if rd.met {
 			verdict, met = "met", met+1

@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // The kinds of factory.human.intervention.
@@ -94,7 +95,7 @@ func CountOutcome(ctx context.Context, m *telemetry.Metrics, store interface {
 // countReview records one review answer of a task in process and track:
 // none when the call gave no verdict, strict_improvement unset when the
 // answer left it out.
-func (r *metricsRun) countReview(ctx context.Context, rv Review, round int, process, track string) {
+func (r *metricsRun) countReview(ctx context.Context, rv gateresults.Review, round int, process, track string) {
 	strict := "unset"
 	if rv.StrictImprovement != nil {
 		strict = strconv.FormatBool(*rv.StrictImprovement)

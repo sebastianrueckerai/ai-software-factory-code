@@ -35,6 +35,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -1681,7 +1682,7 @@ func (t *taskRun) switchToPlan(sw plans.PlanSwitch) (final string, switched bool
 		}
 		return "", false, nil
 	}
-	t.pr = PullRequest{}
+	t.pr = gateresults.PullRequest{}
 	t.leaveWait(toPlanner)
 	var sig TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalHumanComment).ReceiveAsync(&sig) {
@@ -2304,7 +2305,7 @@ func (t *taskRun) planComments(floor int64) (out []string, heard []int64, by str
 			out = append(out, "writer "+sig.Author+" asked for changes to the plan: "+sig.Body)
 			heard = append(heard, sig.Comment)
 			t.planTaken = append(t.planTaken, sig.Comment)
-			if isPerson(sig.Author) {
+			if gateresults.IsPerson(sig.Author) {
 				by = sig.Author
 			}
 		}
@@ -2465,7 +2466,7 @@ func (t *taskRun) planAnswered(ref *plans.PlanRef) (ok bool, by string, err erro
 			t.approvalRequested = time.Time{}
 		}
 		current = current || sig.Revision == ref.Revision
-		if sig.Revision == ref.Revision && isPerson(sig.Author) {
+		if sig.Revision == ref.Revision && gateresults.IsPerson(sig.Author) {
 			by = sig.Author
 		}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, "signal", detail).Get(t.ctx, nil); err != nil {

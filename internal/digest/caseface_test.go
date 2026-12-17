@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -38,15 +39,15 @@ func TestAMergeSuggestsWhatItsReviewApproved(t *testing.T) {
 		}
 		return kernel.ApprovalRequest{ID: 4, Kind: kernel.ApprovalMerge, TaskID: "t-m", Project: "sf/r", PRNumber: 9, Spec: b}
 	}
-	approved := factoryd.Review{Verdict: "approve", Summary: "Adds the column safely."}
+	approved := gateresults.Review{Verdict: "approve", Summary: "Adds the column safely."}
 	for name, c := range map[string]struct {
 		spec factoryd.MergeSpec
 		want string
 	}{
 		"approved":    {factoryd.MergeSpec{RiskClass: "high", HeadSHA: "abc123", Review: approved, VerdictSummary: approved.Summary}, factoryd.ActApproveMerge},
 		"red checks":  {factoryd.MergeSpec{RiskClass: "high", HeadSHA: "abc123", Review: approved, VerdictSummary: approved.Summary, RedChecks: true}, ""},
-		"concerns":    {factoryd.MergeSpec{RiskClass: "high", HeadSHA: "abc123", Review: factoryd.Review{Verdict: "concerns", Summary: "The column lacks a default."}}, ""},
-		"did not run": {factoryd.MergeSpec{RiskClass: "high", HeadSHA: "abc123", Review: factoryd.Review{Verdict: "approve", Note: "the review did not run"}}, ""},
+		"concerns":    {factoryd.MergeSpec{RiskClass: "high", HeadSHA: "abc123", Review: gateresults.Review{Verdict: "concerns", Summary: "The column lacks a default."}}, ""},
+		"did not run": {factoryd.MergeSpec{RiskClass: "high", HeadSHA: "abc123", Review: gateresults.Review{Verdict: "approve", Note: "the review did not run"}}, ""},
 	} {
 		k, err := factoryd.RequestCase(request(c.spec))
 		if err != nil {

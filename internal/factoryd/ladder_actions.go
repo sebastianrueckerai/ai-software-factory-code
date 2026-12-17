@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -862,7 +863,7 @@ func (a Action) refusal(f CaseFacts, rung int, r Resolution) string {
 	}
 	if id, _ := r.Args["task_id"].(string); a.Name == ActRetry && id == "" && f.Final == "" && a.Applies(f, r) != "" {
 		switch {
-		case f.Stage == GateProvider && slices.Contains(f.Partial, partialTimeline):
+		case f.Stage == gateresults.GateProvider && slices.Contains(f.Partial, partialTimeline):
 			return factsUnread("the card's timeline", "a provider freeze holds the card", a.Name, rung)
 		case slices.Contains(f.Partial, partialFreeze):
 			return factsUnread("the class's freeze cards", "a provider freeze holds the card", a.Name, rung)
@@ -897,7 +898,7 @@ func (a Action) refusal(f CaseFacts, rung int, r Resolution) string {
 		return fmt.Sprintf("risk class %s keeps a human on its merge, whatever the autonomy: `approve_merge` is the human's alone, so hand it up (`hand_up`) with `approve_merge` as the recommendation", f.RiskClass)
 	}
 	if rung == 2 && a.Name == ActApproveMerge && len(f.UnreadGates) > 0 {
-		return (&UnreviewedMergeError{Stages: f.UnreadGates}).Error()
+		return (&gateresults.UnreviewedMergeError{Stages: f.UnreadGates}).Error()
 	}
 	if i := slices.IndexFunc(f.Partial, func(p string) bool { return strings.HasPrefix(p, partialApprovedCases) }); rung == 2 && a.Name == ActApproveMerge && i >= 0 {
 		return fmt.Sprintf("the earlier cases of this merge could not be read (%s), so rung 2 cannot tell whether it approved head `%s` before: hand the case up (`hand_up`) with `approve_merge` as the recommendation",

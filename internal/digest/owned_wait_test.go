@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -50,24 +51,24 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 	}{
 		{"queued with a reason", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) { queued(g, "waits on #7") }, 90, nil},
 		{"queued with no reason", func(c *kernel.Task) { c.Status = "queued" }, nil, 90, nil},
-		{"waiting on dependencies", func(c *kernel.Task) { c.Status = "waiting-deps" }, moved(10, "waiting-deps", factoryd.GateDependencies), 48*60 + 11,
+		{"waiting on dependencies", func(c *kernel.Task) { c.Status = "waiting-deps" }, moved(10, "waiting-deps", gateresults.GateDependencies), 48*60 + 11,
 			[]factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "dependency since +0:10"}}},
-		{"in a gate with no gate time of its own", inReview(factoryd.GateReview), func(g *digestWorld) {
+		{"in a gate with no gate time of its own", inReview(gateresults.GateReview), func(g *digestWorld) {
 			exec(g.t, g.pg, `UPDATE tasks SET gate_since = NULL WHERE id = $1`, cardID)
-			moved(30, "in-review", factoryd.GateReview)(g)
+			moved(30, "in-review", gateresults.GateReview)(g)
 		}, 6*60 + 31,
 			[]factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "gate since +0:30"}}},
-		{"in a gate since its own start", inReview(factoryd.GateReview), func(g *digestWorld) {
+		{"in a gate since its own start", inReview(gateresults.GateReview), func(g *digestWorld) {
 			exec(g.t, g.pg, `UPDATE tasks SET gate_since = $2 WHERE id = $1`, cardID, g.at(40))
-			moved(30, "in-review", factoryd.GateChecks)(g)
+			moved(30, "in-review", gateresults.GateChecks)(g)
 		}, 6*60 + 41, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "gate since +0:40"}}},
-		{"at the approval", inReview(factoryd.GateApproval), moved(30, "in-review", factoryd.GateApproval), 6*60 + 31, nil},
-		{"a failed merge with its retry pending", inReview(factoryd.GateMerge), func(g *digestWorld) {
-			moved(30, "in-review", factoryd.GateMerge)(g)
+		{"at the approval", inReview(gateresults.GateApproval), moved(30, "in-review", gateresults.GateApproval), 6*60 + 31, nil},
+		{"a failed merge with its retry pending", inReview(gateresults.GateMerge), func(g *digestWorld) {
+			moved(30, "in-review", gateresults.GateMerge)(g)
 			g.line(50, "merge_failed", map[string]any{"pr": 12, "commit": "c1", "error": "forgejo is down"})
 		}, 111, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "merge_retry since +0:50"}}},
-		{"a failed merge a later step followed", inReview(factoryd.GateMerge), func(g *digestWorld) {
-			moved(30, "in-review", factoryd.GateMerge)(g)
+		{"a failed merge a later step followed", inReview(gateresults.GateMerge), func(g *digestWorld) {
+			moved(30, "in-review", gateresults.GateMerge)(g)
 			g.line(50, "merge_failed", map[string]any{"pr": 12, "commit": "c1", "error": "forgejo is down"})
 			g.line(55, "queue_turn", map[string]any{"pr": 12})
 		}, 111, nil},
@@ -88,7 +89,7 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 			g.spend(g.at(45), 0.01)
 		}, 51, nil},
 		{"a run whose last answer is older than the bound", nil, func(g *digestWorld) {
-			moved(5, "running", factoryd.GateSession)(g)
+			moved(5, "running", gateresults.GateSession)(g)
 			g.line(10, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 			g.spend(g.at(4*60+29), 0.01)
 		}, 5 * 60, []factoryd.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since +4:29"}}},

@@ -11,11 +11,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
-
-// StepThinIssue is the timeline step of a card's thin-issue check: thin,
-// who answered (model) at the label's p, and its line (reason).
-const StepThinIssue = "thin_issue"
 
 // thinIssueAsk is factoryd's request to the author of a thin issue
 // through the information request, before any session: its reason, which
@@ -56,7 +53,7 @@ func (r *gates) ThinIssue(ctx context.Context, taskID string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("the timeline of %s: %w", taskID, err)
 	}
-	step := alerts.LastStep(tl, StepThinIssue)
+	step := alerts.LastStep(tl, gateresults.StepThinIssue)
 	if step == nil {
 		t, _, err := r.task(ctx, taskID)
 		if err != nil {
@@ -65,13 +62,13 @@ func (r *gates) ThinIssue(ctx context.Context, taskID string) (string, error) {
 		if step, err = r.ThinIssueStep(ctx, t); err != nil {
 			return "", err
 		}
-		if _, err := r.timeline.AppendOnce(ctx, taskID, StepThinIssue, step); err != nil {
-			return "", fmt.Errorf("record %s: %w", StepThinIssue, err)
+		if _, err := r.timeline.AppendOnce(ctx, taskID, gateresults.StepThinIssue, step); err != nil {
+			return "", fmt.Errorf("record %s: %w", gateresults.StepThinIssue, err)
 		}
 		if tl, err = r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl"); err != nil {
 			return "", fmt.Errorf("the timeline of %s: %w", taskID, err)
 		}
-		step = alerts.LastStep(tl, StepThinIssue)
+		step = alerts.LastStep(tl, gateresults.StepThinIssue)
 	}
 	if thin, _ := step["thin"].(bool); thin {
 		return thinIssueAsk, nil

@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -499,16 +500,16 @@ func (c *Console) waitsOf(ctx context.Context, v *boardView, k card) template.HT
 		words = "waits for its image"
 	case k.Status == "queued":
 		words = queueWait(k.Task, k.SlotWait)
-	case k.Status == "in-review" && k.Gate == factoryd.GateMergeQueue && k.HeldFor > 0:
+	case k.Status == "in-review" && k.Gate == gateresults.GateMergeQueue && k.HeldFor > 0:
 		words = fmt.Sprintf("waits for plan #%d to close", k.HeldFor)
-	case k.Status == "in-review" && k.Gate == factoryd.GateMergeQueue && k.QueueAhead < 0:
+	case k.Status == "in-review" && k.Gate == gateresults.GateMergeQueue && k.QueueAhead < 0:
 		words = "waits to merge after the open plan"
-	case k.Status == "in-review" && k.Gate == factoryd.GateMergeQueue && k.MergeBehind > 0:
+	case k.Status == "in-review" && k.Gate == gateresults.GateMergeQueue && k.MergeBehind > 0:
 		words = fmt.Sprintf("waits to merge behind #%d", k.MergeBehind)
 		if more := k.QueueAhead - 1; more > 0 {
 			words += fmt.Sprintf(" and %d more %s", more, plural(more, "card"))
 		}
-	case k.Status == "in-review" && k.Gate == factoryd.GateMergeQueue && k.QueueAhead > 0:
+	case k.Status == "in-review" && k.Gate == gateresults.GateMergeQueue && k.QueueAhead > 0:
 		words = fmt.Sprintf("waits to merge behind %d %s", k.QueueAhead, plural(k.QueueAhead, "card"))
 	}
 	return c.linkRefs(ctx, v, k.Repository, words)

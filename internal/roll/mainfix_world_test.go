@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 const (
@@ -265,7 +266,7 @@ func (w *mfWorld) Issue(n int64) *forgetest.Issue {
 func (w *mfWorld) Head() kernel.Task {
 	w.t.Helper()
 	t := w.Card(kernel.Task{Status: "in-review"})
-	if err := w.S.SetGate(context.Background(), t.ID, factoryd.GateMergeQueue, time.Now()); err != nil {
+	if err := w.S.SetGate(context.Background(), t.ID, gateresults.GateMergeQueue, time.Now()); err != nil {
 		w.t.Fatal(err)
 	}
 	if _, err := w.S.DB().ExecContext(context.Background(), `INSERT INTO merge_queue (project, task_id, entered_at) VALUES ($1, $2, now())`, mfRepo, t.ID); err != nil {

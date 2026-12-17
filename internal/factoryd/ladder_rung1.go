@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -254,7 +255,7 @@ func findingsInOrder(f CaseFacts) []string {
 }
 
 // failedLine is one failed test as a line of the checks log.
-func failedLine(t FailedTest) string {
+func failedLine(t gateresults.FailedTest) string {
 	name := t.Test
 	if name == "" {
 		name = t.Job

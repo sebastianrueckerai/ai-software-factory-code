@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 const repoFull = "sf/repo"
@@ -79,7 +80,7 @@ func newRig(t *testing.T, change func(*policy.Tree)) *rig {
 	r.record()
 	fj := r.fj
 	fj.AddRepo(repoFull, map[string]string{"README.md": "repo\n"})
-	for user, token := range map[string]string{factoryd.MergeUser: "merge-tok", factoryd.GateUser: "gate-tok", kernel.ChatUser: "chat-tok"} {
+	for user, token := range map[string]string{gateresults.MergeUser: "merge-tok", factoryd.GateUser: "gate-tok", kernel.ChatUser: "chat-tok"} {
 		fj.AddUser(user, user+"-pw")
 		fj.AddToken(token, user)
 		fj.Grant(repoFull, user, "write")
@@ -141,8 +142,8 @@ func (r *rig) card(change func(*kernel.Task)) {
 }
 
 // pull is the card's pull request as the activities take it.
-func (r *rig) pull() factoryd.PullRequest {
-	return factoryd.PullRequest{Number: r.pr, URL: r.fj.URL + "/" + repoFull + "/pulls/" + fmt.Sprint(r.pr)}
+func (r *rig) pull() gateresults.PullRequest {
+	return gateresults.PullRequest{Number: r.pr, URL: r.fj.URL + "/" + repoFull + "/pulls/" + fmt.Sprint(r.pr)}
 }
 
 // await waits until cond holds; a result, never a fixed time, ends the wait.

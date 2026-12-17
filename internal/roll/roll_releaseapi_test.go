@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // rkAPI is the /release endpoint on the rig's store, served on the route a
@@ -58,7 +59,7 @@ func (rkFailingProjects) Project(context.Context, string) (kernel.Project, bool,
 // rkFailingGroups fails the read of the open groups.
 type rkFailingGroups struct{ factoryd.ReleaseReader }
 
-func (rkFailingGroups) OpenGroups(context.Context) (map[string][]factoryd.Group, error) {
+func (rkFailingGroups) OpenGroups(context.Context) (map[string][]gateresults.Group, error) {
 	return nil, errors.New("db down")
 }
 

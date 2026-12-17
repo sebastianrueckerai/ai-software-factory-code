@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -30,7 +31,7 @@ func TestDependenciesActivityFollowsTheWait(t *testing.T) {
 		t.Fatalf("first ask = %+v, want waiting on #%d and #%d only", d, a.IssueNumber, b.IssueNumber)
 	}
 	got := w.task("t-c")
-	if got.Status != "waiting-deps" || got.Gate != factoryd.GateDependencies || !slices.Contains(w.f.Issue(repo, c.IssueNumber).Labels, "state/waiting-deps") {
+	if got.Status != "waiting-deps" || got.Gate != gateresults.GateDependencies || !slices.Contains(w.f.Issue(repo, c.IssueNumber).Labels, "state/waiting-deps") {
 		t.Fatalf("card = %s in gate %q, labels %v; want waiting-deps in gate dependencies", got.Status, got.Gate, w.f.Issue(repo, c.IssueNumber).Labels)
 	}
 	if err := w.activity(stepnames.ActivityFinish, nil, "t-a", "done", "merged"); err != nil {

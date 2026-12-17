@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -114,7 +115,7 @@ func (d proofDue) logged() string {
 // brief (briefID). A kind test criterion that names its suite and its
 // test's name is carried by a card of the plan: the gate runs its test
 // from the tree, so the prover owes it nothing.
-func proofsDue(p plans.Plan, rows []PlanProof) []proofDue {
+func proofsDue(p plans.Plan, rows []gateresults.PlanProof) []proofDue {
 	var due []proofDue
 	for _, c := range p.Criteria {
 		if c.Kind == plans.CriterionTest && c.Suite != "" && c.Name != "" {
@@ -125,7 +126,7 @@ func proofsDue(p plans.Plan, rows []PlanProof) []proofDue {
 		}
 	}
 	for _, pp := range rows {
-		if pp.Origin == ProofOriginHoldout && slices.Contains([]string{ProofOkayed, ProofFiled, ProofStored, ProofOpened}, pp.State) {
+		if pp.Origin == gateresults.ProofOriginHoldout && slices.Contains([]string{gateresults.ProofOkayed, gateresults.ProofFiled, gateresults.ProofStored, gateresults.ProofOpened}, pp.State) {
 			due = append(due, proofDue{id: briefID(p, pp), kind: plans.CriterionTest, holdout: pp.Idx})
 		}
 	}
@@ -135,7 +136,7 @@ func proofsDue(p plans.Plan, rows []PlanProof) []proofDue {
 // briefID is hold-out h's id in the prover's brief and filing: its own,
 // or its entry id once a criterion of p holds the same, since the planner,
 // blind to the hold-outs, may give a later criterion that id.
-func briefID(p plans.Plan, h PlanProof) string {
+func briefID(p plans.Plan, h gateresults.PlanProof) string {
 	if slices.ContainsFunc(p.Criteria, func(c plans.PlanCriterion) bool { return c.ID == h.ID }) {
 		return holdoutEntry(h.Idx)
 	}
@@ -428,7 +429,7 @@ func (r *proofs) awaitProofs(ctx context.Context, id string, run *proofsRun) Pro
 // Else each test's run decides on it (judgeAtMain): the filing counts,
 // and one with no finding stores its rows. The run stays t's in proving
 // until a call takes its answer or its session ends.
-func (r *proofs) runFiling(ctx context.Context, t kernel.Task, repo kernel.Repo, run *proofsRun, session <-chan struct{}, own string, due []proofDue, filed []PlanProof, budget time.Duration, proofs []FiledProof) {
+func (r *proofs) runFiling(ctx context.Context, t kernel.Task, repo kernel.Repo, run *proofsRun, session <-chan struct{}, own string, due []proofDue, filed []gateresults.PlanProof, budget time.Duration, proofs []FiledProof) {
 	go func() {
 		select {
 		case <-session:
@@ -452,7 +453,7 @@ func (r *proofs) runFiling(ctx context.Context, t kernel.Task, repo kernel.Repo,
 
 // fileRun is run's answer once its run at main ended with ran or err,
 // under proofsMu.
-func (r *proofs) fileRun(ctx context.Context, t kernel.Task, run *proofsRun, session <-chan struct{}, due []proofDue, filed []PlanProof, ran []atMain, err error, proofs []FiledProof) ProofsFiled {
+func (r *proofs) fileRun(ctx context.Context, t kernel.Task, run *proofsRun, session <-chan struct{}, due []proofDue, filed []gateresults.PlanProof, ran []atMain, err error, proofs []FiledProof) ProofsFiled {
 	none := ProofsFiled{Filing: run.filing - 1, Left: maxFilings - run.filing + 1}
 	select {
 	case <-session:
@@ -489,19 +490,19 @@ func (r *proofs) fileRun(ctx context.Context, t kernel.Task, run *proofsRun, ses
 }
 
 // atMain is a filed proof's run at main: result, a proof* outcome or
-// proofNoArtifact, and output, what the run showed (proofOutput).
+// gateresults.ProofNoArtifact, and output, what the run showed (proofOutput).
 type atMain struct{ result, output string }
 
-// readAtMain is a run at main of a proof of kind: proofTimedOut when its
+// readAtMain is a run at main of a proof of kind: gateresults.ProofTimedOut when its
 // time ran out, its own timeout's or the run's budget's (ProofRun.TimedOut),
-// else its outcome o, or proofNoArtifact for a judgement's or a human's
+// else its outcome o, or gateresults.ProofNoArtifact for a judgement's or a human's
 // test that ran to a verdict and wrote no artifact.
 func readAtMain(kind string, o proofOutcome, run harness.ProofRun, artifact string) atMain {
 	if run.TimedOut {
-		return atMain{proofTimedOut, textutil.Tail(run.Output, maxProofMessage)}
+		return atMain{gateresults.ProofTimedOut, textutil.Tail(run.Output, maxProofMessage)}
 	}
-	if _, wrote := run.Artifacts[artifact]; kind != plans.CriterionTest && !wrote && (o.Outcome == ProofFailed || o.Outcome == proofPassed) {
-		o.Outcome = proofNoArtifact
+	if _, wrote := run.Artifacts[artifact]; kind != plans.CriterionTest && !wrote && (o.Outcome == gateresults.ProofFailed || o.Outcome == gateresults.ProofPassed) {
+		o.Outcome = gateresults.ProofNoArtifact
 	}
 	return atMain{o.Outcome, proofOutput(o, run.Output)}
 }
@@ -510,7 +511,7 @@ func readAtMain(kind string, o proofOutcome, run harness.ProofRun, artifact stri
 // the feature is built: a test of kind test fails, a judgement's or a
 // human's test runs to a verdict and writes its artifact.
 func (a atMain) fits(kind string) bool {
-	return a.result == ProofFailed || kind != plans.CriterionTest && a.result == proofPassed
+	return a.result == gateresults.ProofFailed || kind != plans.CriterionTest && a.result == gateresults.ProofPassed
 }
 
 // proofOutput is what a proof's run shows of itself: the report's message
@@ -518,7 +519,7 @@ func (a atMain) fits(kind string) bool {
 // output, or the message, which says why the run reported nothing, when
 // there is none; at most maxProofMessage.
 func proofOutput(o proofOutcome, output string) string {
-	if o.Outcome == ProofFailed || o.Outcome == proofSkipped || strings.TrimSpace(output) == "" {
+	if o.Outcome == gateresults.ProofFailed || o.Outcome == gateresults.ProofSkipped || strings.TrimSpace(output) == "" {
 		return textutil.Truncate(o.Message, maxProofMessage)
 	}
 	return textutil.Tail(output, maxProofMessage)
@@ -529,11 +530,11 @@ func proofOutput(o proofOutcome, output string) string {
 // once no pod but own, the session's, is there (podsGone): the pod
 // fetches main's head and checks out t.SHA, the commit the session read,
 // and its worker runs within budget. It answers each row's run in filed's
-// order: each proofNotRun, with why, when the pod did not start or ran no
-// test, and each proofTimedOut when ctx's bound passed. A run ctx ended
+// order: each gateresults.ProofNotRun, with why, when the pod did not start or ran no
+// test, and each gateresults.ProofTimedOut when ctx's bound passed. A run ctx ended
 // otherwise, or whose pod ended before it reported every test
 // (*proofsEnded), is an error.
-func (r *proofs) runAtMain(ctx context.Context, t kernel.Task, repo kernel.Repo, own string, due []proofDue, filed []PlanProof, budget time.Duration) ([]atMain, error) {
+func (r *proofs) runAtMain(ctx context.Context, t kernel.Task, repo kernel.Repo, own string, due []proofDue, filed []gateresults.PlanProof, budget time.Duration) ([]atMain, error) {
 	each := func(result, why string) []atMain {
 		out := make([]atMain, len(filed))
 		for i := range out {
@@ -550,7 +551,7 @@ func (r *proofs) runAtMain(ctx context.Context, t kernel.Task, repo kernel.Repo,
 		return nil, err
 	}
 	if why != "" {
-		return each(proofNotRun, why), nil
+		return each(gateresults.ProofNotRun, why), nil
 	}
 	entries := make([]harness.Proof, len(filed))
 	for i, pp := range filed {
@@ -564,16 +565,16 @@ func (r *proofs) runAtMain(ctx context.Context, t kernel.Task, repo kernel.Repo,
 	)
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return each(proofTimedOut, fmt.Sprintf("the run at main did not end within %s", budget+proofsRunSlack)), nil
+		return each(gateresults.ProofTimedOut, fmt.Sprintf("the run at main did not end within %s", budget+proofsRunSlack)), nil
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
 	case errors.As(err, &refused):
 		log.Printf("task %s: file_proofs: %v", t.ID, err)
-		return each(proofNotRun, "the cluster refused to create the runner pod (the namespace's quota or its permissions)"), nil
+		return each(gateresults.ProofNotRun, "the cluster refused to create the runner pod (the namespace's quota or its permissions)"), nil
 	case errors.As(err, &pending):
-		return each(proofNotRun, fmt.Sprintf("the runner pod waited %s to start, for a node or its image, and did not start", pending.after)), nil
+		return each(gateresults.ProofNotRun, fmt.Sprintf("the runner pod waited %s to start, for a node or its image, and did not start", pending.after)), nil
 	case errors.As(err, &start):
-		return each(proofNotRun, "the runner pod ran no test ("+start.Text+")"), nil
+		return each(gateresults.ProofNotRun, "the runner pod ran no test ("+start.Text+")"), nil
 	case err != nil:
 		return nil, err
 	}
@@ -625,26 +626,26 @@ func (r *proofs) podsGone(ctx context.Context, t kernel.Task, own string) (why s
 
 // resultMeans says what each result of a run at main means.
 var resultMeans = map[string]string{
-	ProofFailed:     "the test failed",
-	proofPassed:     "the test passed",
-	proofNotRun:     "the factory could not start the run, so no test ran",
-	ProofMissing:    "the report holds no test of that name, as when the package does not build",
-	proofSkipped:    "the test skipped itself",
-	proofNoReport:   "the run wrote no report",
-	proofNoArtifact: "the test wrote no artifact under CHECK_ARTIFACTS",
-	proofTimedOut:   "the run ran out of time before the test ended",
+	gateresults.ProofFailed:     "the test failed",
+	gateresults.ProofPassed:     "the test passed",
+	gateresults.ProofNotRun:     "the factory could not start the run, so no test ran",
+	gateresults.ProofMissing:    "the report holds no test of that name, as when the package does not build",
+	gateresults.ProofSkipped:    "the test skipped itself",
+	gateresults.ProofNoReport:   "the run wrote no report",
+	gateresults.ProofNoArtifact: "the test wrote no artifact under CHECK_ARTIFACTS",
+	gateresults.ProofTimedOut:   "the run ran out of time before the test ended",
 }
 
 // judgeAtMain sets each of filed's rows, in due order, to its run at main
 // ran at commit at and answers the refusals. The last filing refuses
 // nothing: it stores every row, flagged when its run does not fit its
 // kind (atMain.fits). Before it, a test of kind test that passed proves
-// nothing and is refused, runs that did not run (proofNotRun) are refused
+// nothing and is refused, runs that did not run (gateresults.ProofNotRun) are refused
 // once, as no fault of the tests, and any other run that does not fit is
 // unclear: it goes back to the prover with its output. A refusal on the
 // timeline names the proof and its result alone, a hold-out by its entry
 // id.
-func judgeAtMain(due []proofDue, filed []PlanProof, ran []atMain, at string, last bool) []proofFinding {
+func judgeAtMain(due []proofDue, filed []gateresults.PlanProof, ran []atMain, at string, last bool) []proofFinding {
 	var out []proofFinding
 	notRun := false
 	for i, d := range due {
@@ -654,17 +655,17 @@ func judgeAtMain(due []proofDue, filed []PlanProof, ran []atMain, at string, las
 		case a.fits(d.kind):
 		case last:
 			pp.Flag = ProofFlagUnrunnable
-		case d.kind == plans.CriterionTest && a.result == proofPassed:
+		case d.kind == plans.CriterionTest && a.result == gateresults.ProofPassed:
 			out = append(out, proofFinding{
 				text: fmt.Sprintf("file_proofs: %s: %s passed at main %s, so it proves nothing. A proof of kind test must fail at main, where the feature is not built yet. "+
 					"Change the test so that it fails until the feature is built.", d.id, pp.Name, at),
 				logged: fmt.Sprintf("file_proofs: %s: passed at main %s", d.logged(), at)})
-		case a.result == proofNotRun:
+		case a.result == gateresults.ProofNotRun:
 			if !notRun {
 				notRun = true
 				out = append(out, proofFinding{
 					text: fmt.Sprintf("file_proofs: no test ran at main %s: %s. The tests are not at fault: file them again unchanged. "+
-						"The last filing stores them with the result %q.", at, a.output, proofNotRun),
+						"The last filing stores them with the result %q.", at, a.output, gateresults.ProofNotRun),
 					logged: "file_proofs: not run at main " + at})
 			}
 		default:
@@ -675,7 +676,7 @@ func judgeAtMain(due []proofDue, filed []PlanProof, ran []atMain, at string, las
 			out = append(out, proofFinding{
 				text: fmt.Sprintf("file_proofs: %s: the run of %s at main %s has the result %q: %s. %s Its output:\n%s\n"+
 					"If the test is wrong, correct it and file again. If the test is right, file it again unchanged. "+
-					"The last filing stores it with this result and its output.", d.id, pp.Name, at, a.result, resultMeans[a.result], need, fenced(a.output)),
+					"The last filing stores it with this result and its output.", d.id, pp.Name, at, a.result, resultMeans[a.result], need, gateresults.Fenced(a.output)),
 				logged: fmt.Sprintf("file_proofs: %s: %s at main %s", d.logged(), a.result, at)})
 		}
 	}
@@ -750,7 +751,7 @@ func (r *proofs) proverSummary(ctx context.Context, t kernel.Task) (string, erro
 	}
 	n := 0
 	for _, pp := range rows {
-		if pp.State == ProofFiled {
+		if pp.State == gateresults.ProofFiled {
 			n++
 		}
 	}
@@ -793,7 +794,7 @@ func (r *proofs) sessionDue(ctx context.Context, t kernel.Task, attempt int32, d
 	if err != nil {
 		return false, err
 	}
-	if slices.ContainsFunc(rows, func(pp PlanProof) bool { return pp.State == ProofFiled }) {
+	if slices.ContainsFunc(rows, func(pp gateresults.PlanProof) bool { return pp.State == gateresults.ProofFiled }) {
 		return false, nil
 	}
 	return false, TerminalError("the prover's run has %s left, under the %s a session needs, and no filing stands",
@@ -803,19 +804,19 @@ func (r *proofs) sessionDue(ctx context.Context, t kernel.Task, attempt int32, d
 // filedRows are an accepted filing's rows in due order: a criterion's
 // with its claim, inputs and expected numbers in revision, a hold-out's by
 // its idx; every path cleaned.
-func filedRows(p plans.Plan, revision int, due []proofDue, proofs []FiledProof) []PlanProof {
+func filedRows(p plans.Plan, revision int, due []proofDue, proofs []FiledProof) []gateresults.PlanProof {
 	byID := map[string]FiledProof{}
 	for _, e := range proofs {
 		byID[e.Criterion] = e
 	}
-	out := make([]PlanProof, 0, len(due))
+	out := make([]gateresults.PlanProof, 0, len(due))
 	for _, d := range due {
 		e := byID[d.id]
-		pp := PlanProof{State: ProofFiled, Path: path.Clean(e.Path), Suite: e.Suite, Name: e.Name, Code: e.Code, Artifact: e.Artifact}
+		pp := gateresults.PlanProof{State: gateresults.ProofFiled, Path: path.Clean(e.Path), Suite: e.Suite, Name: e.Name, Code: e.Code, Artifact: e.Artifact}
 		if d.holdout > 0 {
-			pp.Idx, pp.ID, pp.Origin = d.holdout, d.id, ProofOriginHoldout
+			pp.Idx, pp.ID, pp.Origin = d.holdout, d.id, gateresults.ProofOriginHoldout
 		} else {
-			pp.Round, pp.ID, pp.Criterion, pp.Origin = revision, d.id, d.id, ProofOriginCriterion
+			pp.Round, pp.ID, pp.Criterion, pp.Origin = revision, d.id, d.id, gateresults.ProofOriginCriterion
 			if i := slices.IndexFunc(p.Criteria, func(c plans.PlanCriterion) bool { return c.ID == d.id }); i >= 0 {
 				pp.Claim, pp.Inputs, pp.Expected = p.Criteria[i].Claim, p.Criteria[i].Inputs, p.Criteria[i].Expected
 			}
@@ -832,7 +833,7 @@ func filedRows(p plans.Plan, revision int, due []proofDue, proofs []FiledProof) 
 // nothing; each with its result at main (outcome) when filed holds the
 // filing's rows run there; the refusals as the timeline names them. Never
 // a test's code or output, and no word of the prover's but these.
-func filingDetail(prover string, filing int, due []proofDue, proofs []FiledProof, filed []PlanProof, found []proofFinding) map[string]any {
+func filingDetail(prover string, filing int, due []proofDue, proofs []FiledProof, filed []gateresults.PlanProof, found []proofFinding) map[string]any {
 	short := func(s string) string { return textutil.Truncate(s, 200) }
 	shares := holdoutWords(due, proofs)
 	entries := make([]map[string]any, 0, len(proofs))
@@ -892,7 +893,7 @@ func ProofsFileHandler(r *Runner) http.HandlerFunc {
 // contracts when the plan has a foundation card. A judgement's prompt
 // stays out: the model that judges the artifact reads it, not the test's
 // writer.
-func ProverGuide(p plans.Plan, holdouts []PlanProof, foundation *plans.PlanCard) string {
+func ProverGuide(p plans.Plan, holdouts []gateresults.PlanProof, foundation *plans.PlanCard) string {
 	var b strings.Builder
 	if spec := specBlock(p); spec != "" {
 		b.WriteString(spec + "\n\n")
@@ -929,9 +930,9 @@ func (r *proofs) proverBrief(ctx context.Context, plan kernel.Task) (string, err
 	if err != nil {
 		return "", err
 	}
-	var holdouts []PlanProof
+	var holdouts []gateresults.PlanProof
 	for _, pp := range rows {
-		if pp.Origin == ProofOriginHoldout && (pp.State == ProofOkayed || pp.State == ProofFiled) {
+		if pp.Origin == gateresults.ProofOriginHoldout && (pp.State == gateresults.ProofOkayed || pp.State == gateresults.ProofFiled) {
 			holdouts = append(holdouts, pp)
 		}
 	}
@@ -955,13 +956,13 @@ func (r *proofs) storeProofs(ctx context.Context, t kernel.Task, plan kernel.Tas
 	if err != nil {
 		return err
 	}
-	var filed []PlanProof
+	var filed []gateresults.PlanProof
 	stored := false
 	for _, pp := range rows {
 		switch pp.State {
-		case ProofFiled:
+		case gateresults.ProofFiled:
 			filed = append(filed, pp)
-		case ProofStored, ProofOpened:
+		case gateresults.ProofStored, gateresults.ProofOpened:
 			stored = true
 		}
 	}
@@ -1070,7 +1071,9 @@ func (r *proofs) proverPass(ctx context.Context) {
 
 // unjudgedProof says proof pp is stored with no judgment of the review
 // model.
-func unjudgedProof(pp PlanProof) bool { return pp.State == ProofStored && pp.Judgment == "" }
+func unjudgedProof(pp gateresults.PlanProof) bool {
+	return pp.State == gateresults.ProofStored && pp.Judgment == ""
+}
 
 // proverAgain says plan state s needs its ended prover again: a proof it
 // owes has no stored row, and the prover's last run was for an earlier
@@ -1131,15 +1134,15 @@ func (r *proofs) foundationCard(ctx context.Context, id string, p plans.Plan) (c
 
 // planProofCounts: wanted is len(proofsDue(p, rows)), stored the due
 // proofs whose row is stored or opened.
-func planProofCounts(p plans.Plan, rows []PlanProof) (stored, wanted int) {
+func planProofCounts(p plans.Plan, rows []gateresults.PlanProof) (stored, wanted int) {
 	due := proofsDue(p, rows)
 	for _, d := range due {
-		if slices.ContainsFunc(rows, func(pp PlanProof) bool {
-			of := pp.Origin == ProofOriginCriterion && pp.Criterion == d.id
+		if slices.ContainsFunc(rows, func(pp gateresults.PlanProof) bool {
+			of := pp.Origin == gateresults.ProofOriginCriterion && pp.Criterion == d.id
 			if d.holdout > 0 {
-				of = pp.Origin == ProofOriginHoldout && pp.Idx == d.holdout
+				of = pp.Origin == gateresults.ProofOriginHoldout && pp.Idx == d.holdout
 			}
-			return of && (pp.State == ProofStored || pp.State == ProofOpened)
+			return of && (pp.State == gateresults.ProofStored || pp.State == gateresults.ProofOpened)
 		}) {
 			stored++
 		}
@@ -1151,7 +1154,7 @@ func planProofCounts(p plans.Plan, rows []PlanProof) (stored, wanted int) {
 // proofs by it (planProofCounts).
 type proofState struct {
 	plan           plans.Plan
-	rows           []PlanProof
+	rows           []gateresults.PlanProof
 	stored, wanted int
 	// revision is the plan's newest revision, the round its proofs are owed
 	// for.

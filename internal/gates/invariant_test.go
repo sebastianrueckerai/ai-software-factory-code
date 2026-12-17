@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -12,13 +13,13 @@ import (
 var g5Invariant = plans.PlanCriterion{ID: "all_green", Kind: plans.CriterionInvariant, Suite: "./..."}
 
 // g5invariantRow is card t1's gate row of the invariant criterion.
-func (g *gateRig) g5invariantRow() (factoryd.CriterionVerdict, bool) {
+func (g *gateRig) g5invariantRow() (gateresults.CriterionVerdict, bool) {
 	for _, v := range g.verdicts("t1") {
 		if v.Criterion == "all_green" && v.Source == factoryd.CriteriaSourceGate {
 			return v, true
 		}
 	}
-	return factoryd.CriterionVerdict{}, false
+	return gateresults.CriterionVerdict{}, false
 }
 
 func TestAnInvariantIsUnmetOnRedChecksAndTheirFindingsAreTheBuilders(t *testing.T) {

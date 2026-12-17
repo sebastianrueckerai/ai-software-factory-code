@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 func g1PolicyComment(t *testing.T, r *rig) string {
@@ -32,7 +33,7 @@ func g1StoredRisk(t *testing.T, r *rig) string {
 func TestThePolicyGateClassesAChangeByTheMostSevereOfItsPaths(t *testing.T) {
 	r := newRig(t, g1Classes(0))
 	g1Pull(r, map[string]string{"internal/factoryd/store.go": "package x\n", "internal/factoryd/migrations/0016_x.sql": "select 1;\n", "k8s/factoryd.yaml": "a: b\n"})
-	g1InGate(r, factoryd.GatePolicy)
+	g1InGate(r, gateresults.GatePolicy)
 	from := time.Now()
 	g, err := g1Policy(r)
 	if err != nil {
@@ -150,8 +151,8 @@ func TestADiffPastTheReadBoundIsUnreadAndNeedsAHuman(t *testing.T) {
 	}
 	g.MergeRule = policy.MergeAuto
 	strict := true
-	ok, _, unmet := factoryd.AutoMerge(factoryd.GateResults{Policy: g, ChecksPassed: true, Reproduction: factoryd.ReproResult{Ran: true, BaseExit: 2}},
-		factoryd.Review{Verdict: "approve", StrictImprovement: &strict}, "api")
+	ok, _, unmet := factoryd.AutoMerge(gateresults.GateResults{Policy: g, ChecksPassed: true, Reproduction: gateresults.ReproResult{Ran: true, BaseExit: 2}},
+		gateresults.Review{Verdict: "approve", StrictImprovement: &strict}, "api")
 	if ok || !slices.Equal(unmet, []string{g1Unread(210000)}) {
 		t.Fatalf("AutoMerge = %t, unmet %q", ok, unmet)
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 const (
@@ -475,7 +476,7 @@ func (r *Roller) failedLogs(ctx context.Context, red []forge.ActionJob) string {
 			continue
 		}
 		if tail := excerpt(blocks, mainLogLines, each); tail != "" {
-			fmt.Fprintf(&b, "\n\n%s:\n\n%s", job, fenced(tail))
+			fmt.Fprintf(&b, "\n\n%s:\n\n%s", job, gateresults.Fenced(tail))
 		} else {
 			fmt.Fprintf(&b, "\n\n%s: its log is empty.", job)
 		}
@@ -602,9 +603,9 @@ func LostRunnerLine(job, line string, silent time.Duration, failed time.Time, sa
 		return job + ": its log is empty, its runner lost before the job's first line."
 	case silent > 0:
 		return fmt.Sprintf("%s: Forgejo failed it at %s, %s after its log's last line, its runner silent since:\n\n%s",
-			job, said.Say(failed, kernel.LayoutRFC3339), silent.Round(time.Second), fenced(line))
+			job, said.Say(failed, kernel.LayoutRFC3339), silent.Round(time.Second), gateresults.Fenced(line))
 	}
-	return job + ":\n\n" + fenced(line)
+	return job + ":\n\n" + gateresults.Fenced(line)
 }
 
 // runnerLogPrefix opens a line forgejo-runner writes itself, not a step's
@@ -769,7 +770,7 @@ func (r *Roller) revert(ctx context.Context, pause QueuePause) error {
 // landing tells a remedy card of a red main whose merge runs (its gate is
 // merge) or ran (remedyMerge).
 func landing(ctx context.Context, forgejo *forge.Forgejo, t kernel.Task) (bool, error) {
-	if !kernel.Final(t.Status) && t.Gate == GateMerge {
+	if !kernel.Final(t.Status) && t.Gate == gateresults.GateMerge {
 		return true, nil
 	}
 	_, merged, err := remedyMerge(ctx, forgejo, t)

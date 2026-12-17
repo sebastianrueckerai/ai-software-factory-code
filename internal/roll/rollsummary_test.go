@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // A plan card in the merge queue suspends the factory's Kustomization, so a
@@ -23,7 +23,7 @@ func TestAQueuedPlanCardSuspendsFluxAndTheEmptyQueueResumesIt(t *testing.T) {
 	if err := w.store.CreateTask(ctx, kernel.Task{ID: "t-c", Source: kernel.SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: rtCode, Kind: "agent", Track: "direct", Status: "in-review"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.store.SetGate(ctx, "t-c", factoryd.GateMergeQueue, time.Now()); err != nil {
+	if err := w.store.SetGate(ctx, "t-c", gateresults.GateMergeQueue, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	w.polls(1)

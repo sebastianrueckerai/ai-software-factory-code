@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -46,28 +47,6 @@ import (
 // without one has no row, so the gate has not settled it and runs again
 // on the next press, and its line is the card's.
 
-// CriteriaResult is GateCriteria's verdict: Skipped names why the gate did
-// not run (no plan filed, or a card of the plan that is neither its
-// integration card nor a delta card); Findings are the criteria not met
-// and the proofs opened, for the builder; Card are the lines no session
-// can settle, a criterion the prover never proved and a plan without
-// criteria, for the human's card; Escalate is the start escalation of a
-// sandbox that could not start, or proofsNotStored, whose answer runs the
-// gate again.
-type CriteriaResult struct {
-	Skipped  string   `json:",omitempty"`
-	Findings []string `json:",omitempty"`
-	Escalate string   `json:",omitempty"`
-	// Holdouts is read by the workflow; the gate leaves it empty, since
-	// no audit settles a hold-out.
-	Holdouts []HoldoutGateResult `json:",omitempty"`
-	Stand    *CriteriaStand      `json:",omitempty"` // the plan's criteria after this run's rows; nil when the gate skipped or the plan names no criteria
-	Card     []string            `json:",omitempty"`
-	// Pending: an invariant's required checks were still running, so it
-	// holds no row and a later run reads them again.
-	Pending bool `json:",omitempty"`
-}
-
 // maxProofMessage caps a proof's message on the timeline.
 const maxProofMessage = 4 << 10
 
@@ -83,20 +62,19 @@ const (
 
 // The outcome words of an opening that are no proof* word.
 const (
-	proofFlagged    = "flagged"     // no run: a stored proof its run at main flagged
-	proofNoArtifact = "no artifact" // a judgement or human proof's run that wrote no artifact under its name
+	proofFlagged = "flagged" // no run: a stored proof its run at main flagged
 )
 
 // criterionRun is one run of the gate: a criterion of the plan, or a
 // hold-out.
 type criterionRun struct {
-	id, kind    string             // id: the criterion's, or holdoutEntry(idx) for a hold-out
-	suite, name string             // name "" runs the whole suite
-	file        *harness.ProofFile // a stored proof's file, written into the tree first
-	held        string             // the line of a criterion the gate cannot run: an unmet row
-	late        bool               // held for want of a proof the store left out: a finding too
-	stored      *PlanProof         // the row the run proves; nil for an invariant and a held run
-	checks      bool               // an invariant: no pod run, the head's required checks are its verdict; suite stays for the line
+	id, kind    string                 // id: the criterion's, or holdoutEntry(idx) for a hold-out
+	suite, name string                 // name "" runs the whole suite
+	file        *harness.ProofFile     // a stored proof's file, written into the tree first
+	held        string                 // the line of a criterion the gate cannot run: an unmet row
+	late        bool                   // held for want of a proof the store left out: a finding too
+	stored      *gateresults.PlanProof // the row the run proves; nil for an invariant and a held run
+	checks      bool                   // an invariant: no pod run, the head's required checks are its verdict; suite stays for the line
 }
 
 // state is proofBlind for a stored proof, proofOpen for an opened one,
@@ -106,9 +84,9 @@ func (c criterionRun) state() string {
 		return ""
 	}
 	switch c.stored.State {
-	case ProofStored:
+	case gateresults.ProofStored:
 		return proofBlind
-	case ProofOpened:
+	case gateresults.ProofOpened:
 		return proofOpen
 	}
 	return ""
@@ -122,7 +100,9 @@ func (c criterionRun) label() string {
 	return "criterion " + c.id
 }
 
-func (c criterionRun) holdout() bool { return c.stored != nil && c.stored.Origin == ProofOriginHoldout }
+func (c criterionRun) holdout() bool {
+	return c.stored != nil && c.stored.Origin == gateresults.ProofOriginHoldout
+}
 
 // flagged: a stored proof its run at main flagged when it was filed,
 // which has no blind try.
@@ -140,9 +120,11 @@ func (c criterionRun) flagged() bool { return c.state() == proofBlind && c.store
 // them (filed before a kind test criterion named them) and a judgement
 // one without a stored or opened row is held, late when the store
 // happened without it; a human one makes no run.
-func gateRuns(p plans.Plan, proofs []PlanProof) []criterionRun {
-	runnable := func(pp PlanProof) bool { return pp.State == ProofStored || pp.State == ProofOpened }
-	proofRun := func(id, kind string, pp PlanProof) criterionRun {
+func gateRuns(p plans.Plan, proofs []gateresults.PlanProof) []criterionRun {
+	runnable := func(pp gateresults.PlanProof) bool {
+		return pp.State == gateresults.ProofStored || pp.State == gateresults.ProofOpened
+	}
+	proofRun := func(id, kind string, pp gateresults.PlanProof) criterionRun {
 		e := storedProof(pp)
 		return criterionRun{id: id, kind: kind, suite: e.Suite, name: e.Name, file: e.File, stored: &pp}
 	}
@@ -153,8 +135,8 @@ func gateRuns(p plans.Plan, proofs []PlanProof) []criterionRun {
 			runs = append(runs, criterionRun{id: c.ID, kind: c.Kind, suite: goPackage(c.Suite), checks: true})
 			continue
 		}
-		i := slices.IndexFunc(proofs, func(pp PlanProof) bool {
-			return pp.Origin == ProofOriginCriterion && pp.Criterion == c.ID && runnable(pp)
+		i := slices.IndexFunc(proofs, func(pp gateresults.PlanProof) bool {
+			return pp.Origin == gateresults.ProofOriginCriterion && pp.Criterion == c.ID && runnable(pp)
 		})
 		switch {
 		case i >= 0:
@@ -169,7 +151,7 @@ func gateRuns(p plans.Plan, proofs []PlanProof) []criterionRun {
 		}
 	}
 	for _, pp := range proofs {
-		if pp.Origin == ProofOriginHoldout && runnable(pp) {
+		if pp.Origin == gateresults.ProofOriginHoldout && runnable(pp) {
 			runs = append(runs, proofRun(holdoutEntry(pp.Idx), plans.CriterionTest, pp))
 		}
 	}
@@ -179,12 +161,12 @@ func gateRuns(p plans.Plan, proofs []PlanProof) []criterionRun {
 // storedProof is a proof row as a runner entry: its criterion's id, or
 // holdoutEntry(Idx) for a hold-out; its suite through goPackage; its file
 // for every state but opened, whose test the tree holds.
-func storedProof(pp PlanProof) harness.Proof {
+func storedProof(pp gateresults.PlanProof) harness.Proof {
 	e := harness.Proof{ID: pp.Criterion, Suite: goPackage(pp.Suite), Name: pp.Name}
-	if pp.Origin == ProofOriginHoldout {
+	if pp.Origin == gateresults.ProofOriginHoldout {
 		e.ID = holdoutEntry(pp.Idx)
 	}
-	if pp.State != ProofOpened {
+	if pp.State != gateresults.ProofOpened {
 		e.File = &harness.ProofFile{Path: pp.Path, Content: pp.Code}
 	}
 	return e
@@ -204,26 +186,6 @@ func goPackage(p string) string {
 // proof is the run's entry in the runner's list.
 func (c criterionRun) proof() harness.Proof {
 	return harness.Proof{ID: c.id, Suite: c.suite, Name: c.name, File: c.file}
-}
-
-// gateProof is one run as the gate_criteria timeline line records it: a
-// criterion's, or an opened hold-out's by its own id.
-type gateProof struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Suite   string `json:"suite,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Outcome string `json:"outcome"` // a proof* constant; "" for a run with no outcome
-	Met     bool   `json:"met"`
-	Line    string `json:"line"`
-	Message string `json:"message,omitempty"` // at most maxProofMessage
-	State   string `json:"state,omitempty"`   // proofBlind or proofOpen
-	Path    string `json:"path,omitempty"`    // a proof's file
-	Holdout bool   `json:"holdout,omitempty"` // an opened hold-out, by its own id
-	Changed bool   `json:"changed,omitempty"` // an opened proof whose file at the head is not its original
-	// Artifact is a judgement or human proof's artifact, by name, when
-	// its run wrote it as text
-	Artifact string `json:"artifact,omitempty"`
 }
 
 // shortenEvidence keeps a proof's message readable on a card: one line,
@@ -258,7 +220,7 @@ type gateResult struct {
 // openedProof is a proof this run opens.
 type openedProof struct {
 	run     criterionRun
-	outcome string // a proof* word, proofNoArtifact, or proofFlagged
+	outcome string // a proof* word, gateresults.ProofNoArtifact, or proofFlagged
 	output  string // the report's message for failed and skipped, else the check's output tail; "" when flagged; at most maxProofMessage
 	text    string // "The criterion: ..." or "The hold-out: ...", the claim with its inputs and expected numbers
 }
@@ -271,13 +233,13 @@ type gateReport struct {
 	pending   bool     // an invariant's checks are still running
 	lines     []string // the criteria's, then the opened hold-outs'
 	met       int      // the criteria met
-	proofs    []gateProof
+	proofs    []gateresults.GateProof
 	opened    []openedProof
 	holdouts  []map[string]any // the blind hold-outs that stay stored, by entry id, each with its holdoutDryVerdict
 	artifacts []GateArtifact   // the judgement and human criteria's artifacts this run wrote, in plan order
 	// noVerdict are the unmet rows of the judgement criteria held, or run
 	// with nothing left for the judgement to read, each saying why
-	noVerdict []CriterionVerdict
+	noVerdict []gateresults.CriterionVerdict
 }
 
 // criteriaReport judges the runs of plan p at head by their results:
@@ -299,9 +261,9 @@ type gateReport struct {
 // stays stored, green or never tried, is no line, no entry and no
 // finding: its verdict alone, on the hold-outs.
 func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[string]gateResult) gateReport {
-	rep := gateReport{proofs: make([]gateProof, 0, len(runs)), holdouts: []map[string]any{}}
+	rep := gateReport{proofs: make([]gateresults.GateProof, 0, len(runs)), holdouts: []map[string]any{}}
 	for _, c := range runs {
-		g := gateProof{ID: c.id, Kind: c.kind, Suite: c.suite, Name: c.name, Line: c.held, State: c.state()}
+		g := gateresults.GateProof{ID: c.id, Kind: c.kind, Suite: c.suite, Name: c.name, Line: c.held, State: c.state()}
 		if c.stored != nil {
 			g.Path = c.stored.Path
 		}
@@ -326,14 +288,14 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 			at := res.checked[:min(8, len(res.checked))]
 			switch res.checks.State {
 			case ChecksSuccess:
-				g.Outcome, g.Met, g.Line = proofPassed, true, c.label()+": the required checks passed on "+at
+				g.Outcome, g.Met, g.Line = gateresults.ProofPassed, true, c.label()+": the required checks passed on "+at
 			case ChecksPending:
 				line := c.label() + ": the required checks are still running on " + at
 				rep.card, rep.lines, rep.unreached, rep.pending = append(rep.card, line), append(rep.lines, line), append(rep.unreached, c.id), true
 				continue
 			default:
 				header := c.label() + ": the required checks are not green on " + at
-				g.Outcome, g.Line = ProofFailed, header
+				g.Outcome, g.Line = gateresults.ProofFailed, header
 				finding := header
 				if len(res.checks.Findings) > 0 {
 					var names []string
@@ -347,13 +309,13 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 			}
 		case res.absent:
 			g.Line = fmt.Sprintf("%s: its open proof is not at %s in %s", c.label(), c.stored.Path, textutil.ShortSHA(head))
-			rep.findings = append(rep.findings, g.Line+": commit the test below there.\n"+c.name+" in "+c.suite+":\n"+fenced(c.stored.Code))
+			rep.findings = append(rep.findings, g.Line+": commit the test below there.\n"+c.name+" in "+c.suite+":\n"+gateresults.Fenced(c.stored.Code))
 		default:
 			if !ok {
-				res.outcome = proofOutcome{proofNoReport, "the run reported nothing"}
+				res.outcome = proofOutcome{gateresults.ProofNoReport, "the run reported nothing"}
 			}
 			o := res.outcome
-			g.Outcome, g.Met, g.Line = o.Outcome, o.Outcome == proofPassed, criterionLine(c, res)
+			g.Outcome, g.Met, g.Line = o.Outcome, o.Outcome == gateresults.ProofPassed, criterionLine(c, res)
 			g.Message, g.Changed = textutil.Truncate(o.Message, maxProofMessage), res.changed
 			blind := c.state() == proofBlind
 			output := proofOutput(o, res.output)
@@ -378,7 +340,7 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 					rep.findings = append(rep.findings, g.Line)
 				case blind:
 					g.Line = c.label() + ": its blind proof wrote no artifact " + name + " at " + at
-					open(proofNoArtifact, output)
+					open(gateresults.ProofNoArtifact, output)
 				default:
 					g.Line = c.label() + ": its open proof wrote no artifact " + name + " at " + at
 					rep.findings = append(rep.findings, g.Line)
@@ -398,7 +360,7 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 			if why == "" {
 				why = strings.TrimSuffix(strings.TrimPrefix(g.Line, c.label()+": "), ": no verdict")
 			}
-			rep.noVerdict = append(rep.noVerdict, CriterionVerdict{Criterion: c.id, Verdict: "unmet", Evidence: "no verdict: " + why, Kind: c.kind})
+			rep.noVerdict = append(rep.noVerdict, gateresults.CriterionVerdict{Criterion: c.id, Verdict: "unmet", Evidence: "no verdict: " + why, Kind: c.kind})
 		}
 		if g.Met && !g.Holdout {
 			rep.met++
@@ -435,18 +397,18 @@ func claimText(p plans.Plan, c criterionRun) string {
 func openedFinding(o openedProof, head string) string {
 	at := textutil.ShortSHA(head)
 	why := map[string]string{
-		ProofFailed:     "its blind proof ran red at " + at,
-		ProofMissing:    "its blind proof ran no test of its name at " + at,
-		proofSkipped:    "its blind proof skipped at " + at,
-		proofNoReport:   "its blind proof wrote no report at " + at,
-		proofNoArtifact: "its blind proof wrote no artifact " + o.run.stored.Artifact + " at " + at,
-		proofFlagged:    "its proof was flagged " + o.run.stored.Flag + " by its run at main, so it had no blind try",
+		gateresults.ProofFailed:     "its blind proof ran red at " + at,
+		gateresults.ProofMissing:    "its blind proof ran no test of its name at " + at,
+		gateresults.ProofSkipped:    "its blind proof skipped at " + at,
+		gateresults.ProofNoReport:   "its blind proof wrote no report at " + at,
+		gateresults.ProofNoArtifact: "its blind proof wrote no artifact " + o.run.stored.Artifact + " at " + at,
+		proofFlagged:                "its proof was flagged " + o.run.stored.Flag + " by its run at main, so it had no blind try",
 	}[o.outcome]
 	s := o.run.label() + ": " + why + ". It is open now. Commit the test below at " + o.run.stored.Path + " and make it pass: " +
 		"fix the implementation, or the test where it is wrong, or raise the question on the card when the criterion cannot hold.\n" +
-		o.text + "\n" + o.run.name + " in " + o.run.suite + ":\n" + fenced(o.run.stored.Code)
+		o.text + "\n" + o.run.name + " in " + o.run.suite + ":\n" + gateresults.Fenced(o.run.stored.Code)
 	if o.output != "" {
-		s += "\nIts output:\n" + fenced(o.output)
+		s += "\nIts output:\n" + gateresults.Fenced(o.output)
 	}
 	return s
 }
@@ -462,16 +424,16 @@ func criterionLine(r criterionRun, res gateResult) string {
 	}
 	s := what
 	switch o.Outcome {
-	case proofPassed:
+	case gateresults.ProofPassed:
 		s += " passed"
-	case ProofFailed:
+	case gateresults.ProofFailed:
 		s += " failed"
-	case ProofMissing:
+	case gateresults.ProofMissing:
 		s = "no test " + what
 		if r.name == "" {
 			s = what + " ran no tests"
 		}
-	case proofSkipped:
+	case gateresults.ProofSkipped:
 		s += " skipped"
 		if r.name == "" {
 			s += " every test"
@@ -485,7 +447,7 @@ func criterionLine(r criterionRun, res gateResult) string {
 	}
 	switch ev := shortenEvidence(o.Message); {
 	case ev == "":
-	case o.Outcome == proofPassed:
+	case o.Outcome == gateresults.ProofPassed:
 		s += " (" + ev + ")"
 	default:
 		s += ": " + ev
@@ -511,8 +473,8 @@ func GateEvidence(id, evidence string) (state, line string) {
 // gateRows are the gate's verdict rows, one per criterion of kind test
 // and invariant: met for one that passed, unmet for any other, its line
 // the evidence, after its state when it has one.
-func gateRows(proofs []gateProof) []CriterionVerdict {
-	rows := make([]CriterionVerdict, 0, len(proofs))
+func gateRows(proofs []gateresults.GateProof) []gateresults.CriterionVerdict {
+	rows := make([]gateresults.CriterionVerdict, 0, len(proofs))
 	for _, g := range proofs {
 		if g.Holdout || (g.Kind != plans.CriterionTest && g.Kind != plans.CriterionInvariant) {
 			continue
@@ -524,7 +486,7 @@ func gateRows(proofs []gateProof) []CriterionVerdict {
 		if g.State != "" {
 			evidence = g.State + ": " + g.Line
 		}
-		rows = append(rows, CriterionVerdict{Criterion: g.ID, Verdict: verdict, Evidence: evidence, Kind: g.Kind})
+		rows = append(rows, gateresults.CriterionVerdict{Criterion: g.ID, Verdict: verdict, Evidence: evidence, Kind: g.Kind})
 	}
 	return rows
 }
@@ -537,12 +499,12 @@ func CriteriaCard(p plans.Plan, key string) bool {
 }
 
 // openedProofs are the proofs in state opened of p, t's plan, when t is its integration card or a delta card; nil for any other task.
-func (r *gates) openedProofs(ctx context.Context, t kernel.Task, p plans.Plan) ([]PlanProof, error) {
+func (r *gates) openedProofs(ctx context.Context, t kernel.Task, p plans.Plan) ([]gateresults.PlanProof, error) {
 	if !kernel.IsPlanCard(t) || !CriteriaCard(p, t.PlanKey) {
 		return nil, nil
 	}
 	rows, err := r.store.PlanProofs(ctx, t.Parent)
-	return slices.DeleteFunc(rows, func(pp PlanProof) bool { return pp.State != ProofOpened }), err
+	return slices.DeleteFunc(rows, func(pp gateresults.PlanProof) bool { return pp.State != gateresults.ProofOpened }), err
 }
 
 // codeLines is the lines of code as a diff counts them: a last line
@@ -590,33 +552,33 @@ func (r *gates) proofAtHead(ctx context.Context, repo kernel.Repo, commit, path 
 // comment on the pull request, which main's head has none of; the stand
 // is read from that card's rows after them. The
 // namespace and the token go when it ends, however it ends.
-func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commit, checked string) (CriteriaResult, error) {
+func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commit, checked string) (gateresults.CriteriaResult, error) {
 	// the namespace wait, the image pull and the tests take minutes
 	defer beatUntilDone(ctx, "criteria")()
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return CriteriaResult{}, err
+		return gateresults.CriteriaResult{}, err
 	}
 	if !kernel.IsPlanCard(t) {
-		r.record(ctx, t.ID, "gate_criteria", gateEnd(t, GateCriteria, map[string]any{"pr": pr, "commit": commit, "skipped": "no plan filed"}))
-		return CriteriaResult{Skipped: "no plan filed"}, nil
+		r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, map[string]any{"pr": pr, "commit": commit, "skipped": "no plan filed"}))
+		return gateresults.CriteriaResult{Skipped: "no plan filed"}, nil
 	}
 	p, _, err := planOfStore(ctx, r.store, t.Parent, t.ID)
 	if err != nil {
-		return CriteriaResult{}, err
+		return gateresults.CriteriaResult{}, err
 	}
 	if !CriteriaCard(p, t.PlanKey) {
 		const skipped = "not the plan's integration card or a delta card"
-		r.record(ctx, t.ID, "gate_criteria", gateEnd(t, GateCriteria, map[string]any{"pr": pr, "commit": commit, "skipped": skipped}))
-		return CriteriaResult{Skipped: skipped}, nil
+		r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, map[string]any{"pr": pr, "commit": commit, "skipped": skipped}))
+		return gateresults.CriteriaResult{Skipped: skipped}, nil
 	}
 	home, err := IntegrationCard(ctx, r.store, t.Parent, p)
 	if err != nil {
-		return CriteriaResult{}, err
+		return gateresults.CriteriaResult{}, err
 	}
 	rows, err := r.store.PlanProofs(ctx, t.Parent)
 	if err != nil {
-		return CriteriaResult{}, err
+		return gateresults.CriteriaResult{}, err
 	}
 	writer := ""
 	if pr != 0 {
@@ -624,7 +586,7 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 	}
 	waits, err := r.proofsPending(ctx, t, rows, p)
 	if err != nil {
-		return CriteriaResult{}, err
+		return gateresults.CriteriaResult{}, err
 	}
 	// the hold-outs run after the criteria, so no criterion's run sees a
 	// hold-out's file; a green one's verdict reaches the timeline line
@@ -640,13 +602,13 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 		}
 		rep := criteriaReport(p, commit, held, nil)
 		if err := r.store.PutGateVerdicts(ctx, writer, home.ID, CriteriaSourceGate, gateRows(rep.proofs), nil); err != nil {
-			return CriteriaResult{}, err
+			return gateresults.CriteriaResult{}, err
 		}
 		if err := r.store.PutGateVerdicts(ctx, writer, home.ID, CriteriaSourceJudgement, rep.noVerdict, nil); err != nil {
-			return CriteriaResult{}, err
+			return gateresults.CriteriaResult{}, err
 		}
-		r.record(ctx, t.ID, "gate_criteria", gateEnd(t, GateCriteria, map[string]any{"pr": pr, "commit": commit, "proofs": rep.proofs, "escalate": proofsNotStored}))
-		return CriteriaResult{Escalate: proofsNotStored}, nil
+		r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, map[string]any{"pr": pr, "commit": commit, "proofs": rep.proofs, "escalate": proofsNotStored}))
+		return gateresults.CriteriaResult{Escalate: proofsNotStored}, nil
 	}
 	results := map[string]gateResult{}
 	var entries []harness.Proof
@@ -660,7 +622,7 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 				head := cmp.Or(checked, commit)
 				res, err := r.HeadChecks(ctx, taskID, head)
 				if err != nil {
-					return CriteriaResult{}, err
+					return gateresults.CriteriaResult{}, err
 				}
 				checks = &gateResult{checks: res, checked: head}
 			}
@@ -669,7 +631,7 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 		case c.state() == proofOpen:
 			content, present, err := r.proofAtHead(ctx, repo, commit, c.stored.Path)
 			if err != nil {
-				return CriteriaResult{}, fmt.Errorf("read %s at the head: %w", c.stored.Path, err)
+				return gateresults.CriteriaResult{}, fmt.Errorf("read %s at the head: %w", c.stored.Path, err)
 			}
 			if !present {
 				results[c.id] = gateResult{absent: true}
@@ -682,13 +644,13 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 	if len(entries) > 0 {
 		// a sandbox that cannot start is the start escalation, as a
 		// reproduction's is
-		cannotStart := func(err error) (CriteriaResult, error) {
+		cannotStart := func(err error) (gateresults.CriteriaResult, error) {
 			var f *sessionfacts.StartFailure
 			if !errors.As(err, &f) {
-				return CriteriaResult{}, err
+				return gateresults.CriteriaResult{}, err
 			}
-			r.record(ctx, t.ID, "gate_criteria", gateEnd(t, GateCriteria, map[string]any{"pr": pr, "commit": commit, "start_failed": f.Text}))
-			return CriteriaResult{Escalate: f.Escalation(sessionfacts.ThenCriteria)}, nil
+			r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, map[string]any{"pr": pr, "commit": commit, "start_failed": f.Text}))
+			return gateresults.CriteriaResult{Escalate: f.Escalation(sessionfacts.ThenCriteria)}, nil
 		}
 		done, err := r.reproSandbox(ctx, &t, repo)
 		if err != nil {
@@ -727,24 +689,24 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 		opened = append(opened, cmp.Or(o.run.stored.Criterion, o.run.stored.ID))
 	}
 	if err := r.store.PutGateVerdicts(ctx, writer, home.ID, CriteriaSourceGate, gateRows(rep.proofs), nil); err != nil {
-		return CriteriaResult{}, err
+		return gateresults.CriteriaResult{}, err
 	}
 	if err := r.store.PutGateVerdicts(ctx, writer, home.ID, CriteriaSourceJudgement, rep.noVerdict, rep.unreached); err != nil {
-		return CriteriaResult{}, err
+		return gateresults.CriteriaResult{}, err
 	}
 	for _, o := range rep.opened {
 		if err := r.openProof(ctx, t, commit, o); err != nil {
-			return CriteriaResult{}, err
+			return gateresults.CriteriaResult{}, err
 		}
 	}
 	judged, unjudged, met, err := r.judgeArtifacts(ctx, t, writer, home.ID, p, rep.artifacts)
 	if err != nil {
-		return CriteriaResult{}, err
+		return gateresults.CriteriaResult{}, err
 	}
 	rep.findings, rep.card = append(rep.findings, judged...), append(rep.card, unjudged...)
 	stand, err := r.criteriaStand(ctx, home.ID, p)
 	if err != nil {
-		return CriteriaResult{}, err
+		return gateresults.CriteriaResult{}, err
 	}
 	all := slices.Concat(rep.findings, rep.card)
 	of := 0
@@ -760,9 +722,9 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 	case len(all) > 0:
 		// nothing ran: an empty plan
 		r.commentOnce(ctx, t, repo, pr, r.untrusted(t, fmt.Sprintf("The criteria gate on %s: no criterion ran.\n\n%s",
-			commit, fenced(strings.Join(all, "\n")))))
+			commit, gateresults.Fenced(strings.Join(all, "\n")))))
 	}
-	r.record(ctx, t.ID, "gate_criteria", gateEnd(t, GateCriteria, map[string]any{"pr": pr, "commit": commit,
+	r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, map[string]any{"pr": pr, "commit": commit,
 		"proofs": rep.proofs, "holdouts": rep.holdouts, "opened": opened, "findings": all}))
 	if pr != 0 {
 		// an invariant read another head's checks: the record names no head
@@ -772,12 +734,12 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 		}
 		r.timeline.RecordRow(ctx, t.ID, kernel.EventCriteriaJudged, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"pr": pr, "head": judged})
 	}
-	return CriteriaResult{Findings: rep.findings, Card: rep.card, Stand: stand, Pending: rep.pending}, nil
+	return gateresults.CriteriaResult{Findings: rep.findings, Card: rep.card, Stand: stand, Pending: rep.pending}, nil
 }
 
 // criteriaStand is how plan p's criteria stand on the rows of home, its
 // integration card; nil for a plan without criteria.
-func (r *gates) criteriaStand(ctx context.Context, home string, p plans.Plan) (*CriteriaStand, error) {
+func (r *gates) criteriaStand(ctx context.Context, home string, p plans.Plan) (*gateresults.CriteriaStand, error) {
 	if len(p.Criteria) == 0 {
 		return nil, nil
 	}
@@ -785,7 +747,7 @@ func (r *gates) criteriaStand(ctx context.Context, home string, p plans.Plan) (*
 	if err != nil {
 		return nil, err
 	}
-	s := &CriteriaStand{}
+	s := &gateresults.CriteriaStand{}
 	for _, c := range p.Criteria {
 		s.IDs = append(s.IDs, c.ID)
 	}
@@ -831,9 +793,11 @@ func (r *gates) openProof(ctx context.Context, t kernel.Task, head string, o ope
 // prover is open and not final, or not opened yet under a policy that can
 // run one while the plan's foundation card, when it names one, has not
 // ended other than done (proverDue opens none then).
-func (r *gates) proofsPending(ctx context.Context, t kernel.Task, rows []PlanProof, p plans.Plan) (bool, error) {
+func (r *gates) proofsPending(ctx context.Context, t kernel.Task, rows []gateresults.PlanProof, p plans.Plan) (bool, error) {
 	if len(proofsDue(p, nil)) == 0 ||
-		slices.ContainsFunc(rows, func(pp PlanProof) bool { return pp.State == ProofStored || pp.State == ProofOpened }) {
+		slices.ContainsFunc(rows, func(pp gateresults.PlanProof) bool {
+			return pp.State == gateresults.ProofStored || pp.State == gateresults.ProofOpened
+		}) {
 		return false, nil
 	}
 	prover, ok, err := r.store.ReportOf(ctx, t.Parent, kernel.SourceProver)
@@ -852,5 +816,5 @@ func (r *gates) proofsPending(ctx context.Context, t kernel.Task, rows []PlanPro
 // its lines.
 func criteriaComment(commit string, met, of int, lines []string) string {
 	return fmt.Sprintf("The criteria gate on %s: %d of %d criteria met. A human settles the human criteria at the approval.\n\n%s",
-		commit, met, of, fenced(strings.Join(lines, "\n")))
+		commit, met, of, gateresults.Fenced(strings.Join(lines, "\n")))
 }

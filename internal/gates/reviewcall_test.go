@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -17,9 +17,9 @@ const (
 )
 
 // g1Review runs the model review of the rig's pull request at its head.
-func g1Review(r *rig, gates factoryd.GateResults) (factoryd.Review, error) {
+func g1Review(r *rig, gates gateresults.GateResults) (gateresults.Review, error) {
 	r.t.Helper()
-	return run[factoryd.Review](r.t, r, stepnames.ActivityModelReview, r.task, r.pull(), r.head, gates, []factoryd.Review(nil), 1)
+	return run[gateresults.Review](r.t, r, stepnames.ActivityModelReview, r.task, r.pull(), r.head, gates, []gateresults.Review(nil), 1)
 }
 
 // g1ReviewRig is the rig with the review's diff served as diff.
@@ -66,9 +66,9 @@ func g1DiffFile(path string, size int, added ...string) string {
 func TestTheReviewIsOneBigCallOnTheTasksAccountAndPostsItsVerdict(t *testing.T) {
 	r := g1ReviewRig(t, g1Makefile)
 	r.gateway.answer(`{"verdict":"concerns","summary":"the target skips vet","findings":["Makefile: check does not run go vet"],"strict_improvement":false}`)
-	gates := factoryd.GateResults{Policy: factoryd.PolicyGate{Class: "normal", Outcome: policy.OutcomeRequiresApproval}}
+	gates := gateresults.GateResults{Policy: gateresults.PolicyGate{Class: "normal", Outcome: policy.OutcomeRequiresApproval}}
 	from := time.Now()
-	g1InGate(r, factoryd.GateReview)
+	g1InGate(r, gateresults.GateReview)
 	rv, err := g1Review(r, gates)
 	if err != nil {
 		t.Fatal(err)

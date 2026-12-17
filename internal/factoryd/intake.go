@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -1687,7 +1688,7 @@ func (in *Intake) withdrawMovedHead(ctx context.Context, p *pullRequestPayload) 
 // request pr merged in Forgejo by by at head; factory-merge's merges are
 // Merge's.
 func (in *Intake) humanMerged(ctx context.Context, taskID, by string, pr int64, head string) {
-	if by != MergeUser {
+	if by != gateresults.MergeUser {
 		in.Timeline.RecordEvent(ctx, taskID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": by, "head": head})
 	}
 }
@@ -2254,7 +2255,7 @@ func (in *Intake) refusalText(r *Refusal) string {
 	}
 	holder := fmt.Sprintf("#%d", r.HolderIssue)
 	state := strings.ReplaceAll(r.Status, "-", " ")
-	line := fmt.Sprintf("Add this line to the card block of this issue's description. A comment does not count.\n\n%s", fenced(fmt.Sprintf("refile_of: %d", r.HolderIssue)))
+	line := fmt.Sprintf("Add this line to the card block of this issue's description. A comment does not count.\n\n%s", gateresults.Fenced(fmt.Sprintf("refile_of: %d", r.HolderIssue)))
 	var text string
 	switch RoadmapHold(r.Status) {
 	case "open":

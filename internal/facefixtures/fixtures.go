@@ -37,6 +37,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -159,12 +160,12 @@ func (b *builder) card(n int64, status, source string, age time.Duration, object
 		BudgetEUR: 2, CreatedAt: b.now.Add(-age), RequiredCapabilities: []string{"coder"}, Rung: alerts.RungCheap}
 	switch status {
 	case "queued":
-		t.Gate, t.GateSince, t.QueueReason, t.QueueSince = factoryd.GateIntake, b.ago(age), kernel.WorkBoundReason+"4 of 4", b.ago(age-time.Minute)
+		t.Gate, t.GateSince, t.QueueReason, t.QueueSince = gateresults.GateIntake, b.ago(age), kernel.WorkBoundReason+"4 of 4", b.ago(age-time.Minute)
 	case "running":
-		t.Gate, t.GateSince, t.AdmittedAt, t.ModelAlias, t.SpentEUR = factoryd.GateSession, b.ago(18*time.Minute), b.ago(20*time.Minute), "big", 0.74
+		t.Gate, t.GateSince, t.AdmittedAt, t.ModelAlias, t.SpentEUR = gateresults.GateSession, b.ago(18*time.Minute), b.ago(20*time.Minute), "big", 0.74
 		t.Usage.Attempts = 1
 	case "in-review":
-		t.Gate, t.GateSince, t.ModelAlias, t.SpentEUR, t.PRNumber = factoryd.GateApproval, b.ago(25*time.Minute), "big", 1.31, n+40
+		t.Gate, t.GateSince, t.ModelAlias, t.SpentEUR, t.PRNumber = gateresults.GateApproval, b.ago(25*time.Minute), "big", 1.31, n+40
 		t.Usage.Attempts = 1
 	case "waiting-human", "waiting-poster":
 		t.ModelAlias, t.SpentEUR, t.PRNumber = "big", 1.12, n+40
@@ -763,7 +764,7 @@ var humanSources = []humanSource{
 	}), factoryd.BriefFacts{Name: "factory/"}},
 	{kernel.SourceProductionHeld, func(b *builder, group, name string, n int64) Fixture {
 		since := b.now.Add(-7 * time.Hour)
-		groups := []factoryd.Group{{Plan: plan1947ID, Issue: 1947, Name: "empty commit fires gate", Children: map[string]int{"merged": 1, "queued": 2}}}
+		groups := []gateresults.Group{{Plan: plan1947ID, Issue: 1947, Name: "empty commit fires gate", Children: map[string]int{"merged": 1, "queued": 2}}}
 		plans := []factoryd.HoldPlan{{Issue: 1947, Name: "empty commit fires gate", Merged: 1, Total: 3, WaitsOn: []factoryd.HoldWait{{Issue: 2100, Status: "queued"}, {Issue: 2101, Status: "waiting-human"}}}}
 		fix := kernel.Task{IssueNumber: 2090, Source: kernel.SourceMainFix}
 		q := factoryd.HoldQuestion(Project, since, b.now, groups, []kernel.Task{fix}, plans)
@@ -980,7 +981,7 @@ func capWait(decision string) func(*builder, *kernel.Task, *factoryd.CaseFacts) 
 // reason, the work state with it.
 func checkin(kind, reason string, cap time.Duration) func(*builder, *kernel.Task, *factoryd.CaseFacts) factoryd.TripInput {
 	return func(*builder, *kernel.Task, *factoryd.CaseFacts) factoryd.TripInput {
-		return factoryd.CheckinReason(kind, reason, cap, []sessionfacts.CheckFinding{{Text: "pulse_test.go: no test of the bound"}}, &factoryd.Review{Verdict: "concerns"}).Input()
+		return factoryd.CheckinReason(kind, reason, cap, []sessionfacts.CheckFinding{{Text: "pulse_test.go: no test of the bound"}}, &gateresults.Review{Verdict: "concerns"}).Input()
 	}
 }
 
@@ -989,8 +990,8 @@ func checkin(kind, reason string, cap time.Duration) func(*builder, *kernel.Task
 func gateStop(activity, diagnosis, recommendation, answer string) func(*builder, *kernel.Task, *factoryd.CaseFacts) factoryd.TripInput {
 	return func(_ *builder, _ *kernel.Task, f *factoryd.CaseFacts) factoryd.TripInput {
 		withFindings(f, false, "pulse.go: the recompute runs on every row, not once a minute")
-		d := factoryd.GateDecision{Diagnosis: diagnosis, Recommendation: recommendation, Answer: answer}
-		in := factoryd.GateStopReason(factoryd.GateTrip{Activity: activity, Attempt: 3, Bound: 20 * time.Minute}, d).Input()
+		d := gateresults.GateDecision{Diagnosis: diagnosis, Recommendation: recommendation, Answer: answer}
+		in := factoryd.GateStopReason(gateresults.GateTrip{Activity: activity, Attempt: 3, Bound: 20 * time.Minute}, d).Input()
 		in.Asked = factoryd.GateAsked(d)
 		return in
 	}
@@ -1079,7 +1080,7 @@ func (b *builder) variants() {
 			t.Usage.Attempts, f.Attempts = 2, 2
 			withFindings(f, false, "drawer.go: the durations round to the hour")
 			return factoryd.TripInput{Kind: casekinds.CaseGateStop, StateKey: "gate", Reason: factoryd.CheckinReason(sessionfacts.CheckInGate, "the review keeps its concerns on the head", 0,
-				[]sessionfacts.CheckFinding{{Text: "drawer.go: the durations round to the hour"}}, &factoryd.Review{Verdict: "concerns"}).Reason}
+				[]sessionfacts.CheckFinding{{Text: "drawer.go: the durations round to the hour"}}, &gateresults.Review{Verdict: "concerns"}).Reason}
 		}}
 	red := b.merge(GroupVariant, "merge_approval with red checks")
 	var spec factoryd.MergeSpec
@@ -1205,7 +1206,7 @@ func (b *builder) card2004(group, name string) Fixture {
 	t := b.card(2004, "waiting-human", kernel.SourcePlan, 24*time.Hour, liveText(2004))
 	t.ID, t.Parent, t.PlanKey, t.Author = "t-e758758121d7", "t-365470f78d3b", "floor-acceptance", "controller"
 	t.BudgetEUR, t.SpentEUR, t.PRNumber, t.RiskClass, t.Rung = 5.7, 5.36452216, 2085, "normal", alerts.RungFrontier
-	t.Gate, t.GateSince, t.Usage.Attempts = factoryd.GateChecks, b.ago(80*time.Minute), 2
+	t.Gate, t.GateSince, t.Usage.Attempts = gateresults.GateChecks, b.ago(80*time.Minute), 2
 	t.AgentSummary = "APIError: free headroom 0.123179 EUR (task 0.123179, day 235.630250, month 449.964746) fits 392 output tokens after a request of 284912 bytes (about 72172 prompt tokens), below the minimum call of 1024; the card spent 5.18 EUR, and 0.40 EUR is held for the review and the audit (status 402)"
 	f := facts(t, casekinds.CaseBudgetFloor)
 	f.Head, f.Checks, f.Attempts, f.LeftEUR, f.ReserveEUR, f.FloorEUR = "7eaf7c73121dd332c52b95bb5b024a08b3757146", "red", 2, 0.34, 0.4, 0.6
@@ -1317,8 +1318,8 @@ const planTask = "plan"
 var flagCards = map[string]flagCard{
 	"prover_refused_thrice": {title: "The board's layered confirm view", body: "Show a plan's confirmation in layers on the board.", detail: "confirm_view_layered", plan: planTask},
 	"proof_cannot_pass": {title: "Pin the Go version in one place", body: "Read the Go version from go.mod alone.", detail: "holdout-4", plan: planTask, status: "done",
-		facts: factoryd.JudgedFacts([]factoryd.PlanProof{{Idx: 4, Origin: factoryd.ProofOriginHoldout, Claim: "No Go file holds a Go version", Result: "failed",
-			Output: "8 files match: Dockerfile, ci/go.Dockerfile, ...", Judgment: factoryd.JudgmentCannotPass, Blocker: factoryd.BlockerOutside,
+		facts: factoryd.JudgedFacts([]gateresults.PlanProof{{Idx: 4, Origin: gateresults.ProofOriginHoldout, Claim: "No Go file holds a Go version", Result: "failed",
+			Output: "8 files match: Dockerfile, ci/go.Dockerfile, ...", Judgment: gateresults.JudgmentCannotPass, Blocker: gateresults.BlockerOutside,
 			JudgmentReason: "At main 8 files hold a Go version, and no card of the plan changes them.", Recommendation: "Add a card that moves the 8 files to the pin."}})},
 	"grant_bought_nothing": {title: "Make the budget floor ask for the price the next session needs", body: "Make the budget floor's ask name the price the next opening needs.",
 		detail: "session 3"},
@@ -1369,14 +1370,14 @@ func (b *builder) merge(group, name string) Fixture {
 		"The proposals live in the console's memory, so a restart between a proposal and its Do it loses it. Store them in a table with their expiry and purge the old ones in the settlement pass.")
 	t.AgentSummary = "Merge it: the migration only adds a table and an index, and the acceptance test restarts the console between a proposal and its Do it."
 	t.Summary = "Moves the chat's proposals into a table with their expiry. The settlement pass purges the old ones, and an acceptance test restarts the console between a proposal and its Do it."
-	review := factoryd.Review{Verdict: "approve", Summary: "Moves the proposals into a table with an expiry index; the settlement pass purges them.",
+	review := gateresults.Review{Verdict: "approve", Summary: "Moves the proposals into a table with an expiry index; the settlement pass purges them.",
 		Findings: []string{"chat.go: the purge deletes without a batch limit; fine at today's volume"}}
-	gates := factoryd.GateResults{ChecksPassed: true, Policy: factoryd.PolicyGate{Class: policy.ClassHigh, Outcome: policy.OutcomeRequiresApproval,
+	gates := gateresults.GateResults{ChecksPassed: true, Policy: gateresults.PolicyGate{Class: policy.ClassHigh, Outcome: policy.OutcomeRequiresApproval,
 		MergeRule: policy.MergeHuman, Migrations: []string{"internal/factoryd/migrations/0031_chat_proposals.sql"}, Lines: 212, LargeLines: 800}}
 	_, _, unmet := factoryd.AutoMerge(gates, review, t.Source)
-	gates.Audit = &factoryd.AuditResult{Verdict: "findings", Model: "big", Deployment: "zai/glm-5.3", Findings: []factoryd.AuditFinding{{Item: "token stored in clear",
+	gates.Audit = &gateresults.AuditResult{Verdict: "findings", Model: "big", Deployment: "zai/glm-5.3", Findings: []gateresults.AuditFinding{{Item: "token stored in clear",
 		File: "internal/factoryd/chat.go", Line: 268, Why: "the proposal row keeps its token unhashed; a database reader could replay a Do it within its 30 minutes"}}}
-	in := factoryd.ApprovalInput{PR: factoryd.PullRequest{Number: t.PRNumber, URL: fmt.Sprintf("https://git.example/sf/code/pulls/%d", t.PRNumber)},
+	in := gateresults.ApprovalInput{PR: gateresults.PullRequest{Number: t.PRNumber, URL: fmt.Sprintf("https://git.example/sf/code/pulls/%d", t.PRNumber)},
 		Commit: "4be1c07e2a9f63d1b0c58e7a2f4d9c31a6b8e054", Gates: gates, Review: review, WhyHuman: unmet}
 	reason, spec := factoryd.MergeRequest(t, in, nil, 0)
 	a := &kernel.ApprovalRequest{ID: n, Kind: kernel.ApprovalMerge, TaskID: t.ID, Project: Repository, PRNumber: t.PRNumber, Status: "pending",
@@ -1674,8 +1675,8 @@ func (b *builder) waitChecks(name string) Fixture {
 		"The pulse recomputes only every ten minutes. Recompute it on each status change of a card, at most once a minute.")
 	f := facts(t, "")
 	f.Checks = "pending"
-	in := factoryd.GateStopReason(factoryd.GateTrip{Activity: stepnames.ActivityWaitChecks, Attempt: 1, Bound: 40 * time.Minute},
-		factoryd.GateDecision{Diagnosis: "the checks on 4be1c07 are still pending: the runner queue holds two jobs"}).Input()
+	in := factoryd.GateStopReason(gateresults.GateTrip{Activity: stepnames.ActivityWaitChecks, Attempt: 1, Bound: 40 * time.Minute},
+		gateresults.GateDecision{Diagnosis: "the checks on 4be1c07 are still pending: the runner queue holds two jobs"}).Input()
 	return b.stop(GroupAction, name, n*3, t, f, in, nil, 45*time.Minute)
 }
 

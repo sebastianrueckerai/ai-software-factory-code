@@ -1,0 +1,45 @@
+package gateresults
+
+// CriteriaResult is GateCriteria's verdict: Skipped names why the gate did
+// not run (no plan filed, or a card of the plan that is neither its
+// integration card nor a delta card); Findings are the criteria not met
+// and the proofs opened, for the builder; Card are the lines no session
+// can settle, a criterion the prover never proved and a plan without
+// criteria, for the human's card; Escalate is the start escalation of a
+// sandbox that could not start, or proofsNotStored, whose answer runs the
+// gate again.
+type CriteriaResult struct {
+	Skipped  string   `json:",omitempty"`
+	Findings []string `json:",omitempty"`
+	Escalate string   `json:",omitempty"`
+	// Holdouts is read by the workflow; the gate leaves it empty, since
+	// no audit settles a hold-out.
+	Holdouts []HoldoutGateResult `json:",omitempty"`
+	Stand    *CriteriaStand      `json:",omitempty"` // the plan's criteria after this run's rows; nil when the gate skipped or the plan names no criteria
+	Card     []string            `json:",omitempty"`
+	// Pending: an invariant's required checks were still running, so it
+	// holds no row and a later run reads them again.
+	Pending bool `json:",omitempty"`
+}
+
+const ProofNoArtifact = "no artifact" // a judgement or human proof's run that wrote no artifact under its name
+
+// GateProof is one run as the gate_criteria timeline line records it: a
+// criterion's, or an opened hold-out's by its own id.
+type GateProof struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Suite   string `json:"suite,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Outcome string `json:"outcome"` // a proof* constant; "" for a run with no outcome
+	Met     bool   `json:"met"`
+	Line    string `json:"line"`
+	Message string `json:"message,omitempty"` // at most maxProofMessage
+	State   string `json:"state,omitempty"`   // proofBlind or proofOpen
+	Path    string `json:"path,omitempty"`    // a proof's file
+	Holdout bool   `json:"holdout,omitempty"` // an opened hold-out, by its own id
+	Changed bool   `json:"changed,omitempty"` // an opened proof whose file at the head is not its original
+	// Artifact is a judgement or human proof's artifact, by name, when
+	// its run wrote it as text
+	Artifact string `json:"artifact,omitempty"`
+}

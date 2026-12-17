@@ -6,10 +6,11 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // criteria stores the criteria verdict rows of the card, dated at the minute of each.
-func (g *digestWorld) criteria(source, by string, minute int, rows ...factoryd.CriterionVerdict) {
+func (g *digestWorld) criteria(source, by string, minute int, rows ...gateresults.CriterionVerdict) {
 	g.t.Helper()
 	if err := g.pg.PutCriteriaVerdicts(g.t.Context(), cardID, source, by, rows); err != nil {
 		g.t.Fatal(err)
@@ -22,14 +23,14 @@ func TestADigestReadsEveryStepKind(t *testing.T) {
 	g.task(kernel.Task{ID: "t9", Kind: "agent", Repository: "sf/app", IssueNumber: 1409, Status: "done"})
 	g.depends(cardID, "t9")
 	g.event(1, kernel.EventDependencySet, "sebastian", map[string]any{"depends_on": "t9", "removed": false})
-	g.event(2, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "queued", "gate": factoryd.GateIntake})
-	g.event(3, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "running", "gate": factoryd.GateSession})
-	g.event(4, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "running", "gate": factoryd.GateChecks})
+	g.event(2, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "queued", "gate": gateresults.GateIntake})
+	g.event(3, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "running", "gate": gateresults.GateSession})
+	g.event(4, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "running", "gate": gateresults.GateChecks})
 	g.event(5, kernel.EventCardFunded, "sebastian", map[string]any{"amount_eur": 1.0})
 	g.event(6, kernel.EventCardExtended, "sebastian", map[string]any{"sessions": 2, "amount_eur": 0.5})
 	g.line(7, "checks", map[string]any{"commit": "f00dfeed1234", "state": "failure", "findings": []string{"vet: x unused"}})
-	g.line(8, "audit", map[string]any{"commit": "f00dfeed1234", "verdict": factoryd.AuditFindings,
-		"findings": []factoryd.AuditFinding{{Item: "Token in a log line", Why: "leaks"}}})
+	g.line(8, "audit", map[string]any{"commit": "f00dfeed1234", "verdict": gateresults.AuditFindings,
+		"findings": []gateresults.AuditFinding{{Item: "Token in a log line", Why: "leaks"}}})
 	g.line(9, "handover", map[string]any{"handover": "Fix the vet finding first.\nThen rerun.", "session": "s-1"})
 	g.line(10, "escalated", map[string]any{"reason": "the agent asks", "comment": 27009})
 	g.event(11, kernel.EventApprovalRequested, kernel.FactoryDecider, map[string]any{"approval": 3, "kind": kernel.ApprovalMerge, "pr": 12})
@@ -38,12 +39,12 @@ func TestADigestReadsEveryStepKind(t *testing.T) {
 	g.event(14, kernel.EventCut, kernel.FactoryDecider, map[string]any{"plan": "t1344", "revision": 3, "into": []any{1412.0, 1413.0}, "session": 2})
 	g.event(15, kernel.EventSessionGranted, "sebastian", map[string]any{"comment": 27011})
 	g.event(16, kernel.EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": 2, "index": 0, "answer": "Keep the table"})
-	g.event(17, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "merged", "gate": factoryd.GateMerge})
+	g.event(17, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "merged", "gate": gateresults.GateMerge})
 	g.event(18, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "done", "gate": ""})
 	g.event(18, kernel.EventTaskEnded, kernel.FactoryDecider, map[string]any{"state": "done"})
 	g.criteria(factoryd.FinderReview, kernel.FactoryDecider, 19,
-		factoryd.CriterionVerdict{Criterion: "C1", Verdict: "met"}, factoryd.CriterionVerdict{Criterion: "C2"})
-	g.criteria(factoryd.FinderApprover, "sebastian", 20, factoryd.CriterionVerdict{Criterion: "C2", Verdict: "met"})
+		gateresults.CriterionVerdict{Criterion: "C1", Verdict: "met"}, gateresults.CriterionVerdict{Criterion: "C2"})
+	g.criteria(factoryd.FinderApprover, "sebastian", 20, gateresults.CriterionVerdict{Criterion: "C2", Verdict: "met"})
 	// one step for each row of the card's life, in order, a status move into
 	// another gate of the same status folded into its first and the
 	// escalated line no step of its own

@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -478,7 +479,7 @@ type Store interface {
 	// OpenGroups are the groups open on main, by repository, the earliest
 	// FirstMerge first, then by plan: the plans with a merged card (a merge
 	// commit or a pull_request_merged event) and no plan_closed event.
-	OpenGroups(ctx context.Context) (map[string][]Group, error)
+	OpenGroups(ctx context.Context) (map[string][]gateresults.Group, error)
 	// PlansBetweenRounds are the done or closed plan cards without a
 	// plan_closed event whose newest revision's outline has parts, by id.
 	PlansBetweenRounds(ctx context.Context) ([]string, error)
@@ -654,13 +655,13 @@ type Store interface {
 	// The spec's verdict as data (the spec-intake concept, pieces 7 and
 	// 8): verdict rows on the plan's integration card, one per source, and
 	// the tasks that carry them.
-	PutCriteriaVerdicts(ctx context.Context, taskID, source, by string, rows []CriterionVerdict) error
+	PutCriteriaVerdicts(ctx context.Context, taskID, source, by string, rows []gateresults.CriterionVerdict) error
 	// PutGateVerdicts writes a gate run's rows of source on card taskID as
 	// PutCriteriaVerdicts does, then deletes every row but the approver's
 	// of the criteria of drop, in one transaction. A run on card writer's
 	// pull request (writer not "") writes nothing once writer ended
 	// undelivered (ErrCardEnded), and the end of writer waits for a write.
-	PutGateVerdicts(ctx context.Context, writer, taskID, source string, rows []CriterionVerdict, drop []string) error
+	PutGateVerdicts(ctx context.Context, writer, taskID, source string, rows []gateresults.CriterionVerdict, drop []string) error
 	// ClosePlanWithWaivers writes what prepare decides (a PlanClose) and
 	// ends plan's pending criteria asks in one transaction that locks the
 	// plan's task row, re-checks it is at rest (ErrNotDonePlan) and not
@@ -669,7 +670,7 @@ type Store interface {
 	// DeleteVerdictsButApprover deletes task's rows of criterion from
 	// every source but the approver's; none is no error.
 	DeleteVerdictsButApprover(ctx context.Context, taskID, criterion string) error
-	CriteriaVerdicts(ctx context.Context, taskID string) ([]CriterionVerdict, error)
+	CriteriaVerdicts(ctx context.Context, taskID string) ([]gateresults.CriterionVerdict, error)
 	CriteriaVerdictTasks(ctx context.Context) ([]string, error)
 	// The plan's blind proofs (the spec-intake concept, piece 6): a round's
 	// hold-out proposals, every row, the undecided count of one round, the
@@ -679,14 +680,14 @@ type Store interface {
 	// the plan's cards cannot meet, the gate's opening
 	// of a stored proof, the open plans whose cards are filed,
 	// and the project's past reverts.
-	PutPlanProofs(ctx context.Context, id string, round int, proposals []PlanProof) (bool, error)
-	PlanProofs(ctx context.Context, id string) ([]PlanProof, error)
+	PutPlanProofs(ctx context.Context, id string, round int, proposals []gateresults.PlanProof) (bool, error)
+	PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error)
 	UndecidedProofs(ctx context.Context, id string, round int) (int, error)
 	DecidePlanProof(ctx context.Context, id string, round, idx int, state string) error
 	SweepPlanProofs(ctx context.Context, id string) error
-	FilePlanProofs(ctx context.Context, id string, filed []PlanProof) error
+	FilePlanProofs(ctx context.Context, id string, filed []gateresults.PlanProof) error
 	StorePlanProofs(ctx context.Context, id string) error
-	JudgePlanProofs(ctx context.Context, id string, judged []PlanProof) error
+	JudgePlanProofs(ctx context.Context, id string, judged []gateresults.PlanProof) error
 	DropPlanProof(ctx context.Context, id string, idx int) (bool, error)
 	OpenPlanProof(ctx context.Context, id string, idx int) (bool, error)
 	PlansOwedProofs(ctx context.Context) ([]string, error)
@@ -1053,7 +1054,7 @@ func InsertTask(ctx context.Context, db interface {
 	 ` + onConflict // #nosec G202 -- onConflict is one of insertTask's constant clauses
 	_, err = db.ExecContext(ctx, q,
 		t.ID, t.Priority, caps, t.RiskClass, t.BudgetEUR, t.SpentEUR, t.Status,
-		t.Objective, t.Repository, t.SHA, t.ReproBase, defaultKind(t.Kind), t.IssueNumber, t.Source, t.ReproCommand, created, GateIntake,
+		t.Objective, t.Repository, t.SHA, t.ReproBase, defaultKind(t.Kind), t.IssueNumber, t.Source, t.ReproCommand, created, gateresults.GateIntake,
 		t.Author, t.AuthorWriter, t.Parent, t.Track, t.Process, t.PlanKey, t.AlertFingerprint, t.Rung, t.TrackOpen, t.PRNumber, t.ShipsRuling, ships, t.Image, t.CarryPR, t.RoadmapItem,
 		t.Usage.RaisedSessions, int64(t.Usage.RaisedTime/time.Second), t.CeilingEUR,
 		t.Why, t.Summary, t.BriefUnchecked, t.ChatFiled, t.ToolImage, t.PlanRevision, MomentsJSON(t.Moments))
@@ -1139,7 +1140,7 @@ func (s *storeBase) PlanDelivered(ctx context.Context, plan string) (bool, kerne
 func (s *storeBase) HeldPlanCards(ctx context.Context, repository string) ([]kernel.Task, error) {
 	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE repository = $1 AND parent_task IS NOT NULL
 		AND (source = $2 OR source = $3 AND plan_key IS NOT NULL) AND status = $4 AND gate = $5 ORDER BY id`,
-		repository, kernel.SourcePlan, kernel.SourceSuccessor, "waiting-human", GateApproval)
+		repository, kernel.SourcePlan, kernel.SourceSuccessor, "waiting-human", gateresults.GateApproval)
 }
 
 // SetPlanName records plan id's short name; the naming pass is its sole
@@ -2440,12 +2441,12 @@ func (s *storeBase) PassedOver(ctx context.Context, t kernel.Task, since time.Ti
 // roll, a factory pull request) never count.
 func (s *storeBase) CountAdmitted(ctx context.Context, repository string) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL, repository, GateApproval).Scan(&n) // #nosec G202 -- holdsSlotSQL is built from constants
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL, repository, gateresults.GateApproval).Scan(&n) // #nosec G202 -- holdsSlotSQL is built from constants
 	return n, err
 }
 
 func (s *storeBase) SlotHolders(ctx context.Context) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL+` ORDER BY created_at, id`, "", GateApproval) // #nosec G202 -- the columns and holdsSlotSQL are built from constants
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL+` ORDER BY created_at, id`, "", gateresults.GateApproval) // #nosec G202 -- the columns and holdsSlotSQL are built from constants
 }
 
 // holdsSlotSQL is HoldsSlot as a condition, with the approval gate as $2.
@@ -2959,7 +2960,7 @@ func (s *storeBase) ReopenApproval(ctx context.Context, taskID, kind, note strin
 // such request is pending; a criteria request's denial by anyone but a
 // person is ErrNotPerson.
 func (s *storeBase) DecideApproval(ctx context.Context, id int64, kind, status, by, note string) error {
-	if status == "denied" && slices.Contains(criteriaKinds, kind) && !isPerson(by) {
+	if status == "denied" && slices.Contains(criteriaKinds, kind) && !gateresults.IsPerson(by) {
 		return ErrNotPerson
 	}
 	tx, err := s.db.BeginTx(ctx, nil)

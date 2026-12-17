@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -26,7 +26,7 @@ func TestTheReviewReadsABigDiffInPartsAndJoinsTheVerdicts(t *testing.T) {
 	r.gateway.answer(`{"verdict":"approve","summary":"part one is fine","findings":[],"strict_improvement":true}`,
 		`{"verdict":"approve","summary":"part two is fine","findings":[],"strict_improvement":true}`,
 		`{"verdict":"approve","summary":"part three is fine","findings":[],"strict_improvement":true}`)
-	rv, err := run[factoryd.Review](t, r, stepnames.ActivityModelReview, r.task, r.pull(), head, g8normal(), []factoryd.Review(nil), 1)
+	rv, err := run[gateresults.Review](t, r, stepnames.ActivityModelReview, r.task, r.pull(), head, g8normal(), []gateresults.Review(nil), 1)
 	if err != nil {
 		t.Fatal(err)
 	}

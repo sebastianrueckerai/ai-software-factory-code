@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // BoardTask is a task on the console's board with the reason of its live
@@ -272,7 +273,7 @@ func (s *consoleStore) fillCards(ctx context.Context, tasks []BoardTask) error {
 		switch {
 		case ok && p.Ahead > 0 && p.HeadIssue > 0:
 			tasks[i].MergeBehind = p.HeadIssue
-		case !ok && tasks[i].Gate == GateMergeQueue && tasks[i].Status == "in-review":
+		case !ok && tasks[i].Gate == gateresults.GateMergeQueue && tasks[i].Status == "in-review":
 			held = append(held, tasks[i].ID)
 		}
 	}

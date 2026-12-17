@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -588,7 +589,7 @@ func imageNow(a toolAsker, p ImagePark, pinned map[string]policy.ImagePin, decla
 	name := a.base(p, pinned, declared)
 	if name == "" {
 		entry, err := imagesEntry(p.Target, worker.FactoryStack())
-		return fmt.Sprintf("%s Image %s starts from this entry, the same stack; add %s to it:\n%s\n\n", a.onFactory(), p.Target, p.Tool, fenced(entry)), err
+		return fmt.Sprintf("%s Image %s starts from this entry, the same stack; add %s to it:\n%s\n\n", a.onFactory(), p.Target, p.Tool, gateresults.Fenced(entry)), err
 	}
 	pin, ok := pinned[name]
 	now := a.holds(name, pin, ok)
@@ -598,9 +599,9 @@ func imageNow(a toolAsker, p ImagePark, pinned map[string]policy.ImagePin, decla
 	}
 	entry, err := imagesEntry(p.Target, spec)
 	if p.Target == name {
-		return fmt.Sprintf("%s Add %s to its entry:\n%s\n\n", now, p.Tool, fenced(entry)), err
+		return fmt.Sprintf("%s Add %s to its entry:\n%s\n\n", now, p.Tool, gateresults.Fenced(entry)), err
 	}
-	return fmt.Sprintf("%s Image %s starts as a copy of its entry under the new name; add %s to it:\n%s\n\n", now, p.Target, p.Tool, fenced(entry)), err
+	return fmt.Sprintf("%s Image %s starts as a copy of its entry under the new name; add %s to it:\n%s\n\n", now, p.Target, p.Tool, gateresults.Fenced(entry)), err
 }
 
 // imagesEntry is spec as image name of an images.yaml file.
@@ -644,9 +645,9 @@ func toolCardBody(a toolAsker, p ImagePark, now string, file []byte) string {
 	if len(file) == 0 {
 		b.WriteString(sessionfacts.ImagesPath + " on main: none yet; create it.\n\n")
 	} else {
-		b.WriteString(sessionfacts.ImagesPath + " on main:\n" + fenced(string(file)) + "\n\n")
+		b.WriteString(sessionfacts.ImagesPath + " on main:\n" + gateresults.Fenced(string(file)) + "\n\n")
 	}
-	b.WriteString("The file's format, one complete example:\n" + fenced(imagesExample) + "\n\n")
+	b.WriteString("The file's format, one complete example:\n" + gateresults.Fenced(imagesExample) + "\n\n")
 	base := make([]string, len(worker.SandboxTools))
 	for i, tool := range worker.SandboxTools {
 		base[i] = tool.Text

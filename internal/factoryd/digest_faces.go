@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -630,7 +631,7 @@ func MoreOf(t kernel.Task, f Facts) []Answer {
 			a.Label, a.Effect = again.Label, again.Effect
 		case a.Action == ActReplan:
 			a.Fields = []Field{requiredNote("Why it goes back", "What the planner should do differently")}
-			if InPlan(t) {
+			if gateresults.InPlan(t) {
 				a.Fields = append(a.Fields, Field{Name: OffMainField, Label: "Take the plan's merged cards off main first", Kind: FieldCheck, Default: none})
 			}
 		}

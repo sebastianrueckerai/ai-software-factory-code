@@ -32,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // ProjectKube is the slice of the Kubernetes API registration uses.
@@ -533,7 +534,7 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 	}{
 		{"webhook", func() (kube.Change, error) { return run.webhook(ctx) }},
 		{"collaborator " + f.BotUser, func() (kube.Change, error) { return run.collaborator(ctx, f.BotUser) }},
-		{"collaborator " + factoryd.MergeUser, func() (kube.Change, error) { return run.collaborator(ctx, factoryd.MergeUser) }},
+		{"collaborator " + gateresults.MergeUser, func() (kube.Change, error) { return run.collaborator(ctx, gateresults.MergeUser) }},
 		{"collaborator " + factoryd.GateUser, func() (kube.Change, error) { return run.collaborator(ctx, factoryd.GateUser) }},
 		{"collaborator " + kernel.ChatUser, func() (kube.Change, error) { return run.collaborator(ctx, kernel.ChatUser) }},
 	}
@@ -759,7 +760,7 @@ func (run *reconcileRun) collaborator(ctx context.Context, user string) (kube.Ch
 // collaborator with write, stays.
 func (run *reconcileRun) pruneCollaborators(ctx context.Context) (kube.Change, error) {
 	f, repo := run.r.Forgejo, run.p.Repo()
-	keep := append([]string{f.BotUser, factoryd.MergeUser, factoryd.GateUser, kernel.ChatUser}, run.approvers()...)
+	keep := append([]string{f.BotUser, gateresults.MergeUser, factoryd.GateUser, kernel.ChatUser}, run.approvers()...)
 	users, err := f.ProjectCollaborators(ctx, repo)
 	if err != nil {
 		return "", err
@@ -800,8 +801,8 @@ func Protection(mergeRule string, approvers []string) forge.BranchProtection {
 		required = 0
 	}
 	return forge.BranchProtection{
-		EnablePush: true, EnablePushWhitelist: true, PushWhitelistUsernames: append(slices.Clone(approvers), factoryd.MergeUser),
-		EnableMergeWhitelist: true, MergeWhitelistUsernames: append(slices.Clone(approvers), factoryd.MergeUser),
+		EnablePush: true, EnablePushWhitelist: true, PushWhitelistUsernames: append(slices.Clone(approvers), gateresults.MergeUser),
+		EnableMergeWhitelist: true, MergeWhitelistUsernames: append(slices.Clone(approvers), gateresults.MergeUser),
 		EnableApprovalsWhitelist: true, ApprovalsWhitelistUsernames: append(slices.Clone(approvers), factoryd.GateUser),
 		RequiredApprovals: required, ApplyToAdmins: true, BlockOnRejectedReviews: true, DismissStaleApprovals: true,
 	}
@@ -1326,7 +1327,7 @@ func (r *Registrar) admin(ctx context.Context, p *kernel.Project, rotate bool) e
 		return err
 	}
 	// a repository-limited token needs its user to see the repository
-	for _, u := range []struct{ name, token string }{{factoryd.MergeUser, p.MergeToken}, {factoryd.GateUser, p.GateToken}, {kernel.ChatUser, p.ChatToken}} {
+	for _, u := range []struct{ name, token string }{{gateresults.MergeUser, p.MergeToken}, {factoryd.GateUser, p.GateToken}, {kernel.ChatUser, p.ChatToken}} {
 		if u.token != "" && !rotate {
 			continue
 		}
@@ -1350,7 +1351,7 @@ func (r *Registrar) admin(ctx context.Context, p *kernel.Project, rotate bool) e
 	if err := errors.Join(
 		mint(&p.PullToken, &t.PullToken, ci, "pull", []string{"read:package"}, nil),
 		mint(&p.GitToken, &t.GitToken, r.ProjectsUser, "git-"+p.Name, []string{"read:repository"}, []kernel.Repo{repo}),
-		mint(&p.MergeToken, &t.MergeToken, factoryd.MergeUser, "project-"+p.Name, []string{"write:repository"}, []kernel.Repo{repo}),
+		mint(&p.MergeToken, &t.MergeToken, gateresults.MergeUser, "project-"+p.Name, []string{"write:repository"}, []kernel.Repo{repo}),
 		mint(&p.GateToken, &t.GateToken, factoryd.GateUser, "project-"+p.Name, []string{"write:repository"}, []kernel.Repo{repo}),
 		mint(&p.ChatToken, &t.ChatToken, kernel.ChatUser, "project-"+p.Name, []string{"write:repository", "write:issue"}, []kernel.Repo{repo}),
 	); err != nil {

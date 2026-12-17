@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -142,9 +143,9 @@ func (h *rig) stubs() map[string]any {
 			return h.sessionResults[min(len(h.sessions), len(h.sessionResults))-1], nil
 		},
 		stepnames.ActivityAwaitRoom: func(context.Context, string) error { h.rooms++; return nil },
-		stepnames.ActivityOpenPullRequest: func(_ context.Context, _, sha string) (factoryd.PullRequest, error) {
+		stepnames.ActivityOpenPullRequest: func(_ context.Context, _, sha string) (gateresults.PullRequest, error) {
 			h.prsOpened = append(h.prsOpened, sha)
-			return factoryd.PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, nil
+			return gateresults.PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, nil
 		},
 		stepnames.ActivityWaitChecks: func(_ context.Context, _, sha string, _ bool) (factoryd.ChecksResult, error) {
 			h.checksRead = append(h.checksRead, sha)
@@ -161,7 +162,7 @@ func (h *rig) stubs() map[string]any {
 			h.recorded = append(h.recorded, step)
 			return nil
 		},
-		stepnames.ActivityUnjudged:  func(context.Context, string) (factoryd.Unjudged, error) { return factoryd.Unjudged{}, nil },
+		stepnames.ActivityUnjudged:  func(context.Context, string) (gateresults.Unjudged, error) { return gateresults.Unjudged{}, nil },
 		stepnames.ActivityHoldMerge: func(context.Context, string, int64, string, string) error { return nil },
 		stepnames.ActivityFinish: func(_ context.Context, _, final, reason string) error {
 			h.finals = append(h.finals, [2]string{final, reason})
@@ -177,29 +178,29 @@ func (h *rig) stubs() map[string]any {
 			h.successors = append(h.successors, in)
 			return "#41", nil
 		},
-		stepnames.ActivityGatePolicy: func(context.Context, string, int64, string, int64) (factoryd.PolicyGate, error) {
+		stepnames.ActivityGatePolicy: func(context.Context, string, int64, string, int64) (gateresults.PolicyGate, error) {
 			h.policies = append(h.policies, "policy")
 			if h.policyErr != nil {
 				if err := h.policyErr(); err != nil {
-					return factoryd.PolicyGate{}, err
+					return gateresults.PolicyGate{}, err
 				}
 			}
-			return factoryd.PolicyGate{}, nil
+			return gateresults.PolicyGate{}, nil
 		},
 		stepnames.ActivityGateMigration: func(context.Context, string, int64, []string) error { return nil },
-		stepnames.ActivityGateReproduction: func(context.Context, string, int64, string) (factoryd.ReproResult, error) {
-			return factoryd.ReproResult{}, nil
+		stepnames.ActivityGateReproduction: func(context.Context, string, int64, string) (gateresults.ReproResult, error) {
+			return gateresults.ReproResult{}, nil
 		},
-		stepnames.ActivityGateCriteria: func(context.Context, string, int64, string, string) (factoryd.CriteriaResult, error) {
-			return factoryd.CriteriaResult{}, nil
+		stepnames.ActivityGateCriteria: func(context.Context, string, int64, string, string) (gateresults.CriteriaResult, error) {
+			return gateresults.CriteriaResult{}, nil
 		},
-		stepnames.ActivityHoldoutSettlement: func(context.Context, string, int64, int64, string, []factoryd.HoldoutGateResult) (factoryd.HoldoutSettlement, error) {
-			return factoryd.HoldoutSettlement{Settled: true}, nil
+		stepnames.ActivityHoldoutSettlement: func(context.Context, string, int64, int64, string, []gateresults.HoldoutGateResult) (gateresults.HoldoutSettlement, error) {
+			return gateresults.HoldoutSettlement{Settled: true}, nil
 		},
-		stepnames.ActivityModelReview: func(context.Context, string, factoryd.PullRequest, string, factoryd.GateResults, []factoryd.Review, int) (factoryd.Review, error) {
-			return factoryd.Review{}, nil
+		stepnames.ActivityModelReview: func(context.Context, string, gateresults.PullRequest, string, gateresults.GateResults, []gateresults.Review, int) (gateresults.Review, error) {
+			return gateresults.Review{}, nil
 		},
-		stepnames.ActivityGateCompanion: func(context.Context, string) ([]factoryd.CompanionGate, error) { return nil, nil },
+		stepnames.ActivityGateCompanion: func(context.Context, string) ([]gateresults.CompanionGate, error) { return nil, nil },
 		stepnames.ActivityScreen: func(context.Context, string) (factoryd.ScreenResult, error) {
 			h.screened++
 			if len(h.screenResults) == 0 {
@@ -221,19 +222,21 @@ func (h *rig) stubs() map[string]any {
 		stepnames.ActivityRunReport: func(context.Context, string, string, int64, []string, bool) (factoryd.ReportResult, error) {
 			return factoryd.ReportResult{}, nil
 		},
-		stepnames.ActivityRequestApproval: func(context.Context, string, factoryd.ApprovalInput) error { return nil },
-		stepnames.ActivityMerge: func(_ context.Context, _ string, pr int64, commit, approver, _ string, _ []string) (factoryd.MergeResult, error) {
+		stepnames.ActivityRequestApproval: func(context.Context, string, gateresults.ApprovalInput) error { return nil },
+		stepnames.ActivityMerge: func(_ context.Context, _ string, pr int64, commit, approver, _ string, _ []string) (gateresults.MergeResult, error) {
 			h.merges = append(h.merges, fmt.Sprintf("%d %s %s", pr, commit, approver))
-			return factoryd.MergeResult{Merged: true}, nil
+			return gateresults.MergeResult{Merged: true}, nil
 		},
 		stepnames.ActivityReportMergeFailure:          func(context.Context, string, int64, string, string, string) error { return nil },
 		stepnames.ActivityReportMergeRetriesExhausted: func(context.Context, string, int64, string, string) error { return nil },
-		stepnames.ActivitySuperviseGate: func(context.Context, string, factoryd.GateSupervision) (factoryd.GateDecision, error) {
-			return factoryd.GateDecision{}, nil
+		stepnames.ActivitySuperviseGate: func(context.Context, string, gateresults.GateSupervision) (gateresults.GateDecision, error) {
+			return gateresults.GateDecision{}, nil
 		},
-		stepnames.ActivityDropTrip:           func(context.Context, string, factoryd.GateTrip) error { return nil },
-		factoryd.ActivityWithdrawQuestion:    func(context.Context, string, string, int64, string, int64) (int64, error) { return 0, nil },
-		stepnames.ActivityAutoMergeNote:      func(context.Context, string, int64, string, factoryd.GateResults, factoryd.Review) error { return nil },
+		stepnames.ActivityDropTrip:           func(context.Context, string, gateresults.GateTrip) error { return nil },
+		gateresults.ActivityWithdrawQuestion: func(context.Context, string, string, int64, string, int64) (int64, error) { return 0, nil },
+		stepnames.ActivityAutoMergeNote: func(context.Context, string, int64, string, gateresults.GateResults, gateresults.Review) error {
+			return nil
+		},
 		stepnames.ActivityRequestInfo:        func(context.Context, string, string) (int64, error) { return 651, nil },
 		stepnames.ActivityCloseNotReproduced: func(context.Context, string) error { return nil },
 		stepnames.ActivityRollCommit:         func(context.Context, string) (string, error) { h.rollCuts++; return "c1", nil },
@@ -242,8 +245,8 @@ func (h *rig) stubs() map[string]any {
 			return fmt.Sprintf("c%d", h.reruns+1), nil
 		},
 		factoryd.ActivityBumpRed: func(context.Context, string, []factoryd.FailedCheck) error { return nil },
-		stepnames.ActivityGateAudit: func(context.Context, factoryd.PullRequest, string, factoryd.GateResults, int) (factoryd.AuditResult, error) {
-			return factoryd.AuditResult{}, nil
+		stepnames.ActivityGateAudit: func(context.Context, gateresults.PullRequest, string, gateresults.GateResults, int) (gateresults.AuditResult, error) {
+			return gateresults.AuditResult{}, nil
 		},
 		stepnames.ActivityTaskConfig: func(context.Context, string, int64) (factoryd.TaskConfig, error) {
 			if h.taskCfg != nil {
@@ -344,7 +347,9 @@ func (h *rig) stubs() map[string]any {
 			return plans.ReplanWait{Stopped: true}, nil
 		},
 		stepnames.ActivitySupersedeApproval: func(context.Context, string, string) error { return nil },
-		stepnames.ActivityProofsAtMain:      func(context.Context, string) (factoryd.ProofsAtMain, error) { return factoryd.ProofsAtMain{}, nil },
+		stepnames.ActivityProofsAtMain: func(context.Context, string) (gateresults.ProofsAtMain, error) {
+			return gateresults.ProofsAtMain{}, nil
+		},
 	}
 }
 

@@ -32,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -109,7 +110,7 @@ type Tasks interface {
 	PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error)
 	// PlanProofs are plan task id's blind proofs, every round's, in idx
 	// order; a round's rows carry its number.
-	PlanProofs(ctx context.Context, id string) ([]factoryd.PlanProof, error)
+	PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error)
 	// PlanCards are the cards plan task plan filed.
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 	// PlanDelivered says whether every card plan filed is delivered —
@@ -122,7 +123,7 @@ type Tasks interface {
 	PlanClosed(ctx context.Context, plan string) (at time.Time, closed bool, err error)
 	// CriteriaVerdicts are task's criteria verdict rows (the spec-intake
 	// concept, pieces 7 and 8), every source's, in criterion order.
-	CriteriaVerdicts(ctx context.Context, taskID string) ([]factoryd.CriterionVerdict, error)
+	CriteriaVerdicts(ctx context.Context, taskID string) ([]gateresults.CriterionVerdict, error)
 	// Dependencies are the tasks task id depends on, those not done
 	// first; Dependents those that depend on it.
 	Dependencies(ctx context.Context, id string) ([]plans.Dependency, error)

@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // HoldAskAfter is how long production waits on open plans before the
@@ -62,7 +63,7 @@ func ReplanChoice(value string) (plan string, takeOff bool, ok bool) {
 type ReleaseStore interface {
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask HumanAsk) (kernel.Task, bool, error)
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
-	OpenGroups(ctx context.Context) (map[string][]Group, error)
+	OpenGroups(ctx context.Context) (map[string][]gateresults.Group, error)
 	Release(ctx context.Context, repository string) (Release, error)
 	Releases(ctx context.Context) ([]Release, error)
 	PutReleaseHold(ctx context.Context, repository string, since, asked, was, wasHeld time.Time) (bool, error)
@@ -135,7 +136,7 @@ func (k *ReleaseKeeper) Pass(ctx context.Context) error {
 // hold's end an empty ToldHeld is unknown (a failed ask record leaves it
 // unwritten), so the newest run's promote job runs again. Own's roll is
 // the roller's.
-func (k *ReleaseKeeper) keep(ctx context.Context, row Release, groups []Group) error {
+func (k *ReleaseKeeper) keep(ctx context.Context, row Release, groups []gateresults.Group) error {
 	// at Postgres's precision, so a time this pass writes reads back equal
 	now, repository := k.Now().Truncate(time.Microsecond), row.Repository
 	var err error
@@ -176,7 +177,7 @@ func (k *ReleaseKeeper) keep(ctx context.Context, row Release, groups []Group) e
 // so the next comes HoldAskAfter later, not each minute. A new ask whose
 // time is gone from the row once filed was overtaken by a Deploy now, and
 // closes.
-func (k *ReleaseKeeper) hold(ctx context.Context, row Release, groups []Group, now time.Time) error {
+func (k *ReleaseKeeper) hold(ctx context.Context, row Release, groups []gateresults.Group, now time.Time) error {
 	repository, since := row.Repository, row.HeldSince
 	if since.IsZero() {
 		since = groups[0].FirstMerge
@@ -272,7 +273,7 @@ func (k *ReleaseKeeper) hold(ctx context.Context, row Release, groups []Group, n
 
 // refreshFacts writes the hold as it stands now on the facts of the standing
 // ask's live case, so a plan that joined the hold is named there and on the ask's face.
-func (k *ReleaseKeeper) refreshFacts(ctx context.Context, card kernel.Task, groups []Group, since time.Time) error {
+func (k *ReleaseKeeper) refreshFacts(ctx context.Context, card kernel.Task, groups []gateresults.Group, since time.Time) error {
 	c, err := k.Store.NewestAskCase(ctx, card.ID)
 	if err != nil || c.ID == 0 {
 		return err
@@ -293,7 +294,7 @@ func (k *ReleaseKeeper) refreshFacts(ctx context.Context, card kernel.Task, grou
 
 // question is the hold's ask on project name (HoldQuestion), over the
 // open plans of groups as the hold stands.
-func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now time.Time, groups []Group, fixes []kernel.Task) (HumanQuestion, []HoldPlan, error) {
+func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now time.Time, groups []gateresults.Group, fixes []kernel.Task) (HumanQuestion, []HoldPlan, error) {
 	plans, err := k.holdPlans(ctx, groups)
 	if err != nil {
 		return HumanQuestion{}, nil, err
@@ -307,7 +308,7 @@ func (k *ReleaseKeeper) question(ctx context.Context, name string, since, now ti
 // plan that holds longest (OpenGroups orders by first merge). Within
 // MaxChoices, the other plans are named, to be replanned from their
 // drawers.
-func HoldQuestion(name string, since, now time.Time, groups []Group, fixes []kernel.Task, plans []HoldPlan) HumanQuestion {
+func HoldQuestion(name string, since, now time.Time, groups []gateresults.Group, fixes []kernel.Task, plans []HoldPlan) HumanQuestion {
 	b := SourceBriefs[kernel.SourceProductionHeld](BriefFacts{Name: name})
 	q := HumanQuestion{
 		Ask:     b.Title,
@@ -379,7 +380,7 @@ func holdInfo(plans []HoldPlan) string {
 
 // holdPlans are the open plans of groups as the hold stands: each one's
 // merged and total cards and the cards it waits on, by issue.
-func (k *ReleaseKeeper) holdPlans(ctx context.Context, groups []Group) ([]HoldPlan, error) {
+func (k *ReleaseKeeper) holdPlans(ctx context.Context, groups []gateresults.Group) ([]HoldPlan, error) {
 	plans := make([]HoldPlan, len(groups))
 	for i, g := range groups {
 		cards, err := PlanWaits(ctx, k.Store, g.Plan)

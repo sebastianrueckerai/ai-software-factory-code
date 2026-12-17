@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -278,7 +279,7 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 		}
 		if len(deps) == 0 {
 			if t.Status == "waiting-deps" {
-				r.record(ctx, taskID, "dependencies_done", gateEnd(t, GateDependencies, map[string]any{}))
+				r.record(ctx, taskID, "dependencies_done", gateresults.GateEnd(t, gateresults.GateDependencies, map[string]any{}))
 			}
 			return plans.DepState{}, nil
 		}
@@ -294,10 +295,10 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
 	}
 	// the gate last: a retry after the status moved finishes the entry
-	if t.Gate == GateDependencies {
+	if t.Gate == gateresults.GateDependencies {
 		return st, nil
 	}
-	if err := r.store.SetGate(ctx, taskID, GateDependencies, time.Now()); err != nil {
+	if err := r.store.SetGate(ctx, taskID, gateresults.GateDependencies, time.Now()); err != nil {
 		return plans.DepState{}, err
 	}
 	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-deps")

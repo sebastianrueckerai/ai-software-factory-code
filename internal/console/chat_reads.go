@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -1093,7 +1094,7 @@ func (t *turn) webErr(err error) error {
 
 // failedLine names the first chatFailedTests of a merge request's red
 // entries and counts the rest.
-func failedLine(tests []factoryd.FailedTest, more int) string {
+func failedLine(tests []gateresults.FailedTest, more int) string {
 	shown := tests[:min(len(tests), chatFailedTests)]
 	parts := make([]string, len(shown))
 	for i, f := range shown {

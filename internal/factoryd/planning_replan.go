@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -684,7 +685,7 @@ func ReplanComment(s string) string {
 // successor, or a direct card that did not merge, where its project's
 // process has a plan track (planTrack).
 func MayReplan(t kernel.Task, planTrack bool) bool {
-	return t.Kind == "agent" && !plans.IsUnbound(t) && (InPlan(t) || planTrack && t.MergeCommit == "" && t.Status != "done" && t.Status != "merged")
+	return t.Kind == "agent" && !plans.IsUnbound(t) && (gateresults.InPlan(t) || planTrack && t.MergeCommit == "" && t.Status != "done" && t.Status != "merged")
 }
 
 // Replan sends card taskID's work back to the planner at a person's ask,
@@ -709,7 +710,7 @@ func (r *planning) Replan(ctx context.Context, taskID string, ask ReplanAsk) (st
 	case kernel.IsPlanCard(t):
 		ask.Card = t.ID
 		return r.replanPlan(ctx, t.Parent, ask)
-	case InPlan(t):
+	case gateresults.InPlan(t):
 		return r.replanPlan(ctx, t.ID, ask)
 	}
 	return r.replanDirect(ctx, t, ask)
@@ -739,7 +740,7 @@ func ReplanRefusal(t kernel.Task) error {
 		return plans.ErrNoReplan(unboundRefusal(t))
 	case kernel.IsPlanCard(t):
 		return nil
-	case InPlan(t):
+	case gateresults.InPlan(t):
 		return planReplanRefusal(t)
 	case t.MergeCommit != "" || t.Status == "done" || t.Status == "merged":
 		return plans.ErrNoReplan(mergedRefusal(t))
@@ -1217,7 +1218,7 @@ func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of
 				return replanState{}, err
 			}
 			if ran != nil {
-				if roleOf(*ran, k.PlanKey) == kernel.RoleIntegration {
+				if gateresults.RoleOf(*ran, k.PlanKey) == kernel.RoleIntegration {
 					st.integration[k.ID] = true
 				}
 				if k.PlanKey != "" {
@@ -1371,7 +1372,7 @@ func replanFindings(st replanState, next plans.Plan) []string {
 			continue
 		}
 		c, keeps := kept[k.PlanKey]
-		integration := st.prev != nil && roleOf(*st.prev, k.PlanKey) == kernel.RoleIntegration
+		integration := st.prev != nil && gateresults.RoleOf(*st.prev, k.PlanKey) == kernel.RoleIntegration
 		switch {
 		case keeps && (k.Status == "closed" || k.Status == "failed") && k.PlanRevision == 0:
 			found = append(found, fmt.Sprintf("card %s ended %s before it started: leave its key out, and add its work under a new key", k.PlanKey, k.Status))
@@ -1555,7 +1556,7 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 		if _, err := r.timeline.AppendOnce(ctx, cut.ID, "cut", map[string]any{"into": cutInto, "session": session, "spent": spent}); err != nil {
 			return fmt.Errorf("record cut: %w", err)
 		}
-		fact := metrics.CutFact{Plan: p.ID, Card: cut.ID, Issue: cut.IssueNumber, Group: GroupOf(cut), Revision: revision, Into: cutInto, Session: session, Spent: spent}
+		fact := metrics.CutFact{Plan: p.ID, Card: cut.ID, Issue: cut.IssueNumber, Group: gateresults.GroupOf(cut), Revision: revision, Into: cutInto, Session: session, Spent: spent}
 		if err := r.timeline.RecordFactRow(ctx, fact.Event(p.Repository, cut.IssueNumber)); err != nil {
 			return fmt.Errorf("record the cut's row: %w", err)
 		}
@@ -1750,7 +1751,7 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 					revisions[k.PlanRevision] = at
 				}
 				if at != nil {
-					role = roleOf(*at, k.PlanKey)
+					role = gateresults.RoleOf(*at, k.PlanKey)
 				}
 			}
 			role = cmp.Or(role, kernel.RoleFeature)

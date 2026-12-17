@@ -14,46 +14,23 @@ import (
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
-)
-
-// The gates a task passes (stage 8 proposal 2.d); the task row's gate and
-// the timeline's durations name them alike.
-const (
-	GateIntake        = manual.GateIntake
-	GateSession       = manual.GateSession
-	GateChecks        = manual.GateChecks
-	GatePolicy        = manual.GatePolicy
-	GateMigration     = manual.GateMigration
-	GateReproduction  = manual.GateReproduction
-	GateCriteria      = manual.GateCriteria
-	GateReview        = manual.GateReview
-	GateApproval      = manual.GateApproval
-	GateMerge         = manual.GateMerge
-	GateHuman         = manual.GateHuman
-	GateCommissioning = manual.GateCommissioning
-	GateScreening     = manual.GateScreening
-	GateAudit         = manual.GateAudit
-	GateProvider      = manual.GateProvider
-	GateDependencies  = manual.GateDependencies
-	GateMergeQueue    = manual.GateMergeQueue
-	GateTrack         = manual.GateTrack
 )
 
 // StepGates are the timeline steps that end a gate, each carrying the
 // gate's start as started: the signal step for an approval, the others
 // by name.
 var StepGates = map[string]string{
-	"intake": GateIntake, "session_end": GateSession, "checks": GateChecks,
-	"gate_policy": GatePolicy, "gate_migration": GateMigration, "gate_reproduction": GateReproduction, "gate_criteria": GateCriteria,
-	"model_review": GateReview, "signal": GateApproval, "merged": GateMerge,
-	"merge_failed": GateMerge, "merge_refused": GateMerge, "commissioned": GateCommissioning, "screening": GateScreening,
-	"audit": GateAudit, "dependencies_done": GateDependencies, "queue_turn": GateMergeQueue, StepTrack: GateTrack,
+	"intake": gateresults.GateIntake, "session_end": gateresults.GateSession, "checks": gateresults.GateChecks,
+	"gate_policy": gateresults.GatePolicy, "gate_migration": gateresults.GateMigration, "gate_reproduction": gateresults.GateReproduction, "gate_criteria": gateresults.GateCriteria,
+	"model_review": gateresults.GateReview, "signal": gateresults.GateApproval, "merged": gateresults.GateMerge,
+	"merge_failed": gateresults.GateMerge, "merge_refused": gateresults.GateMerge, "commissioned": gateresults.GateCommissioning, "screening": gateresults.GateScreening,
+	"audit": gateresults.GateAudit, "dependencies_done": gateresults.GateDependencies, "queue_turn": gateresults.GateMergeQueue, gateresults.StepTrack: gateresults.GateTrack,
 }
 
 // activityGates are the gates the activities open: the task's row is in
@@ -62,30 +39,30 @@ var StepGates = map[string]string{
 // (activityBeside): its stage moves the row to its gate once it awaits
 // it (SetGate).
 var activityGates = map[string]string{
-	stepnames.ActivityRunSession:        GateSession,
-	stepnames.ActivityWaitChecks:        GateChecks,
-	stepnames.ActivityGatePolicy:        GatePolicy,
-	stepnames.ActivityGateCompanion:     GatePolicy,
-	stepnames.ActivityGateMigration:     GateMigration,
-	stepnames.ActivityGateReproduction:  GateReproduction,
-	stepnames.ActivityGateCriteria:      GateCriteria,
-	stepnames.ActivityModelReview:       GateReview,
-	stepnames.ActivityRequestApproval:   GateApproval,
-	stepnames.ActivityMerge:             GateMerge,
-	ActivityOpenTrip:                    GateHuman,
-	stepnames.ActivityScreen:            GateScreening,
-	stepnames.ActivityScreenAnswer:      GateScreening,
-	stepnames.ActivitySizeCard:          GateTrack,
-	stepnames.ActivityDecideTrack:       GateTrack,
-	stepnames.ActivityRunReport:         GateSession,
-	stepnames.ActivityGateAudit:         GateAudit,
-	plans.ActivityRunPlan:               GateSession,
-	plans.ActivityExplore:               GateSession,
-	plans.ActivityRequestPlan:           GateApproval,
-	stepnames.ActivityHoldoutSettlement: GateSession,
-	stepnames.ActivityProviderWait:      GateProvider,
-	stepnames.ActivityLimitResume:       GateProvider,
-	stepnames.ActivityProofsAtMain:      GateSession,
+	stepnames.ActivityRunSession:        gateresults.GateSession,
+	stepnames.ActivityWaitChecks:        gateresults.GateChecks,
+	stepnames.ActivityGatePolicy:        gateresults.GatePolicy,
+	stepnames.ActivityGateCompanion:     gateresults.GatePolicy,
+	stepnames.ActivityGateMigration:     gateresults.GateMigration,
+	stepnames.ActivityGateReproduction:  gateresults.GateReproduction,
+	stepnames.ActivityGateCriteria:      gateresults.GateCriteria,
+	stepnames.ActivityModelReview:       gateresults.GateReview,
+	stepnames.ActivityRequestApproval:   gateresults.GateApproval,
+	stepnames.ActivityMerge:             gateresults.GateMerge,
+	ActivityOpenTrip:                    gateresults.GateHuman,
+	stepnames.ActivityScreen:            gateresults.GateScreening,
+	stepnames.ActivityScreenAnswer:      gateresults.GateScreening,
+	stepnames.ActivitySizeCard:          gateresults.GateTrack,
+	stepnames.ActivityDecideTrack:       gateresults.GateTrack,
+	stepnames.ActivityRunReport:         gateresults.GateSession,
+	stepnames.ActivityGateAudit:         gateresults.GateAudit,
+	plans.ActivityRunPlan:               gateresults.GateSession,
+	plans.ActivityExplore:               gateresults.GateSession,
+	plans.ActivityRequestPlan:           gateresults.GateApproval,
+	stepnames.ActivityHoldoutSettlement: gateresults.GateSession,
+	stepnames.ActivityProviderWait:      gateresults.GateProvider,
+	stepnames.ActivityLimitResume:       gateresults.GateProvider,
+	stepnames.ActivityProofsAtMain:      gateresults.GateSession,
 }
 
 // unboundActivities are the activities that have no bound: a wait for a
@@ -100,25 +77,10 @@ type GateStore interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 }
 
-// SignalGateBound hands a long gate's bound trip to its task's workflow,
-// which asks the gate supervisor.
-const SignalGateBound = "gate_bound"
-
 // supervisedGates are the long gates: a short gate's attempt
 // times out before any supervisor answer could arrive, so its gate_bound
 // alert is its record.
 var supervisedGates = []string{stepnames.ActivityRunSession, stepnames.ActivityWaitChecks, stepnames.ActivityGateReproduction, stepnames.ActivityGateCriteria, stepnames.ActivityModelReview, stepnames.ActivityGateAudit, stepnames.ActivityMerge}
-
-// GateTrip is one gate_bound alert of a machine gate's activity run: the
-// run is the activity the workflow scheduled (its id), across attempts.
-type GateTrip struct {
-	Activity   string
-	ActivityID string
-	Attempt    int32
-	AlertID    int64
-	Started    time.Time     // the attempt's start
-	Bound      time.Duration // the bound it passed, a wait's extension included
-}
 
 // gateRetryError is the error type of an attempt the gate supervisor
 // stopped for a retry: retryable, so the activity's retry policy runs it
@@ -143,7 +105,7 @@ type GateWatch struct {
 	// read the diff (boundByParts).
 	Bound func(ctx context.Context, activity string, pin int64, waves int) time.Duration
 	// Signal delivers a trip to the workflow; nil = the alert only.
-	Signal func(ctx context.Context, workflowID string, trip GateTrip) error
+	Signal func(ctx context.Context, workflowID string, trip gateresults.GateTrip) error
 	// LookupRetry is how long a checks wait whose task could not be read
 	// waits before it reads it again; 30s when zero.
 	LookupRetry time.Duration
@@ -253,7 +215,7 @@ func (g *GateWatch) raise(info activity.Info, taskID string, started time.Time, 
 	if !slices.Contains(supervisedGates, name) || g.Signal == nil || taskID == "" {
 		return
 	}
-	trip := GateTrip{Activity: name, ActivityID: info.ActivityID, Attempt: info.Attempt, AlertID: id, Started: started, Bound: bound}
+	trip := gateresults.GateTrip{Activity: name, ActivityID: info.ActivityID, Attempt: info.Attempt, AlertID: id, Started: started, Bound: bound}
 	if err := g.Signal(ctx, info.WorkflowExecution.ID, trip); err != nil {
 		log.Printf("task %s: signal the %s trip (alert %d): %v", taskID, name, id, err)
 	}
@@ -432,9 +394,9 @@ func activityPin(args []any) int64 {
 		switch a := a.(type) {
 		case SessionInput:
 			return a.PolicyVersion
-		case GateSupervision:
+		case gateresults.GateSupervision:
 			return a.PolicyVersion
-		case GateResults:
+		case gateresults.GateResults:
 			return a.Pin
 		}
 	}
@@ -445,7 +407,7 @@ func activityPin(args []any) int64 {
 // (GateResults.Beside), which the workflow does not await at its schedule.
 func activityBeside(args []any) bool {
 	for _, a := range args {
-		if g, ok := a.(GateResults); ok {
+		if g, ok := a.(gateresults.GateResults); ok {
 			return g.Beside
 		}
 	}
@@ -490,22 +452,12 @@ func PinnedBound(current func() policy.Version, read func(ctx context.Context, i
 // audit's gate watch trips at the latest.
 const fanOutTripMargin = 10 * time.Minute
 
-// gateEnd is the detail of a step that ends gate, with the gate's start
-// when the task's row is in it (GateWatch put it there when the gate's
-// activity was scheduled).
-func gateEnd(t kernel.Task, gate string, detail map[string]any) map[string]any {
-	if t.Gate == gate && t.GateSince != nil {
-		detail["started"] = textutil.RFC3339(*t.GateSince)
-	}
-	return detail
-}
-
-// besideEnd is gateEnd for a gate that can run beside the checks wait
+// besideEnd is gateresults.GateEnd for a gate that can run beside the checks wait
 // (GateResults.Beside): that one opened no gate on the task's row, so its
 // own schedule starts it.
 func besideEnd(ctx context.Context, t kernel.Task, gate string, beside bool, detail map[string]any) map[string]any {
 	if !beside {
-		return gateEnd(t, gate, detail)
+		return gateresults.GateEnd(t, gate, detail)
 	}
 	detail["started"] = textutil.RFC3339(activity.GetInfo(ctx).ScheduledTime)
 	return detail

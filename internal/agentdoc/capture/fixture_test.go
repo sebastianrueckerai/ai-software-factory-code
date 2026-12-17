@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 var fixtureStart = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
@@ -110,7 +111,7 @@ func TestExportFixtureOfASeededCardEqualsItsGolden(t *testing.T) {
 	g.session(t, "t-fx", 2, 20, 25, "no_push", "", "no change made")
 	g.session(t, "t-fx", 3, 30, 42, "pushed", "3333333", "second push")
 	g.line(t, "t-fx", 43, "checks", map[string]any{"commit": "3333333", "state": "success", "findings": []string{}})
-	spec, err := json.Marshal(factoryd.MergeSpec{HeadSHA: "1111111", FailedTests: []factoryd.FailedTest{{Test: "TestA", Package: "pkg/a", Kind: "failed"}}})
+	spec, err := json.Marshal(factoryd.MergeSpec{HeadSHA: "1111111", FailedTests: []gateresults.FailedTest{{Test: "TestA", Package: "pkg/a", Kind: "failed"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,12 +218,12 @@ func TestExportFixtureMasksEveryTextPath(t *testing.T) {
 	g.session(t, "t-lk", 1, 1, 11, "no_push", "", canary())
 	g.line(t, "t-lk", 12, factoryd.StepProviderRefused, map[string]any{"status": "429", "reason": canary(), "backoff_s": 30})
 	g.line(t, "t-lk", 13, "model_review", map[string]any{"commit": "c1", "verdict": "concerns", "findings": []string{canary()}, "round": 1})
-	g.line(t, "t-lk", 14, "audit", map[string]any{"commit": "c1", "verdict": "findings", "findings": []factoryd.AuditFinding{{Item: canary()}}})
+	g.line(t, "t-lk", 14, "audit", map[string]any{"commit": "c1", "verdict": "findings", "findings": []gateresults.AuditFinding{{Item: canary()}}})
 	g.line(t, "t-lk", 15, "gate_criteria", map[string]any{"commit": "c1", "verdict": "", "findings": []string{canary()}, "start_failed": canary()})
 	g.line(t, "t-lk", 16, "checks", map[string]any{"commit": "c1", "state": "failure", "findings": []string{canary()}})
 	g.line(t, "t-lk", 17, "checkin", map[string]any{"decision": "handover", "reason_kind": "findings", "reason": canary(),
 		"record": map[string]any{"parent_session": "s1", "moment": "review"}})
-	spec, err := json.Marshal(factoryd.MergeSpec{HeadSHA: "c1", FailedTests: []factoryd.FailedTest{{Job: canary(), Test: canary(), Package: canary(), Kind: canary()}}})
+	spec, err := json.Marshal(factoryd.MergeSpec{HeadSHA: "c1", FailedTests: []gateresults.FailedTest{{Job: canary(), Test: canary(), Package: canary(), Kind: canary()}}})
 	if err != nil {
 		t.Fatal(err)
 	}

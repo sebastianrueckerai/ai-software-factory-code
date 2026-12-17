@@ -19,68 +19,15 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
-
-// The audit's verdicts.
-const (
-	AuditClear    = "clear"
-	AuditFindings = "findings"
-)
-
-// AuditResult is the security audit's verdict on a pull request's head:
-// clear, or findings for the human card. Skipped says why the project's
-// pull requests are not audited; then there is no verdict.
-type AuditResult struct {
-	Verdict    string         `json:"verdict,omitempty"`
-	Findings   []AuditFinding `json:"findings,omitempty"`
-	Model      string         `json:"model,omitempty"`
-	Deployment string         `json:"deployment,omitempty"`
-	// Thinking is "low" when a part's answer came from the call once
-	// more at low thinking depth (SupervisorModel.Chat); "" at the
-	// model's own.
-	Thinking string `json:"thinking,omitempty"`
-	Skipped  string `json:"skipped,omitempty"`
-	// MovedTo is the head the pull request held instead of the audited
-	// commit, when the audit did not run for it
-	MovedTo string `json:"moved_to,omitempty"`
-	// Confirmed are the findings a person confirmed (audit confirm),
-	// keyed by the finding's text, each with who, why and when.
-	// The verdict settles past them; the audit model neither sees nor
-	// answers them.
-	Confirmed map[string]Adjudication `json:"confirmed,omitempty"`
-	// Covered are the findings of this head a confirmation covered, each
-	// as recorded; its text keys the confirmation in Confirmed.
-	Covered []AuditFinding `json:"covered,omitempty"`
-}
-
-// AuditFinding is one checklist item a change touches; Line is in the new
-// file, 0 for none.
-type AuditFinding struct {
-	Item string `json:"item"`
-	File string `json:"file,omitempty"`
-	Line int    `json:"line,omitempty"`
-	Why  string `json:"why"`
-}
-
-// Text is the finding's identity a person's confirmation names: its item,
-// at its file where it names one. The model's line drifts between runs and
-// its why is its wording, so neither is part of it: a confirmation covers
-// its item in its file on every head of the task.
-func (f AuditFinding) Text() string {
-	if f.File == "" {
-		return f.Item
-	}
-	return f.Item + " at " + f.File
-}
 
 // AuditNoVerdict is the finding an audit that gave no verdict stands on.
 const (
-	AuditNoVerdict     = "the audit gave no verdict"
-	auditNotSwitchedOn = "the project does not switch the audit on"
-	auditListFull      = "the audit model listed its maximum; more may stand"
-	maxPreCheck        = 50
-	maxAuditField      = 500
-	maxAuditWhy        = 300
+	auditListFull = "the audit model listed its maximum; more may stand"
+	maxPreCheck   = 50
+	maxAuditField = 500
+	maxAuditWhy   = 300
 )
 
 // auditPartFacts tells a later part's call what its part is.
@@ -111,14 +58,14 @@ type auditPartInput struct {
 
 // auditFindings are the findings of the audit's answer as the answer
 // ladder checked it (AuditAnswer), each item by its checklist name.
-func auditFindings(content string) ([]AuditFinding, error) {
+func auditFindings(content string) ([]gateresults.AuditFinding, error) {
 	var answer AuditAnswer
 	if err := json.Unmarshal([]byte(content), &answer); err != nil {
 		return nil, err
 	}
-	var out []AuditFinding
+	var out []gateresults.AuditFinding
 	for _, f := range answer.Findings {
-		out = append(out, AuditFinding{Item: auditItems[f.Item-1], File: strings.TrimSpace(f.File), Line: max(f.Line, 0), Why: strings.TrimSpace(f.Why)})
+		out = append(out, gateresults.AuditFinding{Item: auditItems[f.Item-1], File: strings.TrimSpace(f.File), Line: max(f.Line, 0), Why: strings.TrimSpace(f.Why)})
 	}
 	return out, nil
 }
@@ -127,7 +74,7 @@ func auditFindings(content string) ([]AuditFinding, error) {
 // recorded under a text of f's id (FindingID), the identity the card's box
 // names it by. A finding at no file, the no-verdict one or a count of
 // findings past the card's list, is never covered.
-func auditConfirmedOf(f AuditFinding, confirmed map[string]Adjudication) bool {
+func auditConfirmedOf(f gateresults.AuditFinding, confirmed map[string]gateresults.Adjudication) bool {
 	if f.File == "" {
 		return false
 	}
@@ -144,12 +91,12 @@ func auditConfirmedOf(f AuditFinding, confirmed map[string]Adjudication) bool {
 // task (audit-confirm): the audit_finding_confirmed steps, each the text
 // of a finding a person judged a fixture, with who, why and when; a later
 // step's over an earlier one's. A card with no timeline confirmed none.
-func (r *gates) auditConfirmations(ctx context.Context, taskID string) (map[string]Adjudication, error) {
+func (r *gates) auditConfirmations(ctx context.Context, taskID string) (map[string]gateresults.Adjudication, error) {
 	b, err := r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]Adjudication{}
+	out := map[string]gateresults.Adjudication{}
 	for line := range strings.SplitSeq(string(b), "\n") {
 		var step struct {
 			Step, By, Finding, Why string
@@ -158,7 +105,7 @@ func (r *gates) auditConfirmations(ctx context.Context, taskID string) (map[stri
 		if json.Unmarshal([]byte(line), &step) != nil || step.Step != stepAuditConfirmed {
 			continue
 		}
-		out[step.Finding] = Adjudication{By: step.By, Why: step.Why, When: step.Time}
+		out[step.Finding] = gateresults.Adjudication{By: step.By, Why: step.Why, When: step.Time}
 	}
 	return out, nil
 }
@@ -181,38 +128,38 @@ func (r *gates) auditConfirmations(ctx context.Context, taskID string) (map[stri
 // (gates.Beside) starts its gate at its own schedule. round is the
 // stages' pass that runs it, which keys its fact row with the head; 0 is
 // an activity scheduled before the workflow passed it.
-func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, commit string, gates GateResults, round int) (AuditResult, error) {
+func (r *gates) GateAudit(ctx context.Context, taskID string, pr gateresults.PullRequest, commit string, gates gateresults.GateResults, round int) (gateresults.AuditResult, error) {
 	stopBeats := beatUntilDone(ctx, "audit")
 	defer stopBeats()
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return AuditResult{}, err
+		return gateresults.AuditResult{}, err
 	}
 	if err := r.refuseWip(ctx, repo, commit); err != nil {
-		return AuditResult{}, err
+		return gateresults.AuditResult{}, err
 	}
 	v, err := r.pinnedVersion(ctx, gates.Pin)
 	if err != nil {
-		return AuditResult{}, err
+		return gateresults.AuditResult{}, err
 	}
 	if _, p, _ := v.ProjectOf(t.Repository); !p.Audit {
-		r.record(ctx, t.ID, metrics.StepStageSkipped, map[string]any{"stage": policy.StageAudit, "reason": auditNotSwitchedOn})
-		return AuditResult{Skipped: auditNotSwitchedOn}, nil
+		r.record(ctx, t.ID, metrics.StepStageSkipped, map[string]any{"stage": policy.StageAudit, "reason": gateresults.AuditNotSwitchedOn})
+		return gateresults.AuditResult{Skipped: gateresults.AuditNotSwitchedOn}, nil
 	}
 	confirmed, err := r.auditConfirmations(ctx, taskID)
 	if err != nil {
-		return AuditResult{}, err
+		return gateresults.AuditResult{}, err
 	}
-	res := AuditResult{Model: r.callModel(t, policy.PurposeAudit), Confirmed: confirmed}
+	res := gateresults.AuditResult{Model: r.callModel(t, policy.PurposeAudit), Confirmed: confirmed}
 	noVerdict := func(why string) {
-		res.Findings = append(res.Findings, AuditFinding{Item: AuditNoVerdict, Why: why})
+		res.Findings = append(res.Findings, gateresults.AuditFinding{Item: gateresults.AuditNoVerdict, Why: why})
 	}
 	prFiles, err := r.forgejo.PullRequestFileDiffs(ctx, repo.Owner, repo.Name, pr.Number)
 	// the head is checked after the read, which goes by the pull request's
 	// number, so a push before it is a moved head, never another head's diff
 	if st, err := r.headIs(ctx, repo, pr.Number, commit); err != nil {
 		if !IsTerminal(err) && !isHeadMoved(err) {
-			return AuditResult{}, err
+			return gateresults.AuditResult{}, err
 		}
 		noVerdict("the audit did not run: " + errMessage(err))
 		res.MovedTo = st.HeadSHA
@@ -223,7 +170,7 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 		return r.recordAudit(ctx, t, pr, commit, round, gates.Beside, res, redact.New())
 	}
 	if err != nil {
-		return AuditResult{}, err
+		return gateresults.AuditResult{}, err
 	}
 	var secrets []string
 	var hits []redact.Hit
@@ -233,7 +180,7 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 	scrub := redact.New(secrets...)
 	// a confirmed finding leaves the list before its cap, so the card lists
 	// the first unconfirmed ones
-	covered := func(f AuditFinding) bool {
+	covered := func(f gateresults.AuditFinding) bool {
 		rec := asRecorded(f, scrub)
 		if !auditConfirmedOf(rec, res.Confirmed) {
 			return false
@@ -241,16 +188,16 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 		res.Covered = append(res.Covered, rec)
 		return true
 	}
-	var prechecked []AuditFinding
+	var prechecked []gateresults.AuditFinding
 	for _, h := range hits {
-		if f := (AuditFinding{Item: "secret in the diff: " + h.Kind, File: h.File, Line: h.Line,
+		if f := (gateresults.AuditFinding{Item: "secret in the diff: " + h.Kind, File: h.File, Line: h.Line,
 			Why: "an added line has the shape of a " + h.Kind + " (pre-check)"}); !covered(f) {
 			prechecked = append(prechecked, f)
 		}
 	}
 	prechecked, more := capTexts(prechecked, maxPreCheck)
 	if more > 0 {
-		prechecked = append(prechecked, AuditFinding{Item: fmt.Sprintf("secret in the diff: %d more pre-check hits", more),
+		prechecked = append(prechecked, gateresults.AuditFinding{Item: fmt.Sprintf("secret in the diff: %d more pre-check hits", more),
 			Why: fmt.Sprintf("the card lists the first %d", maxPreCheck)})
 	}
 	res.Findings = append(res.Findings, prechecked...)
@@ -265,11 +212,11 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 	}
 	firstPrompt, err := prompts.Build("security-audit", AuditFacts{})
 	if err != nil {
-		return AuditResult{}, err
+		return gateresults.AuditResult{}, err
 	}
 	partPrompt, err := prompts.Build("security-audit-part", AuditFacts{Part: true})
 	if err != nil {
-		return AuditResult{}, err
+		return gateresults.AuditResult{}, err
 	}
 	calls := make([]ReviewCall, len(parts))
 	for i, part := range parts {
@@ -285,7 +232,7 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 		}
 	}
 	if why, err := r.unfunded(ctx, t.ID, res.Model, policy.PurposeAudit, calls); err != nil {
-		return AuditResult{}, err
+		return gateresults.AuditResult{}, err
 	} else if why != "" {
 		noVerdict("the audit did not run: " + why + unfundedRemedy)
 		stopBeats()
@@ -293,7 +240,7 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 	}
 	results, err := r.CallAll(ctx, t.ID, res.Model, v.Document.Limits.SupervisorTimeout, time.Time{}, calls)
 	if err != nil {
-		return AuditResult{}, err
+		return gateresults.AuditResult{}, err
 	}
 	// a refused call is one finding for each refusal, which names its parts
 	// (the retry gives every part after a refusal that refusal), and a
@@ -301,7 +248,7 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 	// of one part says its whole text
 	var gaps []string
 	gapParts, gapText := map[string][]int{}, map[string]string{}
-	var found []AuditFinding
+	var found []gateresults.AuditFinding
 	alias := res.Model
 	for i, got := range results {
 		label := ""
@@ -332,7 +279,7 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 			}
 			// an answer of the most one lists may have left findings out
 			if len(parsed) >= maxJoinedFindings {
-				res.Findings = append(res.Findings, AuditFinding{Item: auditListFull,
+				res.Findings = append(res.Findings, gateresults.AuditFinding{Item: auditListFull,
 					Why: fmt.Sprintf("%sthe answer listed %d findings, and one answer lists at most %d", label, len(parsed), maxJoinedFindings)})
 			}
 			for _, f := range parsed {
@@ -362,7 +309,7 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr PullRequest, co
 	}
 	found, more = capTexts(slices.DeleteFunc(found, covered), maxJoinedFindings)
 	if more > 0 {
-		found = append(found, AuditFinding{Item: fmt.Sprintf("... and %d more", more),
+		found = append(found, gateresults.AuditFinding{Item: fmt.Sprintf("... and %d more", more),
 			Why: fmt.Sprintf("the card lists the first %d of the parts' findings", maxJoinedFindings)})
 	}
 	res.Findings = append(res.Findings, found...)
@@ -382,11 +329,11 @@ var failedStatus = regexp.MustCompile(`^status \d+`)
 // wait (besideEnd). The findings a person confirmed hold no verdict: each
 // covered one leaves the findings for the covered list, beside the
 // confirmation that covers it, whose who and why are scrubbed the same way.
-func (r *gates) recordAudit(ctx context.Context, t kernel.Task, pr PullRequest, commit string, round int, beside bool, res AuditResult, scrub *redact.Scrubber) (AuditResult, error) {
+func (r *gates) recordAudit(ctx context.Context, t kernel.Task, pr gateresults.PullRequest, commit string, round int, beside bool, res gateresults.AuditResult, scrub *redact.Scrubber) (gateresults.AuditResult, error) {
 	for i, f := range res.Findings {
 		res.Findings[i] = asRecorded(f, scrub)
 	}
-	var kept []AuditFinding
+	var kept []gateresults.AuditFinding
 	for _, f := range res.Findings {
 		if auditConfirmedOf(f, res.Confirmed) {
 			res.Covered = append(res.Covered, f)
@@ -396,37 +343,37 @@ func (r *gates) recordAudit(ctx context.Context, t kernel.Task, pr PullRequest, 
 	}
 	res.Findings = kept
 	if covered, more := capTexts(res.Covered, maxJoinedFindings); more > 0 {
-		res.Covered = append(covered, AuditFinding{Item: fmt.Sprintf("... and %d more", more), Why: fmt.Sprintf("the step lists the first %d covered findings", maxJoinedFindings)})
+		res.Covered = append(covered, gateresults.AuditFinding{Item: fmt.Sprintf("... and %d more", more), Why: fmt.Sprintf("the step lists the first %d covered findings", maxJoinedFindings)})
 	} else {
 		res.Covered = covered
 	}
 	for k, adj := range res.Confirmed {
-		res.Confirmed[k] = Adjudication{By: adj.By, Why: textutil.Truncate(scrub.String(adj.Why), maxAuditField), When: adj.When}
+		res.Confirmed[k] = gateresults.Adjudication{By: adj.By, Why: textutil.Truncate(scrub.String(adj.Why), maxAuditField), When: adj.When}
 	}
-	res.Verdict = AuditClear
+	res.Verdict = gateresults.AuditClear
 	if len(res.Findings) > 0 {
-		res.Verdict = AuditFindings
+		res.Verdict = gateresults.AuditFindings
 	}
 	detail := map[string]any{"pr": pr.Number, "commit": commit, "model": res.Model,
 		"deployment": res.Deployment, "verdict": res.Verdict, "findings": res.Findings, "confirmed": res.Confirmed, "covered": res.Covered}
 	if res.Thinking != "" {
 		detail["thinking"] = res.Thinking
 	}
-	r.record(ctx, t.ID, "audit", besideEnd(ctx, t, GateAudit, beside, detail))
+	r.record(ctx, t.ID, "audit", besideEnd(ctx, t, gateresults.GateAudit, beside, detail))
 	return res, r.auditFact(ctx, t, pr, commit, round, res)
 }
 
 // asRecorded is f as the timeline records it: its item and why scrubbed of
 // the diff's secret values and the generic shapes, each field cut.
-func asRecorded(f AuditFinding, scrub *redact.Scrubber) AuditFinding {
-	return AuditFinding{Item: textutil.Truncate(scrub.String(f.Item), maxAuditField), File: textutil.Truncate(f.File, maxAuditField),
+func asRecorded(f gateresults.AuditFinding, scrub *redact.Scrubber) gateresults.AuditFinding {
+	return gateresults.AuditFinding{Item: textutil.Truncate(scrub.String(f.Item), maxAuditField), File: textutil.Truncate(f.File, maxAuditField),
 		Line: f.Line, Why: textutil.Truncate(scrub.String(f.Why), maxAuditField)}
 }
 
 // capTexts is fs up to limit texts, each text once: its first finding, its
 // why counting the others at its file. A finding at no file is a text of
 // its own. more counts the findings past the limit.
-func capTexts(fs []AuditFinding, limit int) (kept []AuditFinding, more int) {
+func capTexts(fs []gateresults.AuditFinding, limit int) (kept []gateresults.AuditFinding, more int) {
 	first, others := map[string]int{}, []int{}
 	for _, f := range fs {
 		if k, ok := first[f.Text()]; ok && f.File != "" {
@@ -465,9 +412,9 @@ func diffPath(file string, paths map[string]bool) string {
 // false when res holds the no-verdict finding, its why the bounded
 // reason. A failed write is the caller's, and the activity's retry
 // writes the row the identity keeps single.
-func (r *gates) auditFact(ctx context.Context, t kernel.Task, pr PullRequest, commit string, round int, res AuditResult) error {
+func (r *gates) auditFact(ctx context.Context, t kernel.Task, pr gateresults.PullRequest, commit string, round int, res gateresults.AuditResult) error {
 	detail := map[string]any{"pr": pr.Number, "commit": commit, "model": policy.AliasOf(res.Model), "ran": true, "verdict": res.Verdict}
-	if i := slices.IndexFunc(res.Findings, func(f AuditFinding) bool { return f.Item == AuditNoVerdict }); i >= 0 {
+	if i := slices.IndexFunc(res.Findings, func(f gateresults.AuditFinding) bool { return f.Item == gateresults.AuditNoVerdict }); i >= 0 {
 		detail["ran"], detail["verdict"], detail["reason"] = false, "", textutil.Truncate(res.Findings[i].Why, metrics.MaxFactReason)
 	}
 	return r.timeline.RecordFactRow(ctx, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: kernel.EventGateAudit,

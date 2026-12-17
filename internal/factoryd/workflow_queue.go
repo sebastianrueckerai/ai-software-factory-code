@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -139,7 +140,7 @@ func (s *workflowStore) LeaveQueue(ctx context.Context, taskID string) (project 
 // merge-queue: their turn came and no signal has woken them yet.
 func (s *workflowStore) WaitingQueueHeads(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT h.task_id FROM (SELECT DISTINCT ON (project) task_id FROM merge_queue
-		ORDER BY project, entered_at, task_id) h JOIN tasks t ON t.id = h.task_id WHERE t.gate = $1 ORDER BY h.task_id`, GateMergeQueue)
+		ORDER BY project, entered_at, task_id) h JOIN tasks t ON t.id = h.task_id WHERE t.gate = $1 ORDER BY h.task_id`, gateresults.GateMergeQueue)
 	if err != nil {
 		return nil, err
 	}
@@ -172,13 +173,13 @@ func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if left || t.Gate != GateMergeQueue {
+		if left || t.Gate != gateresults.GateMergeQueue {
 			r.record(ctx, t.ID, "queue_group_wait", map[string]any{"project": t.Repository, "plan": g.Plan, "issue": g.Issue})
 		}
-		if t.Gate == GateMergeQueue {
+		if t.Gate == gateresults.GateMergeQueue {
 			return 1, nil
 		}
-		return 1, r.store.SetGate(ctx, t.ID, GateMergeQueue, time.Now())
+		return 1, r.store.SetGate(ctx, t.ID, gateresults.GateMergeQueue, time.Now())
 	}
 	spot, err := r.store.EnterQueue(ctx, t.Repository, t.ID)
 	if err != nil {
@@ -195,19 +196,19 @@ func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 	} else if paused && (t.ID == p.FixTask || t.ID == p.RevertTask) {
 		spot.Ahead = 0
 	} else if paused {
-		if t.Gate != GateMergeQueue {
+		if t.Gate != gateresults.GateMergeQueue {
 			r.record(ctx, t.ID, "queue_paused", map[string]any{"project": t.Repository, "run": p.RunID, "sha": p.SHA, "fix": p.FixTask, "plan": p.Plan})
 		}
 		spot.Ahead++
 	}
 	if spot.Ahead > 0 {
-		if t.Gate == GateMergeQueue {
+		if t.Gate == gateresults.GateMergeQueue {
 			return spot.Ahead, nil
 		}
-		return spot.Ahead, r.store.SetGate(ctx, t.ID, GateMergeQueue, spot.EnteredAt)
+		return spot.Ahead, r.store.SetGate(ctx, t.ID, gateresults.GateMergeQueue, spot.EnteredAt)
 	}
-	r.record(ctx, t.ID, "queue_turn", gateEnd(t, GateMergeQueue, map[string]any{"project": t.Repository, "entered": textutil.RFC3339(spot.EnteredAt)}))
-	if t.Gate == GateMergeQueue {
+	r.record(ctx, t.ID, "queue_turn", gateresults.GateEnd(t, gateresults.GateMergeQueue, map[string]any{"project": t.Repository, "entered": textutil.RFC3339(spot.EnteredAt)}))
+	if t.Gate == gateresults.GateMergeQueue {
 		return 0, r.store.SetGate(ctx, t.ID, "", time.Now())
 	}
 	return 0, nil
@@ -217,9 +218,9 @@ func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 // merge.groups one_at_a_time: the project's earliest open group, while
 // t's own group is not open on main. A card whose own group is open is
 // never held back, so two open groups never wait for each other.
-func (r *flow) groupWait(ctx context.Context, t kernel.Task) (Group, bool, error) {
-	if GroupOf(t) == t.ID {
-		return Group{}, false, nil
+func (r *flow) groupWait(ctx context.Context, t kernel.Task) (gateresults.Group, bool, error) {
+	if gateresults.GroupOf(t) == t.ID {
+		return gateresults.Group{}, false, nil
 	}
 	v := r.cfg.Policy()
 	name := t.Process
@@ -228,15 +229,15 @@ func (r *flow) groupWait(ctx context.Context, t kernel.Task) (Group, bool, error
 		name = project.Process
 	}
 	if v.Processes[name].Merge.Groups != policy.GroupsOneAtATime {
-		return Group{}, false, nil
+		return gateresults.Group{}, false, nil
 	}
 	groups, err := r.store.OpenGroups(ctx)
 	if err != nil {
-		return Group{}, false, err
+		return gateresults.Group{}, false, err
 	}
 	open := groups[t.Repository]
-	if len(open) == 0 || slices.ContainsFunc(open, func(g Group) bool { return g.Plan == GroupOf(t) }) {
-		return Group{}, false, nil
+	if len(open) == 0 || slices.ContainsFunc(open, func(g gateresults.Group) bool { return g.Plan == gateresults.GroupOf(t) }) {
+		return gateresults.Group{}, false, nil
 	}
 	return open[0], true, nil
 }
@@ -390,7 +391,7 @@ func (r *flow) wakeHeld(ctx context.Context, repository string) {
 		return
 	}
 	for _, c := range cards {
-		if c.Repository != repository || c.Gate != GateMergeQueue {
+		if c.Repository != repository || c.Gate != gateresults.GateMergeQueue {
 			continue
 		}
 		if err := r.cfg.Workflows.Signal(ctx, c.ID, stepnames.SignalQueueTurn, TaskSignal{}); err != nil {
@@ -502,7 +503,7 @@ func (t *taskRun) holdTurn(commit string) (head string, v verdict, stop bool) {
 // on a head that moved, recorded as factoryd's own move like a re-run's.
 // findings are the red checks on the synced head; stop ends the stages
 // with v. The caller leaves the queue.
-func (t *taskRun) queueTurn(head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
+func (t *taskRun) queueTurn(head *string, g *gateresults.GateResults, review *gateresults.Review) (findings []string, v verdict, stop bool) {
 	sync, v, stop := t.turn(*head)
 	if stop {
 		return nil, v, true
@@ -580,7 +581,7 @@ func (t *taskRun) restageable() bool {
 // the queue's end, a new entry with its turns afresh, and a change request
 // sends it to the agent, whose fix enters the queue anew. The re-staged
 // head's own checks decide its merge (no checkedHead).
-func (t *taskRun) restage(commit string, g GateResults, review Review, reviewed bool, capped, card, covered []string) verdict {
+func (t *taskRun) restage(commit string, g gateresults.GateResults, review gateresults.Review, reviewed bool, capped, card, covered []string) verdict {
 	refusal := ""     // the red merge that began this turn, "" after red checks
 	var last []string // what ended the last turn red: its checks, or its merge's refusal
 	moves, reruns := 0, 0

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -47,7 +48,7 @@ func TestACheckinRefusesBrokenEvidenceShapes(t *testing.T) {
 			}}
 			script.start(w)
 			res, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
-				CheckInAsk: &factoryd.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
+				CheckInAsk: &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
 					{Text: "the handler leaks", Source: "review"},
 					{Text: "no test covers the handler", Source: "review"},
 				}}}, changeLine()+doneLine())
@@ -174,7 +175,7 @@ func TestAnUnreadableAnswerAsksTheHumanWithItsCause(t *testing.T) {
 			script := &checkScript{answers: []checkinAnswer{answerText(tc.first), answerText(tc.first)}}
 			script.start(w)
 			res, err := w.run(factoryd.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
-				CheckInAsk: &factoryd.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
+				CheckInAsk: &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
 					{Text: "the handler leaks", Source: "review"},
 					{Text: "no test covers the handler", Source: "review"},
 				}}})

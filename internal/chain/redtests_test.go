@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 const factorydPkg = "github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -39,7 +40,7 @@ func red(id int64, name, status, log string) forgetest.Job {
 	return j
 }
 
-func entries(t *testing.T, spec factoryd.MergeSpec, more int, want ...factoryd.FailedTest) {
+func entries(t *testing.T, spec factoryd.MergeSpec, more int, want ...gateresults.FailedTest) {
 	t.Helper()
 	if !reflect.DeepEqual(spec.FailedTests, want) || spec.FailedTestsMore != more {
 		t.Fatalf("entries %+v (more %d), want %+v (more %d)", spec.FailedTests, spec.FailedTestsMore, want, more)
@@ -59,10 +60,10 @@ func TestTheMergeRequestNamesEveryRedJob(t *testing.T) {
 		red(23, "deploy Authorization: Bearer abcdef0123456789abcdef0123456789", "failure", logLines("--- FAIL: TestDeploy (0.00s)", "FAIL\texample.com/deploy\t1s")),
 		red(24, "lint", "success", logLines("--- FAIL: TestNotRed (0.00s)")))
 	entries(t, r.requestApproval(true), 0,
-		factoryd.FailedTest{Job: "check", Test: "TestInterimPushRefusesTooLargeWorkBeforeReadingIt", Package: factorydPkg, Kind: "failed"},
-		factoryd.FailedTest{Job: "job-env-audit", Kind: "no test failure in its log"},
-		factoryd.FailedTest{Job: "changes", Kind: "log not readable"},
-		factoryd.FailedTest{Job: "deploy Authorization: Bearer [redacted]", Test: "TestDeploy", Package: "example.com/deploy", Kind: "failed"})
+		gateresults.FailedTest{Job: "check", Test: "TestInterimPushRefusesTooLargeWorkBeforeReadingIt", Package: factorydPkg, Kind: "failed"},
+		gateresults.FailedTest{Job: "job-env-audit", Kind: "no test failure in its log"},
+		gateresults.FailedTest{Job: "changes", Kind: "log not readable"},
+		gateresults.FailedTest{Job: "deploy Authorization: Bearer [redacted]", Test: "TestDeploy", Package: "example.com/deploy", Kind: "failed"})
 }
 
 // A cancelled job is red like a failed one, with or without a log; a log
@@ -78,9 +79,9 @@ func TestCancelledCutAndTokenJobsAreNamed(t *testing.T) {
 		red(33, "tok", "failure", logLines("--- FAIL: TestTok (0.00s)", "FAIL\tsk-abcdef0123456789abcdef0123456789")),
 		red(34, "lost", "cancelled", ""))
 	entries(t, r.requestApproval(true), 0,
-		factoryd.FailedTest{Job: "build", Kind: "cancelled"},
-		factoryd.FailedTest{Job: "huge", Test: "TestBeforeTheCut", Package: "example.com/big", Kind: "failed"},
-		factoryd.FailedTest{Job: "huge", Kind: "its log is longer than 8 MiB; failures past that are not read"},
-		factoryd.FailedTest{Job: "tok", Test: "TestTok", Package: "[redacted]", Kind: "failed"},
-		factoryd.FailedTest{Job: "lost", Kind: "cancelled"})
+		gateresults.FailedTest{Job: "build", Kind: "cancelled"},
+		gateresults.FailedTest{Job: "huge", Test: "TestBeforeTheCut", Package: "example.com/big", Kind: "failed"},
+		gateresults.FailedTest{Job: "huge", Kind: "its log is longer than 8 MiB; failures past that are not read"},
+		gateresults.FailedTest{Job: "tok", Test: "TestTok", Package: "[redacted]", Kind: "failed"},
+		gateresults.FailedTest{Job: "lost", Kind: "cancelled"})
 }

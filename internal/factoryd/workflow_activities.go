@@ -36,6 +36,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -575,7 +576,7 @@ func (r *flow) personAnswered(ctx context.Context, id string) bool {
 	i := slices.IndexFunc(events, func(e kernel.Event) bool {
 		return e.Kind == kernel.EventQuestionAnswered || e.Kind == kernel.EventSessionGranted
 	})
-	return i >= 0 && isPerson(eventActor(events[i]))
+	return i >= 0 && gateresults.IsPerson(eventActor(events[i]))
 }
 
 // eventActor is who acted in row e: the console writes the project
@@ -2044,7 +2045,7 @@ func infoRequestComment(t kernel.Task, reason string, notify []string) string {
 	}
 	return fmt.Sprintf("The agent could not reproduce this issue and found no fault. It needs more information from the issue's author.\n\n%s\n\n"+
 		"Reply on this issue with what is asked, and the card goes on with your comment. Without an answer in 14 days the issue closes as not reproducible.\n\ncc %s",
-		fenced(strings.TrimPrefix(reason, sessionfacts.AgentAsksAuthor)), strings.Join(mentions, " "))
+		gateresults.Fenced(strings.TrimPrefix(reason, sessionfacts.AgentAsksAuthor)), strings.Join(mentions, " "))
 }
 
 // CloseNotReproduced closes the task's issue, unanswered for 14 days, as
@@ -2098,9 +2099,9 @@ func (r *flow) RecordNotRun(ctx context.Context, taskID, kind string, pr int64, 
 		return err
 	}
 	if kind == policy.StageAudit {
-		res := AuditResult{Model: r.callModel(t, policy.PurposeAudit),
-			Findings: []AuditFinding{{Item: AuditNoVerdict, Why: reason}}}
-		return r.auditFact(ctx, t, PullRequest{Number: pr}, commit, round, res)
+		res := gateresults.AuditResult{Model: r.callModel(t, policy.PurposeAudit),
+			Findings: []gateresults.AuditFinding{{Item: gateresults.AuditNoVerdict, Why: reason}}}
+		return r.auditFact(ctx, t, gateresults.PullRequest{Number: pr}, commit, round, res)
 	}
 	fact := metrics.ReviewAttemptFact{PR: pr, Commit: commit, Round: round, Model: r.callModel(t, policy.PurposeReview), Note: reviewNotStarted + reason}
 	return r.reviewFact(ctx, t, fact)
@@ -2195,30 +2196,30 @@ func (r *flow) agentTimeLeft(ctx context.Context, taskID string, own, remaining 
 // from the PR's own tree, so a task branch must never carry an edit to its
 // own gate. If an earlier push already opened one, it is closed with the
 // reason.
-func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (PullRequest, error) {
+func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (gateresults.PullRequest, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return PullRequest{}, err
+		return gateresults.PullRequest{}, err
 	}
 	if err := r.refuseWip(ctx, r.forgejo.Fork(repo), commit); err != nil {
-		return PullRequest{}, err
+		return gateresults.PullRequest{}, err
 	}
 	branch, fork := sessionfacts.TaskBranch(t), r.forgejo.Fork(repo)
 	existing, err := r.forgejo.FindOpenPullRequestForBranch(ctx, repo.Owner, repo.Name, fork, branch)
 	if err != nil {
-		return PullRequest{}, err
+		return gateresults.PullRequest{}, err
 	}
 	if err := r.refuseWorkflowDirChange(ctx, t, repo, commit); err != nil {
 		if existing != nil && IsTerminal(err) {
 			msg := "Closing this pull request: " + errMessage(err)
 			if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, existing.Number, msg); err != nil {
-				return PullRequest{}, err
+				return gateresults.PullRequest{}, err
 			}
 			if err := r.forgejo.ClosePullRequest(ctx, repo.Owner, repo.Name, existing.Number); err != nil {
-				return PullRequest{}, err
+				return gateresults.PullRequest{}, err
 			}
 		}
-		return PullRequest{}, err
+		return gateresults.PullRequest{}, err
 	}
 	var ref forge.PullRequestRef
 	if existing != nil {
@@ -2227,14 +2228,14 @@ func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (Pull
 		objective := r.untrusted(t, t.Objective)
 		body := fmt.Sprintf("%s\n\nCloses #%d\n\nOpened by the factory for card #%d.", objective, t.IssueNumber, t.IssueNumber)
 		if ref, err = r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, kernel.MainBranch, textutil.FirstLine(objective), body); err != nil {
-			return PullRequest{}, err
+			return gateresults.PullRequest{}, err
 		}
 	}
 	if err := r.store.SetTaskPR(ctx, taskID, ref.Number); err != nil {
-		return PullRequest{}, err
+		return gateresults.PullRequest{}, err
 	}
 	r.record(ctx, taskID, "pr_opened", map[string]any{"number": ref.Number, "url": ref.URL, "commit": commit, "reused": existing != nil})
-	return PullRequest{Number: ref.Number, URL: ref.URL}, nil
+	return gateresults.PullRequest{Number: ref.Number, URL: ref.URL}, nil
 }
 
 // refuseWorkflowDirChange returns a terminal error when any workflow
@@ -2477,7 +2478,7 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 	case pr.State == "closed":
 		st.PRClosed = true
 	default:
-		st.PR, st.Head = PullRequest{Number: pr.Number, URL: pr.URL}, pr.HeadSHA
+		st.PR, st.Head = gateresults.PullRequest{Number: pr.Number, URL: pr.URL}, pr.HeadSHA
 		if st.Unfinished, _, err = r.wipCommitOfPR(ctx, repo, pr.HeadSHA); err != nil {
 			return RunState{}, err
 		}
@@ -2593,9 +2594,9 @@ func stageMemoryOf(tl []byte, st *RunState) {
 			Answer                                          bool
 			Findings                                        []string
 			Verdicts                                        map[string]sessionfacts.CheckVerdict
-			Dropped                                         []Dropped
+			Dropped                                         []gateresults.Dropped
 			Unsettled, Upheld                               []string
-			Pending                                         []PendingClaim
+			Pending                                         []gateresults.PendingClaim
 			Time                                            time.Time
 		}
 		if json.Unmarshal([]byte(line), &step) != nil {
@@ -2619,7 +2620,7 @@ func stageMemoryOf(tl []byte, st *RunState) {
 		case StepScreening:
 			st.ScreeningPassed = st.ScreeningPassed || !step.Answer && step.Verdict == ScreenClear
 		case "model_review":
-			st.Reviews = append(st.Reviews, Review{Verdict: step.Verdict, Summary: step.Summary, Findings: step.Findings, Note: step.Note, TurnedFrom: step.TurnedFrom,
+			st.Reviews = append(st.Reviews, gateresults.Review{Verdict: step.Verdict, Summary: step.Summary, Findings: step.Findings, Note: step.Note, TurnedFrom: step.TurnedFrom,
 				Dropped: step.Dropped, Unsettled: step.Unsettled, Upheld: step.Upheld, Pending: step.Pending})
 			st.Round = max(st.Round, step.Round)
 		case "checkin":
@@ -2635,9 +2636,9 @@ func stageMemoryOf(tl []byte, st *RunState) {
 					continue
 				}
 				if st.Reviews[i].Adjudicated == nil {
-					st.Reviews[i].Adjudicated = map[string]Adjudication{}
+					st.Reviews[i].Adjudicated = map[string]gateresults.Adjudication{}
 				}
-				st.Reviews[i].Adjudicated[step.Finding] = Adjudication{By: step.By, Why: step.Why, When: step.Time}
+				st.Reviews[i].Adjudicated[step.Finding] = gateresults.Adjudication{By: step.By, Why: step.Why, When: step.Time}
 			}
 		}
 	}
@@ -2812,7 +2813,7 @@ func StageStarts(tl []byte) []time.Time {
 			continue
 		}
 		switch s.Step {
-		case StepTrack, stepSizing:
+		case gateresults.StepTrack, gateresults.StepSizing:
 			if at, err := time.Parse(time.RFC3339Nano, s.Started); err == nil {
 				s.Time = at
 			}
@@ -2898,7 +2899,7 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 			} else {
 				detail["jobs"] = jobs
 			}
-			r.record(ctx, t.ID, "checks", gateEnd(t, GateChecks, detail))
+			r.record(ctx, t.ID, "checks", gateresults.GateEnd(t, gateresults.GateChecks, detail))
 			return res, nil
 		}
 		select {

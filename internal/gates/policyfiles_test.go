@@ -5,13 +5,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 func TestTheMigrationGateFlagsTheMigrationsForAHuman(t *testing.T) {
 	r := newRig(t, g1Classes(0))
-	g1InGate(r, factoryd.GateMigration)
+	g1InGate(r, gateresults.GateMigration)
 	from := time.Now()
 	if _, err := r.activity(t.Context(), stepnames.ActivityGateMigration, r.task, r.pr, []string{"internal/factoryd/migrations/0016_x.sql"}); err != nil {
 		t.Fatal(err)

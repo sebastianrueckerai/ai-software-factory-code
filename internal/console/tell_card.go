@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -42,7 +43,7 @@ func tellState(status string, merge bool) string {
 // the card does.
 func tellMeaning(state string) string {
 	if state == "approval-gate" {
-		return "waits at its approval gate, where " + factoryd.GateMeaning(factoryd.GateApproval)
+		return "waits at its approval gate, where " + factoryd.GateMeaning(gateresults.GateApproval)
 	}
 	return factoryd.StatusMeaning(state)
 }

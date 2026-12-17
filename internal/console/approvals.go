@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -168,7 +169,7 @@ type planHoldout struct {
 }
 
 // holdoutBlurbs are the hold-out states' words.
-var holdoutBlurbs = map[string]string{factoryd.ProofProposed: "waits for your answer", factoryd.ProofOkayed: "kept", factoryd.ProofDropped: "dropped"}
+var holdoutBlurbs = map[string]string{gateresults.ProofProposed: "waits for your answer", gateresults.ProofOkayed: "kept", gateresults.ProofDropped: "dropped"}
 
 func (c *Console) approvalCard(ctx context.Context, a kernel.ApprovalRequest, act actor, tasks map[string]kernel.Task, csrf string, approver, face bool) approvalCard {
 	t, ok := tasks[a.TaskID]
@@ -275,7 +276,7 @@ func (c *Console) openedProofsOf(ctx context.Context, a actor, t kernel.Task, pr
 	}
 	var out []proofView
 	for _, pp := range rows {
-		if pp.State != factoryd.ProofOpened {
+		if pp.State != gateresults.ProofOpened {
 			continue
 		}
 		if a.s == nil {

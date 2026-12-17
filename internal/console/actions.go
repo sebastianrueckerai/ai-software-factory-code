@@ -28,6 +28,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -199,7 +200,7 @@ func capFactsFrom(t kernel.Task, sessions int, askKind casekinds.CaseKind, pendi
 func wrongState(t kernel.Task, f capFacts, needs string) error {
 	state := factoryd.StatusMeaning(t.Status)
 	if t.Status == "in-review" && f.merge {
-		state = "waits at its approval gate, where " + factoryd.GateMeaning(factoryd.GateApproval)
+		state = "waits at its approval gate, where " + factoryd.GateMeaning(gateresults.GateApproval)
 	}
 	return refuse(http.StatusConflict, fmt.Sprintf("Card #%d %s, not %s: %s.", t.IssueNumber, state, needs, fitting(t, f)))
 }
@@ -910,7 +911,7 @@ func (c *Console) holdoutsWait(ctx context.Context, a actor, t kernel.Task, revi
 	var open []string
 	if proofs, err := c.cfg.Tasks.PlanProofs(ctx, t.ID); err == nil {
 		for _, p := range proofs {
-			if p.Origin == factoryd.ProofOriginHoldout && p.Round == revision && p.State == factoryd.ProofProposed {
+			if p.Origin == gateresults.ProofOriginHoldout && p.Round == revision && p.State == gateresults.ProofProposed {
 				open = append(open, strconv.Itoa(p.Idx))
 			}
 		}
@@ -2682,7 +2683,7 @@ func (c *Console) doReplan(ctx context.Context, a actor, id, note string, offMai
 	}
 	comment := factoryd.ReplanComment(note)
 	on := t
-	if g := factoryd.GroupOf(t); g != t.ID {
+	if g := gateresults.GroupOf(t); g != t.ID {
 		if on, err = c.cardIn(ctx, a, g); err != nil {
 			log.Printf("console: %s replanned %s, its note not posted: plan %s: %v", a.s.user, t.ID, g, err)
 		}
@@ -2917,7 +2918,7 @@ func (c *Console) dependencyCheck(ctx context.Context, a actor, id, dependsOn st
 		return t, d, refuse(http.StatusConflict, "The card has no issue yet.")
 	}
 	if !remove {
-		if factoryd.GroupOf(t) != factoryd.GroupOf(d) {
+		if gateresults.GroupOf(t) != gateresults.GroupOf(d) {
 			return t, d, refuse(http.StatusConflict, c.crossGroup(ctx, t, d))
 		}
 		name, err := c.processOfCard(ctx, t)
@@ -2986,7 +2987,7 @@ func (c *Console) setDependency(ctx context.Context, a actor, id, dependsOn stri
 // groupPlan is the issue of the plan card that holds t's group, 0 when t
 // is a group of one.
 func (c *Console) groupPlan(ctx context.Context, t kernel.Task) int64 {
-	g := factoryd.GroupOf(t)
+	g := gateresults.GroupOf(t)
 	if g == t.ID && t.Track != policy.TrackPlan {
 		return 0
 	}
@@ -3599,7 +3600,7 @@ func (c *Console) grantCriteria(ctx context.Context, a actor, q kernel.ApprovalR
 // an agent, which no factory pull request and no roll has (a change request
 // closes the one and fails the other).
 func unreviewedRefusal(err error, t kernel.Task, spec factoryd.MergeSpec) (error, bool) {
-	var unreviewed *factoryd.UnreviewedMergeError
+	var unreviewed *gateresults.UnreviewedMergeError
 	if !errors.As(err, &unreviewed) {
 		return nil, false
 	}

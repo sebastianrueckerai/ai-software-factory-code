@@ -1,0 +1,152 @@
+package gateresults
+
+import (
+	"strings"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+)
+
+// PolicyGate is GatePolicy's verdict on a pull request, with the merge
+// rule of the repository's project at the time.
+type PolicyGate struct {
+	Class         string
+	Outcome       string // policy.OutcomeForbidden, OutcomeRequiresApproval or OutcomeAuto
+	Paths         []string
+	Migrations    []string
+	Changed       int
+	Lines         int // added and deleted
+	LargeLines    int // the policy's risk.large_lines
+	PolicyVersion int64
+	MergeRule     string
+	// Files, Insertions and Deletions are the diff the gate read: the
+	// pull request's files and its added and deleted lines apart — the
+	// snapshot the merge decision's fact records. Lines is their sum;
+	// Changed counts paths, a rename's two names among them.
+	Files      int
+	Insertions int
+	Deletions  int
+	// Factory: the class is forbidden to agents, and factoryd opened the
+	// pull request (factoryPRSources), which is no agent's change: Outcome
+	// is requires_approval. A mechanical one merges on the merge rule at
+	// full auto; below it, and for a GitHub sync, a human approves its
+	// change to Paths.
+	Factory bool
+	// OutsideK8s is the changed paths outside k8s/, which a roll may not
+	// touch.
+	OutsideK8s []string `json:",omitempty"`
+	// Cheats is the diff's anti-cheat findings (cheats): for the agent,
+	// through the checks stage's rule.
+	Cheats []string `json:",omitempty"`
+	// FactoryFiles is the findings on factory/images.yaml and
+	// factory/update.yaml at the head of a pull request that changes them
+	// (factoryFileFindings): for the agent, as Cheats.
+	FactoryFiles []string `json:"Images,omitempty"`
+	// Unread is the finding on a diff past MaxDiffRead, which no gate
+	// reads: a person approves the change (Outcome requires_approval).
+	Unread string `json:",omitempty"`
+	// OverBound is the line-bound refusal a run from before
+	// versionTrackOnce replays; nothing sets it now.
+	OverBound string `json:",omitempty"`
+	// Bound is the card's line bound at the gate (EffectiveLineBound),
+	// which the gate's reading records.
+	Bound int `json:",omitempty"`
+}
+
+// Large: the pull request is class large by its lines.
+func (g PolicyGate) Large() bool {
+	return g.Class == policy.ClassLarge && g.LargeLines > 0 && g.Lines > g.LargeLines
+}
+
+// GateResults are the gates' verdicts, for the model review and the card.
+type GateResults struct {
+	Policy       PolicyGate
+	Reproduction ReproResult
+	// Pin is the version the task started under, whose
+	// supervisor_timeout bounds the review call; 0 reads the current one.
+	Pin int64
+	// ChecksPassed: the checks stage ran and was green; the auto merge
+	// needs it.
+	ChecksPassed bool `json:",omitempty"`
+	// Beside: the gate runs beside the checks wait (the review or the
+	// audit) and opens no gate on the task's row, which the wait holds
+	// until the gate's stage awaits it.
+	Beside bool `json:",omitempty"`
+	// Audit is the audit stage's verdict; nil: not run.
+	Audit *AuditResult `json:",omitempty"`
+	// Companions are the plan card's companion pins' verdicts, read live
+	// at each gate pass; empty: no pin declared.
+	Companions []CompanionGate `json:",omitempty"`
+	// Criteria is the criteria gate's stand; nil: the gate has not run.
+	Criteria *CriteriaStand `json:",omitempty"`
+}
+
+// CriteriaStand is how a plan's criteria stand after the gate's run: IDs
+// every criterion in plan order, Open those whose standing verdict is
+// neither met nor waived, Human those of a human with no verdict yet,
+// which the human judges on the merge's pages.
+type CriteriaStand struct {
+	IDs   []string `json:"ids"`
+	Open  []string `json:"open,omitempty"`
+	Human []string `json:"human,omitempty"`
+}
+
+// CompanionGate is one companion pin's verdict, read live from the
+// companion's default branch: Met while the branch still holds the pinned
+// commit; Unread names a read that failed, which holds the card like an
+// unmet pin. Met always serialises, for the model reads a held card's
+// facts, where met is false, without inferring from absence.
+type CompanionGate struct {
+	Repository string `json:"repository"`
+	Pin        string `json:"pin"`
+	Head       string `json:"head,omitempty"`
+	Met        bool   `json:"met"`
+	Unread     string `json:"unread,omitempty"`
+}
+
+// Adjudication is a human's overrule of a review finding (roadmap 192):
+// an approval over findings covers the finding — who approved, why and
+// when — and a review that repeats it bounces no session for it; the
+// approval decision keeps seeing the finding as evidence.
+type Adjudication struct {
+	By   string    `json:"by"`
+	Why  string    `json:"why"`
+	When time.Time `json:"when"`
+}
+
+// GateLeft are the ids of a plan's criteria the criteria gate settles
+// (gateJudged), as the review of one of its cards names them;
+// Integration: the card is the plan's integration card.
+type GateLeft struct {
+	IDs         []string `json:"ids"`
+	Integration bool     `json:"integration,omitempty"`
+}
+
+// Fenced puts s in a markdown code fence longer than any backtick run in
+// it, so the text cannot close the fence early.
+func Fenced(s string) string {
+	f := strings.Repeat("`", max(3, textutil.LongestBackticks(s)+1))
+	return f + "\n" + strings.TrimRight(s, "\n") + "\n" + f
+}
+
+// LastVerdict is the last of reviews with a verdict, the one whose
+// findings went back to the agent, each review listing again what its
+// head left unaddressed; nil when none has one.
+func LastVerdict(reviews []Review) []Review {
+	for i := len(reviews) - 1; i >= 0; i-- {
+		if reviews[i].Verdict != "" {
+			return reviews[i : i+1]
+		}
+	}
+	return nil
+}
+
+const MaxReviewFinding = 1000
+
+const NoVerdictLine = "no model review verdict: "
+
+// ConsoleApproved is the note an approval the console (its board, its
+// chat) decided carries — and the why of the overrule it records on the
+// findings it covered (roadmap 192).
+const ConsoleApproved = "approved in the console"

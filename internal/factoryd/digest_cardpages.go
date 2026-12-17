@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -40,7 +41,7 @@ func (r PromiseRow) GateLine() bool {
 // among the round's from 1, and whether the plan's confirmation waits for
 // its answer.
 type HoldoutRow struct {
-	PlanProof
+	gateresults.PlanProof
 	Index   int
 	Decides bool
 }
@@ -90,9 +91,9 @@ type RequestReads interface {
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error)
-	PlanProofs(ctx context.Context, id string) ([]PlanProof, error)
+	PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error)
 	PlanDelivered(ctx context.Context, plan string) (bool, kernel.Task, error)
-	CriteriaVerdicts(ctx context.Context, taskID string) ([]CriterionVerdict, error)
+	CriteriaVerdicts(ctx context.Context, taskID string) ([]gateresults.CriterionVerdict, error)
 	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
 }
 
@@ -133,7 +134,7 @@ func ReadRequest(ctx context.Context, s RequestReads, a kernel.ApprovalRequest, 
 func MergeRows(ctx context.Context, s interface {
 	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
-	CriteriaVerdicts(ctx context.Context, taskID string) ([]CriterionVerdict, error)
+	CriteriaVerdicts(ctx context.Context, taskID string) ([]gateresults.CriterionVerdict, error)
 }, t kernel.Task) (rows []PromiseRow, unsettled []string, integration string, err error) {
 	if !kernel.IsPlanCard(t) {
 		return nil, nil, "", nil
@@ -212,8 +213,8 @@ func (r *Request) planRows(ctx context.Context, s RequestReads) error {
 		return fmt.Errorf("hold-outs of %s: %w", r.TaskID, err)
 	}
 	for _, ho := range proofs {
-		if ho.Origin == ProofOriginHoldout && ho.Round == r.PlanSpec.Revision {
-			r.HoldoutRows = append(r.HoldoutRows, HoldoutRow{PlanProof: ho, Index: len(r.HoldoutRows) + 1, Decides: confirming && ho.State == ProofProposed})
+		if ho.Origin == gateresults.ProofOriginHoldout && ho.Round == r.PlanSpec.Revision {
+			r.HoldoutRows = append(r.HoldoutRows, HoldoutRow{PlanProof: ho, Index: len(r.HoldoutRows) + 1, Decides: confirming && ho.State == gateresults.ProofProposed})
 		}
 	}
 	return nil

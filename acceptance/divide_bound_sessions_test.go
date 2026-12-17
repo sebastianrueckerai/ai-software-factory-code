@@ -7,6 +7,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // Panel 1, over a real PostgreSQL store. A card that
@@ -36,7 +37,7 @@ func TestDivideConquerLineBounds(t *testing.T) {
 	card("t-nobound", 54)
 	accRecord(t, s, kernel.Event{Repository: "sf/code", TaskID: "t-nobound", IssueNumber: 54, Kind: kernel.EventGateHead,
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, IdentityKey: "gate_head t-nobound h5",
-		Detail: map[string]any{"gate": factoryd.GateMerge, "head": "h5", "insertions": 400, "deletions": 50}}, accDay(4))
+		Detail: map[string]any{"gate": gateresults.GateMerge, "head": "h5", "insertions": 400, "deletions": 50}}, accDay(4))
 	// outside the window: the day before it crossed (the previous span's),
 	// and one at its exclusive end
 	card("t-old", 57)
@@ -44,7 +45,7 @@ func TestDivideConquerLineBounds(t *testing.T) {
 	card("t-late", 58)
 	accReading(t, s, "t-late", "sf/code", "h9", 300, 400, 50, 58, accDay(14))
 	// another gate's reading of the crossed card, and another repository's
-	accRecord(t, s, metrics.GateHeadFact{Task: "t-esc", Head: "h10", Gate: factoryd.GateReview, Decision: "auto", Bound: 300, PolicyVersion: 7, Files: 9, Insertions: 400, Deletions: 50}.Event("sf/code", 51), accDay(3))
+	accRecord(t, s, metrics.GateHeadFact{Task: "t-esc", Head: "h10", Gate: gateresults.GateReview, Decision: "auto", Bound: 300, PolicyVersion: 7, Files: 9, Insertions: 400, Deletions: 50}.Event("sf/code", 51), accDay(3))
 	accCard(t, s, "t-afar", "sf/other", "", 59)
 	accReading(t, s, "t-afar", "sf/other", "o1", 300, 400, 50, 59, accDay(4))
 

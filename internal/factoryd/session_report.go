@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -411,7 +412,7 @@ func (r *session) Screen(ctx context.Context, taskID string) (ScreenResult, erro
 		res = parseScreening(child.AgentSummary)
 	}
 	res.Report = child.ID
-	r.record(ctx, t.ID, StepScreening, gateEnd(t, GateScreening, map[string]any{"verdict": res.Verdict, "reasons": res.Reasons, "report": child.ID}))
+	r.record(ctx, t.ID, StepScreening, gateresults.GateEnd(t, gateresults.GateScreening, map[string]any{"verdict": res.Verdict, "reasons": res.Reasons, "report": child.ID}))
 	if res.Verdict == ScreenSuspect {
 		if _, err := r.store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
 			Detail: map[string]any{"reasons": res.Reasons, "report": child.ID}}); err != nil {
@@ -706,7 +707,7 @@ func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question strin
 	if by.P > 0 {
 		step["p"] = by.P
 	}
-	r.record(ctx, t.ID, StepScreening, gateEnd(t, GateScreening, step))
+	r.record(ctx, t.ID, StepScreening, gateresults.GateEnd(t, gateresults.GateScreening, step))
 	if res.Verdict == ScreenSuspect {
 		if _, err := r.store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertScreening, Source: AuthorStanding(t), TaskID: t.ID,
 			Detail: map[string]any{"reasons": res.Reasons, "answer": true}}); err != nil {

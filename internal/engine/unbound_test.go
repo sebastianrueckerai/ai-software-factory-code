@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // A red main's fix-forward card and every card the bound leaves out start
@@ -20,7 +21,7 @@ func TestAFixForwardCardStartsPastAFullBound(t *testing.T) {
 	t.Run("the fix-forward starts and holds no slot", func(t *testing.T) {
 		w := bench(t)
 		w.task(kernel.Task{ID: "t-rev", Kind: "agent", Track: "direct", Repository: repo,
-			Status: "in-review", Gate: factoryd.GateChecks, CreatedAt: base, IssueNumber: 4})
+			Status: "in-review", Gate: gateresults.GateChecks, CreatedAt: base, IssueNumber: 4})
 		w.task(kernel.Task{ID: "t-fix", Kind: "agent", Track: "direct", Repository: repo,
 			Status: "queued", Source: kernel.SourceMainFix, CreatedAt: base, IssueNumber: 5})
 		b := bounded(w.pg, 1, w.flows, nil, nil)

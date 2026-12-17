@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
@@ -2689,13 +2690,13 @@ func (t *turn) systemText() (string, error) {
 	}
 	b.WriteString("\nGates:\n")
 	proc, hasProc := v.Tree.Processes[t.p.Process]
-	gateOrder := []string{factoryd.GateIntake, factoryd.GateSession}
+	gateOrder := []string{gateresults.GateIntake, gateresults.GateSession}
 	if hasProc {
 		for _, s := range proc.Stages {
 			gateOrder = append(gateOrder, s.Name)
 		}
 	}
-	gateOrder = append(gateOrder, factoryd.GateHuman)
+	gateOrder = append(gateOrder, gateresults.GateHuman)
 	for _, g := range gateOrder {
 		fmt.Fprintf(&b, "  %s: %s\n", g, factoryd.GateMeaning(g))
 	}

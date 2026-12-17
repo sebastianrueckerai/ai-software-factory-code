@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // StallQuestion is the stall card's question: what of repository's head
@@ -224,7 +225,7 @@ func AnswerRepairQuestion(step, card string, refusal []string, fallback string) 
 		Why: b.Why,
 		Info: fmt.Sprintf("Step %s answered for card %s, and no rung of its answer ladder gave an answer of the step's shape. "+
 			"The last refusal:\n\n%s\n\nMeanwhile %s. Fix the step's prompt, its answer type or the model map, then close this card.",
-			step, card, fenced(strings.Join(refusal, "\n")), fallback),
+			step, card, gateresults.Fenced(strings.Join(refusal, "\n")), fallback),
 		Choices:  humanDoneChoices,
 		Happened: fmt.Sprintf("Step %s gave no answer of its shape for card %s.", step, card),
 		Waits:    "Nothing waits on this card: " + fallback + ".",
@@ -240,7 +241,7 @@ func ConfigRejectedQuestion(dir, short, link, stays, reasons string) HumanQuesti
 	return HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
-		Info: fmt.Sprintf("The commit %s of %s/ was rejected. ", short, dir) + stays + "\n\nReasons (`factoryd config check " + dir + "` shows the same):\n\n" + fenced(reasons) + "\n\n" +
+		Info: fmt.Sprintf("The commit %s of %s/ was rejected. ", short, dir) + stays + "\n\nReasons (`factoryd config check " + dir + "` shows the same):\n\n" + gateresults.Fenced(reasons) + "\n\n" +
 			"Fix the files and push. The next valid commit on main becomes current within 30 s and closes this issue. The tree: " + link,
 		Choices:  humanDoneChoices,
 		Happened: fmt.Sprintf("The factory refused commit %s of %s/. %s", short, dir, stays),
@@ -280,7 +281,7 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 			Ask: b.Title,
 			Why: b.Why,
 			Info: spend + "\n\nRaise `max_budget` in k8s/platform/litellm/helmrelease.yaml, the LiteLLM helmrelease, which stays at 1.25 times the cap or more: " + link +
-				"\n\nThe policy cap needs no change. Close this issue once decided.\n\nThe newest refusal:\n\n" + fenced(m.Refusal),
+				"\n\nThe policy cap needs no change. Close this issue once decided.\n\nThe newest refusal:\n\n" + gateresults.Fenced(m.Refusal),
 			Choices:  Choices(ActClose+"/"+variantNoted, KeyPark),
 			Happened: happened,
 			Waits:    "Model calls fail until the guard's limit is raised.",
@@ -298,7 +299,7 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 		"A task it refused waits on its card and resumes on its own once the count is reset, the cap is raised or the month turns. Raising the cap is a commit to the `month_eur` line, " +
 		"like any setting: " + link + "\n\nClose this issue once decided."
 	if m.Refusal != "" {
-		info += "\n\nThe newest refusal:\n\n" + fenced(m.Refusal)
+		info += "\n\nThe newest refusal:\n\n" + gateresults.Fenced(m.Refusal)
 	}
 	b := SourceBriefs[kernel.SourceMonthCap](BriefFacts{Name: capEUR + " EUR"})
 	return HumanQuestion{

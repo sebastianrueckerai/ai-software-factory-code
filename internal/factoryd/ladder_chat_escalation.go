@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // FactAbout is the fact of a chat escalation's ask row, and so of its
@@ -118,13 +119,13 @@ func Refaced(t kernel.Task, q HumanQuestion) (kernel.Task, map[string]any) {
 // its why, which the issue's mirror leads with, then footer.
 func questionBody(q HumanQuestion, footer string) string {
 	var b strings.Builder
-	b.WriteString(fenced(q.Ask))
+	b.WriteString(gateresults.Fenced(q.Ask))
 	b.WriteString("\n\nInfo: " + q.Info)
 	if q.Recommendation != "" {
 		b.WriteString("\n\nRecommendation: " + q.Recommendation)
 	}
 	if q.Act != "" {
-		b.WriteString("\n\nAct:\n\n" + fenced(q.Act))
+		b.WriteString("\n\nAct:\n\n" + gateresults.Fenced(q.Act))
 	}
 	if len(q.Choices) > 0 {
 		b.WriteString("\n\nChoices:\n")
@@ -376,7 +377,7 @@ func (r *ladder) waitOnAsk(ctx context.Context, c Case) (bool, error) {
 		if err := r.forgejo.SetIssueDependency(ctx, repo, t.IssueNumber, h.IssueNumber, true); err != nil {
 			log.Printf("task %s: issue #%d no longer on #%d: %s", t.ID, t.IssueNumber, h.IssueNumber, MaskedErr(err))
 		}
-		r.record(ctx, t.ID, "dependencies_done", gateEnd(t, GateDependencies, map[string]any{"case": c.ID}))
+		r.record(ctx, t.ID, "dependencies_done", gateresults.GateEnd(t, gateresults.GateDependencies, map[string]any{"case": c.ID}))
 		if _, err := r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Rung: 0,
 			Res: Resolution{Action: ActResume, Note: note}}); err != nil {
 			return false, fmt.Errorf("%s, and the factory's resume was refused: %w", note, err)
@@ -399,7 +400,7 @@ func (r *ladder) waitOnAsk(ctx context.Context, c Case) (bool, error) {
 	if err := r.store.SetCaseFact(ctx, c.ID, factWaitsOn, h.ID); err != nil {
 		return false, err
 	}
-	if err := r.store.SetGate(ctx, t.ID, GateDependencies, time.Now()); err != nil {
+	if err := r.store.SetGate(ctx, t.ID, gateresults.GateDependencies, time.Now()); err != nil {
 		return false, err
 	}
 	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-deps")

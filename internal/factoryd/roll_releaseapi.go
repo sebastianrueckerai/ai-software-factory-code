@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // ReleaseAnswer is what GET /projects/{name}/release tells a promote job.
@@ -18,7 +20,7 @@ type ReleaseAnswer struct {
 
 // ReleaseReader is the store ProjectReleaseHandler reads and records on.
 type ReleaseReader interface {
-	OpenGroups(ctx context.Context) (map[string][]Group, error)
+	OpenGroups(ctx context.Context) (map[string][]gateresults.Group, error)
 	Release(ctx context.Context, repository string) (Release, error)
 	RecordReleaseAsk(ctx context.Context, repository, commit string, held bool, at time.Time) error
 }

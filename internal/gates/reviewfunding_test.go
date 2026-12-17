@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // g1Prices is a price book by alias.
@@ -41,7 +41,7 @@ func TestAReviewTheCardCannotPayForIsNotStartedAndAFundedOneRuns(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := g1Funded(t, tc.budget, 1e-9, 1e-5)
 			r.gateway.answer(slices.Repeat([]string{g1Approve}, max(tc.calls, 1))...)
-			rv, err := g1Review(r, factoryd.GateResults{})
+			rv, err := g1Review(r, gateresults.GateResults{})
 			if err != nil {
 				t.Fatal(err)
 			}

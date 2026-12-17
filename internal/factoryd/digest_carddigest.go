@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -59,7 +60,7 @@ type CardDigest struct {
 	issueCloses    bool
 	issueClosed    bool
 	passedBy       int64
-	judged         map[string]PlanProof // a plan's proofs judged cannot_pass, by id
+	judged         map[string]gateresults.PlanProof // a plan's proofs judged cannot_pass, by id
 }
 
 // DigestHead is where the card stands: its issue, its plan's issue and
@@ -118,7 +119,7 @@ type DigestStep struct {
 	// commit is the head a checks, proofs, review or audit line judged
 	commit string
 	// gate is a gate run's entries
-	gate []gateProof
+	gate []gateresults.GateProof
 	// texts are the finding texts of a checks, proofs, review or audit line,
 	// in the order the gate raised them
 	texts []string
@@ -167,12 +168,12 @@ type cardRows struct {
 	deps                       []plans.Dependency
 	cases                      []Case
 	caseSteps                  []CaseStep
-	verdicts                   []CriterionVerdict
+	verdicts                   []gateresults.CriterionVerdict
 	helpers                    []kernel.Task
 	timeline                   []byte
 	proofsStored, proofsWanted int
 	proverDue                  time.Time
-	judged                     map[string]PlanProof // CardDigest.judged
+	judged                     map[string]gateresults.PlanProof // CardDigest.judged
 	criteria                   []plans.PlanCriterion
 	// runnable are the promises of the plan of an integration card at its
 	// merge approval no verdict judged that a run of the factory checks
@@ -244,7 +245,7 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardRows, error) 
 		if plan, _, err = planOfStore(ctx, r.store, t.Parent, taskID); err != nil {
 			return cardRows{}, err
 		}
-		if roleOf(plan, t.PlanKey) == kernel.RoleIntegration {
+		if gateresults.RoleOf(plan, t.PlanKey) == kernel.RoleIntegration {
 			rows.criteria = plan.Criteria
 		}
 		if home, err = verdictHome(ctx, r.store, t, plan); err != nil {
@@ -254,7 +255,7 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardRows, error) 
 	if rows.verdicts, err = r.store.CriteriaVerdicts(ctx, home); err != nil {
 		return cardRows{}, err
 	}
-	if rows.criteria != nil && t.Gate == GateApproval {
+	if rows.criteria != nil && t.Gate == gateresults.GateApproval {
 		proofs, err := r.store.PlanProofs(ctx, t.Parent)
 		if err != nil {
 			return cardRows{}, err
@@ -269,9 +270,9 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardRows, error) 
 		return rows, err
 	}
 	rows.proofsStored, rows.proofsWanted = s.stored, s.wanted
-	rows.judged = map[string]PlanProof{}
+	rows.judged = map[string]gateresults.PlanProof{}
 	for _, pp := range s.rows {
-		if pp.Judgment == JudgmentCannotPass {
+		if pp.Judgment == gateresults.JudgmentCannotPass {
 			rows.judged[proofEntry(pp)] = pp
 		}
 	}
@@ -400,7 +401,7 @@ func HoldsSlot(t kernel.Task) bool {
 	case "running", "closing":
 		return true
 	case "in-review":
-		return t.Gate != GateApproval
+		return t.Gate != gateresults.GateApproval
 	}
 	return t.Status == "queued" && t.AdmittedAt != nil && t.ResumedAt == nil
 }
@@ -593,7 +594,7 @@ func helperResult(h kernel.Task) string {
 func openedStep(s DigestStep, e kernel.Event) DigestStep {
 	word := func(k string) string { v, _ := e.Detail[k].(string); return v }
 	outcome := word("outcome")
-	if outcome == ProofFailed {
+	if outcome == gateresults.ProofFailed {
 		outcome = "red"
 	}
 	s.Kind, s.Actor = "opened", "gate"
@@ -760,7 +761,7 @@ func askCaseIndex(t kernel.Task, e kernel.Event, cases []Case) int {
 
 // criteriaSteps are the card's criteria verdicts, one step per write of a
 // source: who decided, and each criterion's verdict.
-func criteriaSteps(rows []CriterionVerdict) []DigestStep {
+func criteriaSteps(rows []gateresults.CriterionVerdict) []DigestStep {
 	type write struct {
 		source string
 		at     int64
@@ -787,7 +788,7 @@ func criteriaSteps(rows []CriterionVerdict) []DigestStep {
 
 // criteriaActor is who wrote a verdict row as the digest names it: the
 // source for the factory's rows, else the human.
-func criteriaActor(v CriterionVerdict) string {
+func criteriaActor(v gateresults.CriterionVerdict) string {
 	if v.DecidedBy == kernel.FactoryDecider || v.DecidedBy == "" {
 		return v.Source
 	}

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -54,7 +55,7 @@ func RevisionTakesOffMain(ctx context.Context, s planRevisions, taskID string, n
 // on a confirmation whose extra promises open wait, each of them with its
 // claim, its inputs and what it expects where HoldoutRefusal lets the agent
 // keep or drop it.
-func planOffer(c Case, autonomy string, takesOffMain bool, open []PlanProof) string {
+func planOffer(c Case, autonomy string, takesOffMain bool, open []gateresults.PlanProof) string {
 	revision, _ := sessionfacts.ToInt(c.Facts["revision"])
 	index, _ := sessionfacts.ToInt(c.Facts["index"])
 	at := fmt.Sprintf("revision %d, question %d", revision, index)
@@ -84,7 +85,7 @@ func planOffer(c Case, autonomy string, takesOffMain bool, open []PlanProof) str
 // holdoutOffer is the part of rung 2's statement that lists the extra
 // promises open of revision, each by its number with its claim, its inputs
 // and what it expects, and how the agent keeps or drops one.
-func holdoutOffer(revision int, open []PlanProof) string {
+func holdoutOffer(revision int, open []gateresults.PlanProof) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "This revision's extra promises wait to be kept or dropped, and its confirmation waits for them: each is a claim the plan's criteria missed, which a test the building agents never see checks once it is kept. "+
 		"Keep or drop each with the answer tool (revision %d, holdout its number, decision %s or %s, your reason as text).\n", revision, DecisionKeep, DecisionDrop)

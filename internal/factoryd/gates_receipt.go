@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -160,7 +161,7 @@ func (r *gates) BuildMergeReceipt(ctx context.Context, taskID string, pr int64) 
 			return MergeReceipt{}, err
 		}
 		for _, a := range as {
-			if a.TaskID == taskID && isPerson(a.DecidedBy) {
+			if a.TaskID == taskID && gateresults.IsPerson(a.DecidedBy) {
 				decided = append(decided, a)
 			}
 		}
@@ -180,7 +181,7 @@ func (r *gates) BuildMergeReceipt(ctx context.Context, taskID string, pr int64) 
 	}
 	for _, c := range cases {
 		res := c.Resolution
-		if res == nil || res.Rung != 3 || !isPerson(res.By) || c.Kind == casekinds.CaseMergeApproval {
+		if res == nil || res.Rung != 3 || !gateresults.IsPerson(res.By) || c.Kind == casekinds.CaseMergeApproval {
 			continue
 		}
 		rec.Facts.Decisions = append(rec.Facts.Decisions, ReceiptDecision{Kind: "case", Decision: res.Action, By: res.By,
@@ -296,14 +297,6 @@ func (r *gates) recordReceipt(ctx context.Context, taskID string, pr int64) {
 	if err := r.RecordMergeReceiptAndComment(ctx, taskID, pr); err != nil {
 		log.Printf("task %s: record the merge receipt: %v", taskID, err)
 	}
-}
-
-// isPerson tells whether by is a person: the factory's own decisions
-// (factoryd, the check-in, the project agent, the merge bot) and the merge
-// rule's (the gate's, the chat's, the auto approver's) are facts of the
-// gates, not decisions.
-func isPerson(by string) bool {
-	return by != "" && by != kernel.FactoryDecider && by != kernel.CheckinDecider && by != kernel.AgentDecider && by != AutoApprover && by != kernel.ChatUser && by != MergeUser
 }
 
 // receiptMarker marks the receipt's comment on the pull request.
@@ -430,9 +423,9 @@ func receiptTimeline(ctx context.Context, tl *Timeline, taskID string, rec *Merg
 			if v, ok := receiptNumber(e, "policy_version"); ok {
 				rec.Facts.PolicyVersion = int64(v)
 			}
-			rec.Facts.Gates = append(rec.Facts.Gates, ReceiptGate{Gate: GatePolicy, Verdict: receiptText(e, "outcome")})
+			rec.Facts.Gates = append(rec.Facts.Gates, ReceiptGate{Gate: gateresults.GatePolicy, Verdict: receiptText(e, "outcome")})
 		case "gate_reproduction":
-			g := ReceiptGate{Gate: GateReproduction, Command: receiptText(e, "command"), Verdict: "not run"}
+			g := ReceiptGate{Gate: gateresults.GateReproduction, Command: receiptText(e, "command"), Verdict: "not run"}
 			if exit, ok := receiptNumber(e, "exit"); ok {
 				g.Exit = new(int)
 				*g.Exit = int(exit)

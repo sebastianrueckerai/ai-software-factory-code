@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -177,7 +178,7 @@ func CheckinTimeCapStop(timeCap time.Duration) string {
 // findings, the newest, each at most maxCardLine.
 const (
 	maxCard     = 8000
-	maxCardLine = maxReviewFinding
+	maxCardLine = gateresults.MaxReviewFinding
 )
 
 // stages takes a pushed commit, its pull request open, through the pinned
@@ -205,8 +206,8 @@ func (t *taskRun) runStages(commit string) verdict {
 	if t.returns == nil {
 		t.returns = map[string]int{}
 	}
-	g := GateResults{Pin: t.cfg.PolicyVersion}
-	var review Review
+	g := gateresults.GateResults{Pin: t.cfg.PolicyVersion}
+	var review gateresults.Review
 	reviewed := false
 	var capped []string // why findings meant for the agent go to the card
 	var card []string
@@ -330,9 +331,9 @@ func (t *taskRun) runStages(commit string) verdict {
 // the request will name; its findings are card findings, for the human.
 // Its stand rides g and its findings go to the
 // agent as a stage's do, to the card at the cap.
-func (t *taskRun) approval(commit string, g GateResults, review Review, reviewed bool, capped, card, covered []string) verdict {
+func (t *taskRun) approval(commit string, g gateresults.GateResults, review gateresults.Review, reviewed bool, capped, card, covered []string) verdict {
 	t.head = commit
-	var res CriteriaResult
+	var res gateresults.CriteriaResult
 	v, decided, err := t.criteria(&res, commit)
 	if err != nil {
 		return verdict{final: "failed", reason: "criteria gate: " + errMessage(err)}
@@ -368,7 +369,7 @@ var criteriaStage = policy.Stage{Name: "criteria", OnFindings: policy.FindingsAg
 // overruled: whether an approval has adjudicated the review finding f
 // (roadmap 192).
 func (t *taskRun) overruled(f string) bool {
-	return slices.ContainsFunc(t.reviews, func(r Review) bool {
+	return slices.ContainsFunc(t.reviews, func(r gateresults.Review) bool {
 		_, ok := r.Adjudicated[f]
 		return ok
 	})
@@ -397,9 +398,9 @@ func (t *taskRun) adjudicate(covered []string, sig TaskSignal) {
 	if len(covered) == 0 {
 		return
 	}
-	adj := Adjudication{By: sig.Author, Why: cmp.Or(strings.TrimSpace(sig.Body), ConsoleApproved), When: workflow.Now(t.ctx)}
+	adj := gateresults.Adjudication{By: sig.Author, Why: cmp.Or(strings.TrimSpace(sig.Body), gateresults.ConsoleApproved), When: workflow.Now(t.ctx)}
 	for _, f := range covered {
-		if !slices.ContainsFunc(t.reviews, func(r Review) bool { return slices.Contains(r.Findings, f) }) {
+		if !slices.ContainsFunc(t.reviews, func(r gateresults.Review) bool { return slices.Contains(r.Findings, f) }) {
 			continue
 		}
 		for i := range t.reviews {
@@ -407,7 +408,7 @@ func (t *taskRun) adjudicate(covered []string, sig TaskSignal) {
 				continue
 			}
 			if t.reviews[i].Adjudicated == nil {
-				t.reviews[i].Adjudicated = map[string]Adjudication{}
+				t.reviews[i].Adjudicated = map[string]gateresults.Adjudication{}
 			}
 			t.reviews[i].Adjudicated[f] = adj
 		}
@@ -423,7 +424,7 @@ func (t *taskRun) adjudicate(covered []string, sig TaskSignal) {
 // capped when the stage's max_returns is spent or there is no agent
 // (noAgent). At the last round the findings go back to the loop whose cap
 // trips the case the rungs judge (versionLastRoundFindings).
-func (t *taskRun) onFindings(s policy.Stage, g GateResults, findings []string, capped, card *[]string) (verdict, bool) {
+func (t *taskRun) onFindings(s policy.Stage, g gateresults.GateResults, findings []string, capped, card *[]string) (verdict, bool) {
 	t.lastGates = g
 	switch s.OnFindings {
 	case policy.FindingsFail:
@@ -465,7 +466,7 @@ func (t *taskRun) onFindings(s policy.Stage, g GateResults, findings []string, c
 // on_findings sends its own: the policy stage's rule is fail by a floor
 // and would fail the task for a skipped test — and the over-bound head
 // still has its exits, the agent's merge or a human's extend.
-func (t *taskRun) cheatFindings(g GateResults, capped, card *[]string) (verdict, bool) {
+func (t *taskRun) cheatFindings(g gateresults.GateResults, capped, card *[]string) (verdict, bool) {
 	findings := slices.Concat(g.Policy.Cheats, g.Policy.FactoryFiles)
 	if t.trackOnce < versionTrackOnce && g.Policy.OverBound != "" {
 		findings = append(findings, g.Policy.OverBound)
@@ -603,7 +604,7 @@ func packCardLines(lines []string) (packed string, leftOut int) {
 
 // workStateLines is the work state a stop hands the human: each finding
 // and the last review's verdict as a "- " line, the newest kept.
-func workStateLines(findings []sessionfacts.CheckFinding, review *Review) string {
+func workStateLines(findings []sessionfacts.CheckFinding, review *gateresults.Review) string {
 	lines := make([]string, 0, len(findings)+1)
 	for _, f := range findings {
 		lines = append(lines, f.Text)
@@ -632,7 +633,7 @@ func (t *taskRun) skipReason(s policy.Stage) string {
 	case s.Name == policy.StageAudit && t.rolling:
 		return "a roll task only bumps image digests main CI built, and makes no model call"
 	case s.Name == policy.StageAudit && t.cfg.Task.NoAudit:
-		return auditNotSwitchedOn
+		return gateresults.AuditNotSwitchedOn
 	}
 	return ""
 }
@@ -655,7 +656,7 @@ const maxHeadHolds = 3
 // runStage runs one stage on head and returns its findings, or stop with
 // the task's verdict (a terminal signal, a failed activity); a re-run of
 // the checks moves head. A name without a function returns no findings.
-func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
+func (t *taskRun) runStage(name string, head *string, g *gateresults.GateResults, review *gateresults.Review) (findings []string, v verdict, stop bool) {
 	t.head = *head
 	if stage, ok := gateStages()[name]; ok {
 		return stage(t, name, head, g, review)
@@ -663,7 +664,7 @@ func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Re
 	return nil, verdict{}, false
 }
 
-type gateStage func(t *taskRun, name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool)
+type gateStage func(t *taskRun, name string, head *string, g *gateresults.GateResults, review *gateresults.Review) (findings []string, v verdict, stop bool)
 
 // gateStages names the function of each gate stage that runs on a head.
 func gateStages() map[string]gateStage {
@@ -677,7 +678,7 @@ func gateStages() map[string]gateStage {
 	}
 }
 
-func (t *taskRun) stageChecks(name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
+func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResults, review *gateresults.Review) (findings []string, v verdict, stop bool) {
 	commit := *head
 	failed := func(what string, err error) (verdict, bool) {
 		return verdict{final: "failed", reason: what + ": " + errMessage(err)}, true
@@ -756,7 +757,7 @@ func (t *taskRun) stageChecks(name string, head *string, g *GateResults, review 
 	return nil, verdict{}, false
 }
 
-func (t *taskRun) stagePolicy(name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
+func (t *taskRun) stagePolicy(name string, head *string, g *gateresults.GateResults, review *gateresults.Review) (findings []string, v verdict, stop bool) {
 	commit := *head
 	failed := func(what string, err error) (verdict, bool) {
 		return verdict{final: "failed", reason: what + ": " + errMessage(err)}, true
@@ -809,7 +810,7 @@ func (t *taskRun) stagePolicy(name string, head *string, g *GateResults, review 
 	}
 	// the plan card's companion pins read live at each pass,
 	// so a held card that wakes reads them again
-	var cs []CompanionGate
+	var cs []gateresults.CompanionGate
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityGateCompanion, t.taskID).Get(t.ctx, &cs); err != nil {
 		v, stop = failed("companion gate", err)
 		return nil, v, stop
@@ -822,7 +823,7 @@ func (t *taskRun) stagePolicy(name string, head *string, g *GateResults, review 
 	return nil, verdict{}, false
 }
 
-func (t *taskRun) stageMigration(name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
+func (t *taskRun) stageMigration(name string, head *string, g *gateresults.GateResults, review *gateresults.Review) (findings []string, v verdict, stop bool) {
 	failed := func(what string, err error) (verdict, bool) {
 		return verdict{final: "failed", reason: what + ": " + errMessage(err)}, true
 	}
@@ -840,7 +841,7 @@ func (t *taskRun) stageMigration(name string, head *string, g *GateResults, revi
 	return lines, verdict{}, false
 }
 
-func (t *taskRun) stageReproduction(name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
+func (t *taskRun) stageReproduction(name string, head *string, g *gateresults.GateResults, review *gateresults.Review) (findings []string, v verdict, stop bool) {
 	commit := *head
 	failed := func(what string, err error) (verdict, bool) {
 		return verdict{final: "failed", reason: what + ": " + errMessage(err)}, true
@@ -863,14 +864,14 @@ func (t *taskRun) stageReproduction(name string, head *string, g *GateResults, r
 	return nil, verdict{}, false
 }
 
-func (t *taskRun) stageReview(name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
+func (t *taskRun) stageReview(name string, head *string, g *gateresults.GateResults, review *gateresults.Review) (findings []string, v verdict, stop bool) {
 	commit := *head
-	v, decided, err := t.besideGate(policy.StageReview, GateReview, commit, review, stepnames.ActivityModelReview, t.taskID, t.pr, commit, *g, lastVerdict(t.reviews), len(t.reviews)+1)
+	v, decided, err := t.besideGate(policy.StageReview, gateresults.GateReview, commit, review, stepnames.ActivityModelReview, t.taskID, t.pr, commit, *g, gateresults.LastVerdict(t.reviews), len(t.reviews)+1)
 	if decided {
 		return nil, v, true
 	}
 	if err != nil {
-		*review = Review{Note: "model review failed: " + errMessage(err)}
+		*review = gateresults.Review{Note: "model review failed: " + errMessage(err)}
 		t.notRunRow(policy.StageReview, t.pr.Number, commit, len(t.reviews)+1, errMessage(err))
 		// the activity recorded nothing: a restart rebuilds the
 		// reviews from the timeline
@@ -901,7 +902,7 @@ func (t *taskRun) stageReview(name string, head *string, g *GateResults, review 
 	return nil, verdict{}, false
 }
 
-func (t *taskRun) stageAudit(name string, head *string, g *GateResults, review *Review) (findings []string, v verdict, stop bool) {
+func (t *taskRun) stageAudit(name string, head *string, g *gateresults.GateResults, review *gateresults.Review) (findings []string, v verdict, stop bool) {
 	commit := *head
 	return t.audit(commit, g)
 }
@@ -922,7 +923,7 @@ func (t *taskRun) notRunRow(kind string, pr int64, commit string, round int, rea
 
 // remarked: the review answered concerns and named no finding,
 // a remark on the card.
-func (t *taskRun) remarked(review Review) bool {
+func (t *taskRun) remarked(review gateresults.Review) bool {
 	return review.Verdict == "concerns" && len(review.Findings) == 0
 }
 
@@ -965,7 +966,7 @@ const (
 // never take the call. A roll makes no model call; anything
 // else (a run from before the change, a process with the old order)
 // keeps the sequential gate.
-func (t *taskRun) scheduleBeside(head string, g *GateResults) {
+func (t *taskRun) scheduleBeside(head string, g *gateresults.GateResults) {
 	at := func(name string) int {
 		return slices.IndexFunc(t.cfg.Stages, func(s policy.Stage) bool { return s.Name == name })
 	}
@@ -983,7 +984,7 @@ func (t *taskRun) scheduleBeside(head string, g *GateResults) {
 	gates := *g
 	gates.Beside = true
 	if runs(at(policy.StageReview)) {
-		start(policy.StageReview, stepnames.ActivityModelReview, t.taskID, t.pr, head, gates, lastVerdict(t.reviews), len(t.reviews)+1)
+		start(policy.StageReview, stepnames.ActivityModelReview, t.taskID, t.pr, head, gates, gateresults.LastVerdict(t.reviews), len(t.reviews)+1)
 	}
 	if runs(at(policy.StageAudit)) {
 		start(policy.StageAudit, stepnames.ActivityGateAudit, t.taskID, t.pr, head, gates, t.round)
@@ -994,7 +995,7 @@ func (t *taskRun) scheduleBeside(head string, g *GateResults) {
 // runs, for its supervision: its stage's, or
 // the next wait's at once; any other trip that is
 // not the watched run's is stale, its run ended, and is dropped.
-func (t *taskRun) keepTrip(trip GateTrip) {
+func (t *taskRun) keepTrip(trip gateresults.GateTrip) {
 	for _, f := range t.beside {
 		if f.owns(trip) && !f.future.IsReady() {
 			f.trips = append(f.trips, trip)
@@ -1166,7 +1167,7 @@ func (t *taskRun) waitChecksArgs(commit string, follow bool) []any {
 // the old one are cancelled for why, and the new head runs them
 // sequentially. Before the gates passed, *head must change what the stages
 // so far judged, else they all run again on it (movedPast).
-func (t *taskRun) nextHead(name, commit string, head *string, g *GateResults, review *Review, why string) ([]string, verdict, bool) {
+func (t *taskRun) nextHead(name, commit string, head *string, g *gateresults.GateResults, review *gateresults.Review, why string) ([]string, verdict, bool) {
 	t.cancelBeside(why)
 	if t.autoMovedHead >= versionAutoMovedHead {
 		judged := t.gatedChange
@@ -1232,7 +1233,7 @@ func (t *taskRun) stopBeside(why string, runs ...*besideRun) {
 			continue
 		}
 		var withdrawn int64
-		if err := workflow.ExecuteActivity(t.short, ActivityWithdrawQuestion, t.taskID, f.asked.Reason, f.comment, why, f.caseID).Get(t.ctx, &withdrawn); err != nil {
+		if err := workflow.ExecuteActivity(t.short, gateresults.ActivityWithdrawQuestion, t.taskID, f.asked.Reason, f.comment, why, f.caseID).Get(t.ctx, &withdrawn); err != nil {
 			workflow.GetLogger(t.ctx).Warn("withdraw the question", "task", t.taskID, "error", err)
 			continue
 		}
@@ -1259,14 +1260,14 @@ func (t *taskRun) endHeldAsk(f *besideRun, why string) {
 // the card, which shows the audit, to a human; the audit beside the
 // checks wait is taken here. An audit that failed
 // for good is a finding too.
-func (t *taskRun) audit(commit string, g *GateResults) (findings []string, v verdict, stop bool) {
-	var a AuditResult
-	v, decided, err := t.besideGate(policy.StageAudit, GateAudit, commit, &a, stepnames.ActivityGateAudit, t.taskID, t.pr, commit, *g, t.round)
+func (t *taskRun) audit(commit string, g *gateresults.GateResults) (findings []string, v verdict, stop bool) {
+	var a gateresults.AuditResult
+	v, decided, err := t.besideGate(policy.StageAudit, gateresults.GateAudit, commit, &a, stepnames.ActivityGateAudit, t.taskID, t.pr, commit, *g, t.round)
 	if decided {
 		return nil, v, true
 	}
 	if err != nil {
-		a = AuditResult{Verdict: AuditFindings, Findings: []AuditFinding{{Item: AuditNoVerdict, Why: "the audit failed: " + errMessage(err)}}}
+		a = gateresults.AuditResult{Verdict: gateresults.AuditFindings, Findings: []gateresults.AuditFinding{{Item: gateresults.AuditNoVerdict, Why: "the audit failed: " + errMessage(err)}}}
 		t.notRunRow(policy.StageAudit, t.pr.Number, commit, t.round, "the audit failed: "+errMessage(err))
 		detail := map[string]any{"pr": t.pr.Number, "commit": commit, "verdict": a.Verdict, "findings": a.Findings}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, "audit", detail).Get(t.ctx, nil); err != nil {
@@ -1307,7 +1308,7 @@ func (t *taskRun) audit(commit string, g *GateResults) (findings []string, v ver
 // conclusion alone proceeds — green to the request, red back as above,
 // none the checks stage's timeout. After the cheap turn it reads the
 // checked head, whose checks hold for the synced one.
-func (t *taskRun) headGreen(commit string, g GateResults, card *[]string) (v verdict, stop, red bool) {
+func (t *taskRun) headGreen(commit string, g gateresults.GateResults, card *[]string) (v verdict, stop, red bool) {
 	commit = cmp.Or(t.checkedHead, commit)
 	var checks ChecksResult
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityHeadChecks, t.taskID, commit).Get(t.ctx, &checks); err != nil {
@@ -1374,7 +1375,7 @@ func (t *taskRun) headGreen(commit string, g GateResults, card *[]string) (v ver
 // approval again. A queued card leaves its merge queue
 // before the wait, and a head its approval's turn moved runs its checks
 // and asks again (versionQueueWaits).
-func (t *taskRun) approve(commit string, g GateResults, review Review, earlier []Review, card, covered []string) verdict {
+func (t *taskRun) approve(commit string, g gateresults.GateResults, review gateresults.Review, earlier []gateresults.Review, card, covered []string) verdict {
 	t.head = commit
 	v, stop, red := t.headGreen(commit, g, &card)
 	if stop {
@@ -1411,7 +1412,7 @@ func (t *taskRun) approve(commit string, g GateResults, review Review, earlier [
 		for workflow.GetSignalChannel(t.ctx, stepnames.SignalApproved).ReceiveAsync(&sig) {
 			t.recordIgnored(stepnames.SignalApproved, sig, "sent before this approval request")
 		}
-		in := ApprovalInput{PR: t.pr, Commit: commit, Gates: g,
+		in := gateresults.ApprovalInput{PR: t.pr, Commit: commit, Gates: g,
 			Review: review, EarlierReviews: earlier, WhyHuman: whyHuman, RedChecks: red, Factory: t.factoryActions()}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRequestApproval, t.taskID, in).Get(t.ctx, nil); err != nil {
 			return verdict{final: "failed", reason: "request approval: " + errMessage(err)}
@@ -1595,7 +1596,7 @@ func (t *taskRun) screen() (final, why string, findings []string) {
 // step puts on the plan track. A step that fails is recorded, and the card
 // runs direct.
 func (t *taskRun) decideTrack() (final, why string, toPlan *plans.PlanSwitch) {
-	var res TrackResult
+	var res gateresults.TrackResult
 	began := workflow.Now(t.ctx)
 	args := []any{t.taskID}
 	if info, _ := t.passedAnswers(); len(info) > 0 {
@@ -1607,8 +1608,8 @@ func (t *taskRun) decideTrack() (final, why string, toPlan *plans.PlanSwitch) {
 	}
 	if err != nil {
 		detail := map[string]any{"track": policy.TrackDirect, "reason": "the track step failed: " + errMessage(err), "started": textutil.RFC3339(began)}
-		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, StepTrack, detail).Get(t.ctx, nil); err != nil {
-			workflow.GetLogger(t.ctx).Warn("record "+StepTrack, "task", t.taskID, "error", err)
+		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, gateresults.StepTrack, detail).Get(t.ctx, nil); err != nil {
+			workflow.GetLogger(t.ctx).Warn("record "+gateresults.StepTrack, "task", t.taskID, "error", err)
 		}
 		return "", "", nil
 	}
@@ -1637,8 +1638,8 @@ func (t *taskRun) size() (final, why string, findings []string, toPlan *plans.Pl
 	}
 	if err != nil {
 		detail := map[string]any{"reason": "the sizing step failed: " + errMessage(err), "started": textutil.RFC3339(began)}
-		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, stepSizing, detail).Get(t.ctx, nil); err != nil {
-			workflow.GetLogger(t.ctx).Warn("record "+stepSizing, "task", t.taskID, "error", err)
+		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, gateresults.StepSizing, detail).Get(t.ctx, nil); err != nil {
+			workflow.GetLogger(t.ctx).Warn("record "+gateresults.StepSizing, "task", t.taskID, "error", err)
 		}
 		return "", "", nil, nil
 	}
@@ -1658,8 +1659,8 @@ func (t *taskRun) askThin() (final, why string, changes []string) {
 		return v.final, v.reason, v.findings
 	case err != nil:
 		detail := map[string]any{"thin": false, "reason": "the thin-issue check failed: " + errMessage(err)}
-		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, StepThinIssue, detail).Get(t.ctx, nil); err != nil {
-			workflow.GetLogger(t.ctx).Warn("record "+StepThinIssue, "task", t.taskID, "error", err)
+		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, gateresults.StepThinIssue, detail).Get(t.ctx, nil); err != nil {
+			workflow.GetLogger(t.ctx).Warn("record "+gateresults.StepThinIssue, "task", t.taskID, "error", err)
 		}
 		return "", "", nil
 	case ask == "":

@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -43,9 +44,9 @@ func filingPlan() plans.Plan {
 		}}
 }
 
-func filingKeyLog() factoryd.PlanProof {
-	return factoryd.PlanProof{Idx: 4, Round: 1, ID: "key_log", Origin: factoryd.ProofOriginHoldout, Claim: "Every key turn lands in the log",
-		Inputs: "three turns of key 7", Expected: "three log rows", State: factoryd.ProofOkayed}
+func filingKeyLog() gateresults.PlanProof {
+	return gateresults.PlanProof{Idx: 4, Round: 1, ID: "key_log", Origin: gateresults.ProofOriginHoldout, Claim: "Every key turn lands in the log",
+		Inputs: "three turns of key 7", Expected: "three log rows", State: gateresults.ProofOkayed}
 }
 
 func filingEntry(id, name string) factoryd.FiledProof {
@@ -159,13 +160,13 @@ func (r *rig) file(proofs []factoryd.FiledProof) factoryd.ProofsFiled {
 }
 
 // filed is the rows the plan holds, by their id.
-func (r *rig) filedRows() map[string]factoryd.PlanProof {
+func (r *rig) filedRows() map[string]gateresults.PlanProof {
 	r.t.Helper()
 	rows, err := r.pg.PlanProofs(context.Background(), r.plan())
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	out := map[string]factoryd.PlanProof{}
+	out := map[string]gateresults.PlanProof{}
 	for _, pp := range rows {
 		out[pp.ID] = pp
 	}
@@ -310,7 +311,7 @@ func TestEachFilingRunsItsTestsAtMainAndTheLastStoresTheMisfitsFlagged(t *testin
 		if got := r.file(filingValid()); !reflect.DeepEqual(got, factoryd.ProofsFiled{Filing: filing, Left: 3 - filing, Findings: want}) {
 			t.Fatalf("filing %d = %+v, want %q", filing, got, want)
 		}
-		if rows := r.filedRows(); len(rows) != 1 || rows["key_log"].State != factoryd.ProofOkayed {
+		if rows := r.filedRows(); len(rows) != 1 || rows["key_log"].State != gateresults.ProofOkayed {
 			t.Fatalf("rows after the refused filing %d = %+v, want the okayed hold-out alone", filing, rows)
 		}
 	}
@@ -332,7 +333,7 @@ func TestEachFilingRunsItsTestsAtMainAndTheLastStoresTheMisfitsFlagged(t *testin
 	for _, tc := range []struct{ id, result, flag string }{
 		{"size_bound", "failed", ""}, {"door", "passed", factoryd.ProofFlagUnrunnable}, {"reads_calm", "no artifact", factoryd.ProofFlagUnrunnable},
 		{"pages_ok", "passed", ""}, {"key_log", "missing", factoryd.ProofFlagUnrunnable}} {
-		if pp := rows[tc.id]; pp.State != factoryd.ProofFiled || pp.Result != tc.result || pp.Flag != tc.flag {
+		if pp := rows[tc.id]; pp.State != gateresults.ProofFiled || pp.Result != tc.result || pp.Flag != tc.flag {
 			t.Errorf("%s stored as %s %q flagged %q, want %q flagged %q", tc.id, pp.State, pp.Result, pp.Flag, tc.result, tc.flag)
 		}
 	}

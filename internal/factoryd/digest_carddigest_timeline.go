@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -157,7 +158,7 @@ func LineSteps(scrub *redact.Scrubber, tl []byte) ([]DigestStep, []*DigestSessio
 			step.Kind, step.Findings, step.state, step.texts = "review", findingIDs(l.Findings), l.Verdict, findingList(l.Findings)
 			step.Outcome = withFindings(cmp.Or(l.Verdict, "no verdict"), step.Findings)
 		case "audit":
-			var found []AuditFinding
+			var found []gateresults.AuditFinding
 			_ = json.Unmarshal(l.Findings, &found)
 			items := make([]string, len(found))
 			var atFile []string
@@ -352,10 +353,10 @@ func proofsStep(scrub *redact.Scrubber, step DigestStep, l timelineLine) DigestS
 	step.Kind, step.Actor, step.Findings, step.texts = "proofs", "gate", findingIDs(l.Findings), findingList(l.Findings)
 	outcome := "the sandbox did not start: " + digestText(scrub, l.StartFailed)
 	if l.StartFailed == "" {
-		var proofs []gateProof
+		var proofs []gateresults.GateProof
 		_ = json.Unmarshal(l.Proofs, &proofs)
 		step.gate = proofs
-		if slices.ContainsFunc(proofs, func(p gateProof) bool { return p.State != "" }) {
+		if slices.ContainsFunc(proofs, func(p gateresults.GateProof) bool { return p.State != "" }) {
 			outcome = strings.Join(gateParts(proofs), ", ")
 		} else {
 			outcome = strings.Join(unstatedParts(proofs), ", ")
@@ -368,7 +369,7 @@ func proofsStep(scrub *redact.Scrubber, step DigestStep, l timelineLine) DigestS
 // gateParts are a stateful gate run's parts: the blind try's counts with
 // its opened proofs, the opened proofs' counts, the held runs, each
 // invariant's state.
-func gateParts(proofs []gateProof) []string {
+func gateParts(proofs []gateresults.GateProof) []string {
 	var parts []string
 	for _, g := range []struct{ state, unmetWord string }{{proofBlind, "opened"}, {proofOpen, "unmet"}} {
 		met, other := 0, 0
@@ -405,7 +406,7 @@ func gateParts(proofs []gateProof) []string {
 }
 
 // unstatedParts are a gate run's parts when no entry carries a state.
-func unstatedParts(proofs []gateProof) []string {
+func unstatedParts(proofs []gateresults.GateProof) []string {
 	var parts []string
 	met, unmet := 0, 0
 	for _, p := range proofs {
@@ -428,7 +429,7 @@ func unstatedParts(proofs []gateProof) []string {
 }
 
 // invariantParts are the run's invariants, each with its state.
-func invariantParts(proofs []gateProof) []string {
+func invariantParts(proofs []gateresults.GateProof) []string {
 	var invariants []string
 	for _, p := range proofs {
 		if p.Kind != plans.CriterionInvariant {
@@ -454,7 +455,7 @@ func mainStepOutcome(scrub *redact.Scrubber, l timelineLine) string {
 	_ = json.Unmarshal(l.Criteria, &entries)
 	met := 0
 	for _, c := range entries {
-		if c.Outcome == proofPassed {
+		if c.Outcome == gateresults.ProofPassed {
 			met++
 		}
 	}

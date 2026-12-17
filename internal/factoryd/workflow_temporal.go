@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -272,8 +273,8 @@ func (w TemporalWorkflows) RunningRuns(ctx context.Context) ([]RunningRun, error
 }
 
 // SignalGate hands a machine gate's trip to the workflow running it.
-func (w TemporalWorkflows) SignalGate(ctx context.Context, workflowID string, trip GateTrip) error {
-	return w.Client.SignalWorkflow(ctx, workflowID, "", SignalGateBound, trip)
+func (w TemporalWorkflows) SignalGate(ctx context.Context, workflowID string, trip gateresults.GateTrip) error {
+	return w.Client.SignalWorkflow(ctx, workflowID, "", gateresults.SignalGateBound, trip)
 }
 
 // LastFailure is the last failure of the workflow's pending activity run

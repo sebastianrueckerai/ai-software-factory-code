@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -100,9 +101,9 @@ func (d CardDigest) ownedWait() (ownedWait, bool) {
 		return ownedWait{"dependency", 0, h.StatusSince}, true
 	case h.Status == "in-review" && d.LastStep == "merge_failed":
 		return ownedWait{"merge_retry", 0, d.LastStepAt}, true
-	case h.Status == "in-review" && h.Gate == GateMergeQueue && h.MergeQueue != nil && h.MergeQueue.Ahead == 0:
+	case h.Status == "in-review" && h.Gate == gateresults.GateMergeQueue && h.MergeQueue != nil && h.MergeQueue.Ahead == 0:
 		return ownedWait{"gate", 0, cmp.Or(h.Since, h.StatusSince)}, true
-	case h.Status == "in-review" && h.Gate != GateApproval && h.Gate != GateMergeQueue:
+	case h.Status == "in-review" && h.Gate != gateresults.GateApproval && h.Gate != gateresults.GateMergeQueue:
 		return ownedWait{"gate", 0, cmp.Or(h.Since, h.StatusSince)}, true
 	case h.Status == "running" && d.providerRefused() && d.frozen():
 		return ownedWait{"provider_limit", 0, d.refusedAt}, true

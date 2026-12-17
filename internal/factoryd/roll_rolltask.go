@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -457,7 +458,7 @@ type RollerStore interface {
 	SetQueuePauseRevert(ctx context.Context, project, taskID string) error
 	ClearQueuePause(ctx context.Context, project string) error
 	// the hold while a plan is open on main (markHeld, setFlux)
-	OpenGroups(ctx context.Context) (map[string][]Group, error)
+	OpenGroups(ctx context.Context) (map[string][]gateresults.Group, error)
 	Release(ctx context.Context, repository string) (Release, error)
 	ClearDeployNow(ctx context.Context, repository, commit string) error
 	ChainCard(ctx context.Context, repository, source string) (kernel.Task, bool, error)
@@ -707,7 +708,7 @@ func (r *Roller) poll(ctx context.Context) error {
 // never end. A judged commit keeps its verdict: an open roll's pending, a
 // failed roll's failure. A mark Forgejo refuses is posted again by the next
 // poll, and the poll goes on.
-func (r *Roller) markHeld(ctx context.Context, runs []forge.ActionRun, groups []Group, deploy string) error {
+func (r *Roller) markHeld(ctx context.Context, runs []forge.ActionRun, groups []gateresults.Group, deploy string) error {
 	head := newestMain(runs)
 	if head == nil || head.CommitSHA == deploy {
 		return nil
@@ -750,7 +751,7 @@ func (r *Roller) markHeld(ctx context.Context, runs []forge.ActionRun, groups []
 // commit; a group forgets it, and the hold suspends. A refused resume ends
 // the poll: no roll goes out without Flux. A refused suspend does not,
 // since rolls stay held: it is logged and noted on the hold's ask.
-func (r *Roller) setFlux(ctx context.Context, runs []forge.ActionRun, groups []Group, queued []int64, deploy string) (string, error) {
+func (r *Roller) setFlux(ctx context.Context, runs []forge.ActionRun, groups []gateresults.Group, queued []int64, deploy string) (string, error) {
 	reason := fluxHold(groups, queued)
 	_, rollOpen, err := r.Store.OpenRollTask(ctx, r.Repo.String())
 	if err != nil {
@@ -815,7 +816,7 @@ func (r *Roller) setLevel(ctx context.Context, suspend bool, reason string) erro
 // on main, else the plans with a card in the merge queue (queued, their
 // issues), whose merge would open their group; "" when none does. Rolls
 // stay held by the open groups alone (markHeld).
-func fluxHold(groups []Group, queued []int64) string {
+func fluxHold(groups []gateresults.Group, queued []int64) string {
 	if len(groups) > 0 {
 		return HoldReason(groups)
 	}
@@ -1050,7 +1051,7 @@ func RollFailedQuestion(failed []RollFailure) HumanQuestion {
 type RollRetryStore interface {
 	FailedRolls(ctx context.Context, repository string) ([]RollRequest, error)
 	DeleteRollRequest(ctx context.Context, sha string) error
-	OpenGroups(ctx context.Context) (map[string][]Group, error)
+	OpenGroups(ctx context.Context) (map[string][]gateresults.Group, error)
 	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error

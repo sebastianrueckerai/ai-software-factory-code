@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -122,8 +123,8 @@ func agentDocLoopBrief(id string, v policy.Version) harness.TaskBrief {
 	case "planner":
 		b.ReportMode, b.Report = true, factoryd.PlanGuide(factoryd.StepPlanReplan, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
 	case "prover":
-		b.ReportMode, b.Report = true, factoryd.ProverGuide(factoryd.SamplePlan(), []factoryd.PlanProof{{Idx: 1, ID: "h1", Origin: factoryd.ProofOriginHoldout,
-			Claim: "The counter counts a row the query skips twice.", Inputs: "a table with two skipped rows", Expected: "a count of 2", State: factoryd.ProofOkayed}}, nil)
+		b.ReportMode, b.Report = true, factoryd.ProverGuide(factoryd.SamplePlan(), []gateresults.PlanProof{{Idx: 1, ID: "h1", Origin: gateresults.ProofOriginHoldout,
+			Claim: "The counter counts a row the query skips twice.", Inputs: "a table with two skipped rows", Expected: "a count of 2", State: gateresults.ProofOkayed}}, nil)
 	}
 	return b
 }

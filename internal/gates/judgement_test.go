@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -28,7 +28,7 @@ func proofJudgeRig(t *testing.T, judged ...plans.PlanCriterion) *gateRig {
 	t.Helper()
 	crit := []plans.PlanCriterion{testCriterion("size_bound")}
 	crit = append(crit, judged...)
-	rows := []factoryd.PlanProof{storedCriterion(1, "size_bound")}
+	rows := []gateresults.PlanProof{storedCriterion(1, "size_bound")}
 	for i, c := range judged {
 		row := storedCriterion(2+i, c.ID)
 		row.Artifact = c.ID + ".html"
@@ -45,9 +45,9 @@ func proofWrote(t *testing.T, id, file string, content []byte) harness.ProofRun 
 }
 
 // proofVerdictsOf are the verdict rows of criterion id.
-func proofVerdictsOf(t *testing.T, g *gateRig, id string) []factoryd.CriterionVerdict {
+func proofVerdictsOf(t *testing.T, g *gateRig, id string) []gateresults.CriterionVerdict {
 	t.Helper()
-	var out []factoryd.CriterionVerdict
+	var out []gateresults.CriterionVerdict
 	for _, v := range g.verdicts("t1") {
 		if v.Criterion == id {
 			out = append(out, v)
