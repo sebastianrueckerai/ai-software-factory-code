@@ -186,13 +186,6 @@ type planGateReader interface {
 	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 }
 
-// PlanOpenCriteria are the criteria of plan id's p that a Close waives
-// (closeOpen): the console and the rungs count them as the Close does.
-func PlanOpenCriteria(ctx context.Context, store PlanVerdictReader, id string, p plans.Plan) ([]plans.PlanCriterion, error) {
-	open, _, err := closeOpen(ctx, store, id, p)
-	return open, err
-}
-
 // closeOpen are the criteria of plan id's p open to its Close, and the card
 // that holds the rows: planOpen's, less each one the newest run of the gate
 // on main met (metOnMain) whose met row still stands. The cards changed
@@ -1681,10 +1674,6 @@ const (
 // has as a workflow activity.
 const criteriaGateBound = activityio.ReproActivityTimeout
 
-// CriteriaGatePassBound is the criteria gate pass's bound: one run and a
-// minute.
-const CriteriaGatePassBound = criteriaGateBound + time.Minute
-
 // gateRunsOf are the runs of the criteria gate on integration card task
 // of plan id on record in store, newest first: the events rows, which the
 // timeline's lines only mirror. A later round's integration card has runs
@@ -2679,4 +2668,22 @@ func (r *gates) criteriaContext(ctx context.Context, t kernel.Task) *criteriaCon
 		return nil
 	}
 	return &criteriaContext{plan: p, revision: revision}
+}
+
+// RequestRow is the approval_requested row of request a: its case's facts
+// (RequestCase) and its kind.
+func RequestRow(a kernel.ApprovalRequest) (map[string]any, error) {
+	c, err := RequestCase(a)
+	if err != nil {
+		return nil, err
+	}
+	c.Facts["kind"] = a.Kind
+	return c.Facts, nil
+}
+
+// planCardFailedReason is a plan's question when its card k failed and the
+// plan's close or its next round waits on it.
+func planCardFailedReason(k kernel.Task) string {
+	return fmt.Sprintf(plans.DepFailed+"%s, card %s, ended failed with no replacement, and this plan's close and its next round wait on it. Retry the card or close it.",
+		plans.DepName(plans.Dependency{Issue: k.IssueNumber, Key: k.PlanKey}), k.ID)
 }

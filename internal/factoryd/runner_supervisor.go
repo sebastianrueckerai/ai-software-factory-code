@@ -243,3 +243,56 @@ func (m *SupervisorModel) call(ctx context.Context, taskID, alias, purpose strin
 	}
 	return c, deployment, err
 }
+
+// CheckinGateway is the production checkinChat: the gateway's chat
+// completions under purpose checkin, unstreamed, the answer's first tool
+// call read beside its text, or of an answer cut at its limit the limit
+// alone. The cost is the response's own figure when the upstream echoes
+// one — the ledger books the true cost.
+type CheckinGateway struct {
+	URL, Token string
+	HTTP       *http.Client
+}
+
+func (g *CheckinGateway) Call(ctx context.Context, taskID, alias string, in CheckinRequest) (CheckinResponse, error) {
+	body := map[string]any{
+		"model":    alias,
+		"messages": []map[string]string{{"role": "system", "content": in.System}, {"role": "user", "content": in.Input}},
+		"stream":   false,
+	}
+	if len(in.Tools) > 0 {
+		body["tools"] = in.Tools
+	}
+	if in.ToolChoice != nil {
+		body["tool_choice"] = in.ToolChoice
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return CheckinResponse{}, err
+	}
+	out, _, err := postChat(ctx, g.HTTP, g.URL, g.Token, taskID, policy.PurposeCheckin, payload)
+	if err != nil {
+		return CheckinResponse{}, err
+	}
+	if out.cut() {
+		return CheckinResponse{UsageEUR: out.Usage.Cost, Cut: out.limit(0)}, nil
+	}
+	msg := out.Choices[0].Message
+	resp := CheckinResponse{Text: msg.Content, UsageEUR: out.Usage.Cost}
+	if len(msg.ToolCalls) > 0 {
+		resp.ToolName = msg.ToolCalls[0].Function.Name
+		if args := msg.ToolCalls[0].Function.Arguments; args != "" {
+			if err := json.Unmarshal([]byte(args), &resp.ToolArgs); err != nil {
+				if resp.ToolName != CheckinAnswerTool {
+					resp.ToolErr, resp.ToolRaw = err.Error(), args
+					return resp, nil
+				}
+				// a malformed answer reaches the parser as text, so it gets
+				// its repair round and then fails the check-in
+				// (checkin_unreadable)
+				resp.ToolName, resp.ToolArgs, resp.Text = "", nil, args
+			}
+		}
+	}
+	return resp, nil
+}

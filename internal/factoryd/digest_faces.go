@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
@@ -148,13 +150,6 @@ func facing(c cases.Case, f cases.Facts) (cases.Case, cases.Facts) {
 		f.CaseFacts, c.Kind = capped, capped.Kind
 	}
 	return c, f
-}
-
-// ownAsk is case c's own question on card t, with no cap in front of it:
-// the case's problem, as the rungs and the digest read it.
-func ownAsk(c cases.Case, t kernel.Task) string {
-	f := cases.Facts{CaseFacts: cases.FactsOf(c), Card: t, Case: c}
-	return faceSpecOf(c, f).Ask(f)
 }
 
 // FaceOf is the face of case c on facts f. An answer whose press with its
@@ -530,4 +525,35 @@ func (face AskFace) ofStep(step string) AskFace {
 	face.Ask, face.Why = stepWords(face.Ask, step), stepWords(face.Why, step)
 	face.Story.Happened, face.Story.Left = stepWords(face.Story.Happened, step), stepWords(face.Story.Left, step)
 	return face
+}
+
+// IsHoldable reports whether t may take a hold, as SetCardHold judges it
+// but for its dependencies: a bound agent card queued, in waiting-deps or
+// running. A queued card that was admitted and never ran is not, and a
+// plan's own planning run takes none.
+func IsHoldable(t kernel.Task) bool {
+	if t.Kind != "agent" || plans.IsUnbound(t) {
+		return false
+	}
+	switch t.Status {
+	case "waiting-deps":
+		return true
+	case "queued":
+		return t.AdmittedAt == nil && t.ResumedAt == nil || t.ResumedAt != nil && t.Track != policy.TrackPlan
+	case "running":
+		return t.Track != policy.TrackPlan
+	}
+	return false
+}
+
+// HumanActions are the actions of Actions a human may pick, in the
+// table's order.
+func HumanActions() []string {
+	var out []string
+	for _, a := range cases.Actions {
+		if a.Rungs[3] {
+			out = append(out, a.Name)
+		}
+	}
+	return out
 }

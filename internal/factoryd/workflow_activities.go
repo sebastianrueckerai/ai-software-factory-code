@@ -156,11 +156,6 @@ func named(step string, err error) error {
 	return fmt.Errorf("%s: %w", step, err)
 }
 
-// forgejoTerminal is a Forgejo answer no retry changes: a refusal or a 404.
-func forgejoTerminal(err error) bool {
-	return errors.Is(err, kube.ErrRefused) || errors.Is(err, kube.ErrForgejoNotFound)
-}
-
 // docRepo is the document repository of task t's project under the
 // pinned policy version (chat.doc_repo); the zero Repo when it has none.
 func (r *flow) docRepo(ctx context.Context, t kernel.Task, pin int64) (kernel.Repo, error) {
@@ -1984,19 +1979,6 @@ func finishClosesIssue(t kernel.Task, final string, afterMerge bool) bool {
 	return t.IssueNumber != 0 && (final == "closed" || final == "done" && !afterMerge && t.Track != policy.TrackPlan)
 }
 
-// mergedBefore reports whether a card's events hold its move to merged: a
-// card that ends done after it finishes after its merge.
-func mergedBefore(events []kernel.Event) bool {
-	return slices.ContainsFunc(events, func(e kernel.Event) bool { return e.Kind == kernel.EventTaskStatus && e.Detail["status"] == "merged" })
-}
-
-// sessionDeadline is the deadline of a session whose pod runs at running:
-// left, the agent time it has (agentTimeLeft), from there, never past
-// latest, the end of its own time in its activity's window.
-func sessionDeadline(running time.Time, left time.Duration, latest time.Time) time.Time {
-	return activityio.Earliest(running.Add(left), latest)
-}
-
 // ranKey is the session_end line's running time in milliseconds
 // (sessionOutcome.ran): the agent time the session spent.
 const ranKey = "ran_ms"
@@ -3609,3 +3591,161 @@ func (r *flow) pinFiles(ctx context.Context, repo kernel.Repo) ([]string, error)
 	f, _ := policy.ParseUpdateFile(raw)
 	return f.Pins, nil
 }
+
+// capWaitOf is the wait on a cap the task's last ask holds (askAnchorsOf,
+// newest last): the words of the ask's case, a stop that waits on a cap
+// which resumes on its own (capWaitStop), the turn of the cap's period and
+// the cap's decision; none when it asks otherwise.
+func capWaitOf(asks []cases.AskAnchor, ofCard []cases.Case) (reason string, until time.Time, decision string) {
+	if len(asks) == 0 {
+		return "", time.Time{}, ""
+	}
+	last := asks[len(asks)-1]
+	i := slices.IndexFunc(ofCard, func(c cases.Case) bool { return c.ID == last.CaseID })
+	if i < 0 {
+		return "", time.Time{}, ""
+	}
+	c := ofCard[i]
+	if d := cases.FactString(c, money.FactCapResumes); d != "" {
+		return cases.AskBody(c), money.CapTurn(d, last.Asked), d
+	}
+	return "", time.Time{}, ""
+}
+
+// CIJobsOf lists the finished jobs of the runs on sha, oldest first: name,
+// status, queue seconds where the queue measured them and run seconds.
+func CIJobsOf(ctx context.Context, f *forge.Forgejo, token, owner, repo, sha string, queue *CIQueue) ([]map[string]any, error) {
+	var matched []forge.ActionTask
+	for page := 1; page <= ciJobsPages; page++ {
+		items, err := f.ActionTasks(ctx, token, owner, repo, page)
+		if err != nil {
+			return nil, err
+		}
+		before := len(matched)
+		for _, t := range items {
+			if t.HeadSHA == sha && t.Finished() {
+				matched = append(matched, t)
+			}
+		}
+		if len(items) == 0 || (before > 0 && len(matched) == before) {
+			break
+		}
+	}
+	slices.SortFunc(matched, func(a, b forge.ActionTask) int { return cmp.Compare(a.ID, b.ID) })
+	jobs := make([]map[string]any, 0, len(matched))
+	for _, t := range matched {
+		j := map[string]any{"name": t.Name, "status": t.Status, "run_s": t.RunSeconds()}
+		if s, ok := queue.Seconds(t.ID); ok {
+			j["queue_s"] = s
+		}
+		jobs = append(jobs, j)
+	}
+	return jobs, nil
+}
+
+// failuresOf names what job j's attempt failed on, by Forgejo's steps of
+// it: each test or package that the log of a failed step names failing
+// (failScan), whichever step ran it, and by its name each failed step whose
+// log names none. A failed step that wrote no line never ran. An error
+// when Forgejo lists the steps of another attempt, when no failed step
+// wrote a line, or when a log is not read whole: no failure is known then.
+func failuresOf(ctx context.Context, f *forge.Forgejo, token string, repo kernel.Repo, j forge.ActionJob) (map[string]bool, error) {
+	attempt, steps, err := f.ActionJobSteps(ctx, token, repo.Owner, repo.Name, j.ID)
+	if err != nil {
+		return nil, err
+	}
+	if attempt != j.Attempt {
+		return nil, fmt.Errorf("forgejo lists the steps of attempt %d of job %d, not of attempt %d", attempt, j.ID, j.Attempt)
+	}
+	out := map[string]bool{}
+	for _, s := range steps[:max(0, len(steps)-1)] {
+		if s.Status != "failure" {
+			continue
+		}
+		scan, wrote := newFailScan(), false
+		if err := f.ScanActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, s.Number, maxJobLog, func(l string) {
+			wrote = true
+			scan.line(l)
+		}); err != nil {
+			return nil, err
+		}
+		scan.end()
+		if scan.more > 0 {
+			return nil, fmt.Errorf("step %d of job %d names more failures than %d", s.Number, j.ID, maxFailedTests)
+		}
+		for _, t := range scan.out {
+			if t.Test != "" {
+				out["test "+t.Test+" of package "+t.Package] = true
+			} else {
+				out["package "+t.Package] = true
+			}
+		}
+		if wrote && len(scan.out) == 0 {
+			out["step "+s.Name] = true
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no failed step of job %d wrote a line", j.ID)
+	}
+	return out, nil
+}
+
+// codeLines is the lines of code as a diff counts them: a last line
+// without its newline counts too.
+func codeLines(code string) int {
+	n := strings.Count(code, "\n")
+	if code != "" && !strings.HasSuffix(code, "\n") {
+		n++
+	}
+	return n
+}
+
+// taskFacts is the runner's text facts on one task's account, whatever task
+// ID a caller names.
+type taskFacts struct {
+	r *flow
+	t kernel.Task
+}
+
+func (f taskFacts) TextFact(ctx context.Context, _, purpose, text string) (bool, error) {
+	return f.r.textFact(ctx, f.t, purpose, text)
+}
+
+// alertVerdict is the verdict a SigNoz alert's task gives it when it ends
+// final for reason: real on a merge, noise on its issue closed without one,
+// unjudged on every other end, the unknown merge state included.
+func alertVerdict(final, reason string) string {
+	switch {
+	case final == "done":
+		return alerts.VerdictReal
+	case strings.HasPrefix(reason, alerts.ReasonIssueClosed) && !strings.HasPrefix(reason, alerts.ReasonIssueClosed+alerts.ReasonMergeUnknown):
+		return alerts.VerdictNoise
+	}
+	return alerts.VerdictUnjudged
+}
+
+// InfoRequestRow is the ask row of the agent's request for information
+// reason on card t, asked by comment at asked, with the register's face of
+// its case on facts f: the row opens the agent_request_info case at the
+// human (askCase). fence fences agent text, scrub masks secrets.
+func InfoRequestRow(t kernel.Task, f cases.CaseFacts, reason string, words *casekinds.AskFacts, comment int64, asked time.Time, fence, scrub func(string) string) map[string]any {
+	at := asked.UTC().Format(time.RFC3339)
+	c := cases.Case{TaskID: t.ID, Repository: t.Repository, Kind: casekinds.CaseAgentRequestInfo, Status: cases.CaseAtHuman, Facts: map[string]any{"reason": reason, "asked_at": at}}
+	if words != nil {
+		c.Facts[cases.FactAsked] = *words
+	}
+	f.AtCase(c)
+	face := FaceRow(c, t, f, "", nil, fence, scrub)
+	ask, _ := face["ask"].(string)
+	row := AskRow(c, t, reason, ask, comment, face, nil, nil, scrub)
+	row["asked_at"] = at
+	if words != nil {
+		// the request's case takes its typed facts from the row (CaseFromAsk)
+		row[cases.FactAsked] = *words
+	}
+	return row
+}
+
+// IntakeInfoRequest records an information request's comment: the issue
+// author's comments newer than it answer it.
+const IntakeInfoRequest = "info_request"

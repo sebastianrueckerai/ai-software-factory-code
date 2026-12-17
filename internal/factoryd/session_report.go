@@ -15,6 +15,8 @@ import (
 
 	"go.temporal.io/sdk/activity"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -208,9 +210,6 @@ type reportExtra struct {
 	posterInfo     []string
 	answerComments []int64
 }
-
-// minReportTime is the least time a prover's retry needs for a session.
-const minReportTime = 10 * time.Minute
 
 // reportLatest is the end of a report session's own time in its
 // activity's window: the activity's deadline less room, the raise
@@ -630,12 +629,6 @@ var screenChoices = []gateway.Choice{
 // ScreenMarkers are the lines the screened answer sits between.
 type ScreenMarkers struct{ Open, Closing string }
 
-// answerSystem is ScreenAnswer's text for the answer between the lines
-// f.Open and f.Closing.
-func answerSystem(f ScreenMarkers) (string, error) {
-	return fmt.Sprintf(answerPrompt, f.Open, f.Closing), nil
-}
-
 // AnswerInput is ScreenAnswer's model input.
 type AnswerInput struct {
 	Repository string `json:"repository"`
@@ -719,12 +712,6 @@ func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question strin
 	return res, nil
 }
 
-// trackFacts is the track step's facts: the direct track's line bound,
-// lines, and the question that closes them.
-func trackFacts(lines int) (string, error) {
-	return fmt.Sprintf("The direct track's line bound: at most %d changed lines, added plus deleted. Which track fits the whole change the card in `state` needs?", lines), nil
-}
-
 // routes are the gateway's hand-overs of a session's answer object, the
 // text its first model call got, an agent's escalate and its analyze_image,
 // which op looks at.
@@ -735,4 +722,123 @@ func (r *session) routes(store *PGStore, op *OperatorModel) []Route {
 		{"POST /internal/escalations", BearerGateway, EscalationHandler(r.store, r)},
 		{"POST /internal/image-look", BearerGateway, r.ImageLookHandler(op)},
 	}
+}
+
+// ReasonCardGone opens the closing reason of a report task the factory
+// ended because its card was gone.
+const ReasonCardGone = "its card is gone: "
+
+// EscalationHandler is POST /internal/escalations, the gateway's hand-over
+// of an agent's escalate, request_info, request_tool or
+// request_cut (behind the gateway's bearer): the task must be running and
+// its session take the ask, which is then recorded as an intake event; the
+// session stops as on a supervisor's escalate: work in progress pushed,
+// the question on the issue, and the human's (or for request_info the
+// issue author's) answer resumes it, or for request_tool the image's
+// arrival. A cut does not stop the session: its check-in judges it.
+func EscalationHandler(store EscalationStore, sessions SessionEscalator) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			TaskID string `json:"task_id"`
+			cases.AgentAsk
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+			http.Error(w, "body: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		ask := in.AgentAsk
+		for _, f := range []*string{&ask.Question, &ask.Reason, &ask.Recommendation, &ask.Tried, &ask.Needs, &ask.Tool, &ask.Need, &ask.Evidence} {
+			*f = strings.TrimSpace(*f)
+		}
+		for i := range ask.Parts {
+			ask.Parts[i] = strings.TrimSpace(ask.Parts[i])
+		}
+		if in.TaskID == "" {
+			http.Error(w, "task_id is required", http.StatusBadRequest)
+			return
+		}
+		if err := ask.Validate(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if ask.Kind == cases.AskEscalation {
+			ask.Choices = offeredChoices(in.TaskID, ask.Choices)
+			switch {
+			case ask.Choices == nil:
+				ask.Choice = 0
+			case ask.Choice < 0 || ask.Choice > len(ask.Choices):
+				http.Error(w, fmt.Sprintf("choice %d names none of the %d choices", ask.Choice, len(ask.Choices)), http.StatusBadRequest)
+				return
+			}
+		} else {
+			ask.Choices = nil // no human picks: the issue's author answers on Forgejo, a tool request waits for its image, the check-in judges a cut or a close
+		}
+		t, ok, err := store.Task(r.Context(), in.TaskID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if !ok {
+			http.Error(w, "no task "+in.TaskID, http.StatusNotFound)
+			return
+		}
+		if t.Status != "running" {
+			http.Error(w, "task "+in.TaskID+" is "+t.Status, http.StatusConflict)
+			return
+		}
+		if ask.Kind == cases.AskEscalation || ask.Kind == cases.AskInfo {
+			var no *brief.Refusal
+			unchecked, err := sessions.AdmitAsk(r.Context(), t, ask)
+			if errors.As(err, &no) {
+				refuseBrief(w, no)
+				return
+			} else if err != nil {
+				http.Error(w, err.Error(), http.StatusServiceUnavailable)
+				return
+			}
+			ask.Unchecked = unchecked
+		}
+		if err := sessions.EscalateSession(r.Context(), t.ID, ask); err != nil {
+			status := http.StatusServiceUnavailable
+			switch {
+			case errors.Is(err, sessionfacts.ErrNoLiveSession):
+				status = http.StatusConflict
+			case errors.Is(err, ErrNoImageWait), errors.Is(err, ErrNoCut), errors.Is(err, ErrNoClose), errors.As(err, new(ErrImageRequest)):
+				status = http.StatusUnprocessableEntity
+			}
+			http.Error(w, err.Error(), status)
+			return
+		}
+		kind, body := IntakeAgentEscalation, ask.Question+"\n\nWhy: "+ask.Reason+"\n\nRecommendation: "+ask.Recommendation
+		asked := cmp.Or(ask.Question, ask.Tool)
+		switch ask.Kind {
+		case cases.AskInfo:
+			kind, body = IntakeAgentInfoRequest, ask.Question+"\n\nTried: "+ask.Tried+"\n\nNeeds: "+ask.Needs
+		case cases.AskTool:
+			kind, body = IntakeAgentToolRequest, ask.Tool+"\n\nNeed: "+ask.Need
+		case cases.AskCut:
+			kind, body = IntakeAgentCut, ask.Reason+"\n\nParts:\n- "+strings.Join(ask.Parts, "\n- ")
+			asked = fmt.Sprintf("%d parts: %s", len(ask.Parts), ask.Reason)
+		case cases.AskClose:
+			kind, body, asked = IntakeAgentClose, ask.Reason+"\n\nEvidence: "+ask.Evidence, ask.Reason
+		}
+		log.Printf("task %s: the agent asked (%s): %s", t.ID, ask.Kind, textutil.Truncate(asked, 200))
+		// the session already took it: a failed record is logged, not undone
+		if _, err := store.InsertIntakeEvent(context.WithoutCancel(r.Context()), kernel.IntakeEvent{
+			TaskID: t.ID, Kind: kind, Author: "agent", Body: body,
+		}); err != nil {
+			log.Printf("task %s: record the agent escalation: %v", t.ID, err)
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}
+}
+
+// plannerStepOf is the planner step whose filing tool is tool.
+func plannerStepOf(tool string) (string, bool) {
+	for step, t := range plannerTools {
+		if t == tool {
+			return step, true
+		}
+	}
+	return "", false
 }

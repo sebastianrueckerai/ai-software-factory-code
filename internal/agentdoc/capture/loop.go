@@ -687,7 +687,7 @@ func agentDocGuidanceMessage(guidance string) (prompts.Prompt, []agentdoc.Span, 
 	if err != nil {
 		return p, nil, err
 	}
-	return p, []agentdoc.Span{{Name: "the check-in's guidance", Symbol: "factoryd.(*messenger).message", Kind: agentdoc.KindFixture,
+	return p, []agentdoc.Span{{Name: "the check-in's guidance", Symbol: "factoryd.(*session).message", Kind: agentdoc.KindFixture,
 		Place: agentdoc.PlaceUser, PerCard: true, Text: guidance}}, nil
 }
 

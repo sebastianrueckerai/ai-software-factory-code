@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -102,4 +104,22 @@ func FileAnswerRepair(ctx context.Context, store AnswerRepairStore, t kernel.Tas
 		return "the step's repair card could not be filed: " + err.Error()
 	}
 	return asks
+}
+
+// AnswerRepairQuestion is the card of step's typed answer for card that no
+// rung of its answer ladder gave in the step's shape: refusal is the last
+// refusal's lines, fallback what the step does without the answer.
+func AnswerRepairQuestion(step, card string, refusal []string, fallback string) cases.HumanQuestion {
+	b := cases.SourceBriefs[kernel.SourceAnswerRepair](cases.BriefFacts{Name: step})
+	return cases.HumanQuestion{
+		Ask: b.Title,
+		Why: b.Why,
+		Info: fmt.Sprintf("Step %s answered for card %s, and no rung of its answer ladder gave an answer of the step's shape. "+
+			"The last refusal:\n\n%s\n\nMeanwhile %s. Fix the step's prompt, its answer type or the model map, then close this card.",
+			step, card, gateresults.Fenced(strings.Join(refusal, "\n")), fallback),
+		Choices:  humanDoneChoices,
+		Happened: fmt.Sprintf("Step %s gave no answer of its shape for card %s.", step, card),
+		Waits:    "Nothing waits on this card: " + fallback + ".",
+		Check:    "Closes the card. The step's next miss files a new one.",
+	}
 }

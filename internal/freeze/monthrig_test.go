@@ -28,7 +28,7 @@ const (
 
 // failingBook is the store of an alarm whose next fail filings of a card fail on the task row.
 type failingBook struct {
-	*factoryd.PGStore
+	*freeze.Store
 	fail    int
 	webhook bool
 }
@@ -38,11 +38,11 @@ var errCapFail = errors.New("the task row failed")
 // TransitionTask is the store's, after the webhook of the card's close, when webhook is set, has ended the card first.
 func (b *failingBook) TransitionTask(ctx context.Context, id string, from []string, to string) error {
 	if b.webhook {
-		if err := b.PGStore.TransitionTask(ctx, id, from, to); err != nil {
+		if err := b.Store.TransitionTask(ctx, id, from, to); err != nil {
 			return err
 		}
 	}
-	return b.PGStore.TransitionTask(ctx, id, from, to)
+	return b.Store.TransitionTask(ctx, id, from, to)
 }
 
 func (b *failingBook) CreateHumanCard(ctx context.Context, t kernel.Task, a cases.HumanAsk) (kernel.Task, bool, error) {
@@ -50,7 +50,7 @@ func (b *failingBook) CreateHumanCard(ctx context.Context, t kernel.Task, a case
 		b.fail--
 		return kernel.Task{}, false, errCapFail
 	}
-	return b.PGStore.CreateHumanCard(ctx, t, a)
+	return b.Store.CreateHumanCard(ctx, t, a)
 }
 
 // monthRig is a month alarm over a Postgres store and a fake Forgejo that holds the policy file
@@ -78,7 +78,7 @@ func newMonthRig(t *testing.T, limit float64) *monthRig {
 	now := time.Now().UTC()
 	start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	repo := kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}
-	book := &failingBook{PGStore: s}
+	book := &failingBook{Store: &freeze.Store{PGStore: s}}
 	r := &monthRig{t: t, s: s, book: book, f: f, fault: fault, sha: sha, month: start.Format("2006-01"), start: start}
 	r.alarm = &freeze.MonthAlarm{Store: book, Forgejo: fj, Repo: repo, Dir: "factory",
 		Config:   &forge.ConfigTree{Forgejo: fj, Token: "cfg-tok", Repo: repo, Branch: "main", Dir: "factory"},

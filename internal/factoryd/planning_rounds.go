@@ -12,7 +12,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -343,12 +342,6 @@ func leavesRounds(ctx context.Context, store planRevisions, id string) (bool, er
 		return false, fmt.Errorf("plan %s revision %d: %w", id, rev.Revision, err)
 	}
 	return len(p.Outline) > 0, nil
-}
-
-// DonePlan tells whether card t is a plan whose rounds are over for now:
-// a person's close ends it closed, as a failed card's does, in any round.
-func DonePlan(t kernel.Task) bool {
-	return t.Track == policy.TrackPlan && t.Status == "done"
 }
 
 // planHolder is what the hold of a done plan's issue writes with: the

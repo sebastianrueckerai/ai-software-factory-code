@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"go.temporal.io/sdk/temporal"
+
 	"go.temporal.io/sdk/activity"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
@@ -1867,4 +1869,27 @@ func (r *roll) rollRefAt(ctx context.Context, repo kernel.Repo, ref string, t Ro
 		return "", fmt.Errorf("%s at %s: %w", t.File, ref, err)
 	}
 	return pinned, nil
+}
+
+// RollRefusedQuestion is the card of a green main CI run whose images the
+// roller will not roll: lines name each unsigned image and why.
+func RollRefusedQuestion(short string, names, lines []string, runURL string) cases.HumanQuestion {
+	b := cases.SourceBriefs[kernel.SourceRollRefused](cases.BriefFacts{Name: strings.Join(names, ", ")})
+	return cases.HumanQuestion{
+		Ask: b.Title,
+		Why: b.Why,
+		Info: "Main CI's run is green at commit " + short + ", and the factory rolls none of its images: an image it rolls must carry a cosign signature by the factory's key (k8s/cosign.pub), and these do not." +
+			"\n\nThe run: " + runURL + "\n\n- " + strings.Join(lines, "\n- ") + "\n\n" +
+			"Main CI's image jobs sign each image they push. No signature means a job did not sign it or the tag was pushed outside main CI. " +
+			"A signature by another key means the code repository's Actions secret `COSIGN_PRIVATE_KEY` is not the key k8s/cosign.pub holds. " +
+			"Find which, fix it, and close this issue. The next green push run of main is judged again, and an empty commit on main starts one.",
+		Choices:  humanDoneChoices,
+		Happened: fmt.Sprintf("Main's run is green at commit %s, and %s of it %s no signature by the factory's key.", short, textutil.Plural(len(names), "image", "images"), carry(len(names))),
+		Waits:    "The new images stay off the cluster until they are signed.",
+		Check:    "Closes the card. The factory judges the images of main's next green run again.",
+	}
+}
+
+func nothingToRollError(format string, args ...any) error {
+	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), activityio.ErrNothingToRoll, nil)
 }

@@ -332,13 +332,10 @@ func title(f cases.Facts) string {
 	return ""
 }
 
-// The face shows at most promiseShown characters of a criterion's promise
-// in a list, changeShown of a plan choice's change line and outlineShown of
-// an outline part. The plan keeps them whole.
+// The face shows at most changeShown characters of a plan choice's change
+// line. The plan keeps it whole.
 const (
-	promiseShown = 80
-	changeShown  = 100
-	outlineShown = 100
+	changeShown = 100
 )
 
 // line is s as one story line: "" when it runs past the bound.
@@ -1024,17 +1021,6 @@ func gateFaceAnswers(activity string, review bool) []string {
 		return []string{cases.ActExtend, cases.ActReverify + "/" + cases.VariantOverrule, cases.ActSuccessor, cases.ActClose}
 	}
 	return []string{cases.ActReverify, cases.ActContinue, cases.ActReplan, cases.ActClose}
-}
-
-// GateStopAnswers are the answers the face of a gate supervisor's stop of
-// activity can hold, with a refused review and without: the values of the
-// answer its decision recommends.
-func GateStopAnswers(activity string) []string {
-	var out []string
-	for _, key := range slices.Concat(gateFaceAnswers(activity, false), gateFaceAnswers(activity, true)) {
-		out = activityio.AppendNew(out, key)
-	}
-	return out
 }
 
 // gateSuggest is the gate supervisor's recommendation: the answer its
@@ -2337,11 +2323,10 @@ func spanWords(d time.Duration) string {
 	return textutil.Plural(h, "hour", "hours") + " and " + textutil.Plural(m, "minute", "minutes")
 }
 
-// cut is s cut to n characters, marked "…" when cut.
-func cut(s string, n int) string {
-	r := []rune(s)
-	if len(r) > n {
-		return string(r[:n-1]) + "…"
-	}
-	return s
-}
+// The thin-issue request's case on the board: its face's ask and why, the
+// effect of a human's answer in their own words, and the kind's words.
+const (
+	thinFaceAsk      = "What reproduces the fault this issue reports: the steps, what was expected and what happened, and where?"
+	thinFaceWhy      = "The issue gives nothing to reproduce its fault by, so no session starts until someone says how."
+	thinAnswerEffect = "Posts your answer on the issue as you, and the card starts."
+)

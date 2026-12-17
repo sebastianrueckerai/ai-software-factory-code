@@ -34,17 +34,6 @@ func ended(deps []plans.Dependency) *plans.Dependency {
 	return nil
 }
 
-// LiveDependents counts the cards of deps that have not ended.
-func LiveDependents(deps []plans.Dependency) int {
-	n := 0
-	for _, d := range deps {
-		if !kernel.Final(d.Status) {
-			n++
-		}
-	}
-	return n
-}
-
 // showTakeOver shows on Forgejo the waits card to took over from card
 // from (takeOverEdges): to's issue depends on the issues of its
 // dependencies, and each issue that waited on from's waits on to's. A call
@@ -152,13 +141,6 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 	return st, nil
 }
 
-// planCardFailedReason is a plan's question when its card k failed and the
-// plan's close or its next round waits on it.
-func planCardFailedReason(k kernel.Task) string {
-	return fmt.Sprintf(plans.DepFailed+"%s, card %s, ended failed with no replacement, and this plan's close and its next round wait on it. Retry the card or close it.",
-		plans.DepName(plans.Dependency{Issue: k.IssueNumber, Key: k.PlanKey}), k.ID)
-}
-
 // signalDependents wakes the waiting cards that depend on taskID, which
 // just turned final. A failed signal is logged: the heal pass and the
 // wait's re-check cover it.
@@ -175,32 +157,6 @@ func signalDependents(ctx context.Context, store Store, wf Workflows, taskID str
 		if err := wf.Signal(ctx, id, plans.SignalDepEnded, activityio.TaskSignal{}); err != nil {
 			log.Printf("task %s: signal %s to %s: %v", taskID, plans.SignalDepEnded, id, err)
 		}
-	}
-}
-
-// healDependencyWait signals dep_ended to waiting card t when its wait
-// would end: every dependency done, or one ended closed, and no hold
-// keeps it but one its release card ended.
-func healDependencyWait(ctx context.Context, store Store, wf Workflows, t kernel.Task) {
-	if t.Held() {
-		v, err := holdView(ctx, store, t)
-		if err != nil {
-			log.Printf("heal pass: the hold of %s: %s", t.ID, MaskedErr(err))
-		}
-		if err != nil || !v.Released {
-			return
-		}
-	}
-	deps, err := store.OpenDependencies(ctx, t.ID)
-	if err != nil {
-		log.Printf("heal pass: dependencies of %s: %s", t.ID, MaskedErr(err))
-		return
-	}
-	if len(deps) > 0 && ended(deps) == nil {
-		return
-	}
-	if err := wf.Signal(ctx, t.ID, plans.SignalDepEnded, activityio.TaskSignal{}); err != nil {
-		log.Printf("heal pass: signal %s to %s: %s", plans.SignalDepEnded, t.ID, MaskedErr(err))
 	}
 }
 
@@ -553,3 +509,7 @@ func (r *planning) ContinueBranch(ctx context.Context, from, to kernel.Task) (st
 	}
 	return head, err
 }
+
+// IntakeHandover claims a card's hand-over to the factory (the go
+// action): one per card, so of two racing hands only the first files.
+const IntakeHandover = "handover"

@@ -663,3 +663,68 @@ func criteriaActor(v gateresults.CriterionVerdict) string {
 // digestText is the first line of s, scrubbed by scrub and then cut to fit
 // a digest line, so a cut never leaves part of a credential.
 func digestText(scrub *redact.Scrubber, s string) string { return cases.FirstLineCut(scrub.String(s)) }
+
+// GateEvidence is the evidence of criterion id's row in its parts, as
+// gateRows and criterionLine write it: its state, blind or open ("" for
+// none), and its line without the state and the "criterion <id>: " it
+// leads with. A row of another writer is its line whole.
+func GateEvidence(id, evidence string) (state, line string) {
+	line = evidence
+	for _, s := range []string{proofBlind, proofOpen} {
+		if rest, ok := strings.CutPrefix(line, s+": "); ok {
+			state, line = s, rest
+			break
+		}
+	}
+	return state, strings.TrimPrefix(line, "criterion "+id+": ")
+}
+
+// judgedStep is a proofs_judged event's step: the judgments by count, and
+// whether the criteria the cards cannot meet went back to the planner. Its
+// state is the ids that climb, each a proof_cannot_pass flag.
+func judgedStep(s carddigest.DigestStep, e kernel.Event) carddigest.DigestStep {
+	var d struct {
+		Judged []struct {
+			Judgment string `json:"judgment"`
+		} `json:"judged"`
+		Climbs    []string `json:"climbs"`
+		Replanned bool     `json:"replanned"`
+		Refused   string   `json:"replan_refused"`
+		Spent     bool     `json:"replan_spent"`
+	}
+	b, err := json.Marshal(e.Detail)
+	if err == nil {
+		err = json.Unmarshal(b, &d)
+	}
+	s.Kind, s.Actor = "judged", kernel.FactoryDecider
+	if err != nil {
+		s.Outcome = "unreadable detail"
+		return s
+	}
+	n := map[string]int{}
+	for _, j := range d.Judged {
+		n[j.Judgment]++
+	}
+	var parts []string
+	for _, k := range []string{gateresults.JudgmentCanPass, gateresults.JudgmentCannotPass, gateresults.JudgmentUnclear} {
+		if n[k] > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n[k], k))
+		}
+	}
+	switch {
+	case d.Replanned:
+		parts = append(parts, "the plan went back to its planner")
+	case d.Refused != "":
+		parts = append(parts, "the plan took no replan")
+	case d.Spent:
+		parts = append(parts, "a judgment of this plan had its planner round already")
+	}
+	s.Outcome, s.State = strings.Join(parts, ", "), strings.Join(d.Climbs, " ")
+	return s
+}
+
+// mergedBefore reports whether a card's events hold its move to merged: a
+// card that ends done after it finishes after its merge.
+func mergedBefore(events []kernel.Event) bool {
+	return slices.ContainsFunc(events, func(e kernel.Event) bool { return e.Kind == kernel.EventTaskStatus && e.Detail["status"] == "merged" })
+}

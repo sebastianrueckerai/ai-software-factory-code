@@ -174,34 +174,3 @@ func (c *CIRuns) pollRuns(ctx context.Context) error {
 
 // ciJobsPages bounds the search for a head's jobs, newest first.
 const ciJobsPages = 3
-
-// CIJobsOf lists the finished jobs of the runs on sha, oldest first: name,
-// status, queue seconds where the queue measured them and run seconds.
-func CIJobsOf(ctx context.Context, f *forge.Forgejo, token, owner, repo, sha string, queue *CIQueue) ([]map[string]any, error) {
-	var matched []forge.ActionTask
-	for page := 1; page <= ciJobsPages; page++ {
-		items, err := f.ActionTasks(ctx, token, owner, repo, page)
-		if err != nil {
-			return nil, err
-		}
-		before := len(matched)
-		for _, t := range items {
-			if t.HeadSHA == sha && t.Finished() {
-				matched = append(matched, t)
-			}
-		}
-		if len(items) == 0 || (before > 0 && len(matched) == before) {
-			break
-		}
-	}
-	slices.SortFunc(matched, func(a, b forge.ActionTask) int { return cmp.Compare(a.ID, b.ID) })
-	jobs := make([]map[string]any, 0, len(matched))
-	for _, t := range matched {
-		j := map[string]any{"name": t.Name, "status": t.Status, "run_s": t.RunSeconds()}
-		if s, ok := queue.Seconds(t.ID); ok {
-			j["queue_s"] = s
-		}
-		jobs = append(jobs, j)
-	}
-	return jobs, nil
-}

@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"encoding/json"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -273,4 +275,40 @@ func refusedForHeadroom(err error) bool {
 		return true
 	}
 	return false
+}
+
+// FreezeWakeMargin is how long past a freeze's reset a consumer waits
+// before it retries: the gateway's hold lapses at the reset it named (its
+// parse plus one minute), and the margin keeps the retry, and a brief
+// case's wake, clear of it.
+const FreezeWakeMargin = 2 * time.Minute
+
+// waitUntil sleeps until at, or answers ctx's end.
+func waitUntil(ctx context.Context, at time.Time) error {
+	d := time.Until(at)
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// chatBody is the body of Chat's call on p: input, compact JSON, as the
+// user message.
+func chatBody(alias string, p prompts.Prompt, input any, limit int) ([]byte, error) {
+	user, err := json.Marshal(input)
+	if err != nil {
+		return nil, err
+	}
+	tool, ok := p.Answer()
+	if !ok {
+		return nil, NoAnswerType(p)
+	}
+	return chatPayload(alias, p.Text(), user, limit, false, tool)
 }

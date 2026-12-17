@@ -54,7 +54,7 @@ func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastRe
 // /message, which builds the prompt again and hands it to the harness.
 // The worker's 501 is harness.ErrNotSupported, its 409 (the session has
 // ended) harness.ErrNotRunning.
-func (r *messenger) messageWorker(ctx context.Context, ns, pod, token string, p prompts.Prompt) error {
+func (r *session) messageWorker(ctx context.Context, ns, pod, token string, p prompts.Prompt) error {
 	return r.postWorker(ctx, ns, pod, token, "/message", map[string]string{"step": p.Step(), "text": p.Facts()})
 }
 
@@ -70,7 +70,7 @@ func (r *messenger) messageWorker(ctx context.Context, ns, pod, token string, p 
 // and the ask's ordinal keys minted, so the window's paced re-ask lines
 // re-post the same token instead of minting again. The worker's 409 (no
 // push waits) is harness.ErrNotRunning.
-func (r *messenger) answerPush(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, minted map[int]string, ask harness.PushRequest) error {
+func (r *session) answerPush(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, minted map[int]string, ask harness.PushRequest) error {
 	if s.report {
 		return errors.New("a report session pushes nothing")
 	}
@@ -95,7 +95,7 @@ func (r *messenger) answerPush(ctx context.Context, t kernel.Task, s sessionSpec
 // postWorker posts body as JSON to path on the running worker's endpoint
 // (cfg.WorkerPort) with the session's bearer. A pod that has ended is
 // harness.ErrNotRunning, and gets no post.
-func (r *messenger) postWorker(ctx context.Context, ns, pod, bearer, path string, body any) error {
+func (r *session) postWorker(ctx context.Context, ns, pod, bearer, path string, body any) error {
 	ip, err := r.kube.PodIP(ctx, ns, pod)
 	if errors.Is(err, kube.ErrPodEnded) {
 		return fmt.Errorf("%w: %w", harness.ErrNotRunning, err)
@@ -151,7 +151,7 @@ func postFinal(err error) bool {
 // text (a fresh session), and a nudge that cannot be delivered trips the
 // supervisor; both come back as the trip, as does the loop a delivered
 // nudge closes. A session that ended meanwhile needs none.
-func (r *messenger) nudge(ctx context.Context, t kernel.Task, s sessionSpec, sup *Supervisor, ns, pod, token string, n Nudge) *sessionfacts.Trip {
+func (r *session) nudge(ctx context.Context, t kernel.Task, s sessionSpec, sup *Supervisor, ns, pod, token string, n Nudge) *sessionfacts.Trip {
 	detail := map[string]any{"session": s.id, "tool": n.Tool, "count": n.Count}
 	p, err := prompts.Build("nudge", n.Text())
 	if err == nil {
@@ -180,7 +180,7 @@ func (r *messenger) nudge(ctx context.Context, t kernel.Task, s sessionSpec, sup
 // whose session is in its start check-in answers a SessionStartingError,
 // one with no session running in this factoryd ErrNoLiveSession, the
 // worker's answers are messageWorker's.
-func (r *messenger) MessageSession(ctx context.Context, taskID, user, text string) error {
+func (r *session) MessageSession(ctx context.Context, taskID, user, text string) error {
 	r.liveMu.Lock()
 	ls, ok := r.live[taskID]
 	since, starting := r.starting[taskID]
@@ -221,7 +221,7 @@ func SessionMessage(user, text string) string {
 
 // message sends the supervisor's guidance into the running session and
 // records it on the timeline.
-func (r *messenger) message(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod, text string) error {
+func (r *session) message(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod, text string) error {
 	p, err := prompts.Build("supervisor-guidance", text)
 	if err == nil {
 		err = r.messageWorker(ctx, ns, pod, s.messageToken, p)

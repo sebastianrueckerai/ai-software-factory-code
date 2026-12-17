@@ -7,6 +7,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+
+	"time"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
@@ -120,28 +125,37 @@ func (r *SessionRecorder) Transcript() []byte {
 	return bytes.Clone(r.history.Bytes())
 }
 
-// jsonlTail is JSONL b's last lines as one JSON array of at most n bytes,
-// so a model reads them as JSON, not escaped into a string: each line
-// whole and as keep makes it, nil leaving it out; a line that is no JSON
-// value is left out.
-func jsonlTail(b []byte, n int, keep func(line []byte) []byte) json.RawMessage {
-	var lines [][]byte
-	size := len("[")
-	for end := len(b); end > 0; {
-		start := bytes.LastIndexByte(b[:end-1], '\n') + 1
-		line := bytes.TrimSpace(b[start:end])
-		end = start
-		if !json.Valid(line) {
-			continue
-		}
-		if line = keep(line); line == nil {
-			continue
-		}
-		if size += len(line) + len(","); size > n {
-			break
-		}
-		lines = append(lines, line)
+// trackSteps are the harness steps whose session pods a card on track can
+// run: a direct card's coding (RunSession) and every path
+// PlanStepsFor gives a plan's run. An unknown track names none, which
+// TrackNeed takes for an unmeasured step.
+func trackSteps(track string) []string {
+	switch track {
+	case policy.TrackDirect:
+		return []string{"coding", "coding-card"}
+	case policy.TrackPlan:
+		round, offMain := plans.ReplanStep{Origin: kernel.ReplanRound}, plans.ReplanStep{OffMain: true}
+		return slices.Concat(PlanStepsFor(nil, plans.ReplanStep{}, false), PlanStepsFor(&plans.Plan{}, round, true),
+			PlanStepsFor(&plans.Plan{}, offMain, true), PlanStepsFor(&plans.Plan{}, plans.ReplanStep{}, false))
 	}
-	slices.Reverse(lines)
-	return json.RawMessage("[" + string(bytes.Join(lines, []byte(","))) + "]")
+	return nil
 }
+
+// sessionDeadline is the deadline of a session whose pod runs at running:
+// left, the agent time it has (agentTimeLeft), from there, never past
+// latest, the end of its own time in its activity's window.
+func sessionDeadline(running time.Time, left time.Duration, latest time.Time) time.Time {
+	return activityio.Earliest(running.Add(left), latest)
+}
+
+// PushTokenName names the session's write token on the fork at the ask's
+// own ordinal: the first ask mints task-<id>-push-own-1, a push refused as
+// a dead credential re-asks and mints task-<id>-push-own-2, and so on — a
+// fresh name per ask, so a retry after a refusal always carries a live
+// token even when a concurrent cleanup revoked the refused one (issue
+// 1836), and reconcile still revokes every one of the card's tokens by its
+// task-<id>- prefix.
+func PushTokenName(taskID, owner string) string { return TokenName(taskID) + "-push-" + owner }
+
+// ImageRepository is where the store holds project's image.
+func ImageRepository(project, image string) string { return "sf/sandbox-" + project + "." + image }

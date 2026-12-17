@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math"
 	"sync"
 	"time"
 
@@ -43,18 +42,6 @@ type ChatBudgetCards struct {
 	Forgejo  *forge.Forgejo
 	Timeline *Timeline
 	Metrics  *telemetry.Metrics
-}
-
-// SuggestFund is the fund a chat stop suggests, in whole euros and at least 1:
-// spent7, the chat task's spend over the last 7 days, as a daily rate over
-// those days, or over the month's days so far when fewer (a day at
-// least), carried to the next UTC month.
-func SuggestFund(spent7 float64, now time.Time) float64 {
-	now = now.UTC()
-	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	days := min(7, max(1, now.Sub(month).Hours()/24))
-	left := month.AddDate(0, 1, 0).Sub(now).Hours() / 24
-	return max(1, math.Ceil(spent7/days*left))
 }
 
 // chatMonth is the UTC month of chat task id: YYYY-MM, the id's tail.

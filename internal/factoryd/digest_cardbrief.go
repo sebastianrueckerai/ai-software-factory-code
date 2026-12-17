@@ -5,12 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/doclinks"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -51,75 +48,4 @@ func WithBriefDocs(ctx context.Context, tree policy.Tree, repository string) (co
 		return ctx, err
 	}
 	return context.WithValue(ctx, briefDocsKey{}, docs), nil
-}
-
-type briefDocsKey struct{}
-
-// botRefs resolves a brief's references in repo as the bot: #N is
-// issue or pull request N of repo, and a document link a file of docs,
-// the project's document repository, with the heading the renderer gives
-// that id. A project with no document repository holds no documents, so
-// its links pass. err keeps the first read that failed.
-type botRefs struct {
-	ctx        context.Context
-	f          *forge.Forgejo
-	repo, docs kernel.Repo
-	err        error
-	tree       []string
-	facts      brief.TextFacts
-	task       string
-}
-
-// SeveralAsks asks the label step; a brief with no facts asks none.
-func (r *botRefs) SeveralAsks(text string) bool {
-	if r.facts == nil {
-		return false
-	}
-	several, err := r.facts.TextFact(r.ctx, r.task, policy.PurposeSeveralAsks, text)
-	r.fail(err)
-	return several
-}
-
-func (r *botRefs) Issue(n int) (string, string, bool) {
-	title, state, ok, err := r.f.Issue(r.ctx, r.repo.Owner, r.repo.Name, int64(n))
-	r.fail(err)
-	return title, state, ok
-}
-
-func (r *botRefs) Files(path string) []string {
-	if r.docs == (kernel.Repo{}) {
-		return []string{path}
-	}
-	if r.tree == nil {
-		entries, err := r.f.TreeEntries(r.ctx, r.docs.Owner, r.docs.Name, "HEAD")
-		if err != nil {
-			r.fail(fmt.Errorf("the documents of %s: %w", r.docs, err))
-			return []string{path}
-		}
-		r.tree = make([]string, 0, len(entries))
-		for _, e := range entries {
-			r.tree = append(r.tree, e.Path)
-		}
-	}
-	return doclinks.Resolve(path, r.tree)
-}
-
-func (r *botRefs) Heading(file, id string) bool {
-	if r.docs == (kernel.Repo{}) {
-		return true
-	}
-	content, _, err := r.f.FileContent(r.ctx, r.docs.Owner, r.docs.Name, "", file)
-	if err != nil {
-		r.fail(fmt.Errorf("the document %s of %s: %w", file, r.docs, err))
-		return true
-	}
-	return slices.Contains(doclinks.HeadingIDs(string(content)), id)
-}
-
-func (r *botRefs) Err() error { return r.err }
-
-func (r *botRefs) fail(err error) {
-	if r.err == nil {
-		r.err = err
-	}
 }

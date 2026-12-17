@@ -2,7 +2,6 @@ package factoryd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,7 +12,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -29,9 +27,6 @@ import (
 // to the planner, its writer, as a replan with the judgment as its
 // finding; a hold-out, which the planner never sees, and a criterion whose
 // plan takes no replan climb the ladder as a monitor flag case on the plan.
-
-// maxJudgmentText bounds a judgment's reason and recommendation.
-const maxJudgmentText = 400
 
 // ProofJudgmentAnswer is the review model's judgment of a plan's stored
 // proofs: one entry for each proof of the input.
@@ -309,41 +304,6 @@ const judgedOutput = 1 << 10
 // maxJudgedAccount bounds the whole account of a case's proofs.
 const maxJudgedAccount = 8 << 10
 
-// JudgedFacts are the facts of the one case of plan proofs the plan's
-// cards cannot make pass, the flag proof_cannot_pass: one line for each
-// proof, with its promise, what its run at main showed with the judgment,
-// the reason the review model found and its recommendation; promises,
-// happened and found are those lines by part, each a line of the case's
-// face; holdouts are the extra promises among them by their rows, which
-// drop_promise drops; and judgment is the whole account, with the end of
-// each run's output, which the project agent's statement carries.
-func JudgedFacts(proofs []gateresults.PlanProof) map[string]any {
-	promises, happened, found, lines, recommends, holdouts := []string{}, []string{}, []string{}, []string{}, []string{}, []int{}
-	var account strings.Builder
-	for _, pp := range proofs {
-		claim := "\u201c" + strings.TrimRight(singleSpaced(pp.Claim), ".") + "\u201d"
-		promise := "The promise: " + claim + "."
-		if pp.Origin == gateresults.ProofOriginHoldout {
-			promise = "The extra promise: " + claim + "."
-			holdouts = append(holdouts, pp.Idx)
-		}
-		ran := strings.TrimSpace(pp.AtMain() + " " + pp.Judged())
-		if len(proofs) > 1 {
-			// one case carries every proof, so each line names its own
-			ran = claim + ": " + ran
-		}
-		its := "The review model found: " + textutil.Sentence(pp.JudgmentReason)
-		asks := "It recommends: " + textutil.Sentence(pp.Recommendation)
-		promises, happened, found = append(promises, promise), append(happened, ran), append(found, its)
-		recommends = append(recommends, textutil.Sentence(pp.Recommendation))
-		lines = append(lines, strings.Join([]string{promise, ran, its, asks}, " "))
-		fmt.Fprintf(&account, "%s %s %s %s Its output at main ends:\n%s\n", promise, ran, its, asks, textutil.Tail(pp.Output, judgedOutput))
-	}
-	return map[string]any{"promises": promises, "happened": happened, "found": found, "lines": lines,
-		"recommendations": recommends, "holdouts": holdouts,
-		"judgment": textutil.Truncate(strings.TrimRight(account.String(), "\n"), maxJudgedAccount)}
-}
-
 // dropPromises takes every extra promise case f names off plan t for
 // in.By (ActDropPromise): each row moves to dropped, as the human's drop
 // of a proposal does, so the criteria gate neither runs its test nor
@@ -376,47 +336,3 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFa
 
 // judgmentDropReason is the reason a drop of the judgment's ask records.
 const judgmentDropReason = "the review model judged that the plan's cards cannot make its test pass"
-
-// judgedStep is a proofs_judged event's step: the judgments by count, and
-// whether the criteria the cards cannot meet went back to the planner. Its
-// state is the ids that climb, each a proof_cannot_pass flag.
-func judgedStep(s carddigest.DigestStep, e kernel.Event) carddigest.DigestStep {
-	var d struct {
-		Judged []struct {
-			Judgment string `json:"judgment"`
-		} `json:"judged"`
-		Climbs    []string `json:"climbs"`
-		Replanned bool     `json:"replanned"`
-		Refused   string   `json:"replan_refused"`
-		Spent     bool     `json:"replan_spent"`
-	}
-	b, err := json.Marshal(e.Detail)
-	if err == nil {
-		err = json.Unmarshal(b, &d)
-	}
-	s.Kind, s.Actor = "judged", kernel.FactoryDecider
-	if err != nil {
-		s.Outcome = "unreadable detail"
-		return s
-	}
-	n := map[string]int{}
-	for _, j := range d.Judged {
-		n[j.Judgment]++
-	}
-	var parts []string
-	for _, k := range []string{gateresults.JudgmentCanPass, gateresults.JudgmentCannotPass, gateresults.JudgmentUnclear} {
-		if n[k] > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", n[k], k))
-		}
-	}
-	switch {
-	case d.Replanned:
-		parts = append(parts, "the plan went back to its planner")
-	case d.Refused != "":
-		parts = append(parts, "the plan took no replan")
-	case d.Spent:
-		parts = append(parts, "a judgment of this plan had its planner round already")
-	}
-	s.Outcome, s.State = strings.Join(parts, ", "), strings.Join(d.Climbs, " ")
-	return s
-}

@@ -2,14 +2,17 @@ package factoryd
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+
+	"log"
+	"math"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -200,20 +203,6 @@ func (g ProgressDigest) Summary() string {
 	return s
 }
 
-// chatBody is the body of Chat's call on p: input, compact JSON, as the
-// user message.
-func chatBody(alias string, p prompts.Prompt, input any, limit int) ([]byte, error) {
-	user, err := json.Marshal(input)
-	if err != nil {
-		return nil, err
-	}
-	tool, ok := p.Answer()
-	if !ok {
-		return nil, NoAnswerType(p)
-	}
-	return chatPayload(alias, p.Text(), user, limit, false, tool)
-}
-
 // cutAnswerError is a model call whose answer stopped at its output limit:
 // a reasoning model can think the whole limit away before it answers.
 type cutAnswerError struct{ limit int }
@@ -228,4 +217,37 @@ func (e *cutAnswerError) Error() string {
 // refusal names t.
 func ForCard(ctx context.Context, t kernel.Task) context.Context {
 	return context.WithValue(ctx, forCardKey{}, t)
+}
+
+// switchModel switches the running session to the stronger model: the gateway
+// admits its calls on the new alias from the next one (tasks.model_alias)
+// and the worker names the model on every later prompt. The switch reaches
+// the worker as the supervisor's guidance: the session's own step takes a
+// typed brief, and the worker refuses plain text under it. The session's
+// record and the events table keep the switch.
+func (r *session) switchModel(ctx context.Context, t kernel.Task, s *sessionSpec, ns, pod string, sup *Supervisor, trip *sessionfacts.Trip, d sessionfacts.Decision) error {
+	from, to := s.model, r.cfg.Models.Stronger
+	if err := r.store.SetTaskModelAlias(ctx, t.ID, policy.AliasOf(to)); err != nil {
+		return err
+	}
+	text := fmt.Sprintf("factoryd: this session continues on the stronger model, %s: %s. Carry on from where you are.", policy.AliasOf(to), d.Reason)
+	if err := r.postWorker(ctx, ns, pod, s.messageToken, "/message", map[string]string{"step": "supervisor-guidance", "text": text, "model": to}); err != nil {
+		if undo := r.store.SetTaskModelAlias(ctx, t.ID, policy.AliasOf(from)); undo != nil {
+			log.Printf("task %s: restore the session's alias: %v", t.ID, undo)
+		}
+		return err
+	}
+	s.model = to
+	minutes := time.Since(sup.started).Minutes()
+	detail := map[string]any{"session": s.id, "from": policy.AliasOf(from), "to": policy.AliasOf(to), "trip": string(trip.Kind), "reason": d.Reason, "minutes": math.Round(minutes*10) / 10}
+	r.record(ctx, t.ID, "model_switched", detail)
+	r.timeline.RecordEvent(ctx, t.ID, kernel.EventModelSwitched, detail)
+	return nil
+}
+
+// pinned is policy version id, the one a task's workflow started under;
+// the version in force for id 0 (a workflow from before the pin).
+func (r *session) pinned(ctx context.Context, id int64) (policy.Document, error) {
+	v, err := r.pinnedVersion(ctx, id)
+	return v.Document, err
 }

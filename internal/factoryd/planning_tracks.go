@@ -2,11 +2,8 @@ package factoryd
 
 import (
 	"maps"
-	"slices"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // The labels intake reads off a new issue (roadmap 225): human files a
@@ -39,40 +36,38 @@ func ProjectIssueLabels(tracks policy.Tracks) map[string]string {
 	return wanted
 }
 
-// IssueTrack is intake's track rule, the same for every process: human
-// wins; then agent or bug asks for the direct track; then plan for the
-// plan track where the process has one; then backlog or improvement, and
-// plan where the process has no plan track, file no card (""). An issue
-// with none of these labels is a direct card whose track is open where
-// the process has a plan track: its filer named none, and the track step
-// decides it.
-func IssueTrack(names []string, tracks policy.Tracks) (track string, open bool) {
-	has := func(n string) bool { return slices.Contains(names, n) }
-	switch {
-	case has(LabelHuman):
-		return LabelHuman, false
-	case has(LabelAgent) || has("bug"):
-		return policy.TrackDirect, false
-	case has(LabelPlan) && tracks.Plan != nil:
-		return policy.TrackPlan, false
-	case has(LabelPlan) || has(LabelBacklog) || has("improvement"):
-		return "", false
-	}
-	return policy.TrackDirect, tracks.Plan != nil
-}
-
-// trackSteps are the harness steps whose session pods a card on track can
-// run: a direct card's coding (RunSession) and every path
-// PlanStepsFor gives a plan's run. An unknown track names none, which
-// TrackNeed takes for an unmeasured step.
-func trackSteps(track string) []string {
-	switch track {
-	case policy.TrackDirect:
-		return []string{"coding", "coding-card"}
-	case policy.TrackPlan:
-		round, offMain := plans.ReplanStep{Origin: kernel.ReplanRound}, plans.ReplanStep{OffMain: true}
-		return slices.Concat(PlanStepsFor(nil, plans.ReplanStep{}, false), PlanStepsFor(&plans.Plan{}, round, true),
-			PlanStepsFor(&plans.Plan{}, offMain, true), PlanStepsFor(&plans.Plan{}, plans.ReplanStep{}, false))
-	}
-	return nil
+// BootLabels are the labels factoryd creates on every project's repository
+// at each reconcile (boot included), before anything files
+// an issue or mirrors state onto one (Forgejo drops an unknown label name
+// silently, an issue template's too): the track labels, the task states, the
+// label of a routine's card, and the priority and severity labels intake
+// reads (colours are #RRGGBB).
+var BootLabels = map[string]string{
+	"agent":                "#ededed",
+	"human":                "#c2e0c6",
+	"bug":                  "#cf222e",
+	"improvement":          "#0e8a16",
+	"routine":              "#006b75",
+	LabelNoise:             "#bfbfbf",
+	LabelReal:              "#d93f0b",
+	StateRefused:           "#e99695",
+	"state/queued":         "#ededed",
+	"state/waiting-deps":   "#bfd4f2",
+	"state/running":        "#1f6feb",
+	"state/waiting-human":  "#d4a72c",
+	"state/waiting-agent":  "#c5def5",
+	"state/waiting-poster": "#fbca04",
+	"state/waiting-image":  "#f9d0c4",
+	"state/in-review":      "#8250df",
+	"state/done":           "#2da44e",
+	"state/failed":         "#cf222e",
+	"state/closed":         "#6e7781",
+	"priority/p0":          "#b60205",
+	"priority/p1":          "#d93f0b",
+	"priority/p2":          "#fbca04",
+	"priority/p3":          "#c5def5",
+	"severity/critical":    "#b60205",
+	"severity/high":        "#d93f0b",
+	"severity/medium":      "#fbca04",
+	"severity/low":         "#c5def5",
 }

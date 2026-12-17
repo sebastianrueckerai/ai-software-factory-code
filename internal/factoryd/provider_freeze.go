@@ -2,7 +2,6 @@ package factoryd
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -14,7 +13,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
@@ -124,18 +122,6 @@ func FreezeResumeStamp(objective string) (time.Time, bool) {
 	return t, true
 }
 
-// OpenFreezeCards lists the open freeze cards of class, every
-// repository's.
-func OpenFreezeCards(ctx context.Context, s interface {
-	FreezeCards(ctx context.Context, status string) ([]kernel.Task, error)
-}, class string) ([]kernel.Task, error) {
-	open, err := s.FreezeCards(ctx, "waiting-human")
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(open, func(t kernel.Task) bool { return !ObjectiveHasClassLine(t.Objective, class) }), nil
-}
-
 // ObjectiveHasClassLine answers whether objective carries the class's
 // marker as a whole line, so a close matches the class's own card only —
 // the big class's press does not close bigv2's card.
@@ -201,12 +187,6 @@ func freezeCountdown(reset, now time.Time) string {
 	return fmt.Sprintf("in %dh %02dm", int(d.Hours()), int(d.Minutes())%60)
 }
 
-// FreezeWakeMargin is how long past a freeze's reset a consumer waits
-// before it retries: the gateway's hold lapses at the reset it named (its
-// parse plus one minute), and the margin keeps the retry, and a brief
-// case's wake, clear of it.
-const FreezeWakeMargin = 2 * time.Minute
-
 // ProviderLimitUntil is the reset the named refusal in err's chain holds
 // the class to (gateway.RefusedProviderLimit), ok false for any other
 // error or a refusal whose body named no reset.
@@ -216,22 +196,6 @@ func ProviderLimitUntil(err error) (time.Time, bool) {
 		return refusal.Until, true
 	}
 	return time.Time{}, false
-}
-
-// waitUntil sleeps until at, or answers ctx's end.
-func waitUntil(ctx context.Context, at time.Time) error {
-	d := time.Until(at)
-	if d <= 0 {
-		return ctx.Err()
-	}
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
-	}
 }
 
 // ProviderOutageQuestion is the outage card's ask over the steps waiting
@@ -277,24 +241,6 @@ const outageCardsShown = 10
 type ErrNoFreeze string
 
 func (e ErrNoFreeze) Error() string { return string(e) }
-
-// FreezeEnded is why freeze card t holds no freeze a retry ends, and what
-// follows: its freeze ended and the card is done, or its class resumed on
-// its own and the card closes itself; "" while it holds.
-func FreezeEnded(t kernel.Task) string {
-	switch {
-	case t.Status != "waiting-human":
-		return fmt.Sprintf("the freeze of %s ended, the card is %s: nothing waits for a retry, and a new limit on the class opens a freeze card again", cases.ShownName(t), t.Status)
-	case strings.Contains(t.Objective, FreezeResumedSentence):
-		closes := "itself"
-		if at, ok := FreezeResumeStamp(t.Objective); ok {
-			closes += " at " + alerts.Stamp(at)
-		}
-		return fmt.Sprintf("the %s class resumed on its own and %s closes %s: nothing waits for a retry, its frozen cards wake once the class has run for five minutes, and a new limit opens a freeze card again",
-			FreezeCardClass(t.Objective), cases.ShownName(t), closes)
-	}
-	return ""
-}
 
 // PartialPressError is a press that cleared the hold and then failed part
 // of what follows: Err joins the closes and the wakes that Failed.

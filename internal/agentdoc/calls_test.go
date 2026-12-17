@@ -25,9 +25,9 @@ func TestModelCallsReadNoneOfTheWalk(t *testing.T) {
 		t.Fatal(err)
 	}
 	for fn, want := range map[string]string{
-		"factoryd.(*flow).RunSession":          "factoryd.(*session).runSession",
-		"factoryd.(*messenger).MessageSession": "factoryd.(*messenger).messageWorker",
-		"factoryd.(*Namer).Name":               "factoryd.postChat",
+		"factoryd.(*flow).RunSession":        "factoryd.(*session).runSession",
+		"factoryd.(*session).MessageSession": "factoryd.(*session).messageWorker",
+		"factoryd.(*Namer).Name":             "factoryd.postChat",
 	} {
 		if got := sites[fn].Via; got != want {
 			t.Errorf("%s comes via %q, want %q", fn, got, want)

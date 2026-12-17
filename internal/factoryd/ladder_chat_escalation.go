@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"slices"
 	"strings"
 	"time"
 
@@ -13,8 +12,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -23,90 +20,6 @@ import (
 // FactAbout is the fact of a chat escalation's ask row, and so of its
 // case, that names the task id of the card or plan the ask is about.
 const FactAbout = "about"
-
-// EscalateToHuman files an escalation on repo as the bot: a human-lane
-// card whose question carries its five parts (the question format), and
-// its question_asked row. card gives the card its source and commit. A
-// SourceChat card is the chat agent's ask, by the human whose chat asked,
-// in Needs you at once; any other source is factoryd's own, by the part
-// of it that asks, and waits for its case's face (HumanCardStatus).
-func EscalateToHuman(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, q cases.HumanQuestion, by string, card kernel.Task, labels ...string) (kernel.Task, error) {
-	return EscalateToHumanWith(ctx, store, forgejo, repo, q, by, card, nil, labels...)
-}
-
-// EscalateToHumanWith is EscalateToHuman with facts, which the ask's
-// question_asked row carries beside its own keys and which the ask's case
-// holds as its facts.
-func EscalateToHumanWith(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, q cases.HumanQuestion, by string, card kernel.Task, facts map[string]any, labels ...string) (kernel.Task, error) {
-	via, asker := kernel.ViaChat, "agent"
-	if card.Source != kernel.SourceChat {
-		via, asker = kernel.ViaFactoryd, card.Source
-	}
-	b := HumanCardText(q, by, card.Source == kernel.SourceChat)
-	t := card
-	t.ID, t.RiskClass, t.Objective, t.Author = cmp.Or(card.ID, kernel.NewTaskID()), "standard", alerts.IssueObjective(b.Title, b.Body), forgejo.BotUser
-	t, _, err := FileHumanCard(ctx, store, forgejo, repo, b, append([]string{"human"}, labels...), t, cases.HumanAsk{Q: q, By: by, Asker: asker, Via: via, Facts: facts})
-	return t, err
-}
-
-// HumanCardStore is the store side of every human card's filing: the card's
-// row and its ask row land in one transaction (CreateHumanCard).
-type HumanCardStore interface {
-	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
-}
-
-// HumanCardText is the brief of the human card that asks q: the ask on
-// one line as its title, the question's why as its why line, and as its
-// text the question's other parts and the footer naming who asks: the
-// project agent in by's chat when chat is set, else the factory.
-func HumanCardText(q cases.HumanQuestion, by string, chat bool) brief.Text {
-	footer := "The factory asks. Answer on the card in the console or in the chat's inbox, or close this issue once decided."
-	if chat {
-		footer = fmt.Sprintf("The project agent asked in %s's chat. Answer in the chat's inbox, or close this issue once decided.", by)
-	}
-	return brief.Text{Title: askTitle(q), Why: q.Why, Body: questionBody(q, footer)}
-}
-
-// askTitle is the ask on one line.
-func askTitle(q cases.HumanQuestion) string {
-	return textutil.OneLine(q.Ask)
-}
-
-// Refaced is human card t once its live ask says q, with the facts that
-// ask's case takes: the card's title and why line are q's ask and why, as
-// HumanCardText files them, and its text stays as it was filed, so the
-// ask's moments are q's and the card's own, which that text names.
-func Refaced(t kernel.Task, q cases.HumanQuestion) (kernel.Task, map[string]any) {
-	_, body, _ := strings.Cut(t.Objective, "\n\n")
-	t.Objective, t.Why = alerts.IssueObjective(askTitle(q), body), q.Why
-	said := slices.Clone(q.Moments)
-	for _, m := range t.Moments {
-		said.Say(m.At, m.Layout)
-	}
-	return t, map[string]any{"ask": q.Ask, "question": cases.AskQuestion(q.Ask), "why": q.Why, "happened": q.Happened, "moments": said}
-}
-
-// questionBody is a human card's text: the question's parts in order but
-// its why, which the issue's mirror leads with, then footer.
-func questionBody(q cases.HumanQuestion, footer string) string {
-	var b strings.Builder
-	b.WriteString(gateresults.Fenced(q.Ask))
-	b.WriteString("\n\nInfo: " + q.Info)
-	if q.Recommendation != "" {
-		b.WriteString("\n\nRecommendation: " + q.Recommendation)
-	}
-	if q.Act != "" {
-		b.WriteString("\n\nAct:\n\n" + gateresults.Fenced(q.Act))
-	}
-	if len(q.Choices) > 0 {
-		b.WriteString("\n\nChoices:\n")
-		for _, c := range q.Choices {
-			fmt.Fprintf(&b, "- %s\n", c.Label)
-		}
-	}
-	return b.String() + "\n" + footer + "\n\nFiled by the factory."
-}
 
 // Question choice values a question's buttons post: close ends the card
 // with the human's note, done says the human did the card's work, noted

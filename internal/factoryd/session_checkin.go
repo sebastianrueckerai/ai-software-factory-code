@@ -14,6 +14,17 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+
+	"cmp"
+	"errors"
+	"io"
+	"log"
+	"net"
+	"net/http"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -1090,4 +1101,444 @@ func verdictFault(v *verdictCitation) string {
 		v.Evidence, v.Why = worker.CheckEvidence{}, ""
 	}
 	return ""
+}
+
+// CheckinPromptStep is the check-in's step at moment: checkin-gate,
+// checkin-session or checkin-dead.
+func CheckinPromptStep(moment string) string { return "checkin-" + moment }
+
+// checkinCallCapStop is the reason a check-in gave no answer within its
+// calls.
+const checkinCallCapStop = "check-in call cap reached"
+
+// checkinLive is the mid-session check-in: a detector tripped, and the
+// check-in decides over the running session from the transcript it reads
+// factoryd-side. Nothing is pushed to the pod — the coding agent needs no
+// record of its own audit. wipHead is the interim push's head when one
+// landed before the conversation (wippush.go), "" when none did; the
+// ask's facts name it. d is the action for the trip switch; ck the
+// conversation's outcome with its record (nil only under no alias); ride
+// says the outcome stops the session and rides SessionResult.CheckIn.
+func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, rec *SessionRecorder, trip *sessionfacts.Trip, messages []string, workerStop <-chan struct{}, deadline time.Time, lines int, started time.Time, wip wipOutcome) (d sessionfacts.Decision, ck *gateresults.CheckInOutcome, ride bool) {
+	limits := s.policy.Limits
+	// a handover's next session runs on the stronger rung, or on the
+	// session_model of a plan or report class, which this session runs on
+	climbs := r.cfg.Models.Stronger != "" && s.model != sessionfacts.SessionModel(s.policy, t, r.cfg.Models.Stronger)
+	ask := gateresults.CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: s.id,
+		Trip: &sessionfacts.TripReport{Detector: trip.Kind, Detail: trip.Detail, Stuck: trip.Stuck, Climbs: climbs}, Messages: messages, Gates: s.lastGates,
+		Replan: cuttable(t, s), Close: closeOffered(s) && s.landed.get() == "" && wip.head == "" && wip.unpushed == ""}
+	if r.callModel(t, policy.PurposeCheckin) == "" {
+		d := unjudged(trip, "no model under the check-in's purpose")
+		log.Printf("task %s: no model under the check-in's purpose: %s over %s", t.ID, d.Action, trip.Kind)
+		return d, nil, false
+	}
+	callTask, eurLeft, err := r.checkinMoney(ctx, t)
+	if err != nil {
+		log.Printf("task %s: the check-in's chat task: %s", t.ID, r.scrub(err.Error()))
+		reason := CheckinRefusedReason + r.scrub(err.Error())
+		return unjudged(trip, reason), &gateresults.CheckInOutcome{Decision: sessionfacts.CheckHandover, Reason: reason, Findings: ask.Findings, Review: ask.Review,
+			Record: &sessionfacts.CheckInRecord{Model: r.callModel(t, policy.PurposeCheckin), Session: s.id, ParentSession: s.id, Moment: sessionfacts.CheckInSession,
+				Decision: sessionfacts.CheckHandover, Reason: reason}}, false
+	}
+	alias := r.callModel(t, policy.PurposeCheckin)
+	if alias == "" {
+		d := unjudged(trip, "no model under the check-in's purpose")
+		log.Printf("task %s: no model under the check-in's purpose: %s over %s", t.ID, d.Action, trip.Kind)
+		return d, nil, false
+	}
+	tr := rec.Transcript()
+	pr, err := r.checkinPRFacts(ctx, t)
+	if err != nil {
+		log.Printf("task %s: the check-in's pull request facts: %s", t.ID, r.scrub(err.Error()))
+		reason := CheckinRefusedReason + r.scrub(err.Error())
+		return unjudged(trip, reason), &gateresults.CheckInOutcome{Decision: sessionfacts.CheckHandover, Reason: reason, Findings: ask.Findings, Review: ask.Review,
+			Record: &sessionfacts.CheckInRecord{Model: r.callModel(t, policy.PurposeCheckin), Session: s.id, ParentSession: s.id, Moment: sessionfacts.CheckInSession,
+				Decision: sessionfacts.CheckHandover, Reason: reason}}, false
+	}
+	ask.PR = pr
+	tools := &runnerTools{r: r, taskID: t.ID, ns: ns, pod: pod, token: s.messageToken, head: cmp.Or(wip.head, s.startRef), ask: &ask, parent: tr}
+	out := r.judged(ctx, t, s, &ask, eurLeft, func(eurLeft float64) gateresults.CheckInOutcome {
+		ask.Pace, ask.CostState = r.pace(ctx, t, s, lines, started, deadline), r.costState(ctx, t, limits.GateReserve())
+		row, now := r.cardNow(ctx, t, s)
+		tools.facts = checkinFacts(row, now, wip)
+		return r.RunCheckin(ForCard(ctx, t), callTask, alias, &ask, CutTail(tr, limits.CheckinTailBytes()), r.Checkin, tools,
+			limits.CheckinCallCap(), eurLeft, limits.CheckinSessionCount(), limits.CheckinHandoverCap(), limits.CheckinTimeCap())
+	})
+	out.Record.Session = s.id
+	switch out.Decision {
+	case cases.ActContinue:
+		// message folded into continue: a guidance the answer carries is
+		// the exact instruction the agent takes next
+		if strings.TrimSpace(out.Guidance) != "" {
+			return sessionfacts.Decision{Action: sessionfacts.ActionMessage, Guidance: out.Guidance, Reason: out.Reason}, &out, false
+		}
+		return sessionfacts.Decision{Action: sessionfacts.ActionContinue, Reason: out.Reason}, &out, false
+	case CheckReplan:
+		return sessionfacts.Decision{Action: sessionfacts.ActionReplan, Reason: out.Reason, Guidance: out.Guidance}, &out, false
+	case cases.ActClose:
+		return sessionfacts.Decision{Action: sessionfacts.ActionClose, Reason: out.Reason}, &out, false
+	case sessionfacts.CheckHandover:
+		if out.Handover == "" && len(out.Verdicts) == 0 {
+			// the refusal shape: the round runs as if no check-in existed
+			return unjudged(trip, out.Reason), &out, false
+		}
+	}
+	return sessionfacts.Decision{Action: sessionfacts.ActionEscalate, Reason: cmp.Or(out.Handover, out.Reason)}, &out, true
+}
+
+// unjudged is a trip's decision when the check-in gives no answer: the
+// session runs on, but a stuck trip takes the stuck rule's climb.
+func unjudged(trip *sessionfacts.Trip, reason string) sessionfacts.Decision {
+	if trip.Stuck != "" {
+		return sessionfacts.Decision{Action: sessionfacts.ActionRetryStronger, Reason: trip.Stuck}
+	}
+	return sessionfacts.Decision{Action: sessionfacts.ActionContinue, Reason: reason}
+}
+
+// checkinMoney is the task the moment's model calls book on and the money
+// it may spend: the project's chat task of this month and its left money.
+func (r *session) checkinMoney(ctx context.Context, t kernel.Task) (callTask string, eurLeft float64, err error) {
+	chat, err := r.JudgmentTask(ctx, t)
+	if err != nil {
+		return "", 0, err
+	}
+	return chat.ID, chat.BudgetEUR - chat.EnforcedSpent(), nil
+}
+
+// checkinFacts is the small JSON of the card's facts the runner already
+// holds; the check-in's card_facts answers it after the card's digest.
+// wip, when an interim push landed before the conversation, names the
+// head the session's work sits on and the files it holds with their
+// changed lines.
+func checkinFacts(t kernel.Task, s sessionSpec, wip wipOutcome) string {
+	facts := map[string]any{"budget_eur": t.BudgetEUR, "spent_eur": t.EnforcedSpent(),
+		"attempt": s.attempt, "sessions": s.sessions}
+	if wip.head != "" {
+		facts["wip_head"] = wip.head
+		if len(wip.parts.list) > 0 {
+			facts["wip_files"] = wip.parts.list
+			if wip.parts.more > 0 {
+				facts["wip_files_more"] = wip.parts.more
+			}
+		}
+	}
+	b, _ := json.Marshal(facts)
+	return string(b)
+}
+
+// runnerTools is the check-in's tool set. The factoryd-side tools are
+// answered locally — the parent record's lines, card taskID's digest, its
+// steps and facts, the ask's gates, and the reads of a verdict's record,
+// step and check evidence — and the workspace tools, the file evidence
+// among them, are posted to the worker's /tool, every answer cut at the
+// worker's own cap. head is the card's head the forge holds, where a
+// check's result is read.
+type runnerTools struct {
+	r              *session
+	taskID         string
+	ns, pod, token string
+	parent         []byte
+	facts          string
+	head           string
+	ask            *gateresults.CheckInAsk
+}
+
+// record is the session's record the transcript tools and a record
+// citation read.
+func (p *runnerTools) record() []byte { return p.parent }
+
+func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any) (string, bool, error) {
+	switch name {
+	case "transcript_search":
+		query, _ := args["query"].(string)
+		var found []string
+		for _, line := range recordLines(p.record()) {
+			if query != "" && strings.Contains(line, query) {
+				found = append(found, line)
+			}
+		}
+		if len(found) == 0 {
+			return fmt.Sprintf("no line of the record holds %q (the match is exact and case-sensitive)", query), false, nil
+		}
+		out, cut := worker.CutToolOutput(strings.Join(found, "\n"))
+		return out, cut, nil
+	case "transcript_read":
+		lines := recordLines(p.record())
+		from, to := argInt(args["from"]), argInt(args["to"])
+		if from < 1 {
+			from = 1
+		}
+		if to > len(lines) {
+			to = len(lines)
+		}
+		if from > to {
+			return "", false, fmt.Errorf("the parent record holds %d lines", len(lines))
+		}
+		out, cut := worker.CutToolOutput(strings.Join(lines[from-1:to], "\n"))
+		return out, cut, nil
+	case "card_facts":
+		d, err := p.r.CardDigest(ctx, p.taskID)
+		out, cut := worker.CutToolOutput(DigestText(p.r.Scrub, d, err) + "\n" + p.facts)
+		return out, cut, nil
+	case "card_step":
+		step, err := p.r.CardStep(ctx, p.taskID, argInt(args["step"]), "card_facts", func(session string, _ int) string {
+			if session != p.ask.ParentSession {
+				return ""
+			}
+			return "transcript_read (the parent session's record)"
+		})
+		if err != nil {
+			return "", false, err
+		}
+		out, cut := worker.CutToolOutput(step)
+		return out, cut, nil
+	case "gates":
+		if p.ask.Gates == nil {
+			return "no gates for the round", false, nil
+		}
+		results := struct {
+			*gateresults.GateResults
+			ReviewDropped    []gateresults.Dropped      `json:"review_dropped,omitempty"`
+			ReviewUnsettled  []string                   `json:"review_unsettled,omitempty"`
+			ReviewUpheld     []string                   `json:"review_upheld,omitempty"`
+			ReviewPending    []gateresults.PendingClaim `json:"review_pending,omitempty"`
+			ReviewTurnedFrom string                     `json:"review_turned_from,omitempty"`
+		}{GateResults: p.ask.Gates}
+		if p.ask.Review != nil {
+			results.ReviewDropped, results.ReviewUnsettled, results.ReviewUpheld = p.ask.Review.Dropped, p.ask.Review.Unsettled, p.ask.Review.Upheld
+			results.ReviewPending, results.ReviewTurnedFrom = p.ask.Review.Pending, p.ask.Review.TurnedFrom
+		}
+		b, err := json.Marshal(results)
+		if err != nil {
+			return "", false, err
+		}
+		out, cut := worker.CutToolOutput(string(b))
+		return out, cut, nil
+	case worker.EvidenceRecordTool:
+		line, err := recordLine(p.record(), argInt(args["record"]))
+		if err != nil {
+			return "", false, err
+		}
+		return recordEvidence(argInt(args["record"]), line), false, nil
+	case worker.EvidenceStepTool:
+		step, err := p.r.CardStep(ctx, p.taskID, argInt(args["step"]), "card_facts", func(session string, _ int) string {
+			if session != p.ask.ParentSession {
+				return ""
+			}
+			return "transcript_read (the parent session's record)"
+		})
+		if err != nil {
+			return "", false, err
+		}
+		out, cut := worker.CutToolOutput(step)
+		return out, cut, nil
+	case worker.EvidenceCheckTool:
+		check, _ := args["check"].(string)
+		t, found, err := p.r.store.Task(ctx, p.taskID)
+		if err != nil {
+			return "", false, err
+		}
+		if !found {
+			return "", false, fmt.Errorf("no task %s", p.taskID)
+		}
+		out, err := p.r.checkEvidence(ctx, t, p.head, check)
+		return out, false, err
+	case worker.EvidenceLineTool, worker.EvidenceAbsentTool, worker.EvidenceTextAbsentTool, worker.EvidencePathsTool:
+		return p.post(ctx, name, args)
+	case "cluster_facts":
+		out, err := cardClusterFacts(ctx, p.r.clusterFacts(), p.taskID, p.ask.ParentSession, args, time.Now())
+		if err != nil {
+			return "", false, err
+		}
+		out, cut := worker.CutToolOutput(out)
+		return out, cut, nil
+	}
+	return p.post(ctx, name, args)
+}
+
+// post runs a workspace tool in the pod: the worker's /tool answers with
+// its output and cut flag, and a non-200 answer is an error whose text the
+// model sees.
+func (p *runnerTools) post(ctx context.Context, name string, args map[string]any) (string, bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, checkinToolTimeout)
+	defer cancel()
+	body, err := json.Marshal(map[string]any{"name": name, "args": args})
+	if err != nil {
+		return "", false, err
+	}
+	ip, err := p.r.kube.PodIP(ctx, p.ns, p.pod)
+	if err != nil {
+		return "", false, fmt.Errorf("pod address: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		"http://"+net.JoinHostPort(ip, strconv.Itoa(p.r.cfg.WorkerPort))+"/tool", bytes.NewReader(body))
+	if err != nil {
+		return "", false, err
+	}
+	req.Header.Set("Authorization", "Bearer "+p.token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := workerReads.Do(req)
+	if err != nil {
+		return "", false, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return "", false, fmt.Errorf("tool %s: worker answered %d: %s", name, resp.StatusCode,
+			textutil.Truncate(string(bytes.TrimSpace(raw)), 300))
+	}
+	var answer struct {
+		Output string `json:"output"`
+		Cut    bool   `json:"cut"`
+	}
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return "", false, err
+	}
+	out, cut := worker.CutToolOutput(answer.Output)
+	return out, cut || answer.Cut, nil
+}
+
+// recordDecision writes the check-in's decision into the session record,
+// the timeline and, for a detector's trip, an alert the decision judged.
+// The timeline step is the runner's only when the outcome does not ride —
+// a riding outcome's step is the workflow's.
+func (r *session) recordDecision(ctx context.Context, t kernel.Task, s sessionSpec, recorder *SessionRecorder, trip *sessionfacts.Trip, d sessionfacts.Decision, ck *gateresults.CheckInOutcome, ride bool, digest string) {
+	refused := ck != nil && ck.Decision == sessionfacts.CheckHandover && ck.Handover == "" && len(ck.Verdicts) == 0
+	called := ck != nil && !refused
+	decision := string(d.Action)
+	if called {
+		decision = ck.Decision
+	}
+	detail := map[string]any{"detector": string(trip.Kind), "trip": trip.Detail, "digest": digest,
+		"decision": decision, "guidance": d.Guidance, "reason": d.Reason, "called": called}
+	if ck != nil && ck.Record != nil {
+		detail["record"] = ck.Record
+		detail["moment"] = ck.Record.Moment
+		detail["parent_session"] = ck.Record.ParentSession
+	}
+	if _, err := recorder.Record(ctx, harness.Event{Time: time.Now(), Kind: harness.EventSupervisor, Detail: detail}); err != nil {
+		log.Printf("task %s: record check-in decision: %v", t.ID, err)
+	}
+	if !ride && (ck != nil || trip.Decided != nil) {
+		detail["session"] = s.id
+		r.record(ctx, t.ID, "checkin", detail)
+	}
+	if trip.Kind == sessionfacts.TripAgentEscalation || trip.Kind == sessionfacts.TripAgentInfoRequest || trip.Kind == sessionfacts.TripAgentToolRequest || trip.Kind == sessionfacts.TripAgentCut || trip.Kind == sessionfacts.TripAgentClose || trip.Kind == sessionfacts.TripCheckIn || trip.Kind == sessionfacts.TripReplan || trip.Kind == sessionfacts.TripHold {
+		return // the agent's ask (its case is its record; an information request has its alert), a person's replan, a human's hold, or no detector
+	}
+	a := alerts.Alert{Kind: alerts.AlertSupervisorTrip, Source: string(trip.Kind), TaskID: t.ID, Verdict: alerts.TripVerdict(d.Action), ResolvedBy: "checkin",
+		Detail: map[string]any{"session": s.id, "action": string(d.Action), "diagnosis": cmp.Or(d.Reason, d.Guidance), "trip": trip.Detail, "called": called}}
+	if _, err := r.store.InsertAlert(ctx, a); err != nil {
+		log.Printf("task %s: record the check-in trip alert: %v", t.ID, err)
+	}
+}
+
+// commentDecision puts a decision on the issue, with a note when the
+// session's end superseded it. An escalation is commented too: a session
+// that pushed during the call ends pushed, and then no Escalate follows.
+func (r *session) commentDecision(ctx context.Context, t kernel.Task, s sessionSpec, trip *sessionfacts.Trip, d sessionfacts.Decision, digest, note string) {
+	if t.IssueNumber == 0 {
+		return
+	}
+	repo, err := kernel.SplitRepo(t.Repository)
+	if err != nil {
+		return
+	}
+	body := fmt.Sprintf("factoryd supervisor, session %s: **%s** after the %s detector tripped.\n\nDetector: %s\nProgress: %s",
+		s.id, d.Action, trip.Kind, trip.Detail, digest)
+	if d.Guidance != "" {
+		body += "\nGuidance: " + d.Guidance
+	}
+	if d.Reason != "" && d.Reason != d.Guidance {
+		body += "\nReason: " + d.Reason
+	}
+	if note != "" {
+		body += "\n\n" + note
+	}
+	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, r.untrusted(t, body)); err != nil {
+		log.Printf("task %s: comment supervisor decision: %v", t.ID, err)
+	}
+}
+
+// abandon snapshots the trip so the next session continues from it.
+func (r *session) abandon(recorder *SessionRecorder, trip *sessionfacts.Trip) *sessionfacts.Trip {
+	restart, _ := json.Marshal(map[string]string{"resume": "findings", "trip": string(trip.Kind)})
+	if err := recorder.Snapshot(context.Background(), trip.Findings, restart); err != nil {
+		log.Printf("snapshot trip: %v", err)
+	}
+	return trip
+}
+
+// awaitPodStart waits for the pod to leave Pending and returns the pod as
+// it read it then. A container waiting on a cause no wait removes ends it
+// with a *sessionfacts.StartFailure: at once, or, for a configuration error, once the
+// same container has waited with it for configErrorGrace, since the kubelet's
+// view of a secret written just before the pod can lag. factoryd stopping
+// ends it with errWorkerStop (the retry creates the pod anew); a timeout is
+// a *podPending, which says what the pod waits on.
+func (r *session) awaitPodStart(ctx context.Context, ns, podName string, timeout time.Duration, workerStop <-chan struct{}) (kube.PodDiagnosis, error) {
+	deadline := time.Now().Add(timeout)
+	// configSince is when each container's configuration error began
+	configSince := map[string]time.Time{}
+	var last kube.PodDiagnosis
+	for now := time.Now(); now.Before(deadline); now = time.Now() {
+		d, err := r.kube.PodDiagnosis(ctx, ns, podName)
+		if err == nil && d.Phase != "" && d.Phase != "Pending" {
+			return d, nil
+		}
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
+			return kube.PodDiagnosis{}, err
+		}
+		if err == nil {
+			last = d
+		}
+		for _, c := range d.Containers {
+			step := startStep(c)
+			if step == sessionfacts.StepContainerConfig {
+				since, seen := configSince[c.Name]
+				if !seen {
+					configSince[c.Name] = now
+				}
+				if !seen || now.Sub(since) < configErrorGrace {
+					continue
+				}
+			} else {
+				delete(configSince, c.Name)
+			}
+			if step != "" {
+				return kube.PodDiagnosis{}, &sessionfacts.StartFailure{Step: step, Text: "start failed: " + step + ": " + c.Waiting()}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return kube.PodDiagnosis{}, ctx.Err()
+		case <-workerStop:
+			return kube.PodDiagnosis{}, errWorkerStop
+		case <-time.After(min(r.startPoll, time.Until(deadline))):
+		}
+	}
+	return kube.PodDiagnosis{}, &podPending{pod: podName, after: timeout, on: WaitsOn(last)}
+}
+
+// podPending is a session whose pod never ran: still Pending when its
+// start's wait ran out (on is what it waits on, WaitsOn: a node with the
+// capacity it requests or a pull that has not failed for good), or not
+// even awaited because the session's window was over by then (over). No
+// container of it ran.
+type podPending struct {
+	pod   string
+	after time.Duration
+	on    string
+	over  time.Duration
+}
+
+func (p *podPending) Error() string {
+	if p.over > 0 {
+		return fmt.Sprintf("pod %s was not started: the session's window ended %s before", p.pod, p.over.Round(time.Second))
+	}
+	why := fmt.Sprintf("pod %s still pending after %s", p.pod, p.after)
+	if p.on != "" {
+		why += ": " + p.on
+	}
+	return why
 }

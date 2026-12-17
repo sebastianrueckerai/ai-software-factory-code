@@ -1,20 +1,8 @@
 package factoryd
 
-import "github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
-
 import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
-
-// AnswersByOffers reports whether the face of case c stores table offers:
-// not a human card's, whose question's choices answer it, and not a merge's
-// or a plan's criteria, whose approval card is their face, nor a monitor's
-// flag.
-func AnswersByOffers(c cases.Case) bool {
-	k := c.Kind
-	return !cases.ChoiceKind(k) && k != casekinds.CaseMergeApproval && k != casekinds.CasePlanCriteria && k != casekinds.CaseMonitorFlag &&
-		k != casekinds.CasePlanQuestion && k != casekinds.CasePlanConfirmation
-}
 
 // FaceKeys are the keys an ask row stores of face: the ask, the why line,
 // the story, the answers under offers, the findings it counts and the

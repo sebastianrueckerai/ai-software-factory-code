@@ -35,16 +35,6 @@ var plannerTools = map[string]string{
 	stepPlanRevert:   policy.ToolFileRevert,
 }
 
-// plannerStepOf is the planner step whose filing tool is tool.
-func plannerStepOf(tool string) (string, bool) {
-	for step, t := range plannerTools {
-		if t == tool {
-			return step, true
-		}
-	}
-	return "", false
-}
-
 // PlanStepsFor are the steps a planning run executes, in order, for the
 // plan's newest revision last (nil: none), the pending replan step and
 // whether one is pending: the first path files a spec, criteria and cards,

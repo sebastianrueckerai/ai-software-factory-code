@@ -785,3 +785,40 @@ func (r *ladder) freezeCardOf(ctx context.Context, t kernel.Task, refused lineMa
 	return "", fmt.Sprintf("the card waits to the provider limit's reset %s, and no freeze card of the %s class stands open to end the freeze sooner: the card starts by itself at the reset",
 		alerts.Stamp(due), class), nil
 }
+
+// PlanOpenCriteria are the criteria of plan id's p that a Close waives
+// (closeOpen): the console and the rungs count them as the Close does.
+func PlanOpenCriteria(ctx context.Context, store PlanVerdictReader, id string, p plans.Plan) ([]plans.PlanCriterion, error) {
+	open, _, err := closeOpen(ctx, store, id, p)
+	return open, err
+}
+
+// OpenFreezeCards lists the open freeze cards of class, every
+// repository's.
+func OpenFreezeCards(ctx context.Context, s interface {
+	FreezeCards(ctx context.Context, status string) ([]kernel.Task, error)
+}, class string) ([]kernel.Task, error) {
+	open, err := s.FreezeCards(ctx, "waiting-human")
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(open, func(t kernel.Task) bool { return !ObjectiveHasClassLine(t.Objective, class) }), nil
+}
+
+// FreezeEnded is why freeze card t holds no freeze a retry ends, and what
+// follows: its freeze ended and the card is done, or its class resumed on
+// its own and the card closes itself; "" while it holds.
+func FreezeEnded(t kernel.Task) string {
+	switch {
+	case t.Status != "waiting-human":
+		return fmt.Sprintf("the freeze of %s ended, the card is %s: nothing waits for a retry, and a new limit on the class opens a freeze card again", cases.ShownName(t), t.Status)
+	case strings.Contains(t.Objective, FreezeResumedSentence):
+		closes := "itself"
+		if at, ok := FreezeResumeStamp(t.Objective); ok {
+			closes += " at " + alerts.Stamp(at)
+		}
+		return fmt.Sprintf("the %s class resumed on its own and %s closes %s: nothing waits for a retry, its frozen cards wake once the class has run for five minutes, and a new limit opens a freeze card again",
+			FreezeCardClass(t.Objective), cases.ShownName(t), closes)
+	}
+	return ""
+}
