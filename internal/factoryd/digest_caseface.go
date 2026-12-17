@@ -31,18 +31,6 @@ type Face struct {
 	Moments                                            kernel.Moments
 }
 
-// MomentsJSON is m as a column stores it: NULL for none.
-func MomentsJSON(m kernel.Moments) any {
-	if len(m) == 0 {
-		return nil
-	}
-	b, err := json.Marshal(m)
-	if err != nil {
-		return nil
-	}
-	return b
-}
-
 // CaseFace is case c's face on card t: the face its newest ask stored, or
 // for a case no ask stored one, the register's on the case's own facts,
 // with the card editor's edit of that ask over it (withEdit).
@@ -122,23 +110,4 @@ func storedFace(detail map[string]any) (AskFace, bool) {
 	r := RecommendationOf(detail)
 	face.Suggested, face.SuggestedBy, face.Grounds, face.SuggestedArgs = r.Action, r.By, shownGrounds(r.Grounds), r.Args
 	return face, true
-}
-
-// CaseDesk is what a board read needs of one repository's cases: its live
-// cases, oldest first, and the newest ask of each, read in two queries
-// however many cards wait.
-type CaseDesk struct {
-	Cases []cases.Case
-	Asks  map[int64]cases.CaseAsk
-}
-
-// AnalysisLine is an analysis_attached row's words as the card shows
-// them: what the project agent found, and what it recommends.
-func AnalysisLine(detail map[string]any) string {
-	found, _ := detail["found"].(string)
-	line := "The project agent found: " + strings.TrimSpace(found)
-	if rec, _ := detail["recommendation"].(string); strings.TrimSpace(rec) != "" {
-		line += "\n\nIt recommends: " + strings.TrimSpace(rec)
-	}
-	return line
 }

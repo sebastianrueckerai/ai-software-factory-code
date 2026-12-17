@@ -41,21 +41,11 @@ const (
 // proposals wait for the human's okay or drop.
 var ErrHoldoutsOpen = errors.New("the round's hold-outs wait for your okay or drop")
 
-// ErrNoHoldout names a hold-out the task does not hold.
-var ErrNoHoldout = errors.New("no such hold-out")
-
-// ErrHoldoutClick refuses a click the hold-out's state takes not: a row
-// decided already.
-var ErrHoldoutClick = errors.New("the hold-out takes no such click now")
-
 // holdoutID admits a hold-out id: the criterion charset.
 var holdoutID = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
 
 // MaxHoldouts bounds one round's hold-outs.
 const MaxHoldouts = 5
-
-// maxRevertLine bounds each past revert's line in the proposer's input.
-const maxRevertLine = 200
 
 // pullRef is a pull request's head ref: what a repro pod fetches.
 func pullRef(pr int64) string { return fmt.Sprintf("refs/pull/%d/head", pr) }

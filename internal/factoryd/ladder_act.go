@@ -453,16 +453,11 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	return out, nil
 }
 
-type caseLeftKey struct{}
-
 // LeaveCaseToAct marks ctx for work that runs under Act: a store write under
 // it leaves the case Act resolves to Act, the one resolver.
 func LeaveCaseToAct(ctx context.Context) context.Context {
 	return context.WithValue(ctx, caseLeftKey{}, true)
 }
-
-// CaseLeftToAct reports whether ctx came through LeaveCaseToAct.
-func CaseLeftToAct(ctx context.Context) bool { left, _ := ctx.Value(caseLeftKey{}).(bool); return left }
 
 // faceUnweighed marks an ask row's face as written while the card's
 // timeline could not be read: its answers leave out those the timeline
@@ -863,13 +858,6 @@ func ranErr(did []cases.CaseAction, err error) error {
 		return err
 	}
 	return fmt.Errorf("%s The answer stopped there: %w", strings.Join(ran, " "), err)
-}
-
-// runHears reports whether card t's run hears case c's answer: a human card
-// runs no workflow, an ended card's run is over and no run waits on a
-// monitor case, so a signal would start one.
-func runHears(t kernel.Task, c cases.Case) bool {
-	return t.Kind != "human" && !kernel.Final(t.Status) && c.Kind != casekinds.CaseMonitorFlag
 }
 
 // resolvedSignal is the case_resolved of answer in, res as the run takes

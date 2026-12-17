@@ -450,3 +450,36 @@ func (s *planningStore) AddPlace(ctx context.Context, id string, p answers.Place
 	n, err := res.RowsAffected()
 	return n > 0, err
 }
+
+// takeOverEdges gives card to, inside tx, every dependency of card from,
+// and points every card that waits on from at to, a hold whose release
+// card from is too.
+func takeOverEdges(ctx context.Context, tx *sql.Tx, from, to string) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO task_deps (task_id, depends_on) SELECT $2, depends_on FROM task_deps WHERE task_id = $1`,
+		from, to); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE task_deps SET depends_on = $2 WHERE depends_on = $1`, from, to); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE tasks SET hold_release = $2 WHERE hold_release = $1`, from, to)
+	return err
+}
+
+// ErrAnswered refuses a second answer to a plan's question.
+var ErrAnswered = errors.New("the question is answered already")
+
+// wholeMemory is a with an empty list for each list it lacks, so the store
+// appends to its places.
+func wholeMemory(a answers.MapAnswer) answers.MapAnswer {
+	if a.Directories == nil {
+		a.Directories = []answers.DirNote{}
+	}
+	if a.Conventions == nil {
+		a.Conventions = []string{}
+	}
+	if a.Memory == nil {
+		a.Memory = []answers.Place{}
+	}
+	return a
+}

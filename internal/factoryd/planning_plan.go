@@ -57,11 +57,6 @@ const (
 	maxOutline        = 10
 )
 
-// The confirmation's decisions.
-const (
-	DecisionRevise = "revise"
-)
-
 // PlanSpec is the spec of an approval request of kind plan.
 type PlanSpec struct {
 	Revision int    `json:"revision"`
@@ -1365,29 +1360,6 @@ func pendingPlan(ctx context.Context, store Store, taskID string) (kernel.Approv
 	}
 	return kernel.ApprovalRequest{}, fmt.Errorf("task %s %w", taskID, ErrNoPlanWaiting)
 }
-
-// PlanDraft is the plan of a planner's refused filing and the findings it
-// was refused for. It is never a revision: no gate reads it and it opens
-// no card.
-type PlanDraft struct {
-	TaskID   string
-	Plan     json.RawMessage
-	Findings []string
-}
-
-// PlanAnswer is one member's answer to question Idx (from 1) of a plan
-// revision, as the batch store method and AnswerPlanQuestions take them:
-// Decision on the confirmation alone, Text the findings a revise carries
-// (a real question's answer). The tags name the keys the store's one
-// statement reads back.
-type PlanAnswer struct {
-	Idx      int    `json:"idx"`
-	Text     string `json:"text"`
-	Decision string `json:"decision,omitempty"`
-}
-
-// ErrAnswered refuses a second answer to a plan's question.
-var ErrAnswered = errors.New("the question is answered already")
 
 // ErrDecisionRequired refuses a confirmation answered with words alone:
 // the words are findings, the decision is the field.

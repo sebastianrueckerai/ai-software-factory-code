@@ -113,3 +113,6 @@ func (s *ladderStore) FacePlatformCard(ctx context.Context, id, objective, info 
 	}
 	return tx.Commit()
 }
+
+// SourceFaceSQL writes face $2 with its moments $4 on card $1 of source $3.
+const SourceFaceSQL = `UPDATE tasks SET objective = $2, moments = $4::jsonb WHERE id = $1 AND source = $3`

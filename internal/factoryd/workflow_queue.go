@@ -18,16 +18,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
-// GateMergeQueue is the gate of a task waiting behind others in its
-// project's merge queue.
-
-// QueueSpot is a task's place in its project's merge queue.
-type QueueSpot struct {
-	Ahead     int // entries before it; 0 holds the turn
-	EnteredAt time.Time
-	New       bool // this call put it there
-}
-
 // EnterQueue is the activity that puts the task into its project's merge
 // queue and answers how many entries are ahead of it. A task behind
 // others is in gate merge-queue since it began to wait; the head records

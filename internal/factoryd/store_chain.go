@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
@@ -331,4 +332,32 @@ func (s *chainStore) RecordCIRun(ctx context.Context, repository, commit string,
 		 ON CONFLICT (repository, commit) DO NOTHING`,
 		repository, commit, pushedAt, durationMS)
 	return err
+}
+
+// ChainLadder is the stall ladder on a head row: when its commit's one
+// re-run was made, zero before it, and whether a member dismissed the
+// stall.
+type ChainLadder struct {
+	RerunAt   time.Time
+	Dismissed bool
+}
+
+// ErrStallGone refuses a stall card's answer once the stall it asks about
+// stands no more: the repository's head moved on to Head, or the card's
+// own commit concluded Verdict, green or red.
+type ErrStallGone struct{ Head, Verdict string }
+
+func (e ErrStallGone) Error() string {
+	if e.Verdict != "" {
+		return "the head concluded " + e.Verdict + "; this stall no longer stands"
+	}
+	return "the head moved on to " + textutil.ShortSHA(e.Head) + "; this stall no longer stands"
+}
+
+// verdictWord is a concluded head verdict as a person reads it.
+func verdictWord(verdict string) string {
+	if verdict == "success" {
+		return "green"
+	}
+	return "red"
 }

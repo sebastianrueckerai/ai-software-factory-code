@@ -8,10 +8,7 @@ import (
 	"log"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -109,21 +106,6 @@ func (tl *Timeline) WithdrawAsk(ctx context.Context, t kernel.Task, sentence str
 		return nil
 	}
 	return tl.WriteRow(ctx, t.ID, kernel.EventQuestionWithdrawn, kernel.FactoryDecider, kernel.ViaFactoryd, cases.WithdrawnRow(c, clause(cases.CloseBodyReason(sentence)), said))
-}
-
-// clause is sentence as a reason runs on after "because": its first letter
-// in lower case, unless an initialism such as "CI" starts it, and no full
-// stop at its end.
-func clause(sentence string) string {
-	sentence = strings.TrimSuffix(strings.TrimSpace(sentence), ".")
-	if sentence == "" {
-		return ""
-	}
-	r, n := utf8.DecodeRuneInString(sentence)
-	if next, _ := utf8.DecodeRuneInString(sentence[n:]); unicode.IsUpper(next) {
-		return sentence
-	}
-	return string(unicode.ToLower(r)) + sentence[n:]
 }
 
 // RecordProjectRow writes e as a project's own events row, which no task

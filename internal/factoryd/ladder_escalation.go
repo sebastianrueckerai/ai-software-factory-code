@@ -16,7 +16,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
@@ -122,13 +121,6 @@ func NoLongerWaits(numbers []int64) string {
 	return "It no longer waits on " + textutil.AndList(names) + "."
 }
 
-// closeRecords are the reads that say why a card ended closed (closedWhy)
-// and the one write that ends it closed.
-type closeRecords interface {
-	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
-	EndClosed(ctx context.Context, id string, from []string, reason string) error
-}
-
 // recordCloseAnswer records by's close answer on card id, with note, before
 // the close it makes (IntakeCloseAnswer), and answers the row's id, which
 // a close that fails deletes.
@@ -136,73 +128,6 @@ func recordCloseAnswer(ctx context.Context, store interface {
 	InsertIntakeEvent(context.Context, kernel.IntakeEvent) (int64, error)
 }, id, by, note string) (int64, error) {
 	return store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: id, Kind: cases.IntakeCloseAnswer, Author: by, Body: answerReason(by, note)})
-}
-
-// endClosed ends card id closed from one of from for reason, the reason of
-// the path that ends it. A reason that says no more than that the card's
-// issue closed, or none, gives way to the card's records (closedWhy), closer
-// the close's author where the path knows one, bot the factory's account;
-// with no record it stands, "issue closed" for none.
-func endClosed(ctx context.Context, store closeRecords, id string, from []string, reason, closer, bot string) error {
-	if reason == "" || strings.HasPrefix(reason, alerts.ReasonIssueClosed) {
-		why, err := closedWhy(ctx, store, id, closer, bot)
-		if err != nil {
-			return err
-		}
-		reason = cmp.Or(why, reason, alerts.ReasonIssueClosed)
-	}
-	return store.EndClosed(ctx, id, from, reason)
-}
-
-// closedWhy is why card id closed by its records, "" for none: its newest
-// close answer (IntakeCloseAnswer), else the factory's newest close record
-// (cases.CloseBodyReason), else the close of its issue in Forgejo by closer, or
-// with closer "" by the author of its newest issue_closed row, unless the
-// factory's account bot closed it. A Forgejo close carries the first
-// sentence of the comment its closer wrote with it (cases.CloseComment), when
-// the webhook delivered that comment.
-func closedWhy(ctx context.Context, store closeRecords, id, closer, bot string) (string, error) {
-	rows, err := store.IntakeEvents(ctx, id)
-	if err != nil {
-		return "", err
-	}
-	var answer, record, closed *kernel.IntakeEvent
-	for i, e := range slices.Backward(rows) {
-		switch {
-		case e.Kind == cases.IntakeCloseAnswer && answer == nil:
-			answer = &rows[i]
-		case e.Kind == cases.IntakeFactoryClosed && record == nil:
-			record = &rows[i]
-		case e.Kind == "issue_closed" && closed == nil && (closer == "" || e.Author == closer):
-			closed = &rows[i]
-		}
-	}
-	if answer != nil {
-		return answer.Body, nil
-	}
-	if record != nil {
-		if why := cases.CloseBodyReason(record.Body); why != "" {
-			return why, nil
-		}
-	}
-	if closed != nil {
-		closer = cmp.Or(closer, closed.Author)
-	}
-	if closer == "" || closer == bot {
-		return "", nil
-	}
-	why := "closed in Forgejo by " + closer
-	if closed == nil {
-		return why, nil
-	}
-	for _, e := range slices.Backward(rows) {
-		if e.Kind == "issue_comment" && e.Author == closer && e.CreatedAt.Sub(closed.CreatedAt).Abs() <= cases.CloseComment {
-			if said := cases.LeadSentence(e.Body); said != "" {
-				return why + ": " + said, nil
-			}
-		}
-	}
-	return why, nil
 }
 
 // answerReason is why a close answer by actor ended a card: "closed by"

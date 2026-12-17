@@ -6,32 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
-
-// SessionBrief is the text a card's session gave its first model call, as
-// its worker built it: Session is its number among the card's sessions,
-// from 1.
-type SessionBrief struct {
-	Session int
-	Brief   string
-	At      time.Time
-}
-
-// ErrSessionBriefStored refuses a second text for a session that stored
-// one: a session's worker builds its text once, so the first stays the
-// record of what the session read.
-type ErrSessionBriefStored struct {
-	Task    string
-	Session int
-}
-
-func (e ErrSessionBriefStored) Error() string {
-	return fmt.Sprintf("session %d of %s stored the text it got already", e.Session, e.Task)
-}
 
 // maxSessionBriefBody bounds the body of the gateway's hand-over: a text at
 // gateway.MaxModelBody, which JSON may grow sixfold.

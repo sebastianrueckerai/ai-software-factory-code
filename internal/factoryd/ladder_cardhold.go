@@ -36,43 +36,6 @@ func IsHoldable(t kernel.Task) bool {
 	return false
 }
 
-// errHeld is SetAdmitted's refusal of a card a hold took after admit read
-// it.
-var errHeld = errors.New("the card is on hold")
-
-// holdView reads where card t's hold stands; t holds one.
-func holdView(ctx context.Context, store interface {
-	Task(ctx context.Context, id string) (kernel.Task, bool, error)
-}, t kernel.Task) (cases.HoldView, error) {
-	h := t.Hold
-	if h.Release == "" {
-		return cases.HoldView{Line: "on hold: " + h.Reason}, nil
-	}
-	rel, _, err := store.Task(ctx, h.Release)
-	if err != nil {
-		return cases.HoldView{}, err
-	}
-	name, err := releaseName(ctx, store, rel)
-	if err != nil {
-		return cases.HoldView{}, err
-	}
-	v := cases.HoldView{Line: fmt.Sprintf("on hold until %s is merged or done: %s", name, h.Reason), Release: rel}
-	switch {
-	case rel.Track == policy.TrackPlan:
-		v.Line = fmt.Sprintf("on hold: its release card %s became a plan, which is done once it files its cards, before their work lands, so a human releases the hold or holds the card on the plan's last card: %s",
-			name, h.Reason)
-	case rel.Status == "done" || rel.Status == "merged":
-		v.Released = true
-	case rel.Status == "failed" || rel.Status == "closed":
-		fit := "releases the hold or holds the card on another card"
-		if rel.Status == "failed" {
-			fit = fmt.Sprintf("retries #%d, whose retry takes the hold over, releases the hold or holds the card on another card", rel.IssueNumber)
-		}
-		v.Line = fmt.Sprintf("on hold: its release card %s ended %s and releases nothing, so a human %s: %s", name, rel.Status, fit, h.Reason)
-	}
-	return v, nil
-}
-
 // strandedHolds records on each card a hold keeps until release card rel,
 // which ended final (failed or closed) and so releases nothing, the row the
 // Poker tells the human (EventCardHoldStranded): once per hold and end, by
@@ -96,25 +59,6 @@ func strandedHolds(ctx context.Context, tl *Timeline, store Store, rel kernel.Ta
 			Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"release_task": rel.ID, "release": name, "release_issue": rel.IssueNumber, "status": final},
 			IdentityKey: kernel.IdentityKey(kernel.EventCardHoldStranded, h.ID, h.Hold.At.UTC().Format(time.RFC3339Nano), rel.ID, final)})
 	}
-}
-
-// releaseName is how a hold names its release card rel: its issue, and its
-// plan's when it is a plan's card.
-func releaseName(ctx context.Context, store interface {
-	Task(ctx context.Context, id string) (kernel.Task, bool, error)
-}, rel kernel.Task) (string, error) {
-	name := fmt.Sprintf("#%d", rel.IssueNumber)
-	if rel.Parent == "" {
-		return name, nil
-	}
-	p, ok, err := store.Task(ctx, rel.Parent)
-	if err != nil {
-		return "", err
-	}
-	if ok && p.Track == policy.TrackPlan {
-		name += fmt.Sprintf(" (plan #%d)", p.IssueNumber)
-	}
-	return name, nil
 }
 
 // holdFact is card t's hold as a case fact (CaseFacts.Hold), "" when no

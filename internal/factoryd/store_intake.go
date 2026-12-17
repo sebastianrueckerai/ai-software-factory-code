@@ -341,3 +341,44 @@ func (s *intakeStore) ChatIntake(ctx context.Context, repository string) (Intake
 	}
 	return row, true, nil
 }
+
+const alertColumns = `id, kind, source, COALESCE(task_id, ''), raised_at, COALESCE(bound_s, 0), resolved_at,
+	COALESCE(verdict, ''), COALESCE(resolved_by, ''), COALESCE(fingerprint, ''), detail`
+
+func scanAlert(row interface{ Scan(...any) error }) (alerts.Alert, error) {
+	var a alerts.Alert
+	var detail []byte
+	if err := row.Scan(&a.ID, &a.Kind, &a.Source, &a.TaskID, &a.RaisedAt, &a.BoundS, &a.ResolvedAt,
+		&a.Verdict, &a.ResolvedBy, &a.Fingerprint, &detail); err != nil {
+		return alerts.Alert{}, err
+	}
+	return a, json.Unmarshal(detail, &a.Detail)
+}
+
+// detailJSON is detail as the JSON object a write merges into a row's
+// detail: no detail merges as {}, where JSON null would turn the row's
+// object into an array.
+func detailJSON(detail map[string]any) ([]byte, error) {
+	if detail == nil {
+		return []byte("{}"), nil
+	}
+	return json.Marshal(detail)
+}
+
+const resolveAlertSQL = `UPDATE alerts SET verdict = $2, resolved_by = $3, resolved_at = now(), detail = detail || $4::jsonb
+	WHERE id = $1 AND kind = $5 AND verdict IS NULL`
+
+// AlertCount is the number of alerts of one kind and verdict ("open" for
+// none yet).
+type AlertCount struct {
+	Kind, Verdict string
+	N             int64
+}
+
+// IntakeRow is a repository's intake switch row: its closed flag, who
+// set it and when, for the board's switch line.
+type IntakeRow struct {
+	Closed bool
+	By     string
+	At     time.Time
+}

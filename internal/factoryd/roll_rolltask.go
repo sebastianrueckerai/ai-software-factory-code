@@ -46,35 +46,6 @@ const (
 	RollRefused = "refused"
 )
 
-// RollRequest is factoryd's judgement of one main commit whose push run
-// went green: Changes maps each roll target whose image differs from main's
-// pin to the digest main CI published for the commit, what a roll cut at the
-// commit pins; Committed, that the roll task's branch carries the commit.
-// PRs are the pull requests merged among the commits it carries, the link
-// each card reads to track its own deploy (roadmap 296).
-type RollRequest struct {
-	SHA        string
-	Repository string
-	RunID      int64
-	State      string
-	TaskID     string
-	PRs        []int64
-	Changes    map[string]string
-	Summary    string
-	Committed  bool
-	// Head is the branch commit RollCommit wrote when it committed this.
-	Head      string
-	CreatedAt time.Time
-	// FailedTasks are the roll tasks of this commit's earlier failed
-	// attempts, oldest first: the roller tries a failed roll again on its own.
-	FailedTasks []string
-}
-
-// rollUndo is the SET clause that takes a retry's request back to the
-// failed attempt it overwrote.
-const rollUndo = `state = 'failed', task_id = failed_tasks[cardinality(failed_tasks)],
-	failed_tasks = failed_tasks[1:cardinality(failed_tasks) - 1], committed = false, head = NULL, settled_at = now()`
-
 // bumpDigest points the one pinned reference to image in a manifest at
 // digest, and changes nothing else.
 func bumpDigest(content []byte, image, digest string) ([]byte, error) {

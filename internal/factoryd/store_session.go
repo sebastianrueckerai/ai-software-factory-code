@@ -134,3 +134,15 @@ func (s *sessionStore) DeleteLiveSession(ctx context.Context, taskID string) err
 	_, err := s.db.ExecContext(ctx, `DELETE FROM live_sessions WHERE task_id = $1`, taskID)
 	return err
 }
+
+// ErrSessionBriefStored refuses a second text for a session that stored
+// one: a session's worker builds its text once, so the first stays the
+// record of what the session read.
+type ErrSessionBriefStored struct {
+	Task    string
+	Session int
+}
+
+func (e ErrSessionBriefStored) Error() string {
+	return fmt.Sprintf("session %d of %s stored the text it got already", e.Session, e.Task)
+}

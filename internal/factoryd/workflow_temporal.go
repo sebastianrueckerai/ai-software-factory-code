@@ -9,10 +9,6 @@ import (
 	"slices"
 	"time"
 
-	enumspb "go.temporal.io/api/enums/v1"
-	"go.temporal.io/api/serviceerror"
-	"go.temporal.io/sdk/client"
-
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -27,42 +23,6 @@ import (
 // DeliveryRetention is how long a processed webhook delivery id is kept
 // for redelivery dedupe.
 const DeliveryRetention = 30 * 24 * time.Hour
-
-// The statuses of a workflow execution, as Workflows.ExecutionStatus names
-// them.
-const (
-	ExecutionRunning = "running" // it runs now
-	ExecutionDone    = "done"    // it completed
-	ExecutionDead    = "dead"    // it failed, timed out, was cancelled, terminated or went on in a new run
-	ExecutionGone    = "gone"    // Temporal holds no execution of that ID
-)
-
-// signalTimeout bounds one signal attempt. A press waits on its signal, so
-// an unreachable frontend must fail the press within the bound, never hang
-// it until the server's write timeout kills the response mid flight.
-const signalTimeout = 10 * time.Second
-
-// retryableSignal names the failures one retry can cure: a frontend that
-// was unreachable or answered too slowly.
-func retryableSignal(err error) bool {
-	var unavailable *serviceerror.Unavailable
-	var deadline *serviceerror.DeadlineExceeded
-	return errors.As(err, &unavailable) || errors.As(err, &deadline) || errors.Is(err, context.DeadlineExceeded)
-}
-
-// FollowMoveID is the workflow ID of the move of project's part: a part
-// has one move at a time.
-func FollowMoveID(project, part string) string { return "follow/" + project + "/" + part }
-
-func startOptions(taskID string) client.StartWorkflowOptions {
-	return client.StartWorkflowOptions{
-		ID:                    kernel.WorkflowID(taskID),
-		TaskQueue:             TaskQueue,
-		WorkflowIDReusePolicy: enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY,
-		// without this the SDK hands back the running execution as a success
-		WorkflowExecutionErrorWhenAlreadyStarted: true,
-	}
-}
 
 // HealPass starts a workflow for every agent task not yet done or
 // failed, except a queued card under the work bound: those start through
@@ -570,43 +530,4 @@ func newestStepAt(ctx context.Context, objects objects.ObjectStore, taskID strin
 		return time.Time{}
 	}
 	return newestLine(body, "").Time
-}
-
-// MaskedErr is err's text with credentials masked, for a log line.
-func MaskedErr(err error) string { return redact.New().String(err.Error()) }
-
-// RoutineRunPrefix is the workflow ID of a routine's runs without the due
-// time: a schedule's action, to which Temporal appends the scheduled time.
-// The joiner is the schedule IDs' "/", which no project or routine name
-// holds, so no two routines share a prefix.
-func RoutineRunPrefix(in activityio.RoutineRunInput) string {
-	return "routine/" + in.Project + "/" + in.Routine
-}
-
-// RoutineRunID is a run's workflow ID: Temporal refuses a second start for
-// the same due time.
-func RoutineRunID(in activityio.RoutineRunInput) string {
-	return RoutineRunPrefix(in) + "/" + in.Due.UTC().Format("20060102T150405")
-}
-
-// The memo keys of a move's workflow: the input it started with, and the
-// mark it sets once its judgment is over.
-const (
-	followMemoMove  = "move"
-	FollowMemoEnded = "ended"
-)
-
-// FollowMoveInput is one move of the follow routine: the part and its pull
-// request, with what the cards and the report line say of it. Run is the
-// routine's run that opened it, 0 for a move a human's Try again started.
-type FollowMoveInput struct {
-	Project, Routine string
-	Run              int
-	Part, Lane       string
-	PR               int64
-	// Head is the commit the pass pushed for the pull request: the only
-	// head that is checked, merged or judged.
-	Head         string
-	Moves        []string // "<reference>: <before> to <after>"
-	Notes, After string
 }

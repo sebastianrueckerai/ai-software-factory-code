@@ -3,7 +3,6 @@ package factoryd
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -44,21 +43,6 @@ func LiveDependents(deps []plans.Dependency) int {
 		}
 	}
 	return n
-}
-
-// takeOverEdges gives card to, inside tx, every dependency of card from,
-// and points every card that waits on from at to, a hold whose release
-// card from is too.
-func takeOverEdges(ctx context.Context, tx *sql.Tx, from, to string) error {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO task_deps (task_id, depends_on) SELECT $2, depends_on FROM task_deps WHERE task_id = $1`,
-		from, to); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE task_deps SET depends_on = $2 WHERE depends_on = $1`, from, to); err != nil {
-		return err
-	}
-	_, err := tx.ExecContext(ctx, `UPDATE tasks SET hold_release = $2 WHERE hold_release = $1`, from, to)
-	return err
 }
 
 // showTakeOver shows on Forgejo the waits card to took over from card
@@ -167,13 +151,6 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 	r.record(ctx, taskID, "dependencies_wait", wait)
 	return st, nil
 }
-
-// plans.DepFailed opens the question of a card whose dependency failed with no
-// replacement (versionCases); depFailedSource the source of its ask rows
-// written before every ask named its kind.
-const (
-	depFailedSource = "dependency_failed"
-)
 
 // planCardFailedReason is a plan's question when its card k failed and the
 // plan's close or its next round waits on it.

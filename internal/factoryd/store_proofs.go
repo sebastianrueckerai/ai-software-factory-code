@@ -3,6 +3,7 @@ package factoryd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -242,3 +243,13 @@ func (s *proofsStore) PastReverts(ctx context.Context, repository string) ([]str
 	}
 	return out, rows.Err()
 }
+
+// ErrNoHoldout names a hold-out the task does not hold.
+var ErrNoHoldout = errors.New("no such hold-out")
+
+// ErrHoldoutClick refuses a click the hold-out's state takes not: a row
+// decided already.
+var ErrHoldoutClick = errors.New("the hold-out takes no such click now")
+
+// maxRevertLine bounds each past revert's line in the proposer's input.
+const maxRevertLine = 200

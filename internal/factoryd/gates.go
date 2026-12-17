@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,44 +46,6 @@ import (
 // companionUnread is the line an unread companion holds the card on.
 func companionUnread(repository string) string {
 	return fmt.Sprintf("the companion %s cannot be read; check its repository and the factory-config token", repository)
-}
-
-// MergeSpec is a merge approval request's spec: what the human reads on
-// the card: with the review's verdict, the agent's
-// recommendation (its last message) and why no auto merge.
-type MergeSpec struct {
-	RiskClass      string                  `json:"risk_class"`
-	Migration      bool                    `json:"migration"`
-	Migrations     []string                `json:"migrations"`
-	VerdictSummary string                  `json:"verdict_summary"`
-	Review         gateresults.Review      `json:"review"`
-	Reproduction   gateresults.ReproResult `json:"reproduction"`
-	HeadSHA        string                  `json:"head_sha"`
-	PRURL          string                  `json:"pr_url"`
-	PolicyVersion  int64                   `json:"policy_version"`
-	Recommendation string                  `json:"recommendation,omitempty"`
-	WhyHuman       []string                `json:"why_human,omitempty"`
-	// EarlierReviews are the model reviews of the task's earlier heads,
-	// oldest first.
-	EarlierReviews []gateresults.Review `json:"earlier_reviews,omitempty"`
-	// Audit is the security audit's verdict, its own section.
-	Audit *gateresults.AuditResult `json:"audit,omitempty"`
-	// Factory marks a pull request factoryd opened, which no agent works
-	// on, in a run that hears its actions (roadmap 264): its approval
-	// offers a merge on green checks, a re-run of them on red, and a
-	// close, which a change request is too.
-	Factory bool `json:"factory,omitempty"`
-	// RedChecks: the head's checks were not green when the request opened.
-	RedChecks bool `json:"red_checks,omitempty"`
-	// FailedTests are what the red jobs' logs show red when the request
-	// opened: what CI says, apart from any other timeout, such as the
-	// criteria prover's own suite run. FailedTestsMore counts the entries
-	// past the cap.
-	FailedTests     []gateresults.FailedTest `json:"failed_tests,omitempty"`
-	FailedTestsMore int                      `json:"failed_tests_more,omitempty"`
-	// HumanOpen are the plan's promises a human judges that have no
-	// verdict yet when the request opened, each a page before the merge's.
-	HumanOpen []string `json:"human_open,omitempty"`
 }
 
 // AutoMergeNote records on the timeline that factory-merge merges the
@@ -963,24 +924,6 @@ func (r *gates) readRunnerLog(ctx context.Context, ns, podName, taskID string, t
 	}
 }
 
-// OutboundHosts are the hosts a link in text factoryd posts on repository
-// may point at: v's link_hosts, the host of Forgejo's publicURL and the
-// project's environment hosts.
-func OutboundHosts(v policy.Tree, publicURL, repository string) []string {
-	hosts := slices.Clone(v.Document.LinkHosts)
-	if u, err := url.Parse(publicURL); err == nil && u.Hostname() != "" {
-		hosts = append(hosts, u.Hostname())
-	}
-	if _, p, ok := v.ProjectOf(repository); ok {
-		for _, e := range p.Environments {
-			if e.Hostname != "" {
-				hosts = append(hosts, e.Hostname)
-			}
-		}
-	}
-	return hosts
-}
-
 // reproPodSpec is the runner pod in repro mode: the task's reproduction
 // command.
 func (r *gates) reproPodSpec(t kernel.Task, repo kernel.Repo, ref, commit, at string) map[string]any {
@@ -1449,10 +1392,6 @@ func parseReview(content string) gateresults.Review {
 	return rv
 }
 
-// refusedByGateway opens callNote's note of a call the gateway refused,
-// its decision next.
-const refusedByGateway = "model review refused by the gateway ("
-
 // callNote says why a review call has no answer: the gateway refused it,
 // no rung of the answer ladder made it a verdict, or it failed; "" when
 // it answered.
@@ -1468,59 +1407,6 @@ func callNote(err error) string {
 		return "model review failed: " + textutil.Truncate(err.Error(), 500)
 	}
 	return ""
-}
-
-// reviewUnblocks are what lifts each money refusal of the gateway, in the
-// month-cap question's sentence.
-var reviewUnblocks = map[string]string{
-	policy.RefusedMonthCap:   "The gateway refuses every further call (refused_month_cap) until a human resets the month's count in the console's status panel, the cap is raised by a commit, or the month ends.",
-	policy.RefusedProjectCap: "The gateway refuses every further call of the project (refused_project_cap) until a human resets the project's month count in the console's status panel, the project's cap is raised by a commit, or the month ends.",
-	policy.RefusedDayCap:     "The gateway refuses every further call (refused_day_cap) until a human resets the day's count in the console's status panel, the day cap is raised by a commit, or the UTC day ends.",
-	policy.RefusedPremiumCap: "The gateway refuses every further premium call (refused_premium_cap) until a human resets the month's premium count in the console's status panel, the premium cap is raised by a commit, or the month ends.",
-	policy.RefusedBudget:     "The gateway refuses the card's further calls (refused_budget) until its budget is raised.",
-}
-
-// refusalOf is the gateway's decision a review note names, "" for a note
-// of no refusal.
-func refusalOf(note string) string {
-	_, rest, ok := strings.Cut(note, refusedByGateway)
-	if !ok {
-		return ""
-	}
-	decision, _, _ := strings.Cut(rest, ")")
-	return decision
-}
-
-// notRunReason joins the note of a review that did not run to a merge
-// ask's reason.
-const notRunReason = ". The model review did not run: "
-
-// gateresults.NoVerdictLine opens AutoMerge's unmet line of a review without a verdict;
-// notRunLine opens namedReview's line; reviewNotStarted opens the note of a
-// review ModelReview never started.
-const (
-	notRunLine       = "The model review did not run: "
-	reviewNotStarted = "model review not run: "
-)
-
-// namedReview is a merge ask's reason and why-human lines with rv named
-// when it did not run: its note on the reason, and first in why a human
-// decides one fixed line with what lifts a money refusal, in place of the
-// auto merge's bare no-verdict line and of the line an earlier review that
-// did not run left. A review with no note leaves both.
-func namedReview(reason string, whyHuman []string, rv gateresults.Review) (string, []string) {
-	if rv.Note == "" {
-		return reason, whyHuman
-	}
-	said := strings.TrimPrefix(rv.Note, reviewNotStarted)
-	line := notRunLine + strings.TrimSuffix(said, ".") + "."
-	if unblock := reviewUnblocks[refusalOf(rv.Note)]; unblock != "" {
-		line += " " + unblock
-	}
-	rest := slices.DeleteFunc(slices.Clone(whyHuman), func(l string) bool {
-		return l == gateresults.NoVerdictLine+rv.Note || strings.HasPrefix(l, notRunLine)
-	})
-	return reason + notRunReason + said, append([]string{line}, rest...)
 }
 
 // reviewAnswer is one review call's answer: the parsed verdict, or a note

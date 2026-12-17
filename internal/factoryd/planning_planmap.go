@@ -16,32 +16,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
-// CodeMemory is a card's code memory: the exploration step's map of the
-// repository and the places of the code the card's work touches, each with
-// its excerpt. Every step after the exploration starts from it. Head is the
-// commit the exploration read, "" for a memory no exploration filed, such
-// as the project agent's reads. At is its last write.
-type CodeMemory struct {
-	Head string
-	At   time.Time
-	answers.MapAnswer
-}
-
-// wholeMemory is a with an empty list for each list it lacks, so the store
-// appends to its places.
-func wholeMemory(a answers.MapAnswer) answers.MapAnswer {
-	if a.Directories == nil {
-		a.Directories = []answers.DirNote{}
-	}
-	if a.Conventions == nil {
-		a.Conventions = []string{}
-	}
-	if a.Memory == nil {
-		a.Memory = []answers.Place{}
-	}
-	return a
-}
-
 // codeMemory is the code memory card t reads, the card that holds it and
 // the sites of the spec of t's plan: t's own memory, else its plan's.
 // Without either, owner is t, whose first remembered place starts a memory

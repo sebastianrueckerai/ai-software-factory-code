@@ -1,7 +1,6 @@
 package factoryd
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"log"
@@ -42,11 +41,6 @@ type Timeline struct {
 	now     func() time.Time
 	mu      sync.Mutex
 	locks   map[string]*taskLock
-}
-
-type taskLock struct {
-	sync.Mutex
-	users int // appends holding or awaiting it
 }
 
 // lock takes taskID's lock and returns its release.
@@ -97,44 +91,12 @@ func (tl *Timeline) AppendOnceFor(ctx context.Context, taskID, step string, revi
 	})
 }
 
-// openRevision is the revision of the timeline's last step of its name
-// when none of closers follows it (openStep).
-func openRevision(timeline []byte, step string, closers ...string) (int, bool) {
-	var m struct {
-		Revision *int `json:"revision"`
-	}
-	line := openStep(timeline, step, closers...)
-	if line == nil || json.Unmarshal(line, &m) != nil || m.Revision == nil {
-		return 0, false
-	}
-	return *m.Revision, true
-}
-
 // AppendUnlessPending appends the step unless the timeline's last one of
 // its name has none of closers after it, the check and the write under
 // one lock; it tells whether it wrote.
 func (tl *Timeline) AppendUnlessPending(ctx context.Context, taskID, step string, detail map[string]any, closers ...string) (bool, error) {
 	defer tl.lock(taskID)()
 	return tl.append(ctx, taskID, step, detail, func(prev []byte) bool { return openStep(prev, step, closers...) != nil })
-}
-
-// openStep is the timeline's last line of step when none of closers
-// follows it, nil when there is none.
-func openStep(timeline []byte, step string, closers ...string) []byte {
-	var open []byte
-	for line := range bytes.SplitSeq(timeline, []byte("\n")) {
-		var m struct {
-			Step string `json:"step"`
-		}
-		switch {
-		case json.Unmarshal(line, &m) != nil:
-		case m.Step == step:
-			open = line
-		case slices.Contains(closers, m.Step):
-			open = nil
-		}
-	}
-	return open
 }
 
 // append writes the step unless skip, given the timeline so far, says no.
@@ -224,45 +186,4 @@ func (tl *Timeline) RecordFactRow(ctx context.Context, e kernel.Event) error {
 	}
 	_, err := tl.Events.Record(ctx, e)
 	return err
-}
-
-// stepHoldsIdentity tells whether the timeline holds a line of step
-// carrying every identity key with its value.
-func stepHoldsIdentity(timeline []byte, step string, identity map[string]any) bool {
-	for line := range bytes.SplitSeq(timeline, []byte("\n")) {
-		var m map[string]any
-		if json.Unmarshal(line, &m) != nil || m["step"] != step {
-			continue
-		}
-		if holdsIdentity(m, identity) {
-			return true
-		}
-	}
-	return false
-}
-
-// holdsIdentity tells whether a detail line carries every identity key
-// with its value.
-func holdsIdentity(detail, identity map[string]any) bool {
-	for k, want := range identity {
-		got, ok := detail[k]
-		if !ok || !sameJSONValue(got, want) {
-			return false
-		}
-	}
-	return true
-}
-
-// sameJSONValue tells whether two values encode the same JSON — a
-// number equal across the kinds it unmarshals back as.
-func sameJSONValue(a, b any) bool {
-	ja, err := json.Marshal(a)
-	if err != nil {
-		return false
-	}
-	jb, err := json.Marshal(b)
-	if err != nil {
-		return false
-	}
-	return bytes.Equal(ja, jb)
 }

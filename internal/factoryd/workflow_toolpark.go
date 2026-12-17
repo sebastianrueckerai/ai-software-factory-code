@@ -674,12 +674,5 @@ func (r *flow) LeaveImagePark(ctx context.Context, taskID, toolTask string) erro
 	return r.forgejo.SetIssueDependency(ctx, repo, t.IssueNumber, card.IssueNumber, true)
 }
 
-// imageParkColumns reads an image_parks row p with its tool card's issue.
-const imageParkColumns = `p.task, p.project, p.target, p.tool, p.need, p.tool_task, COALESCE(t.issue_number, 0), p.refused, p.refused_kind, p.created_at, p.woken_at
-	FROM image_parks p LEFT JOIN tasks t ON t.id = p.tool_task `
-
-// openParks selects the parks that wait of cards that have not ended.
-const openParks = `JOIN tasks a ON a.id = p.task WHERE p.woken_at IS NULL AND a.status <> ALL($1) AND a.status <> 'merged' `
-
 // ImageRepository is where the store holds project's image.
 func ImageRepository(project, image string) string { return "sf/sandbox-" + project + "." + image }

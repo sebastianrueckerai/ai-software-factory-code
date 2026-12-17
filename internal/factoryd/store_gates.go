@@ -1,14 +1,18 @@
 package factoryd
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -411,3 +415,42 @@ func (s *gatesStore) PlanCatches(ctx context.Context, id string) ([]PlanCatch, e
 	}
 	return out, rows.Err()
 }
+
+// planName is plan p's name: its short name, else its title.
+func planName(p kernel.Task) string {
+	return strings.TrimSpace(cmp.Or(p.PlanName, strings.TrimRight(brief.CardTitle(p), ".?! ")))
+}
+
+const CriteriaSourceApprover = "approver"
+
+func putCriteriaVerdicts(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, taskID, source, by string, rows []gateresults.CriterionVerdict) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	b, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `INSERT INTO criteria_verdicts (task_id, criterion_id, kind, verdict, evidence, fix, source, decided_by)
+		SELECT $1, (v->>'criterion'), COALESCE(v->>'kind', ''), COALESCE(v->>'verdict', ''), COALESCE(v->>'evidence', ''), COALESCE(v->>'fix', ''), $2, $3
+		FROM jsonb_array_elements($4::jsonb) AS a(v)
+		ON CONFLICT (task_id, criterion_id, source) DO UPDATE SET verdict = EXCLUDED.verdict, evidence = EXCLUDED.evidence,
+			fix = EXCLUDED.fix, decided_by = EXCLUDED.decided_by, created_at = now()`,
+		taskID, source, by, string(b))
+	return err
+}
+
+// ErrCardEnded refuses the rows of a gate run on the pull request of a
+// card that ended undelivered: closed, failed, or done with nothing
+// merged, as an attempt still running after a human closed the card. It
+// is terminal: a retry would run the proofs pod again to the same refusal.
+var ErrCardEnded = activityio.TerminalError("the card ended undelivered: its gate run writes no row")
+
+// ErrNotDonePlan refuses a close of a card that is not a plan at rest
+// (done, failed or closed).
+var ErrNotDonePlan = errors.New("the card is not a plan at rest")
+
+// ErrPlanClosed refuses a close of a plan whose plan_closed row stands.
+var ErrPlanClosed = errors.New("the plan is closed already")

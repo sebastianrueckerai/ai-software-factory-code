@@ -544,3 +544,47 @@ func (s *rollStore) RollRetirees(ctx context.Context, repository string) (roll k
 		ORDER BY created_at, id`, repository, kernel.SourceRoll, kernel.SourceRollFailed, kernel.SourceRollRefused, roll.CreatedAt, run, settled, cases.HumanCardWaits, cases.IntakeFactoryClosed)
 	return roll, cards, err
 }
+
+const queuePauseColumns = `project, run_id, sha, since, fix_task, revert_task, plan, reverts`
+
+func scanQueuePause(row rowScanner) (cases.QueuePause, error) {
+	var p cases.QueuePause
+	var reverts []byte
+	if err := row.Scan(&p.Project, &p.RunID, &p.SHA, &p.Since, &p.FixTask, &p.RevertTask, &p.Plan, &reverts); err != nil {
+		return cases.QueuePause{}, err
+	}
+	if err := json.Unmarshal(reverts, &p.Reverts); err != nil {
+		return cases.QueuePause{}, err
+	}
+	if len(p.Reverts) == 0 {
+		p.Reverts = nil
+	}
+	return p, nil
+}
+
+// fixSources are the sources of the cards that fix production: one merged
+// while held asks a person at once.
+var fixSources = []string{kernel.SourceAlert, kernel.SourceMainFix, kernel.SourceChainRepair}
+
+const releaseColumns = `repository, asks_at, held_since, asked_at, told_held, deploy_now`
+
+func scanRelease(scan func(dest ...any) error) (Release, error) {
+	var r Release
+	var asks, held, asked sql.NullTime
+	err := scan(&r.Repository, &asks, &held, &asked, &r.ToldHeld, &r.DeployNow)
+	r.AsksAt, r.HeldSince, r.AskedAt = asks.Time, held.Time, asked.Time
+	return r, err
+}
+
+// heldAsRead is the releases write's guard: the row still holds the hold
+// its fact ($2) ends, or no clock yet; a write with no fact is unguarded.
+const heldAsRead = `($2::timestamptz IS NULL OR releases.held_since IS NULL OR releases.held_since = $2::timestamptz)`
+
+// ErrHoldMoved refuses a release whose hold changed after it was read:
+// another pass or press ended or restarted it. Read the hold again.
+var ErrHoldMoved = errors.New("the production hold changed since it was read; read it again")
+
+// rollUndo is the SET clause that takes a retry's request back to the
+// failed attempt it overwrote.
+const rollUndo = `state = 'failed', task_id = failed_tasks[cardinality(failed_tasks)],
+	failed_tasks = failed_tasks[1:cardinality(failed_tasks) - 1], committed = false, head = NULL, settled_at = now()`

@@ -2,7 +2,6 @@ package factoryd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -27,25 +26,6 @@ const (
 	// job's failure has Forgejo free the jobs that need it within a second
 	stallGrace = 5 * time.Minute
 )
-
-const queuePauseColumns = `project, run_id, sha, since, fix_task, revert_task, plan, reverts`
-
-type rowScanner interface{ Scan(dest ...any) error }
-
-func scanQueuePause(row rowScanner) (cases.QueuePause, error) {
-	var p cases.QueuePause
-	var reverts []byte
-	if err := row.Scan(&p.Project, &p.RunID, &p.SHA, &p.Since, &p.FixTask, &p.RevertTask, &p.Plan, &reverts); err != nil {
-		return cases.QueuePause{}, err
-	}
-	if err := json.Unmarshal(reverts, &p.Reverts); err != nil {
-		return cases.QueuePause{}, err
-	}
-	if len(p.Reverts) == 0 {
-		p.Reverts = nil
-	}
-	return p, nil
-}
 
 // mainState reads main's newest push run: a red one pauses the queue, a
 // green one ends a pause, a red one at another commit after a remedy of

@@ -2,65 +2,12 @@ package factoryd
 
 import (
 	"context"
-	"database/sql"
 	"log"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
-
-// CaseHealReport counts what ReconcileCases changed: Withdrawn the cases
-// of ended cards, of replaced plan revisions and of merges the factory
-// denied; Resolved the merge cases a decision ended; Moved the cases of
-// cards that moved on with no answer; Opened the pending merge requests
-// that had no case; Denied the pending merge requests of ended cards.
-type CaseHealReport struct {
-	Withdrawn, Resolved, Moved, Opened, Denied int
-}
-
-// openEach runs open on each of items, each in its own transaction as the
-// events writer runs it inside its own, and counts the cases it opened.
-func openEach[T any](ctx context.Context, db *sql.DB, items []T, open func(context.Context, *sql.Tx, T) (bool, error)) (int, error) {
-	n := 0
-	for _, item := range items {
-		tx, err := db.BeginTx(ctx, nil)
-		if err != nil {
-			return n, err
-		}
-		opened, err := open(ctx, tx, item)
-		if err == nil {
-			err = tx.Commit()
-		}
-		if err != nil {
-			_ = tx.Rollback() // #nosec G104 -- the error that matters is err
-			return n, err
-		}
-		if opened {
-			n++
-		}
-	}
-	return n, nil
-}
-
-// queryAll reads every row of query through scan, so its caller writes
-// with the rows closed.
-func queryAll[T any](ctx context.Context, db *sql.DB, query string, args []any, scan func(rowScanner) (T, error)) ([]T, error) {
-	rows, err := db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []T
-	for rows.Next() {
-		v, err := scan(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
-}
 
 // CaseSignalTries is how many failed sends of one pending case signal end
 // it, at a failure no retry cures: a frontend that is down or slow never

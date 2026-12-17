@@ -15,7 +15,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
@@ -233,20 +232,6 @@ func waitUntil(ctx context.Context, at time.Time) error {
 	case <-t.C:
 		return nil
 	}
-}
-
-// WaitingStep is a rung-2 step in progress of a repository whose model
-// provider is waited on: Since is when its wait began, zero while the step
-// still runs to its due, and Found what the step says.
-type WaitingStep struct {
-	StepID, CaseID int64
-	TaskID         string
-	Repository     string
-	Issue          int64
-	Kind           casekinds.CaseKind
-	Problem        string
-	Since          time.Time
-	Found          string
 }
 
 // ProviderOutageQuestion is the outage card's ask over the steps waiting

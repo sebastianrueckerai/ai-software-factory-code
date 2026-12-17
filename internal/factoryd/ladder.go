@@ -740,13 +740,6 @@ func (r *ladder) CountReached(ctx context.Context, c cases.Case, limit int) (*Ha
 	return &HandUp{Found: seen, Mark: found}, r.stepOnce(ctx, c, steps, found, found)
 }
 
-const (
-	markJudgmentSpent   = "not judged, judgment budget spent"
-	markCapRefused      = "not judged: a cap refuses the rungs' calls"
-	markJudgmentUnread  = "not judged, judgment budget unreadable"
-	markProviderRefused = "not judged: the model provider refused"
-)
-
 // FacedTries and facedBackoff bound the retries of a case_faced signal.
 const FacedTries = 4
 
@@ -904,19 +897,6 @@ func (r *ladder) judgeAgain(ctx context.Context, c cases.Case) error {
 	return caseEnded(err)
 }
 
-// facedSignal is the case_faced that tells a run the comment of case c's
-// face.
-func facedSignal(c cases.Case, comment int64) activityio.TaskSignal {
-	return activityio.TaskSignal{Author: kernel.FactoryDecider, Comment: comment, Case: &activityio.CaseSignal{CaseID: c.ID, Rung: 3, By: kernel.FactoryDecider, Comment: comment, Again: asksAgain(c)}}
-}
-
-// asksAgain is the case whose question case c asks again (its fact
-// asks_again), 0 for none.
-func asksAgain(c cases.Case) int64 {
-	id, _ := sessionfacts.ToInt(c.Facts["asks_again"])
-	return int64(id)
-}
-
 // rungOneJudges reports whether rung 1 takes the case c, on facts f.
 func (r *ladder) rungOneJudges(t kernel.Task, c cases.Case, f cases.CaseFacts) bool {
 	if human, _ := humanOnly(c, f); human || cases.KindRow(c.Kind).NoRung1 != "" || rungTwoFlag(c) {
@@ -1057,10 +1037,6 @@ func HandedUpBy(steps []cases.CaseStep, from int, found string) *HandUp {
 	}
 	return up
 }
-
-// expiredMark is what ExpireSteps writes into the Found of a step whose rung
-// did not answer.
-const expiredMark = "the rung did not answer within "
 
 // RungTwoStopped is the Found of rung 2's step when the factory agent's
 // turn stopped on its refused actions with the case unanswered.
@@ -1402,14 +1378,6 @@ func askedAgainOf(c cases.Case) string {
 	return cases.FactString(c, "asked_again")
 }
 
-// askedAgainFound is the step a case takes when a trip asks again.
-func askedAgainFound(again string) string {
-	if again == cases.AgainRestart {
-		return "asked again after a restart"
-	}
-	return "asked again: " + AsklessReason
-}
-
 // healedTrip is the trip, of id trip, that asks card t's standing question
 // again (in.Again): the card's newest live ask
 // (NewestAskCase) at the human waits on with a step and no new face. One
@@ -1526,25 +1494,6 @@ func (r *ladder) restartedStop(ctx context.Context, t kernel.Task, in cases.Trip
 		return s, asks[i].CaseID, nil
 	}
 	return cases.Stop{Reason: in.Reason, Kind: casekinds.CaseOther, Again: in.Again}, 0, nil
-}
-
-// stopFacts are the facts a stop's kind reads, which the code that words
-// the stop sets (Stop.Facts).
-var stopFacts = []string{"gate", "reason_kind", cases.FactLeftQueue, casekinds.FactFloorUnread, cases.FactCapAtCall, cases.FactAtCap}
-
-// StopOfCase is the stop that opened case c as c names it: its kind and
-// its stop facts, with no words of its own (the case keeps them).
-func StopOfCase(c cases.Case) cases.Stop {
-	s := cases.Stop{Kind: c.Kind}
-	for _, k := range stopFacts {
-		if v, ok := c.Facts[k]; ok {
-			if s.Facts == nil {
-				s.Facts = map[string]any{}
-			}
-			s.Facts[k] = v
-		}
-	}
-	return s
 }
 
 // retriedTrip is what the attempts before trip's left on a case, ok false
@@ -1962,12 +1911,6 @@ func QuotedWriter(lead string) (writer, what string) {
 	return writer, strings.TrimSuffix(strings.TrimSuffix(rest, ": "), ", unchecked")
 }
 
-// PlanWaitCase says case c is the case of plan t's wait on its failed card
-// (ownFailedCard): it sits beside the plan, which no run holds.
-func PlanWaitCase(c cases.Case, t kernel.Task) bool {
-	return c.Kind == casekinds.CaseDependencyFailed && t.Track == policy.TrackPlan
-}
-
 // EndedCardCase says case c is a flag on ended card t about what the card
 // left: the issue it left open (issue_open_after_end), or a promise of a
 // done plan without a test its cards can make pass (DonePlanFlags). It
@@ -1981,17 +1924,6 @@ func EndedCardCase(c cases.Case, t kernel.Task) bool {
 func endedAlsoOf(c cases.Case, t kernel.Task) string {
 	flag, _ := c.Facts["flag"].(string)
 	return cases.EndedAlso(c.Kind, t.Track == policy.TrackPlan, flag)
-}
-
-// caseBesideRun says no run of card t waits on case c's face: a monitor
-// flag's case, beside the card's run, a plan's wait on its failed card, a
-// plan's criteria case, opened on the done plan, a merge approval, whose
-// run waits on its request's decision, and a plan's question or
-// confirmation, whose run waits on its answer and moved the card itself.
-// Its face moves no card, writes no escalated step and sends no
-// case_faced.
-func caseBesideRun(c cases.Case, t kernel.Task) bool {
-	return c.Kind == casekinds.CaseMonitorFlag || c.Kind == casekinds.CasePlanCriteria || c.Kind == casekinds.CaseMergeApproval || planAsk(c) || PlanWaitCase(c, t)
 }
 
 // outlivesCard says case c stays live after card t ended: it is woken,

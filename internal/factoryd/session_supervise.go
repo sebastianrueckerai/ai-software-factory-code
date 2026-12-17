@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -25,77 +24,6 @@ import (
 // loopNudges delivered nudges with no new file content in between end
 // the session.
 const loopNudges = 3
-
-// SupervisorConfig must be validated at task start so a misconfigured
-// watchdog fails the task loudly instead of never firing.
-type SupervisorConfig struct {
-	NoProgressAfter time.Duration // no events for this long
-	// OpenCallBound: a tool call the harness reported running holds the
-	// stall until it is this old; 0 = policy.DefaultDetectors.
-	OpenCallBound    time.Duration
-	WallClockCap     time.Duration // hard runtime cap for the whole task, across sessions
-	RepetitionEvents int           // tool calls without a file change before repetition trips
-	SameFailure      int           // 0 = DefaultSameFailure
-	SameCall         int           // limits.same_call; 0 = policy.DefaultSameCall
-	Churn            int           // 0 = DefaultChurn
-	// NoWriteAfter: the progress detector; 0 =
-	// policy.DefaultDetectors
-	NoWriteAfter time.Duration
-	// ReadOnly: a report session, which writes no file; repetition and
-	// no_write do not apply.
-	ReadOnly bool
-	// NudgeAfter identical calls in a row earn a nudge, Nudges of them per
-	// repetition; the next run trips same_call (limits, 0 = the policy's
-	// defaults).
-	NudgeAfter, Nudges int
-	// CheckIn is the task's resolved check_in (policy.Time); 0 = no
-	// check-in.
-	CheckIn time.Duration
-	// CheapCap: a session on the start rung's first attempt has this long
-	// to push before it climbs in place (roadmap 222, item 5); 0 = none.
-	CheapCap time.Duration
-	// NoPushSpend is the share (0 to under 1) of what the card had left at
-	// the session's start that the session's own spend may reach with
-	// nothing pushed before the supervisor trips; 0 = off. PriorPush:
-	// an earlier session of the card already pushed work.
-	NoPushSpend float64
-	PriorPush   bool
-	// SpentAtStart is the card's enforced spend when the session started:
-	// the line weighs the session's own spend against what the card had
-	// left then.
-	SpentAtStart float64
-	// SizeLines is the card's line bound (EffectiveLineBound); 0 = off.
-	SizeLines int
-}
-
-func (c SupervisorConfig) validate() error {
-	if c.NoProgressAfter <= 0 {
-		return fmt.Errorf("supervisor: NoProgressAfter must be positive, is %s", c.NoProgressAfter)
-	}
-	if c.WallClockCap <= 0 {
-		return fmt.Errorf("supervisor: WallClockCap must be positive, is %s", c.WallClockCap)
-	}
-	if c.RepetitionEvents < 2 {
-		return fmt.Errorf("supervisor: RepetitionEvents must be >= 2, is %d", c.RepetitionEvents)
-	}
-	if c.SameFailure < 0 || c.SameFailure == 1 || c.SameCall < 0 || c.SameCall == 1 || c.Churn < 0 || c.Churn == 1 ||
-		c.NudgeAfter < 0 || c.NudgeAfter == 1 || c.Nudges < 0 {
-		return fmt.Errorf("supervisor: detector thresholds must be >= 2 (0 = default): %+v", c)
-	}
-	if c.NoWriteAfter < 0 {
-		return fmt.Errorf("supervisor: NoWriteAfter must be positive (0 = default), is %s", c.NoWriteAfter)
-	}
-	if c.OpenCallBound < 0 {
-		return fmt.Errorf("supervisor: OpenCallBound must be positive (0 = default), is %s", c.OpenCallBound)
-	}
-	if c.NoPushSpend < 0 || c.NoPushSpend >= 1 {
-		return fmt.Errorf("supervisor: NoPushSpend must be a share from 0 up to under 1, is %v", c.NoPushSpend)
-	}
-	if c.SizeLines < 0 {
-		return fmt.Errorf("supervisor: SizeLines must be positive (0 = off), is %d", c.SizeLines)
-	}
-	return nil
-}
 
 // Supervisor watches one live session (architecture 6.6). The runner feeds
 // every harness event through Event and a ticker through Tick, always
@@ -590,32 +518,6 @@ func (s *Supervisor) noteRead(ev harness.Event) {
 }
 
 func (s *Supervisor) Reads() []string { return slices.Clone(s.reads) }
-
-// Detector defaults; each has an env override in cmd/factoryd.
-const (
-	DefaultSameFailure = 3  // same command, same error signature, in a row
-	DefaultChurn       = 15 // file changes since the diff last grew, no newly passing command
-)
-
-// withDefaults fills unset detector thresholds.
-func (c SupervisorConfig) withDefaults() SupervisorConfig {
-	if c.SameFailure == 0 {
-		c.SameFailure = DefaultSameFailure
-	}
-	c.SameCall = policy.Limits{SameCall: c.SameCall}.SameCallAfter()
-	if c.Churn == 0 {
-		c.Churn = DefaultChurn
-	}
-	if c.NoWriteAfter == 0 {
-		c.NoWriteAfter = policy.Document{}.Detector(policy.DetectorNoWrite)
-	}
-	if c.OpenCallBound == 0 {
-		c.OpenCallBound = policy.Document{}.Detector(policy.DetectorOpenCall)
-	}
-	after, nudges := policy.Limits{NudgeAfter: c.NudgeAfter, Nudges: c.Nudges}.Nudge()
-	c.NudgeAfter, c.Nudges = after, nudges
-	return c
-}
 
 // outputRun is a command's current run of identical output.
 type outputRun struct {

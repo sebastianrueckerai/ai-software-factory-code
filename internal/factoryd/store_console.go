@@ -1,17 +1,23 @@
 package factoryd
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // AddChatToken stores t and answers its id. Created is the store's now.
@@ -475,3 +481,305 @@ func (s *consoleStore) ChainFacts(ctx context.Context, repository string, pr int
 	}
 	return f, nil
 }
+
+// waitsForSlot reports whether card t is one admit judges: a queued agent
+// card in the bound's reach, not admitted yet.
+func waitsForSlot(t kernel.Task) bool {
+	return t.Kind == "agent" && !plans.IsUnbound(t) && t.Status == "queued" && t.AdmittedAt == nil && t.ResumedAt == nil
+}
+
+// CurrentConversationSQL is the current conversation of login $2 on
+// repository $1: the thread they opened last; with none, one past their
+// highest (1 before their first).
+const CurrentConversationSQL = `coalesce(
+	(SELECT conversation FROM chat_conversations WHERE repository = $1 AND login = $2 AND current),
+	(SELECT max(conversation) + 1 FROM chat_conversations WHERE repository = $1 AND login = $2), 1)`
+
+// ChatToken is a human's chat token: the bearer's hash, the human it acts
+// as and the project it reaches, the human's Forgejo token sealed by the
+// console, and the thread of its own.
+type ChatToken struct {
+	ID                int64
+	Hash              string // SHA-256 hex of the bearer
+	Login, Repository string
+	Name              string
+	Sealed            string // the human's Forgejo token, sealed by the console
+	Conversation      int64  // the token's own thread; 0 before its first turn
+	Created, Expires  time.Time
+	LastUsed, Revoked time.Time // zero: never
+}
+
+const chatTokenColumns = `id, hash, login, repository, name, sealed, conversation, created_at, expires_at, last_used, revoked_at` // #nosec G101 -- column names
+
+func scanChatToken(row interface{ Scan(...any) error }) (ChatToken, error) {
+	var t ChatToken
+	var used, revoked sql.NullTime
+	if err := row.Scan(&t.ID, &t.Hash, &t.Login, &t.Repository, &t.Name, &t.Sealed, &t.Conversation, &t.Created, &t.Expires, &used, &revoked); err != nil {
+		return ChatToken{}, err
+	}
+	t.LastUsed, t.Revoked = used.Time, revoked.Time
+	return t, nil
+}
+
+// ConsoleSession is one row of console_sessions: a login of the console,
+// kept so it survives a restart of factoryd (roadmap 164). IDHash is the
+// SHA-256 hex of the cookie's id, never the id. Access and Refresh are
+// the human's Forgejo OAuth tokens encrypted with AES-256-GCM under a
+// key derived from the console's session key, the same on every row of
+// the login; TokenExpiry is when the
+// access token runs out. LastSeen moves at most once a minute.
+type ConsoleSession struct {
+	IDHash      string
+	Login       string
+	CSRF        string
+	Access      string
+	Refresh     string
+	TokenExpiry time.Time
+	CreatedAt   time.Time
+	LastSeen    time.Time
+	ExpiresAt   time.Time
+}
+
+// deployLive is the SQL test that a finished card's change runs on the
+// cluster (roadmap 297): a card that never opened a pull request, or that
+// a green run covers — the run that carried its change is recorded and
+// the newest green run on main, the head row, the green row or any card's
+// carry row, sits at or after it, so a green run later than its own red
+// carry deploys it — or that no chain names at all and that finished before the
+// chain began recording runs (none recorded yet: every card, while none
+// is; a done card only — a merged one is live through coverage alone).
+// A carry run with no green run at or after it keeps the card
+// waiting; every row's status is its commit's verdict — the runs AND
+// the required contexts — so coverage demands them too.
+const deployLive = `(tasks.pr_number = 0
+	OR ` + chainCovers + `
+	OR tasks.status = 'done'
+	   AND NOT EXISTS (SELECT 1 FROM chain_runs cr WHERE cr.repository = tasks.repository AND cr.pr_number = tasks.pr_number)
+	   AND COALESCE((SELECT min(updated_at) FROM chain_runs WHERE repository = tasks.repository), 'infinity'::timestamptz) > COALESCE(tasks.finished_at, tasks.created_at))`
+
+// rollCarries is the SQL test that request rr lists the card's pull request.
+const rollCarries = `tasks.pr_number > 0 AND rr.repository = tasks.repository AND rr.prs @> ARRAY[tasks.pr_number]::bigint[]`
+
+// boardTaskQuery reads tasks as BoardTasks; the caller adds the WHERE.
+var boardTaskQuery = `SELECT ` + boardTaskColumns + boardTaskFrom
+
+// boardTaskColumns and boardTaskFrom are boardTaskQuery's two halves, so
+// FinishedTasks reads one column more.
+var boardTaskColumns = kernel.TaskColumns + `, esc.at, esc.ask, COALESCE(esc.case_id, 0),
+		        CASE WHEN status = 'waiting-deps' THEN COALESCE((SELECT string_agg('#' || d.issue_number, ', ' ORDER BY d.issue_number)
+		        FROM task_deps td JOIN tasks d ON d.id = td.depends_on WHERE td.task_id = tasks.id AND d.status <> 'done'), '') ELSE '' END,
+		        COALESCE((SELECT json_agg(json_build_object('task_id', d.id, 'issue', d.issue_number, 'status', d.status) ORDER BY d.issue_number, d.id)
+		        FROM task_deps td JOIN tasks d ON d.id = td.depends_on WHERE td.task_id = tasks.id AND d.status <> 'done'), '[]'),
+		        COALESCE((SELECT count(o.task_id) FROM merge_queue me LEFT JOIN merge_queue o ON o.project = me.project
+		        AND (o.entered_at, o.task_id) < (me.entered_at, me.task_id) WHERE me.task_id = tasks.id GROUP BY me.task_id), -1),
+		        COALESCE(esc.comment_id, 0),
+		        (SELECT count(*) FROM intake_events ans WHERE ans.task_id = tasks.id AND ans.kind = 'issue_comment'
+		        AND ans.trusted AND NOT ans.signalled AND ans.created_at > COALESCE(esc.at, 'infinity')),
+		        COALESCE((SELECT cr.status FROM chain_runs cr WHERE tasks.pr_number > 0 AND cr.repository = tasks.repository AND cr.pr_number = tasks.pr_number
+		        ORDER BY cr.run_id DESC LIMIT 1), ''),
+		        (` + deployLive + `),
+		        COALESCE((SELECT cr.run_index FROM chain_runs cr WHERE tasks.pr_number > 0 AND cr.repository = tasks.repository AND cr.pr_number = tasks.pr_number), 0),
+		        ` + chainGreen + `,
+		        (SELECT g.updated_at FROM chain_runs g WHERE g.repository = tasks.repository AND g.status = 'success' ORDER BY g.run_id DESC, g.pr_number LIMIT 1),
+		        COALESCE(rl.roll_id, ''), COALESCE(rl.roll_issue, 0)`
+
+var boardTaskFrom = `
+		 FROM tasks LEFT JOIN LATERAL (SELECT roll.id AS roll_id, roll.issue_number AS roll_issue FROM roll_requests rr JOIN tasks roll ON roll.id = rr.task_id
+		        WHERE tasks.status = 'merged' AND ` + rollCarries + ` AND rr.state IN ('opened', 'merged')
+		        ORDER BY rr.created_at DESC LIMIT 1) rl ON true
+		 LEFT JOIN LATERAL (SELECT c.id AS case_id, a.at, a.detail AS ask, case_face_comment(c.id) AS comment_id
+		        FROM cases c LEFT JOIN LATERAL (SELECT ev.at, ev.detail FROM events ev WHERE ev.task_id = c.task_id AND ev.kind = '` + kernel.EventQuestionAsked + `'
+		            AND ev.detail->>'case_id' = c.id::text ORDER BY ev.id DESC LIMIT 1) a ON true
+		        WHERE c.task_id = tasks.id AND c.status IN ` + cases.CaseLiveStatuses + ` AND c.kind NOT IN ` + ownAnswerKindsSQL + `
+		        ORDER BY c.id DESC LIMIT 1) esc ON true`
+
+func scanBoardTask(scan func(dest ...any) error) (BoardTask, error) {
+	var b BoardTask
+	var at, greenAt sql.NullTime
+	var ask, deps []byte
+	t, err := scanTask(func(dest ...any) error {
+		return scan(append(dest, &at, &ask, &b.AskCase, &b.WaitingOn, &deps, &b.QueueAhead, &b.QuestionComment, &b.AnswersPending,
+			&b.ChainState, &b.ChainLive, &b.ChainRun, &b.ChainGreen, &greenAt, &b.RollID, &b.RollIssue)...)
+	})
+	if err != nil {
+		return b, err
+	}
+	b.ChainGreenAt = greenAt.Time
+	b.Task, b.EscalatedAt = t, at.Time
+	if err := json.Unmarshal(deps, &b.Dependencies); err != nil {
+		return b, err
+	}
+	if len(ask) > 0 {
+		if err := json.Unmarshal(ask, &b.askRow); err != nil {
+			return b, err
+		}
+	}
+	return b, nil
+}
+
+// BoardAsk is what a board card shows of its live ask case c, whose newest
+// question_asked row is ask: the stop's words, the premade answers and the
+// question.
+func BoardAsk(c cases.Case, ask map[string]any) (escalation string, choices []string, q *cases.HumanQuestion) {
+	return cases.AskBody(c), askChoices(c, ask), cases.QuestionOfAsk(ask)
+}
+
+// liveHelper is the SQL test that the card has a helper task that has not
+// ended.
+var liveHelper = `EXISTS (SELECT 1 FROM tasks h WHERE h.parent_task = tasks.id AND h.source IN ` + reportSourcesSQL + `
+	AND h.status NOT IN ('done', 'failed', 'closed'))`
+
+// setSlotWaits words the wait of every card in tasks, one project's live
+// cards, that queues for a work slot.
+func setSlotWaits(tasks []BoardTask) {
+	live := 0
+	var resumed, fresh []int
+	for i, b := range tasks {
+		switch {
+		case HoldsSlot(b.Task):
+			live++
+		case b.Held():
+		case b.Status == "queued" && b.ResumedAt != nil:
+			resumed = append(resumed, i)
+		case waitsForSlot(b.Task) && strings.HasPrefix(b.QueueReason, kernel.WorkBoundReason):
+			fresh = append(fresh, i)
+		}
+	}
+	slices.SortFunc(resumed, func(a, b int) int {
+		return cmp.Or(tasks[a].ResumedAt.Compare(*tasks[b].ResumedAt), strings.Compare(tasks[a].ID, tasks[b].ID))
+	})
+	slices.SortFunc(fresh, func(a, b int) int {
+		x, y := tasks[a], tasks[b]
+		return cmp.Or(x.CreatedAt.Compare(y.CreatedAt), cmp.Compare(x.IssueNumber, y.IssueNumber), strings.Compare(x.ID, y.ID))
+	})
+	for n, i := range slices.Concat(resumed, fresh) {
+		tasks[i].SlotWait = fmt.Sprintf("waits for its turn to start, %d ahead (%d running)", n, live)
+	}
+}
+
+// FinishedQuery asks for a page of one project's finished cards on the
+// board: those in Statuses finished after Since, or failed holding a plan
+// key while a card waits on them (their Retry), by arrival, newest first
+// (oldest first with Oldest), ties by id; the page after the card After
+// names, at most Limit of them, all for 0.
+type FinishedQuery struct {
+	Repository string
+	Statuses   []string
+	Since      time.Time
+	Oldest     bool
+	After      Cursor
+	Limit      int
+}
+
+// Cursor names the card a page of finished cards ends with: its arrival
+// and its id; the zero Cursor is before the first.
+type Cursor struct {
+	At time.Time
+	ID string
+}
+
+// ChainFacts are the chain behind one card's change (C38): the run that
+// carries its pull request with its verdict and its moment, main's head
+// row with the stall ladder on it, the newest green run with its moment,
+// and the chain's own cards that act — the repair card a red head files,
+// the stall card a stalled one asks with, nil while none stands. A zero
+// CarryRun names a change the chain has not carried yet.
+type ChainFacts struct {
+	CarryRun      int64
+	CarryStatus   string
+	CarryAt       time.Time
+	HeadRun       int64
+	HeadStatus    string
+	HeadAt        time.Time
+	RerunAt       time.Time
+	Dismissed     bool
+	GreenRun      int64
+	GreenAt       time.Time
+	Stall, Repair *kernel.Task
+}
+
+// HoldsSlot is CountAdmitted's rule for one card.
+func HoldsSlot(t kernel.Task) bool {
+	if defaultKind(t.Kind) != "agent" || IsSlotFree(t) {
+		return false
+	}
+	switch t.Status {
+	case "running", "closing":
+		return true
+	case "in-review":
+		return t.Gate != gateresults.GateApproval
+	}
+	return t.Status == "queued" && t.AdmittedAt != nil && t.ResumedAt == nil
+}
+
+// holdView reads where card t's hold stands; t holds one.
+func holdView(ctx context.Context, store interface {
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+}, t kernel.Task) (cases.HoldView, error) {
+	h := t.Hold
+	if h.Release == "" {
+		return cases.HoldView{Line: "on hold: " + h.Reason}, nil
+	}
+	rel, _, err := store.Task(ctx, h.Release)
+	if err != nil {
+		return cases.HoldView{}, err
+	}
+	name, err := releaseName(ctx, store, rel)
+	if err != nil {
+		return cases.HoldView{}, err
+	}
+	v := cases.HoldView{Line: fmt.Sprintf("on hold until %s is merged or done: %s", name, h.Reason), Release: rel}
+	switch {
+	case rel.Track == policy.TrackPlan:
+		v.Line = fmt.Sprintf("on hold: its release card %s became a plan, which is done once it files its cards, before their work lands, so a human releases the hold or holds the card on the plan's last card: %s",
+			name, h.Reason)
+	case rel.Status == "done" || rel.Status == "merged":
+		v.Released = true
+	case rel.Status == "failed" || rel.Status == "closed":
+		fit := "releases the hold or holds the card on another card"
+		if rel.Status == "failed" {
+			fit = fmt.Sprintf("retries #%d, whose retry takes the hold over, releases the hold or holds the card on another card", rel.IssueNumber)
+		}
+		v.Line = fmt.Sprintf("on hold: its release card %s ended %s and releases nothing, so a human %s: %s", name, rel.Status, fit, h.Reason)
+	}
+	return v, nil
+}
+
+// releaseName is how a hold names its release card rel: its issue, and its
+// plan's when it is a plan's card.
+func releaseName(ctx context.Context, store interface {
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+}, rel kernel.Task) (string, error) {
+	name := fmt.Sprintf("#%d", rel.IssueNumber)
+	if rel.Parent == "" {
+		return name, nil
+	}
+	p, ok, err := store.Task(ctx, rel.Parent)
+	if err != nil {
+		return "", err
+	}
+	if ok && p.Track == policy.TrackPlan {
+		name += fmt.Sprintf(" (plan #%d)", p.IssueNumber)
+	}
+	return name, nil
+}
+
+// ownAnswerKindsSQL is the kinds with OwnAnswer as an SQL list.
+var ownAnswerKindsSQL = func() string {
+	kinds := kindsWhere(func(r cases.CaseKindRow) bool { return r.OwnAnswer })
+	names := make([]string, len(kinds))
+	for i, k := range kinds {
+		names[i] = string(k)
+	}
+	return "('" + strings.Join(names, "', '") + "')"
+}()
+
+// IsSlotFree reports whether agent card t is left out of the work bound's
+// slots.
+func IsSlotFree(t kernel.Task) bool { return slices.Contains(slotFreeSources, t.Source) }
+
+// kernel.ReportSources are the sources of the report tasks; reportSourcesSQL
+// is the same list in SQL.
+var (
+	reportSourcesSQL = "('" + strings.Join(kernel.ReportSources, "', '") + "')"
+)

@@ -192,3 +192,10 @@ func (s *workflowStore) SetTaskImageName(ctx context.Context, id, image string) 
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET image = $2 WHERE id = $1`, id, image)
 	return OneRow(res, err, "task "+id)
 }
+
+// imageParkColumns reads an image_parks row p with its tool card's issue.
+const imageParkColumns = `p.task, p.project, p.target, p.tool, p.need, p.tool_task, COALESCE(t.issue_number, 0), p.refused, p.refused_kind, p.created_at, p.woken_at
+	FROM image_parks p LEFT JOIN tasks t ON t.id = p.tool_task `
+
+// openParks selects the parks that wait of cards that have not ended.
+const openParks = `JOIN tasks a ON a.id = p.task WHERE p.woken_at IS NULL AND a.status <> ALL($1) AND a.status <> 'merged' `
