@@ -156,8 +156,6 @@ type runnerBase struct {
 	*proofs
 	*roll
 	*session
-	// deltaLast is the plan the delta pass visited last; only that pass reads it
-	deltaLast  string
 	cfg        RunnerConfig
 	store      Store
 	kube       kube.Kube
@@ -169,96 +167,22 @@ type runnerBase struct {
 	// Checkin is the check-in's model client, wired like the supervisor's
 	// (the gateway under the task's account); a test scripts it
 	Checkin checkinChat
-	// ChatBudget files the one money case when the judgment budget is
-	// spent; nil files none
-	ChatBudget *ChatBudgetCards
-	// Vision describes the images of a card's issue for its sessions'
-	// briefs (issueImages); nil describes none
-	Vision Visioner
-	// lookFlight joins the looks at one image (look)
-	lookFlight singleflight.Group
-	// DeployNow releases a held repository's main to production for by, via
-	// what and decided by whom, and answers the commit sent
-	// (ReleaseKeeper.DeployNow); Act's deploy_now runs it
-	DeployNow func(ctx context.Context, repository, by, via, decider string) (string, error)
-	// RetryFreeze presses the retry switch on freeze card cardID for by,
-	// reaching the factory via (freeze.RetrySwitch.RetryFreeze); Act's retry of a
-	// frozen case runs it
-	RetryFreeze func(ctx context.Context, cardID, by, via string) error
-	// gateQueue holds the plans whose criteria gate is due, which the
-	// close check fills under gateMu and CriteriaGatePass takes; gateRun
-	// is the plan whose gate runs now, which the close check leaves alone;
-	// testRuns holds the plans whose untested promises a human's
-	// run_criteria asked to run
-	gateMu    sync.Mutex
-	gateQueue []string
-	testRuns  []string
-	gateRun   string
 	// startPoll is how often a pod's start is read
 	startPoll time.Duration
 	// rooms orders the sessions waiting for a node
 	rooms roomQueue
-
-	liveMu  sync.Mutex
-	live    map[string]*liveSession // by task: its running session
-	sandbox map[string][2]string    // by task: namespace and name of its running sandbox pod
-	// proofsMu guards proving and orders a prover's filing, which stores
-	// while its session runs, against the store after the session
-	// (storeProofs)
-	proofsMu sync.Mutex
-	proving  map[string]*proofsRun // by prover task: its run at main in flight or not yet answered
-	// starting is when the task's session began its start check-in, by
-	// task, until the check-in ends
-	starting map[string]time.Time
-	// filed is what a running run's last planner step stored, by task:
-	// its answer, taken by the loop that ran the session
-	filed map[string]plans.PlanResult
 	// briefs counts each model writer's refused tries at a filing door:
 	// the planner's plan filing by its plan, an agent's escalate and its
 	// delegate by its card; a new session starts them anew
 	briefs brief.Tally
-	// revertLocks holds a *sync.Mutex by project, so RevertGroup runs
-	// once at a time per project
-	revertLocks sync.Map
-	// caseLocks holds a *sync.Mutex by case id, so Act answers one case
-	// once at a time (one factoryd replica), and cardLocks one by task id,
-	// so Act takes a card's presses on no case and its rooms one at a time
-	caseLocks, cardLocks sync.Map
-	// rungs counts the rung 1 conversations running in the background
-	rungs sync.WaitGroup
-	// retryLocks holds a *sync.Mutex by task id, so RetryCard files a
-	// failed card's replacement once at a time, however many presses
-	// race it (one factoryd replica)
-	retryLocks sync.Map
-	// requestLocks holds a *sync.Mutex by task id, so a card's request
-	// for information and the minute pass ask it once between them (one
-	// factoryd replica)
-	requestLocks sync.Map
-
-	// VerifyImage is nil when project's image at digest carries a
-	// signature by the images key, ErrUnsigned when it carries none
-	// (Imager.VerifyPin); nil verifies no project image. Set before the
-	// worker starts.
-	VerifyImage func(ctx context.Context, project, image, digest string) error
-	// Rollout checks the factory after the rollout of a roll; nil checks
-	// the smoke check alone.
-	Rollout *RolloutChecks
 	// Scrub scrubs every session record. NewRunner's knows no secret
 	// value; factoryd sets the one built from its boot secrets before the
 	// worker starts.
 	Scrub *redact.Scrubber
-	// Places reads the room the nodes have left (Placer.Read), set after
-	// NewRunner; nil bounds no resumed card but by its project.
-	Places func(ctx context.Context) (*nodeRoom, error)
-	// Placer places each session's pod before it is created; nil waits for
-	// no node.
-	Placer *Placer
 	// Writes reports whether login writes repository's code
 	// (Intake.Writes), the trust rule of a person's close of a plan's
 	// issue; factoryd sets it before the minute pass starts.
 	Writes func(ctx context.Context, repository, login string) (bool, error)
-	// Namer names a plan when its first revision files; nil names none.
-	Namer *Namer
 }
 
 // Runner owns the sandbox side of a task: per-session namespace,
@@ -274,29 +198,125 @@ type Runner struct {
 // reaches the others through runnerBase, which embeds them all.
 type chain struct{ *runnerBase }
 type digest struct{ *runnerBase }
-type flow struct{ *runnerBase }
 type forgeRun struct{ *runnerBase }
-type gates struct{ *runnerBase }
-type ladder struct{ *runnerBase }
 type metricsRun struct{ *runnerBase }
-type planning struct{ *runnerBase }
-type proofs struct{ *runnerBase }
-type roll struct{ *runnerBase }
-type session struct{ *runnerBase }
+
+// The fields one part alone reads sit on the part.
+type flow struct {
+	*runnerBase
+	// requestLocks holds a *sync.Mutex by task id, so a card's request
+	// for information and the minute pass ask it once between them (one
+	// factoryd replica)
+	requestLocks sync.Map
+	// Places reads the room the nodes have left (Placer.Read), set after
+	// NewRunner; nil bounds no resumed card but by its project.
+	Places func(ctx context.Context) (*nodeRoom, error)
+}
+
+type gates struct {
+	*runnerBase
+	// deltaLast is the plan the delta pass visited last; only that pass reads it
+	deltaLast string
+	// gateQueue holds the plans whose criteria gate is due, which the
+	// close check fills under gateMu and CriteriaGatePass takes; gateRun
+	// is the plan whose gate runs now, which the close check leaves alone;
+	// testRuns holds the plans whose untested promises a human's
+	// run_criteria asked to run
+	gateMu    sync.Mutex
+	gateQueue []string
+	testRuns  []string
+	gateRun   string
+}
+
+type ladder struct {
+	*runnerBase
+	// ChatBudget files the one money case when the judgment budget is
+	// spent; nil files none
+	ChatBudget *ChatBudgetCards
+	// DeployNow releases a held repository's main to production for by, via
+	// what and decided by whom, and answers the commit sent
+	// (ReleaseKeeper.DeployNow); Act's deploy_now runs it
+	DeployNow func(ctx context.Context, repository, by, via, decider string) (string, error)
+	// RetryFreeze presses the retry switch on freeze card cardID for by,
+	// reaching the factory via (freeze.RetrySwitch.RetryFreeze); Act's retry of a
+	// frozen case runs it
+	RetryFreeze func(ctx context.Context, cardID, by, via string) error
+	// caseLocks holds a *sync.Mutex by case id, so Act answers one case
+	// once at a time (one factoryd replica), and cardLocks one by task id,
+	// so Act takes a card's presses on no case and its rooms one at a time
+	caseLocks, cardLocks sync.Map
+	// rungs counts the rung 1 conversations running in the background
+	rungs sync.WaitGroup
+}
+
+type planning struct {
+	*runnerBase
+	// retryLocks holds a *sync.Mutex by task id, so RetryCard files a
+	// failed card's replacement once at a time, however many presses
+	// race it (one factoryd replica)
+	retryLocks sync.Map
+	// Namer names a plan when its first revision files; nil names none.
+	Namer *Namer
+}
+
+type proofs struct {
+	*runnerBase
+	// proofsMu guards proving and orders a prover's filing, which stores
+	// while its session runs, against the store after the session
+	// (storeProofs)
+	proofsMu sync.Mutex
+	proving  map[string]*proofsRun // by prover task: its run at main in flight or not yet answered
+}
+
+type roll struct {
+	*runnerBase
+	// revertLocks holds a *sync.Mutex by project, so RevertGroup runs
+	// once at a time per project
+	revertLocks sync.Map
+	// Rollout checks the factory after the rollout of a roll; nil checks
+	// the smoke check alone.
+	Rollout *RolloutChecks
+}
+
+type session struct {
+	*runnerBase
+	// Vision describes the images of a card's issue for its sessions'
+	// briefs (issueImages); nil describes none
+	Vision Visioner
+	// lookFlight joins the looks at one image (look)
+	lookFlight singleflight.Group
+	liveMu     sync.Mutex
+	live       map[string]*liveSession // by task: its running session
+	sandbox    map[string][2]string    // by task: namespace and name of its running sandbox pod
+	// starting is when the task's session began its start check-in, by
+	// task, until the check-in ends
+	starting map[string]time.Time
+	// filed is what a running run's last planner step stored, by task:
+	// its answer, taken by the loop that ran the session
+	filed map[string]plans.PlanResult
+	// VerifyImage is nil when project's image at digest carries a
+	// signature by the images key, ErrUnsigned when it carries none
+	// (Imager.VerifyPin); nil verifies no project image. Set before the
+	// worker starts.
+	VerifyImage func(ctx context.Context, project, image, digest string) error
+	// Placer places each session's pod before it is created; nil waits for
+	// no node.
+	Placer *Placer
+}
 
 // assemble builds the Runner over b, with each part's type.
 func assemble(b *runnerBase) *Runner {
 	b.chain = &chain{b}
 	b.digest = &digest{b}
-	b.flow = &flow{b}
+	b.flow = &flow{runnerBase: b}
 	b.forgeRun = &forgeRun{b}
-	b.gates = &gates{b}
-	b.ladder = &ladder{b}
+	b.gates = &gates{runnerBase: b}
+	b.ladder = &ladder{runnerBase: b}
 	b.metricsRun = &metricsRun{b}
-	b.planning = &planning{b}
-	b.proofs = &proofs{b}
-	b.roll = &roll{b}
-	b.session = &session{b}
+	b.planning = &planning{runnerBase: b}
+	b.proofs = &proofs{runnerBase: b}
+	b.roll = &roll{runnerBase: b}
+	b.session = &session{runnerBase: b}
 	return &Runner{runnerBase: b}
 }
 
