@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 )
 
 // rtFailedAttempts files n roll tasks of one commit as the ladder leaves
@@ -26,7 +26,7 @@ func (w *rtWorld) rtFailedAttempts(sha string, n int) []string {
 		ids = append(ids, id)
 	}
 	last, older := ids[n-1], ids[:n-1]
-	w.rtReq(sha, 1, factoryd.RollOpened, last)
+	w.rtReq(sha, 1, roll.RollOpened, last)
 	for _, id := range older {
 		w.rtSetStatus(id, "failed")
 	}

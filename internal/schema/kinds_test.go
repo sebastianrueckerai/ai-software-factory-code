@@ -16,15 +16,16 @@ import (
 )
 
 // factorydConstants reads the string constants of the engine from the
-// source of its package, of the state machine beside it (internal/taskflow)
-// and of the packages below it that hold its kinds (internal/words,
-// internal/kernel): the engine imports this package, so the test cannot
+// source of its package, of the state machine beside it (internal/taskflow),
+// of the packages below it that hold its kinds (internal/words,
+// internal/kernel) and of the roll, whose states the schema checks
+// (internal/roll): the engine imports this package, so the test cannot
 // import it, and a list kept here would miss the next kind.
 // kinds picks those whose names match pattern.
 func factorydConstants(t *testing.T) (kinds func(pattern string) map[string]string) {
 	t.Helper()
 	var paths []string
-	for _, dir := range []string{"../factoryd/*.go", "../taskflow/*.go", "../words/*/*.go", "../kernel/*.go"} {
+	for _, dir := range []string{"../factoryd/*.go", "../taskflow/*.go", "../words/*/*.go", "../kernel/*.go", "../roll/*.go"} {
 		ps, err := filepath.Glob(dir)
 		if err != nil {
 			t.Fatal(err)

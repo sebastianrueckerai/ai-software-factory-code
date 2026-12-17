@@ -36,6 +36,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
@@ -587,16 +588,16 @@ var agentSources = []agentSource{
 		return t
 	}, cases.BriefFacts{Name: "ripgrep 14.1", Of: "ripgrep"}},
 	{kernel.SourceRoll, func(b *builder, n int64, status string) kernel.Task {
-		return b.briefed(n, status, kernel.SourceRoll, 3*time.Hour, factoryd.RollBrief(rollSummary(), rollChanges))
+		return b.briefed(n, status, kernel.SourceRoll, 3*time.Hour, roll.RollBrief(rollSummary(), rollChanges))
 	}, cases.BriefFacts{Name: "factoryd, gateway"}},
 	{kernel.SourceMainFix, func(b *builder, n int64, status string) kernel.Task {
-		br, said := factoryd.MainFixCard(3380, mainRedSHA, "test", "https://git.example/sf/code/actions/runs/3380", b.now.Add(-50*time.Minute))
+		br, said := roll.MainFixCard(3380, mainRedSHA, "test", "https://git.example/sf/code/actions/runs/3380", b.now.Add(-50*time.Minute))
 		t := b.briefed(n, status, kernel.SourceMainFix, 3*time.Hour, br)
 		t.Moments = said
 		return t
 	}, cases.BriefFacts{Name: "test"}},
 	{kernel.SourceRevert, func(b *builder, n int64, status string) kernel.Task {
-		br, said := factoryd.RevertCard(cases.QueuePause{SHA: mainRedSHA, RunID: 3380, FixTask: TaskID(2089), Since: b.now.Add(-5 * time.Hour)})
+		br, said := roll.RevertCard(cases.QueuePause{SHA: mainRedSHA, RunID: 3380, FixTask: TaskID(2089), Since: b.now.Add(-5 * time.Hour)})
 		t := b.briefed(n, status, kernel.SourceRevert, 3*time.Hour, br)
 		t.Moments = said
 		return t
@@ -683,9 +684,9 @@ var fiveXX = intake.SigNozAlert{Fingerprint: "5xx-factoryd-factory", StartsAt: t
 // rollSummary is roll 50f5db9's text: two images that change, two commits.
 func rollSummary() string {
 	refs := map[string]string{"factoryd": "git.example/sf/factory-gateway@sha256:9a1f0c7e", "gateway": "git.example/sf/factory-gateway@sha256:9a1f0c7e"}
-	return factoryd.RollSummary(forge.ActionRun{ID: 3391, CommitSHA: "50f5db9e2a9f63d1b0c58e7a2f4d9c31a6b8e054"}, rollChanges, refs,
+	return roll.RollSummary(forge.ActionRun{ID: 3391, CommitSHA: "50f5db9e2a9f63d1b0c58e7a2f4d9c31a6b8e054"}, rollChanges, refs,
 		[]forge.ComparedCommit{{SHA: "50f5db9e2a9f", Subject: "The digest reads provider_limit"}, {SHA: "4d03448cf237", Subject: "The floor case asks the printed price"}},
-		[]factoryd.RollPR{{Number: 2085, Title: "The three faults end to end", Read: true}}, nil)
+		[]roll.RollPR{{Number: 2085, Title: "The three faults end to end", Read: true}}, nil)
 }
 
 // rollChanges are the images roll 50f5db9 changes.
@@ -708,14 +709,14 @@ func escalates(source, by string, q func(b *builder) cases.HumanQuestion) func(b
 
 var humanSources = []humanSource{
 	{kernel.SourceRollRefused, escalates(kernel.SourceRollRefused, "factoryd", func(*builder) cases.HumanQuestion {
-		names, lines := factoryd.RollRefusal(map[string]string{
+		names, lines := roll.RollRefusal(map[string]string{
 			"factoryd": registry.NoSignature("sf/factory-gateway", "sha256:9a1f0c7e").Error(),
 			"gateway":  registry.ForeignSignature("sf/factory-gateway", "sha256:9a1f0c7e", 1).Error()})
-		return factoryd.RollRefusedQuestion("50f5db9", names, lines, "https://git.example/sf/code/actions/runs/3391")
+		return roll.RollRefusedQuestion("50f5db9", names, lines, "https://git.example/sf/code/actions/runs/3391")
 	}), cases.BriefFacts{Name: "factoryd, gateway"}},
 	{kernel.SourceRollFailed, escalates(kernel.SourceRollFailed, "the roller", func(*builder) cases.HumanQuestion {
 		title, _, _ := strings.Cut(rollSummary(), "\n\n")
-		return factoryd.RollFailedQuestion([]factoryd.RollFailure{{Title: title, Issue: 2088}, {Title: title, Issue: 2089},
+		return roll.RollFailedQuestion([]roll.RollFailure{{Title: title, Issue: 2088}, {Title: title, Issue: 2089},
 			{Title: title, Issue: 2090}})
 	}), cases.BriefFacts{Name: "3"}},
 	{kernel.SourceFollowFailed, escalates(kernel.SourceFollowFailed, "the follow routine", func(*builder) cases.HumanQuestion {
@@ -725,11 +726,11 @@ var humanSources = []humanSource{
 				Merged: true, Commit: "4f2b175a6d53", Returned: upkeep.FollowReturned{PR: 2102, Held: true}})
 	}), cases.BriefFacts{Name: "litellm"}},
 	{kernel.SourceRerun, escalates(kernel.SourceRerun, "factoryd", func(*builder) cases.HumanQuestion {
-		return factoryd.RerunQuestion(3380, mainRedSHA, "test", []string{factoryd.LostRunnerLine("test, https://git.example/sf/code/actions/runs/3380/jobs/0", "", 0, time.Time{}, new(kernel.Moments))},
-			nil, factoryd.RerunWhy(nil, nil, same))
+		return roll.RerunQuestion(3380, mainRedSHA, "test", []string{roll.LostRunnerLine("test, https://git.example/sf/code/actions/runs/3380/jobs/0", "", 0, time.Time{}, new(kernel.Moments))},
+			nil, roll.RerunWhy(nil, nil, same))
 	}), cases.BriefFacts{Name: "test"}},
 	{kernel.SourceStillRed, escalates(kernel.SourceStillRed, "factoryd", func(*builder) cases.HumanQuestion {
-		return factoryd.StillRedQuestion(3384, mainRedSHA, factoryd.StillRedRemedy(false, 2090), "https://git.example/sf/code/actions/runs/3384")
+		return roll.StillRedQuestion(3384, mainRedSHA, roll.StillRedRemedy(false, 2090), "https://git.example/sf/code/actions/runs/3384")
 	}), cases.BriefFacts{}},
 	{kernel.SourceChainStall, escalates(kernel.SourceChainStall, "the chain poller", func(b *builder) cases.HumanQuestion {
 		return chain.StallQuestion(Repository, chainSHA, b.now.Add(-160*time.Minute), []string{chain.RequiredContextLine("factory/roll", "pending")}, []int64{2064})
@@ -774,8 +775,8 @@ var humanSources = []humanSource{
 		groups := []gateresults.Group{{Plan: plan1947ID, Issue: 1947, Name: "empty commit fires gate", Children: map[string]int{"merged": 1, "queued": 2}}}
 		plans := []factoryd.HoldPlan{{Issue: 1947, Name: "empty commit fires gate", Merged: 1, Total: 3, WaitsOn: []factoryd.HoldWait{{Issue: 2100, Status: "queued"}, {Issue: 2101, Status: "waiting-human"}}}}
 		fix := kernel.Task{IssueNumber: 2090, Source: kernel.SourceMainFix}
-		q := factoryd.HoldQuestion(Project, since, b.now, groups, []kernel.Task{fix}, plans)
-		return b.escalated(group, name, n, kernel.SourceProductionHeld, "the production hold", q, factoryd.HoldFacts(plans, since), 35*time.Minute)
+		q := roll.HoldQuestion(Project, since, b.now, groups, []kernel.Task{fix}, plans)
+		return b.escalated(group, name, n, kernel.SourceProductionHeld, "the production hold", q, roll.HoldFacts(plans, since), 35*time.Minute)
 	}, cases.BriefFacts{Name: Project}},
 	{kernel.SourcePlatformDeaths, func(b *builder, group, name string, n int64) Fixture {
 		q := platformDeathsQuestion(b)

@@ -39,6 +39,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
@@ -949,11 +950,11 @@ func (r *rig) seedScene(s labScene) string {
 		}
 	}
 	r.c.cfg.Figures = labFigures(s.metrics)
-	r.c.cfg.Hold = func(_ context.Context, repository string) (factoryd.Hold, error) {
+	r.c.cfg.Hold = func(_ context.Context, repository string) (roll.Hold, error) {
 		if repository != project.Repository {
-			return factoryd.Hold{}, nil
+			return roll.Hold{}, nil
 		}
-		return factoryd.Hold{Since: time.Now().Add(-7 * time.Hour), Groups: []gateresults.Group{
+		return roll.Hold{Since: time.Now().Add(-7 * time.Hour), Groups: []gateresults.Group{
 			{Plan: "t-pl", Issue: 12, Name: "link shortener", Children: map[string]int{"merged": 2, "done": 1, "queued": 2}}}}, nil
 	}
 	r.alerts(r.t, s.alerts...)

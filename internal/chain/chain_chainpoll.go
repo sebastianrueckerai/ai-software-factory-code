@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
@@ -684,7 +685,7 @@ func (p *ChainPoller) record(ctx context.Context, proj kernel.Project, cfg polic
 func (p *ChainPoller) mainRuns(ctx context.Context, proj kernel.Project) ([]forge.ActionRun, error) {
 	repo := proj.Repo()
 	runs, err := p.Forgejo.ActionRuns(ctx, p.Forgejo.Access(proj).Actions, repo.Owner, repo.Name,
-		url.Values{"event": {"push"}, "limit": {strconv.Itoa(factoryd.RunsPage)}})
+		url.Values{"event": {"push"}, "limit": {strconv.Itoa(roll.RunsPage)}})
 	if err != nil {
 		return nil, err
 	}
@@ -743,7 +744,7 @@ func (p *ChainPoller) backfillRepository(ctx context.Context, proj kernel.Projec
 	oldest := slices.Min(ids)
 	for page := 1; len(want) > 0; page++ {
 		runs, err := p.Forgejo.ActionRuns(ctx, p.Forgejo.Access(proj).Actions, repo.Owner, repo.Name,
-			url.Values{"event": {"push"}, "limit": {strconv.Itoa(factoryd.RunsPage)}, "page": {strconv.Itoa(page)}})
+			url.Values{"event": {"push"}, "limit": {strconv.Itoa(roll.RunsPage)}, "page": {strconv.Itoa(page)}})
 		if err != nil {
 			log.Printf("chain poller: %s: backfill page %d: %v", proj.Repository, page, err)
 			break

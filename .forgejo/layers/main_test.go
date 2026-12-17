@@ -19,6 +19,7 @@ var baseTree = map[string]string{
 	"internal/kernel/kernel.go":        "package kernel\n",
 	"internal/ask/ask.go":              "package ask\n",
 	"internal/roll/roll.go":            "package roll\n",
+	"internal/metrics/metrics.go":      "package metrics\n",
 	"internal/words/casekinds/kind.go": "package casekinds\n",
 	"cmd/factoryd/main.go":             "package main\n\nimport _ \"example.com/m/internal/factoryd\"\n\nfunc main() {}\n",
 }
@@ -117,8 +118,8 @@ func TestLayers(t *testing.T) {
 		},
 		{
 			name:   "a part imports the engine",
-			change: map[string]string{"internal/roll/roll.go": "package roll\n\nimport _ \"example.com/m/internal/factoryd\"\n"},
-			want:   []string{"internal/roll imports internal/factoryd: only cmd/factoryd, internal/console and the parts that left it ("},
+			change: map[string]string{"internal/metrics/metrics.go": "package metrics\n\nimport _ \"example.com/m/internal/factoryd\"\n"},
+			want:   []string{"internal/metrics imports internal/factoryd: only cmd/factoryd, internal/console and the parts that left it ("},
 		},
 		{
 			name:   "a part that left the engine imports it",

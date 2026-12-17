@@ -319,7 +319,7 @@ type Store interface {
 	// climb, roadmap 222, item 5).
 	SetTaskModelAlias(ctx context.Context, id, alias string) error
 	// PauseQueue pauses a project's merge queue while main is red
-	// (roll_mainfix.go), and answers false when a plan's pause stands and
+	// (internal/roll's mainfix.go), and answers false when a plan's pause stands and
 	// nothing was written; QueuePause reads it, SetQueuePauseRevert names
 	// the revert card, ClearQueuePause ends it.
 	PauseQueue(ctx context.Context, p cases.QueuePause) (bool, error)

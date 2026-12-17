@@ -52,6 +52,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
@@ -495,7 +496,7 @@ func main() {
 		}
 	})
 	begin.Go(func() { routines.Loop(ctx, 10*time.Second) })
-	releases := &factoryd.ReleaseKeeper{Store: store, Forgejo: forgejo, Timeline: runner.Timeline(), Own: own.Repo(), Now: time.Now}
+	releases := &roll.ReleaseKeeper{Store: store, Forgejo: forgejo, Timeline: runner.Timeline(), Own: own.Repo(), Now: time.Now}
 	runner.DeployNow = releases.DeployNow
 	monitor := &monitor.Monitor{Store: store, Runner: runner, Forgejo: forgejo, Policy: func() policy.Tree { return policyLoader.Current().Tree }, Now: time.Now}
 	// the minute passes, each on its own goroutine under its bound: a pass
@@ -572,13 +573,13 @@ func main() {
 	begin.Go(func() { chatBudgetCards.Loop(ctx, time.Minute) })
 	ciRuns := &chain.CIRuns{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Metrics: meters, Runs: store}
 	begin.Go(func() { ciRuns.Run(ctx) })
-	rolls := &factoryd.RollWatcher{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Branch: "main",
+	rolls := &roll.RollWatcher{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Branch: "main",
 		Namespace: kubeClient.Namespace(), Kube: kubeClient, Store: store, Metrics: meters, Poll: 15 * time.Second, Timeout: 30 * time.Minute}
 	begin.Go(func() { rolls.Run(ctx) })
 	// the roll as a factory task: main CI's images of a green
 	// commit, read with a read:package token, open the roll's pull request
 	log.Printf("roller: reads main CI's images as %s (read:package)", imageRegistry.User)
-	roller := &factoryd.Roller{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Repo: own.Repo(), Token: forgejo.Access(own).Actions, Budget: policyLoader.Budget, Poll: 15 * time.Second,
+	roller := &roll.Roller{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Repo: own.Repo(), Token: forgejo.Access(own).Actions, Budget: policyLoader.Budget, Poll: 15 * time.Second,
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
 		Registry:  imageRegistry, SigningKey: factoryKey, Scrub: scrub, Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
 	begin.Go(func() { roller.Run(ctx) })
@@ -609,7 +610,7 @@ func main() {
 		Interval: envDuration("DEPENDENCY_HEALTH_INTERVAL", time.Minute)}
 	rollout.Probe = depProber.Check
 	begin.Go(func() { depProber.Run(ctx) })
-	revertPass := &factoryd.RevertPass{Book: store, Forgejo: forgejo, Metrics: meters, Now: time.Now}
+	revertPass := &roll.RevertPass{Book: store, Forgejo: forgejo, Metrics: meters, Now: time.Now}
 	begin.Go(func() { revertPass.Loop(ctx) })
 	if ciCollector != nil {
 		begin.Go(func() { ciCollector.Run(ctx) })
@@ -847,7 +848,7 @@ func main() {
 		HoldCard:           runner.HoldCard,
 		ReleaseCardHold:    runner.ReleaseCardHold,
 		RetryRoll: func(ctx context.Context, card kernel.Task) error {
-			return factoryd.RetryRoll(ctx, store, forgejo, card)
+			return roll.RetryRoll(ctx, store, forgejo, card)
 		},
 		RetryFollow:  jobs.RetryFollow,
 		FollowFlight: jobs.FollowFlight,

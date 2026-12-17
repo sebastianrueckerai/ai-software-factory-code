@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
@@ -324,7 +325,7 @@ type Config struct {
 	// moved on from sha or concluded refuses (factoryd.ErrStallGone).
 	RerunStall   func(ctx context.Context, repository, sha string) error
 	DismissStall func(ctx context.Context, repository, sha, by string) error
-	// RetryRoll is the failed-roll card's retry (factoryd.RetryRoll): the
+	// RetryRoll is the failed-roll card's retry (roll.RetryRoll): the
 	// failed roll requests of the card's repository go and the card's issue
 	// closes as factoryd's own.
 	RetryRoll func(ctx context.Context, card kernel.Task) error
@@ -343,7 +344,7 @@ type Config struct {
 	Replan func(ctx context.Context, taskID, by, comment string, offMain bool) (string, error)
 	// Hold is what holds repository's production now (factoryd's
 	// ReleaseKeeper.Hold); nil shows no hold line.
-	Hold func(ctx context.Context, repository string) (factoryd.Hold, error)
+	Hold func(ctx context.Context, repository string) (roll.Hold, error)
 	// MainCommit is main's newest push commit of repository, "" without a
 	// push run (factoryd's ReleaseKeeper.MainCommit): the panel compares a
 	// standing Deploy now with it.

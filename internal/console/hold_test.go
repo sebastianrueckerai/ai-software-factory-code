@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
@@ -21,11 +22,11 @@ func holdRig(t *testing.T) (*rig, *[]deployCall) {
 	r := newRig(t)
 	r.repoWriters["sf/code"] = []string{"sebastian", "morgan"}
 	r.forgetWriters()
-	r.c.cfg.Hold = func(_ context.Context, repository string) (factoryd.Hold, error) {
+	r.c.cfg.Hold = func(_ context.Context, repository string) (roll.Hold, error) {
 		if repository != "sf/code" {
-			return factoryd.Hold{}, nil
+			return roll.Hold{}, nil
 		}
-		return factoryd.Hold{Since: time.Now().Add(-7*time.Hour - 30*time.Minute), Groups: []gateresults.Group{
+		return roll.Hold{Since: time.Now().Add(-7*time.Hour - 30*time.Minute), Groups: []gateresults.Group{
 			{Plan: "t-pl", Issue: 12, Children: map[string]int{"merged": 2, "done": 1, "queued": 2}}}}, nil
 	}
 	calls := &[]deployCall{}

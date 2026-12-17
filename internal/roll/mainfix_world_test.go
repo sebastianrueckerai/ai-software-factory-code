@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
@@ -74,7 +75,7 @@ func (f *mfFlux) SuspendKustomization(_ context.Context, _, _ string, suspend bo
 // mfPolls is a store that lets the roller's Run begin n polls: the call that
 // would start poll n+1 blocks until the context ends, so n polls ran whole.
 type mfPolls struct {
-	factoryd.RollerStore
+	roll.RollerStore
 	mu    sync.Mutex
 	calls int
 	n     int
@@ -103,7 +104,7 @@ type mfWorld struct {
 	S      *factoryd.PGStore
 	WF     *mfWorkflows
 	Flux   *mfFlux
-	Roller *factoryd.Roller
+	Roller *roll.Roller
 	Policy policy.Version
 }
 
@@ -134,7 +135,7 @@ func mfNewWorld(t *testing.T) *mfWorld {
 	o := objectstest.New(t)
 	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.Client()}, Store: s, Events: s}
 	w := &mfWorld{Policy: version, t: t, F: f, Client: client, S: s, WF: &mfWorkflows{}, Flux: &mfFlux{}}
-	w.Roller = &factoryd.Roller{Forgejo: client, Store: s, Workflows: w.WF, Timeline: tl, Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"},
+	w.Roller = &roll.Roller{Forgejo: client, Store: s, Workflows: w.WF, Timeline: tl, Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"},
 		Token: "actions-token", Budget: func() policy.Budget {
 			return policy.Budget{TaskDefaultEUR: 1.5, PlanEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}
 		},

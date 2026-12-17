@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registrytest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
@@ -188,7 +189,7 @@ type rtWorld struct {
 	kubeC  *kube.InClusterKube
 	store  *rtStore
 	wf     *rtWorkflows
-	roller *factoryd.Roller
+	roller *roll.Roller
 	logs   *strings.Builder
 	// c0 is the commit factoryd's manifest names
 	c0   string
@@ -245,7 +246,7 @@ func newRtWorld(t *testing.T) *rtWorld {
 	w.wf = &rtWorkflows{}
 	w.store = &rtStore{PGStore: pg}
 	own, _ := kernel.SplitRepo(rtCode)
-	w.roller = &factoryd.Roller{
+	w.roller = &roll.Roller{
 		Forgejo: w.fj, Store: w.store, Workflows: w.wf, Timeline: tl, Repo: own, Token: "projects-tok",
 		Registry:   &registry.Registry{BaseURL: w.reg.URL, User: w.reg.User, Password: w.reg.Password},
 		SigningKey: &w.key.PublicKey, Scrub: redact.New(), Flux: kube, Kube: kube, Namespace: "factory",

@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -232,8 +233,8 @@ func (w *grWatch) restart(timeout time.Duration) {
 }
 
 // watcher is a RollWatcher of the rig, on its own metrics.
-func (w *grWatch) watcher(m *telemetry.Metrics, timeout time.Duration) *factoryd.RollWatcher {
-	return &factoryd.RollWatcher{Forgejo: w.c, Owner: "sf", Repo: "code", Branch: "main", Token: grProjectsToken, Namespace: grNamespace,
+func (w *grWatch) watcher(m *telemetry.Metrics, timeout time.Duration) *roll.RollWatcher {
+	return &roll.RollWatcher{Forgejo: w.c, Owner: "sf", Repo: "code", Branch: "main", Token: grProjectsToken, Namespace: grNamespace,
 		Kube: grKubeOn(w.t, w.api), Store: w.s, Metrics: m, Poll: time.Nanosecond, Timeout: timeout}
 }
 

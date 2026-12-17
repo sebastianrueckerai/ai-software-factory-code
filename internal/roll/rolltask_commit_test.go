@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -115,7 +115,7 @@ func TestARunBehindAChangeToMainsFilesWaitsForOneThatHoldsIt(t *testing.T) {
 	newer := w.push("feature two", map[string]string{"b.go": "package b\n"}, "success", true)
 	w.publishCommit(newer, next)
 	w.polls(2)
-	if r, ok := w.request(newer); !ok || r.State != factoryd.RollOpened {
+	if r, ok := w.request(newer); !ok || r.State != roll.RollOpened {
 		t.Fatalf("the run holding the change = %+v, %v", r, ok)
 	}
 }
