@@ -35,6 +35,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -917,11 +918,11 @@ func (r *flow) CapResume(ctx context.Context, in CapCheck) (CapResumed, error) {
 // end says why: the reset of the cap's count that lifted it, who made it
 // and when, the cap in force, or the turn.
 func (r *flow) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
-	o, known := capOpenings[in.Decision]
+	o, known := money.CapOpenings[in.Decision]
 	if !known {
 		return CapResumed{}, TerminalError("no cap is named %q", in.Decision)
 	}
-	why := "the UTC " + o.period + " turned"
+	why := "the UTC " + o.Period + " turned"
 	var said kernel.Moments
 	if !in.Turned {
 		if r.cfg.Prices == nil {
@@ -935,7 +936,7 @@ func (r *flow) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
 		} else if !in.RefusedAt.IsZero() && !in.RefusedAt.Before(settles) {
 			// a reset changes no version, yet restarts the count the
 			// refusal came under
-			if reset, err = r.newestReset(ctx, in.TaskID, o.cap); err != nil {
+			if reset, err = r.newestReset(ctx, in.TaskID, o.Cap); err != nil {
 				return CapResumed{}, err
 			}
 			if reset == nil || !reset.At.After(in.RefusedAt) {
@@ -956,22 +957,22 @@ func (r *flow) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
 		if err != nil {
 			return CapResumed{}, err
 		}
-		why = fmt.Sprintf("the %s of %s EUR in policy version %d leaves room for a session", o.name, textutil.EUR(eur), v.ID)
+		why = fmt.Sprintf("the %s of %s EUR in policy version %d leaves room for a session", o.Name, textutil.EUR(eur), v.ID)
 		if f.Why != "" {
 			why = "the attempt's floor refuses otherwise: " + strings.SplitN(f.Why, "\n", 2)[0]
 		} else if reset == nil {
 			// a wait's own check: the period's newest reset is the likelier
 			// lift when it is newer than the version in force; it only
 			// words the end, so a failed read leaves the version's words
-			found, err := r.newestReset(ctx, in.TaskID, o.cap)
+			found, err := r.newestReset(ctx, in.TaskID, o.Cap)
 			if err != nil {
-				log.Printf("task %s: the %s's newest reset: %v", in.TaskID, o.name, err)
+				log.Printf("task %s: the %s's newest reset: %v", in.TaskID, o.Name, err)
 			} else if found != nil && !found.At.Before(v.ActivatedAt) {
 				reset = found
 			}
 		}
 		if reset != nil && f.Why == "" {
-			why = fmt.Sprintf("the %s's count was reset at %s by %s", o.name, said.Say(reset.At, ResetLayout(reset.At, time.Now())), reset.Login)
+			why = fmt.Sprintf("the %s's count was reset at %s by %s", o.Name, said.Say(reset.At, ResetLayout(reset.At, time.Now())), reset.Login)
 		}
 	}
 	return CapResumed{Resume: true, Why: why, Moments: said}, nil
@@ -1355,7 +1356,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 		case refused.Decision == policy.RefusedDayCap:
 			res.Outcome, res.Capped = OutcomeDayCap, refused
 		default:
-			res.Outcome, res.Reason, res.Kind, res.Capped = OutcomeEscalate, capRefused(refused.Refusal), capKind(refused.Decision), refused
+			res.Outcome, res.Reason, res.Kind, res.Capped = OutcomeEscalate, money.CapRefused(refused.Refusal), money.CapKind(refused.Decision), refused
 		}
 	}
 	if res.Outcome == OutcomeNoPush {
@@ -2431,9 +2432,9 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (RunState, error) {
 		if open.ID != 0 {
 			reason, choices := faceOf(open)
 			st.Question, st.Choices, st.Ask = caseQuestion(open), choices, StopOfCase(open)
-			if d := factString(open, FactCapResumes); d != "" {
+			if d := factString(open, money.FactCapResumes); d != "" {
 				// a cap's stop also ends at the turn of the cap's period
-				st.Cap, st.CapUntil, st.CapDecision = reason, CapTurn(d, open.OpenedAt), d
+				st.Cap, st.CapUntil, st.CapDecision = reason, money.CapTurn(d, open.OpenedAt), d
 			}
 		}
 		return st, nil

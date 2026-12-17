@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 )
 
 // liveWorkflows answers a live workflow for every task, so Reconcile reads
@@ -89,9 +90,9 @@ func TestTheRunsStateReadsACapWaitFromItsLastAskCase(t *testing.T) {
 	x := newReadRig(t)
 	ctx := context.Background()
 	x.ask("t-cap", 1, casekinds.CaseMonthCap, "the month cap is reached, the card waits",
-		map[string]any{factoryd.FactCapResumes: policy.RefusedMonthCap})
+		map[string]any{money.FactCapResumes: policy.RefusedMonthCap})
 	x.ask("t-capped", 2, casekinds.CaseMonthCap, "the month cap is reached, the card waits",
-		map[string]any{factoryd.FactCapResumes: policy.RefusedMonthCap})
+		map[string]any{money.FactCapResumes: policy.RefusedMonthCap})
 	x.ask("t-capped", 2, casekinds.CaseAgentEscalate, "The agent asks: which one?", nil)
 
 	st, err := x.runner.Reconcile(ctx, "t-cap")
@@ -99,7 +100,7 @@ func TestTheRunsStateReadsACapWaitFromItsLastAskCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	if st.Cap == "" || st.CapDecision != policy.RefusedMonthCap ||
-		!st.CapUntil.Equal(factoryd.CapTurn(policy.RefusedMonthCap, x.askedAt("t-cap"))) {
+		!st.CapUntil.Equal(money.CapTurn(policy.RefusedMonthCap, x.askedAt("t-cap"))) {
 		t.Fatalf("the run's state holds cap %q until %v (%v), want the ask's words until the month's turn",
 			st.Cap, st.CapUntil, st.CapDecision)
 	}

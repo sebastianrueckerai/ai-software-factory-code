@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -201,7 +202,7 @@ func init() {
 					decision = d
 				}
 			}
-			lift, err := r.capLift(ctx, CapCheck{TaskID: c.TaskID, Model: model, Decision: decision, Turned: !time.Now().Before(CapTurn(decision, c.OpenedAt))})
+			lift, err := r.capLift(ctx, CapCheck{TaskID: c.TaskID, Model: model, Decision: decision, Turned: !time.Now().Before(money.CapTurn(decision, c.OpenedAt))})
 			if err != nil || !lift.Resume {
 				return nil, err
 			}
@@ -743,11 +744,11 @@ func (r *ladder) capRefusesJudgment(ctx context.Context, c Case, steps []CaseSte
 	if !errors.As(err, &refused) {
 		return nil, err
 	}
-	o, capped := capOpenings[refused.Decision]
+	o, capped := money.CapOpenings[refused.Decision]
 	if !capped {
 		return nil, nil
 	}
-	line := "The factory agent did not judge it: the " + o.name + " refuses its model calls too."
+	line := "The factory agent did not judge it: the " + o.Name + " refuses its model calls too."
 	if slices.ContainsFunc(steps, func(s CaseStep) bool { return s.Rung == 1 && s.Outcome == StepHandedUp && s.Decision != "" }) {
 		return &HandUp{Note: line}, r.stepOnce(ctx, c, steps, line, line+" "+r.scrub(refused.Reason))
 	}
@@ -1862,7 +1863,7 @@ func replyNext(c Case) string {
 	switch {
 	case c.Facts[FactLeftQueue] == true:
 		return "Reply on this issue to put the pull request back at the end of the merge queue, request changes on it to send the task back to the agent, or close the issue to end the task."
-	case factString(c, FactCapResumes) != "":
+	case factString(c, money.FactCapResumes) != "":
 		return "The task resumes on its own as above. Reply on this issue to start a new attempt sooner with your comment as guidance, or close the issue to end the task."
 	case c.Kind == casekinds.CaseBudgetFloor || kindRow(c.Kind).SpendCap:
 		// no answer can run: the card names why and the way out
@@ -2019,7 +2020,7 @@ func tripNext(c Case) string {
 			return no
 		}
 	case casekinds.CaseDayCap, casekinds.CaseMonthCap, casekinds.CaseProjectCap:
-		if no := noRoom(c, false, true); factString(c, FactCapResumes) != "" && no != "" {
+		if no := noRoom(c, false, true); factString(c, money.FactCapResumes) != "" && no != "" {
 			return "The task resumes on its own as above. " + no
 		}
 	case casekinds.CaseGateStop:

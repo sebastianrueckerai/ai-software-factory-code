@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 )
 
 // capCards stores cards with their cases: a month wait on rung 0 (m1), a day wait on rung 1 (d1), an
@@ -94,7 +95,7 @@ func TestACapTurnRollsOverTheMonthAndTheYear(t *testing.T) {
 		{policy.RefusedMonthCap, time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)},
 		{policy.RefusedMonthCap, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)},
 	} {
-		if got := factoryd.CapTurn(tc.decision, tc.at); !got.Equal(tc.want) {
+		if got := money.CapTurn(tc.decision, tc.at); !got.Equal(tc.want) {
 			t.Errorf("CapTurn(%s, %v) = %v, want %v", tc.decision, tc.at, got, tc.want)
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -58,11 +59,11 @@ func TestEveryStopNamesItsKindAndFacts(t *testing.T) {
 		{"the agent-time cap", CapStopReason(TimeCapReachedLadder, "the session ran out of time", nil, nil), casekinds.CaseAgentTimeCap, nil},
 		{"the agent-time cap of a run from before the ladder", CapStopReason(TimeCapReached, "the session ran out of time", nil, nil), casekinds.CaseAgentTimeCap, nil},
 		{"the planner out of time", run.plannerTimeCard(kernel.TaskUsage{}), casekinds.CaseAgentTimeCap, nil},
-		{"the day cap", capped(policy.RefusedDayCap), casekinds.CaseDayCap, map[string]any{FactCapResumes: policy.RefusedDayCap, FactCapAtCall: true}},
-		{"the month cap", capped(policy.RefusedMonthCap), casekinds.CaseMonthCap, map[string]any{FactCapResumes: policy.RefusedMonthCap, FactCapAtCall: true}},
-		{"the project's month cap", capped(policy.RefusedProjectCap), casekinds.CaseProjectCap, map[string]any{FactCapResumes: policy.RefusedProjectCap, FactCapAtCall: true}},
-		{"the month cap a human answers", Stop{Reason: capRefused(policy.Refusal{Decision: policy.RefusedMonthCap, Reason: "the state"}), Kind: capKind(policy.RefusedMonthCap)}, casekinds.CaseMonthCap, nil},
-		{"the floor's wait on the day cap", capWaitStop(policy.RefusedDayCap, CapWaitReason(policy.RefusedDayCap, capFloor(policy.RefusedDayCap), "the state", at)), casekinds.CaseDayCap, map[string]any{FactCapResumes: policy.RefusedDayCap}},
+		{"the day cap", capped(policy.RefusedDayCap), casekinds.CaseDayCap, map[string]any{money.FactCapResumes: policy.RefusedDayCap, FactCapAtCall: true}},
+		{"the month cap", capped(policy.RefusedMonthCap), casekinds.CaseMonthCap, map[string]any{money.FactCapResumes: policy.RefusedMonthCap, FactCapAtCall: true}},
+		{"the project's month cap", capped(policy.RefusedProjectCap), casekinds.CaseProjectCap, map[string]any{money.FactCapResumes: policy.RefusedProjectCap, FactCapAtCall: true}},
+		{"the month cap a human answers", Stop{Reason: money.CapRefused(policy.Refusal{Decision: policy.RefusedMonthCap, Reason: "the state"}), Kind: money.CapKind(policy.RefusedMonthCap)}, casekinds.CaseMonthCap, nil},
+		{"the floor's wait on the day cap", capWaitStop(policy.RefusedDayCap, money.CapWaitReason(policy.RefusedDayCap, money.CapFloor(policy.RefusedDayCap), "the state", at)), casekinds.CaseDayCap, map[string]any{money.FactCapResumes: policy.RefusedDayCap}},
 		{"the budget's floor", (Funding{Why: BudgetRefused + ": 0.02 EUR left"}).Stop(), casekinds.CaseBudgetFloor, nil},
 		{"a model the floor cannot price", (Funding{Why: floorUnread + "big cannot be read: no price", Unread: true}).Stop(), casekinds.CaseOther, map[string]any{casekinds.FactFloorUnread: true}},
 		{"the provider's refusals", ProviderRefusedReason(6, 429, "budget exhausted"), casekinds.CaseProviderRefused, map[string]any{FactInARow: 6}},

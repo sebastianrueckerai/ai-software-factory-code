@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 )
 
 // CaseFacts is what the ladder knows about a case when it decides: the
@@ -775,8 +776,8 @@ func (r *ladder) floorFacts(ctx context.Context, v policy.Version, t kernel.Task
 	floor, err := r.Funding(ctx, t.ID, m)
 	if d := floor.Decision; d != "" && err == nil {
 		_, state, _ := strings.Cut(floor.Why, "\n")
-		f.CapTurn = CapTurn(d, time.Now())
-		f.CapWait, _, _ = strings.Cut(CapWaitReason(d, capFloor(d), state, f.CapTurn), "\n")
+		f.CapTurn = money.CapTurn(d, time.Now())
+		f.CapWait, _, _ = strings.Cut(money.CapWaitReason(d, money.CapFloor(d), state, f.CapTurn), "\n")
 		f.CapDecision = d
 	}
 	return err

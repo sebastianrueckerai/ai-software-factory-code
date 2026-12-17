@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -1924,8 +1925,8 @@ func (t *taskRun) lifecycle() (string, error) {
 				// a spent cap resets on its own: the cap's wait, not a
 				// human's, and no session ran
 				_, state, _ := strings.Cut(floor.Why, "\n")
-				until := CapTurn(d, workflow.Now(t.ctx))
-				if final, end := held(t.awaitCapWait(capWaitStop(d, CapWaitReason(d, capFloor(d), state, until)), &capWait{until: until, model: model, decision: d})); final != "" {
+				until := money.CapTurn(d, workflow.Now(t.ctx))
+				if final, end := held(t.awaitCapWait(capWaitStop(d, money.CapWaitReason(d, money.CapFloor(d), state, until)), &capWait{until: until, model: model, decision: d})); final != "" {
 					return t.finish(final, end)
 				}
 				continue
@@ -4873,17 +4874,17 @@ func (t *taskRun) endCase(reason string, said kernel.Moments) {
 // period: the UTC day's at the day cap, the UTC month's at the month's and
 // the project's.
 func (t *taskRun) capUntil(c CapRefusal) time.Time {
-	return CapTurn(c.Decision, c.At)
+	return money.CapTurn(c.Decision, c.At)
 }
 
 // CapRefusalReason is a card's escalation of cap refusal c: a wait that
 // ends on its own at the turn of its period says when (CapWaitReason), one
-// only a human ends asks (capRefused).
+// only a human ends asks (money.CapRefused).
 func CapRefusalReason(c CapRefusal) Stop {
-	until := CapTurn(c.Decision, c.At)
-	s := capStop(c.Decision, capRefused(c.Refusal))
+	until := money.CapTurn(c.Decision, c.At)
+	s := capStop(c.Decision, money.CapRefused(c.Refusal))
 	if !until.IsZero() {
-		s = capWaitStop(c.Decision, CapWaitReason(c.Decision, capGateway(c.Decision), c.Reason, until))
+		s = capWaitStop(c.Decision, money.CapWaitReason(c.Decision, money.CapGateway(c.Decision), c.Reason, until))
 	}
 	s.Facts[FactCapAtCall] = true
 	return s
@@ -5099,14 +5100,14 @@ func (d *capWait) over() bool { return d != nil && d.ended }
 // failed names the turn, and a check recorded before checks said why
 // names the cap that no longer binds.
 func (d *capWait) name() string {
-	o := capOpenings[d.decision]
+	o := money.CapOpenings[d.decision]
 	switch {
 	case d.why != "":
 		return d.why
 	case d.turned:
-		return "the UTC " + o.period + " turned"
+		return "the UTC " + o.Period + " turned"
 	}
-	return "the " + o.name + " no longer binds a session"
+	return "the " + o.Name + " no longer binds a session"
 }
 
 func (d *capWait) said() kernel.Moments { return d.words }

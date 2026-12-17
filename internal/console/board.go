@@ -33,6 +33,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -2418,7 +2419,7 @@ func (c *Console) statusLine(ctx context.Context, v *boardView, f boardFilter, p
 	}
 	s.TodayEUR, s.DayHit = e.Day, policy.CapHit(e.Day, s.DayCapEUR, e.DayHit)
 	s.DayReset, s.MonthReset = resetLineOf(e.DayReset, e.DayAll, "today"), resetLineOf(s.Spend.Reset, s.Spend.AllEUR, "this month")
-	turn := func(decision string) template.HTML { return moment(factoryd.CapTurn(decision, now), momentWords) }
+	turn := func(decision string) template.HTML { return moment(money.CapTurn(decision, now), momentWords) }
 	s.DayTurn, s.MonthTurn = turn(policy.RefusedDayCap), turn(policy.RefusedMonthCap)
 	s.UTCMonthTurn = s.MonthTurn
 	if !s.FactoryCap {
@@ -2728,7 +2729,7 @@ func resetWords(cap string, capEUR float64, now time.Time, b *factoryd.Backstop)
 	case policy.CapPremium:
 		decision, count, on, stays = policy.RefusedPremiumCap, "This month's premium count", " on premium", "The premium cap stays "+eur+" EUR; the day cap and the month cap still hold."
 	}
-	turn := factoryd.CapTurn(decision, now)
+	turn := money.CapTurn(decision, now)
 	w := fmt.Sprintf(", in %s. %s", minutes(turn.Sub(now)), stays)
 	if b != nil && b.MaxUSD-b.SpendUSD < capEUR {
 		w += fmt.Sprintf(" LiteLLM's backstop leaves %s USD this month.", textutil.EUR(max(b.MaxUSD-b.SpendUSD, 0)))

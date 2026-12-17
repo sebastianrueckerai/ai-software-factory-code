@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
@@ -424,7 +425,7 @@ func capReset(f Facts) string {
 	default:
 		return ""
 	}
-	return f.say(CapTurn(decision, capFrom(f)), kernel.LayoutWords)
+	return f.say(money.CapTurn(decision, capFrom(f)), kernel.LayoutWords)
 }
 
 // capFrom is when the cap a card waits on bound: when its case opened, or
@@ -1106,7 +1107,7 @@ func capWhy(f Facts) string {
 	case casekinds.CaseProjectCap:
 		count, turn = "the project's month count", "when the month turns"
 	default:
-		turn = "at " + f.say(CapTurn(policy.RefusedDayCap, capFrom(f)), kernel.LayoutClock)
+		turn = "at " + f.say(money.CapTurn(policy.RefusedDayCap, capFrom(f)), kernel.LayoutClock)
 	}
 	if kindRow(f.Case.Kind).Question {
 		return fmt.Sprintf("Reset %s in the status panel to have the agent's question back sooner, or it comes back %s.", count, turn)
