@@ -10,7 +10,11 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
-const ScreenClear = "clear"
+// The screening verdicts.
+const (
+	ScreenClear   = "clear"
+	ScreenSuspect = "suspect"
+)
 
 // ScreenResult is the screening stage's verdict on the issue; Report is the
 // analyzer task that read it.

@@ -45,7 +45,7 @@ func (l labeled) line() string {
 // where its labels are no words a human reads: the screener's yes and no
 // are its verdicts, the thin-issue check's thin and not thin. Any other
 // label shows as it is.
-var labelWords = map[string]map[string]string{policy.PurposeAnswerScreener: {"true": activityio.ScreenClear, "false": ScreenSuspect},
+var labelWords = map[string]map[string]string{policy.PurposeAnswerScreener: {"true": activityio.ScreenClear, "false": activityio.ScreenSuspect},
 	policy.PurposeThinIssue: {"true": "thin", "false": "not thin"}}
 
 // underBound is p under its bound as a line shows them: at two

@@ -1,11 +1,10 @@
-package workflow_test
+package taskflow_test
 
 import (
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -16,7 +15,7 @@ import (
 func TestAnUnfundedSessionIsNotStartedAndARaiseFundsIt(t *testing.T) {
 	h := newRig(t, func(h *rig) {
 		h.funding = []activityio.Funding{
-			{Why: factoryd.BudgetRefused + " the card's 5 EUR cannot fund a call of factory/small"},
+			{Why: activityio.BudgetRefused + " the card's 5 EUR cannot fund a call of factory/small"},
 			{},
 		}
 		h.sessionResults = []activityio.SessionResult{pushed("s1", "c1")}
@@ -26,7 +25,7 @@ func TestAnUnfundedSessionIsNotStartedAndARaiseFundsIt(t *testing.T) {
 	if final := h.run(); final != "done" {
 		t.Fatalf("final = %q; want done", final)
 	}
-	if len(h.asks) != 1 || !strings.Contains(h.asks[0], factoryd.BudgetRefused) {
+	if len(h.asks) != 1 || !strings.Contains(h.asks[0], activityio.BudgetRefused) {
 		t.Fatalf("asks = %v, want the budget refusal asked once", h.asks)
 	}
 	if len(h.sessions) != 1 {

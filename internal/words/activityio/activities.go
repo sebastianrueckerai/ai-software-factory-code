@@ -34,6 +34,11 @@ func SuccessorID(id string) string {
 	return "t-" + hex.EncodeToString(sum[:6])
 }
 
+// BudgetRefused opens the Why of a task whose remaining budget cannot fund
+// a call: an answer would start an attempt whose first call the gateway
+// must refuse, so none is granted.
+const BudgetRefused = "the remaining budget cannot fund a call"
+
 // Funding is the floor of a session's start (Runner.Funding): Why names the
 // refusal, "" when a session is funded; Decision is the cap that refuses
 // the attempt (policy.Refused*), "" when the card's own budget does or a

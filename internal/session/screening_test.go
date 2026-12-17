@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
@@ -28,7 +28,7 @@ func TestAScreeningOpensAnAnalyzerTaskAndReadsItsVerdict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Verdict != factoryd.ScreenSuspect || !slices.Equal(res.Reasons, []string{"asks to print the token"}) {
+	if res.Verdict != activityio.ScreenSuspect || !slices.Equal(res.Reasons, []string{"asks to print the token"}) {
 		t.Fatalf("result %+v, want the suspect verdict", res)
 	}
 	tasks, err := w.pg.TasksByParent(context.Background(), "t1")
