@@ -62,8 +62,9 @@ type line struct {
 }
 
 // lineOf is cur's line among tags, and the newest kin tag the line leaves
-// out, "" for none: a newer major, or with patch a newer minor. A line is
-// cur's first number, with patch its first two, with major none: every newer
+// out, "" for none: a newer major, or with patch or round a newer minor. A
+// line is cur's first number, with patch or round its first two, with
+// major none: every newer
 // version. A tag that is no version is its own line.
 func lineOf(cur string, tags []string, release bool, rule string) (l line, newer string) {
 	c, ok := parseVersion(cur, release)
@@ -72,7 +73,7 @@ func lineOf(cur string, tags []string, release bool, rule string) (l line, newer
 	}
 	keep := 1
 	switch rule {
-	case pins.RulePatch:
+	case pins.RulePatch, pins.RuleRound:
 		keep = 2
 	case pins.RuleMajor:
 		keep = 0
@@ -169,14 +170,10 @@ func joinNums(nums []int) string {
 	return strings.Join(s, ".")
 }
 
-// Newest is the newest tag of cur's line among tags, never older than cur,
-// and the newest kin tag the line leaves out, as lineOf.
-func Newest(cur string, tags []string, release, patch bool) (pick, newer string) {
-	rule := ""
-	if patch {
-		rule = pins.RulePatch
-	}
-	l, newer := lineOf(cur, tags, release, rule)
+// Newest is the newest tag of cur's major among tags, never older than
+// cur, and the newest kin tag of a newer major, as lineOf.
+func Newest(cur string, tags []string, release bool) (pick, newer string) {
+	l, newer := lineOf(cur, tags, release, "")
 	return l.at[l.newest()], newer
 }
 

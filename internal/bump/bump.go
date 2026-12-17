@@ -48,7 +48,9 @@ type Report struct {
 	// maker has a newer version: its name, the version it holds and the
 	// newest. The round moves the nodes' and the local base's images, the
 	// held lines of kind bootstrap, and the held lines of
-	// upstream-files.txt, the tools of the machine that runs the round.
+	// upstream-files.txt, the tools of the machine that runs the round. A
+	// line of rule round stands here too when its major has a newer minor,
+	// which only the round takes.
 	Behind []Move `json:"behind,omitempty"`
 	// Waiting names each group whose members do not all have the newest
 	// version that one member has: the group, that version and the members
@@ -165,24 +167,25 @@ func Bump(ctx context.Context, w *Web, files, refused map[string]string, only []
 	return p.changed(files), p.report
 }
 
-// MoveHeld moves the held lines that names name, which Bump never moves:
-// the update round's move, from the command line alone. A name is a held
+// MoveHeld moves the held lines that names name, which Bump never moves,
+// and the lines of rule round, which Bump moves only within their minor:
+// the update round's move, from the command line alone. A name is such a
 // line's as list prints it, an image's without its tag or a file's
 // package, and moves the line to the newest version of its major; name:tag
 // moves it to tag, a version of its major no older than its own, such as
 // the etcd a Talos release names. The line moves its group as Bump moves
-// a group, and nothing else moves. A name of no held line fails the move
+// a group, and nothing else moves. A name of no such line fails the move
 // before any lookup.
 func MoveHeld(ctx context.Context, w *Web, files, refused map[string]string, names []string) (map[string]string, Report) {
 	p := &pass{ctx: ctx, w: w, files: maps.Clone(files), refused: refused, targets: map[string]string{}}
 	groups := p.groups()
-	named := func(m member) bool { _, ok := p.targets[m.label()]; return ok && m.rule() == pins.RuleHold }
+	named := func(m member) bool { _, ok := p.targets[m.label()]; return ok && m.round() }
 	for _, n := range names {
 		found := false
 		for _, g := range groups {
 			for _, m := range g.members {
 				tag, ok := strings.CutPrefix(n, m.label()+":")
-				if m.rule() != pins.RuleHold || n != m.label() && !ok {
+				if !m.round() || n != m.label() && !ok {
 					continue
 				}
 				if !ok {
@@ -192,7 +195,7 @@ func MoveHeld(ctx context.Context, w *Web, files, refused map[string]string, nam
 			}
 		}
 		if !found {
-			p.failed("%s: no held line has this name: name a line as list prints it with held true", n)
+			p.failed("%s: no held or round line has this name: name a line as list prints it with held true", n)
 		}
 	}
 	if len(p.report.Failed) > 0 {
@@ -257,6 +260,12 @@ func (m member) rule() string {
 		return m.file.Rule
 	}
 	return m.img.Rule
+}
+
+// round says the update round moves m: a held line, or a line of rule
+// round to a newer minor.
+func (m member) round() bool {
+	return m.rule() == pins.RuleHold || m.rule() == pins.RuleRound
 }
 
 // pin is m as the report names it: an image line's reference, a file
@@ -438,7 +447,9 @@ func (p *pass) group(g *group) {
 	}
 }
 
-// look is member m's line, and names the newer line its rule leaves.
+// look is member m's line, and names the newer line its rule leaves. A
+// line of rule round stands behind when its major has a newer minor, and
+// in a held move its line is its major.
 func (p *pass) look(m member) (line, error) {
 	var (
 		src           source
@@ -466,9 +477,18 @@ func (p *pass) look(m member) (line, error) {
 	if err != nil {
 		return line{}, err
 	}
-	l, newer := lineOf(cur, tags, release, m.rule())
+	rule := m.rule()
+	if rule == pins.RuleRound && p.targets != nil {
+		rule = ""
+	}
+	l, newer := lineOf(cur, tags, release, rule)
 	if newer != "" {
 		p.report.Newer = append(p.report.Newer, strings.TrimSpace(name+" "+newer))
+	}
+	if rule == pins.RuleRound {
+		if major, _ := lineOf(cur, tags, release, ""); compareKeys(major.newest(), l.newest()) > 0 {
+			p.report.Behind = append(p.report.Behind, Move{Group: m.label(), From: cur, To: major.at[major.newest()]})
+		}
 	}
 	return l, nil
 }
@@ -706,7 +726,7 @@ func (p *pass) held(m member) {
 	line := strings.TrimSpace(name + " " + tag)
 	if find {
 		tags, err := src.tags(p.ctx, p.w)
-		pick, newer := Newest(tag, tags, release, false)
+		pick, newer := Newest(tag, tags, release)
 		switch newest := cmp.Or(newer, pick); {
 		case err != nil:
 			p.report.Held = append(p.report.Held, line+": not looked up: "+err.Error())
@@ -1021,7 +1041,7 @@ func declaredFloor(specs []string) (spec, version string, ok bool) {
 func npmNewest(v string, versions []string) string {
 	nums, pre, _ := strings.Cut(v, "-")
 	if pre == "" {
-		pick, _ := Newest(v, versions, false, false)
+		pick, _ := Newest(v, versions, false)
 		return pick
 	}
 	if at := strings.LastIndexByte(pre, '.'); at >= 0 {

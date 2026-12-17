@@ -497,6 +497,42 @@ func TestAHeldMoveTakesTheNamedLinesAndTheirGroups(t *testing.T) {
 	}
 }
 
+// A line of rule round takes a newer minor only in the round: the
+// bump leaves group temporal at 1.32.3 and lists each line behind its
+// major's newest, 1.34.0; the held move takes the named 1.33.1 with its
+// group and refuses the newer major 2.0.0.
+func TestARoundLineTakesANewerMinorOnlyInTheRound(t *testing.T) {
+	d := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+	files := map[string]string{"upstream-images.txt": "docker.io/temporalio/server:1.32.3@" + d("a") + " round group temporal\n" +
+		"docker.io/temporalio/admin-tools:1.32.3@" + d("a") + " round group temporal\n"}
+	answers := map[string]answer{
+		hub + "temporalio/server/tags/list?n=1000":      tagList("1.32.3", "1.33.1", "1.34.0", "2.0.0"),
+		hub + "temporalio/admin-tools/tags/list?n=1000": tagList("1.32.3", "1.33.1", "1.34.0", "2.0.0"),
+		hub + "temporalio/server/manifests/1.32.3":      index(d("a")),
+		hub + "temporalio/admin-tools/manifests/1.32.3": index(d("a")),
+		hub + "temporalio/server/manifests/1.33.1":      index(d("b")),
+		hub + "temporalio/admin-tools/manifests/1.33.1": index(d("c")),
+	}
+	w, _ := newWeb(answers)
+	changed, report := Bump(context.Background(), w, files, nil, nil)
+	behind := []Move{{Group: "docker.io/temporalio/server", From: "1.32.3", To: "1.34.0"}, {Group: "docker.io/temporalio/admin-tools", From: "1.32.3", To: "1.34.0"}}
+	if len(changed) != 0 || !reflect.DeepEqual(report.Behind, behind) {
+		t.Errorf("changed %v, behind %+v, failed %q; want nothing changed and behind %+v", changed, report.Behind, report.Failed, behind)
+	}
+	w, _ = newWeb(answers)
+	changed, report = MoveHeld(context.Background(), w, files, nil, []string{"docker.io/temporalio/server:1.33.1"})
+	want := map[string]string{"upstream-images.txt": "docker.io/temporalio/server:1.33.1@" + d("b") + " round group temporal\n" +
+		"docker.io/temporalio/admin-tools:1.33.1@" + d("c") + " round group temporal\n"}
+	if !reflect.DeepEqual(changed, want) || len(report.Failed) != 0 {
+		t.Errorf("changed %q, failed %q; want %q", changed, report.Failed, want)
+	}
+	w, _ = newWeb(answers)
+	changed, report = MoveHeld(context.Background(), w, files, nil, []string{"docker.io/temporalio/server:2.0.0"})
+	if want := []string{"group temporal: docker.io/temporalio/server: 2.0.0 is no version of the major of 1.32.3, or older: name a tag of its major no older than 1.32.3"}; len(changed) != 0 || !reflect.DeepEqual(report.Failed, want) {
+		t.Errorf("changed %v, failed %q; want nothing changed and %q", changed, report.Failed, want)
+	}
+}
+
 // A held move refuses what it may not take, and moves nothing for it: a
 // tag of a newer major, and before any lookup a name of no held line. A
 // bump that names a held group leaves it.
@@ -514,7 +550,7 @@ func TestAHeldMoveRefusesANewerMajorAndAnUnheldName(t *testing.T) {
 	}
 	w, f := newWeb(answers)
 	changed, report = MoveHeld(context.Background(), w, files, nil, []string{"registry.k8s.io/etcd", "docker.io/library/registry"})
-	if want := []string{"docker.io/library/registry: no held line has this name: name a line as list prints it with held true"}; len(changed) != 0 || !reflect.DeepEqual(report.Failed, want) || len(f.asked) != 0 {
+	if want := []string{"docker.io/library/registry: no held or round line has this name: name a line as list prints it with held true"}; len(changed) != 0 || !reflect.DeepEqual(report.Failed, want) || len(f.asked) != 0 {
 		t.Errorf("changed %v, failed %q, asked %q; want nothing changed or asked and %q", changed, report.Failed, f.asked, want)
 	}
 	w, _ = newWeb(answers)

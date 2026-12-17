@@ -201,7 +201,9 @@ decide which unit lands, and no model works on the update:
   refines it: `patch` keeps the minor, `major` lets the line move to a
   newer major, and `hold` never moves the line. A part that holds state
   never names `major`: a rollback of its image does not roll back its
-  data, so its major is a human's decision.
+  data, so its major is a human's decision. `round` keeps the minor too,
+  and the update round moves it: Forgejo, Temporal and LiteLLM carry it,
+  with their charts, since a newer minor may change their stored data.
   Then `group <name>` puts the line in a group. A line of
   `upstream-files.txt` takes the same words after its sha256. The lines of
   both lists that name one group move together: the lookup looks up each
@@ -259,15 +261,18 @@ decide which unit lands, and no model works on the update:
   run files one human card that names them and asks for the update round
   with a local agent (skill `update-round`): never while that card waits,
   and at most every 60 days from its filing (`heldCard`,
-  `internal/upkeep/bumppass.go`). The round moves those lines with
+  `internal/upkeep/bumppass.go`). A `round` line whose major has a newer
+  minor goes to `list` and the same card the same way, `held at` its
+  version with that minor as newest. The round moves those lines with
   `upstream-bump -held apply name...`, never by hand: a name, as `list`
   prints it, moves its line to the newest version of its major, and
   `name:tag` to that tag, of its major and no older, which a derived line
   takes: the coredns, etcd and pause a Talos release names, Kubernetes at
   a version that release supports, cilium-envoy at the tag Cilium's chart
-  pins. The line's group moves with it, as `apply` moves a unit, and the
+  pins. A `round` line takes a newer minor of its major this way, never a
+  newer major. The line's group moves with it, as `apply` moves a unit, and the
   command prints each moved line, then the round's arguments (`round
-  TALOS K8S`); a name of no held line writes nothing. The update pod names
+  TALOS K8S`); a name of no held or `round` line writes nothing. The update pod names
   its units after `apply`, where the program refuses a flag, so the weekly
   update never moves a held line (`bump.MoveHeld`). An image's digest is
   its linux/amd64 manifest's; a file's sha256 is the program's hash of its

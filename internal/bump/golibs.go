@@ -97,7 +97,7 @@ func (p *pass) goFamily(f *family) {
 			p.failed("%s: %v", f.key, err)
 			return
 		}
-		pick, other := Newest(l.version, versions, true, false)
+		pick, other := Newest(l.version, versions, true)
 		if other != "" {
 			newer = append(newer, l.path+" "+other)
 		}
