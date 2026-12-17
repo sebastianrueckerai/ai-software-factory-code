@@ -28,6 +28,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -922,7 +923,7 @@ func (c *Console) holdoutsWait(ctx context.Context, a actor, t kernel.Task, revi
 	case n > 1:
 		subject = fmt.Sprintf("%d extra promises of plan #%d", n, t.IssueNumber)
 	}
-	if a.decider == "agent" && factoryd.HoldoutRefusal(a.rung(), a.level) == "" {
+	if a.decider == "agent" && plans.HoldoutRefusal(a.rung(), a.level) == "" {
 		it := "each"
 		if n == 1 {
 			it = "it"
@@ -942,20 +943,20 @@ func (c *Console) holdoutsWait(ctx context.Context, a actor, t kernel.Task, revi
 // knows for no change request.
 func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, revision, idx int, decision, answer string) (string, error) {
 	answer = strings.Join(strings.Fields(answer), " ")
-	if decision != factoryd.DecisionConfirm && decision != factoryd.DecisionRevise && decision != "" {
+	if decision != plans.DecisionConfirm && decision != factoryd.DecisionRevise && decision != "" {
 		return "", refuse(http.StatusBadRequest, "a confirmation is decided by confirm or revise.")
 	}
 	switch {
 	case answer == "" && decision == factoryd.DecisionRevise:
 		return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the next planner round.")
-	case answer == "" && decision != factoryd.DecisionConfirm, utf8.RuneCountInString(answer) > maxPlanAnswer:
+	case answer == "" && decision != plans.DecisionConfirm, utf8.RuneCountInString(answer) > maxPlanAnswer:
 		return "", refuse(http.StatusBadRequest, fmt.Sprintf("an answer of 1 to %d characters is required", maxPlanAnswer))
 	}
 	t, err := c.planIn(ctx, a, id)
 	if err != nil {
 		return "", err
 	}
-	if err := c.planAnswerGuard(ctx, a, t, revision, decision == factoryd.DecisionConfirm); err != nil {
+	if err := c.planAnswerGuard(ctx, a, t, revision, decision == plans.DecisionConfirm); err != nil {
 		return "", err
 	}
 	poster, err := c.posterOf(ctx, a, t.Repository)
@@ -988,12 +989,12 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 		return "", refuse(http.StatusConflict, fmt.Sprintf("The answer could not be recorded: %s. Read the plan again and answer the open questions of its newest revision.", errText(err)))
 	}
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventPlanQuestionAnswered, decisionDetail(a, revision, idx, decision, answer))
-	if err := c.comment(ctx, poster, t, factoryd.PlanAnswerComment(idx, factoryd.PlanQuestion{Decision: decision, Answer: answer}), nil); err != nil {
+	if err := c.comment(ctx, poster, t, factoryd.PlanAnswerComment(idx, plans.PlanQuestion{Decision: decision, Answer: answer}), nil); err != nil {
 		return "", &forgejoRefusal{what: "post the answer on the issue (the answer is recorded)", err: err}
 	}
 	log.Printf("console: %s answered question %d of plan %s via %s", a.s.user, idx, t.ID, a.via)
 	switch decision {
-	case factoryd.DecisionConfirm:
+	case plans.DecisionConfirm:
 		qs, err := c.cfg.Tasks.PlanQuestions(ctx, t.ID, revision)
 		if err != nil {
 			log.Printf("console: questions of revision %d of plan %s: %v", revision, t.ID, err)
@@ -1044,7 +1045,7 @@ func (c *Console) planAnswerGuard(ctx context.Context, a actor, t kernel.Task, r
 			return refuse(http.StatusServiceUnavailable, fmt.Sprintf("Revision %d of plan #%d could not be read, so nothing was answered. Try again.", revision, t.IssueNumber))
 		}
 	}
-	if why := factoryd.PlanAnswerRefusal(a.rung(), a.level, confirming, off); why != "" {
+	if why := plans.PlanAnswerRefusal(a.rung(), a.level, confirming, off); why != "" {
 		return refuse(http.StatusConflict, why)
 	}
 	return nil
@@ -1090,7 +1091,7 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 	if err != nil {
 		return "", err
 	}
-	confirming := slices.ContainsFunc(answers, func(ans PlanAnswerInput) bool { return ans.Decision == factoryd.DecisionConfirm })
+	confirming := slices.ContainsFunc(answers, func(ans PlanAnswerInput) bool { return ans.Decision == plans.DecisionConfirm })
 	if err := c.planAnswerGuard(ctx, a, t, revision, confirming); err != nil {
 		return "", err
 	}
@@ -1109,13 +1110,13 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 		}
 		seen[ans.Question] = true
 		text := strings.Join(strings.Fields(ans.Text), " ")
-		if ans.Decision != factoryd.DecisionConfirm && ans.Decision != factoryd.DecisionRevise && ans.Decision != "" {
+		if ans.Decision != plans.DecisionConfirm && ans.Decision != factoryd.DecisionRevise && ans.Decision != "" {
 			return "", refuse(http.StatusBadRequest, "a confirmation is decided by confirm or revise.")
 		}
 		switch {
 		case text == "" && ans.Decision == factoryd.DecisionRevise:
 			return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the next planner round.")
-		case text == "" && ans.Decision != factoryd.DecisionConfirm, utf8.RuneCountInString(text) > maxPlanAnswer:
+		case text == "" && ans.Decision != plans.DecisionConfirm, utf8.RuneCountInString(text) > maxPlanAnswer:
 			return "", refuse(http.StatusBadRequest, fmt.Sprintf("an answer of 1 to %d characters is required", maxPlanAnswer))
 		}
 		batch = append(batch, factoryd.PlanAnswer{Idx: ans.Question, Text: text, Decision: ans.Decision})
@@ -1148,7 +1149,7 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 	for _, ans := range batch {
 		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventPlanQuestionAnswered,
 			decisionDetail(a, revision, ans.Idx, ans.Decision, ans.Text))
-		if err := c.comment(ctx, poster, t, factoryd.PlanAnswerComment(ans.Idx, factoryd.PlanQuestion{Decision: ans.Decision, Answer: ans.Text}), nil); err != nil {
+		if err := c.comment(ctx, poster, t, factoryd.PlanAnswerComment(ans.Idx, plans.PlanQuestion{Decision: ans.Decision, Answer: ans.Text}), nil); err != nil {
 			return "", &forgejoRefusal{what: "post the answer on the issue (the answers are recorded)", err: err}
 		}
 	}
@@ -1161,7 +1162,7 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 func batchLines(batch []factoryd.PlanAnswer) []string {
 	lines := make([]string, len(batch))
 	for i, ans := range batch {
-		lines[i] = fmt.Sprintf("question %d: %s", ans.Idx, factoryd.PlanQuestion{Decision: ans.Decision, Answer: ans.Text}.Reply())
+		lines[i] = fmt.Sprintf("question %d: %s", ans.Idx, plans.PlanQuestion{Decision: ans.Decision, Answer: ans.Text}.Reply())
 	}
 	return lines
 }
@@ -1180,7 +1181,7 @@ func (c *Console) doDecideHoldout(ctx context.Context, a actor, id string, revis
 	if err != nil {
 		return err
 	}
-	if why := factoryd.HoldoutRefusal(a.rung(), a.level); why != "" {
+	if why := plans.HoldoutRefusal(a.rung(), a.level); why != "" {
 		return refuse(http.StatusConflict, why)
 	}
 	reason = strings.Join(strings.Fields(reason), " ")
@@ -2275,7 +2276,7 @@ func (c *Console) doClose(ctx context.Context, a actor, id, note string) (string
 	if err := c.closeCheck(ctx, a, t, note); err != nil {
 		return "", err
 	}
-	if factoryd.ClosablePlan(t) {
+	if plans.ClosablePlan(t) {
 		return c.closePlan(ctx, a, t, note)
 	}
 	newest := c.newestCase
@@ -2322,7 +2323,7 @@ func (c *Console) closeCheck(ctx context.Context, a actor, t kernel.Task, note s
 	if len(note) > 64<<10 {
 		return refuse(http.StatusBadRequest, "a note of up to 64 KiB")
 	}
-	if factoryd.ClosablePlan(t) {
+	if plans.ClosablePlan(t) {
 		return c.planCloseCheck(ctx, a, t, note)
 	}
 	if kernel.IsPlanCard(t) && t.PlanKey != "" && t.PRNumber != 0 &&
@@ -2639,7 +2640,7 @@ func (c *Console) replanCheck(ctx context.Context, a actor, t kernel.Task, note 
 		}
 		err = factoryd.ReplanRefusal(p)
 	}
-	var no factoryd.ErrNoReplan
+	var no plans.ErrNoReplan
 	if errors.As(err, &no) {
 		return refuse(http.StatusConflict, no.Error())
 	}
@@ -2667,7 +2668,7 @@ func (c *Console) doReplan(ctx context.Context, a actor, id, note string, offMai
 		return "", err
 	}
 	said, err := c.cfg.Replan(ctx, t.ID, a.approver(), note, offMain)
-	var no factoryd.ErrNoReplan
+	var no plans.ErrNoReplan
 	switch {
 	case errors.As(err, &no):
 		return "", refuse(http.StatusConflict, no.Error())
@@ -2933,7 +2934,7 @@ func (c *Console) dependencyCheck(ctx context.Context, a actor, id, dependsOn st
 		log.Printf("console: the dependencies of %s: %v", t.ID, err)
 		return t, d, refuse(http.StatusInternalServerError, "cannot read the card's dependencies")
 	}
-	has := slices.ContainsFunc(deps, func(x factoryd.Dependency) bool { return x.TaskID == d.ID })
+	has := slices.ContainsFunc(deps, func(x plans.Dependency) bool { return x.TaskID == d.ID })
 	switch {
 	case remove && !has:
 		return t, d, refuse(http.StatusConflict, fmt.Sprintf("#%d does not depend on #%d.", t.IssueNumber, d.IssueNumber))
@@ -3076,7 +3077,7 @@ func unholdable(t kernel.Task, f capFacts) error {
 		return nil
 	case t.Kind == "human":
 		return refuse(http.StatusConflict, fmt.Sprintf("Card #%d is a human card: no agent starts it, so a hold keeps nothing. Close it, or leave it to its person.", t.IssueNumber))
-	case factoryd.IsUnbound(t):
+	case plans.IsUnbound(t):
 		return refuse(http.StatusConflict, fmt.Sprintf("Card #%d runs outside the work bound and starts at once, so a hold keeps nothing: close it if it must not run.", t.IssueNumber))
 	case (t.Status == "queued" || t.Status == "running") && t.Track == policy.TrackPlan:
 		return refuse(http.StatusConflict, fmt.Sprintf("Card #%d is a plan's planning run: it takes no hold, so a hold keeps nothing. Close it, or leave it to plan.", t.IssueNumber))
@@ -3156,7 +3157,7 @@ func (c *Console) releaseCard(ctx context.Context, a actor, t kernel.Task, name 
 			rel.IssueNumber, rel.Status, t.IssueNumber))
 	case kernel.Final(rel.Status):
 		fit := "name a card that has not ended"
-		for _, next := range []string{factoryd.SuccessorID(rel.ID), factoryd.RetryID(rel.ID)} {
+		for _, next := range []string{factoryd.SuccessorID(rel.ID), plans.RetryID(rel.ID)} {
 			if k, ok, _ := c.cfg.Tasks.Task(ctx, next); ok && k.IssueNumber != 0 {
 				fit = fmt.Sprintf("name #%d, which carries its work", k.IssueNumber)
 			}
@@ -3799,7 +3800,7 @@ func (c *Console) criterionVerdict(ctx context.Context, a actor, q kernel.Approv
 		switch {
 		case i < 0:
 			return "", refuse(http.StatusConflict, fmt.Sprintf("The plan holds no criterion %s. Reload the board.", cid))
-		case verb != "waived" && rows[i].Kind != factoryd.CriterionHuman:
+		case verb != "waived" && rows[i].Kind != plans.CriterionHuman:
 			return "", refuse(http.StatusConflict, fmt.Sprintf("Criterion %s is the gate's to judge.", cid))
 		case rows[i].Verdict == "met":
 			return "", refuse(http.StatusConflict, fmt.Sprintf("Criterion %s is met already. Reload the board.", cid))

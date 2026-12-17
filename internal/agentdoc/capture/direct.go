@@ -43,6 +43,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -455,7 +456,7 @@ func agentDocJudgement(ctx context.Context, gwURL string, v policy.Version, hc *
 	if err != nil {
 		return nil, err
 	}
-	c := factoryd.PlanCriterion{ID: "reads_calm", Kind: factoryd.CriterionJudgement, Claim: "The sizes page reads calm", Inputs: "the sizes page with three sizes",
+	c := plans.PlanCriterion{ID: "reads_calm", Kind: plans.CriterionJudgement, Claim: "The sizes page reads calm", Inputs: "the sizes page with three sizes",
 		Prompt: "Does the page read calm? Answer met or unmet."}
 	a := factoryd.GateArtifact{Criterion: c.ID, Name: "reads_calm.html", Head: "fixture-head-sha", Content: "<main><h1>Sizes</h1><p>S, M and L</p></main>"}
 	call, err := factoryd.JudgementCall(c, a)
@@ -522,10 +523,10 @@ func agentDocHoldout(ctx context.Context, gwURL string, v policy.Version, hc *ht
 		return nil, err
 	}
 	input := struct {
-		Spec         *factoryd.Spec           `json:"spec"`
-		Criteria     []factoryd.PlanCriterion `json:"criteria"`
-		PastFailures []string                 `json:"past_failures"`
-		Max          int                      `json:"max"`
+		Spec         *plans.Spec           `json:"spec"`
+		Criteria     []plans.PlanCriterion `json:"criteria"`
+		PastFailures []string              `json:"past_failures"`
+		Max          int                   `json:"max"`
 	}{Spec: p.Spec, Criteria: p.Criteria, PastFailures: reverts, Max: factoryd.MaxHoldouts}
 	system, err := prompts.Build("holdout-proposer", factoryd.HoldoutSystem)
 	if err != nil {

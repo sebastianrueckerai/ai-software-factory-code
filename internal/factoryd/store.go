@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -256,7 +257,7 @@ type Store interface {
 	// whether a model call of the task's agent since was allowed; nil for
 	// none. A tool call's worst case is refused while smaller model calls
 	// still fit, so it stops no session.
-	CapRefusal(ctx context.Context, taskID string, since time.Time) (*CapRefusal, error)
+	CapRefusal(ctx context.Context, taskID string, since time.Time) (*plans.CapRefusal, error)
 	// BudgetRefused reports whether a model call of the task's agent since
 	// was refused at the task's own budget (refused_budget).
 	BudgetRefused(ctx context.Context, taskID string, since time.Time) (bool, error)
@@ -562,15 +563,15 @@ type Store interface {
 	NewestCapReset(ctx context.Context, cap, repository string, at time.Time) (*policy.CapReset, error)
 	// OpenDependencies are the cards task id waits on that are not done,
 	// each with its status, by issue number.
-	OpenDependencies(ctx context.Context, id string) ([]Dependency, error)
+	OpenDependencies(ctx context.Context, id string) ([]plans.Dependency, error)
 	// WaitingDependents are the tasks in waiting-deps that wait on id.
 	WaitingDependents(ctx context.Context, id string) ([]string, error)
 	// Dependents are the cards that depend on task id, each with its
 	// status, by issue number.
-	Dependents(ctx context.Context, id string) ([]Dependency, error)
+	Dependents(ctx context.Context, id string) ([]plans.Dependency, error)
 	// Dependencies are the cards task id depends on, each with its
 	// status, those not done first.
-	Dependencies(ctx context.Context, id string) ([]Dependency, error)
+	Dependencies(ctx context.Context, id string) ([]plans.Dependency, error)
 	// ReplaceCard puts card t in the place of card id, in status, in one
 	// transaction: id lets go of its plan key, which t holds, if any; t is
 	// inserted with every dependency of id, and every task waiting on id
@@ -614,20 +615,20 @@ type Store interface {
 	SetCodeMemory(ctx context.Context, id string, m CodeMemory) error
 	AddPlace(ctx context.Context, id string, p answers.Place) (bool, error)
 	// PlanRevision is revision n of task id's plan, the newest for 0.
-	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 	// PutPlanQuestions stores revision's questions of plan task id, numbered
 	// from 1, unless it has them already, and reports whether it did.
-	PutPlanQuestions(ctx context.Context, id string, revision int, qs []PlanQuestion) (bool, error)
+	PutPlanQuestions(ctx context.Context, id string, revision int, qs []plans.PlanQuestion) (bool, error)
 	// PutPlanConfirmation appends the confirmation question to revision's
 	// questions, after the planner's, kind confirmation, unless it has it
 	// already, and returns its index and whether it stored it.
-	PutPlanConfirmation(ctx context.Context, id string, revision int, q PlanQuestion) (int, bool, error)
+	PutPlanConfirmation(ctx context.Context, id string, revision int, q plans.PlanQuestion) (int, bool, error)
 	// PlanConfirmed is the newest of plan task id's revisions whose
 	// confirmation question is decided confirm, and whether there is one.
 	PlanConfirmed(ctx context.Context, id string) (revision int, ok bool, err error)
 	// PlanQuestions are revision's questions of plan task id in order,
 	// each with its answer once given.
-	PlanQuestions(ctx context.Context, id string, revision int) ([]PlanQuestion, error)
+	PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error)
 	// AnswerPlanQuestion records by's answer to question idx of revision,
 	// the confirmation's decision with its findings, a real question's
 	// answer: ErrAnswered when it has one (a confirmation's is its
@@ -1661,8 +1662,8 @@ func (s *storeBase) SetTaskSHA(ctx context.Context, id, sha string) error {
 // project or day cap, the day cap first of equals — with whether an
 // allowed model call lies at or after it. RunSession's end and the
 // report session's end read it; none in window answers nil.
-func (s *storeBase) CapRefusal(ctx context.Context, taskID string, since time.Time) (*CapRefusal, error) {
-	var r CapRefusal
+func (s *storeBase) CapRefusal(ctx context.Context, taskID string, since time.Time) (*plans.CapRefusal, error) {
+	var r plans.CapRefusal
 	err := s.db.QueryRowContext(ctx,
 		`SELECT decision, reason, ts,
 		        EXISTS (SELECT 1 FROM audit WHERE task_id = $1 AND kind = $6 AND tool = '' AND decision = 'allowed' AND ts >= $5)

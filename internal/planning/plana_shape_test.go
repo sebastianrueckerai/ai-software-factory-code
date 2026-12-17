@@ -4,9 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // A test criterion names its suite and its test, and a card must carry it once no
@@ -15,7 +14,7 @@ import (
 func TestRequestPlanRefusesAnUncarriedTestCriterion(t *testing.T) {
 	refusal := criterionNotCarried("redirect_302", "TestRedirect", "internal/links")
 	one := testPlan()
-	one.Cards = []factoryd.PlanCard{one.Cards[3]}
+	one.Cards = []plans.PlanCard{one.Cards[3]}
 	leftOut := testPlan()
 	leftOut.Cards = append(leftOut.Cards[:2], leftOut.Cards[3])
 	missed := testPlan()
@@ -25,7 +24,7 @@ func TestRequestPlanRefusesAnUncarriedTestCriterion(t *testing.T) {
 	later.Cards[3].Acceptance[0].Criterion = "links_crud"
 	for name, tc := range map[string]struct {
 		shape policy.PlanShape
-		plan  factoryd.Plan
+		plan  plans.Plan
 		later bool
 		want  []string
 	}{

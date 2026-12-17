@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // DelegationStore is what the delegate hand-over reads and writes.
@@ -162,7 +163,7 @@ func DelegationBody(parent kernel.Task, brief string) string {
 // workflow, which waits in waiting-deps until the parent is done.
 func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, parent kernel.Task, b brief.Text) (kernel.Task, forge.IssueRef, error) {
 	b.Body = DelegationBody(parent, b.Body)
-	t, err := fileEntry(p, kernel.Task{
+	t, err := plans.FileEntry(p, kernel.Task{
 		ID: kernel.NewTaskID(), Priority: parent.Priority, RiskClass: "standard", BudgetEUR: policy.CardBudget(d.Budget(), p.Budget, policy.TrackDirect, 0),
 		Objective: alerts.IssueObjective(b.Title, b.Body), Repository: parent.Repository, Source: kernel.SourceDelegate, Parent: parent.ID,
 		Rung: alerts.RungCheap, Author: parent.Author, AuthorWriter: true,

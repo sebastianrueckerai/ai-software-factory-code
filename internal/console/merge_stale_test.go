@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // A card the newest revision drops cannot merge (piece 10): its merge
@@ -17,14 +18,14 @@ import (
 // revision keeps verbatim approves as before (Review Focus 3).
 func TestStaleCardMergeApprovalRefuses(t *testing.T) {
 	r := newRig(t)
-	both, _ := json.Marshal(factoryd.Plan{Summary: "The shortener", Cards: []factoryd.PlanCard{
+	both, _ := json.Marshal(plans.Plan{Summary: "The shortener", Cards: []plans.PlanCard{
 		{Key: "foundation", Role: "foundation", Title: "Foundation"},
 		{Key: "links-api", Role: "feature", Title: "Links API"},
 	}})
-	foundation, _ := json.Marshal(factoryd.Plan{Summary: "The shortener, foundation only", Cards: []factoryd.PlanCard{
+	foundation, _ := json.Marshal(plans.Plan{Summary: "The shortener, foundation only", Cards: []plans.PlanCard{
 		{Key: "foundation", Role: "foundation", Title: "Foundation"},
 	}})
-	kept, _ := json.Marshal(factoryd.Plan{Summary: "The shortener, again", Cards: []factoryd.PlanCard{
+	kept, _ := json.Marshal(plans.Plan{Summary: "The shortener, again", Cards: []plans.PlanCard{
 		{Key: "foundation", Role: "foundation", Title: "Foundation"},
 		{Key: "links-api", Role: "feature", Title: "Links API"},
 	}})

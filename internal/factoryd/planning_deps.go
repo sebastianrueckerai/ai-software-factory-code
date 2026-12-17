@@ -3,9 +3,7 @@ package factoryd
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -22,55 +20,17 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
-// The dependency wait (stage11-design.md section 1.5): a card of a process
-// with the dependencies block starts once every card it depends on is done.
-const (
-	// SignalDepEnded wakes a waiting card: a card it depends on ended.
-	SignalDepEnded = "dep_ended"
-	// GateDependencies is the gate of a card in waiting-deps.
-	// ActivityDependencies asks where a card's dependencies stand.
-	ActivityDependencies = "Dependencies"
-)
-
-// stepDepsStarted is the timeline step of a human's answer that starts a
-// card despite a dependency that ended closed; its reason is the card's
-// first finding.
-const stepDepsStarted = "dependencies_started"
-
 // depRecheck is how often a waiting card asks again without a dep_ended.
 const depRecheck = 10 * time.Minute
 
-// Dependency is a card another waits on, with its status. DeliveredBy,
-// set at a plan's filing only, is the issue of the successor that
-// delivered the card's work: the dependency is met and no edge stands.
-type Dependency struct {
-	TaskID      string
-	Issue       int64
-	Key         string // its plan key
-	Status      string
-	DeliveredBy int64
-}
-
-// DepState is where a card's dependencies stand: Ended, one that ended
-// closed; else Waiting, the open ones' issues ascending, a Failed one's
-// included until it is retried; neither: the card starts. Failed is the
-// first that failed and has no replacement (RetryID) yet. Hold is the
-// line of a human's hold, which keeps the card waiting whatever its
-// dependencies, none of them asked.
-type DepState struct {
-	Waiting []int64
-	Ended   *Dependency
-	Failed  *Dependency
-	Hold    string
-}
-
 // ended is the first dependency that ended closed: a failed one waits
 // for its retry (item 119).
-func ended(deps []Dependency) *Dependency {
+func ended(deps []plans.Dependency) *plans.Dependency {
 	for _, d := range deps {
 		if d.Status == "closed" {
 			return &d
@@ -92,21 +52,21 @@ func (s *planningStore) RemoveTaskDeps(ctx context.Context, id string, dependsOn
 	return err
 }
 
-func (s *planningStore) OpenDependencies(ctx context.Context, id string) ([]Dependency, error) {
+func (s *planningStore) OpenDependencies(ctx context.Context, id string) ([]plans.Dependency, error) {
 	return s.dependencies(ctx, `SELECT t.id, t.issue_number, COALESCE(t.plan_key, ''), t.status
 		FROM task_deps d JOIN tasks t ON t.id = d.depends_on
 		WHERE d.task_id = $1 AND t.status <> 'done' ORDER BY t.issue_number, t.id`, id)
 }
 
 // Dependencies are the cards task id depends on, those not done first.
-func (s *planningStore) Dependencies(ctx context.Context, id string) ([]Dependency, error) {
+func (s *planningStore) Dependencies(ctx context.Context, id string) ([]plans.Dependency, error) {
 	return s.dependencies(ctx, `SELECT t.id, t.issue_number, COALESCE(t.plan_key, ''), t.status
 		FROM task_deps d JOIN tasks t ON t.id = d.depends_on
 		WHERE d.task_id = $1 ORDER BY t.status = 'done', t.issue_number, t.id`, id)
 }
 
 // LiveDependents counts the cards of deps that have not ended.
-func LiveDependents(deps []Dependency) int {
+func LiveDependents(deps []plans.Dependency) int {
 	n := 0
 	for _, d := range deps {
 		if !kernel.Final(d.Status) {
@@ -117,7 +77,7 @@ func LiveDependents(deps []Dependency) int {
 }
 
 // Dependents are the cards that depend on task id.
-func (s *planningStore) Dependents(ctx context.Context, id string) ([]Dependency, error) {
+func (s *planningStore) Dependents(ctx context.Context, id string) ([]plans.Dependency, error) {
 	return s.dependencies(ctx, `SELECT t.id, t.issue_number, COALESCE(t.plan_key, ''), t.status
 		FROM task_deps d JOIN tasks t ON t.id = d.task_id
 		WHERE d.depends_on = $1 ORDER BY t.issue_number, t.id`, id)
@@ -125,15 +85,15 @@ func (s *planningStore) Dependents(ctx context.Context, id string) ([]Dependency
 
 // dependencies are the cards query selects (id, issue, plan key, status)
 // for task id.
-func (s *planningStore) dependencies(ctx context.Context, query, id string) ([]Dependency, error) {
+func (s *planningStore) dependencies(ctx context.Context, query, id string) ([]plans.Dependency, error) {
 	rows, err := s.db.QueryContext(ctx, query, id)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Dependency
+	var out []plans.Dependency
 	for rows.Next() {
-		var d Dependency
+		var d plans.Dependency
 		if err := rows.Scan(&d.TaskID, &d.Issue, &d.Key, &d.Status); err != nil {
 			return nil, err
 		}
@@ -285,27 +245,27 @@ func (s *planningStore) MoveDependents(ctx context.Context, from, to string) ([]
 // (cardHoldWait), asking nothing of its dependencies; its dependencies
 // are read before the card, so a hold set while one was open is read
 // here.
-func (r *planning) Dependencies(ctx context.Context, taskID string) (DepState, error) {
+func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepState, error) {
 	deps, err := r.store.OpenDependencies(ctx, taskID)
 	if err != nil {
-		return DepState{}, err
+		return plans.DepState{}, err
 	}
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
-		return DepState{}, err
+		return plans.DepState{}, err
 	}
-	var st DepState
+	var st plans.DepState
 	if st.Hold, err = cardHoldWait(ctx, r.store, t); err != nil {
-		return DepState{}, err
+		return plans.DepState{}, err
 	}
 	if st.Hold == "" {
 		for _, d := range deps {
 			if d.Status != "failed" {
 				continue
 			}
-			_, retried, err := r.store.Task(ctx, RetryID(d.TaskID))
+			_, retried, err := r.store.Task(ctx, plans.RetryID(d.TaskID))
 			if err != nil {
-				return DepState{}, err
+				return plans.DepState{}, err
 			}
 			if !retried {
 				st.Failed = &d
@@ -320,7 +280,7 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (DepState, e
 			if t.Status == "waiting-deps" {
 				r.record(ctx, taskID, "dependencies_done", gateEnd(t, GateDependencies, map[string]any{}))
 			}
-			return DepState{}, nil
+			return plans.DepState{}, nil
 		}
 	}
 	for _, d := range deps {
@@ -328,7 +288,7 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (DepState, e
 	}
 	if t.Status != "waiting-deps" {
 		if err := r.store.TransitionTask(ctx, taskID, []string{"queued", "waiting-human"}, "waiting-deps"); err != nil {
-			return DepState{}, TerminalError("task %s is %s, cannot wait on its dependencies: %v", taskID, t.Status, err)
+			return plans.DepState{}, TerminalError("task %s is %s, cannot wait on its dependencies: %v", taskID, t.Status, err)
 		}
 		// the wait holds no work slot: the next queued card takes it
 		pullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
@@ -338,7 +298,7 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (DepState, e
 		return st, nil
 	}
 	if err := r.store.SetGate(ctx, taskID, GateDependencies, time.Now()); err != nil {
-		return DepState{}, err
+		return plans.DepState{}, err
 	}
 	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-deps")
 	wait := map[string]any{"on": st.Waiting}
@@ -350,40 +310,30 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (DepState, e
 }
 
 // DepEndedReason is the card's question when dependency d ended closed.
-func DepEndedReason(d Dependency) Stop {
+func DepEndedReason(d plans.Dependency) Stop {
 	return Stop{Reason: fmt.Sprintf("dependency #%d (%s) ended %s: close this card, or answer to start it anyway", d.Issue, d.Key, d.Status),
 		Kind: casekinds.CaseDependencyClosed}
 }
 
-// depFailed opens the question of a card whose dependency failed with no
+// plans.DepFailed opens the question of a card whose dependency failed with no
 // replacement (versionCases); depFailedSource the source of its ask rows
 // written before every ask named its kind.
 const (
-	depFailed       = "A dependency failed: "
 	depFailedSource = "dependency_failed"
 )
 
 // DepFailedReason is the card's question when dependency d failed and no
 // retry replaced it.
-func DepFailedReason(d Dependency) Stop {
-	return Stop{Reason: fmt.Sprintf(depFailed+"%s, card %s, ended %s with no replacement. Retry it, close this card, or answer to start it anyway.", depName(d), d.TaskID, d.Status),
+func DepFailedReason(d plans.Dependency) Stop {
+	return Stop{Reason: fmt.Sprintf(plans.DepFailed+"%s, card %s, ended %s with no replacement. Retry it, close this card, or answer to start it anyway.", plans.DepName(d), d.TaskID, d.Status),
 		Kind: casekinds.CaseDependencyFailed}
 }
 
 // planCardFailedReason is a plan's question when its card k failed and the
 // plan's close or its next round waits on it.
 func planCardFailedReason(k kernel.Task) string {
-	return fmt.Sprintf(depFailed+"%s, card %s, ended failed with no replacement, and this plan's close and its next round wait on it. Retry the card or close it.",
-		depName(Dependency{Issue: k.IssueNumber, Key: k.PlanKey}), k.ID)
-}
-
-// depName names dependency d by its issue and its plan key.
-func depName(d Dependency) string {
-	name := fmt.Sprintf("#%d", d.Issue)
-	if d.Key != "" {
-		name += " (" + d.Key + ")"
-	}
-	return name
+	return fmt.Sprintf(plans.DepFailed+"%s, card %s, ended failed with no replacement, and this plan's close and its next round wait on it. Retry the card or close it.",
+		plans.DepName(plans.Dependency{Issue: k.IssueNumber, Key: k.PlanKey}), k.ID)
 }
 
 // signalDependents wakes the waiting cards that depend on taskID, which
@@ -399,8 +349,8 @@ func signalDependents(ctx context.Context, store Store, wf Workflows, taskID str
 		return
 	}
 	for _, id := range ids {
-		if err := wf.Signal(ctx, id, SignalDepEnded, TaskSignal{}); err != nil {
-			log.Printf("task %s: signal %s to %s: %v", taskID, SignalDepEnded, id, err)
+		if err := wf.Signal(ctx, id, plans.SignalDepEnded, TaskSignal{}); err != nil {
+			log.Printf("task %s: signal %s to %s: %v", taskID, plans.SignalDepEnded, id, err)
 		}
 	}
 }
@@ -426,8 +376,8 @@ func healDependencyWait(ctx context.Context, store Store, wf Workflows, t kernel
 	if len(deps) > 0 && ended(deps) == nil {
 		return
 	}
-	if err := wf.Signal(ctx, t.ID, SignalDepEnded, TaskSignal{}); err != nil {
-		log.Printf("heal pass: signal %s to %s: %s", SignalDepEnded, t.ID, MaskedErr(err))
+	if err := wf.Signal(ctx, t.ID, plans.SignalDepEnded, TaskSignal{}); err != nil {
+		log.Printf("heal pass: signal %s to %s: %s", plans.SignalDepEnded, t.ID, MaskedErr(err))
 	}
 }
 
@@ -460,8 +410,8 @@ func (t *taskRun) awaitDependencies(st RunState) (final, why string, findings []
 	}
 	healed := st.Status == "waiting-human"
 	for {
-		var d DepState
-		if err := workflow.ExecuteActivity(t.short, ActivityDependencies, t.taskID).Get(t.ctx, &d); err != nil {
+		var d plans.DepState
+		if err := workflow.ExecuteActivity(t.short, plans.ActivityDependencies, t.taskID).Get(t.ctx, &d); err != nil {
 			return "failed", "dependencies: " + errMessage(err), nil
 		}
 		failed := d.Ended == nil && d.Failed != nil
@@ -489,7 +439,7 @@ func (t *taskRun) awaitDependencies(st RunState) (final, why string, findings []
 				healed = false
 				continue
 			}
-			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, stepDepsStarted, map[string]any{"reason": stop.Reason}).Get(t.ctx, nil); err != nil {
+			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, plans.StepDepsStarted, map[string]any{"reason": stop.Reason}).Get(t.ctx, nil); err != nil {
 				workflow.GetLogger(t.ctx).Warn("record dependencies_started", "task", t.taskID, "error", err)
 			}
 			return "", "", append([]string{stop.Reason}, answer...)
@@ -502,13 +452,13 @@ func (t *taskRun) awaitDependencies(st RunState) (final, why string, findings []
 		healed = false
 		timerCtx, cancel := workflow.WithCancel(t.ctx)
 		sel := workflow.NewSelector(t.ctx)
-		for _, n := range []string{SignalDepEnded, stepnames.SignalIssueClosed} {
+		for _, n := range []string{plans.SignalDepEnded, stepnames.SignalIssueClosed} {
 			sel.AddReceive(workflow.GetSignalChannel(t.ctx, n), func(workflow.ReceiveChannel, bool) {})
 		}
 		sel.AddFuture(workflow.NewTimer(timerCtx, depRecheck), func(workflow.Future) {})
 		sel.Select(t.ctx)
 		cancel()
-		for workflow.GetSignalChannel(t.ctx, SignalDepEnded).ReceiveAsync(nil) {
+		for workflow.GetSignalChannel(t.ctx, plans.SignalDepEnded).ReceiveAsync(nil) {
 		}
 		if final, why, ok := t.decided(); ok {
 			return closedBeforeStart(final, why)
@@ -536,13 +486,6 @@ func (e ErrNoRetry) Error() string { return string(e) }
 // line with reason, its final reason ("" for none), masked by mask.
 func RetryObjective(old kernel.Task, reason string, mask func(string) string) string {
 	return alerts.IssueObjective(brief.CardTitle(old), ContinuesBody(old)) + "\n\n" + mask(fmt.Sprintf("It failed: %s", cmp.Or(reason, "the timeline records no reason")))
-}
-
-// RetryID is the id of failed card id's replacement, so a retry that
-// stopped part way finds it.
-func RetryID(id string) string {
-	sum := sha256.Sum256([]byte("retry " + id))
-	return "t-" + hex.EncodeToString(sum[:6])
 }
 
 // retryMarker is the marker on a retry's issue, so a retry that stopped
@@ -621,7 +564,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 	if alerts.LastStep(tl, "retried") != nil {
 		return 0, retried
 	}
-	t, found, err := r.store.Task(ctx, RetryID(old.ID))
+	t, found, err := r.store.Task(ctx, plans.RetryID(old.ID))
 	if err != nil {
 		return 0, err
 	}
@@ -630,13 +573,13 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 		if err != nil {
 			return 0, err
 		}
-		class, has := trackClass(p, policy.TrackDirect)
+		class, has := plans.TrackClass(p, policy.TrackDirect)
 		if !ok || !has {
-			return 0, errNoTrack(p)
+			return 0, plans.ErrNoTrack(p)
 		}
 		reason, _ := alerts.LastStep(tl, "final")["reason"].(string)
 		objective := RetryObjective(old, reason, func(s string) string { return r.untrusted(old, s) })
-		t = kernel.Task{ID: RetryID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass, BudgetEUR: old.BudgetEUR, Status: "queued",
+		t = kernel.Task{ID: plans.RetryID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass, BudgetEUR: old.BudgetEUR, Status: "queued",
 			Track: policy.TrackDirect, RequiredCapabilities: []string{class}, Process: old.Process, Objective: objective, Repository: old.Repository,
 			SHA: old.SHA, Kind: "agent", Source: old.Source, Parent: old.Parent, PlanKey: old.PlanKey, Rung: old.Rung, Image: old.Image, Author: old.Author, AuthorWriter: old.AuthorWriter,
 			ToolImage: old.ToolImage, ChatFiled: old.ChatFiled}

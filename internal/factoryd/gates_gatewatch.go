@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -78,9 +79,9 @@ var activityGates = map[string]string{
 	stepnames.ActivityDecideTrack:       GateTrack,
 	stepnames.ActivityRunReport:         GateSession,
 	stepnames.ActivityGateAudit:         GateAudit,
-	ActivityRunPlan:                     GateSession,
-	ActivityExplore:                     GateSession,
-	ActivityRequestPlan:                 GateApproval,
+	plans.ActivityRunPlan:               GateSession,
+	plans.ActivityExplore:               GateSession,
+	plans.ActivityRequestPlan:           GateApproval,
 	stepnames.ActivityHoldoutSettlement: GateSession,
 	stepnames.ActivityProviderWait:      GateProvider,
 	stepnames.ActivityLimitResume:       GateProvider,
@@ -478,7 +479,7 @@ func PinnedBound(current func() policy.Version, read func(ctx context.Context, i
 			bound = tree.ChecksBound(repository)
 		case name == stepnames.ActivityModelReview || name == stepnames.ActivityGateAudit:
 			bound = min(bound, reviewActivityMax-fanOutTripMargin)
-		case (name == stepnames.ActivityRunSession || name == ActivityRunPlan || name == ActivityExplore) && !own && activity.IsActivity(ctx):
+		case (name == stepnames.ActivityRunSession || name == plans.ActivityRunPlan || name == plans.ActivityExplore) && !own && activity.IsActivity(ctx):
 			bound = max(bound, activity.GetInfo(ctx).StartToCloseTimeout-sessionGrace+time.Minute)
 		}
 		return bound

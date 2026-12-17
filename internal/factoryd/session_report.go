@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -175,7 +176,7 @@ type reportEnd struct {
 	report, why, escalate string
 	start                 *sessionfacts.StartFailure
 	pending               *podPending
-	capped                *CapRefusal
+	capped                *plans.CapRefusal
 	reads                 []string
 }
 

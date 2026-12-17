@@ -14,12 +14,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // askedQuestions are a plan revision's two open questions, of 3 and 2
 // choices.
-func askedQuestions() []factoryd.PlanQuestion {
-	return []factoryd.PlanQuestion{
+func askedQuestions() []plans.PlanQuestion {
+	return []plans.PlanQuestion{
 		{Text: "How often does the checker probe a site?", Choices: []string{"30 seconds", "60 seconds", "5 minutes"}},
 		{Text: "How long are the results kept?", Choices: []string{"7 days", "30 days"}},
 	}
@@ -60,10 +61,10 @@ func (r *rig) chatTurnOf(t *testing.T, s *session, events *[]string) *turn {
 func planGuardRig(t *testing.T, confirmation bool, takeOff ...string) (*rig, *turn, *[]string) {
 	t.Helper()
 	r, _ := newReadsRig(t)
-	plan, _ := json.Marshal(factoryd.Plan{Summary: "An API.", TakeOffMain: takeOff})
+	plan, _ := json.Marshal(plans.Plan{Summary: "An API.", TakeOffMain: takeOff})
 	qs := askedQuestions()
 	if confirmation {
-		qs = []factoryd.PlanQuestion{{Kind: factoryd.QuestionConfirmation, Text: "Does the plan match the spec?"}}
+		qs = []plans.PlanQuestion{{Kind: plans.QuestionConfirmation, Text: "Does the plan match the spec?"}}
 	}
 	r.patch(t, "t-p", `status = 'waiting-human'`)
 	r.rewritePlan(t, "t-p", 1, plan)
@@ -179,7 +180,7 @@ func TestAPlanButtonPressPassesTheGuard(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/tasks/t-p/plan/answer", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, trn.a.s))
 	a := button(req)
-	if _, err := r.c.doAnswerPlanQuestion(t.Context(), a, "t-p", 1, 1, factoryd.DecisionConfirm, "fine"); err != nil {
+	if _, err := r.c.doAnswerPlanQuestion(t.Context(), a, "t-p", 1, 1, plans.DecisionConfirm, "fine"); err != nil {
 		t.Errorf("the Confirm button: %v", err)
 	}
 	if _, err := r.c.doRequestChanges(t.Context(), a, "t-p", "split the API card"); err != nil {

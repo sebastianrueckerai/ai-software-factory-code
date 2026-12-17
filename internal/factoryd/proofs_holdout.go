@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // The hold-outs (the spec-intake concept, piece 6): criteria the confirmed
@@ -177,7 +178,7 @@ type holdoutProposal struct {
 // rows land proposed. The zone shows what landed; the human's only clicks
 // are okay and drop. A failure leaves the round empty, the confirmation
 // question stands on its own, and the timeline names why.
-func (r *proofs) askHoldouts(ctx context.Context, t kernel.Task, revision int, p Plan) error {
+func (r *proofs) askHoldouts(ctx context.Context, t kernel.Task, revision int, p plans.Plan) error {
 	defer beatUntilDone(ctx, "holdouts")()
 	rows, err := r.store.PlanProofs(ctx, t.ID)
 	if err != nil {
@@ -224,10 +225,10 @@ func (r *proofs) askHoldouts(ctx context.Context, t kernel.Task, revision int, p
 // proposed row of origin hold-out, its texts whole. Ids off the charset are dropped, as is a claim holding a
 // question mark, an ask rather than a claim; an id a plan criterion or an
 // earlier row holds gains _h.
-func (r *proofs) ProposeHoldouts(ctx context.Context, t kernel.Task, revision int, p Plan, alias string, reverts []string) ([]PlanProof, error) {
+func (r *proofs) ProposeHoldouts(ctx context.Context, t kernel.Task, revision int, p plans.Plan, alias string, reverts []string) ([]PlanProof, error) {
 	spec := p.Spec
 	if spec == nil {
-		spec = &Spec{}
+		spec = &plans.Spec{}
 	}
 	takenRows, err := r.store.PlanProofs(ctx, t.ID)
 	if err != nil {
@@ -263,10 +264,10 @@ func (r *proofs) ProposeHoldouts(ctx context.Context, t kernel.Task, revision in
 // proposals must not take, the plan's criteria's and its earlier hold-outs'
 // (HoldoutAnswer.Faults).
 type holdoutInput struct {
-	Spec         *Spec           `json:"spec"`
-	Criteria     []PlanCriterion `json:"criteria"`
-	PastFailures []string        `json:"past_failures"`
-	Max          int             `json:"max"`
+	Spec         *plans.Spec           `json:"spec"`
+	Criteria     []plans.PlanCriterion `json:"criteria"`
+	PastFailures []string              `json:"past_failures"`
+	Max          int                   `json:"max"`
 	taken        map[string]bool
 }
 
@@ -300,7 +301,7 @@ func DecideHoldout(ctx context.Context, store Store, taskID string, round, idx i
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(qs, func(q PlanQuestion) bool { return q.Kind == QuestionConfirmation && q.Answered() }) {
+	if slices.ContainsFunc(qs, func(q plans.PlanQuestion) bool { return q.Kind == plans.QuestionConfirmation && q.Answered() }) {
 		return ErrAnswered
 	}
 	state := map[string]string{"okay": ProofOkayed, "drop": ProofDropped}[verb]

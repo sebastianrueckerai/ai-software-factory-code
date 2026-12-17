@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -283,7 +284,7 @@ func CaseFromAsk(t kernel.Task, e kernel.Event, head string) (Case, error) {
 	maps.Copy(facts, e.Detail)
 	var kind casekinds.CaseKind
 	switch {
-	case revision > 0 && str("kind") == QuestionConfirmation:
+	case revision > 0 && str("kind") == plans.QuestionConfirmation:
 		kind, head = casekinds.CasePlanConfirmation, planHead(revision)
 	case revision > 0:
 		kind, head = casekinds.CasePlanQuestion, planHead(revision)
@@ -345,7 +346,7 @@ func resolvePlanCase(ctx context.Context, q rowQuerier, e kernel.Event) error {
 		return err
 	}
 	ck := casekinds.CasePlanQuestion
-	if kind == QuestionConfirmation {
+	if kind == plans.QuestionConfirmation {
 		ck = casekinds.CasePlanConfirmation
 	}
 	var id int64

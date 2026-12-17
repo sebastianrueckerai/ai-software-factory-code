@@ -6,56 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
-
-const planAgentStep = " Record your analysis and the option you recommend (`attach_analysis`)."
-
-// PlanAnswerRefusal is the one rule for who answers a plan's questions and
-// confirms its revision. rung is who decides: 3 the human, who always
-// passes; 2 the agent, which passes a plan answer (a question or Request
-// changes) only at full auto and a confirmation only at full auto on a
-// revision that takes nothing off main; any other rung never decides one.
-// It answers the refusal in words that name the state, the human's press
-// and the agent's next step, "" when the decider may. autonomy "" is a
-// level that could not be read. confirming is the decision confirm.
-func PlanAnswerRefusal(rung int, autonomy string, confirming, takesOffMain bool) string {
-	switch {
-	case rung == 3:
-		return ""
-	case rung != 2:
-		return textutil.Capitalize(casekinds.Who(rung)) + " decides no plan answer: it is the factory agent's at full auto, or the human's, made on the plan's card."
-	case autonomy == "":
-		return "The project's autonomy level could not be read, so a plan's answer stays the human's, made on the plan's card with its choices, Confirm the plan or Ask for changes." + planAgentStep
-	case autonomy != policy.AutonomyFullAuto && confirming:
-		return "A plan confirmation below full auto is the human's, made with Confirm the plan on the plan's card." + planAgentStep
-	case autonomy != policy.AutonomyFullAuto:
-		return "A plan's answer below full auto is the human's, made on the plan's card with its choices or its Ask for changes." + planAgentStep
-	case confirming && takesOffMain:
-		return "This revision takes merged work off main, or its reverts could not be read, so its confirmation is the human's, made with Confirm the plan on the plan's card." + planAgentStep
-	}
-	return ""
-}
-
-// HoldoutRefusal is PlanAnswerRefusal's rule for keeping or dropping one
-// extra promise of a plan's round: the human always, the factory agent at
-// full auto, any other rung never. "" when the decider may.
-func HoldoutRefusal(rung int, autonomy string) string {
-	if PlanAnswerRefusal(rung, autonomy, false, false) == "" {
-		return ""
-	}
-	const press = "kept or dropped with Keep it or Drop it on its page of the plan's card."
-	switch {
-	case rung != 2:
-		return textutil.Capitalize(casekinds.Who(rung)) + " decides no extra promise: it is the factory agent's at full auto, or the human's, " + press
-	case autonomy == "":
-		return "The project's autonomy level could not be read, so an extra promise stays the human's, " + press + planAgentStep
-	}
-	return "The project runs at " + autonomy + ", and below full auto an extra promise is the human's, " + press + planAgentStep
-}
 
 // OffMainReplanRefusal is the rule for a replan that takes the plan's merged
 // work off main: only the human takes it, at every level, as a confirmation
@@ -76,7 +30,7 @@ func offMainRefusal(rung int, why string) string {
 	case 3:
 		return ""
 	case 2:
-		return why + planAgentStep
+		return why + plans.PlanAgentStep
 	}
 	return why
 }
@@ -88,7 +42,7 @@ func RevisionTakesOffMain(ctx context.Context, s planRevisions, taskID string, n
 	if err != nil || !ok {
 		return true, err
 	}
-	var p Plan
+	var p plans.Plan
 	if err := json.Unmarshal(rev.Plan, &p); err != nil {
 		return true, fmt.Errorf("revision %d of %s: %w", n, taskID, err)
 	}
@@ -105,15 +59,15 @@ func planOffer(c Case, autonomy string, takesOffMain bool, open []PlanProof) str
 	index, _ := sessionfacts.ToInt(c.Facts["index"])
 	at := fmt.Sprintf("revision %d, question %d", revision, index)
 	if c.Kind == casekinds.CasePlanQuestion {
-		if why := PlanAnswerRefusal(2, autonomy, false, false); why != "" {
+		if why := plans.PlanAnswerRefusal(2, autonomy, false, false); why != "" {
 			return why
 		}
 		return fmt.Sprintf("You may answer this question with the answer tool (%s).", at)
 	}
-	confirmWhy := PlanAnswerRefusal(2, autonomy, true, takesOffMain)
-	reviseWhy := PlanAnswerRefusal(2, autonomy, false, false)
+	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain)
+	reviseWhy := plans.PlanAnswerRefusal(2, autonomy, false, false)
 	var settle string
-	if len(open) > 0 && HoldoutRefusal(2, autonomy) == "" {
+	if len(open) > 0 && plans.HoldoutRefusal(2, autonomy) == "" {
 		settle = holdoutOffer(revision, open)
 	}
 	switch {

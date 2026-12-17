@@ -35,6 +35,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -1909,7 +1910,7 @@ func (c *Console) boardCard(ctx context.Context, v *boardView, bt factoryd.Board
 	}
 	// a retry that stopped before its replacement got an issue is finished by the next
 	// a card cut into a successor is that card's to answer: RetryCard refuses it
-	replacement, retried := v.byID[factoryd.RetryID(t.ID)]
+	replacement, retried := v.byID[plans.RetryID(t.ID)]
 	_, cut := v.byID[factoryd.SuccessorID(t.ID)]
 	if t.Status == "failed" && (kernel.IsPlanCard(t) && t.PlanKey != "" || retried && kernel.IsPlanCard(replacement) && replacement.IssueNumber == 0) &&
 		!cut && v.approves(t.Repository) {
@@ -3256,7 +3257,7 @@ func (c *Console) writableCard(w http.ResponseWriter, r *http.Request) (factoryd
 	}
 	v.byID[bt.ID] = bt.Task
 	if bt.Status == "failed" {
-		for _, id := range []string{factoryd.RetryID(bt.ID), factoryd.SuccessorID(bt.ID)} {
+		for _, id := range []string{plans.RetryID(bt.ID), factoryd.SuccessorID(bt.ID)} {
 			if rt, ok, err := c.cfg.Tasks.Task(ctx, id); err == nil && ok {
 				v.byID[rt.ID] = rt
 			}

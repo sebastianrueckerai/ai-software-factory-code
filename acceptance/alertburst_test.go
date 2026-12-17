@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 	"go.temporal.io/sdk/activity"
@@ -125,7 +126,7 @@ func runCardWorkflow(t *testing.T, rig *intakeRig, taskID string) int {
 	env.RegisterActivityWithOptions(deps.runner.Finish, activity.RegisterOptions{Name: stepnames.ActivityFinish})
 	env.RegisterActivityWithOptions(deps.runner.TaskConfig, activity.RegisterOptions{Name: stepnames.ActivityTaskConfig})
 	env.RegisterActivityWithOptions(deps.runner.BranchHead, activity.RegisterOptions{Name: stepnames.ActivityBranchHead})
-	env.RegisterActivityWithOptions(deps.runner.Dependencies, activity.RegisterOptions{Name: factoryd.ActivityDependencies})
+	env.RegisterActivityWithOptions(deps.runner.Dependencies, activity.RegisterOptions{Name: plans.ActivityDependencies})
 	env.RegisterActivityWithOptions(deps.runner.EnterQueue, activity.RegisterOptions{Name: stepnames.ActivityEnterQueue})
 	env.RegisterActivityWithOptions(deps.runner.LeaveQueue, activity.RegisterOptions{Name: stepnames.ActivityLeaveQueue})
 	env.RegisterActivityWithOptions(deps.runner.SyncWithMain, activity.RegisterOptions{Name: stepnames.ActivitySyncWithMain})

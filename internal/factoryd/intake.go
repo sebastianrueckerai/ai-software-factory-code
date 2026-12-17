@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -967,9 +968,9 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 		// it, and CreateHumanCard gives it its status
 		task.Kind, task.ReproCommand = "human", ""
 	} else {
-		class, ok := trackClass(p, track)
+		class, ok := plans.TrackClass(p, track)
 		if !ok {
-			return errNoTrack(p)
+			return plans.ErrNoTrack(p)
 		}
 		sha, err := in.baseSHA(ctx, repo, defaultBranch)
 		if err != nil {
@@ -1232,13 +1233,13 @@ func admitFiling(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, 
 }
 
 // FileAgentTask files agent task t on project p's repository through
-// FileTask, queued on the direct track by fileEntry, and starts it under
+// FileTask, queued on the direct track by plans.FileEntry, and starts it under
 // the work bound (a failed start is logged and healed by the next
 // HealPass). tl records the card's events.
 func FileAgentTask(ctx context.Context, store interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
 }, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b brief.Text, labels []string, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
-	t, err := fileEntry(p, t)
+	t, err := plans.FileEntry(p, t)
 	if err != nil {
 		return kernel.Task{}, forge.IssueRef{}, err
 	}
@@ -1246,7 +1247,7 @@ func FileAgentTask(ctx context.Context, store interface {
 	if err != nil {
 		return kernel.Task{}, forge.IssueRef{}, err
 	}
-	if !IsUnbound(t) {
+	if !plans.IsUnbound(t) {
 		tl.RecordEvent(ctx, t.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(t.Author, forgejo.BotUser), "issue": ref.Number, "track": t.Track, "budget_eur": t.BudgetEUR})
 	}
 	if err := workflows.Start(ctx, t.ID); err != nil {
@@ -1260,7 +1261,7 @@ func FileAgentTask(ctx context.Context, store interface {
 // template update, a revert) through FileAgentTask, its row inserted with
 // the pull request linked: no card of these sources exists without it.
 // Its run finds the pull request recorded and verifies it instead of
-// opening one. t.Source names the kind (factoryPRSources); fileEntry gives
+// opening one. t.Source names the kind (factoryPRSources); plans.FileEntry gives
 // such a card the direct track's class and no process, and the work bound
 // leaves it out like a roll, so the workflow starts at once and moves
 // running before its verify reaches in-review.

@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const (
@@ -89,7 +89,7 @@ func roundsStart(t *testing.T, before func(*world)) *world {
 // roundsFirstPath files the first path's three parts, edit changing each
 // as a JSON object first. It stops at the first refusal: the step and its
 // result.
-func (w *world) roundsFirstPath(edit func(step string, part map[string]any)) (string, factoryd.PlanResult) {
+func (w *world) roundsFirstPath(edit func(step string, part map[string]any)) (string, plans.PlanResult) {
 	w.t.Helper()
 	t := w.t
 	cards := []answers.Card{roundsFoundation(), roundsCard("links-api", "feature", "links_crud"), roundsCard("redirects", "feature", "redirect_302", "links-api")}
@@ -126,11 +126,11 @@ func (w *world) roundsFirstPath(edit func(step string, part map[string]any)) (st
 			return f.step, res
 		}
 	}
-	return "", factoryd.PlanResult{}
+	return "", plans.PlanResult{}
 }
 
 // roundsFile files part of step on t-plan as its session does.
-func (w *world) roundsFile(step string, part any) (factoryd.PlanResult, error) {
+func (w *world) roundsFile(step string, part any) (plans.PlanResult, error) {
 	w.t.Helper()
 	raw, err := json.Marshal(part)
 	if err != nil {
@@ -140,13 +140,13 @@ func (w *world) roundsFile(step string, part any) (factoryd.PlanResult, error) {
 }
 
 // roundsStored is t-plan's revision n (0: the newest) decoded, with its number.
-func (w *world) roundsStored(n int) (factoryd.Plan, int) {
+func (w *world) roundsStored(n int) (plans.Plan, int) {
 	w.t.Helper()
 	rev, ok, err := w.pg.PlanRevision(context.Background(), "t-plan", n)
 	if err != nil || !ok {
 		w.t.Fatalf("PlanRevision(%d) = %v, %v; want a stored revision", n, ok, err)
 	}
-	var p factoryd.Plan
+	var p plans.Plan
 	if err := json.Unmarshal(rev.Plan, &p); err != nil {
 		w.t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func (w *world) roundsConfirm(revision int) {
 	if !ok {
 		return
 	}
-	if err := w.pg.AnswerPlanQuestion(context.Background(), "t-plan", revision, idx, factoryd.DecisionConfirm, "", "alice"); err != nil {
+	if err := w.pg.AnswerPlanQuestion(context.Background(), "t-plan", revision, idx, plans.DecisionConfirm, "", "alice"); err != nil {
 		w.t.Fatal(err)
 	}
 }

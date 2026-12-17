@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"go.temporal.io/sdk/workflow"
 )
@@ -29,7 +30,7 @@ type ResumeSlot struct {
 // cap, an image or a dependency, in the approval gate, or already waiting
 // queued to resume.
 func resumesIntoSlot(t kernel.Task) bool {
-	if t.Kind != "agent" || IsUnbound(t) {
+	if t.Kind != "agent" || plans.IsUnbound(t) {
 		return false
 	}
 	switch t.Status {

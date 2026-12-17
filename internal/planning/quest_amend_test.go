@@ -8,8 +8,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 func TestFilePartRefileOfTheNewestRevisionIsANoopEvenWhenItsHashDrifted(t *testing.T) {
@@ -50,7 +49,7 @@ func TestFilePartRefileOfTheNewestRevisionIsANoopEvenWhenItsHashDrifted(t *testi
 }
 
 // questRenamed is p with criterion links_crud filed as links_crud_v2.
-func questRenamed(p factoryd.Plan, replaces string) factoryd.Plan {
+func questRenamed(p plans.Plan, replaces string) plans.Plan {
 	p.Criteria = slices.Clone(p.Criteria)
 	p.Cards = slices.Clone(p.Cards)
 	p.Cards[1].Acceptance = slices.Clone(p.Cards[1].Acceptance)

@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // Plan names: every plan carries a short name a person reads at a
@@ -54,7 +55,7 @@ type NameStore interface {
 	// UnnamedOpenPlans are the open plans that hold no name yet.
 	UnnamedOpenPlans(ctx context.Context) ([]kernel.Task, error)
 	// PlanRevision reads revision n of plan id, the newest for 0.
-	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 	// the repair card of a name no rung gave (FileAnswerRepair)
 	AnswerRepairStore
 }
@@ -102,14 +103,14 @@ func (n *Namer) Name(ctx context.Context, t kernel.Task, title, outcome, summary
 // error stops the sweep and the next start retries. The return is the
 // count named.
 func (n *Namer) NameOpenPlans(ctx context.Context) int {
-	plans, err := n.Store.UnnamedOpenPlans(ctx)
+	unnamed, err := n.Store.UnnamedOpenPlans(ctx)
 	if err != nil {
 		log.Printf("names: open plans without a name: %v", err)
 		return 0
 	}
 	named := 0
 	defer func() { log.Printf("names: %d open plans named", named) }()
-	for _, t := range plans {
+	for _, t := range unnamed {
 		if ctx.Err() != nil {
 			return named
 		}
@@ -121,7 +122,7 @@ func (n *Namer) NameOpenPlans(ctx context.Context) int {
 		if !filed {
 			continue
 		}
-		var p Plan
+		var p plans.Plan
 		var outcome string
 		if json.Unmarshal(rev.Plan, &p) == nil && p.Spec != nil {
 			outcome = p.Spec.Outcome

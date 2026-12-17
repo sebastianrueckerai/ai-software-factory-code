@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -612,7 +613,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 			if err != nil || !ok {
 				return err
 			}
-			var p Plan
+			var p plans.Plan
 			if err := json.Unmarshal(rev.Plan, &p); err != nil {
 				return err
 			}
@@ -650,7 +651,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 			if err != nil || !ok {
 				return err
 			}
-			var p Plan
+			var p plans.Plan
 			if err := json.Unmarshal(rev.Plan, &p); err != nil {
 				return err
 			}
@@ -1074,12 +1075,12 @@ func (r *ladder) depFacts(ctx context.Context, id string) ([]DepFact, error) {
 			}
 		}
 		if d.Status == "failed" {
-			_, retried, err := r.store.Task(ctx, RetryID(d.TaskID))
+			_, retried, err := r.store.Task(ctx, plans.RetryID(d.TaskID))
 			if err != nil {
 				return nil, err
 			}
 			if retried {
-				fact.Replaced = RetryID(d.TaskID)
+				fact.Replaced = plans.RetryID(d.TaskID)
 			}
 		}
 		out = append(out, fact)
@@ -1104,10 +1105,10 @@ func (r *ladder) depFactOf(ctx context.Context, id string) (DepFact, error) {
 		fact.Why = r.Scrub.String(why)
 	}
 	if t.Status == "failed" {
-		if _, retried, err := r.store.Task(ctx, RetryID(id)); err != nil {
+		if _, retried, err := r.store.Task(ctx, plans.RetryID(id)); err != nil {
 			return DepFact{}, err
 		} else if retried {
-			fact.Replaced = RetryID(id)
+			fact.Replaced = plans.RetryID(id)
 		}
 	}
 	return fact, nil

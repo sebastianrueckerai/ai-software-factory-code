@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
@@ -2012,14 +2013,16 @@ func PromiseFits(promise string) bool {
 }
 
 // gateKind: a test checks a promise of kind.
-func gateKind(kind string) bool { return kind == CriterionTest || kind == CriterionInvariant }
+func gateKind(kind string) bool {
+	return kind == plans.CriterionTest || kind == plans.CriterionInvariant
+}
 
 // verdictLine is what judged an unmet promise said, from its row's
 // evidence (criterionLine, judgeArtifact): a test's message without the
 // test's name and path, a model's reason without its model and prompt.
 func verdictLine(p PromiseFact) string {
 	_, detail := GateEvidence(p.ID, p.Evidence)
-	head := map[string]string{CriterionJudgement: "The model that judges it found it not met", CriterionHuman: "A human judged it not met"}[p.Kind]
+	head := map[string]string{plans.CriterionJudgement: "The model that judges it found it not met", plans.CriterionHuman: "A human judged it not met"}[p.Kind]
 	switch {
 	case !gateKind(p.Kind):
 		if i := strings.LastIndex(detail, " (model "); i > 0 {
@@ -2142,7 +2145,7 @@ var criteriaFace = FaceSpec{
 		case stateRunnable, stateCut, stateRanPast:
 			return []string{ActRunCriteria, waive}
 		case stateJudged, stateGapOpen:
-			if p.Kind == CriterionHuman {
+			if p.Kind == plans.CriterionHuman {
 				return []string{ActGrantCriteria, waive, ActAnswerCriteria}
 			}
 		}
@@ -2238,7 +2241,7 @@ func promiseState(f Facts, p PromiseFact) (int, RunFact) {
 		return stateJudged, run
 	case f.ApprovalKind != kernel.ApprovalCriteriaRerun:
 		return stateGapOpen, run
-	case p.Kind == CriterionHuman:
+	case p.Kind == plans.CriterionHuman:
 		return stateHuman, run
 	case !slices.Contains(f.Runnable, p.ID):
 		return stateNoTest, run

@@ -16,30 +16,31 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const readDone = "I narrowed the refusal to plans with criteria. TestCloseRefusal covers both."
 
 // readPlan is the seeded plan of three cards: the foundation k1, the feature k2 that depends on it, and the integration card k3.
-func readPlan() factoryd.Plan {
-	return factoryd.Plan{Summary: "The foundation narrows the refusal, the feature proves the parks, the integration card walks the head to its merge.",
-		Spec: &factoryd.Spec{Outcome: "A settled park stays settled after a restart.", Glossary: []string{"park: a card that waits for a human", "settled: answered and closed"}},
-		Criteria: []factoryd.PlanCriterion{
-			{ID: "park_settled", Kind: factoryd.CriterionTest, Claim: "A settled park stays settled.", Suite: "./acceptance", Name: "TestParkSettled"},
-			{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."},
+func readPlan() plans.Plan {
+	return plans.Plan{Summary: "The foundation narrows the refusal, the feature proves the parks, the integration card walks the head to its merge.",
+		Spec: &plans.Spec{Outcome: "A settled park stays settled after a restart.", Glossary: []string{"park: a card that waits for a human", "settled: answered and closed"}},
+		Criteria: []plans.PlanCriterion{
+			{ID: "park_settled", Kind: plans.CriterionTest, Claim: "A settled park stays settled.", Suite: "./acceptance", Name: "TestParkSettled"},
+			{ID: "all_green", Kind: plans.CriterionInvariant, Suite: "./..."},
 		},
-		Cards: []factoryd.PlanCard{
+		Cards: []plans.PlanCard{
 			{Key: "k1", Role: kernel.RoleFoundation, Title: "Narrow the close refusal", Brief: "Narrow the refusal."},
 			{Key: "k2", Role: kernel.RoleFeature, Title: "Prove that settled parks stay settled", Why: "A park that wakes again asks a human twice.",
 				Summary: "Tests under acceptance/ restart the factory and read the park.", Section: "docs/plan.md#parks",
 				Brief: "Write the restart test for a settled park.", Directories: []string{"acceptance"},
 				FollowUps:  []answers.FollowUp{{What: "count the parks it settles", Card: "k3"}, {What: "a card the plan dropped", Card: "k9"}},
-				Acceptance: []factoryd.PlanItem{{Criterion: "park_settled", Text: "TestParkSettled passes after a restart"}}},
+				Acceptance: []plans.PlanItem{{Criterion: "park_settled", Text: "TestParkSettled passes after a restart"}}},
 			{Key: "k3", Role: kernel.RoleIntegration, Title: "Walk the head to its merge press", Brief: "Walk it."},
 		}}
 }
 
-func readRevision(t *testing.T, s *factoryd.PGStore, id string, p factoryd.Plan) int {
+func readRevision(t *testing.T, s *factoryd.PGStore, id string, p plans.Plan) int {
 	t.Helper()
 	raw, err := json.Marshal(p)
 	if err != nil {
@@ -75,22 +76,22 @@ func readSeed(t *testing.T, s *factoryd.PGStore) (plan kernel.Task, cards []kern
 		t.Fatal(err)
 	}
 	rev := readRevision(t, s, plan.ID, p)
-	if _, err := s.PutPlanQuestions(ctx, plan.ID, rev, []factoryd.PlanQuestion{{Text: "Does a park expire after a day?", Choices: []string{"yes", "no"}}}); err != nil {
+	if _, err := s.PutPlanQuestions(ctx, plan.ID, rev, []plans.PlanQuestion{{Text: "Does a park expire after a day?", Choices: []string{"yes", "no"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.AnswerPlanQuestion(ctx, plan.ID, rev, 1, "", "No, it stays settled until a human answers.", "sebastian"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.PutPlanConfirmation(ctx, plan.ID, rev, factoryd.PlanQuestion{Text: "Confirm the plan?"}); err != nil {
+	if _, _, err := s.PutPlanConfirmation(ctx, plan.ID, rev, plans.PlanQuestion{Text: "Confirm the plan?"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AnswerPlanQuestion(ctx, plan.ID, rev, 2, factoryd.DecisionConfirm, "", "sebastian"); err != nil {
+	if err := s.AnswerPlanQuestion(ctx, plan.ID, rev, 2, plans.DecisionConfirm, "", "sebastian"); err != nil {
 		t.Fatal(err)
 	}
 	for i, c := range p.Cards {
-		var deps []factoryd.Dependency
+		var deps []plans.Dependency
 		if i > 0 {
-			deps = []factoryd.Dependency{{Issue: 2100, Key: "k1"}}
+			deps = []plans.Dependency{{Issue: 2100, Key: "k1"}}
 		}
 		card := kernel.Task{ID: "t-k" + c.Key[1:], Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code", IssueNumber: int64(2100 + i),
 			Source: kernel.SourcePlan, Parent: plan.ID, PlanKey: c.Key, Objective: c.Title + "\n\n" + factoryd.CardBody(c, p.Criteria, "plan #1947", i+1, 3, "controller", deps, ""),

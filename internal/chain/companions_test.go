@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const infra = "sf/infra"
@@ -29,8 +30,8 @@ func companionRig(t *testing.T) (r *pollRig, pin string) {
 	if err := r.store.CreateTask(ctx, kernel.Task{ID: "t-plan", Kind: "agent", Track: "direct", Status: "running", Repository: pollCode, BudgetEUR: 1}); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := json.Marshal(factoryd.Plan{Summary: "s", Cards: []factoryd.PlanCard{{Key: "foundation",
-		Companions: []factoryd.CardCompanion{{Repository: infra, At: pin}}}}})
+	plan, err := json.Marshal(plans.Plan{Summary: "s", Cards: []plans.PlanCard{{Key: "foundation",
+		Companions: []plans.CardCompanion{{Repository: infra, At: pin}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

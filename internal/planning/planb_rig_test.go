@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -98,14 +99,14 @@ type planbSession struct {
 }
 
 // planbAnswer is a planner session's answer.
-type planbAnswer func(s planbSession) factoryd.PlanResult
+type planbAnswer func(s planbSession) plans.PlanResult
 
 // planner answers the planner sessions in order (the last repeats), each
 // after took of agent time, and records what each was given.
 func (r *planbRun) planner(took time.Duration, answers ...planbAnswer) {
 	n := 0
-	r.env.OnActivity(factoryd.ActivityRunPlan, mock.Anything, r.id, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration, roomWaited bool) (factoryd.PlanResult, error) {
+	r.env.OnActivity(plans.ActivityRunPlan, mock.Anything, r.id, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration, roomWaited bool) (plans.PlanResult, error) {
 			r.mu.Lock()
 			s := planbSession{Findings: findings, Info: info, Comments: comments, Model: model}
 			r.sessions = append(r.sessions, s)
@@ -117,8 +118,8 @@ func (r *planbRun) planner(took time.Duration, answers ...planbAnswer) {
 }
 
 // planbStores is a planner answer that stores plan as the next revision.
-func (r *planbRun) planbStores(plan factoryd.Plan) planbAnswer {
-	return func(planbSession) factoryd.PlanResult {
+func (r *planbRun) planbStores(plan plans.Plan) planbAnswer {
+	return func(planbSession) plans.PlanResult {
 		raw, err := json.Marshal(plan)
 		if err != nil {
 			r.w.t.Error(err)
@@ -128,13 +129,13 @@ func (r *planbRun) planbStores(plan factoryd.Plan) planbAnswer {
 		if err != nil {
 			r.w.t.Error(err)
 		}
-		return factoryd.PlanResult{Revision: n, SHA256: sha}
+		return plans.PlanResult{Revision: n, SHA256: sha}
 	}
 }
 
 // planbSays is a planner answer of findings: the plan the session wrote was invalid.
 func planbSays(findings ...string) planbAnswer {
-	return func(planbSession) factoryd.PlanResult { return factoryd.PlanResult{Findings: findings} }
+	return func(planbSession) plans.PlanResult { return plans.PlanResult{Findings: findings} }
 }
 
 // planbGiven are the findings each planner session was given.
@@ -222,7 +223,7 @@ func (w *world) planbPlanTask(author string) kernel.Task {
 
 // planbPlanN is planbPlan with its summary changed, so a plan of the same
 // spec is a new revision.
-func planbPlanN(n int) factoryd.Plan {
+func planbPlanN(n int) plans.Plan {
 	p := testPlan()
 	p.Summary = fmt.Sprintf("%s (draft %d)", p.Summary, n)
 	return p
@@ -238,7 +239,7 @@ func (w *world) planbComments(t kernel.Task) []string {
 }
 
 // planbAdd stores plan as the next revision of task id under sha, "" for its text's own.
-func (w *world) planbAdd(id string, plan factoryd.Plan, sha string) int {
+func (w *world) planbAdd(id string, plan plans.Plan, sha string) int {
 	w.t.Helper()
 	raw, err := json.Marshal(plan)
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -25,20 +26,20 @@ const (
 
 // filingPlan owes the prover two tests, a judgement and a human proof, and
 // a hold-out.
-func filingPlan() factoryd.Plan {
-	test := func(id string) factoryd.PlanCriterion {
-		return factoryd.PlanCriterion{ID: id, Kind: factoryd.CriterionTest, Claim: "claim of " + id, Inputs: "inputs of " + id, Expected: "expected of " + id}
+func filingPlan() plans.Plan {
+	test := func(id string) plans.PlanCriterion {
+		return plans.PlanCriterion{ID: id, Kind: plans.CriterionTest, Claim: "claim of " + id, Inputs: "inputs of " + id, Expected: "expected of " + id}
 	}
-	return factoryd.Plan{Summary: "s",
-		Spec: &factoryd.Spec{Outcome: "Sizes over the bound are refused, and every key turn is logged.", Glossary: []string{"bound: the largest size a request may name"}},
-		Criteria: []factoryd.PlanCriterion{test("size_bound"), test("door"),
-			{ID: "reads_calm", Kind: factoryd.CriterionJudgement, Claim: "reads calm.", Inputs: "the page", Prompt: "Does the page read calm? Answer met or unmet."},
-			{ID: "pages_ok", Kind: factoryd.CriterionHuman, Claim: "pages look right", Inputs: "the pages", Expected: "right", Evidence: "a screenshot of each page"},
-			{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."}},
-		Cards: []factoryd.PlanCard{
-			{Key: "base", Role: kernel.RoleFoundation, Brief: "Lay out internal/server.New, the Store interface in internal/store and the user a handler reads from auth.User.", Acceptance: []factoryd.PlanItem{{Text: "the contracts compile"}}},
-			{Key: "sizes", Role: kernel.RoleFeature, Acceptance: []factoryd.PlanItem{{Criterion: "size_bound", Text: "sizes"}}},
-			{Key: "integ", Role: kernel.RoleIntegration, Acceptance: []factoryd.PlanItem{{Criterion: "door", Text: "doors"}}},
+	return plans.Plan{Summary: "s",
+		Spec: &plans.Spec{Outcome: "Sizes over the bound are refused, and every key turn is logged.", Glossary: []string{"bound: the largest size a request may name"}},
+		Criteria: []plans.PlanCriterion{test("size_bound"), test("door"),
+			{ID: "reads_calm", Kind: plans.CriterionJudgement, Claim: "reads calm.", Inputs: "the page", Prompt: "Does the page read calm? Answer met or unmet."},
+			{ID: "pages_ok", Kind: plans.CriterionHuman, Claim: "pages look right", Inputs: "the pages", Expected: "right", Evidence: "a screenshot of each page"},
+			{ID: "all_green", Kind: plans.CriterionInvariant, Suite: "./..."}},
+		Cards: []plans.PlanCard{
+			{Key: "base", Role: kernel.RoleFoundation, Brief: "Lay out internal/server.New, the Store interface in internal/store and the user a handler reads from auth.User.", Acceptance: []plans.PlanItem{{Text: "the contracts compile"}}},
+			{Key: "sizes", Role: kernel.RoleFeature, Acceptance: []plans.PlanItem{{Criterion: "size_bound", Text: "sizes"}}},
+			{Key: "integ", Role: kernel.RoleIntegration, Acceptance: []plans.PlanItem{{Criterion: "door", Text: "doors"}}},
 		}}
 }
 

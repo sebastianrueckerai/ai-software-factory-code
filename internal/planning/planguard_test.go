@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // planWorld is the world with project linkshort at autonomy (a project at
@@ -40,7 +41,7 @@ func planWorld(t *testing.T, autonomy string, takeOff []string, kind casekinds.C
 	is := w.f.AddIssue(repo, "alice", "Link shortener", "Build it.")
 	w.create(kernel.Task{ID: "t1", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec", Repository: repo,
 		IssueNumber: is.Number, Author: "alice", Objective: "Link shortener\n\nBuild it.", BudgetEUR: 2})
-	raw, _ := json.Marshal(factoryd.Plan{TakeOffMain: takeOff})
+	raw, _ := json.Marshal(plans.Plan{TakeOffMain: takeOff})
 	if _, err := w.pg.AddPlanRevision(ctx, "t1", raw, "r1"); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestPlanAnswerRefusal(t *testing.T) {
 		{"rung 1's confirmation at full auto", 1, policy.AutonomyFullAuto, true, false, true},
 		{"rung 1's question at full auto", 1, policy.AutonomyFullAuto, false, false, true},
 	} {
-		if got := factoryd.PlanAnswerRefusal(c.rung, c.autonomy, c.confirming, c.off) != ""; got != c.refused {
+		if got := plans.PlanAnswerRefusal(c.rung, c.autonomy, c.confirming, c.off) != ""; got != c.refused {
 			t.Errorf("%s: refused = %v, want %v", c.name, got, c.refused)
 		}
 	}

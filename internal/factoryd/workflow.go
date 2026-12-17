@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -238,18 +239,6 @@ const closedNoChange = "the check-in found nothing to change: "
 // provider after a refused session.
 const StepProviderRefused = "provider_refused"
 
-// ProviderWait is a provider_refused session's wait: the provider's
-// status and the worker's message. Until and Words carry a named limit's
-// reset (versionProviderFreeze): the moment the provider lifts the limit
-// and its words, both empty for a refusal the ladder answers.
-type ProviderWait struct {
-	Status  int
-	Reason  string
-	Backoff time.Duration
-	Until   time.Time `json:",omitzero"`
-	Words   string    `json:",omitempty"`
-}
-
 // SessionAnswerInput asks whether the session that began at Since got a
 // model answer; the rest is its record.
 type SessionAnswerInput struct {
@@ -384,7 +373,7 @@ type SessionResult struct {
 	// no agent time and made no model call.
 	StartFailed bool `json:",omitempty"`
 	// Capped is the refusal of the cap that stopped the session, at any cap.
-	Capped *CapRefusal `json:",omitempty"`
+	Capped *plans.CapRefusal `json:",omitempty"`
 	// Started is when the session began, its pod's first start for a
 	// session reattached after a restart: the since of its answer read.
 	Started time.Time `json:",omitzero"`
@@ -479,7 +468,7 @@ type RunState struct {
 	// rung (retry_stronger).
 	Climbed bool
 	// DepStarted: a human started the card despite a dependency that ended
-	// failed or closed (stepDepsStarted), with the reason.
+	// failed or closed (plans.StepDepsStarted), with the reason.
 	DepStarted string
 	// Cap is the reason of the task's last escalation when a cap stopped it
 	// and the card resumes on its own, CapUntil the turn of that cap's
@@ -660,8 +649,8 @@ func (t *taskRun) isReport() bool {
 // (the bot merge's own pr_merged, the issue's close): they change nothing
 // now. ReceiveAsync adds no command, so replay is unaffected.
 func drainSignals(ctx workflow.Context) {
-	for _, name := range []string{stepnames.SignalPRMerged, stepnames.SignalPRClosed, stepnames.SignalChangesRequested, stepnames.SignalIssueClosed, stepnames.SignalHumanComment, stepnames.SignalApproved, SignalGateBound, stepnames.SignalPosterComment, stepnames.SignalRollFolded, SignalDepEnded, stepnames.SignalQueueTurn,
-		stepnames.SignalSlotFree, SignalPlanAnswered, stepnames.SignalAnswerWhole, stepnames.SignalImageReady, stepnames.SignalToPlan, stepnames.SignalCompanionLanded, stepnames.SignalPolicyLoaded, stepnames.SignalCaseResolved, stepnames.SignalCaseFaced,
+	for _, name := range []string{stepnames.SignalPRMerged, stepnames.SignalPRClosed, stepnames.SignalChangesRequested, stepnames.SignalIssueClosed, stepnames.SignalHumanComment, stepnames.SignalApproved, SignalGateBound, stepnames.SignalPosterComment, stepnames.SignalRollFolded, plans.SignalDepEnded, stepnames.SignalQueueTurn,
+		stepnames.SignalSlotFree, plans.SignalPlanAnswered, stepnames.SignalAnswerWhole, stepnames.SignalImageReady, stepnames.SignalToPlan, stepnames.SignalCompanionLanded, stepnames.SignalPolicyLoaded, stepnames.SignalCaseResolved, stepnames.SignalCaseFaced,
 		stepnames.SignalHeld, stepnames.SignalProviderRetry, stepnames.SignalStaleNudge} {
 		for workflow.GetSignalChannel(ctx, name).ReceiveAsync(nil) {
 		}
@@ -1864,7 +1853,7 @@ func (t *taskRun) lifecycle() (string, error) {
 	if fresh := u.Attempts == 0 && st.PR.Number == 0 && t.cfg.Task.PlanShape != nil; fresh && (t.trackOnce < versionTrackOnce && slices.Contains(issueSources, st.Source) || st.TrackOpen) {
 		var final, why string
 		var more []string
-		var toPlan *PlanSwitch
+		var toPlan *plans.PlanSwitch
 		if t.trackOnce < versionTrackOnce {
 			final, why, more, toPlan = t.size()
 		} else {
@@ -1879,9 +1868,9 @@ func (t *taskRun) lifecycle() (string, error) {
 			// healed wait, and an answered screening leaves the row there
 			sw := *toPlan
 			if asked, _, ok := t.takeToPlan(); ok {
-				sw = sw.and(asked)
+				sw = sw.And(asked)
 			}
-			if final, why, done := t.switchFromWait(sw, ReplanStep{}, "running"); done {
+			if final, why, done := t.switchFromWait(sw, plans.ReplanStep{}, "running"); done {
 				return t.finish(final, why)
 			}
 		}
@@ -2011,7 +2000,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			var ran bool
 			// no room step first: most cards need no exploration, and the one
 			// that runs takes its room in the activity
-			v, decided, err := t.race(t.sessionOptions(remaining+sessionWaitBound), &ran, ActivityExplore, t.taskID, model, t.cfg.PolicyVersion, remaining)
+			v, decided, err := t.race(t.sessionOptions(remaining+sessionWaitBound), &ran, plans.ActivityExplore, t.taskID, model, t.cfg.PolicyVersion, remaining)
 			if decided && v.final != "" {
 				final, why, _ := closedBeforeStart(v.final, v.reason)
 				return t.finish(final, why)
@@ -2112,7 +2101,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			}
 		}
 		if err == nil && !decided && res.Outcome == OutcomeProviderRefused {
-			if ask := t.providerRefused(&refusals, ProviderWait{Status: res.Status, Reason: res.Reason, Until: res.Until, Words: res.Words}, model); ask.Reason != "" {
+			if ask := t.providerRefused(&refusals, plans.ProviderWait{Status: res.Status, Reason: res.Reason, Until: res.Until, Words: res.Words}, model); ask.Reason != "" {
 				if final, why := held(t.awaitHuman(ask, nil)); final != "" {
 					return t.finish(final, why)
 				}
@@ -2412,7 +2401,7 @@ func (t *taskRun) lifecycle() (string, error) {
 // burn and no count toward the six-refusal escalation; else the task
 // walks the ladder, or at the providerRefusals-th refusal in a row ask is
 // what to ask a human, and the count starts again.
-func (t *taskRun) providerRefused(refusals *int, w ProviderWait, model string) (ask Stop) {
+func (t *taskRun) providerRefused(refusals *int, w plans.ProviderWait, model string) (ask Stop) {
 	if t.providerFreeze >= versionProviderFreeze && !w.Until.IsZero() {
 		workflow.GetLogger(t.ctx).Info("the model provider refused with a named reset; the task holds to it", "task", t.taskID, "status", w.Status, "until", w.Until)
 		t.waitOnLimit(w, model)
@@ -2739,7 +2728,7 @@ func (t *taskRun) providerAnswered(refusals *int, err error) {
 
 // waitOnProvider records the wait, which puts the task in gate provider,
 // and waits it out unless a terminal signal or a human's hold comes first.
-func (t *taskRun) waitOnProvider(w ProviderWait) {
+func (t *taskRun) waitOnProvider(w plans.ProviderWait) {
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityProviderWait, t.taskID, w).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("record the provider wait", "task", t.taskID, "error", err)
 	}
@@ -2788,7 +2777,7 @@ func (t *taskRun) dropRetryPresses() {
 // which the loop's top parks, and the signals that decide the task, which
 // the loop takes after the freeze. At the reset the next session starts,
 // and its first call is the probe.
-func (t *taskRun) waitOnLimit(w ProviderWait, model string) {
+func (t *taskRun) waitOnLimit(w plans.ProviderWait, model string) {
 	w.Backoff = w.Until.Sub(workflow.Now(t.ctx))
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityProviderWait, t.taskID, w).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("record the provider wait", "task", t.taskID, "error", err)
@@ -4875,14 +4864,14 @@ func (t *taskRun) endCase(reason string, said kernel.Moments) {
 // capUntil is when cap refusal c resets on its own, at the turn of its
 // period: the UTC day's at the day cap, the UTC month's at the month's and
 // the project's.
-func (t *taskRun) capUntil(c CapRefusal) time.Time {
+func (t *taskRun) capUntil(c plans.CapRefusal) time.Time {
 	return money.CapTurn(c.Decision, c.At)
 }
 
 // CapRefusalReason is a card's escalation of cap refusal c: a wait that
 // ends on its own at the turn of its period says when (CapWaitReason), one
 // only a human ends asks (money.CapRefused).
-func CapRefusalReason(c CapRefusal) Stop {
+func CapRefusalReason(c plans.CapRefusal) Stop {
 	until := money.CapTurn(c.Decision, c.At)
 	s := capStop(c.Decision, money.CapRefused(c.Refusal))
 	if !until.IsZero() {
@@ -4899,7 +4888,7 @@ func CapRefusalReason(c CapRefusal) Stop {
 // refusal came before; a check that fails asks. That check also says when
 // the version in force binds at the gateway, which brings the wait's
 // first check soon (settles).
-func (t *taskRun) capAsk(c CapRefusal, model string) (s Stop, w *capWait) {
+func (t *taskRun) capAsk(c plans.CapRefusal, model string) (s Stop, w *capWait) {
 	until := t.capUntil(c)
 	if until.IsZero() {
 		return CapRefusalReason(c), nil
@@ -4922,7 +4911,7 @@ func (t *taskRun) capAsk(c CapRefusal, model string) (s Stop, w *capWait) {
 
 // awaitCap escalates a session the gateway refused at cap c, unless
 // capAsk asks nothing, and waits for a human or the wait's own end.
-func (t *taskRun) awaitCap(c CapRefusal, model string) (final, why string, answer []string) {
+func (t *taskRun) awaitCap(c plans.CapRefusal, model string) (final, why string, answer []string) {
 	s, w := t.capAsk(c, model)
 	switch {
 	case s.Reason == "":

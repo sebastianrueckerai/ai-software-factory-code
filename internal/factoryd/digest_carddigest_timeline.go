@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -124,7 +125,7 @@ func LineSteps(scrub *redact.Scrubber, tl []byte) ([]DigestStep, []*DigestSessio
 			continue
 		case "checkin":
 			step = checkinStep(scrub, step, l)
-		case stepReplan:
+		case plans.StepReplan:
 			step.Kind, step.Outcome = "replan", "asked for a new plan"
 			if l.Card != "" {
 				step.Outcome += " after card " + l.Card
@@ -372,7 +373,7 @@ func gateParts(proofs []gateProof) []string {
 	for _, g := range []struct{ state, unmetWord string }{{proofBlind, "opened"}, {proofOpen, "unmet"}} {
 		met, other := 0, 0
 		for _, p := range proofs {
-			if p.Kind == CriterionTest && !p.Holdout && p.State == g.state {
+			if p.Kind == plans.CriterionTest && !p.Holdout && p.State == g.state {
 				if p.Met {
 					met++
 				} else {
@@ -409,7 +410,7 @@ func unstatedParts(proofs []gateProof) []string {
 	met, unmet := 0, 0
 	for _, p := range proofs {
 		switch {
-		case p.Kind == CriterionInvariant:
+		case p.Kind == plans.CriterionInvariant:
 		case p.Met:
 			met++
 		default:
@@ -430,7 +431,7 @@ func unstatedParts(proofs []gateProof) []string {
 func invariantParts(proofs []gateProof) []string {
 	var invariants []string
 	for _, p := range proofs {
-		if p.Kind != CriterionInvariant {
+		if p.Kind != plans.CriterionInvariant {
 			continue
 		}
 		state := cmp.Or(p.Outcome, "not run")

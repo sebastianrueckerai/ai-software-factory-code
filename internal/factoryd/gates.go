@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -874,7 +875,7 @@ func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, c
 // planCards reads one plan revision's cards, the source of a plan card's
 // companion pins.
 type planCards interface {
-	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 }
 
 // cardCompanions are the companion pins t's plan card carries: the pins
@@ -882,7 +883,7 @@ type planCards interface {
 // successor carrying its key's. A task with no plan card carries none; a
 // plan card the store cannot read, or a revision without the card, is an
 // error, for its pins are unknown, not absent.
-func cardCompanions(ctx context.Context, store planCards, t kernel.Task) ([]CardCompanion, error) {
+func cardCompanions(ctx context.Context, store planCards, t kernel.Task) ([]plans.CardCompanion, error) {
 	if !kernel.IsPlanCard(t) || t.PlanKey == "" || t.PlanRevision == 0 {
 		return nil, nil
 	}
@@ -893,7 +894,7 @@ func cardCompanions(ctx context.Context, store planCards, t kernel.Task) ([]Card
 	if !ok {
 		return nil, fmt.Errorf("plan revision %s/%d: not found", t.Parent, t.PlanRevision)
 	}
-	var p Plan
+	var p plans.Plan
 	if err := json.Unmarshal(rev.Plan, &p); err != nil {
 		return nil, fmt.Errorf("plan revision %s/%d: %w", t.Parent, t.PlanRevision, err)
 	}
@@ -2506,16 +2507,16 @@ func (r *gates) staleRevision(ctx context.Context, t kernel.Task) (newest, start
 // RevisionDrops tells whether revision newest, past started, drops the
 // card key that started holds. A card neither holds, a delta card, is
 // never dropped.
-func RevisionDrops(started, newest PlanRevision, key string) (bool, error) {
+func RevisionDrops(started, newest plans.PlanRevision, key string) (bool, error) {
 	if newest.Revision <= started.Revision {
 		return false, nil
 	}
-	holds := func(rev PlanRevision) (bool, error) {
-		var p Plan
+	holds := func(rev plans.PlanRevision) (bool, error) {
+		var p plans.Plan
 		if err := json.Unmarshal(rev.Plan, &p); err != nil {
 			return false, fmt.Errorf("plan %s revision %d: %w", rev.TaskID, rev.Revision, err)
 		}
-		return slices.ContainsFunc(p.Cards, func(c PlanCard) bool { return c.Key == key }), nil
+		return slices.ContainsFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == key }), nil
 	}
 	held, err := holds(started)
 	if err != nil || !held {
@@ -2790,7 +2791,7 @@ func (r *gates) HoldMerge(ctx context.Context, taskID string, pr int64, commit, 
 // have no verdict row (never): it names the human for a human criterion,
 // then the gate, which the next press runs again, for its own, and files
 // no ask — the pressed one is noted again.
-func (r *gates) holdMerge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver string, never []PlanCriterion) MergeResult {
+func (r *gates) holdMerge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver string, never []plans.PlanCriterion) MergeResult {
 	gate, human := judgeIDs(never)
 	var parts []string
 	if len(human) > 0 {

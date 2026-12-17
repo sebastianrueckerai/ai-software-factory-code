@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -250,10 +251,10 @@ func seedProofPlan(ctx context.Context, t *testing.T, s *factoryd.PGStore) {
 	if _, err := s.EnsureProjectRows(ctx, []string{"sf-code"}); err != nil {
 		t.Fatal(err)
 	}
-	plan := factoryd.Plan{Summary: "Doors", Round: 1,
-		Criteria: []factoryd.PlanCriterion{{ID: "door_open", Kind: factoryd.CriterionTest, Claim: "a door opens for its key",
+	plan := plans.Plan{Summary: "Doors", Round: 1,
+		Criteria: []plans.PlanCriterion{{ID: "door_open", Kind: plans.CriterionTest, Claim: "a door opens for its key",
 			Inputs: "POST /doors/1/open with key 7", Expected: "200", Suite: "internal/doors", Name: "TestDoorOpen"}},
-		Cards: []factoryd.PlanCard{{Key: "integ", Round: 1, Role: kernel.RoleIntegration, Title: "Doors"}}}
+		Cards: []plans.PlanCard{{Key: "integ", Round: 1, Role: kernel.RoleIntegration, Title: "Doors"}}}
 	b, err := json.Marshal(plan)
 	if err != nil {
 		t.Fatal(err)
@@ -323,7 +324,7 @@ func TestGateRunsCarriedTest(t *testing.T) {
 				t.Fatal(err)
 			}
 			if len(rows) != 1 || rows[0].Criterion != "door_open" || rows[0].Verdict != tc.verdict ||
-				rows[0].Evidence != tc.evidence || rows[0].Kind != factoryd.CriterionTest ||
+				rows[0].Evidence != tc.evidence || rows[0].Kind != plans.CriterionTest ||
 				rows[0].Source != factoryd.CriteriaSourceGate || rows[0].DecidedBy != kernel.FactoryDecider {
 				t.Fatalf("rows = %+v; want the one %s row, its evidence %q", rows, tc.verdict, tc.evidence)
 			}

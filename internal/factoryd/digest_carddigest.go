@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -163,7 +164,7 @@ func (r *digest) CardDigest(ctx context.Context, taskID string) (CardDigest, err
 type cardRows struct {
 	task                       kernel.Task
 	events                     []kernel.Event
-	deps                       []Dependency
+	deps                       []plans.Dependency
 	cases                      []Case
 	caseSteps                  []CaseStep
 	verdicts                   []CriterionVerdict
@@ -172,7 +173,7 @@ type cardRows struct {
 	proofsStored, proofsWanted int
 	proverDue                  time.Time
 	judged                     map[string]PlanProof // CardDigest.judged
-	criteria                   []PlanCriterion
+	criteria                   []plans.PlanCriterion
 	// runnable are the promises of the plan of an integration card at its
 	// merge approval no verdict judged that a run of the factory checks
 	runnable []string
@@ -238,7 +239,7 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardRows, error) 
 		return cardRows{}, fmt.Errorf("read the timeline: %w", err)
 	}
 	home := taskID
-	var plan Plan
+	var plan plans.Plan
 	if kernel.IsPlanCard(t) {
 		if plan, _, err = planOfStore(ctx, r.store, t.Parent, taskID); err != nil {
 			return cardRows{}, err
@@ -406,7 +407,7 @@ func HoldsSlot(t kernel.Task) bool {
 
 // filedStep is the card's filing: by its source, against its plan
 // revision, on its dependencies with their statuses.
-func filedStep(t kernel.Task, deps []Dependency) DigestStep {
+func filedStep(t kernel.Task, deps []plans.Dependency) DigestStep {
 	var parts []string
 	if t.PlanRevision > 0 {
 		parts = append(parts, fmt.Sprintf("revision %d", t.PlanRevision))
@@ -428,10 +429,10 @@ func filedStep(t kernel.Task, deps []Dependency) DigestStep {
 // eventSteps are the steps the card's events, oldest first, record. A
 // status move to waiting-human is the ask's, and a final one the
 // task_ended row's when the card has one.
-func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, cases []Case, deps []Dependency) []DigestStep {
+func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, cases []Case, deps []plans.Dependency) []DigestStep {
 	ended := slices.ContainsFunc(events, func(e kernel.Event) bool { return e.Kind == kernel.EventTaskEnded })
 	issueOf := func(id string) string {
-		if i := slices.IndexFunc(deps, func(d Dependency) bool { return d.TaskID == id }); i >= 0 {
+		if i := slices.IndexFunc(deps, func(d plans.Dependency) bool { return d.TaskID == id }); i >= 0 {
 			return fmt.Sprintf("#%d", deps[i].Issue)
 		}
 		return id

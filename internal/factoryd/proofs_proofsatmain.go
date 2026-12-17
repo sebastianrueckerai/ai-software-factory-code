@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -71,7 +72,7 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (ProofsAtMain,
 	runs := gateRuns(p, rows)
 	ids, err := r.cardCriteria(ctx, t, p)
 	ids = slices.DeleteFunc(ids, func(id string) bool {
-		return slices.ContainsFunc(runs, func(c criterionRun) bool { return c.id == id && c.kind == CriterionInvariant })
+		return slices.ContainsFunc(runs, func(c criterionRun) bool { return c.id == id && c.kind == plans.CriterionInvariant })
 	})
 	if err != nil || len(ids) == 0 {
 		return ProofsAtMain{}, err
@@ -162,11 +163,11 @@ func (r *proofs) runAt(ctx context.Context, t kernel.Task, repo kernel.Repo, ref
 }
 
 // cardCriteria are the criterion ids card t's acceptance items cite, in the plan's order. A delta card's criteria come from its delta_card line.
-func (r *proofs) cardCriteria(ctx context.Context, t kernel.Task, p Plan) ([]string, error) {
-	if i := slices.IndexFunc(p.Cards, func(c PlanCard) bool { return c.Key == t.PlanKey }); i >= 0 {
+func (r *proofs) cardCriteria(ctx context.Context, t kernel.Task, p plans.Plan) ([]string, error) {
+	if i := slices.IndexFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == t.PlanKey }); i >= 0 {
 		var ids []string
 		for _, c := range p.Criteria {
-			if slices.ContainsFunc(p.Cards[i].Acceptance, func(it PlanItem) bool { return it.Criterion == c.ID }) {
+			if slices.ContainsFunc(p.Cards[i].Acceptance, func(it plans.PlanItem) bool { return it.Criterion == c.ID }) {
 				ids = append(ids, c.ID)
 			}
 		}
@@ -193,11 +194,11 @@ func (r *proofs) cardCriteria(ctx context.Context, t kernel.Task, p Plan) ([]str
 // runnableRuns are the runs of plan p's promises no verdict of rows judged
 // that a run of the factory checks: a test, an invariant or a judgement
 // whose proof is stored, opened or carried, neither held nor flagged.
-func runnableRuns(p Plan, proofs []PlanProof, rows []CriterionVerdict) []criterionRun {
+func runnableRuns(p plans.Plan, proofs []PlanProof, rows []CriterionVerdict) []criterionRun {
 	never := neverJudged(p, rows)
 	return slices.DeleteFunc(gateRuns(p, proofs), func(c criterionRun) bool {
-		return c.holdout() || c.held != "" || c.flagged() || c.kind == CriterionHuman ||
-			!slices.ContainsFunc(never, func(n PlanCriterion) bool { return n.ID == c.id })
+		return c.holdout() || c.held != "" || c.flagged() || c.kind == plans.CriterionHuman ||
+			!slices.ContainsFunc(never, func(n plans.PlanCriterion) bool { return n.ID == c.id })
 	})
 }
 
@@ -213,29 +214,29 @@ func runIDs(runs []criterionRun) []string {
 // untestedRuns are plan id's runnableRuns on the rows of its last card,
 // home: every row while the card's pull request is open, else the rows
 // that settle a promise as the plan's gate g stands (planGate.settling).
-func (r *proofs) untestedRuns(ctx context.Context, id string) ([]criterionRun, Plan, kernel.Task, planGate, error) {
+func (r *proofs) untestedRuns(ctx context.Context, id string) ([]criterionRun, plans.Plan, kernel.Task, planGate, error) {
 	p, _, err := planOfStore(ctx, r.store, id, "")
 	if err != nil {
-		return nil, Plan{}, kernel.Task{}, planGate{}, err
+		return nil, plans.Plan{}, kernel.Task{}, planGate{}, err
 	}
 	home, err := IntegrationCard(ctx, r.store, id, p)
 	if err != nil {
-		return nil, Plan{}, kernel.Task{}, planGate{}, err
+		return nil, plans.Plan{}, kernel.Task{}, planGate{}, err
 	}
 	rows, err := r.store.CriteriaVerdicts(ctx, home.ID)
 	if err != nil {
-		return nil, Plan{}, kernel.Task{}, planGate{}, err
+		return nil, plans.Plan{}, kernel.Task{}, planGate{}, err
 	}
 	g, err := planGateOf(ctx, r.store, id, home)
 	if err != nil {
-		return nil, Plan{}, kernel.Task{}, planGate{}, err
+		return nil, plans.Plan{}, kernel.Task{}, planGate{}, err
 	}
 	if !runsAtPull(home) {
 		rows = g.settling(rows)
 	}
 	proofs, err := r.store.PlanProofs(ctx, id)
 	if err != nil {
-		return nil, Plan{}, kernel.Task{}, planGate{}, err
+		return nil, plans.Plan{}, kernel.Task{}, planGate{}, err
 	}
 	return runnableRuns(p, proofs, rows), p, home, g, nil
 }
@@ -293,7 +294,7 @@ func (r *proofs) askTestRun(ctx context.Context, t kernel.Task, by string) ([]Ca
 // no process runs: an asked one is queued again, and one that started and
 // recorded no outcome past the pass's bound is cut, so its page offers the
 // run again.
-func (r *proofs) healTests(ctx context.Context, id string, p Plan) {
+func (r *proofs) healTests(ctx context.Context, id string, p plans.Plan) {
 	home, err := IntegrationCard(ctx, r.store, id, p)
 	if err != nil {
 		return

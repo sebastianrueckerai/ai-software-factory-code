@@ -8,6 +8,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // depsFile files a direct agent card of linkshort in status with its issue
@@ -49,10 +50,10 @@ func (w *world) depsSteps(id string) []string {
 }
 
 // depsAsk runs the Dependencies activity for card id.
-func (w *world) depsAsk(id string) factoryd.DepState {
+func (w *world) depsAsk(id string) plans.DepState {
 	w.t.Helper()
-	var d factoryd.DepState
-	if err := w.activity(factoryd.ActivityDependencies, &d, id); err != nil {
+	var d plans.DepState
+	if err := w.activity(plans.ActivityDependencies, &d, id); err != nil {
 		w.t.Fatalf("Dependencies(%s): %v", id, err)
 	}
 	return d

@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -28,7 +29,7 @@ func TestEveryStopNamesItsKindAndFacts(t *testing.T) {
 	}
 	at := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
 	capped := func(decision string) Stop {
-		return CapRefusalReason(CapRefusal{Refusal: policy.Refusal{Decision: decision, Reason: "the state"}, At: at})
+		return CapRefusalReason(plans.CapRefusal{Refusal: policy.Refusal{Decision: decision, Reason: "the state"}, At: at})
 	}
 	checkin := func(kind, reason string) Stop {
 		cap := time.Duration(0)
@@ -73,8 +74,8 @@ func TestEveryStopNamesItsKindAndFacts(t *testing.T) {
 		{"the platform's ends", PlatformEndedReason(deaths), casekinds.CasePlatformFault, map[string]any{FactInARow: 3}},
 		{"an image with no pin", ImageWaitAsk(ImagePark{Target: "rg"}), casekinds.CaseImageWait, nil},
 		{"an image a tool card adds", ImageWaitAsk(ImagePark{Target: "rg", Tool: "ripgrep", ToolTask: "t9", ToolIssue: 9}), casekinds.CaseImageWait, map[string]any{FactToolCard: 9, FactTool: "ripgrep"}},
-		{"a failed dependency", DepFailedReason(Dependency{TaskID: "t-a", Issue: 5, Key: "links", Status: "failed"}), casekinds.CaseDependencyFailed, nil},
-		{"a closed dependency", DepEndedReason(Dependency{Issue: 5, Key: "links", Status: "closed"}), casekinds.CaseDependencyClosed, nil},
+		{"a failed dependency", DepFailedReason(plans.Dependency{TaskID: "t-a", Issue: 5, Key: "links", Status: "failed"}), casekinds.CaseDependencyFailed, nil},
+		{"a closed dependency", DepEndedReason(plans.Dependency{Issue: 5, Key: "links", Status: "closed"}), casekinds.CaseDependencyClosed, nil},
 		{"the gate supervisor's stop", GateStopReason(GateTrip{Activity: stepnames.ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}, GateDecision{Diagnosis: "the review timed out"}),
 			casekinds.CaseGateStop, map[string]any{"gate": stepnames.ActivityModelReview, FactAttempt: 3, FactBound: "20m0s", FactDiagnosis: "the review timed out"}},
 		{"the screening", ScreeningReason([]string{"the issue asks for a token"}, nil), casekinds.CaseScreeningSuspect, nil},

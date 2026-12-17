@@ -5,13 +5,13 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // questQuestions are two open questions, of two and three choices.
-func questQuestions() []factoryd.PlanQuestion {
-	return []factoryd.PlanQuestion{
+func questQuestions() []plans.PlanQuestion {
+	return []plans.PlanQuestion{
 		{Text: "How often does the checker probe a site?", Choices: []string{"60 seconds", "5 minutes", "1 hour"}, Recommended: "60 seconds",
 			Grounds: "a minute catches an outage soon enough", Changes: []string{"A probe a minute.", "A probe every five minutes.", "A probe an hour."}},
 		{Text: "How long are the results kept?", Choices: []string{"7 days", "30 days"}, Recommended: "30 days",
@@ -36,7 +36,7 @@ func questTask(w *world) kernel.Task {
 // questFile files p through the three parts of the first path, as a
 // planner's sessions file them, and returns the first refusal or the stored
 // revision.
-func questFile(w *world, p factoryd.Plan) (factoryd.PlanResult, error) {
+func questFile(w *world, p plans.Plan) (plans.PlanResult, error) {
 	w.t.Helper()
 	questRun(w)
 	steps := []string{"planner-spec", "planner-criteria", "planner-cards"}
@@ -49,14 +49,14 @@ func questFile(w *world, p factoryd.Plan) (factoryd.PlanResult, error) {
 }
 
 // questFiled files p as revision 1 of t-plan and runs RequestPlan on it.
-func questRequest(w *world, p factoryd.Plan) factoryd.PlanRef {
+func questRequest(w *world, p plans.Plan) plans.PlanRef {
 	w.t.Helper()
 	questTask(w)
 	if res, err := questFile(w, p); err != nil || len(res.Findings) > 0 || res.Revision != 1 {
 		w.t.Fatalf("filing: %+v (%v)", res, err)
 	}
-	var ref factoryd.PlanRef
-	if err := w.activity(factoryd.ActivityRequestPlan, &ref, "t-plan", 1, int64(7)); err != nil {
+	var ref plans.PlanRef
+	if err := w.activity(plans.ActivityRequestPlan, &ref, "t-plan", 1, int64(7)); err != nil {
 		w.t.Fatal(err)
 	}
 	return ref

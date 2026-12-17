@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -36,7 +37,7 @@ func TestTheCriteriaGateWritesNoRowForACardThatEndedUndelivered(t *testing.T) {
 				}
 			}
 			if err := r.pg.PutCriteriaVerdicts(t.Context(), "t1", factoryd.CriteriaSourceGate, kernel.FactoryDecider,
-				[]factoryd.CriterionVerdict{{Criterion: "green_login", Verdict: "met", Evidence: "before", Kind: factoryd.CriterionTest}}); err != nil {
+				[]factoryd.CriterionVerdict{{Criterion: "green_login", Verdict: "met", Evidence: "before", Kind: plans.CriterionTest}}); err != nil {
 				t.Fatal(err)
 			}
 			pr := int64(0)

@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -236,11 +237,11 @@ func (w *world) stepsOf(id string, names ...string) []map[string]any {
 func (w *world) confirmSpec(id string, n int) {
 	w.t.Helper()
 	ctx := context.Background()
-	idx, _, err := w.pg.PutPlanConfirmation(ctx, id, n, factoryd.PlanQuestion{Text: "Confirmation of the spec"})
+	idx, _, err := w.pg.PutPlanConfirmation(ctx, id, n, plans.PlanQuestion{Text: "Confirmation of the spec"})
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if err := w.pg.AnswerPlanQuestion(ctx, id, n, idx, factoryd.DecisionConfirm, "", "alice"); err != nil {
+	if err := w.pg.AnswerPlanQuestion(ctx, id, n, idx, plans.DecisionConfirm, "", "alice"); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -265,13 +266,13 @@ func (w *world) withCompletion() {
 }
 
 // requestPlan runs RequestPlan of revision n of task id under the version in force.
-func (w *world) requestPlan(id string, n int) (factoryd.PlanRef, error) {
-	var ref factoryd.PlanRef
-	err := w.activity(factoryd.ActivityRequestPlan, &ref, id, n, w.version.ID)
+func (w *world) requestPlan(id string, n int) (plans.PlanRef, error) {
+	var ref plans.PlanRef
+	err := w.activity(plans.ActivityRequestPlan, &ref, id, n, w.version.ID)
 	return ref, err
 }
 
-func (w *world) mustRequest(id string, n int) factoryd.PlanRef {
+func (w *world) mustRequest(id string, n int) plans.PlanRef {
 	w.t.Helper()
 	ref, err := w.requestPlan(id, n)
 	if err != nil {

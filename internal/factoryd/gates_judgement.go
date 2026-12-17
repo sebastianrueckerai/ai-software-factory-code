@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // GateArtifact is a judgement or human criterion's artifact as the gate's newest run wrote it.
@@ -47,7 +48,7 @@ func judgementText(f judgementFacts) (string, error) { return f.Prompt, nil }
 
 // JudgementCall is the one call over a's content with c's pinned prompt:
 // the artifact alone as its input, no tool.
-func JudgementCall(c PlanCriterion, a GateArtifact) (ReviewCall, error) {
+func JudgementCall(c plans.PlanCriterion, a GateArtifact) (ReviewCall, error) {
 	p, err := prompts.Build("judgement", judgementFacts{c.Prompt})
 	if err != nil {
 		return ReviewCall{}, err
@@ -60,7 +61,7 @@ func JudgementCall(c PlanCriterion, a GateArtifact) (ReviewCall, error) {
 // the alias that answered it: the row, none when the call or its answer
 // gave no verdict, and the judgement line's detail but its cost, whose
 // reason says why.
-func judge(c PlanCriterion, a GateArtifact, model string, res callResult) (CriterionVerdict, map[string]any) {
+func judge(c plans.PlanCriterion, a GateArtifact, model string, res callResult) (CriterionVerdict, map[string]any) {
 	hash := promptHash(c.Prompt)
 	model = answeredBy(policy.PurposeReview, model, res.Model)
 	detail := map[string]any{"criterion": c.ID, "artifact": a.Name, "model": model, "prompt_hash": hash, "verdict": "", "reason": ""}
@@ -78,7 +79,7 @@ func judge(c PlanCriterion, a GateArtifact, model string, res callResult) (Crite
 	default:
 		reason = strings.TrimSpace(answer.Reason)
 		detail["verdict"], detail["reason"] = answer.Verdict, reason
-		return CriterionVerdict{Criterion: c.ID, Verdict: answer.Verdict, Kind: CriterionJudgement,
+		return CriterionVerdict{Criterion: c.ID, Verdict: answer.Verdict, Kind: plans.CriterionJudgement,
 			Evidence: fmt.Sprintf("%s (model %s, prompt %s)", reason, policy.AliasOf(model), hash)}, detail
 	}
 	detail["reason"] = textutil.Truncate(reason, maxReviewFinding)
@@ -97,8 +98,8 @@ func judge(c PlanCriterion, a GateArtifact, model string, res callResult) (Crite
 // cost is an even share of the task's spend booked while the calls ran,
 // unknown when the ledger cannot be read. A retry calls again: a second
 // line and a second spend, and the row written over the first.
-func (r *gates) judgeArtifacts(ctx context.Context, t kernel.Task, writer, home string, p Plan, artifacts []GateArtifact) (findings, card []string, met int, err error) {
-	var judged []PlanCriterion
+func (r *gates) judgeArtifacts(ctx context.Context, t kernel.Task, writer, home string, p plans.Plan, artifacts []GateArtifact) (findings, card []string, met int, err error) {
+	var judged []plans.PlanCriterion
 	var of []GateArtifact
 	var calls []ReviewCall
 	for _, a := range artifacts {
@@ -109,7 +110,7 @@ func (r *gates) judgeArtifacts(ctx context.Context, t kernel.Task, writer, home 
 		if err := r.objects.Put(ctx, ArtifactKey(home, a.Criterion), b); err != nil {
 			return nil, nil, 0, fmt.Errorf("store the artifact of %s: %w", a.Criterion, err)
 		}
-		if i := slices.IndexFunc(p.Criteria, func(c PlanCriterion) bool { return c.ID == a.Criterion }); i >= 0 && p.Criteria[i].Kind == CriterionJudgement {
+		if i := slices.IndexFunc(p.Criteria, func(c plans.PlanCriterion) bool { return c.ID == a.Criterion }); i >= 0 && p.Criteria[i].Kind == plans.CriterionJudgement {
 			call, err := JudgementCall(p.Criteria[i], a)
 			if err != nil {
 				return nil, nil, 0, err

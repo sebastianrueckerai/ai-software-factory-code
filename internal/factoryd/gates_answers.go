@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -123,16 +124,16 @@ type DeltaAnswer struct {
 
 // DeltaCard is the delta card as the planner writes it.
 type DeltaCard struct {
-	Title       string     `json:"title" line:"title"`
-	Why         string     `json:"why" line:"why"`
-	Summary     string     `json:"summary" line:"summary"`
-	Brief       string     `json:"brief" line:"brief"`
-	Directories []string   `json:"directories" desc:"the directories the card works in"`
-	DependsOn   []string   `json:"depends_on" desc:"keys of the plan's existing cards"`
-	Acceptance  []PlanItem `json:"acceptance" desc:"every criterion the card closes"`
-	Rung        string     `json:"rung,omitempty" enum:"cheap,frontier"`
-	RungReason  string     `json:"rung_reason,omitempty"`
-	Image       string     `json:"image,omitempty" desc:"the project's pinned image the card runs on"`
+	Title       string           `json:"title" line:"title"`
+	Why         string           `json:"why" line:"why"`
+	Summary     string           `json:"summary" line:"summary"`
+	Brief       string           `json:"brief" line:"brief"`
+	Directories []string         `json:"directories" desc:"the directories the card works in"`
+	DependsOn   []string         `json:"depends_on" desc:"keys of the plan's existing cards"`
+	Acceptance  []plans.PlanItem `json:"acceptance" desc:"every criterion the card closes"`
+	Rung        string           `json:"rung,omitempty" enum:"cheap,frontier"`
+	RungReason  string           `json:"rung_reason,omitempty"`
+	Image       string           `json:"image,omitempty" desc:"the project's pinned image the card runs on"`
 }
 
 // HoldoutAnswer is the hold-out proposer's answer.

@@ -7,6 +7,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const askedCap = "Card 1410 asks: grant one more session?"
@@ -112,7 +113,7 @@ func TestAnIdenticalPlanRefileResolvesItsConfirmationCase(t *testing.T) {
 	w.r = w.build(w.pg, w.kube)
 	ctx := t.Context()
 	w.task("t-refile", "waiting-human", func(t *kernel.Task) { t.IssueNumber = 1415; t.Track = "plan" })
-	plan := factoryd.Plan{Summary: "the plan", Criteria: []factoryd.PlanCriterion{{ID: "all_green", Kind: factoryd.CriterionInvariant, Promise: "The existing tests stay green.", Suite: "./..."}}}
+	plan := plans.Plan{Summary: "the plan", Criteria: []plans.PlanCriterion{{ID: "all_green", Kind: plans.CriterionInvariant, Promise: "The existing tests stay green.", Suite: "./..."}}}
 	raw, err := json.Marshal(plan)
 	if err != nil {
 		t.Fatal(err)
@@ -122,10 +123,10 @@ func TestAnIdenticalPlanRefileResolvesItsConfirmationCase(t *testing.T) {
 			t.Fatalf("AddPlanRevision %d: %d, %v", n+1, got, err)
 		}
 	}
-	if _, _, err := w.pg.PutPlanConfirmation(ctx, "t-refile", 1, factoryd.PlanQuestion{Text: "Confirmation of revision 1"}); err != nil {
+	if _, _, err := w.pg.PutPlanConfirmation(ctx, "t-refile", 1, plans.PlanQuestion{Text: "Confirmation of revision 1"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.pg.AnswerPlanQuestion(ctx, "t-refile", 1, 1, factoryd.DecisionConfirm, "", "sebastian"); err != nil {
+	if err := w.pg.AnswerPlanQuestion(ctx, "t-refile", 1, 1, plans.DecisionConfirm, "", "sebastian"); err != nil {
 		t.Fatal(err)
 	}
 	task, _, err := w.pg.Task(ctx, "t-refile")
@@ -141,7 +142,7 @@ func TestAnIdenticalPlanRefileResolvesItsConfirmationCase(t *testing.T) {
 	}
 	c := cs[0]
 	if c.Kind != casekinds.CasePlanConfirmation || c.Status != factoryd.CaseResolved || c.Resolution == nil || c.Resolution.By != kernel.FactoryDecider ||
-		c.Resolution.Rung != 0 || c.Resolution.Args["answer"] != "the same plan as revision 1, confirmed there" || c.Resolution.Args["decision"] != factoryd.DecisionConfirm {
+		c.Resolution.Rung != 0 || c.Resolution.Args["answer"] != "the same plan as revision 1, confirmed there" || c.Resolution.Args["decision"] != plans.DecisionConfirm {
 		t.Fatalf("case = %+v, resolution %+v; want the confirmation resolved at rung 0 by the factory's answer", c, c.Resolution)
 	}
 	if open, err := w.pg.OpenPlanQuestions(ctx, "t-refile", 2); err != nil || open != 0 {

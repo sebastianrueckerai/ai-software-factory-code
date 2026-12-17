@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -46,10 +47,10 @@ type ScreenResult struct {
 type ReportResult struct {
 	// Refused: the provider refused the session's first call (Status 0:
 	// it did not).
-	Refused ProviderWait
+	Refused plans.ProviderWait
 	// Capped: the gateway refused a model call of the session at a cap,
 	// and it left no report.
-	Capped *CapRefusal `json:",omitempty"`
+	Capped *plans.CapRefusal `json:",omitempty"`
 	// NotStarted: the session's pod never left Pending, and why.
 	NotStarted string `json:",omitempty"`
 }
@@ -1593,7 +1594,7 @@ func (t *taskRun) screen() (final, why string, findings []string) {
 // filer filed with no track: the task's end, or the switch of a card the
 // step puts on the plan track. A step that fails is recorded, and the card
 // runs direct.
-func (t *taskRun) decideTrack() (final, why string, toPlan *PlanSwitch) {
+func (t *taskRun) decideTrack() (final, why string, toPlan *plans.PlanSwitch) {
 	var res TrackResult
 	began := workflow.Now(t.ctx)
 	args := []any{t.taskID}
@@ -1617,12 +1618,12 @@ func (t *taskRun) decideTrack() (final, why string, toPlan *PlanSwitch) {
 // sizedRun is the answer of the sizing a run from before
 // versionTrackOnce replays.
 type sizedRun struct {
-	ToPlan *PlanSwitch
+	ToPlan *plans.PlanSwitch
 	Size   string
 }
 
 // size is the sizing step a run from before versionTrackOnce replays.
-func (t *taskRun) size() (final, why string, findings []string, toPlan *PlanSwitch) {
+func (t *taskRun) size() (final, why string, findings []string, toPlan *plans.PlanSwitch) {
 	var res sizedRun
 	began := workflow.Now(t.ctx)
 	args := []any{t.taskID}

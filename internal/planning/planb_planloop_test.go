@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -155,8 +156,8 @@ func TestReportSessionRefusesAnOpeningTheBudgetCannotPay(t *testing.T) {
 	if err := w.objects.Put(ctx, "sessions/t-plan/timeline.jsonl", nil); err != nil {
 		t.Fatal(err)
 	}
-	var res factoryd.PlanResult
-	if err := w.activity(factoryd.ActivityRunPlan, &res, "t-plan", "factory/big", int64(7), []string(nil),
+	var res plans.PlanResult
+	if err := w.activity(plans.ActivityRunPlan, &res, "t-plan", "factory/big", int64(7), []string(nil),
 		time.Duration(0), time.Duration(0), []string(nil), []int64(nil), time.Duration(0), false); err != nil {
 		t.Fatal(err)
 	}

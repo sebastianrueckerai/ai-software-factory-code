@@ -8,16 +8,17 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // The close press on the criteria card is refused while the plan's pull
 // request is open and unmerged: the press answers 409, the card stays
 // open in review, and no criteria verdict is recorded on it.
 func TestCardDoesNotCloseBeforeMerge(t *testing.T) {
-	plan, _ := json.Marshal(factoryd.Plan{Summary: "The criteria gate", Criteria: []factoryd.PlanCriterion{
-		{ID: "confirm_lead", Kind: factoryd.CriterionTest, Suite: "./internal/console", Name: "TestConfirmationLead"},
-		{ID: "guide_sentence", Kind: factoryd.CriterionTest, Suite: "./internal/factoryd", Name: "TestGuideAsksOneSentence"},
-	}, Cards: []factoryd.PlanCard{
+	plan, _ := json.Marshal(plans.Plan{Summary: "The criteria gate", Criteria: []plans.PlanCriterion{
+		{ID: "confirm_lead", Kind: plans.CriterionTest, Suite: "./internal/console", Name: "TestConfirmationLead"},
+		{ID: "guide_sentence", Kind: plans.CriterionTest, Suite: "./internal/factoryd", Name: "TestGuideAsksOneSentence"},
+	}, Cards: []plans.PlanCard{
 		{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration"},
 	}})
 	r := newRig(t)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const plancTask = "t-plan"
@@ -28,7 +29,7 @@ func plancWorld(t *testing.T) *world {
 
 // plancParts are the filings a first path takes of p, in order: the keys of
 // each step's answer, the cards without factoryd's stamps.
-func plancParts(t *testing.T, p factoryd.Plan, steps ...string) []json.RawMessage {
+func plancParts(t *testing.T, p plans.Plan, steps ...string) []json.RawMessage {
 	t.Helper()
 	b, err := json.Marshal(p)
 	if err != nil {
@@ -69,15 +70,15 @@ func plancParts(t *testing.T, p factoryd.Plan, steps ...string) []json.RawMessag
 
 // plancFile files p on a first path (spec, criteria, cards) and returns the
 // last filing's result.
-func (w *world) plancFile(p factoryd.Plan) (factoryd.PlanResult, error) {
+func (w *world) plancFile(p plans.Plan) (plans.PlanResult, error) {
 	w.t.Helper()
 	steps := []string{"planner-spec", "planner-criteria", "planner-cards"}
 	return w.plancFileSteps(p, steps...)
 }
 
-func (w *world) plancFileSteps(p factoryd.Plan, steps ...string) (factoryd.PlanResult, error) {
+func (w *world) plancFileSteps(p plans.Plan, steps ...string) (plans.PlanResult, error) {
 	w.t.Helper()
-	var res factoryd.PlanResult
+	var res plans.PlanResult
 	for i, part := range plancParts(w.t, p, steps...) {
 		var err error
 		if res, err = w.runner.FilePart(context.Background(), plancTask, steps[i], part); err != nil || len(res.Findings) > 0 {
@@ -116,7 +117,7 @@ func (w *world) plancReplan(revision int, comment string, extra map[string]any) 
 
 // plancFileReplan files p under the pending replan: a take-off first, through
 // the revert step, when p names cards to take off main.
-func (w *world) plancFileReplan(p factoryd.Plan) (factoryd.PlanResult, error) {
+func (w *world) plancFileReplan(p plans.Plan) (plans.PlanResult, error) {
 	w.t.Helper()
 	ctx := context.Background()
 	if len(p.TakeOffMain) > 0 {
@@ -133,7 +134,7 @@ func (w *world) plancFileReplan(p factoryd.Plan) (factoryd.PlanResult, error) {
 }
 
 // plancFiled files p as revision 1 and its cards, the plan task running on.
-func (w *world) plancFiled(p factoryd.Plan) factoryd.PlanRef {
+func (w *world) plancFiled(p plans.Plan) plans.PlanRef {
 	w.t.Helper()
 	if res, err := w.plancFile(p); err != nil || res.Revision != 1 || len(res.Findings) != 0 {
 		w.t.Fatalf("revision 1: %+v, %v", res, err)

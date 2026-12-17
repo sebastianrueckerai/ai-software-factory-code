@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // depWorld is a manual-autonomy project with a failed card t-a on a filed
@@ -32,7 +33,7 @@ func depWorld(t *testing.T) (*world, *forgetest.Issue) {
 
 // depStop trips t-b on its failed dependency dep.
 func (w *world) depStop(dep string, issue int64) factoryd.TripOutcome {
-	in := factoryd.DepFailedReason(factoryd.Dependency{TaskID: dep, Issue: issue, Status: "failed"}).Input()
+	in := factoryd.DepFailedReason(plans.Dependency{TaskID: dep, Issue: issue, Status: "failed"}).Input()
 	in.TaskID = "t-b"
 	return w.trip(in)
 }
@@ -48,7 +49,7 @@ func TestADependencyStopRetriesOnceThenHandsUp(t *testing.T) {
 	if out.Resolution == nil || out.Resolution.Action != factoryd.ActRetry {
 		t.Fatalf("the trip = %+v, want rung 0's retry", out)
 	}
-	again := factoryd.RetryID("t-a")
+	again := plans.RetryID("t-a")
 	card, _, err := w.pg.Task(ctx, again)
 	if err != nil || card.Status != "queued" {
 		t.Fatalf("the replacement is %s (%v), want it queued", card.Status, err)
@@ -76,7 +77,7 @@ func TestADependencyStopRetriesOnceThenHandsUp(t *testing.T) {
 		t.Fatalf("the second trip = %+v, want the case handed to rung 2", out)
 	}
 	out = w.rung2Up("t-b", out)
-	if r2, ok, _ := w.pg.Task(ctx, factoryd.RetryID(again)); ok {
+	if r2, ok, _ := w.pg.Task(ctx, plans.RetryID(again)); ok {
 		t.Fatalf("a second replacement %+v stands, want none", r2)
 	}
 	if got := w.caseByID(out.CaseID); got.Kind != casekinds.CaseDependencyFailed || got.StateKey != again {

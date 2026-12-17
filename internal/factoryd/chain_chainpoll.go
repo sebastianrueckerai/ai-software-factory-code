@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -397,7 +398,7 @@ type ChainStore interface {
 	ChainCarriedIssues(ctx context.Context, repository, sha string) ([]int64, error)
 	ChainHeldIssues(ctx context.Context, repository string) ([]int64, error)
 	HeldPlanCards(ctx context.Context, repository string) ([]kernel.Task, error)
-	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 	InsertAlert(ctx context.Context, a alerts.Alert) (int64, error)
 	ResolveChainAlerts(ctx context.Context, repository string) error
 	ResolveChainUncarried(ctx context.Context, repository string, standing []string) error

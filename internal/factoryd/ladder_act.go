@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"go.temporal.io/sdk/temporal"
@@ -313,7 +314,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 			if err != nil {
 				return ActResult{}, err
 			}
-			if why := PlanAnswerRefusal(in.Rung, f.Autonomy, c.Kind == casekinds.CasePlanConfirmation, off); why != "" {
+			if why := plans.PlanAnswerRefusal(in.Rung, f.Autonomy, c.Kind == casekinds.CasePlanConfirmation, off); why != "" {
 				return ActResult{}, ErrActRefused(why)
 			}
 			if res.Action != ActNote {
@@ -1112,7 +1113,7 @@ func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c Case, in ActI
 	case !slices.ContainsFunc(offers, func(o QuestionChoice) bool { return o.Value == in.Res.Action }):
 		return choiceRefusal(t, offers), nil
 	case in.Rung != 3 && (in.Res.Action == ActApproveMerge || in.Res.Action == ActDenyMerge):
-		return fmt.Sprintf("Pull request #%d of card %s was opened by the factory, and no gate checked it: a human must press Merge it or Reject and close it on the card.", t.PRNumber, ShownName(t)) + planAgentStep, nil
+		return fmt.Sprintf("Pull request #%d of card %s was opened by the factory, and no gate checked it: a human must press Merge it or Reject and close it on the card.", t.PRNumber, ShownName(t)) + plans.PlanAgentStep, nil
 	case in.Res.Action != AnswerDone:
 		return "", nil
 	}
@@ -1353,7 +1354,7 @@ func (r *ladder) actOutside(ctx context.Context, t kernel.Task, f CaseFacts, in 
 			Result: fmt.Sprintf("Filed #%d in place of #%d.", issue, old.IssueNumber)}}, nil
 	case ActHandBack:
 		said, err := r.replanPlan(ctx, GroupOf(t), ReplanAsk{By: in.By, Comment: ReplanComment(in.Res.Note), Card: t.ID})
-		if no := ErrNoReplan(""); errors.As(err, &no) {
+		if no := plans.ErrNoReplan(""); errors.As(err, &no) {
 			return nil, ErrActRefused(string(no))
 		}
 		if err != nil {
@@ -1467,7 +1468,7 @@ func (r *ladder) replanDependency(ctx context.Context, t kernel.Task, id string)
 	if err != nil {
 		return nil, err
 	}
-	if slices.ContainsFunc(deps, func(d Dependency) bool { return d.TaskID == id }) {
+	if slices.ContainsFunc(deps, func(d plans.Dependency) bool { return d.TaskID == id }) {
 		return nil, ErrActRefused(fmt.Sprintf("the planner did not take the work of #%d, and card %s still waits on it: retry it or close the card", dep.IssueNumber, ShownName(t)))
 	}
 	return []CaseAction{{Action: ActReplan, Args: map[string]any{"task_id": id},

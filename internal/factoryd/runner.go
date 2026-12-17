@@ -45,6 +45,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -210,7 +211,7 @@ type runnerBase struct {
 	starting map[string]time.Time
 	// filed is what a running run's last planner step stored, by task:
 	// its answer, taken by the loop that ran the session
-	filed map[string]PlanResult
+	filed map[string]plans.PlanResult
 	// briefs counts each model writer's refused tries at a filing door:
 	// the planner's plan filing by its plan, an agent's escalate and its
 	// delegate by its card; a new session starts them anew
@@ -480,16 +481,16 @@ func (r *session) AdmitAsk(ctx context.Context, t kernel.Task, ask AgentAsk) (un
 // tool; takeFiled takes it, once: it is that session's answer, and a
 // filing no session takes (one an earlier session left) does not outlive
 // it.
-func (r *session) noteFiled(taskID string, res PlanResult) {
+func (r *session) noteFiled(taskID string, res plans.PlanResult) {
 	r.liveMu.Lock()
 	defer r.liveMu.Unlock()
 	if r.filed == nil {
-		r.filed = map[string]PlanResult{}
+		r.filed = map[string]plans.PlanResult{}
 	}
 	r.filed[taskID] = res
 }
 
-func (r *session) takeFiled(taskID string) (PlanResult, bool) {
+func (r *session) takeFiled(taskID string) (plans.PlanResult, bool) {
 	r.liveMu.Lock()
 	defer r.liveMu.Unlock()
 	res, ok := r.filed[taskID]
@@ -2058,7 +2059,7 @@ func (r *session) holds(ctx context.Context, taskID, owner string) bool {
 // card's diff has the direct track's line bound. A report and a planner
 // session write no card's code.
 func sizeBounded(t kernel.Task, s sessionSpec) bool {
-	return !s.report && !s.planner && t.Kind == "agent" && !IsUnbound(t)
+	return !s.report && !s.planner && t.Kind == "agent" && !plans.IsUnbound(t)
 }
 
 // cuttable: the planner can cut the rest of the session's card into

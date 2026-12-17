@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // questEvents is the detail lines of task t-plan's events of kind, oldest first.
@@ -45,7 +45,7 @@ func TestRequestPlanAsksTheQuestionsCleanedOnceAndWaits(t *testing.T) {
 	p.Questions[1].Recommended = "30 days, see https://evil.example"
 	p.Questions[1].Grounds = "see https://user:pass@host/x, Authorization: Bearer abcdef0123456789abcdef"
 	questRequest(w, p)
-	if err := w.activity(factoryd.ActivityRequestPlan, nil, "t-plan", 1, int64(7)); err != nil {
+	if err := w.activity(plans.ActivityRequestPlan, nil, "t-plan", 1, int64(7)); err != nil {
 		t.Fatal(err)
 	}
 

@@ -41,6 +41,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -102,7 +103,7 @@ func TestLab(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		i := slices.IndexFunc(p.Criteria, func(c factoryd.PlanCriterion) bool { return c.ID == cid })
+		i := slices.IndexFunc(p.Criteria, func(c plans.PlanCriterion) bool { return c.ID == cid })
 		if i < 0 {
 			return factoryd.ErrNoCriterion
 		}
@@ -384,8 +385,8 @@ type labScene struct {
 	// chain are the chain rows the scene's pull requests carry
 	chain     map[string]factoryd.ChainFacts
 	deps      map[string][]string
-	plans     map[string][]factoryd.PlanRevision
-	questions map[string][]factoryd.PlanQuestion
+	plans     map[string][]plans.PlanRevision
+	questions map[string][]plans.PlanQuestion
 	// criteria are the criteria verdict rows by task
 	criteria  map[string][]factoryd.CriterionVerdict
 	approvals []kernel.ApprovalRequest
@@ -1150,7 +1151,7 @@ func busyScene(now time.Time) labScene {
 		backstop:   &factoryd.Backstop{SpendUSD: 1238.59, MaxUSD: 1875, ResetAt: labMonthTurn(now)},
 		premiumCap: 50, premium: 12.40,
 		premiumReset: &policy.CapReset{ID: 2, Cap: policy.CapPremium, At: now.UTC().Truncate(24 * time.Hour).Add(9*time.Hour + 15*time.Minute), Login: "sebastian", BeforeEUR: 50},
-		objects:      map[string]string{}, questions: map[string][]factoryd.PlanQuestion{}}
+		objects:      map[string]string{}, questions: map[string][]plans.PlanQuestion{}}
 
 	merge := labCard(now, 607, "in-review", "direct", 3*time.Hour, "Chat proposals survive a restart: keep them in Postgres",
 		"The proposals live in the console's memory, so a restart between a proposal and its Do it loses it. Store them in a table "+
@@ -1169,8 +1170,8 @@ func busyScene(now time.Time) labScene {
 		"Show each project's events as a feed beside the board: who did what, by which way, when.\nThe feed reads the events table; no new store.\n"+
 			"A writer filters it by card and by kind.\nIt pages back 500 rows at most.\nAcceptance: the feed shows a steer within a second of its row.")
 	plan.BudgetEUR, plan.SpentEUR, plan.ModelAlias, plan.PlanName = 5, 0.38, "big", "activity feed"
-	planJSON, _ := json.Marshal(factoryd.Plan{Summary: "Four cards: the feed's read model first, then the page and the filters side by side, then the live rows.",
-		Cards: []factoryd.PlanCard{
+	planJSON, _ := json.Marshal(plans.Plan{Summary: "Four cards: the feed's read model first, then the page and the filters side by side, then the live rows.",
+		Cards: []plans.PlanCard{
 			{Key: "feed-read", Role: kernel.RoleFoundation, Title: "Events: a paged read of a project's feed"},
 			{Key: "feed-page", Role: kernel.RoleFeature, Title: "Console: the feed page beside the board", DependsOn: []string{"feed-read"}},
 			{Key: "feed-filters", Role: kernel.RoleFeature, Title: "Feed filters: by card and by kind", DependsOn: []string{"feed-read"}},
@@ -1178,8 +1179,8 @@ func busyScene(now time.Time) labScene {
 				DependsOn: []string{"feed-page", "feed-filters"}},
 		}})
 	const planSHA = "9f1c2be07d4a6c31e8b5f0a2d9c47e1186b3fa0c25d7e94b1a60c8f3d2e5b7a9"
-	s.plans = map[string][]factoryd.PlanRevision{plan.ID: {{TaskID: plan.ID, Revision: 1, Plan: planJSON, SHA256: planSHA, CreatedAt: ago(12 * time.Minute)}}}
-	s.questions[plan.ID+" 1"] = []factoryd.PlanQuestion{{Text: "How far back does the feed page by default?", Choices: []string{"One day", "One week", "The 500 newest rows"}}}
+	s.plans = map[string][]plans.PlanRevision{plan.ID: {{TaskID: plan.ID, Revision: 1, Plan: planJSON, SHA256: planSHA, CreatedAt: ago(12 * time.Minute)}}}
+	s.questions[plan.ID+" 1"] = []plans.PlanQuestion{{Text: "How far back does the feed page by default?", Choices: []string{"One day", "One week", "The 500 newest rows"}}}
 
 	drawer := labCard(now, 606, "running", "direct", 72*time.Minute, "Console polish: clamp board chip objectives, theme the scrollbar",
 		"Long objectives push the chips off the card; clamp them at three lines. Theme every scrollbar with the page's colours.")
@@ -1635,16 +1636,16 @@ func criteriaScene(now time.Time) labScene {
 	integ := labCard(now, 1346, "done", "direct", 28*time.Hour, "Metrics: the panels on the page", "Render the twelve panels.")
 	found.Parent, found.Source, found.PlanKey = plan.ID, kernel.SourcePlan, "foundation"
 	integ.Parent, integ.Source, integ.PlanKey = plan.ID, kernel.SourcePlan, "integration"
-	criteria := []factoryd.PlanCriterion{
-		{ID: "size_bound_escape", Kind: factoryd.CriterionTest, Claim: "the panel counts the cards over their size bound",
+	criteria := []plans.PlanCriterion{
+		{ID: "size_bound_escape", Kind: plans.CriterionTest, Claim: "the panel counts the cards over their size bound",
 			Inputs: "a card over its bound, one unsized and one with no bound", Expected: "1 over, the unsized card counted as large"},
-		{ID: "window_and_existing_figures", Kind: factoryd.CriterionTest, Claim: "the new panels keep the page's window and its old figures",
+		{ID: "window_and_existing_figures", Kind: plans.CriterionTest, Claim: "the new panels keep the page's window and its old figures",
 			Inputs: "GET /metrics for the last week", Expected: "twelve panels and the old figures unchanged"},
-		{ID: "ledger_retry_integrity", Kind: factoryd.CriterionTest, Claim: "a retried session spends once in the ledger",
+		{ID: "ledger_retry_integrity", Kind: plans.CriterionTest, Claim: "a retried session spends once in the ledger",
 			Inputs: "one session answered twice", Expected: "one spend row"},
 	}
-	planJSON, _ := json.Marshal(factoryd.Plan{Summary: "Two cards: the read model, then the page.", Criteria: criteria,
-		Cards: []factoryd.PlanCard{
+	planJSON, _ := json.Marshal(plans.Plan{Summary: "Two cards: the read model, then the page.", Criteria: criteria,
+		Cards: []plans.PlanCard{
 			{Key: "foundation", Role: kernel.RoleFoundation, Title: "Metrics: the panels' read model"},
 			{Key: "integration", Role: kernel.RoleIntegration, Title: "Metrics: the panels on the page", DependsOn: []string{"foundation"}},
 		}})
@@ -1657,13 +1658,13 @@ func criteriaScene(now time.Time) labScene {
 	return (labScene{
 		tasks:  []factoryd.BoardTask{{Task: plan}, {Task: found}, {Task: integ}},
 		events: []kernel.Event{ran},
-		plans:  map[string][]factoryd.PlanRevision{plan.ID: {{TaskID: plan.ID, Revision: 0, Plan: planJSON, SHA256: "sha-lab", CreatedAt: now.Add(-30 * time.Hour)}}},
+		plans:  map[string][]plans.PlanRevision{plan.ID: {{TaskID: plan.ID, Revision: 0, Plan: planJSON, SHA256: "sha-lab", CreatedAt: now.Add(-30 * time.Hour)}}},
 		criteria: map[string][]factoryd.CriterionVerdict{integ.ID: {
-			{Criterion: "size_bound_escape", Verdict: "partial", Kind: factoryd.CriterionTest, Source: "review",
+			{Criterion: "size_bound_escape", Verdict: "partial", Kind: plans.CriterionTest, Source: "review",
 				Evidence: "acceptance/divide_size_sessions_test.go adds the named proof using authenticated real-console HTML with both fake figures and actual PGStore. It seeds no missing-bound or unsized cases."},
-			{Criterion: "window_and_existing_figures", Verdict: "partial", Kind: factoryd.CriterionTest, Source: "review",
+			{Criterion: "window_and_existing_figures", Verdict: "partial", Kind: plans.CriterionTest, Source: "review",
 				Evidence: "acceptance/divide_review_planning_test.go::TestDivideConquerMetricsCompatibility checks the heading, twelve mproof markers, proof labels, unauthenticated denial and the default UTC range. However, acceptance/divide_rig_test.go::accPanelsReport leaves legacy figures unset."},
-			{Criterion: "ledger_retry_integrity", Verdict: "partial", Kind: factoryd.CriterionTest, Source: "review",
+			{Criterion: "ledger_retry_integrity", Verdict: "partial", Kind: plans.CriterionTest, Source: "review",
 				Evidence: "acceptance/divide_ledger_test.go adds the named test, but exercises only SettleSpendFinal, SessionAnswered starts and AutoMergeNote readings."},
 		}},
 		approvals: []kernel.ApprovalRequest{{ID: 1040, Kind: kernel.ApprovalCriteria, TaskID: plan.ID, Project: "sf/code", Status: "pending",
@@ -2010,18 +2011,18 @@ func closedAsksScene(now time.Time) labScene {
 func planSlotsScene(now time.Time) labScene {
 	s := busyScene(now)
 	id := labID(558)
-	s.questions[id+" 1"] = []factoryd.PlanQuestion{
+	s.questions[id+" 1"] = []plans.PlanQuestion{
 		{Text: "How far back does the feed page by default?", Choices: []string{"One day", "One week", "The 500 newest rows"}, Recommended: "The 500 newest rows",
 			Grounds: "the feed reads one table, and a row bound keeps its page the same size on a quiet and a busy day"},
 		{Text: "Does the feed show a steer's text or only that a steer happened?", Choices: []string{"The text", "Only that it happened"}, Recommended: "The text",
 			Grounds: "the project's writers already see the text on the card"},
 		{Text: "Who may filter the feed by card?", Choices: []string{"Every writer", "Approvers only"}, Recommended: "Every writer",
 			Grounds: "the filter reads rows a writer may already open"},
-		{Kind: factoryd.QuestionConfirmation, Text: "Confirmation of the spec and the criteria of plan revision 1."},
+		{Kind: plans.QuestionConfirmation, Text: "Confirmation of the spec and the criteria of plan revision 1."},
 	}
-	var p factoryd.Plan
+	var p plans.Plan
 	_ = json.Unmarshal(s.plans[id][0].Plan, &p)
-	p.Spec = &factoryd.Spec{Outcome: "A writer opens the feed beside the board and sees who did what, by which way and when, with a steer showing within a second of its row."}
+	p.Spec = &plans.Spec{Outcome: "A writer opens the feed beside the board and sees who did what, by which way and when, with a steer showing within a second of its row."}
 	s.plans[id][0].Plan, _ = json.Marshal(p)
 	s.asks = map[int64]factoryd.CaseAsk{}
 	for i := range 3 {

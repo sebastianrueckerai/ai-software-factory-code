@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // groupRevertSessions caps a group revert's agent card: after its second
@@ -286,7 +287,7 @@ func (r *roll) pauseRefusal(ctx context.Context, p kernel.Task, pause QueuePause
 		}
 		cause = fmt.Sprintf("plan #%d is being taken off main", other.IssueNumber)
 	}
-	return ErrNoReplan(fmt.Sprintf("The merge queue of %s is paused: %s. Replan without taking work off main, or wait until the queue goes on.", p.Repository, cause))
+	return plans.ErrNoReplan(fmt.Sprintf("The merge queue of %s is paused: %s. Replan without taking work off main, or wait until the queue goes on.", p.Repository, cause))
 }
 
 // fileGroupRevert reverts cards' merges on the branch of card id and files
@@ -491,7 +492,7 @@ func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause QueuePau
 		switch {
 		case forgejoTerminal(err):
 			log.Printf("plan %s: Forgejo refused a step of its replan after the revert: %v", p.ID, err)
-		case err != nil && !errors.As(err, new(ErrNoReplan)):
+		case err != nil && !errors.As(err, new(plans.ErrNoReplan)):
 			return err
 		}
 	}

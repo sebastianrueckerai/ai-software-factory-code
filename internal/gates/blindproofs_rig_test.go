@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const (
@@ -20,15 +21,15 @@ const (
 )
 
 // g5BlindPlan is a plan of four test criteria, an invariant and a judgement, whose claims the findings quote.
-func g5BlindPlan() factoryd.Plan {
+func g5BlindPlan() plans.Plan {
 	return gateRigCriteria(
-		factoryd.PlanCriterion{ID: "size_bound", Kind: factoryd.CriterionTest, Claim: "A size over the bound is refused", Inputs: "POST /api/sizes with 3.75 against a bound of 3.5",
+		plans.PlanCriterion{ID: "size_bound", Kind: plans.CriterionTest, Claim: "A size over the bound is refused", Inputs: "POST /api/sizes with 3.75 against a bound of 3.5",
 			Expected: "400 and no row in the store"},
-		factoryd.PlanCriterion{ID: "group_open", Kind: factoryd.CriterionTest, Claim: "A group opens at its hours", Inputs: "GET /groups/7 at 09:00", Expected: "200 and open true"},
-		factoryd.PlanCriterion{ID: "door", Kind: factoryd.CriterionTest, Claim: "A door opens for its key", Inputs: "POST /doors/1/open with key 7", Expected: "200"},
-		factoryd.PlanCriterion{ID: "no_proof", Kind: factoryd.CriterionTest, Claim: "c", Inputs: "i", Expected: "e"},
-		factoryd.PlanCriterion{ID: "all_green", Kind: factoryd.CriterionInvariant, Suite: "./..."},
-		factoryd.PlanCriterion{ID: "judged", Kind: factoryd.CriterionJudgement, Claim: "j", Inputs: "i", Prompt: "p"},
+		plans.PlanCriterion{ID: "group_open", Kind: plans.CriterionTest, Claim: "A group opens at its hours", Inputs: "GET /groups/7 at 09:00", Expected: "200 and open true"},
+		plans.PlanCriterion{ID: "door", Kind: plans.CriterionTest, Claim: "A door opens for its key", Inputs: "POST /doors/1/open with key 7", Expected: "200"},
+		plans.PlanCriterion{ID: "no_proof", Kind: plans.CriterionTest, Claim: "c", Inputs: "i", Expected: "e"},
+		plans.PlanCriterion{ID: "all_green", Kind: plans.CriterionInvariant, Suite: "./..."},
+		plans.PlanCriterion{ID: "judged", Kind: plans.CriterionJudgement, Claim: "j", Inputs: "i", Prompt: "p"},
 	)
 }
 

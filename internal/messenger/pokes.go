@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -506,7 +507,7 @@ func RoutineDecider(routine string, n int, schedule string) string {
 func mergePoke(e kernel.Event, t kernel.Task) (ask, why, suggested string, choices []string) {
 	c := factoryd.Case{TaskID: e.TaskID, Repository: e.Repository, Status: factoryd.CaseAtHuman, Kind: casekinds.CaseMergeApproval, Facts: e.Detail}
 	if open := factoryd.FactStrings(c, "open"); len(open) > 0 {
-		c = factoryd.OnPromise(c, factoryd.PromiseFact{ID: open[0], Kind: factoryd.CriterionHuman})
+		c = factoryd.OnPromise(c, factoryd.PromiseFact{ID: open[0], Kind: plans.CriterionHuman})
 		face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: t})
 		return face.Ask, face.Why, "", nil
 	}

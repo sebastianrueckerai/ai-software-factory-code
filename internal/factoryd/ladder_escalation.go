@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
@@ -684,7 +685,7 @@ func DeciderWords(actor string) string {
 		return "the check-in"
 	case kernel.ChatUser:
 		return "the factory agent"
-	case FinderPlanner:
+	case plans.FinderPlanner:
 		return "the planner"
 	}
 	return actor

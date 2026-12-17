@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // The planner's steps. The exploration step runs before each path's planner steps.
@@ -50,7 +51,7 @@ func plannerStepOf(tool string) (string, bool) {
 // a round plans its cards on the filed spec, and a replan files the plan
 // again; a replan that takes work off main first names the cards that
 // come off.
-func PlanStepsFor(last *Plan, step ReplanStep, pending bool) []string {
+func PlanStepsFor(last *plans.Plan, step plans.ReplanStep, pending bool) []string {
 	switch {
 	case last == nil:
 		return []string{stepRepoMap, StepPlanSpec, stepPlanCriteria, stepPlanCards}
@@ -64,7 +65,7 @@ func PlanStepsFor(last *Plan, step ReplanStep, pending bool) []string {
 
 // planPath is PlanStepsFor under shape: a shape without an integration
 // card holds no criteria, so the criteria step does not run.
-func planPath(shape policy.PlanShape, last *Plan, step ReplanStep, pending bool) []string {
+func planPath(shape policy.PlanShape, last *plans.Plan, step plans.ReplanStep, pending bool) []string {
 	steps := PlanStepsFor(last, step, pending)
 	if !shape.Integration {
 		steps = slices.DeleteFunc(steps, func(s string) bool { return s == stepPlanCriteria })
@@ -85,17 +86,17 @@ func notOnPath(tool string, path []string) []string {
 
 // planFragment reads part into the plan's own fields: p holds the fields of the
 // answer the part carries, whose keys are the plan's.
-func planFragment(part json.RawMessage) (Plan, error) {
-	var p Plan
+func planFragment(part json.RawMessage) (plans.Plan, error) {
+	var p plans.Plan
 	return p, json.Unmarshal(part, &p)
 }
 
 // specBody is the spec a filed answer holds, nil for one that holds none.
-func specBody(s answers.SpecBody) *Spec {
+func specBody(s answers.SpecBody) *plans.Spec {
 	if strings.TrimSpace(s.Outcome) == "" && len(s.Glossary) == 0 && !s.Deploy {
 		return nil
 	}
-	return &Spec{Outcome: s.Outcome, Sites: s.Sites, Glossary: s.Glossary, Deploy: s.Deploy}
+	return &plans.Spec{Outcome: s.Outcome, Sites: s.Sites, Glossary: s.Glossary, Deploy: s.Deploy}
 }
 
 // partDoor decodes part as step's answer and checks it at its own door,
@@ -233,40 +234,40 @@ func (r *planning) readPlanFiling(ctx context.Context, t kernel.Task, repo kerne
 // which the run takes as its answer (storePlan). A refusal carries every
 // finding back into the session and keeps the part with them. A filing of
 // a step other than the one the run is at is refused and kept nowhere.
-func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.RawMessage) (PlanResult, error) {
+func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.RawMessage) (plans.PlanResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	tool := plannerTools[step]
 	switch {
 	case t.Status != "running":
-		return PlanResult{Findings: []string{"plan: the task is " + t.Status + ", not running"}}, nil
+		return plans.PlanResult{Findings: []string{"plan: the task is " + t.Status + ", not running"}}, nil
 	case t.Track != policy.TrackPlan:
-		return PlanResult{Findings: []string{"plan: the task is not on the plan track"}}, nil
+		return plans.PlanResult{Findings: []string{"plan: the task is not on the plan track"}}, nil
 	}
 	f, err := r.readPlanFiling(ctx, t, repo)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	if !slices.Contains(f.path, step) {
-		return PlanResult{Findings: notOnPath(tool, f.path)}, nil
+		return plans.PlanResult{Findings: notOnPath(tool, f.path)}, nil
 	}
 	draft, err := r.planDraftState(ctx, taskID, f.path)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	if at := draft.at(f.path); step != at {
-		return PlanResult{Findings: []string{fmt.Sprintf("%s: the run is at its %s step: file it with %s", tool, strings.TrimPrefix(at, "planner-"), plannerTools[at])}}, nil
+		return plans.PlanResult{Findings: []string{fmt.Sprintf("%s: the run is at its %s step: file it with %s", tool, strings.TrimPrefix(at, "planner-"), plannerTools[at])}}, nil
 	}
-	refuse := func(found []string) (PlanResult, error) {
-		return PlanResult{Findings: found}, r.setPart(ctx, taskID, step, part, found)
+	refuse := func(found []string) (plans.PlanResult, error) {
+		return plans.PlanResult{Findings: found}, r.setPart(ctx, taskID, step, part, found)
 	}
 	found := r.partDoor(step, part, f.shape, f.st)
 	if p, err := planFragment(part); err == nil && p.Spec != nil {
 		m, _, err := r.store.CodeMemory(ctx, taskID)
 		if err != nil {
-			return PlanResult{}, err
+			return plans.PlanResult{}, err
 		}
 		found = append(found, siteFindings(tool, p.Spec.Sites, len(m.Memory))...)
 	}
@@ -274,16 +275,16 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 		return refuse(found)
 	}
 	if step != f.path[len(f.path)-1] {
-		return PlanResult{}, r.setPart(ctx, taskID, step, part, nil)
+		return plans.PlanResult{}, r.setPart(ctx, taskID, step, part, nil)
 	}
 	parts, err := r.heldParts(ctx, taskID)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	parts[step] = part
 	p, err := assemblePlan(f.path, f.st.newest, parts)
 	if err != nil {
-		return PlanResult{}, err
+		return plans.PlanResult{}, err
 	}
 	res, err := r.storePlan(ctx, f, p)
 	if err == nil && len(res.Findings) > 0 {
@@ -296,8 +297,8 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 // files it: a first path's spec, criteria and cards, a round's cards on the
 // spec and criteria of the newest revision, and a replan's plan with the
 // cards a revert names.
-func assemblePlan(path []string, newest *Plan, parts map[string]json.RawMessage) (Plan, error) {
-	var p Plan
+func assemblePlan(path []string, newest *plans.Plan, parts map[string]json.RawMessage) (plans.Plan, error) {
+	var p plans.Plan
 	if newest != nil && slices.Contains(path, stepPlanCards) {
 		p = *newest
 		p.Outline, p.Cards, p.Questions, p.TakeOffMain, p.TakeOffReasons = nil, nil, nil, nil, nil
@@ -309,13 +310,13 @@ func assemblePlan(path []string, newest *Plan, parts map[string]json.RawMessage)
 		}
 		frag, err := planFragment(raw)
 		if err != nil {
-			return Plan{}, fmt.Errorf("the %s part: %w", step, err)
+			return plans.Plan{}, fmt.Errorf("the %s part: %w", step, err)
 		}
 		switch step {
 		case StepPlanSpec:
 			var a answers.SpecAnswer
 			if err := json.Unmarshal(raw, &a); err != nil {
-				return Plan{}, err
+				return plans.Plan{}, err
 			}
 			p.Spec, p.Summary = specBody(a.Spec), a.Summary
 			p.Questions = append(p.Questions, frag.Questions...)
@@ -327,14 +328,14 @@ func assemblePlan(path []string, newest *Plan, parts map[string]json.RawMessage)
 		case StepPlanReplan:
 			var a answers.ReplanAnswer
 			if err := json.Unmarshal(raw, &a); err != nil {
-				return Plan{}, err
+				return plans.Plan{}, err
 			}
 			p.Spec, p.Summary = specBody(a.Spec), a.Summary
 			p.Outline, p.Criteria, p.Cards, p.Questions = frag.Outline, frag.Criteria, frag.Cards, frag.Questions
 		case stepPlanRevert:
 			var a answers.RevertAnswer
 			if err := json.Unmarshal(raw, &a); err != nil {
-				return Plan{}, err
+				return plans.Plan{}, err
 			}
 			for _, c := range a.Cards {
 				p.TakeOffMain = append(p.TakeOffMain, c.Key)

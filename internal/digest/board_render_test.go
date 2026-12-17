@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -27,7 +28,7 @@ func (b *boardBoard) boardadmitted(id string) {
 
 func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 	g := newU5Board(t, nil)
-	g.boardPlan("session-metrics", factoryd.Plan{})
+	g.boardPlan("session-metrics", plans.Plan{})
 	g.boardPlanCard("t1300", 1300, "closed-plan", 0)
 	if _, err := g.pg.Record(t.Context(), kernel.Event{At: g.ago(48 * time.Hour), Repository: "sf/app", TaskID: "t1300", Kind: kernel.EventPlanClosed, Actor: kernel.FactoryDecider}); err != nil {
 		t.Fatal(err)

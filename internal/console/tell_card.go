@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // tell_card is the chat's one tell-the-card (roadmap 183): the member's
@@ -102,7 +103,7 @@ func (t *turn) tellAnswer(in toolInput, k kernel.Task) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if slices.ContainsFunc(qs, func(q factoryd.PlanQuestion) bool { return !q.Answered() }) {
+	if slices.ContainsFunc(qs, func(q plans.PlanQuestion) bool { return !q.Answered() }) {
 		return t.answer(in)
 	}
 	return t.c.doAnswer(ctx, t.a, in.TaskID, in.Text)

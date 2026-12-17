@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // CodeMemory is a card's code memory: the exploration step's map of the
@@ -99,7 +100,7 @@ func (r *planning) codeMemory(ctx context.Context, t kernel.Task) (m CodeMemory,
 	if err != nil {
 		return CodeMemory{}, "", nil, err
 	}
-	sites = p.Spec.sites()
+	sites = p.Spec.SiteList()
 	m, ok, err := r.store.CodeMemory(ctx, t.ID)
 	if err != nil || ok || plan.ID == "" {
 		return m, t.ID, sites, err
@@ -152,27 +153,27 @@ func (r *planning) explore(ctx context.Context, t kernel.Task, repo kernel.Repo,
 // escalated, or the provider or a cap refused it, returns the run's
 // result as stop, as that step does; one that filed nothing for another
 // reason is an error.
-func (r *planning) planMap(ctx context.Context, t kernel.Task, repo kernel.Repo, head string, run planRun) (stop *PlanResult, err error) {
+func (r *planning) planMap(ctx context.Context, t kernel.Task, repo kernel.Repo, head string, run planRun) (stop *plans.PlanResult, err error) {
 	began := time.Now()
 	end, filed, err := r.explore(ctx, t, repo, head, run)
 	switch {
 	case err != nil || filed:
 		return nil, err
 	case end.start != nil:
-		return &PlanResult{Escalate: r.startEscalated(ctx, t.ID, end.start), StartFailed: true}, nil
+		return &plans.PlanResult{Escalate: r.startEscalated(ctx, t.ID, end.start), StartFailed: true}, nil
 	case end.pending != nil:
-		return &PlanResult{NotStarted: end.why}, nil
+		return &plans.PlanResult{NotStarted: end.why}, nil
 	case end.escalate != "":
 		r.record(ctx, t.ID, "plan_escalated", map[string]any{"reason": end.escalate})
-		return &PlanResult{Escalate: end.escalate}, nil
+		return &plans.PlanResult{Escalate: end.escalate}, nil
 	}
 	if end.report == "" {
 		if refused, err := r.providerRefusal(ctx, t.ID, began, end.why); err != nil || refused.Status != 0 {
-			return &PlanResult{Refused: refused}, err
+			return &plans.PlanResult{Refused: refused}, err
 		}
 	}
 	if end.capped != nil {
-		return &PlanResult{Capped: end.capped}, nil
+		return &plans.PlanResult{Capped: end.capped}, nil
 	}
 	last := textutil.Truncate(strings.TrimSpace(cmp.Or(end.report, end.why)), 300)
 	// no model call of the session was answered: the card's ladder
@@ -184,7 +185,7 @@ func (r *planning) planMap(ctx context.Context, t kernel.Task, repo kernel.Repo,
 		return nil, err
 	}
 	if !answered {
-		return &PlanResult{NoAnswer: cmp.Or(last, "the session ended with no model answer")}, nil
+		return &plans.PlanResult{NoAnswer: cmp.Or(last, "the session ended with no model answer")}, nil
 	}
 	return nil, fmt.Errorf("the exploration session of %s ended without filing a code memory: %s", t.ID, last)
 }
@@ -370,25 +371,14 @@ func (r *planning) stepMemory(ctx context.Context, taskID, step string) (string,
 	if err != nil {
 		return "", err
 	}
-	var spec *Spec
+	var spec *plans.Spec
 	if raw, ok := parts[StepPlanSpec]; ok {
 		if p, err := planFragment(raw); err == nil {
 			spec = p.Spec
 		}
 	}
-	return memoryText(m, spec.sites(), step == stepPlanCriteria), nil
+	return memoryText(m, spec.SiteList(), step == stepPlanCriteria), nil
 }
-
-// sites are spec s's sites, none for no spec.
-func (s *Spec) sites() []int {
-	if s == nil {
-		return nil
-	}
-	return s.Sites
-}
-
-// ActivityExplore runs the exploration step of a direct card (Explore).
-const ActivityExplore = "Explore"
 
 // Explore runs the exploration step of direct card taskID before its first
 // coding session, on model's provider: only for a card filed from an issue

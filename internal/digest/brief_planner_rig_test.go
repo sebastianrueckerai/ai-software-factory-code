@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const briefPlanID = "t-plan"
@@ -41,7 +42,7 @@ func briefNewPlanner(t *testing.T) *briefPlanner {
 }
 
 // briefPart is the part of plan p that step's tool takes: the plan's keys the step holds, a card without the stamps the factory adds.
-func briefPart(t *testing.T, step string, p factoryd.Plan) json.RawMessage {
+func briefPart(t *testing.T, step string, p plans.Plan) json.RawMessage {
 	t.Helper()
 	b, err := json.Marshal(p)
 	if err != nil {
@@ -90,7 +91,7 @@ func (p *briefPlanner) filePlanCard(b brief.Text) (string, kernel.Task) {
 	plan := briefPlan()
 	c := &plan.Cards[1]
 	c.Title, c.Why, c.Summary = b.Title, b.Why, b.Summary
-	var res factoryd.PlanResult
+	var res plans.PlanResult
 	for _, step := range []string{"planner-spec", "planner-criteria", "planner-cards"} {
 		var err error
 		if res, err = p.r.FilePart(p.t.Context(), briefPlanID, step, briefPart(p.t, step, plan)); err != nil {
@@ -101,10 +102,10 @@ func (p *briefPlanner) filePlanCard(b brief.Text) (string, kernel.Task) {
 		}
 	}
 	if res.Gate {
-		if _, _, err := p.pg.PutPlanConfirmation(p.t.Context(), briefPlanID, res.Revision, factoryd.PlanQuestion{Text: "Confirmation of the spec"}); err != nil {
+		if _, _, err := p.pg.PutPlanConfirmation(p.t.Context(), briefPlanID, res.Revision, plans.PlanQuestion{Text: "Confirmation of the spec"}); err != nil {
 			p.t.Fatal(err)
 		}
-		if err := p.pg.AnswerPlanQuestion(p.t.Context(), briefPlanID, res.Revision, 1, factoryd.DecisionConfirm, "", "alice"); err != nil {
+		if err := p.pg.AnswerPlanQuestion(p.t.Context(), briefPlanID, res.Revision, 1, plans.DecisionConfirm, "", "alice"); err != nil {
 			p.t.Fatal(err)
 		}
 	}
@@ -129,26 +130,26 @@ func (p *briefPlanner) filePlanCard(b brief.Text) (string, kernel.Task) {
 }
 
 // briefPlan is a plan of a foundation, two feature cards and an integration card.
-func briefPlan() factoryd.Plan {
-	return factoryd.Plan{Spec: &factoryd.Spec{Outcome: "A link shortener: links with slugs that redirect and count clicks.",
+func briefPlan() plans.Plan {
+	return plans.Plan{Spec: &plans.Spec{Outcome: "A link shortener: links with slugs that redirect and count clicks.",
 		Glossary: []string{"slug: the short key a link gets", "click: one redirect served"}},
-		Summary: "The foundation first, then links and redirects, then the acceptance tests.", Criteria: []factoryd.PlanCriterion{
-			{ID: "links_crud", Kind: factoryd.CriterionTest, Promise: "A link made through the API is kept.", Claim: "a link created through the API is stored", Inputs: "POST /api/links with a url", Expected: "201 and the row in the store", Suite: "internal/links", Name: "TestCreateLink"},
-			{ID: "redirect_302", Kind: factoryd.CriterionTest, Promise: "A short link sends its visitor on.", Claim: "a slug redirects", Inputs: "GET /abc", Expected: "302", Suite: "internal/links", Name: "TestRedirect"},
-			{ID: "all_green", Kind: factoryd.CriterionInvariant, Promise: "The existing tests stay green.", Suite: "./..."},
-		}, Cards: []factoryd.PlanCard{
+		Summary: "The foundation first, then links and redirects, then the acceptance tests.", Criteria: []plans.PlanCriterion{
+			{ID: "links_crud", Kind: plans.CriterionTest, Promise: "A link made through the API is kept.", Claim: "a link created through the API is stored", Inputs: "POST /api/links with a url", Expected: "201 and the row in the store", Suite: "internal/links", Name: "TestCreateLink"},
+			{ID: "redirect_302", Kind: plans.CriterionTest, Promise: "A short link sends its visitor on.", Claim: "a slug redirects", Inputs: "GET /abc", Expected: "302", Suite: "internal/links", Name: "TestRedirect"},
+			{ID: "all_green", Kind: plans.CriterionInvariant, Promise: "The existing tests stay green.", Suite: "./..."},
+		}, Cards: []plans.PlanCard{
 			{Key: "foundation", Role: kernel.RoleFoundation, Title: "Foundation of layout, contract and schema", Why: "So every card builds on one layout and one contract.",
 				Summary: "It lays out the server, the store and one end-to-end test. The test passes on the empty server.", Brief: "Lay out cmd/server, the store and one end-to-end test.",
-				Directories: []string{"cmd/server", "internal/"}, Acceptance: []factoryd.PlanItem{{Criterion: "all_green", Text: "go test ./... passes with TestEndToEndHealth"}}},
+				Directories: []string{"cmd/server", "internal/"}, Acceptance: []plans.PlanItem{{Criterion: "all_green", Text: "go test ./... passes with TestEndToEndHealth"}}},
 			{Key: "links-api", Role: kernel.RoleFeature, Title: "Links API", Why: "So a human can create, list and delete short links.",
 				Summary: "It creates, lists and deletes links through the API. A test creates one.", Brief: "Create, list and delete links.",
-				Directories: []string{"internal/links"}, Acceptance: []factoryd.PlanItem{{Criterion: "links_crud", Text: "POST /api/links answers 201"}}},
+				Directories: []string{"internal/links"}, Acceptance: []plans.PlanItem{{Criterion: "links_crud", Text: "POST /api/links answers 201"}}},
 			{Key: "redirects", Role: kernel.RoleFeature, Title: "Redirects and clicks", Why: "So a short link takes its visitor to the long one.",
 				Summary: "A slug answers 302 and counts a click. A test follows one redirect.", Brief: "GET /<slug> answers 302 and counts a click.",
-				DependsOn: []string{"links-api"}, Directories: []string{"internal/links"}, Acceptance: []factoryd.PlanItem{{Criterion: "redirect_302", Text: "GET /abc answers 302"}}},
+				DependsOn: []string{"links-api"}, Directories: []string{"internal/links"}, Acceptance: []plans.PlanItem{{Criterion: "redirect_302", Text: "GET /abc answers 302"}}},
 			{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration through acceptance tests", Why: "So the plan's criteria hold end to end.",
 				Summary: "It turns A1 to A9 into tests under acceptance/. They pass against the built service.", Brief: "Turn A1 to A9 into acceptance/ tests.",
-				Directories: []string{"acceptance/", "internal/links"}, Acceptance: []factoryd.PlanItem{
+				Directories: []string{"acceptance/", "internal/links"}, Acceptance: []plans.PlanItem{
 					{Criterion: "all_green", Text: "go test ./... passes"},
 					{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links with a url: 201 and the row in the store"},
 					{Criterion: "redirect_302", Text: "TestRedirect in internal/links: GET /abc: 302"},

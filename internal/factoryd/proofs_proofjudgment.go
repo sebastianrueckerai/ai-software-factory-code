@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // The proof judgment: once the prover's filing is stored, the review model
@@ -88,7 +89,7 @@ func (a ProofJudgmentAnswer) Faults(input any) []string {
 // proofJudgmentInput is the judgment's input: the plan's spec, outline and
 // cards, and its stored proofs.
 type proofJudgmentInput struct {
-	Spec    *Spec         `json:"spec"`
+	Spec    *plans.Spec   `json:"spec"`
 	Outline []string      `json:"outline,omitempty"`
 	Cards   []judgedCard  `json:"cards"`
 	Proofs  []judgedProof `json:"proofs"`
@@ -126,7 +127,7 @@ type judgedProof struct {
 func proofEntry(pp PlanProof) string { return storedProof(pp).ID }
 
 // JudgmentInput is plan p's judgment input over rows.
-func JudgmentInput(p Plan, rows []PlanProof) proofJudgmentInput {
+func JudgmentInput(p plans.Plan, rows []PlanProof) proofJudgmentInput {
 	in := proofJudgmentInput{Spec: p.Spec, Outline: p.Outline, Cards: []judgedCard{}, Proofs: []judgedProof{}}
 	for _, c := range p.Cards {
 		in.Cards = append(in.Cards, judgedCard{c.Key, c.Title, c.Summary, c.Brief, c.Directories})
@@ -215,7 +216,7 @@ func judgedRevision(e kernel.Event) int {
 
 // AskJudgment is the one model call: plan p's spec, outline and cards and
 // rows in, on alias, each row's judgment out.
-func (r *proofs) AskJudgment(ctx context.Context, plan kernel.Task, p Plan, rows []PlanProof, alias string) (ProofJudgmentAnswer, error) {
+func (r *proofs) AskJudgment(ctx context.Context, plan kernel.Task, p plans.Plan, rows []PlanProof, alias string) (ProofJudgmentAnswer, error) {
 	system, err := prompts.Build("proof-judgment", "")
 	if err != nil {
 		return ProofJudgmentAnswer{}, err
@@ -278,7 +279,7 @@ func (r *proofs) settleJudged(ctx context.Context, plan kernel.Task, judged []Pl
 	}
 	if len(criteria) > 0 {
 		_, err := r.replanPlan(ctx, plan.ID, ReplanAsk{By: kernel.FactoryDecider, Comment: ReplanComment(judgmentFinding(criteria))})
-		var refused ErrNoReplan
+		var refused plans.ErrNoReplan
 		switch {
 		case errors.As(err, &refused):
 			detail["replan_refused"] = string(refused)

@@ -37,6 +37,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/money"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -480,13 +481,13 @@ func (r *flow) Successor(ctx context.Context, in SuccessorInput) (string, error)
 			return "", err
 		}
 		if !ok {
-			return "", errNoTrack(p)
+			return "", plans.ErrNoTrack(p)
 		}
 		head, err := r.ContinueBranch(ctx, old, kernel.Task{ID: SuccessorID(old.ID)})
 		if err != nil && !errors.Is(err, ErrNoBranch) {
 			return "", err
 		}
-		if t, err = fileEntry(p, kernel.Task{ID: SuccessorID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass,
+		if t, err = plans.FileEntry(p, kernel.Task{ID: SuccessorID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass,
 			BudgetEUR: old.BudgetEUR, Objective: SuccessorObjective(old, in.Findings, pr, head != "", func(s string) string { return r.untrusted(old, s) }),
 			Repository: old.Repository, Source: kernel.SourceSuccessor, Parent: old.Parent, PlanKey: old.PlanKey, PlanRevision: old.PlanRevision, Rung: old.Rung,
 			Image: old.Image, Author: old.Author, AuthorWriter: old.AuthorWriter, CarryPR: pr, ToolImage: old.ToolImage}); err != nil {
@@ -495,7 +496,7 @@ func (r *flow) Successor(ctx context.Context, in SuccessorInput) (string, error)
 		if err := admitCarry(&t, old); err != nil {
 			return "", err
 		}
-		// fileEntry gives a fresh intake card the project's process; the
+		// plans.FileEntry gives a fresh intake card the project's process; the
 		// successor continues the card it came from, like a retry does
 		t.Process = old.Process
 		if head != "" {
@@ -1053,7 +1054,7 @@ func (r *flow) RunSession(ctx context.Context, in SessionInput) (SessionResult, 
 	if project, _, err := r.store.ProjectByRepository(ctx, t.Repository); err != nil {
 		log.Printf("task %s: read the project of %s, so replan is not offered: %v", t.ID, t.Repository, err)
 	} else {
-		_, s.planTrack = trackClass(project, policy.TrackPlan)
+		_, s.planTrack = plans.TrackClass(project, policy.TrackPlan)
 		s.companions = project.Companions
 	}
 	s.sessions = cmp.Or(in.Sessions, s.policy.Limits.Sessions)
@@ -1453,10 +1454,10 @@ func (r *flow) sessionTranscript(ctx context.Context, taskID, session string) []
 // refusal the gateway audited refused_provider_limit carries the named
 // limit's reset and the provider's words; its reset is what the card
 // holds to (versionProviderFreeze).
-func (r *flow) providerRefusal(ctx context.Context, taskID string, since time.Time, said string) (ProviderWait, error) {
+func (r *flow) providerRefusal(ctx context.Context, taskID string, since time.Time, said string) (plans.ProviderWait, error) {
 	decision, reason, ok, err := r.store.ProviderRefusal(ctx, taskID, since)
 	if err != nil || !ok {
-		return ProviderWait{}, err
+		return plans.ProviderWait{}, err
 	}
 	if decision == gateway.RefusedProviderLimit {
 		// the reset the gateway read is what the card holds to
@@ -1464,12 +1465,12 @@ func (r *flow) providerRefusal(ctx context.Context, taskID string, since time.Ti
 		// again — a version the gateway writes and this factoryd does not
 		// — names no moment, so the refusal keeps today's ladder
 		until, words := limitReset(reason)
-		return ProviderWait{Status: http.StatusTooManyRequests, Reason: cmp.Or(said, reason), Until: until, Words: words}, nil
+		return plans.ProviderWait{Status: http.StatusTooManyRequests, Reason: cmp.Or(said, reason), Until: until, Words: words}, nil
 	}
 	if providerStatus(reason) == 0 {
-		return ProviderWait{}, nil
+		return plans.ProviderWait{}, nil
 	}
-	return ProviderWait{Status: providerStatus(reason), Reason: cmp.Or(said, reason)}, nil
+	return plans.ProviderWait{Status: providerStatus(reason), Reason: cmp.Or(said, reason)}, nil
 }
 
 // limitReset reads the reset and the provider's words out of a
@@ -2108,7 +2109,7 @@ func (r *flow) RecordNotRun(ctx context.Context, taskID, kind string, pr int64, 
 // ProviderWait records that the task waits w.Backoff on the model
 // provider; its schedule puts the task in gate provider (activityGates).
 // A named limit's words ride the row, for the face and the life to read.
-func (r *flow) ProviderWait(ctx context.Context, taskID string, w ProviderWait) error {
+func (r *flow) ProviderWait(ctx context.Context, taskID string, w plans.ProviderWait) error {
 	detail := map[string]any{"status": w.Status, "reason": w.Reason, "backoff_s": int(w.Backoff.Seconds())}
 	if w.Words != "" {
 		detail["words"] = w.Words
@@ -2613,7 +2614,7 @@ func stageMemoryOf(tl []byte, st *RunState) {
 				st.Returns[step.Stage]++
 			}
 			st.Round = max(st.Round, step.Round)
-		case stepDepsStarted:
+		case plans.StepDepsStarted:
 			st.DepStarted = step.Reason
 		case StepScreening:
 			st.ScreeningPassed = st.ScreeningPassed || !step.Answer && step.Verdict == ScreenClear

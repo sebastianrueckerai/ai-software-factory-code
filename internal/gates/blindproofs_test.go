@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // The criteria gate runs a criterion by its stored or opened proof alone: a
@@ -34,7 +35,7 @@ func TestTheGateHoldsACriterionWhoseProofIsNotStoredAndRunsNoTestOfAnotherState(
 		t.Errorf("card lines = %q, want %q", res.Card, want)
 	}
 	row := func(id, verdict, evidence string) factoryd.CriterionVerdict {
-		return factoryd.CriterionVerdict{Criterion: id, Verdict: verdict, Evidence: evidence, Kind: factoryd.CriterionTest,
+		return factoryd.CriterionVerdict{Criterion: id, Verdict: verdict, Evidence: evidence, Kind: plans.CriterionTest,
 			Source: factoryd.CriteriaSourceGate, DecidedBy: kernel.FactoryDecider}
 	}
 	wantRows := []factoryd.CriterionVerdict{

@@ -21,15 +21,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
-
-// stepReplan is the timeline step of a replan, on the plan card or on the
-// direct card that goes to the planner: it is pending until the planner
-// files its revision (replanned), the switch is refused (to_plan_refused),
-// or the revert it waits for with off_main cannot start (off_main_failed).
-const stepReplan = "replan"
 
 // stepOffMainFailed ends a replan whose revert could not start.
 const stepOffMainFailed = "off_main_failed"
@@ -37,35 +32,15 @@ const stepOffMainFailed = "off_main_failed"
 // replanClosers are the steps that end a pending replan.
 var replanClosers = []string{"replanned", "to_plan_refused", stepOffMainFailed}
 
-// ReplanStep is the replan step's detail. Card is the card whose work goes
-// back (the cut card, or a direct card replanned as itself), Stops the
-// cards the replan stops, OffMain that the plan's merged cards come off
-// main first (the revert's end sends the plan to its planner), Revision
-// the plan's newest revision at the ask (0: none), Round the planning
-// round the replan files (0: the newest revision's), Time when the step
-// was written.
-type ReplanStep struct {
-	Origin   string    `json:"origin"`
-	By       string    `json:"by,omitempty"`
-	Comment  string    `json:"comment,omitempty"`
-	Card     string    `json:"card,omitempty"`
-	Work     string    `json:"work,omitempty"`
-	Stops    []string  `json:"stops,omitempty"`
-	OffMain  bool      `json:"off_main,omitempty"`
-	Revision int       `json:"revision"`
-	Round    int       `json:"round,omitempty"`
-	Time     time.Time `json:"time"`
-}
-
 // replanRuns are the statuses of a plan whose replan runs.
 var replanRuns = []string{"queued", "running", "waiting-human"}
 
 // pendingReplan is the last replan step on p's timeline while neither
 // closer follows it.
-func (r *planning) pendingReplan(ctx context.Context, p kernel.Task) (ReplanStep, bool, error) {
+func (r *planning) pendingReplan(ctx context.Context, p kernel.Task) (plans.ReplanStep, bool, error) {
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
 	if err != nil {
-		return ReplanStep{}, false, fmt.Errorf("the timeline of %s: %w", p.ID, err)
+		return plans.ReplanStep{}, false, fmt.Errorf("the timeline of %s: %w", p.ID, err)
 	}
 	return pendingIn(tl, p.ID)
 }
@@ -73,14 +48,14 @@ func (r *planning) pendingReplan(ctx context.Context, p kernel.Task) (ReplanStep
 // pendingIn is pendingReplan of plan id's timeline tl. Its Stops hold
 // those of each group revert's end since: an off-main revert's end stops
 // the cards that started while it ran too.
-func pendingIn(tl []byte, id string) (ReplanStep, bool, error) {
-	line := openStep(tl, stepReplan, replanClosers...)
+func pendingIn(tl []byte, id string) (plans.ReplanStep, bool, error) {
+	line := openStep(tl, plans.StepReplan, replanClosers...)
 	if line == nil {
-		return ReplanStep{}, false, nil
+		return plans.ReplanStep{}, false, nil
 	}
-	var step ReplanStep
+	var step plans.ReplanStep
 	if err := json.Unmarshal(line, &step); err != nil {
-		return ReplanStep{}, false, fmt.Errorf("the replan step of %s: %w", id, err)
+		return plans.ReplanStep{}, false, fmt.Errorf("the replan step of %s: %w", id, err)
 	}
 	for l := range bytes.SplitSeq(tl[bytes.LastIndex(tl, line)+len(line):], []byte("\n")) {
 		var end struct {
@@ -101,8 +76,8 @@ func pendingIn(tl []byte, id string) (ReplanStep, bool, error) {
 
 // revertWaits tells whether pending replan step of plan timeline tl waits
 // for its revert: it has off_main, and no group revert ended since.
-func revertWaits(tl []byte, step ReplanStep, pending bool) bool {
-	return pending && step.OffMain && openStep(tl, stepReplan, stepGroupReverted, stepGroupRevertEnded) != nil
+func revertWaits(tl []byte, step plans.ReplanStep, pending bool) bool {
+	return pending && step.OffMain && openStep(tl, plans.StepReplan, stepGroupReverted, stepGroupRevertEnded) != nil
 }
 
 // fundPlanner tops card id up to the default card budget left for the
@@ -198,49 +173,45 @@ func goOnWith(k kernel.Task) string {
 	return "answer to go on with the card, or close it."
 }
 
-// ReplanChildResult is ReplanChild's answer: the child's closing reason,
-// or Refused, which names the plan's state and the fitting action.
-type ReplanChildResult struct{ Reason, Refused string }
-
 // ReplanChild sends the work of plan card childID (Task.PlanCard), cut at
 // its session, back to its plan's planner: the plan's cards that wait on
 // the child wait on the plan, and the plan replans, or its running replan
 // takes the child in. A plan that can take no replan refuses, and nothing
 // is recorded or moved. Safe to repeat: the join of a queued plan reopens
 // it again, so a reopen that failed before its run started is healed.
-func (r *planning) ReplanChild(ctx context.Context, childID, work string) (ReplanChildResult, error) {
+func (r *planning) ReplanChild(ctx context.Context, childID, work string) (plans.ReplanChildResult, error) {
 	k, _, err := r.task(ctx, childID)
 	if err != nil {
-		return ReplanChildResult{}, err
+		return plans.ReplanChildResult{}, err
 	}
 	if !kernel.IsPlanCard(k) {
-		return ReplanChildResult{}, TerminalError("task %s belongs to no plan", childID)
+		return plans.ReplanChildResult{}, TerminalError("task %s belongs to no plan", childID)
 	}
 	p, _, err := r.task(ctx, k.Parent)
 	if err != nil {
-		return ReplanChildResult{}, err
+		return plans.ReplanChildResult{}, err
 	}
 	work = sanitize.Inbound(work)
 	// a card the newest revision drops stops for that revision, whose
 	// plan may have ended since: it closes, and no second round follows
 	if newest, n, err := r.planAt(ctx, p.ID, 0); err != nil {
-		return ReplanChildResult{}, err
+		return plans.ReplanChildResult{}, err
 	} else if newest != nil {
-		if drop, err := r.dropped(ctx, p.ID, k, *newest, map[int]*Plan{}); err != nil {
-			return ReplanChildResult{}, err
+		if drop, err := r.dropped(ctx, p.ID, k, *newest, map[int]*plans.Plan{}); err != nil {
+			return plans.ReplanChildResult{}, err
 		} else if drop {
 			if _, err := r.timeline.AppendOnce(ctx, k.ID, "replan_stop", map[string]any{"work": work}); err != nil {
-				return ReplanChildResult{}, fmt.Errorf("record replan_stop: %w", err)
+				return plans.ReplanChildResult{}, fmt.Errorf("record replan_stop: %w", err)
 			}
 			if err := r.moveDependents(ctx, k, p); err != nil {
-				return ReplanChildResult{}, err
+				return plans.ReplanChildResult{}, err
 			}
-			return ReplanChildResult{Reason: droppedReason(n)}, nil
+			return plans.ReplanChildResult{Reason: droppedReason(n)}, nil
 		}
 	}
 	replannable, closed, err := r.planReplannable(ctx, p)
 	if err != nil {
-		return ReplanChildResult{}, err
+		return plans.ReplanChildResult{}, err
 	}
 	if !replannable && !slices.Contains(replanRuns, p.Status) {
 		status := p.Status
@@ -251,39 +222,39 @@ func (r *planning) ReplanChild(ctx context.Context, childID, work string) (Repla
 			p.IssueNumber, status, goOnWith(k))
 		gated, err := r.gateChildRefusal(ctx, k, p, refusal)
 		if err != nil {
-			return ReplanChildResult{}, err
+			return plans.ReplanChildResult{}, err
 		}
-		return ReplanChildResult{Refused: gated}, nil
+		return plans.ReplanChildResult{Refused: gated}, nil
 	}
 	switch wait, err := r.revertCard(ctx, p); {
 	case err != nil:
-		return ReplanChildResult{}, err
+		return plans.ReplanChildResult{}, err
 	case wait != "":
-		return ReplanChildResult{Refused: wait}, nil
+		return plans.ReplanChildResult{Refused: wait}, nil
 	}
 	_, newestRev, err := r.planAt(ctx, p.ID, 0)
 	if err != nil {
-		return ReplanChildResult{}, err
+		return plans.ReplanChildResult{}, err
 	}
 	trigger, refused, err := r.gateSpared(ctx, k, p)
 	switch {
 	case err != nil:
-		return ReplanChildResult{}, err
+		return plans.ReplanChildResult{}, err
 	case refused != "":
-		return ReplanChildResult{Refused: refused}, nil
+		return plans.ReplanChildResult{Refused: refused}, nil
 	}
-	var step ReplanStep
+	var step plans.ReplanStep
 	pending := false
 	if replannable || trigger {
 		tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
 		if err != nil {
-			return ReplanChildResult{}, fmt.Errorf("the timeline of %s: %w", p.ID, err)
+			return plans.ReplanChildResult{}, fmt.Errorf("the timeline of %s: %w", p.ID, err)
 		}
 		if step, pending, err = pendingIn(tl, p.ID); err != nil {
-			return ReplanChildResult{}, err
+			return plans.ReplanChildResult{}, err
 		}
 		if replannable && revertWaits(tl, step, pending) {
-			return ReplanChildResult{Refused: fmt.Sprintf("Plan #%d's merged cards are coming off main, so this card's work cannot go back to its planner until the revert ends: %s",
+			return plans.ReplanChildResult{Refused: fmt.Sprintf("Plan #%d's merged cards are coming off main, so this card's work cannot go back to its planner until the revert ends: %s",
 				p.IssueNumber, goOnWith(k))}, nil
 		}
 	}
@@ -296,22 +267,22 @@ func (r *planning) ReplanChild(ctx context.Context, childID, work string) (Repla
 		// plan files that revision
 		if replannable {
 			if !pending {
-				if _, err := r.timeline.AppendUnlessPending(ctx, p.ID, stepReplan, CutReplanDetail(k.ID, work, newestRev), replanClosers...); err != nil {
-					return ReplanChildResult{}, fmt.Errorf("record %s: %w", stepReplan, err)
+				if _, err := r.timeline.AppendUnlessPending(ctx, p.ID, plans.StepReplan, CutReplanDetail(k.ID, work, newestRev), replanClosers...); err != nil {
+					return plans.ReplanChildResult{}, fmt.Errorf("record %s: %w", plans.StepReplan, err)
 				}
 			}
 			if err := r.reopenPlan(ctx, p); err != nil {
-				return ReplanChildResult{}, err
+				return plans.ReplanChildResult{}, err
 			}
-			return ReplanChildResult{Refused: fmt.Sprintf("Plan #%d goes back to its planner for the change this card's cut names, and its next revision files it. %s, so the card is not stopped until the revision files: hold it for a person or let it run to its merge press.",
+			return plans.ReplanChildResult{Refused: fmt.Sprintf("Plan #%d goes back to its planner for the change this card's cut names, and its next revision files it. %s, so the card is not stopped until the revision files: hold it for a person or let it run to its merge press.",
 				p.IssueNumber, gateTriggerNote(k))}, nil
 		}
 		refusal, err := r.gateChildRefusal(ctx, k, p, fmt.Sprintf("Plan #%d is %s, so this card's work cannot go back to its planner: %s",
 			p.IssueNumber, p.Status, goOnWith(k)))
 		if err != nil {
-			return ReplanChildResult{}, err
+			return plans.ReplanChildResult{}, err
 		}
-		return ReplanChildResult{Refused: refusal}, nil
+		return plans.ReplanChildResult{Refused: refusal}, nil
 	}
 	detail := map[string]any{"work": work}
 	if trigger {
@@ -322,13 +293,13 @@ func (r *planning) ReplanChild(ctx context.Context, childID, work string) (Repla
 		detail["gate"] = "the criteria gate runs at this pull request's merge press"
 	}
 	if _, err := r.timeline.AppendOnce(ctx, k.ID, "replan_stop", detail); err != nil {
-		return ReplanChildResult{}, fmt.Errorf("record replan_stop: %w", err)
+		return plans.ReplanChildResult{}, fmt.Errorf("record replan_stop: %w", err)
 	}
-	answer := ReplanChildResult{Reason: fmt.Sprintf("stopped for the replan of plan #%d", p.IssueNumber)}
+	answer := plans.ReplanChildResult{Reason: fmt.Sprintf("stopped for the replan of plan #%d", p.IssueNumber)}
 	if replannable {
-		wrote, err := r.timeline.AppendUnlessPending(ctx, p.ID, stepReplan, CutReplanDetail(k.ID, work, newestRev), replanClosers...)
+		wrote, err := r.timeline.AppendUnlessPending(ctx, p.ID, plans.StepReplan, CutReplanDetail(k.ID, work, newestRev), replanClosers...)
 		if err != nil {
-			return ReplanChildResult{}, fmt.Errorf("record %s: %w", stepReplan, err)
+			return plans.ReplanChildResult{}, fmt.Errorf("record %s: %w", plans.StepReplan, err)
 		}
 		if wrote {
 			answer.Reason = fmt.Sprintf("cut: plan #%d replans its work", p.IssueNumber)
@@ -343,11 +314,11 @@ func (r *planning) ReplanChild(ctx context.Context, childID, work string) (Repla
 	// started
 	if replannable || p.Status == "queued" {
 		if err := r.reopenPlan(ctx, p); err != nil {
-			return ReplanChildResult{}, err
+			return plans.ReplanChildResult{}, err
 		}
 	}
 	if err := r.moveDependents(ctx, k, p); err != nil {
-		return ReplanChildResult{}, err
+		return plans.ReplanChildResult{}, err
 	}
 	return answer, nil
 }
@@ -459,7 +430,7 @@ func (r *planning) liveDependents(ctx context.Context, id string) ([]string, err
 
 // commentImpasse writes the refusal of a failed card's impasse on its
 // issue, naming the state and the fitting action.
-func (r *planning) commentImpasse(ctx context.Context, t kernel.Task, answer ReplanChildResult, err error) error {
+func (r *planning) commentImpasse(ctx context.Context, t kernel.Task, answer plans.ReplanChildResult, err error) error {
 	if t.IssueNumber == 0 {
 		return nil
 	}
@@ -475,37 +446,27 @@ func (r *planning) commentImpasse(ctx context.Context, t kernel.Task, answer Rep
 	return r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, t.IssueNumber, r.untrusted(t, body))
 }
 
-// ReplanWait is ReplanStopped's answer: Stopped when the planner may run,
-// else Open the stopped cards whose work still runs (stoppable); By and
-// Comment are the person's name and note of their replan, or of the one a
-// cut took.
-type ReplanWait struct {
-	Stopped     bool
-	Open        []string
-	By, Comment string
-}
-
 // ReplanStopped tells whether the cards plan planID's pending replan stops,
 // and its started cards its newest revision drops (dropped), each card cut
 // into a successor read as that successor, have ended, so its planner may
 // run on what they left and a revision may file on their last pushes.
-func (r *planning) ReplanStopped(ctx context.Context, planID string) (ReplanWait, error) {
+func (r *planning) ReplanStopped(ctx context.Context, planID string) (plans.ReplanWait, error) {
 	p, _, err := r.task(ctx, planID)
 	if err != nil {
-		return ReplanWait{}, err
+		return plans.ReplanWait{}, err
 	}
 	step, pending, err := r.pendingReplan(ctx, p)
 	if err != nil {
-		return ReplanWait{}, err
+		return plans.ReplanWait{}, err
 	}
-	var w ReplanWait
+	var w plans.ReplanWait
 	if pending {
 		w.By, w.Comment = step.By, step.Comment
 	}
 	for _, id := range step.Stops {
 		k, ok, err := r.store.Task(ctx, id)
 		if err != nil {
-			return ReplanWait{}, err
+			return plans.ReplanWait{}, err
 		}
 		if ok && stoppable(k) {
 			w.Open = append(w.Open, id)
@@ -513,20 +474,20 @@ func (r *planning) ReplanStopped(ctx context.Context, planID string) (ReplanWait
 	}
 	newest, _, err := r.planAt(ctx, p.ID, 0)
 	if err != nil {
-		return ReplanWait{}, err
+		return plans.ReplanWait{}, err
 	}
 	if newest != nil {
 		cards, err := PlanWaits(ctx, r.store, p.ID)
 		if err != nil {
-			return ReplanWait{}, err
+			return plans.ReplanWait{}, err
 		}
-		revisions := map[int]*Plan{}
+		revisions := map[int]*plans.Plan{}
 		for _, k := range cards {
 			if slices.Contains(w.Open, k.ID) {
 				continue
 			}
 			if drop, err := r.dropped(ctx, p.ID, k, *newest, revisions); err != nil {
-				return ReplanWait{}, err
+				return plans.ReplanWait{}, err
 			} else if drop {
 				w.Open = append(w.Open, k.ID)
 			}
@@ -540,9 +501,9 @@ func (r *planning) ReplanStopped(ctx context.Context, planID string) (ReplanWait
 // has its key in the revision it started against but not in next, as
 // RevisionDrops judges a stale card: a delta card, in no revision, is
 // never dropped. revisions caches the plan's revisions read, by number.
-func (r *planning) dropped(ctx context.Context, planID string, k kernel.Task, next Plan, revisions map[int]*Plan) (bool, error) {
-	holds := func(p *Plan) bool {
-		return p != nil && slices.ContainsFunc(p.Cards, func(c PlanCard) bool { return c.Key == k.PlanKey })
+func (r *planning) dropped(ctx context.Context, planID string, k kernel.Task, next plans.Plan, revisions map[int]*plans.Plan) (bool, error) {
+	holds := func(p *plans.Plan) bool {
+		return p != nil && slices.ContainsFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == k.PlanKey })
 	}
 	if k.PlanKey == "" || k.PlanRevision == 0 || !stoppable(k) || holds(&next) {
 		return false, nil
@@ -604,7 +565,7 @@ func (r *planning) replanStoppable(ctx context.Context, k, p kernel.Task, origin
 	}
 	spared, refused, err := r.gateSpared(ctx, k, p)
 	if err != nil || refused != "" {
-		return false, cmp.Or[error](ErrNoReplan(refused), err)
+		return false, cmp.Or[error](plans.ErrNoReplan(refused), err)
 	}
 	return !spared, nil
 }
@@ -708,12 +669,6 @@ type ReplanAsk struct {
 	Card        string `json:"card,omitempty"`
 }
 
-// ErrNoReplan refuses a person's Replan: it names the state of the card or
-// its plan and the fitting action.
-type ErrNoReplan string
-
-func (e ErrNoReplan) Error() string { return string(e) }
-
 // MaxReplanComment bounds a person's replan comment, in bytes.
 const MaxReplanComment = maxHandoverMessage
 
@@ -729,7 +684,7 @@ func ReplanComment(s string) string {
 // successor, or a direct card that did not merge, where its project's
 // process has a plan track (planTrack).
 func MayReplan(t kernel.Task, planTrack bool) bool {
-	return t.Kind == "agent" && !IsUnbound(t) && (InPlan(t) || planTrack && t.MergeCommit == "" && t.Status != "done" && t.Status != "merged")
+	return t.Kind == "agent" && !plans.IsUnbound(t) && (InPlan(t) || planTrack && t.MergeCommit == "" && t.Status != "done" && t.Status != "merged")
 }
 
 // Replan sends card taskID's work back to the planner at a person's ask,
@@ -765,9 +720,9 @@ func (r *planning) Replan(ctx context.Context, taskID string, ask ReplanAsk) (st
 func planReplanRefusal(p kernel.Task) error {
 	switch p.Status {
 	case "closed":
-		return ErrNoReplan(fmt.Sprintf("Plan #%d is closed: a person closed it. File a new card or plan for the change.", p.IssueNumber))
+		return plans.ErrNoReplan(fmt.Sprintf("Plan #%d is closed: a person closed it. File a new card or plan for the change.", p.IssueNumber))
 	case "closing":
-		return ErrNoReplan(fmt.Sprintf("Plan #%d is closing: replan it once it has ended.", p.IssueNumber))
+		return plans.ErrNoReplan(fmt.Sprintf("Plan #%d is closing: replan it once it has ended.", p.IssueNumber))
 	}
 	return nil
 }
@@ -779,17 +734,17 @@ func planReplanRefusal(p kernel.Task) error {
 func ReplanRefusal(t kernel.Task) error {
 	switch {
 	case t.Kind != "agent":
-		return ErrNoReplan(personCardRefusal(t))
-	case IsUnbound(t):
-		return ErrNoReplan(unboundRefusal(t))
+		return plans.ErrNoReplan(personCardRefusal(t))
+	case plans.IsUnbound(t):
+		return plans.ErrNoReplan(unboundRefusal(t))
 	case kernel.IsPlanCard(t):
 		return nil
 	case InPlan(t):
 		return planReplanRefusal(t)
 	case t.MergeCommit != "" || t.Status == "done" || t.Status == "merged":
-		return ErrNoReplan(mergedRefusal(t))
+		return plans.ErrNoReplan(mergedRefusal(t))
 	case t.Status == "closing":
-		return ErrNoReplan(fmt.Sprintf("Card #%d is closing: replan it once it has ended.", t.IssueNumber))
+		return plans.ErrNoReplan(fmt.Sprintf("Card #%d is closing: replan it once it has ended.", t.IssueNumber))
 	}
 	return nil
 }
@@ -820,7 +775,7 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 	case err != nil:
 		return "", err
 	case wait != "":
-		return "", ErrNoReplan(wait)
+		return "", plans.ErrNoReplan(wait)
 	}
 	if revertWaits(tl, step, pending) {
 		return r.awaitOffMain(ctx, p, step)
@@ -843,9 +798,9 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 	case err != nil:
 		return "", err
 	case closed:
-		return "", ErrNoReplan(plan + " is closed: its criteria are met. File a new card or plan for the change.")
+		return "", plans.ErrNoReplan(plan + " is closed: its criteria are met. File a new card or plan for the change.")
 	case !replannable:
-		return "", ErrNoReplan(plan + " is " + p.Status + ": it has not filed its cards yet. Comment on its issue to change the plan.")
+		return "", plans.ErrNoReplan(plan + " is " + p.Status + ": it has not filed its cards yet. Comment on its issue to change the plan.")
 	}
 	newest, revision, err := r.planAt(ctx, p.ID, 0)
 	if err != nil {
@@ -855,7 +810,7 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 	if err != nil {
 		return "", err
 	}
-	step = ReplanStep{Origin: kernel.ReplanPerson, By: ask.By, Comment: ask.Comment, OffMain: ask.OffMain, Revision: revision}
+	step = plans.ReplanStep{Origin: kernel.ReplanPerson, By: ask.By, Comment: ask.Comment, OffMain: ask.OffMain, Revision: revision}
 	var spared []kernel.Task
 	for _, k := range cards {
 		if k.PlanRevision <= 0 || !stoppable(k) {
@@ -886,7 +841,7 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 	var merged []kernel.Task
 	if step.OffMain {
 		if merged = onMain(cards); len(merged) == 0 {
-			return "", ErrNoReplan(plan + " has no card on main: replan without taking work off main.")
+			return "", plans.ErrNoReplan(plan + " has no card on main: replan without taking work off main.")
 		}
 		switch pause, paused, err := r.store.QueuePause(ctx, p.Repository); {
 		case err != nil:
@@ -896,9 +851,9 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 		}
 		detail["off_main"] = true
 	}
-	wrote, err := r.timeline.AppendUnlessPending(ctx, p.ID, stepReplan, detail, replanClosers...)
+	wrote, err := r.timeline.AppendUnlessPending(ctx, p.ID, plans.StepReplan, detail, replanClosers...)
 	if err != nil {
-		return "", fmt.Errorf("record %s: %w", stepReplan, err)
+		return "", fmt.Errorf("record %s: %w", plans.StepReplan, err)
 	}
 	if !wrote {
 		return "", beingReplanned(p)
@@ -934,9 +889,9 @@ func onMain(cards []kernel.Task) []kernel.Task {
 // completes the step (endGroupRevert). The note is the revert's, then
 // what follows its end. A revert another pause refuses ends the step. The
 // revert runs past ctx's end: a press's request may end mid-clone.
-func (r *planning) takeOffMain(ctx context.Context, p kernel.Task, step ReplanStep, cards []kernel.Task) (string, error) {
+func (r *planning) takeOffMain(ctx context.Context, p kernel.Task, step plans.ReplanStep, cards []kernel.Task) (string, error) {
 	note, err := r.RevertGroup(context.WithoutCancel(ctx), p, cards, "asked by "+cmp.Or(step.By, "a person")+": "+step.Comment)
-	var no ErrNoReplan
+	var no plans.ErrNoReplan
 	if errors.As(err, &no) {
 		// a pause that took the project after the press read none: the
 		// person may replan without taking work off main
@@ -986,7 +941,7 @@ func (r *planning) revertCard(ctx context.Context, p kernel.Task) (string, error
 // (revertCard): its press stopped after the step, so the press starts
 // the revert; with no card left on main the step completes as any replan
 // does.
-func (r *planning) awaitOffMain(ctx context.Context, p kernel.Task, step ReplanStep) (string, error) {
+func (r *planning) awaitOffMain(ctx context.Context, p kernel.Task, step plans.ReplanStep) (string, error) {
 	cards, err := PlanWaits(ctx, r.store, p.ID)
 	if err != nil {
 		return "", err
@@ -998,8 +953,8 @@ func (r *planning) awaitOffMain(ctx context.Context, p kernel.Task, step ReplanS
 }
 
 // beingReplanned refuses a press on plan p, whose replan is pending.
-func beingReplanned(p kernel.Task) ErrNoReplan {
-	return ErrNoReplan(fmt.Sprintf("Plan #%d is being replanned: wait for its revision.", p.IssueNumber))
+func beingReplanned(p kernel.Task) plans.ErrNoReplan {
+	return plans.ErrNoReplan(fmt.Sprintf("Plan #%d is being replanned: wait for its revision.", p.IssueNumber))
 }
 
 // completeReplan carries out plan p's pending replan step, for the press
@@ -1007,7 +962,7 @@ func beingReplanned(p kernel.Task) ErrNoReplan {
 // partway: the plan reopened, then each of the step's stops that still
 // runs stopped, so the waits they hand over land on an open plan. A press
 // that finds nothing left to do is refused: the plan is being replanned.
-func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step ReplanStep) (string, error) {
+func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans.ReplanStep) (string, error) {
 	acted := p.Status == "done" || p.Status == "failed"
 	var err error
 	if slices.Contains(reopenFrom, p.Status) {
@@ -1110,15 +1065,15 @@ func (r *planning) replanDirect(ctx context.Context, t kernel.Task, ask ReplanAs
 			return "", err
 		}
 		if waitsOnScreening(asks) {
-			return "", ErrNoReplan(card + " waits for a person to judge its screening: let it run or close its issue, then replan it.")
+			return "", plans.ErrNoReplan(card + " waits for a person to judge its screening: let it run or close its issue, then replan it.")
 		}
 	}
 	project, _, err := r.store.ProjectByRepository(ctx, t.Repository)
 	if err != nil {
 		return "", err
 	}
-	if _, planTrack := trackClass(project, policy.TrackPlan); !planTrack {
-		return "", ErrNoReplan(noPlanTrackRefusal(t))
+	if _, planTrack := plans.TrackClass(project, policy.TrackPlan); !planTrack {
+		return "", plans.ErrNoReplan(noPlanTrackRefusal(t))
 	}
 	sig := TaskSignal{Author: ask.By, Body: ask.Comment}
 	if kernel.Final(t.Status) {
@@ -1162,7 +1117,7 @@ func (r *planning) oldCards(ctx context.Context, p kernel.Task) ([]kernel.Task, 
 }
 
 // oldCardsOf is oldCards with p's pending replan step already read.
-func (r *planning) oldCardsOf(ctx context.Context, p kernel.Task, step ReplanStep, pending bool) ([]kernel.Task, error) {
+func (r *planning) oldCardsOf(ctx context.Context, p kernel.Task, step plans.ReplanStep, pending bool) ([]kernel.Task, error) {
 	cards, err := r.store.PlanCards(ctx, p.ID)
 	if err != nil {
 		return nil, err
@@ -1195,12 +1150,12 @@ func (r *planning) oldCardsOf(ctx context.Context, p kernel.Task, step ReplanSte
 // the revisions it read, by number, so a later read of the plan's
 // history reads each revision once.
 type replanState struct {
-	prev        *Plan
-	newest      *Plan
+	prev        *plans.Plan
+	newest      *plans.Plan
 	revision    int
-	step        ReplanStep
+	step        plans.ReplanStep
 	old         []kernel.Task
-	started     map[string]PlanCard
+	started     map[string]plans.PlanCard
 	plan        kernel.Task
 	cut         string
 	cutWork     bool
@@ -1208,7 +1163,7 @@ type replanState struct {
 	reverted    map[string]bool
 	integration map[string]bool
 	met         map[string][]string
-	read        map[int]*Plan
+	read        map[int]*plans.Plan
 }
 
 // replanState reads plan p's record for replanFindings of its revision
@@ -1217,14 +1172,14 @@ type replanState struct {
 // step's: a revision refused at its filing holds nothing a later one is
 // judged by. A plan that never wrote one has the newest stored before of.
 func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of int) (replanState, error) {
-	st := replanState{plan: p, started: map[string]PlanCard{}, merged: map[string]bool{}, reverted: map[string]bool{}, integration: map[string]bool{}, met: map[string][]string{}}
+	st := replanState{plan: p, started: map[string]plans.PlanCard{}, merged: map[string]bool{}, reverted: map[string]bool{}, integration: map[string]bool{}, met: map[string][]string{}}
 	var err error
 	if st.newest, st.revision, err = r.planAt(ctx, p.ID, 0); err != nil {
 		return replanState{}, err
 	}
-	revisions := map[int]*Plan{0: nil, st.revision: st.newest}
+	revisions := map[int]*plans.Plan{0: nil, st.revision: st.newest}
 	st.read = revisions
-	at := func(n int) (*Plan, error) {
+	at := func(n int) (*plans.Plan, error) {
 		plan, read := revisions[n]
 		if !read {
 			var err error
@@ -1266,7 +1221,7 @@ func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of
 					st.integration[k.ID] = true
 				}
 				if k.PlanKey != "" {
-					if i := slices.IndexFunc(ran.Cards, func(c PlanCard) bool { return c.Key == k.PlanKey }); i >= 0 {
+					if i := slices.IndexFunc(ran.Cards, func(c plans.PlanCard) bool { return c.Key == k.PlanKey }); i >= 0 {
 						e := ran.Cards[i]
 						for _, it := range e.Acceptance {
 							if it.Criterion != "" && !slices.Contains(st.met[k.PlanKey], it.Criterion) {
@@ -1290,7 +1245,7 @@ func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of
 		if ran == nil {
 			continue
 		}
-		if i := slices.IndexFunc(ran.Cards, func(c PlanCard) bool { return c.Key == k.PlanKey }); i >= 0 {
+		if i := slices.IndexFunc(ran.Cards, func(c plans.PlanCard) bool { return c.Key == k.PlanKey }); i >= 0 {
 			st.started[k.PlanKey] = ran.Cards[i]
 		}
 	}
@@ -1307,12 +1262,12 @@ func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of
 
 // planAt is plan task id's revision n decoded, the newest for 0, and its
 // number; nil and 0 when there is none.
-func (r *planning) planAt(ctx context.Context, id string, n int) (*Plan, int, error) {
+func (r *planning) planAt(ctx context.Context, id string, n int) (*plans.Plan, int, error) {
 	rev, ok, err := r.store.PlanRevision(ctx, id, n)
 	if err != nil || !ok {
 		return nil, 0, err
 	}
-	var p Plan
+	var p plans.Plan
 	if err := json.Unmarshal(rev.Plan, &p); err != nil {
 		return nil, 0, TerminalError("plan %s revision %d: %v", id, rev.Revision, err)
 	}
@@ -1336,18 +1291,18 @@ func fromRef(k kernel.Task) string {
 // rely on: a criterion the card met is cited by none; one taken off main
 // lands again from salvage. An old key is a key with a card row. A from the
 // revision before held for the same key was judged at its filing.
-func replanFindings(st replanState, next Plan) []string {
+func replanFindings(st replanState, next plans.Plan) []string {
 	old := map[string]kernel.Task{}
 	for _, k := range st.old {
 		old[fromRef(k)] = k
 	}
-	prev := map[string]PlanCard{}
+	prev := map[string]plans.PlanCard{}
 	if st.prev != nil {
 		for _, c := range st.prev.Cards {
 			prev[c.Key] = c
 		}
 	}
-	kept := map[string]PlanCard{}
+	kept := map[string]plans.PlanCard{}
 	adds := false
 	for _, c := range next.Cards {
 		kept[c.Key] = c
@@ -1435,7 +1390,7 @@ func replanFindings(st replanState, next Plan) []string {
 	if st.cutWork {
 		if i := slices.IndexFunc(st.old, func(k kernel.Task) bool { return k.ID == st.cut }); i >= 0 {
 			ref := fromRef(st.old[i])
-			if !slices.ContainsFunc(next.Cards, func(c PlanCard) bool { return c.From == ref }) {
+			if !slices.ContainsFunc(next.Cards, func(c plans.PlanCard) bool { return c.From == ref }) {
 				found = append(found, fmt.Sprintf(`the cut card #%d holds work on its branch: name "%s" in the "from" of the card that lands it`, st.old[i].IssueNumber, ref))
 			}
 		}
@@ -1465,10 +1420,10 @@ func takeOffRefusal(st replanState, old map[string]kernel.Task, x string) string
 // card taken off main met and the revision kept, so its proof leaves
 // main with the card's work. An invariant stays green whatever a card
 // holds, so it is no proof of one.
-func metStill(next Plan, met []string) []string {
+func metStill(next plans.Plan, met []string) []string {
 	var still []string
 	for _, m := range met {
-		if slices.ContainsFunc(next.Criteria, func(c PlanCriterion) bool { return c.ID == m && c.Kind != CriterionInvariant }) {
+		if slices.ContainsFunc(next.Criteria, func(c plans.PlanCriterion) bool { return c.ID == m && c.Kind != plans.CriterionInvariant }) {
 			still = append(still, m)
 		}
 	}
@@ -1478,7 +1433,7 @@ func metStill(next Plan, met []string) []string {
 // sameEntry tells whether a and b are one card entry; a list left out is
 // an empty one. The follow-ups are no part of it: they name other cards of
 // the filing, which a revision changes.
-func sameEntry(a, b PlanCard) bool {
+func sameEntry(a, b plans.PlanCard) bool {
 	if !slices.Equal(a.Directories, b.Directories) || !slices.Equal(a.DependsOn, b.DependsOn) || !slices.Equal(a.Acceptance, b.Acceptance) {
 		return false
 	}
@@ -1501,7 +1456,7 @@ func sameEntry(a, b PlanCard) bool {
 // own row (CutFact) and the replan's row (PlanFilingFact) land the same
 // way, their identities holding each to one row. A round's step records
 // its round alone (recordRound).
-func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.Repo, revision int, next Plan, step ReplanStep, issues map[string]int64) error {
+func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.Repo, revision int, next plans.Plan, step plans.ReplanStep, issues map[string]int64) error {
 	if step.Origin == kernel.ReplanRound {
 		return r.recordRound(ctx, p, repo, revision, next, issues)
 	}
@@ -1546,7 +1501,7 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 	}
 	added := 0
 	var cutInto []int64
-	for _, c := range planOrder(next, planEdges(next)) {
+	for _, c := range plans.PlanOrder(next, plans.PlanEdges(next)) {
 		if held[c.Key] {
 			continue
 		}
@@ -1712,7 +1667,7 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 		rec.work = append(rec.work, fmt.Sprintf("This is the cut of #%d at session %d, %s EUR spent: %s", cards[i].IssueNumber, session, textutil.EUR(spent), sanitize.Inbound(step.Work)))
 	}
 	roles, settled := map[string]string{}, map[string]bool{}
-	var latest Plan
+	var latest plans.Plan
 	if newest, _, err := r.planAt(ctx, p.ID, 0); err != nil {
 		return replanRecord{}, false, err
 	} else if newest != nil {
@@ -1724,7 +1679,7 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 		}
 		latest = *newest
 	}
-	revisions := map[int]*Plan{}
+	revisions := map[int]*plans.Plan{}
 	for _, k := range cards {
 		if settled[k.PlanKey] {
 			continue
@@ -1831,7 +1786,7 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 // read where the rows stand (verdictHome), the check-in's notes, and the
 // working state of its newest session created before before that left
 // one, at branch head commit, with how that session ended.
-func (r *planning) oldCardText(ctx context.Context, k kernel.Task, tl []byte, title, state, role, commit string, before time.Time, newest Plan) (string, error) {
+func (r *planning) oldCardText(ctx context.Context, k kernel.Task, tl []byte, title, state, role, commit string, before time.Time, newest plans.Plan) (string, error) {
 	parts := []string{title, state}
 	section := func(heading string, lines []string) {
 		if len(lines) > 0 {

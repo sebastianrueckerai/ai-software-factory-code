@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -500,12 +501,12 @@ func (r *rig) rewritePlan(t testing.TB, id string, n int, plan json.RawMessage) 
 
 // questions files qs as the questions of revision n of plan id: the planner's
 // first, then the confirmation, each as the plan's filing stores it.
-func (r *rig) questions(t testing.TB, id string, n int, qs ...factoryd.PlanQuestion) {
+func (r *rig) questions(t testing.TB, id string, n int, qs ...plans.PlanQuestion) {
 	t.Helper()
 	ctx := context.Background()
-	var asked []factoryd.PlanQuestion
+	var asked []plans.PlanQuestion
 	for _, q := range qs {
-		if q.Kind != factoryd.QuestionConfirmation {
+		if q.Kind != plans.QuestionConfirmation {
 			asked = append(asked, q)
 		}
 	}
@@ -515,7 +516,7 @@ func (r *rig) questions(t testing.TB, id string, n int, qs ...factoryd.PlanQuest
 		}
 	}
 	for _, q := range qs {
-		if q.Kind == factoryd.QuestionConfirmation {
+		if q.Kind == plans.QuestionConfirmation {
 			if _, _, err := r.pg.PutPlanConfirmation(ctx, id, n, q); err != nil {
 				t.Fatalf("confirmation of %s: %v", id, err)
 			}

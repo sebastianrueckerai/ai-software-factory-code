@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -1354,7 +1355,7 @@ func (s *Store) AttachAnalysis(ctx context.Context, taskID, found, recommendatio
 			// the card opens on the revision's first open question, the
 			// oldest, and shows its confirmation last
 			plan = cmp.Or(plan, e)
-			if e.Detail["kind"] != factoryd.QuestionConfirmation {
+			if e.Detail["kind"] != plans.QuestionConfirmation {
 				ask = e
 			}
 			continue

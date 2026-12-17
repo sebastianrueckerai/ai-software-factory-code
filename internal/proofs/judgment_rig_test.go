@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const redMessage = "Failed\nwant 400, got 404"
@@ -30,9 +31,9 @@ func holdout(idx int, id, claim string) factoryd.PlanProof {
 }
 
 // judgedPlan is the plan the judgment reads: its cards and their briefs.
-func judgedPlan() factoryd.Plan {
+func judgedPlan() plans.Plan {
 	p := atMainPlan()
-	p.Spec, p.Outline = &factoryd.Spec{Outcome: "the spec of the plan"}, []string{"the outline of the plan"}
+	p.Spec, p.Outline = &plans.Spec{Outcome: "the spec of the plan"}, []string{"the outline of the plan"}
 	p.Cards[0].Brief = "Lay out internal/server.New"
 	return p
 }

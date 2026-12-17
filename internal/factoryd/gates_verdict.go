@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -159,7 +160,7 @@ func (s *gatesStore) ClosePlanWithWaivers(ctx context.Context, plan, by string, 
 		return kernel.ErrNotFound
 	case err != nil:
 		return err
-	case !ClosablePlan(kernel.Task{Track: track, Status: status}):
+	case !plans.ClosablePlan(kernel.Task{Track: track, Status: status}):
 		return ErrNotDonePlan
 	}
 	var stands bool
@@ -294,11 +295,11 @@ var ErrNotPerson = errors.New("settling a plan's criteria by word is the human's
 // filed its cards, and its number; child names the card that reads it. A
 // read that fails is a terminal one.
 func planOfStore(ctx context.Context, store interface {
-	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
-}, parent, child string) (Plan, int, error) {
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
+}, parent, child string) (plans.Plan, int, error) {
 	rev, ok, err := store.PlanRevision(ctx, parent, 0)
 	if err != nil || !ok {
-		return Plan{}, 0, cmp.Or(err, error(TerminalError("plan %s of card %s has no revision", parent, child)))
+		return plans.Plan{}, 0, cmp.Or(err, error(TerminalError("plan %s of card %s has no revision", parent, child)))
 	}
 	p, err := revisionPlan(rev)
 	return p, rev.Revision, err
@@ -306,10 +307,10 @@ func planOfStore(ctx context.Context, store interface {
 
 // revisionPlan is the plan revision rev holds; a revision that does not
 // read as one is a terminal error.
-func revisionPlan(rev PlanRevision) (Plan, error) {
-	var p Plan
+func revisionPlan(rev plans.PlanRevision) (plans.Plan, error) {
+	var p plans.Plan
 	if err := json.Unmarshal(rev.Plan, &p); err != nil {
-		return Plan{}, TerminalError("plan %s revision %d: %v", rev.TaskID, rev.Revision, err)
+		return plans.Plan{}, TerminalError("plan %s revision %d: %v", rev.TaskID, rev.Revision, err)
 	}
 	return p, nil
 }
@@ -342,13 +343,13 @@ func DecideCriterion(ctx context.Context, store Store, id, cid, verdict, by, rea
 	if err != nil {
 		return err
 	}
-	var c PlanCriterion
-	if i := slices.IndexFunc(p.Criteria, func(c PlanCriterion) bool { return c.ID == cid }); i < 0 {
+	var c plans.PlanCriterion
+	if i := slices.IndexFunc(p.Criteria, func(c plans.PlanCriterion) bool { return c.ID == cid }); i < 0 {
 		return ErrNoCriterion
 	} else {
 		c = p.Criteria[i]
 	}
-	if verdict == "met" && c.Kind != CriterionHuman {
+	if verdict == "met" && c.Kind != plans.CriterionHuman {
 		return ErrNotHuman
 	}
 	integration, err := IntegrationCard(ctx, store, id, p)
@@ -422,12 +423,12 @@ type planGateReader interface {
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
-	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 }
 
 // PlanOpenCriteria are the criteria of plan id's p that a Close waives
 // (closeOpen): the console and the rungs count them as the Close does.
-func PlanOpenCriteria(ctx context.Context, store PlanVerdictReader, id string, p Plan) ([]PlanCriterion, error) {
+func PlanOpenCriteria(ctx context.Context, store PlanVerdictReader, id string, p plans.Plan) ([]plans.PlanCriterion, error) {
 	open, _, err := closeOpen(ctx, store, id, p)
 	return open, err
 }
@@ -436,7 +437,7 @@ func PlanOpenCriteria(ctx context.Context, store PlanVerdictReader, id string, p
 // that holds the rows: planOpen's, less each one the newest run of the gate
 // on main met (metOnMain) whose met row still stands. The cards changed
 // since, and the Close, the human's decision, runs no gate again.
-func closeOpen(ctx context.Context, store PlanVerdictReader, id string, p Plan) ([]PlanCriterion, string, error) {
+func closeOpen(ctx context.Context, store PlanVerdictReader, id string, p plans.Plan) ([]plans.PlanCriterion, string, error) {
 	open, home, err := planOpen(ctx, store, id, p)
 	if err != nil || len(open) == 0 {
 		return open, home, err
@@ -450,7 +451,7 @@ func closeOpen(ctx context.Context, store PlanVerdictReader, id string, p Plan) 
 		return nil, "", err
 	}
 	stands := gateMetIDs(p, rows)
-	return slices.DeleteFunc(open, func(c PlanCriterion) bool { return slices.Contains(met, c.ID) && slices.Contains(stands, c.ID) }), home, nil
+	return slices.DeleteFunc(open, func(c plans.PlanCriterion) bool { return slices.Contains(met, c.ID) && slices.Contains(stands, c.ID) }), home, nil
 }
 
 // planOpen are the criteria of plan id's p that stand neither met nor
@@ -462,7 +463,7 @@ func closeOpen(ctx context.Context, store PlanVerdictReader, id string, p Plan) 
 // yet and has no rows to waive: nothing is open. A plan in its last round
 // that has none keeps its rows on the plan card, and every criterion
 // without one is open.
-func planOpen(ctx context.Context, store PlanVerdictReader, id string, p Plan) (open []PlanCriterion, home string, err error) {
+func planOpen(ctx context.Context, store PlanVerdictReader, id string, p plans.Plan) (open []plans.PlanCriterion, home string, err error) {
 	if len(p.Criteria) == 0 {
 		return nil, id, nil
 	}
@@ -496,7 +497,7 @@ func planOpen(ctx context.Context, store PlanVerdictReader, id string, p Plan) (
 
 // gateMetIDs are the criteria of p whose standing row of rows is a met
 // verdict of the gate's, not the approver's, in the plan's order.
-func gateMetIDs(p Plan, rows []CriterionVerdict) []string {
+func gateMetIDs(p plans.Plan, rows []CriterionVerdict) []string {
 	var ids []string
 	for _, c := range p.Criteria {
 		if v, ok := StandingRow(rows, c); ok && v.Source != CriteriaSourceApprover && v.Verdict == "met" {
@@ -562,7 +563,7 @@ func revertedIn(mark string) map[string]bool {
 // planCloseOpen reads plan t's newest revision and the criteria open to
 // its close (closeOpen), and refuses a close that needs an approver or a
 // note it lacks. Only a person who is an approver waives criteria.
-func (r *gates) planCloseOpen(ctx context.Context, t kernel.Task, by, note string, approver bool) (p Plan, open []PlanCriterion, home string, err error) {
+func (r *gates) planCloseOpen(ctx context.Context, t kernel.Task, by, note string, approver bool) (p plans.Plan, open []plans.PlanCriterion, home string, err error) {
 	switch rev, ok, err := r.store.PlanRevision(ctx, t.ID, 0); {
 	case err != nil:
 		return p, nil, "", err
@@ -593,7 +594,7 @@ func (r *gates) closablePlan(ctx context.Context, id, note string) (kernel.Task,
 	switch {
 	case !ok:
 		return t, fmt.Errorf("plan %s: %w", id, kernel.ErrNotFound)
-	case !ClosablePlan(t):
+	case !plans.ClosablePlan(t):
 		return t, ErrNotDonePlan
 	case len(note) > MaxWaiverNote:
 		return t, ErrNoteTooLong
@@ -793,7 +794,7 @@ func ThroughSuccessors(ctx context.Context, store interface {
 			return kernel.Task{}, false, fmt.Errorf("the successor of %s: %w", c.ID, err)
 		}
 		if !found {
-			if next, found, err = store.Task(ctx, RetryID(c.ID)); err != nil {
+			if next, found, err = store.Task(ctx, plans.RetryID(c.ID)); err != nil {
 				return kernel.Task{}, false, fmt.Errorf("the replacement of %s: %w", c.ID, err)
 			}
 		}
@@ -899,8 +900,8 @@ func ConfirmDeliveredCriteria(ctx context.Context, store Store, id, by, line str
 }
 
 // roleOf is the plan's role of card key.
-func roleOf(p Plan, key string) string {
-	if i := slices.IndexFunc(p.Cards, func(c PlanCard) bool { return c.Key == key }); i >= 0 {
+func roleOf(p plans.Plan, key string) string {
+	if i := slices.IndexFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == key }); i >= 0 {
 		return p.Cards[i].Role
 	}
 	return ""
@@ -909,7 +910,7 @@ func roleOf(p Plan, key string) string {
 // IntegrationCard is plan parent's integration card task, p its plan.
 func IntegrationCard(ctx context.Context, store interface {
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
-}, parent string, p Plan) (kernel.Task, error) {
+}, parent string, p plans.Plan) (kernel.Task, error) {
 	cards, err := store.PlanCards(ctx, parent)
 	if err != nil {
 		return kernel.Task{}, err
@@ -924,7 +925,7 @@ func IntegrationCard(ctx context.Context, store interface {
 // integrationCardOf is the integration card among a plan's cards; a plan
 // files it in a later round, so a plan in its first round of several has
 // none yet.
-func integrationCardOf(cards []kernel.Task, p Plan) (kernel.Task, bool) {
+func integrationCardOf(cards []kernel.Task, p plans.Plan) (kernel.Task, bool) {
 	i := slices.IndexFunc(cards, func(c kernel.Task) bool {
 		return c.Source == kernel.SourcePlan && roleOf(p, c.PlanKey) == kernel.RoleIntegration
 	})
@@ -1021,7 +1022,7 @@ func (g planGate) settling(rows []CriterionVerdict) []CriterionVerdict {
 // asks about, on rows: the person of the newest approver's row that stands
 // for one of them, a waiver or a verdict, else factoryd, whose gate's rows
 // alone settled them.
-func settledBy(p Plan, a kernel.ApprovalRequest, rows []CriterionVerdict) string {
+func settledBy(p plans.Plan, a kernel.ApprovalRequest, rows []CriterionVerdict) string {
 	var spec CriteriaSpec
 	if err := json.Unmarshal(a.Spec, &spec); err != nil {
 		return kernel.FactoryDecider
@@ -1148,7 +1149,7 @@ func mergedSince(ctx context.Context, store planGateReader, cards []kernel.Task,
 // withdrawOffMain withdraws every row of plan p's criteria on card home
 // that stands on no approver's row, before a run on main writes the rows
 // that judge it, and says so on the plan's timeline.
-func (r *gates) withdrawOffMain(ctx context.Context, plan string, p Plan, home string) error {
+func (r *gates) withdrawOffMain(ctx context.Context, plan string, p plans.Plan, home string) error {
 	rows, err := r.store.CriteriaVerdicts(ctx, home)
 	if err != nil {
 		return err
@@ -1177,7 +1178,7 @@ var sourceRank = []string{CriteriaSourceApprover, CriteriaSourceGate, CriteriaSo
 // the gate's over the judgement's over the review's, among the rows of
 // c's kind; false when no row holds one. A row of another kind is stale:
 // its id came back in a later revision as another kind.
-func StandingRow(rows []CriterionVerdict, c PlanCriterion) (CriterionVerdict, bool) {
+func StandingRow(rows []CriterionVerdict, c plans.PlanCriterion) (CriterionVerdict, bool) {
 	rank := func(source string) int {
 		if i := slices.Index(sourceRank, source); i >= 0 {
 			return i
@@ -1197,12 +1198,12 @@ func StandingRow(rows []CriterionVerdict, c PlanCriterion) (CriterionVerdict, bo
 // gateJudged: a criterion of kind test, invariant or judgement is the
 // criteria gate's; a human one is the approver's.
 func gateJudged(kind string) bool {
-	return kind != CriterionHuman
+	return kind != plans.CriterionHuman
 }
 
 // gateLeft are the criteria of p the review of card key leaves to the
 // criteria gate; nil when p has none.
-func gateLeft(p Plan, key string) *GateLeft {
+func gateLeft(p plans.Plan, key string) *GateLeft {
 	var ids []string
 	for _, c := range p.Criteria {
 		if gateJudged(c.Kind) {
@@ -1217,14 +1218,14 @@ func gateLeft(p Plan, key string) *GateLeft {
 
 // byJudge splits cs into the criteria gate's ids (gateJudged) and the
 // human ones, each joined for a sentence.
-func byJudge(cs []PlanCriterion) (gate, human string) {
+func byJudge(cs []plans.PlanCriterion) (gate, human string) {
 	g, h := judgeIDs(cs)
 	return strings.Join(g, ", "), strings.Join(h, ", ")
 }
 
 // judgeIDs splits cs into the criteria gate's ids (gateJudged) and the
 // human ones.
-func judgeIDs(cs []PlanCriterion) (gate, human []string) {
+func judgeIDs(cs []plans.PlanCriterion) (gate, human []string) {
 	for _, c := range cs {
 		if gateJudged(c.Kind) {
 			gate = append(gate, c.ID)
@@ -1237,7 +1238,7 @@ func judgeIDs(cs []PlanCriterion) (gate, human []string) {
 
 // effectiveVerdict is criterion c's standing verdict (StandingRow); ""
 // when no row holds one.
-func effectiveVerdict(rows []CriterionVerdict, c PlanCriterion) string {
+func effectiveVerdict(rows []CriterionVerdict, c plans.PlanCriterion) string {
 	if v, ok := StandingRow(rows, c); ok {
 		return v.Verdict
 	}
@@ -1246,8 +1247,8 @@ func effectiveVerdict(rows []CriterionVerdict, c PlanCriterion) string {
 
 // openCriteria are the plan's criteria whose standing verdict is neither
 // met nor waived.
-func openCriteria(p Plan, rows []CriterionVerdict) []PlanCriterion {
-	var open []PlanCriterion
+func openCriteria(p plans.Plan, rows []CriterionVerdict) []plans.PlanCriterion {
+	var open []plans.PlanCriterion
 	for _, c := range p.Criteria {
 		if v := effectiveVerdict(rows, c); v != "met" && v != "waived" {
 			open = append(open, c)
@@ -1258,8 +1259,8 @@ func openCriteria(p Plan, rows []CriterionVerdict) []PlanCriterion {
 
 // neverJudged are the plan's criteria no verdict row holds, from any
 // source: a judgement that never happened, which an unmet row is not.
-func neverJudged(p Plan, rows []CriterionVerdict) []PlanCriterion {
-	var never []PlanCriterion
+func neverJudged(p plans.Plan, rows []CriterionVerdict) []plans.PlanCriterion {
+	var never []plans.PlanCriterion
 	for _, c := range p.Criteria {
 		if _, ok := StandingRow(rows, c); !ok {
 			never = append(never, c)
@@ -1274,7 +1275,7 @@ func neverJudged(p Plan, rows []CriterionVerdict) []PlanCriterion {
 // approver writes them; t itself for any other card.
 func verdictHome(ctx context.Context, store interface {
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
-}, t kernel.Task, p Plan) (string, error) {
+}, t kernel.Task, p plans.Plan) (string, error) {
 	if !kernel.IsPlanCard(t) || roleOf(p, t.PlanKey) != kernel.RoleIntegration {
 		return t.ID, nil
 	}
@@ -1288,7 +1289,7 @@ func verdictHome(ctx context.Context, store interface {
 // unjudgedCriteria are the criteria of task t's plan revision that no
 // verdict row holds where they stand (verdictHome) when t is the
 // integration key's card; none for any other card.
-func (r *gates) unjudgedCriteria(ctx context.Context, t kernel.Task) ([]PlanCriterion, error) {
+func (r *gates) unjudgedCriteria(ctx context.Context, t kernel.Task) ([]plans.PlanCriterion, error) {
 	cc := r.criteriaContext(ctx, t)
 	if cc == nil || roleOf(cc.plan, t.PlanKey) != kernel.RoleIntegration {
 		return nil, nil
@@ -1306,10 +1307,10 @@ func (r *gates) unjudgedCriteria(ctx context.Context, t kernel.Task) ([]PlanCrit
 
 // citing are the keys of the plan's cards with an acceptance item citing
 // id, in the plan's order.
-func citing(p Plan, id string) []string {
+func citing(p plans.Plan, id string) []string {
 	var keys []string
 	for _, c := range p.Cards {
-		if slices.ContainsFunc(c.Acceptance, func(it PlanItem) bool { return it.Criterion == id }) {
+		if slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion == id }) {
 			keys = append(keys, c.Key)
 		}
 	}
@@ -1321,7 +1322,7 @@ func citing(p Plan, id string) []string {
 // no criterion, and hands each criterion whose standing row on the
 // integration card is unmet and that no card of p, the newest revision,
 // cites to the planner as a delta due.
-func (r *gates) reviewCriteriaStep(ctx context.Context, t kernel.Task, p Plan, revision, round int) {
+func (r *gates) reviewCriteriaStep(ctx context.Context, t kernel.Task, p plans.Plan, revision, round int) {
 	planned := map[string]bool{}
 	for _, c := range p.Cards {
 		planned[c.Key] = true
@@ -1371,11 +1372,11 @@ func deltaPrompt(f DeltaFacts) (string, error) {
 
 // DeltaInput is the delta round's whole context.
 type DeltaInput struct {
-	Spec     *Spec              `json:"spec,omitempty"`
+	Spec     *plans.Spec        `json:"spec,omitempty"`
 	Summary  string             `json:"summary"`
 	Criteria []DeltaCriterion   `json:"criteria"`
 	Verdicts []CriterionVerdict `json:"verdicts"`
-	Cards    []PlanCard         `json:"cards"`
+	Cards    []plans.PlanCard   `json:"cards"`
 	Unfiled  []string           `json:"unfiled_keys,omitempty"`
 	Refused  deltaRefused       `json:"refused,omitempty"`
 	Memory   string             `json:"code_memory,omitempty"`
@@ -1385,7 +1386,7 @@ type DeltaInput struct {
 // state, unmet or never judged, and the reason the criteria gate never
 // judged it, when it gave one.
 type DeltaCriterion struct {
-	PlanCriterion
+	plans.PlanCriterion
 	State    string `json:"state"`
 	Evidence string `json:"evidence"`
 	Reason   string `json:"reason,omitempty"`
@@ -1472,7 +1473,7 @@ func (r *gates) draftDelta(ctx context.Context, t kernel.Task, repo kernel.Repo,
 		log.Printf("plan %s: the delta round's code memory: %v", t.ID, err)
 		return
 	}
-	input := DeltaInput{Spec: p.Spec, Summary: p.Summary, Criteria: criteria, Verdicts: verdicts, Cards: p.Cards, Unfiled: unfiled, Memory: memoryText(m, p.Spec.sites(), false)}
+	input := DeltaInput{Spec: p.Spec, Summary: p.Summary, Criteria: criteria, Verdicts: verdicts, Cards: p.Cards, Unfiled: unfiled, Memory: memoryText(m, p.Spec.SiteList(), false)}
 	v, err := r.pinnedVersion(ctx, 0)
 	if err != nil {
 		log.Printf("plan %s: the delta round: %v", t.ID, err)
@@ -1486,8 +1487,8 @@ func (r *gates) draftDelta(ctx context.Context, t kernel.Task, repo kernel.Repo,
 	// a delta card closes a gap on top of its round: the round's cap does not count it
 	shape.MaxCards++
 	alias := r.callModel(t, policy.PurposeReview)
-	var card PlanCard
-	var merged Plan
+	var card plans.PlanCard
+	var merged plans.Plan
 	why := ""
 	bound := r.cfg.Policy().Document.Limits.SupervisorTimeout
 	for try := range deltaAttempts {
@@ -1602,16 +1603,16 @@ func (r deltaRefused) MarshalJSON() ([]byte, error) {
 // it: the card, the plan it joins and "", or why the plan rules refuse it.
 // The card is a feature card of p's round whatever role it names, and its
 // key is key whatever key it names.
-func judgeDelta(p Plan, key string, answer DeltaAnswer, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin) (PlanCard, Plan, string) {
+func judgeDelta(p plans.Plan, key string, answer DeltaAnswer, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin) (plans.PlanCard, plans.Plan, string) {
 	c := answer.Card
-	card := PlanCard{Key: key, Role: kernel.RoleFeature, Round: p.Round, Title: c.Title, Why: c.Why, Summary: c.Summary, Brief: c.Brief,
+	card := plans.PlanCard{Key: key, Role: kernel.RoleFeature, Round: p.Round, Title: c.Title, Why: c.Why, Summary: c.Summary, Brief: c.Brief,
 		Directories: c.Directories, DependsOn: c.DependsOn, Acceptance: c.Acceptance, Rung: c.Rung, RungReason: c.RungReason, Image: c.Image}
 	merged := p
 	merged.Cards = append(slices.Clone(p.Cards), card)
 	shape.Foundation = false
 	merged, findings := judgePlanWith(merged, shape, limits, pins, card.Key)
 	if len(findings) > 0 {
-		return PlanCard{}, Plan{}, "the card broke the plan rules: " + strings.Join(findings, "; ")
+		return plans.PlanCard{}, plans.Plan{}, "the card broke the plan rules: " + strings.Join(findings, "; ")
 	}
 	return card, merged, ""
 }
@@ -1881,8 +1882,8 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 		return
 	}
 	if len(never) > 0 {
-		unmet := slices.DeleteFunc(open, func(c PlanCriterion) bool {
-			return slices.ContainsFunc(never, func(n PlanCriterion) bool { return n.ID == c.ID })
+		unmet := slices.DeleteFunc(open, func(c plans.PlanCriterion) bool {
+			return slices.ContainsFunc(never, func(n plans.PlanCriterion) bool { return n.ID == c.ID })
 		})
 		proofs, err := r.store.PlanProofs(ctx, parent)
 		if err != nil {
@@ -1907,7 +1908,7 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 // with words that say so and records plan_closed (closePlan), then moves
 // the plan card to closed. A close whose record does not stand ends
 // nothing, and the next pass tries again.
-func (r *gates) endUndelivered(ctx context.Context, t kernel.Task, repo kernel.Repo, p Plan) {
+func (r *gates) endUndelivered(ctx context.Context, t kernel.Task, repo kernel.Repo, p plans.Plan) {
 	if !r.planAtRest(ctx, t) {
 		return
 	}
@@ -1943,7 +1944,7 @@ const undelivered = "every card closed without a merge"
 // set of open promises and of those met on main, unless that ask
 // was withdrawn, and its issue hears the same words once; the live ask of
 // an older set gives way to it.
-func (r *gates) holdPlan(ctx context.Context, t kernel.Task, repo kernel.Repo, open, waives []PlanCriterion) {
+func (r *gates) holdPlan(ctx context.Context, t kernel.Task, repo kernel.Repo, open, waives []plans.PlanCriterion) {
 	c, opened, err := holdPlanAsk(ctx, r.store, r.timeline, r.Scrub, func(s string) string { return r.untrusted(t, s) }, t, open, waives)
 	if err != nil {
 		log.Printf("plan %s: the hold's ask: %v", t.ID, err)
@@ -1959,12 +1960,12 @@ func (r *gates) holdPlan(ctx context.Context, t kernel.Task, repo kernel.Repo, o
 // of those met on main, which stands unless it was withdrawn. A new set
 // withdraws the live ask of an older one, and its ask row brings it to the
 // inbox and the agent's wake, as every case at the human.
-func holdPlanAsk(ctx context.Context, store Store, tl *Timeline, scrub *redact.Scrubber, untrusted func(string) string, t kernel.Task, open, waives []PlanCriterion) (Case, bool, error) {
+func holdPlanAsk(ctx context.Context, store Store, tl *Timeline, scrub *redact.Scrubber, untrusted func(string) string, t kernel.Task, open, waives []plans.PlanCriterion) (Case, bool, error) {
 	ids, promises := make([]string, 0, len(open)), make([]string, 0, len(open))
 	var met []string
 	for _, c := range open {
 		ids, promises = append(ids, c.ID), append(promises, PromiseOf(c))
-		if !slices.ContainsFunc(waives, func(w PlanCriterion) bool { return w.ID == c.ID }) {
+		if !slices.ContainsFunc(waives, func(w plans.PlanCriterion) bool { return w.ID == c.ID }) {
 			met = append(met, c.ID)
 		}
 	}
@@ -2135,7 +2136,7 @@ func (g planGate) due() bool {
 // gateWanted tells whether plan p's criteria gate runs now: it may run
 // (gateMayRun) on the criteria no row of rows settles, or, while a rerun
 // row stands, on those that stand open, and it is due.
-func (r *gates) gateWanted(ctx context.Context, plan kernel.Task, p Plan, rows []CriterionVerdict, g planGate) (bool, error) {
+func (r *gates) gateWanted(ctx context.Context, plan kernel.Task, p plans.Plan, rows []CriterionVerdict, g planGate) (bool, error) {
 	judge := neverJudged(p, rows)
 	if gateRan(g.runs, gateRerun) {
 		judge = openCriteria(p, rows)
@@ -2151,7 +2152,7 @@ func (r *gates) gateWanted(ctx context.Context, plan kernel.Task, p Plan, rows [
 // every card of the plan is final (g), a failed one too, and one of them
 // did not close without a merge (deliveredNothing). A read that fails is
 // an error: the gate waits and no ask opens.
-func (r *gates) gateMayRun(ctx context.Context, plan kernel.Task, judge []PlanCriterion, g planGate) (bool, error) {
+func (r *gates) gateMayRun(ctx context.Context, plan kernel.Task, judge []plans.PlanCriterion, g planGate) (bool, error) {
 	gate, _ := judgeIDs(judge)
 	if len(gate) == 0 || plan.Status == "closed" || !kernel.Final(plan.Status) ||
 		slices.ContainsFunc(g.cards, func(c kernel.Task) bool { return !kernel.Final(c.Status) }) || deliveredNothing(g.cards) {
@@ -2312,7 +2313,7 @@ func (r *gates) CriteriaGatePass(ctx context.Context) {
 func (r *gates) runCriteriaGate(ctx context.Context, id string) {
 	// the outcome must outlive the pass: the gate runs detached
 	rctx := context.WithoutCancel(ctx)
-	var p Plan
+	var p plans.Plan
 	wanted := func() (kernel.Task, kernel.Repo, kernel.Task, planGate, bool) {
 		plan, repo, err := r.task(ctx, id)
 		if err != nil {
@@ -2630,7 +2631,7 @@ var criteriaKinds = []string{kernel.ApprovalCriteria, kernel.ApprovalCriteriaRer
 // openGap opens the plan's criteria approval once per shape of gap, while
 // the plan is at rest: open are criteria whose rows say not met, as spec
 // counts them.
-func (r *gates) openGap(ctx context.Context, t kernel.Task, spec CriteriaSpec, open []PlanCriterion, integration kernel.Task) {
+func (r *gates) openGap(ctx context.Context, t kernel.Task, spec CriteriaSpec, open []plans.PlanCriterion, integration kernel.Task) {
 	ids, lines := criteriaLines(open, "")
 	spec.Criteria = ids
 	r.openPlanAsk(ctx, t, kernel.ApprovalCriteria, spec, CriteriaGapReason(ids),
@@ -2639,7 +2640,7 @@ func (r *gates) openGap(ctx context.Context, t kernel.Task, spec CriteriaSpec, o
 }
 
 // promiseIDs are the ids of cs, in their order.
-func promiseIDs(cs []PlanCriterion) []string {
+func promiseIDs(cs []plans.PlanCriterion) []string {
 	ids := make([]string, 0, len(cs))
 	for _, c := range cs {
 		ids = append(ids, c.ID)
@@ -2653,7 +2654,7 @@ func promiseIDs(cs []PlanCriterion) []string {
 // those whose rows say not met, named beside them; spec counts them and
 // names those a run can check; runs the gate's runs for the plan's cards
 // as they stand.
-func (r *gates) askRerun(ctx context.Context, t kernel.Task, spec CriteriaSpec, never, unmet []PlanCriterion, integration kernel.Task, runs []kernel.Event) {
+func (r *gates) askRerun(ctx context.Context, t kernel.Task, spec CriteriaSpec, never, unmet []plans.PlanCriterion, integration kernel.Task, runs []kernel.Event) {
 	gate, human := byJudge(never)
 	var parts []string
 	if gate != "" {
@@ -2717,7 +2718,7 @@ func CriteriaGapReason(ids []string) string {
 }
 
 // criteriaLines are cs's ids and one comment line each, tail after it.
-func criteriaLines(cs []PlanCriterion, tail string) (ids, lines []string) {
+func criteriaLines(cs []plans.PlanCriterion, tail string) (ids, lines []string) {
 	for _, c := range cs {
 		ids = append(ids, c.ID)
 		lines = append(lines, fmt.Sprintf("- %s (%s): %s%s", c.ID, c.Kind, cmp.Or(c.Claim, c.Suite), tail))
@@ -3015,7 +3016,7 @@ func (r *gates) draftDue(ctx context.Context, parent string) bool {
 // revision holds arrived by a delta round, after the cards before it. nil
 // when this review does not answer the plan's criteria.
 type criteriaContext struct {
-	plan     Plan
+	plan     plans.Plan
 	revision int
 }
 

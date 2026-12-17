@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -94,7 +95,7 @@ func (r *digest) CardStep(ctx context.Context, taskID string, n int, cardRead st
 
 // filedDetail is the card's filing: by whom, its track, rung and
 // budget, its plan, its dependencies and its objective.
-func filedDetail(b *strings.Builder, by string, t kernel.Task, h DigestHead, deps []Dependency) {
+func filedDetail(b *strings.Builder, by string, t kernel.Task, h DigestHead, deps []plans.Dependency) {
 	parts := []string{"filed by " + by}
 	for _, f := range [][2]string{{"track", t.Track}, {"rung", t.Rung}} {
 		if f[1] != "" {

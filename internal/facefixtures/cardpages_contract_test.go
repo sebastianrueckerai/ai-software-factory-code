@@ -10,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // requestStates are the states of the rows of fixture fx's request that a
@@ -24,11 +25,11 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 	a := *fx.Approval
 	base := factoryd.Request{ApprovalRequest: a}
 	out := map[string]factoryd.Request{"as filed": base}
-	var plan factoryd.Plan
+	var plan plans.Plan
 	if fx.Plan != nil {
 		plan = *fx.Plan
 	}
-	rows := func(verdict func(c factoryd.PlanCriterion) string) []factoryd.PromiseRow {
+	rows := func(verdict func(c plans.PlanCriterion) string) []factoryd.PromiseRow {
 		var out []factoryd.PromiseRow
 		for _, c := range plan.Criteria {
 			out = append(out, factoryd.PromiseRow{PlanCriterion: c, Verdict: verdict(c)})
@@ -40,7 +41,7 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 		if err := json.Unmarshal(a.Spec, &base.Merge); err != nil {
 			panic(err)
 		}
-		human := factoryd.PlanCriterion{ID: "panels_read_on_a_phone", Kind: factoryd.CriterionHuman, Claim: "the panels read well on a phone",
+		human := plans.PlanCriterion{ID: "panels_read_on_a_phone", Kind: plans.CriterionHuman, Claim: "the panels read well on a phone",
 			Promise: "The panels read well on a phone.", Evidence: "Open /metrics at 390 px wide"}
 		waiting := base
 		waiting.Promises, waiting.Unsettled, waiting.Integration = []factoryd.PromiseRow{{PlanCriterion: human}}, []string{human.ID}, "t-integration"
@@ -49,15 +50,15 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 		out["as filed"], out["a human promise waits"], out["healed"] = base, waiting, healed
 	case kernel.ApprovalPlan:
 		base.Plan, base.PlanSpec = plan, factoryd.PlanSpec{Revision: 1}
-		confirm := factoryd.PlanQuestion{Kind: factoryd.QuestionConfirmation, Text: factoryd.ConfirmationQuestion(1, plan)}
-		question := factoryd.PlanQuestion{Text: "How far back does the feed page by default?", Choices: []string{"One day", "The 500 newest rows"}}
+		confirm := plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: factoryd.ConfirmationQuestion(1, plan)}
+		question := plans.PlanQuestion{Text: "How far back does the feed page by default?", Choices: []string{"One day", "The 500 newest rows"}}
 		alone := base
-		alone.PlanQuestions = []factoryd.PlanQuestion{confirm}
+		alone.PlanQuestions = []plans.PlanQuestion{confirm}
 		extra := alone
 		extra.HoldoutRows = []factoryd.HoldoutRow{{PlanProof: factoryd.PlanProof{Idx: 1, Round: 1, Origin: factoryd.ProofOriginHoldout,
 			Claim: "The feed shows a deleted card's events.", State: factoryd.ProofProposed}, Index: 1, Decides: true}}
 		asking := base
-		asking.PlanQuestions = []factoryd.PlanQuestion{question, confirm}
+		asking.PlanQuestions = []plans.PlanQuestion{question, confirm}
 		out["the confirmation alone"], out["an extra promise waits"], out["an open question"] = alone, extra, asking
 	case kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun:
 		var spec factoryd.CriteriaSpec
@@ -65,29 +66,29 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 			panic(err)
 		}
 		base.CriteriaSpec, base.Plan = spec, plan
-		state := func(delivered bool, verdict func(c factoryd.PlanCriterion) string, run *factoryd.RunFact) factoryd.Request {
+		state := func(delivered bool, verdict func(c plans.PlanCriterion) string, run *factoryd.RunFact) factoryd.Request {
 			r := base
 			r.Delivered, r.Promises, r.Run = delivered, rows(verdict), run
 			return r
 		}
-		none := func(factoryd.PlanCriterion) string { return "" }
+		none := func(plans.PlanCriterion) string { return "" }
 		gate := base
 		gate.Delivered = true
 		for _, c := range plan.Criteria {
-			c.Kind = factoryd.CriterionTest
+			c.Kind = plans.CriterionTest
 			gate.Promises = append(gate.Promises, factoryd.PromiseRow{PlanCriterion: c, Verdict: "met", Evidence: "blind: criterion " + c.ID + ": its test passed"})
 		}
 		out["every promise met by the gate"] = gate
 		for _, delivered := range []bool{false, true} {
 			at := fmt.Sprintf(" (delivered %v)", delivered)
 			out["unjudged"+at] = state(delivered, none, nil)
-			out["one not met"+at] = state(delivered, func(c factoryd.PlanCriterion) string {
+			out["one not met"+at] = state(delivered, func(c plans.PlanCriterion) string {
 				if c.ID == plan.Criteria[0].ID {
 					return "not_met"
 				}
 				return "met"
 			}, nil)
-			settled := state(delivered, func(factoryd.PlanCriterion) string { return "waived" }, nil)
+			settled := state(delivered, func(plans.PlanCriterion) string { return "waived" }, nil)
 			settled.ClosesItself = true
 			out["all settled"+at] = settled
 			if a.Kind == kernel.ApprovalCriteriaRerun {

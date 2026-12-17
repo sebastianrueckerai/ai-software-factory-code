@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const g4Plan = "t-plan"
@@ -47,18 +48,18 @@ func g4NewIn(t *testing.T, change func(*policy.Tree)) *g4Rig {
 }
 
 // g4Criteria is two invariants, c1 and c3.
-func g4Criteria() factoryd.Plan {
-	return factoryd.Plan{Summary: "s", Cards: []factoryd.PlanCard{
+func g4Criteria() plans.Plan {
+	return plans.Plan{Summary: "s", Cards: []plans.PlanCard{
 		{Key: "foundation", Role: kernel.RoleFoundation, Title: "t", Brief: "b"},
 		{Key: "integ", Role: kernel.RoleIntegration, Title: "t", Brief: "b"},
-	}, Criteria: []factoryd.PlanCriterion{
-		{ID: "c1", Kind: factoryd.CriterionInvariant, Claim: "the suite is green", Suite: "./..."},
-		{ID: "c3", Kind: factoryd.CriterionInvariant, Claim: "the suite stays green", Suite: "./..."},
+	}, Criteria: []plans.PlanCriterion{
+		{ID: "c1", Kind: plans.CriterionInvariant, Claim: "the suite is green", Suite: "./..."},
+		{ID: "c3", Kind: plans.CriterionInvariant, Claim: "the suite stays green", Suite: "./..."},
 	}}
 }
 
 // filePlan files p as the next revision of plan t-plan.
-func (g *g4Rig) filePlan(p factoryd.Plan) {
+func (g *g4Rig) filePlan(p plans.Plan) {
 	g.t.Helper()
 	b, err := json.Marshal(p)
 	if err != nil {
@@ -131,7 +132,7 @@ func (g *g4Rig) revert(id string, at time.Time) {
 func (g *g4Rig) rows(id string, c1, c3 string) {
 	g.t.Helper()
 	err := g.pg.PutCriteriaVerdicts(g.t.Context(), id, factoryd.CriteriaSourceGate, kernel.FactoryDecider, []factoryd.CriterionVerdict{
-		{Criterion: "c1", Verdict: c1, Kind: factoryd.CriterionInvariant}, {Criterion: "c3", Verdict: c3, Kind: factoryd.CriterionInvariant}})
+		{Criterion: "c1", Verdict: c1, Kind: plans.CriterionInvariant}, {Criterion: "c3", Verdict: c3, Kind: plans.CriterionInvariant}})
 	if err != nil {
 		g.t.Fatal(err)
 	}

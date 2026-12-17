@@ -14,13 +14,14 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // PromiseRow is one promise of a plan as its rows stand now: the plan's
 // criterion with its standing verdict and evidence.
 type PromiseRow struct {
-	PlanCriterion
+	plans.PlanCriterion
 	Verdict, Evidence string
 }
 
@@ -32,7 +33,7 @@ func (r PromiseRow) Settled() bool { return r.Verdict == "met" || r.Verdict == "
 // a request shows as one line.
 func (r PromiseRow) GateLine() bool {
 	state, _ := GateEvidence(r.ID, r.Evidence)
-	return r.Verdict == "met" && (r.Kind == CriterionTest || r.Kind == CriterionInvariant) && state != ""
+	return r.Verdict == "met" && (r.Kind == plans.CriterionTest || r.Kind == plans.CriterionInvariant) && state != ""
 }
 
 // HoldoutRow is an extra promise of a plan's round: its proof, its index
@@ -73,9 +74,9 @@ type Request struct {
 	Delivered, ClosesItself  bool
 	ClosedCard               bool
 	Run                      *RunFact
-	Plan                     Plan
+	Plan                     plans.Plan
 	TakeOffRefs, TakeOffWhys []string
-	PlanQuestions            []PlanQuestion
+	PlanQuestions            []plans.PlanQuestion
 	HoldoutRows              []HoldoutRow
 }
 
@@ -85,10 +86,10 @@ var ErrRequestSpec = errors.New("the request's spec does not read")
 
 // RequestReads are the store's reads a request's rows come from.
 type RequestReads interface {
-	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
-	PlanQuestions(ctx context.Context, id string, revision int) ([]PlanQuestion, error)
+	PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error)
 	PlanProofs(ctx context.Context, id string) ([]PlanProof, error)
 	PlanDelivered(ctx context.Context, plan string) (bool, kernel.Task, error)
 	CriteriaVerdicts(ctx context.Context, taskID string) ([]CriterionVerdict, error)
@@ -130,7 +131,7 @@ func ReadRequest(ctx context.Context, s RequestReads, a kernel.ApprovalRequest, 
 // verdict, which hold its merge; none when t is no integration card or
 // delta card of a plan with criteria.
 func MergeRows(ctx context.Context, s interface {
-	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 	CriteriaVerdicts(ctx context.Context, taskID string) ([]CriterionVerdict, error)
 }, t kernel.Task) (rows []PromiseRow, unsettled []string, integration string, err error) {
@@ -156,7 +157,7 @@ func MergeRows(ctx context.Context, s interface {
 	for _, pc := range p.Criteria {
 		v, _ := StandingRow(verdicts, pc)
 		rows = append(rows, PromiseRow{PlanCriterion: pc, Verdict: v.Verdict, Evidence: v.Evidence})
-		if v.Verdict == "" && pc.Kind == CriterionHuman {
+		if v.Verdict == "" && pc.Kind == plans.CriterionHuman {
 			unsettled = append(unsettled, pc.ID)
 		}
 	}
@@ -205,7 +206,7 @@ func (r *Request) planRows(ctx context.Context, s RequestReads) error {
 	if r.PlanQuestions, err = s.PlanQuestions(ctx, r.TaskID, r.PlanSpec.Revision); err != nil {
 		return fmt.Errorf("questions of revision %d of %s: %w", r.PlanSpec.Revision, r.TaskID, err)
 	}
-	confirming := slices.ContainsFunc(r.PlanQuestions, func(q PlanQuestion) bool { return q.Kind == QuestionConfirmation && !q.Answered() })
+	confirming := slices.ContainsFunc(r.PlanQuestions, func(q plans.PlanQuestion) bool { return q.Kind == plans.QuestionConfirmation && !q.Answered() })
 	proofs, err := s.PlanProofs(ctx, r.TaskID)
 	if err != nil {
 		return fmt.Errorf("hold-outs of %s: %w", r.TaskID, err)
@@ -321,7 +322,7 @@ func (r Request) planFacts() PlanFacts {
 		}
 	}
 	for _, q := range r.PlanQuestions {
-		if q.Kind != QuestionConfirmation && !q.AsFiled() {
+		if q.Kind != plans.QuestionConfirmation && !q.AsFiled() {
 			p.Asks++
 		}
 	}
@@ -365,7 +366,7 @@ func (r *Request) parts(c Case) []Case {
 	case casekinds.CaseMergeApproval:
 		c = OnOpen(c, r.Unsettled, nil, 0)
 		for _, p := range r.Promises {
-			if p.Kind == CriterionHuman && slices.Contains(r.Unsettled, p.ID) {
+			if p.Kind == plans.CriterionHuman && slices.Contains(r.Unsettled, p.ID) {
 				out = append(out, OnPromise(c, PromiseFact{ID: p.ID, Promise: PromiseOf(p.PlanCriterion), Kind: p.Kind, Verdict: p.Verdict, Evidence: p.PlanCriterion.Evidence}))
 			}
 		}
@@ -541,9 +542,9 @@ func withPlanSlot(c Case, r *Request) Case {
 		return c
 	}
 	ask := strings.Join(strings.Fields(c.Problem), " ")
-	at := slices.IndexFunc(r.PlanQuestions, func(q PlanQuestion) bool { return strings.Join(strings.Fields(q.Text), " ") == ask })
+	at := slices.IndexFunc(r.PlanQuestions, func(q plans.PlanQuestion) bool { return strings.Join(strings.Fields(q.Text), " ") == ask })
 	if at < 0 && c.Kind == casekinds.CasePlanQuestion {
-		at = slices.IndexFunc(r.PlanQuestions, func(q PlanQuestion) bool { return q.Kind != QuestionConfirmation && !q.Answered() })
+		at = slices.IndexFunc(r.PlanQuestions, func(q plans.PlanQuestion) bool { return q.Kind != plans.QuestionConfirmation && !q.Answered() })
 	}
 	if at < 0 {
 		return c
