@@ -2450,7 +2450,7 @@ func (s *storeBase) changeStatus(ctx context.Context, set, where string, args ..
 }
 
 // ChangeStatusOn is changeStatus's update on q, a transaction or the
-// pool; intake_alerts.go's escalation close runs it in one. It answers the
+// pool; store_intake.go's escalation close runs it in one. It answers the
 // events to record, the status move unless the update changed neither
 // status nor gate, and the end of a hold the move took with it, to a
 // final status or to the human lane; and whether where matched a row.

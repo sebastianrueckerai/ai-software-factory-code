@@ -279,9 +279,9 @@ type Runner struct {
 	*runnerBase
 }
 
-// The parts' types. A part's methods sit in the files with its prefix, the
-// methods of this file are session's, and designScope in design.go is
-// gates'. The type of the part workflow is flow, since its files import
+// The parts' types. A part's methods sit in the files with its prefix,
+// session's in this file beside the base's, and designScope in design.go
+// is gates'. The type of the part workflow is flow, since its files import
 // Temporal's package workflow. Each part reaches the others through
 // runnerBase, which embeds them all.
 type chain struct{ *runnerBase }
