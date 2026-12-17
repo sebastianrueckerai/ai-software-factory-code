@@ -11,6 +11,7 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -2624,6 +2625,16 @@ func StageStarts(tl []byte) []time.Time {
 // a head before it answers ChecksNoRun.
 var checksNoRunAfter = 5 * time.Minute
 
+// rerunNote is one re-run the checks gate asked of Forgejo: the job, its
+// run's number and the attempt the re-run is. id keeps the gate from asking
+// for the same attempt twice while Forgejo still lists it.
+type rerunNote struct {
+	Job     string `json:"job"`
+	Run     int64  `json:"run"`
+	Attempt int64  `json:"attempt"`
+	id      int64
+}
+
 // WaitChecks polls the combined commit status of sha (Forgejo Actions is the
 // first verification gate, architecture 7) until it settles or the checks
 // timeout passes. Forgejo combines worst-state-wins, so a failed job
@@ -3133,6 +3144,25 @@ type logBlock struct {
 	log  string
 }
 
+var (
+	closingLine = regexp.MustCompile(`^[^\w\s]*\s*Job (?:succeeded|failed)\s*$`)
+	failLine    = regexp.MustCompile(`^(?:--- )?FAIL\b`)
+)
+
+// runnerDied reports whether a red job's log ends cut: a runner that ran
+// to its end writes a closing line, "Job failed" or "Job succeeded", and a
+// failing go test writes a FAIL line; a pod killed, evicted or lost mid-job
+// leaves neither.
+func runnerDied(log []byte) bool {
+	for _, line := range strings.Split(string(log), "\n") {
+		line = stripLogTimestamp(strings.TrimRight(line, "\r"))
+		if closingLine.MatchString(line) || failLine.MatchString(line) {
+			return false
+		}
+	}
+	return true
+}
+
 // jobLogBlocks are the parts of the excerpt of job j's log at its attempt,
 // each scrubbed. Forgejo's own steps of the attempt say which failed: the
 // log of each failed step that wrote a line is a block, and the tail of the
@@ -3629,6 +3659,9 @@ func capWaitOf(asks []cases.AskAnchor, ofCard []cases.Case) (reason string, unti
 	return "", time.Time{}, ""
 }
 
+// ciJobsPages bounds the search for a head's jobs, newest first.
+const ciJobsPages = 3
+
 // CIJobsOf lists the finished jobs of the runs on sha, oldest first: name,
 // status, queue seconds where the queue measured them and run seconds.
 func CIJobsOf(ctx context.Context, f *forge.Forgejo, token, owner, repo, sha string, queue *CIQueue) ([]map[string]any, error) {
@@ -3658,6 +3691,139 @@ func CIJobsOf(ctx context.Context, f *forge.Forgejo, token, owner, repo, sha str
 		jobs = append(jobs, j)
 	}
 	return jobs, nil
+}
+
+const (
+	failKindFailed     = "failed"
+	failKindNoTestRan  = "no test ran"
+	failKindNoneNamed  = "no test named"
+	failKindNoneInLog  = "no test failure in its log"
+	failKindLogMissing = "log not readable"
+	failKindCancelled  = "cancelled"
+	failKindLogCut     = "its log is longer than 8 MiB; failures past that are not read"
+	failKindLogSlow    = "its log could not be read in time"
+)
+
+const (
+	// maxFailedTests bounds the entries a request carries; the rest is
+	// counted in MergeSpec.FailedTestsMore.
+	maxFailedTests = 50
+	// maxJobLog bounds what is read of one job's log.
+	maxJobLog = 8 << 20
+	// maxPendingTests bounds the tests waiting for their package line.
+	maxPendingTests = 1000
+)
+
+// Names are checked against the grammar of Go identifiers and package
+// paths, so no free text of a log reaches a reader through them.
+var (
+	testNameRe    = regexp.MustCompile(`^(?:Test|Fuzz|Example)[A-Za-z0-9_]*$`)
+	packagePathRe = regexp.MustCompile(`^[A-Za-z0-9._~/-]+$`)
+	durationRe    = regexp.MustCompile(`^[0-9.]+(?:ns|µs|ms|s|m|h)(?:[0-9.]+(?:ns|µs|ms|s|m|h))*$`)
+
+	failedTestLine = regexp.MustCompile(`^--- FAIL: (\S+)`)
+	failedPkgLine  = regexp.MustCompile(`^FAIL\s+(\S+)(.*)$`)
+	timeoutLine    = regexp.MustCompile(`^panic: test timed out after (\S+)`)
+	runningLine    = regexp.MustCompile(`^\s+(\S+) \(`)
+)
+
+// failScan reads go test's log line by line: each unindented "--- FAIL:
+// Name" line is a failing test, and each test of the "running tests:" block
+// of go test's own timeout one the timeout killed; the next "FAIL<TAB>
+// package" line puts them in their package. Subtests, indented or after a
+// slash, stay under their parent.
+type failScan struct {
+	out     []gateresults.FailedTest
+	more    int
+	pending []gateresults.FailedTest
+	seen    map[gateresults.FailedTest]bool
+	timeout string // the duration of a timeout panic not yet closed by its package line
+	running bool   // inside the "running tests:" block
+}
+
+func newFailScan() *failScan { return &failScan{seen: map[gateresults.FailedTest]bool{}} }
+
+func (s *failScan) add(f gateresults.FailedTest) {
+	if s.seen[f] {
+		return
+	}
+	s.seen[f] = true
+	if len(s.out) < maxFailedTests {
+		s.out = append(s.out, f)
+	} else {
+		s.more++
+	}
+}
+
+func (s *failScan) line(raw string) {
+	line := stripLogTimestamp(strings.TrimRight(raw, "\r\n"))
+	if s.running {
+		if m := runningLine.FindStringSubmatch(line); m != nil {
+			name, _, _ := strings.Cut(m[1], "/")
+			if testNameRe.MatchString(name) {
+				s.hold(gateresults.FailedTest{Test: name, Kind: "timed out after " + s.timeout})
+			}
+			return
+		}
+		s.running = false
+	}
+	switch {
+	case timeoutLine.MatchString(line):
+		if d := timeoutLine.FindStringSubmatch(line)[1]; durationRe.MatchString(d) {
+			s.timeout = d
+		}
+	case s.timeout != "" && strings.TrimSpace(line) == "running tests:":
+		s.running = true
+	case failedTestLine.MatchString(line):
+		if name := failedTestLine.FindStringSubmatch(line)[1]; testNameRe.MatchString(name) {
+			s.hold(gateresults.FailedTest{Test: name, Kind: failKindFailed})
+		}
+	case failedPkgLine.MatchString(line):
+		m := failedPkgLine.FindStringSubmatch(line)
+		pkg := ""
+		if packagePathRe.MatchString(m[1]) {
+			pkg = m[1]
+		}
+		s.closePackage(pkg, m[2])
+	}
+}
+
+// hold keeps f until its package line; past maxPendingTests it is counted.
+func (s *failScan) hold(f gateresults.FailedTest) {
+	if len(s.pending) >= maxPendingTests {
+		s.more++
+		return
+	}
+	s.pending = append(s.pending, f)
+}
+
+// closePackage puts the pending tests in pkg; with none pending the
+// package is the entry.
+func (s *failScan) closePackage(pkg, rest string) {
+	for _, f := range s.pending {
+		f.Package = pkg
+		s.add(f)
+	}
+	if len(s.pending) == 0 && pkg != "" {
+		kind := failKindNoneNamed
+		switch {
+		case s.timeout != "":
+			kind = "timed out after " + s.timeout
+		case strings.Contains(rest, "[build failed]"), strings.Contains(rest, "[setup failed]"):
+			kind = failKindNoTestRan
+		}
+		s.add(gateresults.FailedTest{Package: pkg, Kind: kind})
+	}
+	s.pending, s.timeout, s.running = nil, "", false
+}
+
+// end closes the log: tests whose package line never came keep an empty
+// package, which only a log that ends inside its package has.
+func (s *failScan) end() {
+	for _, f := range s.pending {
+		s.add(f)
+	}
+	s.pending = nil
 }
 
 // failuresOf names what job j's attempt failed on, by Forgejo's steps of

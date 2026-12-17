@@ -1533,15 +1533,6 @@ func (p *ChainPoller) repairHeld(ctx context.Context, card kernel.Task, sha stri
 	return err == nil && !cases.BotCloseRecorded(events, card), err
 }
 
-// IssueRefs names issues as a person reads them: "#3, #5".
-func IssueRefs(issues []int64) string {
-	refs := make([]string, len(issues))
-	for i, n := range issues {
-		refs[i] = fmt.Sprintf("#%d", n)
-	}
-	return strings.Join(refs, ", ")
-}
-
 // RegisterPollAge exports factory.chain.poll_age{repository}: the seconds
 // since the poller's last successful tick of each repository, computed at
 // each export — never recorded at tick time, which would read 0 for as

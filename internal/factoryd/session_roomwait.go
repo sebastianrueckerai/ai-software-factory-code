@@ -278,6 +278,20 @@ func (r *session) AwaitRoom(ctx context.Context, taskID string) error {
 
 type roomWaitedKey struct{}
 
+// podNeedOf is what the first container of pod requests.
+func podNeedOf(pod map[string]any) kube.PodNeed {
+	c := pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
+	requests := c["resources"].(map[string]any)["requests"].(map[string]any)
+	storage, _ := requests["ephemeral-storage"].(string)
+	cpu, _ := requests["cpu"].(string)
+	mem, _ := requests["memory"].(string)
+	var need kube.PodNeed
+	need.Storage, _ = kube.ParseBytes(storage)
+	need.CPU, _ = kube.ParseMilli(cpu)
+	need.Memory, _ = kube.ParseBytes(mem)
+	return need
+}
+
 // takeRoom is the room for the session's pod, promised until the pod is
 // scheduled (runSession calls the release). An activity the workflow
 // scheduled after its wait step (ctx from roomWaited) claims the room that

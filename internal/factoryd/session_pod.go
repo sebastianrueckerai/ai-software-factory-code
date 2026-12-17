@@ -110,6 +110,9 @@ func workerStartFailure(res harness.Result) error {
 	return &sessionfacts.StartFailure{Step: res.Step, Text: res.Summary}
 }
 
+// agentCacheName is the claim of project name's agent cache.
+func agentCacheName(name string) string { return "cache-agent-" + name }
+
 // setupNamespace builds the session's sandbox on t's image (taskImage),
 // which it records on t and its row with the registries the sandbox
 // reaches: base is the read token of the pod's clone or fetch init
@@ -727,6 +730,41 @@ func (r *session) sandboxPodSpec(t kernel.Task, step, image, cache string, env [
 		pod["spec"].(map[string]any)["priorityClassName"] = r.cfg.PriorityClass
 	}
 	return pod
+}
+
+// ForgejoHTTPEgress admits the in-cluster Forgejo's HTTP port: an egress
+// rule of a CI-style namespace's Cilium policy, as are FQDNEgress, hosts by
+// name on 443, and DNSEgress, kube-dns for exactly the names in dns.
+func ForgejoHTTPEgress() map[string]any {
+	return map[string]any{
+		"toEndpoints": []any{map[string]any{
+			"matchLabels": map[string]string{
+				"k8s:io.kubernetes.pod.namespace": "forgejo",
+				"k8s:app.kubernetes.io/name":      "forgejo",
+			},
+		}},
+		"toPorts": []any{map[string]any{
+			"ports": []any{map[string]any{"port": "3000", "protocol": "TCP"}},
+		}},
+	}
+}
+
+// AthensEgress admits the factory's Go module proxy (infra
+// k8s/platform/athens) on its HTTP port: every sandbox and the CI runner
+// fetch Go modules from it, never from the public proxy, whose downloads
+// storage.googleapis.com serves.
+func AthensEgress() map[string]any {
+	return map[string]any{
+		"toEndpoints": []any{map[string]any{
+			"matchLabels": map[string]string{
+				"k8s:io.kubernetes.pod.namespace": "platform",
+				"k8s:app.kubernetes.io/name":      "athens",
+			},
+		}},
+		"toPorts": []any{map[string]any{
+			"ports": []any{map[string]any{"port": "3000", "protocol": "TCP"}},
+		}},
+	}
 }
 
 // workerEgressSpec is the sandbox network policy (architecture 6.4, research

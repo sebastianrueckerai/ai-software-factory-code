@@ -102,28 +102,6 @@ func (c *CIConfig) setDefaults() {
 	}
 }
 
-// CIRepo is a repository the spawner serves and the token that lists its
-// jobs and registers its runners, which Forgejo keeps to the repository's
-// owner (Forgejo.Access's Actions token). Project names a factory
-// project, whose main workflow runs here too and reaches
-// factoryd and Forgejo's SSH.
-type CIRepo struct {
-	Repo    kernel.Repo
-	Token   string
-	Project string
-	// AgentCache is the claim of the project's agents' cache. A CI job has
-	// no shared cache: its pod's own emptyDir carries one job's, so no job
-	// writes what another job's gate reads (fault 14).
-	AgentCache string
-	// CacheGiB is the cap of the agents' cache.
-	CacheGiB int
-	// Staging is the namespace of the project's staging environment, which
-	// its main workflow's smokeLabel job smoke-tests; "" none.
-	Staging string
-	// CI sizes the runner pod of each of the project's jobs.
-	CI *policy.CIConfig
-}
-
 // CIReposOf serves every project agents work on.
 func CIReposOf(f *forge.Forgejo, projects interface {
 	Projects(ctx context.Context) ([]kernel.Project, error)
@@ -530,23 +508,6 @@ func (s *CISpawner) raiseStarts(ctx context.Context, starts *runnerStarts, waiti
 	if err := s.raise(ctx, starts.holds, started, s.now()); err != nil {
 		log.Printf("ci spawner: the alerts of the runner pods' starts: %v", err)
 	}
-}
-
-// agentCacheName is the claim of project name's agent cache.
-func agentCacheName(name string) string { return "cache-agent-" + name }
-
-// podNeedOf is what the first container of pod requests.
-func podNeedOf(pod map[string]any) kube.PodNeed {
-	c := pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
-	requests := c["resources"].(map[string]any)["requests"].(map[string]any)
-	storage, _ := requests["ephemeral-storage"].(string)
-	cpu, _ := requests["cpu"].(string)
-	mem, _ := requests["memory"].(string)
-	var need kube.PodNeed
-	need.Storage, _ = kube.ParseBytes(storage)
-	need.CPU, _ = kube.ParseMilli(cpu)
-	need.Memory, _ = kube.ParseBytes(mem)
-	return need
 }
 
 // labelValue is name as a Kubernetes label value: each character but an
@@ -1206,41 +1167,6 @@ func CISecurityContext() map[string]any {
 		"allowPrivilegeEscalation": false,
 		"capabilities":             map[string]any{"drop": []any{"ALL"}},
 		"readOnlyRootFilesystem":   true,
-	}
-}
-
-// ForgejoHTTPEgress admits the in-cluster Forgejo's HTTP port: an egress
-// rule of a CI-style namespace's Cilium policy, as are FQDNEgress, hosts by
-// name on 443, and DNSEgress, kube-dns for exactly the names in dns.
-func ForgejoHTTPEgress() map[string]any {
-	return map[string]any{
-		"toEndpoints": []any{map[string]any{
-			"matchLabels": map[string]string{
-				"k8s:io.kubernetes.pod.namespace": "forgejo",
-				"k8s:app.kubernetes.io/name":      "forgejo",
-			},
-		}},
-		"toPorts": []any{map[string]any{
-			"ports": []any{map[string]any{"port": "3000", "protocol": "TCP"}},
-		}},
-	}
-}
-
-// AthensEgress admits the factory's Go module proxy (infra
-// k8s/platform/athens) on its HTTP port: every sandbox and the CI runner
-// fetch Go modules from it, never from the public proxy, whose downloads
-// storage.googleapis.com serves.
-func AthensEgress() map[string]any {
-	return map[string]any{
-		"toEndpoints": []any{map[string]any{
-			"matchLabels": map[string]string{
-				"k8s:io.kubernetes.pod.namespace": "platform",
-				"k8s:app.kubernetes.io/name":      "athens",
-			},
-		}},
-		"toPorts": []any{map[string]any{
-			"ports": []any{map[string]any{"port": "3000", "protocol": "TCP"}},
-		}},
 	}
 }
 

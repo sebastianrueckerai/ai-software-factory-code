@@ -171,6 +171,3 @@ func (c *CIRuns) pollRuns(ctx context.Context) error {
 	}
 	return nil
 }
-
-// ciJobsPages bounds the search for a head's jobs, newest first.
-const ciJobsPages = 3

@@ -13,7 +13,30 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
+
+// CIRepo is a repository the spawner serves and the token that lists its
+// jobs and registers its runners, which Forgejo keeps to the repository's
+// owner (Forgejo.Access's Actions token). Project names a factory
+// project, whose main workflow runs here too and reaches
+// factoryd and Forgejo's SSH.
+type CIRepo struct {
+	Repo    kernel.Repo
+	Token   string
+	Project string
+	// AgentCache is the claim of the project's agents' cache. A CI job has
+	// no shared cache: its pod's own emptyDir carries one job's, so no job
+	// writes what another job's gate reads (fault 14).
+	AgentCache string
+	// CacheGiB is the cap of the agents' cache.
+	CacheGiB int
+	// Staging is the namespace of the project's staging environment, which
+	// its main workflow's smokeLabel job smoke-tests; "" none.
+	Staging string
+	// CI sizes the runner pod of each of the project's jobs.
+	CI *policy.CIConfig
+}
 
 // Placer answers, for every pod factoryd starts (a session's pod, a CI
 // runner's pod) and for a card's admission, whether a pod fits some

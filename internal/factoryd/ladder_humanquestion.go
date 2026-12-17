@@ -128,6 +128,15 @@ func carry(n int) string {
 	return "carry"
 }
 
+// IssueRefs names issues as a person reads them: "#3, #5".
+func IssueRefs(issues []int64) string {
+	refs := make([]string, len(issues))
+	for i, n := range issues {
+		refs[i] = fmt.Sprintf("#%d", n)
+	}
+	return strings.Join(refs, ", ")
+}
+
 // waitOnChain is what waits on a chain that is not green: the merged cards
 // it holds, "" for none.
 func waitOnChain(cards []int64) string {
