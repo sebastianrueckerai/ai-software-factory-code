@@ -7,7 +7,7 @@ import (
 
 // Anchor is a comment on the task's issue that later comments answer, by
 // the comments' ids (AnswerOf): a face of an ask, which asked question, or
-// an information request (request); withdrawn is the comment of the ask's
+// an information request (Request); Withdrawn is the comment of the ask's
 // withdrawal, 0 while none.
 type Anchor struct {
 	Comment   int64  `json:"-"`

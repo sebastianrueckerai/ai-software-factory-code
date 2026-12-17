@@ -32,16 +32,16 @@ type CardDigest struct {
 	LastStepAt time.Time
 	// Waits are the bounds of the card's project.
 	Waits policy.Waits
-	// LastStep is the step of the timeline's newest line, caseSteps are
-	// the steps of the card's live cases, and at is when the digest was
-	// built, the time its waits are aged to. A running card's lastCallAt
-	// is its newest model call's time, and its retryDue the time the
-	// newest provider_refused line's backoff ends. refusedAt and
-	// refusedBackoff are that line's time and backoff, and freezes the
-	// card's provider-limit freezes (freezeSpans). cases are the card's
-	// cases, issueCloses whether Finish closes the issue of the card's end
-	// (finishClosesIssue), and issueClosed whether its events hold its
-	// issue's close, which the webhook records on an ended card. passedBy
+	// LastStep is the step of the timeline's newest line, CaseSteps are
+	// the steps of the card's live cases, and At is when the digest was
+	// built, the time its waits are aged to. A running card's LastCallAt
+	// is its newest model call's time, and its RetryDue the time the
+	// newest provider_refused line's backoff ends. RefusedAt and
+	// RefusedBackoff are that line's time and backoff, and Freezes the
+	// card's provider-limit freezes (freezeSpans). Cases are the card's
+	// cases, IssueCloses whether Finish closes the issue of the card's end
+	// (finishClosesIssue), and IssueClosed whether its events hold its
+	// issue's close, which the webhook records on an ended card. PassedBy
 	// is the card the queue started ahead of it (cardRows.passedBy).
 	LastStep       string
 	CaseSteps      []cases.CaseStep                 `json:"-"`
@@ -58,7 +58,7 @@ type CardDigest struct {
 	Judged         map[string]gateresults.PlanProof `json:"-"` // a plan's proofs judged cannot_pass, by id
 }
 
-// OwnedWait is the card's one wait the AI owns at d.at, the first row
+// OwnedWait is the card's one wait the AI owns at d.At, the first row
 // that holds. A failed merge waits for its retry in the merge gate, so
 // its row comes before the gate's. A named provider limit freezes the
 // card until the reset it named, so its row comes before the quiet one
