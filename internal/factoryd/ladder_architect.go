@@ -740,7 +740,7 @@ func (r *ladder) fileArchitectPlan(ctx context.Context, t kernel.Task, c cases.C
 		return fmt.Errorf("no project has the repository %s", t.Repository)
 	}
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
-	text := ArchitectPlanSpec(spec, d, brief.CardTitle(t), body)
+	text := ArchitectPlanSpec(spec, c.StateKey, d, brief.CardTitle(t), body)
 	b := brief.Text{Title: title, Body: text}
 	plan, _, err := FilePlanTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, p, b, kernel.Task{
 		ID: kernel.NewTaskID(), RiskClass: "standard", Source: kernel.SourceArchitect, Objective: alerts.IssueObjective(title, text),
@@ -754,12 +754,31 @@ func (r *ladder) fileArchitectPlan(ctx context.Context, t kernel.Task, c cases.C
 }
 
 // ArchitectPlanSpec is the spec of the plan that changes the architecture:
-// the architect's spec, the record d the plan's first card adds, and the
-// replaced card, title and brief, as its last card.
-func ArchitectPlanSpec(spec string, d codehealth.Decision, title, brief string) string {
-	return strings.TrimSpace(spec) + "\n\nDecision record. The first card of this plan adds the file " + codehealth.DecisionPath(d) +
+// the architect's spec, the rule the plan switches off, the record d the
+// plan's first card adds, and the replaced card, title and brief, as its
+// last card.
+func ArchitectPlanSpec(spec, rule string, d codehealth.Decision, title, brief string) string {
+	return strings.TrimSpace(spec) + "\n\n" + architectRuleLine + rule + ".\n\nDecision record. The first card of this plan adds the file " + codehealth.DecisionPath(d) +
 		" with exactly this content:\n\n```\n" + codehealth.DecisionFile(d) + "```\n\nLast card of this plan: " +
 		strings.TrimSuffix(strings.TrimSpace(title), ".") + ".\n\n" + strings.TrimSpace(brief)
+}
+
+// architectRuleLine opens the line of an architect's plan spec that names
+// the rule the plan switches off.
+const architectRuleLine = "Structure rule this plan switches off: "
+
+var architectRuleIn = regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(architectRuleLine) + `(structure/[a-z0-9-]+)\.$`)
+
+// ArchitectRuleOf is the rule that the spec of t, the root of an
+// architect's plan, switches off: "" for any other card.
+func ArchitectRuleOf(t kernel.Task) string {
+	if t.Source != kernel.SourceArchitect || t.Track != policy.TrackPlan {
+		return ""
+	}
+	if m := architectRuleIn.FindStringSubmatch(t.Objective); m != nil {
+		return m[1]
+	}
+	return ""
 }
 
 // architectOptions is the fact of a case's architect answer, whose options

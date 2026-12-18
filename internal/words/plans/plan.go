@@ -74,7 +74,19 @@ type Spec struct {
 	Outcome  string   `json:"outcome"`
 	Glossary []string `json:"glossary,omitempty"`
 	Deploy   bool     `json:"deploy"`
+	// RulesOff are the structure rules the plan breaks on purpose, or the
+	// one entry all, and RulesOffReason why: the factory switches them off
+	// before the plan's first card starts.
+	RulesOff       []string `json:"rules_off"`
+	RulesOffReason string   `json:"rules_off_reason,omitempty"`
 }
+
+// RulesAll is the entry of RulesOff that switches every structure rule
+// off.
+const RulesAll = "all"
+
+// RulesOffLine names the rules of s for a human: their names, or all.
+func (s Spec) RulesOffLine() string { return strings.Join(s.RulesOff, ", ") }
 
 // PlanCriterion is one criterion of the spec, a piece of its proof (the
 // spec-intake concept, piece 1), stated at the feature's surface: kind

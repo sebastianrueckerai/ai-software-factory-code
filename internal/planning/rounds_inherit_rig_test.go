@@ -57,7 +57,7 @@ func (w *world) roundsContinueFromUi(t *testing.T, dirs []string) kernel.Task {
 	t.Helper()
 	w.t.Helper()
 	rev, _ := w.roundsStored(0)
-	a := answers.ReplanAnswer{Spec: answers.SpecBody{Outcome: rev.Spec.Outcome, Glossary: rev.Spec.Glossary}, Summary: rev.Summary}
+	a := answers.ReplanAnswer{Spec: answers.SpecBody{Outcome: rev.Spec.Outcome, Glossary: rev.Spec.Glossary, RulesOff: []string{}}, Summary: rev.Summary}
 	for _, c := range rev.Criteria {
 		a.Criteria = append(a.Criteria, answers.Criterion{ID: c.ID, Kind: string(c.Kind), Promise: c.Promise, Claim: c.Claim, Inputs: c.Inputs, Expected: c.Expected, Suite: c.Suite, Name: c.Name})
 	}

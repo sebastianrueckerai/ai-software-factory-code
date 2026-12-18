@@ -757,7 +757,13 @@ type Architect struct {
 	Rules []string `yaml:"rules" json:"rules"`
 	// How often the working agent may try to correct a refusal of one rule before the case opens.
 	Attempts *int `yaml:"attempts,omitempty" json:"attempts,omitempty"`
+	// The rule file below architecture/, whose key off switches rules off for a plan. A plan may switch rules off only when it is set.
+	File string `yaml:"file,omitempty" json:"file,omitempty"`
 }
+
+// ArchitectDir is the folder of a project's rule file and decision log.
+const ArchitectDir = "architecture/"
+
 
 // CodePage is a project's setting for the section Code of its metrics page.
 type CodePage struct {
@@ -970,6 +976,9 @@ func (p ProjectConfig) Validate(name string) error {
 		}
 		if n := a.AttemptCount(); n < 0 || n > MaxArchitectAttempts {
 			bad("architect: attempts %d: from 0 to %d", n, MaxArchitectAttempts)
+		}
+		if f := a.File; f != "" && (path.Clean(f) != f || !strings.HasPrefix(f, ArchitectDir) || f == ArchitectDir) {
+			bad("architect: file %q: name the rule file by its path below %s, such as %slayers.json", f, ArchitectDir, ArchitectDir)
 		}
 	}
 	if cp := p.CodePage; cp != nil {

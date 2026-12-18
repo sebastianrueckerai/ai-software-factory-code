@@ -96,7 +96,7 @@ func (w *world) roundsFirstPath(edit func(step string, part map[string]any)) (st
 		step string
 		part any
 	}{
-		{roundsStepSpec, answers.SpecAnswer{Spec: answers.SpecBody{Outcome: "A link shortener: links with slugs that redirect and count clicks.", Glossary: []string{"slug: the short key a link gets", "click: one redirect served"}},
+		{roundsStepSpec, answers.SpecAnswer{Spec: answers.SpecBody{Outcome: "A link shortener: links with slugs that redirect and count clicks.", Glossary: []string{"slug: the short key a link gets", "click: one redirect served"}, RulesOff: []string{}},
 			Summary: "The foundation first, then links and redirects, then the acceptance tests."}},
 		{roundsStepCrit, answers.CriteriaAnswer{Criteria: []answers.Criterion{
 			{ID: "links_crud", Kind: "test", Promise: "A link made through the API is kept.", Claim: "a link created through the API is stored", Inputs: "POST /api/links with a url", Expected: "201 and the row in the store", Suite: "internal/links", Name: "TestCreateLink"},

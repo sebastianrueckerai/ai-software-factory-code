@@ -311,7 +311,7 @@ func (w *world) wantPlan(t kernel.Task, c cases.Case, by string) {
 		"## Situation\n\nThe rule refused 4 cards.\n\n## Decision\n\nThe board reader leaves the engine.\n\n## Rules\n\nNo rule changed.\n",
 		time.Now().UTC().Format(time.DateOnly), by, c.ID)
 	want := "Architecture: The console reads through the board part\n\n" + spec20 +
-		"\n\nDecision record. The first card of this plan adds the file architecture/decisions/0004-the-console-reads-through-the-board-part.md with exactly this content:\n\n```\n" +
+		"\n\nStructure rule this plan switches off: " + engineRule + ".\n\nDecision record. The first card of this plan adds the file architecture/decisions/0004-the-console-reads-through-the-board-part.md with exactly this content:\n\n```\n" +
 		file + "```\n\nLast card of this plan: Count the skipped rows.\n\nThe importer skips rows without a date. Count them on the board."
 	if track != policy.TrackPlan || objective != want {
 		w.t.Errorf("plan card on %s:\n%s\nwant on plan:\n%s", track, objective, want)

@@ -501,7 +501,7 @@ func specFindings(p plans.Plan, shape policy.PlanShape) []string {
 	if !shape.Integration || (p.Spec != nil && strings.TrimSpace(p.Spec.Outcome) != "") {
 		return nil
 	}
-	return []string{`plan: no spec: draft the spec first, {"spec": {"outcome": "the outcome in a few sentences", "glossary": ["term: what it is"], "deploy": false}}. The humans confirm it before the criteria are fixed`}
+	return []string{`plan: no spec: draft the spec first, {"spec": {"outcome": "the outcome in a few sentences", "glossary": ["term: what it is"], "deploy": false, "rules_off": []}}. The humans confirm it before the criteria are fixed`}
 }
 
 // criteriaFindings are a plan's criteria's findings (the spec-intake
@@ -2489,12 +2489,14 @@ func foldedPlan(p plans.Plan) (any, error) {
 	return fold(v), nil
 }
 
-// specChanged tells whether next changes prev's spec, its outcome or its
-// glossary, or a criterion, compared by value: revisions apart may hold
-// one id with two definitions.
+// specChanged tells whether next changes prev's spec, its outcome, its
+// glossary or the structure rules it switches off with their reason, or a
+// criterion, compared by value: revisions apart may hold one id with two
+// definitions.
 func specChanged(prev, next plans.Plan) bool {
 	a, b := cmp.Or(prev.Spec, &plans.Spec{}), cmp.Or(next.Spec, &plans.Spec{})
-	if a.Outcome != b.Outcome || !slices.Equal(a.Glossary, b.Glossary) || len(prev.Criteria) != len(next.Criteria) {
+	if a.Outcome != b.Outcome || !slices.Equal(a.Glossary, b.Glossary) || !slices.Equal(a.RulesOff, b.RulesOff) || a.RulesOffReason != b.RulesOffReason ||
+		len(prev.Criteria) != len(next.Criteria) {
 		return true
 	}
 	held := map[string]plans.PlanCriterion{}
@@ -2520,6 +2522,9 @@ func ConfirmationQuestion(revision int, p plans.Plan) string {
 		if o := strings.TrimSpace(p.Spec.Outcome); o != "" {
 			fmt.Fprintf(&b, "\nOutcome: %s", o)
 		}
+		if len(p.Spec.RulesOff) > 0 {
+			fmt.Fprintf(&b, "\n%s", RulesOffConfirmation(*p.Spec))
+		}
 		if len(p.Spec.Glossary) > 0 {
 			fmt.Fprintf(&b, "\nGlossary: %s", strings.Join(p.Spec.Glossary, "; "))
 		}
@@ -2534,6 +2539,12 @@ func ConfirmationQuestion(revision int, p plans.Plan) string {
 	}
 	b.WriteString("\nThe whole plan is in the plan's comment on this issue.")
 	return b.String()
+}
+
+// RulesOffConfirmation is the confirmation question's line of a spec that
+// switches structure rules off.
+func RulesOffConfirmation(s plans.Spec) string {
+	return strings.TrimSpace(fmt.Sprintf("This plan switches off structure rules: %s. %s", s.RulesOffLine(), s.RulesOffReason))
 }
 
 // postPlan puts revision's comment on the plan's issue, sanitised, with

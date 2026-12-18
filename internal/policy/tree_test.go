@@ -404,25 +404,32 @@ func TestArchitectSettingParsesAndRefusesEachFault(t *testing.T) {
 		t.Fatalf("absent: %+v, %v", p.Architect, err)
 	}
 	for extra, want := range map[string]int{
-		"architect:\n  rules: [structure/*]\n":                         1,
-		"architect:\n  rules: [structure/*, cycle-*]\n  attempts: 3\n": 3,
-		"architect:\n  rules: [structure/*]\n  attempts: 0\n":          0,
-		"architect:\n  rules: [structure/*]\n  attempts: 5\n":          5,
+		"architect:\n  rules: [structure/*]\n":                                   1,
+		"architect:\n  rules: [structure/*, cycle-*]\n  attempts: 3\n":           3,
+		"architect:\n  rules: [structure/*]\n  attempts: 0\n":                    0,
+		"architect:\n  rules: [structure/*]\n  attempts: 5\n":                    5,
+		"architect:\n  rules: [structure/*]\n  file: architecture/layers.json\n": 1,
 	} {
 		p, err := parse(extra)
 		if err != nil || p.Architect == nil || p.Architect.AttemptCount() != want || p.Architect.Rules[0] != "structure/*" {
 			t.Fatalf("%q: %+v, %v, want %d attempts", extra, p.Architect, err, want)
 		}
 	}
+	if p, _ := parse("architect:\n  rules: [structure/*]\n  file: architecture/layers.json\n"); p.Architect.File != "architecture/layers.json" {
+		t.Errorf("file = %q", p.Architect.File)
+	}
 	for extra, want := range map[string]string{
-		"architect: {}\n":                                      "rules",
-		"architect:\n  attempts: 2\n":                          "rules",
-		"architect:\n  rules: []\n":                            "at least one pattern",
-		"architect:\n  rules: [\"\"]\n":                        `"" is no pattern`,
-		"architect:\n  rules: [\"[x\"]\n":                      `"[x" is no pattern`,
-		"architect:\n  rules: [structure/*]\n  attempts: 6\n":  "attempts",
-		"architect:\n  rules: [structure/*]\n  attempts: -1\n": "attempts",
-		"architect:\n  rules: [structure/*]\n  retries: 2\n":   "retries",
+		"architect: {}\n":                                                      "rules",
+		"architect:\n  attempts: 2\n":                                          "rules",
+		"architect:\n  rules: []\n":                                            "at least one pattern",
+		"architect:\n  rules: [\"\"]\n":                                        `"" is no pattern`,
+		"architect:\n  rules: [\"[x\"]\n":                                      `"[x" is no pattern`,
+		"architect:\n  rules: [structure/*]\n  attempts: 6\n":                  "attempts",
+		"architect:\n  rules: [structure/*]\n  attempts: -1\n":                 "attempts",
+		"architect:\n  rules: [structure/*]\n  retries: 2\n":                   "retries",
+		"architect:\n  rules: [structure/*]\n  file: layers.json\n":            `file "layers.json": name the rule file by its path below architecture/`,
+		"architect:\n  rules: [structure/*]\n  file: architecture/\n":          `file "architecture/"`,
+		"architect:\n  rules: [structure/*]\n  file: architecture/../x.json\n": `file "architecture/../x.json"`,
 	} {
 		if _, err := parse(extra); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: error %v, want one naming %q", extra, err, want)
@@ -446,6 +453,9 @@ func TestArchitectSettingParsesAndRefusesEachFault(t *testing.T) {
 	}
 	a := s.Properties["architect"]
 	rules, attempts := a.Properties["rules"], a.Properties["attempts"]
+	if file := a.Properties["file"]; file.Type != "string" || file.Description != "The rule file below architecture/, whose key off switches rules off for a plan. A plan may switch rules off only when it is set." {
+		t.Errorf("schema entry of file = %+v", file)
+	}
 	if a.Description != "An architect agent decides each case of a broken structure rule in this project." ||
 		rules.Description != "The names of the rules whose refusals open a case, as glob patterns." ||
 		attempts.Description != "How often the working agent may try to correct a refusal of one rule before the case opens." ||
