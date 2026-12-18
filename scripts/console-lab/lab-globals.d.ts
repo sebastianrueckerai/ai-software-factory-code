@@ -9,6 +9,13 @@ interface Window {
   labStay?: boolean;
 }
 
+// labEl takes an element of the page (or of root) that the page must hold, and fails with the selector named
+// where it is missing or of another type. check.js installs it in every context it opens
+// (labHelpers), so every page that its evaluate callbacks run in has it.
+declare function labPng(width: number, height: number, color?: string): Promise<Blob>;
+declare function labEl(selector: string): HTMLElement;
+declare function labEl<T extends HTMLElement>(selector: string, type: { new (): T }, root?: ParentNode): T;
+
 declare const chatView: {
   userHTML(login: string, text: string, at: Date, queued: boolean, images: unknown[], docs: unknown[], token?: string): string;
 };
@@ -42,13 +49,14 @@ declare module "playwright" {
     url(): string;
     status(): number;
     text(): Promise<string>;
+    headers(): Record<string, string>;
     request(): Request;
   }
 
   export interface Route {
     request(): Request;
     continue(): Promise<void>;
-    fulfill(response: { status?: number; contentType?: string; body?: string }): Promise<void>;
+    fulfill(response: { status?: number; contentType?: string; headers?: Record<string, string>; body?: string }): Promise<void>;
     abort(): Promise<void>;
   }
 
@@ -88,6 +96,7 @@ declare module "playwright" {
     count(): Promise<number>;
     click(options?: { timeout?: number; force?: boolean; position?: { x: number; y: number } }): Promise<void>;
     hover(options?: { timeout?: number }): Promise<void>;
+    dblclick(): Promise<void>;
     fill(value: string, options?: { timeout?: number }): Promise<void>;
     press(key: string): Promise<void>;
     focus(): Promise<void>;
@@ -95,6 +104,7 @@ declare module "playwright" {
     check(): Promise<void>;
     selectOption(value: string): Promise<string[]>;
     isVisible(): Promise<boolean>;
+    isHidden(): Promise<boolean>;
     isChecked(): Promise<boolean>;
     isDisabled(): Promise<boolean>;
     isEnabled(): Promise<boolean>;
@@ -111,6 +121,10 @@ declare module "playwright" {
     evaluateAll<R, A = void, E extends HTMLElement | SVGElement = HTMLElement | SVGElement>(fn: (elements: E[], arg: A) => R, arg?: A): Promise<Awaited<R>>;
   }
 
+  export interface JSHandle<R> {
+    jsonValue(): Promise<R>;
+  }
+
   export interface Keyboard {
     press(key: string): Promise<void>;
     type(text: string, options?: { delay?: number }): Promise<void>;
@@ -119,13 +133,16 @@ declare module "playwright" {
   }
 
   export interface Mouse {
-    move(x: number, y: number): Promise<void>;
+    move(x: number, y: number, options?: { steps?: number }): Promise<void>;
     click(x: number, y: number): Promise<void>;
+    down(): Promise<void>;
+    up(): Promise<void>;
   }
 
   export interface Page {
     on<K extends keyof PageEvents>(event: K, listener: (payload: PageEvents[K]) => void): Page;
     once<K extends keyof PageEvents>(event: K, listener: (payload: PageEvents[K]) => void): Page;
+    request: { get(url: string, options?: { headers?: Record<string, string> }): Promise<Response> };
     keyboard: Keyboard;
     mouse: Mouse;
     goto(url: string, options?: { waitUntil?: "load" | "domcontentloaded" | "networkidle" | "commit"; timeout?: number }): Promise<Response | null>;
@@ -146,7 +163,7 @@ declare module "playwright" {
     waitForLoadState(state?: "load" | "domcontentloaded" | "networkidle"): Promise<void>;
     waitForNavigation(): Promise<Response | null>;
     waitForURL(url: Url, options?: { timeout?: number }): Promise<void>;
-    waitForFunction<A = void>(fn: (arg: A) => unknown, arg?: A, options?: { timeout?: number; polling?: number | "raf" }): Promise<void>;
+    waitForFunction<R, A = void>(fn: (arg: A) => R, arg?: A, options?: { timeout?: number; polling?: number | "raf" }): Promise<JSHandle<Awaited<R>>>;
     evaluate<R, A = void>(fn: (arg: A) => R, arg?: A): Promise<Awaited<R>>;
     screenshot(options?: { path?: string; fullPage?: boolean; clip?: { x: number; y: number; width: number; height: number } }): Promise<Buffer>;
     route(url: Url, handler: (route: Route) => unknown): Promise<void>;
