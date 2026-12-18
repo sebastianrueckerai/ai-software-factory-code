@@ -1331,8 +1331,9 @@ open. Four settings belong to this pass alone and any other pass refuses them:
 
 - `stages`: a list of `numbers`, `findings` and `comparison`. Absent: all three.
 - `factor`: a number above 0. Absent: 2.
-- `starts`: a list of non-empty names. Absent: none. The comparison examines only the
-  numbers with these names; a name that matches nothing is no error.
+- `starts`: a list of non-empty names. Absent: every number the comparison can compare.
+  The comparison examines only the numbers with these names; a name that matches nothing
+  is no error.
 - `cleanup`: `ask` or `start`. Absent: `ask`. See the stage `comparison`.
 
 The stages run in the order `numbers`, `findings`, `comparison`.
@@ -1354,9 +1355,17 @@ One run of `numbers` does this:
    the store holds, or of all of them for a first run. The pod holds a read token of the
    bot, reaches the in-cluster Forgejo alone, and has 2 CPU, 2 GiB and 20 minutes.
 2. factoryd stores each file change of the output once. A malformed output stores
-   nothing and fails the run with the parser's message and the project's name.
-3. The run ends as `reported` with `numbers: N file changes of M commits stored`, or as
-   `no change` with `numbers: no change`.
+   nothing and fails the run with the parser's message and the project's name. A path
+   that is not UTF-8 is malformed.
+3. When the `check` script names the mode `measure`, the pod runs `bash check measure`
+   on the head of main, unless the store already holds the numbers of that commit. A
+   script that fails, runs past its 600 seconds or prints what the parser refuses fails
+   the run, which is not tried again, with the last five lines of its error output.
+4. The report line is `numbers: N file changes of M commits stored` or `numbers: no
+   change`.
+
+A run ends as `no change` unless a stage filed a card, with the lines of its stages as
+its note. A card of `findings` ends it as `reported`, a card of `comparison` as `filed`.
 
 ### The stage `findings`
 
@@ -1371,15 +1380,23 @@ new finding. It uses no model.
    mode deep`.
 2. factoryd reads at most 1,000 results. A result's identity is its rule, its file and its
    fingerprints; the same identity is the same finding in every run. A document that is
-   not valid, a result without a rule, a script that runs past its time and a script that
-   fails with no document fail the stage, with the project, the cause and the last five
-   lines of the script's error output.
-3. A finding that is new gets one card for an agent, titled `Finding: <rule> in <file>`,
-   at most five per run, in the order of the document. A new finding past the five is not
-   stored, so a later run files it. A known finding files nothing and moves its last-seen
-   time.
-4. The report says `findings: N new, K cards filed, M known`, or `findings: none`. The
-   cards do not hold the routine: only the review card of `comparison` does.
+   not valid, a result without a rule, a result that is not UTF-8 or holds a NUL byte, a
+   script that runs past its time and a script that fails with no document fail the
+   run, which is not tried again, with the project, the cause and the last five lines of
+   the script's error output. A result may name its rule by `ruleIndex` into its run's
+   `tool.driver.rules`.
+3. A finding that is new gets one card for an agent, titled `Finding: <rule> in <file>`
+   with the rule and the file cut at 120 bytes each, at most five per run, in the order
+   of the document. A new finding past the five is not stored, so a later run files it. A
+   known finding files nothing and moves its last-seen time.
+4. A finding is corrected when a complete document no longer holds it: its row goes, and
+   when the same finding comes back in a later run it is new and gets a card. A document
+   is complete when the script exited with 0 and the document holds fewer than 1,000
+   results. Any other run corrects nothing.
+5. The report says `findings: N new, K cards filed, M known`, or `findings: none`, with
+   `, C corrected` when it corrected any and `, bash check deep exited with X` when the
+   script failed after it printed a document. The cards do not hold the routine: only the
+   review card of `comparison` does.
 
 ### The stage `comparison`
 

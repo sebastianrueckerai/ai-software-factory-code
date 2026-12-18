@@ -105,18 +105,19 @@ func (r *reviewRig) stored() int {
 // The first run holds no commit and stores every change: c1 has a.go and
 // the rename, c2 the binary file, three rows of two commits. The second
 // run reads from c2, the commit with the newest date, and stores the one
-// change after it; a third finds nothing new.
+// change after it; a third finds nothing new. No run files a card, so each
+// ends as no change with the stages' lines as its note.
 func TestCodeReviewStoresTheNumbersOfNewCommitsAlone(t *testing.T) {
 	r := newReviewRig(t, nil, reviewTwoCommits, reviewOneMore, "")
 	outcome, note, err := r.review()
-	if err != nil || outcome != "reported" || note != "numbers: 3 file changes of 2 commits stored, no numbers measured: the check script has no mode measure; findings: the check script has no mode deep; comparison: no change" {
+	if err != nil || outcome != "no change" || note != "numbers: 3 file changes of 2 commits stored, no numbers measured: the check script has no mode measure; findings: the check script has no mode deep; comparison: no change" {
 		t.Fatalf("first run: %q %q %v", outcome, note, err)
 	}
 	if r.stored() != 3 {
 		t.Errorf("stored %d rows, want 3", r.stored())
 	}
 	outcome, note, err = r.review()
-	if err != nil || outcome != "reported" || note != "numbers: 1 file change of 1 commit stored, no numbers measured: the check script has no mode measure; findings: the check script has no mode deep; comparison: no change" {
+	if err != nil || outcome != "no change" || note != "numbers: 1 file change of 1 commit stored, no numbers measured: the check script has no mode measure; findings: the check script has no mode deep; comparison: no change" {
 		t.Fatalf("second run: %q %q %v", outcome, note, err)
 	}
 	outcome, note, err = r.review()
@@ -163,7 +164,7 @@ func TestCodeReviewStoresTheMeasuredNumbersOfTheHeadOnce(t *testing.T) {
 	r := newReviewRig(t, nil, reviewTwoCommits, "")
 	r.measure = map[string]string{"numbers": reviewMeasured, "measure.err": "", "measure.exit": "0\n"}
 	outcome, note, err := r.review()
-	if err != nil || outcome != "reported" || note != "numbers: 3 file changes of 2 commits stored, 2 numbers measured; findings: the check script has no mode deep; comparison: no change" {
+	if err != nil || outcome != "no change" || note != "numbers: 3 file changes of 2 commits stored, 2 numbers measured; findings: the check script has no mode deep; comparison: no change" {
 		t.Fatalf("first run: %q %q %v", outcome, note, err)
 	}
 	if r.numbers() != 2 {
@@ -178,9 +179,9 @@ func TestCodeReviewStoresTheMeasuredNumbersOfTheHeadOnce(t *testing.T) {
 	}
 }
 
-// Output the parser refuses fails the run with the parser's words and the
-// script's last lines, and a script that fails or runs past its time fails
-// it with the cause; the changes stay stored and no number is.
+// Output the parser refuses fails the run for good with the parser's words
+// and the script's last lines, and a script that fails or runs past its time
+// fails it for good with the cause; the changes stay stored and no number is.
 func TestCodeReviewFailsOnABadMeasureAndKeepsTheChanges(t *testing.T) {
 	log := "one\ntwo\nthree\nfour\nfive\nsix\n"
 	for _, c := range []struct {
@@ -199,8 +200,8 @@ func TestCodeReviewFailsOnABadMeasureAndKeepsTheChanges(t *testing.T) {
 			r := newReviewRig(t, nil, reviewTwoCommits)
 			r.measure = c.files
 			_, _, err := r.review()
-			if err == nil || !strings.Contains(err.Error(), "project "+bumpProject) || strings.Contains(err.Error(), "one") {
-				t.Fatalf("error %v, want one that names the project and not the first line", err)
+			if err == nil || !activityio.IsTerminal(err) || !strings.Contains(err.Error(), "project "+bumpProject) || strings.Contains(err.Error(), "one") {
+				t.Fatalf("error %v, want a terminal one that names the project and not the first line", err)
 			}
 			for _, w := range c.want {
 				if !strings.Contains(err.Error(), w) {

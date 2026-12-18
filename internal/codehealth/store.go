@@ -101,3 +101,23 @@ func (s *Store) AddFinding(ctx context.Context, repository string, f Finding, at
 		repository, f.Identity, f.Rule, f.File, at, taskID)
 	return err
 }
+
+// CorrectFindings deletes the findings of the repository that found, the
+// results of one document, no longer holds, and returns how many. A
+// document at the cap of 1,000 results may have left results out, so it
+// deletes none.
+func (s *Store) CorrectFindings(ctx context.Context, repository string, found []Finding) (int, error) {
+	if len(found) >= maxFindings {
+		return 0, nil
+	}
+	ids := make([]string, len(found))
+	for i, f := range found {
+		ids[i] = f.Identity
+	}
+	res, err := s.db.ExecContext(ctx, `DELETE FROM code_findings WHERE repository = $1 AND NOT identity = ANY($2)`, repository, ids)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}

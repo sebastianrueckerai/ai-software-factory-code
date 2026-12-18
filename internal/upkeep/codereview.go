@@ -47,11 +47,12 @@ var codeReviewDeadline = 20 * time.Minute
 // SINCE_COMMIT when the clone holds it, and the check script's measure mode
 // when the checked-out head is not the commit MEASURED_COMMIT already
 // measured. The script runs with its own environment alone: no variable of
-// the pod reaches it. The result is a gzipped tar in base64 between two
-// marker lines: the numstat's raw output (changes), the head's commit
-// (head) and, when the script ran, its standard output (numbers), its
-// standard error (measure.err) and its exit (measure.exit).
-// The bot's read token reaches git alone.
+// the pod reaches it, but the file of the bot's read token stays readable,
+// and that token reads this one repository. The result is a gzipped tar in
+// base64 between two marker lines: the numstat's raw output (changes), the
+// head's commit (head) and, when the script ran, its standard output
+// (numbers), the last 4 KiB of its standard error (measure.err) and its
+// exit (measure.exit).
 const codeReviewProgram = `set -euo pipefail
 in=` + upstreamSecretDir + `
 cd "$(mktemp -d)"
@@ -70,7 +71,8 @@ git -C repo checkout -q --detach FETCH_HEAD
 git -C repo rev-parse FETCH_HEAD > out/head
 if [ "$(cat out/head)" != "${MEASURED_COMMIT:-}" ] && [ -f repo/check ] && [ -n "$(head -n 5 repo/check | grep -E '^# modes:.*[[:space:]]measure([[:space:]]|$)')" ]; then
   status=0
-  (cd repo && timeout 600 env -i PATH="$PATH" HOME="$HOME" GOPROXY="${GOPROXY:-}" GOSUMDB="${GOSUMDB:-}" GOFLAGS="${GOFLAGS:-}" bash check measure > ../out/numbers 2> ../out/measure.err) || status=$?
+  (cd repo && timeout 600 env -i PATH="$PATH" HOME="$HOME" GOPROXY="${GOPROXY:-}" GOSUMDB="${GOSUMDB:-}" GOFLAGS="${GOFLAGS:-}" bash check measure > ../out/numbers 2> ../measure.err) || status=$?
+  tail -c 4096 measure.err > out/measure.err
   echo "$status" > out/measure.exit
 fi
 echo "` + codeReviewResult + `"
@@ -203,8 +205,9 @@ func (u *UpstreamPod) CodeReview(ctx context.Context, run CodeReviewRun) (CodeRe
 // commit deep, and the check script's deep mode when its first lines name
 // it, run with its own environment alone, as the measure mode is. The
 // result is a gzipped tar in base64 between two marker lines: the script's
-// standard output (findings.sarif), its standard error (deep.err) and its
-// exit (deep.exit), none of them when the script has no mode deep.
+// standard output (findings.sarif), the last 4 KiB of its standard error
+// (deep.err) and its exit (deep.exit), none of them when the script has no
+// mode deep.
 const codeFindingsProgram = `set -euo pipefail
 in=` + upstreamSecretDir + `
 cd "$(mktemp -d)"
@@ -217,7 +220,8 @@ git -C repo checkout -q --detach FETCH_HEAD
 mkdir out
 if [ -f repo/check ] && [ -n "$(head -n 5 repo/check | grep -E '^# modes:.*[[:space:]]deep([[:space:]]|$)')" ]; then
   status=0
-  (cd repo && timeout 900 env -i PATH="$PATH" HOME="$HOME" GOPROXY="${GOPROXY:-}" GOSUMDB="${GOSUMDB:-}" GOFLAGS="${GOFLAGS:-}" bash check deep > ../out/findings.sarif 2> ../out/deep.err) || status=$?
+  (cd repo && timeout 900 env -i PATH="$PATH" HOME="$HOME" GOPROXY="${GOPROXY:-}" GOSUMDB="${GOSUMDB:-}" GOFLAGS="${GOFLAGS:-}" bash check deep > ../out/findings.sarif 2> ../deep.err) || status=$?
+  tail -c 4096 deep.err > out/deep.err
   echo "$status" > out/deep.exit
 fi
 echo "` + findingsResult + `"
@@ -279,24 +283,26 @@ func tarFiles(raw []byte) (map[string][]byte, error) {
 	}
 }
 
+// codeReviewRoutine runs the routine's stages. The run ends other than no
+// change only when a stage filed a card, and the stages' lines are its note.
 func (r *Jobs) codeReviewRoutine(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
 	var lines []string
 	var card *reviewCard
-	stored := false
+	findings := false
 	for _, stage := range rr.rt.ReviewStages() {
 		switch stage {
 		case policy.StageNumbers:
-			line, reported, err := r.reviewNumbers(ctx, rr.p, rr.in.Due)
+			line, err := r.reviewNumbers(ctx, rr.p, rr.in.Due)
 			if err != nil {
 				return RoutineRunResult{}, err
 			}
-			lines, stored = append(lines, line), stored || reported
+			lines = append(lines, line)
 		case policy.StageFindings:
-			line, reported, err := r.reviewFindings(ctx, rr)
+			line, filed, err := r.reviewFindings(ctx, rr)
 			if err != nil {
 				return RoutineRunResult{}, err
 			}
-			lines, stored = append(lines, line), stored || reported
+			lines, findings = append(lines, line), findings || filed
 		case policy.StageComparison:
 			got, filed, err := r.reviewComparison(ctx, rr)
 			if err != nil {
@@ -309,48 +315,48 @@ func (r *Jobs) codeReviewRoutine(ctx context.Context, rr *routineRun) (RoutineRu
 	switch {
 	case card != nil:
 		return rr.filed(card.id, card.issue, note, card.poke)
-	case !stored:
-		return rr.end("no change", note, "")
+	case findings:
+		return rr.end("reported", note, rr.told(rr.rt.Title+"\n\n"+strings.Join(lines, "\n")))
 	}
-	return rr.end("reported", note, rr.told(rr.rt.Title+"\n\n"+strings.Join(lines, "\n")))
+	return rr.end("no change", note, "")
 }
 
 // reviewNumbers is the numbers stage on p: the file changes of main's
 // history that the store lacks and the numbers of the check script's
-// measure mode, read in a pod and stored. A script that fails or prints what
-// the parser refuses fails the stage after the changes are stored. It
-// returns the report's line and whether it stored anything.
-func (r *Jobs) reviewNumbers(ctx context.Context, p kernel.Project, at time.Time) (string, bool, error) {
+// measure mode, read in a pod and stored. A script that fails, runs past its
+// time or prints what the parser refuses fails the stage for good after the
+// changes are stored. It returns the report's line.
+func (r *Jobs) reviewNumbers(ctx context.Context, p kernel.Project, at time.Time) (string, error) {
 	if r.Upstream == nil || r.Health == nil {
-		return "", false, activityio.TerminalError("project %s: the code-review pass runs in the upstream pod over the code-health store, and this factoryd has no such pod or store", p.Name)
+		return "", activityio.TerminalError("project %s: the code-review pass runs in the upstream pod over the code-health store, and this factoryd has no such pod or store", p.Name)
 	}
 	since, err := r.Health.LastCommit(ctx, p.Repository)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	measured, err := r.Health.LastMeasured(ctx, p.Repository)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	image, _, err := r.TaskImage(ctx, kernel.Task{Repository: p.Repository})
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	repo := p.Repo()
 	res, err := r.Upstream.CodeReview(ctx, CodeReviewRun{Repo: repo, URL: r.repoURL(repo), Image: image, Since: since, Measured: measured})
 	if err != nil {
 		if activityio.IsTerminal(err) {
-			return "", false, activityio.TerminalError("project %s: %v", p.Name, err)
+			return "", activityio.TerminalError("project %s: %v", p.Name, err)
 		}
-		return "", false, fmt.Errorf("project %s: %w", p.Name, err)
+		return "", fmt.Errorf("project %s: %w", p.Name, err)
 	}
 	changes, err := codehealth.ParseNumstat(bytes.NewReader(res.Changes))
 	if err != nil {
-		return "", false, activityio.TerminalError("project %s: the code-review pod's changes: %v", p.Name, err)
+		return "", activityio.TerminalError("project %s: the code-review pod's changes: %v", p.Name, err)
 	}
 	n, err := r.Health.AddChanges(ctx, p.Repository, changes)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	var numbers []codehealth.Number
 	if res.Ran {
@@ -359,17 +365,17 @@ func (r *Jobs) reviewNumbers(ctx context.Context, p kernel.Project, at time.Time
 			if res.Exit == 124 {
 				cause = "bash check measure ran past its 600 seconds"
 			}
-			return "", false, fmt.Errorf("project %s: %s: %s", p.Name, cause, res.ErrLines)
+			return "", activityio.TerminalError("project %s: %s: %s", p.Name, cause, res.ErrLines)
 		}
 		if numbers, err = codehealth.ParseNumbers(bytes.NewReader(res.Numbers)); err != nil {
-			return "", false, activityio.TerminalError("project %s: the output of bash check measure: %v: %s", p.Name, err, res.ErrLines)
+			return "", activityio.TerminalError("project %s: the output of bash check measure: %v: %s", p.Name, err, res.ErrLines)
 		}
 		if err = r.Health.AddNumbers(ctx, p.Repository, res.Head, at, numbers); err != nil {
-			return "", false, err
+			return "", err
 		}
 	}
 	if n == 0 && !res.Ran {
-		return "numbers: no change", false, nil
+		return "numbers: no change", nil
 	}
 	commits := map[string]bool{}
 	for _, c := range changes {
@@ -382,7 +388,7 @@ func (r *Jobs) reviewNumbers(ctx context.Context, p kernel.Project, at time.Time
 	case res.Head != measured:
 		line += ", no numbers measured: the check script has no mode measure"
 	}
-	return line, true, nil
+	return line, nil
 }
 
 // findingsPerRun is how many new findings one run files as cards.
@@ -393,9 +399,11 @@ const findingsPerRun = 5
 // A finding the project's findings do not know yet gets one agent card,
 // the first findingsPerRun of the document in its order and the rest in a
 // later run, and the cards' identities are stored so that none files a
-// second card. A script that fails, runs past its time or prints what the
-// parser refuses fails the stage. It returns the report's line and whether
-// it filed a card.
+// second card. A finding that a complete document of a script that exited
+// with 0 no longer holds is corrected: its row goes, so that it is new when
+// it comes back. A script that fails, runs past its time or prints what the
+// parser refuses fails the stage for good. It returns the report's line and
+// whether it filed a card.
 func (r *Jobs) reviewFindings(ctx context.Context, rr *routineRun) (string, bool, error) {
 	p := rr.p
 	if r.Upstream == nil || r.Health == nil {
@@ -418,16 +426,13 @@ func (r *Jobs) reviewFindings(ctx context.Context, rr *routineRun) (string, bool
 	}
 	switch {
 	case res.Exit == 124:
-		return "", false, fmt.Errorf("project %s: bash check deep ran past its 900 seconds: %s", p.Name, res.ErrLines)
+		return "", false, activityio.TerminalError("project %s: bash check deep ran past its 900 seconds: %s", p.Name, res.ErrLines)
 	case res.Exit != 0 && len(bytes.TrimSpace(res.Sarif)) == 0:
-		return "", false, fmt.Errorf("project %s: bash check deep exited with %d: %s", p.Name, res.Exit, res.ErrLines)
+		return "", false, activityio.TerminalError("project %s: bash check deep exited with %d: %s", p.Name, res.Exit, res.ErrLines)
 	}
 	found, err := codehealth.ParseSARIF(bytes.NewReader(res.Sarif))
 	if err != nil {
 		return "", false, activityio.TerminalError("project %s: the output of bash check deep: %v: %s", p.Name, err, res.ErrLines)
-	}
-	if len(found) == 0 {
-		return "findings: none", false, nil
 	}
 	var fresh, filed, known int
 	day := rr.in.Due.UTC().Format(time.DateOnly)
@@ -459,5 +464,19 @@ func (r *Jobs) reviewFindings(ctx context.Context, rr *routineRun) (string, bool
 		}
 		filed++
 	}
-	return fmt.Sprintf("findings: %d new, %s filed, %d known", fresh, textutil.Plural(filed, "card", "cards"), known), filed > 0, nil
+	line := fmt.Sprintf("findings: %d new, %s filed, %d known", fresh, textutil.Plural(filed, "card", "cards"), known)
+	if len(found) == 0 {
+		line = "findings: none"
+	}
+	if res.Exit != 0 {
+		return fmt.Sprintf("%s, bash check deep exited with %d", line, res.Exit), filed > 0, nil
+	}
+	corrected, err := r.Health.CorrectFindings(ctx, p.Repository, found)
+	if err != nil {
+		return "", false, err
+	}
+	if corrected > 0 {
+		line += fmt.Sprintf(", %d corrected", corrected)
+	}
+	return line, filed > 0, nil
 }

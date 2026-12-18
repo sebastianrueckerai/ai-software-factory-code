@@ -93,8 +93,9 @@ type Routine struct {
 	// Factor is the factor of a code-review run's comparison, above 0.
 	// Absent: 2.
 	Factor *float64 `yaml:"factor,omitempty" json:"factor,omitempty"`
-	// Starts are the starting points of a code-review run's findings
-	// stage: each a non-empty name. Absent: none.
+	// Starts are the names of the numbers a code-review run's comparison
+	// stage examines: each a non-empty name. Absent: every number it can
+	// compare.
 	Starts []string `yaml:"starts,omitempty" json:"starts,omitempty"`
 	// Cleanup says what a code-review run does when its comparison finds a
 	// number clearly worse: ask (the default) files a card for a human,

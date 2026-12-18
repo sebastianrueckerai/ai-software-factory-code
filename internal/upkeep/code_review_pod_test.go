@@ -33,7 +33,8 @@ func TestCodeReviewPodReadsTheHistoryInTheProjectImageWithForgeOnlyEgress(t *tes
 	for _, want := range []string{
 		"git -C repo checkout -q --detach FETCH_HEAD",
 		"grep -E '^# modes:.*[[:space:]]measure([[:space:]]|$)'",
-		"timeout 600 env -i PATH=\"$PATH\" HOME=\"$HOME\" GOPROXY=\"${GOPROXY:-}\" GOSUMDB=\"${GOSUMDB:-}\" GOFLAGS=\"${GOFLAGS:-}\" bash check measure > ../out/numbers 2> ../out/measure.err",
+		"timeout 600 env -i PATH=\"$PATH\" HOME=\"$HOME\" GOPROXY=\"${GOPROXY:-}\" GOSUMDB=\"${GOSUMDB:-}\" GOFLAGS=\"${GOFLAGS:-}\" bash check measure > ../out/numbers 2> ../measure.err",
+		"tail -c 4096 measure.err > out/measure.err",
 	} {
 		if !strings.Contains(prog, want) {
 			t.Errorf("program lacks %s", want)
@@ -73,7 +74,8 @@ func TestCodeFindingsPodIsTheReviewPodOnOneCommitRunningDeep(t *testing.T) {
 		t.Errorf("pod %s on image %v", p.name, c["image"])
 	}
 	prog := c["command"].([]any)[2].(string)
-	for _, want := range []string{"fetch -q --no-tags --depth 1", "grep -E '^# modes:.*[[:space:]]deep([[:space:]]|$)'", "timeout 900 env -i PATH=\"$PATH\" HOME=\"$HOME\" GOPROXY=\"${GOPROXY:-}\" GOSUMDB=\"${GOSUMDB:-}\" GOFLAGS=\"${GOFLAGS:-}\" bash check deep > ../out/findings.sarif 2> ../out/deep.err"} {
+	for _, want := range []string{"fetch -q --no-tags --depth 1", "grep -E '^# modes:.*[[:space:]]deep([[:space:]]|$)'", "timeout 900 env -i PATH=\"$PATH\" HOME=\"$HOME\" GOPROXY=\"${GOPROXY:-}\" GOSUMDB=\"${GOSUMDB:-}\" GOFLAGS=\"${GOFLAGS:-}\" bash check deep > ../out/findings.sarif 2> ../deep.err",
+		"tail -c 4096 deep.err > out/deep.err"} {
 		if !strings.Contains(prog, want) {
 			t.Errorf("program lacks %s", want)
 		}

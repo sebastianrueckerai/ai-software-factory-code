@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // sarifOf is a document of the results rule i, file fi.go, line i, for each i in from..to.
@@ -107,9 +109,9 @@ func TestCodeReviewFindingsWithoutAnyResultSaysSo(t *testing.T) {
 }
 
 // A script that fails or runs past its time, with no document, and a
-// document the parser refuses fail the stage with the project, the cause and
-// the last five lines; a script that failed after it printed findings still
-// files them.
+// document the parser refuses fail the stage for good with the project, the
+// cause and the last five lines; a script that failed after it printed
+// findings still files them, and the line names its exit.
 func TestCodeReviewFindingsFailOnABadScript(t *testing.T) {
 	log := "one\ntwo\nthree\nfour\nfive\nsix\n"
 	for _, c := range []struct {
@@ -126,8 +128,8 @@ func TestCodeReviewFindingsFailOnABadScript(t *testing.T) {
 			r := newReviewRig(t, []string{"findings"}, "")
 			r.deep = c.files
 			_, _, err := r.review()
-			if err == nil || !strings.Contains(err.Error(), "project "+bumpProject) || strings.Contains(err.Error(), "one") {
-				t.Fatalf("error %v, want one that names the project and not the first line", err)
+			if err == nil || !activityio.IsTerminal(err) || !strings.Contains(err.Error(), "project "+bumpProject) || strings.Contains(err.Error(), "one") {
+				t.Fatalf("error %v, want a terminal one that names the project and not the first line", err)
 			}
 			for _, w := range c.want {
 				if !strings.Contains(err.Error(), w) {
@@ -141,7 +143,36 @@ func TestCodeReviewFindingsFailOnABadScript(t *testing.T) {
 	}
 	r := newReviewRig(t, []string{"findings"}, "")
 	r.deep = map[string]string{"findings.sarif": sarifOf(1, 1), "deep.err": log, "deep.exit": "1"}
-	if _, note, err := r.review(); err != nil || note != "findings: 1 new, 1 card filed, 0 known" {
+	if _, note, err := r.review(); err != nil || note != "findings: 1 new, 1 card filed, 0 known, bash check deep exited with 1" {
 		t.Fatalf("a failed script with a document: %q %v", note, err)
 	}
+}
+
+// A finding that a complete document no longer holds is corrected: its row
+// goes, and the same finding later is new and files a card. Run 1 files r1
+// and r2. Run 2's document holds r2 alone: r1 is corrected. Run 3 holds r1
+// and r2 again: r1 is new and files its second card. Run 4 holds r2 alone
+// but the script failed: nothing is corrected. Run 5 holds r3 to r1002,
+// 1,000 results, the cap, so the document may have left results out:
+// nothing is corrected, and five of the new ones are filed. Run 6's empty
+// document corrects the seven rows.
+func TestCodeReviewCorrectsAFindingThatACompleteDocumentNoLongerHolds(t *testing.T) {
+	r := newReviewRig(t, []string{"findings"}, "")
+	step := func(run int, sarif, exit, wantNote string, wantRows, wantCards int) {
+		t.Helper()
+		r.deep = map[string]string{"findings.sarif": sarif, "deep.err": "", "deep.exit": exit}
+		_, note, err := r.review()
+		if err != nil || note != wantNote {
+			t.Fatalf("run %d: %q %v, want %q", run, note, err, wantNote)
+		}
+		if rows, _ := r.findings(); rows != wantRows || len(r.reviewCards()) != wantCards {
+			t.Errorf("run %d: %d findings and %d cards, want %d and %d", run, rows, len(r.reviewCards()), wantRows, wantCards)
+		}
+	}
+	step(1, sarifOf(1, 2), "0", "findings: 2 new, 2 cards filed, 0 known", 2, 2)
+	step(2, sarifOf(2, 2), "0", "findings: 0 new, 0 cards filed, 1 known, 1 corrected", 1, 2)
+	step(3, sarifOf(1, 2), "0", "findings: 1 new, 1 card filed, 1 known", 2, 3)
+	step(4, sarifOf(2, 2), "1", "findings: 0 new, 0 cards filed, 1 known, bash check deep exited with 1", 2, 3)
+	step(5, sarifOf(3, 1002), "0", "findings: 1000 new, 5 cards filed, 0 known", 7, 8)
+	step(6, `{"runs":[{"results":[]}]}`, "0", "findings: none, 7 corrected", 0, 8)
 }
