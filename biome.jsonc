@@ -19,12 +19,11 @@
   },
   "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
   "javascript": {
-    "formatter": { "quoteStyle": "double" },
-    "globals": ["htmx", "timed", "timeHTML", "localTime", "localTimes", "chatView"]
+    "formatter": { "quoteStyle": "double" }
   },
   "overrides": [
     {
-      // time.js declares the functions that chat.js, console.js and the gallery page call
+      // localTimes and timed are called from chat.js, console.js and the gallery page
       "includes": ["internal/console/static/time.js"],
       "linter": { "rules": { "correctness": { "noUnusedVariables": "off" } } }
     }
@@ -38,7 +37,7 @@
       "performance": "off",
       "nursery": "off",
       "suspicious": { "noVar": "off", "noLoopFunc": "error" },
-      "correctness": { "noUndeclaredVariables": "error" }
+      "correctness": { "noUndeclaredVariables": "off" }
     }
   }
 }

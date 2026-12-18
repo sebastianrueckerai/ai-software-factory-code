@@ -1,6 +1,7 @@
 # Kept: prefer-robust-stmts, adding-foreign-key-constraint, adding-serial-primary-key-field.
-# The rest guards zero-downtime changes of large live tables. The factory runs one writer on small
-# tables, and internal/schema/additive_test.go decides which statements a migration may hold.
+# The ban-drop rules guard against data loss: internal/schema/additive_test.go decides which drops a
+# migration may hold, so squawk does not decide it twice. The other excluded rules guard zero-downtime
+# changes of large live tables, and the factory runs one writer on small tables.
 excluded_rules = [
   "require-lock-timeout",
   "require-statement-timeout",
