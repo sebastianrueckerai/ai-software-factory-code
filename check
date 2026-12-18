@@ -17,10 +17,11 @@
 # `bash check measure` prints the numbers of the working tree as one JSON
 # list on standard output, from scripts/measure: no analysis that fails, no
 # test, and no need of origin/HEAD.
-# `bash check deep` fuzzes every fuzz test of the module for an equal share
-# of DEEP_FUZZ_SECONDS (default 480, at least 10 seconds each) and prints
-# one SARIF document on standard output, a result for each crash, from
-# scripts/deep. It exits non-zero only when a fuzz test cannot be built.
+# `bash check deep` fuzzes the fuzz tests of the module for an equal share
+# of DEEP_FUZZ_SECONDS (default 480, at least 10 seconds each, the next
+# tests in turn each week when not all fit) and prints one SARIF document
+# on standard output, a result for each crash, from scripts/deep. It exits
+# non-zero after the document when a fuzz test could not be built or run.
 # `bash check fix` runs the programs that correct their own findings, and
 # no analysis and no test. No check scans for known
 # vulnerabilities: the factory's daily scan of main does.
