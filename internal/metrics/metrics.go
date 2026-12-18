@@ -180,20 +180,11 @@ type GateBoundCoverage struct {
 
 // The divide-and-conquer fact contracts (roadmap 336): one payload per
 // fact family, its identity in explicit fields. The identity is the
-// persistence contract — one row or one timeline line per identity,
-// whichever retry records it first — so a restart after a crash leaves
-// one fact, not two, and loses none. The event payloads set
-// Event.IdentityKey, unique where not null (migration
-// 20261108120000_metrics_identities.sql); Record drops a repeat. The
-// step payloads record through AppendFactOnce, which skips a step a
-// line of its name with the same identity already holds.
-
-// StepFact is a timeline fact's payload: the step's detail line and the
-// identity that makes the fact one fact.
-type StepFact interface {
-	Detail() map[string]any
-	Identity() map[string]any
-}
+// persistence contract — one row per identity, whichever retry records
+// it first — so a restart after a crash leaves one fact, not two, and
+// loses none. The event payloads set Event.IdentityKey, unique where not
+// null (migration 20261108120000_metrics_identities.sql); Record drops a
+// repeat.
 
 // SessionEndFact is one session's end on a card, the session_end step:
 // outcome is a SessionOutcome word, the panel's cause. Cause is how the
@@ -263,15 +254,6 @@ type ReviewAttemptFact struct {
 	TurnedFrom string
 	Summary    string
 	Note       string
-}
-
-func (f ReviewAttemptFact) Detail() map[string]any {
-	return map[string]any{"pr": f.PR, "commit": f.Commit, "round": f.Round, "model": f.Model,
-		"verdict": f.Verdict, "summary": f.Summary, "note": f.Note}
-}
-
-func (f ReviewAttemptFact) Identity() map[string]any {
-	return map[string]any{"commit": f.Commit, "round": f.Round}
 }
 
 // MaxFactReason bounds a fact row's reason; the notes it carries are
