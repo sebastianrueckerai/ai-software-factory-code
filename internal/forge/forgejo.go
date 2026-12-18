@@ -2296,6 +2296,36 @@ func (f *Forgejo) FileContent(ctx context.Context, owner, repo, ref, path string
 	return content, res.SHA, err
 }
 
+// DirEntry is one entry of a folder: its name, and Dir for a folder.
+type DirEntry struct {
+	Name string
+	Dir  bool
+}
+
+// DirEntries lists the folder path at ref, "" for the repository's root.
+// A path that is no folder there is ErrNotFound.
+func (f *Forgejo) DirEntries(ctx context.Context, owner, repo, ref, path string) ([]DirEntry, error) {
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/contents/%s?ref=%s", owner, repo, (&url.URL{Path: path}).EscapedPath(), url.QueryEscape(ref)), nil, http.StatusOK)
+	if err != nil {
+		return nil, err
+	}
+	if trimmed := bytes.TrimSpace(body); len(trimmed) == 0 || trimmed[0] != '[' {
+		return nil, fmt.Errorf("forgejo contents %s: a file, no folder: %w", path, kernel.ErrNotFound)
+	}
+	var list []struct {
+		Name string `json:"name"`
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil {
+		return nil, fmt.Errorf("forgejo contents %s: %w", path, err)
+	}
+	out := make([]DirEntry, len(list))
+	for i, e := range list {
+		out[i] = DirEntry{Name: e.Name, Dir: e.Type == "dir"}
+	}
+	return out, nil
+}
+
 // FileChange replaces one file's content; Blob is the sha it replaces,
 // "" for a file it creates. Delete deletes the file instead.
 type FileChange struct {
