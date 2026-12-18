@@ -77,6 +77,7 @@
 <li class="mrow"><span class="mname" title="The same failed runs, counted in the directory where the card changed the most lines.">Failed checks by directory</span><span class="mval long">{{range $c.FailedByDir}}<span title="{{.Name}}">{{mPath .Name}}</span><span class="mshare">{{mCount .Value}}</span>{{else}}—{{end}}</span></li>
 <li class="mrow"><span class="mname" title="Added less deleted lines of every commit on main in the last seven days, against the week before.">Growth / week</span><span class="mval">{{if $c.Growth.Has}}{{mCountMove $c.Growth.Value}} lines{{else}}—{{end}}</span>{{if and $c.Growth.Has $c.Growth.PrevHas}}<span class="mmove">{{mCountMove (msub $c.Growth.Value $c.Growth.Prev)}}</span>{{end}}{{sparkSVG $c.Growth.Weeks}}</li>
 {{range $c.Numbers}}<li class="mrow"><span class="mname" title="Measured by the project's check script on its newest measured commit; the move is against 28 days before the window's end.">{{mNumName .Metric}}</span><span class="mval">{{mNumValue .}}</span>{{if .Prev}}<span class="mmove">{{mNumMove .}}</span>{{end}}{{mNumSpark .Weeks}}</li>
+{{end}}{{with $.Decisions}}<li class="mrow"><span class="mname" title="The records of the project's decisions about its architecture, in its repository on main.">Architecture decisions</span><span class="mval"><a href="{{.}}">architecture/decisions</a></span></li>
 {{end}}</ul></section>
 </div>
 {{template "foot"}}

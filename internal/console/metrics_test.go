@@ -190,3 +190,28 @@ func TestMeasuredNumberSparkDrawsWhereTwoWeeksHoldAValue(t *testing.T) {
 		t.Errorf("spark %s", got)
 	}
 }
+
+// The Code section of a project with an architect links its decision log
+// on main in the forge, and a project without one has no such row.
+func TestMetricsPageLinksTheDecisionLogOfAProjectWithAnArchitect(t *testing.T) {
+	r := newRig(t)
+	ck, _ := r.loggedIn(t)
+	r.c.cfg.Figures = labFigures(labMetricsReport(time.Now().UTC()))
+	code := func() string {
+		t.Helper()
+		rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/metrics", nil), ck)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET metrics = %d: %s", rec.Code, rec.Body)
+		}
+		body := rec.Body.String()
+		return body[strings.Index(body, `id="m-code"`):]
+	}
+	if body := code(); strings.Contains(body, "Architecture decisions") {
+		t.Errorf("a project without an architect links a decision log:\n%s", body)
+	}
+	r.ledger.files["ai-software-factory-code"] = policy.ProjectConfig{Repository: "sf/code", Architect: &policy.Architect{Rules: []string{"structure/*"}}}
+	want := `>Architecture decisions</span><span class="mval"><a href="https://git.example/sf/code/src/branch/main/architecture/decisions">architecture/decisions</a></span></li>`
+	if body := code(); !strings.Contains(body, want) {
+		t.Errorf("the code section lacks %s:\n%s", want, body)
+	}
+}

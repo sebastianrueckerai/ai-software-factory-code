@@ -2,6 +2,7 @@ package console
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -17,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -82,7 +84,20 @@ func (c *Console) projectMetrics(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	c.render(w, "metrics.html", map[string]any{"User": s.user, "CSRF": s.csrf, "Factory": true,
-		"Project": p.Name, "Report": report, "Windows": wins})
+		"Project": p.Name, "Report": report, "Windows": wins, "Decisions": c.decisionsLink(r.Context(), p.Repository)})
+}
+
+// decisionsLink is the forge's page of the decision log on main of a
+// repository whose project has an architect, "" for one without.
+func (c *Console) decisionsLink(ctx context.Context, repository string) string {
+	v, ok := c.inForce(ctx)
+	if !ok {
+		return ""
+	}
+	if _, cfg, ok := v.ProjectOf(repository); !ok || cfg.Architect == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s/%s/src/branch/%s/architecture/decisions", strings.TrimSuffix(c.cfg.ForgejoPublicURL, "/"), repository, kernel.MainBranch)
 }
 
 // metricsWindowLink is one word of the window control: the days it
