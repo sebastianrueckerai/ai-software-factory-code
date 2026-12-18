@@ -172,6 +172,7 @@ async function check(command, ctx) {
   if (hasFixMode(ctx.directory)) {
     await run("bash check fix", ctx.directory, ctx.abort, file);
     rmSync(file, { force: true });
+    if (ctx.abort?.aborted) return "check: aborted before the check started";
   }
   const r = await run(command, ctx.directory, ctx.abort, file);
   // a start that failed has neither exit nor signal: its error, the run function's only output, names why
