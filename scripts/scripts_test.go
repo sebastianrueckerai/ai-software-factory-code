@@ -455,8 +455,8 @@ func TestCheckTestRunsTheImagesGotestsum(t *testing.T) {
 
 // gosecRun runs .forgejo/gosec.sh in a fresh copy of the module, with
 // extra files beside it, and a gosec stub that logs where it ran and its
-// arguments, prints a line per checked file and one more to stderr, and
-// exits with code. It answers the log, the script's stderr and its error.
+// arguments, prints a line per checked file, one per directory and its
+// result line to stderr, and exits with code. It answers the log, the script's stderr and its error.
 func gosecRun(t *testing.T, code int, extra map[string]string) (log, stderr string, err error) {
 	t.Helper()
 	script, aerr := filepath.Abs("../.forgejo/gosec.sh")
@@ -468,7 +468,8 @@ func gosecRun(t *testing.T, code int, extra map[string]string) (log, stderr stri
 	write(t, dir, extra)
 	write(t, bin, map[string]string{"gosec": fmt.Sprintf("echo \"$PWD $*\" >>\"$LOG\"\n"+
 		"echo '[gosec] 2026/11/24 05:00:00 Checking file: '\"$PWD\"'/a/a.go' >&2\n"+
-		"echo '[gosec] 2026/11/24 05:00:00 Import directory: '\"$PWD\"'/a' >&2\nexit %d\n", code)})
+		"echo '[gosec] 2026/11/24 05:00:00 Import directory: '\"$PWD\"'/a' >&2\n"+
+		"echo 'Issues : 0' >&2\nexit %d\n", code)})
 	if err := os.Chmod(filepath.Join(bin, "gosec"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -483,7 +484,7 @@ func gosecRun(t *testing.T, code int, extra map[string]string) (log, stderr stri
 }
 
 // gosec runs from a short link to the checkout, inside a directory removed when the run ends, so
-// go/packages never splits a file list. It checks the packages go list names and leaves out its per-file lines.
+// go/packages never splits a file list. It checks the packages go list names and leaves out its progress lines.
 func TestGosecRunsFromAShortLink(t *testing.T) {
 	log, stderr, err := gosecRun(t, 0, map[string]string{".worktrees/w/w.go": "package w\n"})
 	if err != nil {
@@ -500,8 +501,8 @@ func TestGosecRunsFromAShortLink(t *testing.T) {
 	if _, lerr := os.Lstat(tmp); !errors.Is(lerr, os.ErrNotExist) {
 		t.Errorf("%s left behind: %v", tmp, lerr)
 	}
-	if strings.Contains(stderr, "Checking file") || !strings.Contains(stderr, "Import directory: "+link+"/a") {
-		t.Errorf("stderr = %q, want the import line of the link and no line per file", stderr)
+	if stderr != "Issues : 0\n" {
+		t.Errorf("stderr = %q, want the result line and no progress line", stderr)
 	}
 	if _, _, err := gosecRun(t, 1, nil); err == nil {
 		t.Error("gosec.sh passed where gosec failed")

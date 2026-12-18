@@ -1099,7 +1099,7 @@ func (s *Server) refuseTool(c *toolCaller, tool, decision, reason string) *mcp.C
 	if decision == "refused_arguments" {
 		tail = ". The tool did not run."
 	}
-	return toolError("refused by policy (" + decision + "): " + reason + tail)
+	return toolError("refused by policy (" + decision + "): " + strings.TrimSuffix(reason, ".") + tail)
 }
 
 // refuseBrief audits factoryd's refusal of a brief and hands its lines to

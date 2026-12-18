@@ -12,8 +12,10 @@
 # errors and skips the package's analysis. gosec therefore runs from a
 # short link to the checkout, made for the run, and a package whose list
 # would still pass the limit there is refused before it runs. gosec runs
-# without -quiet, so those errors fail every run; its line per checked
-# file is left out.
+# without -quiet, so those errors fail every run; its progress lines (a
+# line for each file, each package, each directory and its rule sets) are
+# left out, since a passing run printed about 1,000 words of them into an
+# agent's context.
 set -euo pipefail
 : "${1:?usage: .forgejo/gosec.sh <gosec command>, run from the module root}"
 root=$(pwd -P)
@@ -33,4 +35,4 @@ if [ -n "$over" ]; then
   exit 1
 fi
 mapfile -t dirs < <(awk 'NF > 2 { print $2 }' <<<"$pkgs")
-{ "$@" "${dirs[@]}" 2>&1 1>&3 3>&- | { grep --line-buffered -v '^\[gosec\] .* Checking file: ' || true; } >&2; } 3>&1
+{ "$@" "${dirs[@]}" 2>&1 1>&3 3>&- | { grep --line-buffered -v -E '^\[gosec\] .* (Checking file|Checking package|Import directory|(Including|Excluding) (rules|analyzers)): ' || true; } >&2; } 3>&1

@@ -707,10 +707,10 @@ func TestCodeStatsReadsTheTasksRepository(t *testing.T) {
 	if a := e.lastAudit(t); a.Tool != policy.ToolCodeStats || a.Decision != "stats_read" {
 		t.Errorf("audit = %+v", a)
 	}
-	e.stats.err = codehealth.Refusal("no file or directory \"x\"")
+	e.stats.err = codehealth.Refusal("no file or directory \"x\". Give a path relative to the repository root.")
 	text, isErr = e.call(t, policy.ToolCodeStats, map[string]any{"path": "x"})
-	if !isErr || !strings.Contains(text, "no file or directory") || e.lastAudit(t).Decision != "refused_arguments" {
-		t.Errorf("refusal = %q, %v, %+v", text, isErr, e.lastAudit(t))
+	if want := "refused by policy (refused_arguments): no file or directory \"x\". Give a path relative to the repository root. The tool did not run."; !isErr || text != want || e.lastAudit(t).Decision != "refused_arguments" {
+		t.Errorf("refusal = %q, %v, %+v, want %q", text, isErr, e.lastAudit(t), want)
 	}
 	e.stats.err = errors.New("db down")
 	text, isErr = e.call(t, policy.ToolCodeStats, map[string]any{"path": "x"})
