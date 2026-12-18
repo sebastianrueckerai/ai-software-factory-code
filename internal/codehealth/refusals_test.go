@@ -99,3 +99,32 @@ func TestStatsDetailOfTheWholeRepositoryNamesTheRefusedRules(t *testing.T) {
 		t.Errorf("a file's detail names the rules: %s", v)
 	}
 }
+
+// t1 meets b, then a with four texts (x twice): its rules are b then a,
+// and the newest three distinct texts of a are y, x, w in the order met.
+func TestATasksRulesAndItsNewestRefusalTexts(t *testing.T) {
+	s, _ := store(t)
+	ctx := context.Background()
+	add := func(d int, rs ...codehealth.StructureRefusal) {
+		t.Helper()
+		if err := s.AddRefusals(ctx, "t1", "sf/code", "session", "", at(12, d), rs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(1, refusal("structure/b", "structure/b: b"))
+	add(2, refusal("structure/a", "structure/a: v"))
+	add(3, refusal("structure/a", "structure/a: x"))
+	add(4, refusal("structure/a", "structure/a: y"))
+	add(5, refusal("structure/a", "structure/a: x"))
+	add(6, refusal("structure/a", "structure/a: w"))
+	if got, err := s.TaskRules(ctx, "t1"); err != nil || !reflect.DeepEqual(got, []string{"structure/b", "structure/a"}) {
+		t.Errorf("rules: %q, %v", got, err)
+	}
+	want := []string{"structure/a: y", "structure/a: x", "structure/a: w"}
+	if got, err := s.RefusalTexts(ctx, "t1", "structure/a", 3); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("texts: %q, %v, want %q", got, err, want)
+	}
+	if got, err := s.RefusalTexts(ctx, "t2", "structure/a", 3); err != nil || len(got) != 0 {
+		t.Errorf("another task's texts: %q, %v", got, err)
+	}
+}

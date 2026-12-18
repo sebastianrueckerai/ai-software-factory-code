@@ -125,3 +125,33 @@ func (s *Store) RefusalsByRule(ctx context.Context, repository string, from, to 
 	}
 	return out, rows.Err()
 }
+
+// TaskRules are the rules the task's stored refusals name, the first met
+// first.
+func (s *Store) TaskRules(ctx context.Context, taskID string) ([]string, error) {
+	return s.texts(ctx, `SELECT rule FROM structure_refusals WHERE task_id = $1 GROUP BY rule ORDER BY min(id)`, taskID)
+}
+
+// RefusalTexts are the distinct texts of the task's refusals of the rule,
+// at most n, the newest n in the order they were met.
+func (s *Store) RefusalTexts(ctx context.Context, taskID, rule string, n int) ([]string, error) {
+	return s.texts(ctx, `SELECT text FROM (SELECT text, max(id) AS last FROM structure_refusals WHERE task_id = $1 AND rule = $2
+		GROUP BY text ORDER BY last DESC LIMIT $3) r ORDER BY last`, taskID, rule, n)
+}
+
+func (s *Store) texts(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
