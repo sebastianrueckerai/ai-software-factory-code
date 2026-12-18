@@ -67,7 +67,7 @@ while read -r package version name url sum _; do
   else
     fail "$url: the upload failed"
   fi
-done < "$list"
+done <"$list"
 
 # go.sum's module download cache, one tarball in the GOPROXY file
 # layout. In main's job the runner image's GOMODCACHE is warm, so the
@@ -76,9 +76,9 @@ done < "$list"
 export GOTOOLCHAIN=local GOFLAGS=-mod=mod
 sum=$(sha go.sum)
 if ! held go-modules "$sum" go-modules.tar.gz; then
-  if go mod download \
-    && tar -C "$(go env GOMODCACHE)/cache/download" -czf "$work/go-modules.tar.gz" . \
-    && put go-modules "$sum" go-modules.tar.gz "$work/go-modules.tar.gz"; then
+  if go mod download &&
+    tar -C "$(go env GOMODCACHE)/cache/download" -czf "$work/go-modules.tar.gz" . &&
+    put go-modules "$sum" go-modules.tar.gz "$work/go-modules.tar.gz"; then
     echo "uploaded go-modules $sum"
   else
     fail "go-modules $sum: the tarball failed"
@@ -88,9 +88,9 @@ fi
 # the opencode plugin lockfile's npm cache, one tarball of its _cacache
 sum=$(sha opencode-plugin/package-lock.json)
 if ! held npm-cache "$sum" npm-cache.tar.gz; then
-  if (cd opencode-plugin && npm ci --ignore-scripts --cache "$work/npm-cache") \
-    && tar -C "$work/npm-cache" -czf "$work/npm-cache.tar.gz" _cacache \
-    && put npm-cache "$sum" npm-cache.tar.gz "$work/npm-cache.tar.gz"; then
+  if (cd opencode-plugin && npm ci --ignore-scripts --cache "$work/npm-cache") &&
+    tar -C "$work/npm-cache" -czf "$work/npm-cache.tar.gz" _cacache &&
+    put npm-cache "$sum" npm-cache.tar.gz "$work/npm-cache.tar.gz"; then
     echo "uploaded npm-cache $sum"
   else
     fail "npm-cache $sum: the cache failed"

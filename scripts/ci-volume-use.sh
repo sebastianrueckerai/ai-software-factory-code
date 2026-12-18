@@ -6,7 +6,9 @@
 # prefixes every path (the test's own tree); it is empty in a job.
 r=${CI_VOLUME_ROOT:-}
 use() {
-  [ -d "$r$1" ] || { echo 0; return; }
+  [ -d "$r$1" ] || {
+    echo 0; return
+  }
   local n
   n=$(timeout 30 du -sm "$r$1" 2>/dev/null | cut -f1)
   echo "${n:-?}"

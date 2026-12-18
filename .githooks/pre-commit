@@ -8,26 +8,26 @@
 # `git config core.hooksPath .githooks`.
 status=0
 git diff --cached --name-only --diff-filter=ACMR |
-while read -r f; do
-	case "$f" in
-	.superpowers/*)
-		echo "pre-commit: $f: the sdd ledgers stay untracked bookkeeping" >&2
-		exit 1
-		;;
-	esac
-	case "$f" in
-	.gitignore|CLAUDE.md|.githooks/pre-commit) ;;
-	*)
-		if git show ":$f" 2>/dev/null | grep -q '\.superpowers'; then
-			echo "pre-commit: $f names a ledger path; ledgers are untracked bookkeeping" >&2
-			exit 1
-		fi
-		;;
-	esac
-	# a citation may wrap: the next line, its comment leader dropped, joins it
-	if git show ":$f" 2>/dev/null | tr '\n' ' ' | sed -E 's%[[:space:]]+(//|#|\*|--|>)[[:space:]]*% %g' | grep -Eq '[Rr]ulings?[[:space:]]*R?[0-9]'; then
-		echo "pre-commit: $f cites a ruling number; state the decision instead" >&2
-		exit 1
-	fi
-done || status=1
+  while read -r f; do
+    case "$f" in
+      .superpowers/*)
+        echo "pre-commit: $f: the sdd ledgers stay untracked bookkeeping" >&2
+        exit 1
+        ;;
+    esac
+    case "$f" in
+      .gitignore | CLAUDE.md | .githooks/pre-commit) ;;
+      *)
+        if git show ":$f" 2>/dev/null | grep -q '\.superpowers'; then
+          echo "pre-commit: $f names a ledger path; ledgers are untracked bookkeeping" >&2
+          exit 1
+        fi
+        ;;
+    esac
+    # a citation may wrap: the next line, its comment leader dropped, joins it
+    if git show ":$f" 2>/dev/null | tr '\n' ' ' | sed -E 's%[[:space:]]+(//|#|\*|--|>)[[:space:]]*% %g' | grep -Eq '[Rr]ulings?[[:space:]]*R?[0-9]'; then
+      echo "pre-commit: $f cites a ruling number; state the decision instead" >&2
+      exit 1
+    fi
+  done || status=1
 exit $status

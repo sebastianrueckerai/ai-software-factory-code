@@ -22,13 +22,13 @@ for df in "$@"; do
       image=${ref%@*}
       needs+=("image ${image%:*} ${image##*:} ${ref#*@}")
     fi
-  done < upstream-images.txt
+  done <upstream-images.txt
   while read -r package version name _ sum _; do
     case "$package" in '' | '#'*) continue ;; esac
     if grep -qF "sha256:$sum" "$df"; then
       needs+=("file $package $version $name")
     fi
-  done < upstream-files.txt
+  done <upstream-files.txt
   if grep -qF generic/go-modules/ "$df"; then
     needs+=("file go-modules $(sha go.sum) go-modules.tar.gz")
   fi
