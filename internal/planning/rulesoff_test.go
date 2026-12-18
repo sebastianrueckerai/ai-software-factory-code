@@ -2,6 +2,7 @@ package planning_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -144,7 +145,7 @@ func TestTheConfirmationNamesTheRulesOffAndAsksAgainWhenTheyChange(t *testing.T)
 		})
 	}
 	all := rulesPlan(rulesReason, "all")
-	if got := factoryd.ConfirmationQuestion(1, all); !strings.Contains(got, "\nThis plan switches off structure rules: all. "+rulesReason+"\n") {
+	if got := factoryd.ConfirmationQuestion(1, all, nil); !strings.Contains(got, "\nThis plan switches off structure rules: all. "+rulesReason+"\n") {
 		t.Errorf("all: %s", got)
 	}
 }
@@ -334,5 +335,94 @@ func TestARevisionThatDropsTheRulesFilesTheAudit(t *testing.T) {
 	}
 	if is := w.f.Issue("linkshort/linkshort", sw.IssueNumber); is.State != "closed" {
 		t.Errorf("the open switch's issue is %s, want it closed", is.State)
+	}
+}
+
+// The filing bounds rules_off at 20 rules and its reason at 60 words.
+func TestTheSpecFilingBoundsRulesOff(t *testing.T) {
+	var many []string
+	for i := range 21 {
+		many = append(many, fmt.Sprintf("structure/rule-%d", i))
+	}
+	words := strings.TrimSpace(strings.Repeat("word ", 61))
+	for name, c := range map[string]struct {
+		off    []string
+		reason string
+		want   []string
+	}{
+		"20 rules": {many[:20], rulesReason, nil},
+		"21 rules": {many, rulesReason, []string{"file_spec: spec.rules_off: 21 rules, at most 20: give all"}},
+		"60 words": {[]string{engineRule}, strings.TrimSpace(strings.Repeat("word ", 60)), nil},
+		"61 words": {[]string{engineRule}, words, []string{"file_spec: spec.rules_off_reason: 61 words, at most 60"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := roundsStart(t, func(w *world) { withArchitect(w, ruleFilePath) })
+			res, err := w.roundsFile(roundsStepSpec, answers.SpecAnswer{Spec: answers.SpecBody{Outcome: "A link shortener.", RulesOff: c.off, RulesOffReason: c.reason},
+				Summary: "One card."})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(res.Findings, c.want) {
+				t.Fatalf("findings\n%q\nwant\n%q", res.Findings, c.want)
+			}
+		})
+	}
+}
+
+// A plan that switches rules off asks its confirmation also when it holds
+// no criteria; one with neither asks none.
+func TestAPlanWithRulesOffAndNoCriteriaAsksItsConfirmation(t *testing.T) {
+	for name, c := range map[string]struct {
+		rules []string
+		asks  bool
+	}{
+		"rules off": {[]string{engineRule}, true},
+		"none":      {[]string{}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			withArchitect(w, ruleFilePath)
+			p := w.newPlanTask("alice")
+			plan := rulesPlan(rulesReason, c.rules...)
+			plan.Criteria = nil
+			for i := range plan.Cards {
+				plan.Cards[i].Acceptance = []plans.PlanItem{{Text: "go test ./... passes"}}
+			}
+			n := p.store(plan)
+			w.mustRequest(p.id, n)
+			got := confirmation(w, n)
+			if (got != "") != c.asks {
+				t.Fatalf("confirmation %q, want one %v", got, c.asks)
+			}
+			if c.asks && !strings.HasSuffix(got, "\nThis plan switches off structure rules: structure/engine-importers. "+rulesReason+
+				"\nGlossary: slug: the short key a link gets; click: one redirect served\nThe whole plan is in the plan's comment on this issue.") {
+				t.Errorf("confirmation\n%s", got)
+			}
+		})
+	}
+}
+
+// A revision that drops rules names them in its confirmation.
+func TestTheConfirmationNamesTheDroppedRules(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	withArchitect(w, ruleFilePath)
+	questRequest(w, rulesPlan(rulesReason, engineRule, "structure/client-imports"))
+	idx, _, err := w.pg.ConfirmationIndex(ctx, "t-plan", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.pg.AnswerPlanQuestion(ctx, "t-plan", 1, idx, plans.DecisionConfirm, "", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := questFile(w, rulesPlan(rulesReason, engineRule)); err != nil || len(res.Findings) > 0 || res.Revision != 2 {
+		t.Fatalf("revision 2: %+v (%v)", res, err)
+	}
+	if err := w.activity(plans.ActivityRequestPlan, nil, "t-plan", 2, int64(7)); err != nil {
+		t.Fatal(err)
+	}
+	want := "\nThis plan switches off structure rules: structure/engine-importers. " + rulesReason + "\nThis plan no longer switches off: structure/client-imports.\n"
+	if got := confirmation(w, 2); !strings.Contains(got, want) {
+		t.Fatalf("confirmation\n%s\nwant it to hold\n%s", got, want)
 	}
 }

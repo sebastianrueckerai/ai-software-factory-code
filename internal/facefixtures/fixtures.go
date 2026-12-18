@@ -1457,7 +1457,7 @@ func (b *builder) planAsk(group, name string, confirm bool) Fixture {
 		Changes: []string{"The feed shows the last day of events.", "The feed shows the last week of events.", "The feed shows the 500 newest events, whatever their age."}}
 	row := factoryd.PlanQuestionRow(q, 1, 1)
 	if confirm {
-		q = plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: factoryd.ConfirmationQuestion(1, *p)}
+		q = plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: factoryd.ConfirmationQuestion(1, *p, nil)}
 		row = factoryd.ConfirmationRow(q, 1, 1)
 	}
 	p.Questions = []plans.PlanQuestion{q}

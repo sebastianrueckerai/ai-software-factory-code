@@ -2159,7 +2159,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 	// reach Needs you as the plan waits
 	if confirm, _, err := r.confirms(ctx, t, p); err != nil {
 		return plans.PlanRef{}, err
-	} else if confirm {
+	} else if confirm && len(p.Criteria) > 0 {
 		if err := r.askHoldouts(ctx, t, rev.Revision, p); err != nil {
 			return plans.PlanRef{}, err
 		}
@@ -2379,7 +2379,11 @@ func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision 
 	case !ask && same == 0:
 		return nil
 	}
-	q := plans.PlanQuestion{Text: r.untrusted(t, ConfirmationQuestion(revision, p)), Kind: plans.QuestionConfirmation}
+	dropped, err := r.droppedRules(ctx, t.ID, revision, p)
+	if err != nil {
+		return err
+	}
+	q := plans.PlanQuestion{Text: r.untrusted(t, ConfirmationQuestion(revision, p, dropped)), Kind: plans.QuestionConfirmation}
 	idx, inserted, err := r.store.PutPlanConfirmation(ctx, t.ID, revision, q)
 	if err != nil {
 		return err
@@ -2411,6 +2415,23 @@ func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision 
 	return r.confirmedRow(ctx, t, revision)
 }
 
+// droppedRules are the structure rules the revision before revision
+// switched off and p does not.
+func (r *planning) droppedRules(ctx context.Context, id string, revision int, p plans.Plan) ([]string, error) {
+	if revision < 2 {
+		return nil, nil
+	}
+	prev, _, err := r.planAt(ctx, id, revision-1)
+	if err != nil || prev == nil || prev.Spec == nil {
+		return nil, err
+	}
+	keep := cmp.Or(p.Spec, &plans.Spec{}).RulesOff
+	if slices.Contains(keep, plans.RulesAll) {
+		return nil, nil
+	}
+	return slices.DeleteFunc(slices.Clone(prev.Spec.RulesOff), func(rule string) bool { return slices.Contains(keep, rule) }), nil
+}
+
 // confirmedRow writes the plan_question_answered row of revision's
 // confirmation when factoryd answered it, keyed so that every try writes
 // it once; a human's answer has the console's row.
@@ -2429,12 +2450,13 @@ func (r *planning) confirmedRow(ctx context.Context, t kernel.Task, revision int
 }
 
 // confirms reports whether plan p of task t asks the confirmation: it
-// carries criteria, and no revision's confirmation was answered yet or p
+// carries criteria or switches structure rules off, and no revision's
+// confirmation was answered yet or p
 // changes the spec or a criterion of the newest revision whose
 // confirmation was. same is that revision when p reads as it does
 // (samePlanText): its confirmation stands for p, which asks none.
 func (r *planning) confirms(ctx context.Context, t kernel.Task, p plans.Plan) (ask bool, same int, err error) {
-	if len(p.Criteria) == 0 {
+	if len(p.Criteria) == 0 && (p.Spec == nil || len(p.Spec.RulesOff) == 0) {
 		return false, 0, nil
 	}
 	confirmed, ok, err := r.store.PlanConfirmed(ctx, t.ID)
@@ -2512,9 +2534,10 @@ func specChanged(prev, next plans.Plan) bool {
 }
 
 // ConfirmationQuestion is the confirmation question's text: what an
-// answer does, the spec inline, the criteria by id and kind, the outline
-// later rounds plan, and where the whole plan reads.
-func ConfirmationQuestion(revision int, p plans.Plan) string {
+// answer does, the spec inline with the structure rules it switches off
+// and those it dropped, the criteria by id and kind, the outline later
+// rounds plan, and where the whole plan reads.
+func ConfirmationQuestion(revision int, p plans.Plan, dropped []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Confirmation of the spec and the criteria of plan revision %d: Confirm the plan fixes the spec and the criteria; Ask for changes sends your words to the next planner round. The criteria are fixed only when this is confirmed.",
 		revision)
@@ -2525,6 +2548,9 @@ func ConfirmationQuestion(revision int, p plans.Plan) string {
 		if len(p.Spec.RulesOff) > 0 {
 			fmt.Fprintf(&b, "\n%s", RulesOffConfirmation(*p.Spec))
 		}
+		if len(dropped) > 0 {
+			fmt.Fprintf(&b, "\nThis plan no longer switches off: %s.", strings.Join(dropped, ", "))
+		}
 		if len(p.Spec.Glossary) > 0 {
 			fmt.Fprintf(&b, "\nGlossary: %s", strings.Join(p.Spec.Glossary, "; "))
 		}
@@ -2533,7 +2559,9 @@ func ConfirmationQuestion(revision int, p plans.Plan) string {
 	for i, c := range p.Criteria {
 		ids[i] = c.ID + " (" + c.Kind + ")"
 	}
-	fmt.Fprintf(&b, "\nCriteria: %s.", strings.Join(ids, ", "))
+	if len(ids) > 0 {
+		fmt.Fprintf(&b, "\nCriteria: %s.", strings.Join(ids, ", "))
+	}
 	if laterRounds(p) {
 		fmt.Fprintf(&b, "\nStill to plan, in later rounds: %s.", strings.Join(p.Outline, "; "))
 	}

@@ -89,6 +89,13 @@ func specBody(s answers.SpecBody) *plans.Spec {
 	return &plans.Spec{Outcome: s.Outcome, Glossary: s.Glossary, Deploy: s.Deploy, RulesOff: s.RulesOff, RulesOffReason: strings.TrimSpace(s.RulesOffReason)}
 }
 
+// The bounds of a spec's rules off: the rules it names and the words of
+// its reason.
+const (
+	rulesOffMost     = 20
+	rulesReasonWords = 60
+)
+
 // ruleEntry is the name of one structure rule.
 var ruleEntry = regexp.MustCompile(`^structure/[a-z0-9-]+$`)
 
@@ -122,8 +129,14 @@ func rulesOffFindings(tool string, s answers.SpecBody, door rulesDoor) []string 
 	if len(s.RulesOff) == 0 {
 		return found
 	}
-	if strings.TrimSpace(s.RulesOffReason) == "" {
+	if n := len(s.RulesOff); n > rulesOffMost {
+		found = append(found, fmt.Sprintf("%s: spec.rules_off: %d rules, at most %d: give all", tool, n, rulesOffMost))
+	}
+	switch n := len(strings.Fields(s.RulesOffReason)); {
+	case n == 0:
 		found = append(found, tool+": spec.rules_off_reason is missing: say in one sentence why the plan must break the rules")
+	case n > rulesReasonWords:
+		found = append(found, fmt.Sprintf("%s: spec.rules_off_reason: %d words, at most %d", tool, n, rulesReasonWords))
 	}
 	if door.architect == nil {
 		found = append(found, tool+": spec.rules_off: this project's file has no architect block, so no plan switches structure rules off: give an empty list and plan the work within the rules")

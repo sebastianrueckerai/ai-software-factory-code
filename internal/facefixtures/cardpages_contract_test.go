@@ -53,7 +53,7 @@ func requestStates(fx facefixtures.Fixture) map[string]factoryd.Request {
 		out["as filed"], out["a human promise waits"], out["healed"] = base, waiting, healed
 	case kernel.ApprovalPlan:
 		base.Plan, base.PlanSpec = plan, plans.PlanSpec{Revision: 1}
-		confirm := plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: factoryd.ConfirmationQuestion(1, plan)}
+		confirm := plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: factoryd.ConfirmationQuestion(1, plan, nil)}
 		question := plans.PlanQuestion{Text: "How far back does the feed page by default?", Choices: []string{"One day", "The 500 newest rows"}}
 		alone := base
 		alone.PlanQuestions = []plans.PlanQuestion{confirm}
