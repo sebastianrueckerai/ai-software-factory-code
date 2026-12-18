@@ -25,6 +25,3 @@ const (
 	// ActivityDependencies asks where a card's dependencies stand.
 	ActivityDependencies = "Dependencies"
 )
-
-// ActivityExplore runs the exploration step of a direct card (Explore).
-const ActivityExplore = "Explore"

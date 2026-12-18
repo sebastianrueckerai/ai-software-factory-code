@@ -69,10 +69,6 @@ type Opencode struct {
 	Budget   TokenBudget
 	Steps    int // the agent's step cap, policy limits.steps
 	HTTP     *http.Client
-	// MapCheck is the check command of the map in the card's code memory,
-	// "" for none: the check tool's command where the clone has no
-	// check file (checkCommand)
-	MapCheck string
 	// StepChange is the project's change to the session's step, from
 	// STEP_CHANGE
 	StepChange policy.StepChange
@@ -221,7 +217,7 @@ func (o *Opencode) Run(ctx context.Context, p prompts.Prompt, emit func(harness.
 	// the server takes its directory from the process's cwd
 	// (server/routes/instance/httpapi/middleware/workspace-routing.ts:87);
 	// PWD keeps an inherited one from pointing the agent elsewhere
-	cmd.Env = append(append(os.Environ(), "PWD="+o.WorkDir, "OPENCODE_CONFIG_CONTENT="+string(cfg), "CHECK_COMMAND="+checkCommand(o.WorkDir, o.MapCheck)), stepEnv...)
+	cmd.Env = append(append(os.Environ(), "PWD="+o.WorkDir, "OPENCODE_CONFIG_CONTENT="+string(cfg), "CHECK_COMMAND="+checkCommand(o.WorkDir)), stepEnv...)
 	cmd.Stdout = stdout
 	stderr := &capWriter{max: 64 << 10}
 	cmd.Stderr = stderr
@@ -281,12 +277,12 @@ const serveStartTimeout = 60 * time.Second
 
 // checkCommand is the command the plugin's check tool runs in the clone
 // at dir (CHECK_COMMAND): bash check changed where a check file sits at its
-// root, else mapCheck, "" for none.
-func checkCommand(dir, mapCheck string) string {
+// root, "" for none.
+func checkCommand(dir string) string {
 	if fi, err := os.Stat(filepath.Join(dir, "check")); err == nil && fi.Mode().IsRegular() {
 		return "bash check changed"
 	}
-	return mapCheck
+	return ""
 }
 
 // runDenies are the rules `opencode run` puts on a session nobody watches
@@ -884,9 +880,6 @@ func BriefText(brief harness.TaskBrief, tag string) string {
 		for _, a := range brief.Answers {
 			fmt.Fprintf(&b, "\n- %s", a)
 		}
-	}
-	if brief.Memory != "" {
-		b.WriteString("\n\n" + brief.Memory)
 	}
 	if brief.Map != "" {
 		b.WriteString("\n\n" + brief.Map)

@@ -13,12 +13,11 @@ import (
 )
 
 const (
-	roundsStepRepoMap = "repo-map"
-	roundsStepSpec    = "planner-spec"
-	roundsStepCrit    = "planner-criteria"
-	roundsStepCards   = "planner-cards"
-	roundsStepReplan  = "planner-replan"
-	roundsReplanStep  = "replan"
+	roundsStepSpec   = "planner-spec"
+	roundsStepCrit   = "planner-criteria"
+	roundsStepCards  = "planner-cards"
+	roundsStepReplan = "planner-replan"
+	roundsReplanStep = "replan"
 )
 
 // roundsCard is an answer card that works on criterion and depends on deps.

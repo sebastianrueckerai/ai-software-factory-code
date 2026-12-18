@@ -69,21 +69,11 @@ func (p Plan) FilingOrder() []PlanCard { return PlanOrder(p, PlanEdges(p)) }
 // concept, piece 5): the outcome in a few sentences and a glossary that
 // names each component once, the human's confirmation question carries
 // it and the criteria beside it. Deploy is whether the work changes the
-// manifests under deploy/, which one card then owns (deployOwner). Sites
-// are the numbers of the code memory's places the work changes.
+// manifests under deploy/, which one card then owns (deployOwner).
 type Spec struct {
 	Outcome  string   `json:"outcome"`
-	Sites    []int    `json:"sites,omitempty"`
 	Glossary []string `json:"glossary,omitempty"`
 	Deploy   bool     `json:"deploy"`
-}
-
-// SiteList are spec s's sites, none for no spec.
-func (s *Spec) SiteList() []int {
-	if s == nil {
-		return nil
-	}
-	return s.Sites
 }
 
 // PlanCriterion is one criterion of the spec, a piece of its proof (the

@@ -10,7 +10,6 @@ func (p *planning) activities() map[string]any {
 	return map[string]any{
 		plans.ActivityDependencies:          p.Dependencies,
 		plans.ActivityRunPlan:               p.RunPlan,
-		plans.ActivityExplore:               p.Explore,
 		plans.ActivityRequestPlan:           p.RequestPlan,
 		plans.ActivityOpenPlanQuestions:     p.OpenPlanQuestions,
 		stepnames.ActivityBecomePlan:        p.BecomePlan,

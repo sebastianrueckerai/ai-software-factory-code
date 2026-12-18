@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -404,53 +403,6 @@ func (s *planningStore) SetTaskIssue(ctx context.Context, id string, issue int64
 	return OneRow(res, err, "task "+id)
 }
 
-// CodeMemory is card id's code memory.
-func (s *planningStore) CodeMemory(ctx context.Context, id string) (CodeMemory, bool, error) {
-	var m CodeMemory
-	var raw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT head, at, memory FROM code_memories WHERE task_id = $1`, id).Scan(&m.Head, &m.At, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return CodeMemory{}, false, nil
-	}
-	if err != nil {
-		return CodeMemory{}, false, err
-	}
-	return m, true, json.Unmarshal(raw, &m.MapAnswer)
-}
-
-// SetCodeMemory replaces card id's code memory with m.
-func (s *planningStore) SetCodeMemory(ctx context.Context, id string, m CodeMemory) error {
-	raw, err := json.Marshal(wholeMemory(m.MapAnswer))
-	if err != nil {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO code_memories (task_id, head, memory) VALUES ($1, $2, $3::jsonb)
-		ON CONFLICT (task_id) DO UPDATE SET head = EXCLUDED.head, memory = EXCLUDED.memory, at = now()`, id, m.Head, raw)
-	return err
-}
-
-// AddPlace adds p to card id's code memory, a memory of p alone when the
-// card holds none. It reports false when the memory holds
-// answers.MaxPlaces places already.
-func (s *planningStore) AddPlace(ctx context.Context, id string, p answers.Place) (bool, error) {
-	place, err := json.Marshal([]answers.Place{p})
-	if err != nil {
-		return false, err
-	}
-	fresh, err := json.Marshal(wholeMemory(answers.MapAnswer{Memory: []answers.Place{p}}))
-	if err != nil {
-		return false, err
-	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO code_memories (task_id, memory) VALUES ($1, $2::jsonb)
-		ON CONFLICT (task_id) DO UPDATE SET memory = jsonb_set(code_memories.memory, '{memory}', code_memories.memory->'memory' || $3::jsonb), at = now()
-		WHERE jsonb_array_length(code_memories.memory->'memory') < $4`, id, fresh, place, answers.MaxPlaces)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n > 0, err
-}
-
 // takeOverEdges gives card to, inside tx, every dependency of card from,
 // and points every card that waits on from at to, a hold whose release
 // card from is too.
@@ -468,18 +420,3 @@ func takeOverEdges(ctx context.Context, tx *sql.Tx, from, to string) error {
 
 // ErrAnswered refuses a second answer to a plan's question.
 var ErrAnswered = errors.New("the question is answered already")
-
-// wholeMemory is a with an empty list for each list it lacks, so the store
-// appends to its places.
-func wholeMemory(a answers.MapAnswer) answers.MapAnswer {
-	if a.Directories == nil {
-		a.Directories = []answers.DirNote{}
-	}
-	if a.Conventions == nil {
-		a.Conventions = []string{}
-	}
-	if a.Memory == nil {
-		a.Memory = []answers.Place{}
-	}
-	return a
-}

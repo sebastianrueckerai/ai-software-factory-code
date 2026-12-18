@@ -124,9 +124,6 @@ func (t *turn) checkNewCard(in *toolInput) error {
 		return err
 	}
 	body := withAssets(cardBody(*in), ups)
-	if _, err := t.chatMemory(in.Memory); err != nil {
-		return err
-	}
 	if err := t.refuseCard(*in, body); err != nil {
 		return err
 	}

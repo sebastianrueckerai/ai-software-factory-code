@@ -103,7 +103,7 @@ type ProofsFiled struct {
 }
 
 // AnswerFiler files a session's answer object (the file_screening,
-// file_map and the planner's file_spec, file_criteria, file_cards,
+// file_repro and the planner's file_spec, file_criteria, file_cards,
 // file_replan and file_revert tools):
 // factoryd checks it and stores it as the session's answer. Implemented by
 // Factoryd; tests substitute a fake.
@@ -694,14 +694,6 @@ func (s *Server) toolServer() *mcp.Server {
 		"File `command`, the command that shows the fault, or `not_reproduced`, the fault in words. The gate reads this session's last filing. Your session goes on."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ReproAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileRepro, in), nil, nil
-		})
-	mcp.AddTool(srv, filingTool[answers.MapAnswer](policy.ToolFileMap, "File your map of the repository and the code memory. A refusal names what to fix: file again. A stored map is your answer: end the session. Free."),
-		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.MapAnswer) (*mcp.CallToolResult, any, error) {
-			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileMap, in), nil, nil
-		})
-	mcp.AddTool(srv, filingTool[answers.Place](policy.ToolRemember, "You read a place of the code that the code memory in your brief lacks, and the card's work needs it? Add it here: path, range, excerpt and why. The next step reads it. Your session goes on. Free."),
-		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.Place) (*mcp.CallToolResult, any, error) {
-			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolRemember, in), nil, nil
 		})
 	mcp.AddTool(srv, filingTool[answers.SpecAnswer](policy.ToolFileSpec, "File your spec, summary and questions. A refusal names what to fix: file again. A stored spec is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.SpecAnswer) (*mcp.CallToolResult, any, error) {
@@ -1779,8 +1771,6 @@ func (s *Server) fileAnswer(ctx context.Context, c *toolCaller, tool string, ans
 	switch tool {
 	case policy.ToolFileRepro:
 		stored = "Stored. The reproduction gate reads it after your session ends. A new filing replaces it. Carry on with the card."
-	case policy.ToolRemember:
-		stored = "Stored in the code memory. The next step reads it. Carry on with your step."
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: stored}}}
 }

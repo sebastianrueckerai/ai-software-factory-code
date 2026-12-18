@@ -188,9 +188,7 @@ type reportEnd struct {
 // reportExtra is what a session gets beyond a report session's: a
 // replan's planner the fork's branches its clone fetches and the record
 // its brief carries, the prover its role on its timeline lines and its
-// session_end summary in factoryd's words; the exploration step its
-// alias and the directories its worker maps; a step after it the code
-// memory its brief carries.
+// session_end summary in factoryd's words.
 type reportExtra struct {
 	branches  []string
 	record    *sessionfacts.CarryState
@@ -199,11 +197,6 @@ type reportExtra struct {
 	added     time.Duration // with room, the agent time added to the card's cap when the session was scheduled
 	remaining time.Duration // the card's agent time when the activity was scheduled, which its sessions share; 0 for none passed
 	summary   func() string // the session_end summary in factoryd's words; nil keeps the agent's
-	alias     string        // the model alias the session runs on, over its class's session model; "" keeps that
-	// directories are what the worker maps from its clone, memory the
-	// card's code memory as the step reads it
-	directories []string
-	memory      string
 	// posterInfo are the author's answers the workflow's screening passed
 	// and answerComments the comments they came in: the brief quotes the
 	// answers and carries the comments' images
@@ -224,24 +217,21 @@ func reportLatest(activityDeadline time.Time, room time.Duration) time.Time {
 // fork when extra has branches to fetch; no push token.
 func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.Repo, model, standing, step string, pin int64, guide string, findings, answers []string, extra reportExtra) (end reportEnd, err error) {
 	s := sessionSpec{id: kernel.NewID("s-"), owner: r.ownerID(), model: model, repo: repo, startRef: t.SHA, step: step, report: true, guide: guide, standing: standing, findings: findings, answers: answers, planner: slices.Contains(plannerSteps, step),
-		branches: extra.branches, record: extra.record, directories: extra.directories, memory: extra.memory}
+		branches: extra.branches, record: extra.record}
 	v, err := r.pinnedVersion(ctx, pin)
 	if err != nil {
 		return reportEnd{}, err
 	}
 	s.policy, s.change = v.Document, v.StepChangeOf(t.Repository, step)
 	s.model = sessionfacts.SessionModel(s.policy, t, s.model)
-	if extra.alias != "" {
-		s.model = policy.OnAlias(s.model, extra.alias)
-	}
 	tc, err := r.TaskConfig(ctx, t.ID, pin)
 	if err != nil {
 		return reportEnd{}, err
 	}
 	s.agentTime, s.checkIn = tc.AgentTime, tc.CheckIn
 	if tc.Session == policy.SessionPlan {
-		// a plan card's session, the planner's or its repo map's: the plan
-		// track's own time, not a share of the card's
+		// a planner step's session: the plan track's own time, not a share
+		// of the card's
 		s.agentTime = tc.PlanSessionTime
 	}
 	if s.docs, err = r.docRepo(ctx, t, pin); err != nil {
@@ -451,8 +441,7 @@ func parseScreening(text string) activityio.ScreenResult {
 
 // FileAnswer is the hand-over of the filing tools that store one answer
 // object: the running task it answers for, its object checked and kept, a
-// report task's as its summary, which the report's reader parses, the
-// exploration's and a remembered place in the card's code memory, a
+// report task's as its summary, which the report's reader parses, a
 // planner step's in the plan draft (FilePart), a coding session's
 // reproduction on its task (fileRepro). The findings are
 // why a filing is refused, none when it is stored.
@@ -468,10 +457,6 @@ func (r *session) FileAnswer(ctx context.Context, taskID, tool string, raw json.
 		return res.Findings, err
 	}
 	switch tool {
-	case policy.ToolFileMap:
-		return r.fileMap(ctx, t, raw)
-	case policy.ToolRemember:
-		return r.remember(ctx, t, raw)
 	case policy.ToolFileRepro:
 		return r.fileRepro(ctx, t, raw)
 	case policy.ToolFileScreening:

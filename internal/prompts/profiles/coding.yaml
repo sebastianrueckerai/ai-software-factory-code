@@ -2,7 +2,7 @@ step: coding
 purpose: session
 reader: human
 forms: []
-skills: [coding/debugging, coding/delegate, coding/escalate, coding/request_tool]
+skills: [coding/code-reading, coding/debugging, coding/delegate, coding/escalate, coding/request_tool]
 gated: {delegate: [delegate], escalate: [escalate, request_info], request_tool: [request_tool]}
 chunks: [factory, narration, coding-guide]
 paragraph: coding
@@ -10,7 +10,7 @@ facts: session
 answer: ""
 tools:
   builtin: [check, outline, uses, bash, edit, glob, grep, read, todowrite]
-  gateway: [manual, remember, delegate, escalate, request_info, request_tool, request_cut, request_close, file_repro, digest, analyze_image, deployment_health, web_search, web_scrape]
+  gateway: [manual, delegate, escalate, request_info, request_tool, request_cut, request_close, file_repro, digest, analyze_image, deployment_health, web_search, web_scrape]
   chat: []
 agents_md: true
 budget_words: 834

@@ -170,7 +170,7 @@ until a read holds its pod, so every pod counts exactly once.
 Every work pod requests what its kind was measured to use, and its limits
 and the size limits of its scratch folders stay the hard stop. A session
 pod requests its step's size (the step profile's `size`): a small step
-(the planner steps, the repo map, screening) 1Gi of memory, 2Gi of
+(the planner steps, screening) 1Gi of memory, 2Gi of
 ephemeral storage and 250m; every other step 4Gi, 7Gi and 500m. A CI
 runner pod requests what its project's file sizes its job to (`ci.jobs`,
 by the job's name), 1Gi and 1 CPU for a job it does not name, and 6Gi of
@@ -191,7 +191,7 @@ gate bound, and no wait flag counts it.
 
 A card's admission keeps its need, the largest size of the steps its track
 can run: a direct card runs coding and coding-card, a plan card runs the
-repo map and the planner steps, and a card on no track needs the default
+planner steps, and a card on no track needs the default
 size. A card may start only if, after the need of every card holding a
 slot that has no session pod running (each placed the same way, the
 largest first), some node still has room for its own need. Cards whose
@@ -352,34 +352,11 @@ wherever the card stands, and a death at or before the end of the last
 closed card counts no more. Its answers are Noted, which ends it, and Not
 now; no agent works it.
 
-## The code memory
+## Reading the code
 
-A card's code memory is what the steps of the card read of its
-repository: the map (the directories with their roles, the conventions,
-the check command) and the places of the code the card's work touches,
-each a path, a line range, the excerpt and one line on why. It is stored
-with the card (`code_memories`), so a session started again reads it too.
-Every step after the first starts from it, in its brief: a plan's spec
-and cards steps the whole memory, the criteria step the places the spec
-changes (the spec's `sites`, numbers of the memory's places), and a
-coding session the whole memory with the spec's sites named. A plan's
-card reads its plan's memory.
-
-The exploration step (`repo-map`, on `small`, with `outline`, `uses`,
-`grep`, `glob`, `read`, `digest` and the skill `code-reading`, no shell)
-builds it. It runs first on every planner path, once per head, and before
-the first session of a direct card filed from an issue (`webhook`) that
-holds no memory. Its filing, `file_map`, refuses a map without a
-directory, a memory without a place and a place without a range or an
-excerpt, and replaces the memory. It cuts a line past its bound and
-refuses none for its length. The `planner` class and the `coder` class
-both list `file_map`, and only this step's profile offers it, so no
-coding session sees it. A card the project agent files with
-`new_card`'s `memory`, places the chat read with `file`, holds those
-places with their excerpts read again at the read's ref: its coding starts
-from them with no exploration step. A step that reads a place the memory
-lacks adds it with `remember` (path, range, excerpt and why), and the next
-step reads it. The planner steps have no shell, so every read goes
+Every planner step and every coding session reads the repository itself,
+with `outline`, `uses`, `grep`, `glob` and `read` and the skill
+`code-reading`. The planner steps have no shell, so every read goes
 through the code tools.
 
 ## Task workflow

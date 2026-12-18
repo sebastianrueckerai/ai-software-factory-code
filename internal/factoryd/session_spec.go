@@ -141,11 +141,6 @@ type sessionSpec struct {
 	cardRole string
 	// directories are the card's, which the worker maps from its clone
 	directories []string
-	// memory is the card's code memory as the session's step reads it
-	memory string
-	// mapCheck is the check command of the map the card's plan filed, ""
-	// for none
-	mapCheck string
 	// pull is the pull request a carry card carries, whose head the clone
 	// holds as branch pull/<pull>; 0 for none
 	pull int64
