@@ -11,7 +11,9 @@ const path = require("path");
 const { chromium } = require("playwright");
 
 const base = process.env.BASE || "http://127.0.0.1:8090";
-const out = process.env.OUT || path.join(__dirname, "..", "..", "shots", "gallery", new Date().toISOString().slice(0, 10));
+const out =
+  process.env.OUT ||
+  path.join(__dirname, "..", "..", "shots", "gallery", new Date().toISOString().slice(0, 10));
 const widths = [1280, 390];
 
 async function main() {
@@ -21,26 +23,45 @@ async function main() {
   const problems = new Set();
   try {
     for (const width of widths) {
-      const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 1 });
+      const page = await browser.newPage({
+        viewport: { width, height: 900 },
+        deviceScaleFactor: 1,
+      });
       // the first read seats and renders every entry
       const resp = await page.goto(base + "/lab/gallery", { waitUntil: "load", timeout: 600000 });
-      if (!resp || resp.status() !== 200) throw new Error("GET /lab/gallery: " + (resp ? resp.status() : "no answer"));
+      if (!resp || resp.status() !== 200)
+        throw new Error("GET /lab/gallery: " + (resp ? resp.status() : "no answer"));
       const entries = page.locator("section.gallery-entry");
       const count = await entries.count();
       if (!count) throw new Error("the gallery holds no entry");
       for (let i = 0; i < count; i++) {
         const e = entries.nth(i);
         const problem = e.locator(":scope > .problem");
-        if (await problem.count()) problems.add((await e.getAttribute("data-entry")) + ": " + (await problem.textContent()));
-        await e.screenshot({ path: path.join(out, (await e.getAttribute("id")) + "-" + width + ".png") });
+        if (await problem.count())
+          problems.add((await e.getAttribute("data-entry")) + ": " + (await problem.textContent()));
+        await e.screenshot({
+          path: path.join(out, (await e.getAttribute("id")) + "-" + width + ".png"),
+        });
         n++;
         if (width === 390) {
-          const wide = await e.locator(".gallery-small article.card").evaluateAll((cards) => cards.flatMap((card) => {
-            const edge = card.getBoundingClientRect().right + 0.5;
-            return [...card.querySelectorAll("*")].filter((el) => el.getBoundingClientRect().right > edge)
-              .map((el) => el.tagName.toLowerCase() + (el.className ? "." + String(el.className).split(" ").join(".") : ""));
-          }));
-          if (wide.length) problems.add((await e.getAttribute("data-entry")) + ": wider than the card at 390 px: " + wide.join(", "));
+          const wide = await e.locator(".gallery-small article.card").evaluateAll((cards) =>
+            cards.flatMap((card) => {
+              const edge = card.getBoundingClientRect().right + 0.5;
+              return [...card.querySelectorAll("*")]
+                .filter((el) => el.getBoundingClientRect().right > edge)
+                .map(
+                  (el) =>
+                    el.tagName.toLowerCase() +
+                    (el.className ? "." + String(el.className).split(" ").join(".") : ""),
+                );
+            }),
+          );
+          if (wide.length)
+            problems.add(
+              (await e.getAttribute("data-entry")) +
+                ": wider than the card at 390 px: " +
+                wide.join(", "),
+            );
         }
       }
       await page.close();
