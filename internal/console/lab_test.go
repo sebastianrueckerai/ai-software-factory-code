@@ -783,6 +783,24 @@ func (r *rig) labSeed(name string) (string, error) {
 	return r.seedScene(scene(time.Now())), nil
 }
 
+// TestLabScenesSeed seeds every scene of the lab in one store: a scene whose
+// rows the store refuses fails here and not at a shoot.
+func TestLabScenesSeed(t *testing.T) {
+	r := newRig(t)
+	for _, name := range slices.Sorted(maps.Keys(labScenes)) {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if v := recover(); v != nil {
+					t.Fatalf("seeding %s: %v", name, v)
+				}
+			}()
+			if _, err := r.labSeed(name); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 // labCodeProject is the project every Go-coded scene shows.
 var labCodeProject = labProject{"ai-software-factory-code", "sf/code", "sebastian"}
 
@@ -1777,7 +1795,8 @@ func fireScene(now time.Time) labScene {
 		labEvent(620, kernel.EventCardSteered, "sebastian", kernel.ViaButton, ago(4*time.Minute), map[string]any{"text": "Push what you have."}),
 		labStatus(615, "running", gateresults.GateProvider, ago(2*time.Minute)),
 		labStatus(621, "running", gateresults.GateProvider, ago(time.Minute)),
-		labEvent(610, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, ago(12*time.Minute), nil),
+		labEvent(610, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, ago(12*time.Minute),
+			map[string]any{"ask": "the session cap is reached: every finding sent to the agent so far goes to a human", "case_kind": string(casekinds.CaseSessionCap)}),
 		labEvent(623, kernel.EventDependencySet, "sebastian", kernel.ViaButton, ago(20*time.Minute), nil),
 		labStatus(604, "failed", "", ago(70*time.Minute)),
 		labStatus(609, "failed", "", ago(35*time.Minute)),
@@ -1931,7 +1950,7 @@ func labMetricsReport(now time.Time) metrics.MetricsReport {
 
 // casesScene is the busy board with the Needs you column as cases: #603
 // holds four cases at the human, #610 one, and #611 waits at the month
-// cap, whose Not now names the cap's turn.
+// cap in place of the busy board's running #611, whose Not now names the cap's turn.
 func casesScene(now time.Time) labScene {
 	s := busyScene(now)
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
@@ -1946,7 +1965,7 @@ func casesScene(now time.Time) labScene {
 		Escalation: "the month cap cannot fund a call: Reset the month's count in the console's status panel, or raise the month cap in policy.yaml by a commit, " +
 			"and answer, or wait for the next UTC month and answer.", EscalatedAt: ago(40 * time.Minute)}
 	monthCap.SpentEUR = 0.92
-	s.tasks = append(s.tasks, capped, monthCap)
+	s.tasks = append(slices.DeleteFunc(s.tasks, func(b cardfaces.BoardTask) bool { return b.ID == monthCap.ID }), capped, monthCap)
 	// card #603's question is its newest case's: the budget floor's
 	for i := range s.tasks {
 		if s.tasks[i].ID == labID(603) {
