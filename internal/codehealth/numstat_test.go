@@ -111,6 +111,7 @@ func TestParseNumstatNamesTheByteOfMalformedInput(t *testing.T) {
 		{"a record before a header", "1\t0\ta.txt\x00", "byte 0"},
 		{"a header without a date", "\x00commit abc\n", "byte 1"},
 		{"a bad date", "\x00commit abc yesterday\n", "byte 1"},
+		{"the zero time as a date", "\x00commit abc 0001-01-01T00:00:00+00:00\n", "byte 1: commit date 0001-01-01T00:00:00+00:00 is no date of a commit"},
 		{"a record without tabs", head + "nonsense\x00", "byte 33"},
 		{"counts that are not numbers", head + "x\t0\ta.txt\x00", "byte 33"},
 		{"a half binary pair", head + "-\t0\ta.txt\x00", "byte 33"},

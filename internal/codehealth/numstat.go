@@ -72,6 +72,9 @@ func ParseNumstat(r io.Reader) ([]Change, error) {
 			if err != nil {
 				return fail(start, "commit date: %v", err)
 			}
+			if t.IsZero() {
+				return fail(start, "commit date %s is no date of a commit", f[1])
+			}
 			commit, at = f[0], t
 			if stat == "" {
 				continue

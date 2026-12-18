@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 )
@@ -19,7 +20,7 @@ func FuzzParseNumstat(f *testing.F) {
 			return
 		}
 		for _, c := range got {
-			if c.Commit == "" || c.Path == "" || c.Added < 0 || c.Deleted < 0 || c.CommittedAt.IsZero() {
+			if c.Commit == "" || c.Path == "" || c.Added < 0 || c.Deleted < 0 || c.CommittedAt.IsZero() || !storable(c.Path, c.PreviousPath) {
 				t.Fatalf("change %+v breaks the contract", c)
 			}
 		}
@@ -41,7 +42,8 @@ func FuzzParseNumbers(f *testing.F) {
 		var seen [][2]string
 		for _, n := range got {
 			key := [2]string{n.Metric, n.Path}
-			if n.Metric == "" || n.Path == "" || math.IsNaN(n.Value) || math.IsInf(n.Value, 0) || !slices.Contains([]string{"", "lower", "higher"}, n.Better) || slices.Contains(seen, key) {
+			if n.Metric == "" || n.Path == "" || math.IsNaN(n.Value) || math.IsInf(n.Value, 0) || !slices.Contains([]string{"", "lower", "higher"}, n.Better) || slices.Contains(seen, key) ||
+				!storable(n.Metric, n.Path, n.Unit) {
 				t.Fatalf("number %+v breaks the contract", n)
 			}
 			seen = append(seen, key)
@@ -62,9 +64,19 @@ func FuzzParseSARIF(f *testing.F) {
 			t.Fatalf("%d findings", len(got))
 		}
 		for _, g := range got {
-			if g.Rule == "" || len(g.Message) > 2000 || len(g.Identity) != 64 {
+			if g.Rule == "" || len(g.Message) > 2000 || len(g.Identity) != 64 || !storable(g.Rule, g.File, g.Message) {
 				t.Fatalf("finding %+v breaks the contract", g)
 			}
 		}
 	})
+}
+
+// storable is whether Postgres takes each text: UTF-8 with no NUL byte.
+func storable(texts ...string) bool {
+	for _, s := range texts {
+		if !utf8.ValidString(s) || strings.ContainsRune(s, 0) {
+			return false
+		}
+	}
+	return true
 }
