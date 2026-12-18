@@ -58,7 +58,6 @@ type PriceBook struct {
 	mu       sync.Mutex
 	prices   map[string]Price
 	unpriced map[string]bool
-	rates    map[string]CreditRate
 	at       time.Time
 }
 
@@ -99,10 +98,10 @@ func (b *PriceBook) load(ctx context.Context) error {
 	if b.prices != nil && time.Since(b.at) < ttl {
 		return nil
 	}
-	prices, unpriced, rates, err := b.fetch(ctx)
+	prices, unpriced, err := b.fetch(ctx)
 	switch {
 	case err == nil:
-		b.prices, b.unpriced, b.rates, b.at = prices, unpriced, rates, time.Now()
+		b.prices, b.unpriced, b.at = prices, unpriced, time.Now()
 	case b.prices == nil:
 		return fmt.Errorf("LiteLLM prices: %w", err)
 	case time.Since(b.at) >= PriceStaleAfter*ttl:
@@ -113,10 +112,10 @@ func (b *PriceBook) load(ctx context.Context) error {
 	return nil
 }
 
-func (b *PriceBook) fetch(ctx context.Context) (map[string]Price, map[string]bool, map[string]CreditRate, error) {
+func (b *PriceBook) fetch(ctx context.Context) (map[string]Price, map[string]bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.BaseURL+"/model/info", nil)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+b.MasterKey)
 	client := b.HTTP
@@ -125,20 +124,24 @@ func (b *PriceBook) fetch(ctx context.Context) (map[string]Price, map[string]boo
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	if res.StatusCode != http.StatusOK {
-		return nil, nil, nil, fmt.Errorf("GET /model/info: status %d", res.StatusCode)
+		return nil, nil, fmt.Errorf("GET /model/info: status %d", res.StatusCode)
 	}
-	return parseModelInfo(body)
+	prices, unpriced, err := parseModelInfo(body)
+	if err != nil {
+		return nil, nil, err
+	}
+	return prices, unpriced, nil
 }
 
-func parseModelInfo(body []byte) (map[string]Price, map[string]bool, map[string]CreditRate, error) {
+func parseModelInfo(body []byte) (map[string]Price, map[string]bool, error) {
 	var info struct {
 		Data []struct {
 			ModelName     string                     `json:"model_name"`
@@ -150,17 +153,12 @@ func parseModelInfo(body []byte) (map[string]Price, map[string]bool, map[string]
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &info); err != nil {
-		return nil, nil, nil, fmt.Errorf("GET /model/info: %w", err)
+		return nil, nil, fmt.Errorf("GET /model/info: %w", err)
 	}
-	prices, unpriced, rates := map[string]Price{}, map[string]bool{}, map[string]CreditRate{}
+	prices, unpriced := map[string]Price{}, map[string]bool{}
 	named := map[string]map[string]bool{}
 	accounts, bounds := map[string]map[string]bool{}, map[string]int{}
 	for _, d := range info.Data {
-		if rate, ok, err := deploymentCredits(d.ModelInfo); err != nil {
-			log.Printf("LiteLLM prices: the deployment %q has no credit rate: %v", d.LiteLLMParams.Model, err)
-		} else if ok {
-			rates[d.LiteLLMParams.Model] = rate
-		}
 		dp, err := deploymentPrice(d.ModelInfo, d.LiteLLMParams.DataResidency != "")
 		var account string
 		var bound int
@@ -223,48 +221,7 @@ func parseModelInfo(body []byte) (map[string]Price, map[string]bool, map[string]
 	for alias := range unpriced {
 		delete(prices, alias)
 	}
-	return prices, unpriced, rates, nil
-}
-
-// CreditRateOf is the credit rate of deployment, the model LiteLLM names
-// in litellm_params.model ("provider/model"); false when its model_info
-// sets none, so no credits can be derived from its tokens.
-func (b *PriceBook) CreditRateOf(ctx context.Context, deployment string) (CreditRate, bool, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if err := b.load(ctx); err != nil {
-		return CreditRate{}, false, err
-	}
-	r, ok := b.rates[deployment]
-	return r, ok, nil
-}
-
-// deploymentCredits is the credit rate a deployment's model_info sets in
-// credit_input, credit_cached and credit_output; false when it sets none.
-// A rate that sets only some of the three, or one that is no number or is
-// negative, is an error.
-func deploymentCredits(mi map[string]json.RawMessage) (CreditRate, bool, error) {
-	var r CreditRate
-	set := 0
-	for k, to := range map[string]*float64{"credit_input": &r.Input, "credit_cached": &r.Cached, "credit_output": &r.Output} {
-		raw, ok := mi[k]
-		if !ok || string(raw) == "null" {
-			continue
-		}
-		v, err := number(raw)
-		if err != nil || v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
-			return CreditRate{}, false, fmt.Errorf("%s %s is no credit rate", k, raw)
-		}
-		*to = v
-		set++
-	}
-	switch set {
-	case 0:
-		return CreditRate{}, false, nil
-	case 3:
-		return r, true, nil
-	}
-	return CreditRate{}, false, errors.New("credit_input, credit_cached and credit_output are set together")
+	return prices, unpriced, nil
 }
 
 // deploymentAccount is the provider account a deployment calls with and

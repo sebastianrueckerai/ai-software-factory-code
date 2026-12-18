@@ -2,7 +2,6 @@ package factoryd
 
 import (
 	"context"
-	"log"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -10,14 +9,7 @@ import (
 
 // policyStore holds the configuration versions, the holds and the cost
 // ledger: its SQL on the base's pool.
-type policyStore struct {
-	*storeBase
-	// CreditRates holds the plan's credit rate of each deployment
-	// (policy.PriceBook); nil derives no credits.
-	CreditRates interface {
-		CreditRateOf(ctx context.Context, deployment string) (policy.CreditRate, bool, error)
-	}
-}
+type policyStore struct{ *storeBase }
 
 // RecordPolicy is PolicyStore.RecordPolicy (policy.Record): tree stored
 // under commit unless known, then activated.
@@ -94,40 +86,25 @@ func (s *policyStore) Opening(ctx context.Context, taskID, ref string) (policy.O
 	return policy.ReadOpening(ctx, s.db, taskID, ref)
 }
 
-// CallTotals sums the tasks' audit call rows — their tokens and modeled
-// pay-as-you-go cost to date, and the credits the GLM Coding Plan derives
-// from the tokens of each deployment that answered — in one query, with
-// no stored aggregate. Credits are computed here, at read
-// time, never stored (roadmap 206); a deployment LiteLLM's model_info
-// sets no rate for contributes its tokens and cost but no credits. A task without
-// call rows is absent from the answer.
+// CallTotals sums the tasks' audit call rows, their tokens and modeled
+// pay-as-you-go cost to date, in one query, with no stored aggregate
+// (roadmap 206). A task without call rows is absent from the answer.
 func (s *policyStore) CallTotals(ctx context.Context, tasks []string) (map[string]policy.CallTotals, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT task_id, deployment, sum(prompt_tokens), sum(cached_tokens), sum(output_tokens), COALESCE(sum(call_cost_eur), 0)::float8
-		 FROM audit WHERE task_id = ANY($1) GROUP BY task_id, deployment`, tasks)
+		`SELECT task_id, sum(prompt_tokens), sum(cached_tokens), sum(output_tokens), COALESCE(sum(call_cost_eur), 0)::float8
+		 FROM audit WHERE task_id = ANY($1) GROUP BY task_id`, tasks)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	totals := map[string]policy.CallTotals{}
 	for rows.Next() {
-		var id, deployment string
+		var id string
 		var t policy.CallTotals
-		if err := rows.Scan(&id, &deployment, &t.Prompt, &t.Cached, &t.Output, &t.ModeledEUR); err != nil {
+		if err := rows.Scan(&id, &t.Prompt, &t.Cached, &t.Output, &t.ModeledEUR); err != nil {
 			return nil, err
 		}
-		if s.CreditRates != nil {
-			rate, ok, err := s.CreditRates.CreditRateOf(ctx, deployment)
-			if err != nil {
-				log.Printf("call totals: no credit rate of %s, so no credits: %v", deployment, err)
-			} else if ok {
-				t.Credits = rate.Credits(t.Prompt, t.Cached, t.Output)
-			}
-		}
-		sum := totals[id]
-		sum.Prompt, sum.Cached, sum.Output = sum.Prompt+t.Prompt, sum.Cached+t.Cached, sum.Output+t.Output
-		sum.ModeledEUR, sum.Credits = sum.ModeledEUR+t.ModeledEUR, sum.Credits+t.Credits
-		totals[id] = sum
+		totals[id] = t
 	}
 	return totals, rows.Err()
 }

@@ -72,8 +72,8 @@ type Costs interface {
 	Enforced(ctx context.Context, at time.Time) (policy.Enforced, error)
 	ModelCalls(ctx context.Context, taskID string) ([]policy.ModelCall, error)
 	// CallTotals sums the tasks' audit call rows: their tokens and the
-	// modeled cost and plan credits derived from them at read time
-	// (roadmap 206), one query, no stored aggregate.
+	// modeled cost derived from them at read time (roadmap 206), one
+	// query, no stored aggregate.
 	CallTotals(ctx context.Context, tasks []string) (map[string]policy.CallTotals, error)
 }
 
