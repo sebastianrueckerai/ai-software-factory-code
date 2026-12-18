@@ -447,7 +447,12 @@ database, and the scan carries the date.
   store's public package path and holds no write credential. osv-scanner
   (`Dockerfile.runner`) lists main's packages, then scans every lockfile
   of the repository offline, with no call analysis, and with the Go
-  version of `go.mod`'s `toolchain` line. An ecosystem of main that the
+  version of `go.mod`'s `toolchain` line. A project whose file sets
+  `scan_call_analysis: true` is scanned with call analysis instead: its pod
+  also reaches the module proxy, each finding on its card says
+  `the code reaches it` or `nothing reaches it` and the card lists the
+  reached ones first. A call analysis that fails falls back to one scan
+  without it, and the card says so. An ecosystem of main that the
   copy lacks is copied into the day's copy, and that main is scanned again.
 - **A finding with a fixed version.** factoryd runs the project's
   `list` command of `factory/update.yaml` alone, with no `apply`. When a

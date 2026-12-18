@@ -59,7 +59,8 @@ var ecosystemName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 // an empty database for each other one, and the scan against them. Both
 // runs scan every lockfile under the repository but those under a
 // testdata directory, a test's fixtures, which no build reads. They run
-// offline, with no call analysis, and take the Go version of go.mod's
+// offline, with no call analysis (the pod of a project that turns it on has
+// the flag turned, see Scan), and take the Go version of go.mod's
 // toolchain line. The result
 // is a gzipped tar in base64 between two marker lines: the inventory
 // (inventory.json) and the scan (scan.json), osv-scanner's JSON. The bot's
@@ -133,27 +134,43 @@ type Database struct {
 
 // ScanRun is one scan of a project's main: the repository, its clone URL,
 // main's commit, and the base URL of the copy it scans against, which
-// holds the database of each ecosystem db names.
+// holds the database of each ecosystem db names. With CallAnalysis the scan
+// follows the calls into the dependencies and its pod reaches the module
+// proxy.
 type ScanRun struct {
-	Repo   kernel.Repo
-	URL    string
-	Commit string
-	Store  string
-	DB     Database
+	Repo         kernel.Repo
+	URL          string
+	Commit       string
+	Store        string
+	DB           Database
+	CallAnalysis bool
 }
 
 // ScanResult is what a scan pod hands back: the ecosystems of main's
-// packages and the vulnerabilities found in them.
+// packages and the vulnerabilities found in them. Note is a line for the
+// scan's card, empty for none.
 type ScanResult struct {
 	Ecosystems []string
 	Findings   []Finding
+	Note       string
 }
+
+// Reach is whether a project's code reaches the vulnerable function of a
+// finding, as the call analysis says; unknown when none ran.
+type Reach int
+
+const (
+	ReachUnknown Reach = iota
+	ReachReached
+	ReachNotReached
+)
 
 // Finding is one vulnerability in one package of a project's main: the
 // package as OSV names it, its version, the lockfile that pins it by its
 // path in the repository, the vulnerability's OSV ID and its other IDs,
-// the highest CVSS score the database gives it ("" for none), and the
-// versions the database names as fixed, none when no fix exists.
+// the highest CVSS score the database gives it ("" for none), the versions
+// the database names as fixed, none when no fix exists, and whether the
+// code reaches it.
 type Finding struct {
 	Package  ScanPackage
 	Version  string
@@ -162,6 +179,7 @@ type Finding struct {
 	Aliases  []string
 	Severity string
 	Fixed    []string
+	Reach    Reach
 }
 
 // Database is the store's newest copy of OSV's database, the zero Database
@@ -289,6 +307,11 @@ func (u *UpstreamPod) Scan(ctx context.Context, run ScanRun) (ScanResult, error)
 			map[string]any{"name": "DATABASE_URL", "value": run.Store},
 		},
 		deadline: scanDeadline}
+	if run.CallAnalysis {
+		job.program = strings.Replace(scanProgram, "--no-call-analysis=go", "--call-analysis=go", 1)
+		job.egress = proxyEgressSpec(scanPodName, git.Hostname())
+		job.env = append(job.env, proxyEnv()...)
+	}
 	token, err := u.run(ctx, job, admin, func(ns, phase string, exit int32) error {
 		log, err := u.wholeLog(ctx, ns, job, phase, exit)
 		if err != nil {
@@ -332,6 +355,9 @@ type osvOutput struct {
 				IDs         []string `json:"ids"`
 				Aliases     []string `json:"aliases"`
 				MaxSeverity string   `json:"max_severity"`
+				Analysis    map[string]struct {
+					Called bool `json:"called"`
+				} `json:"experimental_analysis"`
 			} `json:"groups"`
 			Vulnerabilities []struct {
 				ID       string `json:"id"`
@@ -397,6 +423,14 @@ func decodeScan(raw []byte, dir string) (ScanResult, error) {
 					continue
 				}
 				f := Finding{Package: pkg, Version: p.Package.Version, Path: file, ID: g.IDs[0], Severity: g.MaxSeverity}
+				if len(g.Analysis) > 0 {
+					f.Reach = ReachNotReached
+				}
+				for _, a := range g.Analysis {
+					if a.Called {
+						f.Reach = ReachReached
+					}
+				}
 				for _, a := range g.Aliases {
 					if a != g.IDs[0] {
 						f.Aliases = append(f.Aliases, a)

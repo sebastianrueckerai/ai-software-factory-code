@@ -363,3 +363,31 @@ func TestSchemaRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+// The scan's call analysis is off unless a project's file turns it on, and
+// its schema entry carries the description.
+func TestScanCallAnalysisSettingDefaultsOffAndHasASchemaDescription(t *testing.T) {
+	files := fixtureTree(t)
+	tree, err := policy.ParseTree(files)
+	if err != nil || tree.Projects["demo-app"].ScanCallAnalysis {
+		t.Fatalf("demo-app scan_call_analysis = %v, %v, want false", tree.Projects["demo-app"].ScanCallAnalysis, err)
+	}
+	files["projects/demo-app.yaml"] = append(files["projects/demo-app.yaml"], "scan_call_analysis: true\n"...)
+	if tree, err = policy.ParseTree(files); err != nil || !tree.Projects["demo-app"].ScanCallAnalysis {
+		t.Fatalf("demo-app scan_call_analysis = %v, %v, want true", tree.Projects["demo-app"].ScanCallAnalysis, err)
+	}
+	schemas, err := policy.Schemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Properties map[string]struct{ Type, Description string }
+	}
+	if err := json.Unmarshal(schemas["project.schema.json"], &s); err != nil {
+		t.Fatal(err)
+	}
+	const want = "The vulnerability scan follows the calls from this project's Go code into its dependencies and says for each finding whether the code reaches the vulnerable function. It needs the factory's Go module proxy."
+	if got := s.Properties["scan_call_analysis"]; got.Type != "boolean" || got.Description != want {
+		t.Fatalf("schema entry = %+v", got)
+	}
+}

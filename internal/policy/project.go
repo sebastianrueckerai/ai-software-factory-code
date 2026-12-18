@@ -249,6 +249,8 @@ type ProjectConfig struct {
 	// a notification line leaves the factory for the venue's servers.
 	// Absent or true: delivery is on.
 	Messengers *bool `yaml:"messengers,omitempty" json:"messengers,omitempty"`
+	// The vulnerability scan follows the calls from this project's Go code into its dependencies and says for each finding whether the code reaches the vulnerable function. It needs the factory's Go module proxy.
+	ScanCallAnalysis bool `yaml:"scan_call_analysis,omitempty" json:"scan_call_analysis,omitempty"`
 	// Notify are the Forgejo users told about the project's cards; empty:
 	// the project's approvers.
 	Notify []string `yaml:"notify,omitempty" json:"notify"`

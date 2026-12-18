@@ -289,7 +289,8 @@ func (b *bumpRig) endPod(ns string, body []byte, secret map[string]string) {
 		Metadata struct{ Name string } `json:"metadata"`
 		Spec     struct {
 			Containers []struct {
-				Env []struct{ Name, Value string }
+				Command []string
+				Env     []struct{ Name, Value string }
 			}
 		}
 	}
@@ -309,6 +310,11 @@ func (b *bumpRig) endPod(ns string, body []byte, secret map[string]string) {
 		kind = "update pod"
 	case secret["held"] != "":
 		kind = "scan pod"
+		secret = maps.Clone(secret)
+		secret["program"] = o.Spec.Containers[0].Command[2]
+		for _, e := range o.Spec.Containers[0].Env {
+			secret["env:"+e.Name] = e.Value
+		}
 	case secret["ecosystems"] != "":
 		kind = "database pod"
 	}
