@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 )
 
@@ -102,4 +103,56 @@ func offSpan(b []byte) (start, end int, err error) {
 		return 0, 0, err
 	}
 	return -1, -1, nil
+}
+
+// Hold is one entry of off: a plan root that holds a rule off.
+type Hold struct{ Rule, Root string }
+
+// OffChange is what head does to the object off of base: the holds it adds
+// and those it removes, by rule and root.
+func OffChange(base, head map[string][]string) (added, removed []Hold) {
+	diff := func(a, b map[string][]string) []Hold {
+		var out []Hold
+		for _, rule := range slices.Sorted(maps.Keys(a)) {
+			for _, root := range a[rule] {
+				if !slices.Contains(b[rule], root) {
+					out = append(out, Hold{rule, root})
+				}
+			}
+		}
+		return out
+	}
+	return diff(head, base), diff(base, head)
+}
+
+// OtherKeysChanged are the top-level keys besides off whose values head
+// changes from base, sorted: keys a file lacks count as changed.
+func OtherKeysChanged(base, head []byte) []string {
+	keys := func(b []byte) map[string]string {
+		var m map[string]json.RawMessage
+		_ = json.Unmarshal(b, &m)
+		out := map[string]string{}
+		for k, v := range m {
+			var c bytes.Buffer
+			if json.Compact(&c, v) == nil {
+				out[k] = c.String()
+			}
+		}
+		delete(out, OffKey)
+		return out
+	}
+	a, b := keys(base), keys(head)
+	var out []string
+	for k := range a {
+		if b[k] != a[k] {
+			out = append(out, k)
+		}
+	}
+	for k := range b {
+		if _, ok := a[k]; !ok {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return out
 }

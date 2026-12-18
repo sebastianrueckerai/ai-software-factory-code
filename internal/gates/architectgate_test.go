@@ -1,6 +1,7 @@
 package gates_test
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -8,9 +9,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
-const ruleFile = "architecture/layers.json"
+const (
+	ruleFile   = "architecture/layers.json"
+	engineRule = "structure/engine-importers"
+)
 
 func architectTree(t *policy.Tree) {
 	g1Classes(0)(t)
@@ -109,5 +114,67 @@ func TestACardOutsideArchitectureIsUnaffected(t *testing.T) {
 	}
 	if len(g.Cheats) != 0 {
 		t.Fatalf("findings = %q, want none", g.Cheats)
+	}
+}
+
+// offOnMain is main's rule file, where another plan holds a rule off.
+const offOnMain = "{\n  \"engine\": \"internal/factoryd\",\n  \"off\": {\"structure/pg-name\": [\"t-other\"], \"structure/client-imports\": [\"t-root\", \"t-other\"]}\n}\n"
+
+// The gate compares what a switch or the audit does to off with main: a
+// switch adds its plan's root under the plan's rules alone, and the audit
+// removes its plan's root from every list, and a key whose list is then
+// empty, alone. Each other change is a finding that names the entry.
+func TestTheGateComparesWhatACardDoesToOff(t *testing.T) {
+	const others = "\"structure/pg-name\": [\"t-other\"]"
+	for name, tc := range map[string]struct {
+		audit bool
+		off   string
+		want  []string
+	}{
+		"the switch adds the plan's rule": {false, "{" + others + ", \"structure/client-imports\": [\"t-root\", \"t-other\"], \"structure/engine-importers\": [\"t-root\"]}", nil},
+		"the switch adds another rule": {false, "{" + others + ", \"structure/client-imports\": [\"t-root\", \"t-other\"], \"structure/kernel-imports\": [\"t-root\"]}",
+			[]string{"off: this card adds t-root under structure/kernel-imports, and a switch adds only its plan's root t-root under the plan's rules (structure/engine-importers). Undo that change."}},
+		"the switch removes another plan's hold": {false, "{\"structure/client-imports\": [\"t-root\", \"t-other\"], \"structure/engine-importers\": [\"t-root\"]}",
+			[]string{"off: this card removes t-other from structure/pg-name, and a switch removes nothing. Undo that change."}},
+		"the switch changes another key": {false, "{" + others + ", \"structure/client-imports\": [\"t-root\", \"t-other\"], \"structure/engine-importers\": [\"t-root\"]}, \"words\": \"internal/words\"",
+			[]string{"the switch changes the key words of architecture/layers.json, and a switch changes off alone. Undo that change."}},
+		"the audit removes its root": {true, "{" + others + ", \"structure/client-imports\": [\"t-other\"]}", nil},
+		"the audit leaves its root": {true, "{" + others + ", \"structure/client-imports\": [\"t-root\", \"t-other\"]}",
+			[]string{"off: structure/client-imports still holds t-root: remove it from the list, and remove the key if its list is then empty."}},
+		"the audit removes another plan's hold": {true, "{\"structure/client-imports\": [\"t-other\"]}",
+			[]string{"off: this card removes t-other from structure/pg-name, and the audit's card removes only its plan's root t-root. Undo that change."}},
+		"the audit adds a hold": {true, "{" + others + ", \"structure/client-imports\": [\"t-other\"], \"all\": [\"t-root\"]}",
+			[]string{"off: this card adds t-root under all, and the audit's card adds nothing. Undo that change.",
+				"off: all still holds t-root: remove it from the list, and remove the key if its list is then empty."}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, architectTree)
+			r.base = r.fj.Commit(repoFull, "main", "the rules", map[string]string{ruleFile: offOnMain})
+			engine := "internal/factoryd"
+			if tc.audit {
+				// an audit fits the rest of the file too
+				engine = "internal/engine"
+			}
+			g1Pull(r, map[string]string{ruleFile: "{\n  \"engine\": \"" + engine + "\",\n  \"off\": " + tc.off + "\n}\n"})
+			if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-root", Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: repoFull, Objective: "Board reader\n\nMove it.", IssueNumber: 9}); err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := json.Marshal(plans.Plan{Spec: &plans.Spec{Outcome: "o", RulesOff: []string{engineRule}, RulesOffReason: "r"}})
+			if _, err := r.pg.AddPlanRevision(t.Context(), "t-root", raw, "sum"); err != nil {
+				t.Fatal(err)
+			}
+			source := kernel.SourceRulesSwitch
+			if tc.audit {
+				source = kernel.SourceArchitect
+			}
+			r.card(func(c *kernel.Task) { c.Source, c.Parent = source, "t-root" })
+			g, err := g1Policy(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(g.Cheats, tc.want) {
+				t.Fatalf("findings\n%q\nwant\n%q", g.Cheats, tc.want)
+			}
+		})
 	}
 }

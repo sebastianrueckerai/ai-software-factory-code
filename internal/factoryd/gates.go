@@ -25,6 +25,7 @@ import (
 
 	"go.temporal.io/sdk/activity"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -230,6 +231,13 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 			g.Cheats = append(g.Cheats, ArchitectFinding(refused))
 		}
 	}
+	if file := RulesFileOf(v, t.Repository); file != "" && slices.Contains(paths, file) {
+		found, err := r.offFindings(ctx, t, repo, pr, commit, file)
+		if err != nil {
+			return gateresults.PolicyGate{}, err
+		}
+		g.Cheats = append(g.Cheats, found...)
+	}
 	if g.FactoryFiles, err = r.factoryFileFindings(ctx, repo, pr, commit, files); err != nil {
 		return gateresults.PolicyGate{}, err
 	}
@@ -314,6 +322,86 @@ func (r *gates) architectRefused(ctx context.Context, t kernel.Task, arch []stri
 		return []string{file}, nil
 	}
 	return nil, nil
+}
+
+// offFindings are the findings on what card t's pull request pr does to
+// the list off of the rule file at commit, compared with its merge base:
+// a switch adds its plan's root under the plan's rules alone, and the
+// audit's work removes its plan's root from every list, and a key whose
+// list is then empty, alone. Another card's change of the file is the
+// class's own question (architectRefused).
+func (r *gates) offFindings(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, file string) ([]string, error) {
+	root := t.Parent
+	audit, onAudit, err := auditOf(ctx, r.store, t)
+	switch {
+	case err != nil:
+		return nil, err
+	case onAudit:
+		root = audit.Parent
+	case t.Source != kernel.SourceRulesSwitch:
+		return nil, nil
+	}
+	st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
+	if err != nil {
+		return nil, err
+	}
+	read := func(ref string) ([]byte, map[string][]string, error) {
+		b, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, ref, file)
+		if errors.Is(err, kernel.ErrNotFound) {
+			return nil, nil, nil
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		off, err := codehealth.RulesOff(b)
+		return b, off, err
+	}
+	baseFile, base, err := read(st.MergeBase)
+	if err != nil {
+		return nil, err
+	}
+	headFile, head, err := read(cmp.Or(commit, st.HeadSHA))
+	if err != nil {
+		return nil, fmt.Errorf("%s at the pull request's head: %w", file, err)
+	}
+	added, removed := codehealth.OffChange(base, head)
+	var out []string
+	if !onAudit {
+		for _, key := range codehealth.OtherKeysChanged(baseFile, headFile) {
+			out = append(out, fmt.Sprintf("the switch changes the key %s of %s, and a switch changes off alone. Undo that change.", key, file))
+		}
+		rules, err := r.planRules(ctx, kernel.Task{ID: root})
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range added {
+			if h.Root != root || !slices.Contains(rules, h.Rule) {
+				out = append(out, fmt.Sprintf("off: this card adds %s under %s, and a switch adds only its plan's root %s under the plan's rules (%s). Undo that change.",
+					h.Root, h.Rule, root, strings.Join(rules, ", ")))
+			}
+		}
+		for _, h := range removed {
+			out = append(out, fmt.Sprintf("off: this card removes %s from %s, and a switch removes nothing. Undo that change.", h.Root, h.Rule))
+		}
+		return out, nil
+	}
+	for _, h := range added {
+		out = append(out, fmt.Sprintf("off: this card adds %s under %s, and the audit's card adds nothing. Undo that change.", h.Root, h.Rule))
+	}
+	for _, h := range removed {
+		if h.Root != root {
+			out = append(out, fmt.Sprintf("off: this card removes %s from %s, and the audit's card removes only its plan's root %s. Undo that change.", h.Root, h.Rule, root))
+		}
+	}
+	for _, rule := range slices.Sorted(maps.Keys(head)) {
+		switch {
+		case slices.Contains(head[rule], root):
+			out = append(out, fmt.Sprintf("off: %s still holds %s: remove it from the list, and remove the key if its list is then empty.", rule, root))
+		case len(head[rule]) == 0:
+			out = append(out, fmt.Sprintf("off: the key %s holds an empty list: remove the key.", rule))
+		}
+	}
+	return out, nil
 }
 
 // ancestors are card t's parents, its parent first and the root last: a
