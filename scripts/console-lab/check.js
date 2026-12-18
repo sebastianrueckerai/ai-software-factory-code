@@ -17,6 +17,21 @@ const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
 
+/** @typedef {import("playwright").Browser} Browser */
+/** @typedef {import("playwright").BrowserContext} BrowserContext */
+/** @typedef {import("playwright").Page} Page */
+/** @typedef {import("playwright").Locator} Locator */
+/** @typedef {import("playwright").Route} Route */
+/** @typedef {{ width: number, height: number }} Viewport */
+/** @typedef {Page & { idle(): Promise<void>, ctx: BrowserContext }} Walker a page of the local-time walk */
+
+/**
+ * @typedef {object} Lab a fresh page of the lab
+ * @property {BrowserContext} ctx
+ * @property {Page} page
+ * @property {string[]} errors the page's script errors and its answers of 400 and above
+ */
+
 const base = process.env.BASE || "http://127.0.0.1:8090";
 const labDir = process.env.CONSOLE_LAB_DIR || "/tmp/claude-1000/console-lab";
 const [name, value] = fs
@@ -49,9 +64,57 @@ const tokenEl =
   ".msg .who .via, .msg.tok .who .name, .once-w, .once-l, .once-k, .cline .ps, .cline code, .cline button, .mint > summary, " +
   ".notify.once h3, .notify td, .notify th[scope=row], .notify .dim, .notify caption, .notify td.act button";
 
+// labHelpers runs in every page of the lab before the page's own scripts. labEl is how the
+// code that runs in the page takes an element that the page, or root, must hold: it fails with
+// the selector named where the element is missing or of another type. labPng makes an image of
+// a plain colour.
+function labHelpers() {
+  Object.defineProperty(window, "labPng", {
+    value: (
+      /** @type {number} */ width,
+      /** @type {number} */ height,
+      /** @type {string | undefined} */ color,
+    ) =>
+      new Promise((resolve, reject) => {
+        const c = document.createElement("canvas");
+        c.width = width;
+        c.height = height;
+        const g = c.getContext("2d");
+        if (!g) return reject(new Error("the canvas has no 2d context"));
+        if (color) g.fillStyle = color;
+        g.fillRect(0, 0, width, height);
+        c.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error("the canvas made no image"))),
+          "image/png",
+        );
+      }),
+  });
+  Object.defineProperty(window, "labEl", {
+    value: (
+      /** @type {string} */ selector,
+      /** @type {{ new (): HTMLElement }} */ type = HTMLElement,
+      /** @type {ParentNode} */ root = document,
+    ) => {
+      const el = root.querySelector(selector);
+      if (!(el instanceof type))
+        throw new Error(selector + " is not a " + type.name + " on " + location.pathname);
+      return el;
+    },
+  });
+}
+
+// docsWritten counts the doc_written events of the project's stream so far
+/** @param {Page} page */
+const docsWritten = (page) =>
+  page.evaluate(async (u) => {
+    const events = /** @type {{ kind: string }[]} */ (await (await fetch(u)).json());
+    return events.filter((e) => e.kind === "doc_written").length;
+  }, base + "/projects/ai-software-factory-code/events");
+
 // madeToken opens the token form where it folds, makes a token named
 // name (desk-claude) and waits for the answer: the page with the
 // shown-once block
+/** @param {Page} page @param {string} [name] */
 async function madeToken(page, name = "desk-claude") {
   if (!(await page.locator("#token-name").isVisible()))
     await page.locator("details:has(#token-name) > summary").click();
@@ -70,6 +133,7 @@ const metricsEl = ".mhead h2, .mintro, .mwin a, .msec > h3, .mname, .mval, .mmov
 const metricsPath = "/projects/ai-software-factory-code/metrics";
 
 // labID is issue's task id in the lab, as lab_test.go's labID makes it.
+/** @param {number} issue */
 const labID = (issue) =>
   "t-" +
   crypto
@@ -78,10 +142,12 @@ const labID = (issue) =>
     .digest("hex")
     .slice(0, 12);
 // labLink is the console link of the lab's card of issue
+/** @param {number} issue */
 const labLink = (issue) => "ai-software-factory-code/" + issue;
 
 // mustHave are the inventory's controls and data points as the lab's
 // scenarios word them; a missing word is a missing control.
+/** @type {Record<string, string[]>} */
 const mustHave = {
   threads: [
     "/compact",
@@ -298,6 +364,7 @@ const mustHave = {
 // mustOpen are the words a scenario's opened cards show, by the hash that
 // opens each, its folds open: an ask's question, facts and answers, and a
 // routine's controls, which the small card leaves to its drawer.
+/** @type {Record<string, Record<string, string[]>>} */
 const mustOpen = {
   busy: {
     [labID(603)]: [
@@ -362,6 +429,10 @@ const mustOpen = {
   },
 };
 
+/**
+ * @param {string} s
+ * @returns {Promise<string>}
+ */
 async function seed(s) {
   const resp = await fetch(base + "/lab/scenario/" + s);
   if (resp.status !== 204) throw new Error("GET /lab/scenario/" + s + ": " + resp.status);
@@ -372,6 +443,7 @@ async function seed(s) {
 // the human's own thread, and the inbox opens by its row, as a human
 // opens it
 const inboxScenes = ["escalation", "wake"];
+/** @param {Page} page */
 async function openInbox(page) {
   await page.locator("#thread-rows .trow.inbox").click();
   await page.waitForTimeout(600);
@@ -381,6 +453,13 @@ async function openInbox(page) {
 // Europe/Berlin unless zone names another; its thread table is unfolded,
 // as for a member who unfolded it once, unless folded is set, which
 // leaves the table at its default (folded to its marks).
+/**
+ * @param {Browser} browser
+ * @param {Viewport} viewport
+ * @param {boolean} [folded]
+ * @param {string} [zone]
+ * @returns {Promise<Lab>}
+ */
 async function open(browser, viewport, folded, zone = "Europe/Berlin") {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, timezoneId: zone });
   await ctx.addCookies([
@@ -394,6 +473,7 @@ async function open(browser, viewport, folded, zone = "Europe/Berlin") {
       sameSite: "Lax",
     },
   ]);
+  await ctx.addInitScript(labHelpers);
   await ctx.addInitScript(() => localStorage.setItem("theme", "dark"));
   if (!folded)
     await ctx.addInitScript(() => {
@@ -401,6 +481,7 @@ async function open(browser, viewport, folded, zone = "Europe/Berlin") {
         localStorage.setItem("chat-fold:sebastian", "0");
     });
   const page = await ctx.newPage();
+  /** @type {string[]} */
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("response", (r) => {
@@ -412,6 +493,7 @@ async function open(browser, viewport, folded, zone = "Europe/Berlin") {
 // sideways is how far page scrolls sideways, in px. The browser keeps its
 // scrollbars (the launch drops --hide-scrollbars), so a box 1 px past the
 // edge shows as the scrollbar a desktop browser draws for it.
+/** @param {Page} page */
 const sideways = (page) =>
   page.evaluate(() =>
     Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
@@ -420,38 +502,42 @@ const sideways = (page) =>
 // roomCount is the count of the room's form as C48 draws it: the legend of
 // its buttons, their values, the one chosen, how many typed count fields
 // remain, and one session's worth beside them
+/** @param {Locator} form */
 const roomCount = (form) =>
-  form.evaluate((f) => {
-    const radios = [...f.querySelectorAll('input[type=radio][name="extend.sessions"]')];
+  form.evaluate((/** @type {HTMLFormElement} */ f) => {
+    const radios = [...f.querySelectorAll('input[type=radio][name="extend.sessions"]')].filter(
+      (r) => r instanceof HTMLInputElement,
+    );
     const set = radios.length ? radios[0].closest("fieldset") : null;
     const each = f.querySelector(".room-count .each");
     return {
-      legend:
-        set && set.querySelector("legend") ? set.querySelector("legend").textContent.trim() : "",
+      legend: set?.querySelector("legend")?.textContent?.trim() ?? "",
       values: radios.map((r) => r.value),
-      checked: (radios.find((r) => r.checked) || {}).value || "",
+      checked: radios.find((r) => r.checked)?.value || "",
       typed: f.querySelectorAll('input:not([type=radio])[name="extend.sessions"]').length,
-      each: each ? each.textContent.trim() : "",
+      each: each?.textContent?.trim() ?? "",
     };
   });
 
 // roomTable is the room's readout as C48 draws it, null for none: its
 // header row, the kind of each header cell, the body rows' first cells,
 // the rows as text, the lines under the table and the money's tick
+/** @param {Locator} form */
 const roomTable = (form) =>
-  form.evaluate((f) => {
+  form.evaluate((/** @type {HTMLFormElement} */ f) => {
     const t = f.querySelector(".room table");
-    if (!t || !t.tHead || !t.tBodies.length) return null;
-    const cells = (r) => [...r.cells].map((c) => c.textContent.replace(/\s+/g, " ").trim());
-    const kind = (c) => c.tagName + (c.scope || "");
+    if (!(t instanceof HTMLTableElement) || !t.tHead || !t.tBodies.length) return null;
+    const cells = (/** @type {HTMLTableRowElement} */ r) =>
+      [...r.cells].map((c) => (c.textContent ?? "").replace(/\s+/g, " ").trim());
+    const kind = (/** @type {HTMLTableCellElement} */ c) => c.tagName + (c.scope || "");
     const tick = t.querySelector('tbody input[type=checkbox][name="extend.money"]');
     return {
       head: cells(t.tHead.rows[0]),
       kinds: [...t.tHead.rows[0].cells].map(kind),
       rowKinds: [...t.tBodies[0].rows].map((r) => kind(r.cells[0])),
       rows: [...t.tBodies[0].rows].map(cells),
-      notes: [...f.querySelectorAll(".room .notes p")].map((p) => p.textContent.trim()),
-      ticked: tick ? tick.checked : null,
+      notes: [...f.querySelectorAll(".room .notes p")].map((p) => (p.textContent ?? "").trim()),
+      ticked: tick instanceof HTMLInputElement ? tick.checked : null,
     };
   });
 
@@ -463,6 +549,13 @@ const roomTable = (form) =>
 // the board whole again; that Back goes to the page before the board and
 // Forward returns to the find, the box holding word; and that the × shows
 // while the box holds text and clears the find and the URL.
+/**
+ * @param {Lab} p
+ * @param {string} query
+ * @param {string} word
+ * @param {string} label
+ * @param {string[]} fails
+ */
 async function findAsYouType(p, query, word, label, fails) {
   const page = p.page,
     cards = "#board [data-card]";
@@ -476,7 +569,7 @@ async function findAsYouType(p, query, word, label, fails) {
     fails.push(label + ": the × shows while the box is empty");
   await page.evaluate(() => {
     window.labPage = true;
-    window.labBox = document.getElementById("q");
+    window.labBox = labEl("#q");
   });
   await page.locator("#q").click();
   await page.keyboard.type(word, { delay: 40 });
@@ -507,7 +600,7 @@ async function findAsYouType(p, query, word, label, fails) {
     );
   const box = () =>
     page.evaluate(() => {
-      const q = /** @type {HTMLInputElement} */ (document.getElementById("q"));
+      const q = labEl("#q", HTMLInputElement);
       return {
         focus: document.activeElement === q,
         value: q.value,
@@ -607,6 +700,11 @@ async function findAsYouType(p, query, word, label, fails) {
 // opens the drawer and the tab lands once the drawer is in; reset
 // closes the drawer and clears the URL's controls; the panel and the
 // theme work their own controls.
+/**
+ * @param {Lab} p
+ * @param {string} query
+ * @param {string[]} fails
+ */
 async function viewChange(p, query, fails) {
   const page = p.page,
     label = "view change",
@@ -667,29 +765,26 @@ async function viewChange(p, query, fails) {
   if (!r11.bar) fails.push(label + ": the composer holds no drag seam");
   await page.hover("#intake-btn");
   if (
-    (await page.evaluate(
-      () => getComputedStyle(document.getElementById("intake-btn"), "::after").content,
-    )) === "none"
+    (await page.evaluate(() => getComputedStyle(labEl("#intake-btn"), "::after").content)) ===
+    "none"
   )
     fails.push(label + ": the quiet controls paint no tooltip");
   await page.click("#chat-full");
   await page.waitForTimeout(150);
   const full = await page.evaluate(() => ({
-    on: document.getElementById("screen").classList.contains("chat-only"),
-    col: getComputedStyle(document.querySelector("#chat-full .col")).display !== "none",
-    edge: getComputedStyle(document.querySelector(".edge-tab")).display !== "none",
+    on: labEl("#screen").classList.contains("chat-only"),
+    col: getComputedStyle(labEl("#chat-full .col")).display !== "none",
+    edge: getComputedStyle(labEl(".edge-tab")).display !== "none",
   }));
   if (!full.on || !full.col || !full.edge)
     fails.push(label + ": the glyph does not hand the screen to the chat with the edge tab");
   await page.keyboard.press("Escape");
   await page.waitForTimeout(150);
-  if (await page.evaluate(() => document.getElementById("screen").classList.contains("chat-only")))
+  if (await page.evaluate(() => labEl("#screen").classList.contains("chat-only")))
     fails.push(label + ": Escape does not return the board");
-  const h0 = await page.evaluate(
-    () => document.getElementById("chat-input").getBoundingClientRect().height,
-  );
+  const h0 = await page.evaluate(() => labEl("#chat-input").getBoundingClientRect().height);
   const seam = await page.evaluate(() => {
-    const r = document.querySelector("#chat-form > .growbar").getBoundingClientRect();
+    const r = labEl("#chat-form > .growbar").getBoundingClientRect();
     return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
   });
   await page.mouse.move(seam.x, seam.y);
@@ -697,13 +792,12 @@ async function viewChange(p, query, fails) {
   await page.mouse.move(seam.x, seam.y - 120, { steps: 6 });
   await page.mouse.up();
   const h1 = await page.evaluate(() =>
-    Math.round(document.getElementById("chat-input").getBoundingClientRect().height),
+    Math.round(labEl("#chat-input").getBoundingClientRect().height),
   );
   if (h1 <= h0)
     fails.push(label + ": the drag seam does not size the input (" + h0 + " to " + h1 + ")");
   await page.evaluate(() => {
-    const i = document.getElementById("chat-input");
-    i.style.height = "";
+    labEl("#chat-input").style.height = "";
   });
   await page.evaluate(
     (card) =>
@@ -754,12 +848,17 @@ async function viewChange(p, query, fails) {
 // is held 1.5 s, a find answers first, then the read answers. The read is
 // dropped and its promise settles; the box stays in the board with its
 // focus and text, and the board is the find's.
+/**
+ * @param {Page} page
+ * @param {string} label
+ * @param {string[]} fails
+ */
 async function lateRead(page, label, fails) {
   await page.goto(base + "/", { waitUntil: "load" });
   await page.waitForTimeout(600);
   let held = false;
-  const slow = (u) => u.pathname === "/board" && !u.searchParams.get("q");
-  const hold = async (r) => {
+  const slow = (/** @type {URL} */ u) => u.pathname === "/board" && !u.searchParams.get("q");
+  const hold = async (/** @type {Route} */ r) => {
     if (held) return r.continue();
     held = true;
     await new Promise((ok) => setTimeout(ok, 1500));
@@ -769,7 +868,7 @@ async function lateRead(page, label, fails) {
   await page.evaluate(() => {
     window.labRead = "pending";
     htmx
-      .ajax("GET", "/board" + document.getElementById("board").dataset.query, {
+      .ajax("GET", "/board" + labEl("#board").dataset.query, {
         source: "#board",
         target: "#board",
         swap: "outerHTML",
@@ -788,13 +887,13 @@ async function lateRead(page, label, fails) {
   await page.waitForTimeout(2500);
   await page.unroute(slow, hold);
   const after = await page.evaluate(() => {
-    const q = /** @type {HTMLInputElement | null} */ (document.getElementById("q")),
-      b = document.getElementById("board");
+    const q = document.getElementById("q"),
+      b = labEl("#board");
     return {
       inBoard: !!q && b.contains(q),
-      box: q && q.value,
+      box: q instanceof HTMLInputElement ? q.value : null,
       focus: !!q && document.activeElement === q,
-      query: b.dataset.query,
+      query: b.dataset.query ?? "",
       read: window.labRead,
       off: Array.from(b.querySelectorAll("[data-card]")).filter(
         (k) => !k.innerText.toLowerCase().includes("costs"),
@@ -834,6 +933,10 @@ async function lateRead(page, label, fails) {
 // waiting, it keeps its new place and its lock, the drawer's answers
 // locked too, through the answer's board; a board that shows it out of
 // Needs you lets it go.
+/**
+ * @param {Page} page
+ * @param {string[]} fails
+ */
 async function cardPress(page, fails) {
   const id = labID(607),
     sel = '#board .cards > [data-card="' + id + '"]';
@@ -842,21 +945,22 @@ async function cardPress(page, fails) {
   await page.waitForTimeout(600);
   const where = () =>
     page.evaluate((s) => {
-      const k = document.querySelector(s),
-        f = document.getElementById("flash"),
+      const k = document.querySelector(s);
+      if (!k) return null;
+      const f = labEl("#flash"),
         o = document.querySelector("#drawer .o-answers");
-      return (
-        k && {
-          col: k.closest(".column").dataset.holds,
-          at: Array.prototype.indexOf.call(k.parentNode.children, k),
-          busy: k.getAttribute("aria-busy"),
-          live: Array.from(k.querySelectorAll("button")).filter(
-            /** @param {HTMLButtonElement} b */ (b) => !b.disabled,
-          ).length,
-          flash: f.hidden ? "" : f.textContent,
-          drawer: o && o.getAttribute("aria-busy"),
-        }
-      );
+      const column = k.closest(".column");
+      if (!column) throw new Error(s + " is in no column");
+      return {
+        col: column.dataset.holds ?? "",
+        at: Array.prototype.indexOf.call(k.parentElement?.children ?? [], k),
+        busy: k.getAttribute("aria-busy"),
+        live: Array.from(k.querySelectorAll("button")).filter(
+          (b) => b instanceof HTMLButtonElement && !b.disabled,
+        ).length,
+        flash: f.hidden ? "" : f.textContent,
+        drawer: o && o.getAttribute("aria-busy"),
+      };
     }, sel);
   const before = await where();
   if (!before || before.col.indexOf("waiting-human") < 0 || !before.live || before.drawer)
@@ -866,13 +970,13 @@ async function cardPress(page, fails) {
   // the merge is answered through its case's door, whose path the form holds
   const merge = '#drawer .o-answers form[data-answer="approve_merge"]';
   const post = await page.evaluate((m) => {
-    const f = document.querySelector(m);
-    return f && f.getAttribute("action");
+    return document.querySelector(m)?.getAttribute("action");
   }, merge);
   if (!post) return fails.push("card press: the drawer of #607 holds no Merge it form");
-  let posts = 0,
-    answer;
-  const answers = (u) => u.pathname === post;
+  let posts = 0;
+  /** @type {(r: Route) => Promise<void>} */
+  let answer;
+  const answers = (/** @type {URL} */ u) => u.pathname === post;
   await page.route(answers, async (r) => {
     posts++;
     await new Promise((ok) => setTimeout(ok, 1200));
@@ -896,7 +1000,7 @@ async function cardPress(page, fails) {
         ", want the top of In progress, busy, no live button, the drawer's answers locked",
     );
   }
-  await page.evaluate((m) => document.querySelector(m).requestSubmit(), merge);
+  await page.evaluate((m) => labEl(m, HTMLFormElement).requestSubmit(), merge);
   await page.waitForTimeout(200);
   if (posts !== 1) fails.push("card press: two presses on the card sent " + posts + " answers");
   await page.waitForTimeout(1400);
@@ -918,7 +1022,7 @@ async function cardPress(page, fails) {
         " and the refusal in the flash",
     );
   }
-  const query = await page.evaluate(() => document.getElementById("board").dataset.query);
+  const query = await page.evaluate(() => labEl("#board").dataset.query);
   const waiting = await (
     await page.request.get(base + "/board" + query, { headers: { "HX-Request": "true" } })
   ).text();
@@ -954,7 +1058,7 @@ async function cardPress(page, fails) {
       }),
   );
   await page.evaluate(() =>
-    htmx.ajax("GET", "/board" + document.getElementById("board").dataset.query, {
+    htmx.ajax("GET", "/board" + labEl("#board").dataset.query, {
       source: "#board",
       target: "#board",
       swap: "outerHTML",
@@ -978,27 +1082,28 @@ async function cardPress(page, fails) {
 
 // brief opens the full brief's fold of the card the drawer shows, where
 // its promises stand
+/** @param {Page} page */
 const brief = (page) =>
   page.evaluate(() =>
-    document.querySelectorAll('#drawer details[data-sec="brief"]').forEach(
-      /** @param {HTMLDetailsElement} d */ (d) => {
-        d.open = true;
-      },
-    ),
+    document.querySelectorAll('#drawer details[data-sec="brief"]').forEach((d) => {
+      if (d instanceof HTMLDetailsElement) d.open = true;
+    }),
   );
 
 // promises are the drawer's promise rows as their first line reads: the
 // promise in the plan's words and its state
+/** @param {Page} page */
 const promises = (page) =>
   page.evaluate(() =>
     Array.from(document.querySelectorAll("#drawer .criterion > p:first-child")).map((p) =>
-      p.textContent.trim(),
+      (p.textContent ?? "").trim(),
     ),
   );
 
 // outside are the drawer's promise rows, and their parts, that reach past
 // the drawer's edge, and a promise's artifact that scrolls sideways; null
 // for a drawer that shows no promise
+/** @param {Page} page */
 const outside = (page) =>
   page.evaluate(() => {
     const d = document.querySelector("#drawer");
@@ -1016,19 +1121,22 @@ const outside = (page) =>
 
 // page is the ask the drawer's opened card shows: its label with the page
 // it is on, and the story's first line, what the plan promised
+/** @param {Page} p */
 const page = (p) =>
   p.evaluate(() => {
     const a = document.querySelector("#drawer .o-ask");
-    return (
-      a && {
-        label: a.querySelector(".o-label").firstChild.textContent.trim(),
-        planned: (a.querySelector(".o-story li") || { textContent: "" }).textContent.trim(),
-      }
-    );
+    if (!a) return null;
+    const label = a.querySelector(".o-label")?.firstChild?.textContent;
+    if (label == null) throw new Error("#drawer .o-ask holds no label");
+    return {
+      label: label.trim(),
+      planned: (a.querySelector(".o-story li")?.textContent ?? "").trim(),
+    };
   });
 
 // held is how the drawer's answers stand: dimmed while a press waits for
 // its board, and the buttons still live
+/** @param {Page} p */
 const held = (p) =>
   p.evaluate(() => {
     const a = Array.from(document.querySelectorAll("#drawer .o-answers"));
@@ -1038,7 +1146,7 @@ const held = (p) =>
         (n, e) =>
           n +
           Array.from(e.querySelectorAll("button")).filter(
-            /** @param {HTMLButtonElement} b */ (b) => !b.disabled,
+            (b) => b instanceof HTMLButtonElement && !b.disabled,
           ).length,
         0,
       ),
@@ -1046,6 +1154,7 @@ const held = (p) =>
   });
 
 // slowBoard holds every board read of p 1.2 s and counts them
+/** @param {Page} p */
 async function slowBoard(p) {
   const n = { reads: 0 };
   await p.route(
@@ -1062,6 +1171,13 @@ async function slowBoard(p) {
 // press sends answer of the drawer's opened card, its words typed first
 // when it asks for them, and checks its answers dim until the board that
 // answers it lands; label names the check
+/**
+ * @param {Page} p
+ * @param {string} answer
+ * @param {string} words
+ * @param {string} label
+ * @param {string[]} fails
+ */
 async function press(p, answer, words, label, fails) {
   const board = await slowBoard(p);
   const form = p.locator('#drawer form[data-answer="' + answer + '"]');
@@ -1098,10 +1214,14 @@ async function press(p, answer, words, label, fails) {
 // 1 with the ask's choices in the answer row and takes the hash off; a
 // page that arrives on #chat=1, as an ask's messenger link does, opens it
 // the same way
+/**
+ * @param {Browser} browser
+ * @param {string[]} fails
+ */
 async function askLink(browser, fails) {
   await seed("busy");
   const choices = ["In #606's session", "A fresh session"];
-  const shown = async (page) =>
+  const shown = async (/** @type {Page} */ page) =>
     (await page.locator("#chat-answer").isVisible())
       ? (await page.locator("#chat-answer button").allInnerTexts()).map((t) => t.trim())
       : [];
@@ -1143,6 +1263,10 @@ async function askLink(browser, fails) {
   await q.ctx.close();
 }
 
+/**
+ * @param {Browser} browser
+ * @param {string[]} fails
+ */
 async function criteriaWaive(browser, fails) {
   await seed("criteria");
   const gap = labID(1344);
@@ -1206,7 +1330,7 @@ async function criteriaWaive(browser, fails) {
   await brief(p.page);
   const after = {
     rows: await promises(p.page),
-    label: (await page(p.page)).label,
+    label: (await page(p.page))?.label ?? "",
     held: await held(p.page),
   };
   const want = [
@@ -1240,13 +1364,19 @@ async function criteriaWaive(browser, fails) {
 // the board that answers it lands; the card then reads pages_ok met and
 // asks on page_links's page. Drop this promise there, with its reason,
 // leaves the merge's page alone, Merge it live.
+/**
+ * @param {Browser} browser
+ * @param {string[]} fails
+ */
 async function criteriaHuman(browser, fails) {
   await seed("human");
-  const merge = (page) =>
+  const merge = (/** @type {Page} */ page) =>
     page.evaluate(() =>
-      Array.from(document.querySelectorAll("#drawer button.pick"))
-        .filter((b) => b.textContent.trim() === "Merge it")
-        .map(/** @param {HTMLButtonElement} b */ (b) => b.disabled),
+      Array.from(document.querySelectorAll("#drawer button.pick")).flatMap((b) =>
+        b instanceof HTMLButtonElement && (b.textContent ?? "").trim() === "Merge it"
+          ? [b.disabled]
+          : [],
+      ),
     );
   for (const viewport of [
     { width: 1440, height: 900 },
@@ -1293,7 +1423,7 @@ async function criteriaHuman(browser, fails) {
     await p.page.locator("#drawer .o-pages a.next").click();
     await p.page.waitForTimeout(800);
   }
-  const last = { label: (await page(p.page)).label, merge: await merge(p.page) };
+  const last = { label: (await page(p.page))?.label, merge: await merge(p.page) };
   if (JSON.stringify(last) !== JSON.stringify({ label: "Your call · 3 of 3", merge: [true] })) {
     fails.push(
       "criteria human: the merge's page reads " +
@@ -1361,11 +1491,16 @@ const utcPlaces = [
 // UTC, 15:04Z, an RFC 3339 stamp) or a settle line's bare time outside
 // utcPlaces fails, once per text, with where it stands. Its pages work in
 // parallel.
+/**
+ * @param {Browser} browser
+ * @param {string[]} fails
+ */
 async function localWalk(browser, fails) {
   const utc = /\b\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s?UTC\b|Z\b)/,
     bare = /·\s\d{1,2}:\d{2}$/;
   const found = new Map();
   const pool = 6;
+  /** @returns {Promise<Walker>} */
   const page = async () => {
     const ctx = await browser.newContext({
       viewport: { width: 1440, height: 900 },
@@ -1383,11 +1518,13 @@ async function localWalk(browser, fails) {
         sameSite: "Lax",
       },
     ]);
+    await ctx.addInitScript(labHelpers);
     await ctx.addInitScript(() => {
       localStorage.setItem("theme", "dark");
       localStorage.setItem("chat-fold:sebastian", "0");
     });
     const p = await ctx.newPage();
+    /** @type {Set<import("playwright").Request>} */
     const inflight = new Set();
     p.on("request", (r) => {
       if (!r.url().includes("/events/stream")) inflight.add(r);
@@ -1395,7 +1532,7 @@ async function localWalk(browser, fails) {
     p.on("requestfinished", (r) => inflight.delete(r));
     p.on("requestfailed", (r) => inflight.delete(r));
     // idle: no request but the stream's for 250 ms, at most 10 s
-    p.idle = async () => {
+    const idle = async () => {
       const start = Date.now();
       let quiet = Date.now();
       while (Date.now() - quiet < 250 && Date.now() - start < 10000) {
@@ -1403,21 +1540,22 @@ async function localWalk(browser, fails) {
         await p.waitForTimeout(25);
       }
     };
-    p.ctx = ctx;
-    return p;
+    return Object.assign(p, { idle, ctx });
   };
   // read opens every fold in root twice over (a fold's read may bring
   // folds of its own) and notes each line of root's visible text that
   // names UTC, its times as the browser writes them set aside
-  const read = async (p, root, where) => {
+  const read = async (
+    /** @type {Walker} */ p,
+    /** @type {string} */ root,
+    /** @type {string} */ where,
+  ) => {
     for (let i = 0; i < 2; i++) {
       await p.evaluate(
         (r) =>
-          document.querySelectorAll(r + " details:not([open])").forEach(
-            /** @param {HTMLDetailsElement} d */ (d) => {
-              d.open = true;
-            },
-          ),
+          document.querySelectorAll(r + " details:not([open])").forEach((d) => {
+            if (d instanceof HTMLDetailsElement) d.open = true;
+          }),
         root,
       );
       await p.idle();
@@ -1428,14 +1566,17 @@ async function localWalk(browser, fails) {
           t.textContent = "⌚";
         });
         // the console's CSP refuses a style element; the CSSOM may set one
-        const kept = Array.from(document.querySelectorAll(skip)).map((e) => [e, e.style.display]);
-        kept.forEach(([e]) => {
+        const kept = Array.from(document.querySelectorAll(skip)).map((e) => ({
+          e,
+          display: e.style.display,
+        }));
+        kept.forEach(({ e }) => {
           e.style.setProperty("display", "none", "important");
         });
         const el = document.querySelector(r);
         const out = el ? el.innerText : "";
-        kept.forEach(([e, d]) => {
-          e.style.display = d;
+        kept.forEach(({ e, display }) => {
+          e.style.display = display;
         });
         return out;
       },
@@ -1448,7 +1589,7 @@ async function localWalk(browser, fails) {
   };
   // tabs reads the open drawer on each of its tabs, and an opened card's
   // later asks
-  const tabs = async (p, where) => {
+  const tabs = async (/** @type {Walker} */ p, /** @type {string} */ where) => {
     const n = await p.locator("#drawer nav.tabs [role=tab]").count();
     for (let i = 0; i < Math.max(n, 1); i++) {
       let tab = "";
@@ -1502,17 +1643,23 @@ async function localWalk(browser, fails) {
       ];
       await p.goto(base + "/settings", { waitUntil: "load" });
       for (const href of await p.evaluate(() =>
-        Array.from(document.querySelectorAll('a[href^="/projects/"][href$="/status"]')).map((a) =>
-          a.getAttribute("href"),
+        Array.from(document.querySelectorAll('a[href^="/projects/"][href$="/status"]')).flatMap(
+          (a) => {
+            const href = a.getAttribute("href");
+            return href === null ? [] : [href];
+          },
         ),
       )) {
         if (!pages.includes(href)) pages.push(href);
       }
-      const work = doors.map((d) => ["door", d]).concat(pages.map((u) => ["page", u]));
+      const work = [
+        ...doors.map((at) => ({ kind: "door", at })),
+        ...pages.map((at) => ({ kind: "page", at })),
+      ];
       await Promise.all(
         ps.map(async (q, w) => {
           for (let i = w; i < work.length; i += pool) {
-            const [kind, at] = work[i];
+            const { kind, at } = work[i];
             if (kind === "page") {
               await q.goto(base + at, { waitUntil: "load" });
               await q.idle();
@@ -1544,6 +1691,7 @@ async function localWalk(browser, fails) {
   for (const [line, where] of found) fails.push("local time: " + where + " shows UTC: " + line);
 }
 
+/** @param {Page} page */
 async function text(page) {
   // what a disclosure hides (the deny form, the own-answer box, the status panel) counts once opened
   await page.evaluate(() =>
@@ -1556,11 +1704,9 @@ async function text(page) {
       }),
   );
   await page.evaluate(() =>
-    document.querySelectorAll("details.col-menu, #status-line").forEach(
-      /** @param {HTMLDetailsElement} d */ (d) => {
-        d.open = true;
-      },
-    ),
+    document.querySelectorAll("details.col-menu, #status-line").forEach((d) => {
+      if (d instanceof HTMLDetailsElement) d.open = true;
+    }),
   );
   return page.evaluate(
     () =>
@@ -1583,6 +1729,7 @@ async function text(page) {
 
 (async () => {
   const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  /** @type {string[]} */
   const fails = [];
   for (const [sc, words] of Object.entries(mustHave)) {
     const drawer = await seed(sc);
@@ -1621,11 +1768,9 @@ async function text(page) {
       });
       await op.page.waitForTimeout(800);
       await op.page.evaluate(() =>
-        document.querySelectorAll("#drawer details").forEach(
-          /** @param {HTMLDetailsElement} d */ (d) => {
-            d.open = true;
-          },
-        ),
+        document.querySelectorAll("#drawer details").forEach((d) => {
+          if (d instanceof HTMLDetailsElement) d.open = true;
+        }),
       );
       const got = (await op.page.locator("#drawer").innerText()).toLowerCase();
       for (const w of want)
@@ -1639,9 +1784,9 @@ async function text(page) {
       const rows = await p.page.evaluate(() =>
         Array.from(document.querySelectorAll("#chat-log .msg.you")).map((m) => ({
           tok: m.classList.contains("tok"),
-          via: (m.querySelector(".who .via") || {}).textContent || "",
-          ring: getComputedStyle(m.querySelector(".av")).borderTopStyle,
-          said: m.querySelector(".said").textContent,
+          via: m.querySelector(".who .via")?.textContent || "",
+          ring: getComputedStyle(labEl(".av", HTMLElement, m)).borderTopStyle,
+          said: labEl(".said", HTMLElement, m).textContent,
         })),
       );
       const want = JSON.stringify([
@@ -1763,13 +1908,18 @@ async function text(page) {
       const form = rp.page.locator('#drawer form[data-answer="extend"]');
       await form.locator("button.pick").click();
       const guard = () =>
-        form.evaluate((f) =>
+        form.evaluate((/** @type {HTMLFormElement} */ f) =>
           ["now", "starts", "agent_time_s", "eur", "limit"]
-            .map((k) => f.elements.namedItem("extend.shown_" + k).value)
+            .map((k) => labEl('[name="extend.shown_' + k + '"]', HTMLInputElement, f).value)
             .join(" "),
         );
       const month = "The project has 109.90 EUR left this month.";
-      const reads = async (label, rows, notes, want) => {
+      const reads = async (
+        /** @type {string} */ label,
+        /** @type {unknown} */ rows,
+        /** @type {unknown} */ notes,
+        /** @type {string} */ want,
+      ) => {
         const got = await roomTable(form);
         const head = [
           ["", "left", "adds", "then"],
@@ -1818,9 +1968,9 @@ async function text(page) {
           fails.push(
             "room-ahead: " + label + ": the press posts the guard " + g + ", want " + want,
           );
-        const each = await form.evaluate((f) =>
+        const each = await form.evaluate((/** @type {HTMLFormElement} */ f) =>
           [...f.querySelectorAll(".each")].map(
-            (e) => (e.closest(".room-count") ? "" : "outside ") + e.textContent.trim(),
+            (e) => (e.closest(".room-count") ? "" : "outside ") + (e.textContent ?? "").trim(),
           ),
         );
         if (
@@ -1851,8 +2001,8 @@ async function text(page) {
             JSON.stringify(wantCount),
         );
       const first = await rp.page.evaluate(() => {
-        const a = /** @type {HTMLInputElement | null} */ (document.activeElement);
-        return a ? a.name + " " + a.value : "";
+        const a = document.activeElement;
+        return a instanceof HTMLInputElement ? a.name + " " + a.value : "";
       });
       if (first !== "extend.sessions 1")
         fails.push(
@@ -1932,8 +2082,8 @@ async function text(page) {
         "1 2 1440 0.00 0.00",
       );
       const tick = await rp.page.evaluate(() => {
-        const a = /** @type {HTMLInputElement | null} */ (document.activeElement);
-        return a ? a.name + " " + a.checked : "";
+        const a = document.activeElement;
+        return a instanceof HTMLInputElement ? a.name + " " + a.checked : "";
       });
       if (tick !== "extend.money false")
         fails.push(
@@ -1941,9 +2091,11 @@ async function text(page) {
             JSON.stringify(tick) +
             ", want the cleared tick",
         );
-      await form.locator('input[name="extend.sessions"][value="3"]').evaluate((c) => {
-        c.checked = true;
-      });
+      await form
+        .locator('input[name="extend.sessions"][value="3"]')
+        .evaluate((/** @type {HTMLInputElement} */ c) => {
+          c.checked = true;
+        });
       await form.evaluate((f) =>
         f.dispatchEvent(new CustomEvent("room-refused", { bubbles: true })),
       );
@@ -1961,9 +2113,11 @@ async function text(page) {
       // to the flash and asks the readout to read again (HX-Trigger), and
       // Send stays disabled while its press runs, so a double click posts
       // once
-      await form.locator('input[name="extend.sessions"][value="4"]').evaluate((c) => {
-        c.checked = true;
-      });
+      await form
+        .locator('input[name="extend.sessions"][value="4"]')
+        .evaluate((/** @type {HTMLInputElement} */ c) => {
+          c.checked = true;
+        });
       const moved =
         "The room changed since this opened: 4 sessions' worth now add 52 min. It may also start 4 more sessions. Press again to give them.";
       await rp.page.evaluate(
@@ -1972,6 +2126,7 @@ async function text(page) {
         },
         base + "/lab/act-refuse?text=" + encodeURIComponent(moved),
       );
+      /** @type {string[]} */
       const posts = [];
       rp.page.on("request", (q) => {
         if (q.method() === "POST" && q.url().includes("/resolve")) posts.push(q.url());
@@ -2018,15 +2173,15 @@ async function text(page) {
       const pform = pp.page.locator('#drawer form[data-answer="extend"]');
       await pform.locator("button.pick").click();
       await pp.page.waitForTimeout(400);
-      const sizes = await pform.evaluate((f) => {
-        const box = (e) => e.getBoundingClientRect();
+      const sizes = await pform.evaluate((/** @type {HTMLFormElement} */ f) => {
+        const box = (/** @type {Element} */ e) => e.getBoundingClientRect();
         const segs = [...f.querySelectorAll("label.seg")].map((l) => Math.round(box(l).height));
-        const row = box(f.querySelector(".segs")),
-          fs = box(f.querySelector("fieldset.fields"));
+        const row = box(labEl(".segs", HTMLElement, f)),
+          fs = box(labEl("fieldset.fields", HTMLElement, f));
         return {
           segs,
           fill: Math.round(fs.width - row.width),
-          tick: Math.round(box(f.querySelector(".room label.tk")).height),
+          tick: Math.round(box(labEl(".room label.tk", HTMLElement, f)).height),
         };
       });
       if (
@@ -2059,12 +2214,18 @@ async function text(page) {
       await tp.page.waitForTimeout(800);
       const tform = tp.page.locator('#drawer form[data-answer="extend"]');
       await tform.locator("button.pick").click();
-      const ticks = async (label, row, ticked, touched, want) => {
+      const ticks = async (
+        /** @type {string} */ label,
+        /** @type {string[]} */ row,
+        /** @type {boolean} */ ticked,
+        /** @type {string} */ touched,
+        /** @type {string} */ want,
+      ) => {
         const got = await roomTable(tform);
-        const read = await tform.evaluate((f) => [
-          f.elements.namedItem("extend.money_touched").value,
+        const read = await tform.evaluate((/** @type {HTMLFormElement} */ f) => [
+          labEl('[name="extend.money_touched"]', HTMLInputElement, f).value,
           ["now", "starts", "agent_time_s", "eur", "limit"]
-            .map((k) => f.elements.namedItem("extend.shown_" + k).value)
+            .map((k) => labEl('[name="extend.shown_' + k + '"]', HTMLInputElement, f).value)
             .join(" "),
         ]);
         const is = [got && got.rows[1], got && got.ticked, read[0], read[1]],
@@ -2173,19 +2334,24 @@ async function text(page) {
       await form.locator("button.pick").click();
       await cp.page.waitForTimeout(400);
       const chat = () =>
-        form.evaluate((f) => {
+        form.evaluate((/** @type {HTMLFormElement} */ f) => {
           const t = f.querySelector(".room table"),
             cash = f.querySelector('input[name="choice:fund_chat.eur"]');
-          if (!t || !cash) return null;
-          const cells = (r) => [...r.cells].map((c) => c.textContent.replace(/\s+/g, " ").trim());
+          if (!(t instanceof HTMLTableElement) || !(cash instanceof HTMLInputElement) || !t.tHead)
+            return null;
+          const cells = (/** @type {HTMLTableRowElement} */ r) =>
+            [...r.cells].map((c) => (c.textContent ?? "").replace(/\s+/g, " ").trim());
           const label = f.querySelector('label[for="' + cash.id + '"]');
+          const td = cash.closest("td");
           return {
             head: cells(t.tHead.rows[0]),
             rows: [...t.tBodies[0].rows].map(cells),
-            field: cash.closest("td") && cash.closest("td").cellIndex,
+            field: td instanceof HTMLTableCellElement ? td.cellIndex : null,
             value: cash.value,
-            label: label ? label.textContent.trim() : "",
-            notes: [...f.querySelectorAll(".room .notes p")].map((p) => p.textContent.trim()),
+            label: label ? (label.textContent ?? "").trim() : "",
+            notes: [...f.querySelectorAll(".room .notes p")].map((p) =>
+              (p.textContent ?? "").trim(),
+            ),
             focus: document.activeElement === cash,
           };
         });
@@ -2301,7 +2467,7 @@ async function text(page) {
     if (sc === "busy") {
       // the theme selector (C15): the sun sets light and is pressed, a second
       // click on it changes nothing, the moon sets dark again
-      const themeIs = async (t) =>
+      const themeIs = async (/** @type {string} */ t) =>
         (await p.page.evaluate(() => document.documentElement.dataset.theme)) === t &&
         (await p.page
           .locator('#theme-switch [data-theme-set="' + t + '"]')
@@ -2414,12 +2580,15 @@ async function text(page) {
       if (!/^thinking ([3-9]|\d\d) min \d+ s, 116k tokens in context$/.test(tab.now))
         fails.push("session: the now line reads " + JSON.stringify(tab.now));
       await sp.page.screenshot({ path: path.join(labDir, "session-tab-thinking.png") });
-      const step = (ev) =>
+      const step = (/** @type {{ kind: string, detail: object }} */ ev) =>
         sp.page.evaluate(
-          async ([u, ev]) => {
-            await fetch(u, { method: "POST", body: JSON.stringify(ev) });
+          async ({ url, ev }) => {
+            await fetch(url, { method: "POST", body: JSON.stringify(ev) });
           },
-          [base + "/lab/session-step?session=s-2&task=" + encodeURIComponent(drawer), ev],
+          {
+            url: base + "/lab/session-step?session=s-2&task=" + encodeURIComponent(drawer),
+            ev,
+          },
         );
       await step({
         kind: "tool_running",
@@ -2442,7 +2611,7 @@ async function text(page) {
         .locator("#drawer .now [data-think]")
         .click()
         .catch(() => fails.push("session: the reasoning so far has no chevron"));
-      const fold = await sp.page.locator("#drawer .now .tfold").textContent();
+      const fold = (await sp.page.locator("#drawer .now .tfold").textContent()) ?? "";
       if (!fold.includes("The scrollbar sits in console.css."))
         fails.push("session: the reasoning so far reads " + JSON.stringify(fold));
       await sp.page.screenshot({ path: path.join(labDir, "session-tab-live.png") });
@@ -2499,31 +2668,14 @@ async function text(page) {
       // paste puts img1 above the box with its ×, the × removes it, and
       // nothing leaves the page until Send
       const chips = p.page.locator("#chat-images");
-      await p.page.evaluate(
-        () =>
-          new Promise(
-            /** @param {(value?: void) => void} done */ (done) => {
-              const c = document.createElement("canvas");
-              c.width = 320;
-              c.height = 200;
-              const g = c.getContext("2d");
-              g.fillStyle = "#8a9aa8";
-              g.fillRect(0, 0, 320, 200);
-              c.toBlob((b) => {
-                const dt = new DataTransfer();
-                dt.items.add(new File([b], "shot.png", { type: "image/png" }));
-                document.getElementById("chat-input").dispatchEvent(
-                  new ClipboardEvent("paste", {
-                    clipboardData: dt,
-                    bubbles: true,
-                    cancelable: true,
-                  }),
-                );
-                done();
-              }, "image/png");
-            },
-          ),
-      );
+      await p.page.evaluate(async () => {
+        const b = await labPng(320, 200, "#8a9aa8");
+        const dt = new DataTransfer();
+        dt.items.add(new File([b], "shot.png", { type: "image/png" }));
+        labEl("#chat-input").dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
+        );
+      });
       await p.page.waitForTimeout(200);
       if (!(await chips.isVisible()) || !(await chips.innerText()).includes("img1"))
         fails.push("chat: a pasted image shows no img1 chip");
@@ -2543,58 +2695,21 @@ async function text(page) {
       // words intact, the document a link to its served bytes, a PDF
       // serving as a PDF
       const docs = p.page.locator("#chat-docs");
-      const drop = (files) =>
-        p.page.evaluate(
-          (files) =>
-            new Promise(
-              /** @param {(value?: void) => void} done */ (done) => {
-                const made = [],
-                  next = (i) => {
-                    if (i === files.length) {
-                      const dt = new DataTransfer();
-                      made.forEach((f) => {
-                        dt.items.add(f);
-                      });
-                      const form = document.getElementById("chat-form");
-                      form.dispatchEvent(
-                        new DragEvent("dragover", {
-                          dataTransfer: dt,
-                          bubbles: true,
-                          cancelable: true,
-                        }),
-                      );
-                      form.dispatchEvent(
-                        new DragEvent("drop", {
-                          dataTransfer: dt,
-                          bubbles: true,
-                          cancelable: true,
-                        }),
-                      );
-                      done();
-                      return;
-                    }
-                    const [name, type, text] = files[i];
-                    if (type === "image/png") {
-                      const c = document.createElement("canvas");
-                      c.width = 320;
-                      c.height = 200;
-                      const g = c.getContext("2d");
-                      g.fillStyle = "#8a9aa8";
-                      g.fillRect(0, 0, 320, 200);
-                      c.toBlob((b) => {
-                        made.push(new File([b], name, { type }));
-                        next(i + 1);
-                      }, type);
-                    } else {
-                      made.push(new File([text], name, { type }));
-                      next(i + 1);
-                    }
-                  };
-                next(0);
-              },
-            ),
-          files,
-        );
+      const drop = (/** @type {[string, string, string][]} */ files) =>
+        p.page.evaluate(async (files) => {
+          const dt = new DataTransfer();
+          for (const [name, type, text] of files) {
+            const body = type === "image/png" ? await labPng(320, 200, "#8a9aa8") : text;
+            dt.items.add(new File([body], name, { type }));
+          }
+          const form = labEl("#chat-form");
+          form.dispatchEvent(
+            new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true }),
+          );
+          form.dispatchEvent(
+            new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }),
+          );
+        }, files);
       await drop([["spec.md", "text/markdown", "# Deploy run\n- ships 1.2.3\n"]]);
       await p.page.waitForTimeout(200);
       const docText = () => docs.innerText();
@@ -2630,13 +2745,13 @@ async function text(page) {
       // in place must come even then, or the chips die with their object
       // URLs. A reload reads the thread back, and there the document is
       // a link chip to its served bytes and the PDF serves as a PDF
-      const storedHref = (file) =>
+      const storedHref = (/** @type {string} */ file) =>
         p.page
           .waitForFunction(
             (file) => {
               const a = Array.from(document.querySelectorAll("#chat-log .chat-chips .chip")).find(
                 (c) =>
-                  c.textContent.includes(file) &&
+                  (c.textContent ?? "").includes(file) &&
                   /\/chat\/attachments\/\d+$/.test(c.getAttribute("href") || ""),
               );
               return a ? a.getAttribute("href") : false;
@@ -2652,6 +2767,7 @@ async function text(page) {
       const sentLog = await p.page.locator("#chat-log").innerText();
       if (!sentLog.includes("here are the run notes"))
         fails.push("chat: the sent message's words do not store: " + sentLog.slice(-120));
+      /** @type {string | false | null} */
       let liveHref = null;
       try {
         liveHref = await storedHref("spec.md");
@@ -2671,6 +2787,7 @@ async function text(page) {
       await p.page.waitForTimeout(1200);
       await p.page.reload({ waitUntil: "load" });
       await p.page.waitForTimeout(600);
+      /** @type {string | false | null} */
       let docHref = null;
       try {
         docHref = await storedHref("spec.md");
@@ -2685,6 +2802,7 @@ async function text(page) {
             "chat: the served document = " + got.status() + " " + got.headers()["content-type"],
           );
       }
+      /** @type {string | false | null} */
       let pdfHref = null;
       try {
         pdfHref = await storedHref("report.pdf");
@@ -2720,30 +2838,15 @@ async function text(page) {
       // five pasted images: four chips and a note naming the bounds. A
       // drop the composer makes silently is a drop the member cannot
       // know to retry.
-      await p.page.evaluate(
-        () =>
-          new Promise(
-            /** @param {(value?: void) => void} done */ (done) => {
-              const c = document.createElement("canvas");
-              c.width = 8;
-              c.height = 8;
-              c.getContext("2d").fillRect(0, 0, 8, 8);
-              c.toBlob((b) => {
-                const dt = new DataTransfer();
-                for (let i = 0; i < 5; i++)
-                  dt.items.add(new File([b], "s" + i + ".png", { type: "image/png" }));
-                document.getElementById("chat-input").dispatchEvent(
-                  new ClipboardEvent("paste", {
-                    clipboardData: dt,
-                    bubbles: true,
-                    cancelable: true,
-                  }),
-                );
-                done();
-              }, "image/png");
-            },
-          ),
-      );
+      await p.page.evaluate(async () => {
+        const b = await labPng(8, 8);
+        const dt = new DataTransfer();
+        for (let i = 0; i < 5; i++)
+          dt.items.add(new File([b], "s" + i + ".png", { type: "image/png" }));
+        labEl("#chat-input").dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
+        );
+      });
       await p.page.waitForTimeout(200);
       const many = await chips.locator("li").count();
       if (many !== 4) fails.push("chat: five pasted images leave " + many + " chips, want 4");
@@ -2866,7 +2969,7 @@ async function text(page) {
         await p.page.waitForFunction(
           () =>
             document.querySelector("#doc-facts") &&
-            /Saved: \S{7} on master/.test(document.querySelector("#doc-facts").textContent),
+            /Saved: \S{7} on master/.test(document.querySelector("#doc-facts")?.textContent ?? ""),
           null,
           { timeout: 5000 },
         );
@@ -2878,10 +2981,7 @@ async function text(page) {
           fails.push("editor: a landed save stays in the editor");
         await p.page
           .waitForFunction(
-            () =>
-              (document.getElementById("doc-article").innerText || "").includes(
-                "The editor check wrote this.",
-              ),
+            () => (labEl("#doc-article").innerText || "").includes("The editor check wrote this."),
             null,
             { timeout: 5000 },
           )
@@ -2934,10 +3034,8 @@ async function text(page) {
         await p.page.locator("#doc-mode-edit").click();
         await p.page.waitForFunction(
           () => {
-            const e = /** @type {HTMLTextAreaElement | null} */ (
-              document.getElementById("doc-editor")
-            );
-            return e && !e.value.startsWith("Reading ");
+            const e = document.getElementById("doc-editor");
+            return e instanceof HTMLTextAreaElement && !e.value.startsWith("Reading ");
           },
           null,
           { timeout: 5000 },
@@ -2962,8 +3060,8 @@ async function text(page) {
           await retry.focus();
           if (
             !(await p.page.evaluate(() => {
-              const e = /** @type {HTMLElement | null} */ (document.activeElement);
-              return !!e && e.dataset && e.dataset.act === "retry";
+              const e = document.activeElement;
+              return e instanceof HTMLElement && e.dataset.act === "retry";
             }))
           )
             fails.push("editor: the keyboard cannot reach the retry");
@@ -2984,11 +3082,7 @@ async function text(page) {
         p.errors.push(...refusals.filter((e) => !e.endsWith("/docs/docs/roadmap.md 422")));
         // the slow save (item 7): three Ctrl+S with typing between them
         // leave exactly two commits, and the path line says saving…
-        const count = await p.page.evaluate(
-          async (u) =>
-            (await (await fetch(u)).json()).filter((e) => e.kind === "doc_written").length,
-          base + "/projects/ai-software-factory-code/events",
-        );
+        const count = await docsWritten(p.page);
         await p.page.evaluate(async (u) => {
           await fetch(u, { method: "POST" });
         }, base + "/lab/docs-slow");
@@ -3003,19 +3097,13 @@ async function text(page) {
         await p.page.keyboard.type("More. ");
         await p.page.keyboard.press("Control+S");
         await p.page.keyboard.press("Control+S");
-        await p.page.waitForFunction(
-          () => document.querySelector("#doc-dot") && document.querySelector("#doc-dot").hidden,
-          null,
-          { timeout: 8000 },
-        );
+        await p.page.waitForFunction(() => document.querySelector("#doc-dot")?.hidden, null, {
+          timeout: 8000,
+        });
         await p.page.evaluate(async (u) => {
           await fetch(u, { method: "POST" });
         }, base + "/lab/docs-slow?on=0");
-        const after = await p.page.evaluate(
-          async (u) =>
-            (await (await fetch(u)).json()).filter((e) => e.kind === "doc_written").length,
-          base + "/projects/ai-software-factory-code/events",
-        );
+        const after = await docsWritten(p.page);
         if (after !== count + 2)
           fails.push(
             "editor: three Ctrl+S in a slow save left " + (after - count) + " commits, want 2",
@@ -3027,6 +3115,7 @@ async function text(page) {
         // merged, over the same lines it refuses with the reason alone in
         // the refusal colour, theirs shown beside the editor, and
         // load-theirs asking before master's text loads
+        /** @param {string} [q] */
         const outside = (q) =>
           p.page.evaluate(
             async (u) => {
@@ -3034,7 +3123,7 @@ async function text(page) {
             },
             base + "/lab/docs-change" + (q || ""),
           );
-        const noteReads = async (want, why) => {
+        const noteReads = async (/** @type {string} */ want, /** @type {string} */ why) => {
           const t = (await note.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
           if (!new RegExp(want).test(t)) fails.push("outside: " + why + ' ("' + t + '")');
           return !!new RegExp(want).test(t);
@@ -3065,9 +3154,7 @@ async function text(page) {
         await p.page
           .waitForFunction(
             () =>
-              (document.getElementById("doc-article").innerText || "").includes(
-                "the read check's outside change",
-              ),
+              (labEl("#doc-article").innerText || "").includes("the read check's outside change"),
             null,
             { timeout: 5000 },
           )
@@ -3076,10 +3163,8 @@ async function text(page) {
         await p.page.locator("#doc-mode-edit").click();
         await p.page.waitForFunction(
           () => {
-            const e = /** @type {HTMLTextAreaElement | null} */ (
-              document.getElementById("doc-editor")
-            );
-            return e && !e.value.startsWith("Reading ");
+            const e = document.getElementById("doc-editor");
+            return e instanceof HTMLTextAreaElement && !e.value.startsWith("Reading ");
           },
           null,
           { timeout: 5000 },
@@ -3118,10 +3203,7 @@ async function text(page) {
           .catch(() => fails.push("outside: the save over other lines lands no merged commit"));
         await p.page
           .waitForFunction(
-            () =>
-              (document.getElementById("doc-article").innerText || "").includes(
-                "The merge check wrote this.",
-              ),
+            () => (labEl("#doc-article").innerText || "").includes("The merge check wrote this."),
             null,
             { timeout: 5000 },
           )
@@ -3132,10 +3214,8 @@ async function text(page) {
         await p.page.locator("#doc-mode-edit").click();
         await p.page.waitForFunction(
           () => {
-            const e = /** @type {HTMLTextAreaElement | null} */ (
-              document.getElementById("doc-editor")
-            );
-            return e && !e.value.startsWith("Reading ");
+            const e = document.getElementById("doc-editor");
+            return e instanceof HTMLTextAreaElement && !e.value.startsWith("Reading ");
           },
           null,
           { timeout: 5000 },
@@ -3207,10 +3287,11 @@ async function text(page) {
           await p.page
             .waitForFunction(
               () => {
-                const e = /** @type {HTMLTextAreaElement | null} */ (
-                  document.getElementById("doc-editor")
+                const e = document.getElementById("doc-editor");
+                return (
+                  e instanceof HTMLTextAreaElement &&
+                  e.value.includes("Changed outside the console.")
                 );
-                return e && e.value.includes("Changed outside the console.");
               },
               null,
               { timeout: 5000 },
@@ -3261,7 +3342,7 @@ async function text(page) {
       await viewChange(p, "?queued=oldest&routines=within&within=2&unit=hours", fails);
       const nm = await open(browser, { width: 1440, height: 900 });
       await nm.ctx.addInitScript(() => {
-        delete Element.prototype.moveBefore;
+        Reflect.deleteProperty(Element.prototype, "moveBefore");
       });
       await nm.page.goto(base + "/", { waitUntil: "load" });
       if (await nm.page.evaluate(() => "moveBefore" in Element.prototype))
@@ -3275,7 +3356,7 @@ async function text(page) {
       await bar.page.goto(base + "/#card=" + drawer + ":overview", { waitUntil: "load" });
       await bar.page.waitForTimeout(800);
       const covered = await bar.page.evaluate(() => {
-        const x = document.getElementById("drawer-close").getBoundingClientRect();
+        const x = labEl("#drawer-close").getBoundingClientRect();
         return [...document.querySelectorAll("#drawer .tabs button")]
           .filter((t) => {
             const r = t.getBoundingClientRect();
@@ -3339,7 +3420,7 @@ async function text(page) {
       await p.page.waitForTimeout(1200);
       const agree = await p.page.evaluate(() => ({
         q: new URLSearchParams(location.search).get("q") || "",
-        box: /** @type {HTMLInputElement} */ (document.getElementById("q")).value,
+        box: labEl("#q", HTMLInputElement).value,
         cards: document.querySelectorAll("#board [data-card]").length,
         same: window.labPage === true,
       }));
@@ -3380,7 +3461,7 @@ async function text(page) {
       const stay = await p.page.evaluate(() => ({
         q: new URLSearchParams(location.search).get("q"),
         hash: location.hash,
-        box: /** @type {HTMLInputElement} */ (document.getElementById("q")).value,
+        box: labEl("#q", HTMLInputElement).value,
         cards: document.querySelectorAll("#board [data-card]").length,
         same: window.labPage === true,
       }));
@@ -3409,7 +3490,8 @@ async function text(page) {
       // a stream swap that lands while a find is in flight leaves the find's answer on the board
       await p.page.goto(base + "/", { waitUntil: "load" });
       await p.page.waitForTimeout(600);
-      const slow = (u) => u.pathname === "/" && u.searchParams.get("q") === "costs";
+      const slow = (/** @type {URL} */ u) =>
+        u.pathname === "/" && u.searchParams.get("q") === "costs";
       await p.page.route(slow, async (r) => {
         await new Promise((ok) => setTimeout(ok, 1000));
         await r.continue();
@@ -3418,7 +3500,7 @@ async function text(page) {
       await p.page.keyboard.type("costs", { delay: 40 });
       await p.page.waitForTimeout(500);
       await p.page.evaluate(() =>
-        htmx.ajax("GET", "/board" + document.getElementById("board").dataset.query, {
+        htmx.ajax("GET", "/board" + labEl("#board").dataset.query, {
           source: "#board",
           target: "#board",
           swap: "outerHTML",
@@ -3427,7 +3509,7 @@ async function text(page) {
       await p.page.waitForTimeout(2000);
       await p.page.unroute(slow);
       const raced = await p.page.evaluate(() => ({
-        query: document.getElementById("board").dataset.query,
+        query: labEl("#board").dataset.query ?? "",
         off: Array.from(document.querySelectorAll("#board [data-card]")).filter(
           (k) => !k.innerText.toLowerCase().includes("costs"),
         ).length,
@@ -3444,7 +3526,7 @@ async function text(page) {
       await lateRead(p.page, "late read", fails);
       const lm = await open(browser, { width: 1440, height: 900 });
       await lm.ctx.addInitScript(() => {
-        delete Element.prototype.moveBefore;
+        Reflect.deleteProperty(Element.prototype, "moveBefore");
       });
       await lateRead(lm.page, "late read without moveBefore", fails);
       if (lm.errors.length) fails.push("late read without moveBefore: " + lm.errors.join("; "));
@@ -3455,15 +3537,15 @@ async function text(page) {
       const brief = p.page.locator('#drawer form[data-answer="edit_brief"]');
       if (!(await brief.count())) fails.push("drawer refusal: the drawer has no Edit the brief");
       else {
-        const refuse = (u) => u.pathname.endsWith("/resolve");
+        const refuse = (/** @type {URL} */ u) => u.pathname.endsWith("/resolve");
         await p.page.route(refuse, async (r) => {
           await new Promise((ok) => setTimeout(ok, 1000));
           await r.fulfill({ status: 422, contentType: "text/plain", body: "Refused: not yours." });
         });
-        await brief.evaluate((f) => f.requestSubmit());
+        await brief.evaluate((/** @type {HTMLFormElement} */ f) => f.requestSubmit());
         await p.page.waitForTimeout(200);
         await p.page.evaluate(() =>
-          htmx.ajax("GET", "/board" + document.getElementById("board").dataset.query, {
+          htmx.ajax("GET", "/board" + labEl("#board").dataset.query, {
             source: "#board",
             target: "#board",
             swap: "outerHTML",
@@ -3512,14 +3594,14 @@ async function text(page) {
       const doneMenu = p.page.locator("#board details.col-menu:has(input[type=radio][name=done])");
       const menuNow = () =>
         p.page.evaluate(() => {
-          const a = /** @type {HTMLInputElement | null} */ (document.activeElement);
+          const a = document.activeElement;
           return {
             stay: window.labStay === true,
             depth: history.length,
             open: !!document.querySelector(
               "#board details.col-menu[open] input[type=radio][name=done]",
             ),
-            focus: a && a.name ? a.name + "=" + a.value : "",
+            focus: a instanceof HTMLInputElement && a.name ? a.name + "=" + a.value : "",
             state: Array.from(document.querySelectorAll("#board .col-state span"))
               .map((x) => x.textContent)
               .join(" | "),
@@ -3547,7 +3629,8 @@ async function text(page) {
           2,
         ],
       ])) {
-        if (!(await doneMenu.evaluate((d) => d.open))) await doneMenu.locator("summary").click();
+        if (!(await doneMenu.evaluate((/** @type {HTMLDetailsElement} */ d) => d.open)))
+          await doneMenu.locator("summary").click();
         await doneMenu.locator(radio).check();
         try {
           await p.page.waitForURL(
@@ -3636,16 +3719,18 @@ async function text(page) {
       // the plan's own card in Needs you; a child's place links its plan
       await p.page.goto(base + "/", { waitUntil: "load" });
       await p.page.waitForTimeout(600);
-      const placeOf = (id) =>
+      const placeOf = (/** @type {number} */ id) =>
         p.page.locator('#board .cards > [data-card="' + labID(id) + '"] .foot .place');
-      for (const [card, want] of [
+      /** @type {[number, string][]} */
+      const places = [
         [606, "card chips"],
         [617, "card chips"],
         [533, "card chips"],
         [537, "plan quota guard"],
         [531, "plan card chips"],
         [527, "plan"],
-      ]) {
+      ];
+      for (const [card, want] of places) {
         const got = (await placeOf(card).allInnerTexts()).map((t) => t.trim());
         if (got.length !== 1 || got[0] !== want)
           fails.push(
@@ -3690,9 +3775,9 @@ async function text(page) {
       const feet = await p.page.evaluate(() =>
         Array.from(document.querySelectorAll("#board .column")).map((c) => {
           const kids = Array.from(c.querySelectorAll(":scope > .cards > article.card")),
-            ghost = (k) => k.classList.contains("ghost");
+            ghost = (/** @type {Element} */ k) => k.classList.contains("ghost");
           return {
-            title: c.querySelector("h3").firstChild.textContent.trim(),
+            title: (labEl("h3", HTMLElement, c).firstChild?.textContent ?? "").trim(),
             first: kids.findIndex(ghost),
             last: kids.map((k) => !ghost(k)).lastIndexOf(true),
           };
@@ -3715,13 +3800,9 @@ async function text(page) {
       if (radios !== 3)
         fails.push("routines: the control has " + radios + " radios named routines, not 3");
       const period = await p.page.evaluate(() => {
-        const n = /** @type {HTMLInputElement | null} */ (
-            document.querySelector("#board .routines-ctl input[type=number][name=within]")
-          ),
-          u = /** @type {HTMLSelectElement | null} */ (
-            document.querySelector("#board .routines-ctl select[name=unit]")
-          );
-        return n && u
+        const n = document.querySelector("#board .routines-ctl input[type=number][name=within]"),
+          u = document.querySelector("#board .routines-ctl select[name=unit]");
+        return n instanceof HTMLInputElement && u instanceof HTMLSelectElement
           ? [
               n.min,
               n.max,
@@ -3819,7 +3900,7 @@ async function text(page) {
         (
           await p.page
             .locator("#board [data-ghost]")
-            .evaluateAll((g) => g.map((x) => x.dataset.ghost.split("/")[1]))
+            .evaluateAll((g) => g.map((x) => (x.dataset.ghost ?? "").split("/")[1]))
         )
           .sort()
           .join(",");
@@ -3884,7 +3965,8 @@ async function text(page) {
           "1 routine hidden",
         ],
       ])) {
-        if (!(await ctl.evaluate((d) => d.open))) await ctl.locator("summary").click();
+        if (!(await ctl.evaluate((/** @type {HTMLDetailsElement} */ d) => d.open)))
+          await ctl.locator("summary").click();
         await act();
         try {
           await p.page.waitForURL(
@@ -3908,12 +3990,12 @@ async function text(page) {
           fails.push("routines: " + what + ' says "' + hid + '" hidden, want "' + line + '"');
       }
       const kept = await p.page.evaluate(() => {
-        const c = document.querySelector("#board .routines-ctl");
+        const c = labEl("#board .routines-ctl");
         return [
-          /** @type {HTMLInputElement} */ (c.querySelector("input[name=routines]:checked")).value,
-          /** @type {HTMLInputElement} */ (c.querySelector("input[name=within]")).value,
-          /** @type {HTMLSelectElement} */ (c.querySelector("select[name=unit]")).value,
-          c.querySelector("summary").getAttribute("aria-label"),
+          labEl("input[name=routines]:checked", HTMLInputElement, c).value,
+          labEl("input[name=within]", HTMLInputElement, c).value,
+          labEl("select[name=unit]", HTMLSelectElement, c).value,
+          labEl("summary", HTMLElement, c).getAttribute("aria-label"),
         ].join(" | ");
       });
       if (kept !== "within | 3 | days | Routines on the board: within 3 days")
@@ -3925,30 +4007,15 @@ async function text(page) {
       // thumbs are what the check reads.
       await p.page.goto(base + "/", { waitUntil: "load" });
       await p.page.waitForTimeout(800);
-      await p.page.evaluate(
-        () =>
-          new Promise(
-            /** @param {(value?: void) => void} done */ (done) => {
-              const c = document.createElement("canvas");
-              c.width = 40;
-              c.height = 30;
-              c.getContext("2d").fillRect(0, 0, 40, 30);
-              c.toBlob((b) => {
-                const dt = new DataTransfer();
-                for (let i = 0; i < 4; i++)
-                  dt.items.add(new File([b], "ride" + i + ".png", { type: "image/png" }));
-                document.getElementById("chat-input").dispatchEvent(
-                  new ClipboardEvent("paste", {
-                    clipboardData: dt,
-                    bubbles: true,
-                    cancelable: true,
-                  }),
-                );
-                done();
-              }, "image/png");
-            },
-          ),
-      );
+      await p.page.evaluate(async () => {
+        const b = await labPng(40, 30);
+        const dt = new DataTransfer();
+        for (let i = 0; i < 4; i++)
+          dt.items.add(new File([b], "ride" + i + ".png", { type: "image/png" }));
+        labEl("#chat-input").dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
+        );
+      });
       await p.page.waitForTimeout(200);
       await p.page.locator("#chat-input").fill("Four shots ride this message.");
       await p.page.locator("#chat-form button[type=submit]").click();
@@ -3989,21 +4056,17 @@ async function text(page) {
         );
       // #781's life names the run that filed it and links its routine; the menus text() opened close first
       await p.page.evaluate(() =>
-        document.querySelectorAll("details.col-menu").forEach(
-          /** @param {HTMLDetailsElement} m */ (m) => {
-            m.open = false;
-          },
-        ),
+        document.querySelectorAll("details.col-menu").forEach((m) => {
+          if (m instanceof HTMLDetailsElement) m.open = false;
+        }),
       );
       await k781.click({ position: { x: 4, y: 4 } });
       await p.page.waitForTimeout(600);
       const d = p.page.locator("#drawer");
       await p.page.evaluate(() =>
-        document.querySelectorAll('#drawer details[data-sec="life"]').forEach(
-          /** @param {HTMLDetailsElement} l */ (l) => {
-            l.open = true;
-          },
-        ),
+        document.querySelectorAll('#drawer details[data-sec="life"]').forEach((l) => {
+          if (l instanceof HTMLDetailsElement) l.open = true;
+        }),
       );
       const prov = (await d.locator(".provenance").allInnerTexts()).map((t) => t.trim());
       if (
@@ -4041,9 +4104,15 @@ async function text(page) {
       );
       if (order !== "inbox,4,3,2,1")
         fails.push("threads: the rows read " + order + ", want inbox,4,3,2,1");
-      const dots = await p.page
-        .locator("#thread-rows .tmark.working")
-        .evaluateAll((d) => d.map((x) => x.closest(".trow").dataset.thread).join(","));
+      const dots = await p.page.locator("#thread-rows .tmark.working").evaluateAll((d) =>
+        d
+          .map((x) => {
+            const row = x.closest(".trow");
+            if (!row) throw new Error("a working dot stands outside a thread row");
+            return row.dataset.thread;
+          })
+          .join(","),
+      );
       if (dots !== "3")
         fails.push("threads: the working dots sit on " + (dots || "no row") + ", want 3");
       if (await p.page.locator("#ticker").count()) fails.push("threads: the ticker is back (C12)");
@@ -4126,8 +4195,8 @@ async function text(page) {
       if (!(await foldedNow())) fails.push("fold: ‹ does not fold the threads");
       else {
         const strip = await p.page.evaluate(() => {
-          const sw = document.getElementById("switcher"),
-            vis = (sel) =>
+          const sw = labEl("#switcher"),
+            vis = (/** @type {string} */ sel) =>
               Array.from(sw.querySelectorAll(sel)).filter(
                 (e) => e.offsetParent && e.getBoundingClientRect().width > 0,
               ).length;
@@ -4283,9 +4352,9 @@ async function text(page) {
         fails.push("inbox: the head does not say the human answers with its buttons");
       if (await p.page.locator(".chat-start").isVisible())
         fails.push('inbox: the intro line "Ask or tell the project agent" shows');
-      await p.page.evaluate(
-        () => document.activeElement && /** @type {HTMLElement} */ (document.activeElement).blur(),
-      );
+      await p.page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
       await p.page.keyboard.press("/");
       if (
         await p.page.evaluate(
@@ -4296,7 +4365,7 @@ async function text(page) {
       // a file pasted or dropped on the inbox's form rides nothing: ride
       // pastes into the box or drops on the form a text file and answers
       // how many chips ride the next message
-      const ride = (kind) =>
+      const ride = (/** @type {string} */ kind) =>
         p.page.evaluate((kind) => {
           const dt = new DataTransfer();
           dt.items.add(new File(["a note"], "note.txt", { type: "text/plain" }));
@@ -4304,7 +4373,7 @@ async function text(page) {
             kind === "paste"
               ? new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })
               : new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true });
-          document.getElementById(kind === "paste" ? "chat-input" : "chat-form").dispatchEvent(ev);
+          labEl(kind === "paste" ? "#chat-input" : "#chat-form").dispatchEvent(ev);
           return document.querySelectorAll("#chat-images li, #chat-docs li").length;
         }, kind);
       for (const kind of ["paste", "drop"]) {
@@ -4327,6 +4396,7 @@ async function text(page) {
         // message: the choice lands as the human's row and the agent's
         // turn answers it. A poke read once settles at the next read, so
         // the press comes before the answer row's, which reads the thread again
+        /** @type {string[]} */
         const posts = [];
         p.page.on("request", (r) => {
           if (r.method() === "POST") posts.push(new URL(r.url()).pathname);
@@ -4601,18 +4671,18 @@ async function text(page) {
     const pp = await open(browser, { width: 1440, height: 900 });
     await pp.page.goto(base + "/", { waitUntil: "load" });
     await pp.page.waitForTimeout(600);
-    const busy = await pp.page.evaluate(() => document.getElementById("status-line").innerText);
+    const busy = await pp.page.evaluate(() => labEl("#status-line").innerText);
     await fetch(base + "/lab/stream-fail?n=1", { method: "POST" });
     await pp.page.reload({ waitUntil: "load" });
     await pp.page.waitForTimeout(600);
-    const down = await pp.page.evaluate(() => document.getElementById("live").textContent);
+    const down = await pp.page.evaluate(() => labEl("#live").textContent);
     if (!/down/.test(down))
       fails.push("gap: the 503 leaves the footer not saying the stream is down (" + down + ")");
     await seed("idle");
     await pp.page.waitForTimeout(9000);
-    const live = await pp.page.evaluate(() => document.getElementById("live").textContent);
+    const live = await pp.page.evaluate(() => labEl("#live").textContent);
     if (live) fails.push("gap: the closed stream reopens by itself (" + live + ")");
-    const idle = await pp.page.evaluate(() => document.getElementById("status-line").innerText);
+    const idle = await pp.page.evaluate(() => labEl("#status-line").innerText);
     if (idle === busy)
       fails.push(
         "gap: the reopened stream reads no board again (" + String(idle).slice(0, 60) + ")",
@@ -4639,14 +4709,14 @@ async function text(page) {
     if (vp.width === 1440) {
       const strip = await rp.page.evaluate(() => {
         const cells = Array.from(document.querySelectorAll("#status-line > summary > .cell")),
-          box = (c) => c.getBoundingClientRect();
+          box = (/** @type {Element} */ c) => c.getBoundingClientRect();
         const spend = cells.filter((c) => c.classList.contains("spend"));
         return {
-          spend: spend.map((c) => c.textContent.replace(/\s+/g, " ").trim()),
+          spend: spend.map((c) => (c.textContent ?? "").replace(/\s+/g, " ").trim()),
           rows: new Set(cells.map((c) => box(c).top)).size,
           tall: cells
             .filter((c) => box(c).height > 40)
-            .map((c) => c.textContent.trim().slice(0, 30)),
+            .map((c) => (c.textContent ?? "").trim().slice(0, 30)),
         };
       });
       if (
@@ -4674,10 +4744,12 @@ async function text(page) {
       continue;
     }
     const press = rst.locator("summary");
-    if (vp.width === 390 && (await press.boundingBox()).height < 43.5)
+    if (vp.width === 390 && ((await press.boundingBox())?.height ?? 0) < 43.5)
       fails.push(label + ": the Reset press is under 44 px");
     await press.click();
-    await rp.page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).blur());
+    await rp.page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
     await rp.page.waitForTimeout(2500);
     const form = rst.locator("form");
     if (!(await form.isVisible()))
@@ -4703,15 +4775,15 @@ async function text(page) {
     const rows = await rp.page.evaluate(() =>
       Array.from(document.querySelectorAll("#status-panel .sp-g")).map((g) => {
         const s = g.querySelector(":scope > .rst > summary"),
-          m = g.querySelector(":scope > .gauge").getBoundingClientRect(),
+          m = labEl(":scope > .gauge", HTMLElement, g).getBoundingClientRect(),
           p = s && s.getBoundingClientRect();
         return {
-          label: g.querySelector(".lbl").textContent.trim(),
+          label: (labEl(".lbl", HTMLElement, g).textContent ?? "").trim(),
           turn: /^\(resets \d+ \w+ at \d\d:\d\d CES?T\)$/.test(
-            (g.querySelector(".lbl .turn") || {}).textContent || "",
+            g.querySelector(".lbl .turn")?.textContent || "",
           ),
           apart:
-            !!s &&
+            !!p &&
             !(
               p.right <= m.left &&
               m.left - p.right <= 12 &&
@@ -4780,11 +4852,15 @@ async function text(page) {
       await bp.page.goto(base + at, { waitUntil: "load" });
       await bp.page.waitForTimeout(300);
       const read = await bp.page.evaluate(() =>
-        Array.from(document.querySelectorAll("time[data-layout]")).map(
-          /** @param {HTMLTimeElement} t */ (t) => [
-            t.dateTime + " " + t.dataset.layout,
-            t.title || t.textContent,
-          ],
+        Array.from(document.querySelectorAll("time[data-layout]")).flatMap((t) =>
+          t instanceof HTMLTimeElement
+            ? [
+                /** @satisfies {[string, string]} */ ([
+                  t.dateTime + " " + t.dataset.layout,
+                  t.title || t.textContent || "",
+                ]),
+              ]
+            : [],
         ),
       );
       const moved = read
@@ -4831,7 +4907,7 @@ async function text(page) {
           JSON.stringify(before && before.chat),
       );
     await ny.page.evaluate(() =>
-      htmx.ajax("GET", "/board" + document.getElementById("board").dataset.query, {
+      htmx.ajax("GET", "/board" + labEl("#board").dataset.query, {
         source: "#board",
         target: "#board",
         swap: "outerHTML",
@@ -4851,7 +4927,7 @@ async function text(page) {
     await kol.page.waitForTimeout(300);
     const rows = await kol.page.evaluate(() =>
       Array.from(document.querySelectorAll("#status-panel .sp-g")).map((g) => ({
-        label: g.querySelector(".lbl").textContent.trim(),
+        label: (labEl(".lbl", HTMLElement, g).textContent ?? "").trim(),
         fits: g.scrollWidth <= g.clientWidth + 1,
       })),
     );
@@ -4883,8 +4959,12 @@ async function text(page) {
       if (!block) return null;
       return {
         text: block.innerText,
-        turns: Array.from(block.querySelectorAll('time[data-layout="2 January at 15:04 MST"]')).map(
-          /** @param {HTMLTimeElement} t */ (t) => [t.dateTime, t.textContent],
+        turns: Array.from(
+          block.querySelectorAll('time[data-layout="2 January at 15:04 MST"]'),
+        ).flatMap((t) =>
+          t instanceof HTMLTimeElement
+            ? [/** @satisfies {[string, string]} */ ([t.dateTime, t.textContent ?? ""])]
+            : [],
         ),
       };
     });
@@ -4935,12 +5015,12 @@ async function text(page) {
     const lane = await ny.page.evaluate(
       (ids) => {
         const done = Array.from(document.querySelectorAll("#board section.column")).find((c) =>
-          /^Done\b/.test(c.querySelector("h3").innerText.trim()),
+          /^Done\b/.test(labEl("h3", HTMLElement, c).innerText.trim()),
         );
         return (
           done &&
           Array.from(done.querySelectorAll("[data-card]"))
-            .filter((k) => ids.includes(k.dataset.card))
+            .filter((k) => ids.includes(k.dataset.card ?? ""))
             .map((k) => {
               const st = k.querySelector(".foot .st");
               return [k.dataset.card, st && st.innerText.trim()];
@@ -5012,7 +5092,7 @@ async function text(page) {
     const nsw = await sideways(np.page);
     if (nsw) fails.push("960: horizontal scroll in " + sc + " (" + nsw + " px)");
     const head = await np.page.evaluate(() => {
-      const h = document.querySelector(".board-head");
+      const h = labEl(".board-head");
       return h.scrollWidth - h.clientWidth;
     });
     if (head > 0) fails.push("960: the board's head overflows its row by " + head + " px in " + sc);
@@ -5057,11 +5137,14 @@ async function text(page) {
         document.querySelectorAll(".notify td.act a, .notify td.act button, .notify td.act select"),
       )
         .filter((b) => b.offsetParent)
-        .map((b) => [
-          b.textContent.trim().slice(0, 16) || b.tagName,
-          b.getBoundingClientRect().height,
-        ])
-        .filter(/** @param {[string, number]} x */ (x) => x[1] < 43.5),
+        .map(
+          (b) =>
+            /** @satisfies {[string, number]} */ ([
+              (b.textContent ?? "").trim().slice(0, 16) || b.tagName,
+              b.getBoundingClientRect().height,
+            ]),
+        )
+        .filter((x) => x[1] < 43.5),
     );
     if (small.length)
       fails.push(
@@ -5087,8 +5170,14 @@ async function text(page) {
         ),
       )
         .filter((b) => b.offsetParent)
-        .map((b) => [b.className || b.id || b.tagName, b.getBoundingClientRect().height])
-        .filter(/** @param {[string, number]} x */ (x) => x[1] < 43.5),
+        .map(
+          (b) =>
+            /** @satisfies {[string, number]} */ ([
+              b.className || b.id || b.tagName,
+              b.getBoundingClientRect().height,
+            ]),
+        )
+        .filter((x) => x[1] < 43.5),
     );
     if (small.length)
       fails.push(
@@ -5147,8 +5236,14 @@ async function text(page) {
           ),
         )
           .filter((b) => b.offsetParent)
-          .map((b) => [b.id || b.className, b.getBoundingClientRect().height])
-          .filter(/** @param {[string, number]} x */ (x) => x[1] < 43.5),
+          .map(
+            (b) =>
+              /** @satisfies {[string, number]} */ ([
+                b.id || b.className,
+                b.getBoundingClientRect().height,
+              ]),
+          )
+          .filter((x) => x[1] < 43.5),
       );
       if (small.length)
         fails.push(
@@ -5165,12 +5260,15 @@ async function text(page) {
           ),
         )
           .filter((b) => b.offsetParent)
-          .map((b) => [
-            b.id || b.className,
-            Math.round(b.getBoundingClientRect().left),
-            Math.round(b.getBoundingClientRect().right),
-          ])
-          .filter(/** @param {[string, number, number]} x */ (x) => x[1] < 0 || x[2] > 390),
+          .map(
+            (b) =>
+              /** @satisfies {[string, number, number]} */ ([
+                b.id || b.className,
+                Math.round(b.getBoundingClientRect().left),
+                Math.round(b.getBoundingClientRect().right),
+              ]),
+          )
+          .filter((x) => x[1] < 0 || x[2] > 390),
       );
       if (cut.length)
         fails.push(
@@ -5180,7 +5278,7 @@ async function text(page) {
       // New document shows its whole text in the Read/Edit row, not a
       // clipped word in a square box
       const nb = await pp.page.evaluate(() => {
-        const b = document.getElementById("doc-new");
+        const b = labEl("#doc-new");
         return {
           t: b.innerText.trim(),
           w: b.scrollWidth - b.clientWidth,
@@ -5252,11 +5350,14 @@ async function text(page) {
     if (!lamps.includes("lamp"))
       fails.push("panel: no unlit lamp (not connected, off): " + JSON.stringify(lamps));
     const sizes = await np.page.evaluate(() =>
-      Array.from(document.querySelectorAll(".notify .lamp")).map((l) => [
-        l.className.trim(),
-        l.offsetWidth,
-        l.offsetHeight,
-      ]),
+      Array.from(document.querySelectorAll(".notify .lamp")).map(
+        (l) =>
+          /** @satisfies {[string, number, number]} */ ([
+            l.className.trim(),
+            l.offsetWidth,
+            l.offsetHeight,
+          ]),
+      ),
     );
     const big = sizes.filter((s) => s[1] > 11 || s[2] > 11);
     if (big.length)
@@ -5265,7 +5366,7 @@ async function text(page) {
       Array.from(document.querySelectorAll(".notify td.act")).map((td) =>
         Math.round(
           td.getBoundingClientRect().right -
-            td.querySelector("button, a").getBoundingClientRect().right,
+            labEl("button, a", HTMLElement, td).getBoundingClientRect().right,
         ),
       ),
     );
@@ -5287,14 +5388,16 @@ async function text(page) {
     await lp.page.goto(base + "/", { waitUntil: "load" });
     await lp.page.waitForTimeout(600);
     const long = await lp.page.evaluate(() => {
-      const log = document.getElementById("chat-log");
+      const log = labEl("#chat-log");
       log.insertAdjacentHTML(
         "beforeend",
         chatView.userHTML("sebastian", "a long name", new Date(), false, [], [], "t".repeat(64)),
       );
-      const who = log.lastElementChild.querySelector(".who"),
-        via = who.querySelector(".via"),
-        time = who.querySelector("time");
+      const last = log.lastElementChild;
+      if (!last) throw new Error("#chat-log holds no row after the insert");
+      const who = labEl(".who", HTMLElement, last),
+        via = labEl(".via", HTMLElement, who),
+        time = labEl("time", HTMLElement, who);
       return {
         cut: via.scrollWidth > via.clientWidth && getComputedStyle(via).textOverflow === "ellipsis",
         timeIn: time.getBoundingClientRect().right <= who.getBoundingClientRect().right + 0.5,
@@ -5326,9 +5429,9 @@ async function text(page) {
     const lamps = await tp.page.evaluate(() =>
       Array.from(document.querySelectorAll('[aria-labelledby="tokens"] tbody tr')).map(
         (tr) =>
-          tr.querySelector("th").textContent +
+          labEl("th", HTMLElement, tr).textContent +
           ":" +
-          ((tr.querySelector(".lamp") || {}).className || "none"),
+          (tr.querySelector(".lamp")?.className || "none"),
       ),
     );
     if (JSON.stringify(lamps) !== JSON.stringify(["claude-laptop:lamp on", "nightly-ci:lamp"]))
@@ -5364,7 +5467,7 @@ async function text(page) {
       if (stack.length !== 2 || stack.some((d) => d !== "block"))
         fails.push("390: the token rows do not stack: " + JSON.stringify(stack));
       const fold = await tp.page.evaluate(() => {
-        const m = document.querySelector(".mint > summary");
+        const m = labEl(".mint > summary");
         return { display: getComputedStyle(m).display, h: m.getBoundingClientRect().height };
       });
       if (fold.display !== "list-item" || fold.h < 43.5)
@@ -5379,8 +5482,8 @@ async function text(page) {
         b && {
           top: b.getBoundingClientRect().top,
           text: b.innerText,
-          line: document.getElementById("made-line").textContent,
-          bearer: document.getElementById("made-bearer").textContent,
+          line: labEl("#made-line").textContent,
+          bearer: labEl("#made-bearer").textContent,
           copies: b.querySelectorAll("button[data-copy]").length,
         }
       );
@@ -5436,8 +5539,14 @@ async function text(page) {
           document.querySelectorAll(".cline button, .mint > summary, .notify td.act button"),
         )
           .filter((b) => b.offsetParent)
-          .map((b) => [b.textContent.trim().slice(0, 16), b.getBoundingClientRect().height])
-          .filter(/** @param {[string, number]} x */ (x) => x[1] < 43.5),
+          .map(
+            (b) =>
+              /** @satisfies {[string, number]} */ ([
+                (b.textContent ?? "").trim().slice(0, 16),
+                b.getBoundingClientRect().height,
+              ]),
+          )
+          .filter((x) => x[1] < 43.5),
       );
       if (small.length)
         fails.push(
@@ -5515,24 +5624,29 @@ async function text(page) {
       await cp.page.waitForTimeout(200);
       const low = await cp.page.evaluate((sel) => {
         const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-        const rgb = (s) => {
+        if (!cv) throw new Error("the canvas has no 2d context");
+        const rgb = (/** @type {string} */ s) => {
           cv.clearRect(0, 0, 1, 1);
           cv.fillStyle = s;
           cv.fillRect(0, 0, 1, 1);
           const d = cv.getImageData(0, 0, 1, 1).data;
           return [d[0], d[1], d[2], d[3] / 255];
         };
-        const over = (fg, bg) => fg.map((x, i) => (i < 3 ? x * fg[3] + bg[i] * (1 - fg[3]) : 1));
-        const lum = (c) => {
-          const f = (x) => {
+        const over = (/** @type {number[]} */ fg, /** @type {number[]} */ bg) =>
+          fg.map((x, i) => (i < 3 ? x * fg[3] + bg[i] * (1 - fg[3]) : 1));
+        const lum = (/** @type {number[]} */ c) => {
+          const f = (/** @type {number} */ x) => {
             x /= 255;
             return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
           };
           return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
         };
-        const bgOf = (el) => {
+        const bgOf = (/** @type {HTMLElement} */ el) => {
+          /** @type {number[][]} */
           const layers = [];
-          for (let e = el; e; e = e.parentElement) {
+          /** @type {HTMLElement | null} */
+          let e = el;
+          for (; e; e = e.parentElement) {
             const b = rgb(getComputedStyle(e).backgroundColor);
             if (b[3] > 0) {
               layers.push(b);
@@ -5546,7 +5660,7 @@ async function text(page) {
         const out = [];
         let measured = 0;
         for (const el of document.querySelectorAll(sel)) {
-          if (!el.offsetParent || !el.textContent.trim()) continue;
+          if (!el.offsetParent || !(el.textContent ?? "").trim()) continue;
           measured++;
           const cs = getComputedStyle(el),
             bg = bgOf(el),
@@ -5561,7 +5675,7 @@ async function text(page) {
             out.push(
               (el.className || el.tagName) +
                 ' "' +
-                el.textContent.trim().slice(0, 18) +
+                (el.textContent ?? "").trim().slice(0, 18) +
                 '" ' +
                 r.toFixed(2),
             );
@@ -5587,7 +5701,13 @@ async function text(page) {
       ),
     )
       .filter((b) => b.offsetParent)
-      .map((b) => [b.textContent.trim().slice(0, 20), b.getBoundingClientRect().height]),
+      .map(
+        (b) =>
+          /** @satisfies {[string, number]} */ ([
+            (b.textContent ?? "").trim().slice(0, 20),
+            b.getBoundingClientRect().height,
+          ]),
+      ),
   );
   // every shown ghost opens its drawer from its title, and the control is there
   const ghostsShown = await ph.page.evaluate(() =>
@@ -5599,7 +5719,7 @@ async function text(page) {
   if (ghostsShown.includes(false)) fails.push("phone: a shown ghost has no button to its drawer");
   if (!(await ph.page.locator(".routines-ctl > summary").first().isVisible()))
     fails.push("phone: the routines control is not shown");
-  const smallGhost = ghostTargets.filter(/** @param {[string, number]} x */ (x) => x[1] < 43.5);
+  const smallGhost = ghostTargets.filter((x) => x[1] < 43.5);
   if (smallGhost.length)
     fails.push(
       "phone: routine targets under 44 px: " +
@@ -5616,11 +5736,13 @@ async function text(page) {
     )
       .filter((b) => b.offsetParent)
       .map(
-        /** @param {HTMLButtonElement} b */ (b) => [
-          b.name || b.textContent.trim(),
-          b.getBoundingClientRect().height,
-          b.getBoundingClientRect().right,
-        ],
+        (b) =>
+          /** @satisfies {[string, number, number]} */ ([
+            (b instanceof HTMLInputElement || b instanceof HTMLSelectElement ? b.name : "") ||
+              (b.textContent ?? "").trim(),
+            b.getBoundingClientRect().height,
+            b.getBoundingClientRect().right,
+          ]),
       ),
   );
   if (ctlTargets.length !== 5)
@@ -5629,7 +5751,7 @@ async function text(page) {
         ctlTargets.length +
         " targets, want 3 choices, the number and the unit",
     );
-  const smallCtl = ctlTargets.filter(/** @param {[string, number]} x */ (x) => x[1] < 43.5);
+  const smallCtl = ctlTargets.filter((x) => x[1] < 43.5);
   if (smallCtl.length)
     fails.push(
       "phone: routines control targets under 44 px: " +
@@ -5645,7 +5767,7 @@ async function text(page) {
   const order = await ph.page.evaluate(() => {
     const c = document.querySelector("#chat"),
       b = document.querySelector("#board");
-    const vis = (e) => e && e.getClientRects().length > 0;
+    const vis = (/** @type {Element} */ e) => e.getClientRects().length > 0;
     return c && b
       ? {
           chat: vis(c) && c.getBoundingClientRect().top,
