@@ -21,8 +21,26 @@ var baseTree = map[string]string{
 	"internal/roll/roll.go":            "package roll\n",
 	"internal/metrics/metrics.go":      "package metrics\n",
 	"internal/words/casekinds/kind.go": "package casekinds\n",
+	layersFile:                         layersJSON,
 	"cmd/factoryd/main.go":             "package main\n\nimport _ \"example.com/m/internal/factoryd\"\n\nfunc main() {}\n",
 }
+
+// layersJSON is the test tree's architecture/layers.json: the lists of the
+// real one, the second form of an entry among them.
+const layersJSON = `{
+  "kernel": ["internal/kernel", "internal/ask"],
+  "clients": ["internal/objects", "internal/kube", "internal/forge", "internal/registry"],
+  "parts": ["internal/upkeep", "internal/roll", "internal/messenger", "internal/intake", "internal/projects",
+    "internal/chain", "internal/agentdoc", "internal/metrics", "internal/freeze"],
+  "engine": "internal/factoryd",
+  "engine_imports": ["cmd/factoryd", "internal/console", {"package": "internal/facefixtures", "why": "builds fixtures"}],
+  "words": "internal/words",
+  "taskflow": "internal/taskflow",
+  "parts_on_top": ["internal/freeze", "internal/agentdoc/capture", "internal/upkeep", "internal/projects", "internal/messenger", "internal/digest",
+    "internal/monitor", "internal/intake", "internal/chain", "internal/roll"],
+  "counted": ["Runner", "PGStore"]
+}
+`
 
 func repo(t *testing.T) string {
 	t.Helper()
@@ -287,5 +305,50 @@ func TestRuleNames(t *testing.T) {
 				t.Fatalf("refusals = %q, want one starting %q", got, c.want)
 			}
 		})
+	}
+}
+
+func TestTheListsComeFromTheFile(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		file string
+		want string
+	}{
+		{"a missing file", "", "architecture/layers.json: "},
+		{"malformed JSON", "{", "architecture/layers.json: "},
+		{"an unknown key", strings.Replace(layersJSON, `"counted"`, `"counter"`, 1), `unknown field "counter"`},
+		{"a missing key", strings.Replace(layersJSON, `"words": "internal/words",`, "", 1), `key "words" is missing, empty`},
+		{"an entry that is neither string nor object", strings.Replace(layersJSON, `"internal/ask"`, "3", 1), "want a string or an object"},
+		{"an object without a package", strings.Replace(layersJSON, `"package": "internal/facefixtures", `, "", 1), `key "engine_imports" is missing, empty or holds an empty name`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := repo(t)
+			if c.file == "" {
+				if err := os.Remove(filepath.Join(dir, layersFile)); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				write(t, dir, map[string]string{layersFile: c.file})
+			}
+			if _, err := run(dir, "main"); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("run error = %v, want it to hold %q", err, c.want)
+			}
+		})
+	}
+}
+
+func TestAListedPackageChangesTheRules(t *testing.T) {
+	dir := repo(t)
+	write(t, dir, map[string]string{
+		layersFile:                strings.Replace(layersJSON, `"internal/kube",`, `"internal/other",`, 1),
+		"internal/kube/kube.go":   "package kube\n\nimport _ \"example.com/m/internal/roll\"\n",
+		"internal/other/other.go": "package other\n\nimport _ \"example.com/m/internal/roll\"\n",
+	})
+	got, err := run(dir, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !strings.HasPrefix(got[0], "structure/client-imports: internal/other imports internal/roll") {
+		t.Fatalf("refusals = %q, want the one of internal/other", got)
 	}
 }

@@ -3,23 +3,29 @@
 //
 //	go run . <repository root> <base ref>
 //
+// The lists and names the rules work with are data: the file
+// architecture/layers.json of the repository under examination holds
+// kernel, clients, parts, engine, engine_imports, words, taskflow,
+// parts_on_top and counted. An entry is a string or an object with the
+// keys package and why. A missing or malformed file ends the program with
+// exit 2.
+//
 // The import rules read the production imports of `go list ./...`:
 //
-//   - The kernel (internal/kernel, internal/ask) imports no client, no part
-//     and not the engine, and internal/kernel does not import internal/ask.
-//   - A client (internal/objects, internal/kube, internal/forge,
-//     internal/registry) imports no part and not the engine.
-//   - Only the packages of engineImports and the parts that left the
-//     engine (partsOnTop) import the engine (internal/factoryd).
+//   - The kernel imports no client, no part and not the engine, and
+//     internal/kernel does not import internal/ask.
+//   - A client imports no part and not the engine.
+//   - Only the packages of engine_imports and the parts that left the
+//     engine (parts_on_top) import the engine.
 //   - Nothing under the engine imports a part that left it.
-//   - A package under internal/words imports no part and not the engine.
-//   - The state machine (internal/taskflow) imports no part and not the
-//     engine, and nothing under the engine imports it.
+//   - A package under words imports no part and not the engine.
+//   - The state machine (taskflow) imports no part and not the engine, and
+//     nothing under the engine imports it.
 //
 // The ratchets compare the tree against its merge base with the base ref:
 //
-//   - The method counts of Runner and PGStore, and the method count of the
-//     interface Store, in internal/factoryd, do not rise.
+//   - The method counts of the types of counted (Runner and PGStore), and the
+//     method count of the interface Store, in the engine, do not rise.
 //   - No new top-level name that starts with Pg and a capital.
 //   - A package directory gets no more test files of its own package
 //     (internal tests) than it has at the merge base. A new test file
@@ -31,6 +37,7 @@ package main
 import (
 	"archive/tar"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -45,25 +52,81 @@ import (
 	"unicode"
 )
 
-var (
-	kernel  = []string{"internal/kernel", "internal/ask"}
-	clients = []string{"internal/objects", "internal/kube", "internal/forge", "internal/registry"}
-	parts   = []string{"internal/upkeep", "internal/roll", "internal/messenger", "internal/intake", "internal/projects",
-		"internal/chain", "internal/agentdoc", "internal/metrics", "internal/freeze"}
-	engine = "internal/factoryd"
-	// engineImports with partsOnTop are the packages that may import the
-	// engine (internal/factoryd).
-	engineImports = []string{"cmd/factoryd", "internal/console",
-		// builds the card faces' fixtures from the engine and the parts on top of it
-		"internal/facefixtures"}
-	words    = "internal/words"
-	taskflow = "internal/taskflow"
-	// partsOnTop left the engine: each imports the engine, and the engine
-	// never imports one. A part that leaves joins this list.
-	partsOnTop = []string{"internal/freeze", "internal/agentdoc/capture", "internal/upkeep", "internal/projects", "internal/messenger", "internal/digest",
-		"internal/monitor", "internal/intake", "internal/chain", "internal/roll"}
-	counted = []string{"Runner", "PGStore"}
-)
+// rules are the lists and names the import rules and the ratchets work with.
+type rules struct {
+	kernel, clients, parts []string
+	engine                 string
+	engineImports          []string
+	words, taskflow        string
+	partsOnTop, counted    []string
+}
+
+// layersFile is where a repository keeps its rules as data.
+const layersFile = "architecture/layers.json"
+
+// entry is a package or a name, as a plain string or as an object that
+// also says why it is on the list.
+type entry string
+
+func (e *entry) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		*e = entry(s)
+		return nil
+	}
+	var o struct {
+		Package string `json:"package"`
+		Why     string `json:"why"`
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&o); err != nil {
+		return fmt.Errorf("want a string or an object with package and why: %w", err)
+	}
+	*e = entry(o.Package)
+	return nil
+}
+
+// loadRules reads the rules from the file layersFile of the repository at
+// root.
+func loadRules(root string) (rules, error) {
+	b, err := os.ReadFile(path.Join(root, layersFile))
+	if err != nil {
+		return rules{}, fmt.Errorf("%s: %w", layersFile, err)
+	}
+	var f struct {
+		Kernel        []entry `json:"kernel"`
+		Clients       []entry `json:"clients"`
+		Parts         []entry `json:"parts"`
+		Engine        entry   `json:"engine"`
+		EngineImports []entry `json:"engine_imports"`
+		Words         entry   `json:"words"`
+		Taskflow      entry   `json:"taskflow"`
+		PartsOnTop    []entry `json:"parts_on_top"`
+		Counted       []entry `json:"counted"`
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&f); err != nil {
+		return rules{}, fmt.Errorf("%s: %w", layersFile, err)
+	}
+	names := func(es []entry) []string {
+		out := make([]string, len(es))
+		for i, e := range es {
+			out[i] = string(e)
+		}
+		return out
+	}
+	r := rules{kernel: names(f.Kernel), clients: names(f.Clients), parts: names(f.Parts), engine: string(f.Engine), engineImports: names(f.EngineImports),
+		words: string(f.Words), taskflow: string(f.Taskflow), partsOnTop: names(f.PartsOnTop), counted: names(f.Counted)}
+	for k, v := range map[string][]string{"kernel": r.kernel, "clients": r.clients, "parts": r.parts, "engine": {r.engine}, "engine_imports": r.engineImports,
+		"words": {r.words}, "taskflow": {r.taskflow}, "parts_on_top": r.partsOnTop, "counted": r.counted} {
+		if len(v) == 0 || slices.Contains(v, "") {
+			return rules{}, fmt.Errorf("%s: key %q is missing, empty or holds an empty name", layersFile, k)
+		}
+	}
+	return r, nil
+}
 
 func main() {
 	if len(os.Args) != 3 {
@@ -84,11 +147,15 @@ func main() {
 }
 
 func run(root, base string) ([]string, error) {
+	r, err := loadRules(root)
+	if err != nil {
+		return nil, err
+	}
 	imports, err := goImports(root)
 	if err != nil {
 		return nil, err
 	}
-	refusals := importRules(imports)
+	refusals := importRules(r, imports)
 	mb, err := git(root, "merge-base", base, "HEAD")
 	if err != nil {
 		return nil, err
@@ -101,15 +168,15 @@ func run(root, base string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	a, err := measure(then)
+	a, err := measure(r, then)
 	if err != nil {
 		return nil, fmt.Errorf("merge base: %w", err)
 	}
-	b, err := measure(now)
+	b, err := measure(r, now)
 	if err != nil {
 		return nil, err
 	}
-	return append(refusals, ratchets(a, b)...), nil
+	return append(refusals, ratchets(r, a, b)...), nil
 }
 
 // goImports maps each package of the module, by its path inside the
@@ -155,27 +222,27 @@ func under(p string, set ...string) bool {
 	return false
 }
 
-func importRules(imports map[string][]string) []string {
+func importRules(r rules, imports map[string][]string) []string {
 	var out []string
 	for _, p := range slices.Sorted(maps.Keys(imports)) {
 		for _, i := range imports[p] {
 			switch {
-			case under(p, kernel...) && (under(i, clients...) || under(i, parts...) || under(i, engine)):
+			case under(p, r.kernel...) && (under(i, r.clients...) || under(i, r.parts...) || under(i, r.engine)):
 				out = append(out, fmt.Sprintf("structure/kernel-imports: %s imports %s: the kernel imports no client, no part and not the engine. Move the code that needs %s to the part that uses it.", p, i, i))
 			case under(p, "internal/kernel") && under(i, "internal/ask"):
 				out = append(out, fmt.Sprintf("structure/kernel-below-ask: %s imports %s: the kernel sits below ask. Move the code that needs ask into internal/ask.", p, i))
-			case under(p, clients...) && (under(i, parts...) || under(i, engine)):
+			case under(p, r.clients...) && (under(i, r.parts...) || under(i, r.engine)):
 				out = append(out, fmt.Sprintf("structure/client-imports: %s imports %s: a client imports no part and not the engine. Move the code that needs %s to the part that uses the client.", p, i, i))
-			case under(p, engine) && under(i, partsOnTop...):
+			case under(p, r.engine) && under(i, r.partsOnTop...):
 				out = append(out, fmt.Sprintf("structure/engine-imports-part: %s imports %s: the engine imports no part that left it. Hand the engine a function that the program's start fills, or move the name down into the engine.", p, i))
-			case under(p, words) && (i == engine || under(i, parts...) || under(i, partsOnTop...)):
+			case under(p, r.words) && (i == r.engine || under(i, r.parts...) || under(i, r.partsOnTop...)):
 				out = append(out, fmt.Sprintf("structure/words-imports: %s imports %s: a package under internal/words imports no part and not the engine. Move the code that needs %s up to the part that uses it.", p, i, i))
-			case p == taskflow && (i == engine || under(i, parts...) || under(i, partsOnTop...)):
+			case p == r.taskflow && (i == r.engine || under(i, r.parts...) || under(i, r.partsOnTop...)):
 				out = append(out, fmt.Sprintf("structure/taskflow-imports: %s imports %s: the state machine imports no part and not the engine. Move the code that needs %s up to the part that uses it, or the name it needs down into a package both import.", p, i, i))
-			case under(p, engine) && i == taskflow:
+			case under(p, r.engine) && i == r.taskflow:
 				out = append(out, fmt.Sprintf("structure/taskflow-importers: %s imports %s: nothing under the engine imports the state machine. Move the name it needs down into a package both import, or the code that needs it up to the part that uses it.", p, i))
-			case i == engine && !under(p, engine) && !slices.Contains(engineImports, p) && !under(p, partsOnTop...):
-				out = append(out, fmt.Sprintf("structure/engine-importers: %s imports %s: only %s and the parts that left it (%s) import the engine. Import the part that holds the name, or move the name down to it.", p, i, strings.Join(engineImports, ", "), strings.Join(partsOnTop, ", ")))
+			case i == r.engine && !under(p, r.engine) && !slices.Contains(r.engineImports, p) && !under(p, r.partsOnTop...):
+				out = append(out, fmt.Sprintf("structure/engine-importers: %s imports %s: only %s and the parts that left it (%s) import the engine. Import the part that holds the name, or move the name down to it.", p, i, strings.Join(r.engineImports, ", "), strings.Join(r.partsOnTop, ", ")))
 			}
 		}
 	}
@@ -263,9 +330,9 @@ type tree struct {
 	names     map[string]bool              // base names of the Go files
 }
 
-func measure(files map[string][]byte) (tree, error) {
+func measure(r rules, files map[string][]byte) (tree, error) {
 	t := tree{methods: map[string]map[string]string{}, pgNames: map[string]string{}, internals: map[string][]string{}, pkgs: map[string]bool{}, names: map[string]bool{}}
-	for _, n := range append(slices.Clone(counted), "Store") {
+	for _, n := range append(slices.Clone(r.counted), "Store") {
 		t.methods[n] = map[string]string{}
 	}
 	fset := token.NewFileSet()
@@ -284,7 +351,7 @@ func measure(files map[string][]byte) (tree, error) {
 		if !test {
 			t.pkgs[path.Dir(p)] = true
 		}
-		inEngine := path.Dir(p) == engine
+		inEngine := path.Dir(p) == r.engine
 		if test && !inEngine {
 			continue
 		}
@@ -353,9 +420,9 @@ func recvName(e ast.Expr) string {
 	}
 }
 
-func ratchets(then, now tree) []string {
+func ratchets(r rules, then, now tree) []string {
 	var out []string
-	for _, n := range append(slices.Clone(counted), "Store") {
+	for _, n := range append(slices.Clone(r.counted), "Store") {
 		if len(now.methods[n]) <= len(then.methods[n]) {
 			continue
 		}

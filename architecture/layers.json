@@ -1,0 +1,21 @@
+{
+  "kernel": ["internal/kernel", "internal/ask"],
+  "clients": ["internal/objects", "internal/kube", "internal/forge", "internal/registry"],
+  "parts": [
+    "internal/upkeep", "internal/roll", "internal/messenger", "internal/intake", "internal/projects",
+    "internal/chain", "internal/agentdoc", "internal/metrics", "internal/freeze"
+  ],
+  "engine": "internal/factoryd",
+  "engine_imports": [
+    "cmd/factoryd",
+    "internal/console",
+    {"package": "internal/facefixtures", "why": "builds the card faces' fixtures from the engine and the parts on top of it"}
+  ],
+  "words": "internal/words",
+  "taskflow": "internal/taskflow",
+  "parts_on_top": [
+    "internal/freeze", "internal/agentdoc/capture", "internal/upkeep", "internal/projects", "internal/messenger", "internal/digest",
+    "internal/monitor", "internal/intake", "internal/chain", "internal/roll"
+  ],
+  "counted": ["Runner", "PGStore"]
+}
