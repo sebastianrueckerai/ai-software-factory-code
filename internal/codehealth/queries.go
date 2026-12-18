@@ -101,15 +101,24 @@ func (s *Store) Churn(ctx context.Context, repository string, from, to time.Time
 		GROUP BY path HAVING sum(added + deleted) > 0 ORDER BY 2 DESC, path LIMIT `+fmt.Sprint(topN), repository, from, to)
 }
 
+// lengths is the CTE len(path, n): the length in lines today of each path
+// of ch that is a file now. A rename continues the history of the earlier
+// path, and a path that was renamed away is no file.
+const lengths = `lin(final, path) AS (
+			SELECT path, path FROM ch
+			UNION SELECT lin.final, cc.previous_path FROM lin JOIN code_changes cc ON cc.repository = $1 AND cc.path = lin.path AND cc.previous_path IS NOT NULL),
+		len AS (
+			SELECT lin.final AS path, GREATEST(sum(cc.added - cc.deleted), 0) AS n FROM lin JOIN code_changes cc ON cc.repository = $1 AND cc.path = lin.path
+			WHERE lin.final NOT IN (SELECT previous_path FROM code_changes WHERE repository = $1 AND previous_path IS NOT NULL)
+			GROUP BY lin.final)`
+
 // Hotspots is the top files by churn times length today; a file with no
 // length left drops out.
 func (s *Store) Hotspots(ctx context.Context, repository string, from, to time.Time) ([]Entry, error) {
-	return s.entries(ctx, `WITH ch AS (
+	return s.entries(ctx, `WITH RECURSIVE ch AS (
 			SELECT path, sum(added + deleted) AS churn FROM code_changes
 			WHERE repository = $1 AND committed_at >= $2 AND committed_at < $3 GROUP BY path),
-		len AS (
-			SELECT path, GREATEST(sum(added - deleted), 0) AS n FROM code_changes
-			WHERE repository = $1 AND path IN (SELECT path FROM ch) GROUP BY path)
+		`+lengths+`
 		SELECT ch.path, (ch.churn * len.n)::float8, 0 FROM ch JOIN len USING (path)
 		WHERE ch.churn * len.n > 0 ORDER BY 2 DESC, ch.path LIMIT `+fmt.Sprint(topN), repository, from, to)
 }

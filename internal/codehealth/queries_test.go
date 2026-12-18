@@ -120,6 +120,23 @@ func TestHotspotsMultiplyChurnByTheLengthToday(t *testing.T) {
 	got(t, "hotspots", v, err, []codehealth.Entry{{Name: "a/x.go", Value: 3648}, {Name: "b/y.go", Value: 945}})
 }
 
+// old.go gets 100 lines, is renamed to mid.go and then to new.go without change, and new.go gets 10: the length
+// 110 follows the renames, churn of new.go is 10, and the old names are no files of their own.
+func TestHotspotsLengthFollowsRenames(t *testing.T) {
+	s, _ := store(t)
+	ctx := context.Background()
+	if _, err := s.AddChanges(ctx, "sf/code", []codehealth.Change{
+		{Commit: "r1", CommittedAt: at(12, 1), Path: "old.go", Added: 100},
+		{Commit: "r2", CommittedAt: at(12, 3), Path: "mid.go", PreviousPath: "old.go"},
+		{Commit: "r3", CommittedAt: at(12, 5), Path: "new.go", PreviousPath: "mid.go"},
+		{Commit: "r4", CommittedAt: at(12, 7), Path: "new.go", Added: 10},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.Hotspots(ctx, "sf/code", winFrom, winTo)
+	got(t, "hotspots", v, err, []codehealth.Entry{{Name: "new.go", Value: 1100}})
+}
+
 // x and y share c1 to c5 (5 commits; c6 has 51 files and is left out), x has 5 commits and y 5: share 1.
 // x and z, y and z share c2 only.
 func TestTogetherPairsFilesOfDifferentDirectoriesWithFiveSharedCommits(t *testing.T) {
