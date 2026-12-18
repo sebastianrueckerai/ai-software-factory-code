@@ -30,6 +30,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -1891,6 +1892,26 @@ func labMetricsReport(now time.Time) metrics.MetricsReport {
 			Weeks: [7]float64{9, 9, 9, 9, 9, 9, 9}},
 		ChatWork: metrics.ChatWork{Calls: 312, Minutes: 41, PrevCalls: 274, PrevMinutes: 36,
 			Weeks: [7]float64{238, 251, 262, 274, 288, 299, 312}},
+		Code: metrics.Code{
+			Has: true,
+			Churn: []codehealth.Entry{
+				{Name: "internal/factoryd/workflow_activities.go", Value: 1840}, {Name: "internal/console/board.go", Value: 1310},
+				{Name: "internal/metrics/metrics.go", Value: 960}, {Name: "internal/factoryd/store.go", Value: 720},
+				{Name: "internal/console/templates/partials/board_card_drawer_details.html", Value: 410}},
+			Hotspots: []codehealth.Entry{
+				{Name: "internal/factoryd/workflow_activities.go", Value: 9200000}, {Name: "internal/console/board.go", Value: 5400000},
+				{Name: "internal/metrics/metrics.go", Value: 2500000}, {Name: "internal/factoryd/store.go", Value: 1900000}},
+			Together: []codehealth.Pair{
+				{A: "internal/factoryd/runner.go", B: "internal/console/board.go", Shared: 14, Share: 0.82},
+				{A: "internal/factoryd/store.go", B: "internal/metrics/metrics.go", Shared: 9, Share: 0.64}},
+			AlertsReverts: []codehealth.Entry{{Name: "internal/factoryd", Value: 5}, {Name: "internal/console", Value: 2}, {Name: "cmd/factoryd", Value: 1}},
+			DefectsPer100: move(9.7, 12.0, [7]float64{14, 13, 12, 12, 11, 10, 9.7}),
+			CostByDir:     []codehealth.Entry{{Name: "internal/factoryd", Value: 4.1, Cards: 14}, {Name: "internal/console", Value: 2.3, Cards: 9}},
+			CostMedian:    move(2.6, 2.9, [7]float64{3.4, 3.3, 3.1, 3.0, 2.9, 2.7, 2.6}),
+			FailedByDir:   []codehealth.Entry{{Name: "internal/factoryd", Value: 18}, {Name: "internal/console", Value: 7}, {Name: "", Value: 1}},
+			FailedPerCard: move(0.8, 1.1, [7]float64{1.3, 1.2, 1.2, 1.1, 1.0, 0.9, 0.8}),
+			Growth:        move(380, 120, [7]float64{90, 150, 60, 210, 140, 120, 380}),
+		},
 	}
 }
 

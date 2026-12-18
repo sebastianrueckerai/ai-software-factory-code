@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -584,6 +585,7 @@ type MetricsReport struct {
 	SessionTime      SessionTime     `json:"session_time"`
 	CIDuration       Figure          `json:"ci_duration"`
 	DivideConquer    DivideConquer   `json:"divide_conquer"`
+	Code             Code            `json:"code"`
 }
 
 // metricWindow is the spans every figure reads: the window, the
@@ -1744,6 +1746,9 @@ func (s *MetricsStore) ProjectMetrics(ctx context.Context, repository string, fr
 		return r, err
 	}
 	if r.DivideConquer.EurPerMergedLine, r.DivideConquer.FixedEurPerCard, r.DivideConquer.EconomicsCoverage, err = metricEconomics(ctx, db, repository, w); err != nil {
+		return r, err
+	}
+	if r.Code, err = metricCode(ctx, codehealth.NewStore(db), repository, w); err != nil {
 		return r, err
 	}
 	return r, nil

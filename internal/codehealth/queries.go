@@ -1,0 +1,194 @@
+package codehealth
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+)
+
+// Every query reads one repository over [from, to): from inclusive, to
+// exclusive, the bounds the metrics page's window uses.
+
+// Entry is one row of a top list: a file or a directory ("" is the
+// repository's root) and its value. Cards is the cards behind a median.
+type Entry struct {
+	Name  string  `json:"name"`
+	Value float64 `json:"value"`
+	Cards int     `json:"cards,omitempty"`
+}
+
+// Pair is two files that change together: the commits they share and the
+// share of the less-changed file's commits.
+type Pair struct {
+	A      string  `json:"a"`
+	B      string  `json:"b"`
+	Shared int     `json:"shared"`
+	Share  float64 `json:"share"`
+}
+
+// Totals are the project values of a span over its merged cards.
+type Totals struct {
+	Cards      int
+	Defects    int
+	Failed     int
+	MedianCost float64
+	HasCost    bool
+}
+
+const (
+	topN = 10
+	// a commit that changes more files than this is a bulk change, not a
+	// signal of coupling
+	bulkFiles    = 50
+	togetherMin  = 5
+	costMinCards = 3
+
+	dirOf = `COALESCE(substring(%s from '^(.*)/'), '')`
+
+	// the project's cards that have a merge commit: the card a commit
+	// belongs to is the task whose merge_commit is that commit
+	cardsOf = `t.repository = $1 AND t.kind <> 'chat' AND t.source <> '` + kernel.SourceRoll + `' AND t.merge_commit <> ''`
+	merged  = `t.status = 'done' AND t.finished_at >= $2 AND t.finished_at < $3`
+	cost    = `(SELECT COALESCE(sum(l.eur), 0) FROM ledger l WHERE l.task_id = %s)::float8`
+
+	// alertFixes are the cards that fixed an alert, with the time each
+	// finished: the first done card of the alert's fingerprint after it
+	alertFixes = `SELECT f.id, f.finished_at AS at FROM alerts a JOIN tasks ot ON ot.id = a.task_id
+		CROSS JOIN LATERAL (SELECT t.id, t.finished_at FROM tasks t WHERE t.alert_fingerprint = a.fingerprint AND t.alert_fingerprint <> '' AND t.status = 'done' AND t.finished_at > a.raised_at ORDER BY t.finished_at, t.id LIMIT 1) f
+		WHERE a.kind = 'alert' AND ot.repository = $1`
+)
+
+// cardDirs is each card's directory, the one its commit changed the most
+// lines in (ties: the alphabetically first), for the cards where selects.
+func cardDirs(where string) string {
+	return fmt.Sprintf(`SELECT DISTINCT ON (id) id, dir FROM (
+		SELECT t.id, `+dirOf+` AS dir, sum(cc.added + cc.deleted) AS n
+		FROM tasks t JOIN code_changes cc ON cc.repository = t.repository AND cc.commit = t.merge_commit
+		WHERE `+cardsOf+` AND (%s) GROUP BY 1, 2) x ORDER BY id, n DESC, dir`, "cc.path", where)
+}
+
+func (s *Store) entries(ctx context.Context, query string, args ...any) ([]Entry, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Entry
+	for rows.Next() {
+		var e Entry
+		if err := rows.Scan(&e.Name, &e.Value, &e.Cards); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// HasChanges reports whether any change of the repository is stored.
+func (s *Store) HasChanges(ctx context.Context, repository string) (bool, error) {
+	var has bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM code_changes WHERE repository = $1)`, repository).Scan(&has)
+	return has, err
+}
+
+// Churn is the top files by added plus deleted lines.
+func (s *Store) Churn(ctx context.Context, repository string, from, to time.Time) ([]Entry, error) {
+	return s.entries(ctx, `SELECT path, sum(added + deleted)::float8, 0 FROM code_changes
+		WHERE repository = $1 AND committed_at >= $2 AND committed_at < $3
+		GROUP BY path HAVING sum(added + deleted) > 0 ORDER BY 2 DESC, path LIMIT `+fmt.Sprint(topN), repository, from, to)
+}
+
+// Hotspots is the top files by churn times length today; a file with no
+// length left drops out.
+func (s *Store) Hotspots(ctx context.Context, repository string, from, to time.Time) ([]Entry, error) {
+	return s.entries(ctx, `WITH ch AS (
+			SELECT path, sum(added + deleted) AS churn FROM code_changes
+			WHERE repository = $1 AND committed_at >= $2 AND committed_at < $3 GROUP BY path),
+		len AS (
+			SELECT path, GREATEST(sum(added - deleted), 0) AS n FROM code_changes
+			WHERE repository = $1 AND path IN (SELECT path FROM ch) GROUP BY path)
+		SELECT ch.path, (ch.churn * len.n)::float8, 0 FROM ch JOIN len USING (path)
+		WHERE ch.churn * len.n > 0 ORDER BY 2 DESC, ch.path LIMIT `+fmt.Sprint(topN), repository, from, to)
+}
+
+// Together is the top pairs of files in different directories that share
+// commits, by share and then by shared commits.
+func (s *Store) Together(ctx context.Context, repository string, from, to time.Time) ([]Pair, error) {
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`WITH f AS (
+			SELECT commit, path, `+dirOf+` AS dir FROM code_changes
+			WHERE repository = $1 AND committed_at >= $2 AND committed_at < $3
+			AND commit IN (SELECT commit FROM code_changes WHERE repository = $1 AND committed_at >= $2 AND committed_at < $3
+				GROUP BY commit HAVING count(*) <= %d)),
+		per AS (SELECT path, count(*) AS n FROM f GROUP BY path),
+		pairs AS (SELECT a.path AS pa, b.path AS pb, count(*) AS shared FROM f a JOIN f b ON a.commit = b.commit AND a.path < b.path AND a.dir <> b.dir
+			GROUP BY 1, 2 HAVING count(*) >= %d)
+		SELECT pa, pb, shared, shared::float8 / LEAST(x.n, y.n) AS share FROM pairs JOIN per x ON x.path = pa JOIN per y ON y.path = pb
+		ORDER BY share DESC, shared DESC, pa, pb LIMIT %d`, "path", bulkFiles, togetherMin, topN), repository, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Pair
+	for rows.Next() {
+		var p Pair
+		if err := rows.Scan(&p.A, &p.B, &p.Shared, &p.Share); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// AlertsReverts is the top directories by alerts whose fixing card merged
+// in the span plus cards reverted in it, each in its card's directory.
+func (s *Store) AlertsReverts(ctx context.Context, repository string, from, to time.Time) ([]Entry, error) {
+	return s.entries(ctx, `WITH d AS (`+cardDirs(`(t.finished_at >= $2 AND t.finished_at < $3) OR (t.reverted_at >= $2 AND t.reverted_at < $3)`)+`)
+		SELECT d.dir, count(*)::float8, 0 FROM d JOIN (
+			SELECT id FROM (`+alertFixes+`) x WHERE x.at >= $2 AND x.at < $3
+			UNION ALL SELECT t.id FROM tasks t WHERE t.repository = $1 AND t.reverted_at >= $2 AND t.reverted_at < $3) e ON e.id = d.id
+		GROUP BY d.dir ORDER BY 2 DESC, 1 LIMIT `+fmt.Sprint(topN), repository, from, to)
+}
+
+// CostByDir is the median cost in EUR of the cards merged in the span, by
+// the card's directory, for the directories with enough cards.
+func (s *Store) CostByDir(ctx context.Context, repository string, from, to time.Time) ([]Entry, error) {
+	return s.entries(ctx, `WITH d AS (`+cardDirs(merged)+`)
+		SELECT dir, percentile_cont(0.5) WITHIN GROUP (ORDER BY `+fmt.Sprintf(cost, "d.id")+`)::float8, count(*)::int FROM d
+		GROUP BY dir HAVING count(*) >= `+fmt.Sprint(costMinCards)+` ORDER BY 2 DESC, dir LIMIT `+fmt.Sprint(topN), repository, from, to)
+}
+
+// FailedChecksByDir is the failed check runs of the cards merged in the
+// span, by the card's directory.
+func (s *Store) FailedChecksByDir(ctx context.Context, repository string, from, to time.Time) ([]Entry, error) {
+	return s.entries(ctx, `WITH d AS (`+cardDirs(merged)+`)
+		SELECT d.dir, count(*)::float8, 0 FROM d JOIN events e ON e.task_id = d.id AND e.kind = 'checks' AND e.detail->>'state' = 'failure'
+		GROUP BY d.dir ORDER BY 2 DESC, 1 LIMIT `+fmt.Sprint(topN), repository, from, to)
+}
+
+// Growth is the added lines less the deleted lines of every commit.
+func (s *Store) Growth(ctx context.Context, repository string, from, to time.Time) (float64, error) {
+	var g float64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(sum(added - deleted), 0)::float8 FROM code_changes
+		WHERE repository = $1 AND committed_at >= $2 AND committed_at < $3`, repository, from, to).Scan(&g)
+	return g, err
+}
+
+// Totals counts the cards merged in the span, the alerts they fixed
+// plus the cards reverted in it, the failed check runs of the merged
+// cards, and the median cost of a merged card.
+func (s *Store) Totals(ctx context.Context, repository string, from, to time.Time) (Totals, error) {
+	var t Totals
+	var med sql.NullFloat64
+	err := s.db.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM tasks t WHERE `+cardsOf+` AND `+merged+`),
+		(SELECT count(*) FROM (`+alertFixes+`) x JOIN tasks t ON t.id = x.id WHERE `+cardsOf+` AND x.at >= $2 AND x.at < $3)
+			+ (SELECT count(*) FROM tasks t WHERE `+cardsOf+` AND t.reverted_at >= $2 AND t.reverted_at < $3),
+		(SELECT count(*) FROM events e JOIN tasks t ON t.id = e.task_id WHERE `+cardsOf+` AND `+merged+` AND e.kind = 'checks' AND e.detail->>'state' = 'failure'),
+		(SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY `+fmt.Sprintf(cost, "t.id")+`) FROM tasks t WHERE `+cardsOf+` AND `+merged+`)`,
+		repository, from, to).Scan(&t.Cards, &t.Defects, &t.Failed, &med)
+	t.MedianCost, t.HasCost = med.Float64, med.Valid
+	return t, err
+}

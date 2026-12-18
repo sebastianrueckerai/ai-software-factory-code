@@ -76,6 +76,7 @@ var funcs = template.FuncMap{
 	"mNamed": mNamed, "mRoundName": mRoundName, "mRoundSpans": mRoundSpans, "mOriginSpans": mOriginSpans,
 	"mGateCov": mGateCov, "mSessCov": mSessCov, "mEconCov": mEconCov,
 	"mGroupCov": mGroupCov, "mHoldCov": mHoldCov, "mReviewCov": mReviewCov,
+	"mPath": mPath, "mPair": mPair, "mInt": mInt,
 	// maxAnswer is the answer box's bound (answerFits)
 	"maxAnswer": func() int { return activityio.MaxAnswer },
 	// lease renders minutes as whole hours when they are

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
@@ -21,7 +22,7 @@ import (
 var metricsBodyKeys = []string{"repository", "from", "to", "deploys", "lead_time", "card_cycle", "throughput",
 	"change_failure", "reverted_refiled", "time_to_restore", "spend", "per_card", "tokens_per_card", "model_spend", "served_by", "tool_spend", "tool_mix",
 	"interventions", "escalations", "escalated_share", "cases_per_card", "cases_by_rung", "human_wait", "case_money", "human_blocked", "review_acceptance", "self_deploys", "diff_size",
-	"chat_tool_work", "ci_duration", "session_time"}
+	"chat_tool_work", "ci_duration", "session_time", "code"}
 
 // metricsWorld gives the code project one card done today, k1, with its
 // ledger rows of today: big 1.20 and the tool web_search 0.30, the
@@ -105,5 +106,39 @@ func TestMetricsAndCostsPagesReadTheBoardsLedger(t *testing.T) {
 				t.Errorf("%s lacks %s", path, w)
 			}
 		}
+	}
+}
+
+// The Code section lists each number's top entries, a long path by its end, and shows — where the
+// project has no stored change.
+func TestMetricsPageShowsTheCodeSection(t *testing.T) {
+	r := newRig(t)
+	ck, _ := r.loggedIn(t)
+	page := func(report metrics.MetricsReport) string {
+		t.Helper()
+		r.c.cfg.Figures = labFigures(report)
+		rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/metrics", nil), ck)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET metrics = %d: %s", rec.Code, rec.Body)
+		}
+		body := rec.Body.String()
+		return body[strings.Index(body, `id="m-code"`):]
+	}
+	got := page(labMetricsReport(time.Now().UTC()))
+	for _, want := range []string{
+		`>Churn</span>`, `<span title="internal/factoryd/workflow_activities.go">internal/factoryd/workflow_activities.go</span><span class="mshare">1840 lines</span>`,
+		`<span title="internal/console/templates/partials/board_card_drawer_details.html">…/partials/board_card_drawer_details.html</span>`, `<span class="mshare">9.2 M</span>`, `…/factoryd/runner.go · …/console/board.go</span><span class="mshare">82 % · 14 commits</span>`,
+		`>Alerts and reverts / 100 cards</span><span class="mval">9.7</span><span class="mmove">−2.3</span>`,
+		`<span title="internal/factoryd">internal/factoryd</span><span class="mshare">5</span>`, `<span title="">(root)</span><span class="mshare">1</span>`,
+		`<span class="mshare">4.10 EUR · 14 cards</span>`, `>Failed checks / card</span><span class="mval">0.8</span>`,
+		`>Growth / week</span><span class="mval">&#43;380 lines</span><span class="mmove">&#43;260</span>`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("code section lacks %s", want)
+		}
+	}
+	empty := page(metrics.MetricsReport{Repository: "sf/code"})
+	if n := strings.Count(empty, `>—</span>`); n != 10 || strings.Contains(empty, `class="mmove"`) {
+		t.Errorf("a project without changes shows %d dashes in 10 rows:\n%s", n, empty)
 	}
 }

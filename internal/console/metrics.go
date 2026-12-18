@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -427,3 +428,24 @@ func sparkSVG(weeks [7]float64) template.HTML {
 	fmt.Fprintf(&b, `"/><circle cx="%.1f" cy="%.1f" r="2"/></svg>`, x, y)
 	return template.HTML(b.String()) // #nosec G203 -- the console's own spark; every number is its own formatting, no input
 }
+
+// mPath is a file or directory name that fits a row: a long one keeps its
+// end, from the nearest slash, behind an ellipsis; the root is "(root)".
+func mPath(name string) string { return shortPath(name, 44) }
+
+func shortPath(name string, n int) string {
+	if name == "" {
+		return "(root)"
+	}
+	r := []rune(name)
+	if len(r) <= n {
+		return name
+	}
+	tail := string(r[len(r)-n+2:])
+	if i := strings.IndexByte(tail, '/'); i >= 0 {
+		tail = tail[i:]
+	}
+	return "…" + tail
+}
+
+func mPair(p codehealth.Pair) string { return shortPath(p.A, 24) + " · " + shortPath(p.B, 24) }
