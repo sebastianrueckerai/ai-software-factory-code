@@ -17,6 +17,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -24,6 +25,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -56,7 +59,7 @@ type ArchitectAnswer struct {
 	Numbers     string            `json:"numbers,omitempty" desc:"the numbers that matter, or none"`
 	Options     []ArchitectOption `json:"options,omitempty" desc:"two to four"`
 	Recommended int               `json:"recommended,omitempty" desc:"the number of the option you recommend, counted from 1"`
-	Reason      string            `json:"reason,omitempty" desc:"why you recommend it"`
+	Reason      string            `json:"reason,omitempty" desc:"propose and ask: why you recommend it. change inside a plan: why the plan must break the rule, one sentence"`
 	Missing     string            `json:"missing,omitempty" desc:"without a recommendation: the information that is missing for one"`
 }
 
@@ -86,20 +89,43 @@ func init() {
 }
 
 // Faults are the parts of a that its answer needs and lacks, or that break
-// a bound, one line each.
-func (a ArchitectAnswer) Faults(any) []string {
+// a bound, one line each; input is true for a card inside a plan.
+func (a ArchitectAnswer) Faults(input any) []string {
+	inPlan, _ := input.(bool)
 	switch a.Answer {
 	case ArchitectKeep:
 		return adviceFaults("advice", a.Advice)
 	case ArchitectChange:
+		if inPlan {
+			return a.planChangeFaults()
+		}
 		return changeFaults("", a.Spec, a.Record)
 	case ArchitectPropose, ArchitectAsk:
-		return a.cardFaults()
+		return a.cardFaults(inPlan)
 	}
 	return nil
 }
 
-func (a ArchitectAnswer) cardFaults() []string {
+// planChangeFaults are the faults of a change inside a plan: the reason
+// alone, one sentence.
+func (a ArchitectAnswer) planChangeFaults() []string {
+	var out []string
+	if strings.TrimSpace(a.Spec) != "" {
+		out = append(out, "spec: inside a plan, give no spec: give the reason in one sentence")
+	}
+	if a.Record != (ArchitectRecord{}) {
+		out = append(out, "record: inside a plan, give no record: the audit at the plan's end writes it")
+	}
+	switch r := strings.TrimSpace(a.Reason); {
+	case r == "":
+		out = append(out, "reason: missing: say in one sentence why the plan must break the rule")
+	case len(brief.SentenceBreaks(r)) > 0:
+		out = append(out, "reason: more than one sentence, give one")
+	}
+	return out
+}
+
+func (a ArchitectAnswer) cardFaults(inPlan bool) []string {
 	var out []string
 	switch q := strings.TrimSpace(a.Question); {
 	case q == "":
@@ -128,10 +154,12 @@ func (a ArchitectAnswer) cardFaults() []string {
 		}) {
 			out = append(out, fmt.Sprintf("%slabel: %q is the label of an earlier option, give each option its own", at, o.Label))
 		}
-		switch o.Action {
-		case ArchitectKeep:
+		switch {
+		case o.Action == ArchitectKeep:
 			out = append(out, adviceFaults(at+"advice", o.Advice)...)
-		case ArchitectChange:
+		case o.Action == ArchitectChange && inPlan:
+			out = append(out, at+"action: inside a plan, change is no option for a human: answer change yourself with its reason, or offer keep or close")
+		case o.Action == ArchitectChange:
 			out = append(out, changeFaults(at, o.Spec, o.Record)...)
 		}
 	}
@@ -170,11 +198,11 @@ func changeFaults(at, spec string, rec ArchitectRecord) []string {
 	return out
 }
 
-// ArchitectCheck is the faults of args as the arguments of decide: its
-// schema's and the answer's own.
-func ArchitectCheck(args []byte) []string {
+// ArchitectCheck is the faults of args as the arguments of decide on a
+// card inside a plan or outside any: its schema's and the answer's own.
+func ArchitectCheck(args []byte, inPlan bool) []string {
 	tool, _ := architectAnswerTool()
-	_, faults, _ := check(tool, reflect.TypeFor[ArchitectAnswer](), nil, args, false)
+	_, faults, _ := check(tool, reflect.TypeFor[ArchitectAnswer](), inPlan, args, false)
 	var out []string
 	for _, f := range faults {
 		out = append(out, f.Line)
@@ -198,6 +226,7 @@ const (
 	architectListDir  = "list_dir"
 	architectStats    = "code_stats"
 	architectDecision = "decision"
+	architectPlan     = "plan"
 	architectLines    = 200
 	architectEntries  = 200
 	// the bytes of the lines one read_file gives
@@ -227,9 +256,14 @@ func ArchitectTools() []CheckinTool {
 			Parameters: object(map[string]any{"path": str(codehealth.PathAbout), "detail": map[string]any{"type": "boolean", "description": codehealth.DetailAbout}}, "path")},
 		{Name: architectDecision, Description: "Read one record of the decision log by its number.",
 			Parameters: object(map[string]any{"number": map[string]any{"type": "integer"}}, "number")},
+		planTool,
 		{Name: ArchitectDecide, Description: "Give your decision. Call it one time.", Parameters: decide.Parameters},
 	}
 }
+
+// planTool reads the whole plan of the card, with no arguments.
+var planTool = CheckinTool{Name: architectPlan, Description: "Read the whole plan of this card: its spec and its cards.",
+	Parameters: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}
 
 // ArchitectFile is one file the card's pull request changes.
 type ArchitectFile struct {
@@ -244,6 +278,8 @@ type ArchitectMaterial struct {
 	Refusals []string
 	Title    string
 	Brief    string
+	// Plan is the plan the card works in, nil outside any.
+	Plan *ArchitectPlan
 	// Files are the pull request's changed files; none without one.
 	Files     []ArchitectFile
 	RuleCards int
@@ -254,10 +290,30 @@ type ArchitectMaterial struct {
 	Stats []string
 }
 
+// ArchitectPlan is what the first request carries of a card's plan: its
+// title, its outcome, and the rules it switched off with its reason.
+type ArchitectPlan struct {
+	Title, Outcome string
+	RulesOff       []string
+	Reason         string
+	root           kernel.Task
+}
+
+// rulesLine names the rules the plan switched off, or none, and why.
+func (p ArchitectPlan) rulesLine() string {
+	return strings.TrimSpace(fmt.Sprintf("Rules off: %s. %s", cmp.Or(strings.Join(p.RulesOff, ", "), "none"), p.Reason))
+}
+
+// part is the plan under its label, the outcome cut at words.
+func (p ArchitectPlan) part(words int) string {
+	return "Plan:\n" + strings.Join([]string{strings.TrimSpace(p.Title), firstWords(p.Outcome, words), p.rulesLine()}, "\n")
+}
+
 // The most of each part the first request carries.
 const (
 	architectTexts     = 3
 	architectBrief     = 300
+	architectOutcome   = 80
 	architectFiles     = 40
 	architectDecisions = 50
 	architectDirs      = 5
@@ -276,11 +332,16 @@ func ArchitectStatement(m ArchitectMaterial) string {
 	parts := []string{
 		"Rule:\n" + strings.Join(append([]string{m.Rule}, m.Refusals...), "\n"),
 		"Card:\n" + strings.TrimSpace(m.Title+"\n\n"+m.Brief),
-		"Change:\n" + strings.Join(change, "\n"),
-		fmt.Sprintf("Refusals:\nthis rule refused %d cards in 28 days", m.RuleCards),
-		"Decisions:\n" + cmp.Or(strings.Join(m.Decisions, "\n"), "none"),
-		"Statistics:\n" + cmp.Or(strings.Join(m.Stats, "\n\n"), "none"),
 	}
+	if m.Plan != nil {
+		parts = append(parts, m.Plan.part(architectOutcome))
+	}
+	parts = append(parts,
+		"Change:\n"+strings.Join(change, "\n"),
+		fmt.Sprintf("Refusals:\nthis rule refused %d cards in 28 days", m.RuleCards),
+		"Decisions:\n"+cmp.Or(strings.Join(m.Decisions, "\n"), "none"),
+		"Statistics:\n"+cmp.Or(strings.Join(m.Stats, "\n\n"), "none"),
+	)
 	return strings.Join(parts, "\n\n")
 }
 
@@ -325,7 +386,7 @@ func (r *ladder) ArchitectConverse(ctx context.Context, chat checkinChat, t kern
 		Evidence:  all[:len(all)-1],
 		Answer:    all[len(all)-1],
 		Parse: func(text string) error {
-			if faults := ArchitectCheck([]byte(text)); len(faults) > 0 {
+			if faults := ArchitectCheck([]byte(text), m.Plan != nil); len(faults) > 0 {
 				return fmt.Errorf("call %s again with each line below fixed and the rest as it was:\n%s", ArchitectDecide, strings.Join(faults, "\n"))
 			}
 			parsed = ArchitectAnswer{}
@@ -363,6 +424,8 @@ type architectTools struct {
 	r           *ladder
 	repo        kernel.Repo
 	ref, onWhat string
+	// root is the plan the card works in, "" outside any
+	root string
 }
 
 func (p architectTools) Tool(ctx context.Context, name string, args map[string]any) (string, bool, error) {
@@ -385,6 +448,10 @@ func (p architectTools) Tool(ctx context.Context, name string, args map[string]a
 			return p.r.cfg.Health.Stats(ctx, p.repo.String(), cmp.Or(where, "."), detail, time.Now())
 		case architectDecision:
 			return p.decision(ctx, argInt(args["number"]))
+		case architectPlan:
+			text, cut, err := p.plan(ctx)
+			readCut = cut
+			return text, err
 		}
 		return "", fmt.Errorf("%s is no tool of the architect", name)
 	}()
@@ -471,6 +538,50 @@ func (p architectTools) decision(ctx context.Context, number int) (string, error
 	}
 	b, err := p.r.forgejo.FileAt(ctx, p.repo.Owner, p.repo.Name, kernel.MainBranch, architectDecisionsDir+"/"+names[i])
 	return string(b), err
+}
+
+// plan is the whole plan of the card: its spec, the rules it switched
+// off and one line for each of its cards, title and state, cut at 24 KiB.
+func (p architectTools) plan(ctx context.Context) (string, bool, error) {
+	if p.root == "" {
+		return "", false, errors.New("this card belongs to no plan")
+	}
+	root, _, err := p.r.Task(ctx, p.root)
+	if err != nil {
+		return "", false, err
+	}
+	plan, _, err := p.r.planAt(ctx, root.ID, 0)
+	if err != nil {
+		return "", false, err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Plan %q, #%d, %s\n", planName(root), root.IssueNumber, root.Status)
+	if plan != nil {
+		if spec := specBlock(*plan); spec != "" {
+			b.WriteString(spec + "\n")
+		}
+		if s := strings.TrimSpace(plan.Summary); s != "" {
+			b.WriteString("Summary: " + s + "\n")
+		}
+	}
+	ap, err := p.r.architectPlan(ctx, root)
+	if err != nil {
+		return "", false, err
+	}
+	b.WriteString(ap.rulesLine() + "\n")
+	cards, err := PlanWaits(ctx, p.r.store, root.ID)
+	if err != nil {
+		return "", false, err
+	}
+	b.WriteString("Cards:\n")
+	for _, k := range cards {
+		fmt.Fprintf(&b, "%s: %s\n", brief.CardTitle(k), k.Status)
+	}
+	text := b.String()
+	if len(text) > architectReadBytes {
+		return textutil.Truncate(text, architectReadBytes) + "\nthe plan is cut at 24576 bytes\n", true, nil
+	}
+	return text, false, nil
 }
 
 const architectDecisionsDir = "architecture/decisions"
@@ -605,6 +716,9 @@ func (r *ladder) architect(ctx context.Context, caseID, stepID int64) {
 		r.rungUp(ctx, t, c, f, stepID, RungOutcome{}, "", "", "the architect could not read its case: "+r.scrub(err.Error()), nil)
 		return
 	}
+	if m.Plan != nil {
+		tools.root = m.Plan.root.ID
+	}
 	out := r.ArchitectConverse(ctx, r.Architect, t, m, tools)
 	rung := RungOutcome{CostEUR: out.CostEUR, Read: out.Read}
 	a := out.Answer
@@ -613,11 +727,16 @@ func (r *ladder) architect(ctx context.Context, caseID, stepID int64) {
 		return
 	}
 	in := ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.ArchitectDecider, Via: kernel.ViaFactoryd, Rung: 1, Read: kernel.NonNil(out.Read), CostEUR: out.CostEUR}
-	switch a.Answer {
-	case ArchitectKeep:
+	switch {
+	case a.Answer == ArchitectKeep:
 		in.Res = cases.Resolution{Action: cases.ActContinue, Note: architectAdvice(a.Advice)}
 		in.Found = "the rule holds for this card"
-	case ArchitectChange:
+	case a.Answer == ArchitectChange && m.Plan != nil:
+		if err := r.architectSwitchOff(ctx, t, repo, c, stepID, rung, m.Plan.root, a.Reason); err != nil {
+			r.rungUp(ctx, t, c, f, stepID, rung, "", "", "the architect's change inside the plan could not be carried out: "+r.scrub(err.Error()), nil)
+		}
+		return
+	case a.Answer == ArchitectChange:
 		in.Res, in.Work = r.architectChange(t, c, kernel.ArchitectDecider, a.Spec, a.Record)
 		in.Found = "the architecture changes: " + a.Record.Title
 	default:
@@ -633,6 +752,168 @@ func (r *ladder) architect(ctx context.Context, caseID, stepID int64) {
 	if err != nil && !errors.As(err, &ended) && !errors.Is(err, kernel.ErrNotFound) {
 		r.rungUp(ctx, t, c, f, stepID, rung, "", "", "the architect's decision "+a.Answer+" could not be carried out: "+r.scrub(err.Error()), nil)
 	}
+}
+
+// planRootOf is the root of the plan card t works in, its parents walked
+// up to the first on the plan track: false for a card outside any plan
+// and for the architect's own cards.
+func planRootOf(ctx context.Context, store interface {
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+}, t kernel.Task) (kernel.Task, bool, error) {
+	if t.Source == kernel.SourceArchitect {
+		return kernel.Task{}, false, nil
+	}
+	up, err := ancestors(ctx, store, t)
+	if err != nil {
+		return kernel.Task{}, false, err
+	}
+	for _, a := range up {
+		if a.Track == policy.TrackPlan {
+			return a, true, nil
+		}
+	}
+	return kernel.Task{}, false, nil
+}
+
+// architectPlan is the architect's view of plan root: its title, the
+// outcome of its newest revision, and the rules it switches off, in its
+// spec or in the rule file on main, with the spec's reason.
+func (r *ladder) architectPlan(ctx context.Context, root kernel.Task) (ArchitectPlan, error) {
+	out := ArchitectPlan{Title: planName(root), root: root}
+	p, _, err := r.planAt(ctx, root.ID, 0)
+	if err != nil {
+		return out, err
+	}
+	if p != nil && p.Spec != nil {
+		out.Outcome, out.Reason = strings.TrimSpace(p.Spec.Outcome), p.Spec.RulesOffReason
+		out.RulesOff = append(out.RulesOff, p.Spec.RulesOff...)
+	}
+	if rule := ArchitectRuleOf(root); rule != "" {
+		out.RulesOff = append(out.RulesOff, rule)
+	}
+	held, err := r.heldOnMain(ctx, root)
+	if err != nil {
+		return out, err
+	}
+	out.RulesOff = append(out.RulesOff, held...)
+	slices.Sort(out.RulesOff)
+	out.RulesOff = slices.Compact(out.RulesOff)
+	if slices.Contains(out.RulesOff, plans.RulesAll) {
+		out.RulesOff = []string{plans.RulesAll}
+	}
+	return out, nil
+}
+
+// heldOnMain are the rules plan root holds off in its project's rule file
+// on main: none for a project with no rule file or a file with no off.
+func (r *ladder) heldOnMain(ctx context.Context, root kernel.Task) ([]string, error) {
+	file := RulesFileOf(r.cfg.Policy(), root.Repository)
+	if file == "" {
+		return nil, nil
+	}
+	repo, err := kernel.SplitRepo(root.Repository)
+	if err != nil {
+		return nil, err
+	}
+	b, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, kernel.MainBranch, file)
+	if errors.Is(err, kernel.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	off, err := codehealth.RulesOff(b)
+	if err != nil {
+		return nil, err
+	}
+	return codehealth.HeldBy(off, root.ID), nil
+}
+
+// The facts of an architecture case whose card waits on the switch of its
+// rule: the switch card's id and the note the card goes on with.
+const (
+	factSwitch     = "switch"
+	factSwitchNote = "switch_note"
+)
+
+// architectSwitchOff carries out the architect's change on card t's case
+// c inside plan root: the case's rule joins the rules the plan holds off
+// through a second switch pull request, the card waits on its card as on
+// a dependency, in waiting-deps holding no slot, and rung 0 holds the case
+// until the switch merged (waitOnSwitch). Rung 1's step stepID ends.
+func (r *ladder) architectSwitchOff(ctx context.Context, t kernel.Task, repo kernel.Repo, c cases.Case, stepID int64, out RungOutcome, root kernel.Task, reason string) error {
+	file := RulesFileOf(r.cfg.Policy(), t.Repository)
+	if file == "" {
+		return errors.New("the project's architect block names no rule file, so no rule switches off")
+	}
+	rule := c.StateKey
+	sw, _, err := r.openRulesSwitch(ctx, root, repo, file, []string{rule}, fmt.Sprintf("case %d", c.ID))
+	if err != nil {
+		return err
+	}
+	note := fmt.Sprintf("The architect switched off %s for this plan: %s", rule, strings.TrimSpace(reason))
+	if err := r.store.AddTaskDeps(ctx, t.ID, []string{sw.ID}); err != nil {
+		return err
+	}
+	if err := r.store.SetCaseFacts(ctx, c.ID, map[string]any{factSwitch: sw.ID, factSwitchNote: note}); err != nil {
+		return err
+	}
+	found := fmt.Sprintf("the rule switches off for the plan %q, and the card waits on the switch #%d", planName(root), sw.IssueNumber)
+	if err := r.store.EndCaseStep(ctx, cases.CaseStep{ID: stepID, Outcome: cases.StepResolved, Found: found, Did: []cases.CaseAction{}, Decision: ArchitectChange,
+		Grounds: textutil.Truncate(strings.TrimSpace(reason), 1200), CostEUR: out.CostEUR, Read: kernel.NonNil(out.Read)}); err != nil {
+		return err
+	}
+	if t.Status == "running" {
+		if err := r.store.TransitionTask(ctx, t.ID, []string{"running"}, "waiting-deps"); err != nil {
+			return err
+		}
+		if err := r.store.SetGate(ctx, t.ID, gateresults.GateDependencies, time.Now()); err != nil {
+			return err
+		}
+		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-deps")
+		PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+	}
+	if t.IssueNumber > 0 && sw.IssueNumber > 0 {
+		if err := r.forgejo.SetIssueDependency(ctx, repo, t.IssueNumber, sw.IssueNumber, false); err != nil {
+			log.Printf("task %s: issue #%d on #%d: %s", t.ID, t.IssueNumber, sw.IssueNumber, MaskedErr(err))
+		}
+	}
+	r.record(ctx, t.ID, "dependencies_wait", map[string]any{"on": []int64{sw.IssueNumber}, "case": c.ID})
+	until := time.Now().Add(askRecheck)
+	return r.store.SetCaseWake(ctx, c.ID, 0, c.WakeOn, &until)
+}
+
+// waitOnSwitch is rung 0's hold of an architecture case whose card waits
+// on the switch of its rule: until the switch card is done, the case
+// keeps a wake at rung 0. Then the architect's continue resolves it with
+// the note that the rule is off for the plan. A switch that ended any
+// other way hands the case up with why.
+func (r *ladder) waitOnSwitch(ctx context.Context, c cases.Case) (bool, error) {
+	id, _ := c.Facts[factSwitch].(string)
+	if id == "" {
+		return false, nil
+	}
+	sw, _, err := r.Task(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case sw.Status == "done":
+	case kernel.Final(sw.Status):
+		return false, fmt.Errorf("the switch #%d ended %s before its pull request merged, so %s stays on", sw.IssueNumber, sw.Status, c.StateKey)
+	default:
+		until := time.Now().Add(askRecheck)
+		return true, r.store.SetCaseWake(ctx, c.ID, 0, c.WakeOn, &until)
+	}
+	t, _, err := r.Task(ctx, c.TaskID)
+	if err != nil {
+		return false, err
+	}
+	r.record(ctx, t.ID, "dependencies_done", gateresults.GateEnd(t, gateresults.GateDependencies, map[string]any{"case": c.ID}))
+	note, _ := c.Facts[factSwitchNote].(string)
+	_, err = r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.ArchitectDecider, Via: kernel.ViaFactoryd, Rung: 1,
+		Res: cases.Resolution{Action: cases.ActContinue, Note: note}, Found: "the switch merged: " + c.StateKey + " is off for the plan"})
+	return true, err
 }
 
 // architectAdvice is the note a keep gives the card's next session.
@@ -651,7 +932,17 @@ func (r *ladder) architectMaterial(ctx context.Context, t kernel.Task, repo kern
 	m := ArchitectMaterial{Rule: c.StateKey, Title: brief.CardTitle(t)}
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
 	m.Brief = firstWords(body, architectBrief)
-	var err error
+	root, inPlan, err := planRootOf(ctx, r.store, t)
+	if err != nil {
+		return m, err
+	}
+	if inPlan {
+		p, err := r.architectPlan(ctx, root)
+		if err != nil {
+			return m, err
+		}
+		m.Plan = &p
+	}
 	if m.Refusals, err = h.RefusalTexts(ctx, t.ID, m.Rule, architectTexts); err != nil {
 		return m, err
 	}

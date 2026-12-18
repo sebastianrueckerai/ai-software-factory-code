@@ -232,6 +232,11 @@ func init() {
 		{Name: "wait_on_ask", Hold: func(ctx context.Context, r *ladder, c cases.Case) (bool, error) {
 			return r.waitOnAsk(ctx, c)
 		}},
+		// the architect switched the case's rule off for the card's plan: the
+		// card waits on the switch, and goes on once it merged
+		{Name: "wait_on_switch", Hold: func(ctx context.Context, r *ladder, c cases.Case) (bool, error) {
+			return r.waitOnSwitch(ctx, c)
+		}},
 	}
 }
 

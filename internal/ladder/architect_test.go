@@ -26,9 +26,11 @@ const (
 
 A structure rule protects one decision about the architecture. The decision log holds those decisions with their reasons. Read the record behind the rule before you judge the rule. Read the code that the change touches before you judge the change.
 
+A card can belong to a plan. The part Plan says what the plan wants and which rules it switched off. The tool plan gives the whole plan. A plan that changes the architecture on purpose is no accident: judge the card against what its plan wants.
+
 Call the tool decide one time. It has four answers.
 - keep: the rule is right for this card. Tell the working agent where its code belongs so that the rule holds: name packages and files. At most 150 words.
-- change: the architecture must change, and the change is small enough to start now. Write the spec of the change and the record for the decision log.
+- change: the architecture must change. Inside a plan, give the reason in one sentence: the rule is then off for the rest of the plan, and the audit at the plan's end sets it anew. Outside a plan, write the spec of the change and the record for the decision log.
 - propose: the architecture must change, and the change is too large to start before a human agrees.
 - ask: you are not sure.
 
@@ -225,7 +227,7 @@ func TestDecideNamesEachFault(t *testing.T) {
 			option("End", "close", "") + "," + option("End", "close", "") + `],"missing":"m"}`,
 			[]string{"question: more than one sentence, give one", `options[1].label: "End" is the label of an earlier option, give each option its own`}},
 	} {
-		if got := factoryd.ArchitectCheck([]byte(c.args)); !reflect.DeepEqual(got, c.want) {
+		if got := factoryd.ArchitectCheck([]byte(c.args), false); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: faults\n%q\nwant\n%q", name, got, c.want)
 		}
 	}
@@ -266,7 +268,7 @@ func TestKeepGivesTheNextSessionTheArchitectsAdvice(t *testing.T) {
 		t.Errorf("system text\n%s", first.system)
 	case !strings.HasPrefix(first.last, wantMaterial):
 		t.Errorf("material\n%s\nwant it to open\n%s", first.last, wantMaterial)
-	case !reflect.DeepEqual(first.tools, []string{"read_file", "list_dir", "code_stats", "decision", "decide"}):
+	case !reflect.DeepEqual(first.tools, []string{"read_file", "list_dir", "code_stats", "decision", "plan", "decide"}):
 		t.Errorf("tools %q", first.tools)
 	case first.purpose != policy.PurposeArchitect || first.task != task.ID || first.model != policy.Premium:
 		t.Errorf("call on %s for %s under %s, want premium for the card under architect", first.model, first.task, first.purpose)

@@ -138,7 +138,7 @@ var KindTable = []CaseKindRow{
 		Choices: true, Exception: outageHoldsRungs, Retires: "a call on big answers again: the outage card's pass closes the card and gives the waiting asks to the factory agent"},
 	{Kind: casekinds.CaseWakeReply, Words: "wake reply", NoRung1: wakeReplyReader, Rung2: rung2Decides, Exception: wakeReplyReader,
 		Decision: "the reader's own outcome ends it: handled, ask, tell or nothing"},
-	{Kind: casekinds.CaseArchitecture, Words: "broken structure rule", NoRung1: architectJudges, Rung2: Rung2Nothing, Rung2Why: architectJudges,
+	{Kind: casekinds.CaseArchitecture, Words: "broken structure rule", Rung0: []string{"wait_on_switch"}, NoRung1: architectJudges, Rung2: Rung2Nothing, Rung2Why: architectJudges,
 		Decision: "whether a structure rule holds or the architecture changes is the architect's or a human's decision"},
 }
 
