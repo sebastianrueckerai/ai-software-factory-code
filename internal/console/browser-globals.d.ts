@@ -1,6 +1,9 @@
 // What the console's browser scripts share, for tsc: htmx, the events that htmx and the
 // scripts themselves dispatch, and the names one script takes from another.
 
+// htmx hands each event a detail; a handler reads only the fields that htmx lists for its event
+// (htmx.org/events: beforeRequest, configRequest, beforeSwap, afterSwap, afterSettle, afterRequest,
+// responseError, sendError, beforeOnLoad, onLoadError, oobBeforeSwap, load).
 interface HtmxRequestConfig {
   elt: HTMLElement;
   verb: string;
@@ -40,6 +43,167 @@ interface FactoryEvent {
     tokens?: number;
   };
 }
+
+// the words of a text that a screen shows as times (moment.go's screenTime)
+interface TimedWords {
+  words: string;
+  at: string;
+  layout: string;
+}
+
+// what the chat panel reads: GET /projects/{name}/chat answers a thread's rows (chatGetAnswer in
+// chat.go, ChatMessage in messenger/chat.go) and its list of threads (ChatConversation)
+interface ChatToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+  result: string;
+  trail?: string;
+  proposal?: string;
+}
+
+interface ChatAttachment {
+  id: number;
+  name: string;
+  file_name: string;
+  content_type: string;
+  bytes: number;
+  url?: string;
+}
+
+interface ChatMessage {
+  id: number;
+  role: string;
+  content: string;
+  at: string;
+  tool_calls?: ChatToolCall[];
+  kind?: string;
+  queued?: boolean;
+  choices?: string[];
+  decider?: string;
+  task_id?: string;
+  repeats?: number;
+  birth_kind?: string;
+  cut?: boolean;
+  settled?: boolean;
+  reason?: string;
+  settled_at?: string;
+  line?: string;
+  short?: string;
+  proposal?: string;
+  thread?: number;
+  thread_owner?: string;
+  attachments?: ChatAttachment[];
+  token?: string;
+  times?: TimedWords[];
+  reason_times?: TimedWords[];
+}
+
+// a row factoryd writes itself, or the summary row the panel makes of a thread's summary
+type ChatRow = Partial<ChatMessage> & { content: string; at: string };
+
+interface ChatThread {
+  login?: string;
+  number: number;
+  title: string;
+  state: string;
+  inbox?: boolean;
+  last_at?: string;
+  messages?: number;
+  unread?: number;
+  working?: boolean;
+  needs_you?: number;
+  new_rows?: number;
+  waits_you?: number;
+  cleared?: number;
+  unswept?: number;
+  summary?: string;
+  summary_upto?: number;
+}
+
+interface PoolPreview {
+  action: string;
+  eur: number;
+  from_eur: number;
+  to_eur: number;
+  reason: string;
+}
+
+interface ChatBudget {
+  budget_eur: number;
+  spent_eur: number;
+  suggest_eur: number;
+  can_fund: boolean;
+}
+
+interface ChatProposalState {
+  token: string;
+  state: string;
+  pool?: PoolPreview;
+}
+
+interface ChatAnswer {
+  conversation: number;
+  thread: ChatThread;
+  messages: ChatMessage[];
+  proposals?: ChatProposalState[];
+  budget?: ChatBudget;
+  open_question?: string;
+}
+
+interface ChatCommand {
+  name: string;
+  words: string;
+  message?: string;
+}
+
+interface ChatLevel {
+  name: string;
+  words: string;
+}
+
+// a proposed write, as the stream's proposal event carries it
+interface ChatProposal {
+  id: string;
+  tool: string;
+  arguments: unknown;
+  description: string;
+  pool?: PoolPreview;
+}
+
+// a file riding a message: an image or a document, the object URL until the read carries the stored one
+interface ChatFile {
+  name: string;
+  url?: string;
+  fileName?: string;
+  file_name?: string;
+  bytes?: number;
+}
+
+// the data of the stream's events, by event name (chat.go)
+interface ChatStreamData {
+  joined: { id: number };
+  heard: { ids: number[] };
+  compacted: { messages: number };
+  queued: { position: number };
+  wait: { message: string };
+  think: { text: string };
+  text: { text: string };
+  tool: { name: string; arguments: unknown; duration_ms: number; result: string; trail?: string };
+  proposal: ChatProposal;
+  applied: { tool: string; result: string; undo?: string };
+  note: { text: string };
+  view: ViewDetail;
+  budget: { message: ChatMessage; budget?: ChatBudget | null };
+  stopped: { message: ChatMessage };
+  error: { message: string };
+  done: Record<string, never>;
+  ping: null;
+}
+
+type ChatStreamEvent = {
+  [K in keyof ChatStreamData]: { event: K; data: ChatStreamData[K] };
+}[keyof ChatStreamData];
 
 // a document as GET /projects/{name}/docs/{path} answers it (docAnswer, docs_read.go)
 interface DocAnswer {
@@ -130,11 +294,13 @@ interface HTMLElementEventMap {
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
-// an event whose target is known to be an element of type T
-type Targeted<E extends Event, T extends EventTarget = HTMLElement> = E & { target: T };
-
-// The markup the console renders holds no SVG that a script selects, so a selector names an
-// HTMLElement, which dataset, hidden, focus and click need.
+// A selector in the scripts names an HTMLElement, which dataset, hidden, focus and click need.
+// That holds for every call site: the only SVG in the console's markup are the two theme icons
+// (layout.html), the icon of the chat's Full button (chat.html) and the metrics sparkline
+// (metrics.go), none with an id, a data attribute or a class that a script names, and no script
+// selects by an element name that SVG shares (a, title, style, script, image, text) or by the
+// name of an SVG element (svg, path, circle, g). closest only returns an ancestor that the
+// selector matches, so a click on an icon still finds the HTML button around it.
 interface ParentNode {
   querySelector(selectors: string): HTMLElement | null;
   querySelectorAll(selectors: string): NodeListOf<HTMLElement>;
@@ -142,14 +308,6 @@ interface ParentNode {
 interface Element {
   closest(selectors: string): HTMLElement | null;
 }
-
-// the chat panel's form holds the token of the console's CSRF check
-type ChatForm = HTMLFormElement & { elements: HTMLFormControlsCollection & { csrf: HTMLInputElement } };
-// a pool proposal's form holds the amount to pay in
-type PoolForm = HTMLFormElement & { elements: HTMLFormControlsCollection & { eur: HTMLInputElement } };
-
-// the controls of the routines' period form
-type PeriodControls = HTMLFormControlsCollection & { within?: Element; unit?: Element; routines: RadioNodeList };
 
 // the Copy button keeps the timer that puts its label back
 interface HTMLElement {

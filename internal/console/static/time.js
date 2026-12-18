@@ -90,10 +90,8 @@ var localTime = (function () {
 /** @param {ParentNode} root */
 function localTimes(root) {
   root.querySelectorAll("time[data-layout]").forEach(function (el) {
-    var text = localTime(
-      new Date(/** @type {HTMLTimeElement} */ (el).dateTime),
-      el.dataset.layout || "",
-    );
+    if (!(el instanceof HTMLTimeElement)) return;
+    var text = localTime(new Date(el.dateTime), el.dataset.layout || "");
     if (el.title) el.title = text;
     else el.textContent = text;
   });
@@ -121,7 +119,6 @@ function timeHTML(d, layout) {
 // (moment.go's timed): the longer words first; words in a tag or in code
 // stay as they are written.
 /**
- * @typedef {{ words: string, at: string, layout: string }} TimedWords
  * @param {string} html
  * @param {TimedWords[] | null | undefined} times
  */

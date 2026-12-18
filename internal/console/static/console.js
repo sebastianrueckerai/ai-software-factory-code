@@ -130,11 +130,11 @@ document.addEventListener("htmx:beforeRequest", function (e) {
 
 // The new-task form offers the tracks of the chosen project's process only.
 function offerTracks() {
-  var project = /** @type {HTMLSelectElement | null} */ (document.getElementById("project")),
-    track = /** @type {HTMLSelectElement | null} */ (document.getElementById("track"));
-  if (!project || !track) return;
+  var project = document.getElementById("project"),
+    track = document.getElementById("track");
+  if (!(project instanceof HTMLSelectElement && track instanceof HTMLSelectElement)) return;
   for (let i = 0; i < track.options.length; i++) {
-    let o = /** @type {HTMLOptionElement} */ (track.options[i]);
+    let o = track.options[i];
     o.disabled =
       o.dataset.projects !== undefined && o.dataset.projects.split(" ").indexOf(project.value) < 0;
   }
@@ -149,8 +149,14 @@ document.addEventListener("change", function (e) {
   // accent; a change of the routines' period chooses within
   var f = t.form;
   if (!f || !f.classList.contains("auto-submit")) return;
-  var el = /** @type {PeriodControls} */ (f.elements);
-  if (el.within && (t === el.within || t === el.unit)) el.routines.value = "within";
+  var within = f.elements.namedItem("within"),
+    routines = f.elements.namedItem("routines");
+  if (
+    within &&
+    (t === within || t === f.elements.namedItem("unit")) &&
+    routines instanceof RadioNodeList
+  )
+    routines.value = "within";
   f.requestSubmit();
 });
 document.addEventListener("DOMContentLoaded", offerTracks);
@@ -175,6 +181,11 @@ document.addEventListener(
 // document's doc= kept, so typing adds no history entry. A browser without moveBefore (Safari)
 // takes the form out and puts it back at each swap of the board, which
 // drops the box's focus: the swap gives it back with the caret.
+/** The find's box, null on a page without a board. */
+function findBox() {
+  var q = document.getElementById("q");
+  return q instanceof HTMLInputElement ? q : null;
+}
 (function () {
   /** @type {[number | null, number | null] | null} */
   var caret = null;
@@ -182,11 +193,8 @@ document.addEventListener(
   function keep(target) {
     var a = document.activeElement;
     caret =
-      target && target.id === "board" && a && a.id === "q"
-        ? [
-            /** @type {HTMLInputElement} */ (a).selectionStart,
-            /** @type {HTMLInputElement} */ (a).selectionEnd,
-          ]
+      target && target.id === "board" && a instanceof HTMLInputElement && a.id === "q"
+        ? [a.selectionStart, a.selectionEnd]
         : null;
   }
   document.addEventListener("htmx:beforeOnLoad", function (e) {
@@ -198,7 +206,7 @@ document.addEventListener(
     keep(e.detail.target);
   });
   document.addEventListener("htmx:afterSwap", function (e) {
-    var q = /** @type {HTMLInputElement | null} */ (document.getElementById("q")),
+    var q = findBox(),
       c = caret;
     caret = null;
     if (
@@ -362,7 +370,7 @@ document.addEventListener(
     // runs, and only while it still names the query the board stands
     // under, for Back or a find may have taken both since
     if (viewQ !== null) {
-      let i = /** @type {HTMLInputElement | null} */ (document.getElementById("q")),
+      let i = findBox(),
         q = new URLSearchParams(dataOf(b, "query")).get("q") || "";
       if (i && viewQ === q && i.value !== q) i.value = q;
       viewQ = null;
@@ -418,7 +426,7 @@ document.addEventListener(
   // query when it differs, in that form, from the one it stands on
   window.addEventListener("popstate", function () {
     var q = new URLSearchParams(location.search).get("q") || "",
-      i = /** @type {HTMLInputElement | null} */ (document.getElementById("q"));
+      i = findBox();
     if (i && i.value !== q) i.value = q;
     var b = board(),
       entry = boardQuery(location.search);
@@ -470,11 +478,8 @@ document.addEventListener(
         if (latest[id] !== n) return;
         var fresh = document.createElement("template");
         fresh.innerHTML = html;
-        if (
-          !fresh.content.firstElementChild ||
-          /** @type {HTMLElement} */ (fresh.content.firstElementChild).dataset.place !==
-            cards[0].dataset.place
-        )
+        var first = fresh.content.firstElementChild;
+        if (!(first instanceof HTMLElement) || first.dataset.place !== cards[0].dataset.place)
           return swapBoard();
         cards.forEach(function (k) {
           if (k.isConnected) htmx.swap(k, html, { swapStyle: "outerHTML" });

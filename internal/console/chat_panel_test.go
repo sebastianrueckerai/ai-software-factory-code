@@ -42,8 +42,10 @@ var document = {title: "Factory console", hidden: false,
   querySelector: function () { return el(); }, querySelectorAll: function () { return []; },
   documentElement: el(), body: el(), activeElement: null};
 byId["chat-form"] = el();
-byId["chat-form"].elements = {csrf: {value: "tok"}};
-var sandbox = {document: document, console: {log: function () {}, error: function () {}},
+byId["chat-form"].elements = {csrf: {value: "tok"}, namedItem: function (n) { return this[n]; }};
+function Any() {}
+Object.defineProperty(Any, Symbol.hasInstance, {value: function () { return true; }});
+var sandbox = {document: document, Element: Any, HTMLElement: Any, HTMLFormElement: Any, HTMLInputElement: Any, HTMLTextAreaElement: Any, HTMLButtonElement: Any, console: {log: function () {}, error: function () {}},
   fetch: function (url, opts) {
     var u = String(url);
     if (opts && opts.method === "POST") {
@@ -67,7 +69,7 @@ var sandbox = {document: document, console: {log: function () {}, error: functio
 sandbox.window = sandbox;
 sandbox.location = {hash: "", pathname: "/", search: ""};
 vm.createContext(sandbox);
-vm.runInNewContext(fs.readFileSync("static/time.js", "utf8") + fs.readFileSync(process.argv[1], "utf8"), sandbox);
+vm.runInNewContext(fs.readFileSync("static/dom.js", "utf8") + fs.readFileSync("static/time.js", "utf8") + fs.readFileSync(process.argv[1], "utf8"), sandbox);
 var fire = function (on, kind, e) { listeners.forEach(function (l) { if (l.el === on && l.kind === kind) l.fn(e); }); };
 var stopButton = function () { return {closest: function (sel) { return sel === "[data-stop]" ? this : null; }}; };
 var tick = function () { return new Promise(function (done) { setTimeout(done, 0); }); };
