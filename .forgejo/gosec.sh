@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # gosec over the packages `go list ./...` names in the module of the
-# working directory: the one way pr.yml's check job, main's CI and
-# `bash check` run it. It lives in .forgejo, which no agent branch may
+# working directory, or over those the space-separated GOSEC_PACKAGES
+# names: the one way pr.yml's check job, main's CI and `bash check` run it. It lives in .forgejo, which no agent branch may
 # change, since it runs every pull request's scan and main's. The
 # arguments are the gosec command: the runner image's binary, or a go run
 # of its version.
@@ -23,7 +23,7 @@ ln -s "$root" "$tmp/s"
 cd "$tmp/s"
 # each package: its import path, its directory and the paths of the files
 # gosec checks
-pkgs=$(go list -f '{{$d := .Dir}}{{.ImportPath}} {{.Dir}}{{range .GoFiles}} {{$d}}/{{.}}{{end}}{{range .CgoFiles}} {{$d}}/{{.}}{{end}}' ./...)
+pkgs=$(go list -f '{{$d := .Dir}}{{.ImportPath}} {{.Dir}}{{range .GoFiles}} {{$d}}/{{.}}{{end}}{{range .CgoFiles}} {{$d}}/{{.}}{{end}}' ${GOSEC_PACKAGES:-./...})
 over=$(awk '{ n = 0; for (i = 3; i <= NF; i++) n += length($i) + 1; if (n > 16383) print $1, n }' <<<"$pkgs")
 if [ -n "$over" ]; then
   while read -r pkg n; do

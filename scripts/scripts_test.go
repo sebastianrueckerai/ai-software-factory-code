@@ -237,7 +237,7 @@ func TestOnePodChecksAPullRequest(t *testing.T) {
 
 // check runs in a clone of the module with go, make and pg-test.sh
 // replaced by stubs that write what they were asked to run.
-func checkRun(t *testing.T, args ...string) (log string, err error) {
+func checkRun(t *testing.T, args ...string) (log, out string, err error) {
 	t.Helper()
 	realGo, lerr := exec.LookPath("go")
 	if lerr != nil {
@@ -263,10 +263,18 @@ func checkRun(t *testing.T, args ...string) (log string, err error) {
 		".forgejo/gosec.sh":            string(gosec),
 		"scripts/pg-test.sh":           "echo \"pg-test.sh $*\" >>\"$LOG\"\n",
 		"Dockerfile.runner":            "ARG GOSEC_VERSION=0\n",
+		"tool-versions":                "STATICCHECK=v9.9.9\n",
+		"go.mod":                       "module example.com/m\n\ngo 1.22\n\nrequire golang.org/x/tools v0.88.8 // indirect\n",
 		"Dockerfile.sandbox":           "ARG GOTESTSUM_VERSION=1.13.0\n",
 	})
 	write(t, bin, map[string]string{
-		"go":   "[ \"$1\" = list ] && exec " + realGo + " \"$@\"\necho \"go $1\" >>\"$LOG\"\n",
+		"go": "[ \"$1\" = list ] && exec " + realGo + " \"$@\"\n" +
+			"case \"$*\" in\n" +
+			"*securego/gosec*) echo \"gosec ${*:3}\" | sed 's|/tmp/gosec\\.[A-Za-z0-9]*/s/||g' >>\"$LOG\";;\n" +
+			"*deadcode*) echo \"deadcode $*\" >>\"$LOG\"; echo \"$DEADCODE_OUT\";;\n" +
+			"*staticcheck*) echo \"staticcheck $*\" >>\"$LOG\"; [ -z \"$STATICCHECK_FAILS\" ] || { echo finding; exit 1; };;\n" +
+			"*) echo \"go $1\" >>\"$LOG\";;\n" +
+			"esac\n",
 		"make": "echo \"make $*\" >>\"$LOG\"\n",
 	})
 	for _, f := range []string{"scripts/affected-packages.sh", ".forgejo/gosec.sh", "scripts/pg-test.sh"} {
@@ -289,6 +297,10 @@ func checkRun(t *testing.T, args ...string) (log string, err error) {
 		}
 		args = args[1:]
 	}
+	var extraEnv []string
+	for len(args) > 0 && strings.Contains(args[0], "=") {
+		extraEnv, args = append(extraEnv, args[0]), args[1:]
+	}
 	changed := map[string]string{"a/a.go": "package a\n\nconst X = 1\n"}
 	if len(args) > 0 && args[0] == "documentation" {
 		args, changed = args[1:], map[string]string{"internal/console/AGENTS.md": "notes\n"}
@@ -296,26 +308,34 @@ func checkRun(t *testing.T, args ...string) (log string, err error) {
 	write(t, dir, changed)
 	cmd := exec.Command("bash", append([]string{"check"}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "LOG="+logFile, "TMPDIR="+t.TempDir(), "CHECK_REPORT=r.xml")
-	out, err := cmd.CombinedOutput()
-	raw, _ := os.ReadFile(logFile)
+	cmd.Env = append(append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "LOG="+logFile, "TMPDIR="+t.TempDir(), "CHECK_REPORT=r.xml"), extraEnv...)
+	raw, err := cmd.CombinedOutput()
+	logged, _ := os.ReadFile(logFile)
 	if err != nil {
-		t.Logf("bash check %v: %v\n%s", args, err, out)
+		t.Logf("bash check %v: %v\n%s", args, err, raw)
 	}
-	return string(raw), err
+	return string(logged), string(raw), err
 }
 
 func TestCheckModes(t *testing.T) {
+	const (
+		vet   = "go vet\n"
+		sc    = "staticcheck run honnef.co/go/tools/cmd/staticcheck@v9.9.9 ./...\n"
+		scLay = "staticcheck -C .forgejo/layers run honnef.co/go/tools/cmd/staticcheck@v9.9.9 ./...\n"
+		dead  = "deadcode run golang.org/x/tools/cmd/deadcode@v0.88.8 -test ./...\n"
+		layer = "go -C\n"
+		head  = vet + sc + scLay + dead
+	)
 	for _, tt := range []struct {
 		args []string
 		want string
 	}{
-		{nil, "go vet\ngo run\ngo -C\nmake test\n"},
-		{[]string{"static"}, "go vet\ngo run\ngo -C\n"},
-		{[]string{"changed"}, "go vet\ngo run\ngo -C\npg-test.sh go test -p 2 -timeout 30m example.com/m/a example.com/m/b example.com/m/c\n"},
-		{[]string{"documentation", "changed"}, "go vet\ngo run\ngo -C\n"},
+		{nil, head + "gosec a b c d\n" + layer + "make test\n"},
+		{[]string{"static"}, head + "gosec a b c d\n" + layer},
+		{[]string{"changed"}, head + "gosec a b c\n" + layer + "pg-test.sh go test -p 2 -timeout 30m example.com/m/a example.com/m/b example.com/m/c\n"},
+		{[]string{"documentation", "changed"}, head + layer},
 	} {
-		log, err := checkRun(t, tt.args...)
+		log, _, err := checkRun(t, tt.args...)
 		if err != nil {
 			t.Fatalf("bash check %v: %v", tt.args, err)
 		}
@@ -323,15 +343,64 @@ func TestCheckModes(t *testing.T) {
 			t.Errorf("bash check %v ran %q, want %q", tt.args, log, tt.want)
 		}
 	}
-	if log, err := checkRun(t, "no-origin", "changed"); err == nil || strings.Contains(log, "pg-test.sh") {
+	if log, _, err := checkRun(t, "no-origin", "changed"); err == nil || strings.Contains(log, "pg-test.sh") {
 		t.Errorf("bash check changed without origin/HEAD: %v, ran %q, want a refusal before any test", err, log)
+	}
+}
+
+// The static part runs every program before it fails, keeps each program's
+// output and ends with one line naming the programs that failed. deadcode
+// exits 0 with its findings: any output is a failure.
+func TestCheckStaticRunsEveryProgramAndNamesTheFailures(t *testing.T) {
+	log, out, err := checkRun(t, "STATICCHECK_FAILS=1", "DEADCODE_OUT=unreachable func: F", "static")
+	if err == nil {
+		t.Fatal("bash check static passed with findings")
+	}
+	if want := "go vet\n"; !strings.HasPrefix(log, want) || !strings.Contains(log, "gosec a b c d\n") || !strings.HasSuffix(log, "go -C\n") {
+		t.Errorf("bash check static ran %q, want every program to run", log)
+	}
+	if want := "finding\nfinding\nunreachable func: F\n"; !strings.Contains(out, want) {
+		t.Errorf("output %q lacks each program's own output %q", out, want)
+	}
+	if want := "failed: staticcheck, staticcheck (.forgejo/layers), deadcode\n"; !strings.HasSuffix(out, want) {
+		t.Errorf("output %q does not end with %q", out, want)
+	}
+}
+
+// bash check fix formats the tracked Go files, lists those it changed and
+// runs no analysis and no test. Its modes line names the modes the script has.
+func TestCheckFixFormatsTheTrackedGoFiles(t *testing.T) {
+	check, err := os.ReadFile("../check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"check": string(check), "a/a.go": "package a\n\nconst   X = 1\n", "b/b.go": "package b\n"})
+	git(t, dir, "init", "-q")
+	git(t, dir, "add", "-A")
+	write(t, dir, map[string]string{"c/c.go": "package c\n\nconst   Y = 1\n"})
+	cmd := exec.Command("bash", "check", "fix")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "TMPDIR="+t.TempDir())
+	out, err := cmd.CombinedOutput()
+	if err != nil || string(out) != "a/a.go\n" {
+		t.Errorf("bash check fix = %q, %v; want the one tracked file it changed", out, err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "a/a.go")); string(raw) != "package a\n\nconst X = 1\n" {
+		t.Errorf("a/a.go = %q, want it formatted", raw)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "c/c.go")); string(raw) != "package c\n\nconst   Y = 1\n" {
+		t.Errorf("c/c.go = %q, want the untracked file left as it was", raw)
+	}
+	if !strings.Contains(string(check), "\n# modes: static changed test fix\n") {
+		t.Error("check's modes line does not name its modes")
 	}
 }
 
 // checkRun logs pg-test.sh gotestsum with the image's gotestsum and the junit file. With no gotestsum
 // on PATH it logs pg-test.sh go run gotest.tools/gotestsum instead.
 func TestCheckTestRunsTheImagesGotestsum(t *testing.T) {
-	log, err := checkRun(t, "with-gotestsum", "test", "./a", "TestA/sub")
+	log, _, err := checkRun(t, "with-gotestsum", "test", "./a", "TestA/sub")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +410,7 @@ func TestCheckTestRunsTheImagesGotestsum(t *testing.T) {
 	if _, err := exec.LookPath("gotestsum"); err == nil {
 		t.Skip("the host's PATH carries gotestsum, so check cannot fall back to go run")
 	}
-	log, err = checkRun(t, "test", "./a")
+	log, _, err = checkRun(t, "test", "./a")
 	if err != nil {
 		t.Fatal(err)
 	}

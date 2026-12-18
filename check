@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# modes: static changed test fix
 # The repository's checks as main's CI runs them. `bash check changed`
 # tests only the packages the change since main reaches, without the race
 # detector, as pr.yml does: an agent runs it before it ends.
@@ -8,8 +9,13 @@
 # sandbox image's binary, else `go run` builds Dockerfile.sandbox's
 # `GOTESTSUM_VERSION`.
 # `bash check static` stops before the tests: the pre-push hook's gate
-# (.githooks/pre-push). gosec is the runner image's version, run by
-# .forgejo/gosec.sh as CI runs it. No check scans for known
+# (.githooks/pre-push). Its programs all run, and a last line names those
+# that failed. gosec is the runner image's version, run by
+# .forgejo/gosec.sh as CI runs it; `changed` hands it the packages the
+# change reaches. staticcheck's version is in tool-versions, deadcode's is
+# golang.org/x/tools' in go.mod.
+# `bash check fix` runs the programs that correct their own findings, and
+# no analysis and no test. No check scans for known
 # vulnerabilities: the factory's daily scan of main does.
 # .forgejo/layers holds the import rules and the ratchets of the cut of
 # internal/factoryd into parts, against the branch point with origin/HEAD.
@@ -44,18 +50,50 @@ if [ "${1:-}" = test ]; then
   [ -n "${3:-}" ] && { name=${3//|/[|]}; run+=(-run "^${name//\//\$/^}\$"); }
   exec scripts/pg-test.sh "${run[@]}" "$2"
 fi
-go vet ./...
-unformatted=$(gofmt -l .)
-if [ -n "$unformatted" ]; then echo "gofmt -w these files:"; echo "$unformatted"; exit 1; fi
-.forgejo/gosec.sh go run "github.com/securego/gosec/v2/cmd/gosec@v$(sed -n 's/^ARG GOSEC_VERSION=//p' Dockerfile.runner)"
+if [ "${1:-}" = fix ]; then
+  git ls-files -z '*.go' | xargs -0 -r gofmt -l -w
+  exit 0
+fi
 git rev-parse -q --verify refs/remotes/origin/HEAD >/dev/null || {
   echo "bash check compares the change with origin/HEAD, which this clone lacks: run git remote set-head origin --auto" >&2
   exit 1
 }
-go -C .forgejo/layers run . ../.. refs/remotes/origin/HEAD
-[ "${1:-}" = static ] && exit 0
+failed=()
+step() { local name=$1; shift; "$@" || failed+=("$name"); }
+gofmt_check() {
+  local unformatted
+  unformatted=$(gofmt -l .)
+  if [ -n "$unformatted" ]; then echo "gofmt -w these files:"; echo "$unformatted"; return 1; fi
+}
+# deadcode exits 0 with unreachable functions listed: any output fails
+deadcode_check() {
+  local found
+  found=$(go run "$deadcode" -test ./...) || return 1
+  if [ -n "$found" ]; then echo "$found"; return 1; fi
+}
+staticcheck="honnef.co/go/tools/cmd/staticcheck@$(sed -n 's/^STATICCHECK=//p' tool-versions)"
+deadcode="golang.org/x/tools/cmd/deadcode@$(sed -n 's|^.*golang.org/x/tools \(v[^ ]*\).*$|\1|p' go.mod)"
+gosec="github.com/securego/gosec/v2/cmd/gosec@v$(sed -n 's/^ARG GOSEC_VERSION=//p' Dockerfile.runner)"
+gosec_packages=./...
 if [ "${1:-}" = changed ]; then
   pkgs=$(scripts/affected-packages.sh refs/remotes/origin/HEAD)
+  gosec_packages=$pkgs
+fi
+step "go vet" go vet ./...
+step gofmt gofmt_check
+step staticcheck go run "$staticcheck" ./...
+step "staticcheck (.forgejo/layers)" go -C .forgejo/layers run "$staticcheck" ./...
+step deadcode deadcode_check
+# a change no package reads has nothing for gosec to examine
+if [ -n "$gosec_packages" ]; then step gosec env GOSEC_PACKAGES="$gosec_packages" .forgejo/gosec.sh go run "$gosec"; fi
+step layers go -C .forgejo/layers run . ../.. refs/remotes/origin/HEAD
+if [ ${#failed[@]} -gt 0 ]; then
+  joined=$(printf '%s, ' "${failed[@]}")
+  echo "failed: ${joined%, }"
+  exit 1
+fi
+[ "${1:-}" = static ] && exit 0
+if [ "${1:-}" = changed ]; then
   # a change no package reads runs no test: the static checks above were the run
   [ -n "$pkgs" ] || exit 0
   # two packages at once in a sandbox's memory limit
