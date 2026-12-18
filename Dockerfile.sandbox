@@ -1,6 +1,9 @@
 ARG OPENCODE_VERSION=v1.19.6
 ARG NODE_VERSION=24.23.0
 ARG GOTESTSUM_VERSION=1.13.0
+ARG SHELLCHECK_VERSION=0.12.0
+ARG HADOLINT_VERSION=2.16.1
+ARG SQUAWK_VERSION=2.75.0
 
 # Every outside image comes from the factory's store by the digest
 # upstream-images.txt pins (roadmap 203). A build with no login to the
@@ -18,9 +21,15 @@ FROM scratch AS downloads
 ARG OPENCODE_VERSION
 ARG NODE_VERSION
 ARG GOTESTSUM_VERSION
+ARG SHELLCHECK_VERSION
+ARG HADOLINT_VERSION
+ARG SQUAWK_VERSION
 ADD --checksum=sha256:47734e08968b30cc22a0bffb6d9feeed76ad4aa743213a12122040392d09a057 https://git.aisoftwarefactory.world/api/packages/upstream/generic/opencode/${OPENCODE_VERSION}/opencode-linux-x64.tar.gz /opencode.tar.gz
 ADD --checksum=sha256:2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369 https://git.aisoftwarefactory.world/api/packages/upstream/generic/node/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz /node.tar.xz
 ADD --checksum=sha256:11ccddeaf708ef228889f9fe2f68291a75b27013ddfc3b18156e094f5f40e8ee https://git.aisoftwarefactory.world/api/packages/upstream/generic/gotestsum/v${GOTESTSUM_VERSION}/gotestsum_${GOTESTSUM_VERSION}_linux_amd64.tar.gz /gotestsum.tar.gz
+ADD --checksum=sha256:11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e https://git.aisoftwarefactory.world/api/packages/upstream/generic/shellcheck/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.gz /shellcheck.tar.gz
+ADD --checksum=sha256:a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244 --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/hadolint/v${HADOLINT_VERSION}/hadolint-linux-x86_64 /hadolint
+ADD --checksum=sha256:52aca7f94616f2fee276d6815ed96d34f307e74227166a20ff3f7318d56369ca --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/squawk/v${SQUAWK_VERSION}/squawk-linux-musl-x64 /squawk
 
 FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:18ca4da30c300da23df0aa5a8e4c2bd2d1bffdebdd157069347b9460a121273a AS build
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -175,6 +184,11 @@ RUN chmod 0644 /etc/apt/keyrings/pgdg.asc \
 # go run would build it on each pod's first entry.
 RUN --mount=type=bind,from=downloads,source=/gotestsum.tar.gz,target=/tmp/gotestsum.tar.gz \
       tar -xzf /tmp/gotestsum.tar.gz -C /usr/local/bin gotestsum
+# the static programs of bash check: shellcheck, hadolint and squawk
+RUN --mount=type=bind,from=downloads,source=/shellcheck.tar.gz,target=/tmp/shellcheck.tar.gz \
+      tar -xzf /tmp/shellcheck.tar.gz -C /usr/local/bin --strip-components=1 --wildcards "*/shellcheck"
+COPY --from=downloads /hadolint /usr/local/bin/hadolint
+COPY --from=downloads /squawk /usr/local/bin/squawk
 # useradd dates the worker's /etc/shadow entry by SOURCE_DATE_EPOCH, else
 # by the build's day. The commit's clock changes on every commit, so it
 # comes after the apt and tool layers and leaves them cached.
