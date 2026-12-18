@@ -34,38 +34,14 @@ func TestDecisionPath(t *testing.T) {
 func TestDecisionFile(t *testing.T) {
 	d := decision()
 	d.Case, d.Rules = "case-9", "- a: b"
-	d.Replaces = 3
-	want := "# 0007. Imports run  one way: down!\n\nDate: 2026-12-09\nDecided by: a human\nCase: case-9\nReplaces: 0003\n\n## Situation\n\nS.\n\n## Decision\n\nD.\n\n## Rules\n\n- a: b\n"
+	want := "# 0007. Imports run  one way: down!\n\nDate: 2026-12-09\nDecided by: a human\nCase: case-9\n\n## Situation\n\nS.\n\n## Decision\n\nD.\n\n## Rules\n\n- a: b\n"
 	if got := codehealth.DecisionFile(d); got != want {
 		t.Fatalf("DecisionFile =\n%q\nwant\n%q", got, want)
 	}
-	d.Case, d.Rules, d.Replaces, d.DecidedBy = "", "", 0, "architect"
-	want = "# 0007. Imports run  one way: down!\n\nDate: 2026-12-09\nDecided by: the architect\nCase: none\nReplaces: none\n\n## Situation\n\nS.\n\n## Decision\n\nD.\n\n## Rules\n\nNo rule changed.\n"
+	d.Case, d.Rules, d.DecidedBy = "", "", "architect"
+	want = "# 0007. Imports run  one way: down!\n\nDate: 2026-12-09\nDecided by: the architect\nCase: none\n\n## Situation\n\nS.\n\n## Decision\n\nD.\n\n## Rules\n\nNo rule changed.\n"
 	if got := codehealth.DecisionFile(d); got != want {
 		t.Fatalf("DecisionFile =\n%q\nwant\n%q", got, want)
-	}
-}
-
-func TestParseDecisionHeadReadsWhatDecisionFileWrote(t *testing.T) {
-	d := decision()
-	head := strings.Join(strings.SplitAfter(codehealth.DecisionFile(d), "\n")[:6], "")
-	n, title, date, ok := codehealth.ParseDecisionHead(filepath.Base(codehealth.DecisionPath(d)), head)
-	if !ok || n != 7 || title != d.Title || !date.Equal(time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)) {
-		t.Fatalf("ParseDecisionHead = %d %q %v %v", n, title, date, ok)
-	}
-	for name, tc := range map[string]struct{ name, head string }{
-		"a number that differs from the name's": {"0008-x.md", head},
-		"a name with no number":                 {"notes.md", head},
-		"a title line with no number":           {"0007-x.md", "# Title\n\nDate: 2026-12-09\n"},
-		"a date that is no date":                {"0007-x.md", "# 0007. T\n\nDate: soon\n"},
-		"no date line":                          {"0007-x.md", "# 0007. T\n"},
-		"an empty title":                        {"0007-x.md", "# 0007. \n\nDate: 2026-12-09\n"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, _, _, ok := codehealth.ParseDecisionHead(tc.name, tc.head); ok {
-				t.Fatalf("ParseDecisionHead(%q) ok, want it refused", tc.name)
-			}
-		})
 	}
 }
 
@@ -75,16 +51,12 @@ func TestDecisionValidate(t *testing.T) {
 		want   string
 	}{
 		"valid":                {func(*codehealth.Decision) {}, ""},
-		"replaces an earlier":  {func(d *codehealth.Decision) { d.Replaces = 6 }, ""},
 		"an architect decides": {func(d *codehealth.Decision) { d.DecidedBy = "architect" }, ""},
 		"another decider":      {func(d *codehealth.Decision) { d.DecidedBy = "robot" }, "decided by"},
 		"no title":             {func(d *codehealth.Decision) { d.Title = " " }, "title"},
 		"no situation":         {func(d *codehealth.Decision) { d.Situation = "" }, "situation"},
 		"no decision":          {func(d *codehealth.Decision) { d.Decision = "" }, "decision text"},
 		"number 0":             {func(d *codehealth.Decision) { d.Number = 0 }, "number"},
-		"replaces itself":      {func(d *codehealth.Decision) { d.Replaces = 7 }, "replaces"},
-		"replaces a later one": {func(d *codehealth.Decision) { d.Replaces = 8 }, "replaces"},
-		"replaces a negative":  {func(d *codehealth.Decision) { d.Replaces = -1 }, "replaces"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := decision()
@@ -108,9 +80,8 @@ func TestTheRecordsOnDiskAreWellFormed(t *testing.T) {
 			t.Fatal(err)
 		}
 		text := string(b)
-		head := strings.Join(strings.SplitAfter(text, "\n")[:6], "")
-		if _, _, _, ok := codehealth.ParseDecisionHead(filepath.Base(f), head); !ok {
-			t.Errorf("%s: the first lines do not parse: %q", f, head)
+		if want := "# " + filepath.Base(f)[:4] + ". "; !strings.HasPrefix(text, want) {
+			t.Errorf("%s: the first line does not start with %q", f, want)
 		}
 		for _, h := range []string{"\n## Situation\n", "\n## Decision\n", "\n## Rules\n"} {
 			if !strings.Contains(text, h) {

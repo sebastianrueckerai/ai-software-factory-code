@@ -3,7 +3,6 @@
 Date: 2026-12-09
 Decided by: a human
 Case: none
-Replaces: none
 
 ## Situation
 

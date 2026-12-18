@@ -199,7 +199,7 @@ func TestDecideNamesEachFault(t *testing.T) {
 		"keep 150":  {`{"answer":"keep","advice":"` + words(150) + `"}`, nil},
 		"change": {`{"answer":"change"}`, []string{"spec: missing: write the spec of the change",
 			"record: missing: give the record for the decision log with its title, situation and decision"}},
-		"change whole": {`{"answer":"change","spec":"` + spec20 + `",` + record + `}`, nil},
+		"change whole":             {`{"answer":"change","spec":"` + spec20 + `",` + record + `}`, nil},
 		"change with a short spec": {`{"answer":"change","spec":"Move the reader.",` + record + `}`, nil},
 		"change with a title of no letter or digit": {`{"answer":"change","spec":"` + spec20 + `","record":{"title":"!!!","situation":"s","decision":"d"}}`,
 			[]string{`record.title: "!!!" gives the record no file name: use Latin letters or digits`}},
@@ -307,7 +307,7 @@ func (w *world) wantPlan(t kernel.Task, c cases.Case, by string) {
 	if err := w.queryRow(`SELECT id, track, objective FROM tasks WHERE source = $1`, kernel.SourceArchitect).Scan(&id, &track, &objective); err != nil {
 		w.t.Fatalf("the plan card: %v", err)
 	}
-	file := fmt.Sprintf("# 0004. The console reads through the board part\n\nDate: %s\nDecided by: %s\nCase: %d\nReplaces: none\n\n"+
+	file := fmt.Sprintf("# 0004. The console reads through the board part\n\nDate: %s\nDecided by: %s\nCase: %d\n\n"+
 		"## Situation\n\nThe rule refused 4 cards.\n\n## Decision\n\nThe board reader leaves the engine.\n\n## Rules\n\nNo rule changed.\n",
 		time.Now().UTC().Format(time.DateOnly), by, c.ID)
 	want := "Architecture: The console reads through the board part\n\n" + spec20 +
