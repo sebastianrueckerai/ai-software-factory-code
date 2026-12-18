@@ -714,3 +714,48 @@ func TestMainRunsInOneQueue(t *testing.T) {
 		t.Error("ci.yml runs outside the queue ci-main")
 	}
 }
+
+// The pre-push hook runs bash check static on the pushed commit in a worktree of the clone, where git
+// works and origin/HEAD resolves, removes the worktree, and marks a commit that passed.
+func TestPrePushChecksThePushedCommitInAWorktree(t *testing.T) {
+	hook, err := os.ReadFile("../.githooks/pre-push")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		exit   string
+		wantOK bool
+	}{"passes": {"0", true}, "fails": {"3", false}} {
+		dir := t.TempDir()
+		stub := "#!/usr/bin/env bash\ncd \"$(dirname \"$0\")\"\ngit rev-parse -q --verify refs/remotes/origin/HEAD >/dev/null || exit 9\n" +
+			"echo \"$1 $(git rev-parse HEAD) $(pwd -P)\" >\"$LOG\"\nexit " + tc.exit + "\n"
+		write(t, dir, map[string]string{"check": stub, ".githooks/pre-push": string(hook), "mark": "pushed\n"})
+		os.Chmod(filepath.Join(dir, "check"), 0o755)
+		git(t, dir, "init", "-q", "-b", "main")
+		git(t, dir, "add", "-A")
+		git(t, dir, "commit", "-q", "-m", "base")
+		git(t, dir, "update-ref", "refs/remotes/origin/HEAD", "HEAD")
+		sha := git(t, dir, "rev-parse", "HEAD")
+		write(t, dir, map[string]string{"mark": "dirty\n"})
+		logFile := filepath.Join(t.TempDir(), "log")
+		cmd := exec.Command("bash", ".githooks/pre-push")
+		cmd.Dir = dir
+		cmd.Stdin = strings.NewReader("refs/heads/main " + sha + " refs/heads/main " + strings.Repeat("0", 40) + "\n")
+		cmd.Env = append(os.Environ(), "LOG="+logFile, "TMPDIR="+t.TempDir(), "GIT_CONFIG_GLOBAL=/dev/null")
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != tc.wantOK {
+			t.Errorf("%s: hook = %v\n%s", name, err, out)
+		}
+		logged, _ := os.ReadFile(logFile)
+		fields := strings.Fields(string(logged))
+		if len(fields) != 3 || fields[0] != "static" || fields[1] != sha || fields[2] == dir {
+			t.Errorf("%s: check ran as %q, want static on %s outside %s", name, logged, sha, dir)
+		}
+		if n := strings.Count(git(t, dir, "worktree", "list"), "\n"); n != 0 {
+			t.Errorf("%s: the hook left a worktree behind", name)
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".git", "checked", sha)); (err == nil) != tc.wantOK {
+			t.Errorf("%s: the commit's mark: %v, want it only when the check passed", name, err)
+		}
+	}
+}
