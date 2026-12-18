@@ -217,6 +217,36 @@ func TestMetricsPageLinksTheDecisionLogOfAProjectWithAnArchitect(t *testing.T) {
 	}
 }
 
+// The Code section names each structure rule the rule file on main
+// switches off and the titles of the plans that hold it, and a project
+// whose rule file switches nothing off has no such row.
+func TestMetricsPageNamesTheStructureRulesOff(t *testing.T) {
+	r := newRig(t)
+	ck, _ := r.loggedIn(t)
+	r.c.cfg.Figures = labFigures(labMetricsReport(time.Now().UTC()))
+	r.ledger.files["ai-software-factory-code"] = policy.ProjectConfig{Repository: "sf/code", Architect: &policy.Architect{Rules: []string{"structure/*"}, File: "architecture/layers.json"}}
+	r.cards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "p1", Kind: "agent", Status: "running", Track: policy.TrackPlan, Repository: "sf/code",
+		IssueNumber: 41, Objective: "Split the engine."}})
+	code := func() string {
+		t.Helper()
+		rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/metrics", nil), ck)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET metrics = %d: %s", rec.Code, rec.Body)
+		}
+		body := rec.Body.String()
+		return body[strings.Index(body, `id="m-code"`):]
+	}
+	r.fg.rawAt = map[string]string{"main architecture/layers.json": `{"layers": []}`}
+	if body := code(); strings.Contains(body, "Structure rules off") {
+		t.Errorf("a rule file without off shows rules off:\n%s", body)
+	}
+	r.fg.rawAt["main architecture/layers.json"] = `{"layers": [], "off": {"structure/engine-importers": ["p1"], "all": ["p1", "p9"]}}`
+	want := `>Structure rules off</span><span class="mval long"><span>all</span><span class="mshare">Split the engine · p9</span><span>structure/engine-importers</span><span class="mshare">Split the engine</span></span></li>`
+	if body := code(); !strings.Contains(body, want) {
+		t.Errorf("the code section lacks %s:\n%s", want, body)
+	}
+}
+
 // The lab report holds the measured numbers complexity and test_coverage and every computed row. A project that hides
 // complexity and growth loses the row Complexity and the row Growth / week, and no other row.
 func TestMetricsPageHidesTheNumbersTheProjectFileNames(t *testing.T) {

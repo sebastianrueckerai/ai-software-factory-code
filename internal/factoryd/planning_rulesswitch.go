@@ -276,7 +276,7 @@ func (r *planning) rulesEnded(ctx context.Context, root kernel.Task) error {
 		file := RulesFileOf(r.cfg.Policy(), root.Repository)
 		happened := fmt.Sprintf("The audit of the plan %q ended %d times, and these structure rules are still off for it: %s.", planName(root), audits, strings.Join(held, ", "))
 		_, err = r.fileRulesStuck(ctx, root, repo, rulesSwitchID(root.ID, "audits"), RulesStuckQuestion(planName(root), happened,
-			fmt.Sprintf("%s In %s, remove %s from every list under off, and remove a key whose list is then empty, as one commit on main, and say that you did it. Or file the work as a card.",
+			fmt.Sprintf("%s In %s, remove `%s` from every list under off, and remove a key whose list is then empty, as one commit on main, and say that you did it. Or file the work as a card.",
 				happened, file, root.ID)))
 		return err
 	}
@@ -389,7 +389,7 @@ func (r *planning) switchEnded(ctx context.Context, sw kernel.Task, final, reaso
 	} else {
 		happened := fmt.Sprintf("The switch of the plan %q ended %s: %s.", planName(root), final, strings.TrimSuffix(reason, "."))
 		next, err = r.fileRulesStuck(ctx, root, repo, plans.RetryID(sw.ID), RulesStuckQuestion(planName(root), happened,
-			fmt.Sprintf("%s The plan's cards wait until these structure rules are off for it: %s. In %s, add %s under each of them in the list off, as one commit on main, and say that you did it. Or close the plan.",
+			fmt.Sprintf("%s The plan's cards wait until these structure rules are off for it: %s. In %s, add `%s` under each of them in the list off, as one commit on main, and say that you did it. Or close the plan.",
 				happened, strings.Join(missing, ", "), file, root.ID)))
 	}
 	if err != nil {

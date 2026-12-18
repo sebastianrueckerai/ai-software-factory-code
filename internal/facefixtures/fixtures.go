@@ -732,7 +732,7 @@ var humanSources = []humanSource{
 	{kernel.SourceRulesStuck, escalates(kernel.SourceRulesStuck, "factoryd", func(*builder) cases.HumanQuestion {
 		happened := `The switch of the plan "board export" ended failed: factory pull request: the pull request no longer merges into main.`
 		return factoryd.RulesStuckQuestion("board export", happened, happened+" The plan's cards wait until these structure rules are off for it: structure/engine-importers. "+
-			"In architecture/layers.json, add t-5c1e09a2b7d4 under each of them in the list off, as one commit on main, and say that you did it. Or close the plan.")
+			"In architecture/layers.json, add `t-5c1e09a2b7d4` under each of them in the list off, as one commit on main, and say that you did it. Or close the plan.")
 	}), cases.BriefFacts{Name: "board export"}},
 	{kernel.SourceRerun, escalates(kernel.SourceRerun, "factoryd", func(*builder) cases.HumanQuestion {
 		return roll.RerunQuestion(3380, mainRedSHA, "test", []string{roll.LostRunnerLine("test, https://git.example/sf/code/actions/runs/3380/jobs/0", "", 0, time.Time{}, new(kernel.Moments))},

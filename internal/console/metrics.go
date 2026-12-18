@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -17,6 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
@@ -90,7 +92,62 @@ func (c *Console) projectMetrics(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	c.render(w, "metrics.html", map[string]any{"User": s.user, "CSRF": s.csrf, "Factory": true,
-		"Project": p.Name, "Report": report, "Hidden": hidden, "Windows": wins, "Decisions": c.decisionsLink(r.Context(), p.Repository)})
+		"Project": p.Name, "Report": report, "Hidden": hidden, "Windows": wins, "Decisions": c.decisionsLink(r.Context(), p.Repository),
+		"RulesOff": c.rulesOff(r, p.Repository)})
+}
+
+// ruleOff is one structure rule the rule file on main switches off, with
+// the titles of the plans that hold it off.
+type ruleOff struct {
+	Rule, Plans string
+}
+
+// rulesOff are the structure rules the rule file on main of repository's
+// project switches off, sorted by name, read as the human; none for a
+// project without an architect, and one row that says so for a file
+// that cannot be read.
+func (c *Console) rulesOff(r *http.Request, repository string) []ruleOff {
+	v, ok := c.inForce(r.Context())
+	if !ok {
+		return nil
+	}
+	_, cfg, ok := v.ProjectOf(repository)
+	if !ok || cfg.Architect == nil || cfg.Architect.File == "" {
+		return nil
+	}
+	route, err := rawRoute(repository, cfg.Architect.File, kernel.MainBranch)
+	if err != nil {
+		return nil
+	}
+	var raw []byte
+	err = c.as(r.Context(), current(r), http.MethodGet, route, nil, http.StatusOK, &raw)
+	if ae := (*apiError)(nil); errors.As(err, &ae) && ae.status == http.StatusNotFound {
+		return nil
+	}
+	var off map[string][]string
+	if err == nil {
+		off, err = codehealth.RulesOff(raw)
+	}
+	if err != nil {
+		log.Printf("console: the rule file of %s: %v", repository, err)
+		return []ruleOff{{Rule: cfg.Architect.File, Plans: "cannot be read"}}
+	}
+	titles := map[string]string{}
+	out := make([]ruleOff, 0, len(off))
+	for _, rule := range slices.Sorted(maps.Keys(off)) {
+		names := make([]string, 0, len(off[rule]))
+		for _, root := range off[rule] {
+			if _, ok := titles[root]; !ok {
+				titles[root] = root
+				if t, ok, err := c.cfg.Tasks.Task(r.Context(), root); err == nil && ok {
+					titles[root] = cmp.Or(t.PlanName, strings.TrimRight(brief.CardTitle(t), ".?! "), root)
+				}
+			}
+			names = append(names, titles[root])
+		}
+		out = append(out, ruleOff{Rule: rule, Plans: strings.Join(names, " · ")})
+	}
+	return out
 }
 
 // decisionsLink is the forge's page of the decision log on main of a
