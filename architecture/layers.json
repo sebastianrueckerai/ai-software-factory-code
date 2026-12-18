@@ -17,5 +17,6 @@
     "internal/freeze", "internal/agentdoc/capture", "internal/upkeep", "internal/projects", "internal/messenger", "internal/digest",
     "internal/monitor", "internal/intake", "internal/chain", "internal/roll"
   ],
-  "counted": ["Runner", "PGStore"]
+  "counted": ["Runner", "PGStore"],
+  "off": {}
 }

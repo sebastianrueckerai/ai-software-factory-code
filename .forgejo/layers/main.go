@@ -10,6 +10,11 @@
 // keys package and why. A missing or malformed file ends the program with
 // exit 2.
 //
+// The file's key off switches rules off: each key is a rule's name or all,
+// each value the plan roots' task ids that hold it off. A rule is off while
+// its list is not empty, and every rule is off while the list of all is
+// not. A rule that is off refuses nothing and prints nothing.
+//
 // The import rules read the production imports of `go list ./...`:
 //
 //   - The kernel imports no client, no part and not the engine, and
@@ -21,6 +26,9 @@
 //   - A package under words imports no part and not the engine.
 //   - The state machine (taskflow) imports no part and not the engine, and
 //     nothing under the engine imports it.
+//
+// The records of architecture/decisions have numbers from 0001 without a
+// gap, and no number twice (structure/decision-numbers).
 //
 // The ratchets compare the tree against its merge base with the base ref:
 //
@@ -47,7 +55,9 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -59,6 +69,7 @@ type rules struct {
 	engineImports          []string
 	words, taskflow        string
 	partsOnTop, counted    []string
+	off                    map[string][]string
 }
 
 // layersFile is where a repository keeps its rules as data.
@@ -95,15 +106,16 @@ func loadRules(root string) (rules, error) {
 		return rules{}, fmt.Errorf("%s: %w", layersFile, err)
 	}
 	var f struct {
-		Kernel        []entry `json:"kernel"`
-		Clients       []entry `json:"clients"`
-		Parts         []entry `json:"parts"`
-		Engine        entry   `json:"engine"`
-		EngineImports []entry `json:"engine_imports"`
-		Words         entry   `json:"words"`
-		Taskflow      entry   `json:"taskflow"`
-		PartsOnTop    []entry `json:"parts_on_top"`
-		Counted       []entry `json:"counted"`
+		Kernel        []entry             `json:"kernel"`
+		Clients       []entry             `json:"clients"`
+		Parts         []entry             `json:"parts"`
+		Engine        entry               `json:"engine"`
+		EngineImports []entry             `json:"engine_imports"`
+		Words         entry               `json:"words"`
+		Taskflow      entry               `json:"taskflow"`
+		PartsOnTop    []entry             `json:"parts_on_top"`
+		Counted       []entry             `json:"counted"`
+		Off           map[string][]string `json:"off"`
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
@@ -118,14 +130,27 @@ func loadRules(root string) (rules, error) {
 		return out
 	}
 	r := rules{kernel: names(f.Kernel), clients: names(f.Clients), parts: names(f.Parts), engine: string(f.Engine), engineImports: names(f.EngineImports),
-		words: string(f.Words), taskflow: string(f.Taskflow), partsOnTop: names(f.PartsOnTop), counted: names(f.Counted)}
+		words: string(f.Words), taskflow: string(f.Taskflow), partsOnTop: names(f.PartsOnTop), counted: names(f.Counted), off: f.Off}
 	for k, v := range map[string][]string{"kernel": r.kernel, "clients": r.clients, "parts": r.parts, "engine": {r.engine}, "engine_imports": r.engineImports,
 		"words": {r.words}, "taskflow": {r.taskflow}, "parts_on_top": r.partsOnTop, "counted": r.counted} {
 		if len(v) == 0 || slices.Contains(v, "") {
 			return rules{}, fmt.Errorf("%s: key %q is missing, empty or holds an empty name", layersFile, k)
 		}
 	}
+	for k := range r.off {
+		if k != "all" && !ruleName.MatchString(k) {
+			return rules{}, fmt.Errorf("%s: off: %q is no rule name: name a rule as structure/<name>, or all", layersFile, k)
+		}
+	}
 	return r, nil
+}
+
+var ruleName = regexp.MustCompile(`^structure/[a-z0-9-]+$`)
+
+// isOff reports whether refusal's rule is off.
+func (r rules) isOff(refusal string) bool {
+	name, _, _ := strings.Cut(refusal, ":")
+	return len(r.off[name]) > 0 || len(r.off["all"]) > 0
 }
 
 func main() {
@@ -176,7 +201,54 @@ func run(root, base string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(refusals, ratchets(r, a, b)...), nil
+	numbers, err := decisionNumbers(root)
+	if err != nil {
+		return nil, err
+	}
+	refusals = slices.Concat(refusals, ratchets(r, a, b), numbers)
+	return slices.DeleteFunc(refusals, r.isOff), nil
+}
+
+// decisionsDir holds the decision records, one file each, named by number.
+const decisionsDir = "architecture/decisions"
+
+var decisionFile = regexp.MustCompile(`^(\d{4})-`)
+
+// decisionNumbers are the refusals of the numbers of the decision records:
+// one for a number that two records hold, and one for the first gap.
+func decisionNumbers(root string) ([]string, error) {
+	entries, err := os.ReadDir(path.Join(root, decisionsDir))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	byNumber := map[int][]string{}
+	for _, e := range entries {
+		m := decisionFile.FindStringSubmatch(e.Name())
+		if e.IsDir() || m == nil {
+			continue
+		}
+		n, _ := strconv.Atoi(m[1])
+		byNumber[n] = append(byNumber[n], e.Name())
+	}
+	var out []string
+	numbers := slices.Sorted(maps.Keys(byNumber))
+	for _, n := range numbers {
+		if names := byNumber[n]; len(names) > 1 {
+			out = append(out, fmt.Sprintf("structure/decision-numbers: %s holds %d records with the number %04d: %s. Each record has its own number: give the later one the next free number.",
+				decisionsDir, len(names), n, strings.Join(names, ", ")))
+		}
+	}
+	for i, n := range numbers {
+		if n != i+1 {
+			out = append(out, fmt.Sprintf("structure/decision-numbers: %s has no record %04d, and %s follows: the numbers run from 0001 without a gap. Give %s the number %04d.",
+				decisionsDir, i+1, byNumber[n][0], byNumber[n][0], i+1))
+			break
+		}
+	}
+	return out, nil
 }
 
 // goImports maps each package of the module, by its path inside the

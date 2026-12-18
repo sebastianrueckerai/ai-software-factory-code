@@ -3,7 +3,9 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -350,5 +352,89 @@ func TestAListedPackageChangesTheRules(t *testing.T) {
 	}
 	if len(got) != 1 || !strings.HasPrefix(got[0], "structure/client-imports: internal/other imports internal/roll") {
 		t.Fatalf("refusals = %q, want the one of internal/other", got)
+	}
+}
+
+// A rule that is off refuses nothing: its own name with a plan's id, or
+// all. An empty list holds nothing off.
+func TestARuleThatIsOffRefusesNothing(t *testing.T) {
+	kernelImport := map[string]string{"internal/kernel/kernel.go": "package kernel\n\nimport _ \"example.com/m/internal/kube\"\n"}
+	pg := map[string]string{"internal/factoryd/pgexport.go": "package factoryd\n\nconst PgNew = 2\n"}
+	withOff := func(off string) string {
+		return strings.Replace(layersJSON, `"counted": ["Runner", "PGStore"]`, `"counted": ["Runner", "PGStore"], "off": `+off, 1)
+	}
+	for _, c := range []struct {
+		name string
+		off  string
+		want []string
+	}{
+		{"no rule is off", `{}`, []string{"structure/kernel-imports: ", "structure/pg-name: "}},
+		{"the kernel's rule is off", `{"structure/kernel-imports": ["t-plan1"]}`, []string{"structure/pg-name: "}},
+		{"an empty list holds nothing off", `{"structure/kernel-imports": []}`, []string{"structure/kernel-imports: ", "structure/pg-name: "}},
+		{"all is off", `{"all": ["t-plan1", "t-plan2"]}`, nil},
+		{"an empty all holds nothing off", `{"all": [], "structure/pg-name": ["t-plan1"]}`, []string{"structure/kernel-imports: "}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := repo(t)
+			write(t, dir, kernelImport)
+			write(t, dir, pg)
+			write(t, dir, map[string]string{layersFile: withOff(c.off)})
+			got, err := run(dir, "main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != len(c.want) {
+				t.Fatalf("refusals = %q, want %d starting %q", got, len(c.want), c.want)
+			}
+			for i, w := range c.want {
+				if !strings.HasPrefix(got[i], w) {
+					t.Errorf("refusal %d = %q, want it to start %q", i, got[i], w)
+				}
+			}
+		})
+	}
+	dir := repo(t)
+	write(t, dir, map[string]string{layersFile: withOff(`{"kernel-imports": ["t-plan1"]}`)})
+	if _, err := run(dir, "main"); err == nil || !strings.Contains(err.Error(), `off: "kernel-imports" is no rule name: name a rule as structure/<name>, or all`) {
+		t.Fatalf("run error = %v, want the off key refused by name", err)
+	}
+}
+
+// The decision records run from 0001 without a gap, and no number twice.
+func TestDecisionNumbers(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		files []string
+		off   bool
+		want  []string
+	}{
+		{"no folder", nil, false, nil},
+		{"one to three", []string{"0001-a.md", "0002-b.md", "0003-c.md", "README.md"}, false, nil},
+		{"a gap", []string{"0001-a.md", "0003-c.md", "0004-d.md"}, false, []string{
+			"structure/decision-numbers: architecture/decisions has no record 0002, and 0003-c.md follows: the numbers run from 0001 without a gap. Give 0003-c.md the number 0002."}},
+		{"no first record", []string{"0002-b.md"}, false, []string{
+			"structure/decision-numbers: architecture/decisions has no record 0001, and 0002-b.md follows: the numbers run from 0001 without a gap. Give 0002-b.md the number 0001."}},
+		{"a number twice", []string{"0001-a.md", "0002-b.md", "0002-c.md"}, false, []string{
+			"structure/decision-numbers: architecture/decisions holds 2 records with the number 0002: 0002-b.md, 0002-c.md. Each record has its own number: give the later one the next free number."}},
+		{"a gap while the rule is off", []string{"0001-a.md", "0003-c.md"}, true, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := repo(t)
+			files := map[string]string{}
+			for _, f := range c.files {
+				files[path.Join(decisionsDir, f)] = "# a record\n"
+			}
+			if c.off {
+				files[layersFile] = strings.Replace(layersJSON, `"counted": ["Runner", "PGStore"]`, `"counted": ["Runner", "PGStore"], "off": {"structure/decision-numbers": ["t-plan1"]}`, 1)
+			}
+			write(t, dir, files)
+			got, err := run(dir, "main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("refusals\n%q\nwant\n%q", got, c.want)
+			}
+		})
 	}
 }
