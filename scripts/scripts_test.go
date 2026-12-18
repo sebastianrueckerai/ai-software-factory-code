@@ -367,6 +367,15 @@ func TestCheckStaticRunsEveryProgramAndNamesTheFailures(t *testing.T) {
 	}
 }
 
+// bash check measure runs the measuring program and nothing else, without
+// origin/HEAD.
+func TestCheckMeasureRunsTheProgramOnly(t *testing.T) {
+	log, _, err := checkRun(t, "no-origin", "measure")
+	if err != nil || log != "go run\n" {
+		t.Errorf("bash check measure ran %q, %v; want go run alone", log, err)
+	}
+}
+
 // bash check fix formats the tracked Go files, lists those it changed and
 // runs no analysis and no test. Its modes line names the modes the script has.
 func TestCheckFixFormatsTheTrackedGoFiles(t *testing.T) {
@@ -392,7 +401,7 @@ func TestCheckFixFormatsTheTrackedGoFiles(t *testing.T) {
 	if raw, _ := os.ReadFile(filepath.Join(dir, "c/c.go")); string(raw) != "package c\n\nconst   Y = 1\n" {
 		t.Errorf("c/c.go = %q, want the untracked file left as it was", raw)
 	}
-	if !strings.Contains(string(check), "\n# modes: static changed test fix\n") {
+	if !strings.Contains(string(check), "\n# modes: static changed test fix measure\n") {
 		t.Error("check's modes line does not name its modes")
 	}
 }
