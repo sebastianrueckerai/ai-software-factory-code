@@ -52,7 +52,7 @@ var enums = map[string][]string{
 	"Document.Supervisor":            slices.Sorted(maps.Keys(DefaultDetectors)),
 	"Document.Labels":                LabelPurposes,
 	"Class.Tools":                    append(slices.Clone(PaidTools), FreeTools...),
-	"RiskClass.Outcome":              {OutcomeForbidden, OutcomeRequiresApproval, OutcomeAuto},
+	"RiskClass.Outcome":              {OutcomeForbidden, OutcomeRequiresApproval, OutcomeAuto, OutcomeArchitect},
 	"ProjectConfig.MergeRule":        MergeRules,
 	"ProjectConfig.Objects":          ObjectOwners,
 	"ProjectConfig.Agents":           AgentModes,

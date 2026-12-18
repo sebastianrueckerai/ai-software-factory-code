@@ -36,7 +36,9 @@ type RiskClass struct {
 	Name string `yaml:"name" json:"name"`
 	// Outcome: forbidden fails an agent's task (a pull request factoryd
 	// opened waits for a human instead), requires_approval waits for a
-	// human, auto merges without one where the merge rule allows it.
+	// human, auto merges without one where the merge rule allows it,
+	// architect lets only a plan the architect started change its paths
+	// (ArchitectPaths) and leaves them out of the pull request's class.
 	Outcome string `yaml:"outcome" json:"outcome"`
 	// Migration marks paths whose change needs the human's schema review.
 	Migration bool `yaml:"migration,omitempty" json:"migration"`
@@ -63,6 +65,7 @@ const (
 	OutcomeForbidden        = "forbidden"
 	OutcomeRequiresApproval = "requires_approval"
 	OutcomeAuto             = "auto"
+	OutcomeArchitect        = "architect"
 )
 
 // ClassNormal is the one class outcome auto is allowed on.
@@ -133,8 +136,8 @@ func (r Risk) validate() error {
 		if slices.Contains(names, c.Name) {
 			return fmt.Errorf("policy: risk class %s is listed twice", c.Name)
 		}
-		if c.Outcome != OutcomeForbidden && c.Outcome != OutcomeRequiresApproval && c.Outcome != OutcomeAuto {
-			return fmt.Errorf("policy: risk class %s has outcome %q, want %s, %s or %s", c.Name, c.Outcome, OutcomeForbidden, OutcomeRequiresApproval, OutcomeAuto)
+		if !slices.Contains([]string{OutcomeForbidden, OutcomeRequiresApproval, OutcomeAuto, OutcomeArchitect}, c.Outcome) {
+			return fmt.Errorf("policy: risk class %s has outcome %q, want %s, %s, %s or %s", c.Name, c.Outcome, OutcomeForbidden, OutcomeRequiresApproval, OutcomeAuto, OutcomeArchitect)
 		}
 		if c.Human && c.Outcome != OutcomeRequiresApproval {
 			return fmt.Errorf("policy: risk class %s has human: true with outcome %s: a human merge needs outcome %s, so set that, or drop human", c.Name, c.Outcome, OutcomeRequiresApproval)
@@ -157,6 +160,9 @@ func (r Risk) validate() error {
 	}
 	if !slices.Contains(names, r.Default) {
 		return fmt.Errorf("policy: risk.default %q is not a risk class", r.Default)
+	}
+	if r.isArchitect(r.Default) {
+		return fmt.Errorf("policy: risk.default %q has outcome %s: a default class must take every other path", r.Default, OutcomeArchitect)
 	}
 	for i, rule := range r.Rules {
 		if !slices.Contains(names, rule.Class) {
@@ -198,6 +204,9 @@ func (r Risk) Classify(changed []string, lines int) Classification {
 	byClass := map[int][]string{}
 	var migrations []string
 	for _, p := range changed {
+		if r.isArchitect(r.classOf(p)) {
+			continue
+		}
 		i := rank(r.classOf(p))
 		byClass[i] = append(byClass[i], p)
 		best = min(best, i)
@@ -212,6 +221,17 @@ func (r Risk) Classify(changed []string, lines int) Classification {
 	paths := byClass[best]
 	slices.Sort(paths)
 	return Classification{Class: classes[best], Paths: slices.Compact(paths), Migrations: slices.Compact(migrations)}
+}
+
+// ArchitectPaths are the changed paths of a class with outcome architect.
+// Classify leaves them out: a pull request of only such paths has the
+// default class.
+func (r Risk) ArchitectPaths(changed []string) []string {
+	return slices.DeleteFunc(slices.Clone(changed), func(p string) bool { return !r.isArchitect(r.classOf(p)) })
+}
+
+func (r Risk) isArchitect(class string) bool {
+	return slices.ContainsFunc(r.Classes, func(c RiskClass) bool { return c.Name == class && c.Outcome == OutcomeArchitect })
 }
 
 func (r Risk) classOf(p string) string {

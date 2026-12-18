@@ -7,8 +7,9 @@ activities, each with a timeline step and a comment on the pull request:
    every page; a rename counts its old and new name, which the compare
    API's file list cannot tell) and classifies them under the policy
    version in force (`risk` in the policy file: ordered path globs to a
-   class, a default, the classes most severe first, each `forbidden` or
-   `requires_approval`, `migration: true` for schema migrations). The
+   class, a default, the classes most severe first, each `forbidden`,
+   `requires_approval`, `auto` or `architect` (only a plan the architect
+   started may change its paths), `migration: true` for schema migrations). The
    class goes on the task row (`risk_class`). A pull request over the
    policy's `large_lines` (1000; 0 switches it off) is class large: a
    person approves it, or denies it (requesting changes sends it back to

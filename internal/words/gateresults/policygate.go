@@ -36,8 +36,9 @@ type PolicyGate struct {
 	// OutsideK8s is the changed paths outside k8s/, which a roll may not
 	// touch.
 	OutsideK8s []string `json:",omitempty"`
-	// Cheats is the diff's anti-cheat findings (cheats): for the agent,
-	// through the checks stage's rule.
+	// Cheats is the diff's anti-cheat findings (cheats) and the finding of
+	// a change to a path of class outcome architect by a card of no
+	// architect's plan: for the agent, through the checks stage's rule.
 	Cheats []string `json:",omitempty"`
 	// FactoryFiles is the findings on factory/images.yaml and
 	// factory/update.yaml at the head of a pull request that changes them

@@ -220,6 +220,16 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		}
 	}
 	g.Cheats = cheats(diffFiles)
+	if arch := v.Document.Risk.ArchitectPaths(paths); len(arch) > 0 {
+		slices.Sort(arch)
+		architects, err := r.inArchitectPlan(ctx, t)
+		if err != nil {
+			return gateresults.PolicyGate{}, err
+		}
+		if !architects {
+			g.Cheats = append(g.Cheats, fmt.Sprintf("This card changes %s, and only a plan that the architect started may change architecture/. Undo that change. If the card cannot be done without it, say so and stop: the architect decides.", arch[0]))
+		}
+	}
 	if g.FactoryFiles, err = r.factoryFileFindings(ctx, repo, pr, commit, files); err != nil {
 		return gateresults.PolicyGate{}, err
 	}
@@ -260,6 +270,19 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	}
 	r.record(ctx, t.ID, "gate_policy", gateresults.GateEnd(t, gateresults.GatePolicy, detail))
 	return g, nil
+}
+
+// inArchitectPlan: card t belongs to a plan whose root card has the source
+// architect.
+func (r *gates) inArchitectPlan(ctx context.Context, t kernel.Task) (bool, error) {
+	if t.Parent == "" {
+		return t.Source == kernel.SourceArchitect, nil
+	}
+	root, _, err := r.Task(ctx, t.Parent)
+	if err != nil {
+		return false, err
+	}
+	return root.Source == kernel.SourceArchitect, nil
 }
 
 // factoryFileFindings are the findings of the factory's files in the
