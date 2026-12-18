@@ -1,6 +1,8 @@
 package policy_test
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,5 +49,44 @@ func TestRoutineNextCron(t *testing.T) {
 	}
 	if _, ok := (policy.Routine{Schedule: []policy.Trigger{{Merges: 3}}}).NextCron(now, berlin); ok {
 		t.Fatal("a merges-only routine has no next time")
+	}
+}
+
+func TestCodeReviewRoutineSettings(t *testing.T) {
+	zero, two := 0.0, 2.0
+	base := policy.Routine{Name: "review", Title: "Review the code", Files: policy.FilesReport, Pass: policy.PassCodeReview}
+	with := func(f func(*policy.Routine)) policy.Routine { r := base; f(&r); return r }
+	for _, tc := range []struct {
+		name string
+		r    policy.Routine
+		want string
+	}{
+		{"none", base, ""},
+		{"all", with(func(r *policy.Routine) {
+			r.Stages, r.Factor, r.Starts = []string{"numbers", "comparison"}, &two, []string{"cmd/factoryd"}
+		}), ""},
+		{"unknown stage", with(func(r *policy.Routine) { r.Stages = []string{"numbers", "numbres"} }),
+			`stages: "numbres" is not one of [numbers findings comparison]`},
+		{"stage twice", with(func(r *policy.Routine) { r.Stages = []string{"numbers", "numbers"} }), `stages: "numbers" is given twice`},
+		{"factor 0", with(func(r *policy.Routine) { r.Factor = &zero }), "factor 0: a number above 0"},
+		{"empty start", with(func(r *policy.Routine) { r.Starts = []string{"a", ""} }), "starts: a start is a non-empty name"},
+		{"settings on another pass", policy.Routine{Name: "waits", Title: "Waits", Files: policy.FilesReport, Pass: policy.PassLongWaits, Stages: []string{"numbers"}},
+			`stages, factor and starts are the code-review pass's settings, and this routine's pass is "long-waits"`},
+		{"factor on a brief routine", policy.Routine{Name: "note", Title: "Note", Files: policy.FilesReport, Factor: &two},
+			`this routine's pass is ""`},
+		{"a brief", with(func(r *policy.Routine) { r.Brief = "routines/review.md" }), "the code-review pass takes none"},
+		{"while_open", with(func(r *policy.Routine) { r.WhileOpen = policy.WhileOpenHold }), "while_open is a card's rule"},
+		{"files agent", with(func(r *policy.Routine) { r.Files = policy.FilesAgent }), "pass is a pull-request or report routine's"},
+	} {
+		err := tc.r.Validate("project demo")
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("%s: %v", tc.name, err)
+		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("%s: got %v, want an error with %q", tc.name, err, tc.want)
+		}
+	}
+	if got := base.ReviewStages(); !slices.Equal(got, []string{"numbers", "findings", "comparison"}) {
+		t.Errorf("default stages %v", got)
 	}
 }

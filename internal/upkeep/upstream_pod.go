@@ -439,11 +439,11 @@ type podLogin struct {
 }
 
 // runLogins are the users and name prefixes of the tokens runs mint: the
-// copy's package token and the read tokens of the bot of the agentdoc pod
-// and the update pod.
+// copy's package token and the read tokens of the bot of the agentdoc pod,
+// the update pod, the scan pod and the code-review pod.
 func (u *UpstreamPod) runLogins() []podLogin {
 	return []podLogin{{user: UpstreamUser, prefix: upstreamTokenPrefix}, {user: u.Forgejo.BotUser, prefix: agentdocTokenPrefix}, {user: u.Forgejo.BotUser, prefix: updateTokenPrefix},
-		{user: u.Forgejo.BotUser, prefix: scanTokenPrefix}, {user: UpstreamUser, prefix: databaseTokenPrefix}}
+		{user: u.Forgejo.BotUser, prefix: scanTokenPrefix}, {user: UpstreamUser, prefix: databaseTokenPrefix}, {user: u.Forgejo.BotUser, prefix: codeReviewTokenPrefix}}
 }
 
 // run runs job in a namespace of its own and hands the ended pod to read,

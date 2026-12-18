@@ -1321,3 +1321,37 @@ A regeneration fails, and ships nothing, when an agent's own prompt names in bac
 word that its request does not carry: no tool, no field of a tool's schema or of a JSON
 message, and no value of a field. A quoted example line is not read. The tests of
 `cmd/agentdoc` and the check-in's moments hold the same rule at each commit.
+
+## The code-review routine
+
+A project file reviews its own code with a report routine of `pass: code-review`.
+policy.yaml refuses one. `brief` and `while_open` are refused, since the routine files no
+card. Three settings belong to this pass alone and any other pass refuses them:
+
+- `stages`: a list of `numbers`, `findings` and `comparison`. Absent: all three.
+- `factor`: a number above 0. Absent: 2.
+- `starts`: a list of non-empty names. Absent: none.
+
+Only the stage `numbers` is built. A run that names another stage says so in one line
+(`findings, comparison: not built yet`) and still succeeds.
+
+```yaml
+routines:
+  - name: code-review
+    title: Review the code
+    schedule:
+      - cron: "0 5 * * *"
+    files: report
+    pass: code-review
+```
+
+One run of `numbers` does this:
+
+1. A pod on the project's own sandbox image fetches main with its whole history and
+   prints `git log --first-parent -m -M -z --numstat` of the commits after the newest one
+   the store holds, or of all of them for a first run. The pod holds a read token of the
+   bot, reaches the in-cluster Forgejo alone, and has 2 CPU, 2 GiB and 20 minutes.
+2. factoryd stores each file change of the output once. A malformed output stores
+   nothing and fails the run with the parser's message and the project's name.
+3. The run ends as `reported` with `numbers: N file changes of M commits stored`, or as
+   `no change` with `numbers: no change`.

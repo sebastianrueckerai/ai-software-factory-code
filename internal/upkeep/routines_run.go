@@ -169,9 +169,9 @@ func (r *Jobs) passOf(files, pass string) routinePass {
 
 // passes are the routine passes by what a routine files and the pass it
 // names: a kind's default pass has no name, and the report is the default
-// of every kind passOf finds no pass for. The follow, the update and the
-// scan answer the run's result; an update that filed its bump answers it
-// with the bump, and the run hands the bump to its loop.
+// of every kind passOf finds no pass for. The follow, the update, the
+// scan and the code review answer the run's result; an update that filed
+// its bump answers it with the bump, and the run hands the bump to its loop.
 func (r *Jobs) passes() map[passKey]routinePass {
 	return map[passKey]routinePass{
 		{policy.FilesHuman, ""}:                      r.fileHumanCard,
@@ -183,6 +183,7 @@ func (r *Jobs) passes() map[passKey]routinePass {
 		{policy.FilesReport, policy.PassLongWaits}:   r.reportLongWaits,
 		{policy.FilesReport, policy.PassAgentdoc}:    r.reportAgentdoc,
 		{policy.FilesReport, policy.PassScan}:        r.scanRoutine,
+		{policy.FilesReport, policy.PassCodeReview}:  r.codeReviewRoutine,
 	}
 }
 
