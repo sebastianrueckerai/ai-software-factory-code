@@ -376,6 +376,19 @@ func TestCheckMeasureRunsTheProgramOnly(t *testing.T) {
 	}
 }
 
+// bash check deep runs the fuzzing program and nothing else, without
+// origin/HEAD, and the findings pod's test for the mode finds it in the
+// script's first lines.
+func TestCheckDeepRunsTheProgramOnly(t *testing.T) {
+	log, _, err := checkRun(t, "no-origin", "deep")
+	if err != nil || log != "go run\n" {
+		t.Errorf("bash check deep ran %q, %v; want go run alone", log, err)
+	}
+	if out, err := exec.Command("bash", "-c", `head -n 5 ../check | grep -E '^# modes:.*[[:space:]]deep([[:space:]]|$)'`).Output(); err != nil || len(out) == 0 {
+		t.Errorf("the pod's grep finds no mode deep in check's first lines: %q, %v", out, err)
+	}
+}
+
 // bash check fix formats the tracked Go files, lists those it changed and
 // runs no analysis and no test. Its modes line names the modes the script has.
 func TestCheckFixFormatsTheTrackedGoFiles(t *testing.T) {
@@ -401,7 +414,7 @@ func TestCheckFixFormatsTheTrackedGoFiles(t *testing.T) {
 	if raw, _ := os.ReadFile(filepath.Join(dir, "c/c.go")); string(raw) != "package c\n\nconst   Y = 1\n" {
 		t.Errorf("c/c.go = %q, want the untracked file left as it was", raw)
 	}
-	if !strings.Contains(string(check), "\n# modes: static changed test fix measure\n") {
+	if !strings.Contains(string(check), "\n# modes: static changed test fix measure deep\n") {
 		t.Error("check's modes line does not name its modes")
 	}
 }

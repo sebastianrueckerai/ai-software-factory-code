@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# modes: static changed test fix measure
+# modes: static changed test fix measure deep
 # The repository's checks as main's CI runs them. `bash check changed`
 # tests only the packages the change since main reaches, without the race
 # detector, as pr.yml does: an agent runs it before it ends.
@@ -17,6 +17,10 @@
 # `bash check measure` prints the numbers of the working tree as one JSON
 # list on standard output, from scripts/measure: no analysis that fails, no
 # test, and no need of origin/HEAD.
+# `bash check deep` fuzzes every fuzz test of the module for an equal share
+# of DEEP_FUZZ_SECONDS (default 480, at least 10 seconds each) and prints
+# one SARIF document on standard output, a result for each crash, from
+# scripts/deep. It exits non-zero only when a fuzz test cannot be built.
 # `bash check fix` runs the programs that correct their own findings, and
 # no analysis and no test. No check scans for known
 # vulnerabilities: the factory's daily scan of main does.
@@ -55,6 +59,9 @@ if [ "${1:-}" = test ]; then
 fi
 if [ "${1:-}" = measure ]; then
   exec go run ./scripts/measure
+fi
+if [ "${1:-}" = deep ]; then
+  exec go run ./scripts/deep
 fi
 if [ "${1:-}" = fix ]; then
   git ls-files -z '*.go' | xargs -0 -r gofmt -l -w
