@@ -7,6 +7,21 @@ const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
 
+/** @typedef {import("playwright").Browser} Browser */
+/** @typedef {import("playwright").BrowserContext} BrowserContext */
+/** @typedef {import("playwright").Page} Page */
+/** @typedef {{ width: number, height: number }} Viewport */
+
+/**
+ * @typedef {object} LabPage
+ * @property {BrowserContext} ctx
+ * @property {Page} page
+ * @property {() => Promise<void>} idle
+ * @property {(re: RegExp) => void} expect
+ */
+
+/** @typedef {(p: LabPage) => Promise<unknown>} Act */
+
 const base = process.env.BASE || "http://127.0.0.1:8090";
 const labDir = process.env.CONSOLE_LAB_DIR || "/tmp/claude-1000/console-lab";
 const out = process.env.OUT || path.join(labDir, "shots");
@@ -34,6 +49,11 @@ const desk = { width: 1440, height: 900 };
 const wide = { width: 1920, height: 1080 };
 const tall = { width: 1440, height: 2600 };
 const phone = { width: 390, height: 844 };
+/** @type {[Viewport, number][]} */
+const deskAndPhone = [
+  [desk, 1440],
+  [phone, 390],
+];
 const pages = ["costs", "resources", "settings", "policy", "notifications"];
 
 const [name, value] = fs
@@ -43,6 +63,10 @@ const [name, value] = fs
 
 // seed loads scenario s into the lab and answers the running card its
 // drawer shots open, "" for none.
+/**
+ * @param {string} s
+ * @returns {Promise<string>}
+ */
 async function seed(s) {
   const resp = await fetch(base + "/lab/scenario/" + s);
   if (resp.status !== 204)
@@ -54,6 +78,12 @@ async function seed(s) {
 // cookie set; idle waits until none of its requests but the event stream,
 // which stays open, has run for 500 ms, then 600 ms more; failures are
 // the console's answers of 400 and above.
+/**
+ * @param {Browser} browser
+ * @param {Viewport} viewport
+ * @param {string} theme
+ * @returns {Promise<LabPage>}
+ */
 async function open(browser, viewport, theme) {
   const ctx = await browser.newContext({
     viewport,
@@ -73,8 +103,11 @@ async function open(browser, viewport, theme) {
   ]);
   await ctx.addInitScript((t) => localStorage.setItem("theme", t), theme);
   const page = await ctx.newPage();
+  /** @type {Set<import("playwright").Request>} */
   const inflight = new Set(),
+    /** @type {string[]} */
     failures = [],
+    /** @type {RegExp[]} */
     expected = [];
   page.on("request", (r) => {
     if (!r.url().includes("/events/stream")) inflight.add(r);
@@ -82,7 +115,8 @@ async function open(browser, viewport, theme) {
   page.on("requestfinished", (r) => inflight.delete(r));
   page.on("requestfailed", (r) => {
     inflight.delete(r);
-    if (!r.url().includes("/events/stream")) failures.push(r.url() + " " + r.failure().errorText);
+    if (!r.url().includes("/events/stream"))
+      failures.push(r.url() + " " + (r.failure()?.errorText ?? "failed"));
   });
   page.on("response", (r) => {
     if (
@@ -107,10 +141,16 @@ async function open(browser, viewport, theme) {
   }
   // expect marks an answer of 400 and above as the state a shot drives —
   // the refused clash save's 409 — so it is no failure of the page
-  const expect = (re) => expected.push(re);
+  const expect = (/** @type {RegExp} */ re) => {
+    expected.push(re);
+  };
   return { ctx, page, idle, expect };
 }
 
+/**
+ * @param {LabPage} p
+ * @param {string} url
+ */
 async function go(p, url) {
   const resp = await p.page.goto(base + url, { waitUntil: "load" });
   const at = new URL(p.page.url());
@@ -127,6 +167,7 @@ async function go(p, url) {
 // fails where the switcher lists no inbox; the phone folds the switcher to
 // one row, so there it unfolds the table for the press and folds it back.
 const inboxScenes = ["escalation", "wake"];
+/** @param {LabPage} p */
 async function openInbox(p) {
   if (!(await p.page.locator("#switcher").count())) return;
   const row = p.page.locator("#thread-rows .trow.inbox");
@@ -138,8 +179,22 @@ async function openInbox(p) {
   if (folded) await p.page.locator("#switcher .swtg").click();
 }
 
+// scrollChatLog scrolls the chat's log to its foot, or to its top.
+/**
+ * @param {Page} page
+ * @param {boolean} toFoot
+ */
+async function scrollChatLog(page, toFoot) {
+  await page.evaluate((foot) => {
+    const log = document.getElementById("chat-log");
+    if (!log) throw new Error("#chat-log is not on the page");
+    log.scrollTop = foot ? log.scrollHeight : 0;
+  }, toFoot);
+}
+
 // doIt presses the last Do it of a chat that offers more than one, so the
 // shot shows an applied line with its Undo beside a proposal still open.
+/** @param {LabPage} p */
 async function doIt(p) {
   const buttons = p.page.locator("#chat").getByRole("button", { name: "Do it", exact: true });
   if ((await buttons.count()) < 2) return;
@@ -156,6 +211,13 @@ async function main() {
         const dir = path.join(out, s, theme);
         fs.mkdirSync(dir, { recursive: true });
         // each shot seeds its scenario again: a Do it or a click changes the fakes
+        /**
+         * @param {string} file
+         * @param {Viewport} viewport
+         * @param {string | ((drawer: string) => string)} url
+         * @param {Act | null} [act]
+         * @param {boolean} [fullPage]
+         */
         const shot = async (file, viewport, url, act, fullPage = true) => {
           const drawer = await seed(s);
           const p = await open(browser, viewport, theme);
@@ -217,6 +279,7 @@ async function main() {
             false,
           );
         if (drawer) {
+          /** @param {string} title @returns {Act} */
           const tab = (title) => async (p) => {
             await p.page.locator("#drawer").getByRole("tab", { name: title, exact: true }).click();
             await p.idle();
@@ -256,6 +319,7 @@ async function main() {
         // the C14 faces that open on a click: the level control's menu, the
         // command palette, the delete warning
         if (s === "assisted") {
+          /** @type {Act} */
           const level = async (p) => {
             await p.page.locator("#level-btn").click();
             await p.idle();
@@ -314,6 +378,7 @@ async function main() {
             },
             false,
           );
+          /** @type {Act} */
           const made = async (p) => {
             await p.page.locator("details:has(#token-name) > summary").click();
             await p.page.locator("#token-name").fill("desk-claude");
@@ -324,10 +389,7 @@ async function main() {
             ]);
             await p.idle();
           };
-          for (const [vp, w] of [
-            [desk, 1440],
-            [phone, 390],
-          ]) {
+          for (const [vp, w] of deskAndPhone) {
             await shot("tokens-" + w + ".png", vp, "/notifications");
             await shot("token-made-" + w + ".png", vp, "/notifications", made);
           }
@@ -342,10 +404,7 @@ async function main() {
             async (p) => {
               await p.page.locator("#chat-full").click();
               await p.idle();
-              await p.page.evaluate(() => {
-                document.getElementById("chat-log").scrollTop =
-                  document.getElementById("chat-log").scrollHeight;
-              });
+              await scrollChatLog(p.page, true);
               await p.page.waitForTimeout(200);
             },
             false,
@@ -372,10 +431,7 @@ async function main() {
             await p0.page.locator("#chat-log [data-think]").waitFor({ state: "visible" });
             await p0.page.locator("#chat-log [data-think]").click();
             await p0.page.waitForTimeout(800);
-            await p0.page.evaluate(() => {
-              document.getElementById("chat-log").scrollTop =
-                document.getElementById("chat-log").scrollHeight;
-            });
+            await scrollChatLog(p0.page, true);
             await p0.page.waitForTimeout(100);
             await p0.page.screenshot({ path: path.join(dir, "chat-fold-1440.png") });
             taken.push("chat-fold-1440.png");
@@ -393,6 +449,7 @@ async function main() {
         // the routines (C16): the ghosts at the foot of Needs you and Queued, each
         // column's body scrolled to its foot; the routine's drawer, the control at
         // none, the held run, the phone at the Queued section's ghosts
+        /** @type {Act} */
         const feet = async (p) => {
           await p.page.evaluate(() =>
             document.querySelectorAll("#board .column > .cards").forEach((b) => {
@@ -430,6 +487,7 @@ async function main() {
         // the find as you type (2026-10-15): a word typed without Enter, the board
         // narrowed under the box that keeps it; the routines control open at within
         // 2 hours, the lane's hidden line under the ghosts, and so on the phone
+        /** @type {Act} */
         const ctl = async (p) => {
           await p.page.locator("#board .routines-ctl > summary").scrollIntoViewIfNeeded();
           await p.page.locator("#board .routines-ctl > summary").click();
@@ -475,9 +533,7 @@ async function main() {
           await shot("chat-tall-1440.png", tall, "/", async (p) => {
             await p.page.locator("#chat-full").click();
             await p.idle();
-            await p.page.evaluate(() => {
-              document.getElementById("chat-log").scrollTop = 0;
-            });
+            await scrollChatLog(p.page, false);
             await p.page.waitForTimeout(200);
           });
           await shot(
@@ -494,12 +550,15 @@ async function main() {
                       c.width = 320;
                       c.height = 200;
                       const g = c.getContext("2d");
+                      const input = document.getElementById("chat-input");
+                      if (!g || !input) throw new Error("the canvas or #chat-input is missing");
                       g.fillStyle = "#8a9aa8";
                       g.fillRect(0, 0, 320, 200);
                       c.toBlob((b) => {
+                        if (!b) throw new Error("the canvas made no image");
                         const dt = new DataTransfer();
                         dt.items.add(new File([b], "shot.png", { type: "image/png" }));
-                        document.getElementById("chat-input").dispatchEvent(
+                        input.dispatchEvent(
                           new ClipboardEvent("paste", {
                             clipboardData: dt,
                             bubbles: true,
@@ -531,6 +590,7 @@ async function main() {
             "room-ahead": 'form[data-answer="extend"]',
             "room-chat": 'form[data-answer="choice:fund_chat"]',
           }[s];
+          /** @param {string} n @returns {Act} */
           const openRoom = (n) => async (p) => {
             const form = p.page.locator("#drawer " + (pick || 'form[data-answer="extend"]'));
             if (pick) await form.locator("button.pick").click();
@@ -538,10 +598,7 @@ async function main() {
             await p.idle();
             await form.scrollIntoViewIfNeeded();
           };
-          for (const [vp, w] of [
-            [desk, 1440],
-            [phone, 390],
-          ]) {
+          for (const [vp, w] of deskAndPhone) {
             await shot("room-" + w + ".png", vp, (id) => "/#card=" + id + at, openRoom(""), false);
             if (s !== "room-chat")
               await shot(
@@ -556,6 +613,7 @@ async function main() {
         if (s !== "busy") continue;
         // the documents (roadmap 277): the roadmap read, a link into a
         // plan, Back, the hover peek, wide, and the phone
+        /** @type {Act} */
         const openDocs = async (p) => {
           await p.page.locator("#documents").click();
           await p.idle();
@@ -617,6 +675,7 @@ async function main() {
         // the editor and its states (the 2026-10-15 plan, item 3): the
         // draft with its dot and its row, saving… on the slow save, the
         // landed commit, and the draft on the phone
+        /** @type {Act} */
         const openEditor = async (p) => {
           await openDocs(p);
           await p.page.locator("#doc-mode-edit").click();
@@ -660,7 +719,9 @@ async function main() {
             await p.page.waitForFunction(
               () =>
                 document.querySelector("#doc-facts") &&
-                /Saved: \S{7} on master/.test(document.querySelector("#doc-facts").textContent),
+                /Saved: \S{7} on master/.test(
+                  document.querySelector("#doc-facts")?.textContent ?? "",
+                ),
               null,
               { timeout: 5000 },
             );
@@ -682,6 +743,7 @@ async function main() {
         // merge, the landed merge, the refused clash with theirs beside
         // the editor, and load-theirs' ask — the editor's note on the
         // phone too
+        /** @param {LabPage} p */
         const editorReady = (p) =>
           p.page.waitForFunction(
             () => {
@@ -693,6 +755,10 @@ async function main() {
             null,
             { timeout: 5000 },
           );
+        /**
+         * @param {LabPage} p
+         * @param {string} re
+         */
         const noteSays = (p, re) =>
           p.page.waitForFunction(
             (r) => {
@@ -703,6 +769,10 @@ async function main() {
             re.replace(/\s+/g, " ").trim(),
             { timeout: 5000 },
           );
+        /**
+         * @param {LabPage} p
+         * @param {string} [q]
+         */
         const outside = (p, q) =>
           p.page.evaluate(
             async (u) => {
@@ -721,6 +791,11 @@ async function main() {
           },
           false,
         );
+        /**
+         * @param {LabPage} p
+         * @param {string} q
+         * @param {string} typed
+         */
         const changedEditor = async (p, q, typed) => {
           await openDocs(p);
           await p.page.locator("#doc-mode-edit").click();
@@ -765,6 +840,10 @@ async function main() {
           },
           false,
         );
+        /**
+         * @param {LabPage} p
+         * @param {string} typed
+         */
         const clashEditor = async (p, typed) => {
           p.expect(/\/docs\/docs\/roadmap\.md 409$/);
           await changedEditor(p, "", typed);
