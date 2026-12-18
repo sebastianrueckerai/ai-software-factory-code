@@ -747,10 +747,8 @@ async function main() {
         const editorReady = (p) =>
           p.page.waitForFunction(
             () => {
-              const e = /** @type {HTMLTextAreaElement | null} */ (
-                document.getElementById("doc-editor")
-              );
-              return e && !e.value.startsWith("Reading ");
+              const e = document.getElementById("doc-editor");
+              return e instanceof HTMLTextAreaElement && !e.value.startsWith("Reading ");
             },
             null,
             { timeout: 5000 },
