@@ -221,20 +221,28 @@ func TestNumbers(t *testing.T) {
 	}
 }
 
-// By default a function is long over 80 lines: none here, so no
-// long_functions entry.
+// By default a function is long over 80 lines: none here, so the one
+// long_functions entry is the root's 0.
 func TestNumbersDefaultLong(t *testing.T) {
+	var long []number
 	for _, n := range numbers(t, numbersTree(t)) {
 		if n.Metric == "long_functions" {
-			t.Errorf("entry %v with no function over 80 lines", n)
+			long = append(long, n)
 		}
+	}
+	if want := []number{{"long_functions", ".", 0, "functions", "lower"}}; !slices.Equal(long, want) {
+		t.Errorf("long_functions entries %v, want %v", long, want)
 	}
 }
 
+// An empty tree counts 0 at the root for each count, so that a count that
+// falls to 0 is stored as 0.
 func TestNumbersEmpty(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"numbers", t.TempDir()}, nil, &stdout, &stderr, "."); code != 0 || stdout.String() != "[]\n" || stderr.Len() > 0 {
-		t.Errorf("codemap numbers on an empty directory: exit %d, %q, error output %q, want exit 0 and \"[]\\n\"", code, stdout.String(), stderr.String())
+	want := `[{"metric":"long_functions","path":".","value":0,"unit":"functions","better":"lower"},` +
+		`{"metric":"unused_candidates","path":".","value":0,"unit":"declarations","better":"lower"}]` + "\n"
+	if code := run([]string{"numbers", t.TempDir()}, nil, &stdout, &stderr, "."); code != 0 || stdout.String() != want || stderr.Len() > 0 {
+		t.Errorf("codemap numbers on an empty directory: exit %d, %q, error output %q, want exit 0 and %q", code, stdout.String(), stderr.String(), want)
 	}
 }
 

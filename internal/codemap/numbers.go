@@ -18,8 +18,9 @@ type Number struct {
 }
 
 // Numbers measures the code outside tests, sorted by metric and path. A
-// directory's count covers every file below it. A function is long when it
-// has more than long lines.
+// directory's count covers every file below it, and the root "." has a row
+// of each count, also at 0. A function is long when it has more than long
+// lines.
 func (x *Index) Numbers(long int) ([]Number, error) {
 	if x.over != "" {
 		return nil, x.tooBig()
@@ -27,7 +28,7 @@ func (x *Index) Numbers(long int) ([]Number, error) {
 	ns := []Number{}
 	perDir := func(metric, unit string, counts map[string]int) {
 		for d, n := range counts {
-			if n > 0 {
+			if n > 0 || d == "." {
 				ns = append(ns, Number{metric, d, float64(n), unit, "lower"})
 			}
 		}
@@ -40,7 +41,7 @@ func (x *Index) Numbers(long int) ([]Number, error) {
 			}
 		}
 	}
-	longs, unused := map[string]int{}, map[string]int{}
+	longs, unused := map[string]int{".": 0}, map[string]int{".": 0}
 	var lengths []int
 	dirLines, total := map[string]int{}, 0
 	for _, p := range x.paths {
