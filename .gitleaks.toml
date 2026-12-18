@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+# Test files and the face fixtures hold made-up secrets on purpose: the redaction code and its proofs need them.
+description = "made-up secrets of tests and fixtures"
+paths = [
+  '''_test\.go$''',
+  '''^internal/facefixtures/''',
+]
