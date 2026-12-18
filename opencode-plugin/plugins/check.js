@@ -121,6 +121,16 @@ function run(command, dir, abort, file) {
   })
 }
 
+// hasFixMode tells whether the check script of dir names the mode fix in its modes line.
+function hasFixMode(dir) {
+  try {
+    const line = readFileSync(join(dir, "check"), "utf8").match(/^# modes:(.*)$/m)
+    return line !== null && line[1].trim().split(/\s+/).includes("fix")
+  } catch {
+    return false
+  }
+}
+
 export default async () => {
   let running = false
   return {
@@ -149,6 +159,10 @@ export default async () => {
 // and its last, each in half the room, and the file that holds it whole.
 async function check(command, ctx) {
   const file = join(tmpdir(), `check-${randomUUID()}.log`)
+  if (hasFixMode(ctx.directory)) {
+    await run("bash check fix", ctx.directory, ctx.abort, file)
+    rmSync(file, { force: true })
+  }
   const r = await run(command, ctx.directory, ctx.abort, file)
   // a start that failed has neither exit nor signal: its error, the run function's only output, names why
   const head = r.timedOut ? `timed out after ${timeout / 1000}s`
