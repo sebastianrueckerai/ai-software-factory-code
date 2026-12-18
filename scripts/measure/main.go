@@ -12,6 +12,12 @@ import (
 	"strings"
 )
 
+// The versions of the two programs that go run fetches.
+const (
+	sccModule  = "github.com/boyter/scc/v3@v3.7.0"
+	duplModule = "github.com/mibk/dupl@v1.0.0"
+)
+
 func main() {
 	es, err := measure()
 	if err != nil {
@@ -35,7 +41,7 @@ func main() {
 }
 
 func measure() ([]Entry, error) {
-	tracked, err := run("git", "", "git", "ls-files", "-z")
+	tracked, err := run("git", "", exec.Command("git", "ls-files", "-z"))
 	if err != nil {
 		return nil, err
 	}
@@ -50,11 +56,11 @@ func measure() ([]Entry, error) {
 	}
 	var es []Entry
 
-	codemap := []string{"codemap", "numbers", "."}
+	codemap := exec.Command("codemap", "numbers", ".")
 	if _, err := exec.LookPath("codemap"); err != nil {
-		codemap = []string{"go", "run", "./cmd/codemap", "numbers", "."}
+		codemap = exec.Command("go", "run", "./cmd/codemap", "numbers", ".")
 	}
-	raw, err := run("codemap", "", codemap[0], codemap[1:]...)
+	raw, err := run("codemap", "", codemap)
 	if err != nil {
 		return nil, err
 	}
@@ -66,34 +72,18 @@ func measure() ([]Entry, error) {
 	}
 	es = append(es, numbers...)
 
-	versions, err := os.ReadFile("tool-versions")
+	raw = []byte("[]")
+	if len(files) > 0 {
+		scc := exec.Command("go", append([]string{"run", sccModule, "--format", "json", "--by-file", "--no-cocomo", "--"}, files...)...) // #nosec G204 -- the arguments past -- are the paths git ls-files gives
+		if raw, err = run("scc", "", scc); err != nil {
+			return nil, err
+		}
+	}
+	scc, err := sccEntries(raw)
 	if err != nil {
 		return nil, err
 	}
-	version := func(name string) (string, error) {
-		for _, l := range strings.Split(string(versions), "\n") {
-			if v, ok := strings.CutPrefix(l, name+"="); ok {
-				return v, nil
-			}
-		}
-		return "", fmt.Errorf("tool-versions has no %s", name)
-	}
-
-	if len(files) > 0 {
-		v, err := version("SCC")
-		if err != nil {
-			return nil, err
-		}
-		raw, err := run("scc", "", "go", append([]string{"run", "github.com/boyter/scc/v3@" + v, "--format", "json", "--by-file", "--no-cocomo"}, files...)...)
-		if err != nil {
-			return nil, err
-		}
-		scc, err := sccEntries(raw)
-		if err != nil {
-			return nil, err
-		}
-		es = append(es, scc...)
-	}
+	es = append(es, scc...)
 
 	root, err := os.OpenRoot(".")
 	if err != nil {
@@ -121,11 +111,7 @@ func measure() ([]Entry, error) {
 	es = append(es, suppressionEntries(suppressed)...)
 
 	if len(goFiles) > 0 {
-		v, err := version("DUPL")
-		if err != nil {
-			return nil, err
-		}
-		raw, err := run("dupl", strings.Join(goFiles, "\n")+"\n", "go", "run", "github.com/mibk/dupl@"+v, "-files", "-plumbing", "-t", "100")
+		raw, err := run("dupl", strings.Join(goFiles, "\n")+"\n", exec.Command("go", "run", duplModule, "-files", "-plumbing", "-t", "100"))
 		if err != nil {
 			return nil, err
 		}
@@ -138,9 +124,8 @@ func measure() ([]Entry, error) {
 	return es, nil
 }
 
-// run returns the standard output of a program; its standard error goes to ours.
-func run(label, stdin, name string, args ...string) ([]byte, error) {
-	cmd := exec.Command(name, args...) // #nosec G204 -- the callers name the programs; only the file names vary
+// run returns the standard output of cmd; its standard error goes to ours.
+func run(label, stdin string, cmd *exec.Cmd) ([]byte, error) {
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()

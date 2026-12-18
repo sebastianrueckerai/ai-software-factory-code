@@ -145,8 +145,8 @@ func TestSuppressionCount(t *testing.T) {
 	}
 }
 
-// measure.go holds the marker list and no suppression; main.go holds the one
-// suppression of the exec call in run, so the list does not count itself.
+// measure.go holds the marker list and no suppression, so the list does not
+// count itself; main.go holds the one suppression of the call of scc.
 func TestProgramDoesNotCountItself(t *testing.T) {
 	for f, want := range map[string]int{"measure.go": 0, "main.go": 1} {
 		src, err := os.ReadFile(f)
@@ -246,18 +246,41 @@ func TestProgramOnATinyRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	versions, err := os.ReadFile(filepath.Join(root, "tool-versions"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, l := range strings.Fields(string(versions)) {
-		if mod, v, _ := strings.Cut(l, "="); mod == "SCC" || mod == "DUPL" {
-			m := map[string]string{"SCC": "github.com/boyter/scc/v3", "DUPL": "github.com/mibk/dupl"}[mod]
-			if out, err := exec.Command("go", "list", "-m", m+"@"+v).CombinedOutput(); err != nil {
-				t.Skipf("the module proxy does not answer for %s@%s: %v\n%s", m, v, err, out)
-			}
+	for _, m := range []string{sccModule, duplModule} {
+		if out, err := exec.Command("go", "list", "-m", m).CombinedOutput(); err != nil {
+			t.Skipf("the module proxy does not answer for %s: %v\n%s", m, err, out)
 		}
 	}
+	es := measureRepository(t, root, map[string]string{
+		"a/a.go":      "package a\n\n// F is one.\nfunc F(x int) int {\n\tif x > 1 {\n\t\treturn 1 // c\n\t}\n\treturn 2\n}\n",
+		"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {\n\tif F(1) != 2 {\n\t\tt.Fatal()\n\t}\n}\n",
+		"b/b.go":      "package b\n\nvar X = 1 //" + "nolint\n",
+	})
+	for _, w := range []Entry{
+		{"code_lines", ".", 9, "lines", ""},
+		{"code_lines", "a", 7, "lines", ""},
+		{"code_lines", "b", 2, "lines", ""},
+		{"comment_ratio", ".", 11.1, "comment lines per 100 code lines", "lower"},
+		{"complexity", ".", 1, "branch points", "lower"},
+		{"complexity", "a/a.go", 1, "branch points", "lower"},
+		{"complexity_concentration", ".", 1, "share", "lower"},
+		{"suppressions", ".", 1, "lines", "lower"},
+		{"suppressions", "b", 1, "lines", "lower"},
+		{"duplication_share", ".", 0, "share", "lower"},
+	} {
+		if !slices.Contains(es, w) {
+			t.Errorf("entries lack %+v", w)
+		}
+	}
+	if count(es, "function_length_p95") != 1 {
+		t.Error("codemap's entries are not in the list")
+	}
+}
+
+// measureRepository builds the program and codemap from root, writes files
+// into a new git repository, stages them and returns the program's list.
+func measureRepository(t *testing.T, root string, files map[string]string) []Entry {
+	t.Helper()
 	bin := t.TempDir()
 	for name, pkg := range map[string]string{"measure": "./scripts/measure", "codemap": "./cmd/codemap"} {
 		cmd := exec.Command("go", "build", "-o", filepath.Join(bin, name), pkg)
@@ -267,12 +290,7 @@ func TestProgramOnATinyRepository(t *testing.T) {
 		}
 	}
 	repo := t.TempDir()
-	for p, src := range map[string]string{
-		"tool-versions": string(versions),
-		"a/a.go":        "package a\n\n// F is one.\nfunc F(x int) int {\n\tif x > 1 {\n\t\treturn 1 // c\n\t}\n\treturn 2\n}\n",
-		"a/a_test.go":   "package a\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {\n\tif F(1) != 2 {\n\t\tt.Fatal()\n\t}\n}\n",
-		"b/b.go":        "package b\n\nvar X = 1 //" + "nolint\n",
-	} {
+	for p, src := range files {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, p)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -298,23 +316,26 @@ func TestProgramOnATinyRepository(t *testing.T) {
 	if err := json.Unmarshal(stdout, &es); err != nil {
 		t.Fatalf("standard output is no list: %v\n%s", err, stdout)
 	}
-	for _, w := range []Entry{
-		{"code_lines", ".", 9, "lines", ""},
-		{"code_lines", "a", 7, "lines", ""},
-		{"code_lines", "b", 2, "lines", ""},
-		{"comment_ratio", ".", 11.1, "comment lines per 100 code lines", "lower"},
-		{"complexity", ".", 1, "branch points", "lower"},
-		{"complexity", "a/a.go", 1, "branch points", "lower"},
-		{"complexity_concentration", ".", 1, "share", "lower"},
-		{"suppressions", ".", 1, "lines", "lower"},
-		{"suppressions", "b", 1, "lines", "lower"},
-		{"duplication_share", ".", 0, "share", "lower"},
-	} {
-		if !slices.Contains(es, w) {
-			t.Errorf("entries lack %+v", w)
-		}
+	return es
+}
+
+// A repository that tracks no file gets the row of "." of each count at 0:
+// code_lines, complexity and suppressions here, long_functions and
+// unused_candidates from codemap. scc and dupl do not run.
+func TestProgramOnARepositoryWithNoFileCountsZeroAtTheRoot(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if count(es, "function_length_p95") != 1 {
-		t.Error("codemap's entries are not in the list")
+	es := measureRepository(t, root, nil)
+	want := []Entry{
+		{"code_lines", ".", 0, "lines", ""},
+		{"complexity", ".", 0, "branch points", "lower"},
+		{"long_functions", ".", 0, "functions", "lower"},
+		{"suppressions", ".", 0, "lines", "lower"},
+		{"unused_candidates", ".", 0, "declarations", "lower"},
+	}
+	if !slices.Equal(es, want) {
+		t.Errorf("entries %+v, want %+v", es, want)
 	}
 }
