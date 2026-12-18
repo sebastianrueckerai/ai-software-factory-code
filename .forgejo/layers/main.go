@@ -13,7 +13,8 @@
 // The file's key off switches rules off: each key is a rule's name or all,
 // each value the plan roots' task ids that hold it off. A rule is off while
 // its list is not empty, and every rule is off while the list of all is
-// not. A rule that is off refuses nothing and prints nothing.
+// not. A rule that is off refuses nothing and prints nothing. The rule
+// rule/exact-model-name is never off: the key off holds only structure rules.
 //
 // The import rules read the production imports of `go list ./...`:
 //
@@ -29,6 +30,12 @@
 //
 // The records of architecture/decisions have numbers from 0001 without a
 // gap, and no number twice (structure/decision-numbers).
+//
+// The rule rule/exact-model-name reads the string literals of every tracked
+// Go file that is no test, not under testdata and not under a folder that
+// starts with a dot. A literal that holds an exact model name of a large
+// provider (exactModel) breaks it: code names a model class, and only the
+// gateway's model map names the model behind it.
 //
 // The ratchets compare the tree against its merge base with the base ref:
 //
@@ -150,7 +157,7 @@ var ruleName = regexp.MustCompile(`^structure/[a-z0-9-]+$`)
 // isOff reports whether refusal's rule is off.
 func (r rules) isOff(refusal string) bool {
 	name, _, _ := strings.Cut(refusal, ":")
-	return len(r.off[name]) > 0 || len(r.off["all"]) > 0
+	return name != exactModelRule && (len(r.off[name]) > 0 || len(r.off["all"]) > 0)
 }
 
 func main() {
@@ -205,8 +212,52 @@ func run(root, base string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	refusals = slices.Concat(refusals, ratchets(r, a, b), numbers)
+	models, err := exactModels(now)
+	if err != nil {
+		return nil, err
+	}
+	refusals = slices.Concat(refusals, ratchets(r, a, b), numbers, models)
 	return slices.DeleteFunc(refusals, r.isOff), nil
+}
+
+const exactModelRule = "rule/exact-model-name"
+
+// exactModel matches the exact names of the product lines of the large
+// providers, whole words and case-insensitive, up to the end of the name.
+// A new product line is one more alternative.
+var exactModel = regexp.MustCompile(`(?i)\b(?:glm-\d|gpt-\d|o\d-(?:mini|preview)|claude-[a-z0-9]|gemini-\d|deepseek-\w|qwen[\d-]|llama-?\d|mistral-\w|grok-\d|kimi-k\d|minimax-\w)(?:[\w.-]*\w)?`)
+
+// exactModels are the refusals of the string literals of the non-test Go
+// files that name an exact model.
+func exactModels(files map[string][]byte) ([]string, error) {
+	var out []string
+	fset := token.NewFileSet()
+	for _, p := range slices.Sorted(maps.Keys(files)) {
+		if strings.HasSuffix(p, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, p, files[p], parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			val, err := strconv.Unquote(lit.Value)
+			if err != nil {
+				return true
+			}
+			line := fset.Position(lit.Pos()).Line
+			for _, m := range exactModel.FindAllStringIndex(val, -1) {
+				out = append(out, fmt.Sprintf("%s: %s:%d names the exact model %q. Code names a model class (small, big, premium, vision). Only the gateway's model map names an exact model.",
+					exactModelRule, p, line+strings.Count(val[:m[0]], "\n"), val[m[0]:m[1]]))
+			}
+			return true
+		})
+	}
+	return out, nil
 }
 
 // decisionsDir holds the decision records, one file each, named by number.

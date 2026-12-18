@@ -27,6 +27,7 @@
 # vulnerabilities: the factory's daily scan of main does.
 # .forgejo/layers holds the import rules and the ratchets of the cut of
 # internal/factoryd into parts, against the branch point with origin/HEAD.
+# It also refuses an exact model name in a string literal of non-test code.
 set -euo pipefail
 cd "$(dirname "$0")"
 case "${1:-}" in

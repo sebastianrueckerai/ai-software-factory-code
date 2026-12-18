@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -436,5 +437,76 @@ func TestDecisionNumbers(t *testing.T) {
 				t.Fatalf("refusals\n%q\nwant\n%q", got, c.want)
 			}
 		})
+	}
+}
+
+func TestExactModelName(t *testing.T) {
+	line := func(file string, n int, name string) string {
+		return "rule/exact-model-name: " + file + ":" + strconv.Itoa(n) + " names the exact model \"" + name + "\". Code names a model class (small, big, premium, vision). Only the gateway's model map names an exact model."
+	}
+	src := func(lit string) string { return "package kube\n\nvar x = " + lit + "\n" }
+	for _, c := range []struct {
+		name   string
+		change map[string]string
+		want   []string
+	}{
+		{"a literal in a non-test file", map[string]string{"internal/kube/kube.go": src(`"glm-5.1"`)}, []string{line("internal/kube/kube.go", 3, "glm-5.1")}},
+		{"a literal in a test file", map[string]string{"internal/kube/kube_test.go": strings.Replace(src(`"gpt-4o"`), "package kube", "package kube_test", 1)}, nil},
+		{"a literal under testdata", map[string]string{"internal/kube/testdata/x.go": src(`"gpt-4o"`)}, nil},
+		{"a literal under a dot folder", map[string]string{".forgejo/x/x.go": src(`"gpt-4o"`)}, nil},
+		{"a comment", map[string]string{"internal/kube/kube.go": "package kube\n\n// gpt-4o\n/* claude-opus-4 */\nvar x = 1\n"}, nil},
+		{"a raw string literal", map[string]string{"internal/kube/kube.go": "package kube\n\nvar x = `a\nb gemini-2.5-pro c`\n"}, []string{line("internal/kube/kube.go", 4, "gemini-2.5-pro")}},
+		{"two names in one literal", map[string]string{"internal/kube/kube.go": src(`"grok-3, GPT-4."`)}, []string{line("internal/kube/kube.go", 3, "grok-3"), line("internal/kube/kube.go", 3, "GPT-4")}},
+		{"words that are no model name", map[string]string{"internal/kube/kube.go": src(`"claude mcp add; glm gpt o1 llama claude- xgpt-4 qwen mistral"`)}, nil},
+		{"glm", map[string]string{"internal/kube/kube.go": src(`"glm-4"`)}, []string{line("internal/kube/kube.go", 3, "glm-4")}},
+		{"gpt", map[string]string{"internal/kube/kube.go": src(`"gpt-5"`)}, []string{line("internal/kube/kube.go", 3, "gpt-5")}},
+		{"o mini", map[string]string{"internal/kube/kube.go": src(`"o3-mini"`)}, []string{line("internal/kube/kube.go", 3, "o3-mini")}},
+		{"o preview", map[string]string{"internal/kube/kube.go": src(`"o1-preview"`)}, []string{line("internal/kube/kube.go", 3, "o1-preview")}},
+		{"claude by name", map[string]string{"internal/kube/kube.go": src(`"claude-opus-4-1"`)}, []string{line("internal/kube/kube.go", 3, "claude-opus-4-1")}},
+		{"claude by number", map[string]string{"internal/kube/kube.go": src(`"claude-3-haiku"`)}, []string{line("internal/kube/kube.go", 3, "claude-3-haiku")}},
+		{"gemini", map[string]string{"internal/kube/kube.go": src(`"gemini-2"`)}, []string{line("internal/kube/kube.go", 3, "gemini-2")}},
+		{"deepseek", map[string]string{"internal/kube/kube.go": src(`"deepseek-chat"`)}, []string{line("internal/kube/kube.go", 3, "deepseek-chat")}},
+		{"qwen with a digit", map[string]string{"internal/kube/kube.go": src(`"qwen3-coder"`)}, []string{line("internal/kube/kube.go", 3, "qwen3-coder")}},
+		{"qwen with a hyphen", map[string]string{"internal/kube/kube.go": src(`"Qwen-72B"`)}, []string{line("internal/kube/kube.go", 3, "Qwen-72B")}},
+		{"llama", map[string]string{"internal/kube/kube.go": src(`"llama3"`)}, []string{line("internal/kube/kube.go", 3, "llama3")}},
+		{"llama with a hyphen", map[string]string{"internal/kube/kube.go": src(`"llama-3.1"`)}, []string{line("internal/kube/kube.go", 3, "llama-3.1")}},
+		{"mistral", map[string]string{"internal/kube/kube.go": src(`"mistral-large"`)}, []string{line("internal/kube/kube.go", 3, "mistral-large")}},
+		{"grok", map[string]string{"internal/kube/kube.go": src(`"grok-4"`)}, []string{line("internal/kube/kube.go", 3, "grok-4")}},
+		{"kimi", map[string]string{"internal/kube/kube.go": src(`"kimi-k2"`)}, []string{line("internal/kube/kube.go", 3, "kimi-k2")}},
+		{"minimax", map[string]string{"internal/kube/kube.go": src(`"minimax-m2"`)}, []string{line("internal/kube/kube.go", 3, "minimax-m2")}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := repo(t)
+			write(t, dir, c.change)
+			got, err := run(dir, "main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("refusals\n%q\nwant\n%q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestExactModelNameCannotBeHeldOff(t *testing.T) {
+	for _, off := range []string{`{"all": ["t-plan1"]}`, `{"structure/pg-name": ["t-plan1"], "all": ["t-plan1"]}`} {
+		dir := repo(t)
+		write(t, dir, map[string]string{
+			"internal/kube/kube.go": "package kube\n\nvar x = \"gpt-4\"\n",
+			layersFile:              strings.Replace(layersJSON, `"counted": ["Runner", "PGStore"]`, `"counted": ["Runner", "PGStore"], "off": `+off, 1),
+		})
+		got, err := run(dir, "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || !strings.HasPrefix(got[0], "rule/exact-model-name: internal/kube/kube.go:3 ") {
+			t.Fatalf("off %s: refusals = %q, want the one of the literal", off, got)
+		}
+	}
+	dir := repo(t)
+	write(t, dir, map[string]string{layersFile: strings.Replace(layersJSON, `"counted": ["Runner", "PGStore"]`, `"counted": ["Runner", "PGStore"], "off": {"rule/exact-model-name": ["t-plan1"]}`, 1)})
+	if _, err := run(dir, "main"); err == nil || !strings.Contains(err.Error(), `"rule/exact-model-name" is no rule name`) {
+		t.Fatalf("run error = %v, want the off key refused by name", err)
 	}
 }
