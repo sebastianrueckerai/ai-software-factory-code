@@ -1240,7 +1240,7 @@ var chatView = (function () {
   const panelEl = document.getElementById("chat");
   if (!panelEl) return;
   const panel = panelEl;
-  const log = mustId("chat-log");
+  const log = must("#chat-log");
 
   // the screen's two panes: the divider drags (or the arrow keys move) the
   // boundary, every side keeping its minimum, Full hands the whole screen
@@ -1311,12 +1311,12 @@ var chatView = (function () {
   const formEl = document.getElementById("chat-form");
   if (!(formEl instanceof HTMLFormElement)) return;
   const form = formEl;
-  const input = mustIdBe(HTMLTextAreaElement, "chat-input");
-  const fresh = mustId("chat-new"),
-    rowsEl = mustId("thread-rows"),
-    head = mustId("thread-head"),
-    answerRow = mustId("chat-answer"),
-    palette = mustId("chat-palette"),
+  const input = mustBe(HTMLTextAreaElement, "#chat-input");
+  const fresh = must("#chat-new"),
+    rowsEl = must("#thread-rows"),
+    head = must("#thread-head"),
+    answerRow = must("#chat-answer"),
+    palette = must("#chat-palette"),
     sum = must(".sw-sum", panel);
   /** @type {ChatMessage | null} */
   var pending = null;
@@ -2334,7 +2334,7 @@ var chatView = (function () {
         return;
       }
     }
-    var flash = mustId("flash");
+    var flash = must("#flash");
     flash.textContent = "#" + issue + " is not on the board.";
     flash.hidden = false;
   });

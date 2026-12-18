@@ -79,30 +79,6 @@ function selectedText() {
 }
 
 /**
- * mustId is must for an id.
- * @param {string} id
- * @returns {HTMLElement}
- */
-function mustId(id) {
-  const el = document.getElementById(id);
-  if (!el) throw new Error("the page holds no #" + id);
-  return el;
-}
-
-/**
- * mustIdBe is mustBe for an id.
- * @template {Element} T
- * @param {new () => T} type
- * @param {string} id
- * @returns {T}
- */
-function mustIdBe(type, id) {
-  const el = document.getElementById(id);
-  if (!(el instanceof type)) throw new Error("the page holds no " + type.name + " at #" + id);
-  return el;
-}
-
-/**
  * elementOf is the element that html makes.
  * @param {string} html
  * @returns {HTMLElement}

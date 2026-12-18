@@ -39,7 +39,7 @@ var document = {title: "Factory console", hidden: false,
     return byId[id] || (byId[id] = el());
   },
   addEventListener: function (kind, fn) { listeners.push({el: document, kind: kind, fn: fn}); },
-  querySelector: function () { return el(); }, querySelectorAll: function () { return []; },
+  querySelector: function (sel) { return sel[0] === "#" && !/\s/.test(sel) ? document.getElementById(sel.slice(1)) : el(); }, querySelectorAll: function () { return []; },
   documentElement: el(), body: el(), activeElement: null};
 byId["chat-form"] = el();
 byId["chat-form"].elements = {csrf: {value: "tok"}, namedItem: function (n) { return this[n]; }};
