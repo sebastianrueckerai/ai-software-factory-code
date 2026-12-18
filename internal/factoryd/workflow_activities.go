@@ -3387,9 +3387,9 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 		if ok && !afterMerge && t.Source == kernel.SourceRulesSwitch && (t.Status == "failed" || t.Status == "closed") {
 			return r.switchEnded(ctx, t, t.Status, reason)
 		}
-		if ok && !afterMerge && endsRules(t, t.Status) {
+		if ok && kernel.Final(t.Status) {
 			// a retry after the end: the rules' end runs again
-			return r.rulesEnded(ctx, t)
+			return r.rulesEndOf(ctx, t, t.Status)
 		}
 		return nil // nothing to finish here: gone, already final, or not this entry's
 	}
@@ -3494,10 +3494,8 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 	// after the final state, never ahead of an end that may not come; a
 	// crash between the two loses only this record
 	TaskEnded(ctx, r.timeline, r.store, r.forgejo, r.cfg.Workflows, t, final, why)
-	if endsRules(t, final) {
-		if err := r.rulesEnded(ctx, t); err != nil {
-			return err
-		}
+	if err := r.rulesEndOf(ctx, t, final); err != nil {
+		return err
 	}
 	if final == "failed" {
 		// the end is done; a failed send leaves the impasse to the sweep
@@ -3506,12 +3504,6 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 		}
 	}
 	return nil
-}
-
-// endsRules tells a plan root t that ends in state final, done or closed,
-// whose structure rules end with it (rulesEnded).
-func endsRules(t kernel.Task, final string) bool {
-	return t.Track == policy.TrackPlan && (final == "done" || final == "closed")
 }
 
 // EndsMerged tells a card that waits for its chain once its pull request

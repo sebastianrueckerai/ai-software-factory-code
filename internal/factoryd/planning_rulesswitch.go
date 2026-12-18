@@ -221,14 +221,18 @@ func auditID(root string, n int) string {
 	return "t-" + hex.EncodeToString(sum[:6])
 }
 
-// rulesEnded runs at the end of plan root's rules: the plan ended done or
-// closed, or a revision dropped them. Each switch card of the plan that is
-// still open closes. When main's rule file holds rules off for the plan,
-// one card of the architect files on the direct track, below the plan's
-// root, titled Architecture audit: and the plan's title: before its first
+// rulesEnded is the one place that files a plan's audit. It runs at the
+// end of plan root's rules: the plan closed (closePlan, CloseHeldPlan), its
+// root failed, a revision dropped them, its audit's work ended without
+// switching them on, or its switch merged after the plan's end
+// (rulesEndOf). Each switch card of the plan that is still
+// open closes. When main's rule file holds rules off for the plan, one
+// card of the architect files on the direct track, below the plan's root,
+// titled Architecture audit: and the plan's title: before its first
 // session the architect audits the plan's end. A plan whose rules never
-// reached main files no audit, nor does one whose audit is open. A
-// switch that merged and waits for its chain stays.
+// reached main files no audit, nor does one whose audit's work is open.
+// After rulesTries audits one card asks a human. A switch that merged and
+// waits for its chain stays.
 func (r *planning) rulesEnded(ctx context.Context, root kernel.Task) error {
 	if RulesFileOf(r.cfg.Policy(), root.Repository) == "" {
 		return nil
@@ -258,10 +262,23 @@ func (r *planning) rulesEnded(ctx context.Context, root kernel.Task) error {
 		if !IsAuditCard(k) {
 			continue
 		}
-		if !kernel.Final(k.Status) {
-			return nil
+		end, err := chainEnd(ctx, r.store, k, "")
+		if err != nil || !kernel.Final(end.Status) {
+			return err
 		}
 		audits++
+	}
+	if audits >= rulesTries {
+		repo, err := kernel.SplitRepo(root.Repository)
+		if err != nil {
+			return err
+		}
+		file := RulesFileOf(r.cfg.Policy(), root.Repository)
+		happened := fmt.Sprintf("The audit of the plan %q ended %d times, and these structure rules are still off for it: %s.", planName(root), audits, strings.Join(held, ", "))
+		_, err = r.fileRulesStuck(ctx, root, repo, rulesSwitchID(root.ID, "audits"), RulesStuckQuestion(planName(root), happened,
+			fmt.Sprintf("%s In %s, remove %s from every list under off, and remove a key whose list is then empty, as one commit on main, and say that you did it. Or file the work as a card.",
+				happened, file, root.ID)))
+		return err
 	}
 	p, ok, err := r.store.ProjectByRepository(ctx, root.Repository)
 	if err != nil {
@@ -431,4 +448,41 @@ func (r *planning) switchEnd(ctx context.Context, k kernel.Task) (kernel.Task, e
 		k = next
 	}
 	return k, nil
+}
+
+// rulesEndOf ends the rules of the plan that card t, which ended in state
+// final, ends them for (rulesEnded): a plan root that failed, a switch that
+// merged after its plan closed, and the end of the audit's work, failed or
+// closed, with no card that carries it on. A plan root's done is no end:
+// it files each revision's cards so.
+func (r *planning) rulesEndOf(ctx context.Context, t kernel.Task, final string) error {
+	switch {
+	case t.Track == policy.TrackPlan && final == "failed":
+		return r.rulesEnded(ctx, t)
+	case t.Track == policy.TrackPlan:
+		return nil
+	case t.Source == kernel.SourceRulesSwitch && final == "done":
+		root, _, err := r.Task(ctx, t.Parent)
+		if err != nil {
+			return err
+		}
+		if _, closed, err := r.store.PlanClosed(ctx, root.ID); err != nil || !closed && root.Status != "failed" {
+			return err
+		}
+		return r.rulesEnded(ctx, root)
+	case final != "failed" && final != "closed":
+		return nil
+	}
+	audit, ok, err := auditOf(ctx, r.store, t)
+	if err != nil || !ok {
+		return err
+	}
+	if end, err := chainEnd(ctx, r.store, t, ""); err != nil || end.ID != t.ID {
+		return err
+	}
+	root, _, err := r.Task(ctx, audit.Parent)
+	if err != nil {
+		return err
+	}
+	return r.rulesEnded(ctx, root)
 }

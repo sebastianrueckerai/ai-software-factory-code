@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -96,14 +97,28 @@ func (w *world) auditCards() []kernel.Task {
 	return slices.DeleteFunc(children, func(k kernel.Task) bool { return !factoryd.IsAuditCard(k) })
 }
 
-// A plan that holds rules off on main files one audit card when it ends
-// done or closed: the architect's card on the direct track below the
-// plan's root, titled after the plan, started. A second end files none.
+// closePlan closes the plan root as an approver's Close on the console
+// does, its cards all ended.
+func (w *world) closePlan() {
+	w.t.Helper()
+	w.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, planRoot)
+	if _, _, _, err := w.r.CloseHeldPlan(w.t.Context(), planRoot, "sebastian", "", true); err != nil {
+		w.t.Fatalf("close the plan: %v", err)
+	}
+}
+
+// A plan that holds rules off on main files one audit card when it
+// closes, and when its root fails: the architect's card on the direct
+// track below the plan's root, titled after the plan, started. A second
+// end files none. The root's done files its cards and ends nothing.
 func TestAPlanThatEndsWithRulesOffFilesItsAudit(t *testing.T) {
-	for _, final := range []string{"done", "closed"} {
-		t.Run(final, func(t *testing.T) {
+	for name, end := range map[string]func(w *world){
+		"closed": func(w *world) { w.closePlan() },
+		"failed": func(w *world) { w.finish(planRoot, "failed") },
+	} {
+		t.Run(name, func(t *testing.T) {
 			w := auditWorld(t, true)
-			w.finish(planRoot, final)
+			end(w)
 			audits := w.auditCards()
 			if len(audits) != 1 {
 				t.Fatalf("%d audit cards, want 1", len(audits))
@@ -112,11 +127,85 @@ func TestAPlanThatEndsWithRulesOffFilesItsAudit(t *testing.T) {
 			if title, _, _ := strings.Cut(a.Objective, "\n\n"); title != "Architecture audit: Board reader" || a.Track != policy.TrackDirect || !slices.Contains(w.wf.started, a.ID) {
 				t.Errorf("audit card %+v, want the direct card titled after the plan, started", a)
 			}
-			w.finish(planRoot, final)
+			w.finish(planRoot, "failed")
 			if n := len(w.auditCards()); n != 1 {
 				t.Errorf("%d audit cards after a second end, want 1", n)
 			}
 		})
+	}
+	w := auditWorld(t, true)
+	w.finish(planRoot, "done")
+	if n := len(w.auditCards()); n != 0 {
+		t.Errorf("the root's done filed %d audit cards, want none", n)
+	}
+}
+
+// The audit's work that ends failed or closed with no card to carry it
+// on files the audit again; one a successor carries on files none. After
+// three audits one card asks a human, naming the plan and the rules that
+// are still off.
+func TestAnAuditThatEndsIsFiledAgainAndThenAsksAHuman(t *testing.T) {
+	w := auditWorld(t, true)
+	w.closePlan()
+	first := w.auditCards()[0]
+	w.task(activityio.SuccessorID(first.ID), "running", func(k *kernel.Task) {
+		k.Source, k.Parent, k.Objective = kernel.SourceSuccessor, planRoot, first.Objective
+	})
+	w.exec(`UPDATE tasks SET status = 'running' WHERE id = $1`, first.ID)
+	w.finish(first.ID, "closed")
+	if n := len(w.auditCards()); n != 1 {
+		t.Fatalf("an audit a successor carries on filed again: %d audit cards", n)
+	}
+	w.exec(`UPDATE tasks SET status = 'running' WHERE id = $1`, activityio.SuccessorID(first.ID))
+	w.finish(activityio.SuccessorID(first.ID), "failed")
+	if n := len(w.auditCards()); n != 2 {
+		t.Fatalf("%d audit cards after the successor failed, want 2", n)
+	}
+	for _, final := range []string{"closed", "failed"} {
+		audits := w.auditCards()
+		last := audits[len(audits)-1]
+		w.exec(`UPDATE tasks SET status = 'running' WHERE id = $1`, last.ID)
+		w.finish(last.ID, final)
+	}
+	if n := len(w.auditCards()); n != 3 {
+		t.Fatalf("%d audit cards, want 3", n)
+	}
+	var human kernel.Task
+	rows, err := w.pg.TasksByParent(t.Context(), planRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range rows {
+		if k.Source == kernel.SourceRulesStuck {
+			if human.ID != "" {
+				t.Fatalf("two human cards")
+			}
+			human = k
+		}
+	}
+	if human.Kind != "human" || !strings.Contains(human.Objective, `The audit of the plan "Board reader" ended 3 times, and these structure rules are still off for it: structure/engine-importers.`) {
+		t.Fatalf("human card %+v", human)
+	}
+}
+
+// A switch that merges after its plan closed ends the plan's rules: the
+// audit files.
+func TestASwitchThatMergesAfterThePlanFilesTheAudit(t *testing.T) {
+	w := auditWorld(t, false)
+	is := w.fj.AddIssue(demoRepo, w.fj.BotUser, "Switch off structure rules for the plan Board reader", "the switch")
+	w.task("t-switch", "merged", func(k *kernel.Task) {
+		k.Source, k.Parent, k.IssueNumber, k.Objective = kernel.SourceRulesSwitch, planRoot, is.Number, "Switch off structure rules for the plan Board reader\n\nThe switch."
+	})
+	w.closePlan()
+	if n := len(w.auditCards()); n != 0 {
+		t.Fatalf("%d audit cards before the switch merged, want none", n)
+	}
+	w.fj.Commit(demoRepo, "main", "the switch merged", map[string]string{ruleFile: rulesOnMain})
+	if err := w.r.EndCovered(t.Context(), "t-switch", 7); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(w.auditCards()); n != 1 {
+		t.Errorf("%d audit cards after the switch merged, want 1", n)
 	}
 }
 
@@ -128,7 +217,7 @@ func TestAPlanWithoutRulesOnMainFilesNoAudit(t *testing.T) {
 	w.task("t-switch", "in-review", func(k *kernel.Task) {
 		k.Source, k.Parent, k.IssueNumber, k.Objective = kernel.SourceRulesSwitch, planRoot, is.Number, "Switch off structure rules for the plan Board reader\n\nThe switch."
 	})
-	w.finish(planRoot, "done")
+	w.closePlan()
 	if n := len(w.auditCards()); n != 0 {
 		t.Errorf("%d audit cards, want none", n)
 	}
@@ -137,7 +226,7 @@ func TestAPlanWithoutRulesOnMainFilesNoAudit(t *testing.T) {
 	}
 
 	plain := auditWorld(t, false)
-	plain.finish(planRoot, "done")
+	plain.closePlan()
 	if n := len(plain.auditCards()); n != 0 {
 		t.Errorf("a plan with no rules off: %d audit cards, want none", n)
 	}
@@ -185,7 +274,7 @@ const auditAnswer = `{"rules":"structure/engine-importers: only cmd/factoryd and
 // next session waits on no second audit.
 func TestTheAuditBecomesTheCardsBrief(t *testing.T) {
 	w := auditWorld(t, true)
-	w.finish(planRoot, "done")
+	w.closePlan()
 	audit := w.auditCards()[0]
 	stop, due, err := w.r.ArchitectStop(t.Context(), audit)
 	want := `The plan "Board reader" ended, and these structure rules are off for it: structure/engine-importers.`
@@ -255,7 +344,7 @@ func TestTheAuditBecomesTheCardsBrief(t *testing.T) {
 // title and its rules as the statement.
 func TestNoAuditGoesToTheHuman(t *testing.T) {
 	w := auditWorld(t, true)
-	w.finish(planRoot, "done")
+	w.closePlan()
 	audit := w.auditCards()[0]
 	stop, _, err := w.r.ArchitectStop(t.Context(), audit)
 	if err != nil {
