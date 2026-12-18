@@ -204,7 +204,7 @@ const DefaultParallelTurns = 3
 // whose first call hands out their instructions.
 var ChatTools = []string{ToolManual, "new_card", "edit", "escalate", "ask", "board", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff",
 	"plan", "pr", "file", "tree", "grep", "outline", "uses", "web_search", "web_scrape", "research", "session", "session_steps", "session_step", "session_search", "ci",
-	"alerts", "deployment_health", "cluster_facts", "resources", "settings", "policy", "project_images",
+	"alerts", "deployment_health", "cluster_facts", "code_stats", "resources", "settings", "policy", "project_images",
 	"promote_resource", "release_resource",
 	"request_image", "answer", "comment", "tell_card", "retry",
 	"request_changes", "approve_merge", "deny_merge", "rerun_checks", "answer_criteria", "set_accent", "invite", "github_export",
@@ -1376,6 +1376,10 @@ const (
 	// own; with it the named task's, a read of the classes that
 	// supervise.
 	ToolTaskCosts = "task_costs"
+	// ToolCodeStats answers the statistics of one file or directory of
+	// the task's repository: how often it changes, what its cards cost,
+	// which alerts it caused and which files change with it.
+	ToolCodeStats = "code_stats"
 )
 
 // SourceToolRequest is the source of a tool card, which adds a tool an
@@ -1441,7 +1445,7 @@ func CutAskRefusal(reason string, parts []string) string {
 const EscalateChoiceMissing = "escalate: choice is missing: name the one of your choices you recommend, by label or number"
 
 // FreeTools are the tools a class lists without caps.
-var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts}
+var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolCodeStats}
 
 // ToolPrices are the tool prices no provider API reports.
 type ToolPrices struct {

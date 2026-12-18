@@ -40,7 +40,7 @@ func (t *turn) outlineText(in toolInput) (string, error) {
 		return "", refuse(http.StatusBadRequest, "The outline read needs a ref.")
 	}
 	return t.codemap("outline", in.Ref, "-footer", outlineFooter, "outline",
-		"-detail", in.Detail, "-from", strconv.Itoa(in.From), "--", cmp.Or(in.Path, "."))
+		"-detail", string(in.Detail), "-from", strconv.Itoa(in.From), "--", cmp.Or(in.Path, "."))
 }
 
 // usesText is the uses tool's answer: codemap's callers and callees of

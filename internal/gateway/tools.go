@@ -22,6 +22,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -135,6 +136,12 @@ type ImageLooker interface {
 // Implemented by Factoryd; tests substitute a fake.
 type Digester interface {
 	Digest(ctx context.Context, taskID string, in DigestIn) (string, int, error)
+}
+
+// CodeStater writes the text of the code_stats tool for one repository.
+// Implemented by codehealth.Store; tests substitute a fake.
+type CodeStater interface {
+	Stats(ctx context.Context, repository, path string, detail bool, now time.Time) (string, error)
 }
 
 // Briefer reads a session's card brief at factoryd (GET /worker/brief)
@@ -576,6 +583,12 @@ type taskCostsAnswer struct {
 	OutputTokens int     `json:"output_tokens"`
 }
 
+// CodeStatsIn is the code_stats tool's input.
+type CodeStatsIn struct {
+	Path   string `json:"path" jsonschema:"File or directory, relative to the repository root. \".\" is the whole repository."`
+	Detail bool   `json:"detail,omitempty" jsonschema:"true returns every stored number. The default is a short summary of what stands out."`
+}
+
 // The bounds of a digest's arguments.
 const (
 	maxDigestPath = 4096
@@ -725,6 +738,10 @@ func (s *Server) toolServer() *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolTaskCosts, Description: "Read the task's costs: budget, spent and remaining EUR, the number of model calls and their prompt, cached and output tokens. Free."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in TaskCostsIn) (*mcp.CallToolResult, any, error) {
 			return s.taskCosts(ctx, callerOf(ctx), in), nil, nil
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolCodeStats, Description: codehealth.ToolAbout},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in CodeStatsIn) (*mcp.CallToolResult, any, error) {
+			return s.codeStats(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolDeploymentHealth, Description: "Pod of this project crashing or restarting? Read the deployment's state: pods, restarts, last terminations, the hour's events."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in DeploymentHealthIn) (*mcp.CallToolResult, any, error) {
@@ -1567,6 +1584,32 @@ func (s *Server) taskCosts(ctx context.Context, c *toolCaller, in TaskCostsIn) *
 		Calls: totals.Calls, PromptTokens: totals.PromptTokens, CachedTokens: totals.CachedTokens, OutputTokens: totals.OutputTokens,
 	})
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}
+}
+
+// codeStats reads the stored history of the task's own repository, never
+// another. Free, for the classes that list it.
+func (s *Server) codeStats(ctx context.Context, c *toolCaller, in CodeStatsIn) *mcp.CallToolResult {
+	tool := policy.ToolCodeStats
+	if c.task.Status != "running" {
+		return s.refuseTool(c, tool, "refused_task_status", "the task is "+c.task.Status)
+	}
+	if r := s.admitTool(c, tool); r != nil {
+		return r
+	}
+	if s.opts.CodeStats == nil {
+		return s.refuseTool(c, tool, "refused_capability", "no code statistics are wired")
+	}
+	text, err := s.opts.CodeStats.Stats(ctx, c.task.Repository, in.Path, in.Detail, s.opts.Now())
+	var refusal codehealth.Refusal
+	switch {
+	case errors.As(err, &refusal):
+		return s.refuseTool(c, tool, "refused_arguments", string(refusal))
+	case err != nil:
+		s.auditTool(c, tool, "error_store", textutil.Truncate(err.Error(), 500), &c.task.SpentEUR, nil)
+		return toolError(err.Error())
+	}
+	s.auditTool(c, tool, "stats_read", strings.TrimSpace(in.Path), &c.task.SpentEUR, nil)
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 }
 
 var (

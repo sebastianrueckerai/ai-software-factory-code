@@ -108,6 +108,12 @@ type Metrics interface {
 	ProjectMetrics(ctx context.Context, repository string, from, to time.Time) (metrics.MetricsReport, error)
 }
 
+// CodeStats is the code_stats tool's seam (codehealth.Store): the text of
+// one file's or directory's statistics on one repository.
+type CodeStats interface {
+	Stats(ctx context.Context, repository, path string, detail bool, now time.Time) (string, error)
+}
+
 // Events is the event spine (factoryd.Events): one row per action,
 // whatever the input, and a project's feed. FiledPR is the infra pull
 // request of a project's last filing, its project_filed event's.

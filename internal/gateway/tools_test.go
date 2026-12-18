@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -222,7 +224,21 @@ func (f *fakeDigester) Digest(_ context.Context, taskID string, in gateway.Diges
 	return f.text, f.parts, f.err
 }
 
+type fakeCodeStats struct {
+	mu    sync.Mutex
+	calls []string
+	err   error
+}
+
+func (f *fakeCodeStats) Stats(_ context.Context, repository, path string, detail bool, _ time.Time) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, fmt.Sprintf("%s|%s|%v", repository, path, detail))
+	return "stats of " + path, f.err
+}
+
 type toolEnv struct {
+	stats       *fakeCodeStats
 	deployments *fakeDeploymentReader
 	looker      *fakeImageLooker
 	digester    *fakeDigester
@@ -254,8 +270,10 @@ func newToolEnvAs(t *testing.T, task gateway.Task, pv policy.Version, session, s
 	deployments := &fakeDeploymentReader{text: "deployment web: 2/2 ready"}
 	looker := &fakeImageLooker{text: "img1.png (Screenshot.png): a login form, the button grey"}
 	digester := &fakeDigester{text: "docs/plan.md: two cards, the store first", parts: 1}
+	stats := &fakeCodeStats{}
 	s := gateway.NewServer(gateway.ServerOptions{
-		Auth: fakeAuth{id: gateway.Identity{TaskID: task.ID, SAUID: "u", Session: session}}, Store: store, Minter: &fakeMinter{}, Prices: testPrices,
+		CodeStats: stats,
+		Auth:      fakeAuth{id: gateway.Identity{TaskID: task.ID, SAUID: "u", Session: session}}, Store: store, Minter: &fakeMinter{}, Prices: testPrices,
 		Firecrawl: &gateway.Firecrawl{BaseURL: providers.URL, Key: "fc-key", HTTP: providers.Client()},
 		Replicate: &gateway.Replicate{BaseURL: providers.URL, Key: "r8-key", HTTP: providers.Client(), CancelBackoff: time.Millisecond},
 		Fal:       &gateway.Fal{RunURL: providers.URL, APIURL: providers.URL, Key: "fal-key", HTTP: providers.Client()},
@@ -271,7 +289,7 @@ func newToolEnvAs(t *testing.T, task gateway.Task, pv policy.Version, session, s
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { clientSession.Close() })
-	return &toolEnv{store: store, providers: providers, escalator: esc, proofs: proofs, answers: answers, delegator: delegator, deployments: deployments, looker: looker, digester: digester, session: clientSession}
+	return &toolEnv{stats: stats, store: store, providers: providers, escalator: esc, proofs: proofs, answers: answers, delegator: delegator, deployments: deployments, looker: looker, digester: digester, session: clientSession}
 }
 
 type stepHeader struct{ step string }
@@ -676,4 +694,55 @@ func TestWorkerBriefIsTheSessionsOwn(t *testing.T) {
 			}
 		})
 	}
+}
+
+// code_stats reads the task's own repository, whatever the model passes; a refusal of the store is the tool's
+// refusal and an error of the store is an error.
+func TestCodeStatsReadsTheTasksRepository(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	text, isErr := e.call(t, policy.ToolCodeStats, map[string]any{"path": "internal/a", "detail": true})
+	if isErr || text != "stats of internal/a" || len(e.stats.calls) != 1 || e.stats.calls[0] != "sf/code|internal/a|true" {
+		t.Fatalf("call = %q, %v, %v", text, isErr, e.stats.calls)
+	}
+	if a := e.lastAudit(t); a.Tool != policy.ToolCodeStats || a.Decision != "stats_read" {
+		t.Errorf("audit = %+v", a)
+	}
+	e.stats.err = codehealth.Refusal("no file or directory \"x\"")
+	text, isErr = e.call(t, policy.ToolCodeStats, map[string]any{"path": "x"})
+	if !isErr || !strings.Contains(text, "no file or directory") || e.lastAudit(t).Decision != "refused_arguments" {
+		t.Errorf("refusal = %q, %v, %+v", text, isErr, e.lastAudit(t))
+	}
+	e.stats.err = errors.New("db down")
+	text, isErr = e.call(t, policy.ToolCodeStats, map[string]any{"path": "x"})
+	if !isErr || !strings.Contains(text, "db down") || e.lastAudit(t).Decision != "error_store" {
+		t.Errorf("error = %q, %v, %+v", text, isErr, e.lastAudit(t))
+	}
+}
+
+// The declaration carries the one text of both surfaces.
+func TestCodeStatsDeclarationCarriesTheSharedTexts(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	list, err := e.session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		if tool.Name != policy.ToolCodeStats {
+			continue
+		}
+		b, _ := json.Marshal(tool.InputSchema)
+		var schema struct {
+			Properties map[string]struct {
+				Description string `json:"description"`
+			} `json:"properties"`
+		}
+		if err := json.Unmarshal(b, &schema); err != nil {
+			t.Fatal(err)
+		}
+		if tool.Description != codehealth.ToolAbout || schema.Properties["path"].Description != codehealth.PathAbout || schema.Properties["detail"].Description != codehealth.DetailAbout {
+			t.Errorf("declaration = %q, %s", tool.Description, b)
+		}
+		return
+	}
+	t.Fatal("code_stats is not listed")
 }

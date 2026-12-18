@@ -772,6 +772,7 @@ func main() {
 		Projects:             store,
 		Events:               store,
 		Figures:              store,
+		CodeStats:            codehealth.NewStore(store.DB()),
 		Bus:                  eventBus,
 		ConfigRepo:           forgejo.PublicURL + "/" + configRepo.String(),
 		ConfigDir:            configDir,

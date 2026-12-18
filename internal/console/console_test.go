@@ -26,6 +26,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/dephealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -795,7 +796,8 @@ func newRig(t *testing.T) *rig {
 		ClusterFacts: func(ctx context.Context, taskID, sessionID string, since, until time.Time, hideCommand bool) (string, error) {
 			return factoryd.ClusterFactsReader{Store: rigCluster{r: r}, Live: rigLive{r}}.Text(ctx, taskID, sessionID, since, until, time.Date(2026, 10, 22, 22, 0, 0, 0, time.UTC), hideCommand)
 		},
-		Projects: r.projects, Events: r.pg, Figures: r.pg, Bus: r.events.bus, Chat: r.pg, ChatTokens: r.pg, Mirrors: r.mirrors, Routines: r.routines,
+		CodeStats: fakeCodeStats{},
+		Projects:  r.projects, Events: r.pg, Figures: r.pg, Bus: r.events.bus, Chat: r.pg, ChatTokens: r.pg, Mirrors: r.mirrors, Routines: r.routines,
 		CardDigest: func(ctx context.Context, taskID string) (carddigest.CardDigest, error) {
 			k, _, err := r.pg.Task(ctx, taskID)
 			return carddigest.CardDigest{Head: carddigest.DigestHead{Issue: int(k.IssueNumber), BudgetEUR: k.BudgetEUR, SpentEUR: k.SpentEUR,
@@ -1455,4 +1457,13 @@ func (fakeFacts) TextFact(_ context.Context, _, purpose, text string) (bool, err
 		return strings.Count(text, "?") > 1, nil
 	}
 	return false, fmt.Errorf("no fact under purpose %q", purpose)
+}
+
+type fakeCodeStats struct{}
+
+func (fakeCodeStats) Stats(_ context.Context, repository, path string, detail bool, _ time.Time) (string, error) {
+	if path == "nope" {
+		return "", codehealth.Refusal(`no file or directory "nope" in the stored history of ` + repository)
+	}
+	return fmt.Sprintf("stats of %s in %s, detail %v", path, repository, detail), nil
 }

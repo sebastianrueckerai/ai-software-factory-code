@@ -107,6 +107,8 @@ type ServerOptions struct {
 	ImageLooker ImageLooker
 	// Digester is the digest tool's Small call at factoryd.
 	Digester Digester
+	// CodeStats is the code_stats tool's read of the stored history.
+	CodeStats CodeStater
 	// Delegator is the delegate tool's hand-over to factoryd.
 	Delegator Delegator
 	// Briefs is a session's read of its card's brief at factoryd, and the

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
@@ -183,9 +184,9 @@ type toolInput struct {
 	// Pattern is the grep read's regular expression.
 	Pattern string `json:"pattern,omitempty"`
 	// Detail, Symbol and Depth are the outline and uses reads' arguments.
-	Detail string `json:"detail,omitempty"`
-	Symbol string `json:"symbol,omitempty"`
-	Depth  int    `json:"depth,omitempty"`
+	Detail detailArg `json:"detail,omitempty"`
+	Symbol string    `json:"symbol,omitempty"`
+	Depth  int       `json:"depth,omitempty"`
 	// undo marks an undo's run, which only chatUndo sets: unexported, no
 	// arguments carry it
 	undo bool
@@ -246,6 +247,24 @@ type chatTool struct {
 	// in in (pinSeen), which a later run compares.
 	check func(t *turn, in *toolInput) error
 	run   func(t *turn, in toolInput) (string, *inverse, error)
+}
+
+// detailArg is outline's detail, a word, and code_stats' detail, a boolean:
+// the second reads as "true" or "false".
+type detailArg string
+
+func (d *detailArg) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		*d = detailArg(s)
+		return nil
+	}
+	var v bool
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*d = detailArg(strconv.FormatBool(v))
+	return nil
 }
 
 // def is the tool's schema, its sentence marked (needs OK) when the
@@ -1882,6 +1901,19 @@ func init() {
 			about:    "A Deployment in the project's namespaces only: pods, restarts, terminations and events, no logs.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				s, err := t.c.deploymentHealthText(t.r.Context(), t.p, in.Deployment, in.Namespace)
+				return s, nil, err
+			}},
+		{name: "code_stats", title: "Read the code statistics",
+			params: map[string]any{"path": str(codehealth.PathAbout),
+				"detail": map[string]any{"type": "boolean", "description": codehealth.DetailAbout}},
+			required: []string{"path"},
+			about:    codehealth.ToolAbout,
+			run: func(t *turn, in toolInput) (string, *inverse, error) {
+				s, err := t.c.cfg.CodeStats.Stats(t.r.Context(), t.p.Repository, in.Path, in.Detail == "true", time.Now())
+				var no codehealth.Refusal
+				if errors.As(err, &no) {
+					return "", nil, refuse(http.StatusNotFound, string(no))
+				}
 				return s, nil, err
 			}},
 		{name: "cluster_facts", title: "Read what the cluster did",

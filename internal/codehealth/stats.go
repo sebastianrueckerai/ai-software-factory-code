@@ -14,6 +14,14 @@ const (
 	detailLines = 60
 )
 
+// The texts of the code_stats tool on both surfaces, the gateway's and the
+// chat's.
+const (
+	ToolAbout   = "Statistics about one file or directory on this repository's main branch: how often it changes, what its cards cost, which alerts it caused and which files change with it. Call it before you decide where a change goes or how large a card is."
+	PathAbout   = `File or directory, relative to the repository root. "." is the whole repository.`
+	DetailAbout = "true returns every stored number. The default is a short summary of what stands out."
+)
+
 // Refusal is a request that names a path or a repository with no stored
 // history: its text names the state and the fitting action.
 type Refusal string
