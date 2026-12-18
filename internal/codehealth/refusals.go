@@ -48,27 +48,27 @@ func cutBytes(s string, n int) string {
 	return s[:n]
 }
 
-// SessionRefusals collects the refusals a session's failed checks met: one
-// for each rule, however often the agent hit it.
-type SessionRefusals struct {
-	found []StructureRefusal
-	rules map[string]bool
-}
+// SessionRefusals are the refusals that stand at a session's end: those of
+// its last check. A refusal that the agent corrected before a later check
+// is not one.
+type SessionRefusals struct{ found []StructureRefusal }
 
-// Note takes the output of one failed check.
-func (s *SessionRefusals) Note(output string) {
+// Check takes the output of one check run and whether it failed.
+func (s *SessionRefusals) Check(output string, failed bool) {
+	s.found = nil
+	if !failed {
+		return
+	}
+	rules := map[string]bool{}
 	for _, r := range StructureRefusals(output) {
-		if s.rules == nil {
-			s.rules = map[string]bool{}
-		}
-		if !s.rules[r.Rule] {
-			s.rules[r.Rule] = true
+		if !rules[r.Rule] {
+			rules[r.Rule] = true
 			s.found = append(s.found, r)
 		}
 	}
 }
 
-// Refusals are the refusals noted, the first line of each rule.
+// Refusals are the refusals of the last check, the first line of each rule.
 func (s *SessionRefusals) Refusals() []StructureRefusal { return s.found }
 
 // AddRefusals stores refusals of a task. With a commit (source "ci") a rule
@@ -91,10 +91,14 @@ func (s *Store) AddRefusals(ctx context.Context, taskID, repository, source, com
 	return tx.Commit()
 }
 
-// RefusalCount is how many refusals of the rule the task has met.
+// RefusalCount is how many attempts of the task ended with the rule
+// refused. A session stores one row when its last check refused, and CI one
+// row for each commit it refused, so one attempt can show in both: the
+// larger of the two counts is the attempts.
 func (s *Store) RefusalCount(ctx context.Context, taskID, rule string) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM structure_refusals WHERE task_id = $1 AND rule = $2`, taskID, rule).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(max(n), 0) FROM (
+		SELECT count(*) AS n FROM structure_refusals WHERE task_id = $1 AND rule = $2 GROUP BY source) by_source`, taskID, rule).Scan(&n)
 	return n, err
 }
 

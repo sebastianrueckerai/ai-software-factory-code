@@ -755,7 +755,9 @@ into, and its settings. The settings are its file
 `standing`, `architect` (an object: `rules`, glob patterns over the names of
 the structure rules whose refusals open a case, at least one, and `attempts`,
 from 0 to 5, default 1: the corrections the working agent gets before a case
-opens. The factory records each refusal, and past the corrections the card's
+opens. The factory records a refusal when a session's last check ends with
+it, and when CI refuses a commit with it: a refusal that the agent corrected
+in the same session is none. Past the corrections the card's
 next session waits on a case of the kind `architecture`, which the architect,
 a model step on `premium` paid by the card, decides: it keeps the rule and
 gives the session its advice, files a plan that changes the architecture and

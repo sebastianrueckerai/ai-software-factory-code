@@ -39,17 +39,30 @@ func TestStructureRefusalsReadsTheRuleProgramsLines(t *testing.T) {
 	}
 }
 
-func TestSessionRefusalsKeepsOneForEachRule(t *testing.T) {
+// The refusals of a session are those of its last check, one for each rule:
+// a later check that passes leaves none, and a later check that fails
+// leaves its own.
+func TestSessionRefusalsAreThoseOfTheLastCheck(t *testing.T) {
 	var s codehealth.SessionRefusals
-	s.Note("structure/a: first\nstructure/b: only")
-	s.Note("structure/a: second\nstructure/a: third")
+	s.Check("structure/a: first\nstructure/b: only\nstructure/a: again", true)
 	want := []codehealth.StructureRefusal{refusal("structure/a", "structure/a: first"), refusal("structure/b", "structure/b: only")}
 	if got := s.Refusals(); !reflect.DeepEqual(got, want) {
-		t.Errorf("got %q, want %q", got, want)
+		t.Errorf("after one failed check: got %q, want %q", got, want)
+	}
+	s.Check("", false)
+	if got := s.Refusals(); len(got) != 0 {
+		t.Errorf("after a check that passed: got %q, want none", got)
+	}
+	s.Check("structure/b: only", true)
+	s.Check("structure/a: second", true)
+	want = []codehealth.StructureRefusal{refusal("structure/a", "structure/a: second")}
+	if got := s.Refusals(); !reflect.DeepEqual(got, want) {
+		t.Errorf("after two failed checks: got %q, want %q", got, want)
 	}
 }
 
-// t1 meets a and b in its first session, a again in its second, and a in CI at c1 (twice read) and c2: a 4 rows, b 1.
+// t1 meets a and b in its first session, a again in its second, and a in CI at c1 (twice read) and c2: a has 2 session
+// rows and 2 CI rows, so 2 attempts ended with it refused, and b 1.
 // t2 meets a once. A row of Nov 30 and a row of another repository stay out of the window.
 func TestRefusalsAreCountedForTheTaskAndForTheRule(t *testing.T) {
 	s, _ := store(t)
@@ -74,7 +87,7 @@ func TestRefusalsAreCountedForTheTaskAndForTheRule(t *testing.T) {
 	for _, c := range []struct {
 		task, rule string
 		want       int
-	}{{"t1", a.Rule, 4}, {"t1", b.Rule, 1}, {"t2", a.Rule, 1}, {"t2", b.Rule, 0}} {
+	}{{"t1", a.Rule, 2}, {"t1", b.Rule, 1}, {"t2", a.Rule, 1}, {"t2", b.Rule, 0}} {
 		if n, err := s.RefusalCount(ctx, c.task, c.rule); err != nil || n != c.want {
 			t.Errorf("%s %s: %d, %v, want %d", c.task, c.rule, n, err, c.want)
 		}

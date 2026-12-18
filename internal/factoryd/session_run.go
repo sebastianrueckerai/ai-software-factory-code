@@ -940,8 +940,8 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 				}
 			}
 			digest.add(*ev, now)
-			if exit, ok := detailInt(*ev, "exit"); ok && exit != 0 && ev.Kind == harness.EventCommand && detailString(*ev, "tool") == "check" {
-				refused.Note(detailString(*ev, "output"))
+			if exit, ok := detailInt(*ev, "exit"); ok && ev.Kind == harness.EventCommand && detailString(*ev, "tool") == "check" {
+				refused.Check(detailString(*ev, "output"), exit != 0)
 			}
 			trip := sup.Event(*ev, now)
 			if n := sup.TakeNudge(); n != nil && trip == nil && r.holds(ctx, t.ID, s.owner) {

@@ -19,10 +19,11 @@ func commandLine(tool string, exit int, output string) string {
 	return envLine(harness.Event{Kind: harness.EventCommand, Detail: d}) + "\n"
 }
 
-// Session one fails the check three times: rule a twice (two lines), rule b once; a passing check and a bash
-// command name rule c, which does not count. That is one row each for a and b. Session two meets a again: a 2, b 1.
-// With the table gone the session still ends well.
-func TestASessionStoresOneRefusalForEachRuleOfItsFailedChecks(t *testing.T) {
+// Session one fails the check two times and then passes it: the agent corrected both rules, so no row. Session two
+// fails its last check on rule a (two lines) and rule b, and a bash command after it names rule c, which is no
+// check: one row each for a and b. Session three ends on a again: a 2, b 1. With the table gone the session still
+// ends well.
+func TestASessionStoresTheRefusalsOfItsLastCheck(t *testing.T) {
 	w := newWorld(t)
 	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "fix it", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
 	ctx := context.Background()
@@ -43,17 +44,23 @@ func TestASessionStoresOneRefusalForEachRuleOfItsFailedChecks(t *testing.T) {
 	run(1,
 		commandLine("check", 1, "structure/a: one\nstructure/a: two\n"),
 		commandLine("check", 1, "structure/a: one\nstructure/b: three\n"),
-		commandLine("check", 0, "structure/c: passing\n"),
+		commandLine("check", 0, "structure/c: passing\n"))
+	if a, b, c := count("structure/a"), count("structure/b"), count("structure/c"); a != 0 || b != 0 || c != 0 {
+		t.Fatalf("rows after session one: a %d, b %d, c %d, want 0, 0, 0", a, b, c)
+	}
+	run(2,
+		commandLine("check", 1, "structure/b: three\n"),
+		commandLine("check", 1, "structure/a: one\nstructure/a: two\nstructure/b: three\n"),
 		commandLine("", 1, "structure/c: shell\n"))
 	if a, b, c := count("structure/a"), count("structure/b"), count("structure/c"); a != 1 || b != 1 || c != 0 {
-		t.Fatalf("rows after session one: a %d, b %d, c %d, want 1, 1, 0", a, b, c)
+		t.Fatalf("rows after session two: a %d, b %d, c %d, want 1, 1, 0", a, b, c)
 	}
-	run(2, commandLine("check", 2, "structure/a: again\n"))
+	run(3, commandLine("check", 2, "structure/a: again\n"))
 	if a, b := count("structure/a"), count("structure/b"); a != 2 || b != 1 {
-		t.Fatalf("rows after session two: a %d, b %d, want 2, 1", a, b)
+		t.Fatalf("rows after session three: a %d, b %d, want 2, 1", a, b)
 	}
 	if _, err := w.pg.DB().ExecContext(ctx, `DROP TABLE structure_refusals`); err != nil {
 		t.Fatal(err)
 	}
-	run(3, commandLine("check", 1, "structure/a: lost\n"))
+	run(4, commandLine("check", 1, "structure/a: lost\n"))
 }
