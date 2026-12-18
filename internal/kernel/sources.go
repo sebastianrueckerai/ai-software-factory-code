@@ -73,6 +73,11 @@ const SourceAlert = "alert"
 // started and of the card of the architect's audit at a plan's end.
 const SourceArchitect = "architect"
 
+// SourceRulesStuck is the human card of a plan's structure rules that the
+// factory cannot switch by itself: a switch that does not merge, or an
+// audit that ended three times with the rules still off.
+const SourceRulesStuck = "rules-stuck"
+
 // SourceRework is the source of a card of rework that the architect's
 // audit at a plan's end asks for.
 const SourceRework = "rework"

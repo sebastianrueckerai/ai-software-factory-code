@@ -3384,6 +3384,9 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 		return err
 	}
 	if !ok || kernel.Final(t.Status) || (t.Status == "merged") != afterMerge {
+		if ok && !afterMerge && t.Source == kernel.SourceRulesSwitch && (t.Status == "failed" || t.Status == "closed") {
+			return r.switchEnded(ctx, t, t.Status, reason)
+		}
 		if ok && !afterMerge && endsRules(t, t.Status) {
 			// a retry after the end: the rules' end runs again
 			return r.rulesEnded(ctx, t)
@@ -3395,6 +3398,12 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 	// with it; a merged card stays merged
 	if !afterMerge {
 		if err := r.store.CloseTask(ctx, taskID, closable, final, reason); err != nil {
+			return err
+		}
+	}
+	// a switch's replacement takes its cards before they hear of its end
+	if t.Source == kernel.SourceRulesSwitch && (final == "failed" || final == "closed") {
+		if err := r.switchEnded(ctx, t, final, reason); err != nil {
 			return err
 		}
 	}

@@ -729,6 +729,11 @@ var humanSources = []humanSource{
 			upkeep.FollowFailure{Why: "the status “flux/flux-system” of the merge commit 4f2b175 is failure: HelmRelease platform/litellm: upgrade retries exhausted",
 				Merged: true, Commit: "4f2b175a6d53", Returned: upkeep.FollowReturned{PR: 2102, Held: true}})
 	}), cases.BriefFacts{Name: "litellm"}},
+	{kernel.SourceRulesStuck, escalates(kernel.SourceRulesStuck, "factoryd", func(*builder) cases.HumanQuestion {
+		happened := `The switch of the plan "board export" ended failed: factory pull request: the pull request no longer merges into main.`
+		return factoryd.RulesStuckQuestion("board export", happened, happened+" The plan's cards wait until these structure rules are off for it: structure/engine-importers. "+
+			"In architecture/layers.json, add t-5c1e09a2b7d4 under each of them in the list off, as one commit on main, and say that you did it. Or close the plan.")
+	}), cases.BriefFacts{Name: "board export"}},
 	{kernel.SourceRerun, escalates(kernel.SourceRerun, "factoryd", func(*builder) cases.HumanQuestion {
 		return roll.RerunQuestion(3380, mainRedSHA, "test", []string{roll.LostRunnerLine("test, https://git.example/sf/code/actions/runs/3380/jobs/0", "", 0, time.Time{}, new(kernel.Moments))},
 			nil, roll.RerunWhy(nil, nil, same))
@@ -1787,7 +1792,7 @@ func (b *builder) cards() {
 	b.out = append(b.out, b.filedHuman(GroupCard, "chain repair (human)", b.next(), kernel.SourceChainRepair, "",
 		chain.RepairQuestion(Repository, chainSHA, []string{chain.RequiredContextLine("deploy/staging", "failure")}, "https://git.example/sf/code/actions/runs/88", nil), 2*time.Hour))
 	for _, s := range []struct{ name, source string }{
-		{"roll refused", kernel.SourceRollRefused}, {"roll failed", kernel.SourceRollFailed}, {"follow failed", kernel.SourceFollowFailed}, {"rerun", kernel.SourceRerun},
+		{"roll refused", kernel.SourceRollRefused}, {"roll failed", kernel.SourceRollFailed}, {"follow failed", kernel.SourceFollowFailed}, {"rules stuck", kernel.SourceRulesStuck}, {"rerun", kernel.SourceRerun},
 		{"still red", kernel.SourceStillRed}, {"config rejected", kernel.SourceConfig}, {"month cap", kernel.SourceMonthCap},
 		{"provider freeze", kernel.SourceFreezeCard},
 		{"judgment budget", kernel.SourceChatBudget}, {"production held", kernel.SourceProductionHeld},

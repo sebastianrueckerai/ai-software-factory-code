@@ -124,6 +124,10 @@ var SourceBriefs = map[string]func(BriefFacts) brief.Text{
 			Summary: "A pull request that adds the plan to the rule file's list of rules that are off. " +
 				"The project's checks run on it, and its merge lets the plan's cards start."}
 	},
+	kernel.SourceRulesStuck: func(f BriefFacts) brief.Text {
+		return brief.Text{Title: "Switch the structure rules of the plan " + f.Name + " by hand?",
+			Why: "The factory could not switch the plan's structure rules by itself, and the plan waits for them."}
+	},
 	kernel.SourceImageRemoval: func(f BriefFacts) brief.Text {
 		return brief.Text{Title: "Remove the unused image " + f.Name,
 			Why: "No card ran on the image " + f.Name + " for 30 days, and its builds and pin cost space.",

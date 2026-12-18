@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 
@@ -69,13 +70,9 @@ func (r *planning) rulesSwitches(ctx context.Context, t kernel.Task, repo kernel
 	if len(missing) == 0 {
 		return open, nil
 	}
-	sw, filed, err := r.openRulesSwitch(ctx, t, repo, file, missing, fmt.Sprintf("revision %d", revision))
+	sw, _, err := r.openRulesSwitch(ctx, t, repo, file, missing, rulesSwitchID(t.ID, fmt.Sprintf("revision %d", revision)), true)
 	if err != nil {
 		return nil, err
-	}
-	if filed {
-		r.timeline.RecordRow(ctx, sw.ID, kernel.EventCardFiled, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
-			"plan": t.ID, "poke": fmt.Sprintf("The plan %q switches off structure rules: %s.", planName(t), p.Spec.RulesOffLine())})
 	}
 	if !slices.ContainsFunc(open, func(k kernel.Task) bool { return k.ID == sw.ID }) {
 		open = append(open, sw)
@@ -132,13 +129,18 @@ func (r *planning) openSwitches(ctx context.Context, root string) ([]kernel.Task
 }
 
 // openRulesSwitch opens the pull request that adds plan root t to the off
-// list of file under rules, from main's file, and files its card through
-// FileFactoryPRTask: no model takes part. The card's id comes from t and
-// key, so a retry finds the card, the pull request or the branch it left;
-// filed says this call filed the card.
-func (r *planning) openRulesSwitch(ctx context.Context, t kernel.Task, repo kernel.Repo, file string, rules []string, key string) (k kernel.Task, filed bool, err error) {
-	id := rulesSwitchID(t.ID, key)
+// list of file under rules, from main's file, and files its card id
+// through FileFactoryPRTask: no model takes part. The id is fixed by its
+// caller, so a retry finds the card, the pull request or the branch it
+// left, and a card that ended without its merge stands for its
+// replacement (switchEnd). With poke, a card it files tells the human's
+// inbox; filed says this call filed the card.
+func (r *planning) openRulesSwitch(ctx context.Context, t kernel.Task, repo kernel.Repo, file string, rules []string, id string, poke bool) (k kernel.Task, filed bool, err error) {
 	if k, ok, err := r.store.Task(ctx, id); err != nil || ok {
+		if err != nil {
+			return k, false, err
+		}
+		k, err = r.switchEnd(ctx, k)
 		return k, false, err
 	}
 	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
@@ -177,25 +179,32 @@ func (r *planning) openRulesSwitch(ctx context.Context, t kernel.Task, repo kern
 	k, _, err = FileFactoryPRTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, r.cfg.Policy().Document.Budget, p, b, nil, kernel.Task{
 		ID: id, RiskClass: "standard", Objective: alerts.IssueObjective(b.Title, b.Body), SHA: main, Source: kernel.SourceRulesSwitch, Parent: t.ID,
 	}, pr.Number, "")
-	return k, err == nil, err
+	if err != nil {
+		return kernel.Task{}, false, err
+	}
+	if poke {
+		r.timeline.RecordRow(ctx, k.ID, kernel.EventCardFiled, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
+			"plan": t.ID, "poke": fmt.Sprintf("The plan %q switches off structure rules: %s.", planName(t), strings.Join(rules, ", "))})
+	}
+	return k, true, nil
 }
 
-// commitSwitch writes main's file with plan root t under rules on a new
-// branch of the bot's fork.
+// commitSwitch writes the file of the fork's main, synced with main just
+// before, with plan root t under rules on a new branch of the bot's fork.
 func (r *planning) commitSwitch(ctx context.Context, t kernel.Task, repo, fork kernel.Repo, branch, file string, rules []string) error {
-	b, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, kernel.MainBranch, file)
+	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
+		return err
+	}
+	if err := r.forgejo.SyncFork(ctx, fork); err != nil {
+		return err
+	}
+	b, err := r.forgejo.FileAt(ctx, fork.Owner, fork.Name, kernel.MainBranch, file)
 	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		return err
 	}
 	next, err := codehealth.SwitchOff(b, t.ID, rules)
 	if err != nil {
 		return fmt.Errorf("%s on main: %w", file, err)
-	}
-	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
-		return err
-	}
-	if err := r.forgejo.SyncFork(ctx, fork); err != nil {
-		return err
 	}
 	changes, err := r.forgejo.FileChanges(ctx, fork, kernel.MainBranch, map[string][]byte{file: next}, nil)
 	if err != nil {
@@ -268,4 +277,158 @@ func (r *planning) rulesEnded(ctx context.Context, root kernel.Task) error {
 		ID: auditID(root.ID, audits), RiskClass: "standard", Source: kernel.SourceArchitect, Parent: root.ID, Objective: alerts.IssueObjective(b.Title, b.Body),
 		BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, p.Budget, policy.TrackDirect, 0)})
 	return err
+}
+
+// rulesTries is how often the factory writes a plan's switch, or files
+// its audit, before a human gets the plan's rules.
+const rulesTries = 3
+
+// RulesStuckQuestion is the question of the human card of plan's rules,
+// which the factory could not switch by itself: happened says what, info
+// what the human does.
+func RulesStuckQuestion(plan, happened, info string) cases.HumanQuestion {
+	b := cases.SourceBriefs[kernel.SourceRulesStuck](cases.BriefFacts{Name: plan})
+	return cases.HumanQuestion{Ask: b.Title, Why: b.Why, Info: info, Happened: happened, Choices: HumanDoneChoices,
+		Waits: fmt.Sprintf("The structure rules of the plan %q wait for this card.", plan), Source: "factoryd"}
+}
+
+// fileRulesStuck files the human card id of plan root t's rules with q,
+// once.
+func (r *planning) fileRulesStuck(ctx context.Context, t kernel.Task, repo kernel.Repo, id string, q cases.HumanQuestion) (kernel.Task, error) {
+	if k, ok, err := r.store.Task(ctx, id); err != nil || ok {
+		return k, err
+	}
+	return EscalateToHuman(ctx, r.store, r.forgejo, repo, q, "factoryd", kernel.Task{ID: id, Source: kernel.SourceRulesStuck, Parent: t.ID})
+}
+
+// planRules are the structure rules plan root t switches off now: its
+// newest revision's and those the architect switched off inside it.
+func (r *planning) planRules(ctx context.Context, t kernel.Task) ([]string, error) {
+	p, _, err := r.planAt(ctx, t.ID, 0)
+	if err != nil {
+		return nil, err
+	}
+	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
+		return nil, err
+	}
+	var spec *plans.Spec
+	if p != nil {
+		spec = p.Spec
+	}
+	if s := withRules(spec, ArchitectRulesOf(tl)); s != nil {
+		return s.RulesOff, nil
+	}
+	return nil, nil
+}
+
+// switchEnded runs when switch card sw ended failed or closed with
+// reason: its replacement at plans.RetryID takes the cards that waited on
+// it. A switch that no longer merges is written again from main as it is
+// now, for the rules the plan still lacks, until the plan's switches
+// ended rulesTries times. Then, or when a human closed it, one card asks
+// a human for the plan's rules. A plan that holds its rules on main by
+// now waits on nothing, and a plan that ended takes no replacement.
+func (r *planning) switchEnded(ctx context.Context, sw kernel.Task, final, reason string) error {
+	if k, ok, err := r.store.Task(ctx, plans.RetryID(sw.ID)); err != nil || ok {
+		if err != nil {
+			return err
+		}
+		return r.moveWaits(ctx, sw, k)
+	}
+	root, repo, err := r.Task(ctx, sw.Parent)
+	if err != nil || kernel.Final(root.Status) {
+		return err
+	}
+	file := RulesFileOf(r.cfg.Policy(), root.Repository)
+	rules, err := r.planRules(ctx, root)
+	if err != nil {
+		return err
+	}
+	held, err := r.heldOnMain(ctx, root)
+	if err != nil {
+		return err
+	}
+	var missing []string
+	if !slices.Contains(held, plans.RulesAll) {
+		missing = slices.DeleteFunc(slices.Clone(rules), func(rule string) bool { return slices.Contains(held, rule) })
+	}
+	if len(missing) == 0 {
+		return r.moveWaits(ctx, sw, kernel.Task{})
+	}
+	children, err := r.store.TasksByParent(ctx, root.ID)
+	if err != nil {
+		return err
+	}
+	ended := 0
+	for _, k := range children {
+		if k.Source == kernel.SourceRulesSwitch && (k.ID == sw.ID || k.Status == "failed" || k.Status == "closed") {
+			ended++
+		}
+	}
+	var next kernel.Task
+	if final == "failed" && ended < rulesTries {
+		next, _, err = r.openRulesSwitch(ctx, root, repo, file, missing, plans.RetryID(sw.ID), false)
+	} else {
+		happened := fmt.Sprintf("The switch of the plan %q ended %s: %s.", planName(root), final, strings.TrimSuffix(reason, "."))
+		next, err = r.fileRulesStuck(ctx, root, repo, plans.RetryID(sw.ID), RulesStuckQuestion(planName(root), happened,
+			fmt.Sprintf("%s The plan's cards wait until these structure rules are off for it: %s. In %s, add %s under each of them in the list off, as one commit on main, and say that you did it. Or close the plan.",
+				happened, strings.Join(missing, ", "), file, root.ID)))
+	}
+	if err != nil {
+		return err
+	}
+	return r.moveWaits(ctx, sw, next)
+}
+
+// moveWaits has the cards that wait on card from wait on card to
+// instead, in the store and on their issues: on nothing for a to with no
+// id.
+func (r *planning) moveWaits(ctx context.Context, from, to kernel.Task) error {
+	deps, err := r.store.Dependents(ctx, from.ID)
+	if err != nil {
+		return err
+	}
+	repo, err := kernel.SplitRepo(from.Repository)
+	if err != nil {
+		return err
+	}
+	for _, d := range deps {
+		if to.ID != "" {
+			if err := r.store.AddTaskDeps(ctx, d.TaskID, []string{to.ID}); err != nil {
+				return err
+			}
+		}
+		if err := r.store.RemoveTaskDeps(ctx, d.TaskID, []string{from.ID}); err != nil {
+			return err
+		}
+		if d.Issue == 0 {
+			continue
+		}
+		if to.IssueNumber != 0 {
+			if err := r.forgejo.SetIssueDependency(ctx, repo, d.Issue, to.IssueNumber, false); err != nil {
+				log.Printf("task %s: issue #%d on #%d: %s", d.TaskID, d.Issue, to.IssueNumber, MaskedErr(err))
+			}
+		}
+		if err := r.forgejo.SetIssueDependency(ctx, repo, d.Issue, from.IssueNumber, true); err != nil {
+			log.Printf("task %s: issue #%d no longer on #%d: %s", d.TaskID, d.Issue, from.IssueNumber, MaskedErr(err))
+		}
+	}
+	return nil
+}
+
+// switchEnd is the live end of switch k: its replacements followed while
+// one ended without its merge.
+func (r *planning) switchEnd(ctx context.Context, k kernel.Task) (kernel.Task, error) {
+	for range rulesTries + 1 {
+		if !kernel.Final(k.Status) || k.Status == "done" {
+			return k, nil
+		}
+		next, ok, err := r.store.Task(ctx, plans.RetryID(k.ID))
+		if err != nil || !ok {
+			return k, err
+		}
+		k = next
+	}
+	return k, nil
 }

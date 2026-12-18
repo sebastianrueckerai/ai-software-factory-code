@@ -861,7 +861,7 @@ func (r *ladder) architectSwitchOff(ctx context.Context, t kernel.Task, repo ker
 		return errors.New("the project has no architect block, so no rule switches off")
 	}
 	rule := c.StateKey
-	sw, _, err := r.openRulesSwitch(ctx, root, repo, file, []string{rule}, fmt.Sprintf("case %d", c.ID))
+	sw, _, err := r.openRulesSwitch(ctx, root, repo, file, []string{rule}, rulesSwitchID(root.ID, fmt.Sprintf("case %d", c.ID)), true)
 	if err != nil {
 		return err
 	}
@@ -912,6 +912,9 @@ func (r *ladder) waitOnSwitch(ctx context.Context, c cases.Case) (bool, error) {
 	}
 	sw, _, err := r.Task(ctx, id)
 	if err != nil {
+		return false, err
+	}
+	if sw, err = r.switchEnd(ctx, sw); err != nil {
 		return false, err
 	}
 	switch {

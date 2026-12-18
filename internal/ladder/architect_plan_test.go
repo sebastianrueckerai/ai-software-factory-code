@@ -158,6 +158,13 @@ func TestChangeInsideAPlanSwitchesTheRuleOffAndTheCardGoesOn(t *testing.T) {
 	if sw.ID == "" || sw.PRNumber == 0 {
 		t.Fatalf("no switch card among %+v", children)
 	}
+	var poked bool
+	for _, e := range w.eventRows(kernel.EventCardFiled) {
+		poked = poked || e["poke"] == `The plan "Board reader" switches off structure rules: structure/engine-importers.`
+	}
+	if !poked {
+		t.Errorf("no inbox line of the switch among %v", w.eventRows(kernel.EventCardFiled))
+	}
 	pr := w.fj.Issue(demoRepo, sw.PRNumber)
 	head, _ := w.fj.File(pr.Pull.HeadRepo, pr.Pull.Head, ruleFile)
 	want := "{\n  \"off\": {\n    \"structure/engine-importers\": [\n      \"t-root\"\n    ],\n    \"structure/pg-name\": [\n      \"t-root\"\n    ]\n  }\n}\n"

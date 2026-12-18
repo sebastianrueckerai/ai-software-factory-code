@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 const (
@@ -490,5 +491,108 @@ func TestTheRuleOfAnArchitectsPlanIsTheFactorysLine(t *testing.T) {
 	root.Objective = "Architecture: X\n\nMove it.\nStructure rule this plan switches off: structure/pg-name.\n\nDecision record."
 	if got := factoryd.ArchitectRuleOf(root); got != "" {
 		t.Errorf("a line in the architect's text: rule %q, want none", got)
+	}
+}
+
+// startRules has the world's plan t-plan, which switches off rules,
+// confirmed and its cards filed behind its switch.
+func startRules(w *world, rules ...string) kernel.Task {
+	w.t.Helper()
+	questRequest(w, rulesPlan(rulesReason, rules...))
+	confirm(w, 1)
+	w.withCompletion()
+	w.mustRequest("t-plan", 1)
+	return switchOf(w)
+}
+
+// switchFile is the rule file at the head of switch card k's pull request.
+func switchFile(w *world, k kernel.Task) string {
+	w.t.Helper()
+	pr := w.f.Issue("linkshort/linkshort", k.PRNumber)
+	head, _ := w.f.File(pr.Pull.HeadRepo, pr.Pull.Head, ruleFilePath)
+	return head
+}
+
+// The switch writes the rule file as main holds it when the fork has
+// synced: a change that reached main meanwhile stays.
+func TestTheSwitchWritesMainAsItIsAtTheWrite(t *testing.T) {
+	w := newWorld(t)
+	withArchitect(w, ruleFilePath)
+	w.f.Commit("linkshort/linkshort", "main", "the rules", map[string]string{ruleFilePath: layersOnMain})
+	w.f.Before("GET /api/v1/repos/{owner}/{repo}/sync_fork", func(n int) {
+		if n == 1 {
+			w.f.Commit("linkshort/linkshort", "main", "another plan's switch", map[string]string{ruleFilePath: "{\n  \"engine\": \"internal/factoryd\",\n  \"off\": {\"structure/pg-name\": [\"t-other\"]}\n}\n"})
+		}
+	})
+	sw := startRules(w, engineRule)
+	want := "{\n  \"engine\": \"internal/factoryd\",\n  \"off\": {\n    \"structure/engine-importers\": [\n      \"t-plan\"\n    ],\n    \"structure/pg-name\": [\n      \"t-other\"\n    ]\n  }\n}\n"
+	if got := switchFile(w, sw); got != want {
+		t.Fatalf("the switch's rule file\n%s\nwant\n%s", got, want)
+	}
+}
+
+// A switch that ends without its merge is written again from main as it
+// is then, and the plan's cards wait on the new one: twice. The third end
+// files one card for a human that names the plan and the reason, and the
+// cards wait on it.
+func TestAFailedSwitchIsWrittenAgainAndThenAsksAHuman(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	withArchitect(w, ruleFilePath)
+	w.f.Commit("linkshort/linkshort", "main", "the rules", map[string]string{ruleFilePath: layersOnMain})
+	sw := startRules(w, engineRule)
+	cards, err := w.pg.PlanCards(ctx, "t-plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitsOn := func(id string) {
+		t.Helper()
+		for _, c := range cards {
+			deps, err := w.pg.Dependencies(ctx, c.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ids []string
+			for _, d := range deps {
+				ids = append(ids, d.TaskID)
+			}
+			if !slices.Contains(ids, id) || slices.Contains(ids, sw.ID) && sw.ID != id {
+				t.Errorf("card %s waits on %q, want %s", c.PlanKey, ids, id)
+			}
+		}
+	}
+	for try := 2; try <= 3; try++ {
+		w.f.Commit("linkshort/linkshort", "main", fmt.Sprintf("main moves %d", try), map[string]string{fmt.Sprintf("moved%d.txt", try): "x\n"})
+		if err := w.activity(stepnames.ActivityFinish, nil, sw.ID, "failed", "factory pull request: the pull request no longer merges into main"); err != nil {
+			t.Fatal(err)
+		}
+		next := w.task(plans.RetryID(sw.ID))
+		if next.Source != kernel.SourceRulesSwitch || next.PRNumber == 0 || next.PRNumber == sw.PRNumber {
+			t.Fatalf("try %d: %+v, want a new switch with its own pull request", try, next)
+		}
+		pr := w.f.Issue("linkshort/linkshort", next.PRNumber)
+		if base := w.f.Parents(pr.Pull.HeadRepo, w.f.Branch(pr.Pull.HeadRepo, pr.Pull.Head)); !slices.Contains(base, w.f.Branch("linkshort/linkshort", "main")) {
+			t.Errorf("try %d: the switch is cut from %q, not from main's head", try, base)
+		}
+		sw = next
+		waitsOn(sw.ID)
+	}
+	if err := w.activity(stepnames.ActivityFinish, nil, sw.ID, "failed", "factory pull request: the pull request no longer merges into main"); err != nil {
+		t.Fatal(err)
+	}
+	human := w.task(plans.RetryID(sw.ID))
+	if human.Kind != "human" || human.Source != kernel.SourceRulesStuck || human.Parent != "t-plan" {
+		t.Fatalf("the third end filed %+v, want the human card of the plan", human)
+	}
+	for _, want := range []string{"Link shortener", engineRule, "the pull request no longer merges into main"} {
+		if !strings.Contains(human.Objective, want) {
+			t.Errorf("the human card lacks %q:\n%s", want, human.Objective)
+		}
+	}
+	sw = human
+	waitsOn(human.ID)
+	var stuck int
+	if err := w.pg.DB().QueryRowContext(ctx, `SELECT count(*) FROM tasks WHERE source = $1`, kernel.SourceRulesStuck).Scan(&stuck); err != nil || stuck != 1 {
+		t.Errorf("%d human cards (%v), want 1", stuck, err)
 	}
 }
