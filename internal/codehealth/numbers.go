@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"math"
+	"slices"
+	"strings"
+	"unicode/utf8"
 )
 
 // Number is one measured value of a path (or of "" for the project).
@@ -28,8 +32,8 @@ type numberEntry struct {
 }
 
 // ParseNumbers reads the output of a measure run: a JSON list of objects
-// with exactly the keys metric, path, value, unit and better. Each refusal
-// names the entry's index.
+// with exactly the keys metric, path, value, unit and better, in UTF-8 and
+// with no NUL byte. Each refusal names the entry's index.
 func ParseNumbers(r io.Reader) ([]Number, error) {
 	dec := json.NewDecoder(r)
 	if t, err := dec.Token(); err != nil || t != json.Delim('[') {
@@ -45,6 +49,9 @@ func ParseNumbers(r io.Reader) ([]Number, error) {
 		if err := dec.Decode(&raw); err != nil {
 			return nil, fmt.Errorf("numbers: entry %d: %v", i, err)
 		}
+		if !utf8.Valid(raw) {
+			return nil, fmt.Errorf("numbers: entry %d: not UTF-8", i)
+		}
 		var e numberEntry
 		d := json.NewDecoder(bytes.NewReader(raw))
 		d.DisallowUnknownFields()
@@ -55,6 +62,9 @@ func ParseNumbers(r io.Reader) ([]Number, error) {
 			return nil, fmt.Errorf("numbers: entry %d: needs the keys metric, path, value, unit and better", i)
 		}
 		n := Number{*e.Metric, *e.Path, *e.Value, *e.Unit, *e.Better}
+		if field := nulField(map[string]string{"metric": n.Metric, "path": n.Path, "unit": n.Unit, "better": n.Better}); field != "" {
+			return nil, fmt.Errorf("numbers: entry %d: %s holds a NUL byte", i, field)
+		}
 		switch {
 		case n.Metric == "":
 			return nil, fmt.Errorf("numbers: entry %d: metric is empty", i)
@@ -77,4 +87,15 @@ func ParseNumbers(r io.Reader) ([]Number, error) {
 		return nil, fmt.Errorf("numbers: data after the list")
 	}
 	return out, nil
+}
+
+// nulField is the first name of fields, in their order by name, whose text
+// holds a NUL byte, which Postgres refuses in text: "" for none.
+func nulField(fields map[string]string) string {
+	for _, k := range slices.Sorted(maps.Keys(fields)) {
+		if strings.ContainsRune(fields[k], 0) {
+			return k
+		}
+	}
+	return ""
 }

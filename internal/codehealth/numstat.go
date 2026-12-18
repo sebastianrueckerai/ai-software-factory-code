@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Change is one file's change in one commit.
@@ -26,7 +27,7 @@ type Change struct {
 //	git log --first-parent -m -M -z --numstat --format='format:%x00commit %H %cI'
 //
 // A binary file counts 0 added and 0 deleted; a commit without a file gives
-// no row.
+// no row. A path that is not UTF-8 is refused.
 func ParseNumstat(r io.Reader) ([]Change, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
@@ -100,6 +101,11 @@ func ParseNumstat(r io.Reader) ([]Change, error) {
 				return fail(start, "rename record has no old and new path")
 			}
 			c.PreviousPath, c.Path = old, path
+		}
+		for _, p := range []string{c.PreviousPath, c.Path} {
+			if !utf8.ValidString(p) {
+				return fail(start, "path %q is not UTF-8", p)
+			}
 		}
 		out = append(out, c)
 	}

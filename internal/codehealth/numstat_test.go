@@ -115,6 +115,9 @@ func TestParseNumstatNamesTheByteOfMalformedInput(t *testing.T) {
 		{"counts that are not numbers", head + "x\t0\ta.txt\x00", "byte 33"},
 		{"a half binary pair", head + "-\t0\ta.txt\x00", "byte 33"},
 		{"a rename without paths", head + "1\t0\t\x00old\x00", "byte 33"},
+		{"a path that is not UTF-8", head + "1\t0\ta\xffb.go\x00", `byte 33: path "a\xffb.go" is not UTF-8`},
+		{"a rename to a path that is not UTF-8", head + "1\t0\t\x00old.go\x00n\xffew.go\x00", `byte 33: path "n\xffew.go" is not UTF-8`},
+		{"a rename from a path that is not UTF-8", head + "1\t0\t\x00o\xffld.go\x00new.go\x00", `byte 33: path "o\xffld.go" is not UTF-8`},
 	} {
 		_, err := codehealth.ParseNumstat(strings.NewReader(c.in))
 		if err == nil || !strings.Contains(err.Error(), c.want) {

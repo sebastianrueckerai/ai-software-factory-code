@@ -444,13 +444,12 @@ func (r *Jobs) reviewFindings(ctx context.Context, rr *routineRun) (string, bool
 		if filed == findingsPerRun {
 			continue
 		}
-		title, body := "Finding: "+f.Rule, f.Message
+		body := f.Message
 		if f.File != "" {
-			title += " in " + f.File
 			body += fmt.Sprintf("\n\nLocation: %s:%d", f.File, f.Line)
 		}
 		b := RoutineCard(rr.rt, body+"\n\nFound by the code review of "+day+".")
-		b.Title = title
+		b.Title = f.Title()
 		t, _, err := r.agentCard(ctx, rr, b)
 		if err != nil {
 			return "", false, err

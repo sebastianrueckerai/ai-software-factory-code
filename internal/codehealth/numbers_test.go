@@ -45,6 +45,9 @@ func TestParseNumbersRefusesAndNamesTheEntry(t *testing.T) {
 		{"a null entry", `[null]`, "entry 0: needs the keys"},
 		{"data after the list", `[] []`, "data after the list"},
 		{"an unclosed list", `[` + okEntry, "numbers:"},
+		{"a NUL in a metric", `[{"metric":"m\u0000","path":"a","value":1,"unit":"","better":""}]`, "entry 0: metric holds a NUL byte"},
+		{"a NUL in a unit", `[` + okEntry + `,{"metric":"m","path":"b","value":1,"unit":"\u0000","better":""}]`, "entry 1: unit holds a NUL byte"},
+		{"a path that is not UTF-8", `[` + okEntry + `,{"metric":"m","path":"a` + "\xff" + `","value":1,"unit":"","better":""}]`, "entry 1: not UTF-8"},
 	} {
 		_, err := codehealth.ParseNumbers(strings.NewReader(c.in))
 		if err == nil || !strings.Contains(err.Error(), c.want) {
