@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // The answers of the architect's decide tool; keep and change are actions
@@ -38,7 +39,6 @@ const (
 // The bounds code holds the architect's answer to.
 const (
 	architectAdviceWords   = 150
-	architectSpecWords     = 20
 	architectQuestionWords = 40
 	architectLabelChars    = 40
 	architectFewest        = 2
@@ -49,7 +49,7 @@ const (
 type ArchitectAnswer struct {
 	Answer      string            `json:"answer" enum:"keep,change,propose,ask"`
 	Advice      string            `json:"advice,omitempty" desc:"keep: where the code belongs so that the rule holds, packages and files, at most 150 words"`
-	Spec        string            `json:"spec,omitempty" desc:"change: the spec of the change, at least 20 words"`
+	Spec        string            `json:"spec,omitempty" desc:"change: the spec of the change"`
 	Record      ArchitectRecord   `json:"record,omitempty" desc:"change: the record for the decision log"`
 	Question    string            `json:"question,omitempty" desc:"propose and ask: one sentence, at most 40 words"`
 	Situation   string            `json:"situation,omitempty"`
@@ -158,11 +158,14 @@ func adviceFaults(field, advice string) []string {
 
 func changeFaults(at, spec string, rec ArchitectRecord) []string {
 	var out []string
-	if n := len(strings.Fields(spec)); n < architectSpecWords {
-		out = append(out, fmt.Sprintf("%sspec: %d words, at least %d: write the spec of the change", at, n, architectSpecWords))
+	if strings.TrimSpace(spec) == "" {
+		out = append(out, at+"spec: missing: write the spec of the change")
 	}
-	if rec == (ArchitectRecord{}) {
+	switch {
+	case rec == (ArchitectRecord{}):
 		out = append(out, at+"record: missing: give the record for the decision log with its title, situation and decision")
+	case strings.TrimSpace(rec.Title) != "" && !decisionName.MatchString(path.Base(codehealth.DecisionPath(codehealth.Decision{Number: 1, Title: rec.Title}))):
+		out = append(out, fmt.Sprintf("%srecord.title: %q gives the record no file name: use Latin letters or digits", at, rec.Title))
 	}
 	return out
 }
@@ -197,6 +200,8 @@ const (
 	architectDecision = "decision"
 	architectLines    = 200
 	architectEntries  = 200
+	// the bytes of the lines one read_file gives
+	architectReadBytes = 24 << 10
 )
 
 // ArchitectTools are the tools the architect reads with, and decide, the
@@ -361,12 +366,15 @@ type architectTools struct {
 }
 
 func (p architectTools) Tool(ctx context.Context, name string, args map[string]any) (string, bool, error) {
+	readCut := false
 	text, err := func() (string, error) {
 		where, _ := args["path"].(string)
 		where = strings.TrimPrefix(path.Clean("/"+strings.TrimSpace(where)), "/")
 		switch name {
 		case architectReadFile:
-			return p.readFile(ctx, where, argInt(args["from_line"]))
+			text, cut, err := p.readFile(ctx, where, argInt(args["from_line"]))
+			readCut = cut
+			return text, err
 		case architectListDir:
 			return p.listDir(ctx, where)
 		case architectStats:
@@ -383,32 +391,47 @@ func (p architectTools) Tool(ctx context.Context, name string, args map[string]a
 	if err != nil {
 		return "", false, err
 	}
-	return p.r.scrub(text), false, nil
+	out, cut := worker.CutToolOutput(p.r.scrub(text))
+	return out, cut || readCut, nil
 }
 
-func (p architectTools) readFile(ctx context.Context, file string, from int) (string, error) {
+// readFile gives up to 200 lines of file from line from, at most 24 KiB of
+// them. A line that alone passes 24 KiB is cut, and cut says so.
+func (p architectTools) readFile(ctx context.Context, file string, from int) (string, bool, error) {
 	b, err := p.r.forgejo.FileAt(ctx, p.repo.Owner, p.repo.Name, p.ref, file)
 	if errors.Is(err, kernel.ErrNotFound) {
-		return "", fmt.Errorf("no file %s on %s: list its folder with %s", file, p.onWhat, architectListDir)
+		return "", false, fmt.Errorf("no file %s on %s: list its folder with %s", file, p.onWhat, architectListDir)
 	}
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	lines := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
 	from = max(from, 1)
 	if from > len(lines) {
-		return "", fmt.Errorf("%s has %d lines on %s, so from_line %d is past its end", file, len(lines), p.onWhat, from)
+		return "", false, fmt.Errorf("%s has %d lines on %s, so from_line %d is past its end", file, len(lines), p.onWhat, from)
 	}
-	to := min(from+architectLines-1, len(lines))
+	var body strings.Builder
+	to, cut := from, false
+	for ; to <= min(from+architectLines-1, len(lines)); to++ {
+		line := lines[to-1]
+		if body.Len()+len(line) > architectReadBytes {
+			if to > from {
+				break
+			}
+			line, cut = textutil.Truncate(line, architectReadBytes), true
+		}
+		fmt.Fprintf(&body, "%d\t%s\n", to, line)
+	}
+	to--
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "%s on %s, lines %d to %d of %d:\n", file, p.onWhat, from, to, len(lines))
-	for i := from; i <= to; i++ {
-		fmt.Fprintf(&sb, "%d\t%s\n", i, lines[i-1])
+	fmt.Fprintf(&sb, "%s on %s, lines %d to %d of %d:\n%s", file, p.onWhat, from, to, len(lines), body.String())
+	if cut {
+		fmt.Fprintf(&sb, "line %d is cut at %d bytes\n", to, architectReadBytes)
 	}
 	if to < len(lines) {
 		fmt.Fprintf(&sb, "more: call %s with from_line %d\n", architectReadFile, to+1)
 	}
-	return sb.String(), nil
+	return sb.String(), cut, nil
 }
 
 func (p architectTools) listDir(ctx context.Context, dir string) (string, error) {

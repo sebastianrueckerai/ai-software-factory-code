@@ -197,9 +197,12 @@ func TestDecideNamesEachFault(t *testing.T) {
 		"keep":      {`{"answer":"keep"}`, []string{"advice: missing: tell the working agent where its code belongs so that the rule holds"}},
 		"keep 151":  {`{"answer":"keep","advice":"` + words(151) + `"}`, []string{"advice: 151 words, at most 150"}},
 		"keep 150":  {`{"answer":"keep","advice":"` + words(150) + `"}`, nil},
-		"change": {`{"answer":"change"}`, []string{"spec: 0 words, at least 20: write the spec of the change",
+		"change": {`{"answer":"change"}`, []string{"spec: missing: write the spec of the change",
 			"record: missing: give the record for the decision log with its title, situation and decision"}},
 		"change whole": {`{"answer":"change","spec":"` + spec20 + `",` + record + `}`, nil},
+		"change with a short spec": {`{"answer":"change","spec":"Move the reader.",` + record + `}`, nil},
+		"change with a title of no letter or digit": {`{"answer":"change","spec":"` + spec20 + `","record":{"title":"!!!","situation":"s","decision":"d"}}`,
+			[]string{`record.title: "!!!" gives the record no file name: use Latin letters or digits`}},
 		"propose": {`{"answer":"propose"}`, []string{
 			"question: missing: give the question to the human in one sentence",
 			"situation: missing: say the rule, the card and why you cannot decide alone",
@@ -410,7 +413,10 @@ func TestNoDecisionGoesToTheHuman(t *testing.T) {
 
 // The architect reads a file 200 lines at a time with their numbers, a
 // folder's entries and a record of the log by its number; a path or a
-// number with nothing behind it is refused by name.
+// number with nothing behind it is refused by name. A read holds at most
+// 24 KiB of lines: wide.go's line 2 of 30,001 bytes does not fit after line
+// 1, so the first read stops there, and the second read cuts it at 24,576
+// bytes on a character, which leaves "a" and 12,287 of the two-byte é.
 func TestTheArchitectsTools(t *testing.T) {
 	w := architectWorld(t)
 	w.decisions()
@@ -419,12 +425,15 @@ func TestTheArchitectsTools(t *testing.T) {
 		long = append(long, fmt.Sprintf("line %d", i))
 	}
 	w.fj.Commit(demoRepo, "main", "a long file", map[string]string{"internal/long.go": strings.Join(long, "\n") + "\n"})
+	w.fj.Commit(demoRepo, "main", "a wide file", map[string]string{"internal/wide.go": "short\na" + strings.Repeat("é", 15000) + "\nafter\n"})
 	task := w.architectCard("t-tools")
 	call := func(tool, args string) gwReply { return gwReply{tool: tool, args: args} }
 	w.gw.replies = []gwReply{
 		call("read_file", `{"path":"internal/long.go"}`),
 		call("read_file", `{"path":"internal/long.go","from_line":201}`),
 		call("read_file", `{"path":"internal/none.go"}`),
+		call("read_file", `{"path":"internal/wide.go"}`),
+		call("read_file", `{"path":"internal/wide.go","from_line":2}`),
 		call("list_dir", `{"path":"architecture/decisions"}`),
 		call("decision", `{"number":2}`),
 		call("decision", `{"number":9}`),
@@ -447,6 +456,9 @@ func TestTheArchitectsTools(t *testing.T) {
 		"tool read_file {\"path\":\"internal/long.go\"} answered:\n" + first.String(),
 		"tool read_file {\"from_line\":201,\"path\":\"internal/long.go\"} answered:\n" + second.String(),
 		"tool read_file {\"path\":\"internal/none.go\"} answered:\ntool error: no file internal/none.go on main: list its folder with list_dir\n",
+		"tool read_file {\"path\":\"internal/wide.go\"} answered:\ninternal/wide.go on main, lines 1 to 1 of 3:\n1\tshort\nmore: call read_file with from_line 2\n\n(calls left",
+		"tool read_file {\"from_line\":2,\"path\":\"internal/wide.go\"} answered:\ninternal/wide.go on main, lines 2 to 2 of 3:\n2\ta" + strings.Repeat("é", 12287) +
+			"…\nline 2 is cut at 24576 bytes\nmore: call read_file with from_line 3\n\n(output cut)",
 		"tool list_dir {\"path\":\"architecture/decisions\"} answered:\narchitecture/decisions on main, 3 entries:\narchitecture/decisions/0001-the-layers-of-the-code.md\n" +
 			"architecture/decisions/0002-the-store-does-not-grow.md\narchitecture/decisions/0003-test-files-test-exported-names.md\n",
 		"tool decision {\"number\":2} answered:\n# 0002. The store does not grow\n\nDate: 2026-12-09\n\nThe store gets no new method.\n",
