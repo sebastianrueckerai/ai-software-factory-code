@@ -45,6 +45,7 @@ const [name, value] = fs
       await p.waitForTimeout(700);
       // the lamp's halo reaches past the control's box: the shot takes a margin
       const box = await p.locator(".lvlctl").boundingBox();
+      if (!box) throw new Error(".lvlctl has no box");
       await p.screenshot({
         path: out + "/level-" + level.replace(" ", "-") + "-" + theme + ".png",
         clip: { x: box.x - 16, y: box.y - 16, width: box.width + 32, height: box.height + 32 },
