@@ -1136,8 +1136,11 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 			return res, nil
 		}
 		// a structure rule that refused the card past its corrections:
-		// the architect's case comes before the next session
-		if stop, due, err := r.ArchitectStop(ctx, t); err != nil {
+		// the architect's case comes before the next session, and an
+		// audit card's audit before its first
+		if stop, due, err := r.ArchitectStop(ctx, t); err != nil && IsAuditCard(t) {
+			return activityio.SessionResult{}, named("the architect's audit", err)
+		} else if err != nil {
 			log.Printf("task %s: read whether the architect decides: %v", t.ID, err)
 		} else if due {
 			return activityio.SessionResult{SessionID: s.id, Outcome: activityio.OutcomeEscalate, Summary: stop.Reason, Reason: stop.Reason,
