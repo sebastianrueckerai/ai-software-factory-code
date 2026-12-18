@@ -132,3 +132,23 @@ func TestAddNumbersRefusesABetterOutsideTheSet(t *testing.T) {
 		t.Fatal("no error")
 	}
 }
+
+func TestLastMeasuredIsTheCommitOfTheNewestMeasurementAndEmptyWithoutRows(t *testing.T) {
+	s, _ := store(t)
+	ctx := context.Background()
+	if c, err := s.LastMeasured(ctx, "sf/code"); err != nil || c != "" {
+		t.Fatalf("empty: %q, %v", c, err)
+	}
+	n := []codehealth.Number{{Metric: "m", Path: "."}}
+	for _, m := range []struct {
+		repo, commit string
+		at           time.Time
+	}{{"sf/code", "old", day(1)}, {"sf/code", "new", day(3)}, {"sf/code", "mid", day(2)}, {"sf/other", "other", day(9)}} {
+		if err := s.AddNumbers(ctx, m.repo, m.commit, m.at, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c, err := s.LastMeasured(ctx, "sf/code"); err != nil || c != "new" {
+		t.Fatalf("LastMeasured = %q, %v, want new", c, err)
+	}
+}

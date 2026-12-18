@@ -11,9 +11,11 @@ import (
 	"io"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -21,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // The code-review pod: its name, the prefix of its read token's name, and
@@ -30,14 +33,20 @@ const (
 	codeReviewTokenPrefix = "code-review-"
 	codeReviewResult      = "code-review: result"
 	codeReviewEnd         = "code-review: end"
+	measureErrLines       = 5
 )
 
 var codeReviewDeadline = 20 * time.Minute
 
 // codeReviewProgram is the code-review pod's program: main with its whole
 // history, then the numstat of its first-parent commits, those after
-// SINCE_COMMIT when the clone holds it. The result is a gzipped tar in
-// base64 between two marker lines: the numstat's raw output (changes).
+// SINCE_COMMIT when the clone holds it, and the check script's measure mode
+// when the checked-out head is not the commit MEASURED_COMMIT already
+// measured. The script runs with its own environment alone: no variable of
+// the pod reaches it. The result is a gzipped tar in base64 between two
+// marker lines: the numstat's raw output (changes), the head's commit
+// (head) and, when the script ran, its standard output (numbers), its
+// standard error (measure.err) and its exit (measure.exit).
 // The bot's read token reaches git alone.
 const codeReviewProgram = `set -euo pipefail
 in=` + upstreamSecretDir + `
@@ -53,44 +62,80 @@ if [ -n "${SINCE_COMMIT:-}" ] && git -C repo cat-file -e "$SINCE_COMMIT^{commit}
 fi
 mkdir out
 git -C repo log --first-parent -m -M -z --numstat --format='format:%x00commit %H %cI' "$range" > out/changes
+git -C repo checkout -q --detach FETCH_HEAD
+git -C repo rev-parse FETCH_HEAD > out/head
+if [ "$(cat out/head)" != "${MEASURED_COMMIT:-}" ] && [ -f repo/check ] && [ -n "$(head -n 5 repo/check | grep -E '^# modes:.*[[:space:]]measure([[:space:]]|$)')" ]; then
+  status=0
+  (cd repo && timeout 600 env -i PATH="$PATH" HOME="$HOME" GOPROXY="${GOPROXY:-}" GOSUMDB="${GOSUMDB:-}" GOFLAGS="${GOFLAGS:-}" bash check measure > ../out/numbers 2> ../out/measure.err) || status=$?
+  echo "$status" > out/measure.exit
+fi
 echo "` + codeReviewResult + `"
 tar -czf - -C out . | base64 -w 76
 echo "` + codeReviewEnd + `"
 `
 
 // CodeReviewRun is one read of a project's main history: the repository,
-// its clone URL, the image the pod runs in and the commit after which the
-// history is new, "" for all of it.
+// its clone URL, the image the pod runs in, the commit after which the
+// history is new, "" for all of it, and the commit whose numbers are
+// stored, "" for none.
 type CodeReviewRun struct {
-	Repo  kernel.Repo
-	URL   string
-	Image string
-	Since string
+	Repo     kernel.Repo
+	URL      string
+	Image    string
+	Since    string
+	Measured string
+}
+
+// CodeReviewResult is what the pod found: the raw numstat, the commit of
+// main's head and, when the check script's measure mode ran, its output,
+// its exit and the last lines of its standard error, scrubbed.
+type CodeReviewResult struct {
+	Changes  []byte
+	Head     string
+	Ran      bool
+	Numbers  []byte
+	Exit     int
+	ErrLines string
+}
+
+// codeReviewEgressSpec admits the pod to the in-cluster forge's HTTP port,
+// the module proxy and DNS for those two names: no store host, no internet.
+func codeReviewEgressSpec(gitHost string) map[string]any {
+	return map[string]any{
+		"endpointSelector": map[string]any{
+			"matchLabels": map[string]string{"app.kubernetes.io/name": codeReviewPodName},
+		},
+		"egress": []any{factoryd.ForgejoHTTPEgress(), factoryd.AthensEgress(), chain.DNSEgress(chain.MatchNames(gitHost, worker.AthensHost))},
+	}
 }
 
 // CodeReview reads the git history of run's main in a pod with no model and
 // returns the raw numstat of the commits after run.Since (see
-// codehealth.ParseNumstat). The pod holds a read token of the bot on the
-// repository alone, minted for the run, and reaches the in-cluster forge
-// alone. A run that fails returns the pod's exit and its last log lines,
-// scrubbed.
-func (u *UpstreamPod) CodeReview(ctx context.Context, run CodeReviewRun) ([]byte, error) {
+// codehealth.ParseNumstat) and the check script's numbers. The pod holds a
+// read token of the bot on the repository alone, minted for the run, and
+// reaches the in-cluster forge and the module proxy alone. A run that fails
+// returns the pod's exit and its last log lines, scrubbed.
+func (u *UpstreamPod) CodeReview(ctx context.Context, run CodeReviewRun) (CodeReviewResult, error) {
 	git, err := url.Parse(run.URL)
 	if err != nil {
-		return nil, err
+		return CodeReviewResult{}, err
 	}
 	admin, err := forge.AdminLogin(ctx, u.OpenBao)
 	if err != nil {
-		return nil, u.scrubbed(err, "")
+		return CodeReviewResult{}, u.scrubbed(err, "")
 	}
+	proxy := worker.FactoryStack().Env
 	var raw []byte
 	job := podRun{pod: codeReviewPodName, container: "code-review", image: run.Image, imageEnv: "the project's default image", program: codeReviewProgram, home: updateHome,
 		login:  &podLogin{user: u.Forgejo.BotUser, prefix: codeReviewTokenPrefix, scopes: []string{"read:repository"}, repos: []kernel.Repo{run.Repo}},
-		egress: forgeOnlyEgressSpec(codeReviewPodName, git.Hostname()),
+		egress: codeReviewEgressSpec(git.Hostname()),
 		env: []any{
 			map[string]any{"name": "HOME", "value": updateHome},
+			map[string]any{"name": "GOPROXY", "value": proxy["GOPROXY"]},
+			map[string]any{"name": "GOSUMDB", "value": proxy["GOSUMDB"]},
 			map[string]any{"name": "REPO_URL", "value": run.URL},
 			map[string]any{"name": "SINCE_COMMIT", "value": run.Since},
+			map[string]any{"name": "MEASURED_COMMIT", "value": run.Measured},
 		},
 		deadline: codeReviewDeadline}
 	token, err := u.run(ctx, job, admin, func(ns, phase string, exit int32) error {
@@ -111,32 +156,47 @@ func (u *UpstreamPod) CodeReview(ctx context.Context, run CodeReviewRun) ([]byte
 		return err
 	})
 	if err = u.scrubbed(err, token); err != nil {
-		return nil, err
+		return CodeReviewResult{}, err
 	}
-	changes, err := tarFile(raw, "changes")
+	files, err := tarFiles(raw)
 	if err != nil {
-		return nil, activityio.TerminalError("the code-review pod's result: %v", err)
+		return CodeReviewResult{}, activityio.TerminalError("the code-review pod's result: %v", err)
 	}
-	return changes, nil
+	res := CodeReviewResult{Changes: files["changes"], Head: strings.TrimSpace(string(files["head"])), Numbers: files["numbers"]}
+	if code, ran := files["measure.exit"]; ran {
+		res.Ran = true
+		if res.Exit, err = strconv.Atoi(strings.TrimSpace(string(code))); err != nil {
+			return CodeReviewResult{}, activityio.TerminalError("the code-review pod's result: measure.exit holds %q", code)
+		}
+		res.ErrLines = u.scrub(strings.Join(factoryd.LastLines(string(files["measure.err"]), measureErrLines), "\n"), token)
+	}
+	if _, ok := files["changes"]; !ok || res.Head == "" {
+		return CodeReviewResult{}, activityio.TerminalError("the code-review pod's result: no file changes or head")
+	}
+	return res, nil
 }
 
-// tarFile is the regular file name of the gzipped tar raw.
-func tarFile(raw []byte, name string) ([]byte, error) {
+// tarFiles are the regular files of the gzipped tar raw by name.
+func tarFiles(raw []byte) (map[string][]byte, error) {
 	z, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {
 		return nil, err
 	}
 	tr := tar.NewReader(io.LimitReader(z, updateResultBytes))
+	files := map[string][]byte{}
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return nil, fmt.Errorf("no file %s", name)
+			return files, nil
 		}
 		if err != nil {
 			return nil, fmt.Errorf("at most %d MiB: %w", updateResultBytes>>20, err)
 		}
-		if h.Typeflag == tar.TypeReg && strings.TrimPrefix(h.Name, "./") == name {
-			return io.ReadAll(tr)
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		if files[strings.TrimPrefix(h.Name, "./")], err = io.ReadAll(tr); err != nil {
+			return nil, fmt.Errorf("at most %d MiB: %w", updateResultBytes>>20, err)
 		}
 	}
 }
@@ -148,11 +208,11 @@ func (r *Jobs) codeReviewRoutine(ctx context.Context, rr *routineRun) (RoutineRu
 		if stage != policy.StageNumbers {
 			continue
 		}
-		line, n, err := r.reviewNumbers(ctx, rr.p)
+		line, reported, err := r.reviewNumbers(ctx, rr.p, rr.in.Due)
 		if err != nil {
 			return RoutineRunResult{}, err
 		}
-		lines, stored = append(lines, line), n > 0
+		lines, stored = append(lines, line), reported
 	}
 	if rest := slices.DeleteFunc(slices.Clone(rr.rt.ReviewStages()), func(s string) bool { return s == policy.StageNumbers }); len(rest) > 0 {
 		lines = append(lines, strings.Join(rest, ", ")+": not built yet")
@@ -165,42 +225,71 @@ func (r *Jobs) codeReviewRoutine(ctx context.Context, rr *routineRun) (RoutineRu
 }
 
 // reviewNumbers is the numbers stage on p: the file changes of main's
-// history that the store lacks, read in a pod and stored in one
-// transaction. It returns the report's line and how many changes it stored.
-func (r *Jobs) reviewNumbers(ctx context.Context, p kernel.Project) (string, int, error) {
+// history that the store lacks and the numbers of the check script's
+// measure mode, read in a pod and stored. A script that fails or prints what
+// the parser refuses fails the stage after the changes are stored. It
+// returns the report's line and whether it stored anything.
+func (r *Jobs) reviewNumbers(ctx context.Context, p kernel.Project, at time.Time) (string, bool, error) {
 	if r.Upstream == nil || r.Health == nil {
-		return "", 0, activityio.TerminalError("project %s: the code-review pass runs in the upstream pod over the code-health store, and this factoryd has no such pod or store", p.Name)
+		return "", false, activityio.TerminalError("project %s: the code-review pass runs in the upstream pod over the code-health store, and this factoryd has no such pod or store", p.Name)
 	}
 	since, err := r.Health.LastCommit(ctx, p.Repository)
 	if err != nil {
-		return "", 0, err
+		return "", false, err
+	}
+	measured, err := r.Health.LastMeasured(ctx, p.Repository)
+	if err != nil {
+		return "", false, err
 	}
 	image, _, err := r.TaskImage(ctx, kernel.Task{Repository: p.Repository})
 	if err != nil {
-		return "", 0, err
+		return "", false, err
 	}
 	repo := p.Repo()
-	raw, err := r.Upstream.CodeReview(ctx, CodeReviewRun{Repo: repo, URL: r.repoURL(repo), Image: image, Since: since})
+	res, err := r.Upstream.CodeReview(ctx, CodeReviewRun{Repo: repo, URL: r.repoURL(repo), Image: image, Since: since, Measured: measured})
 	if err != nil {
 		if activityio.IsTerminal(err) {
-			return "", 0, activityio.TerminalError("project %s: %v", p.Name, err)
+			return "", false, activityio.TerminalError("project %s: %v", p.Name, err)
 		}
-		return "", 0, fmt.Errorf("project %s: %w", p.Name, err)
+		return "", false, fmt.Errorf("project %s: %w", p.Name, err)
 	}
-	changes, err := codehealth.ParseNumstat(bytes.NewReader(raw))
+	changes, err := codehealth.ParseNumstat(bytes.NewReader(res.Changes))
 	if err != nil {
-		return "", 0, activityio.TerminalError("project %s: the code-review pod's changes: %v", p.Name, err)
+		return "", false, activityio.TerminalError("project %s: the code-review pod's changes: %v", p.Name, err)
 	}
 	n, err := r.Health.AddChanges(ctx, p.Repository, changes)
 	if err != nil {
-		return "", 0, err
+		return "", false, err
 	}
-	if n == 0 {
-		return "numbers: no change", 0, nil
+	var numbers []codehealth.Number
+	if res.Ran {
+		if res.Exit != 0 {
+			cause := fmt.Sprintf("bash check measure exited with %d", res.Exit)
+			if res.Exit == 124 {
+				cause = "bash check measure ran past its 600 seconds"
+			}
+			return "", false, fmt.Errorf("project %s: %s: %s", p.Name, cause, res.ErrLines)
+		}
+		if numbers, err = codehealth.ParseNumbers(bytes.NewReader(res.Numbers)); err != nil {
+			return "", false, activityio.TerminalError("project %s: the output of bash check measure: %v: %s", p.Name, err, res.ErrLines)
+		}
+		if err = r.Health.AddNumbers(ctx, p.Repository, res.Head, at, numbers); err != nil {
+			return "", false, err
+		}
+	}
+	if n == 0 && !res.Ran {
+		return "numbers: no change", false, nil
 	}
 	commits := map[string]bool{}
 	for _, c := range changes {
 		commits[c.Commit] = true
 	}
-	return fmt.Sprintf("numbers: %s of %s stored", textutil.Plural(n, "file change", "file changes"), textutil.Plural(len(commits), "commit", "commits")), n, nil
+	line := fmt.Sprintf("numbers: %s of %s stored", textutil.Plural(n, "file change", "file changes"), textutil.Plural(len(commits), "commit", "commits"))
+	switch {
+	case res.Ran:
+		line += ", " + textutil.Plural(len(numbers), "number", "numbers") + " measured"
+	case res.Head != measured:
+		line += ", no numbers measured: the check script has no mode measure"
+	}
+	return line, true, nil
 }

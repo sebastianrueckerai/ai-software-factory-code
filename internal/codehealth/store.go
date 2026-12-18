@@ -24,6 +24,18 @@ func (s *Store) LastCommit(ctx context.Context, repository string) (string, erro
 	return c, err
 }
 
+// LastMeasured is the commit of the newest measurement stored for the
+// repository, or "".
+func (s *Store) LastMeasured(ctx context.Context, repository string) (string, error) {
+	var c string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT commit FROM code_numbers WHERE repository = $1 ORDER BY measured_at DESC, commit LIMIT 1`, repository).Scan(&c)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return c, err
+}
+
 // AddChanges stores the changes in one transaction, keeps the rows already
 // there and returns how many it inserted.
 func (s *Store) AddChanges(ctx context.Context, repository string, changes []Change) (int, error) {
