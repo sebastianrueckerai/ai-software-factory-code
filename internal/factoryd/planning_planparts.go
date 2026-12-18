@@ -102,7 +102,7 @@ type rulesDoor struct {
 
 // rulesOffFindings are the findings on the structure rules spec s of tool
 // switches off: the list given, each entry a rule's name or all alone, a
-// reason with a list, and a project whose architect names a rule file.
+// reason with a list, and a project with an architect.
 func rulesOffFindings(tool string, s answers.SpecBody, door rulesDoor) []string {
 	if s.RulesOff == nil {
 		return []string{tool + ": spec.rules_off is missing: give the structure rules this plan breaks on purpose, or all, or an empty list for a plan that changes no architecture"}
@@ -125,11 +125,8 @@ func rulesOffFindings(tool string, s answers.SpecBody, door rulesDoor) []string 
 	if strings.TrimSpace(s.RulesOffReason) == "" {
 		found = append(found, tool+": spec.rules_off_reason is missing: say in one sentence why the plan must break the rules")
 	}
-	switch {
-	case door.architect == nil:
+	if door.architect == nil {
 		found = append(found, tool+": spec.rules_off: this project's file has no architect block, so no plan switches structure rules off: give an empty list and plan the work within the rules")
-	case door.architect.File == "":
-		found = append(found, tool+": spec.rules_off: this project's architect block names no rule file, so no plan switches structure rules off: give an empty list and plan the work within the rules")
 	}
 	return found
 }

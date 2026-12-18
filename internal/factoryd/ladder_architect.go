@@ -858,7 +858,7 @@ const (
 func (r *ladder) architectSwitchOff(ctx context.Context, t kernel.Task, repo kernel.Repo, c cases.Case, stepID int64, out RungOutcome, root kernel.Task, reason string) error {
 	file := RulesFileOf(r.cfg.Policy(), t.Repository)
 	if file == "" {
-		return errors.New("the project's architect block names no rule file, so no rule switches off")
+		return errors.New("the project has no architect block, so no rule switches off")
 	}
 	rule := c.StateKey
 	sw, _, err := r.openRulesSwitch(ctx, root, repo, file, []string{rule}, fmt.Sprintf("case %d", c.ID))

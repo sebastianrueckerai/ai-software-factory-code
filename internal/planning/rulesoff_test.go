@@ -21,7 +21,7 @@ const (
 )
 
 // withArchitect runs the world with the link shortener's architect block,
-// which names file as its rule file ("" for none).
+// which names file as its rule file.
 func withArchitect(w *world, file string) {
 	w.t.Helper()
 	w.edit(func(v *policy.Version) {
@@ -43,7 +43,6 @@ func TestTheSpecFilingRefusesEachFaultOfRulesOff(t *testing.T) {
 		noReason  = "file_spec: spec.rules_off_reason is missing: say in one sentence why the plan must break the rules"
 		allBeside = "file_spec: spec.rules_off holds all beside other rules: give all alone, or the rules alone"
 		noBlock   = "file_spec: spec.rules_off: this project's file has no architect block, so no plan switches structure rules off: give an empty list and plan the work within the rules"
-		noFile    = "file_spec: spec.rules_off: this project's architect block names no rule file, so no plan switches structure rules off: give an empty list and plan the work within the rules"
 	)
 	for name, c := range map[string]struct {
 		architect string // the rule file; "-" for no architect block
@@ -61,7 +60,6 @@ func TestTheSpecFilingRefusesEachFaultOfRulesOff(t *testing.T) {
 		"all beside a rule":  {ruleFilePath, spec([]string{"all", engineRule}, rulesReason), []string{allBeside}},
 		"no reason":          {ruleFilePath, spec([]string{engineRule}, " "), []string{noReason}},
 		"no architect block": {"-", spec([]string{engineRule}, rulesReason), []string{noBlock}},
-		"no rule file":       {"", spec([]string{engineRule}, rulesReason), []string{noFile}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := roundsStart(t, func(w *world) {

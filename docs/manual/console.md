@@ -756,8 +756,8 @@ into, and its settings. The settings are its file
 the structure rules whose refusals open a case, at least one, `attempts`,
 from 0 to 5, default 1: the corrections the working agent gets before a case
 opens, and `file`, the rule file below `architecture/`, such as
-`architecture/layers.json`, with no default: only a project that names it
-has plans that switch structure rules off. The factory records a refusal when a session's last check ends with
+`architecture/layers.json`, which the block needs: the loader refuses a
+block without it. The factory records a refusal when a session's last check ends with
 it, and when CI refuses a commit with it: a refusal that the agent corrected
 in the same session is none. Past the corrections the card's
 next session waits on a case of the kind `architecture`, which the architect,

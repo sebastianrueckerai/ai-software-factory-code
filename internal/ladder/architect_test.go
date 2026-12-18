@@ -45,7 +45,7 @@ func architectWorld(t *testing.T) *world {
 	t.Helper()
 	w := newWorldFor(t, func(tree *policy.Tree) {
 		p := tree.Projects[demoProject]
-		p.Architect = &policy.Architect{Rules: []string{"structure/*"}}
+		p.Architect = &policy.Architect{Rules: []string{"structure/*"}, File: "architecture/layers.json"}
 		tree.Projects[demoProject] = p
 		proc := tree.Processes["maintenance"]
 		proc.Tracks.Plan = &policy.Track{Class: policy.ClassCoder, Plan: &policy.PlanShape{MinCards: 1, MaxCards: 12}}
@@ -147,7 +147,7 @@ func TestTheArchitectsCaseOpensOncePastTheCorrections(t *testing.T) {
 	w.refuse(other.ID, "structure/state-machine", 2)
 	w.reTree(func(tree *policy.Tree) {
 		p := tree.Projects[demoProject]
-		p.Architect = &policy.Architect{Rules: []string{"structure/engine-*"}}
+		p.Architect = &policy.Architect{Rules: []string{"structure/engine-*"}, File: "architecture/layers.json"}
 		tree.Projects[demoProject] = p
 	})
 	if _, ok := due(other); ok {
@@ -166,7 +166,7 @@ func TestTheArchitectsCaseOpensOncePastTheCorrections(t *testing.T) {
 	zero := 0
 	w.reTree(func(tree *policy.Tree) {
 		p := tree.Projects[demoProject]
-		p.Architect = &policy.Architect{Rules: []string{"structure/*"}, Attempts: &zero}
+		p.Architect = &policy.Architect{Rules: []string{"structure/*"}, Attempts: &zero, File: "architecture/layers.json"}
 		tree.Projects[demoProject] = p
 	})
 	first := w.task("t-first", "running")

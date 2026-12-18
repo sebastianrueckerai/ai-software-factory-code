@@ -210,7 +210,7 @@ func TestMetricsPageLinksTheDecisionLogOfAProjectWithAnArchitect(t *testing.T) {
 	if body := code(); strings.Contains(body, "Architecture decisions") {
 		t.Errorf("a project without an architect links a decision log:\n%s", body)
 	}
-	r.ledger.files["ai-software-factory-code"] = policy.ProjectConfig{Repository: "sf/code", Architect: &policy.Architect{Rules: []string{"structure/*"}}}
+	r.ledger.files["ai-software-factory-code"] = policy.ProjectConfig{Repository: "sf/code", Architect: &policy.Architect{Rules: []string{"structure/*"}, File: "architecture/layers.json"}}
 	want := `>Architecture decisions</span><span class="mval"><a href="https://git.example/sf/code/src/branch/main/architecture/decisions">architecture/decisions</a></span></li>`
 	if body := code(); !strings.Contains(body, want) {
 		t.Errorf("the code section lacks %s:\n%s", want, body)

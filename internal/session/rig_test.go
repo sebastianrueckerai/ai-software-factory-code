@@ -199,7 +199,7 @@ func newWorldStore(t *testing.T, o worldOpts) *world {
 		version = func() policy.Version {
 			v := policyVersion()
 			p := v.Projects["repo"]
-			p.Architect = &policy.Architect{Rules: []string{"structure/*"}}
+			p.Architect = &policy.Architect{Rules: []string{"structure/*"}, File: "architecture/layers.json"}
 			v.Projects["repo"] = p
 			return v
 		}
