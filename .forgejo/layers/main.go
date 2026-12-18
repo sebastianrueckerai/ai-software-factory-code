@@ -224,8 +224,11 @@ const exactModelRule = "rule/exact-model-name"
 
 // exactModel matches the exact names of the product lines of the large
 // providers, whole words and case-insensitive, up to the end of the name.
-// A new product line is one more alternative.
-var exactModel = regexp.MustCompile(`(?i)\b(?:glm-\d|gpt-\d|o\d-(?:mini|preview)|claude-[a-z0-9]|gemini-\d|deepseek-\w|qwen[\d-]|llama-?\d|mistral-\w|grok-\d|kimi-k\d|minimax-\w)(?:[\w.-]*\w)?`)
+// Each family needs the word or number that makes it a model, so "claude-code",
+// "claude-1000" and "mistral-key" pass. A new product line is one more
+// alternative. "o3" alone is too short to tell from other text and passes. A
+// name built by concatenation ("glm-" + "5.4") is not found.
+var exactModel = regexp.MustCompile(`(?i)\b(?:glm-\d|gpt-?\d|o\d-(?:mini|preview)|claude-(?:opus|sonnet|haiku|instant|\d{1,2}\b)|(?:sonnet|opus|haiku)-\d|gemini-(?:\d|pro|flash|ultra)|deepseek-(?:chat|coder|reasoner|[vr]\d)|qwen[\d-]|llama-?\d|mistral-(?:large|medium|small|tiny|nemo|\d)|grok-\d|kimi-k\d|minimax-(?:m\d|abab))(?:[\w.-]*\w)?`)
 
 // exactModels are the refusals of the string literals of the non-test Go
 // files that name an exact model.
@@ -250,9 +253,14 @@ func exactModels(files map[string][]byte) ([]string, error) {
 				return true
 			}
 			line := fset.Position(lit.Pos()).Line
+			raw := strings.HasPrefix(lit.Value, "`")
 			for _, m := range exactModel.FindAllStringIndex(val, -1) {
+				at := line
+				if raw {
+					at += strings.Count(val[:m[0]], "\n")
+				}
 				out = append(out, fmt.Sprintf("%s: %s:%d names the exact model %q. Code names a model class (small, big, premium, vision). Only the gateway's model map names an exact model.",
-					exactModelRule, p, line+strings.Count(val[:m[0]], "\n"), val[m[0]:m[1]]))
+					exactModelRule, p, at, val[m[0]:m[1]]))
 			}
 			return true
 		})
