@@ -127,7 +127,8 @@ func TestMetricsPageShowsTheCodeSection(t *testing.T) {
 	}
 	got := page(labMetricsReport(time.Now().UTC()))
 	for _, want := range []string{
-		`>Churn</span>`, `<span title="internal/factoryd/workflow_activities.go">internal/factoryd/workflow_activities.go</span><span class="mshare">1840 lines</span>`,
+		`>Churn</span>`, `title="Churn in the window times the file's complexity, or its length in lines where no complexity is measured. A file that no longer exists drops out.">Hotspots</span>`,
+		`<span title="internal/factoryd/workflow_activities.go">internal/factoryd/workflow_activities.go</span><span class="mshare">1840 lines</span>`,
 		`<span title="internal/console/templates/partials/board_card_drawer_details.html">…/partials/board_card_drawer_details.html</span>`, `<span class="mshare">9.2 M</span>`, `…/factoryd/runner.go · …/console/board.go</span><span class="mshare">82 % · 14 commits</span>`,
 		`>Alerts and reverts / 100 cards</span><span class="mval">9.7</span><span class="mmove">−2.3</span>`,
 		`<span title="internal/factoryd">internal/factoryd</span><span class="mshare">5</span>`, `<span title="">(root)</span><span class="mshare">1</span>`,
