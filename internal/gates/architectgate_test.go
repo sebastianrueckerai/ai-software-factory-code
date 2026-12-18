@@ -61,7 +61,7 @@ func TestOnlyTheSwitchAndTheArchitectMayChangeArchitecture(t *testing.T) {
 				if i == len(tc.chain)-1 {
 					k.Track = policy.TrackPlan
 					if tc.chain[i] == kernel.SourceArchitect {
-						k.Objective = "Architecture: The board reader leaves the engine\n\nMove it.\n\nStructure rule this plan switches off: structure/engine-importers.\n\nDecision record."
+						k.Objective = "Architecture: The board reader leaves the engine\n\nStructure rule this plan switches off: structure/engine-importers.\n\nMove it.\n\nDecision record."
 					}
 				}
 				if err := r.pg.CreateTask(t.Context(), k); err != nil {

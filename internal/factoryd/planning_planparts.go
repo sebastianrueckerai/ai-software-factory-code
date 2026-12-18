@@ -1,6 +1,7 @@
 package factoryd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -255,6 +256,9 @@ type planFiling struct {
 	shape policy.PlanShape
 	st    replanState
 	path  []string
+	// architectRules are the rules the architect switched off inside the
+	// plan, which each revision keeps
+	architectRules []string
 }
 
 func (r *planning) readPlanFiling(ctx context.Context, t kernel.Task, repo kernel.Repo) (planFiling, error) {
@@ -275,7 +279,48 @@ func (r *planning) readPlanFiling(ctx context.Context, t kernel.Task, repo kerne
 		return planFiling{}, err
 	}
 	f.path = planPath(f.shape, f.st.newest, step, pending)
+	f.architectRules = ArchitectRulesOf(tl)
 	return f, nil
+}
+
+// StepRulesSwitchedOff is the plan root's timeline step of a rule the
+// architect switched off inside the plan: the rule belongs to the plan
+// from then on.
+const StepRulesSwitchedOff = "rules_switched_off"
+
+// ArchitectRulesOf are the rules the architect switched off for the plan
+// whose timeline is tl, in order.
+func ArchitectRulesOf(tl []byte) []string {
+	var out []string
+	for line := range bytes.SplitSeq(tl, []byte("\n")) {
+		var m struct{ Step, Rule string }
+		if json.Unmarshal(line, &m) == nil && m.Step == StepRulesSwitchedOff && m.Rule != "" && !slices.Contains(out, m.Rule) {
+			out = append(out, m.Rule)
+		}
+	}
+	return out
+}
+
+// withRules is spec s with rules among the rules it switches off: all
+// stays alone.
+func withRules(s *plans.Spec, rules []string) *plans.Spec {
+	if len(rules) == 0 {
+		return s
+	}
+	out := plans.Spec{}
+	if s != nil {
+		out = *s
+	}
+	if slices.Contains(out.RulesOff, plans.RulesAll) {
+		return &out
+	}
+	out.RulesOff = slices.Clone(out.RulesOff)
+	for _, rule := range rules {
+		if !slices.Contains(out.RulesOff, rule) {
+			out.RulesOff = append(out.RulesOff, rule)
+		}
+	}
+	return &out
 }
 
 // FilePart is the hand-over of a planner step's filing tools: part, the
@@ -330,6 +375,7 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 	if err != nil {
 		return plans.PlanResult{}, err
 	}
+	p.Spec = withRules(p.Spec, f.architectRules)
 	res, err := r.storePlan(ctx, f, p)
 	if err == nil && len(res.Findings) > 0 {
 		err = r.setPart(ctx, taskID, step, part, res.Findings)

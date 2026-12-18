@@ -164,6 +164,13 @@ func TestChangeInsideAPlanSwitchesTheRuleOffAndTheCardGoesOn(t *testing.T) {
 	if head != want {
 		t.Errorf("the switch's rule file\n%s\nwant\n%s", head, want)
 	}
+	tl, err := w.obj.Get(ctx, "sessions/"+planRoot+"/timeline.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := factoryd.ArchitectRulesOf(tl); !slices.Equal(got, []string{engineRule}) {
+		t.Errorf("the plan holds the architect's rules %q, want %s", got, engineRule)
+	}
 	deps, err := w.pg.Dependencies(ctx, task.ID)
 	if err != nil {
 		t.Fatal(err)

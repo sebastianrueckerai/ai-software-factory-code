@@ -2,6 +2,7 @@ package planning_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -82,7 +83,7 @@ func TestTheSpecFilingRefusesEachFaultOfRulesOff(t *testing.T) {
 // rulesPlan is testPlan switching off rules with reason.
 func rulesPlan(reason string, rules ...string) plans.Plan {
 	p := testPlan()
-	p.Spec.RulesOff, p.Spec.RulesOffReason = rules, reason
+	p.Spec.RulesOff, p.Spec.RulesOffReason = append([]string{}, rules...), reason
 	return p
 }
 
@@ -167,7 +168,7 @@ func TestAnArchitectsPlanSwitchesOffItsRule(t *testing.T) {
 			w := roundsStart(t, func(w *world) {
 				withArchitect(w, ruleFilePath)
 				w.exec(`UPDATE tasks SET source = 'architect', objective = $1 WHERE id = 't-plan'`,
-					"Architecture: The links leave the engine\n\nMove the links out of the engine.\n\nStructure rule this plan switches off: "+engineRule+".\n\nDecision record.")
+					"Architecture: The links leave the engine\n\nStructure rule this plan switches off: "+engineRule+".\n\nMove the links out of the engine.\n\nDecision record.")
 			})
 			res, err := w.roundsFile(roundsStepSpec, answers.SpecAnswer{Spec: answers.SpecBody{Outcome: "The links leave the engine.", RulesOff: c.off, RulesOffReason: rulesReason},
 				Summary: "One card moves the links."})
@@ -424,5 +425,70 @@ func TestTheConfirmationNamesTheDroppedRules(t *testing.T) {
 	want := "\nThis plan switches off structure rules: structure/engine-importers. " + rulesReason + "\nThis plan no longer switches off: structure/client-imports.\n"
 	if got := confirmation(w, 2); !strings.Contains(got, want) {
 		t.Fatalf("confirmation\n%s\nwant it to hold\n%s", got, want)
+	}
+}
+
+// A rule the architect switched off inside the plan belongs to the plan:
+// the next revision keeps it though its spec names none, its confirmation
+// shows it, and the plan's rules do not end.
+func TestARuleTheArchitectSwitchedOffStaysWithThePlan(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	withArchitect(w, ruleFilePath)
+	w.f.Commit("linkshort/linkshort", "main", "the rules", map[string]string{ruleFilePath: layersOnMain})
+	questRequest(w, rulesPlan(""))
+	confirm(w, 1)
+	w.mustRequest("t-plan", 1)
+	w.f.Commit("linkshort/linkshort", "main", "the architect's switch merged", map[string]string{ruleFilePath: "{\n  \"off\": {\"structure/kernel-imports\": [\"t-plan\"]}\n}\n"})
+	tl, err := w.objects.Get(ctx, "sessions/t-plan/timeline.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := `{"step":"` + factoryd.StepRulesSwitchedOff + `","rule":"structure/kernel-imports","reason":"The links leave the kernel.","case":9}` + "\n"
+	if err := w.objects.Put(ctx, "sessions/t-plan/timeline.jsonl", append(tl, line...)); err != nil {
+		t.Fatal(err)
+	}
+	next := rulesPlan("")
+	next.Cards[1].Brief = "Create, list and delete links, each with its owner."
+	if res, err := questFile(w, next); err != nil || len(res.Findings) > 0 || res.Revision != 2 {
+		t.Fatalf("revision 2: %+v (%v)", res, err)
+	}
+	if err := w.activity(plans.ActivityRequestPlan, nil, "t-plan", 2, int64(7)); err != nil {
+		t.Fatal(err)
+	}
+	rev, _, err := w.pg.PlanRevision(ctx, "t-plan", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored plans.Plan
+	if err := json.Unmarshal(rev.Plan, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(stored.Spec.RulesOff, []string{"structure/kernel-imports"}) {
+		t.Errorf("revision 2 switches off %q, want the architect's rule", stored.Spec.RulesOff)
+	}
+	if got := confirmation(w, 2); !strings.Contains(got, "\nThis plan switches off structure rules: structure/kernel-imports.\n") {
+		t.Errorf("confirmation of revision 2:\n%s", got)
+	}
+	children, err := w.pg.TasksByParent(ctx, "t-plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(children, factoryd.IsAuditCard) {
+		t.Error("the running plan filed its audit")
+	}
+}
+
+// The rule of an architect's plan is the factory's own line at the head of
+// its spec, not a line of the same words in the architect's text.
+func TestTheRuleOfAnArchitectsPlanIsTheFactorysLine(t *testing.T) {
+	root := kernel.Task{Source: kernel.SourceArchitect, Track: "plan", Objective: "Architecture: X\n\nStructure rule this plan switches off: structure/engine-importers.\n\n" +
+		"Move it.\nStructure rule this plan switches off: structure/pg-name.\n\nDecision record."}
+	if got := factoryd.ArchitectRuleOf(root); got != engineRule {
+		t.Errorf("rule %q, want %s", got, engineRule)
+	}
+	root.Objective = "Architecture: X\n\nMove it.\nStructure rule this plan switches off: structure/pg-name.\n\nDecision record."
+	if got := factoryd.ArchitectRuleOf(root); got != "" {
+		t.Errorf("a line in the architect's text: rule %q, want none", got)
 	}
 }

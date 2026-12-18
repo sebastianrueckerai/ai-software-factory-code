@@ -866,6 +866,9 @@ func (r *ladder) architectSwitchOff(ctx context.Context, t kernel.Task, repo ker
 		return err
 	}
 	note := fmt.Sprintf("The architect switched off %s for this plan: %s", rule, strings.TrimSpace(reason))
+	if err := r.timeline.Append(ctx, root.ID, StepRulesSwitchedOff, map[string]any{"rule": rule, "reason": strings.TrimSpace(reason), "case": c.ID}); err != nil {
+		return err
+	}
 	if err := r.store.AddTaskDeps(ctx, t.ID, []string{sw.ID}); err != nil {
 		return err
 	}
@@ -1059,11 +1062,12 @@ func (r *ladder) fileArchitectPlan(ctx context.Context, t kernel.Task, c cases.C
 }
 
 // ArchitectPlanSpec is the spec of the plan that changes the architecture:
-// the architect's spec, the rule the plan switches off, the record d the
+// the rule the plan switches off on its first line, the architect's spec,
+// the record d the
 // plan's first card adds, and the replaced card, title and brief, as its
 // last card.
 func ArchitectPlanSpec(spec, rule string, d codehealth.Decision, title, brief string) string {
-	return strings.TrimSpace(spec) + "\n\n" + architectRuleLine + rule + ".\n\nDecision record. The first card of this plan adds the file " + codehealth.DecisionPath(d) +
+	return architectRuleLine + rule + ".\n\n" + strings.TrimSpace(spec) + "\n\nDecision record. The first card of this plan adds the file " + codehealth.DecisionPath(d) +
 		" with exactly this content:\n\n```\n" + codehealth.DecisionFile(d) + "```\n\nLast card of this plan: " +
 		strings.TrimSuffix(strings.TrimSpace(title), ".") + ".\n\n" + strings.TrimSpace(brief)
 }
@@ -1072,15 +1076,18 @@ func ArchitectPlanSpec(spec, rule string, d codehealth.Decision, title, brief st
 // the rule the plan switches off.
 const architectRuleLine = "Structure rule this plan switches off: "
 
-var architectRuleIn = regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(architectRuleLine) + `(structure/[a-z0-9-]+)\.$`)
+var architectRuleIn = regexp.MustCompile(`^` + regexp.QuoteMeta(architectRuleLine) + `(structure/[a-z0-9-]+)\.$`)
 
 // ArchitectRuleOf is the rule that the spec of t, the root of an
-// architect's plan, switches off: "" for any other card.
+// architect's plan, switches off, read from the factory's line that opens
+// the spec: "" for any other card.
 func ArchitectRuleOf(t kernel.Task) string {
 	if t.Source != kernel.SourceArchitect || t.Track != policy.TrackPlan {
 		return ""
 	}
-	if m := architectRuleIn.FindStringSubmatch(t.Objective); m != nil {
+	_, body, _ := strings.Cut(t.Objective, "\n\n")
+	first, _, _ := strings.Cut(body, "\n")
+	if m := architectRuleIn.FindStringSubmatch(first); m != nil {
 		return m[1]
 	}
 	return ""
