@@ -1,6 +1,7 @@
 package factoryd
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -8,8 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -108,6 +112,9 @@ type ArchitectAuditMaterial struct {
 	MoreCards int
 	RuleFile  string
 	Decisions []string
+	// Elsewhere are the rules of the plan that another plan holds off on
+	// main, so the check does not run them yet.
+	Elsewhere []string
 }
 
 // The most of each part the audit's first request carries.
@@ -116,12 +123,16 @@ const (
 	auditCards     = 60
 	auditFiles     = 20
 	auditRuleBytes = 8 << 10
+	auditCardBytes = 24 << 10
+	// auditLastLine is the room the part Cards keeps for its last line.
+	auditLastLine = 32
 )
 
 // ArchitectAuditStatement is the audit's material, each part under its label line.
 func ArchitectAuditStatement(m ArchitectAuditMaterial) string {
 	var cards []string
-	for _, c := range m.Cards {
+	size, left := 0, m.MoreCards
+	for i, c := range m.Cards {
 		var files []string
 		for _, f := range c.Files {
 			files = append(files, fmt.Sprintf("%s +%d -%d", f.Path, f.Added, f.Deleted))
@@ -129,10 +140,15 @@ func ArchitectAuditStatement(m ArchitectAuditMaterial) string {
 		if c.MoreFiles > 0 {
 			files = append(files, fmt.Sprintf("and %d more files", c.MoreFiles))
 		}
-		cards = append(cards, fmt.Sprintf("%s: %s: %s", strings.TrimSpace(c.Title), c.State, cmp.Or(strings.Join(files, ", "), "no changed files")))
+		line := fmt.Sprintf("%s: %s: %s", strings.TrimSpace(c.Title), c.State, cmp.Or(strings.Join(files, ", "), "no changed files"))
+		if size += len(line) + 1; size > auditCardBytes-auditLastLine {
+			left += len(m.Cards) - i
+			break
+		}
+		cards = append(cards, line)
 	}
-	if m.MoreCards > 0 {
-		cards = append(cards, fmt.Sprintf("and %d more cards", m.MoreCards))
+	if left > 0 {
+		cards = append(cards, fmt.Sprintf("and %d more cards", left))
 	}
 	parts := []string{
 		m.Plan.part(auditOutcome),
@@ -338,6 +354,9 @@ func (r *ladder) auditMaterial(ctx context.Context, root kernel.Task, repo kerne
 			return m, err
 		}
 		m.RuleFile = textutil.Truncate(string(b), auditRuleBytes)
+		if m.Elsewhere, err = heldElsewhere(b, root.ID, m.Plan.RulesOff); err != nil {
+			return m, err
+		}
 	}
 	names, err := r.decisionNames(ctx, repo)
 	if err != nil {
@@ -374,7 +393,7 @@ func (r *ladder) architectAudit(ctx context.Context, t kernel.Task, repo kernel.
 	a := *out.Answer
 	d := codehealth.Decision{Title: strings.TrimSpace(a.Record.Title), Date: time.Now().UTC(), DecidedBy: kernel.ArchitectDecider, Case: strconv.FormatInt(c.ID, 10),
 		Situation: strings.TrimSpace(a.Record.Situation), Decision: strings.TrimSpace(a.Record.Decision), Rules: strings.TrimSpace(a.Record.Rules)}
-	text := ArchitectAuditBrief(m.Plan.Title, RulesFileOf(r.cfg.Policy(), t.Repository), root.ID, a.Rules, d)
+	text := ArchitectAuditBrief(m.Plan.Title, RulesFileOf(r.cfg.Policy(), t.Repository), root.ID, a.Rules, d, m.Elsewhere)
 	in := ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.ArchitectDecider, Via: kernel.ViaFactoryd, Rung: 1, Read: kernel.NonNil(out.Read), CostEUR: out.CostEUR,
 		Res:   cases.Resolution{Action: cases.ActContinue, Note: "The architect's audit is this card's brief now: switch the plan's structure rules on again as it says."},
 		Found: fmt.Sprintf("the architect audited the plan %q: %s", m.Plan.Title, d.Title),
@@ -395,16 +414,46 @@ func (r *ladder) architectAudit(ctx context.Context, t kernel.Task, repo kernel.
 // ArchitectAuditBrief is the brief the audit card of plan title runs on: switch
 // its rules on again in file, where root holds them off, fit the file to
 // the architect's rules text, add the record d with its number for the
-// card to fill, and run the check.
-func ArchitectAuditBrief(title, file, root, rules string, d codehealth.Decision) string {
+// card to fill, and run the check, which does not run the rules elsewhere
+// that another plan holds off.
+func ArchitectAuditBrief(title, file, root, rules string, d codehealth.Decision, elsewhere []string) string {
 	d.Number = 0
-	return strings.Join([]string{
+	parts := []string{
 		fmt.Sprintf("Switch the structure rules of the plan %q on again.", title),
 		fmt.Sprintf("In %s, remove %s from every list under \"off\", and remove a key whose list is then empty.", file, root),
 		"Fit the rule file to what the architect wrote:\n\n" + strings.TrimSpace(rules),
-		"Add the decision record as a new file in architecture/decisions/ with the next free number at your branch's head and this content:\n\n```\n" + codehealth.DecisionFile(d) + "```",
+		"Add the decision record as a new file in architecture/decisions/ with the next free number at your branch's head and this content:\n\n" + gateresults.Fenced(codehealth.DecisionFile(d)),
 		"Run the check. It runs the rules that were off. Where a rule refuses code, fit the rule file to the architect's text. Change code only for a break of what that text protects.",
-	}, "\n\n")
+	}
+	var held []string
+	for _, rule := range elsewhere {
+		held = append(held, rule+" stays off for another plan. The check does not run it yet.")
+	}
+	if len(held) > 0 {
+		parts = append(parts, strings.Join(held, "\n"))
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// heldElsewhere are the keys of rule file b's off that a plan other than
+// root holds, among rules or covering them: a rule of rules, or all.
+// rules holding all makes every such key count.
+func heldElsewhere(b []byte, root string, rules []string) ([]string, error) {
+	if len(bytes.TrimSpace(b)) == 0 {
+		return nil, nil
+	}
+	off, err := codehealth.RulesOff(b)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, rule := range slices.Sorted(maps.Keys(off)) {
+		other := slices.ContainsFunc(off[rule], func(k string) bool { return k != root })
+		if other && (rule == plans.RulesAll || slices.Contains(rules, rule) || slices.Contains(rules, plans.RulesAll)) {
+			out = append(out, rule)
+		}
+	}
+	return out, nil
 }
 
 // reworkID is the id of rework card i of the audit case caseID.

@@ -1093,7 +1093,7 @@ func (r *ladder) fileArchitectPlan(ctx context.Context, t kernel.Task, c cases.C
 // last card.
 func ArchitectPlanSpec(spec, rule string, d codehealth.Decision, title, brief string) string {
 	return architectRuleLine + rule + ".\n\n" + strings.TrimSpace(spec) + "\n\nDecision record. The first card of this plan adds the file " + codehealth.DecisionPath(d) +
-		" with exactly this content:\n\n```\n" + codehealth.DecisionFile(d) + "```\n\nLast card of this plan: " +
+		" with exactly this content:\n\n" + gateresults.Fenced(codehealth.DecisionFile(d)) + "\n\nLast card of this plan: " +
 		strings.TrimSuffix(strings.TrimSpace(title), ".") + ".\n\n" + strings.TrimSpace(brief)
 }
 

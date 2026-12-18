@@ -11,6 +11,7 @@ import (
 
 	"go.temporal.io/sdk/testsuite"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -274,6 +275,8 @@ const auditAnswer = `{"rules":"structure/engine-importers: only cmd/factoryd and
 // next session waits on no second audit.
 func TestTheAuditBecomesTheCardsBrief(t *testing.T) {
 	w := auditWorld(t, true)
+	shared := strings.Replace(rulesOnMain, `"t-root"`, `"t-root",`+"\n      "+`"t-other"`, 1)
+	w.fj.Commit(demoRepo, "main", "another plan", map[string]string{ruleFile: shared})
 	w.closePlan()
 	audit := w.auditCards()[0]
 	stop, due, err := w.r.ArchitectStop(t.Context(), audit)
@@ -293,7 +296,7 @@ func TestTheAuditBecomesTheCardsBrief(t *testing.T) {
 	first := calls[0]
 	material := "Plan:\nBoard reader\n" + planOutcome + "\nRules off: structure/engine-importers. " + planReason +
 		"\n\nCards:\nMove the reader: done: internal/board/reader.go +1 -0\nCount the board's rows: done: no changed files" +
-		"\n\nRule file:\n" + strings.TrimSpace(rulesOnMain) + "\n\nDecisions:\nnone\nCalls left 20;"
+		"\n\nRule file:\n" + strings.TrimSpace(shared) + "\n\nDecisions:\nnone\nCalls left 20;"
 	switch {
 	case first.system != auditSystem:
 		t.Errorf("system text\n%s", first.system)
@@ -315,7 +318,8 @@ func TestTheAuditBecomesTheCardsBrief(t *testing.T) {
 		"Add the decision record as a new file in architecture/decisions/ with the next free number at your branch's head and this content:\n\n" +
 		"```\n# NNNN. The board reads through its own part\n\nDate: " + time.Now().UTC().Format(time.DateOnly) + "\nDecided by: the architect\nCase: " + fmt.Sprint(c.ID) +
 		"\n\n## Situation\n\nThe plan moved the board reader out of the engine.\n\n## Decision\n\nThe console imports internal/board.\n\n## Rules\n\nNo rule changed.\n```\n\n" +
-		"Run the check. It runs the rules that were off. Where a rule refuses code, fit the rule file to the architect's text. Change code only for a break of what that text protects."
+		"Run the check. It runs the rules that were off. Where a rule refuses code, fit the rule file to the architect's text. Change code only for a break of what that text protects.\n\n" +
+		"structure/engine-importers stays off for another plan. The check does not run it yet."
 	if got.Objective != brief {
 		t.Errorf("brief\n%s\nwant\n%s", got.Objective, brief)
 	}
@@ -337,6 +341,39 @@ func TestTheAuditBecomesTheCardsBrief(t *testing.T) {
 	}
 	if _, due, err := w.r.ArchitectStop(t.Context(), got); err != nil || due {
 		t.Errorf("a second audit is due (%v)", err)
+	}
+}
+
+// A record whose text holds a run of backticks sits in a fence one
+// backtick longer, in the audit card's brief and in an architect's plan,
+// so its text cannot end the fence.
+func TestARecordWithBackticksKeepsItsFence(t *testing.T) {
+	d := codehealth.Decision{Title: "T", Date: time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC), DecidedBy: kernel.ArchitectDecider, Case: "4",
+		Situation: "S.", Decision: "Wrap it as ```go\nx\n``` and stop.", Rules: "R."}
+	record := "````\n# NNNN. T\n\nDate: 2026-12-18\nDecided by: the architect\nCase: 4\n\n## Situation\n\nS.\n\n## Decision\n\nWrap it as ```go\nx\n``` and stop.\n\n## Rules\n\nR.\n````"
+	if got := factoryd.ArchitectAuditBrief("P", ruleFile, "t-root", "rules", d, nil); !strings.Contains(got, "this content:\n\n"+record+"\n\nRun the check.") {
+		t.Errorf("audit brief\n%s\nwant the record\n%s", got, record)
+	}
+	d.Number = 7
+	record = strings.Replace(record, "NNNN", "0007", 1)
+	if got := factoryd.ArchitectPlanSpec("Spec.", engineRule, d, "Card", "Brief."); !strings.Contains(got, "this content:\n\n"+record+"\n\nLast card of this plan: Card.") {
+		t.Errorf("plan spec\n%s\nwant the record\n%s", got, record)
+	}
+}
+
+// The part Cards of the audit's material holds at most 24 KiB: the lines
+// that fit, and a last line that counts the cards left out, those it cut
+// and those the read left out before. Lines of 1018 bytes and their
+// newlines fit 24 times in 24 KiB less 32 bytes kept for the last line.
+func TestTheAuditsCardsStayUnder24KiB(t *testing.T) {
+	m := factoryd.ArchitectAuditMaterial{MoreCards: 5}
+	for range 60 {
+		m.Cards = append(m.Cards, factoryd.ArchitectAuditCard{Title: strings.Repeat("t", 994), State: "done"})
+	}
+	line := strings.Repeat("t", 994) + ": done: no changed files"
+	want := "Cards:\n" + strings.Repeat(line+"\n", 24) + "and 41 more cards\n\nRule file:"
+	if got := factoryd.ArchitectAuditStatement(m); !strings.Contains(got, want) {
+		t.Errorf("statement\n%s\nwant the part Cards of %d bytes", got, len(want))
 	}
 }
 
