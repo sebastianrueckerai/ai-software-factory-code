@@ -124,7 +124,7 @@ func numbersTree(t *testing.T) string {
 	dir := t.TempDir()
 	for p, src := range map[string]string{
 		"main.go":     "package main\n\nfunc main() {\n\tprintln(1)\n}\n",
-		"a/a.go":      "package a\n\nfunc Big() int {\n\tx := 1\n\ty := small()\n\treturn x + y\n}\n\nfunc small() int { return 1 }\n\ntype T struct{}\n",
+		"a/a.go":      "package a\n\nfunc Big() int {\n\tx := 1\n\ty := small()\n\treturn x + y\n}\n\nfunc small() int { return 1 }\n\ntype T struct{}\n\nfunc (T) M() {}\n",
 		"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestBig(t *testing.T) {\n\tif Big() != 6 {\n\t\tt.Fatal()\n\t}\n}\n",
 		"b/b.go":      "package b\n\nfunc Mid() int {\n\treturn 1\n}\n",
 		"web/app.ts":  "export function ts1() {\n  return 1;\n}\n",
@@ -194,18 +194,19 @@ func numbers(t *testing.T, args ...string) []number {
 }
 
 // With -long 3, by hand. Function lengths outside tests: Big 5, small 1,
-// Mid 3, main 3, ts1 3, py1 2. TestBig is a test.
+// method M 1, Mid 3, main 3, ts1 3, py1 2. TestBig is a test.
 //   - long_functions: only Big (5 > 3), in a, so "." 1 and a 1.
-//   - function_length_p95: sorted 1 2 3 3 3 5, n 6, index ceil(5.7)-1 = 5, so 5.
-//   - largest_package_share: lines main.go 5, a/a.go 11 (a_test.go left out),
-//     b 5, web 3, tools 2 make 26; 11/26 = 0.4231.
+//   - function_length_p95: sorted 1 1 2 3 3 3 5, n 7, index ceil(6.65)-1 = 6, so 5.
+//   - largest_package_share: lines main.go 5, a/a.go 13 (a_test.go left out),
+//     b 5, web 3, tools 2 make 28; 13/28 = 0.4643.
 //   - unused_candidates: Big (only the test calls it), T, Mid, ts1 and py1;
-//     small has the call of Big, main is left out. So "." 5, a 2, b 1,
+//     small has the call of Big, main is left out, and the unused method M is
+//     no candidate, as a call through an interface is not resolved. So "." 5, a 2, b 1,
 //     tools 1, web 1.
 func TestNumbers(t *testing.T) {
 	want := []number{
 		{"function_length_p95", ".", 5, "lines", "lower"},
-		{"largest_package_share", ".", 0.4231, "share", "lower"},
+		{"largest_package_share", ".", 0.4643, "share", "lower"},
 		{"long_functions", ".", 1, "functions", "lower"},
 		{"long_functions", "a", 1, "functions", "lower"},
 		{"unused_candidates", ".", 5, "declarations", "lower"},

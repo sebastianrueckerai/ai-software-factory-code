@@ -62,7 +62,7 @@ func (x *Index) Numbers(long int) ([]Number, error) {
 					add(longs, p)
 				}
 			}
-			if (isFunc || d.Kind == "type") && d.Used == 0 && d.UsedByName == 0 && !(d.Kind == "func" && (d.Name == "main" || d.Name == "init")) {
+			if (d.Kind == "func" || d.Kind == "type") && d.Used == 0 && d.UsedByName == 0 && !(d.Kind == "func" && (d.Name == "main" || d.Name == "init")) {
 				add(unused, p)
 			}
 		}
