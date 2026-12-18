@@ -31,6 +31,7 @@ var localTime = (function () {
   var names = ["en-GB", "en-US"].map(function (locale) {
     return new Intl.DateTimeFormat(locale, { timeZoneName: "short" });
   });
+  /** @param {Date} d */
   function zone(d) {
     var name = "";
     names.some(function (f) {
@@ -41,14 +42,20 @@ var localTime = (function () {
     });
     return name;
   }
+  /**
+   * @param {Date} d
+   * @param {string} layout
+   */
   return function (d, layout) {
-    var p = {},
-      two = function (n) {
-        return ("0" + n).slice(-2);
-      };
-    parts.formatToParts(d).forEach(function (x) {
-      p[x.type] = x.value;
-    });
+    var p = Object.fromEntries(
+      parts.formatToParts(d).map(function (x) {
+        return [x.type, x.value];
+      }),
+    );
+    /** @param {string} n */
+    var two = function (n) {
+      return ("0" + n).slice(-2);
+    };
     return layout.replace(/2006|January|Jan|Mon|MST|01|02|15|04|05|2/g, function (t) {
       switch (t) {
         case "2006":
@@ -56,9 +63,9 @@ var localTime = (function () {
         case "Mon":
           return p.weekday;
         case "January":
-          return months[p.month - 1];
+          return months[Number(p.month) - 1];
         case "Jan":
-          return months[p.month - 1].slice(0, 3);
+          return months[Number(p.month) - 1].slice(0, 3);
         case "MST":
           return zone(d);
         case "01":
@@ -80,15 +87,23 @@ var localTime = (function () {
 
 // localTimes writes every <time data-layout> under root again in the
 // browser's zone. A <time> with a title is an age, its moment the title.
+/** @param {ParentNode} root */
 function localTimes(root) {
   root.querySelectorAll("time[data-layout]").forEach(function (el) {
-    var text = localTime(new Date(el.dateTime), el.dataset.layout);
+    var text = localTime(
+      new Date(/** @type {HTMLTimeElement} */ (el).dateTime),
+      el.dataset.layout || "",
+    );
     if (el.title) el.title = text;
     else el.textContent = text;
   });
 }
 
 // timeHTML is the <time> of d in layout, read in the browser's zone.
+/**
+ * @param {Date} d
+ * @param {string} layout
+ */
 function timeHTML(d, layout) {
   return (
     '<time datetime="' +
@@ -105,8 +120,14 @@ function timeHTML(d, layout) {
 // <time> of its instant in its layout, read in the browser's zone
 // (moment.go's timed): the longer words first; words in a tag or in code
 // stay as they are written.
+/**
+ * @typedef {{ words: string, at: string, layout: string }} TimedWords
+ * @param {string} html
+ * @param {TimedWords[] | null | undefined} times
+ */
 function timed(html, times) {
   if (!times || !times.length) return html;
+  /** @type {Record<string, TimedWords>} */
   var by = {};
   times.forEach(function (t) {
     by[t.words] = t;
