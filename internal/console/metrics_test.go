@@ -216,3 +216,35 @@ func TestMetricsPageLinksTheDecisionLogOfAProjectWithAnArchitect(t *testing.T) {
 		t.Errorf("the code section lacks %s:\n%s", want, body)
 	}
 }
+
+// The lab report holds the measured numbers complexity and test_coverage and every computed row. A project that hides
+// complexity and growth loses the row Complexity and the row Growth / week, and no other row.
+func TestMetricsPageHidesTheNumbersTheProjectFileNames(t *testing.T) {
+	r := newRig(t)
+	ck, _ := r.loggedIn(t)
+	r.c.cfg.Figures = labFigures(labMetricsReport(time.Now().UTC()))
+	code := func() string {
+		t.Helper()
+		rec := r.do(httptest.NewRequest(http.MethodGet, "/projects/ai-software-factory-code/metrics", nil), ck)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET metrics = %d: %s", rec.Code, rec.Body)
+		}
+		body := rec.Body.String()
+		return body[strings.Index(body, `id="m-code"`):]
+	}
+	rows := []string{">Complexity</span>", ">Test coverage</span>", ">Growth / week</span>", ">Churn</span>", ">Cost, median card</span>", ">Cost by directory</span>"}
+	r.ledger.files["ai-software-factory-code"] = policy.ProjectConfig{Repository: "sf/code"}
+	body := code()
+	for _, w := range rows {
+		if !strings.Contains(body, w) {
+			t.Errorf("a project with no code_page lacks %s", w)
+		}
+	}
+	r.ledger.files["ai-software-factory-code"] = policy.ProjectConfig{Repository: "sf/code", CodePage: &policy.CodePage{Hide: []string{"complexity", "growth", "no_such_number"}}}
+	body = code()
+	for i, w := range rows {
+		if got, want := strings.Contains(body, w), i != 0 && i != 2; got != want {
+			t.Errorf("with complexity and growth hidden, %s shown = %v, want %v", w, got, want)
+		}
+	}
+}

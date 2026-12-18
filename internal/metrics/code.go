@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
@@ -29,6 +30,21 @@ type Code struct {
 	// the last value 28 days before the window's end, Weeks the last value
 	// at the end of each of the seven weeks.
 	Numbers []codehealth.Series `json:"numbers"`
+}
+
+// Hide is the section as the page shows it with the names hidden, and the
+// set of those names for the rows the factory computes: churn, hotspots,
+// together, alerts_reverts, alerts_reverts_by_dir, cost, cost_by_dir,
+// failed_checks, failed_checks_by_dir, refusals and growth. A measured
+// number of a hidden name is gone from the section. What is stored does not
+// change.
+func (c Code) Hide(names []string) (Code, map[string]bool) {
+	hidden := make(map[string]bool, len(names))
+	for _, n := range names {
+		hidden[n] = true
+	}
+	c.Numbers = slices.DeleteFunc(slices.Clone(c.Numbers), func(n codehealth.Series) bool { return hidden[n.Metric] })
+	return c, hidden
 }
 
 // metricCode reads the seven numbers over the window and the measured ones. Each project value

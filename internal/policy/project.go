@@ -254,6 +254,8 @@ type ProjectConfig struct {
 	ScanCallAnalysis bool `yaml:"scan_call_analysis,omitempty" json:"scan_call_analysis,omitempty"`
 	// An architect agent decides each case of a broken structure rule in this project.
 	Architect *Architect `yaml:"architect,omitempty" json:"architect,omitempty"`
+	// The metrics page's section Code leaves out the numbers this setting names.
+	CodePage *CodePage `yaml:"code_page,omitempty" json:"code_page,omitempty"`
 	// Notify are the Forgejo users told about the project's cards; empty:
 	// the project's approvers.
 	Notify []string `yaml:"notify,omitempty" json:"notify"`
@@ -757,6 +759,12 @@ type Architect struct {
 	Attempts *int `yaml:"attempts,omitempty" json:"attempts,omitempty"`
 }
 
+// CodePage is a project's setting for the section Code of its metrics page.
+type CodePage struct {
+	// The names of the numbers the page does not show: a number the project's check measures, or a row the factory computes. The number is still measured and stored.
+	Hide []string `yaml:"hide,omitempty" json:"hide,omitempty"`
+}
+
 // AttemptCount is the corrections the working agent gets: the file's, else
 // DefaultArchitectAttempts.
 func (a Architect) AttemptCount() int {
@@ -962,6 +970,18 @@ func (p ProjectConfig) Validate(name string) error {
 		}
 		if n := a.AttemptCount(); n < 0 || n > MaxArchitectAttempts {
 			bad("architect: attempts %d: from 0 to %d", n, MaxArchitectAttempts)
+		}
+	}
+	if cp := p.CodePage; cp != nil {
+		seen := map[string]bool{}
+		for _, n := range cp.Hide {
+			switch {
+			case n == "":
+				bad("code_page: hide has an empty name")
+			case seen[n]:
+				bad("code_page: hide names %q twice", n)
+			}
+			seen[n] = true
 		}
 	}
 	if p.RefillBelow < 0 {

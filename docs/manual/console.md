@@ -764,6 +764,9 @@ gives the session its advice, files a plan that changes the architecture and
 closes the card, or asks a human in Needs you with two to four options. A
 project with an architect shows the link to its decision log,
 `architecture/decisions` on main, in the Code section of its metrics page),
+`code_page` (an object: `hide`, a list of names of numbers that the Code section of
+its metrics page does not show; the names are in the code-review routine's section of
+the policy manual),
 and for `objects: seed` the `tokens` it is read with. Absent
 blocks take the policy's `project_default` (quota, the standing block;
 built in: 2 CPU / 4Gi / 10Gi, a closed standing block) and

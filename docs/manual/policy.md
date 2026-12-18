@@ -1348,6 +1348,39 @@ routines:
     pass: code-review
 ```
 
+### Hiding a number from the page
+
+The project file can hide numbers from the section "Code" of the metrics page:
+
+```yaml
+code_page:
+  hide: [comment_ratio, growth]
+```
+
+`hide` is a list of names. Each name is not empty and no name stands twice. A name that
+matches no number is no error, so a project can hide a number that its check does not
+print yet. A hidden number is still measured and stored. The tool `code_stats` still
+gives it, and the stage `comparison` still examines it. Only the page does not show it.
+
+A measured number has the name that `bash check measure` prints for it, for example
+`comment_ratio`. The rows that the factory computes itself have these fixed names:
+
+| Name | Row |
+| --- | --- |
+| `churn` | Churn |
+| `hotspots` | Hotspots |
+| `together` | Files that change together |
+| `alerts_reverts` | Alerts and reverts / 100 cards |
+| `alerts_reverts_by_dir` | Alerts and reverts by directory |
+| `cost` | Cost, median card |
+| `cost_by_dir` | Cost by directory |
+| `failed_checks` | Failed checks / card |
+| `failed_checks_by_dir` | Failed checks by directory |
+| `refusals` | Refusals for each structure rule |
+| `growth` | Growth / week |
+
+The link to the decision log of a project with an architect is not a number and stays.
+
 One run of `numbers` does this:
 
 1. A pod on the project's own sandbox image fetches main with its whole history and

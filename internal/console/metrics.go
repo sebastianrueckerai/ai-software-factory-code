@@ -66,6 +66,12 @@ func (c *Console) projectMetrics(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cannot read the figures", http.StatusInternalServerError)
 		return
 	}
+	var hidden map[string]bool
+	if v, ok := c.inForce(r.Context()); ok {
+		if _, cfg, ok := v.ProjectOf(p.Repository); ok && cfg.CodePage != nil {
+			report.Code, hidden = report.Code.Hide(cfg.CodePage.Hide)
+		}
+	}
 	if q.Get("format") == "json" {
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(report); err != nil { // #nosec G104 -- best-effort response write
@@ -84,7 +90,7 @@ func (c *Console) projectMetrics(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	c.render(w, "metrics.html", map[string]any{"User": s.user, "CSRF": s.csrf, "Factory": true,
-		"Project": p.Name, "Report": report, "Windows": wins, "Decisions": c.decisionsLink(r.Context(), p.Repository)})
+		"Project": p.Name, "Report": report, "Hidden": hidden, "Windows": wins, "Decisions": c.decisionsLink(r.Context(), p.Repository)})
 }
 
 // decisionsLink is the forge's page of the decision log on main of a
