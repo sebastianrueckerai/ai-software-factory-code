@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": true,
+    "strict": false,
+    "target": "es2022",
+    "lib": ["es2022", "dom"],
+    "module": "nodenext",
+    "types": ["node"],
+    "skipLibCheck": true
+  },
+  "include": ["scripts/console-lab/*.js", "scripts/console-lab/*.d.ts", "internal/console/browser-globals.d.ts", "opencode-plugin/plugins/*.js"]
+}

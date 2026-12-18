@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": true,
+    "strict": false,
+    "target": "es2022",
+    "lib": ["dom", "dom.iterable", "es2022"],
+    "types": [],
+    "skipLibCheck": true
+  },
+  "include": ["static/*.js", "browser-globals.d.ts"],
+  "exclude": ["static/htmx.min.js"]
+}

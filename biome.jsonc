@@ -1,0 +1,44 @@
+// Lint and format of the console's browser scripts, the lab scripts and the opencode plugins.
+// Every rule that Biome marks as recommended and a defect stays on. Taste rules, the groups
+// style, complexity, performance and nursery, and noVar are off. The Node rules are not
+// enabled, since the lab scripts run on Node. The declaration files are for tsc alone.
+{
+  "root": true,
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": false },
+  "files": {
+    "ignoreUnknown": true,
+    "includes": [
+      "internal/console/static/*.js",
+      "internal/console/static/*.css",
+      "!internal/console/static/htmx.min.js",
+      "scripts/console-lab/**",
+      "!**/*.d.ts",
+      "opencode-plugin/plugins/**",
+      "opencode-plugin/package.json"
+    ]
+  },
+  "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
+  "javascript": {
+    "formatter": { "quoteStyle": "double" },
+    "globals": ["htmx", "timed", "timeHTML", "localTime", "localTimes", "chatView"]
+  },
+  "overrides": [
+    {
+      // time.js declares the functions that chat.js, console.js and the gallery page call
+      "includes": ["internal/console/static/time.js"],
+      "linter": { "rules": { "correctness": { "noUnusedVariables": "off" } } }
+    }
+  ],
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "style": "off",
+      "complexity": "off",
+      "performance": "off",
+      "nursery": "off",
+      "suspicious": { "noVar": "off", "noLoopFunc": "error" },
+      "correctness": { "noUndeclaredVariables": "error" }
+    }
+  }
+}

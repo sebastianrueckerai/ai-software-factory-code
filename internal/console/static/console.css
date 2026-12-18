@@ -672,7 +672,8 @@ a.cell.needs.on:hover { background: color-mix(in srgb, var(--need) 16%, transpar
 /* the main area: the chat left at 40 percent, the board right, one
    viewport high on a desktop with the log and the columns scrolling
    inside; the drawer docks at the right edge over the board only */
-body:has(#screen) { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+body:has(#screen) { height: 100vh; display: flex; flex-direction: column; }
+@supports (height: 100dvh) { body:has(#screen) { height: 100dvh; } }
 body:has(#screen) > main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; }
 body:has(#screen) #flash { flex: none; }
 #screen { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 6fr); gap: 10px; padding: 12px; }

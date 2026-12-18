@@ -11,8 +11,8 @@ function busy(el) {
   var a = document.activeElement;
   if (a && a.id !== "q" && el.contains(a) && a.matches("input, textarea, select")) return true;
   var fields = el.querySelectorAll("input, textarea");
-  for (var i = 0; i < fields.length; i++) {
-    var f = fields[i];
+  for (let i = 0; i < fields.length; i++) {
+    let f = fields[i];
     if (f.type === "hidden" || f.id === "q") continue;
     if ((f.type === "radio" || f.type === "checkbox") ? f.checked !== f.defaultChecked : f.value !== f.defaultValue) return true;
   }
@@ -53,12 +53,12 @@ function casesInView() {
 }
 document.addEventListener("htmx:configRequest", function (e) {
   if (e.detail.target && e.detail.target.id === "board" && e.detail.verb === "get" && !reads(e.detail)) {
-    var shown = casesInView();
+    let shown = casesInView();
     if (shown.length) e.detail.parameters["case"] = shown;
   }
   if (!e.detail.target || e.detail.target.id !== "board" || reads(e.detail)) return;
   document.querySelectorAll("#board [data-finished]").forEach(function (col) {
-    e.detail.parameters[col.dataset.finished + "-shown"] = col.querySelectorAll("[data-card]").length;
+    e.detail.parameters[col.dataset.finished + "-shown"] = String(col.querySelectorAll("[data-card]").length);
   });
 });
 
@@ -106,31 +106,31 @@ document.addEventListener("htmx:beforeRequest", function (e) {
 
 // The new-task form offers the tracks of the chosen project's process only.
 function offerTracks() {
-  var project = document.getElementById("project"), track = document.getElementById("track");
+  var project = /** @type {HTMLSelectElement | null} */ (document.getElementById("project")), track = /** @type {HTMLSelectElement | null} */ (document.getElementById("track"));
   if (!project || !track) return;
-  for (var i = 0; i < track.options.length; i++) {
-    var o = track.options[i];
+  for (let i = 0; i < track.options.length; i++) {
+    let o = /** @type {HTMLOptionElement} */ (track.options[i]);
     o.disabled = o.dataset.projects !== undefined && o.dataset.projects.split(" ").indexOf(project.value) < 0;
   }
   if (track.selectedOptions[0] && track.selectedOptions[0].disabled) track.value = "direct";
 }
-document.addEventListener("change", function (e) {
+document.addEventListener("change", /** @param {Targeted<Event, HTMLInputElement>} e */ function (e) {
   if (e.target.id === "project") offerTracks();
   // a setting applies at once, with no button to press: the board's
   // project, a column's order and show, the routines shown, a card's
   // accent; a change of the routines' period chooses within
   var f = e.target.form;
   if (!f || !f.classList.contains("auto-submit")) return;
-  var el = f.elements;
+  var el = /** @type {PeriodControls} */ (f.elements);
   if (el.within && (e.target === el.within || e.target === el.unit)) el.routines.value = "within";
   f.requestSubmit();
 });
 document.addEventListener("DOMContentLoaded", offerTracks);
 // A room's money box the human touched keeps their state: its mark goes
 // with the readout's request, which the capture runs before.
-document.addEventListener("change", function (e) {
+document.addEventListener("change", /** @param {Targeted<Event, HTMLInputElement>} e */ function (e) {
   var mark = e.target.type === "checkbox" && e.target.form && e.target.form.elements.namedItem(e.target.name + "_touched");
-  if (mark) mark.value = "yes";
+  if (mark) /** @type {HTMLInputElement} */ (mark).value = "yes";
 }, true);
 
 // The find narrows the board as you type: its form swaps the board around
@@ -145,7 +145,7 @@ document.addEventListener("change", function (e) {
   var caret = null;
   function keep(target) {
     var a = document.activeElement;
-    caret = target && target.id === "board" && a && a.id === "q" ? [a.selectionStart, a.selectionEnd] : null;
+    caret = target && target.id === "board" && a && a.id === "q" ? [/** @type {HTMLInputElement} */ (a).selectionStart, /** @type {HTMLInputElement} */ (a).selectionEnd] : null;
   }
   document.addEventListener("htmx:beforeOnLoad", function (e) {
     if (!reads(e.detail)) return;
@@ -154,7 +154,7 @@ document.addEventListener("change", function (e) {
   });
   document.addEventListener("htmx:beforeSwap", function (e) { keep(e.detail.target); });
   document.addEventListener("htmx:afterSwap", function (e) {
-    var q = document.getElementById("q"), c = caret;
+    var q = /** @type {HTMLInputElement | null} */ (document.getElementById("q")), c = caret;
     caret = null;
     if (!c || !q || !e.detail.target || e.detail.target.id !== "board" || document.activeElement === q) return;
     q.focus();
@@ -171,9 +171,9 @@ document.addEventListener("change", function (e) {
 // Top bar menu (C23): the More sheet closes on a click outside or the
 // Escape key, which returns the focus to its summary.
 (function () {
-  var menu = document.querySelector("details.menu");
+  var menu = /** @type {HTMLDetailsElement | null} */ (document.querySelector("details.menu"));
   if (!menu) return;
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     if (menu.open && !menu.contains(e.target)) menu.removeAttribute("open");
   });
   document.addEventListener("keydown", function (e) {
@@ -194,7 +194,7 @@ document.addEventListener("change", function (e) {
     buttons.forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.themeSet === theme)); });
   }
   mark(document.documentElement.getAttribute("data-theme"));
-  group.addEventListener("click", function (e) {
+  group.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var b = e.target.closest("button[data-theme-set]");
     if (!b) return;
     var theme = b.dataset.themeSet;
@@ -287,7 +287,7 @@ document.addEventListener("change", function (e) {
     // runs, and only while it still names the query the board stands
     // under, for Back or a find may have taken both since
     if (viewQ !== null) {
-      var i = document.getElementById("q"), q = new URLSearchParams(b.dataset.query).get("q") || "";
+      let i = /** @type {HTMLInputElement | null} */ (document.getElementById("q")), q = new URLSearchParams(b.dataset.query).get("q") || "";
       if (i && viewQ === q && i.value !== q) i.value = q;
       viewQ = null;
     }
@@ -310,9 +310,9 @@ document.addEventListener("change", function (e) {
     if (typeof d.query !== "string" || !b) return;
     viewQ = new URLSearchParams(d.query).get("q") || "";
     if (d.query !== b.dataset.query) {
-      var u = new URL(location.href);
+      let u = new URL(location.href);
       u.search = d.query;
-      var doc = new URLSearchParams(location.search).get("doc");
+      let doc = new URLSearchParams(location.search).get("doc");
       if (doc !== null) u.searchParams.set("doc", doc);
       history.pushState(history.state, "", u.pathname + u.search + location.hash);
     }
@@ -333,7 +333,7 @@ document.addEventListener("change", function (e) {
   // entry's q without a run of the find, and the board reads the entry's
   // query when it differs, in that form, from the one it stands on
   window.addEventListener("popstate", function () {
-    var q = new URLSearchParams(location.search).get("q") || "", i = document.getElementById("q");
+    var q = new URLSearchParams(location.search).get("q") || "", i = /** @type {HTMLInputElement | null} */ (document.getElementById("q"));
     if (i && i.value !== q) i.value = q;
     var b = board(), entry = boardQuery(location.search);
     if (b && boardQuery(b.dataset.query) !== entry) {
@@ -350,17 +350,18 @@ document.addEventListener("change", function (e) {
     // approval's card, which holds no place of its own: the face's
     // fragment replaces no approval (a board swap refreshes those)
     var all = document.querySelectorAll("[data-card=\"" + CSS.escape(id) + "\"]"), cards = [];
-    for (var i = 0; i < all.length; i++) {
+    for (let i = 0; i < all.length; i++) {
       if (all[i].hasAttribute("data-place")) cards.push(all[i]);
     }
     if (!cards.length) return swapBoard();
-    for (var i = 0; i < cards.length; i++) {
+    for (let i = 0; i < cards.length; i++) {
       if (busy(cards[i])) {
         missed[id] = true;
         return;
       }
     }
-    var n = latest[id] = ++asked;
+    var n = ++asked;
+    latest[id] = n;
     var shown = casesInView().filter(function (v) { return v.indexOf(id + ":") === 0; }),
       query = new URLSearchParams(board().dataset.query);
     shown.forEach(function (v) { query.append("case", v); });
@@ -372,7 +373,7 @@ document.addEventListener("change", function (e) {
       if (latest[id] !== n) return;
       var fresh = document.createElement("template");
       fresh.innerHTML = html;
-      if (!fresh.content.firstElementChild || fresh.content.firstElementChild.dataset.place !== cards[0].dataset.place) return swapBoard();
+      if (!fresh.content.firstElementChild || /** @type {HTMLElement} */ (fresh.content.firstElementChild).dataset.place !== cards[0].dataset.place) return swapBoard();
       cards.forEach(function (k) {
         if (k.isConnected) htmx.swap(k, html, {swapStyle: "outerHTML"});
       });
@@ -433,7 +434,7 @@ document.addEventListener("change", function (e) {
     if (!log || log.dataset.task !== e.task_id) return;
     if (d.session !== log.dataset.session) return chat(e.task_id);
     if (now) {
-      var mark = now.querySelector(".thinking"), chev = now.querySelector("[data-think]"), fold = now.querySelector(".tfold");
+      let mark = now.querySelector(".thinking"), chev = now.querySelector("[data-think]"), fold = now.querySelector(".tfold");
       if (d.kind === "thinking") {
         chev.hidden = false;
         fold.textContent = d.text || "";
@@ -480,7 +481,8 @@ document.addEventListener("change", function (e) {
     var opened = es !== null;
     if (es) es.close();
     following = query;
-    var s = es = new EventSource("/projects/" + encodeURIComponent(project) + "/events/stream" + query);
+    es = new EventSource("/projects/" + encodeURIComponent(project) + "/events/stream" + query);
+    var s = es;
     s.onopen = function () {
       heard = Date.now();
       document.getElementById("live").textContent = "";
@@ -509,7 +511,7 @@ document.addEventListener("change", function (e) {
     // console's build
     s.addEventListener("ping", function (m) {
       heard = Date.now();
-      outdated = outdated || m.data !== document.querySelector('meta[name="build"]').content;
+      outdated = outdated || m.data !== /** @type {HTMLMetaElement} */ (document.querySelector('meta[name="build"]')).content;
       reload();
     });
     s.addEventListener("event", function (m) {
@@ -564,8 +566,8 @@ document.addEventListener("change", function (e) {
 function foldSteps(log) {
   var open = Array.prototype.filter.call(log.children, function (r) { return r.className !== "calls"; });
   while (open.length >= 40) {
-    var group = open.splice(0, 20), box = document.createElement("details"), sum = box.appendChild(document.createElement("summary"));
-    var ns = group.map(function (r) { return r.dataset.n; }).filter(Boolean);
+    let group = open.splice(0, 20), box = document.createElement("details"), sum = box.appendChild(document.createElement("summary"));
+    let ns = group.map(function (r) { return r.dataset.n; }).filter(Boolean);
     box.className = "calls";
     sum.textContent = ns.length ? "steps " + ns[0] + " to " + ns[ns.length - 1] : "20 earlier rows";
     log.insertBefore(box, group[0]);
@@ -583,7 +585,7 @@ function thinking() {
     ticking = 0;
     return;
   }
-  var s = Math.max(0, Math.floor((Date.now() - new Date(now.dataset.since)) / 1000)), t = +now.dataset.tokens;
+  var s = Math.max(0, Math.floor((Date.now() - new Date(now.dataset.since).getTime()) / 1000)), t = +now.dataset.tokens;
   var spent = s < 60 ? s + " s" : s < 3600 ? Math.floor(s / 60) + " min " + s % 60 + " s" : Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " min";
   now.querySelector(".thinking").textContent = "thinking " + spent + (t ? ", " + (t >= 1000 ? Math.round(t / 1000) + "k" : t) + " tokens in context" : "");
   if (!ticking) ticking = setInterval(thinking, 1000);
@@ -596,7 +598,7 @@ document.addEventListener("htmx:afterSwap", function () {
   thinking();
   if (document.querySelector("#drawer .now")) drawer().scrollTop = drawer().scrollHeight;
 });
-document.addEventListener("click", function (e) {
+document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
   var chev = e.target.closest && e.target.closest("#drawer .now [data-think]");
   if (!chev) return;
   var open = chev.getAttribute("aria-expanded") !== "true";
@@ -608,7 +610,7 @@ document.addEventListener("click", function (e) {
 // face that is not a link, a button or a field; the link over the face is
 // the same door for the keyboard. A selection is left alone. A ghost opens
 // its routine's drawer the same way, and so does a card's routine (C16).
-document.addEventListener("click", function (e) {
+document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
   var routine = e.target.closest("[data-routine], [data-open-routine]");
   if (routine) {
     location.hash = "#routine=" + (routine.dataset.routine || routine.dataset.openRoutine) + ":overview";
@@ -648,11 +650,11 @@ document.addEventListener("click", function (e) {
   document.addEventListener("DOMContentLoaded", fold);
   document.addEventListener("htmx:afterSettle", fold);
   window.addEventListener("resize", fold);
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var h = e.target.closest && e.target.closest("#board .column.fold > h3");
     if (h && narrow()) toggle(h);
   });
-  document.addEventListener("keydown", function (e) {
+  document.addEventListener("keydown", /** @param {Targeted<KeyboardEvent>} e */ function (e) {
     var h = e.target.closest && e.target.closest("#board .column.fold > h3");
     if (h && narrow() && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(h); }
   });
@@ -662,7 +664,7 @@ document.addEventListener("click", function (e) {
 // them under it with their Send and closes every other answer's, whose
 // fields then post nothing; a second press closes them again. An answer
 // without fields is a submit button and sends at once.
-document.addEventListener("click", function (e) {
+document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
   var b = e.target.closest("button.pick[aria-controls]");
   if (!b) return;
   var box = document.getElementById(b.getAttribute("aria-controls"));
@@ -677,7 +679,7 @@ document.addEventListener("click", function (e) {
   var open = b.getAttribute("aria-expanded") !== "true";
   b.setAttribute("aria-expanded", String(open));
   box.hidden = !open;
-  if (open) { var f = box.querySelector("textarea, input:not([type=hidden]):not([type=radio]), input[type=radio]:checked, select"); if (f) f.focus(); }
+  if (open) { let f = box.querySelector("textarea, input:not([type=hidden]):not([type=radio]), input[type=radio]:checked, select"); if (f) f.focus(); }
 });
 
 // A card's press acts at once (C31): the card moves to the column that
@@ -735,7 +737,7 @@ document.addEventListener("click", function (e) {
       a.moved.push({el: el, parent: el.parentNode, next: el.nextSibling});
       el.setAttribute("data-sent", "");
       if (to && !there) {
-        var was = slide && el.getBoundingClientRect();
+        let was = slide && el.getBoundingClientRect();
         to.prepend(el);
         there = el;
         if (was) glide(el, was);
@@ -751,8 +753,8 @@ document.addEventListener("click", function (e) {
     a.busy.forEach(function (el) { el.removeAttribute("aria-busy"); });
   }
   function back(a) {
-    for (var i = a.moved.length - 1; i >= 0; i--) {
-      var m = a.moved[i];
+    for (let i = a.moved.length - 1; i >= 0; i--) {
+      let m = a.moved[i];
       if (!m.el.isConnected) continue;
       m.parent.insertBefore(m.el, m.next && m.next.parentNode === m.parent ? m.next : null);
       m.el.hidden = false;
@@ -793,10 +795,11 @@ document.addEventListener("click", function (e) {
       e.preventDefault();
       return;
     }
-    var a = acts[id] = {id: id, xhr: e.detail.xhr, to: "", from: [], moved: [], off: [], busy: []};
+    var a = {id: id, xhr: e.detail.xhr, to: "", from: [], moved: [], off: [], busy: []};
+    acts[id] = a;
     if (f.dataset.to) a.to = "[data-holds~=\"" + CSS.escape(f.dataset.to) + "\"]";
     if (a.to) {
-      var to = document.querySelector("#board .column" + a.to), cols = onBoard(id).map(colOf);
+      let to = document.querySelector("#board .column" + a.to), cols = onBoard(id).map(colOf);
       a.from = cols.filter(function (c, i) { return cols.indexOf(c) === i && (!to || c !== to.getAttribute("aria-labelledby")); });
     }
     a.timer = setTimeout(function () {
@@ -854,7 +857,7 @@ function showDrawer() {
     return;
   }
   var link;
-  try { link = decodeURIComponent(m[1]); } catch (err) { closeDrawer(); return; }
+  try { link = decodeURIComponent(m[1]); } catch { closeDrawer(); return; }
   // the card's face on the board holds the task id its cases go by
   var face = document.querySelector("#board [data-link=\"" + CSS.escape(link) + "\"]"), id = face ? face.dataset.card : link;
   var url = "/cards/" + encodeURIComponent(id) + "/drawer" + (m[2] || m[3] ? "?tab=overview" : ""),
@@ -869,7 +872,7 @@ function showDrawer() {
     if (e.target !== d || !rc || rc.path !== url || rc.elt !== document.body) return;
     document.removeEventListener("htmx:afterSettle", drawerSettled);
     var sec = m[2] && d.querySelector('details[data-sec="' + m[2] + '"]');
-    if (sec) { sec.open = true; sec.querySelector("summary").focus(); return; }
+    if (sec) { /** @type {HTMLDetailsElement} */ (sec).open = true; sec.querySelector("summary").focus(); return; }
     var pressed = m[3] && d.querySelector('button.pick[aria-expanded="true"]');
     if (pressed) { pressed.focus(); return; }
     var h = d.querySelector("h2");
@@ -942,7 +945,7 @@ document.addEventListener("view", function (e) {
     k.hidden = !open;
     if (open) document.getElementById("keys-close").focus();
   }
-  document.addEventListener("keydown", function (e) {
+  document.addEventListener("keydown", /** @param {Targeted<KeyboardEvent, HTMLInputElement>} e */ function (e) {
     if (!document.getElementById("board") || e.ctrlKey || e.metaKey || e.altKey) return;
     // Escape in the find box clears it when it holds a find, else leaves it
     if (e.key === "Escape" && e.target.id === "q") {
@@ -953,8 +956,8 @@ document.addEventListener("view", function (e) {
       if (keys() && !keys().hidden) showKeys(false);
       else {
         closeDrawer();
-        var dr = document.getElementById("drawer");
-        var fbtn = document.getElementById("chat-full");
+        let dr = document.getElementById("drawer");
+        let fbtn = document.getElementById("chat-full");
         if ((!dr || dr.hidden) && fbtn && document.getElementById("screen").classList.contains("chat-only")) fbtn.click();
       }
       return;
@@ -964,14 +967,14 @@ document.addEventListener("view", function (e) {
       e.preventDefault();
       showKeys(true);
     } else if (e.key === "f") {
-      var q = document.getElementById("q");
+      let q = /** @type {HTMLInputElement | null} */ (document.getElementById("q"));
       if (!q) return;
       e.preventDefault();
       q.focus();
       q.select();
     }
   });
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     if (e.target.closest("#keys-toggle")) showKeys(true);
     else if (e.target.closest("#keys-close") || e.target.id === "keys") showKeys(false);
     else if (e.target.closest("#drawer-close, .drawer-back")) closeDrawer();
@@ -986,16 +989,16 @@ document.addEventListener("view", function (e) {
 (function () {
   var again = null;
   document.addEventListener("htmx:beforeSwap", function (e) {
-    var f = e.detail.requestConfig.elt, a = document.activeElement;
+    var f = e.detail.requestConfig.elt, a = /** @type {HTMLInputElement | null} */ (document.activeElement);
     if (!f.classList.contains("menu-pop")) return;
-    again = {menu: 'input[type=radio][name="' + CSS.escape(f.querySelector("input[type=radio]").name) + '"]',
+    again = {menu: 'input[type=radio][name="' + CSS.escape(/** @type {HTMLInputElement} */ (f.querySelector("input[type=radio]")).name) + '"]',
       focus: a && f.contains(a) && a.name ? a.tagName + '[name="' + CSS.escape(a.name) + '"]' + (a.type === "radio" ? '[value="' + CSS.escape(a.value) + '"]' : "") : null};
   });
   document.addEventListener("htmx:afterSwap", function () {
     var g = again, r = g && document.querySelector("#board .menu-pop " + g.menu);
     again = null;
     if (!r) return;
-    var d = r.closest("details"), f = g.focus && d.querySelector(g.focus);
+    var d = /** @type {HTMLDetailsElement} */ (r.closest("details")), f = g.focus && d.querySelector(g.focus);
     d.open = true;
     if (f) f.focus();
   });
@@ -1007,12 +1010,12 @@ document.addEventListener("view", function (e) {
     history.pushState(history.state, "", u.pathname + u.search + location.hash);
   });
 })();
-document.addEventListener("click", function (e) {
-  document.querySelectorAll("details.col-menu[open]").forEach(function (d) { if (!d.contains(e.target)) d.open = false; });
+document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
+  document.querySelectorAll("details.col-menu[open]").forEach(/** @param {HTMLDetailsElement} d */ function (d) { if (!d.contains(e.target)) d.open = false; });
 });
-document.addEventListener("keydown", function (e) {
+document.addEventListener("keydown", /** @param {Targeted<KeyboardEvent>} e */ function (e) {
   if (e.key !== "Escape") return;
-  var d = e.target.closest && e.target.closest("details.col-menu[open]");
+  var d = /** @type {HTMLDetailsElement | null} */ (e.target.closest && e.target.closest("details.col-menu[open]"));
   if (!d) return;
   d.open = false;
   d.querySelector("summary").focus();
@@ -1060,49 +1063,49 @@ document.addEventListener("keydown", function (e) {
   function draftKey(path) { return "doc:" + project() + ":draft:" + path; }
   function draftOf(path) {
     try {
-      var v = localStorage.getItem(draftKey(path));
-      var d = v ? JSON.parse(v) : null;
+      let v = localStorage.getItem(draftKey(path));
+      let d = v ? JSON.parse(v) : null;
       return d && typeof d.text === "string" ? d : null;
-    } catch (err) { return null; }
+    } catch { return null; }
   }
   function keepDraft(path, text) {
     try {
-      var d = draftOf(path);
+      let d = draftOf(path);
       localStorage.setItem(draftKey(path), JSON.stringify({ text: text, at: d ? d.at : timeOfDay() }));
-    } catch (err) {}
+    } catch {}
   }
-  function dropDraft(path) { try { localStorage.removeItem(draftKey(path)); } catch (err) {} }
+  function dropDraft(path) { try { localStorage.removeItem(draftKey(path)); } catch {} }
   function anyDraft() {
     try {
-      var pre = "doc:" + project() + ":draft:";
-      for (var i = 0; i < localStorage.length; i++) {
+      let pre = "doc:" + project() + ":draft:";
+      for (let i = 0; i < localStorage.length; i++) {
         if (localStorage.key(i).indexOf(pre) === 0) return true;
       }
-    } catch (err) {}
+    } catch {}
     return false;
   }
 
   function load(key, fallback) {
     try {
-      var v = sessionStorage.getItem("doc:" + project() + ":" + key);
+      let v = sessionStorage.getItem("doc:" + project() + ":" + key);
       return v ? JSON.parse(v) : fallback;
-    } catch (err) { return fallback; }
+    } catch { return fallback; }
   }
   function store(key, value) {
-    try { sessionStorage.setItem("doc:" + project() + ":" + key, JSON.stringify(value)); } catch (err) {}
+    try { sessionStorage.setItem("doc:" + project() + ":" + key, JSON.stringify(value)); } catch {}
   }
   // the pins outlive the tab: localStorage, with the backlog file pinned
   // until the member pins another
   function pins() {
     try {
-      var v = localStorage.getItem("doc:" + project() + ":pins");
-      var p = v ? JSON.parse(v) : null;
+      let v = localStorage.getItem("doc:" + project() + ":pins");
+      let p = v ? JSON.parse(v) : null;
       if (Array.isArray(p) && p.length) return p;
-    } catch (err) {}
+    } catch {}
     return ["docs/roadmap.md"];
   }
   function storePins(list) {
-    try { localStorage.setItem("doc:" + project() + ":pins", JSON.stringify(list)); } catch (err) {}
+    try { localStorage.setItem("doc:" + project() + ":pins", JSON.stringify(list)); } catch {}
   }
   function syncPins() {
     var navEl = document.getElementById("doc-pins");
@@ -1128,7 +1131,7 @@ document.addEventListener("keydown", function (e) {
       b.appendChild(document.createTextNode(label(p)));
     });
     if (current && list.indexOf(current) < 0) {
-      var add = navEl.appendChild(document.createElement("button"));
+      let add = navEl.appendChild(document.createElement("button"));
       add.type = "button";
       add.className = "doc-pin-add";
       add.title = "Pin " + current;
@@ -1156,7 +1159,7 @@ document.addEventListener("keydown", function (e) {
   function docParam() {
     var m = /[?&]doc=([^&#]*)/.exec(location.search || "");
     if (!m) return "";
-    try { return decodeURIComponent(m[1]); } catch (err) { return m[1]; }
+    try { return decodeURIComponent(m[1]); } catch { return m[1]; }
   }
   // the draft's dot: the accent colour everywhere it shows — the path
   // line, a pin, a Recent row, the Documents button
@@ -1181,7 +1184,7 @@ document.addEventListener("keydown", function (e) {
     b.appendChild(document.createTextNode("Documents"));
   }
   function syncNav() {
-    var back = document.getElementById("doc-back"), fwd = document.getElementById("doc-fwd");
+    var back = /** @type {HTMLButtonElement | null} */ (document.getElementById("doc-back")), fwd = /** @type {HTMLButtonElement | null} */ (document.getElementById("doc-fwd"));
     if (!back || !fwd) return;
     var prev = nav.index > 0 ? nav.stack[nav.index - 1] : "", next = nav.index < nav.stack.length - 1 ? nav.stack[nav.index + 1] : "";
     back.disabled = !prev;
@@ -1240,7 +1243,7 @@ document.addEventListener("keydown", function (e) {
     var pathEl = document.getElementById("doc-path");
     pathEl.textContent = d.path;
     pathEl.title = d.path;
-    var link = document.getElementById("doc-forgejo");
+    var link = /** @type {HTMLAnchorElement} */ (document.getElementById("doc-forgejo"));
     if (d.forgejo) { link.hidden = false; link.href = d.forgejo; } else link.hidden = true;
     v.classList.toggle("wide", !!load("wide", false));
     document.getElementById("doc-wide").setAttribute("aria-pressed", String(v.classList.contains("wide")));
@@ -1253,8 +1256,8 @@ document.addEventListener("keydown", function (e) {
     // open stands where the member left it
     else if (heading === undefined) art.scrollTop = load("scroll:" + d.path, 0) || 0;
     else if (heading) {
-      var hs = art.querySelectorAll("h1,h2,h3,h4,h5,h6"), want = heading.trim().toLowerCase();
-      for (var i = 0; i < hs.length; i++) {
+      let hs = art.querySelectorAll("h1,h2,h3,h4,h5,h6"), want = heading.trim().toLowerCase();
+      for (let i = 0; i < hs.length; i++) {
         if (hs[i].textContent.trim().toLowerCase() === want) { hs[i].scrollIntoView(); break; }
       }
     }
@@ -1280,7 +1283,7 @@ document.addEventListener("keydown", function (e) {
   function setMode(mode) {
     edit.mode = mode;
     var art = document.getElementById("doc-article"), box = document.getElementById("doc-edit");
-    var read = document.getElementById("doc-mode-read"), ed = document.getElementById("doc-mode-edit");
+    var read = /** @type {HTMLButtonElement | null} */ (document.getElementById("doc-mode-read")), ed = document.getElementById("doc-mode-edit");
     if (!art || !box || !read || !ed) return;
     var ver = versions[current()];
     art.hidden = mode !== "read";
@@ -1293,7 +1296,7 @@ document.addEventListener("keydown", function (e) {
   }
   function enterEdit() {
     var path = current(), ver = versions[path], draft = draftOf(path);
-    var ed = document.getElementById("doc-editor");
+    var ed = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("doc-editor"));
     if (!ed) return;
     // the text the editor starts from: the draft, else the version's,
     // fetched raw — a new file starts from nothing
@@ -1329,12 +1332,12 @@ document.addEventListener("keydown", function (e) {
         // member's own lines adds the theirs view and load-theirs. Retry
         // stands only on a passing failure — the door never judged the
         // save — a clash would refuse again
-        var why = facts.appendChild(document.createElement("span"));
+        let why = facts.appendChild(document.createElement("span"));
         why.className = "doc-refused";
         why.textContent = "not saved: " + s.err.why + (s.err.at ? " (" + timeOfDay(s.err.at) + ")" : "");
         if (s.err.current != null && s.err.who) {
           facts.appendChild(document.createTextNode(" · "));
-          var show = facts.appendChild(noteLink("theirs", theirs.path === path && theirs.open ? "hide theirs" : "show theirs"));
+          let show = facts.appendChild(noteLink("theirs", theirs.path === path && theirs.open ? "hide theirs" : "show theirs"));
           show.setAttribute("aria-expanded", String(theirs.path === path && theirs.open));
           facts.appendChild(document.createTextNode(" · "));
           facts.appendChild(noteLink("load-theirs", "load theirs"));
@@ -1440,7 +1443,7 @@ document.addEventListener("keydown", function (e) {
     cancel.dataset.act = "cancel";
     cancel.textContent = "Cancel";
     if (draftOf(current())) {
-      var drop = row.appendChild(document.createElement("button"));
+      let drop = row.appendChild(document.createElement("button"));
       drop.type = "button";
       drop.className = "linkbtn doc-discard";
       drop.dataset.act = "discard";
@@ -1472,7 +1475,7 @@ document.addEventListener("keydown", function (e) {
     box.setAttribute("aria-label", "Theirs: the file on master now, read-only");
     var clash = {};
     (err.lines || []).forEach(function (r) {
-      for (var i = r[0]; i <= (r[1] || r[0]); i++) clash[i] = true;
+      for (let i = r[0]; i <= (r[1] || r[0]); i++) clash[i] = true;
     });
     err.current.split("\n").forEach(function (line, i) {
       var d = box.appendChild(document.createElement("div"));
@@ -1485,21 +1488,22 @@ document.addEventListener("keydown", function (e) {
 
   // the text a save would take: the editor's, else the draft's
   function typedText(path) {
-    var ed = document.getElementById("doc-editor");
+    var ed = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("doc-editor"));
     if (ed && edit.mode === "edit" && current() === path) return ed.value;
     var d = draftOf(path);
     return d ? d.text : versions[path] && versions[path].text || "";
   }
   function saveDoc(path) {
     if (!path) return;
-    var s = saves[path] = saves[path] || {};
+    saves[path] = saves[path] || {};
+    var s = saves[path];
     if (s.busy) { s.queued = true; return; }
     var ver = versions[path];
     var text = typedText(path);
     s.busy = true; s.queued = false; s.err = null; s.landed = null;
     confirmAsk = null;
     syncDoc();
-    var csrf = document.querySelector('input[name="csrf"]');
+    var csrf = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="csrf"]'));
     fetch(docURL(path), {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-Token": csrf ? csrf.value : "" },
@@ -1516,7 +1520,8 @@ document.addEventListener("keydown", function (e) {
   // Read and renders the saved version, the path line keeping its Saved
   // line, saying the merge when one ran
   function landed(path, sent, ans) {
-    var s = saves[path] = saves[path] || {};
+    saves[path] = saves[path] || {};
+    var s = saves[path];
     s.busy = false;
     var text = ans && ans.merged && typeof ans.text === "string" ? ans.text : sent;
     versions[path] = { text: text, html: null, sha256: ans.sha256, commit: ans.commit, at: ans.at };
@@ -1525,7 +1530,7 @@ document.addEventListener("keydown", function (e) {
     if (restoredFor === path) restoredFor = "";
     var typed = typedText(path);
     if (ans.merged && current() === path && edit.mode === "edit" && typed === sent) {
-      var ed = document.getElementById("doc-editor");
+      let ed = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("doc-editor"));
       if (ed) ed.value = text;
       typed = text;
     }
@@ -1538,7 +1543,8 @@ document.addEventListener("keydown", function (e) {
     syncDoc();
   }
   function failed(path, j) {
-    var s = saves[path] = saves[path] || {};
+    saves[path] = saves[path] || {};
+    var s = saves[path];
     s.busy = false;
     s.queued = false;
     // a change the door refused to merge names who changed it, when, the
@@ -1631,7 +1637,7 @@ document.addEventListener("keydown", function (e) {
   // Edit, whose save will merge. Our own save's event is the answer's,
   // not the note's: one in flight or already landed says nothing.
   document.addEventListener("docwritten", function (m) {
-    var e = m.detail || {}, d = e.detail || {}, path = d.path;
+    var e = /** @type {FactoryEvent} */ (m.detail || {}), d = e.detail || {}, path = d.path;
     if (!path || path !== current()) return;
     var s = saves[path] || {}, ver = versions[path];
     if (s.busy || d.commit && ver && d.commit === ver.commit) return;
@@ -1659,7 +1665,7 @@ document.addEventListener("keydown", function (e) {
   }
 
   // the Documents button: where you left it, else the roadmap
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     if (!e.target.closest || !e.target.closest("#documents")) return;
     openDoc(nav.stack[nav.index] || load("recent", [])[0] || "docs/roadmap.md");
   });
@@ -1674,24 +1680,24 @@ document.addEventListener("keydown", function (e) {
   });
   // a document's own links and a card's link to a document: a data-doc
   // link opens in the view at its heading, a quiet one goes nowhere
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var a = e.target.closest && e.target.closest("#doc-view a, a.doc-link[data-doc]");
     if (!a) return;
     if (a.dataset.doc) {
       e.preventDefault();
-      var frag = "", i = a.getAttribute("href").indexOf("#");
+      let frag = "", i = a.getAttribute("href").indexOf("#");
       if (i >= 0) frag = a.getAttribute("href").slice(i + 1);
       openDoc(a.dataset.doc, { frag: frag });
     } else if (a.classList.contains("doc-missing")) e.preventDefault();
   });
   // the head's buttons
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     if (!e.target.closest) return;
     if (e.target.closest("#doc-close")) closeDoc();
     else if (e.target.closest("#doc-back") && nav.index > 0) openDoc(nav.stack[nav.index - 1]);
     else if (e.target.closest("#doc-fwd") && nav.index < nav.stack.length - 1) openDoc(nav.stack[nav.index + 1]);
     else if (e.target.closest("#doc-wide")) {
-      var v = view(), wide = !v.classList.contains("wide");
+      let v = view(), wide = !v.classList.contains("wide");
       v.classList.toggle("wide", wide);
       e.target.closest("#doc-wide").setAttribute("aria-pressed", String(wide));
       store("wide", wide);
@@ -1712,7 +1718,7 @@ document.addEventListener("keydown", function (e) {
     if (!form || !line || edit.mode !== "read") return;
     form.hidden = false;
     line.hidden = true;
-    var i = document.getElementById("doc-name");
+    var i = /** @type {HTMLInputElement} */ (document.getElementById("doc-name"));
     i.value = "";
     i.focus();
   }
@@ -1729,10 +1735,10 @@ document.addEventListener("keydown", function (e) {
     seedTitle = name.charAt(0).toUpperCase() + name.slice(1);
     openDoc("docs/" + slug + ".md");
   }
-  document.addEventListener("submit", function (e) {
+  document.addEventListener("submit", /** @param {Targeted<SubmitEvent>} e */ function (e) {
     if (!e.target.closest || e.target.id !== "doc-new-form") return;
     e.preventDefault();
-    createDoc(document.getElementById("doc-name").value);
+    createDoc(/** @type {HTMLInputElement} */ (document.getElementById("doc-name")).value);
   });
   // Read: back to the rendered document — the control marks Read at
   // once, even while a landed save's fresh rendering is fetched again
@@ -1751,14 +1757,14 @@ document.addEventListener("keydown", function (e) {
   }
   // the editor's row and the note's links: save, retry, cancel, discard
   // with its ask
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var b = e.target.closest && e.target.closest("[data-act]");
     if (!b || !b.closest("#doc-view")) return;
     var path = current(), ver = versions[path];
     var act = b.dataset.act;
     if (act === "save" || act === "retry") {
       saveDoc(path);
-      var ed = document.getElementById("doc-editor");
+      let ed = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("doc-editor"));
       if (ed && act === "retry") ed.focus({ preventScroll: true });
     } else if (act === "reload") {
       // the outside change of the read view: read the new version where
@@ -1772,11 +1778,11 @@ document.addEventListener("keydown", function (e) {
     } else if (act === "load-theirs") {
       // ask before the member's own goes: the change's time names the
       // version Load would take
-      var at = changed[path] && changed[path].at, s = saves[path] || {};
+      let at = changed[path] && changed[path].at, s = saves[path] || {};
       if (!at && s.err && s.err.at) at = timeOfDay(s.err.at);
       confirmAsk = { at: b.closest("#doc-edit-row") ? "row" : "note", load: at || timeOfDay() };
       syncDoc();
-      var no = document.querySelector('#doc-view [data-act="confirm-no"]');
+      let no = document.querySelector('#doc-view [data-act="confirm-no"]');
       if (no) no.focus();
     } else if (act === "load-theirs-yes") {
       loadTheirs(path);
@@ -1786,7 +1792,7 @@ document.addEventListener("keydown", function (e) {
     } else if (act === "discard") {
       confirmAsk = { at: b.closest("#doc-edit-row") ? "row" : "note" };
       syncDoc();
-      var no = document.querySelector('#doc-view [data-act="confirm-no"]');
+      let no = document.querySelector('#doc-view [data-act="confirm-no"]');
       if (no) no.focus();
     } else if (act === "discard-yes") {
       dropDraft(path);
@@ -1800,7 +1806,7 @@ document.addEventListener("keydown", function (e) {
     }
   });
   // every keystroke is the draft; typing back the saved text drops it
-  document.addEventListener("input", function (e) {
+  document.addEventListener("input", /** @param {Targeted<Event, HTMLTextAreaElement>} e */ function (e) {
     if (e.target.id !== "doc-editor" || !current()) return;
     var path = current(), ver = versions[path];
     if (ver && ver.text !== null && e.target.value === ver.text) dropDraft(path);
@@ -1811,17 +1817,17 @@ document.addEventListener("keydown", function (e) {
   });
   // Ctrl+S in the editor saves; Escape leaves the ask or the new form,
   // and never closes the view from inside a field
-  document.addEventListener("keydown", function (e) {
+  document.addEventListener("keydown", /** @param {Targeted<KeyboardEvent>} e */ function (e) {
     if (e.target.id === "doc-editor" && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
       saveDoc(current());
     }
   });
   function closeRecent() {
-    var d = document.getElementById("doc-recent");
+    var d = /** @type {HTMLDetailsElement | null} */ (document.getElementById("doc-recent"));
     if (d) d.open = false;
   }
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     if (!e.target.closest("#doc-recent")) closeRecent();
   });
   // a card takes the slot: the document hides while the drawer shows and
@@ -1842,11 +1848,11 @@ document.addEventListener("keydown", function (e) {
   // Escape: the Recent menu, the peek, the editor's ask and the new
   // form, the document — the keys list closes first,
   // and from inside a field the view stays open, the draft with it
-  document.addEventListener("keydown", function (e) {
+  document.addEventListener("keydown", /** @param {Targeted<KeyboardEvent>} e */ function (e) {
     if (e.key !== "Escape") return;
     var keys = document.getElementById("keys");
     if (keys && !keys.hidden) return;
-    var d = e.target.closest && e.target.closest("#doc-recent");
+    var d = /** @type {HTMLDetailsElement | null} */ (e.target.closest && e.target.closest("#doc-recent"));
     if (d && d.open) { d.open = false; e.stopPropagation(); return; }
     if (peekEl) { hidePeek(); e.stopPropagation(); return; }
     var field = e.target.closest && e.target.closest("#doc-editor, #doc-name");
@@ -1867,14 +1873,14 @@ document.addEventListener("keydown", function (e) {
     if (peekEl) { peekEl.remove(); peekEl = null; }
     peekFor = null;
   }
-  document.addEventListener("mouseover", function (e) {
+  document.addEventListener("mouseover", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var a = e.target.closest && e.target.closest("#doc-view a[data-doc]");
     if (!a || !finePointer() || peekFor === a) return;
     hidePeek();
     peekFor = a;
     hoverTimer = setTimeout(function () { showPeek(a); }, 400);
   });
-  document.addEventListener("mouseout", function (e) {
+  document.addEventListener("mouseout", /** @param {Targeted<MouseEvent>} e */ function (e) {
     if (e.target.closest && e.target.closest("#doc-view a[data-doc]")) hidePeek();
   });
   window.addEventListener("scroll", hidePeek, true);
@@ -1906,7 +1912,7 @@ document.addEventListener("keydown", function (e) {
 // sheet repeat the destinations and are marked the same way.
 (function () {
   var path = location.pathname;
-  document.querySelectorAll("header.top a[href]").forEach(function (a) {
+  document.querySelectorAll("header.top a[href]").forEach(/** @param {HTMLAnchorElement} a */ function (a) {
     if (new URL(a.href, location.href).pathname === path) a.classList.add("open");
   });
 })();
@@ -1914,7 +1920,7 @@ document.addEventListener("keydown", function (e) {
 // chat token and its line (C43), and says so for 2 s through its live
 // label; where the clipboard refuses, it selects the text for the human's
 // own copy and says that
-document.addEventListener("click", function (e) {
+document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
   var b = e.target.closest && e.target.closest("[data-copy]");
   if (!b) return;
   var el = document.getElementById(b.dataset.copy);
@@ -1934,12 +1940,12 @@ document.addEventListener("click", function (e) {
 // A confirm's Cancel closes the fold that holds it, and a press sent
 // closes every open one in the status line; while one stands open the
 // board's refreshes leave the status line as it is.
-document.addEventListener("click", function (e) {
+document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
   var b = e.target.closest && e.target.closest("button[data-cancel]");
   var d = b && b.closest("details.rst");
   if (d) d.removeAttribute("open");
 });
-document.addEventListener("submit", function (e) {
+document.addEventListener("submit", /** @param {Targeted<SubmitEvent>} e */ function (e) {
   var line = document.getElementById("status-line");
   if (!line || !line.contains(e.target)) return;
   line.querySelectorAll("details.rst[open]").forEach(function (d) { d.removeAttribute("open"); });

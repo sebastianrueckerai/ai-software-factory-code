@@ -51,7 +51,7 @@ var chatView = (function () {
       if (!line.trim()) {
         flush();
       } else if (item) {
-        var tag = item[1] ? "ul" : "ol";
+        let tag = item[1] ? "ul" : "ol";
         if (para.length || (list && list.tag !== tag)) flush();
         list = list || {tag: tag, items: []};
         list.items.push(item[2]);
@@ -66,7 +66,7 @@ var chatView = (function () {
   // stamp is the <time> of a turn as the drawer shows a session's (time.js)
   function stamp(at) {
     var d = new Date(at);
-    return isNaN(d) ? "<time></time>" : timeHTML(d, "01-02 15:04 MST");
+    return Number.isNaN(d.getTime()) ? "<time></time>" : timeHTML(d, "01-02 15:04 MST");
   }
   // a turn: a 22 px avatar at the left (the agent a cyan ring with a dot,
   // the member a filled circle with their initial), the name and the time
@@ -85,8 +85,7 @@ var chatView = (function () {
       return "<a class=\"thumb\" href=\"" + esc(src) + "\" target=\"_blank\" rel=\"noopener\"><img loading=\"lazy\" src=\"" + esc(src) + "\" alt=\"" + esc(im.name || "an image") + "\"></a>";
     }).join("");
     var chips = (docs || []).map(function (d) {
-      var href = d.url ? d.url : base + "/attachments/" + d.id;
-      return "<a class=\"chip\" href=\"" + esc(href) + "\" target=\"_blank\" rel=\"noopener\">" + esc(d.fileName || d.file_name) + " · " + sizeHTML(d.bytes) + "</a>";
+      return "<a class=\"chip\" href=\"" + esc(d.url) + "\" target=\"_blank\" rel=\"noopener\">" + esc(d.fileName || d.file_name) + " · " + sizeHTML(d.bytes) + "</a>";
     }).join("");
     return "<div class=\"msg you" + (token ? " tok" : "") + "\"><span class=\"av\" aria-hidden=\"true\">" + esc(String(login).charAt(0).toUpperCase()) + "</span>" + whoHTML(login, at, token ? " <span class=\"via\" title=\"" + esc("sent by the chat token " + token) + "\">via " + esc(token) + "</span>" : "") +
       "<p class=\"said\">" + esc(text) + "</p>" + (thumbs ? "<div class=\"chat-thumbs\">" + thumbs + "</div>" : "") +
@@ -217,7 +216,7 @@ var chatView = (function () {
   // captured allowance plus it — whole figures shown to the cent
   function poolPreview(pool, eur) {
     var v = typeof eur === "number" ? eur : Number(eur);
-    if (!isFinite(v)) v = Number(pool.eur);
+    if (!Number.isFinite(v)) v = Number(pool.eur);
     var to = pool.action === "top_up" ? Number(pool.from_eur) + v : v;
     return "the pool would stand at " + to.toFixed(2) + " EUR";
   }
@@ -275,7 +274,7 @@ var chatView = (function () {
           wake = {text: m.content, line: m.line, at: m.at, parts: []};
           return;
         }
-        var ims = [], docs = [];
+        let ims = [], docs = [];
         (m.attachments || []).forEach(function (a) { (/^image\//.test(a.content_type) ? ims : docs).push(a); });
         out.push(userHTML(login, m.content, m.at, m.queued, ims, docs, m.token));
         return;
@@ -361,7 +360,7 @@ var chatView = (function () {
   // yesterday, else n days ago; now is the reader's clock
   function when(at, now) {
     var d = new Date(at);
-    if (isNaN(d)) return "";
+    if (Number.isNaN(d.getTime())) return "";
     var day = function (x) { return Math.floor((x.getTime() - x.getTimezoneOffset() * 60000) / 864e5); };
     var n = day(now) - day(d);
     if (n <= 0) return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
@@ -549,7 +548,7 @@ var chatView = (function () {
   var panel = document.getElementById("chat");
   if (!panel) return;
   var log = document.getElementById("chat-log");
-  var form = document.getElementById("chat-form"), input = document.getElementById("chat-input");
+  var form = /** @type {ChatForm} */ (document.getElementById("chat-form")), input = /** @type {HTMLTextAreaElement} */ (document.getElementById("chat-input"));
   var fresh = document.getElementById("chat-new"), rowsEl = document.getElementById("thread-rows"), head = document.getElementById("thread-head");
   var answerRow = document.getElementById("chat-answer"), pending = null, sending = false;
   var commandsEl = document.getElementById("chat-commands"), palette = document.getElementById("chat-palette"), pal = {list: null, sel: 0};
@@ -569,14 +568,14 @@ var chatView = (function () {
   // and Full outlive the page in localStorage
   var screenEl = document.getElementById("screen"), divider = document.getElementById("chat-divider");
   if (divider && screenEl) {
-    var remPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    var share = function (chatPx) {
+    let remPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    let share = function (chatPx) {
       var avail = screenEl.clientWidth, px = chatView.clampShare(chatPx, avail, remPx);
       screenEl.style.setProperty("--chat-share", (px / Math.max(1, avail - 10 - px)).toFixed(3) + "fr");
-      try { localStorage.setItem("chat-share", (px / avail).toFixed(4)); } catch (err) {}
+      try { localStorage.setItem("chat-share", (px / avail).toFixed(4)); } catch {}
     };
-    var storedShare = 0;
-    try { storedShare = parseFloat(localStorage.getItem("chat-share")) || 0; } catch (err) {}
+    let storedShare = 0;
+    try { storedShare = parseFloat(localStorage.getItem("chat-share")) || 0; } catch {}
     if (storedShare) share(storedShare * screenEl.clientWidth);
     divider.addEventListener("pointerdown", function (e) {
       e.preventDefault();
@@ -596,35 +595,34 @@ var chatView = (function () {
   }
   var full = document.getElementById("chat-full");
   if (full && screenEl) {
-    var setFull = function (on) {
+    let setFull = function (on) {
       screenEl.classList.toggle("chat-only", on);
       full.setAttribute("aria-pressed", String(on));
-      try { localStorage.setItem("chat-only", on ? "1" : "0"); } catch (err) {}
+      try { localStorage.setItem("chat-only", on ? "1" : "0"); } catch {}
     };
-    var wasFull = false;
-    try { wasFull = localStorage.getItem("chat-only") === "1"; } catch (err) {}
+    let wasFull = false;
+    try { wasFull = localStorage.getItem("chat-only") === "1"; } catch {}
     setFull(wasFull);
     full.addEventListener("click", function () { setFull(!screenEl.classList.contains("chat-only")); });
-    var edge = document.querySelector(".edge-tab");
+    let edge = document.querySelector(".edge-tab");
     if (edge) edge.addEventListener("click", function () { setFull(false); });
   }
-  var form = document.getElementById("chat-form");
+  // sized is set when the member sizes the box by hand, by the drag or
+  // its arrow keys: that height is theirs, and words that fit inside it
+  // leave it. Only the bar's double-click and a sent message give the
+  // height back to the words.
+  var sized = false;
   if (form && input) {
-    var bar = document.createElement("div");
+    let bar = document.createElement("div");
     bar.className = "growbar";
     bar.setAttribute("role", "separator");
     bar.setAttribute("aria-orientation", "horizontal");
     bar.setAttribute("tabindex", "0");
     form.insertBefore(bar, form.firstChild);
-    var y0 = 0, h0 = 0, sizing = false;
-    // sized is set when the member sizes the box by hand, by the drag or
-    // its arrow keys: that height is theirs, and words that fit inside it
-    // leave it. Only the bar's double-click and a sent message give the
-    // height back to the words.
-    var sized = false;
+    let y0 = 0, h0 = 0, sizing = false;
     bar.addEventListener("pointerdown", function (e) {
       sizing = true; y0 = e.clientY; h0 = input.getBoundingClientRect().height;
-      try { bar.setPointerCapture(e.pointerId); } catch (err) {}
+      try { bar.setPointerCapture(e.pointerId); } catch {}
       e.preventDefault();
     });
     bar.addEventListener("pointermove", function (e) {
@@ -665,8 +663,8 @@ var chatView = (function () {
   }
   function addImages(files) {
     var dropped = 0;
-    for (var i = 0; i < files.length; i++) {
-      var f = files[i];
+    for (let i = 0; i < files.length; i++) {
+      let f = files[i];
       if (pendingImages.length >= 4 || !f || !/^image\/(png|jpeg|gif|webp)$/.test(f.type) || f.size > 8 * 1024 * 1024) { dropped++; continue; }
       pendingImages.push({name: "img" + (pendingImages.length + 1), file: f, url: URL.createObjectURL(f)});
     }
@@ -685,8 +683,8 @@ var chatView = (function () {
   }
   function addDocuments(files) {
     var dropped = 0;
-    for (var i = 0; i < files.length; i++) {
-      var f = files[i];
+    for (let i = 0; i < files.length; i++) {
+      let f = files[i];
       if (pendingDocs.length >= 4 || !f) { dropped++; continue; }
       pendingDocs.push({name: "doc" + (pendingDocs.length + 1), file: f, url: URL.createObjectURL(f), fileName: f.name, bytes: f.size});
     }
@@ -701,7 +699,7 @@ var chatView = (function () {
   // what rides wrong, with its own words.
   function routeFiles(files) {
     var ims = [], docs = [];
-    for (var i = 0; i < files.length; i++) {
+    for (let i = 0; i < files.length; i++) {
       if (/^image\//.test(files[i].type)) ims.push(files[i]);
       else docs.push(files[i]);
     }
@@ -711,8 +709,8 @@ var chatView = (function () {
   if (input) input.addEventListener("paste", function (e) {
     if (inboxOpen) return;
     var files = [];
-    for (var i = 0; e.clipboardData && e.clipboardData.items && i < e.clipboardData.items.length; i++) {
-      var it = e.clipboardData.items[i];
+    for (let i = 0; e.clipboardData && e.clipboardData.items && i < e.clipboardData.items.length; i++) {
+      let it = e.clipboardData.items[i];
       if (it.kind === "file" && it.getAsFile()) files.push(it.getAsFile());
     }
     if (files.length) {
@@ -727,7 +725,7 @@ var chatView = (function () {
       if (!inboxOpen && e.dataTransfer && e.dataTransfer.files.length) routeFiles(e.dataTransfer.files);
     });
   }
-  if (imagesEl) imagesEl.addEventListener("click", function (e) {
+  if (imagesEl) imagesEl.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var b = e.target.closest("[data-unimage]");
     if (!b) return;
     pendingImages.splice(Number(b.dataset.unimage), 1);
@@ -736,7 +734,7 @@ var chatView = (function () {
     drawImages();
     input.focus();
   });
-  if (docsEl) docsEl.addEventListener("click", function (e) {
+  if (docsEl) docsEl.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var b = e.target.closest("[data-undoc]");
     if (!b) return;
     pendingDocs.splice(Number(b.dataset.undoc), 1);
@@ -754,7 +752,7 @@ var chatView = (function () {
   function add(into, html) {
     var t = document.createElement("template");
     t.innerHTML = html;
-    var el = t.content.firstElementChild;
+    var el = /** @type {HTMLElement} */ (t.content.firstElementChild);
     into.insertBefore(t.content, into.querySelector(":scope > .turn-tail"));
     scrollEnd();
     return el;
@@ -769,9 +767,9 @@ var chatView = (function () {
   // thread streams — the stop button alone stays live, it is what ends it
   function lock() {
     if (!form) return;
-    form.querySelectorAll(".prompt textarea, .prompt button, .cmd").forEach(function (el) { el.disabled = readOnly; });
+    form.querySelectorAll(".prompt textarea, .prompt button, .cmd").forEach(/** @param {HTMLButtonElement} el */ function (el) { el.disabled = readOnly; });
     log.setAttribute("aria-busy", String(busy(openRef())));
-    log.querySelectorAll("button").forEach(function (b) { b.disabled = busy(openRef()) && !b.closest(".turn-tail"); });
+    log.querySelectorAll("button").forEach(/** @param {HTMLButtonElement} b */ function (b) { b.disabled = busy(openRef()) && !b.closest(".turn-tail"); });
   }
   function read(reader, onEvent) {
     var decoder = new TextDecoder(), buf = "";
@@ -912,7 +910,7 @@ var chatView = (function () {
         // the stop row lands under the turn, the only fund control on it;
         // a turn that said nothing before it leaves no empty message
         log.querySelectorAll("[data-fund]").forEach(function (f) { f.remove(); });
-        var host = into.closest(".msg") || into;
+        let host = into.closest(".msg") || into;
         host.insertAdjacentHTML("afterend", chatView.factoryHTML(d.message, d.budget || null));
         if (host === into && !into.querySelector(":scope > :not(.av):not(.who):not(.turn-tail)")) into.remove();
         scrollEnd();
@@ -921,7 +919,7 @@ var chatView = (function () {
         // the stop row lands under the turn, as a budget row's does; the
         // mark goes grey where it ran when the stream ends
         stopped = true;
-        var host = into.closest(".msg") || into;
+        let host = into.closest(".msg") || into;
         host.insertAdjacentHTML("afterend", chatView.factoryHTML(d.message));
         if (host === into && !into.querySelector(":scope > :not(.av):not(.who):not(.turn-tail)")) into.remove();
         scrollEnd();
@@ -972,7 +970,7 @@ var chatView = (function () {
   }
   // seen moves thread n's seen marker to its newest row: the member read it
   function seen(n, owner) {
-    return fetch(base + "/seen", {method: "POST", body: new URLSearchParams({conversation: n, owner: owner || ""}).toString(),
+    return fetch(base + "/seen", {method: "POST", body: new URLSearchParams({conversation: String(n), owner: owner || ""}).toString(),
       headers: {"Content-Type": "application/x-www-form-urlencoded", "X-CSRF-Token": form.elements.csrf.value}}).catch(function () {});
   }
   // clearInput empties the box and takes its height back to its base: a
@@ -990,7 +988,7 @@ var chatView = (function () {
   // the thread
   function stopTurn() {
     var n = open, owner = openOwner, live = busy(openRef());
-    fetch(base + "/stop", {method: "POST", body: new URLSearchParams({conversation: n, owner: owner || ""}).toString(),
+    fetch(base + "/stop", {method: "POST", body: new URLSearchParams({conversation: String(n), owner: owner || ""}).toString(),
       headers: {"Content-Type": "application/x-www-form-urlencoded", "X-CSRF-Token": form.elements.csrf.value}})
       .then(function () { if (!live && n === open && owner === openOwner) return load(n, owner, true); })
       .catch(function (err) { if (n === open && owner === openOwner) failed(err); });
@@ -1024,7 +1022,7 @@ var chatView = (function () {
     scrollEnd(true);
     var body = new FormData();
     body.append("message", text);
-    body.append("conversation", n);
+    body.append("conversation", String(n));
     body.append("owner", owner);
     body.append("view", pageQuery());
     (images || []).forEach(function (im) { body.append("images", im.file, im.file.name); });
@@ -1042,6 +1040,7 @@ var chatView = (function () {
   // line is a later row and stays; a stored row whose text differs from
   // what was sent — a queued duplicate raced ahead, a refused send stored
   // nothing — leaves the row as it is.
+  /** @param {HTMLElement} row */
   function refreshRow(k, row, text) {
     var at = k.indexOf("@"), n = k.slice(0, at), owner = k.slice(at + 1);
     return fetch(base + "?conversation=" + encodeURIComponent(n) + (owner ? "&owner=" + encodeURIComponent(owner) : ""), {headers: {Accept: "application/json"}})
@@ -1056,7 +1055,7 @@ var chatView = (function () {
         if (!ims.length && !docs.length) return;
         var t = document.createElement("template");
         t.innerHTML = chatView.userHTML(login, m.content, m.at, !!row.dataset.joined, ims, docs, m.token);
-        var fresh = t.content.firstElementChild;
+        var fresh = /** @type {HTMLElement} */ (t.content.firstElementChild);
         if (row.dataset.joined) fresh.dataset.joined = row.dataset.joined;
         row.replaceWith(fresh);
         scrollEnd();
@@ -1076,7 +1075,7 @@ var chatView = (function () {
     after.after(out);
     out.insertAdjacentHTML("beforebegin", chatView.userHTML(login, choice, new Date(), false));
     run(open, openOwner, base + "/answer", new URLSearchParams({
-      conversation: open, owner: openOwner, message: id, choice: choice
+      conversation: String(open), owner: openOwner, message: id, choice: choice
     }).toString(), out);
   }
 
@@ -1110,7 +1109,7 @@ var chatView = (function () {
       if (levelPop.hidden) openLevel();
       else closeLevel(true);
     });
-    levelPop.addEventListener("click", function (e) {
+    levelPop.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
       // a click in the menu stays here: the pick closes the menu itself
       e.stopPropagation();
       var pick = e.target.closest("[data-lvl]");
@@ -1135,7 +1134,7 @@ var chatView = (function () {
         failed(err);
       });
     });
-    document.addEventListener("click", function (e) {
+    document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
       if (!e.target.closest(".lvlctl")) closeLevel(false);
     });
     document.addEventListener("keydown", function (e) {
@@ -1173,20 +1172,20 @@ var chatView = (function () {
     });
   }
   // a drawer's "From your chat thread" opens that thread here
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var b = e.target.closest("[data-open-thread]");
     var whose = b && b.dataset.threadOwner && b.dataset.threadOwner !== login ? b.dataset.threadOwner : "";
     if (b && (Number(b.dataset.openThread) !== open || whose !== openOwner)) load(Number(b.dataset.openThread), whose);
   });
   // a drawer's "Talk about this card" opens the card's own thread, made
   // on its first open (the card door)
-  document.addEventListener("click", function (e) {
-    var b = e.target.closest("[data-card-thread]");
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
+    var b = /** @type {HTMLButtonElement | null} */ (e.target.closest("[data-card-thread]"));
     if (!b || !form) return;
     b.disabled = true;
     fetch("/cards/" + encodeURIComponent(b.dataset.cardThread) + "/thread", {method: "POST",
       headers: {"X-CSRF-Token": form.elements.csrf.value}}).then(function (resp) {
-      if (!resp.ok) throw new Error(resp.status);
+      if (!resp.ok) throw new Error(String(resp.status));
       return resp.json();
     }).then(function (d) {
       b.disabled = false;
@@ -1204,7 +1203,7 @@ var chatView = (function () {
   function lightBoard(scroll) {
     if (!litCard || Date.now() > litUntil) return;
     var lit = document.querySelectorAll("#board [data-card=\"" + CSS.escape(litCard) + "\"]");
-    for (var i = 0; i < lit.length; i++) {
+    for (let i = 0; i < lit.length; i++) {
       lit[i].classList.remove("lit");
       void lit[i].offsetWidth;
       lit[i].classList.add("lit");
@@ -1220,19 +1219,19 @@ var chatView = (function () {
     setTimeout(function () {
       litCard = null;
       var lit = document.querySelectorAll("#board .lit");
-      for (var i = 0; i < lit.length; i++) lit[i].classList.remove("lit");
+      for (let i = 0; i < lit.length; i++) lit[i].classList.remove("lit");
     }, 2600);
   }
-  document.addEventListener("htmx:afterSwap", function (e) {
+  document.addEventListener("htmx:afterSwap", /** @param {Targeted<HtmxEvent>} e */ function (e) {
     if (e.target && (e.target.id === "board" || e.target.closest("#board"))) lightBoard(false);
   });
   // #n in the model's text opens card n's drawer over the board
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var ref = e.target.closest("a.cardref");
     if (!ref) return;
     e.preventDefault();
     var refs = document.querySelectorAll("#board [data-card] .ref");
-    for (var i = 0; i < refs.length; i++) {
+    for (let i = 0; i < refs.length; i++) {
       if (refs[i].textContent.trim() === "#" + ref.dataset.issue) {
         openCard(refs[i].closest("[data-card]").dataset.card);
         return;
@@ -1244,7 +1243,7 @@ var chatView = (function () {
   });
   // a document link in the model's text opens the document view, the
   // same view event show_doc's open rides
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var a = e.target.closest("a.docref");
     if (!a) return;
     e.preventDefault();
@@ -1252,7 +1251,7 @@ var chatView = (function () {
   });
   // a factory row's body opens the card it is about; its buttons, links
   // and the fold keep their own acts
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     if (e.target.closest("a, button, input, select, textarea, label, summary, details, form, [data-fold]")) return;
     var row = e.target.closest(".msg.poke[data-card]");
     if (row) openCard(row.dataset.card);
@@ -1292,7 +1291,7 @@ var chatView = (function () {
     pal.sel = 0;
     drawPalette();
   });
-  form.addEventListener("click", function (e) {
+  form.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var b = e.target.closest("[data-cmd]");
     if (b) command(b.dataset.cmd);
     if (e.target.closest("[data-new-thread]")) fresh.click();
@@ -1334,7 +1333,7 @@ var chatView = (function () {
     if (folded() && window.matchMedia("(max-width: 899px)").matches) fold(false);
     row.focus();
   });
-  document.addEventListener("keydown", function (e) {
+  document.addEventListener("keydown", /** @param {Targeted<KeyboardEvent>} e */ function (e) {
     var keys = document.getElementById("keys");
     if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || (keys && !keys.hidden) ||
       e.target.closest("input, textarea, select, [contenteditable]")) return;
@@ -1343,24 +1342,24 @@ var chatView = (function () {
   });
   // the stop button in the log: a press ends the open thread's turn, so
   // it answers while the turn streams, ahead of the busy guard below
-  log.addEventListener("click", function (e) {
-    var b = e.target.closest("[data-stop]");
+  log.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
+    var b = /** @type {HTMLButtonElement | null} */ (e.target.closest("[data-stop]"));
     if (b && !b.disabled) stopTurn();
   });
-  log.addEventListener("click", function (e) {
+  log.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var b = e.target.closest("button");
     if (!b || busy(openRef())) return;
     var card = b.closest(".proposal");
     if (b.hasAttribute("data-answer")) {
-      var picked = b.closest(".choices");
+      let picked = b.closest(".choices");
       pressAsk(b.closest(".msg").dataset.message, b.dataset.answer, picked);
       picked.remove();
     } else if (b.hasAttribute("data-skip")) {
       card.remove();
     } else if (b.hasAttribute("data-doit")) {
-      var foot = card.querySelector(".pfoot");
-      var edit = card.querySelector("form[data-pool]");
-      var body = "", out = foot;
+      let foot = card.querySelector(".pfoot");
+      let edit = /** @type {PoolForm | null} */ (card.querySelector("form[data-pool]"));
+      let body = "", out = foot;
       if (edit) {
         // a pool proposal's press: the suggested amount as it stands, or
         // the one correction the row takes, the eur alone, as JSON. The
@@ -1369,10 +1368,10 @@ var chatView = (function () {
         // beside it, and the member corrects and presses again. A blank or
         // malformed edit posts nothing at all — an empty body would
         // confirm the suggested amount the preview no longer shows
-        var raw = edit.elements.eur.value.trim(), eur = Number(raw);
+        let raw = edit.elements.eur.value.trim(), eur = Number(raw);
         out = document.createElement("div");
         foot.after(out);
-        if (raw === "" || !isFinite(eur)) {
+        if (raw === "" || !Number.isFinite(eur)) {
           add(out, "<p class=\"chat-error\">Enter a valid EUR amount: nothing was sent, the proposal still stands.</p>");
           return;
         }
@@ -1384,17 +1383,17 @@ var chatView = (function () {
       }
       run(open, openOwner, base + "/proposals/" + encodeURIComponent(card.dataset.proposal), body, out, expired(foot));
     } else if (b.hasAttribute("data-undo")) {
-      var out = document.createElement("div");
+      let out = document.createElement("div");
       out.className = "undoing";
-      b.parentNode.after(out);
+      /** @type {Element} */ (b.parentNode).after(out);
       b.remove();
       run(open, openOwner, base + "/undo/" + encodeURIComponent(b.dataset.undo), "", out, expired(out));
     }
   });
   // a pool proposal's edited amount moves its ceiling preview at once,
   // before any confirmation asks the server for anything
-  log.addEventListener("input", function (e) {
-    var f = e.target.closest("form[data-pool]");
+  log.addEventListener("input", /** @param {Targeted<Event>} e */ function (e) {
+    var f = /** @type {PoolForm | null} */ (e.target.closest("form[data-pool]"));
     if (!f) return;
     var p = f.querySelector("[data-pool-preview]");
     if (p) p.textContent = chatView.poolPreview({action: f.dataset.action, from_eur: Number(f.dataset.from), eur: Number(f.dataset.suggested)}, f.elements.eur.value);
@@ -1404,19 +1403,19 @@ var chatView = (function () {
   // again settles the stop. Enter in a pool proposal's edit form carries
   // nothing: the edit stays for its Do it press, no native submission
   // navigates the page away
-  log.addEventListener("submit", function (e) {
+  log.addEventListener("submit", /** @param {Targeted<SubmitEvent>} e */ function (e) {
     if (e.target.closest("form[data-pool]")) {
       e.preventDefault();
       return;
     }
-    var f = e.target.closest("[data-fund]");
+    var f = /** @type {PoolForm | null} */ (e.target.closest("[data-fund]"));
     if (!f) return;
     e.preventDefault();
     if (busy(openRef())) return;
     var n = open, owner = openOwner, eur = f.elements.eur.value;
     f.remove();
     var into = add(log, chatView.agentHTML(new Date(), ""));
-    run(n, owner, base + "/budget", new URLSearchParams({eur: eur, conversation: n, owner: owner}).toString(), into).then(function () {
+    run(n, owner, base + "/budget", new URLSearchParams({eur: eur, conversation: String(n), owner: owner}).toString(), into).then(function () {
       if (n === open && owner === openOwner) return load(n, owner, true);
     });
   });
@@ -1426,11 +1425,11 @@ var chatView = (function () {
     var on = row.classList.toggle("expanded");
     el.setAttribute("aria-expanded", on);
   }
-  log.addEventListener("click", function (e) {
+  log.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var f = e.target.closest("[data-fold]");
     if (f) toggleFold(f);
   });
-  log.addEventListener("keydown", function (e) {
+  log.addEventListener("keydown", /** @param {Targeted<KeyboardEvent>} e */ function (e) {
     if (e.key !== "Enter" && e.key !== " ") return;
     var f = e.target.closest && e.target.closest("[data-fold]");
     if (f) { e.preventDefault(); toggleFold(f); }
@@ -1522,7 +1521,7 @@ var chatView = (function () {
   function folded() { return panel.classList.contains("sw-collapsed"); }
   function fold(on) {
     panel.classList.toggle("sw-collapsed", on);
-    try { localStorage.setItem(foldKey, on ? "1" : "0"); } catch (e) {}
+    try { localStorage.setItem(foldKey, on ? "1" : "0"); } catch {}
     panel.querySelectorAll("[data-swtoggle]").forEach(function (b) {
       b.setAttribute("aria-expanded", String(!on));
       if (b.classList.contains("swtg")) {
@@ -1533,7 +1532,7 @@ var chatView = (function () {
     });
     sum.innerHTML = chatView.sumHTML(threads, login, on);
   }
-  try { fold(localStorage.getItem(foldKey) !== "0"); } catch (e) {}
+  try { fold(localStorage.getItem(foldKey) !== "0"); } catch {}
   // postThread posts form to the chat's path, the open thread's number in it
   function postThread(path, form0) {
     return fetch(base + path, {method: "POST", body: new URLSearchParams(form0).toString(),
@@ -1552,12 +1551,12 @@ var chatView = (function () {
     var b = head.querySelector("[data-delete]");
     if (b) b.focus();
   }
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var d = document.getElementById("thread-dialog");
     if (!d) return;
     var b = e.target.closest("[data-dlg]");
     if (b && b.dataset.dlg === "delete") {
-      var n = open;
+      let n = open;
       d.remove();
       postThread("/delete", {conversation: n, owner: openOwner}).then(function () { return load(""); }).catch(failed);
     } else if (b || e.target === d) closeDialog();
@@ -1576,10 +1575,10 @@ var chatView = (function () {
     var z = document.getElementById("img-zoom");
     if (z) z.remove();
   }
-  document.addEventListener("click", function (e) {
-    var a = e.target.closest("a.thumb");
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
+    var a = /** @type {HTMLAnchorElement | null} */ (e.target.closest("a.thumb"));
     if (a && log.contains(a)) {
-      var img = a.querySelector("img");
+      let img = /** @type {HTMLImageElement | null} */ (a.querySelector("img"));
       e.preventDefault();
       e.stopPropagation();
       closeZoom();
@@ -1595,12 +1594,12 @@ var chatView = (function () {
       closeZoom();
     }
   }, true);
-  form.addEventListener("click", function (e) {
+  form.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     if (!e.target.closest("[data-restore-open]")) return;
     var n = open;
     postThread("/archive", {conversation: n, restore: "1", owner: openOwner}).then(function () { return load(n, openOwner); }).catch(failed);
   });
-  panel.addEventListener("click", function (e) {
+  panel.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var r0 = e.target.closest("[data-restore]");
     if (r0) {
       postThread("/archive", {conversation: r0.dataset.restore, restore: "1"}).then(function () {
@@ -1622,11 +1621,11 @@ var chatView = (function () {
       });
     }
   });
-  if (answerRow) answerRow.addEventListener("click", function (e) {
+  if (answerRow) answerRow.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var b = e.target.closest("[data-answer]");
     if (!b || !pending || sending) return;
     if (pending.kind === "ask") {
-      var ask = pending, pick = b.dataset.answer, row = log.querySelector(".msg[data-message=\"" + ask.id + "\"] .choices");
+      let ask = pending, pick = b.dataset.answer, row = log.querySelector(".msg[data-message=\"" + ask.id + "\"] .choices");
       if (row) row.remove();
       pending = null;
       drawAnswer();
@@ -1636,7 +1635,7 @@ var chatView = (function () {
     var n = open, m = pending, choice = b.dataset.answer;
     var body = chatView.answerBody(m, choice, n, openOwner);
     sending = true;
-    answerRow.querySelectorAll("button").forEach(function (x) { x.disabled = true; });
+    answerRow.querySelectorAll("button").forEach(/** @param {HTMLButtonElement} x */ function (x) { x.disabled = true; });
     // a canceled request lost no answer: send it again once, and only a
     // failure that stays names itself, with the buttons back
     var send = function (again) {
@@ -1646,13 +1645,13 @@ var chatView = (function () {
       }).catch(function (err) {
         if (!again && (err instanceof TypeError || err.name === "AbortError")) return send(true);
         sending = false;
-        answerRow.querySelectorAll("button").forEach(function (x) { x.disabled = false; });
+        answerRow.querySelectorAll("button").forEach(/** @param {HTMLButtonElement} x */ function (x) { x.disabled = false; });
         failed(err);
       });
     };
     send(false);
   });
-  head.addEventListener("click", function (e) {
+  head.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     if (e.target.closest("[data-clear]")) {
       postThread("/clear", {conversation: open, owner: openOwner}).then(function () { return load(open, openOwner); }).catch(failed);
       return;
@@ -1686,7 +1685,7 @@ var chatView = (function () {
         drawHead();
         return;
       }
-      fetch(base + "/rename", {method: "POST", body: new URLSearchParams({conversation: open, owner: openOwner, title: title}).toString(),
+      fetch(base + "/rename", {method: "POST", body: new URLSearchParams({conversation: String(open), owner: openOwner, title: title}).toString(),
         headers: {"Content-Type": "application/x-www-form-urlencoded", "X-CSRF-Token": form.elements.csrf.value}}).then(function () {
         return listThreads();
       });
@@ -1744,7 +1743,7 @@ var chatView = (function () {
   // #chat=<n> opens the viewer's thread n, where an open ask stands: the
   // board's need-you cell links it, and an ask's messenger link arrives on
   // it, which the page then takes off its address
-  document.addEventListener("click", function (e) {
+  document.addEventListener("click", /** @param {Targeted<MouseEvent>} e */ function (e) {
     var a = e.target.closest('a[href^="#chat="]');
     if (!a) return;
     e.preventDefault();

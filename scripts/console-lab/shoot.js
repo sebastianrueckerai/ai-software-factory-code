@@ -96,7 +96,7 @@ async function doIt(p) {
 
 async function main() {
   const browser = await chromium.launch();
-  let n = 0;
+  const taken = [];
   try {
     for (const s of scenarios) {
       for (const theme of themes) {
@@ -111,7 +111,7 @@ async function main() {
             if (inboxScenes.includes(s)) await openInbox(p);
             if (act) await act(p);
             await p.page.screenshot({ path: path.join(dir, file), fullPage });
-            n++;
+            taken.push(file);
             console.log(path.join(s, theme, file));
           } finally {
             await p.ctx.close();
@@ -246,7 +246,7 @@ async function main() {
             await p0.page.evaluate(() => { document.getElementById("chat-log").scrollTop = document.getElementById("chat-log").scrollHeight; });
             await p0.page.waitForTimeout(100);
             await p0.page.screenshot({ path: path.join(dir, "chat-fold-1440.png") });
-            n++;
+            taken.push("chat-fold-1440.png");
             console.log(path.join(s, theme, "chat-fold-1440.png"));
             await p0.page.locator("#chat-log .thinking[data-stop]").waitFor({ state: "detached", timeout: 15000 });
             await p0.page.evaluate(async (u) => { await fetch(u, { method: "POST" }); }, base + "/lab/model-line-slow?ms=0");
@@ -306,7 +306,7 @@ async function main() {
           });
           await shot("chat-paste-1440.png", desk, "/", async (p) => {
             await p.page.locator("#chat-input").click();
-            await p.page.evaluate(() => new Promise((done) => {
+            await p.page.evaluate(() => new Promise(/** @param {(value?: void) => void} done */ (done) => {
               const c = document.createElement("canvas");
               c.width = 320; c.height = 200;
               const g = c.getContext("2d");
@@ -406,7 +406,7 @@ async function main() {
         // merge, the landed merge, the refused clash with theirs beside
         // the editor, and load-theirs' ask — the editor's note on the
         // phone too
-        const editorReady = (p) => p.page.waitForFunction(() => { const e = document.getElementById("doc-editor"); return e && !e.value.startsWith("Reading "); }, null, { timeout: 5000 });
+        const editorReady = (p) => p.page.waitForFunction(() => { const e = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("doc-editor")); return e && !e.value.startsWith("Reading "); }, null, { timeout: 5000 });
         const noteSays = (p, re) => p.page.waitForFunction((r) => { const n = document.getElementById("doc-note"); const t = n && !n.hidden ? n.innerText.replace(/\s+/g, " ") : ""; return new RegExp(r).test(t); }, re.replace(/\s+/g, " ").trim(), { timeout: 5000 });
         const outside = (p, q) => p.page.evaluate(async (u) => { await fetch(u, { method: "POST" }); }, base + "/lab/docs-change" + (q || ""));
         await shot("docs-changed-read-1440.png", desk, "/", async (p) => {
@@ -458,7 +458,7 @@ async function main() {
   } finally {
     await browser.close();
   }
-  console.log(n + " shots in " + out);
+  console.log(taken.length + " shots in " + out);
 }
 
 main().catch((e) => {

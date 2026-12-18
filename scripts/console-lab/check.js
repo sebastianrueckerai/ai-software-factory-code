@@ -226,7 +226,7 @@ async function findAsYouType(p, query, word, label, fails) {
   const off = texts.filter((t) => !t.toLowerCase().includes(word));
   if (off.length) fails.push(label + ": " + word + " shows cards that do not say it: " + off.map((t) => t.slice(0, 40)).join(" | "));
   const box = () => page.evaluate(() => {
-    const q = document.getElementById("q");
+    const q = /** @type {HTMLInputElement} */ (document.getElementById("q"));
     return { focus: document.activeElement === q, value: q.value, caret: q.selectionStart, same: window.labPage === true, box: window.labBox === q };
   });
   let b = await box();
@@ -369,7 +369,7 @@ async function lateRead(page, label, fails) {
   await page.waitForTimeout(2500);
   await page.unroute(slow, hold);
   const after = await page.evaluate(() => {
-    const q = document.getElementById("q"), b = document.getElementById("board");
+    const q = /** @type {HTMLInputElement | null} */ (document.getElementById("q")), b = document.getElementById("board");
     return { inBoard: !!q && b.contains(q), box: q && q.value, focus: !!q && document.activeElement === q, query: b.dataset.query, read: window.labRead,
       off: Array.from(b.querySelectorAll("[data-card]")).filter((k) => !k.innerText.toLowerCase().includes("costs")).length };
   });
@@ -398,7 +398,7 @@ async function cardPress(page, fails) {
   const where = () => page.evaluate((s) => {
     const k = document.querySelector(s), f = document.getElementById("flash"), o = document.querySelector("#drawer .o-answers");
     return k && { col: k.closest(".column").dataset.holds, at: Array.prototype.indexOf.call(k.parentNode.children, k), busy: k.getAttribute("aria-busy"),
-      live: Array.from(k.querySelectorAll("button")).filter((b) => !b.disabled).length, flash: f.hidden ? "" : f.textContent, drawer: o && o.getAttribute("aria-busy") };
+      live: Array.from(k.querySelectorAll("button")).filter(/** @param {HTMLButtonElement} b */ (b) => !b.disabled).length, flash: f.hidden ? "" : f.textContent, drawer: o && o.getAttribute("aria-busy") };
   }, sel);
   const before = await where();
   if (!before || before.col.indexOf("waiting-human") < 0 || !before.live || before.drawer) return fails.push("card press: #607 is not a live card in Needs you: " + JSON.stringify(before));
@@ -448,7 +448,7 @@ async function cardPress(page, fails) {
 
 // brief opens the full brief's fold of the card the drawer shows, where
 // its promises stand
-const brief = (page) => page.evaluate(() => document.querySelectorAll('#drawer details[data-sec="brief"]').forEach((d) => { d.open = true; }));
+const brief = (page) => page.evaluate(() => document.querySelectorAll('#drawer details[data-sec="brief"]').forEach(/** @param {HTMLDetailsElement} d */ (d) => { d.open = true; }));
 
 // promises are the drawer's promise rows as their first line reads: the
 // promise in the plan's words and its state
@@ -476,7 +476,7 @@ const page = (p) => p.evaluate(() => {
 // its board, and the buttons still live
 const held = (p) => p.evaluate(() => {
   const a = Array.from(document.querySelectorAll("#drawer .o-answers"));
-  return { busy: a.filter((e) => e.getAttribute("aria-busy") === "true").length, live: a.reduce((n, e) => n + Array.from(e.querySelectorAll("button")).filter((b) => !b.disabled).length, 0) };
+  return { busy: a.filter((e) => e.getAttribute("aria-busy") === "true").length, live: a.reduce((n, e) => n + Array.from(e.querySelectorAll("button")).filter(/** @param {HTMLButtonElement} b */ (b) => !b.disabled).length, 0) };
 });
 
 // slowBoard holds every board read of p 1.2 s and counts them
@@ -596,7 +596,7 @@ async function criteriaWaive(browser, fails) {
 // leaves the merge's page alone, Merge it live.
 async function criteriaHuman(browser, fails) {
   await seed("human");
-  const merge = (page) => page.evaluate(() => Array.from(document.querySelectorAll("#drawer button.pick")).filter((b) => b.textContent.trim() === "Merge it").map((b) => b.disabled));
+  const merge = (page) => page.evaluate(() => Array.from(document.querySelectorAll("#drawer button.pick")).filter((b) => b.textContent.trim() === "Merge it").map(/** @param {HTMLButtonElement} b */ (b) => b.disabled));
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     const p = await open(browser, viewport);
     await p.page.goto(base + "/#card=t-int", { waitUntil: "load" });
@@ -692,14 +692,16 @@ async function localWalk(browser, fails) {
   // names UTC, its times as the browser writes them set aside
   const read = async (p, root, where) => {
     for (let i = 0; i < 2; i++) {
-      await p.evaluate((r) => document.querySelectorAll(r + " details:not([open])").forEach((d) => { d.open = true; }), root);
+      await p.evaluate((r) => document.querySelectorAll(r + " details:not([open])").forEach(/** @param {HTMLDetailsElement} d */ (d) => { d.open = true; }), root);
       await p.idle();
     }
     const text = await p.evaluate(([r, skip]) => {
       document.querySelectorAll(r + " time[data-layout]").forEach((t) => { t.textContent = "⌚"; });
       // the console's CSP refuses a style element; the CSSOM may set one
       const kept = Array.from(document.querySelectorAll(skip)).map((e) => [e, e.style.display]);
-      kept.forEach(([e]) => e.style.setProperty("display", "none", "important"));
+      kept.forEach(([e]) => {
+        e.style.setProperty("display", "none", "important");
+      });
       const el = document.querySelector(r);
       const out = el ? el.innerText : "";
       kept.forEach(([e, d]) => { e.style.display = d; });
@@ -783,8 +785,10 @@ async function localWalk(browser, fails) {
 
 async function text(page) {
   // what a disclosure hides (the deny form, the own-answer box, the status panel) counts once opened
-  await page.evaluate(() => document.querySelectorAll('button.deny[aria-expanded="false"], button.own-toggle[aria-expanded="false"]').forEach((b) => b.click()));
-  await page.evaluate(() => document.querySelectorAll("details.col-menu, #status-line").forEach((d) => { d.open = true; }));
+  await page.evaluate(() => document.querySelectorAll('button.deny[aria-expanded="false"], button.own-toggle[aria-expanded="false"]').forEach((b) => {
+    b.click();
+  }));
+  await page.evaluate(() => document.querySelectorAll("details.col-menu, #status-line").forEach(/** @param {HTMLDetailsElement} d */ (d) => { d.open = true; }));
   return page.evaluate(() => document.body.innerText + " " + Array.from(document.querySelectorAll("[aria-label],[title],[placeholder],[data-tip]"))
     .map((e) => (e.getAttribute("aria-label") || "") + " " + (e.getAttribute("title") || "") + " " + (e.getAttribute("placeholder") || "") + " " + (e.getAttribute("data-tip") || "")).join(" "));
 }
@@ -814,7 +818,7 @@ async function text(page) {
       const op = await open(browser, { width: 1440, height: 900 });
       await op.page.goto(base + "/#" + (at.startsWith("t-") ? "card=" : "routine=") + at, { waitUntil: "load" });
       await op.page.waitForTimeout(800);
-      await op.page.evaluate(() => document.querySelectorAll("#drawer details").forEach((d) => { d.open = true; }));
+      await op.page.evaluate(() => document.querySelectorAll("#drawer details").forEach(/** @param {HTMLDetailsElement} d */ (d) => { d.open = true; }));
       const got = (await op.page.locator("#drawer").innerText()).toLowerCase();
       for (const w of want) if (!got.includes(w.toLowerCase())) fails.push(sc + ": the drawer of " + at + ' lacks "' + w + '"');
       await op.ctx.close();
@@ -909,7 +913,7 @@ async function text(page) {
       const count = await roomCount(form);
       const wantCount = { legend: "Sessions' worth", values: ["1", "2", "3", "4", "5"], checked: "1", typed: 0, each: "Each is about 14 min and 1.20 EUR, from its 3 sessions so far." };
       if (JSON.stringify(count) !== JSON.stringify(wantCount)) fails.push("room-ahead: the count reads " + JSON.stringify(count) + ", want " + JSON.stringify(wantCount));
-      const first = await rp.page.evaluate(() => { const a = document.activeElement; return a ? a.name + " " + a.value : ""; });
+      const first = await rp.page.evaluate(() => { const a = /** @type {HTMLInputElement | null} */ (document.activeElement); return a ? a.name + " " + a.value : ""; });
       if (first !== "extend.sessions 1") fails.push("room-ahead: the press puts the focus on " + JSON.stringify(first) + ", want the chosen count, 1");
       await reads("at 1", [["Agent time", "18 min", "10 min", "28 min"], ["Money", "2.10 EUR", "0.30 EUR", "2.40 EUR"]],
         ["It may also start 1 more session.", month], "1 1 600 0.30 0.00");
@@ -936,7 +940,7 @@ async function text(page) {
       await rp.page.waitForTimeout(700);
       await reads("at 2 without money", [["Agent time", "18 min", "24 min", "42 min"], ["Money", "2.10 EUR", "left out", "2.10 EUR"]],
         ["It may also start 2 more sessions.", month], "1 2 1440 0.00 0.00");
-      const tick = await rp.page.evaluate(() => { const a = document.activeElement; return a ? a.name + " " + a.checked : ""; });
+      const tick = await rp.page.evaluate(() => { const a = /** @type {HTMLInputElement | null} */ (document.activeElement); return a ? a.name + " " + a.checked : ""; });
       if (tick !== "extend.money false") fails.push("room-ahead: after the tick's own key the focus is on " + JSON.stringify(tick) + ", want the cleared tick");
       await form.locator('input[name="extend.sessions"][value="3"]').evaluate((c) => { c.checked = true; });
       await form.evaluate((f) => f.dispatchEvent(new CustomEvent("room-refused", { bubbles: true })));
@@ -1146,7 +1150,6 @@ async function text(page) {
         const d = p.page.locator("#drawer");
         if (!(await d.isVisible())) fails.push("busy: a click on the card does not open the drawer");
         else {
-          const dt = await d.innerText();
           const tabs = await d.getByRole("tab").allInnerTexts();
           if (tabs.join(", ") !== "Overview, Session, Activity, Files, Receipt") fails.push("drawer: the tabs read " + tabs.join(", ") + ", want Overview, Session, Activity, Files, Receipt");
           const box = await d.boundingBox();
@@ -1226,7 +1229,7 @@ async function text(page) {
       // paste puts img1 above the box with its ×, the × removes it, and
       // nothing leaves the page until Send
       const chips = p.page.locator("#chat-images");
-      await p.page.evaluate(() => new Promise((done) => {
+      await p.page.evaluate(() => new Promise(/** @param {(value?: void) => void} done */ (done) => {
         const c = document.createElement("canvas");
         c.width = 320; c.height = 200;
         const g = c.getContext("2d");
@@ -1256,11 +1259,13 @@ async function text(page) {
       // words intact, the document a link to its served bytes, a PDF
       // serving as a PDF
       const docs = p.page.locator("#chat-docs");
-      const drop = (files) => p.page.evaluate((files) => new Promise((done) => {
+      const drop = (files) => p.page.evaluate((files) => new Promise(/** @param {(value?: void) => void} done */ (done) => {
         const made = [], next = (i) => {
           if (i === files.length) {
             const dt = new DataTransfer();
-            made.forEach((f) => dt.items.add(f));
+            made.forEach((f) => {
+              dt.items.add(f);
+            });
             const form = document.getElementById("chat-form");
             form.dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true }));
             form.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
@@ -1355,13 +1360,13 @@ async function text(page) {
       // five pasted images: four chips and a note naming the bounds. A
       // drop the composer makes silently is a drop the member cannot
       // know to retry.
-      await p.page.evaluate(() => new Promise((done) => {
+      await p.page.evaluate(() => new Promise(/** @param {(value?: void) => void} done */ (done) => {
         const c = document.createElement("canvas");
         c.width = 8; c.height = 8;
         c.getContext("2d").fillRect(0, 0, 8, 8);
         c.toBlob((b) => {
           const dt = new DataTransfer();
-          for (var i = 0; i < 5; i++) dt.items.add(new File([b], "s" + i + ".png", { type: "image/png" }));
+          for (let i = 0; i < 5; i++) dt.items.add(new File([b], "s" + i + ".png", { type: "image/png" }));
           document.getElementById("chat-input").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
           done();
         }, "image/png");
@@ -1486,7 +1491,7 @@ async function text(page) {
         // answers, not errors
         const refusedFrom = p.errors.length;
         await p.page.locator("#doc-mode-edit").click();
-        await p.page.waitForFunction(() => { const e = document.getElementById("doc-editor"); return e && !e.value.startsWith("Reading "); }, null, { timeout: 5000 });
+        await p.page.waitForFunction(() => { const e = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("doc-editor")); return e && !e.value.startsWith("Reading "); }, null, { timeout: 5000 });
         await p.page.keyboard.press("Control+A");
         await p.page.keyboard.type("The refusal check wrote this.");
         await p.page.keyboard.press("Control+S");
@@ -1499,7 +1504,7 @@ async function text(page) {
           fails.push("editor: the retry is not its own button");
         else {
           await retry.focus();
-          if (!(await p.page.evaluate(() => { const e = document.activeElement; return !!e && e.dataset && e.dataset.act === "retry"; })))
+          if (!(await p.page.evaluate(() => { const e = /** @type {HTMLElement | null} */ (document.activeElement); return !!e && e.dataset && e.dataset.act === "retry"; })))
             fails.push("editor: the keyboard cannot reach the retry");
           await p.page.keyboard.press("Enter");
           await p.page.waitForTimeout(700);
@@ -1553,7 +1558,7 @@ async function text(page) {
           .catch(() => fails.push("outside: the reload reads no new text"));
         // other lines: the note says the save will merge, and it does
         await p.page.locator("#doc-mode-edit").click();
-        await p.page.waitForFunction(() => { const e = document.getElementById("doc-editor"); return e && !e.value.startsWith("Reading "); }, null, { timeout: 5000 });
+        await p.page.waitForFunction(() => { const e = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("doc-editor")); return e && !e.value.startsWith("Reading "); }, null, { timeout: 5000 });
         await p.page.keyboard.type("The merge check wrote this. ");
         await outside("?line=3");
         await p.page.waitForFunction(() => { const n = document.getElementById("doc-note"); return n && !n.hidden && /your save will merge/.test(n.innerText); }, null, { timeout: 5000 })
@@ -1568,7 +1573,7 @@ async function text(page) {
         // with the clash marked, and load-theirs asks before it loads
         const clashFrom = p.errors.length;
         await p.page.locator("#doc-mode-edit").click();
-        await p.page.waitForFunction(() => { const e = document.getElementById("doc-editor"); return e && !e.value.startsWith("Reading "); }, null, { timeout: 5000 });
+        await p.page.waitForFunction(() => { const e = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("doc-editor")); return e && !e.value.startsWith("Reading "); }, null, { timeout: 5000 });
         await p.page.keyboard.type("The clash check wrote this. ");
         await outside();
         await p.page.waitForFunction(() => { const n = document.getElementById("doc-note"); return n && !n.hidden && /your save will merge/.test(n.innerText); }, null, { timeout: 5000 })
@@ -1602,7 +1607,7 @@ async function text(page) {
           if (!(await loadAsk.getByRole("button", { name: "Load", exact: true }).count())) fails.push("outside: the ask has no Load");
           if (!(await loadAsk.getByRole("button", { name: "Keep mine", exact: true }).count())) fails.push("outside: the ask has no Keep mine");
           await p.page.locator('[data-act="load-theirs-yes"]').click();
-          await p.page.waitForFunction(() => { const e = document.getElementById("doc-editor"); return e && e.value.includes("Changed outside the console."); }, null, { timeout: 5000 })
+          await p.page.waitForFunction(() => { const e = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("doc-editor")); return e && e.value.includes("Changed outside the console."); }, null, { timeout: 5000 })
             .catch(() => fails.push("outside: load theirs loads no master text"));
           if (await p.page.locator("#doc-dot").isVisible()) fails.push("outside: the dot stays after load theirs");
         }
@@ -1684,7 +1689,7 @@ async function text(page) {
       await p.page.waitForTimeout(1200);
       await p.page.goBack();
       await p.page.waitForTimeout(1200);
-      const agree = await p.page.evaluate(() => ({ q: new URLSearchParams(location.search).get("q") || "", box: document.getElementById("q").value,
+      const agree = await p.page.evaluate(() => ({ q: new URLSearchParams(location.search).get("q") || "", box: /** @type {HTMLInputElement} */ (document.getElementById("q")).value,
         cards: document.querySelectorAll("#board [data-card]").length, same: window.labPage === true }));
       if (agree.q !== "" || agree.box !== "" || agree.cards !== wholeBoard || !agree.same) {
         fails.push("Back across a find: the URL's q " + JSON.stringify(agree.q) + ", the box " + JSON.stringify(agree.box) + ", " + agree.cards + " of " + wholeBoard +
@@ -1704,7 +1709,7 @@ async function text(page) {
       await p.page.goBack();
       await p.page.waitForTimeout(800);
       if (await p.page.locator("#drawer").isVisible()) fails.push("find then drawer: Back does not close the drawer");
-      const stay = await p.page.evaluate(() => ({ q: new URLSearchParams(location.search).get("q"), hash: location.hash, box: document.getElementById("q").value,
+      const stay = await p.page.evaluate(() => ({ q: new URLSearchParams(location.search).get("q"), hash: location.hash, box: /** @type {HTMLInputElement} */ (document.getElementById("q")).value,
         cards: document.querySelectorAll("#board [data-card]").length, same: window.labPage === true }));
       if (stay.q !== "costs" || stay.hash || stay.box !== "costs" || stay.cards !== narrowed || !stay.same) {
         fails.push("find then drawer: after Back the URL's q is " + stay.q + ", the hash " + JSON.stringify(stay.hash) + ", the box " + JSON.stringify(stay.box) + ", " +
@@ -1770,19 +1775,19 @@ async function text(page) {
       const depth = await p.page.evaluate(() => history.length);
       const doneMenu = p.page.locator("#board details.col-menu:has(input[type=radio][name=done])");
       const menuNow = () => p.page.evaluate(() => {
-        const a = document.activeElement;
+        const a = /** @type {HTMLInputElement | null} */ (document.activeElement);
         return { stay: window.labStay === true, depth: history.length, open: !!document.querySelector("#board details.col-menu[open] input[type=radio][name=done]"),
           focus: a && a.name ? a.name + "=" + a.value : "", state: Array.from(document.querySelectorAll("#board .col-state span")).map((x) => x.textContent).join(" | ") };
       });
-      for (const [what, radio, want, state, entries] of [
+      for (const [what, radio, want, state, entries] of /** @type {[string, string, Record<string, string>, string, number][]} */ ([
         ["failed only", 'input[name="done-only"][value="failed"]', { "done-only": "failed" }, "failed only", 1],
         ["oldest first", 'input[name="done"][value="oldest"]', { "done-only": "failed", done: "oldest" }, "oldest first · failed only", 2],
-      ]) {
+      ])) {
         if (!(await doneMenu.evaluate((d) => d.open))) await doneMenu.locator("summary").click();
         await doneMenu.locator(radio).check();
         try {
           await p.page.waitForURL((u) => Object.entries(want).every(([k, v]) => u.searchParams.get(k) === v), { timeout: 5000 });
-        } catch (e) {
+        } catch {
           fails.push("menus: " + what + " does not apply (" + p.page.url() + ")");
           continue;
         }
@@ -1852,7 +1857,7 @@ async function text(page) {
       const radios = await p.page.locator("#board .board-head details.col-menu input[type=radio][name=routines]").count();
       if (radios !== 3) fails.push("routines: the control has " + radios + " radios named routines, not 3");
       const period = await p.page.evaluate(() => {
-        const n = document.querySelector("#board .routines-ctl input[type=number][name=within]"), u = document.querySelector("#board .routines-ctl select[name=unit]");
+        const n = /** @type {HTMLInputElement | null} */ (document.querySelector("#board .routines-ctl input[type=number][name=within]")), u = /** @type {HTMLSelectElement | null} */ (document.querySelector("#board .routines-ctl select[name=unit]"));
         return n && u ? [n.min, n.max, n.value, Array.from(u.options).map((o) => o.value).join(","), u.value].join(" ") : "";
       });
       if (period !== "1 999 1 days,hours days") fails.push('routines: the control\'s number and unit read "' + period + '", want min 1, max 999, 1, days or hours, days');
@@ -1902,7 +1907,7 @@ async function text(page) {
       const ctl = p.page.locator("#board .routines-ctl");
       const ghosts = async () => (await p.page.locator("#board [data-ghost]").evaluateAll((g) => g.map((x) => x.dataset.ghost.split("/")[1]))).sort().join(",");
       const all = "audit,dependency-update,template-pass,weekly-bump", soon = "audit,template-pass,weekly-bump";
-      for (const [what, act, want, shown, line] of [
+      for (const [what, act, want, shown, line] of /** @type {[string, () => Promise<unknown>, Record<string, string | null>, string, string][]} */ ([
         ["choosing within", () => ctl.locator("input[name=routines][value=within]").check(), { routines: "within", within: "1", unit: "days" }, soon, "1 routine hidden"],
         ["a number of 4", async () => { await ctl.locator("input[name=within]").fill("4"); await ctl.locator("input[name=within]").press("Tab"); },
           { routines: "within", within: "4", unit: "days" }, all, ""],
@@ -1912,12 +1917,12 @@ async function text(page) {
         ["choosing none", () => ctl.locator("input[name=routines][value=none]").check(), { routines: "none" }, "", "4 routines hidden"],
         ["a number of 3 under none", async () => { await ctl.locator("input[name=within]").fill("3"); await ctl.locator("input[name=within]").press("Tab"); },
           { routines: "within", within: "3", unit: "days" }, soon, "1 routine hidden"],
-      ]) {
+      ])) {
         if (!(await ctl.evaluate((d) => d.open))) await ctl.locator("summary").click();
         await act();
         try {
           await p.page.waitForURL((u) => Object.entries(want).every(([k, v]) => u.searchParams.get(k) === v), { timeout: 5000 });
-        } catch (e) {
+        } catch {
           fails.push("routines: " + what + " does not apply (" + p.page.url() + ")");
           continue;
         }
@@ -1931,7 +1936,7 @@ async function text(page) {
       }
       const kept = await p.page.evaluate(() => {
         const c = document.querySelector("#board .routines-ctl");
-        return [c.querySelector("input[name=routines]:checked").value, c.querySelector("input[name=within]").value, c.querySelector("select[name=unit]").value,
+        return [/** @type {HTMLInputElement} */ (c.querySelector("input[name=routines]:checked")).value, /** @type {HTMLInputElement} */ (c.querySelector("input[name=within]")).value, /** @type {HTMLSelectElement} */ (c.querySelector("select[name=unit]")).value,
           c.querySelector("summary").getAttribute("aria-label")].join(" | ");
       });
       if (kept !== "within | 3 | days | Routines on the board: within 3 days") fails.push('routines: the control does not keep within 3 days ("' + kept + '")');
@@ -1942,13 +1947,13 @@ async function text(page) {
       // thumbs are what the check reads.
       await p.page.goto(base + "/", { waitUntil: "load" });
       await p.page.waitForTimeout(800);
-      await p.page.evaluate(() => new Promise((done) => {
+      await p.page.evaluate(() => new Promise(/** @param {(value?: void) => void} done */ (done) => {
         const c = document.createElement("canvas");
         c.width = 40; c.height = 30;
         c.getContext("2d").fillRect(0, 0, 40, 30);
         c.toBlob((b) => {
           const dt = new DataTransfer();
-          for (var i = 0; i < 4; i++) dt.items.add(new File([b], "ride" + i + ".png", { type: "image/png" }));
+          for (let i = 0; i < 4; i++) dt.items.add(new File([b], "ride" + i + ".png", { type: "image/png" }));
           document.getElementById("chat-input").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
           done();
         }, "image/png");
@@ -1977,11 +1982,11 @@ async function text(page) {
       const place781 = (await k781.locator(".band .place").allInnerTexts()).map((t) => t.trim());
       if (place781.join() !== "↻ weekly-bump") fails.push("fire: #781's place in Needs you reads " + JSON.stringify(place781) + ", want ↻ weekly-bump");
       // #781's life names the run that filed it and links its routine; the menus text() opened close first
-      await p.page.evaluate(() => document.querySelectorAll("details.col-menu").forEach((m) => { m.open = false; }));
+      await p.page.evaluate(() => document.querySelectorAll("details.col-menu").forEach(/** @param {HTMLDetailsElement} m */ (m) => { m.open = false; }));
       await k781.click({ position: { x: 4, y: 4 } });
       await p.page.waitForTimeout(600);
       const d = p.page.locator("#drawer");
-      await p.page.evaluate(() => document.querySelectorAll('#drawer details[data-sec="life"]').forEach((l) => { l.open = true; }));
+      await p.page.evaluate(() => document.querySelectorAll('#drawer details[data-sec="life"]').forEach(/** @param {HTMLDetailsElement} l */ (l) => { l.open = true; }));
       const prov = (await d.locator(".provenance").allInnerTexts()).map((t) => t.trim());
       if (prov.join() !== "filed by the routine Update the fixed versions of outside software every week, run 14, last run held") {
         fails.push('fire: #781\'s life reads ' + JSON.stringify(prov) + ', want "filed by the routine Update the fixed versions of outside software every week, run 14, last run held"');
@@ -2098,10 +2103,10 @@ async function text(page) {
       else if ((await mark.getAttribute("title")) !== "Stop") fails.push("threads: the mark's title reads " + (await mark.getAttribute("title")));
       // the commands run (C14): "/ne" and Enter in the palette start a new thread, as the
       // /new chip does, each opening empty with the focus in the box
-      for (const [what, run] of [
+      for (const [what, run] of /** @type {[string, () => Promise<unknown>][]} */ ([
         ["/ne and Enter", async () => { await box.click(); await p.page.keyboard.type("/ne"); await p.page.keyboard.press("Enter"); }],
         ["the /new chip", () => p.page.locator('#chat-form .cmd[data-cmd="new"]').click()],
-      ]) {
+      ])) {
         await p.page.locator('#thread-rows .trow[data-thread="4"]').click();
         await p.page.waitForTimeout(600);
         await run();
@@ -2153,7 +2158,7 @@ async function text(page) {
       else if (!(await note.innerText()).includes("The factory's thread. Answer with its buttons, and write in a thread of your own.")) fails.push('inbox: the note reads "' + (await note.innerText()) + '"');
       if (!(await p.page.locator("#thread-head").innerText()).includes("the factory's thread: it speaks here uninvited, you answer with its buttons")) fails.push("inbox: the head does not say the human answers with its buttons");
       if (await p.page.locator(".chat-start").isVisible()) fails.push('inbox: the intro line "Ask or tell the project agent" shows');
-      await p.page.evaluate(() => document.activeElement && document.activeElement.blur());
+      await p.page.evaluate(() => document.activeElement && /** @type {HTMLElement} */ (document.activeElement).blur());
       await p.page.keyboard.press("/");
       if (await p.page.evaluate(() => document.activeElement && document.activeElement.id === "chat-input")) fails.push('inbox: "/" puts the focus in the hidden box');
       // a file pasted or dropped on the inbox's form rides nothing: ride
@@ -2396,7 +2401,7 @@ async function text(page) {
     const press = rst.locator("summary");
     if (vp.width === 390 && (await press.boundingBox()).height < 43.5) fails.push(label + ": the Reset press is under 44 px");
     await press.click();
-    await rp.page.evaluate(() => document.activeElement.blur());
+    await rp.page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).blur());
     await rp.page.waitForTimeout(2500);
     const form = rst.locator("form");
     if (!(await form.isVisible())) fails.push(label + ": the press opens no confirm, or a refresh closed it");
@@ -2444,7 +2449,7 @@ async function text(page) {
       const bp = await open(browser, { width: 1440, height: 900 });
       await bp.page.goto(base + at, { waitUntil: "load" });
       await bp.page.waitForTimeout(300);
-      const read = await bp.page.evaluate(() => Array.from(document.querySelectorAll("time[data-layout]")).map((t) => [t.dateTime + " " + t.dataset.layout, t.title || t.textContent]));
+      const read = await bp.page.evaluate(() => Array.from(document.querySelectorAll("time[data-layout]")).map(/** @param {HTMLTimeElement} t */ (t) => [t.dateTime + " " + t.dataset.layout, t.title || t.textContent]));
       const moved = read.filter(([k, v]) => wrote.has(k) && wrote.get(k) !== v).map(([k, v]) => k + ": " + wrote.get(k) + " became " + v);
       if (at === "/" && !wrote.size) fails.push("local time: the board writes no <time data-layout>");
       if (moved.length) fails.push("local time: in Europe/Berlin " + at + " changes a time the server wrote: " + moved.join(" | "));
@@ -2495,7 +2500,7 @@ async function text(page) {
     const ask = await ny.page.evaluate(() => {
       const block = document.querySelector("#drawer .o-ask");
       if (!block) return null;
-      return { text: block.innerText, turns: Array.from(block.querySelectorAll('time[data-layout="2 January at 15:04 MST"]')).map((t) => [t.dateTime, t.textContent]) };
+      return { text: block.innerText, turns: Array.from(block.querySelectorAll('time[data-layout="2 January at 15:04 MST"]')).map(/** @param {HTMLTimeElement} t */ (t) => [t.dateTime, t.textContent]) };
     });
     const turn = ask && ask.turns.find(([at]) => /-01T00:00:00Z$/.test(at));
     if (!turn || !/^\d+ \w+ at (19:00 EST|20:00 EDT)$/.test(turn[1])) fails.push("local time: in America/New_York the month cap's turn on #611's ask reads " + JSON.stringify(ask && ask.turns));
@@ -2531,10 +2536,11 @@ async function text(page) {
       return done && Array.from(done.querySelectorAll("[data-card]")).filter((k) => ids.includes(k.dataset.card))
         .map((k) => { const st = k.querySelector(".foot .st"); return [k.dataset.card, st && st.innerText.trim()]; });
     }, [labID(641), labID(642), labID(643)]);
+    /** @type {[string, RegExp][]} */
     const laneWant = [[labID(643), /^done$/], [labID(641), /^needed you no more: the month cap's count was reset at \d\d:\d\d (EST|EDT) by sebastian$/], [labID(642), /^done$/]];
     if (!lane || lane.length !== 3 || laneWant.some(([id, re], i) => lane[i][0] !== id || !re.test(lane[i][1] || "")))
       fails.push("closed ask: Done holds " + JSON.stringify(lane) + ", want #643 done, #641 needed you no more in New York's zone, #642 done");
-    for (const [issue, want] of [[641, /^needed you no more: .*\d\d:\d\d (EST|EDT)/], [642, /^done$/]]) {
+    for (const [issue, want] of /** @type {[number, RegExp][]} */ ([[641, /^needed you no more: .*\d\d:\d\d (EST|EDT)/], [642, /^done$/]])) {
       await ny.page.goto(base + "/#card=" + labID(issue), { waitUntil: "load" });
       await ny.page.waitForTimeout(900);
       await ny.page.locator("#drawer").getByRole("tab", { name: "Overview", exact: true }).click();
@@ -2595,7 +2601,7 @@ async function text(page) {
     const stacked = await pp.page.evaluate(() => Array.from(document.querySelectorAll('[aria-labelledby="connections"] tbody tr, [aria-labelledby="levels"] tbody tr')).map((tr) => getComputedStyle(tr).display));
     if (stacked.length !== 5 || stacked.includes("table-row")) fails.push("phone: the panel's rows do not stack: " + JSON.stringify(stacked));
     const small = await pp.page.evaluate(() => Array.from(document.querySelectorAll(".notify td.act a, .notify td.act button, .notify td.act select"))
-      .filter((b) => b.offsetParent).map((b) => [b.textContent.trim().slice(0, 16) || b.tagName, b.getBoundingClientRect().height]).filter((x) => x[1] < 43.5));
+      .filter((b) => b.offsetParent).map((b) => [b.textContent.trim().slice(0, 16) || b.tagName, b.getBoundingClientRect().height]).filter(/** @param {[string, number]} x */ (x) => x[1] < 43.5));
     if (small.length) fails.push("phone: panel targets under 44 px: " + small.map((x) => x[0] + " " + Math.round(x[1])).join(", "));
     const psw = await sideways(pp.page);
     if (psw) fails.push("phone: horizontal scroll at 390 on the panel (" + psw + " px)");
@@ -2611,7 +2617,7 @@ async function text(page) {
     const small = await pp.page.evaluate(() => Array.from(document.querySelectorAll(
       ".trow, .msg .choices button, .tacts button, .cmd, .restore, #level-btn, .open-arch, .swtg, .sw-sum, .answer button, .inbox-note button, " +
       "header nav a, .menu > summary, .menu .s-out button, .switch select, .theme-switch button"))
-      .filter((b) => b.offsetParent).map((b) => [b.className || b.id || b.tagName, b.getBoundingClientRect().height]).filter((x) => x[1] < 43.5));
+      .filter((b) => b.offsetParent).map((b) => [b.className || b.id || b.tagName, b.getBoundingClientRect().height]).filter(/** @param {[string, number]} x */ (x) => x[1] < 43.5));
     if (small.length) fails.push("phone: targets under 44 px in " + sc + ": " + small.map((x) => x[0] + " " + Math.round(x[1])).join(", "));
     const psw = await sideways(pp.page);
     if (psw) fails.push("phone: horizontal scroll at 390 in " + sc + " (" + psw + " px)");
@@ -2648,7 +2654,7 @@ async function text(page) {
     if (!(await pp.page.locator("#doc-view").isVisible())) fails.push("phone: the documents do not open");
     else {
       const small = await pp.page.evaluate(() => Array.from(document.querySelectorAll(".doc-row .xs, .doc-recent > summary, .doc-mode button, .doc-pin, .doc-pin-add, #doc-forgejo"))
-        .filter((b) => b.offsetParent).map((b) => [b.id || b.className, b.getBoundingClientRect().height]).filter((x) => x[1] < 43.5));
+        .filter((b) => b.offsetParent).map((b) => [b.id || b.className, b.getBoundingClientRect().height]).filter(/** @param {[string, number]} x */ (x) => x[1] < 43.5));
       if (small.length) fails.push("phone: doc targets under 44 px: " + small.map((x) => x[0] + " " + Math.round(x[1])).join(", "));
       // every head control stands in view at 390: the nav row, the path
       // line's Forgejo link, Read|Edit, the pins — none cut off, no
@@ -2656,7 +2662,7 @@ async function text(page) {
       const cut = await pp.page.evaluate(() => Array.from(document.querySelectorAll(
         "#doc-view .doc-head button, #doc-view .doc-head a, #doc-view .doc-head summary, #doc-view .doc-pin, #doc-view .doc-pin-add"))
         .filter((b) => b.offsetParent).map((b) => [b.id || b.className, Math.round(b.getBoundingClientRect().left), Math.round(b.getBoundingClientRect().right)])
-        .filter((x) => x[1] < 0 || x[2] > 390));
+        .filter(/** @param {[string, number, number]} x */ (x) => x[1] < 0 || x[2] > 390));
       if (cut.length) fails.push("phone: a document head control is cut off at 390: " + cut.map((x) => x[0] + " " + x[1] + ".." + x[2]).join(", "));
       // New document shows its whole text in the Read/Edit row, not a
       // clipped word in a square box
@@ -2764,7 +2770,7 @@ async function text(page) {
     }
     if (w === 390) {
       const small = await tp.page.evaluate(() => Array.from(document.querySelectorAll(".cline button, .mint > summary, .notify td.act button"))
-        .filter((b) => b.offsetParent).map((b) => [b.textContent.trim().slice(0, 16), b.getBoundingClientRect().height]).filter((x) => x[1] < 43.5));
+        .filter((b) => b.offsetParent).map((b) => [b.textContent.trim().slice(0, 16), b.getBoundingClientRect().height]).filter(/** @param {[string, number]} x */ (x) => x[1] < 43.5));
       if (small.length) fails.push("390: token targets under 44 px: " + small.map((x) => x[0] + " " + Math.round(x[1])).join(", "));
     }
     const tsw = await sideways(tp.page);
@@ -2857,15 +2863,15 @@ async function text(page) {
   if (!ghostsShown.length) fails.push("phone: no ghost shown");
   if (ghostsShown.includes(false)) fails.push("phone: a shown ghost has no button to its drawer");
   if (!(await ph.page.locator(".routines-ctl > summary").first().isVisible())) fails.push("phone: the routines control is not shown");
-  const smallGhost = ghostTargets.filter((x) => x[1] < 43.5);
+  const smallGhost = ghostTargets.filter(/** @param {[string, number]} x */ (x) => x[1] < 43.5);
   if (smallGhost.length) fails.push("phone: routine targets under 44 px: " + smallGhost.map((x) => x[0] + " " + Math.round(x[1])).join(", "));
   // the routines control open: its three choices, the period's number and its unit
   await ph.page.locator(".routines-ctl > summary").first().click();
   await ph.page.waitForTimeout(200);
   const ctlTargets = await ph.page.evaluate(() => Array.from(document.querySelectorAll(".routines-ctl .menu-pop label, .routines-ctl .menu-pop input[type=number], .routines-ctl .menu-pop select"))
-    .filter((b) => b.offsetParent).map((b) => [b.name || b.textContent.trim(), b.getBoundingClientRect().height, b.getBoundingClientRect().right]));
+    .filter((b) => b.offsetParent).map(/** @param {HTMLButtonElement} b */ (b) => [b.name || b.textContent.trim(), b.getBoundingClientRect().height, b.getBoundingClientRect().right]));
   if (ctlTargets.length !== 5) fails.push("phone: the open routines control shows " + ctlTargets.length + " targets, want 3 choices, the number and the unit");
-  const smallCtl = ctlTargets.filter((x) => x[1] < 43.5);
+  const smallCtl = ctlTargets.filter(/** @param {[string, number]} x */ (x) => x[1] < 43.5);
   if (smallCtl.length) fails.push("phone: routines control targets under 44 px: " + smallCtl.map((x) => x[0] + " " + Math.round(x[1])).join(", "));
   const cutCtl = ctlTargets.filter((x) => x[2] > 390);
   if (cutCtl.length) fails.push("phone: routines control targets cut off at 390: " + cutCtl.map((x) => x[0] + " to " + Math.round(x[2])).join(", "));
