@@ -179,6 +179,9 @@ type runnerBase struct {
 	// Checkin is the check-in's model client, wired like the supervisor's
 	// (the gateway under the task's account); a test scripts it
 	Checkin checkinChat
+	// Architect is the architect's model client, the check-in's under the
+	// purpose architect on the card's account; a test scripts it
+	Architect checkinChat
 	// startPoll is how often a pod's start is read
 	startPoll time.Duration
 	// rooms orders the sessions waiting for a node
@@ -394,8 +397,9 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 		cfg.Timeline = &Timeline{Objects: objects, Metrics: cfg.Metrics, Events: store, Store: store}
 	}
 	runner := assemble(&runnerBase{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
-		Checkin: &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token},
-		objects: objects, timeline: cfg.Timeline, startPoll: cfg.StartPoll, Scrub: redact.New()})
+		objects: objects, timeline: cfg.Timeline, startPoll: cfg.StartPoll, Scrub: redact.New(),
+		Checkin:   &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token},
+		Architect: &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token, Purpose: policy.PurposeArchitect}})
 	return runner, nil
 }
 

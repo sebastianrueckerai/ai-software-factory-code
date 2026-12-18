@@ -267,6 +267,28 @@ func FileAgentTask(ctx context.Context, store interface {
 	if err != nil {
 		return kernel.Task{}, forge.IssueRef{}, err
 	}
+	return fileStarted(ctx, store, forgejo, workflows, tl, p, b, labels, t)
+}
+
+// FilePlanTask files agent task t on project p's repository as
+// FileAgentTask does, queued on the plan track with its class, labelled
+// plan: the planner makes the card's plan.
+func FilePlanTask(ctx context.Context, store interface {
+	CreateTask(ctx context.Context, t kernel.Task) error
+}, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b brief.Text, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
+	class, ok := plans.TrackClass(p, policy.TrackPlan)
+	if !ok {
+		return kernel.Task{}, forge.IssueRef{}, fmt.Errorf("project %s follows no process with a plan track", p.Name)
+	}
+	t.Kind, t.Status, t.Track, t.Process, t.RequiredCapabilities = "agent", "queued", policy.TrackPlan, p.Process, []string{class}
+	return fileStarted(ctx, store, forgejo, workflows, tl, p, b, []string{LabelPlan}, t)
+}
+
+// fileStarted files entered agent task t through FileTask, records its
+// filing and starts its workflow.
+func fileStarted(ctx context.Context, store interface {
+	CreateTask(ctx context.Context, t kernel.Task) error
+}, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b brief.Text, labels []string, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
 	t, ref, err := FileTask(ctx, store, forgejo, p.Repo(), b, labels, t)
 	if err != nil {
 		return kernel.Task{}, forge.IssueRef{}, err

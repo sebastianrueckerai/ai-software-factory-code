@@ -403,6 +403,11 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 			return m, false
 		}
 	default:
+		if e.Kind == kernel.EventCardFiled && str("poke") != "" {
+			// a filing the factory tells the human of in its own words
+			m.Content = str("poke")
+			break
+		}
 		verb, level := agentVerbs[e.Kind], str("autonomy")
 		if verb == "" || str("decider") != "agent" || level == "" || level == policy.AutonomyManual {
 			return m, false

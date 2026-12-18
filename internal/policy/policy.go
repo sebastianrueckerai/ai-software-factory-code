@@ -1110,6 +1110,9 @@ const (
 	PurposeThinIssue      = "thin-issue"
 	PurposeAskedQuestion  = "asked-question"
 	PurposeSeveralAsks    = "several-asks"
+	// PurposeArchitect is the architect's conversation on a case of a
+	// broken structure rule, on Premium, paid by the card.
+	PurposeArchitect = "architect"
 )
 
 // LookTypes are the image types a look takes, sniffed from its bytes.
@@ -1146,7 +1149,7 @@ func LookSizeRefusal(name string) string {
 }
 
 // Purposes are the factoryd purposes the gateway admits.
-var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}
+var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks, PurposeArchitect}
 
 // The model classes every text call names (Sebastian, 2026-10-20). Big
 // and Small are LiteLLM aliases routed to their z.ai model. Premium is a pay-per-token
@@ -1181,7 +1184,7 @@ func AnswerLadder(purpose, alias string) []string {
 // AnswerPurposes are the purposes whose typed answers climb, each of whose
 // aliases the gateway admits with its AnswerLadder. The digest's typed
 // answer, the follow move's liveness probe, stays on its alias.
-var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}
+var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks, PurposeArchitect}
 
 // Label is the label model's alias: Jev, TypeSafe AI's model, which
 // answers a yes or no or a choice with its probability and writes no text.
@@ -1812,11 +1815,14 @@ const ClassChat = "chat"
 // (PurposeModels has every turn's); the compaction's is Small, for a chat
 // task only; a chat task's look is the chat block's vision model, a
 // session's its class's. The text facts' (asked-question, several-asks) are
-// Small, on any task.
+// Small, on any task, and the architect's Premium.
 func (d Document) FactoryModel(classes []string, purpose string) string {
 	chat := slices.Contains(classes, ClassChat)
 	if purpose == PurposeDigest || purpose == PurposeTitle || purpose == PurposeAskedQuestion || purpose == PurposeSeveralAsks {
 		return Small
+	}
+	if purpose == PurposeArchitect {
+		return Premium
 	}
 	if purpose == PurposeVision && chat {
 		return d.ChatOf(ProjectConfig{}).VisionModel

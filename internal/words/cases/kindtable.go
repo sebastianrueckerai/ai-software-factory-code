@@ -138,6 +138,8 @@ var KindTable = []CaseKindRow{
 		Choices: true, Exception: outageHoldsRungs, Retires: "a call on big answers again: the outage card's pass closes the card and gives the waiting asks to the factory agent"},
 	{Kind: casekinds.CaseWakeReply, Words: "wake reply", NoRung1: wakeReplyReader, Rung2: rung2Decides, Exception: wakeReplyReader,
 		Decision: "the reader's own outcome ends it: handled, ask, tell or nothing"},
+	{Kind: casekinds.CaseArchitecture, Words: "broken structure rule", NoRung1: architectJudges, Rung2: Rung2Nothing, Rung2Why: architectJudges,
+		Decision: "whether a structure rule holds or the architecture changes is the architect's or a human's decision"},
 }
 
 // KindRow is kind k's row of the kind table, the zero row for a kind it
@@ -174,6 +176,7 @@ const (
 	platformNoRung1  = "the check-in cannot judge the platform"
 	nodesNeedAdmin   = "a fix of the nodes needs their admin key, which no agent holds"
 	outageHoldsRungs = "the model provider refuses the factory agent's own calls, so no rung can run"
+	architectJudges  = "the architect judges it in place of the check-in, and a human decides what the architect does not"
 	dayCapLift       = "only a human lifts the day cap: a reset of its count in the status panel or a raise by a commit"
 	monthCapLift     = "only a human lifts the month cap: a reset of its count in the status panel or a raise by a commit"
 	projectCapLift   = "only a human lifts the project's month cap: a reset of its count in the status panel or a raise by a commit"

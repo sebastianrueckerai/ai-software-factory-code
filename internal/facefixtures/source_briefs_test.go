@@ -23,9 +23,9 @@ func (everyRef) SeveralAsks(string) bool          { return false }
 func (everyRef) Err() error                       { return nil }
 
 // writtenSources are the card sources whose brief a model or a human
-// writes: the rest are Go code's.
+// writes: the rest are Go code's. The architect writes its plan's spec.
 var writtenSources = []string{kernel.SourceWebhook, kernel.SourceAPI, kernel.SourcePlan, kernel.SourceDelegate,
-	kernel.SourceChat, kernel.SourceSuccessor}
+	kernel.SourceChat, kernel.SourceSuccessor, kernel.SourceArchitect}
 
 // Every card source Go code files has its brief in SourceBriefs, and each
 // fixture of the source stores that brief, written from the fixture's

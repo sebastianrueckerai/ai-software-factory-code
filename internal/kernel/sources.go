@@ -169,6 +169,10 @@ const FactoryDecider = "factoryd"
 // CheckinDecider is the actor of rung 1, the check-in judging a case.
 const CheckinDecider = "checkin"
 
+// ArchitectDecider is the actor of the architect's step on a case of a
+// broken structure rule.
+const ArchitectDecider = "architect"
+
 // AgentDecider resolves an alert the project agent judged for the human
 // at the autonomous level.
 const AgentDecider = "agent"

@@ -1135,6 +1135,14 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 			res.Model = s.model
 			return res, nil
 		}
+		// a structure rule that refused the card past its corrections:
+		// the architect's case comes before the next session
+		if stop, due, err := r.ArchitectStop(ctx, t); err != nil {
+			log.Printf("task %s: read whether the architect decides: %v", t.ID, err)
+		} else if due {
+			return activityio.SessionResult{SessionID: s.id, Outcome: activityio.OutcomeEscalate, Summary: stop.Reason, Reason: stop.Reason,
+				Kind: stop.Kind, StartFailed: true, Model: s.model}, nil
+		}
 		s.images = r.issueImages(ctx, t, s.policy, in.AnswerComments)
 		// least privilege: read on the task's repository, the
 		// bot's fork (a resumed branch's head is on the fork) and the

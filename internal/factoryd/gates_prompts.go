@@ -46,6 +46,7 @@ func init() {
 	prompts.RegisterStep("checkin-session", checkin, "")
 	prompts.RegisterStep("checkin-dead", checkin, "")
 	prompts.RegisterStep("case-checkin", []string{"factoryd.(*ladder).Rung1Converse"}, "")
+	prompts.RegisterStep("architect", []string{"factoryd.(*ladder).ArchitectConverse"}, "")
 	review := []string{"factoryd.(*gates).ModelReview"}
 	prompts.RegisterStep("model-review", review, ReviewFacts{Gates: gateresults.GateResults{ChecksPassed: true}})
 	prompts.RegisterStep("model-review-part", review, ReviewFacts{Part: true})

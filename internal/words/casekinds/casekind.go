@@ -61,4 +61,7 @@ const (
 	// agent reads it, on big and then, when the outcome goes to the human,
 	// on premium
 	CaseWakeReply CaseKind = "wake_reply"
+	// CaseArchitecture is a structure rule that refused the card again
+	// after its corrections: the architect decides it
+	CaseArchitecture CaseKind = "architecture"
 )

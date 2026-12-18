@@ -200,9 +200,11 @@ func (a Action) Refusal(f CaseFacts, rung int, r Resolution) string {
 	if rung < 0 || rung > 3 {
 		return fmt.Sprintf("there is no decider %d", rung)
 	}
-	// rung 0 closes what an ended card left open, and no live card
+	// rung 0 closes what an ended card left open, and no live card; the
+	// architect at rung 1 closes the card its plan replaces
 	ended := rung == 0 && a.Name == ActClose && f.Final != ""
-	if !a.Rungs[rung] && !ended {
+	replaced := rung == 1 && a.Name == ActClose && f.Kind == casekinds.CaseArchitecture
+	if !a.Rungs[rung] && !ended && !replaced {
 		return fmt.Sprintf("%s may not pick `%s`: %s may", casekinds.Who(rung), a.Name, rungsText(a.Rungs))
 	}
 	if why := holdRefusal(f, rung, a.Name, r.Args); why != "" {

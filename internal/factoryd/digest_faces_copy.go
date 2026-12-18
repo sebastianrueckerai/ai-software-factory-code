@@ -273,6 +273,28 @@ func init() {
 			Why:     unasked("The factory found the card waiting with nothing asked.", cardfaces.StopWhy("The card stopped for a reason the factory has no rule for.")),
 			Story:   otherStory,
 			Answers: cardfaces.Keys(cases.ActResume, cases.ActReplan, cases.ActClose, cases.ActNote)}),
+		casekinds.CaseArchitecture: work(cardfaces.FaceSpec{Ask: func(f cases.Facts) string {
+			return cmp.Or(cases.FactString(f.Case, "ask"), "A structure rule refused this card again, and the architect gave no decision. How should the card go on?")
+		},
+			Why: func(f cases.Facts) string {
+				if cases.FactString(f.Case, "ask") != "" {
+					return ""
+				}
+				return "The architect decides each structure rule this card breaks, and only a human decides what it does not."
+			},
+			Story: func(f cases.Facts) cardfaces.Story {
+				return cardfaces.Story{Happened: cmp.Or(cases.FactString(f.Case, "details"), cases.EscalationQuestion(cases.FactString(f.Case, "reason")))}
+			},
+			Answers: func(f cases.Facts) []string {
+				var keys []string
+				for _, o := range cardfaces.StoredChoices(f.Case) {
+					keys = append(keys, cases.ChoicePrefix+o.Value)
+				}
+				if len(keys) == 0 {
+					keys = []string{cases.ActContinue + "/" + cases.VariantOwnWords, cases.ActClose, cases.ActNote}
+				}
+				return keys
+			}}),
 		casekinds.CaseMonitorFlag: {Ask: cases.Fixed("The factory flagged something odd on this card. Is that fine?"),
 			Why: cases.Fixed("The factory watches every card for signs that its work is stuck."), Answers: cardfaces.Keys(cases.ActSettle, cases.ActNote)},
 	}
@@ -872,6 +894,9 @@ func choiceAnswer(value string, f cases.Facts) (cases.Answer, bool) {
 		if a.Label == c.Label && cases.ChoiceValue(a) == c.Value {
 			key = a.Key()
 		}
+	}
+	if a, ok := ArchitectOptionAnswer(f.Case, value, c.Label); ok && f.Case.Kind == casekinds.CaseArchitecture {
+		return a, true
 	}
 	switch v := c.Value; {
 	case key != "":

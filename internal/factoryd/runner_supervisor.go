@@ -1,6 +1,7 @@
 package factoryd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -245,13 +246,13 @@ func (m *SupervisorModel) call(ctx context.Context, taskID, alias, purpose strin
 }
 
 // CheckinGateway is the production checkinChat: the gateway's chat
-// completions under purpose checkin, unstreamed, the answer's first tool
+// completions under Purpose, checkin where it names none, unstreamed, the answer's first tool
 // call read beside its text, or of an answer cut at its limit the limit
 // alone. The cost is the response's own figure when the upstream echoes
 // one — the ledger books the true cost.
 type CheckinGateway struct {
-	URL, Token string
-	HTTP       *http.Client
+	URL, Token, Purpose string
+	HTTP                *http.Client
 }
 
 func (g *CheckinGateway) Call(ctx context.Context, taskID, alias string, in CheckinRequest) (CheckinResponse, error) {
@@ -270,7 +271,7 @@ func (g *CheckinGateway) Call(ctx context.Context, taskID, alias string, in Chec
 	if err != nil {
 		return CheckinResponse{}, err
 	}
-	out, _, err := postChat(ctx, g.HTTP, g.URL, g.Token, taskID, policy.PurposeCheckin, payload)
+	out, _, err := postChat(ctx, g.HTTP, g.URL, g.Token, taskID, cmp.Or(g.Purpose, policy.PurposeCheckin), payload)
 	if err != nil {
 		return CheckinResponse{}, err
 	}

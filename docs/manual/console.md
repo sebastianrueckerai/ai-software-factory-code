@@ -755,7 +755,13 @@ into, and its settings. The settings are its file
 `standing`, `architect` (an object: `rules`, glob patterns over the names of
 the structure rules whose refusals open a case, at least one, and `attempts`,
 from 0 to 5, default 1: the corrections the working agent gets before a case
-opens; the factory records each refusal, and nothing reads the setting yet),
+opens. The factory records each refusal, and past the corrections the card's
+next session waits on a case of the kind `architecture`, which the architect,
+a model step on `premium` paid by the card, decides: it keeps the rule and
+gives the session its advice, files a plan that changes the architecture and
+closes the card, or asks a human in Needs you with two to four options. A
+project with an architect shows the link to its decision log,
+`architecture/decisions` on main, in the Code section of its metrics page),
 and for `objects: seed` the `tokens` it is read with. Absent
 blocks take the policy's `project_default` (quota, the standing block;
 built in: 2 CPU / 4Gi / 10Gi, a closed standing block) and

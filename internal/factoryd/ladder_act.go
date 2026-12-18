@@ -212,6 +212,9 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	if err != nil {
 		return ActResult{Case: c}, err
 	}
+	if c.Kind == casekinds.CaseArchitecture && in.Rung == 3 {
+		in = r.architectOption(t, c, in)
+	}
 	if why := cases.EndedRefusal(t.Status, endedAlsoOf(c, t), in.Res.Action); c.ID != 0 && why != "" {
 		return ActResult{Case: c}, ErrActRefused("card " + cases.ShownName(t) + " " + why)
 	}
@@ -416,7 +419,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	if !answers && !taken {
 		return out, nil
 	}
-	if out.Comment == 0 && t.IssueNumber != 0 && res.Action != cases.ActClose && !choice && !slices.Contains(boardActions, res.Action) && in.By != kernel.FactoryDecider && in.By != kernel.CheckinDecider {
+	if out.Comment == 0 && t.IssueNumber != 0 && res.Action != cases.ActClose && !choice && !slices.Contains(boardActions, res.Action) && in.By != kernel.FactoryDecider && in.By != kernel.CheckinDecider && in.By != kernel.ArchitectDecider {
 		if out.Comment, err = r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, r.answerComment(t, in.By, res, ownNote, added)); err != nil {
 			log.Printf("task %s: factoryd's comment of %s's %s on case %d: %v", t.ID, in.By, res.Action, c.ID, err)
 		}
