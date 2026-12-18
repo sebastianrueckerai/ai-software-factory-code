@@ -23,8 +23,8 @@
   },
   "overrides": [
     {
-      // localTimes and timed are called from chat.js, console.js and the gallery page
-      "includes": ["internal/console/static/time.js"],
+      // the functions of time.js and dom.js are called from chat.js, console.js and the gallery page
+      "includes": ["internal/console/static/time.js", "internal/console/static/dom.js"],
       "linter": { "rules": { "correctness": { "noUnusedVariables": "off" } } }
     }
   ],
