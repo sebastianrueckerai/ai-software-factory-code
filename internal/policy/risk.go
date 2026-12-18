@@ -37,8 +37,9 @@ type RiskClass struct {
 	// Outcome: forbidden fails an agent's task (a pull request factoryd
 	// opened waits for a human instead), requires_approval waits for a
 	// human, auto merges without one where the merge rule allows it,
-	// architect lets only a plan the architect started change its paths
-	// (ArchitectPaths) and leaves them out of the pull request's class.
+	// architect lets only the factory's switch of structure rules and the
+	// architect's cards change its paths (ArchitectPaths) and leaves them
+	// out of the pull request's class.
 	Outcome string `yaml:"outcome" json:"outcome"`
 	// Migration marks paths whose change needs the human's schema review.
 	Migration bool `yaml:"migration,omitempty" json:"migration"`

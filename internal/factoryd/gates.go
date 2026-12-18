@@ -222,12 +222,12 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	g.Cheats = cheats(diffFiles)
 	if arch := v.Document.Risk.ArchitectPaths(paths); len(arch) > 0 {
 		slices.Sort(arch)
-		architects, err := r.inArchitectPlan(ctx, t)
+		refused, err := r.architectRefused(ctx, t, arch, RulesFileOf(v, t.Repository))
 		if err != nil {
 			return gateresults.PolicyGate{}, err
 		}
-		if !architects {
-			g.Cheats = append(g.Cheats, fmt.Sprintf("This card changes %s, and only a plan that the architect started may change architecture/. Undo that change. If the card cannot be done without it, say so and stop: the architect decides.", arch[0]))
+		if len(refused) > 0 {
+			g.Cheats = append(g.Cheats, ArchitectFinding(refused))
 		}
 	}
 	if g.FactoryFiles, err = r.factoryFileFindings(ctx, repo, pr, commit, files); err != nil {
@@ -272,17 +272,64 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	return g, nil
 }
 
-// inArchitectPlan: card t belongs to a plan whose root card has the source
-// architect.
-func (r *gates) inArchitectPlan(ctx context.Context, t kernel.Task) (bool, error) {
-	if t.Parent == "" {
-		return t.Source == kernel.SourceArchitect, nil
+// ArchitectFinding is the policy gate's finding on a card that changes
+// paths of the class architect it may not change.
+func ArchitectFinding(paths []string) string {
+	return fmt.Sprintf("this card changes %s, which only the factory's switch and the architect's audit may change. Undo that change. "+
+		"If a structure rule stands in the way of the card, leave the code as the card needs it: the architect decides after the second refusal.", strings.Join(paths, ", "))
+}
+
+// architectRefused are the paths of arch, the class architect's, that card
+// t may not change. The factory's switch and the architect's own cards
+// change them. A card below a card of the architect, its parents walked to
+// the root, changes them too, but the rule file when its plan switches
+// rules off. Every other card changes none of them.
+func (r *gates) architectRefused(ctx context.Context, t kernel.Task, arch []string, file string) ([]string, error) {
+	if t.Source == kernel.SourceRulesSwitch || t.Source == kernel.SourceArchitect {
+		return nil, nil
 	}
-	root, _, err := r.Task(ctx, t.Parent)
+	up, err := ancestors(ctx, r.store, t)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	return root.Source == kernel.SourceArchitect, nil
+	if !slices.ContainsFunc(up, func(a kernel.Task) bool { return a.Source == kernel.SourceArchitect }) {
+		return arch, nil
+	}
+	if file == "" || !slices.Contains(arch, file) {
+		return nil, nil
+	}
+	root := up[len(up)-1]
+	off := ArchitectRuleOf(root) != ""
+	if !off {
+		p, _, err := r.planAt(ctx, root.ID, 0)
+		if err != nil {
+			return nil, err
+		}
+		off = p != nil && p.Spec != nil && len(p.Spec.RulesOff) > 0
+	}
+	if off {
+		return []string{file}, nil
+	}
+	return nil, nil
+}
+
+// ancestors are card t's parents, its parent first and the root last: a
+// parent that is gone, or one seen before, ends the walk.
+func ancestors(ctx context.Context, store interface {
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+}, t kernel.Task) ([]kernel.Task, error) {
+	var out []kernel.Task
+	seen := map[string]bool{t.ID: true}
+	for id := t.Parent; id != "" && !seen[id]; {
+		seen[id] = true
+		p, ok, err := store.Task(ctx, id)
+		if err != nil || !ok {
+			return out, err
+		}
+		out = append(out, p)
+		id = p.Parent
+	}
+	return out, nil
 }
 
 // factoryFileFindings are the findings of the factory's files in the

@@ -4,39 +4,72 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
+
+const ruleFile = "architecture/layers.json"
 
 func architectTree(t *policy.Tree) {
 	g1Classes(0)(t)
 	d := &t.Document.Risk
 	d.Classes = slices.Insert(d.Classes, 1, policy.RiskClass{Name: "architecture", Outcome: policy.OutcomeArchitect})
 	d.Rules = append(d.Rules, policy.RiskRule{Class: "architecture", Paths: []string{"architecture/**"}})
+	p := t.Projects["repo"]
+	p.Architect = &policy.Architect{Rules: []string{"structure/*"}, File: ruleFile}
+	t.Projects["repo"] = p
 }
 
-const architectFinding = "This card changes architecture/layers.json, and only a plan that the architect started may change architecture/. Undo that change. If the card cannot be done without it, say so and stop: the architect decides."
+// The finding names every refused path and the action that fits.
+func TestTheArchitectFindingNamesThePaths(t *testing.T) {
+	want := "this card changes architecture/decisions/0004-x.md, architecture/layers.json, which only the factory's switch and the architect's audit may change. " +
+		"Undo that change. If a structure rule stands in the way of the card, leave the code as the card needs it: the architect decides after the second refusal."
+	if got := factoryd.ArchitectFinding([]string{"architecture/decisions/0004-x.md", ruleFile}); got != want {
+		t.Fatalf("finding\n%s\nwant\n%s", got, want)
+	}
+}
 
-func TestOnlyAnArchitectsPlanMayChangeArchitecture(t *testing.T) {
+// Only the factory's switch, the architect's own cards and the cards below
+// a card of the architect, walked to the root, may change a path of the
+// class architect. A card of an architect's plan, which switches its rule
+// off, may not change the rule file.
+func TestOnlyTheSwitchAndTheArchitectMayChangeArchitecture(t *testing.T) {
+	record := "architecture/decisions/0004-the-board-reader-leaves-the-engine.md"
 	for name, tc := range map[string]struct {
-		parentSource string
-		want         bool
+		source string
+		chain  []string // the sources of the card's parents, its parent first
+		file   string
+		want   []string
 	}{
-		"a card of an architect's plan": {kernel.SourceArchitect, true},
-		"a card of another plan":        {kernel.SourcePlan, false},
-		"a card with no plan":           {"", false},
+		"the switch":                                     {kernel.SourceRulesSwitch, []string{kernel.SourceWebhook}, ruleFile, nil},
+		"the architect's audit":                          {kernel.SourceArchitect, nil, ruleFile, nil},
+		"a card of an architect's plan":                  {kernel.SourcePlan, []string{kernel.SourceArchitect}, record, nil},
+		"a grandchild of an architect's plan":            {kernel.SourceDelegate, []string{kernel.SourcePlan, kernel.SourceArchitect}, record, nil},
+		"a card of an architect's plan on the rule file": {kernel.SourcePlan, []string{kernel.SourceArchitect}, ruleFile, []string{ruleFile}},
+		"a card of another plan":                         {kernel.SourcePlan, []string{kernel.SourceWebhook}, ruleFile, []string{ruleFile}},
+		"a grandchild of another plan":                   {kernel.SourceDelegate, []string{kernel.SourcePlan, kernel.SourceWebhook}, record, []string{record}},
+		"a card with no plan":                            {kernel.SourceAPI, nil, ruleFile, []string{ruleFile}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, architectTree)
-			g1Pull(r, map[string]string{"architecture/layers.json": "{}\n"})
-			card := func(c *kernel.Task) {}
-			if tc.parentSource != "" {
-				if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "plan1", Kind: "agent", Track: "direct", Status: "running", Repository: repoFull, Objective: "the plan", Source: tc.parentSource, IssueNumber: 3}); err != nil {
+			g1Pull(r, map[string]string{tc.file: "{}\n"})
+			parent := ""
+			for i := len(tc.chain) - 1; i >= 0; i-- {
+				id := "up" + string(rune('a'+i))
+				k := kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: "running", Repository: repoFull, Objective: "the parent", Source: tc.chain[i], Parent: parent, IssueNumber: int64(10 + i)}
+				if i == len(tc.chain)-1 {
+					k.Track = policy.TrackPlan
+					if tc.chain[i] == kernel.SourceArchitect {
+						k.Objective = "Architecture: The board reader leaves the engine\n\nMove it.\n\nStructure rule this plan switches off: structure/engine-importers.\n\nDecision record."
+					}
+				}
+				if err := r.pg.CreateTask(t.Context(), k); err != nil {
 					t.Fatal(err)
 				}
-				card = func(c *kernel.Task) { c.Parent, c.Source = "plan1", kernel.SourcePlan }
+				parent = id
 			}
-			r.card(card)
+			r.card(func(c *kernel.Task) { c.Source, c.Parent = tc.source, parent })
 			g, err := g1Policy(r)
 			if err != nil {
 				t.Fatal(err)
@@ -44,8 +77,12 @@ func TestOnlyAnArchitectsPlanMayChangeArchitecture(t *testing.T) {
 			if g.Class != "normal" || g.Outcome != policy.OutcomeAuto {
 				t.Fatalf("class %q outcome %q, want the default class normal", g.Class, g.Outcome)
 			}
-			if got := slices.Contains(g.Cheats, architectFinding); got == tc.want {
-				t.Fatalf("findings %q: finding present = %v, want %v", g.Cheats, got, !tc.want)
+			var want []string
+			if tc.want != nil {
+				want = []string{factoryd.ArchitectFinding(tc.want)}
+			}
+			if !slices.Equal(g.Cheats, want) {
+				t.Fatalf("findings %q, want %q", g.Cheats, want)
 			}
 		})
 	}
