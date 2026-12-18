@@ -173,6 +173,8 @@ func main() {
 	ciQueue := factoryd.NewCIQueue(meters)
 
 	litellm := &factoryd.LiteLLMAdmin{BaseURL: daemonURL("LITELLM_URL"), MasterKey: secrets["LITELLM_MASTER_KEY"]}
+	prices := &policy.PriceBook{BaseURL: litellm.BaseURL, MasterKey: litellm.MasterKey}
+	store.CreditRates = prices
 	completion := &factoryd.Completion{Store: store, Forgejo: forgejo, LiteLLM: litellm, Metrics: meters}
 	// the gateway-factoryd token: the gateway's escalation hand-over to
 	// factoryd, and factoryd's model calls on a task's account
@@ -252,7 +254,7 @@ func main() {
 		Workflows: &workflows,
 		// the attempt grant's floor reads the same price
 		// table the gateway's hold math prices a call with
-		Prices:       &policy.PriceBook{BaseURL: litellm.BaseURL, MasterKey: litellm.MasterKey},
+		Prices:       prices,
 		ProjectsUser: projectsUser(),
 		// a session's pod's death reads the incident log and the nodes'
 		// kernel kill lines

@@ -368,6 +368,18 @@ audit row's `duration_ms` counts from the call's admission, so it
 includes the wait. A changed bound takes effect for new calls at the
 next read; calls in flight end into the same count.
 
+The same read carries the credit rates of the GLM Coding Plan, the unit
+the plan counts use in. A deployment whose `model_info` sets
+`credit_input`, `credit_cached` and `credit_output` (the credits for
+10,000 tokens of each kind) has credits: factoryd computes them at read
+time from the tokens of the audit rows of each deployment, as
+(fresh input × `credit_input` + cached × `credit_cached` + output ×
+`credit_output`) / 10,000, and never stores them. The deployment is the
+model `litellm_params.model` names (`provider/model`). A deployment that
+sets none has no credits; one that sets only some of the three, or a value
+that is no number, has none either and the read logs it, without making
+its alias unpriced.
+
 A call's input is bounded by its body's byte length (a
 token covers at least one byte). Under one Postgres advisory lock, in one
 transaction, the headroom left after spend and every outstanding hold is

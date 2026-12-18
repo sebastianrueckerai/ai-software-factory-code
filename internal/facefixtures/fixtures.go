@@ -1387,7 +1387,7 @@ func (b *builder) merge(group, name string) Fixture {
 	gates := gateresults.GateResults{ChecksPassed: true, Policy: gateresults.PolicyGate{Class: policy.ClassHigh, Outcome: policy.OutcomeRequiresApproval,
 		MergeRule: policy.MergeHuman, Migrations: []string{"internal/factoryd/migrations/0031_chat_proposals.sql"}, Lines: 212, LargeLines: 800}}
 	_, _, unmet := taskflow.AutoMerge(gates, review, t.Source)
-	gates.Audit = &gateresults.AuditResult{Verdict: "findings", Model: "big", Deployment: "zai/glm-5.3", Findings: []gateresults.AuditFinding{{Item: "token stored in clear",
+	gates.Audit = &gateresults.AuditResult{Verdict: "findings", Model: "big", Deployment: "acme/model-large", Findings: []gateresults.AuditFinding{{Item: "token stored in clear",
 		File: "internal/factoryd/chat.go", Line: 268, Why: "the proposal row keeps its token unhashed; a database reader could replay a Do it within its 30 minutes"}}}
 	in := gateresults.ApprovalInput{PR: gateresults.PullRequest{Number: t.PRNumber, URL: fmt.Sprintf("https://git.example/sf/code/pulls/%d", t.PRNumber)},
 		Commit: "4be1c07e2a9f63d1b0c58e7a2f4d9c31a6b8e054", Gates: gates, Review: review, WhyHuman: unmet}
