@@ -281,3 +281,60 @@ func TestAPlanThatSwitchesRulesOffOpensTheSwitchBeforeItsCards(t *testing.T) {
 		t.Error("a plan with no rules off opened a switch")
 	}
 }
+
+// confirm has alice confirm revision n of t-plan, as she does in the
+// console.
+func confirm(w *world, n int) {
+	w.t.Helper()
+	ctx := context.Background()
+	idx, ok, err := w.pg.ConfirmationIndex(ctx, "t-plan", n)
+	if err != nil || !ok {
+		w.t.Fatalf("revision %d asks no confirmation (%v)", n, err)
+	}
+	if err := w.pg.AnswerPlanQuestion(ctx, "t-plan", n, idx, plans.DecisionConfirm, "", "alice"); err != nil {
+		w.t.Fatal(err)
+	}
+	questRun(w)
+}
+
+// A revision that drops the rules the plan holds off on main ends them as
+// the plan's end does: the switch still open closes, and the architect's
+// audit card files below the plan's root.
+func TestARevisionThatDropsTheRulesFilesTheAudit(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	withArchitect(w, ruleFilePath)
+	w.f.Commit("linkshort/linkshort", "main", "the rules", map[string]string{ruleFilePath: layersOnMain})
+	questRequest(w, rulesPlan(rulesReason, engineRule))
+	confirm(w, 1)
+	w.mustRequest("t-plan", 1)
+	sw := switchOf(w)
+	w.f.Commit("linkshort/linkshort", "main", "an earlier switch merged", map[string]string{ruleFilePath: "{\n  \"off\": {\"structure/kernel-imports\": [\"t-plan\"]}\n}\n"})
+	dropped := testPlan()
+	dropped.Cards[1].Brief = "Create, list and delete links, each with its owner."
+	if res, err := questFile(w, dropped); err != nil || len(res.Findings) > 0 || res.Revision != 2 {
+		t.Fatalf("revision 2: %+v (%v)", res, err)
+	}
+	if err := w.activity(plans.ActivityRequestPlan, nil, "t-plan", 2, int64(7)); err != nil {
+		t.Fatal(err)
+	}
+	confirm(w, 2)
+	w.mustRequest("t-plan", 2)
+	children, err := w.pg.TasksByParent(ctx, "t-plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var audits []string
+	for _, k := range children {
+		if factoryd.IsAuditCard(k) {
+			title, _, _ := strings.Cut(k.Objective, "\n\n")
+			audits = append(audits, title)
+		}
+	}
+	if !slices.Equal(audits, []string{"Architecture audit: Link shortener"}) {
+		t.Errorf("audit cards %q", audits)
+	}
+	if is := w.f.Issue("linkshort/linkshort", sw.IssueNumber); is.State != "closed" {
+		t.Errorf("the open switch's issue is %s, want it closed", is.State)
+	}
+}

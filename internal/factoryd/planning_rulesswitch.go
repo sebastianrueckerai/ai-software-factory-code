@@ -48,10 +48,11 @@ func RulesSwitchCard(plan, file string, rules []string, number int64) brief.Text
 // rulesSwitches are the open switch cards of plan root t that each card of
 // revision p waits on: the rules p switches off that neither main's rule
 // file nor an open switch holds for t get a new switch card, keyed by
-// revision. A revision that switches no rule off waits on none.
+// revision. A revision that switches no rule off waits on none, and ends
+// the rules of an earlier one (rulesEnded).
 func (r *planning) rulesSwitches(ctx context.Context, t kernel.Task, repo kernel.Repo, revision int, p plans.Plan) ([]kernel.Task, error) {
 	if p.Spec == nil || len(p.Spec.RulesOff) == 0 {
-		return nil, nil
+		return nil, r.rulesEnded(ctx, t)
 	}
 	file := RulesFileOf(r.cfg.Policy(), t.Repository)
 	if file == "" {
@@ -202,5 +203,69 @@ func (r *planning) commitSwitch(ctx context.Context, t kernel.Task, repo, fork k
 	}
 	_, err = r.forgejo.CommitFiles(ctx, fork.Owner, fork.Name, kernel.MainBranch, branch, forge.Attribution{Role: kernel.SourceRulesSwitch, Task: t.ID},
 		"Switch off "+strings.Join(rules, ", ")+" for plan #"+fmt.Sprint(t.IssueNumber), changes)
+	return err
+}
+
+// auditID is the id of the audit card of plan root after n audits of it.
+func auditID(root string, n int) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("architecture audit %s %d", root, n)))
+	return "t-" + hex.EncodeToString(sum[:6])
+}
+
+// rulesEnded runs at the end of plan root's rules: the plan ended done or
+// closed, or a revision dropped them. Each switch card of the plan that is
+// still open closes. When main's rule file holds rules off for the plan,
+// one card of the architect files on the direct track, below the plan's
+// root, titled Architecture audit: and the plan's title: before its first
+// session the architect audits the plan's end. A plan whose rules never
+// reached main files no audit, nor does one whose audit is open. A
+// switch that merged and waits for its chain stays.
+func (r *planning) rulesEnded(ctx context.Context, root kernel.Task) error {
+	if RulesFileOf(r.cfg.Policy(), root.Repository) == "" {
+		return nil
+	}
+	open, err := r.openSwitches(ctx, root.ID)
+	if err != nil {
+		return err
+	}
+	for _, sw := range open {
+		if sw.Status == "merged" {
+			continue
+		}
+		if err := CloseIssueAsFactory(ctx, r.store, r.forgejo, sw, fmt.Sprintf("The plan %q ended before this switch merged, so its rules stay on.", planName(root))); err != nil {
+			return err
+		}
+	}
+	held, err := r.heldOnMain(ctx, root)
+	if err != nil || len(held) == 0 {
+		return err
+	}
+	children, err := r.store.TasksByParent(ctx, root.ID)
+	if err != nil {
+		return err
+	}
+	audits := 0
+	for _, k := range children {
+		if !IsAuditCard(k) {
+			continue
+		}
+		if !kernel.Final(k.Status) {
+			return nil
+		}
+		audits++
+	}
+	p, ok, err := r.store.ProjectByRepository(ctx, root.Repository)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("no project has the repository %s", root.Repository)
+	}
+	title := "Architecture audit: " + planName(root)
+	b := brief.Text{Title: title, Body: fmt.Sprintf("The plan %q ended with structure rules off: %s. Before this card's first session the architect audits what the plan left, and its audit becomes this card's brief.",
+		planName(root), strings.Join(held, ", "))}
+	_, _, err = FileAgentTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, p, b, nil, kernel.Task{
+		ID: auditID(root.ID, audits), RiskClass: "standard", Source: kernel.SourceArchitect, Parent: root.ID, Objective: alerts.IssueObjective(b.Title, b.Body),
+		BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, p.Budget, policy.TrackDirect, 0)})
 	return err
 }

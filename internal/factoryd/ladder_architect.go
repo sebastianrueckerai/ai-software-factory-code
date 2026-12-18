@@ -621,18 +621,28 @@ func ArchitectReason(rule string, n int, texts []string) string {
 	return fmt.Sprintf("%s refused this card %d times.\n\n%s", rule, n, strings.Join(texts, "\n"))
 }
 
-// architectRule is the rule an architecture case's reason names.
+// architectRule is the rule an architecture case's reason names, or the
+// audit's key for the stop of an audit card.
 func architectRule(reason string) string {
+	if strings.HasPrefix(reason, auditOpening) {
+		return ArchitectAuditKey
+	}
 	rule, _, _ := strings.Cut(reason, " ")
 	return rule
 }
 
 // ArchitectStop is the stop of the case that card t's next session waits
-// on: the first rule of its stored refusals that the project's architect
-// decides, that refused the card more often than its corrections allow,
-// and whose case the card never opened. false for none.
+// on: an audit card's audit before its first session, else the first rule
+// of its stored refusals that the project's architect decides, that
+// refused the card more often than its corrections allow, and whose case
+// the card never opened. false for none.
 func (r *ladder) ArchitectStop(ctx context.Context, t kernel.Task) (cases.Stop, bool, error) {
 	_, project, ok := r.cfg.Policy().ProjectOf(t.Repository)
+	if ok && project.Architect != nil && IsAuditCard(t) {
+		if stop, due, err := r.auditStop(ctx, t); err != nil || due {
+			return stop, due, err
+		}
+	}
 	h := r.cfg.Health
 	if !ok || project.Architect == nil || h == nil {
 		return cases.Stop{}, false, nil
@@ -706,6 +716,10 @@ func (r *ladder) architect(ctx context.Context, caseID, stepID int64) {
 			r.rungUp(ctx, t, c, cases.CaseFacts{}, stepID, RungOutcome{}, "", "", "the architect stopped on an internal error: "+r.scrub(fmt.Sprint(p)), nil)
 		}
 	}()
+	if c.StateKey == ArchitectAuditKey {
+		r.architectAudit(ctx, t, repo, c, stepID)
+		return
+	}
 	f := cases.FactsOf(c)
 	tools := architectTools{r: r, repo: repo, ref: kernel.MainBranch, onWhat: kernel.MainBranch}
 	if f.Head != "" {

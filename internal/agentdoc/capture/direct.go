@@ -81,6 +81,9 @@ func DirectAnswer(id string) string {
 		return agentDocRungAnswer
 	case "architect":
 		return `{"answer":"keep","advice":"Put the count in internal/board and call it from internal/console."}`
+	case "architect-audit":
+		return `{"rules":"structure/engine-importers: only cmd/factoryd and the parts on top import the engine. The console reads the board through internal/board and leaves the engine's import list.",` +
+			`"record":{"title":"The board reads through its own part","situation":"The plan moved the board reader out of the engine.","decision":"The console imports internal/board and not the engine for the board."}}`
 	case "plan-namer":
 		return `{"name":"Count skipped rows"}`
 	case "holdout-proposer":
@@ -151,6 +154,8 @@ func Direct(ctx context.Context, id, gwURL string, v policy.Version, hc *http.Cl
 		return agentDocCaseCheckin(ctx, gwURL, v, hc)
 	case "architect":
 		return agentDocArchitect(ctx, gwURL, v, hc)
+	case "architect-audit":
+		return agentDocArchitectAudit(ctx, gwURL, v, hc)
 	case "plan-namer":
 		return agentDocNamer(ctx, gwURL, v, hc)
 	case "digest":
@@ -841,10 +846,19 @@ func agentDocCaseCheckin(ctx context.Context, gwURL string, v policy.Version, hc
 		Place: agentdoc.PlaceTools, Text: string(answerTool)}), nil
 }
 
+// agentDocArchitectPlan is the plan of the architect's fixture card and
+// of its audit: a plan that moves the board's reader out of the engine and
+// switches the engine's importers off.
+var agentDocArchitectPlan = factoryd.ArchitectPlan{Title: "Board reader out of the engine",
+	Outcome: "The board reads the import runs through a part of its own, internal/board, and the console calls that part. " +
+		"The engine keeps the store and no reader of its own. The nightly import and the board show the same rows as before, and the skipped rows get a count. " +
+		"The plan ends when the console imports the engine nowhere for the board.",
+	RulesOff: []string{"structure/engine-importers"}, Reason: "The console imports the engine for the board until the reader leaves it."}
+
 // agentDocArchitectCase is the architect's fixture case: a refusal of the
-// rule that guards the engine's importers, a card whose brief runs 120
-// words, a pull request of six files in two directories, a log of three
-// records and the statistics of both directories.
+// rule that guards the engine's importers, a card of a plan whose brief
+// runs 120 words, a pull request of six files in two directories, a log
+// of three records and the statistics of both directories.
 var agentDocArchitectCase = factoryd.ArchitectMaterial{
 	Rule:     "structure/engine-importers",
 	Refusals: []string{"structure/engine-importers: internal/console imports internal/factoryd, and only cmd/factoryd, internal/console and the parts on top of the engine may import it"},
@@ -855,6 +869,7 @@ var agentDocArchitectCase = factoryd.ArchitectMaterial{
 		"Show the count on the board beside the rows read, as a number. " +
 		"The board's reader lives in the console and reads the runs through the engine's store today, so the count travels the same way. " +
 		"A test imports a file with three rows without a date and finds the count 3 on the board, and a second test finds no count when every row has its date.",
+	Plan: &agentDocArchitectPlan,
 	Files: []factoryd.ArchitectFile{{Path: "internal/console/board.go", Added: 42, Deleted: 6}, {Path: "internal/console/board_test.go", Added: 58},
 		{Path: "internal/console/templates/board.html", Added: 9, Deleted: 2}, {Path: "internal/factoryd/store_import.go", Added: 31, Deleted: 4},
 		{Path: "internal/factoryd/import.go", Added: 18, Deleted: 3}, {Path: "internal/factoryd/import_test.go", Added: 47}},
@@ -894,6 +909,59 @@ func agentDocArchitect(ctx context.Context, gwURL string, v policy.Version, hc *
 			return nil, err
 		}
 		spans = append(spans, agentdoc.Span{Name: "tool " + tool.Name, Symbol: "factoryd.ArchitectTools", Kind: agentdoc.KindBuilder,
+			Place: agentdoc.PlaceTools, Text: string(raw)})
+	}
+	return spans, nil
+}
+
+// agentDocAuditCase is the audit's fixture material: the plan of three
+// merged cards with their files, the rule file on main and a log of three
+// records.
+var agentDocAuditCase = factoryd.ArchitectAuditMaterial{
+	Plan: agentDocArchitectPlan,
+	Cards: []factoryd.ArchitectAuditCard{
+		{Title: "Move the board reader into internal/board", State: "done", Files: []factoryd.ArchitectFile{{Path: "internal/board/reader.go", Added: 118},
+			{Path: "internal/board/reader_test.go", Added: 96}, {Path: "internal/factoryd/store_import.go", Added: 3, Deleted: 41}}},
+		{Title: "Let the console read the board through internal/board", State: "done", Files: []factoryd.ArchitectFile{{Path: "internal/console/board.go", Added: 12, Deleted: 19},
+			{Path: "internal/console/board_test.go", Added: 22, Deleted: 8}}},
+		{Title: "Count the skipped rows on the board", State: "done", Files: []factoryd.ArchitectFile{{Path: "internal/board/reader.go", Added: 24, Deleted: 2},
+			{Path: "internal/console/templates/board.html", Added: 9, Deleted: 2}, {Path: "internal/board/reader_test.go", Added: 47}}},
+	},
+	RuleFile: "{\n  \"engine\": \"internal/factoryd\",\n  \"engine_imports\": [\"cmd/factoryd\", \"internal/console\"],\n  \"parts_on_top\": [\"internal/upkeep\", \"internal/projects\"],\n" +
+		"  \"off\": {\n    \"structure/engine-importers\": [\n      \"t-5c1e09a2b7d4\"\n    ]\n  }\n}\n",
+	Decisions: []string{"0001 The layers of the code and the direction of imports", "0002 The store does not grow", "0003 A new test file tests exported names"},
+}
+
+// agentDocArchitectAudit drives the architect's audit on the fixture
+// material through ArchitectAuditConverse, which the audit card's case
+// runs before its first session.
+func agentDocArchitectAudit(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
+	r, err := agentDocEngine(v, agentDocCardStore{}, nil, nil, 1)
+	if err != nil {
+		return nil, err
+	}
+	chat := &factoryd.CheckinGateway{URL: gwURL, Token: "agentdoc", HTTP: hc, Purpose: policy.PurposeArchitect}
+	out := r.ArchitectAuditConverse(ctx, chat, agentDocCard(), agentDocAuditCase, agentDocPodTools{})
+	if out.Answer == nil {
+		return nil, fmt.Errorf("agentdoc: the fixture answer did not end the architect's audit: %s", out.Found)
+	}
+	system, err := prompts.Build("architect-audit", nil)
+	if err != nil {
+		return nil, err
+	}
+	spans := []agentdoc.Span{
+		agentDocStanding(system),
+		{Name: "the plan's material", Symbol: "factoryd.ArchitectAuditStatement", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: factoryd.ArchitectAuditStatement(agentDocAuditCase)},
+		{Name: "the calls left and the answer's due time", Symbol: "factoryd.DueOwnLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: factoryd.DueOwnLine(v.Document.Limits.CheckinCallCap(), factoryd.CheckinAnswerDue(v.Document.Limits.CheckinTimeCap(), 0))},
+	}
+	for _, tool := range factoryd.ArchitectAuditTools() {
+		raw, err := json.Marshal(tool)
+		if err != nil {
+			return nil, err
+		}
+		spans = append(spans, agentdoc.Span{Name: "tool " + tool.Name, Symbol: "factoryd.ArchitectAuditTools", Kind: agentdoc.KindBuilder,
 			Place: agentdoc.PlaceTools, Text: string(raw)})
 	}
 	return spans, nil

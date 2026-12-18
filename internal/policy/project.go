@@ -764,7 +764,6 @@ type Architect struct {
 // ArchitectDir is the folder of a project's rule file and decision log.
 const ArchitectDir = "architecture/"
 
-
 // CodePage is a project's setting for the section Code of its metrics page.
 type CodePage struct {
 	// The names of the numbers the page does not show: a number the project's check measures, or a row the factory computes. The number is still measured and stored.

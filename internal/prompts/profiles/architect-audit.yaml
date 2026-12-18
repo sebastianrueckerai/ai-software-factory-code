@@ -1,0 +1,14 @@
+step: architect-audit
+purpose: architect
+reader: human
+forms: []
+chunks: []
+paragraph: architect-audit
+facts: text
+answer: architect-audit
+tools:
+  builtin: []
+  gateway: []
+  chat: []
+agents_md: false
+budget_words: 600

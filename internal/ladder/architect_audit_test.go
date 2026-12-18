@@ -1,0 +1,274 @@
+package ladder_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"go.temporal.io/sdk/testsuite"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
+)
+
+// auditSystem is the audit's system text as the task gives it.
+const auditSystem = `You are the architect of this project. A plan that switched structure rules off has ended. You audit what it left, and you say how the rules come back.
+
+The part Plan says what the plan wanted and which rules it switched off. The part Cards lists its cards and the files each one changed. The decision log holds the decisions behind the rules. Read the code that the plan changed before you judge it.
+
+Call the tool audit one time.
+- rules: for each rule that was off, say what it must protect now: which packages or files may do what. The card that switches the rules on fits the rule file to this. If a rule has no purpose any more, say that it goes.
+- record: the record for the decision log: title, situation, decision, rules.
+- rework: cards for code that the plan left in a bad state, each with a title and a brief. None if the state is good. At most five.
+
+The audit stops nothing. The plan's cards are merged. Ask for rework only where the code now breaks what the new rules protect, or where the plan stopped half way.`
+
+// rulesOnMain is the rule file on main with the plan's switch merged.
+const rulesOnMain = "{\n  \"engine\": \"internal/factoryd\",\n  \"off\": {\n    \"structure/engine-importers\": [\n      \"t-root\"\n    ]\n  }\n}\n"
+
+// auditWorld is architectWorld whose architect names the rule file, and a
+// running plan t-root (issue 7) that switched structure/engine-importers
+// off, on main when held, with two done cards, the first with its pull
+// request of one file.
+func auditWorld(t *testing.T, held bool) *world {
+	t.Helper()
+	w := architectWorld(t)
+	w.reTree(func(tree *policy.Tree) {
+		p := tree.Projects[demoProject]
+		p.Architect = &policy.Architect{Rules: []string{"structure/*"}, File: ruleFile}
+		tree.Projects[demoProject] = p
+	})
+	file := "{\n  \"engine\": \"internal/factoryd\",\n  \"off\": {}\n}\n"
+	if held {
+		file = rulesOnMain
+	}
+	w.fj.Commit(demoRepo, "main", "the rules", map[string]string{ruleFile: file})
+	is := w.fj.AddIssue(demoRepo, w.fj.BotUser, "Board reader", "Move the board reader out of the engine.")
+	w.task(planRoot, "running", func(k *kernel.Task) {
+		k.Track, k.IssueNumber, k.Objective = policy.TrackPlan, is.Number, "Board reader\n\nMove the board reader out of the engine."
+	})
+	raw, err := json.Marshal(plans.Plan{Spec: &plans.Spec{Outcome: planOutcome, RulesOff: []string{engineRule}, RulesOffReason: planReason},
+		Summary: "The reader moves first, then the board reads through it."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pg.AddPlanRevision(t.Context(), planRoot, raw, "sum"); err != nil {
+		t.Fatal(err)
+	}
+	w.fj.SetBranch(demoRepo, "card-a", w.fj.Branch(demoRepo, "main"))
+	w.fj.Commit(demoRepo, "card-a", "the reader", map[string]string{"internal/board/reader.go": "package board\n"})
+	pr := w.fj.AddPull(demoRepo, demoRepo, "card-a", "main", w.fj.BotUser, "Move the reader")
+	w.task("t-a", "done", func(k *kernel.Task) {
+		k.Source, k.Parent, k.PlanKey, k.PRNumber, k.Objective = kernel.SourcePlan, planRoot, "reader", pr.Number, "Move the reader\n\nMove it."
+	})
+	w.task("t-b", "done", func(k *kernel.Task) {
+		k.Source, k.Parent, k.PlanKey, k.Objective = kernel.SourcePlan, planRoot, "board", "Count the board's rows\n\nCount them."
+	})
+	w.repo()
+	return w
+}
+
+// finish ends task id final through the run's Finish.
+func (w *world) finish(id, final string) {
+	w.t.Helper()
+	env := new(testsuite.WorkflowTestSuite).NewTestActivityEnvironment()
+	w.r.RegisterActivities(env)
+	if _, err := env.ExecuteActivity(stepnames.ActivityFinish, id, final, "the plan "+final); err != nil {
+		w.t.Fatalf("finish %s: %v", id, err)
+	}
+}
+
+// auditCards are the plan root's audit cards.
+func (w *world) auditCards() []kernel.Task {
+	w.t.Helper()
+	children, err := w.pg.TasksByParent(w.t.Context(), planRoot)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return slices.DeleteFunc(children, func(k kernel.Task) bool { return !factoryd.IsAuditCard(k) })
+}
+
+// A plan that holds rules off on main files one audit card when it ends
+// done or closed: the architect's card on the direct track below the
+// plan's root, titled after the plan, started. A second end files none.
+func TestAPlanThatEndsWithRulesOffFilesItsAudit(t *testing.T) {
+	for _, final := range []string{"done", "closed"} {
+		t.Run(final, func(t *testing.T) {
+			w := auditWorld(t, true)
+			w.finish(planRoot, final)
+			audits := w.auditCards()
+			if len(audits) != 1 {
+				t.Fatalf("%d audit cards, want 1", len(audits))
+			}
+			a := audits[0]
+			if title, _, _ := strings.Cut(a.Objective, "\n\n"); title != "Architecture audit: Board reader" || a.Track != policy.TrackDirect || !slices.Contains(w.wf.started, a.ID) {
+				t.Errorf("audit card %+v, want the direct card titled after the plan, started", a)
+			}
+			w.finish(planRoot, final)
+			if n := len(w.auditCards()); n != 1 {
+				t.Errorf("%d audit cards after a second end, want 1", n)
+			}
+		})
+	}
+}
+
+// A plan whose rules never reached main files no audit: its open switch
+// closes. A plan with no rules off files none either.
+func TestAPlanWithoutRulesOnMainFilesNoAudit(t *testing.T) {
+	w := auditWorld(t, false)
+	is := w.fj.AddIssue(demoRepo, w.fj.BotUser, "Switch off structure rules for the plan Board reader", "the switch")
+	w.task("t-switch", "in-review", func(k *kernel.Task) {
+		k.Source, k.Parent, k.IssueNumber, k.Objective = kernel.SourceRulesSwitch, planRoot, is.Number, "Switch off structure rules for the plan Board reader\n\nThe switch."
+	})
+	w.finish(planRoot, "done")
+	if n := len(w.auditCards()); n != 0 {
+		t.Errorf("%d audit cards, want none", n)
+	}
+	if got := w.fj.Issue(demoRepo, is.Number); got.State != "closed" {
+		t.Errorf("the switch's issue is %s, want it closed", got.State)
+	}
+
+	plain := auditWorld(t, false)
+	plain.finish(planRoot, "done")
+	if n := len(plain.auditCards()); n != 0 {
+		t.Errorf("a plan with no rules off: %d audit cards, want none", n)
+	}
+}
+
+// audit's arguments are refused with a line for each fault.
+func TestAuditNamesEachFault(t *testing.T) {
+	rec := `"record":{"title":"The board reads through its own part","situation":"s","decision":"d"}`
+	rework := func(n int) string {
+		var out []string
+		for i := range n {
+			out = append(out, fmt.Sprintf(`{"title":"Card %d","brief":"Do %d."}`, i, i))
+		}
+		return `"rework":[` + strings.Join(out, ",") + `]`
+	}
+	for name, c := range map[string]struct {
+		args string
+		want []string
+	}{
+		"whole":           {`{"rules":"r",` + rec + `}`, nil},
+		"five rework":     {`{"rules":"r",` + rec + `,` + rework(5) + `}`, nil},
+		"no rules":        {`{` + rec + `}`, []string{"rules: empty"}},
+		"no record":       {`{"rules":"r"}`, []string{"record: empty"}},
+		"an empty record": {`{"rules":"r","record":{"title":" ","situation":"","decision":""}}`, []string{"record.decision: empty", "record.situation: empty", "record.title: empty"}},
+		"no file name":    {`{"rules":"r","record":{"title":"!!!","situation":"s","decision":"d"}}`, []string{`record.title: "!!!" gives the record no file name: use Latin letters or digits`}},
+		"six rework":      {`{"rules":"r",` + rec + `,` + rework(6) + `}`, []string{"rework: 6 given, at most 5"}},
+		"a rework without its words": {`{"rules":"r",` + rec + `,"rework":[{"title":"","brief":""}]}`,
+			[]string{"rework[0].brief: empty", "rework[0].title: empty"}},
+	} {
+		if got := factoryd.ArchitectAuditCheck([]byte(c.args)); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: faults\n%q\nwant\n%q", name, got, c.want)
+		}
+	}
+}
+
+// auditAnswer is a whole audit with one rework card.
+const auditAnswer = `{"rules":"structure/engine-importers: only cmd/factoryd and the parts on top import the engine.",` +
+	`"record":{"title":"The board reads through its own part","situation":"The plan moved the board reader out of the engine.","decision":"The console imports internal/board."},` +
+	`"rework":[{"title":"Drop the engine's old board reader","brief":"Delete the reader the engine kept in internal/factoryd/board.go."}]}`
+
+// Before the audit card's first session the architect audits the plan:
+// its first request is the audit's system text, its six tools and the
+// plan's material. Its answer becomes the card's brief, in its order and
+// words, one card is filed for each rework, and the card goes on; its
+// next session waits on no second audit.
+func TestTheAuditBecomesTheCardsBrief(t *testing.T) {
+	w := auditWorld(t, true)
+	w.finish(planRoot, "done")
+	audit := w.auditCards()[0]
+	stop, due, err := w.r.ArchitectStop(t.Context(), audit)
+	want := `The plan "Board reader" ended, and these structure rules are off for it: structure/engine-importers.`
+	if err != nil || !due || stop.Reason != want {
+		t.Fatalf("stop %+v, %v, %v, want %q", stop, due, err, want)
+	}
+	w.gw.replies = []gwReply{{tool: factoryd.ArchitectAudit, args: auditAnswer}}
+	c := w.awaitCase(w.trip(cases.TripInput{TaskID: audit.ID, Kind: stop.Kind, Reason: stop.Reason}).CaseID, cases.CaseResolved)
+	if r := c.Resolution; r == nil || r.Action != cases.ActContinue || r.By != kernel.ArchitectDecider || r.Rung != 1 || c.StateKey != factoryd.ArchitectAuditKey {
+		t.Fatalf("case %+v, resolution %+v", c, c.Resolution)
+	}
+	calls := w.gw.asked()
+	if len(calls) != 1 {
+		t.Fatalf("%d calls, want 1", len(calls))
+	}
+	first := calls[0]
+	material := "Plan:\nBoard reader\n" + planOutcome + "\nRules off: structure/engine-importers. " + planReason +
+		"\n\nCards:\nMove the reader: done: internal/board/reader.go +1 -0\nCount the board's rows: done: no changed files" +
+		"\n\nRule file:\n" + strings.TrimSpace(rulesOnMain) + "\n\nDecisions:\nnone\nCalls left 20;"
+	switch {
+	case first.system != auditSystem:
+		t.Errorf("system text\n%s", first.system)
+	case !strings.HasPrefix(first.last, material):
+		t.Errorf("material\n%s\nwant it to open\n%s", first.last, material)
+	case !reflect.DeepEqual(first.tools, []string{"read_file", "list_dir", "code_stats", "decision", "plan", "audit"}):
+		t.Errorf("tools %q", first.tools)
+	case first.purpose != policy.PurposeArchitect || first.task != audit.ID || first.model != policy.Premium:
+		t.Errorf("call on %s for %s under %s, want premium for the audit card under architect", first.model, first.task, first.purpose)
+	}
+	got, _, err := w.pg.Task(t.Context(), audit.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	brief := "Architecture audit: Board reader\n\n" +
+		"Switch the structure rules of the plan \"Board reader\" on again.\n\n" +
+		"In architecture/layers.json, remove t-root from every list under \"off\", and remove a key whose list is then empty.\n\n" +
+		"Fit the rule file to what the architect wrote:\n\nstructure/engine-importers: only cmd/factoryd and the parts on top import the engine.\n\n" +
+		"Add the decision record as a new file in architecture/decisions/ with the next free number at your branch's head and this content:\n\n" +
+		"```\n# NNNN. The board reads through its own part\n\nDate: " + time.Now().UTC().Format(time.DateOnly) + "\nDecided by: the architect\nCase: " + fmt.Sprint(c.ID) +
+		"\n\n## Situation\n\nThe plan moved the board reader out of the engine.\n\n## Decision\n\nThe console imports internal/board.\n\n## Rules\n\nNo rule changed.\n```\n\n" +
+		"Run the check. It runs the rules that were off. Where a rule refuses code, fit the rule file to the architect's text. Change code only for a break of what that text protects."
+	if got.Objective != brief {
+		t.Errorf("brief\n%s\nwant\n%s", got.Objective, brief)
+	}
+	var reworks []string
+	rows, err := w.pg.DB().QueryContext(t.Context(), `SELECT objective, track FROM tasks WHERE source = $1`, kernel.SourceRework)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var objective, track string
+		if err := rows.Scan(&objective, &track); err != nil {
+			t.Fatal(err)
+		}
+		reworks = append(reworks, track+": "+objective)
+	}
+	rows.Close()
+	if want := []string{"direct: Rework: Drop the engine's old board reader\n\nDelete the reader the engine kept in internal/factoryd/board.go."}; !slices.Equal(reworks, want) {
+		t.Errorf("rework cards %q, want %q", reworks, want)
+	}
+	if _, due, err := w.r.ArchitectStop(t.Context(), got); err != nil || due {
+		t.Errorf("a second audit is due (%v)", err)
+	}
+}
+
+// An audit that never comes hands the card to a human with the plan's
+// title and its rules as the statement.
+func TestNoAuditGoesToTheHuman(t *testing.T) {
+	w := auditWorld(t, true)
+	w.finish(planRoot, "done")
+	audit := w.auditCards()[0]
+	stop, _, err := w.r.ArchitectStop(t.Context(), audit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.gw.replies = []gwReply{{tool: factoryd.ArchitectAudit, args: `{}`}, {tool: factoryd.ArchitectAudit, args: `{}`}}
+	c := w.awaitCase(w.trip(cases.TripInput{TaskID: audit.ID, Kind: stop.Kind, Reason: stop.Reason}).CaseID, cases.CaseAtHuman)
+	face := w.faceOf(c)
+	if face["ask"] != "The architect gave no audit of the plan's end. How should this card switch the plan's structure rules on again?" ||
+		cases.FactString(c, "reason") != `The plan "Board reader" ended, and these structure rules are off for it: structure/engine-importers.` {
+		t.Errorf("face %v of case %+v", face, c.Facts)
+	}
+	if s := w.stepsOfRung(c.ID, 1); s.Actor != kernel.ArchitectDecider || !strings.HasPrefix(s.Found, "the architect's audits were refused twice: ") {
+		t.Errorf("the architect's step %+v", s)
+	}
+}

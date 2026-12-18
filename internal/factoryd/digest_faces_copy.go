@@ -274,10 +274,16 @@ func init() {
 			Story:   otherStory,
 			Answers: cardfaces.Keys(cases.ActResume, cases.ActReplan, cases.ActClose, cases.ActNote)}),
 		casekinds.CaseArchitecture: work(cardfaces.FaceSpec{Ask: func(f cases.Facts) string {
+			if f.Case.StateKey == ArchitectAuditKey {
+				return "The architect gave no audit of the plan's end. How should this card switch the plan's structure rules on again?"
+			}
 			return cmp.Or(cases.FactString(f.Case, "ask"), "A structure rule refused this card again, and the architect gave no decision. How should the card go on?")
 		},
 			Why: func(f cases.Facts) string {
-				if cases.FactString(f.Case, "ask") != "" {
+				switch {
+				case f.Case.StateKey == ArchitectAuditKey:
+					return "This card switches the plan's structure rules on again as the architect's audit says, and the architect gave none."
+				case cases.FactString(f.Case, "ask") != "":
 					return ""
 				}
 				return "The architect decides each structure rule this card breaks, and only a human decides what it does not."

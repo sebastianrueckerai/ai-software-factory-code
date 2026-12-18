@@ -73,6 +73,10 @@ const SourceAlert = "alert"
 // started and of the card of the architect's audit at a plan's end.
 const SourceArchitect = "architect"
 
+// SourceRework is the source of a card of rework that the architect's
+// audit at a plan's end asks for.
+const SourceRework = "rework"
+
 // SourceChat is the source of a human-lane card the chat's agent filed
 // as its escalation (roadmap 239).
 const SourceChat = "chat"
