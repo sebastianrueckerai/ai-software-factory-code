@@ -772,7 +772,9 @@ Outside a plan, a change files a plan that switches the rule off and closes
 the card. A plan that switched rules off ends with the architect's audit,
 as the plans part of `gates.md` describes. A
 project with an architect shows the link to its decision log,
-`architecture/decisions` on main, in the Code section of its metrics page),
+`architecture/decisions` on main, in the Code section of its metrics page,
+and the row `Structure rules off`: each rule that the rule file on main
+switches off, with the titles of the plans that hold it),
 `code_page` (an object: `hide`, a list of names of numbers that the Code section of
 its metrics page does not show; the names are in the code-review routine's section of
 the policy manual),

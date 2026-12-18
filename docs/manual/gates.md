@@ -921,25 +921,47 @@ last round. The plan's comment marks that card in a deploy column.
 The spec's `rules_off` names the structure rules the plan breaks on
 purpose, as in a re-engineering, or the one entry `all`, and is an empty
 list for a plan that changes no architecture. A list that is not empty
-needs `rules_off_reason`, one sentence, and a project whose `architect`
-names its rule file: the filing refuses each fault by name. The
-confirmation shows the rules and the reason after the outcome, and a
+needs `rules_off_reason`, at most 60 words, and the list holds at most
+20 rules (more: give `all`): the filing refuses each fault by name. A rule
+the architect switched off inside the plan joins its `rules_off` at every
+later revision. A plan whose `rules_off` is not empty always asks its
+confirmation, also in a process whose plans ask none. The confirmation
+shows the rules and the reason after the outcome, a revision that drops
+rules names them (`This plan no longer switches off: <names>.`), and a
 revision that changes either asks it again. When the confirmed plan files
 its cards, factoryd first opens its own pull request that adds the plan's
-root under each rule in the rule file's `off`, with a card of the source
-`rules-switch`, and every card of the round depends on that card. It
-merges as a template update does: by the merge rule auto, else a human
-approves it. The human's inbox gets one line. A rule that is off refuses
-nothing in the check. When the plan ends done or closed, or a revision
-drops its rules, a switch that has not merged closes, and a plan that
-holds rules off on main gets one card of the architect: `Architecture
-audit: <plan>`. Before its first session the architect audits the plan
-with the tools `read_file`, `list_dir`, `code_stats`, `decision` and
+root under each rule in the rule file's `off`, written from the file on
+main at that moment, with a card of the source `rules-switch`, and every
+card of the round depends on that card. It merges as a template update
+does: by the merge rule auto, else a human approves it. The human's inbox
+gets one line, for the architect's switch inside a plan too. A switch
+that ends failed is opened again from the new main, and the cards' waits
+move to it, at most three times. A switch that still does not merge, or
+that a human closed, gives one card for a human that names the plan and
+the reason. The policy gate compares `off` with the pull request's base:
+a switch only adds its plan's root under the plan's rules, the audit's
+card only removes its plan's root, and a key whose list is empty goes.
+Any other change of `off` is a finding that names the entry. A revert
+that the factory files passes. A rule that is off refuses nothing in the
+check. When the plan closes or its root fails, or a revision drops its
+rules, a switch that has not merged closes, and a plan that holds rules
+off on main gets one card of the architect: `Architecture audit:
+<plan>`. The audit card and the cards that carry its work on, a
+successor or a retry, may change `architecture/`, stay on the direct
+track, and the architect answers their cases with `keep` or `ask` only.
+An audit card that fails or closes with the rules still off is filed
+again, at most three times, and then a human gets a card that names the
+plan and the rules. Before its first session the architect audits the
+plan with the tools `read_file`, `list_dir`, `code_stats`, `decision` and
 `plan`: what each rule must protect now, the record for the decision log,
 and up to five cards of rework, each filed as an agent card titled
-`Rework:`. The audit becomes the card's brief: switch the rules on again,
-fit the rule file to the architect's text, add the record with the next
-free number, and run the check. An audit that never comes asks a human.
+`Rework:`. The part Cards holds at most 24 KiB, with a last line that
+counts the cards left out. A read that fails before the audit fails the
+card's start, so no session runs without the brief. The audit becomes the
+card's brief: switch the rules on again, fit the rule file to the
+architect's text, add the record with the next free number, and run the
+check. A rule that another plan still holds off is named in the brief, as
+the check does not run it yet. An audit that never comes asks a human.
 `ValidatePlan` judges
 it (one line per finding); factoryd adds every card's edge to the
 foundation card and the integration card's to every other, within one
