@@ -302,7 +302,7 @@ func TestPoolProposalAccess(t *testing.T) {
 	// at full auto the call still proposes; nothing runs
 	ck, s := memberLogin(t, r, "alice")
 	g.replies = [][]string{{fetchCall(1, "set_pool", setArgs)}}
-	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"a pool for the findings"}})
+	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"a pool for the findings"}})
 	equal(t, "the proposal at full auto", events, []string{
 		schemaEvent(t, r, "ai-software-factory-code", "set_pool"),
 		`proposal {"arguments":` + setArgs + `,"description":"Set the pool, the pool stands at 10.00 EUR, set it at 10.00 EUR, reason the findings cost money, it would stand at 10.00 EUR",` +
@@ -326,7 +326,7 @@ func TestPoolProposalAccess(t *testing.T) {
 	// a wrong correction is 400 with its exact words and leaves the
 	// proposal usable
 	g.replies = [][]string{{call(1, "set_pool", setArgs)}}
-	_, _, tokens = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"a pool once more"}})
+	_, _, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"a pool once more"}})
 	wrong := []struct {
 		body string
 		want string

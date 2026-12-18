@@ -274,11 +274,9 @@ func (f *Forgejo) routePulls() {
 			apiError(w, http.StatusMethodNotAllowed, why)
 			return
 		}
-		head := p.Base
+		head := p.Head
 		if p.HeadRepo != repo.Full() {
 			head = p.HeadRepo + ":" + p.Head
-		} else {
-			head = p.Head
 		}
 		message := cmpOr(strings.TrimSpace(opt.Title), "Merge pull request '"+is.Title+"' (#"+itoa(is.Number)+") from "+head+" into "+p.Base)
 		if msg := strings.TrimSpace(opt.Message); msg != "" {

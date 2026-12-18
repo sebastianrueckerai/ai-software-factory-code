@@ -329,8 +329,13 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 	if err := p.SetLanguage(f.lang.grammar); err != nil {
 		panic(err)
 	}
-	p.SetTimeoutMicros(left())
-	tree := p.Parse(src, nil)
+	// a cancelled parse answers nil
+	tree := p.ParseWithOptions(func(i int, _ ts.Point) []byte {
+		if i < len(src) {
+			return src[i:]
+		}
+		return nil
+	}, nil, &ts.ParseOptions{ProgressCallback: func(ts.ParseState) bool { return late() }})
 	slow := func() {
 		*f = file{lang: f.lang, test: f.test, lines: f.lines, left: "indexing it took over " + fileTime.String()}
 	}

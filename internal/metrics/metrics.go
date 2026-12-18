@@ -209,19 +209,6 @@ type SessionEndFact struct {
 	Started time.Time
 }
 
-func (f SessionEndFact) Detail() map[string]any {
-	d := map[string]any{"session": f.Session, "parent": f.Parent, "model": f.Model, "attempt": f.Attempt,
-		"outcome": f.Outcome, "summary": f.Summary, "started": textutil.RFC3339(f.Started)}
-	if f.Cause != "" {
-		d["cause"] = f.Cause
-	}
-	return d
-}
-
-func (f SessionEndFact) Identity() map[string]any {
-	return map[string]any{"session": f.Session, "attempt": f.Attempt}
-}
-
 // Event is the end's row of task's card in repository's issue, ended
 // when the session completed.
 func (f SessionEndFact) Event(task, repository string, issue int64, ended time.Time) kernel.Event {

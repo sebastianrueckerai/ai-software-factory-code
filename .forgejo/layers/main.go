@@ -182,14 +182,6 @@ func importRules(imports map[string][]string) []string {
 	return out
 }
 
-func mapsKeys[K comparable, V any](m map[K]V) []K {
-	ks := make([]K, 0, len(m))
-	for k := range m {
-		ks = append(ks, k)
-	}
-	return ks
-}
-
 // skipped reports whether go list ./... leaves the path out.
 func skipped(p string) bool {
 	for _, e := range strings.Split(path.Dir(p), "/") {

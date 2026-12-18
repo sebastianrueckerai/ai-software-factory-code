@@ -20,12 +20,6 @@ import (
 // rows' state with it and the messenger sender drops or edits its outbox
 // rows with it. Nothing is stored when a row settles.
 
-// AskOrAnswer reports whether kind is an ask at the human or one of
-// AnswerKinds: the events whose newest one tells whether a card is asking.
-func AskOrAnswer(kind string) bool {
-	return kind == kernel.EventQuestionAsked || slices.Contains(factoryd.AnswerKinds, kind)
-}
-
 // PokeSettle is an ask row's derived state: open, or settled with the
 // word, actor and time of the event that settled it (the
 // notification-settling concept).

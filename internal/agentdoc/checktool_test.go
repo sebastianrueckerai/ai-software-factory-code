@@ -162,3 +162,26 @@ func TestCheckToolAnswersTheExitAndTheLastLines(t *testing.T) {
 		}
 	}
 }
+
+// A script whose modes line names fix runs bash check fix before the check, its output unseen by the
+// model; a script without the mode runs the check alone.
+func TestCheckToolRunsFixOnlyWhereTheScriptHasTheMode(t *testing.T) {
+	body := "echo \"$1\" >>calls\n[ \"$1\" = fix ] && echo fixed-a-file\necho \"mode: $1\"\n"
+	for name, tc := range map[string]struct {
+		modes string
+		calls string
+	}{
+		"with fix":    {"# modes: static changed test fix\n", "fix\nchanged\n"},
+		"without fix": {"# modes: static changed test\n", "changed\n"},
+		"no modes":    {"", "changed\n"},
+	} {
+		repo := checkRepo(t, tc.modes+body)
+		answer, _ := runCheckTool(t, repo).answer(t)
+		if want := "mode: changed\npassed: end the session with your last message"; !strings.HasSuffix(answer, want) || strings.Contains(answer, "fixed-a-file") {
+			t.Errorf("%s: answer = %q, want the check's output alone, ending %q", name, answer, want)
+		}
+		if calls, _ := os.ReadFile(filepath.Join(repo, "calls")); string(calls) != tc.calls {
+			t.Errorf("%s: the script ran with %q, want %q", name, calls, tc.calls)
+		}
+	}
+}
