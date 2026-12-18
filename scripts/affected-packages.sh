@@ -37,8 +37,7 @@ if ! grep -qv '^k8s/' <<<"$changed"; then
   # git grep exits 1 when nothing matches
   readers=$({ git grep --untracked -lE '"(\.\./)+k8s/' -- '*_test.go' || [ $? -eq 1 ]; } | xargs -r -n1 dirname | sort -u | sed 's|^|./|') ||
     full "cannot find the tests that read k8s/"
-  # shellcheck disable=SC2086
-  pkgs=$([ -z "$readers" ] || go list $readers | paste -sd' ') ||
+  pkgs=$(xargs -r go list <<<"$readers" | paste -sd' ') ||
     full "go list failed on a package that reads k8s/"
   echo "a diff confined to k8s/: the packages whose tests read it: ${pkgs:-none}" >&2
   [ -z "$pkgs" ] || echo "$pkgs"

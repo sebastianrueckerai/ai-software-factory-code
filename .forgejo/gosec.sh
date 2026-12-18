@@ -23,7 +23,8 @@ ln -s "$root" "$tmp/s"
 cd "$tmp/s"
 # each package: its import path, its directory and the paths of the files
 # gosec checks
-pkgs=$(go list -f '{{$d := .Dir}}{{.ImportPath}} {{.Dir}}{{range .GoFiles}} {{$d}}/{{.}}{{end}}{{range .CgoFiles}} {{$d}}/{{.}}{{end}}' ${GOSEC_PACKAGES:-./...})
+read -ra want <<<"${GOSEC_PACKAGES:-./...}"
+pkgs=$(go list -f '{{$d := .Dir}}{{.ImportPath}} {{.Dir}}{{range .GoFiles}} {{$d}}/{{.}}{{end}}{{range .CgoFiles}} {{$d}}/{{.}}{{end}}' "${want[@]}")
 over=$(awk '{ n = 0; for (i = 3; i <= NF; i++) n += length($i) + 1; if (n > 16383) print $1, n }' <<<"$pkgs")
 if [ -n "$over" ]; then
   while read -r pkg n; do

@@ -1,0 +1,6 @@
+# Intended single quotes: envsubst and bash -c strings.
+disable=SC2016
+# A matter of taste, not a defect.
+disable=SC2015
+# A dynamic source path: the program cannot follow it.
+disable=SC1090

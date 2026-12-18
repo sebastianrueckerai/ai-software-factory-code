@@ -60,6 +60,7 @@ fetch() {
   file=$work/${url##*/}
   curl -fsSL --retry 5 -o "$file" "$url" && echo "$hex  $file" | sha256sum -c --quiet -
 }
+lines=$(<"$list")
 while read -r ref kind base _; do
   case "$ref" in '' | '#'*) continue ;; esac
   case "$ref" in
@@ -89,7 +90,7 @@ while read -r ref kind base _; do
       if crane digest "$dst" >/dev/null 2>&1; then
         continue
       fi
-      on=$(awk -v b="$base@sha256:" 'index($1, b) == 1 { print $1; exit }' "$list")
+      on=$(awk -v b="$base@sha256:" 'index($1, b) == 1 { print $1; exit }' <<<"$lines")
       if [ -z "$on" ]; then
         fail "$ref: no line $base to put it onto"
       elif fetch "$ref" && crane append -b "$store/${base%:*}@${on#*@}" -f "$file" -t "$dst"; then
@@ -100,5 +101,5 @@ while read -r ref kind base _; do
       ;;
     *) fail "$ref: a file line ends in helm or onto <name>:<tag>" ;;
   esac
-done < "$list"
+done <<<"$lines"
 exit "$status"

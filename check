@@ -89,8 +89,9 @@ deadcode="golang.org/x/tools/cmd/deadcode@$(sed -n 's|^.*golang.org/x/tools \(v[
 gosec="github.com/securego/gosec/v2/cmd/gosec@v$(sed -n 's/^ARG GOSEC_VERSION=//p' Dockerfile.runner)"
 gosec_packages=./...
 if [ "${1:-}" = changed ]; then
-  pkgs=$(scripts/affected-packages.sh refs/remotes/origin/HEAD)
-  gosec_packages=$pkgs
+  affected=$(scripts/affected-packages.sh refs/remotes/origin/HEAD)
+  read -ra pkgs <<<"$affected"
+  gosec_packages=${pkgs[*]}
 fi
 step "go vet" go vet ./...
 step gofmt gofmt_check
@@ -108,9 +109,9 @@ fi
 [ "${1:-}" = static ] && exit 0
 if [ "${1:-}" = changed ]; then
   # a change no package reads runs no test: the static checks above were the run
-  [ -n "$pkgs" ] || exit 0
+  [ "${#pkgs[@]}" -gt 0 ] || exit 0
   # two packages at once in a sandbox's memory limit
-  scripts/pg-test.sh go test -p 2 -timeout 30m $pkgs
+  scripts/pg-test.sh go test -p 2 -timeout 30m "${pkgs[@]}"
   exit
 fi
 make test
