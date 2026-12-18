@@ -1,5 +1,4 @@
 {
-  "type": "module",
   "dependencies": {
     "@opencode-ai/plugin": "1.19.6"
   },
