@@ -8,6 +8,8 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -177,5 +179,105 @@ func TestAnArchitectsPlanSwitchesOffItsRule(t *testing.T) {
 				t.Fatalf("findings\n%q\nwant\n%q", res.Findings, c.want)
 			}
 		})
+	}
+}
+
+const layersOnMain = "{\n  \"engine\": \"internal/factoryd\",\n  \"off\": {}\n}\n"
+
+// switchOf is the one switch card of t-plan.
+func switchOf(w *world) kernel.Task {
+	w.t.Helper()
+	children, err := w.pg.TasksByParent(context.Background(), "t-plan")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	var out []kernel.Task
+	for _, k := range children {
+		if k.Source == kernel.SourceRulesSwitch {
+			out = append(out, k)
+		}
+	}
+	if len(out) != 1 {
+		w.t.Fatalf("%d switch cards, want 1: %+v", len(out), out)
+	}
+	return out[0]
+}
+
+// A confirmed plan that switches rules off opens, before any card starts,
+// the factory's pull request that adds the plan's root under each rule in
+// the rule file's off, files its card with the source rules-switch, tells
+// the human's inbox, and has every card of the round depend on it, in the
+// store and on the issues. A second filing of the same revision opens no
+// second one. A plan that switches no rule off opens none.
+func TestAPlanThatSwitchesRulesOffOpensTheSwitchBeforeItsCards(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	withArchitect(w, ruleFilePath)
+	w.f.Commit("linkshort/linkshort", "main", "the rules", map[string]string{ruleFilePath: layersOnMain})
+	questRequest(w, rulesPlan(rulesReason, engineRule))
+	idx, _, err := w.pg.ConfirmationIndex(ctx, "t-plan", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.pg.AnswerPlanQuestion(ctx, "t-plan", 1, idx, plans.DecisionConfirm, "", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	questRun(w)
+	for range 2 {
+		if ref := w.mustRequest("t-plan", 1); len(ref.Refused) > 0 || len(ref.Filed) == 0 {
+			t.Fatalf("ref %+v, want the cards filed", ref)
+		}
+	}
+	sw := switchOf(w)
+	if sw.Parent != "t-plan" || sw.PRNumber == 0 || sw.Track != "direct" || !slices.Contains(w.wf.startedIDs(), sw.ID) {
+		t.Fatalf("switch card %+v, want the plan's child with its pull request, started", sw)
+	}
+	pr := w.f.Issue("linkshort/linkshort", sw.PRNumber)
+	head, ok := w.f.File(pr.Pull.HeadRepo, pr.Pull.Head, ruleFilePath)
+	want := "{\n  \"engine\": \"internal/factoryd\",\n  \"off\": {\n    \"structure/engine-importers\": [\n      \"t-plan\"\n    ]\n  }\n}\n"
+	if !ok || head != want || pr.Pull.Base != "main" {
+		t.Fatalf("the switch's %s on %s:\n%s\nwant\n%s", ruleFilePath, pr.Pull.Head, head, want)
+	}
+	if title := pr.Title; title != "Switch off structure rules for the plan Link shortener" {
+		t.Errorf("pull request title %q", title)
+	}
+	var pokes []string
+	rows, err := w.pg.DB().QueryContext(ctx, `SELECT detail->>'poke' FROM events WHERE task_id = $1 AND kind = $2 ORDER BY id`, sw.ID, kernel.EventCardFiled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			t.Fatal(err)
+		}
+		pokes = append(pokes, p)
+	}
+	rows.Close()
+	if !slices.Equal(pokes, []string{`The plan "Link shortener" switches off structure rules: structure/engine-importers.`}) {
+		t.Errorf("inbox lines %q", pokes)
+	}
+	cards, err := w.pg.PlanCards(ctx, "t-plan")
+	if err != nil || len(cards) != 4 {
+		t.Fatalf("%d cards (%v), want 4", len(cards), err)
+	}
+	for _, c := range cards {
+		deps, err := w.pg.Dependencies(ctx, c.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(deps, func(d plans.Dependency) bool { return d.TaskID == sw.ID }) {
+			t.Errorf("card %s waits on %+v, not on the switch", c.PlanKey, deps)
+		}
+		if !slices.ContainsFunc(w.f.Issue("linkshort/linkshort", c.IssueNumber).DependsOn, func(d forgetest.IssueRef) bool { return d.Number == sw.IssueNumber }) {
+			t.Errorf("issue #%d of card %s does not depend on the switch's #%d", c.IssueNumber, c.PlanKey, sw.IssueNumber)
+		}
+	}
+
+	plain := newWorld(t)
+	withArchitect(plain, ruleFilePath)
+	questRequest(plain, rulesPlan("", []string{}...))
+	if children, _ := plain.pg.TasksByParent(ctx, "t-plan"); slices.ContainsFunc(children, func(k kernel.Task) bool { return k.Source == kernel.SourceRulesSwitch }) {
+		t.Error("a plan with no rules off opened a switch")
 	}
 }

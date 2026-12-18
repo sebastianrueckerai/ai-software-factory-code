@@ -43,6 +43,11 @@ func TestDecisionFile(t *testing.T) {
 	if got := codehealth.DecisionFile(d); got != want {
 		t.Fatalf("DecisionFile =\n%q\nwant\n%q", got, want)
 	}
+	d.Number = 0
+	want = "# NNNN. Imports run  one way: down!\n\nDate: 2026-12-09\nDecided by: the architect\nCase: none\n\n## Situation\n\nS.\n\n## Decision\n\nD.\n\n## Rules\n\nNo rule changed.\n"
+	if got := codehealth.DecisionFile(d); got != want {
+		t.Fatalf("a record with no number yet: DecisionFile =\n%q\nwant\n%q", got, want)
+	}
 }
 
 func TestDecisionValidate(t *testing.T) {

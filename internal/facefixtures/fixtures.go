@@ -634,6 +634,9 @@ var agentSources = []agentSource{
 		brief.Body = "The follow routine moves part openbao, lane human, to the versions of the upstream lists.\n\n- ghcr.io/openbao/openbao: 2.6.3 to 2.7.3"
 		return b.briefed(n, status, kernel.SourceFollow, 3*time.Hour, brief)
 	}, cases.BriefFacts{Name: "openbao"}},
+	{kernel.SourceRulesSwitch, func(b *builder, n int64, status string) kernel.Task {
+		return b.briefed(n, status, kernel.SourceRulesSwitch, 3*time.Hour, factoryd.RulesSwitchCard("board export", "architecture/layers.json", []string{"structure/engine-importers"}, 2072))
+	}, cases.BriefFacts{Name: "board export"}},
 	{kernel.SourceImageRemoval, func(b *builder, n int64, status string) kernel.Task {
 		return b.briefed(n, status, kernel.SourceImageRemoval, 3*time.Hour, upkeep.ImageRemovalCard("opencode-worker-heavy", Project))
 	}, cases.BriefFacts{Name: "opencode-worker-heavy"}},
@@ -1745,6 +1748,7 @@ func (b *builder) cards() {
 	agent("GitHub sync", "in-review", kernel.SourceGitHubSync, sourced(kernel.SourceGitHubSync))
 	agent("follow", "in-review", kernel.SourceFollow, sourced(kernel.SourceFollow))
 	agent("image removal", "queued", kernel.SourceImageRemoval, sourced(kernel.SourceImageRemoval))
+	agent("rules switch", "in-review", kernel.SourceRulesSwitch, sourced(kernel.SourceRulesSwitch))
 
 	b.out = append(b.out, b.humanIssue(GroupCard, "human issue", b.next(), humanIssueTitle, humanIssueBody,
 		factoryd.IssueQuestion(humanIssueTitle, humanIssueBody, "alice", true), 2*time.Hour))

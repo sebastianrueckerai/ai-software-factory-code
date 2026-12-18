@@ -2685,7 +2685,11 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 		return ChildrenResult{}, fmt.Errorf("record %s: %w", stepFiling, err)
 	}
 	author := cmp.Or(t.Author, r.forgejo.BotUser)
-	cards, err := r.fileChildren(ctx, t, repo, v, process, fmt.Sprintf("plan #%d", t.IssueNumber), p, author, t.AuthorWriter, revision, step.Origin, old)
+	switches, err := r.rulesSwitches(ctx, t, repo, revision, p)
+	if err != nil {
+		return ChildrenResult{}, err
+	}
+	cards, err := r.fileChildren(ctx, t, repo, v, process, fmt.Sprintf("plan #%d", t.IssueNumber), p, author, t.AuthorWriter, revision, step.Origin, old, switches)
 	if err != nil {
 		return ChildrenResult{}, err
 	}
@@ -2785,8 +2789,10 @@ func (r *planning) revertTakenOff(ctx context.Context, t kernel.Task, repo kerne
 // one, and a card that already holds its issue — kept by this filing, or
 // filed before the rows were — records none, so a legacy card stays
 // unknown. A human card's moment comes before its row: the row and its
-// ask land with the issue's number, in one transaction.
-func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.Repo, v policy.Version, process, of string, p plans.Plan, approver string, writer bool, revision int, origin string, old []kernel.Task) ([]kernel.Task, error) {
+// ask land with the issue's number, in one transaction. Each card of the
+// round depends on each of switches too, the pull requests that switch
+// the plan's structure rules off.
+func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.Repo, v policy.Version, process, of string, p plans.Plan, approver string, writer bool, revision int, origin string, old []kernel.Task, switches []kernel.Task) ([]kernel.Task, error) {
 	edges := plans.PlanEdges(p)
 	order := plans.PlanOrder(p, edges)
 	_, project, _ := v.ProjectOf(t.Repository)
@@ -2830,6 +2836,9 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 				on[d] = dep
 			}
 			deps = append(deps, dep)
+		}
+		for _, sw := range switches {
+			deps = append(deps, plans.Dependency{TaskID: sw.ID, Issue: sw.IssueNumber, Key: kernel.SourceRulesSwitch})
 		}
 		title := r.untrusted(t, c.Title)
 		// a row of the key that started or ended runs on its own work; one
@@ -2969,7 +2978,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		cards[c.Key] = card
 	}
 	for _, c := range order {
-		if c.Round < p.Round || len(edges[c.Key]) == 0 {
+		if c.Round < p.Round || len(edges[c.Key]) == 0 && len(switches) == 0 {
 			continue
 		}
 		child := cards[c.Key]
@@ -2977,9 +2986,18 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		if err != nil {
 			return nil, err
 		}
+		var issues []int64
 		for _, d := range dependsOn(order, edges, c.Key) {
-			if dep := on[d]; dep.DeliveredBy == 0 && !forge.DependsOnIssue(have, repo, dep.Issue) {
-				if err := r.forgejo.AddIssueDependency(ctx, repo, child.IssueNumber, dep.Issue); err != nil {
+			if dep := on[d]; dep.DeliveredBy == 0 {
+				issues = append(issues, dep.Issue)
+			}
+		}
+		for _, sw := range switches {
+			issues = append(issues, sw.IssueNumber)
+		}
+		for _, n := range issues {
+			if !forge.DependsOnIssue(have, repo, n) {
+				if err := r.forgejo.AddIssueDependency(ctx, repo, child.IssueNumber, n); err != nil {
 					return nil, err
 				}
 			}

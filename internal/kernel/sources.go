@@ -60,13 +60,17 @@ const (
 	// SourceFollowFailed is the human card of a move of the follow routine
 	// that failed: the part, what failed and whether the return held.
 	SourceFollowFailed = "follow-failed"
+	// SourceRulesSwitch is the pull request that switches structure rules
+	// off for a plan, its parent, in the project's rule file: the plan's
+	// cards wait on it.
+	SourceRulesSwitch = "rules-switch"
 )
 
 // SourceAlert is the source of a task filed from a SigNoz alert.
 const SourceAlert = "alert"
 
 // SourceArchitect is the source of the root card of a plan the architect
-// started: only the cards of such a plan may change architecture/.
+// started and of the card of the architect's audit at a plan's end.
 const SourceArchitect = "architect"
 
 // SourceChat is the source of a human-lane card the chat's agent filed

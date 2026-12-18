@@ -41,14 +41,15 @@ func isRulingID(s string) bool {
 // FactoryPRSourceList are the sources of the card of a pull request
 // factoryd opened itself: no session works on it, so like a roll it runs
 // the direct track's class outside the work bound (plans.UnboundSources).
-var FactoryPRSourceList = []string{kernel.SourceGitHubSync, kernel.SourceSchemaCopy, kernel.SourceTemplateUpdate, kernel.SourceRevert, kernel.SourceFollow, kernel.SourceBump}
+var FactoryPRSourceList = []string{kernel.SourceGitHubSync, kernel.SourceSchemaCopy, kernel.SourceTemplateUpdate, kernel.SourceRevert, kernel.SourceFollow, kernel.SourceBump, kernel.SourceRulesSwitch}
 
 // MechanicalSource: factoryd wrote the whole change (a roll, a revert, a
-// template update, a schema copy), so the merge gate ignores class and
-// review. A GitHub sync brings code committed on GitHub and is no such
-// source.
+// template update, a schema copy, a switch of structure rules), so the
+// merge gate ignores class and review. A GitHub sync brings code committed
+// on GitHub and is no such source.
 func MechanicalSource(source string) bool {
-	return source == kernel.SourceRoll || source == kernel.SourceRevert || source == kernel.SourceSchemaCopy || source == kernel.SourceTemplateUpdate
+	return source == kernel.SourceRoll || source == kernel.SourceRevert || source == kernel.SourceSchemaCopy || source == kernel.SourceTemplateUpdate ||
+		source == kernel.SourceRulesSwitch
 }
 
 // The final reasons of a task whose issue a human closed; the merge state

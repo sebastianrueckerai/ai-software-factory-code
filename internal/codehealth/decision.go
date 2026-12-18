@@ -30,7 +30,8 @@ func DecisionPath(d Decision) string {
 	return fmt.Sprintf("architecture/decisions/%04d-%s.md", d.Number, slug)
 }
 
-// DecisionFile is the record's text.
+// DecisionFile is the record's text. A record with no number yet, 0,
+// shows NNNN for the card that adds it to fill.
 func DecisionFile(d Decision) string {
 	by := "a human"
 	if d.DecidedBy == "architect" {
@@ -40,8 +41,12 @@ func DecisionFile(d Decision) string {
 	if rules == "" {
 		rules = "No rule changed."
 	}
-	return fmt.Sprintf("# %04d. %s\n\nDate: %s\nDecided by: %s\nCase: %s\n\n## Situation\n\n%s\n\n## Decision\n\n%s\n\n## Rules\n\n%s\n",
-		d.Number, d.Title, d.Date.Format(time.DateOnly), by, cmpOr(d.Case, "none"), d.Situation, d.Decision, rules)
+	number := "NNNN"
+	if d.Number > 0 {
+		number = fmt.Sprintf("%04d", d.Number)
+	}
+	return fmt.Sprintf("# %s. %s\n\nDate: %s\nDecided by: %s\nCase: %s\n\n## Situation\n\n%s\n\n## Decision\n\n%s\n\n## Rules\n\n%s\n",
+		number, d.Title, d.Date.Format(time.DateOnly), by, cmpOr(d.Case, "none"), d.Situation, d.Decision, rules)
 }
 
 func cmpOr(s, or string) string {
