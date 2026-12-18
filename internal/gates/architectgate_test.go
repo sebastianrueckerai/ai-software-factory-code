@@ -7,6 +7,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 const ruleFile = "architecture/layers.json"
@@ -50,6 +51,8 @@ func TestOnlyTheSwitchAndTheArchitectMayChangeArchitecture(t *testing.T) {
 		"a card of another plan":                         {kernel.SourcePlan, []string{kernel.SourceWebhook}, ruleFile, []string{ruleFile}},
 		"a grandchild of another plan":                   {kernel.SourceDelegate, []string{kernel.SourcePlan, kernel.SourceWebhook}, record, []string{record}},
 		"a card with no plan":                            {kernel.SourceAPI, nil, ruleFile, []string{ruleFile}},
+		"the successor of the architect's audit":         {kernel.SourceSuccessor, []string{kernel.SourceWebhook}, ruleFile, nil},
+		"a factory revert":                               {kernel.SourceRevert, nil, ruleFile, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, architectTree)
@@ -68,6 +71,15 @@ func TestOnlyTheSwitchAndTheArchitectMayChangeArchitecture(t *testing.T) {
 					t.Fatal(err)
 				}
 				parent = id
+			}
+			if tc.source == kernel.SourceSuccessor {
+				// the audit card, the root's child, whose work the card carries on
+				if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-audit", Kind: "agent", Track: "direct", Status: "closed", Repository: repoFull, Objective: "Architecture audit: X\n\nSwitch them on.",
+					Source: kernel.SourceArchitect, Parent: parent, IssueNumber: 30}); err != nil {
+					t.Fatal(err)
+				}
+				exec(t, r.pg, `DELETE FROM tasks WHERE id = $1`, r.task)
+				r.task = activityio.SuccessorID("t-audit")
 			}
 			r.card(func(c *kernel.Task) { c.Source, c.Parent = tc.source, parent })
 			g, err := g1Policy(r)

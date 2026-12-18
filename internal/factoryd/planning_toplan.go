@@ -56,6 +56,16 @@ func (r *planning) BecomePlan(ctx context.Context, taskID string, sw plans.PlanS
 		if why := planRefusal(t, plan.IssueNumber, planTrack); why != "" {
 			return plans.PlanSwitchResult{Refused: why}, nil
 		}
+		if _, audit, err := auditOf(ctx, r.store, t); err != nil {
+			return plans.PlanSwitchResult{}, err
+		} else if audit {
+			root, _, err := r.Task(ctx, t.Parent)
+			if err != nil {
+				return plans.PlanSwitchResult{}, err
+			}
+			return plans.PlanSwitchResult{Refused: fmt.Sprintf("Card #%d switches the structure rules of the plan %q on again as the architect's audit says, so its work stays on the direct track: finish it, or close it.",
+				t.IssueNumber, planName(root))}, nil
+		}
 		if work, err = r.workSoFar(ctx, taskID, sw); err != nil {
 			return plans.PlanSwitchResult{}, err
 		}

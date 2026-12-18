@@ -227,7 +227,7 @@ func TestDecideNamesEachFault(t *testing.T) {
 			option("End", "close", "") + "," + option("End", "close", "") + `],"missing":"m"}`,
 			[]string{"question: more than one sentence, give one", `options[1].label: "End" is the label of an earlier option, give each option its own`}},
 	} {
-		if got := factoryd.ArchitectCheck([]byte(c.args), false); !reflect.DeepEqual(got, c.want) {
+		if got := factoryd.ArchitectCheck([]byte(c.args), factoryd.ArchitectScope{}); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: faults\n%q\nwant\n%q", name, got, c.want)
 		}
 	}

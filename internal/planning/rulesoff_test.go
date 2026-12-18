@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -594,5 +595,27 @@ func TestAFailedSwitchIsWrittenAgainAndThenAsksAHuman(t *testing.T) {
 	var stuck int
 	if err := w.pg.DB().QueryRowContext(ctx, `SELECT count(*) FROM tasks WHERE source = $1`, kernel.SourceRulesStuck).Scan(&stuck); err != nil || stuck != 1 {
 		t.Errorf("%d human cards (%v), want 1", stuck, err)
+	}
+}
+
+// An audit card stays on the direct track, and so does the successor that
+// carries its work on: each refuses the switch to the plan track by name.
+func TestTheAuditCardStaysOnTheDirectTrack(t *testing.T) {
+	w := newWorld(t)
+	withArchitect(w, ruleFilePath)
+	w.create(kernel.Task{ID: "t-root", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: repo, Objective: "Link shortener\n\nBuild it."})
+	w.create(kernel.Task{ID: "t-audit", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: repo, Source: kernel.SourceArchitect, Parent: "t-root",
+		IssueNumber: 31, Objective: "Architecture audit: Link shortener\n\nSwitch the rules on again."})
+	w.create(kernel.Task{ID: activityio.SuccessorID("t-audit"), Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: repo, Source: kernel.SourceSuccessor,
+		Parent: "t-root", IssueNumber: 32, Objective: "Architecture audit: Link shortener\n\nSwitch the rules on again."})
+	for id, n := range map[string]int{"t-audit": 31, activityio.SuccessorID("t-audit"): 32} {
+		var res plans.PlanSwitchResult
+		if err := w.activity(stepnames.ActivityBecomePlan, &res, id, plans.PlanSwitch{Reason: "too big"}); err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprintf("Card #%d switches the structure rules of the plan \"Link shortener\" on again as the architect's audit says, so its work stays on the direct track: finish it, or close it.", n)
+		if res.Switched || res.Refused != want {
+			t.Errorf("%s: %+v, want the refusal\n%s", id, res, want)
+		}
 	}
 }

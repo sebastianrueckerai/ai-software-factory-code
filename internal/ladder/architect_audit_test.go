@@ -272,3 +272,24 @@ func TestNoAuditGoesToTheHuman(t *testing.T) {
 		t.Errorf("the architect's step %+v", s)
 	}
 }
+
+// On the audit card and its successors the case step's answers are keep
+// and ask: change, propose and an option that changes are refused by name.
+func TestDecideOnTheAuditCardKeepsOrAsks(t *testing.T) {
+	on := factoryd.ArchitectScope{Audit: true}
+	for name, c := range map[string]struct {
+		args string
+		want []string
+	}{
+		"keep":   {`{"answer":"keep","advice":"` + keepAdvice + `"}`, nil},
+		"change": {`{"answer":"change","spec":"` + spec20 + `",` + record + `}`, []string{"answer: change is no answer on this card: it sets the plan's rules anew, answer keep with advice, or ask"}},
+		"propose": {`{"answer":"propose","question":"Should the reader move?","situation":"s","numbers":"none","options":[` + option("Keep", "keep", `,"advice":"`+keepAdvice+`"`) + "," + option("End", "close", "") + `],"recommended":1,"reason":"r"}`,
+			[]string{"answer: propose is no answer on this card: it sets the plan's rules anew, answer keep with advice, or ask"}},
+		"an option that changes": {`{"answer":"ask","question":"Should the reader move?","situation":"s","numbers":"none","options":[` + option("Keep", "keep", `,"advice":"`+keepAdvice+`"`) + "," + option("Move", "change", `,"spec":"`+spec20+`",`+record) + `],"missing":"m"}`,
+			[]string{"options[1].action: change is no option on this card: it sets the plan's rules anew, offer keep or close"}},
+	} {
+		if got := factoryd.ArchitectCheck([]byte(c.args), on); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: faults\n%q\nwant\n%q", name, got, c.want)
+		}
+	}
+}

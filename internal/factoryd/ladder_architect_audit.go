@@ -20,9 +20,11 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // ArchitectAuditAnswer is the architect's one call of audit at a plan's end.
@@ -220,6 +222,59 @@ func ArchitectAuditReason(title string, rules []string) string {
 // a plan's end: the architect's direct card below the plan's root.
 func IsAuditCard(t kernel.Task) bool {
 	return t.Source == kernel.SourceArchitect && t.Track == policy.TrackDirect && t.Parent != ""
+}
+
+// auditOf is the audit card whose work card t does: the audit card itself,
+// or the card that a successor or a retry carries its work on in, its
+// chain walked from the audit card below t's parent. false for any other
+// card.
+func auditOf(ctx context.Context, store interface {
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+	TasksByParent(ctx context.Context, id string) ([]kernel.Task, error)
+}, t kernel.Task) (kernel.Task, bool, error) {
+	if IsAuditCard(t) {
+		return t, true, nil
+	}
+	if t.Parent == "" || t.PlanKey != "" {
+		return kernel.Task{}, false, nil
+	}
+	children, err := store.TasksByParent(ctx, t.Parent)
+	if err != nil {
+		return kernel.Task{}, false, err
+	}
+	for _, a := range children {
+		if !IsAuditCard(a) {
+			continue
+		}
+		end, err := chainEnd(ctx, store, a, t.ID)
+		if err != nil {
+			return kernel.Task{}, false, err
+		}
+		if end.ID == t.ID {
+			return a, true, nil
+		}
+	}
+	return kernel.Task{}, false, nil
+}
+
+// chainEnd is the card that carries card k's work on now, its successors
+// and replacements walked, or the card stop when the walk meets it.
+func chainEnd(ctx context.Context, store interface {
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+}, k kernel.Task, stop string) (kernel.Task, error) {
+	seen := map[string]bool{}
+	for k.ID != stop && !seen[k.ID] {
+		seen[k.ID] = true
+		next, ok, err := store.Task(ctx, activityio.SuccessorID(k.ID))
+		if err == nil && !ok {
+			next, ok, err = store.Task(ctx, plans.RetryID(k.ID))
+		}
+		if err != nil || !ok {
+			return k, err
+		}
+		k = next
+	}
+	return k, nil
 }
 
 // auditStop is the stop of audit card t's case before its first session,

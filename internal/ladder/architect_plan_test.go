@@ -123,7 +123,7 @@ func TestDecideInsideAPlanNamesEachFault(t *testing.T) {
 		"an option that changes": {`{"answer":"propose","question":"Should the reader move?","situation":"s","numbers":"none","options":[` + option("Keep", "keep", `,"advice":"`+keepAdvice+`"`) + "," + option("Move", "change", `,"spec":"`+spec20+`",`+record) + `],"recommended":1,"reason":"r"}`,
 			[]string{"options[1].action: inside a plan, change is no option for a human: answer change yourself with its reason, or offer keep or close"}},
 	} {
-		if got := factoryd.ArchitectCheck([]byte(c.args), true); !reflect.DeepEqual(got, c.want) {
+		if got := factoryd.ArchitectCheck([]byte(c.args), factoryd.ArchitectScope{InPlan: true}); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: faults\n%q\nwant\n%q", name, got, c.want)
 		}
 	}

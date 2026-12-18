@@ -88,10 +88,19 @@ func init() {
 	prompts.RegisterAnswer[ArchitectAnswer]("architect")
 }
 
+// ArchitectScope is where the card of an architect's case stands: inside
+// a plan, or on the work of a plan's audit.
+type ArchitectScope struct{ InPlan, Audit bool }
+
 // Faults are the parts of a that its answer needs and lacks, or that break
-// a bound, one line each; input is true for a card inside a plan.
+// a bound, one line each, for a card in the ArchitectScope input. On the
+// audit's work the answers are keep and ask alone.
 func (a ArchitectAnswer) Faults(input any) []string {
-	inPlan, _ := input.(bool)
+	scope, _ := input.(ArchitectScope)
+	inPlan := scope.InPlan
+	if scope.Audit && (a.Answer == ArchitectChange || a.Answer == ArchitectPropose) {
+		return []string{fmt.Sprintf("answer: %s is no answer on this card: it sets the plan's rules anew, answer keep with advice, or ask", a.Answer)}
+	}
 	switch a.Answer {
 	case ArchitectKeep:
 		return adviceFaults("advice", a.Advice)
@@ -101,7 +110,7 @@ func (a ArchitectAnswer) Faults(input any) []string {
 		}
 		return changeFaults("", a.Spec, a.Record)
 	case ArchitectPropose, ArchitectAsk:
-		return a.cardFaults(inPlan)
+		return a.cardFaults(scope)
 	}
 	return nil
 }
@@ -125,7 +134,7 @@ func (a ArchitectAnswer) planChangeFaults() []string {
 	return out
 }
 
-func (a ArchitectAnswer) cardFaults(inPlan bool) []string {
+func (a ArchitectAnswer) cardFaults(scope ArchitectScope) []string {
 	var out []string
 	switch q := strings.TrimSpace(a.Question); {
 	case q == "":
@@ -157,7 +166,9 @@ func (a ArchitectAnswer) cardFaults(inPlan bool) []string {
 		switch {
 		case o.Action == ArchitectKeep:
 			out = append(out, adviceFaults(at+"advice", o.Advice)...)
-		case o.Action == ArchitectChange && inPlan:
+		case o.Action == ArchitectChange && scope.Audit:
+			out = append(out, at+"action: change is no option on this card: it sets the plan's rules anew, offer keep or close")
+		case o.Action == ArchitectChange && scope.InPlan:
 			out = append(out, at+"action: inside a plan, change is no option for a human: answer change yourself with its reason, or offer keep or close")
 		case o.Action == ArchitectChange:
 			out = append(out, changeFaults(at, o.Spec, o.Record)...)
@@ -199,10 +210,10 @@ func changeFaults(at, spec string, rec ArchitectRecord) []string {
 }
 
 // ArchitectCheck is the faults of args as the arguments of decide on a
-// card inside a plan or outside any: its schema's and the answer's own.
-func ArchitectCheck(args []byte, inPlan bool) []string {
+// card in scope: its schema's and the answer's own.
+func ArchitectCheck(args []byte, scope ArchitectScope) []string {
 	tool, _ := architectAnswerTool()
-	_, faults, _ := check(tool, reflect.TypeFor[ArchitectAnswer](), inPlan, args, false)
+	_, faults, _ := check(tool, reflect.TypeFor[ArchitectAnswer](), scope, args, false)
 	var out []string
 	for _, f := range faults {
 		out = append(out, f.Line)
@@ -280,6 +291,8 @@ type ArchitectMaterial struct {
 	Brief    string
 	// Plan is the plan the card works in, nil outside any.
 	Plan *ArchitectPlan
+	// Audit says the card does the work of a plan's audit.
+	Audit bool
 	// Files are the pull request's changed files; none without one.
 	Files     []ArchitectFile
 	RuleCards int
@@ -386,7 +399,7 @@ func (r *ladder) ArchitectConverse(ctx context.Context, chat checkinChat, t kern
 		Evidence:  all[:len(all)-1],
 		Answer:    all[len(all)-1],
 		Parse: func(text string) error {
-			if faults := ArchitectCheck([]byte(text), m.Plan != nil); len(faults) > 0 {
+			if faults := ArchitectCheck([]byte(text), ArchitectScope{InPlan: m.Plan != nil, Audit: m.Audit}); len(faults) > 0 {
 				return fmt.Errorf("call %s again with each line below fixed and the rest as it was:\n%s", ArchitectDecide, strings.Join(faults, "\n"))
 			}
 			parsed = ArchitectAnswer{}
@@ -769,13 +782,17 @@ func (r *ladder) architect(ctx context.Context, caseID, stepID int64) {
 }
 
 // planRootOf is the root of the plan card t works in, its parents walked
-// up to the first on the plan track: false for a card outside any plan
-// and for the architect's own cards.
+// up to the first on the plan track: false for a card outside any plan,
+// for the architect's own cards and for those that carry its audit on.
 func planRootOf(ctx context.Context, store interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+	TasksByParent(ctx context.Context, id string) ([]kernel.Task, error)
 }, t kernel.Task) (kernel.Task, bool, error) {
 	if t.Source == kernel.SourceArchitect {
 		return kernel.Task{}, false, nil
+	}
+	if _, audit, err := auditOf(ctx, store, t); err != nil || audit {
+		return kernel.Task{}, false, err
 	}
 	up, err := ancestors(ctx, store, t)
 	if err != nil {
@@ -952,6 +969,11 @@ func (r *ladder) architectMaterial(ctx context.Context, t kernel.Task, repo kern
 	m := ArchitectMaterial{Rule: c.StateKey, Title: brief.CardTitle(t)}
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
 	m.Brief = firstWords(body, architectBrief)
+	_, audit, err := auditOf(ctx, r.store, t)
+	if err != nil {
+		return m, err
+	}
+	m.Audit = audit
 	root, inPlan, err := planRootOf(ctx, r.store, t)
 	if err != nil {
 		return m, err

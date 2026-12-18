@@ -280,13 +280,16 @@ func ArchitectFinding(paths []string) string {
 }
 
 // architectRefused are the paths of arch, the class architect's, that card
-// t may not change. The factory's switch and the architect's own cards
-// change them. A card below a card of the architect, its parents walked to
+// t may not change. The factory's switch, a change factoryd wrote, the
+// architect's own cards and the cards that carry its audit on change them. A card below a card of the architect, its parents walked to
 // the root, changes them too, but the rule file when its plan switches
 // rules off. Every other card changes none of them.
 func (r *gates) architectRefused(ctx context.Context, t kernel.Task, arch []string, file string) ([]string, error) {
-	if t.Source == kernel.SourceRulesSwitch || t.Source == kernel.SourceArchitect {
+	if alerts.MechanicalSource(t.Source) || t.Source == kernel.SourceArchitect {
 		return nil, nil
+	}
+	if _, audit, err := auditOf(ctx, r.store, t); err != nil || audit {
+		return nil, err
 	}
 	up, err := ancestors(ctx, r.store, t)
 	if err != nil {
