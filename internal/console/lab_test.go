@@ -797,6 +797,12 @@ func TestLabScenesSeed(t *testing.T) {
 			if _, err := r.labSeed(name); err != nil {
 				t.Fatal(err)
 			}
+			if name == "tokens" {
+				now := time.Now()
+				if _, err := r.pg.AddChatToken(context.Background(), factoryd.ChatToken{Hash: "minted", Login: "sebastian", Repository: labCodeProject.Repository, Name: "minted", Created: now, Expires: now.Add(time.Hour)}); err != nil {
+					t.Fatalf("a token minted after the seeded ones: %v", err)
+				}
+			}
 		})
 	}
 }
@@ -2403,6 +2409,10 @@ func (r *rig) seedChat(s labScene, project labProject) {
 		r.sql(t, `INSERT INTO chat_tokens (id, hash, login, repository, name, sealed, conversation, created_at, expires_at, last_used)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, nil, k.ID, cmp.Or(k.Hash, fmt.Sprint("lab-token-", k.ID)), k.Login, k.Repository, k.Name, k.Sealed, k.Conversation,
 			k.Created, k.Expires, sql.NullTime{Time: k.LastUsed, Valid: !k.LastUsed.IsZero()})
+	}
+	if len(s.chatTokens) > 0 {
+		// a token the page mints takes the next id past the seeded ones
+		r.sql(t, `SELECT setval(pg_get_serial_sequence('chat_tokens', 'id'), (SELECT max(id) FROM chat_tokens))`, nil)
 	}
 	r.spend(t, repository, now, s.spend-s.chatSpend, false)
 	r.spend(t, repository, now, s.chatSpend, true)
