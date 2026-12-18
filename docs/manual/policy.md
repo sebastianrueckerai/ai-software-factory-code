@@ -1406,8 +1406,9 @@ a number is clearly worse. It uses no model.
    nothing is filed.
 6. Something worse: one card titled `Code review: N numbers got worse`. Its text names each
    number with its base, its value and its usual monthly change; the up to five
-   directories that carry each number most; what the first eight of those directories
-   cost over 28 days (alerts and reverts, median cost, failed checks, hotspot files);
+   places that carry each number most, a place being a directory or, for a number
+   measured per file, a file; what the first eight of those places cost over 28 days
+   (alerts and reverts, median cost and failed checks of a directory, hotspot files);
    their candidates for unused code; and the scope for a cleanup. It has at most 60
    lines. With `cleanup: ask` the card is a human card in Needs you with the usual
    answers, and the answer "Have the factory do it" files this text as the card for an

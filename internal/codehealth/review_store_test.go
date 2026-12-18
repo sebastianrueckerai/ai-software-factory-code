@@ -76,10 +76,10 @@ func TestExaminedReadsProjectValuesAndMeasuredNumbersAtAPoint(t *testing.T) {
 }
 
 // m1 (Dec 10) and m2 (Dec 25) measured long_functions per directory, a 2 then 6,
-// b 5 then 5, c 1 then none (0 is left out), e none then 3, the file a/x.go
-// none then 100 (no directory) and the project 8 then 14. Base Dec 12 holds m1: a rose 4, e 3, b 0.
-// Coverage (higher) fell in a from 0.5 to 0.3 and rose in b.
-func TestRisesNameTheDirectoriesThatMovedMostInTheBadDirection(t *testing.T) {
+// b 5 then 5, c 1 then none, e none then 3, the file a/x.go none then 100 and
+// the project 8 then 14, which is no place. Base Dec 12 holds m1: a/x.go rose
+// 100, a 4, e 3, b 0. Coverage (higher) fell in a from 0.5 to 0.3 and rose in b.
+func TestRisesNameThePlacesThatMovedMostInTheBadDirection(t *testing.T) {
 	s := history(t)
 	ctx := context.Background()
 	put := func(commit string, day int, rows ...codehealth.Number) {
@@ -100,7 +100,7 @@ func TestRisesNameTheDirectoriesThatMovedMostInTheBadDirection(t *testing.T) {
 		codehealth.Number{Metric: codehealth.UnusedMetric, Path: "a", Value: 3, Better: "lower"}, codehealth.Number{Metric: codehealth.UnusedMetric, Path: ".", Value: 9, Better: "lower"},
 		codehealth.Number{Metric: codehealth.UnusedMetric, Path: "zz", Value: 1, Better: "lower"})
 	got1, err := s.Rises(ctx, "sf/code", "long_functions", "lower", at(12, 12), at(12, 26))
-	got(t, "rises lower", got1, err, []string{"a", "e"})
+	got(t, "rises lower", got1, err, []string{"a/x.go", "a", "e"})
 	got2, err := s.Rises(ctx, "sf/code", "coverage", "higher", at(12, 12), at(12, 26))
 	got(t, "rises higher", got2, err, []string{"a"})
 	un, err := s.Unused(ctx, "sf/code", []string{"a", "", "b"}, at(12, 26))
@@ -108,15 +108,17 @@ func TestRisesNameTheDirectoriesThatMovedMostInTheBadDirection(t *testing.T) {
 }
 
 // Window Dec 1 to Dec 29: alerts and reverts a 3, b 2; median cost a 2 from 3 cards (b has 2: none);
-// failed checks a 3, b 1; hotspots a/x.go 3648 and b/y.go 945 (the root has no file in the window).
+// failed checks a 3, b 1; hotspots a/x.go 3648 and b/y.go 945 (the root has no file in the window). The
+// place a/x.go is a file: it is its own hotspot, and the values of cards count for directories alone.
 func TestDirFactsAndCarriersReadTheLast28Days(t *testing.T) {
 	s := history(t)
 	ctx := context.Background()
-	facts, err := s.DirFacts(ctx, "sf/code", []string{"a", "b", ""}, winTo)
+	facts, err := s.DirFacts(ctx, "sf/code", []string{"a", "b", "", "a/x.go"}, winTo)
 	got(t, "facts", facts, err, map[string]codehealth.DirFacts{
-		"a": {AlertsReverts: 3, Failed: 3, MedianCost: 2, HasCost: true, Hotspots: []string{"a/x.go"}},
-		"b": {AlertsReverts: 2, Failed: 1, Hotspots: []string{"b/y.go"}},
-		"":  {},
+		"a":      {AlertsReverts: 3, Failed: 3, MedianCost: 2, HasCost: true, Hotspots: []string{"a/x.go"}},
+		"b":      {AlertsReverts: 2, Failed: 1, Hotspots: []string{"b/y.go"}},
+		"":       {},
+		"a/x.go": {Hotspots: []string{"a/x.go"}},
 	})
 	for name, want := range map[string][]string{codehealth.AlertsRevertsName: {"a", "b"}, codehealth.CostName: {"a"}, codehealth.FailedChecksName: {"a", "b"}} {
 		dirs, err := s.Carriers(ctx, "sf/code", name, winTo)

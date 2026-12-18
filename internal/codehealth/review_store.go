@@ -143,10 +143,10 @@ const (
 	measurementBase = `(SELECT commit FROM code_numbers WHERE repository = $1 AND measured_at <= $3 ORDER BY measured_at DESC, commit LIMIT 1)`
 )
 
-// Rises are the up to five directories whose value of the measured metric
-// moved most in the bad direction between the measurement at base and the
-// one at now, the directories being the paths of the metric's rows that
-// hold files.
+// Rises are the up to five places whose value of the measured metric moved
+// most in the bad direction between the measurement at base and the one at
+// now, a place being a path of the metric's rows that is a file of the
+// history or holds one.
 func (s *Store) Rises(ctx context.Context, repository, metric, better string, base, now time.Time) ([]string, error) {
 	sign := 1.0
 	if better == "higher" {
@@ -155,7 +155,7 @@ func (s *Store) Rises(ctx context.Context, repository, metric, better string, ba
 	return s.names(ctx, `SELECT n.path FROM code_numbers n
 		LEFT JOIN code_numbers b ON b.repository = $1 AND b.commit = `+measurementBase+` AND b.metric = n.metric AND b.path = n.path
 		WHERE n.repository = $1 AND n.metric = $4 AND n.commit = `+measurementNow+` AND n.path <> $6
-			AND EXISTS (SELECT 1 FROM code_changes c WHERE c.repository = $1 AND starts_with(c.path, n.path || '/'))
+			AND EXISTS (SELECT 1 FROM code_changes c WHERE c.repository = $1 AND (c.path = n.path OR starts_with(c.path, n.path || '/')))
 			AND (n.value - COALESCE(b.value, 0)) * $5 > 0
 		ORDER BY (n.value - COALESCE(b.value, 0)) * $5 DESC, n.path LIMIT 5`, repository, now, base, metric, sign, ProjectPath)
 }
@@ -198,8 +198,8 @@ func (s *Store) Carriers(ctx context.Context, repository, name string, now time.
 	return dirs, err
 }
 
-// DirFacts reads what each directory (the root is "") costs over the 28
-// days before now.
+// DirFacts reads what each place, a directory (the root is "") or a file,
+// costs over the 28 days before now. A file is its own hotspot.
 func (s *Store) DirFacts(ctx context.Context, repository string, dirs []string, now time.Time) (map[string]DirFacts, error) {
 	from := now.Add(-StatsWindow)
 	alerts, err := s.alertsReverts(ctx, repository, from, now, allRows)
@@ -231,7 +231,7 @@ func (s *Store) DirFacts(ctx context.Context, repository string, dirs []string, 
 			f.Failed = e.Value
 		}
 		for _, h := range hot {
-			if inDir(h.Name, d) && len(f.Hotspots) < hotspotsPer {
+			if (h.Name == d || inDir(h.Name, d)) && len(f.Hotspots) < hotspotsPer {
 				f.Hotspots = append(f.Hotspots, h.Name)
 			}
 		}
