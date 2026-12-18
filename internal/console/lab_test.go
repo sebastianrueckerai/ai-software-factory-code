@@ -794,8 +794,16 @@ func TestLabScenesSeed(t *testing.T) {
 					t.Fatalf("seeding %s: %v", name, v)
 				}
 			}()
-			if _, err := r.labSeed(name); err != nil {
+			drawer, err := r.labSeed(name)
+			if err != nil {
 				t.Fatal(err)
+			}
+			if name == "room-chat" {
+				ck, _ := r.loggedIn(t)
+				body := r.do(httptest.NewRequest(http.MethodGet, "/cards/"+drawer+"/drawer?tab=overview", nil), ck).Body.String()
+				if want := `choice:fund_chat`; !strings.Contains(body, want) {
+					t.Errorf("the chat's budget card offers no %s:\n%s", want, body)
+				}
 			}
 			if name == "tokens" {
 				now := time.Now()
@@ -2173,6 +2181,14 @@ func roomChatScene(now time.Time) labScene {
 	k.Kind, k.Source, k.Parent, k.BudgetEUR, k.ModelAlias = "human", kernel.SourceChatBudget, chat.ID, chat.BudgetEUR, ""
 	s.tasks = append([]cardfaces.BoardTask{{Task: k, Escalation: q.Ask, EscalatedAt: now.Add(-2 * time.Hour), Question: &q}, {Task: chat}}, s.tasks...)
 	s.room = map[string]cases.CaseFacts{chat.ID: {BudgetEUR: chat.BudgetEUR, SpentEUR: chat.SpentEUR, LeftEUR: chat.Left(), MonthLeftEUR: 120 - s.spend}}
+	asked := cases.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceChatBudget, Via: kernel.ViaFactoryd}.Event(k)
+	c, err := factoryd.CaseFromAsk(k, asked, "")
+	if err != nil {
+		panic(err)
+	}
+	c.ID, c.Status, c.OpenedAt, c.CommentID = 142, cases.CaseAtHuman, now.Add(-2*time.Hour), 1142
+	s.cases = map[string][]cases.Case{k.ID: {c}}
+	s.asks = map[int64]cases.CaseAsk{142: {At: c.OpenedAt, Detail: asked.Detail}}
 	s.drawer = k.ID
 	return s
 }
