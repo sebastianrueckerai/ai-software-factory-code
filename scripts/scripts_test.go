@@ -259,6 +259,10 @@ func checkRun(t *testing.T, args ...string) (log, out string, err error) {
 	if rerr != nil {
 		t.Fatal(rerr)
 	}
+	lint, rerr := os.ReadFile("../.forgejo/lint.sh")
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
 	dir, bin, logFile := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "log")
 	write(t, dir, module)
 	write(t, dir, map[string]string{
@@ -267,27 +271,39 @@ func checkRun(t *testing.T, args ...string) (log, out string, err error) {
 		".forgejo/gosec.sh":            string(gosec),
 		".forgejo/staticcheck.sh":      string(staticcheck),
 		".forgejo/layers/go.mod":       "module layers\n\ngo 1.22\n",
+		".forgejo/lint.sh":             string(lint),
 		"scripts/pg-test.sh":           "echo \"pg-test.sh $*\" >>\"$LOG\"\n",
-		"Dockerfile.runner":            "ARG GOSEC_VERSION=0\n",
-		"tool-versions":                "STATICCHECK=v9.9.9\n",
+		"Dockerfile.runner":            "ARG GOSEC_VERSION=0\nARG BIOME_VERSION=9.9.8\n",
+		"opencode-plugin/package.json": "{\n  \"devDependencies\": {\n    \"typescript\": \"9.9.7\"\n  }\n}\n",
+		"tool-versions":                "STATICCHECK=v9.9.9\nSHFMT=v9.9.8\nGITLEAKS=v9.9.7\n",
 		"go.mod":                       "module example.com/m\n\ngo 1.22\n\nrequire golang.org/x/tools v0.88.8 // indirect\n",
 		"Dockerfile.sandbox":           "ARG GOTESTSUM_VERSION=1.13.0\n",
+		"internal/schema/migrations/factoryd/20200101000000_old.sql": "SELECT 1;\n",
 	})
 	write(t, bin, map[string]string{
 		"go": "[ \"$1\" = list ] && exec " + realGo + " \"$@\"\n" +
 			"case \"$*\" in\n" +
 			"*securego/gosec*) echo \"gosec ${*:3}\" | sed 's|/tmp/gosec\\.[A-Za-z0-9]*/s/||g' >>\"$LOG\";;\n" +
 			"*deadcode*) echo \"deadcode $*\" >>\"$LOG\"; echo \"$DEADCODE_OUT\";;\n" +
+			"*shfmt*) echo \"shfmt ${*:3}\" >>\"$LOG\";;\n" +
+			"*gitleaks*) echo \"gitleaks ${*:3}\" >>\"$LOG\";;\n" +
 			"*staticcheck*) echo \"staticcheck in ${PWD#\"$TREE\"}/: $*\" >>\"$LOG\"; [ -z \"$STATICCHECK_FAILS\" ] || { echo finding; exit 1; };;\n" +
 			"*) echo \"go $1\" >>\"$LOG\";;\n" +
 			"esac\n",
-		"make": "echo \"make $*\" >>\"$LOG\"\n",
+		"make":       "echo \"make $*\" >>\"$LOG\"\n",
+		"shellcheck": "echo \"shellcheck $*\" >>\"$LOG\"\n",
+		"hadolint":   "echo \"hadolint $*\" >>\"$LOG\"\n",
+		"squawk":     "echo \"squawk $*\" >>\"$LOG\"\n",
+		"biome":      "[ \"$1\" = --version ] && { echo \"Version: ${BIOME_VERSION:-9.9.8}\"; exit 0; }\necho \"biome $*\" >>\"$LOG\"\n",
+		"tsc":        "[ \"$1\" = --version ] && { echo \"Version 9.9.7\"; exit 0; }\necho \"tsc $1 $2 $3\" >>\"$LOG\"\n",
 	})
-	for _, f := range []string{"scripts/affected-packages.sh", ".forgejo/gosec.sh", ".forgejo/staticcheck.sh", "scripts/pg-test.sh"} {
+	for _, f := range []string{"scripts/affected-packages.sh", ".forgejo/gosec.sh", ".forgejo/staticcheck.sh", ".forgejo/lint.sh", "scripts/pg-test.sh"} {
 		os.Chmod(filepath.Join(dir, f), 0o755)
 	}
 	os.Chmod(filepath.Join(bin, "go"), 0o755)
-	os.Chmod(filepath.Join(bin, "make"), 0o755)
+	for _, f := range []string{"make", "shellcheck", "hadolint", "squawk", "biome", "tsc"} {
+		os.Chmod(filepath.Join(bin, f), 0o755)
+	}
 	git(t, dir, "init", "-q")
 	git(t, dir, "add", "-A")
 	git(t, dir, "commit", "-q", "-m", "base")
@@ -311,6 +327,9 @@ func checkRun(t *testing.T, args ...string) (log, out string, err error) {
 	if len(args) > 0 && args[0] == "documentation" {
 		args, changed = args[1:], map[string]string{"internal/console/AGENTS.md": "notes\n"}
 	}
+	if len(args) > 0 && args[0] == "migration" {
+		args, changed = args[1:], map[string]string{"internal/schema/migrations/factoryd/20260101000000_new.sql": "SELECT 2;\n"}
+	}
 	write(t, dir, changed)
 	cmd := exec.Command("bash", append([]string{"check"}, args...)...)
 	cmd.Dir = dir
@@ -329,17 +348,22 @@ func TestCheckModes(t *testing.T) {
 		sc    = "staticcheck in /: run honnef.co/go/tools/cmd/staticcheck@v9.9.9 -checks SA*,U1000 ./...\n"
 		scLay = "staticcheck in /.forgejo/layers/: run honnef.co/go/tools/cmd/staticcheck@v9.9.9 -checks SA*,U1000 ./...\n"
 		dead  = "deadcode run golang.org/x/tools/cmd/deadcode@v0.88.8 -test ./...\n"
-		layer = "go -C\n"
-		head  = vet + sc + scLay + dead
+		layer = "go -C\n" +
+			"shellcheck -x .forgejo/gosec.sh .forgejo/lint.sh .forgejo/staticcheck.sh check scripts/affected-packages.sh\n" +
+			"shfmt -d -i 2 -ci .forgejo/gosec.sh .forgejo/lint.sh .forgejo/staticcheck.sh check scripts/affected-packages.sh\n" +
+			"hadolint --no-color Dockerfile.runner Dockerfile.sandbox\n" +
+			"gitleaks git --no-banner --no-color --redact --verbose --log-opts=refs/remotes/origin/HEAD..HEAD .\n"
+		web  = "biome ci --colors=off .\ntsc -p internal/console \ntsc -p . --typeRoots\n"
+		head = vet + sc + scLay + dead
 	)
 	for _, tt := range []struct {
 		args []string
 		want string
 	}{
-		{nil, head + "gosec a b c d\n" + layer + "make test\n"},
-		{[]string{"static"}, head + "gosec a b c d\n" + layer},
-		{[]string{"changed"}, head + "gosec a b c\n" + layer + "pg-test.sh go test -p 2 -timeout 30m example.com/m/a example.com/m/b example.com/m/c\n"},
-		{[]string{"documentation", "changed"}, head + layer},
+		{nil, head + "gosec a b c d\n" + layer + web + "make test\n"},
+		{[]string{"static"}, head + "gosec a b c d\n" + layer + web},
+		{[]string{"changed"}, head + "gosec a b c\n" + layer + web + "pg-test.sh go test -p 2 -timeout 30m example.com/m/a example.com/m/b example.com/m/c\n"},
+		{[]string{"documentation", "changed"}, head + layer + web},
 	} {
 		log, _, err := checkRun(t, tt.args...)
 		if err != nil {
@@ -362,7 +386,7 @@ func TestCheckStaticRunsEveryProgramAndNamesTheFailures(t *testing.T) {
 	if err == nil {
 		t.Fatal("bash check static passed with findings")
 	}
-	if want := "go vet\n"; !strings.HasPrefix(log, want) || !strings.Contains(log, "gosec a b c d\n") || !strings.HasSuffix(log, "go -C\n") {
+	if want := "go vet\n"; !strings.HasPrefix(log, want) || !strings.Contains(log, "gosec a b c d\n") || !strings.Contains(log, "go -C\nshellcheck -x ") || !strings.HasSuffix(log, "tsc -p . --typeRoots\n") {
 		t.Errorf("bash check static ran %q, want every program to run", log)
 	}
 	if want := "finding\nfinding\nunreachable func: F\n"; !strings.Contains(out, want) {
@@ -382,6 +406,66 @@ func TestCheckRefusesAnUnknownMode(t *testing.T) {
 	}
 	if want := "usage: bash check [static|changed|test|fix|measure|deep]\n"; !strings.HasSuffix(out, want) {
 		t.Errorf("output %q does not end with %q", out, want)
+	}
+}
+
+// squawk reads the migrations the change adds and none that ran.
+func TestCheckStaticHandsSquawkTheAddedMigrations(t *testing.T) {
+	log, _, err := checkRun(t, "migration", "static")
+	if err != nil || !strings.Contains(log, "squawk internal/schema/migrations/factoryd/20260101000000_new.sql\n") || strings.Contains(log, "old.sql") {
+		t.Errorf("bash check static ran %q, %v; want squawk over the added migration alone", log, err)
+	}
+}
+
+// A biome of another version than Dockerfile.runner names fails by name, and
+// its findings are not read.
+func TestCheckStaticFailsABinaryOfAnotherVersion(t *testing.T) {
+	log, out, err := checkRun(t, "BIOME_VERSION=1.0.0", "static")
+	if err == nil {
+		t.Fatal("bash check static passed with a biome of another version")
+	}
+	if want := "biome is version 1.0.0 here, Dockerfile.runner holds 9.9.8\n"; !strings.Contains(out, want) {
+		t.Errorf("output %q lacks %q", out, want)
+	}
+	if strings.Contains(log, "biome ci") || !strings.HasSuffix(out, "failed: biome\n") {
+		t.Errorf("biome ran its check or the failure line is not last: log %q, output %q", log, out)
+	}
+}
+
+// squawk reads the migrations added since the branch point: a clone with no
+// branch point fails by name and does not pass with nothing read.
+func TestLintSquawkFailsWithoutABranchPoint(t *testing.T) {
+	lint, err := os.ReadFile("../.forgejo/lint.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	write(t, dir, map[string]string{".forgejo/lint.sh": string(lint), "tool-versions": "SHFMT=v9.9.8\n"})
+	git(t, dir, "init", "-q")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "base")
+	cmd := exec.Command("bash", ".forgejo/lint.sh", "squawk", "refs/remotes/origin/HEAD")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "squawk: this clone holds no branch point with refs/remotes/origin/HEAD\n") {
+		t.Errorf("lint.sh squawk without a branch point = %q, %v; want a failure that names the missing branch point", out, err)
+	}
+}
+
+// A program that is absent fails by name, not as a version that differs.
+func TestLintNamesAnAbsentProgram(t *testing.T) {
+	lint, err := os.ReadFile("../.forgejo/lint.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	write(t, dir, map[string]string{".forgejo/lint.sh": string(lint), "tool-versions": "SHFMT=v9.9.8\n", "Dockerfile.runner": "ARG BIOME_VERSION=9.9.8\n"})
+	cmd := exec.Command("/bin/bash", ".forgejo/lint.sh", "biome", "refs/remotes/origin/HEAD")
+	cmd.Dir = dir
+	cmd.Env = []string{"PATH=/usr/bin:/bin"}
+	out, err := cmd.CombinedOutput()
+	if err == nil || string(out) != "biome is not installed\n" {
+		t.Errorf("lint.sh biome without biome = %q, %v; want the one line that names it", out, err)
 	}
 }
 
@@ -408,23 +492,41 @@ func TestCheckDeepRunsTheProgramOnly(t *testing.T) {
 }
 
 // bash check fix formats the Go files, tracked or not, lists those it changed and
-// runs no analysis and no test. Its modes line names the modes the script has.
+// runs no analysis and no test. A finding that Biome cannot correct does not
+// fail it: the stub's biome exits 1. Its modes line names the modes the script has.
 func TestCheckFixFormatsTheGoFiles(t *testing.T) {
 	check, err := os.ReadFile("../check")
 	if err != nil {
 		t.Fatal(err)
 	}
+	lint, err := os.ReadFile("../.forgejo/lint.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
-	write(t, dir, map[string]string{"check": string(check), "a/a.go": "package a\n\nconst   X = 1\n", "b/b.go": "package b\n"})
+	bin, logFile := t.TempDir(), filepath.Join(t.TempDir(), "log")
+	write(t, bin, map[string]string{"go": "echo \"go $*\" >>\"$LOG\"\n",
+		"biome": "[ \"$1\" = --version ] && { echo \"Version: 9.9.8\"; exit 0; }\necho \"biome $*\" >biome.log\nexit 1\n"})
+	os.Chmod(filepath.Join(bin, "go"), 0o755)
+	os.Chmod(filepath.Join(bin, "biome"), 0o755)
+	write(t, dir, map[string]string{"check": string(check), ".forgejo/lint.sh": string(lint), "tool-versions": "SHFMT=v9.9.8\n",
+		"Dockerfile.runner": "ARG BIOME_VERSION=9.9.8\n", "a/a.go": "package a\n\nconst   X = 1\n", "b/b.go": "package b\n"})
+	os.Chmod(filepath.Join(dir, ".forgejo/lint.sh"), 0o755)
 	git(t, dir, "init", "-q")
 	git(t, dir, "add", "-A")
 	write(t, dir, map[string]string{"c/c.go": "package c\n\nconst   Y = 1\n"})
 	cmd := exec.Command("bash", "check", "fix")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "TMPDIR="+t.TempDir())
+	cmd.Env = append(os.Environ(), "TMPDIR="+t.TempDir(), "LOG="+logFile, "PATH="+bin+":"+os.Getenv("PATH"))
 	out, err := cmd.CombinedOutput()
+	if raw, _ := os.ReadFile(filepath.Join(dir, "biome.log")); string(raw) != "biome check --write --colors=off .\n" {
+		t.Errorf("bash check fix ran biome as %q, want biome check --write", raw)
+	}
 	if err != nil || string(out) != "a/a.go\nc/c.go\n" {
 		t.Errorf("bash check fix = %q, %v; want the two files it changed", out, err)
+	}
+	if logged, _ := os.ReadFile(logFile); string(logged) != "go run mvdan.cc/sh/v3/cmd/shfmt@v9.9.8 -w -i 2 -ci .forgejo/lint.sh check\n" {
+		t.Errorf("bash check fix ran %q, want shfmt -w over the tracked shell scripts", logged)
 	}
 	if raw, _ := os.ReadFile(filepath.Join(dir, "a/a.go")); string(raw) != "package a\n\nconst X = 1\n" {
 		t.Errorf("a/a.go = %q, want it formatted", raw)

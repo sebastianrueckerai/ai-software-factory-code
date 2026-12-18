@@ -13,7 +13,9 @@
 # that failed. gosec is the runner image's version, run by
 # .forgejo/gosec.sh as CI runs it; `changed` hands it the packages the
 # change reaches. staticcheck runs by .forgejo/staticcheck.sh at the version
-# of tool-versions, deadcode's version is golang.org/x/tools' in go.mod.
+# of tool-versions, deadcode's version is golang.org/x/tools' in go.mod. The
+# programs for what is no Go code (shellcheck, shfmt, hadolint, squawk,
+# gitleaks, biome, tsc) run by .forgejo/lint.sh, as CI runs them.
 # `bash check measure` prints the numbers of the working tree as one JSON
 # list on standard output, from scripts/measure: no analysis that fails, no
 # test, and no need of origin/HEAD.
@@ -25,6 +27,7 @@
 # `bash check fix` runs the programs that correct their own findings, and
 # no analysis and no test. No check scans for known
 # vulnerabilities: the factory's daily scan of main does.
+# squawk reads the migrations the change adds, gitleaks the commits it adds.
 # .forgejo/layers checks the structure rules of architecture/layers.json,
 # the ratchets against the branch point with origin/HEAD among them.
 # It also refuses an exact model name in a string literal of non-test code.
@@ -77,6 +80,7 @@ if [ "${1:-}" = deep ]; then
 fi
 if [ "${1:-}" = fix ]; then
   gofmt -l -w .
+  .forgejo/lint.sh fix
   exit 0
 fi
 git rev-parse -q --verify refs/remotes/origin/HEAD >/dev/null || {
@@ -120,6 +124,9 @@ step deadcode deadcode_check
 # a change no package reads has nothing for gosec to examine
 if [ -n "$gosec_packages" ]; then step gosec env GOSEC_PACKAGES="$gosec_packages" .forgejo/gosec.sh go run "$gosec"; fi
 step layers go -C .forgejo/layers run . ../.. refs/remotes/origin/HEAD
+for program in shellcheck shfmt hadolint squawk gitleaks biome tsc; do
+  step "$program" .forgejo/lint.sh "$program" refs/remotes/origin/HEAD
+done
 if [ ${#failed[@]} -gt 0 ]; then
   joined=$(printf '%s, ' "${failed[@]}")
   echo "failed: ${joined%, }"
