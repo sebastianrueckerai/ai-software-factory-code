@@ -18,7 +18,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -197,28 +196,6 @@ func RecommendationOf(detail map[string]any) cases.Recommendation {
 	return r
 }
 
-// FaceSpecOf is the face spec of case c on facts f: a flag's own, an approval
-// kind's own, else its kind's, and the face of an open problem for a kind
-// with none.
-func FaceSpecOf(c cases.Case, f cases.Facts) FaceSpec {
-	switch {
-	case c.Kind == casekinds.CaseMonitorFlag:
-		if s, ok := FlagFaces[f.Flag]; ok {
-			return s
-		}
-	case f.ApprovalKind != "":
-		if s, ok := ApprovalFaces[f.ApprovalKind]; ok {
-			return s
-		}
-	case cases.ChoiceKind(c.Kind):
-		return HumanFace
-	}
-	if s, ok := CaseFaces[c.Kind]; ok {
-		return s
-	}
-	return CaseFaces[casekinds.CaseOther]
-}
-
 // Facing is case c on facts f as its face reads them: f holds c, an
 // ended card's facts say how it ended, and a question of the agent's at a
 // cap is its cap's case (atCap).
@@ -343,15 +320,6 @@ func RoomProposed(f cases.Facts) bool {
 	_, ok := cases.ProposedRoom(f)
 	return ok
 }
-
-// CaseFaces are the faces of every case kind.
-var CaseFaces = map[casekinds.CaseKind]FaceSpec{}
-
-// ApprovalFaces are the faces of every kind of approval request.
-var ApprovalFaces = map[string]FaceSpec{}
-
-// FlagFaces are the faces of every monitor flag.
-var FlagFaces = map[string]FaceSpec{}
 
 func Keys(k ...string) func(cases.Facts) []string { return func(cases.Facts) []string { return k } }
 

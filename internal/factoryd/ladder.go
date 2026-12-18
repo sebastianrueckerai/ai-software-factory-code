@@ -2368,7 +2368,7 @@ func SuggestFund(spent7 float64, now time.Time) float64 {
 // the case's problem, as the rungs and the digest read it.
 func ownAsk(c cases.Case, t kernel.Task) string {
 	f := cases.Facts{CaseFacts: cases.FactsOf(c), Card: t, Case: c}
-	return cardfaces.FaceSpecOf(c, f).Ask(f)
+	return FaceSpecOf(c, f).Ask(f)
 }
 
 // screenedLine is all the issue of a suspect screening shows: its reasons

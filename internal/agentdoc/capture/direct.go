@@ -740,7 +740,7 @@ func agentDocCardEditor(ctx context.Context, gwURL string, v policy.Version, hc 
 		return nil, err
 	}
 	c := cases.Case{ID: 3, TaskID: agentDocTask, Repository: "owner/name", Kind: casekinds.CaseCheckinHuman, Status: cases.CaseAtHuman,
-		Problem: cardfaces.CaseFaces[casekinds.CaseCheckinHuman].Ask(cases.Facts{}),
+		Problem: factoryd.CaseFaces[casekinds.CaseCheckinHuman].Ask(cases.Facts{}),
 		Facts:   map[string]any{"reason": "check-in: goal conflict: the change edits the importer, not the counter the card names"}}
 	store := agentDocEditStore{steps: []cases.CaseStep{
 		{Rung: 2, Actor: "factory agent", Found: "the session edited the importer, and the counter still skips rows", Decision: cases.ActContinue,
@@ -793,7 +793,7 @@ func agentDocCaseCheckin(ctx context.Context, gwURL string, v policy.Version, hc
 	}
 	c := cases.Case{ID: 4, TaskID: agentDocTask, Repository: "owner/name", Kind: casekinds.CaseGateStop, Status: cases.CaseOpen,
 		Facts: map[string]any{"gate": "review", cases.FactReviewRefused: true}}
-	c.Problem = cardfaces.CaseFaces[casekinds.CaseGateStop].Ask(cases.Facts{Case: c})
+	c.Problem = factoryd.CaseFaces[casekinds.CaseGateStop].Ask(cases.Facts{Case: c})
 	f := cases.CaseFacts{Kind: casekinds.CaseGateStop, Gate: "review", Attempts: 1, SessionCap: 3, AgentTimeCapS: 3600,
 		BudgetEUR: 5, SpentEUR: 1, LeftEUR: 4, FloorEUR: 0.3, CeilingEUR: 7, MonthLeftEUR: 40, PROpen: true, Head: "c1", Checks: "green",
 		Findings:     []string{agentDocFinding},
