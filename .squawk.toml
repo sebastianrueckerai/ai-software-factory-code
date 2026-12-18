@@ -1,0 +1,21 @@
+# Kept: prefer-robust-stmts, adding-foreign-key-constraint, adding-serial-primary-key-field.
+# The rest guards zero-downtime changes of large live tables. The factory runs one writer on small
+# tables, and internal/schema/additive_test.go decides which statements a migration may hold.
+excluded_rules = [
+  "require-lock-timeout",
+  "require-statement-timeout",
+  "require-concurrent-index-creation",
+  "require-concurrent-index-deletion",
+  "prefer-bigint-over-int",
+  "prefer-bigint-over-smallint",
+  "constraint-missing-not-valid",
+  "ban-drop-constraint",
+  "ban-drop-column",
+  "ban-drop-table",
+  "ban-drop-default",
+  "ban-drop-not-null",
+  "prefer-identity",
+  "renaming-column",
+  "renaming-table",
+  "renaming-object",
+]
