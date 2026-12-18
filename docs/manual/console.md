@@ -753,15 +753,24 @@ into, and its settings. The settings are its file
 `notify` (empty: the policy's approvers), `namespaces` (each one project's),
 `environments` (namespace, path, hostname), `quota`, `secrets`, `envelope`,
 `standing`, `architect` (an object: `rules`, glob patterns over the names of
-the structure rules whose refusals open a case, at least one, and `attempts`,
+the structure rules whose refusals open a case, at least one, `attempts`,
 from 0 to 5, default 1: the corrections the working agent gets before a case
-opens. The factory records a refusal when a session's last check ends with
+opens, and `file`, the rule file below `architecture/`, such as
+`architecture/layers.json`, with no default: only a project that names it
+has plans that switch structure rules off. The factory records a refusal when a session's last check ends with
 it, and when CI refuses a commit with it: a refusal that the agent corrected
 in the same session is none. Past the corrections the card's
 next session waits on a case of the kind `architecture`, which the architect,
-a model step on `premium` paid by the card, decides: it keeps the rule and
-gives the session its advice, files a plan that changes the architecture and
-closes the card, or asks a human in Needs you with two to four options. A
+a model step on `premium` paid by the card, decides. A card of a plan gives
+the architect the part Plan: the plan's title, its outcome and the rules it
+switched off, and the tool `plan` reads the whole plan. The architect keeps
+the rule and gives the session its advice, or changes the architecture, or
+asks a human in Needs you with two to four options. Inside a plan, a change
+switches the rule off for the rest of the plan: the factory opens a second
+switch, the card waits on it and then goes on with the architect's reason.
+Outside a plan, a change files a plan that switches the rule off and closes
+the card. A plan that switched rules off ends with the architect's audit,
+as the plans part of `gates.md` describes. A
 project with an architect shows the link to its decision log,
 `architecture/decisions` on main, in the Code section of its metrics page),
 `code_page` (an object: `hide`, a list of names of numbers that the Code section of

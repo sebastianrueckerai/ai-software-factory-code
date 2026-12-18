@@ -918,6 +918,28 @@ card of some round, checked in the last round. The spec's `deploy` says
 whether the work changes the manifests under `deploy/`. When it is true,
 one card of some round has `deploy/` in its `directories`, checked in the
 last round. The plan's comment marks that card in a deploy column.
+The spec's `rules_off` names the structure rules the plan breaks on
+purpose, as in a re-engineering, or the one entry `all`, and is an empty
+list for a plan that changes no architecture. A list that is not empty
+needs `rules_off_reason`, one sentence, and a project whose `architect`
+names its rule file: the filing refuses each fault by name. The
+confirmation shows the rules and the reason after the outcome, and a
+revision that changes either asks it again. When the confirmed plan files
+its cards, factoryd first opens its own pull request that adds the plan's
+root under each rule in the rule file's `off`, with a card of the source
+`rules-switch`, and every card of the round depends on that card. It
+merges as a template update does: by the merge rule auto, else a human
+approves it. The human's inbox gets one line. A rule that is off refuses
+nothing in the check. When the plan ends done or closed, or a revision
+drops its rules, a switch that has not merged closes, and a plan that
+holds rules off on main gets one card of the architect: `Architecture
+audit: <plan>`. Before its first session the architect audits the plan
+with the tools `read_file`, `list_dir`, `code_stats`, `decision` and
+`plan`: what each rule must protect now, the record for the decision log,
+and up to five cards of rework, each filed as an agent card titled
+`Rework:`. The audit becomes the card's brief: switch the rules on again,
+fit the rule file to the architect's text, add the record with the next
+free number, and run the check. An audit that never comes asks a human.
 `ValidatePlan` judges
 it (one line per finding); factoryd adds every card's edge to the
 foundation card and the integration card's to every other, within one
