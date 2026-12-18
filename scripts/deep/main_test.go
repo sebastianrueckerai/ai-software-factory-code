@@ -80,7 +80,7 @@ type doc struct {
 func runDoc(t *testing.T, dir string) doc {
 	t.Helper()
 	t.Chdir(dir)
-	raw, err := run(".", 1, io.Discard)
+	raw, err := run(".", 1, 0, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func runDoc(t *testing.T, dir string) doc {
 // JSON's [] and not null.
 func TestRunWithPassingFuzzTestsPrintsAnEmptyResultsList(t *testing.T) {
 	dir := write(t, map[string]string{"b/b.go": "package b\n", "b/b_test.go": okTest})
-	raw, err := run(dir, 1, io.Discard)
+	raw, err := run(dir, 1, 0, io.Discard)
 	if err != nil || !strings.Contains(string(raw), `"results":[]`) || !strings.Contains(string(raw), `"version":"2.1.0"`) {
 		t.Fatalf("run = %s, %v", raw, err)
 	}
@@ -116,10 +116,11 @@ func FuzzLong(f *testing.F) {
 `
 
 // A string past 5 bytes panics; the fuzz engine finds one from the seed "a".
-// The result names the rule, the test file and FuzzLong's line (9), keeps the
-// panic's words and the corpus file's content, and takes the corpus file's
-// name as the input fingerprint. The file is gone from the tree after the run.
-// The directory is the working directory, as `bash check deep` runs it.
+// The result names the rule, the test file and FuzzLong's line (9) and keeps
+// the panic's words and the corpus file's content. It has no fingerprint:
+// the rule and the file are its identity, since the engine finds another
+// input in each run. The file is gone from the tree after the run. The
+// directory is the working directory, as `bash check deep` runs it.
 func TestRunTurnsACrashIntoOneResult(t *testing.T) {
 	dir := write(t, map[string]string{"a/a.go": "package a\n\nfunc Long(s string) {\n\tif len(s) > 5 {\n\t\tpanic(\"too long\")\n\t}\n}\n", "a/a_test.go": crashTest})
 	d := runDoc(t, dir)
@@ -139,20 +140,68 @@ func TestRunTurnsACrashIntoOneResult(t *testing.T) {
 	if failure, _, _ := strings.Cut(r.Message.Text, "\n\nFailing input:\n"); strings.Count(failure, "\n")+1 > failureLines {
 		t.Errorf("the failure has %d lines, want at most %d", strings.Count(failure, "\n")+1, failureLines)
 	}
-	name := r.PartialFingerprints["input"]
-	if name == "" {
-		t.Fatal("no input fingerprint")
+	if len(r.PartialFingerprints) != 0 {
+		t.Errorf("fingerprints %v, want none", r.PartialFingerprints)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "a/testdata/fuzz/FuzzLong", name)); err == nil {
-		t.Error("the failing input stays in the tree")
+	if left, _ := os.ReadDir(filepath.Join(dir, "a/testdata/fuzz/FuzzLong")); len(left) != 0 {
+		t.Errorf("the failing input stays in the tree: %v", left)
 	}
 }
 
-// A fuzz test that does not build is no finding: the run fails.
-func TestRunFailsWhenAFuzzTestDoesNotBuild(t *testing.T) {
-	dir := write(t, map[string]string{"b/b.go": "package b\n", "b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc FuzzBad(f *testing.F) { undefined() }\n"})
-	if raw, err := run(dir, 1, io.Discard); err == nil {
-		t.Fatalf("run = %s, want an error", raw)
+const seedTest = `package c
+
+import "testing"
+
+func FuzzSeed(f *testing.F) {
+	f.Add("toolong")
+	f.Fuzz(func(t *testing.T, s string) {
+		if len(s) > 5 {
+			t.Fatal("too long")
+		}
+	})
+}
+`
+
+// A fuzz test that fails on its seed writes no input and is a finding all
+// the same: its failure with no input. A fuzz test that does not build is
+// no finding: the run goes on with the other tests, prints its document
+// and fails, naming the test. 20 seconds give both tests their 10.
+func TestRunReportsASeedFailureAndGoesOnPastATestThatDoesNotBuild(t *testing.T) {
+	dir := write(t, map[string]string{
+		"b/b.go": "package b\n", "b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc FuzzBad(f *testing.F) { undefined() }\n",
+		"c/c.go": "package c\n", "c/c_test.go": seedTest,
+	})
+	raw, err := run(dir, 20, 0, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "FuzzBad") {
+		t.Errorf("error %v, want one that names FuzzBad", err)
+	}
+	var d doc
+	if err := json.Unmarshal(raw, &d); err != nil || len(d.Runs) != 1 || len(d.Runs[0].Results) != 1 {
+		t.Fatalf("document %s, %v, want one run with one result", raw, err)
+	}
+	r := d.Runs[0].Results[0]
+	if r.RuleID != "fuzz/FuzzSeed" || !strings.Contains(r.Message.Text, "--- FAIL: FuzzSeed") || !strings.Contains(r.Message.Text, "too long") ||
+		strings.Contains(r.Message.Text, "Failing input") {
+		t.Errorf("result %s: %s", r.RuleID, r.Message.Text)
+	}
+}
+
+// With 30 seconds and 10 each, 3 of 5 tests run in a week, the next 3 in
+// the next week, round the list: week 0 runs 0 1 2, week 1 runs 3 4 0,
+// week 2 runs 1 2 3. Tests that fit run all.
+func TestPickRunsAShareOfTheTestsEachWeekInTurn(t *testing.T) {
+	tests := []fuzzTest{{Name: "F0"}, {Name: "F1"}, {Name: "F2"}, {Name: "F3"}, {Name: "F4"}}
+	for _, c := range []struct {
+		total, week int
+		want        string
+	}{{30, 0, "F0 F1 F2"}, {30, 1, "F3 F4 F0"}, {30, 2, "F1 F2 F3"}, {50, 7, "F0 F1 F2 F3 F4"}, {5, 3, "F3"}} {
+		var names []string
+		for _, ft := range pick(tests, c.total, c.week) {
+			names = append(names, ft.Name)
+		}
+		if got := strings.Join(names, " "); got != c.want {
+			t.Errorf("pick(5 tests, %d, week %d) = %s, want %s", c.total, c.week, got, c.want)
+		}
 	}
 }
 
