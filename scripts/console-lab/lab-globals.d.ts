@@ -14,7 +14,7 @@ interface Window {
 // (labHelpers), so every page that its evaluate callbacks run in has it.
 declare function labPng(width: number, height: number, color?: string): Promise<Blob>;
 declare function labEl(selector: string): HTMLElement;
-declare function labEl<T extends HTMLElement>(selector: string, type: { new (): T }, root?: ParentNode): T;
+declare function labEl<T extends Element>(selector: string, type: { new (): T }, root?: ParentNode): T;
 
 declare const chatView: {
   userHTML(login: string, text: string, at: Date, queued: boolean, images: unknown[], docs: unknown[], token?: string): string;

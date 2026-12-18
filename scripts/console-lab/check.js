@@ -92,7 +92,7 @@ function labHelpers() {
   Object.defineProperty(window, "labEl", {
     value: (
       /** @type {string} */ selector,
-      /** @type {{ new (): HTMLElement }} */ type = HTMLElement,
+      /** @type {{ new (): Element }} */ type = HTMLElement,
       /** @type {ParentNode} */ root = document,
     ) => {
       const el = root.querySelector(selector);
@@ -773,7 +773,7 @@ async function viewChange(p, query, fails) {
   await page.waitForTimeout(150);
   const full = await page.evaluate(() => ({
     on: labEl("#screen").classList.contains("chat-only"),
-    col: getComputedStyle(labEl("#chat-full .col")).display !== "none",
+    col: getComputedStyle(labEl("#chat-full .col", SVGElement)).display !== "none",
     edge: getComputedStyle(labEl(".edge-tab")).display !== "none",
   }));
   if (!full.on || !full.col || !full.edge)
