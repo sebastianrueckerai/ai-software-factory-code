@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"context"
+	"log"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -118,9 +119,8 @@ func (s *policyStore) CallTotals(ctx context.Context, tasks []string) (map[strin
 		if s.CreditRates != nil {
 			rate, ok, err := s.CreditRates.CreditRateOf(ctx, deployment)
 			if err != nil {
-				return nil, err
-			}
-			if ok {
+				log.Printf("call totals: no credit rate of %s, so no credits: %v", deployment, err)
+			} else if ok {
 				t.Credits = rate.Credits(t.Prompt, t.Cached, t.Output)
 			}
 		}
