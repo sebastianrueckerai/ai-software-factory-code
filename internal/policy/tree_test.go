@@ -391,3 +391,65 @@ func TestScanCallAnalysisSettingDefaultsOffAndHasASchemaDescription(t *testing.T
 		t.Fatalf("schema entry = %+v", got)
 	}
 }
+
+// The architect setting is absent by default; its attempts default to 1 and may be 0; a refusal names the fault.
+func TestArchitectSettingParsesAndRefusesEachFault(t *testing.T) {
+	parse := func(extra string) (policy.ProjectConfig, error) {
+		files := fixtureTree(t)
+		files["projects/demo-app.yaml"] = append(files["projects/demo-app.yaml"], extra...)
+		tree, err := policy.ParseTree(files)
+		return tree.Projects["demo-app"], err
+	}
+	if p, err := parse(""); err != nil || p.Architect != nil {
+		t.Fatalf("absent: %+v, %v", p.Architect, err)
+	}
+	for extra, want := range map[string]int{
+		"architect:\n  rules: [structure/*]\n":                         1,
+		"architect:\n  rules: [structure/*, cycle-*]\n  attempts: 3\n": 3,
+		"architect:\n  rules: [structure/*]\n  attempts: 0\n":          0,
+		"architect:\n  rules: [structure/*]\n  attempts: 5\n":          5,
+	} {
+		p, err := parse(extra)
+		if err != nil || p.Architect == nil || p.Architect.AttemptCount() != want || p.Architect.Rules[0] != "structure/*" {
+			t.Fatalf("%q: %+v, %v, want %d attempts", extra, p.Architect, err, want)
+		}
+	}
+	for extra, want := range map[string]string{
+		"architect: {}\n":                                      "rules",
+		"architect:\n  attempts: 2\n":                          "rules",
+		"architect:\n  rules: []\n":                            "at least one pattern",
+		"architect:\n  rules: [\"\"]\n":                        `"" is no pattern`,
+		"architect:\n  rules: [\"[x\"]\n":                      `"[x" is no pattern`,
+		"architect:\n  rules: [structure/*]\n  attempts: 6\n":  "attempts",
+		"architect:\n  rules: [structure/*]\n  attempts: -1\n": "attempts",
+		"architect:\n  rules: [structure/*]\n  retries: 2\n":   "retries",
+	} {
+		if _, err := parse(extra); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: error %v, want one naming %q", extra, err, want)
+		}
+	}
+	schemas, err := policy.Schemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Properties map[string]struct {
+			Description string
+			Properties  map[string]struct {
+				Type, Description string
+				Minimum, Maximum  *float64
+			}
+		}
+	}
+	if err := json.Unmarshal(schemas["project.schema.json"], &s); err != nil {
+		t.Fatal(err)
+	}
+	a := s.Properties["architect"]
+	rules, attempts := a.Properties["rules"], a.Properties["attempts"]
+	if a.Description != "An architect agent decides each case of a broken structure rule in this project." ||
+		rules.Description != "The names of the rules whose refusals open a case, as glob patterns." ||
+		attempts.Description != "How often the working agent may try to correct a refusal of one rule before the case opens." ||
+		attempts.Type != "integer" || attempts.Minimum == nil || *attempts.Minimum != 0 || attempts.Maximum == nil || *attempts.Maximum != 5 {
+		t.Fatalf("schema entries = %+v", a)
+	}
+}

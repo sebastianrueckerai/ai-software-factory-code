@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -251,6 +252,8 @@ type ProjectConfig struct {
 	Messengers *bool `yaml:"messengers,omitempty" json:"messengers,omitempty"`
 	// The vulnerability scan follows the calls from this project's Go code into its dependencies and says for each finding whether the code reaches the vulnerable function. It needs the factory's Go module proxy.
 	ScanCallAnalysis bool `yaml:"scan_call_analysis,omitempty" json:"scan_call_analysis,omitempty"`
+	// An architect agent decides each case of a broken structure rule in this project.
+	Architect *Architect `yaml:"architect,omitempty" json:"architect,omitempty"`
 	// Notify are the Forgejo users told about the project's cards; empty:
 	// the project's approvers.
 	Notify []string `yaml:"notify,omitempty" json:"notify"`
@@ -739,6 +742,30 @@ type ImagePin struct {
 	Egress []string `yaml:"egress,omitempty" json:"egress,omitempty"`
 }
 
+// DefaultArchitectAttempts is how often the working agent may correct a
+// refusal when the file names no count.
+const DefaultArchitectAttempts = 1
+
+// MaxArchitectAttempts bounds the corrections a file may allow.
+const MaxArchitectAttempts = 5
+
+// Architect is a project's setting for the cases of broken structure rules.
+type Architect struct {
+	// The names of the rules whose refusals open a case, as glob patterns.
+	Rules []string `yaml:"rules" json:"rules"`
+	// How often the working agent may try to correct a refusal of one rule before the case opens.
+	Attempts *int `yaml:"attempts,omitempty" json:"attempts,omitempty"`
+}
+
+// AttemptCount is the corrections the working agent gets: the file's, else
+// DefaultArchitectAttempts.
+func (a Architect) AttemptCount() int {
+	if a.Attempts == nil {
+		return DefaultArchitectAttempts
+	}
+	return *a.Attempts
+}
+
 // Validate checks the file's shape; name is its file name without .yaml.
 // A factory project is its own organisation <name>/<name>
 // whose objects registration creates; a seed project's objects are the
@@ -923,6 +950,19 @@ func (p ProjectConfig) Validate(name string) error {
 	}
 	if p.QueueCap < 0 {
 		bad("queue_cap %d: a count of cards", p.QueueCap)
+	}
+	if a := p.Architect; a != nil {
+		if len(a.Rules) == 0 {
+			bad("architect: rules needs at least one pattern over rule names, for example structure/*")
+		}
+		for _, r := range a.Rules {
+			if _, err := path.Match(r, ""); err != nil || r == "" {
+				bad("architect: rules: %q is no pattern over rule names", r)
+			}
+		}
+		if n := a.AttemptCount(); n < 0 || n > MaxArchitectAttempts {
+			bad("architect: attempts %d: from 0 to %d", n, MaxArchitectAttempts)
+		}
 	}
 	if p.RefillBelow < 0 {
 		bad("refill_below %d: a count of cards", p.RefillBelow)

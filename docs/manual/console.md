@@ -752,7 +752,11 @@ into, and its settings. The settings are its file
 `merge_rule` auto|human (the policy loader refuses `auto` unless the project file also says `autonomy: autonomous`, full auto; the dial and the filing form write both keys), `objects` factory|seed, `agents` coder|none,
 `notify` (empty: the policy's approvers), `namespaces` (each one project's),
 `environments` (namespace, path, hostname), `quota`, `secrets`, `envelope`,
-`standing`, and for `objects: seed` the `tokens` it is read with. Absent
+`standing`, `architect` (an object: `rules`, glob patterns over the names of
+the structure rules whose refusals open a case, at least one, and `attempts`,
+from 0 to 5, default 1: the corrections the working agent gets before a case
+opens; the factory records each refusal, and nothing reads the setting yet),
+and for `objects: seed` the `tokens` it is read with. Absent
 blocks take the policy's `project_default` (quota, the standing block;
 built in: 2 CPU / 4Gi / 10Gi, a closed standing block) and
 `envelope_default`. Table `projects` keeps only what registration minted
