@@ -93,7 +93,7 @@ const infraRisk = `risk:
   rules:
     - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
     - {class: migration, paths: ["**/migrations/**", "internal/policy/schema.sql"]}
-    - {class: runner, paths: ["check", "scripts/pg-test.sh", "tool-versions", "staticcheck.conf", "**/staticcheck.conf", "biome.json", "biome.jsonc", "tsconfig.json", "internal/console/tsconfig.json", ".shellcheckrc", ".hadolint.yaml", ".squawk.toml", ".gitleaks.toml"]}
+    - {class: runner, paths: ["check", "scripts/pg-test.sh", "tool-versions", "staticcheck.conf", "**/staticcheck.conf", "biome.json", "biome.jsonc", "tsconfig.json", "internal/console/tsconfig.json", ".shellcheckrc", ".hadolint.yaml", ".squawk.toml", ".gitleaks.toml", "**/biome.json", "**/biome.jsonc", "**/.shellcheckrc", ".gitleaksignore"]}
     - {class: policy, paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc"]}
     - {class: prompts, paths: ["internal/prompts/**", "internal/writingguide/**"]}
     - {class: architecture, paths: ["architecture/**"]}
@@ -128,6 +128,9 @@ func TestInfraRiskClassesOfSettingsFilesAndRuleData(t *testing.T) {
 		paths   []string
 	}{
 		{[]string{".shellcheckrc", "internal/console/tsconfig.json", "biome.jsonc", "main.go"}, "runner", []string{".shellcheckrc", "biome.jsonc", "internal/console/tsconfig.json"}},
+		{[]string{"scripts/.shellcheckrc"}, "runner", []string{"scripts/.shellcheckrc"}},
+		{[]string{"web/biome.jsonc", "main.go"}, "runner", []string{"web/biome.jsonc"}},
+		{[]string{".gitleaksignore"}, "runner", []string{".gitleaksignore"}},
 		{[]string{".editorconfig", "main.go"}, "high", []string{".editorconfig"}},
 		{[]string{"web/tsconfig.json"}, "normal", []string{"web/tsconfig.json"}},
 		{[]string{"architecture/layers.json", "main.go"}, "normal", []string{"main.go"}},
