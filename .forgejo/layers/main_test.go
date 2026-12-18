@@ -119,7 +119,7 @@ func TestLayers(t *testing.T) {
 		{
 			name:   "a part imports the engine",
 			change: map[string]string{"internal/metrics/metrics.go": "package metrics\n\nimport _ \"example.com/m/internal/factoryd\"\n"},
-			want:   []string{"internal/metrics imports internal/factoryd: only cmd/factoryd, internal/console and the parts that left it ("},
+			want:   []string{"internal/metrics imports internal/factoryd: only cmd/factoryd, internal/console, internal/facefixtures and the parts that left it ("},
 		},
 		{
 			name:   "a part that left the engine imports it",
@@ -244,6 +244,47 @@ func TestLayers(t *testing.T) {
 				if !strings.Contains(got[i], w) {
 					t.Errorf("refusal %d = %q, want it to hold %q", i, got[i], w)
 				}
+			}
+		})
+	}
+}
+
+func TestRuleNames(t *testing.T) {
+	imp := func(path string) string { return "package x\n\nimport _ \"example.com/m/" + path + "\"\n" }
+	for _, c := range []struct {
+		name   string
+		change map[string]string
+		want   string
+	}{
+		{"kernel imports a client", map[string]string{"internal/kernel/kernel.go": imp("internal/kube")}, "structure/kernel-imports: "},
+		{"the kernel imports ask", map[string]string{"internal/kernel/kernel.go": imp("internal/ask")}, "structure/kernel-below-ask: "},
+		{"a client imports a part", map[string]string{"internal/kube/kube.go": imp("internal/roll")}, "structure/client-imports: "},
+		{"a part imports the engine", map[string]string{"internal/metrics/metrics.go": imp("internal/factoryd")}, "structure/engine-importers: "},
+		{"an unlisted package imports the engine", map[string]string{"internal/other/other.go": imp("internal/factoryd")}, "structure/engine-importers: "},
+		{"the engine imports a part that left it", map[string]string{"internal/freeze/freeze.go": "package freeze\n", "internal/factoryd/freeze.go": "package factoryd\n\nimport _ \"example.com/m/internal/freeze\"\n"}, "structure/engine-imports-part: "},
+		{"words imports the engine", map[string]string{"internal/words/casekinds/kind.go": imp("internal/factoryd")}, "structure/words-imports: "},
+		{"the state machine imports the engine", map[string]string{"internal/taskflow/workflow.go": imp("internal/factoryd")}, "structure/taskflow-imports: "},
+		{"the engine imports the state machine", map[string]string{"internal/taskflow/workflow.go": "package taskflow\n", "internal/factoryd/states.go": "package factoryd\n\nimport _ \"example.com/m/internal/taskflow\"\n"}, "structure/taskflow-importers: "},
+		{"Runner gains a method", map[string]string{"internal/factoryd/gates_merge.go": "package factoryd\n\nfunc (r *Runner) Merge() {}\n"}, "structure/method-count: "},
+		{"a new Pg name", map[string]string{"internal/factoryd/pgexport.go": "package factoryd\n\nconst PgNew = 2\n"}, "structure/pg-name: "},
+		{"a new internal test file", map[string]string{"internal/factoryd/more_test.go": "package factoryd\n"}, "structure/internal-test-files: "},
+		{"the face fixtures import the engine", map[string]string{"internal/facefixtures/fixtures.go": imp("internal/factoryd")}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := repo(t)
+			write(t, dir, c.change)
+			got, err := run(dir, "main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.want == "" {
+				if len(got) != 0 {
+					t.Fatalf("refusals = %q, want none", got)
+				}
+				return
+			}
+			if len(got) != 1 || !strings.HasPrefix(got[0], c.want) {
+				t.Fatalf("refusals = %q, want one starting %q", got, c.want)
 			}
 		})
 	}

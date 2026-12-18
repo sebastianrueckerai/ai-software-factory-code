@@ -9,9 +9,8 @@
 //     and not the engine, and internal/kernel does not import internal/ask.
 //   - A client (internal/objects, internal/kube, internal/forge,
 //     internal/registry) imports no part and not the engine.
-//   - Only cmd/factoryd, internal/console and the parts that left the
-//     engine (partsOnTop) import the engine (internal/factoryd), and the
-//     importers in engineExceptions.
+//   - Only the packages of engineImports and the parts that left the
+//     engine (partsOnTop) import the engine (internal/factoryd).
 //   - Nothing under the engine imports a part that left it.
 //   - A package under internal/words imports no part and not the engine.
 //   - The state machine (internal/taskflow) imports no part and not the
@@ -51,19 +50,18 @@ var (
 	clients = []string{"internal/objects", "internal/kube", "internal/forge", "internal/registry"}
 	parts   = []string{"internal/upkeep", "internal/roll", "internal/messenger", "internal/intake", "internal/projects",
 		"internal/chain", "internal/agentdoc", "internal/metrics", "internal/freeze"}
-	engine        = "internal/factoryd"
-	engineImports = []string{"cmd/factoryd", "internal/console"}
-	words         = "internal/words"
-	taskflow      = "internal/taskflow"
+	engine = "internal/factoryd"
+	// engineImports with partsOnTop are the packages that may import the
+	// engine (internal/factoryd).
+	engineImports = []string{"cmd/factoryd", "internal/console",
+		// builds the card faces' fixtures from the engine and the parts on top of it
+		"internal/facefixtures"}
+	words    = "internal/words"
+	taskflow = "internal/taskflow"
 	// partsOnTop left the engine: each imports the engine, and the engine
 	// never imports one. A part that leaves joins this list.
 	partsOnTop = []string{"internal/freeze", "internal/agentdoc/capture", "internal/upkeep", "internal/projects", "internal/messenger", "internal/digest",
 		"internal/monitor", "internal/intake", "internal/chain", "internal/roll"}
-	// engineExceptions import the engine besides those above, each for the
-	// reason it names.
-	engineExceptions = map[string]string{
-		"internal/facefixtures": "builds the card faces' fixtures from the engine and the parts on top of it",
-	}
 	counted = []string{"Runner", "PGStore"}
 )
 
@@ -163,21 +161,21 @@ func importRules(imports map[string][]string) []string {
 		for _, i := range imports[p] {
 			switch {
 			case under(p, kernel...) && (under(i, clients...) || under(i, parts...) || under(i, engine)):
-				out = append(out, fmt.Sprintf("%s imports %s: the kernel imports no client, no part and not the engine. Move the code that needs %s to the part that uses it.", p, i, i))
+				out = append(out, fmt.Sprintf("structure/kernel-imports: %s imports %s: the kernel imports no client, no part and not the engine. Move the code that needs %s to the part that uses it.", p, i, i))
 			case under(p, "internal/kernel") && under(i, "internal/ask"):
-				out = append(out, fmt.Sprintf("%s imports %s: the kernel sits below ask. Move the code that needs ask into internal/ask.", p, i))
+				out = append(out, fmt.Sprintf("structure/kernel-below-ask: %s imports %s: the kernel sits below ask. Move the code that needs ask into internal/ask.", p, i))
 			case under(p, clients...) && (under(i, parts...) || under(i, engine)):
-				out = append(out, fmt.Sprintf("%s imports %s: a client imports no part and not the engine. Move the code that needs %s to the part that uses the client.", p, i, i))
+				out = append(out, fmt.Sprintf("structure/client-imports: %s imports %s: a client imports no part and not the engine. Move the code that needs %s to the part that uses the client.", p, i, i))
 			case under(p, engine) && under(i, partsOnTop...):
-				out = append(out, fmt.Sprintf("%s imports %s: the engine imports no part that left it. Hand the engine a function that the program's start fills, or move the name down into the engine.", p, i))
+				out = append(out, fmt.Sprintf("structure/engine-imports-part: %s imports %s: the engine imports no part that left it. Hand the engine a function that the program's start fills, or move the name down into the engine.", p, i))
 			case under(p, words) && (i == engine || under(i, parts...) || under(i, partsOnTop...)):
-				out = append(out, fmt.Sprintf("%s imports %s: a package under internal/words imports no part and not the engine. Move the code that needs %s up to the part that uses it.", p, i, i))
+				out = append(out, fmt.Sprintf("structure/words-imports: %s imports %s: a package under internal/words imports no part and not the engine. Move the code that needs %s up to the part that uses it.", p, i, i))
 			case p == taskflow && (i == engine || under(i, parts...) || under(i, partsOnTop...)):
-				out = append(out, fmt.Sprintf("%s imports %s: the state machine imports no part and not the engine. Move the code that needs %s up to the part that uses it, or the name it needs down into a package both import.", p, i, i))
+				out = append(out, fmt.Sprintf("structure/taskflow-imports: %s imports %s: the state machine imports no part and not the engine. Move the code that needs %s up to the part that uses it, or the name it needs down into a package both import.", p, i, i))
 			case under(p, engine) && i == taskflow:
-				out = append(out, fmt.Sprintf("%s imports %s: nothing under the engine imports the state machine. Move the name it needs down into a package both import, or the code that needs it up to the part that uses it.", p, i))
-			case i == engine && !under(p, engine) && !slices.Contains(engineImports, p) && !under(p, partsOnTop...) && engineExceptions[p] == "":
-				out = append(out, fmt.Sprintf("%s imports %s: only %s and the parts that left it (%s) import the engine. Import the part that holds the name, or move the name down to it.", p, i, strings.Join(engineImports, ", "), strings.Join(partsOnTop, ", ")))
+				out = append(out, fmt.Sprintf("structure/taskflow-importers: %s imports %s: nothing under the engine imports the state machine. Move the name it needs down into a package both import, or the code that needs it up to the part that uses it.", p, i))
+			case i == engine && !under(p, engine) && !slices.Contains(engineImports, p) && !under(p, partsOnTop...):
+				out = append(out, fmt.Sprintf("structure/engine-importers: %s imports %s: only %s and the parts that left it (%s) import the engine. Import the part that holds the name, or move the name down to it.", p, i, strings.Join(engineImports, ", "), strings.Join(partsOnTop, ", ")))
 			}
 		}
 	}
@@ -375,12 +373,12 @@ func ratchets(then, now tree) []string {
 				added = append(added, m+" ("+path.Base(now.methods[n][m])+")")
 			}
 		}
-		out = append(out, fmt.Sprintf("%s has %d methods, %d at the merge base. New: %s. A new method goes on the type of its part, the part its file name's prefix names, and the store's SQL goes on that part's store type.",
+		out = append(out, fmt.Sprintf("structure/method-count: %s has %d methods, %d at the merge base. New: %s. A new method goes on the type of its part, the part its file name's prefix names, and the store's SQL goes on that part's store type.",
 			n, len(now.methods[n]), len(then.methods[n]), strings.Join(added, ", ")))
 	}
 	for _, n := range slices.Sorted(maps.Keys(now.pgNames)) {
 		if _, ok := then.pgNames[n]; !ok {
-			out = append(out, fmt.Sprintf("%s (%s) is a new Pg name: the store's names go to the part that owns the table, and a test of a part's store is that part's test.", n, now.pgNames[n]))
+			out = append(out, fmt.Sprintf("structure/pg-name: %s (%s) is a new Pg name: the store's names go to the part that owns the table, and a test of a part's store is that part's test.", n, now.pgNames[n]))
 		}
 	}
 	for _, d := range slices.Sorted(maps.Keys(now.internals)) {
@@ -395,7 +393,7 @@ func ratchets(then, now tree) []string {
 			}
 		}
 		if len(now.internals[d]) > base {
-			out = append(out, fmt.Sprintf("%s has %d test files of its own package, %d at the merge base: a new test file declares package %s_test and tests exported names.",
+			out = append(out, fmt.Sprintf("structure/internal-test-files: %s has %d test files of its own package, %d at the merge base: a new test file declares package %s_test and tests exported names.",
 				d, len(now.internals[d]), base, path.Base(d)))
 		}
 	}
