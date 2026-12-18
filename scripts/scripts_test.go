@@ -367,6 +367,18 @@ func TestCheckStaticRunsEveryProgramAndNamesTheFailures(t *testing.T) {
 	}
 }
 
+// A mode that the script does not have is refused with a usage line and exit 2 before any program runs.
+func TestCheckRefusesAnUnknownMode(t *testing.T) {
+	log, out, err := checkRun(t, "statik")
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 2 || log != "" {
+		t.Errorf("bash check statik = exit %v, ran %q; want exit 2 and no program", err, log)
+	}
+	if want := "usage: bash check [static|changed|test|fix|measure|deep]\n"; !strings.HasSuffix(out, want) {
+		t.Errorf("output %q does not end with %q", out, want)
+	}
+}
+
 // bash check measure runs the measuring program and nothing else, without
 // origin/HEAD.
 func TestCheckMeasureRunsTheProgramOnly(t *testing.T) {
@@ -389,9 +401,9 @@ func TestCheckDeepRunsTheProgramOnly(t *testing.T) {
 	}
 }
 
-// bash check fix formats the tracked Go files, lists those it changed and
+// bash check fix formats the Go files, tracked or not, lists those it changed and
 // runs no analysis and no test. Its modes line names the modes the script has.
-func TestCheckFixFormatsTheTrackedGoFiles(t *testing.T) {
+func TestCheckFixFormatsTheGoFiles(t *testing.T) {
 	check, err := os.ReadFile("../check")
 	if err != nil {
 		t.Fatal(err)
@@ -405,14 +417,14 @@ func TestCheckFixFormatsTheTrackedGoFiles(t *testing.T) {
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "TMPDIR="+t.TempDir())
 	out, err := cmd.CombinedOutput()
-	if err != nil || string(out) != "a/a.go\n" {
-		t.Errorf("bash check fix = %q, %v; want the one tracked file it changed", out, err)
+	if err != nil || string(out) != "a/a.go\nc/c.go\n" {
+		t.Errorf("bash check fix = %q, %v; want the two files it changed", out, err)
 	}
 	if raw, _ := os.ReadFile(filepath.Join(dir, "a/a.go")); string(raw) != "package a\n\nconst X = 1\n" {
 		t.Errorf("a/a.go = %q, want it formatted", raw)
 	}
-	if raw, _ := os.ReadFile(filepath.Join(dir, "c/c.go")); string(raw) != "package c\n\nconst   Y = 1\n" {
-		t.Errorf("c/c.go = %q, want the untracked file left as it was", raw)
+	if raw, _ := os.ReadFile(filepath.Join(dir, "c/c.go")); string(raw) != "package c\n\nconst Y = 1\n" {
+		t.Errorf("c/c.go = %q, want the untracked file formatted too", raw)
 	}
 	if !strings.Contains(string(check), "\n# modes: static changed test fix measure deep\n") {
 		t.Error("check's modes line does not name its modes")

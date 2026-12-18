@@ -28,6 +28,13 @@
 # internal/factoryd into parts, against the branch point with origin/HEAD.
 set -euo pipefail
 cd "$(dirname "$0")"
+case "${1:-}" in
+  "" | static | changed | test | fix | measure | deep) ;;
+  *)
+    echo "usage: bash check [static|changed|test|fix|measure|deep]" >&2
+    exit 2
+    ;;
+esac
 
 # One check at a time per checkout: three beside each other pass a
 # sandbox's memory limit and the OOM kill takes the session's unpushed work.
@@ -67,7 +74,7 @@ if [ "${1:-}" = deep ]; then
   exec go run ./scripts/deep
 fi
 if [ "${1:-}" = fix ]; then
-  git ls-files -z '*.go' | xargs -0 -r gofmt -l -w
+  gofmt -l -w .
   exit 0
 fi
 git rev-parse -q --verify refs/remotes/origin/HEAD >/dev/null || {
