@@ -1,0 +1,101 @@
+package codehealth_test
+
+import (
+	"context"
+	"reflect"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
+)
+
+func refusal(rule, text string) codehealth.StructureRefusal {
+	return codehealth.StructureRefusal{Rule: rule, Text: text}
+}
+
+func TestStructureRefusalsReadsTheRuleProgramsLines(t *testing.T) {
+	long := "structure/r: " + strings.Repeat("x", 600)
+	wide := "structure/r: " + strings.Repeat("é", 300)
+	for name, c := range map[string]struct {
+		out  string
+		want []codehealth.StructureRefusal
+	}{
+		"plain line":  {"ok\nstructure/engine-importers: cmd/x imports internal/factoryd\nFAIL\n", []codehealth.StructureRefusal{refusal("structure/engine-importers", "structure/engine-importers: cmd/x imports internal/factoryd")}},
+		"CI stamp":    {"2026-12-18T10:00:00.1234567Z structure/layers2: a imports b\r\n", []codehealth.StructureRefusal{refusal("structure/layers2", "structure/layers2: a imports b")}},
+		"colour":      {"\x1b[31mstructure/x-y: bad\x1b[0m\n", []codehealth.StructureRefusal{refusal("structure/x-y", "structure/x-y: bad")}},
+		"doubled":     {"structure/a: one\nstructure/a: one\nstructure/a: two\n", []codehealth.StructureRefusal{refusal("structure/a", "structure/a: one"), refusal("structure/a", "structure/a: two")}},
+		"only a word": {"structure/engine-importers passed\nsee structure/a: b\nstructure/a:b\nStructure/a: c\n", nil},
+		"none":        {"", nil},
+		"cut":         {long, []codehealth.StructureRefusal{refusal("structure/r", long[:500])}},
+		"cut by rune": {wide, []codehealth.StructureRefusal{refusal("structure/r", wide[:499])}},
+	} {
+		if got := codehealth.StructureRefusals(c.out); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+	if !utf8.ValidString(codehealth.StructureRefusals(wide)[0].Text) {
+		t.Error("the cut text is not valid UTF-8")
+	}
+}
+
+func TestSessionRefusalsKeepsOneForEachRule(t *testing.T) {
+	var s codehealth.SessionRefusals
+	s.Note("structure/a: first\nstructure/b: only")
+	s.Note("structure/a: second\nstructure/a: third")
+	want := []codehealth.StructureRefusal{refusal("structure/a", "structure/a: first"), refusal("structure/b", "structure/b: only")}
+	if got := s.Refusals(); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// t1 meets a and b in its first session, a again in its second, and a in CI at c1 (twice read) and c2: a 4 rows, b 1.
+// t2 meets a once. A row of Nov 30 and a row of another repository stay out of the window.
+func TestRefusalsAreCountedForTheTaskAndForTheRule(t *testing.T) {
+	s, _ := store(t)
+	ctx := context.Background()
+	a, b := refusal("structure/a", "structure/a: x"), refusal("structure/b", "structure/b: y")
+	add := func(task, repo, source, commit string, d int, rs ...codehealth.StructureRefusal) {
+		t.Helper()
+		if err := s.AddRefusals(ctx, task, repo, source, commit, at(12, d), rs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("t1", "sf/code", "session", "", 10, a, b)
+	add("t1", "sf/code", "session", "", 11, a)
+	add("t1", "sf/code", "ci", "c1", 12, a)
+	add("t1", "sf/code", "ci", "c1", 12, a)
+	add("t1", "sf/code", "ci", "c2", 13, a)
+	add("t2", "sf/code", "session", "", 14, a)
+	add("t3", "sf/other", "session", "", 14, a)
+	if err := s.AddRefusals(ctx, "t4", "sf/code", "session", "", at(11, 30), []codehealth.StructureRefusal{b}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		task, rule string
+		want       int
+	}{{"t1", a.Rule, 4}, {"t1", b.Rule, 1}, {"t2", a.Rule, 1}, {"t2", b.Rule, 0}} {
+		if n, err := s.RefusalCount(ctx, c.task, c.rule); err != nil || n != c.want {
+			t.Errorf("%s %s: %d, %v, want %d", c.task, c.rule, n, err, c.want)
+		}
+	}
+	got, err := s.RefusalsByRule(ctx, "sf/code", winFrom, winTo)
+	want := []codehealth.RuleCount{{Rule: a.Rule, Cards: 2, Refusals: 5}, {Rule: b.Rule, Cards: 1, Refusals: 1}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("by rule: %+v, %v, want %+v", got, err, want)
+	}
+}
+
+func TestStatsDetailOfTheWholeRepositoryNamesTheRefusedRules(t *testing.T) {
+	s := history(t)
+	ctx := context.Background()
+	for i, task := range []string{"t1", "t2", "t3"} {
+		if err := s.AddRefusals(ctx, task, "sf/code", "session", "", at(12, 3+i), []codehealth.StructureRefusal{refusal("structure/a", "structure/a: x")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantStats(t, s, ".", true, ".: 62 changes in 6 commits in 28 days\nstructure/a: refused 3 cards in 28 days")
+	if v, _ := stats(t, s, "sf/code", "a/x.go", true); strings.Contains(v, "refused") {
+		t.Errorf("a file's detail names the rules: %s", v)
+	}
+}

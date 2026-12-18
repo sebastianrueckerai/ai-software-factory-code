@@ -1918,6 +1918,7 @@ func labMetricsReport(now time.Time) metrics.MetricsReport {
 			CostByDir:     []codehealth.Entry{{Name: "internal/factoryd", Value: 4.1, Cards: 14}, {Name: "internal/console", Value: 2.3, Cards: 9}},
 			CostMedian:    move(2.6, 2.9, [7]float64{3.4, 3.3, 3.1, 3.0, 2.9, 2.7, 2.6}),
 			FailedByDir:   []codehealth.Entry{{Name: "internal/factoryd", Value: 18}, {Name: "internal/console", Value: 7}, {Name: "", Value: 1}},
+			Refusals:      []codehealth.RuleCount{{Rule: "structure/engine-importers", Cards: 3, Refusals: 7}, {Rule: "structure/state-machine", Cards: 1, Refusals: 1}},
 			FailedPerCard: move(0.8, 1.1, [7]float64{1.3, 1.2, 1.2, 1.1, 1.0, 0.9, 0.8}),
 			Growth:        move(380, 120, [7]float64{90, 150, 60, 210, 140, 120, 380}),
 			Numbers: []codehealth.Series{

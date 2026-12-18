@@ -1,0 +1,127 @@
+package codehealth
+
+import (
+	"context"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// StructureRefusal is one refusal of a structure rule, as the rule program
+// prints it: a line that starts with the rule's name and a colon.
+type StructureRefusal struct{ Rule, Text string }
+
+const refusalTextMax = 500
+
+var (
+	ansiCodes   = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
+	logStamp    = regexp.MustCompile(`^\d{4}-\d\d-\d\dT[\d:.]+Z\s`)
+	refusalLine = regexp.MustCompile(`^(structure/[a-z0-9-]+): `)
+)
+
+// StructureRefusals are the refusals in a command's or a CI job's output,
+// once for each distinct line, in the order they appear. Colour codes and
+// the timestamp of a CI log line do not count.
+func StructureRefusals(output string) []StructureRefusal {
+	var out []StructureRefusal
+	seen := map[string]bool{}
+	for _, line := range strings.Split(ansiCodes.ReplaceAllString(output, ""), "\n") {
+		line = strings.TrimRight(logStamp.ReplaceAllString(line, ""), "\r")
+		m := refusalLine.FindStringSubmatch(line)
+		if m == nil || seen[line] {
+			continue
+		}
+		seen[line] = true
+		out = append(out, StructureRefusal{Rule: m[1], Text: cutBytes(line, refusalTextMax)})
+	}
+	return out
+}
+
+func cutBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+// SessionRefusals collects the refusals a session's failed checks met: one
+// for each rule, however often the agent hit it.
+type SessionRefusals struct {
+	found []StructureRefusal
+	rules map[string]bool
+}
+
+// Note takes the output of one failed check.
+func (s *SessionRefusals) Note(output string) {
+	for _, r := range StructureRefusals(output) {
+		if s.rules == nil {
+			s.rules = map[string]bool{}
+		}
+		if !s.rules[r.Rule] {
+			s.rules[r.Rule] = true
+			s.found = append(s.found, r)
+		}
+	}
+}
+
+// Refusals are the refusals noted, the first line of each rule.
+func (s *SessionRefusals) Refusals() []StructureRefusal { return s.found }
+
+// AddRefusals stores refusals of a task. With a commit (source "ci") a rule
+// already stored for the task at that commit is not stored again.
+func (s *Store) AddRefusals(ctx context.Context, taskID, repository, source, commit string, at time.Time, refusals []StructureRefusal) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, r := range refusals {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO structure_refusals (task_id, repository, rule, source, commit, seen_at, text)
+			 SELECT $1, $2, $3, $4, $5, $6, $7
+			 WHERE $5 = '' OR NOT EXISTS (SELECT 1 FROM structure_refusals WHERE task_id = $1 AND rule = $3 AND source = $4 AND commit = $5)`,
+			taskID, repository, r.Rule, source, commit, at, r.Text); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// RefusalCount is how many refusals of the rule the task has met.
+func (s *Store) RefusalCount(ctx context.Context, taskID, rule string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM structure_refusals WHERE task_id = $1 AND rule = $2`, taskID, rule).Scan(&n)
+	return n, err
+}
+
+// RuleCount is the cards and the refusals of one rule in a window.
+type RuleCount struct {
+	Rule     string `json:"rule"`
+	Cards    int    `json:"cards"`
+	Refusals int    `json:"refusals"`
+}
+
+// RefusalsByRule counts the refusals seen in [from, to) of the repository's
+// cards for each rule, the rule that hit most cards first.
+func (s *Store) RefusalsByRule(ctx context.Context, repository string, from, to time.Time) ([]RuleCount, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT rule, count(DISTINCT task_id), count(*) FROM structure_refusals
+		WHERE repository = $1 AND seen_at >= $2 AND seen_at < $3
+		GROUP BY rule ORDER BY 2 DESC, 3 DESC, rule`, repository, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RuleCount
+	for rows.Next() {
+		var c RuleCount
+		if err := rows.Scan(&c.Rule, &c.Cards, &c.Refusals); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}

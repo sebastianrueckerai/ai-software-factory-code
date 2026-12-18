@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"io"
 	"log"
 	"maps"
@@ -99,6 +100,9 @@ type RunnerConfig struct {
 	// CIQueue holds the spawner's queue times for the checks step's jobs;
 	// nil = none measured.
 	CIQueue *CIQueue
+	// Health stores the structure rules' refusals a card meets; nil stores
+	// none.
+	Health *codehealth.Store
 	// Metrics receives the timeline's gate durations; nil = the no-op meter.
 	Metrics *telemetry.Metrics
 	// Timeline records the cards' events; nil builds the store's own.

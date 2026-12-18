@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"log"
 	"maps"
 	"math"
@@ -2694,6 +2695,7 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 		if res.State != "" {
 			if res.State == activityio.ChecksFailure {
 				res = checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo))
+				recordRefusals(ctx, r.cfg.Health, t, "ci", sha, codehealth.StructureRefusals(strings.Join(res.Findings, "\n")))
 				res.Findings = append(res.Findings, notes...)
 				r.annotateMainFailures(ctx, t, repo, cs, &res)
 			}

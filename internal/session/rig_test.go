@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"io"
 	"log/slog"
 	"net/http"
@@ -204,6 +205,7 @@ func newWorldStore(t *testing.T, o worldOpts) *world {
 	worker := workertest.New(t)
 	cfg.WorkerPort = worker.Port()
 	cfg.ChecksPoll = time.Millisecond
+	cfg.Health = codehealth.NewStore(pg.DB())
 	cfg.Workflows = flows
 	cfg.Timeline = &factoryd.Timeline{Objects: s3, Store: pg, Events: pg}
 	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kc), &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},

@@ -20,7 +20,7 @@ import (
 // Churn: x 10+4 = 14, y 4. Length: x 5+10+2 = 17, y 4, so hotspots 14*17 = 238 and 4*4 = 16.
 // Directories: k1 a, k2 a (tie 4 and 4). Defects per 100 cards: 1 revert over 2 cards = 50; prev 0 over 1 = 0;
 // week 5 holds k1 and its revert, 1 over 1 = 100. Median cost: (2+4)/2 = 3, prev 1. Failed runs per card 1/2.
-// Growth per week: weeks 5, 10, 6, so 6 against 10. Cost by directory needs three cards, so none.
+// Growth per week: weeks 5, 10, 6, so 6 against 10. Refusals in the window: structure/a by k1 and k2, structure/b by k2 (kp's, Sep 20, is before it). Cost by directory needs three cards, so none.
 func TestProjectMetricsCarriesTheCodeNumbers(t *testing.T) {
 	s := factorydtest.Store(t, "metrics-code")
 	put(t, s, card{id: "kp", repo: "sf/code", created: utc(9, 19, 8, 0), finished: utc(9, 20, 15, 0), mergeCommit: "cp"})
@@ -40,6 +40,19 @@ func TestProjectMetricsCarriesTheCodeNumbers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, r := range []struct {
+		task  string
+		at    time.Time
+		rules []string
+	}{{"k1", utc(10, 2, 8, 0), []string{"structure/a"}}, {"k2", utc(10, 8, 8, 0), []string{"structure/a", "structure/b"}}, {"kp", utc(9, 20, 8, 0), []string{"structure/b"}}} {
+		var rs []codehealth.StructureRefusal
+		for _, rule := range r.rules {
+			rs = append(rs, codehealth.StructureRefusal{Rule: rule, Text: rule + ": x"})
+		}
+		if err := codehealth.NewStore(s.DB()).AddRefusals(context.Background(), r.task, "sf/code", "session", "", r.at, rs); err != nil {
+			t.Fatal(err)
+		}
+	}
 	got := reportOf(t, s, "sf/code").Code
 	same(t, "code", got, metrics.Code{
 		Has:           true,
@@ -49,6 +62,7 @@ func TestProjectMetricsCarriesTheCodeNumbers(t *testing.T) {
 		DefectsPer100: metrics.Figure{Value: 50, Prev: 0, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 0, 0, 100, 0}},
 		CostMedian:    metrics.Figure{Value: 3, Prev: 1, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 1, 0, 2, 4}},
 		FailedByDir:   []codehealth.Entry{{Name: "a", Value: 1}},
+		Refusals:      []codehealth.RuleCount{{Rule: "structure/a", Cards: 2, Refusals: 2}, {Rule: "structure/b", Cards: 1, Refusals: 1}},
 		FailedPerCard: metrics.Figure{Value: 0.5, Prev: 0, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 0, 0, 0, 1}},
 		Growth:        metrics.Figure{Value: 6, Prev: 10, Has: true, PrevHas: true, Weeks: [7]float64{0, 0, 0, 5, 0, 10, 6}},
 	})

@@ -131,6 +131,7 @@ func TestMetricsPageShowsTheCodeSection(t *testing.T) {
 		`<span title="internal/console/templates/partials/board_card_drawer_details.html">…/partials/board_card_drawer_details.html</span>`, `<span class="mshare">9.2 M</span>`, `…/factoryd/runner.go · …/console/board.go</span><span class="mshare">82 % · 14 commits</span>`,
 		`>Alerts and reverts / 100 cards</span><span class="mval">9.7</span><span class="mmove">−2.3</span>`,
 		`<span title="internal/factoryd">internal/factoryd</span><span class="mshare">5</span>`, `<span title="">(root)</span><span class="mshare">1</span>`,
+		`>Refusals for each structure rule</span><span class="mval long"><span>structure/engine-importers</span><span class="mshare">3 cards · 7 refusals</span><span>structure/state-machine</span><span class="mshare">1 cards · 1 refusals</span>`,
 		`<span class="mshare">4.10 EUR · 14 cards</span>`, `>Failed checks / card</span><span class="mval">0.8</span>`,
 		`>Growth / week</span><span class="mval">&#43;380 lines</span><span class="mmove">&#43;260</span>`,
 		`>Complexity</span><span class="mval">18.4</span><span class="mmove">−0.7</span><svg class="mspark"`,
@@ -146,8 +147,8 @@ func TestMetricsPageShowsTheCodeSection(t *testing.T) {
 		t.Errorf("a project with no measurement shows measured rows or lost its other rows:\n%s", body)
 	}
 	empty := page(metrics.MetricsReport{Repository: "sf/code"})
-	if n := strings.Count(empty, `>—</span>`); n != 10 || strings.Contains(empty, `class="mmove"`) {
-		t.Errorf("a project without changes shows %d dashes in 10 rows:\n%s", n, empty)
+	if n := strings.Count(empty, `>—</span>`); n != 11 || strings.Contains(empty, `class="mmove"`) {
+		t.Errorf("a project without changes shows %d dashes in 11 rows:\n%s", n, empty)
 	}
 }
 

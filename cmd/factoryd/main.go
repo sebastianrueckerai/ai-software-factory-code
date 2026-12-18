@@ -223,6 +223,7 @@ func main() {
 		WorkerPort:           harness.MessagePort,
 		Models:               ladder,
 		Bus:                  eventBus,
+		Health:               codehealth.NewStore(store.DB()),
 		AnswerTokens:         envInt("ANSWER_TOKENS", 8192),
 		HeadroomTokens:       envInt("HEADROOM_TOKENS", 16384),
 		Supervisor: factoryd.SupervisorConfig{

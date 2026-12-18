@@ -21,7 +21,10 @@ type Code struct {
 	CostMedian    Figure             `json:"cost_median"`
 	FailedByDir   []codehealth.Entry `json:"failed_by_dir"`
 	FailedPerCard Figure             `json:"failed_per_card"`
-	Growth        Figure             `json:"growth"`
+	// Refusals are the structure rules refused in the window, the rule that
+	// hit most cards first.
+	Refusals []codehealth.RuleCount `json:"refusals"`
+	Growth   Figure                 `json:"growth"`
 	// Numbers are the project-wide rows of the newest measurement; Prev is
 	// the last value 28 days before the window's end, Weeks the last value
 	// at the end of each of the seven weeks.
@@ -53,6 +56,9 @@ func metricCode(ctx context.Context, db *codehealth.Store, repo string, w metric
 		return c, err
 	}
 	if c.FailedByDir, err = db.FailedChecksByDir(ctx, repo, w.From, w.To); err != nil {
+		return c, err
+	}
+	if c.Refusals, err = db.RefusalsByRule(ctx, repo, w.From, w.To); err != nil {
 		return c, err
 	}
 	var ends [7]time.Time

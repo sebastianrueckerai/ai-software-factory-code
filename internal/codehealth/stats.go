@@ -117,6 +117,15 @@ func (s *Store) Stats(ctx context.Context, repository, target string, detail boo
 	if err := rows.Err(); err != nil {
 		return "", err
 	}
+	if root {
+		counts, err := s.RefusalsByRule(ctx, repository, from, to)
+		if err != nil {
+			return "", err
+		}
+		for _, c := range counts {
+			lines = append(lines, fmt.Sprintf("%s: refused %d cards in 28 days", c.Rule, c.Cards))
+		}
+	}
 	if len(lines) > detailLines {
 		left := len(lines) - detailLines
 		lines = append(lines[:detailLines], fmt.Sprintf("%d more lines left out", left))
