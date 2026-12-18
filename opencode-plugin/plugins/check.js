@@ -17,8 +17,40 @@ const maxBytes = 51200;
 const passed = "passed: end the session with your last message";
 const failed = "fix the cause and run check again";
 
+/**
+ * @typedef {object} CheckContext what the harness hands a tool call
+ * @property {string} directory
+ * @property {AbortSignal} [abort]
+ */
+
+/**
+ * @typedef {object} RunResult
+ * @property {number | null} code
+ * @property {NodeJS.Signals | null} signal
+ * @property {boolean} timedOut
+ * @property {string} first
+ * @property {string} out
+ * @property {boolean} dropped
+ * @property {number} took
+ * @property {Error | null} saveError
+ */
+
+/**
+ * @typedef {object} CheckAnswer
+ * @property {string} title
+ * @property {string} output
+ * @property {{ command: string, exit: number | null }} metadata
+ */
+
 // edge is text's first lines, or its last, within lines and bytes, and
 // whether it cut any; a line longer than bytes keeps its start, or its end.
+/**
+ * @param {string} text
+ * @param {number} lines
+ * @param {number} bytes
+ * @param {boolean} last
+ * @returns {{ text: string, cut: boolean }}
+ */
 function edge(text, lines, bytes, last) {
   const whole = text.replace(/\n+$/, "");
   const all = whole.split("\n");
@@ -51,6 +83,13 @@ function edge(text, lines, bytes, last) {
 // outside the workspace, and a write that fails is kept as saveError; a
 // pipe a leftover holds open is let go 2 s after the shell's exit. first
 // is the output's start and out its end, dropped when out lost its start.
+/**
+ * @param {string} command
+ * @param {string} dir
+ * @param {AbortSignal | undefined} abort
+ * @param {string} file
+ * @returns {Promise<RunResult>}
+ */
 function run(command, dir, abort, file) {
   return new Promise((resolve) => {
     const start = Date.now();
@@ -60,6 +99,7 @@ function run(command, dir, abort, file) {
       stdio: ["ignore", "pipe", "pipe"],
     });
     const saved = createWriteStream(file);
+    /** @type {Error | null} */
     let saveError = null;
     saved.on("error", (err) => {
       saveError ??= err;
@@ -68,6 +108,7 @@ function run(command, dir, abort, file) {
     let first = "";
     let dropped = false;
     let timedOut = false;
+    /** @param {string} chunk */
     const add = (chunk) => {
       saved.write(chunk);
       if (first.length < maxBytes) first += chunk.slice(0, maxBytes - first.length);
@@ -81,11 +122,15 @@ function run(command, dir, abort, file) {
       s.setEncoding("utf8");
       s.on("data", add);
     }
+    /** @param {NodeJS.Signals | 0} name */
     const signal = (name) => {
+      const pid = child.pid;
+      if (pid === undefined) return;
       try {
-        process.kill(-child.pid, name);
+        process.kill(-pid, name);
       } catch {}
     };
+    /** @type {NodeJS.Timeout | null} */
     let killer = null;
     const kill = () => {
       signal("SIGTERM");
@@ -94,8 +139,10 @@ function run(command, dir, abort, file) {
     };
     // the group has no member left, none to kill
     const gone = () => {
+      const pid = child.pid;
+      if (pid === undefined) return true;
       try {
-        process.kill(-child.pid, 0);
+        process.kill(-pid, 0);
         return false;
       } catch {
         return true;
@@ -107,6 +154,10 @@ function run(command, dir, abort, file) {
     }, timeout);
     abort?.addEventListener("abort", kill, { once: true });
     let settled = false;
+    /**
+     * @param {number | null} code
+     * @param {NodeJS.Signals | null} signal
+     */
     const done = (code, signal) => {
       if (settled) return;
       settled = true;
@@ -131,6 +182,7 @@ function run(command, dir, abort, file) {
 }
 
 // hasFixMode tells whether the check script of dir names the mode fix in its modes line.
+/** @param {string} dir */
 function hasFixMode(dir) {
   try {
     const line = readFileSync(join(dir, "check"), "utf8").match(/^# modes:(.*)$/m);
@@ -147,6 +199,10 @@ export default async () => {
       check: {
         description,
         args: {},
+        /**
+         * @param {object} _args
+         * @param {CheckContext} ctx
+         */
         async execute(_args, ctx) {
           const command = process.env.CHECK_COMMAND;
           if (!command)
@@ -167,6 +223,11 @@ export default async () => {
 // check runs command and answers its exit, its output and the verdict. An
 // output past the bounds answers its first lines, where a failure starts,
 // and its last, each in half the room, and the file that holds it whole.
+/**
+ * @param {string} command
+ * @param {CheckContext} ctx
+ * @returns {Promise<string | CheckAnswer>}
+ */
 async function check(command, ctx) {
   const file = join(tmpdir(), `check-${randomUUID()}.log`);
   if (hasFixMode(ctx.directory)) {
@@ -183,6 +244,7 @@ async function check(command, ctx) {
       : `${r.signal ? `killed by ${r.signal}` : `exit ${r.code}`} after ${r.took}s`;
   const verdict = !r.timedOut && r.code === 0 ? passed : failed;
   // the lines beside the output's, each with its newline
+  /** @param {string[]} lines */
   const room = (lines) => maxBytes - lines.reduce((n, line) => n + Buffer.byteLength(line) + 1, 0);
   const all = edge(r.out, maxLines - 2, room([head, verdict]), true);
   let lines = [head, all.text, verdict];
@@ -191,6 +253,7 @@ async function check(command, ctx) {
       ? `Full output could not be saved: ${r.saveError.message}`
       : `Full output saved to: ${file}`;
     const marker = "...output truncated...";
+    /** @type {[number, number]} */
     const half = [
       Math.floor((maxLines - 4) / 2),
       Math.floor(room([head, saved, marker, verdict]) / 2),

@@ -1,7 +1,7 @@
-28f1dbe997e86b4c13835477334daa4b4e3af47b88e1647732068275f97e479c  ../opencode-plugin/plugins/check.js
-0c4e4e5c6de58bd8207191095e209a208db17c6dc0c67450661cac22f126b5e2  ../opencode-plugin/plugins/codemap.js
-b8c828db924475878d4b0b972aa05d2988c762367bf17689dc360918a6ae1af6  ../opencode-plugin/plugins/model-line.js
-5c82bf20c7175befa664abfa2feb0f712ec789ad67348e63ca795bebf3f4db49  ../opencode-plugin/plugins/tool-text.js
+d802ba03810d547e5a00011c645395b069bea5e1e2f74cb81efa58366ded3991  ../opencode-plugin/plugins/check.js
+1dd14b260de44347a4020de36625e171564481b9a46b40a56aed854e13423b20  ../opencode-plugin/plugins/codemap.js
+56fe3155bc9daf6b2c9ebe2d68358ffbce4bdef43f393401c980244eb2d3989e  ../opencode-plugin/plugins/model-line.js
+a89e084250d46720705afdcc27dda700066470d481aaafd9a3be5053092c6a8b  ../opencode-plugin/plugins/tool-text.js
 1b6293872957de897ce1984f5cefdd9f7906c6b928bffc4d8d2bf4c0d8d395b1  prompts/chunks/attacks.md
 7037bd7b909101dda921c32e0d81bfaccf1cfd45b0fcb3989a7743a530aa8267  prompts/chunks/checkin.md
 52b0aadf45e3ddde70ef4072b620d1559c0d6439497e8e5058020e0835e1c96f  prompts/chunks/coding-guide.md

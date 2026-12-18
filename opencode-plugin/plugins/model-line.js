@@ -5,6 +5,10 @@
 // place outside the gateway's own configuration that names one, so the
 // two sentences fold into one.
 export default async () => ({
+  /**
+   * @param {{ model?: { name?: string } }} input
+   * @param {{ system: string[] }} output
+   */
   "experimental.chat.system.transform": async (input, output) => {
     const name = input.model?.name;
     if (!name) return;
