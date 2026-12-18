@@ -89,3 +89,6 @@ helm v3.18.4 helm-v3.18.4-linux-amd64.tar.gz.asc https://github.com/helm/helm/re
 # reads the store's copy. No build of this repository reads it. Held: the
 # factory never moves its own builder by itself.
 debian-cloud 20261209-2687 debian-12-genericcloud-amd64-20261209-2687.qcow2 https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-genericcloud-amd64-20261209-2687.qcow2 21bc962197a5c49c17da68090a107a5a6bb496f65378234a69c73aea20ef7d69 hold
+
+# Biome, which bash check runs on the console's scripts, in both images
+biome 2.6.11 biome-linux-x64-musl https://github.com/biomejs/biome/releases/download/%40biomejs/biome%402.6.11/biome-linux-x64-musl 79a2aa4263eaea099f36d54718476eb419aea23baffc3b9bbcad157497c8a893

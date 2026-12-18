@@ -213,7 +213,7 @@ jobs:
     #   Dockerfile.sandbox  COPY go.mod go.sum ./ ; COPY cmd/ cmd/ ; COPY internal/ internal/ ;
     #                       COPY opencode-plugin/package.json opencode-plugin/package-lock.json ./ ;
     #                       COPY opencode-plugin/plugins/ plugins/ ; COPY internal/prompts/tools/ tool-text/
-    #   Dockerfile.runner   nothing from the context
+    #   Dockerfile.runner   COPY opencode-plugin/package.json opencode-plugin/package-lock.json ./
     runs-on: pr-untrusted
     outputs:
       images: ${{ steps.select.outputs.images }}
@@ -241,7 +241,7 @@ jobs:
             case "$df" in
               Dockerfile) inputs="go.mod go.sum" ;;
               Dockerfile.sandbox) inputs="go.mod go.sum opencode-plugin/" ;;
-              Dockerfile.runner) inputs="" ;;
+              Dockerfile.runner) inputs="opencode-plugin/package.json opencode-plugin/package-lock.json" ;;
               *) echo "no input map for $df" >&2; exit 1 ;;
             esac
             build=0

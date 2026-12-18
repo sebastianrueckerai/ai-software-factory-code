@@ -8,6 +8,7 @@ ARG OSV_SCANNER_VERSION=2.7.1
 ARG SHELLCHECK_VERSION=0.12.0
 ARG HADOLINT_VERSION=2.16.1
 ARG SQUAWK_VERSION=2.75.0
+ARG BIOME_VERSION=2.6.11
 
 # Every outside image comes from the factory's store by the digest
 # upstream-images.txt pins (roadmap 203). A build with no login to the
@@ -15,6 +16,28 @@ ARG SQUAWK_VERSION=2.75.0
 # their upstreams.
 ARG UPSTREAM=git.aisoftwarefactory.world/upstream/
 FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:18ca4da30c300da23df0aa5a8e4c2bd2d1bffdebdd157069347b9460a121273a AS go-toolchain
+
+# The store's npm cache of the opencode plugin lockfile, as Dockerfile.sandbox
+# fetches it, for the TypeScript that bash check runs: the golang image
+# above carries the wget, the retries rule out a single blip of the store.
+FROM go-toolchain AS npm-cache
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+COPY opencode-plugin/package-lock.json /tmp/package-lock.json
+RUN sum=$(sha256sum /tmp/package-lock.json | awk '{print $1}') \
+      && i=0 && until wget -nv -t 1 -T 60 -O /tmp/npm-cache.tar.gz "https://git.aisoftwarefactory.world/api/packages/upstream/generic/npm-cache/$sum/npm-cache.tar.gz"; do \
+           i=$((i+1)); [ "$i" -lt 5 ] || { echo "npm-cache: the store did not answer in five tries" >&2; exit 1; }; \
+           echo "npm-cache: retry $i after a failed fetch"; sleep $((i * 10)); \
+         done \
+      && mkdir -p /npm-cache \
+      && tar -C /npm-cache -xzf /tmp/npm-cache.tar.gz
+
+# The plugin lockfile's packages, installed offline from that cache: the
+# runner takes the TypeScript and the types of Node from them.
+FROM ${UPSTREAM}docker.io/library/node:22-bookworm-slim@sha256:d20a7b8b4184bf74fe77499b5460a3d69e582bc733d50287e40c3fe791764851 AS check-tools
+WORKDIR /check-tools
+COPY opencode-plugin/package.json opencode-plugin/package-lock.json ./
+COPY --from=npm-cache /npm-cache /npm-cache
+RUN npm ci --offline --cache /npm-cache --no-audit --no-fund
 
 # The archives the image unpacks, and cosign for the stage below, each
 # read from the factory's store (roadmap 203, step 2): the generic
@@ -58,6 +81,7 @@ LABEL org.opencontainers.image.source=https://git.aisoftwarefactory.world/sf/ai-
 # pre-installed so the job itself never has to reach past the egress
 # allowlist for tooling.
 ARG FORGEJO_RUNNER_VERSION
+ARG BIOME_VERSION
 ARG DEBIAN_SNAPSHOT=20261122T000000Z
 ARG POSTGRESQL_VERSION=17.12-1.pgdg12+1
 ARG LIBPQ_VERSION=18.7-1.pgdg12+2
@@ -129,6 +153,16 @@ RUN --mount=type=bind,from=downloads,source=/node.tar.xz,target=/tmp/node.tar.xz
       tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 --no-same-owner \
       && node --version && npm --version \
       && rm -r /tmp/node-compile-cache
+
+# Biome, which bash check runs on the console's scripts: one static file,
+# the store's copy of its line of upstream-files.txt, at the line's sha256.
+ADD --checksum=sha256:79a2aa4263eaea099f36d54718476eb419aea23baffc3b9bbcad157497c8a893 --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/biome/${BIOME_VERSION}/biome-linux-x64-musl /usr/local/bin/biome
+
+# tsc, which bash check runs over the console's scripts, with the types of
+# Node that the lab scripts read: check finds the types beside tsc.
+COPY --from=check-tools /check-tools/node_modules /usr/local/lib/check-tools/node_modules
+RUN ln -s ../lib/check-tools/node_modules/typescript/bin/tsc /usr/local/bin/tsc \
+      && tsc --version
 
 # osv-scanner: the daily scan of every project's main for known
 # vulnerabilities, which factoryd runs in a pod of this image against the

@@ -13,6 +13,6 @@ gateway Dockerfile .dockerignore go.mod go.sum cmd internal pins.go upstream-fil
 sandbox Dockerfile.sandbox .dockerignore go.mod go.sum cmd internal opencode-plugin pins.go upstream-files.txt upstream-images.txt :(exclude,glob)**/*_test.go :(exclude,glob)internal/**/*test/**
 # the sandbox's base stage copies nothing from the context
 sandbox-base Dockerfile.sandbox
-# the runner copies nothing from the context
-runner Dockerfile.runner
+# the runner copies the plugin lockfile's package files, for the TypeScript of bash check
+runner Dockerfile.runner opencode-plugin/package.json opencode-plugin/package-lock.json
 fake-provider cmd/fake-provider/Dockerfile .dockerignore go.mod go.sum cmd/fake-provider internal/fakemodel :(exclude,glob)**/*_test.go

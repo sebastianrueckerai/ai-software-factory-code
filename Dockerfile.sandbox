@@ -4,6 +4,7 @@ ARG GOTESTSUM_VERSION=1.13.0
 ARG SHELLCHECK_VERSION=0.12.0
 ARG HADOLINT_VERSION=2.16.1
 ARG SQUAWK_VERSION=2.75.0
+ARG BIOME_VERSION=2.6.11
 
 # Every outside image comes from the factory's store by the digest
 # upstream-images.txt pins (roadmap 203). A build with no login to the
@@ -145,6 +146,7 @@ ARG DEBIAN_SNAPSHOT=20261122T000000Z
 ARG POSTGRESQL_VERSION=17.12-1.pgdg12+1
 ARG LIBPQ_VERSION=18.7-1.pgdg12+2
 ARG POSTGRESQL_COMMON_VERSION=297.pgdg12+1
+ARG BIOME_VERSION
 # Debian's packages come from snapshot.debian.org at DEBIAN_SNAPSHOT, and
 # PostgreSQL 17's server for scripts/pg-test.sh from the PGDG archive at the
 # versions named, as in Dockerfile.runner, which says why. The install
@@ -189,6 +191,9 @@ RUN --mount=type=bind,from=downloads,source=/shellcheck.tar.gz,target=/tmp/shell
       tar -xzf /tmp/shellcheck.tar.gz -C /usr/local/bin --strip-components=1 --wildcards "*/shellcheck"
 COPY --from=downloads /hadolint /usr/local/bin/hadolint
 COPY --from=downloads /squawk /usr/local/bin/squawk
+# Biome, which bash check runs on the console's scripts: one static file,
+# the store's copy of its line of upstream-files.txt, at the line's sha256.
+ADD --checksum=sha256:79a2aa4263eaea099f36d54718476eb419aea23baffc3b9bbcad157497c8a893 --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/biome/${BIOME_VERSION}/biome-linux-x64-musl /usr/local/bin/biome
 # useradd dates the worker's /etc/shadow entry by SOURCE_DATE_EPOCH, else
 # by the build's day. The commit's clock changes on every commit, so it
 # comes after the apt and tool layers and leaves them cached.
@@ -227,6 +232,11 @@ COPY --from=build /out/agentdoc /usr/local/bin/agentdoc
 # The pod's harness init container copies them out with the three binaries,
 # and the worker into the emptyDir the pod mounts over /home/worker.
 COPY --from=opencode-plugin --chown=1000:1000 /opencode-home/.config/opencode /opt/opencode-home/.config/opencode
+# tsc, which bash check runs over the console's scripts: TypeScript and the
+# types of Node are devDependencies of the plugin lockfile, so the same
+# offline npm ci installs them. check reads the types beside tsc.
+RUN ln -s /opt/opencode-home/.config/opencode/node_modules/typescript/bin/tsc /usr/local/bin/tsc \
+      && tsc --version
 USER 1000:1000
 # GOTOOLCHAIN=local: go never fetches another toolchain; GOPROXY is the
 # factory's module proxy (infra k8s/platform/athens) with no "direct"
