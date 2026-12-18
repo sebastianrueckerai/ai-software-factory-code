@@ -299,8 +299,8 @@ func (b *bumpRig) endPod(ns string, body []byte, secret map[string]string) {
 	}
 	kind := "copy pod"
 	switch {
-	case o.Metadata.Name == "code-review":
-		kind = "code-review pod"
+	case o.Metadata.Name == "code-review" || o.Metadata.Name == "code-findings":
+		kind = o.Metadata.Name + " pod"
 		secret = maps.Clone(secret)
 		for _, e := range o.Spec.Containers[0].Env {
 			secret["env:"+e.Name] = e.Value

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +34,10 @@ const (
 	codeReviewResult      = "code-review: result"
 	codeReviewEnd         = "code-review: end"
 	measureErrLines       = 5
+	findingsPodName       = "code-findings"
+	findingsTokenPrefix   = "code-findings-"
+	findingsResult        = "code-findings: result"
+	findingsEnd           = "code-findings: end"
 )
 
 var codeReviewDeadline = 20 * time.Minute
@@ -97,15 +102,74 @@ type CodeReviewResult struct {
 	ErrLines string
 }
 
-// codeReviewEgressSpec admits the pod to the in-cluster forge's HTTP port,
-// the module proxy and DNS for those two names: no store host, no internet.
-func codeReviewEgressSpec(gitHost string) map[string]any {
+// proxyEgressSpec admits the pod to the in-cluster forge's HTTP port, the
+// module proxy and DNS for those two names: no store host, no internet.
+func proxyEgressSpec(pod, gitHost string) map[string]any {
 	return map[string]any{
 		"endpointSelector": map[string]any{
-			"matchLabels": map[string]string{"app.kubernetes.io/name": codeReviewPodName},
+			"matchLabels": map[string]string{"app.kubernetes.io/name": pod},
 		},
 		"egress": []any{factoryd.ForgejoHTTPEgress(), factoryd.AthensEgress(), chain.DNSEgress(chain.MatchNames(gitHost, worker.AthensHost))},
 	}
+}
+
+// proxyEnv is the module proxy's variables for a pod.
+func proxyEnv() []any {
+	proxy := worker.FactoryStack().Env
+	return []any{
+		map[string]any{"name": "GOPROXY", "value": proxy["GOPROXY"]},
+		map[string]any{"name": "GOSUMDB", "value": proxy["GOSUMDB"]},
+	}
+}
+
+// reviewPod runs one pod of the code-review pass over repo in image: a pod
+// of its own name, with a read token of the bot on the repository alone,
+// minted for the run, the forge and the module proxy as its only egress, 2
+// CPU, 2 GiB and the pass's deadline. env follows HOME, the proxy's
+// variables and REPO_URL. Its result is the files of the tar between the
+// pod's marker lines. A run that fails returns the pod's exit and its last
+// log lines, scrubbed. It returns the token it minted, for the caller's scrub.
+func (u *UpstreamPod) reviewPod(ctx context.Context, pod, tokenPrefix, program string, repo kernel.Repo, cloneURL, image string, env ...any) (map[string][]byte, string, error) {
+	git, err := url.Parse(cloneURL)
+	if err != nil {
+		return nil, "", err
+	}
+	admin, err := forge.AdminLogin(ctx, u.OpenBao)
+	if err != nil {
+		return nil, "", u.scrubbed(err, "")
+	}
+	var raw []byte
+	job := podRun{pod: pod, container: pod, image: image, imageEnv: "the project's default image", program: program, home: updateHome,
+		login:  &podLogin{user: u.Forgejo.BotUser, prefix: tokenPrefix, scopes: []string{"read:repository"}, repos: []kernel.Repo{repo}},
+		egress: proxyEgressSpec(pod, git.Hostname()),
+		env: slices.Concat([]any{map[string]any{"name": "HOME", "value": updateHome}}, proxyEnv(),
+			[]any{map[string]any{"name": "REPO_URL", "value": cloneURL}}, env),
+		deadline: codeReviewDeadline}
+	token, err := u.run(ctx, job, admin, func(ns, phase string, exit int32) error {
+		log, err := u.wholeLog(ctx, ns, job, phase, exit)
+		if err != nil {
+			return err
+		}
+		if phase != "Succeeded" {
+			return fmt.Errorf("the %s pod %s with exit %d: %s%s", pod, strings.ToLower(phase), exit,
+				strings.Join(factoryd.LastLines(log, upstreamReasonLines), " | "), u.state(ctx, ns, pod))
+		}
+		_, rest, ok := strings.Cut(log, pod+": result\n")
+		body, _, done := strings.Cut(rest, pod+": end\n")
+		if !ok || !done {
+			return fmt.Errorf("the %s pod's log holds no result between its marker lines", pod)
+		}
+		raw, err = base64.StdEncoding.DecodeString(strings.ReplaceAll(body, "\n", ""))
+		return err
+	})
+	if err = u.scrubbed(err, token); err != nil {
+		return nil, "", err
+	}
+	files, err := tarFiles(raw)
+	if err != nil {
+		return nil, "", activityio.TerminalError("the %s pod's result: %v", pod, err)
+	}
+	return files, token, nil
 }
 
 // CodeReview reads the git history of run's main in a pod with no model and
@@ -115,51 +179,11 @@ func codeReviewEgressSpec(gitHost string) map[string]any {
 // reaches the in-cluster forge and the module proxy alone. A run that fails
 // returns the pod's exit and its last log lines, scrubbed.
 func (u *UpstreamPod) CodeReview(ctx context.Context, run CodeReviewRun) (CodeReviewResult, error) {
-	git, err := url.Parse(run.URL)
+	files, token, err := u.reviewPod(ctx, codeReviewPodName, codeReviewTokenPrefix, codeReviewProgram, run.Repo, run.URL, run.Image,
+		map[string]any{"name": "SINCE_COMMIT", "value": run.Since},
+		map[string]any{"name": "MEASURED_COMMIT", "value": run.Measured})
 	if err != nil {
 		return CodeReviewResult{}, err
-	}
-	admin, err := forge.AdminLogin(ctx, u.OpenBao)
-	if err != nil {
-		return CodeReviewResult{}, u.scrubbed(err, "")
-	}
-	proxy := worker.FactoryStack().Env
-	var raw []byte
-	job := podRun{pod: codeReviewPodName, container: "code-review", image: run.Image, imageEnv: "the project's default image", program: codeReviewProgram, home: updateHome,
-		login:  &podLogin{user: u.Forgejo.BotUser, prefix: codeReviewTokenPrefix, scopes: []string{"read:repository"}, repos: []kernel.Repo{run.Repo}},
-		egress: codeReviewEgressSpec(git.Hostname()),
-		env: []any{
-			map[string]any{"name": "HOME", "value": updateHome},
-			map[string]any{"name": "GOPROXY", "value": proxy["GOPROXY"]},
-			map[string]any{"name": "GOSUMDB", "value": proxy["GOSUMDB"]},
-			map[string]any{"name": "REPO_URL", "value": run.URL},
-			map[string]any{"name": "SINCE_COMMIT", "value": run.Since},
-			map[string]any{"name": "MEASURED_COMMIT", "value": run.Measured},
-		},
-		deadline: codeReviewDeadline}
-	token, err := u.run(ctx, job, admin, func(ns, phase string, exit int32) error {
-		log, err := u.wholeLog(ctx, ns, job, phase, exit)
-		if err != nil {
-			return err
-		}
-		if phase != "Succeeded" {
-			return fmt.Errorf("the code-review pod %s with exit %d: %s%s", strings.ToLower(phase), exit,
-				strings.Join(factoryd.LastLines(log, upstreamReasonLines), " | "), u.state(ctx, ns, codeReviewPodName))
-		}
-		_, rest, ok := strings.Cut(log, codeReviewResult+"\n")
-		body, _, done := strings.Cut(rest, codeReviewEnd+"\n")
-		if !ok || !done {
-			return errors.New("the code-review pod's log holds no result between its marker lines")
-		}
-		raw, err = base64.StdEncoding.DecodeString(strings.ReplaceAll(body, "\n", ""))
-		return err
-	})
-	if err = u.scrubbed(err, token); err != nil {
-		return CodeReviewResult{}, err
-	}
-	files, err := tarFiles(raw)
-	if err != nil {
-		return CodeReviewResult{}, activityio.TerminalError("the code-review pod's result: %v", err)
 	}
 	res := CodeReviewResult{Changes: files["changes"], Head: strings.TrimSpace(string(files["head"])), Numbers: files["numbers"]}
 	if code, ran := files["measure.exit"]; ran {
@@ -172,6 +196,61 @@ func (u *UpstreamPod) CodeReview(ctx context.Context, run CodeReviewRun) (CodeRe
 	if _, ok := files["changes"]; !ok || res.Head == "" {
 		return CodeReviewResult{}, activityio.TerminalError("the code-review pod's result: no file changes or head")
 	}
+	return res, nil
+}
+
+// codeFindingsProgram is the findings pod's program: the head of main, one
+// commit deep, and the check script's deep mode when its first lines name
+// it, run with its own environment alone, as the measure mode is. The
+// result is a gzipped tar in base64 between two marker lines: the script's
+// standard output (findings.sarif), its standard error (deep.err) and its
+// exit (deep.exit), none of them when the script has no mode deep.
+const codeFindingsProgram = `set -euo pipefail
+in=` + upstreamSecretDir + `
+cd "$(mktemp -d)"
+auth=$(printf 'x-access-token:%s' "$(cat "$in/password")" | base64 -w0)
+g() { GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" git "$@"; }
+git init -q repo
+g -C repo fetch -q --no-tags --depth 1 "$REPO_URL" ` + kernel.MainBranch + `
+unset auth
+git -C repo checkout -q --detach FETCH_HEAD
+mkdir out
+if [ -f repo/check ] && [ -n "$(head -n 5 repo/check | grep -E '^# modes:.*[[:space:]]deep([[:space:]]|$)')" ]; then
+  status=0
+  (cd repo && timeout 900 env -i PATH="$PATH" HOME="$HOME" GOPROXY="${GOPROXY:-}" GOSUMDB="${GOSUMDB:-}" GOFLAGS="${GOFLAGS:-}" bash check deep > ../out/findings.sarif 2> ../out/deep.err) || status=$?
+  echo "$status" > out/deep.exit
+fi
+echo "` + findingsResult + `"
+tar -czf - -C out . | base64 -w 76
+echo "` + findingsEnd + `"
+`
+
+// CodeFindingsResult is what the findings pod found: whether the check
+// script has a mode deep, and when it ran, its document, its exit and the
+// last lines of its standard error, scrubbed.
+type CodeFindingsResult struct {
+	Ran      bool
+	Sarif    []byte
+	Exit     int
+	ErrLines string
+}
+
+// CodeFindings runs the check script's deep mode on the head of run's main
+// in a pod of its own, with the code-review pod's image, egress and limits.
+func (u *UpstreamPod) CodeFindings(ctx context.Context, run CodeReviewRun) (CodeFindingsResult, error) {
+	files, token, err := u.reviewPod(ctx, findingsPodName, findingsTokenPrefix, codeFindingsProgram, run.Repo, run.URL, run.Image)
+	if err != nil {
+		return CodeFindingsResult{}, err
+	}
+	code, ran := files["deep.exit"]
+	if !ran {
+		return CodeFindingsResult{}, nil
+	}
+	res := CodeFindingsResult{Ran: true, Sarif: files["findings.sarif"]}
+	if res.Exit, err = strconv.Atoi(strings.TrimSpace(string(code))); err != nil {
+		return CodeFindingsResult{}, activityio.TerminalError("the code-findings pod's result: deep.exit holds %q", code)
+	}
+	res.ErrLines = u.scrub(strings.Join(factoryd.LastLines(string(files["deep.err"]), measureErrLines), "\n"), token)
 	return res, nil
 }
 
@@ -201,7 +280,7 @@ func tarFiles(raw []byte) (map[string][]byte, error) {
 }
 
 func (r *Jobs) codeReviewRoutine(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
-	var lines, unbuilt []string
+	var lines []string
 	var card *reviewCard
 	stored := false
 	for _, stage := range rr.rt.ReviewStages() {
@@ -211,19 +290,20 @@ func (r *Jobs) codeReviewRoutine(ctx context.Context, rr *routineRun) (RoutineRu
 			if err != nil {
 				return RoutineRunResult{}, err
 			}
-			lines, stored = append(lines, line), reported
+			lines, stored = append(lines, line), stored || reported
+		case policy.StageFindings:
+			line, reported, err := r.reviewFindings(ctx, rr)
+			if err != nil {
+				return RoutineRunResult{}, err
+			}
+			lines, stored = append(lines, line), stored || reported
 		case policy.StageComparison:
 			got, filed, err := r.reviewComparison(ctx, rr)
 			if err != nil {
 				return RoutineRunResult{}, err
 			}
 			lines, card = append(lines, got...), filed
-		default:
-			unbuilt = append(unbuilt, stage)
 		}
-	}
-	if len(unbuilt) > 0 {
-		lines = append(lines, strings.Join(unbuilt, ", ")+": not built yet")
 	}
 	note := strings.Join(lines, "; ")
 	switch {
@@ -303,4 +383,82 @@ func (r *Jobs) reviewNumbers(ctx context.Context, p kernel.Project, at time.Time
 		line += ", no numbers measured: the check script has no mode measure"
 	}
 	return line, true, nil
+}
+
+// findingsPerRun is how many new findings one run files as cards.
+const findingsPerRun = 5
+
+// reviewFindings is the findings stage of run rr: the check script's deep
+// mode on the head of main, read in a pod of its own as a SARIF document.
+// A finding the project's findings do not know yet gets one agent card,
+// the first findingsPerRun of the document in its order and the rest in a
+// later run, and the cards' identities are stored so that none files a
+// second card. A script that fails, runs past its time or prints what the
+// parser refuses fails the stage. It returns the report's line and whether
+// it filed a card.
+func (r *Jobs) reviewFindings(ctx context.Context, rr *routineRun) (string, bool, error) {
+	p := rr.p
+	if r.Upstream == nil || r.Health == nil {
+		return "", false, activityio.TerminalError("project %s: the code-review pass runs in the upstream pod over the code-health store, and this factoryd has no such pod or store", p.Name)
+	}
+	image, _, err := r.TaskImage(ctx, kernel.Task{Repository: p.Repository})
+	if err != nil {
+		return "", false, err
+	}
+	repo := p.Repo()
+	res, err := r.Upstream.CodeFindings(ctx, CodeReviewRun{Repo: repo, URL: r.repoURL(repo), Image: image})
+	if err != nil {
+		if activityio.IsTerminal(err) {
+			return "", false, activityio.TerminalError("project %s: %v", p.Name, err)
+		}
+		return "", false, fmt.Errorf("project %s: %w", p.Name, err)
+	}
+	if !res.Ran {
+		return "findings: the check script has no mode deep", false, nil
+	}
+	switch {
+	case res.Exit == 124:
+		return "", false, fmt.Errorf("project %s: bash check deep ran past its 900 seconds: %s", p.Name, res.ErrLines)
+	case res.Exit != 0 && len(bytes.TrimSpace(res.Sarif)) == 0:
+		return "", false, fmt.Errorf("project %s: bash check deep exited with %d: %s", p.Name, res.Exit, res.ErrLines)
+	}
+	found, err := codehealth.ParseSARIF(bytes.NewReader(res.Sarif))
+	if err != nil {
+		return "", false, activityio.TerminalError("project %s: the output of bash check deep: %v: %s", p.Name, err, res.ErrLines)
+	}
+	if len(found) == 0 {
+		return "findings: none", false, nil
+	}
+	var fresh, filed, known int
+	day := rr.in.Due.UTC().Format(time.DateOnly)
+	for _, f := range found {
+		seen, err := r.Health.SeeFinding(ctx, p.Repository, f.Identity, rr.in.Due)
+		if err != nil {
+			return "", false, err
+		}
+		if seen {
+			known++
+			continue
+		}
+		fresh++
+		if filed == findingsPerRun {
+			continue
+		}
+		title, body := "Finding: "+f.Rule, f.Message
+		if f.File != "" {
+			title += " in " + f.File
+			body += fmt.Sprintf("\n\nLocation: %s:%d", f.File, f.Line)
+		}
+		b := RoutineCard(rr.rt, body+"\n\nFound by the code review of "+day+".")
+		b.Title = title
+		t, _, err := r.agentCard(ctx, rr, b)
+		if err != nil {
+			return "", false, err
+		}
+		if err := r.Health.AddFinding(ctx, p.Repository, f, rr.in.Due, t.ID); err != nil {
+			return "", false, err
+		}
+		filed++
+	}
+	return fmt.Sprintf("findings: %d new, %s filed, %d known", fresh, textutil.Plural(filed, "card", "cards"), known), filed > 0, nil
 }

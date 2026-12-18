@@ -82,3 +82,22 @@ func (s *Store) AddNumbers(ctx context.Context, repository, commit string, at ti
 	}
 	return tx.Commit()
 }
+
+// SeeFinding moves last_seen of the finding's identity to at and reports
+// whether the repository knew it.
+func (s *Store) SeeFinding(ctx context.Context, repository, identity string, at time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE code_findings SET last_seen = $3 WHERE repository = $1 AND identity = $2`, repository, identity, at)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// AddFinding stores a new finding with the card that carries it.
+func (s *Store) AddFinding(ctx context.Context, repository string, f Finding, at time.Time, taskID string) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO code_findings (repository, identity, rule, file, first_seen, last_seen, task_id) VALUES ($1, $2, $3, $4, $5, $5, $6)`,
+		repository, f.Identity, f.Rule, f.File, at, taskID)
+	return err
+}

@@ -24,8 +24,9 @@ type reviewRig struct {
 	changes  []string
 	since    []string
 	measured []string
-	// measure is the pod's files of a run of the script, none when it has no mode
+	// measure and deep are the pods' files of a run of the script's mode, none when it has no mode
 	measure map[string]string
+	deep    map[string]string
 	runs    int
 }
 
@@ -49,8 +50,11 @@ func newReviewRigWith(t *testing.T, tweak func(*policy.Routine), changes ...stri
 	})
 	r.runner.Health = codehealth.NewStore(r.store.DB())
 	r.pod = func(kind string, secret map[string]string) (string, int32) {
+		if kind == "code-findings pod" {
+			return "code-findings: result\n" + bumpTarB64(t, r.deep) + "code-findings: end\n", 0
+		}
 		if kind != "code-review pod" {
-			t.Errorf("a %s ran, want the code-review pod alone", kind)
+			t.Errorf("a %s ran, want the code-review pods alone", kind)
 			return "", 1
 		}
 		r.since = append(r.since, secret["env:SINCE_COMMIT"])
@@ -105,18 +109,18 @@ func (r *reviewRig) stored() int {
 func TestCodeReviewStoresTheNumbersOfNewCommitsAlone(t *testing.T) {
 	r := newReviewRig(t, nil, reviewTwoCommits, reviewOneMore, "")
 	outcome, note, err := r.review()
-	if err != nil || outcome != "reported" || note != "numbers: 3 file changes of 2 commits stored, no numbers measured: the check script has no mode measure; comparison: no change; findings: not built yet" {
+	if err != nil || outcome != "reported" || note != "numbers: 3 file changes of 2 commits stored, no numbers measured: the check script has no mode measure; findings: the check script has no mode deep; comparison: no change" {
 		t.Fatalf("first run: %q %q %v", outcome, note, err)
 	}
 	if r.stored() != 3 {
 		t.Errorf("stored %d rows, want 3", r.stored())
 	}
 	outcome, note, err = r.review()
-	if err != nil || outcome != "reported" || note != "numbers: 1 file change of 1 commit stored, no numbers measured: the check script has no mode measure; comparison: no change; findings: not built yet" {
+	if err != nil || outcome != "reported" || note != "numbers: 1 file change of 1 commit stored, no numbers measured: the check script has no mode measure; findings: the check script has no mode deep; comparison: no change" {
 		t.Fatalf("second run: %q %q %v", outcome, note, err)
 	}
 	outcome, note, err = r.review()
-	if err != nil || outcome != "no change" || note != "numbers: no change; comparison: no change; findings: not built yet" {
+	if err != nil || outcome != "no change" || note != "numbers: no change; findings: the check script has no mode deep; comparison: no change" {
 		t.Fatalf("third run: %q %q %v", outcome, note, err)
 	}
 	if want := []string{"", "c2", "c3"}; !slices.Equal(r.since, want) {
@@ -149,19 +153,6 @@ func TestCodeReviewStoresNothingWhenThePodOrItsResultFails(t *testing.T) {
 	}
 }
 
-// A routine that names only a stage not built yet says so and runs no pod.
-func TestCodeReviewWithoutTheNumbersStageRunsNoPod(t *testing.T) {
-	r := newReviewRig(t, []string{"findings"})
-	r.pod = func(kind string, _ map[string]string) (string, int32) {
-		t.Errorf("a %s ran", kind)
-		return "", 1
-	}
-	outcome, note, err := r.review()
-	if err != nil || outcome != "no change" || note != "findings: not built yet" {
-		t.Fatalf("%q %q %v", outcome, note, err)
-	}
-}
-
 const reviewMeasured = `[{"metric":"complexity","path":".","value":12.5,"unit":"","better":"lower"},` +
 	`{"metric":"coverage","path":".","value":0.8,"unit":"share","better":"higher"}]`
 
@@ -172,14 +163,14 @@ func TestCodeReviewStoresTheMeasuredNumbersOfTheHeadOnce(t *testing.T) {
 	r := newReviewRig(t, nil, reviewTwoCommits, "")
 	r.measure = map[string]string{"numbers": reviewMeasured, "measure.err": "", "measure.exit": "0\n"}
 	outcome, note, err := r.review()
-	if err != nil || outcome != "reported" || note != "numbers: 3 file changes of 2 commits stored, 2 numbers measured; comparison: no change; findings: not built yet" {
+	if err != nil || outcome != "reported" || note != "numbers: 3 file changes of 2 commits stored, 2 numbers measured; findings: the check script has no mode deep; comparison: no change" {
 		t.Fatalf("first run: %q %q %v", outcome, note, err)
 	}
 	if r.numbers() != 2 {
 		t.Errorf("stored %d numbers of the head, want 2", r.numbers())
 	}
 	outcome, note, err = r.review()
-	if err != nil || outcome != "no change" || note != "numbers: no change; comparison: no change; findings: not built yet" {
+	if err != nil || outcome != "no change" || note != "numbers: no change; findings: the check script has no mode deep; comparison: no change" {
 		t.Fatalf("second run: %q %q %v", outcome, note, err)
 	}
 	if want := []string{"", reviewHead}; !slices.Equal(r.measured, want) {

@@ -152,3 +152,31 @@ func TestLastMeasuredIsTheCommitOfTheNewestMeasurementAndEmptyWithoutRows(t *tes
 		t.Fatalf("LastMeasured = %q, %v, want new", c, err)
 	}
 }
+
+// A finding is new until it is added; seeing it again moves last_seen and
+// leaves first_seen.
+func TestSeeFindingKnowsOnlyAddedIdentitiesOfTheRepository(t *testing.T) {
+	s, db := store(t)
+	ctx := context.Background()
+	f := codehealth.Finding{Rule: "r", File: "a.go", Identity: "id1"}
+	if known, err := s.SeeFinding(ctx, "sf/code", "id1", day(1)); err != nil || known {
+		t.Fatalf("before: %v, %v", known, err)
+	}
+	if err := s.AddFinding(ctx, "sf/code", f, day(1), "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if known, err := s.SeeFinding(ctx, "sf/other", "id1", day(2)); err != nil || known {
+		t.Fatalf("other repository: %v, %v", known, err)
+	}
+	if known, err := s.SeeFinding(ctx, "sf/code", "id1", day(3)); err != nil || !known {
+		t.Fatalf("after: %v, %v", known, err)
+	}
+	var first, last time.Time
+	var task string
+	if err := db.QueryRowContext(ctx, `SELECT first_seen, last_seen, task_id FROM code_findings`).Scan(&first, &last, &task); err != nil {
+		t.Fatal(err)
+	}
+	if !first.Equal(day(1)) || !last.Equal(day(3)) || task != "t1" {
+		t.Errorf("first %v, last %v, task %q", first, last, task)
+	}
+}

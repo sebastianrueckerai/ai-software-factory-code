@@ -120,7 +120,7 @@ func TestCodeReviewFilesOneCardWhileItsCardIsOpenAndAgainWhenTheNumbersWorsenAga
 	if card.Kind != "human" || card.Source != kernel.SourceRoutine {
 		t.Errorf("card %+v, want a routine's human card", card)
 	}
-	wantNote := fmt.Sprintf("numbers: no change; comparison: 1 number clearly worse, review card %s filed; in the stored past this rule would have filed 0 cards; findings: not built yet", cases.ShownName(card))
+	wantNote := fmt.Sprintf("numbers: no change; findings: the check script has no mode deep; comparison: 1 number clearly worse, review card %s filed; in the stored past this rule would have filed 0 cards", cases.ShownName(card))
 	if note != wantNote {
 		t.Errorf("note %q, want %q", note, wantNote)
 	}
@@ -132,7 +132,7 @@ func TestCodeReviewFilesOneCardWhileItsCardIsOpenAndAgainWhenTheNumbersWorsenAga
 	}
 
 	outcome, note, err = r.review()
-	if want := fmt.Sprintf("numbers: no change; comparison: held, the review card %s is open; findings: not built yet", cases.ShownName(card)); err != nil || outcome != "no change" || note != want {
+	if want := fmt.Sprintf("numbers: no change; findings: the check script has no mode deep; comparison: held, the review card %s is open", cases.ShownName(card)); err != nil || outcome != "no change" || note != want {
 		t.Fatalf("run 2: %q %q %v, want %q", outcome, note, err, want)
 	}
 	if len(r.reviewCards()) != 1 || r.reviews() != 1 {
@@ -141,7 +141,7 @@ func TestCodeReviewFilesOneCardWhileItsCardIsOpenAndAgainWhenTheNumbersWorsenAga
 
 	r.closeCard(card)
 	outcome, note, err = r.review()
-	if want := "numbers: no change; comparison: no number is clearly worse (4 examined, 3 with too little history); findings: not built yet"; err != nil || outcome != "no change" || note != want {
+	if want := "numbers: no change; findings: the check script has no mode deep; comparison: no number is clearly worse (4 examined, 3 with too little history)"; err != nil || outcome != "no change" || note != want {
 		t.Fatalf("run 3: %q %q %v, want %q", outcome, note, err, want)
 	}
 	if len(r.reviewCards()) != 1 || r.reviews() != 1 {
@@ -172,7 +172,7 @@ func TestCodeReviewWithNothingWorseFilesNothing(t *testing.T) {
 	r := newReviewRig(t, nil, "")
 	r.steady(10, 2)
 	outcome, note, err := r.review()
-	want := "numbers: no change; comparison: no number is clearly worse (1 examined, 0 with too little history); in the stored past this rule would have filed 0 cards; findings: not built yet"
+	want := "numbers: no change; findings: the check script has no mode deep; comparison: no number is clearly worse (1 examined, 0 with too little history); in the stored past this rule would have filed 0 cards"
 	if err != nil || outcome != "no change" || note != want {
 		t.Fatalf("%q %q %v, want %q", outcome, note, err, want)
 	}
@@ -189,7 +189,7 @@ func TestCodeReviewWithTooLittleHistoryFilesNothing(t *testing.T) {
 	r.measureAt("w3", 35, functions(".", 1))
 	r.measureAt("w0", 0, functions(".", 100))
 	outcome, note, err := r.review()
-	want := "numbers: no change; comparison: no number is clearly worse (1 examined, 1 with too little history); in the stored past this rule would have filed 0 cards; findings: not built yet"
+	want := "numbers: no change; findings: the check script has no mode deep; comparison: no number is clearly worse (1 examined, 1 with too little history); in the stored past this rule would have filed 0 cards"
 	if err != nil || outcome != "no change" || note != want {
 		t.Fatalf("%q %q %v, want %q", outcome, note, err, want)
 	}

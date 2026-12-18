@@ -1335,8 +1335,7 @@ open. Four settings belong to this pass alone and any other pass refuses them:
   numbers with these names; a name that matches nothing is no error.
 - `cleanup`: `ask` or `start`. Absent: `ask`. See the stage `comparison`.
 
-The stages `numbers` and `comparison` are built. A run that names another stage says so in
-one line (`findings: not built yet`) and still succeeds.
+The stages run in the order `numbers`, `findings`, `comparison`.
 
 ```yaml
 routines:
@@ -1358,6 +1357,29 @@ One run of `numbers` does this:
    nothing and fails the run with the parser's message and the project's name.
 3. The run ends as `reported` with `numbers: N file changes of M commits stored`, or as
    `no change` with `numbers: no change`.
+
+### The stage `findings`
+
+The stage runs the deep analyses of the project's check script and files a card for each
+new finding. It uses no model.
+
+1. A second pod, with the same image, token, egress and limits as the one of `numbers`,
+   fetches the head of main with one commit of history. When the first five lines of the
+   `check` script name the mode `deep` in `# modes:`, the pod runs `bash check deep` with
+   a time limit of 900 seconds and an environment of its own. The script prints one SARIF
+   2.1.0 document. Without the mode the report says `findings: the check script has no
+   mode deep`.
+2. factoryd reads at most 1,000 results. A result's identity is its rule, its file and its
+   fingerprints; the same identity is the same finding in every run. A document that is
+   not valid, a result without a rule, a script that runs past its time and a script that
+   fails with no document fail the stage, with the project, the cause and the last five
+   lines of the script's error output.
+3. A finding that is new gets one card for an agent, titled `Finding: <rule> in <file>`,
+   at most five per run, in the order of the document. A new finding past the five is not
+   stored, so a later run files it. A known finding files nothing and moves its last-seen
+   time.
+4. The report says `findings: N new, K cards filed, M known`, or `findings: none`. The
+   cards do not hold the routine: only the review card of `comparison` does.
 
 ### The stage `comparison`
 
