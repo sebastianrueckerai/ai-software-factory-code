@@ -3,7 +3,9 @@ package codehealth
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -40,6 +42,8 @@ type Totals struct {
 
 const (
 	topN = 10
+	// every row, for a rank among all
+	allRows = math.MaxInt32
 	// a commit that changes more files than this is a bulk change, not a
 	// signal of coupling
 	bulkFiles    = 50
@@ -112,20 +116,30 @@ const lengths = `lin(final, path) AS (
 			WHERE lin.final NOT IN (SELECT previous_path FROM code_changes WHERE repository = $1 AND previous_path IS NOT NULL)
 			GROUP BY lin.final)`
 
-// Hotspots is the top files by churn times length today; a file with no
-// length left drops out.
+// Hotspots is the first ten rows of hotspots.
 func (s *Store) Hotspots(ctx context.Context, repository string, from, to time.Time) ([]Entry, error) {
+	return s.hotspots(ctx, repository, from, to, topN)
+}
+
+// hotspots is the top files by churn times length today; a file with no
+// length left drops out.
+func (s *Store) hotspots(ctx context.Context, repository string, from, to time.Time, limit int) ([]Entry, error) {
 	return s.entries(ctx, `WITH RECURSIVE ch AS (
 			SELECT path, sum(added + deleted) AS churn FROM code_changes
 			WHERE repository = $1 AND committed_at >= $2 AND committed_at < $3 GROUP BY path),
 		`+lengths+`
 		SELECT ch.path, (ch.churn * len.n)::float8, 0 FROM ch JOIN len USING (path)
-		WHERE ch.churn * len.n > 0 ORDER BY 2 DESC, ch.path LIMIT `+fmt.Sprint(topN), repository, from, to)
+		WHERE ch.churn * len.n > 0 ORDER BY 2 DESC, ch.path LIMIT `+fmt.Sprint(limit), repository, from, to)
 }
 
-// Together is the top pairs of files in different directories that share
-// commits, by share and then by shared commits.
+// Together is the first ten rows of together.
 func (s *Store) Together(ctx context.Context, repository string, from, to time.Time) ([]Pair, error) {
+	return s.together(ctx, repository, from, to, topN)
+}
+
+// together is the top pairs of files in different directories that share
+// commits, by share and then by shared commits.
+func (s *Store) together(ctx context.Context, repository string, from, to time.Time, limit int) ([]Pair, error) {
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`WITH f AS (
 			SELECT commit, path, `+dirOf+` AS dir FROM code_changes
 			WHERE repository = $1 AND committed_at >= $2 AND committed_at < $3
@@ -135,7 +149,7 @@ func (s *Store) Together(ctx context.Context, repository string, from, to time.T
 		pairs AS (SELECT a.path AS pa, b.path AS pb, count(*) AS shared FROM f a JOIN f b ON a.commit = b.commit AND a.path < b.path AND a.dir <> b.dir
 			GROUP BY 1, 2 HAVING count(*) >= %d)
 		SELECT pa, pb, shared, shared::float8 / LEAST(x.n, y.n) AS share FROM pairs JOIN per x ON x.path = pa JOIN per y ON y.path = pb
-		ORDER BY share DESC, shared DESC, pa, pb LIMIT %d`, "path", bulkFiles, togetherMin, topN), repository, from, to)
+		ORDER BY share DESC, shared DESC, pa, pb LIMIT %d`, "path", bulkFiles, togetherMin, limit), repository, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -151,30 +165,45 @@ func (s *Store) Together(ctx context.Context, repository string, from, to time.T
 	return out, rows.Err()
 }
 
-// AlertsReverts is the top directories by alerts whose fixing card merged
-// in the span plus cards reverted in it, each in its card's directory.
+// AlertsReverts is the first ten rows of alertsReverts.
 func (s *Store) AlertsReverts(ctx context.Context, repository string, from, to time.Time) ([]Entry, error) {
+	return s.alertsReverts(ctx, repository, from, to, topN)
+}
+
+// alertsReverts is the top directories by alerts whose fixing card merged
+// in the span plus cards reverted in it, each in its card's directory.
+func (s *Store) alertsReverts(ctx context.Context, repository string, from, to time.Time, limit int) ([]Entry, error) {
 	return s.entries(ctx, `WITH d AS (`+cardDirs(`(t.finished_at >= $2 AND t.finished_at < $3) OR (t.reverted_at >= $2 AND t.reverted_at < $3)`)+`)
 		SELECT d.dir, count(*)::float8, 0 FROM d JOIN (
 			SELECT id FROM (`+alertFixes+`) x WHERE x.at >= $2 AND x.at < $3
 			UNION ALL SELECT t.id FROM tasks t WHERE t.repository = $1 AND t.reverted_at >= $2 AND t.reverted_at < $3) e ON e.id = d.id
-		GROUP BY d.dir ORDER BY 2 DESC, 1 LIMIT `+fmt.Sprint(topN), repository, from, to)
+		GROUP BY d.dir ORDER BY 2 DESC, 1 LIMIT `+fmt.Sprint(limit), repository, from, to)
 }
 
-// CostByDir is the median cost in EUR of the cards merged in the span, by
-// the card's directory, for the directories with enough cards.
+// CostByDir is the first ten rows of costByDir.
 func (s *Store) CostByDir(ctx context.Context, repository string, from, to time.Time) ([]Entry, error) {
+	return s.costByDir(ctx, repository, from, to, topN)
+}
+
+// costByDir is the median cost in EUR of the cards merged in the span, by
+// the card's directory, for the directories with enough cards.
+func (s *Store) costByDir(ctx context.Context, repository string, from, to time.Time, limit int) ([]Entry, error) {
 	return s.entries(ctx, `WITH d AS (`+cardDirs(merged)+`)
 		SELECT dir, percentile_cont(0.5) WITHIN GROUP (ORDER BY `+fmt.Sprintf(cost, "d.id")+`)::float8, count(*)::int FROM d
-		GROUP BY dir HAVING count(*) >= `+fmt.Sprint(costMinCards)+` ORDER BY 2 DESC, dir LIMIT `+fmt.Sprint(topN), repository, from, to)
+		GROUP BY dir HAVING count(*) >= `+fmt.Sprint(costMinCards)+` ORDER BY 2 DESC, dir LIMIT `+fmt.Sprint(limit), repository, from, to)
 }
 
-// FailedChecksByDir is the failed check runs of the cards merged in the
-// span, by the card's directory.
+// FailedChecksByDir is the first ten rows of failedByDir.
 func (s *Store) FailedChecksByDir(ctx context.Context, repository string, from, to time.Time) ([]Entry, error) {
+	return s.failedByDir(ctx, repository, from, to, topN)
+}
+
+// failedByDir is the failed check runs of the cards merged in the
+// span, by the card's directory.
+func (s *Store) failedByDir(ctx context.Context, repository string, from, to time.Time, limit int) ([]Entry, error) {
 	return s.entries(ctx, `WITH d AS (`+cardDirs(merged)+`)
 		SELECT d.dir, count(*)::float8, 0 FROM d JOIN events e ON e.task_id = d.id AND e.kind = 'checks' AND e.detail->>'state' = 'failure'
-		GROUP BY d.dir ORDER BY 2 DESC, 1 LIMIT `+fmt.Sprint(topN), repository, from, to)
+		GROUP BY d.dir ORDER BY 2 DESC, 1 LIMIT `+fmt.Sprint(limit), repository, from, to)
 }
 
 // Growth is the added lines less the deleted lines of every commit.
@@ -200,4 +229,15 @@ func (s *Store) Totals(ctx context.Context, repository string, from, to time.Tim
 		repository, from, to).Scan(&t.Cards, &t.Defects, &t.Failed, &med)
 	t.MedianCost, t.HasCost = med.Float64, med.Valid
 	return t, err
+}
+
+// Length is the length in lines today of one path: 0 for a path that is no
+// file now.
+func (s *Store) Length(ctx context.Context, repository, path string) (int, error) {
+	var n sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `WITH RECURSIVE ch AS (SELECT $2::text AS path), `+lengths+` SELECT n FROM len`, repository, path).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return int(n.Int64), err
 }
