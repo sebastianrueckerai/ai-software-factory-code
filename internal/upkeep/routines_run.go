@@ -188,9 +188,7 @@ func (r *Jobs) passes() map[passKey]routinePass {
 }
 
 func (r *Jobs) fileHumanCard(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
-	q := factoryd.RoutineQuestion(rr.rt, rr.brief, rr.provenance, rr.p.Agents != policy.AgentsNone)
-	t, issue, err := factoryd.FileHumanTask(ctx, r.Store, r.Forgejo, r.Timeline, rr.p.Repo(), q, []string{"routine"}, kernel.Task{ID: kernel.NewTaskID(), Kind: "human",
-		RiskClass: "standard", Source: kernel.SourceRoutine, Author: r.Forgejo.BotUser}, messenger.RoutineDecider(rr.in.Routine, rr.run.Run, rr.rt.Words()))
+	t, issue, err := r.humanCard(ctx, rr, factoryd.RoutineQuestion(rr.rt, rr.brief, rr.provenance, rr.p.Agents != policy.AgentsNone))
 	if err != nil {
 		return RoutineRunResult{}, err
 	}
@@ -199,16 +197,27 @@ func (r *Jobs) fileHumanCard(ctx context.Context, rr *routineRun) (RoutineRunRes
 	return rr.filed(t.ID, issue, "", "")
 }
 
+// humanCard files q as a human card of the routine's run.
+func (r *Jobs) humanCard(ctx context.Context, rr *routineRun, q cases.HumanQuestion) (kernel.Task, int64, error) {
+	return factoryd.FileHumanTask(ctx, r.Store, r.Forgejo, r.Timeline, rr.p.Repo(), q, []string{"routine"}, kernel.Task{ID: kernel.NewTaskID(), Kind: "human",
+		RiskClass: "standard", Source: kernel.SourceRoutine, Author: r.Forgejo.BotUser}, messenger.RoutineDecider(rr.in.Routine, rr.run.Run, rr.rt.Words()))
+}
+
 func (r *Jobs) fileAgentCard(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
-	b := RoutineCard(rr.rt, rr.brief)
+	t, number, err := r.agentCard(ctx, rr, RoutineCard(rr.rt, rr.brief))
+	if err != nil {
+		return RoutineRunResult{}, err
+	}
+	return rr.filed(t.ID, number, "", rr.told(fmt.Sprintf("%s Filed #%d %q.", messenger.NothingForYou, number, rr.rt.Title)))
+}
+
+// agentCard files b as an agent card of the routine's run.
+func (r *Jobs) agentCard(ctx context.Context, rr *routineRun, b brief.Text) (kernel.Task, int64, error) {
 	objective := alerts.IssueObjective(b.Title, b.Body)
 	b.Body += "\n\n" + rr.provenance
 	t, ref, err := factoryd.FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, rr.p, b, []string{"routine"},
 		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: rr.v.Document.Budget.ClampBudget(0), Objective: objective, Source: kernel.SourceRoutine})
-	if err != nil {
-		return RoutineRunResult{}, err
-	}
-	return rr.filed(t.ID, ref.Number, "", rr.told(fmt.Sprintf("%s Filed #%d %q.", messenger.NothingForYou, ref.Number, rr.rt.Title)))
+	return t, ref.Number, err
 }
 
 func (r *Jobs) templateRoutine(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {

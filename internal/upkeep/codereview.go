@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -202,23 +201,35 @@ func tarFiles(raw []byte) (map[string][]byte, error) {
 }
 
 func (r *Jobs) codeReviewRoutine(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
-	var lines []string
+	var lines, unbuilt []string
+	var card *reviewCard
 	stored := false
 	for _, stage := range rr.rt.ReviewStages() {
-		if stage != policy.StageNumbers {
-			continue
+		switch stage {
+		case policy.StageNumbers:
+			line, reported, err := r.reviewNumbers(ctx, rr.p, rr.in.Due)
+			if err != nil {
+				return RoutineRunResult{}, err
+			}
+			lines, stored = append(lines, line), reported
+		case policy.StageComparison:
+			got, filed, err := r.reviewComparison(ctx, rr)
+			if err != nil {
+				return RoutineRunResult{}, err
+			}
+			lines, card = append(lines, got...), filed
+		default:
+			unbuilt = append(unbuilt, stage)
 		}
-		line, reported, err := r.reviewNumbers(ctx, rr.p, rr.in.Due)
-		if err != nil {
-			return RoutineRunResult{}, err
-		}
-		lines, stored = append(lines, line), reported
 	}
-	if rest := slices.DeleteFunc(slices.Clone(rr.rt.ReviewStages()), func(s string) bool { return s == policy.StageNumbers }); len(rest) > 0 {
-		lines = append(lines, strings.Join(rest, ", ")+": not built yet")
+	if len(unbuilt) > 0 {
+		lines = append(lines, strings.Join(unbuilt, ", ")+": not built yet")
 	}
 	note := strings.Join(lines, "; ")
-	if !stored {
+	switch {
+	case card != nil:
+		return rr.filed(card.id, card.issue, note, card.poke)
+	case !stored:
 		return rr.end("no change", note, "")
 	}
 	return rr.end("reported", note, rr.told(rr.rt.Title+"\n\n"+strings.Join(lines, "\n")))

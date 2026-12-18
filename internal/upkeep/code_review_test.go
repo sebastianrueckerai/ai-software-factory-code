@@ -33,10 +33,18 @@ const reviewHead = "h1"
 
 func newReviewRig(t *testing.T, stages []string, changes ...string) *reviewRig {
 	t.Helper()
+	return newReviewRigWith(t, func(rt *policy.Routine) { rt.Stages = stages }, changes...)
+}
+
+// newReviewRigWith is newReviewRig for the routine that tweak changes.
+func newReviewRigWith(t *testing.T, tweak func(*policy.Routine), changes ...string) *reviewRig {
+	t.Helper()
 	r := &reviewRig{changes: changes}
 	r.bumpRig = newBumpRigTree(t, bumpMain(), func(tree *policy.Tree) {
 		p := tree.Projects[bumpProject]
-		p.Routines = append(slices.Clone(p.Routines), policy.Routine{Name: "review", Title: "Review the code", Files: policy.FilesReport, Pass: policy.PassCodeReview, Stages: stages})
+		rt := policy.Routine{Name: "review", Title: "Review the code", Files: policy.FilesReport, Pass: policy.PassCodeReview}
+		tweak(&rt)
+		p.Routines = append(slices.Clone(p.Routines), rt)
 		tree.Projects[bumpProject] = p
 	})
 	r.runner.Health = codehealth.NewStore(r.store.DB())
@@ -97,18 +105,18 @@ func (r *reviewRig) stored() int {
 func TestCodeReviewStoresTheNumbersOfNewCommitsAlone(t *testing.T) {
 	r := newReviewRig(t, nil, reviewTwoCommits, reviewOneMore, "")
 	outcome, note, err := r.review()
-	if err != nil || outcome != "reported" || note != "numbers: 3 file changes of 2 commits stored, no numbers measured: the check script has no mode measure; findings, comparison: not built yet" {
+	if err != nil || outcome != "reported" || note != "numbers: 3 file changes of 2 commits stored, no numbers measured: the check script has no mode measure; comparison: no change; findings: not built yet" {
 		t.Fatalf("first run: %q %q %v", outcome, note, err)
 	}
 	if r.stored() != 3 {
 		t.Errorf("stored %d rows, want 3", r.stored())
 	}
 	outcome, note, err = r.review()
-	if err != nil || outcome != "reported" || note != "numbers: 1 file change of 1 commit stored, no numbers measured: the check script has no mode measure; findings, comparison: not built yet" {
+	if err != nil || outcome != "reported" || note != "numbers: 1 file change of 1 commit stored, no numbers measured: the check script has no mode measure; comparison: no change; findings: not built yet" {
 		t.Fatalf("second run: %q %q %v", outcome, note, err)
 	}
 	outcome, note, err = r.review()
-	if err != nil || outcome != "no change" || note != "numbers: no change; findings, comparison: not built yet" {
+	if err != nil || outcome != "no change" || note != "numbers: no change; comparison: no change; findings: not built yet" {
 		t.Fatalf("third run: %q %q %v", outcome, note, err)
 	}
 	if want := []string{"", "c2", "c3"}; !slices.Equal(r.since, want) {
@@ -164,14 +172,14 @@ func TestCodeReviewStoresTheMeasuredNumbersOfTheHeadOnce(t *testing.T) {
 	r := newReviewRig(t, nil, reviewTwoCommits, "")
 	r.measure = map[string]string{"numbers": reviewMeasured, "measure.err": "", "measure.exit": "0\n"}
 	outcome, note, err := r.review()
-	if err != nil || outcome != "reported" || note != "numbers: 3 file changes of 2 commits stored, 2 numbers measured; findings, comparison: not built yet" {
+	if err != nil || outcome != "reported" || note != "numbers: 3 file changes of 2 commits stored, 2 numbers measured; comparison: no change; findings: not built yet" {
 		t.Fatalf("first run: %q %q %v", outcome, note, err)
 	}
 	if r.numbers() != 2 {
 		t.Errorf("stored %d numbers of the head, want 2", r.numbers())
 	}
 	outcome, note, err = r.review()
-	if err != nil || outcome != "no change" || note != "numbers: no change; findings, comparison: not built yet" {
+	if err != nil || outcome != "no change" || note != "numbers: no change; comparison: no change; findings: not built yet" {
 		t.Fatalf("second run: %q %q %v", outcome, note, err)
 	}
 	if want := []string{"", reviewHead}; !slices.Equal(r.measured, want) {

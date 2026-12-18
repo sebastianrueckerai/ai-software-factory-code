@@ -267,9 +267,9 @@ type Series struct {
 // ProjectPath is the path of a project-wide number.
 const ProjectPath = "."
 
-// Numbers is the project-wide rows of the repository's newest measurement
-// by metric name, each with its last value at or before each of ends.
-func (s *Store) Numbers(ctx context.Context, repository string, ends [7]time.Time) ([]Series, error) {
+// Newest is the project-wide rows of the repository's newest measurement,
+// by metric name.
+func (s *Store) Newest(ctx context.Context, repository string) ([]Series, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT metric, value, unit, better FROM code_numbers
 		WHERE repository = $1 AND path = $2 AND commit = `+newestMeasurement+` ORDER BY metric`, repository, ProjectPath)
 	if err != nil {
@@ -277,17 +277,26 @@ func (s *Store) Numbers(ctx context.Context, repository string, ends [7]time.Tim
 	}
 	defer rows.Close()
 	var out []Series
-	at := map[string]int{}
 	for rows.Next() {
 		var n Series
 		if err := rows.Scan(&n.Metric, &n.Value, &n.Unit, &n.Better); err != nil {
 			return nil, err
 		}
-		at[n.Metric] = len(out)
 		out = append(out, n)
 	}
-	if err := rows.Err(); err != nil {
+	return out, rows.Err()
+}
+
+// Numbers is the project-wide rows of the repository's newest measurement
+// by metric name, each with its last value at or before each of ends.
+func (s *Store) Numbers(ctx context.Context, repository string, ends [7]time.Time) ([]Series, error) {
+	out, err := s.Newest(ctx, repository)
+	if err != nil {
 		return nil, err
+	}
+	at := map[string]int{}
+	for i, n := range out {
+		at[n.Metric] = i
 	}
 	for k, end := range ends {
 		if err := s.lastAt(ctx, repository, end, func(metric string, v float64) {

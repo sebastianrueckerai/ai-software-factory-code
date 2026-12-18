@@ -84,6 +84,7 @@ var enums = map[string][]string{
 	"Routine.Missed":                 MissedValues,
 	"Routine.Tell":                   TellValues,
 	"Routine.Stages":                 RoutineStages,
+	"Routine.Cleanup":                RoutineCleanup,
 	"Trigger.On":                     RoutineEvents,
 	"Escalation.Judgment":            JudgmentValues,
 }

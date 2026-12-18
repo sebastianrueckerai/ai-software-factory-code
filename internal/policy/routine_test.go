@@ -63,15 +63,19 @@ func TestCodeReviewRoutineSettings(t *testing.T) {
 	}{
 		{"none", base, ""},
 		{"all", with(func(r *policy.Routine) {
-			r.Stages, r.Factor, r.Starts = []string{"numbers", "comparison"}, &two, []string{"cmd/factoryd"}
+			r.Stages, r.Factor, r.Starts, r.Cleanup = []string{"numbers", "comparison"}, &two, []string{"cmd/factoryd"}, policy.CleanupStart
 		}), ""},
+		{"cleanup ask", with(func(r *policy.Routine) { r.Cleanup = policy.CleanupAsk }), ""},
+		{"unknown cleanup", with(func(r *policy.Routine) { r.Cleanup = "now" }), `cleanup "now" is not one of [ask start]`},
+		{"cleanup on another pass", policy.Routine{Name: "waits", Title: "Waits", Files: policy.FilesReport, Pass: policy.PassLongWaits, Cleanup: policy.CleanupStart},
+			`cleanup are the code-review pass's settings, and this routine's pass is "long-waits"`},
 		{"unknown stage", with(func(r *policy.Routine) { r.Stages = []string{"numbers", "numbres"} }),
 			`stages: "numbres" is not one of [numbers findings comparison]`},
 		{"stage twice", with(func(r *policy.Routine) { r.Stages = []string{"numbers", "numbers"} }), `stages: "numbers" is given twice`},
 		{"factor 0", with(func(r *policy.Routine) { r.Factor = &zero }), "factor 0: a number above 0"},
 		{"empty start", with(func(r *policy.Routine) { r.Starts = []string{"a", ""} }), "starts: a start is a non-empty name"},
 		{"settings on another pass", policy.Routine{Name: "waits", Title: "Waits", Files: policy.FilesReport, Pass: policy.PassLongWaits, Stages: []string{"numbers"}},
-			`stages, factor and starts are the code-review pass's settings, and this routine's pass is "long-waits"`},
+			`stages, factor, starts and cleanup are the code-review pass's settings, and this routine's pass is "long-waits"`},
 		{"factor on a brief routine", policy.Routine{Name: "note", Title: "Note", Files: policy.FilesReport, Factor: &two},
 			`this routine's pass is ""`},
 		{"a brief", with(func(r *policy.Routine) { r.Brief = "routines/review.md" }), "the code-review pass takes none"},
@@ -85,6 +89,12 @@ func TestCodeReviewRoutineSettings(t *testing.T) {
 		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
 			t.Errorf("%s: got %v, want an error with %q", tc.name, err, tc.want)
 		}
+	}
+	if base.ReviewCleanup() != policy.CleanupAsk || (policy.Routine{Cleanup: policy.CleanupStart}).ReviewCleanup() != policy.CleanupStart {
+		t.Error("the cleanup defaults to ask and keeps start")
+	}
+	if base.WhileOpenRule() != policy.WhileOpenFile || (policy.Routine{}).WhileOpenRule() != policy.WhileOpenHold {
+		t.Error("a code-review routine always files its run, every other defaults to hold")
 	}
 	if got := base.ReviewStages(); !slices.Equal(got, []string{"numbers", "findings", "comparison"}) {
 		t.Errorf("default stages %v", got)

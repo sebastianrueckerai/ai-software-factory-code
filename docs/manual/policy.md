@@ -1325,15 +1325,18 @@ message, and no value of a field. A quoted example line is not read. The tests o
 ## The code-review routine
 
 A project file reviews its own code with a report routine of `pass: code-review`.
-policy.yaml refuses one. `brief` and `while_open` are refused, since the routine files no
-card. Three settings belong to this pass alone and any other pass refuses them:
+policy.yaml refuses one. `brief` and `while_open` are refused: the routine takes no brief,
+and its run always goes on, since its comparison holds itself while its review card is
+open. Four settings belong to this pass alone and any other pass refuses them:
 
 - `stages`: a list of `numbers`, `findings` and `comparison`. Absent: all three.
 - `factor`: a number above 0. Absent: 2.
-- `starts`: a list of non-empty names. Absent: none.
+- `starts`: a list of non-empty names. Absent: none. The comparison examines only the
+  numbers with these names; a name that matches nothing is no error.
+- `cleanup`: `ask` or `start`. Absent: `ask`. See the stage `comparison`.
 
-Only the stage `numbers` is built. A run that names another stage says so in one line
-(`findings, comparison: not built yet`) and still succeeds.
+The stages `numbers` and `comparison` are built. A run that names another stage says so in
+one line (`findings: not built yet`) and still succeeds.
 
 ```yaml
 routines:
@@ -1355,3 +1358,41 @@ One run of `numbers` does this:
    nothing and fails the run with the parser's message and the project's name.
 3. The run ends as `reported` with `numbers: N file changes of M commits stored`, or as
    `no change` with `numbers: no change`.
+
+### The stage `comparison`
+
+The stage compares the numbers of the project now with their base and files one card when
+a number is clearly worse. It uses no model.
+
+1. It examines the three values the factory computes itself, each over the 28 days before
+   the run: `alerts_reverts` (alerts and reverts per 100 merged cards), `cost` (the median
+   cost of a merged card, EUR) and `failed_checks` (failed check runs per merged card),
+   and every project-wide number of `bash check measure` whose `better` is `lower` or
+   `higher`. Lower is better for the three values.
+2. The base of a number is its value stored with the last review card of the project. With
+   no review card yet, it is the value 30 days before the run. A number with neither is
+   skipped.
+3. The usual monthly change of a number is the median size of its change over 30 days,
+   read at the run and at every week before it, up to 52 weeks, wherever the number has a
+   value at both ends. A number with fewer than 3 such changes has too little history
+   and is never clearly worse.
+4. A number is clearly worse when it moved in the bad direction by more than `factor`
+   times its usual monthly change. A usual monthly change of 0 counts: any move in the
+   bad direction is clearly worse.
+5. Nothing worse: the report says `comparison: no number is clearly worse (N examined, K
+   with too little history)`, or `comparison: no change` when no number was examined, and
+   nothing is filed.
+6. Something worse: one card titled `Code review: N numbers got worse`. Its text names each
+   number with its base, its value and its usual monthly change; the up to five
+   directories that carry each number most; what the first eight of those directories
+   cost over 28 days (alerts and reverts, median cost, failed checks, hotspot files);
+   their candidates for unused code; and the scope for a cleanup. It has at most 60
+   lines. With `cleanup: ask` the card is a human card in Needs you with the usual
+   answers, and the answer "Have the factory do it" files this text as the card for an
+   agent. With `cleanup: start` the text is filed at once as a card for an agent. The
+   values of all examined numbers are stored with the card as the base of the next
+   comparison, so closing the card with any answer files no second card for the same values.
+7. While the review card of the routine is open, the stage files nothing and reports
+   `comparison: held, the review card #N is open`; the stage `numbers` still runs.
+8. A project with no stored review card gets one more line in its report: the cards the
+   rule would have filed at each weekly point of the past 52 weeks, with their dates.
