@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	factorygateway "github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -134,7 +135,7 @@ func newAcceptanceRig(t *testing.T, store *factoryd.PGStore, db *sql.DB, steer b
 		ClientID: "cid", ClientSecret: "csecret", SessionKey: []byte("0123456789abcdef0123456789abcdef"),
 		Sessions: store, Tasks: store, Timelines: &stubObjects{}, Policies: a, Costs: store, Approvals: store,
 		Events: store, Chat: &messenger.Store{PGStore: store}, Projects: a, Receipts: store, PoolDrawn: store.PoolDrawn,
-		Bus: factoryd.NewEventBus(),
+		Bus: factoryd.NewEventBus(), CodeStats: codehealth.NewStore(store.DB()),
 		Writers: func(context.Context) (string, map[string][]string, error) {
 			a.mu.Lock()
 			defer a.mu.Unlock()

@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/dephealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -293,6 +294,7 @@ func newParkRig(t *testing.T) *parkRig {
 		Projects:         store,
 		Events:           store,
 		Figures:          store,
+		CodeStats:        codehealth.NewStore(store.DB()),
 		Bus:              factoryd.NewEventBus(),
 		Writes:           in.Writes,
 		Chat:             &messenger.Store{PGStore: store},
