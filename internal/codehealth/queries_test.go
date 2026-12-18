@@ -3,8 +3,10 @@ package codehealth_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,8 +122,9 @@ func TestHotspotsMultiplyChurnByTheLengthToday(t *testing.T) {
 	got(t, "hotspots", v, err, []codehealth.Entry{{Name: "a/x.go", Value: 3648}, {Name: "b/y.go", Value: 945}})
 }
 
-// old.go gets 100 lines, is renamed to mid.go and then to new.go without change, and new.go gets 10: the length
-// 110 follows the renames, churn of new.go is 10, and the old names are no files of their own.
+// old.go gets 100 lines on Dec 1, is renamed to mid.go on Dec 3 and then to new.go on Dec 5 without change, and
+// new.go gets 10 on Dec 7. All four rows lie in the window and belong to new.go: churn 100+0+0+10 = 110, length
+// 110, value 110*110 = 12100. The old names are no files of their own.
 func TestHotspotsLengthFollowsRenames(t *testing.T) {
 	s, _ := store(t)
 	ctx := context.Background()
@@ -134,7 +137,97 @@ func TestHotspotsLengthFollowsRenames(t *testing.T) {
 		t.Fatal(err)
 	}
 	v, err := s.Hotspots(ctx, "sf/code", winFrom, winTo)
-	got(t, "hotspots", v, err, []codehealth.Entry{{Name: "new.go", Value: 1100}})
+	got(t, "hotspots", v, err, []codehealth.Entry{{Name: "new.go", Value: 12100}})
+}
+
+// A name given away and used again (window Dec 1 to Dec 28):
+//
+//	g1 Nov 10  a.go 10/0                 (before the window)
+//	g2 Nov 20  a.go renamed to b.go 0/0  (before the window)
+//	g3 Dec 3   a.go 7/0                  a new a.go
+//	g4 Dec 6   b.go 3/1
+//	g5 Dec 9   a.go 2/2
+//
+// The rename follows a.go only into g1, older than it. b.go: length 10+0+2 = 12, churn 4 (g4). a.go: length
+// 7+0 = 7, churn 7+4 = 11. Hotspots a.go 11*7 = 77, b.go 4*12 = 48.
+//
+// Then g6 Dec 12 renames the new a.go to c.go 0/0. g1 still goes to b.go, the earliest rename of a.go after
+// it, and g3, g5 go to c.go: c.go length 7, churn 11, hotspot 77; b.go stays 12, 4 and 48; a.go is no file.
+func TestANameGivenAwayAndUsedAgainIsANewFileFromItsNewestCreation(t *testing.T) {
+	s, _ := store(t)
+	ctx := context.Background()
+	add := func(rows ...codehealth.Change) {
+		t.Helper()
+		if _, err := s.AddChanges(ctx, "sf/code", rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	length := func(path string, want int) {
+		t.Helper()
+		n, err := s.Length(ctx, "sf/code", path)
+		got(t, "length of "+path, n, err, want)
+	}
+	add(codehealth.Change{Commit: "g1", CommittedAt: at(11, 10), Path: "a.go", Added: 10},
+		codehealth.Change{Commit: "g2", CommittedAt: at(11, 20), Path: "b.go", PreviousPath: "a.go"},
+		codehealth.Change{Commit: "g3", CommittedAt: at(12, 3), Path: "a.go", Added: 7},
+		codehealth.Change{Commit: "g4", CommittedAt: at(12, 6), Path: "b.go", Added: 3, Deleted: 1},
+		codehealth.Change{Commit: "g5", CommittedAt: at(12, 9), Path: "a.go", Added: 2, Deleted: 2})
+	length("a.go", 7)
+	length("b.go", 12)
+	v, err := s.Churn(ctx, "sf/code", winFrom, winTo)
+	got(t, "churn", v, err, []codehealth.Entry{{Name: "a.go", Value: 11}, {Name: "b.go", Value: 4}})
+	v, err = s.Hotspots(ctx, "sf/code", winFrom, winTo)
+	got(t, "hotspots", v, err, []codehealth.Entry{{Name: "a.go", Value: 77}, {Name: "b.go", Value: 48}})
+
+	add(codehealth.Change{Commit: "g6", CommittedAt: at(12, 12), Path: "c.go", PreviousPath: "a.go"})
+	length("a.go", 0)
+	length("b.go", 12)
+	length("c.go", 7)
+	v, err = s.Churn(ctx, "sf/code", winFrom, winTo)
+	got(t, "churn after g6", v, err, []codehealth.Entry{{Name: "c.go", Value: 11}, {Name: "b.go", Value: 4}})
+	v, err = s.Hotspots(ctx, "sf/code", winFrom, winTo)
+	got(t, "hotspots after g6", v, err, []codehealth.Entry{{Name: "c.go", Value: 77}, {Name: "b.go", Value: 48}})
+}
+
+// A rename inside the window (Dec 1 to Dec 28):
+//
+//	h1 Nov 25  x/a.go 100/0                         (before the window)
+//	h2 Dec 2   x/a.go 20/20, y/c.go 1/0
+//	h3 Dec 4   x/a.go renamed to x/b.go 0/0, y/c.go 1/0
+//	h4 Dec 8   x/b.go 5/1, y/c.go 1/0
+//	h5 Dec 10  x/b.go 1/0, y/c.go 1/0
+//	h6 Dec 12  x/b.go 1/0, y/c.go 1/0
+//
+// Every row of x/a.go is older than the rename and belongs to x/b.go. Churn x/b.go 40+0+6+1+1 = 48, y/c.go 5.
+// Length x/b.go 100+0+0+4+1+1 = 106, y/c.go 5. Hotspots x/b.go 48*106 = 5088, y/c.go 5*5 = 25. x/b.go and
+// y/c.go share h2 to h6, 5 commits of the 5 each has: share 1. The tool counts 5 changes in 5 commits for
+// x/b.go and has no file x/a.go.
+func TestARenameInTheWindowCarriesTheChurnToTheNewName(t *testing.T) {
+	s, _ := store(t)
+	ctx := context.Background()
+	if _, err := s.AddChanges(ctx, "sf/code", []codehealth.Change{
+		{Commit: "h1", CommittedAt: at(11, 25), Path: "x/a.go", Added: 100},
+		{Commit: "h2", CommittedAt: at(12, 2), Path: "x/a.go", Added: 20, Deleted: 20}, {Commit: "h2", CommittedAt: at(12, 2), Path: "y/c.go", Added: 1},
+		{Commit: "h3", CommittedAt: at(12, 4), Path: "x/b.go", PreviousPath: "x/a.go"}, {Commit: "h3", CommittedAt: at(12, 4), Path: "y/c.go", Added: 1},
+		{Commit: "h4", CommittedAt: at(12, 8), Path: "x/b.go", Added: 5, Deleted: 1}, {Commit: "h4", CommittedAt: at(12, 8), Path: "y/c.go", Added: 1},
+		{Commit: "h5", CommittedAt: at(12, 10), Path: "x/b.go", Added: 1}, {Commit: "h5", CommittedAt: at(12, 10), Path: "y/c.go", Added: 1},
+		{Commit: "h6", CommittedAt: at(12, 12), Path: "x/b.go", Added: 1}, {Commit: "h6", CommittedAt: at(12, 12), Path: "y/c.go", Added: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.Churn(ctx, "sf/code", winFrom, winTo)
+	got(t, "churn", v, err, []codehealth.Entry{{Name: "x/b.go", Value: 48}, {Name: "y/c.go", Value: 5}})
+	v, err = s.Hotspots(ctx, "sf/code", winFrom, winTo)
+	got(t, "hotspots", v, err, []codehealth.Entry{{Name: "x/b.go", Value: 5088}, {Name: "y/c.go", Value: 25}})
+	p, err := s.Together(ctx, "sf/code", winFrom, winTo)
+	got(t, "together", p, err, []codehealth.Pair{{A: "x/b.go", B: "y/c.go", Shared: 5, Share: 1}})
+	text, err := s.Stats(ctx, "sf/code", "x/b.go", false, winTo)
+	if first, _, _ := strings.Cut(text, "\n"); err != nil || first != "x/b.go: 5 changes in 5 commits in 28 days, length 106 lines" {
+		t.Errorf("stats of x/b.go: %q, %v", first, err)
+	}
+	if _, err := s.Stats(ctx, "sf/code", "x/a.go", false, winTo); !errors.As(err, new(codehealth.Refusal)) {
+		t.Errorf("stats of x/a.go: %v, want a refusal", err)
+	}
 }
 
 // x and y share c1 to c5 (5 commits; c6 has 51 files and is left out), x has 5 commits and y 5: share 1.

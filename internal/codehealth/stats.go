@@ -47,9 +47,9 @@ func (s *Store) Stats(ctx context.Context, repository, target string, detail boo
 	}
 	var isFile, isDir bool
 	var newest time.Time
-	if err := s.db.QueryRowContext(ctx, `SELECT
-		EXISTS (SELECT 1 FROM code_changes WHERE repository = $1 AND path = $2),
-		EXISTS (SELECT 1 FROM code_changes WHERE repository = $1 AND starts_with(path, $2 || '/')),
+	if err := s.db.QueryRowContext(ctx, `WITH RECURSIVE `+named+` SELECT
+		EXISTS (SELECT 1 FROM named WHERE path = $2),
+		EXISTS (SELECT 1 FROM named WHERE starts_with(path, $2 || '/')),
 		(SELECT max(committed_at) FROM code_changes WHERE repository = $1)`, repository, p).Scan(&isFile, &isDir, &newest); err != nil {
 		return "", err
 	}
@@ -60,8 +60,8 @@ func (s *Store) Stats(ctx context.Context, repository, target string, detail boo
 	isFile = isFile && !root
 	from, to := now.Add(-StatsWindow), now
 	var changes, commits int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*), count(DISTINCT commit) FROM code_changes
-		WHERE repository = $1 AND committed_at >= $2 AND committed_at < $3 AND ($4 = '' OR path = $4 OR starts_with(path, $4 || '/'))`,
+	if err := s.db.QueryRowContext(ctx, `WITH RECURSIVE `+named+` SELECT count(*), count(DISTINCT commit) FROM named
+		WHERE committed_at >= $2 AND committed_at < $3 AND ($4 = '' OR path = $4 OR starts_with(path, $4 || '/'))`,
 		repository, from, to, p).Scan(&changes, &commits); err != nil {
 		return "", err
 	}

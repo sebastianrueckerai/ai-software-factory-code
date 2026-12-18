@@ -3,7 +3,6 @@ package codehealth
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -98,23 +97,31 @@ func (s *Store) HasChanges(ctx context.Context, repository string) (bool, error)
 	return has, err
 }
 
+// named is the CTE named(commit, committed_at, path, added, deleted): each
+// change of the repository under the name its file holds last. A rename
+// carries to the new name the rows of the old name that are older than the
+// rename, so a name given away and used again is a new file from its newest
+// creation. Every query of files reads it.
+const named = `ren AS (
+			SELECT commit, path, previous_path AS prev, committed_at AS at FROM code_changes WHERE repository = $1 AND previous_path IS NOT NULL),
+		nx AS (
+			SELECT DISTINCT ON (cc.commit, cc.path) cc.commit, cc.committed_at, cc.path, cc.added, cc.deleted, cc.previous_path IS NOT NULL AS renamed,
+				r.commit AS ncommit, r.path AS npath
+			FROM code_changes cc LEFT JOIN ren r ON r.prev = cc.path AND r.at > cc.committed_at
+			WHERE cc.repository = $1 ORDER BY cc.commit, cc.path, r.at, r.commit),
+		fin(commit, path, name) AS (
+			SELECT commit, path, path FROM nx WHERE renamed AND npath IS NULL
+			UNION ALL SELECT nx.commit, nx.path, fin.name FROM fin JOIN nx ON nx.renamed AND nx.ncommit = fin.commit AND nx.npath = fin.path),
+		named AS (
+			SELECT nx.commit, nx.committed_at, COALESCE(fin.name, nx.path) AS path, nx.added, nx.deleted
+			FROM nx LEFT JOIN fin ON fin.commit = nx.ncommit AND fin.path = nx.npath)`
+
 // Churn is the top files by added plus deleted lines.
 func (s *Store) Churn(ctx context.Context, repository string, from, to time.Time) ([]Entry, error) {
-	return s.entries(ctx, `SELECT path, sum(added + deleted)::float8, 0 FROM code_changes
-		WHERE repository = $1 AND committed_at >= $2 AND committed_at < $3
+	return s.entries(ctx, `WITH RECURSIVE `+named+`
+		SELECT path, sum(added + deleted)::float8, 0 FROM named WHERE committed_at >= $2 AND committed_at < $3
 		GROUP BY path HAVING sum(added + deleted) > 0 ORDER BY 2 DESC, path LIMIT `+fmt.Sprint(topN), repository, from, to)
 }
-
-// lengths is the CTE len(path, n): the length in lines today of each path
-// of ch that is a file now. A rename continues the history of the earlier
-// path, and a path that was renamed away is no file.
-const lengths = `lin(final, path) AS (
-			SELECT path, path FROM ch
-			UNION SELECT lin.final, cc.previous_path FROM lin JOIN code_changes cc ON cc.repository = $1 AND cc.path = lin.path AND cc.previous_path IS NOT NULL),
-		len AS (
-			SELECT lin.final AS path, GREATEST(sum(cc.added - cc.deleted), 0) AS n FROM lin JOIN code_changes cc ON cc.repository = $1 AND cc.path = lin.path
-			WHERE lin.final NOT IN (SELECT previous_path FROM code_changes WHERE repository = $1 AND previous_path IS NOT NULL)
-			GROUP BY lin.final)`
 
 // ComplexityMetric is the only metric name the factory reads: a file's row
 // of it in the newest measurement stands for the file's length in the
@@ -133,10 +140,9 @@ func (s *Store) Hotspots(ctx context.Context, repository string, from, to time.T
 // measurement, else times length today; a file with no length left drops
 // out.
 func (s *Store) hotspots(ctx context.Context, repository string, from, to time.Time, limit int) ([]Entry, error) {
-	return s.entries(ctx, `WITH RECURSIVE ch AS (
-			SELECT path, sum(added + deleted) AS churn FROM code_changes
-			WHERE repository = $1 AND committed_at >= $2 AND committed_at < $3 GROUP BY path),
-		`+lengths+`,
+	return s.entries(ctx, `WITH RECURSIVE `+named+`,
+		ch AS (SELECT path, sum(added + deleted) AS churn FROM named WHERE committed_at >= $2 AND committed_at < $3 GROUP BY path),
+		len AS (SELECT path, GREATEST(sum(added - deleted), 0) AS n FROM named GROUP BY path),
 		cx AS (SELECT path, value FROM code_numbers WHERE repository = $1 AND metric = $4 AND commit = `+newestMeasurement+`)
 		SELECT ch.path, (ch.churn * COALESCE(cx.value, len.n))::float8, 0 FROM ch JOIN len USING (path) LEFT JOIN cx USING (path)
 		WHERE len.n > 0 AND ch.churn * COALESCE(cx.value, len.n) > 0 ORDER BY 2 DESC, ch.path LIMIT `+fmt.Sprint(limit), repository, from, to, ComplexityMetric)
@@ -150,9 +156,10 @@ func (s *Store) Together(ctx context.Context, repository string, from, to time.T
 // together is the top pairs of files in different directories that share
 // commits, by share and then by shared commits.
 func (s *Store) together(ctx context.Context, repository string, from, to time.Time, limit int) ([]Pair, error) {
-	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`WITH f AS (
-			SELECT commit, path, `+dirOf+` AS dir FROM code_changes
-			WHERE repository = $1 AND committed_at >= $2 AND committed_at < $3
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`WITH RECURSIVE `+named+`,
+		f AS (
+			SELECT DISTINCT commit, path, `+dirOf+` AS dir FROM named
+			WHERE committed_at >= $2 AND committed_at < $3
 			AND commit IN (SELECT commit FROM code_changes WHERE repository = $1 AND committed_at >= $2 AND committed_at < $3
 				GROUP BY commit HAVING count(*) <= %d)),
 		per AS (SELECT path, count(*) AS n FROM f GROUP BY path),
@@ -245,10 +252,7 @@ func (s *Store) Totals(ctx context.Context, repository string, from, to time.Tim
 // file now.
 func (s *Store) Length(ctx context.Context, repository, path string) (int, error) {
 	var n sql.NullInt64
-	err := s.db.QueryRowContext(ctx, `WITH RECURSIVE ch AS (SELECT $2::text AS path), `+lengths+` SELECT n FROM len`, repository, path).Scan(&n)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
-	}
+	err := s.db.QueryRowContext(ctx, `WITH RECURSIVE `+named+` SELECT GREATEST(sum(added - deleted), 0) FROM named WHERE path = $2`, repository, path).Scan(&n)
 	return int(n.Int64), err
 }
 
