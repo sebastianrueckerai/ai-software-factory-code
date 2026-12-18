@@ -22,9 +22,13 @@ type Code struct {
 	FailedByDir   []codehealth.Entry `json:"failed_by_dir"`
 	FailedPerCard Figure             `json:"failed_per_card"`
 	Growth        Figure             `json:"growth"`
+	// Numbers are the project-wide rows of the newest measurement; Prev is
+	// the last value 28 days before the window's end, Weeks the last value
+	// at the end of each of the seven weeks.
+	Numbers []codehealth.Series `json:"numbers"`
 }
 
-// metricCode reads the seven numbers over the window. Each project value
+// metricCode reads the seven numbers over the window and the measured ones. Each project value
 // is read for the window, the window before it and the seven weeks; growth
 // is a per-week figure, the last week against the one before.
 func metricCode(ctx context.Context, db *codehealth.Store, repo string, w metricWindow) (Code, error) {
@@ -50,6 +54,16 @@ func metricCode(ctx context.Context, db *codehealth.Store, repo string, w metric
 	}
 	if c.FailedByDir, err = db.FailedChecksByDir(ctx, repo, w.From, w.To); err != nil {
 		return c, err
+	}
+	var ends [7]time.Time
+	for k := range ends {
+		ends[k] = w.SparkFrom.AddDate(0, 0, 7*(k+1))
+	}
+	if c.Numbers, err = db.Numbers(ctx, repo, ends); err != nil {
+		return c, err
+	}
+	for i := range c.Numbers {
+		c.Numbers[i].Prev = c.Numbers[i].Weeks[2]
 	}
 	// spans: the window, the one before it, then the seven weeks
 	spans := [][2]time.Time{{w.From, w.To}, {w.PrevFrom, w.PrevTo}}

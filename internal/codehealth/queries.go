@@ -116,20 +116,30 @@ const lengths = `lin(final, path) AS (
 			WHERE lin.final NOT IN (SELECT previous_path FROM code_changes WHERE repository = $1 AND previous_path IS NOT NULL)
 			GROUP BY lin.final)`
 
+// ComplexityMetric is the only metric name the factory reads: a file's row
+// of it in the newest measurement stands for the file's length in the
+// hotspots.
+const ComplexityMetric = "complexity"
+
+// newestMeasurement is the commit of the repository's newest measurement.
+const newestMeasurement = `(SELECT commit FROM code_numbers WHERE repository = $1 ORDER BY measured_at DESC, commit LIMIT 1)`
+
 // Hotspots is the first ten rows of hotspots.
 func (s *Store) Hotspots(ctx context.Context, repository string, from, to time.Time) ([]Entry, error) {
 	return s.hotspots(ctx, repository, from, to, topN)
 }
 
-// hotspots is the top files by churn times length today; a file with no
-// length left drops out.
+// hotspots is the top files by churn times complexity in the newest
+// measurement, else times length today; a file with no length left drops
+// out.
 func (s *Store) hotspots(ctx context.Context, repository string, from, to time.Time, limit int) ([]Entry, error) {
 	return s.entries(ctx, `WITH RECURSIVE ch AS (
 			SELECT path, sum(added + deleted) AS churn FROM code_changes
 			WHERE repository = $1 AND committed_at >= $2 AND committed_at < $3 GROUP BY path),
-		`+lengths+`
-		SELECT ch.path, (ch.churn * len.n)::float8, 0 FROM ch JOIN len USING (path)
-		WHERE ch.churn * len.n > 0 ORDER BY 2 DESC, ch.path LIMIT `+fmt.Sprint(limit), repository, from, to)
+		`+lengths+`,
+		cx AS (SELECT path, value FROM code_numbers WHERE repository = $1 AND metric = $4 AND commit = `+newestMeasurement+`)
+		SELECT ch.path, (ch.churn * COALESCE(cx.value, len.n))::float8, 0 FROM ch JOIN len USING (path) LEFT JOIN cx USING (path)
+		WHERE len.n > 0 AND ch.churn * COALESCE(cx.value, len.n) > 0 ORDER BY 2 DESC, ch.path LIMIT `+fmt.Sprint(limit), repository, from, to, ComplexityMetric)
 }
 
 // Together is the first ten rows of together.
@@ -240,4 +250,73 @@ func (s *Store) Length(ctx context.Context, repository, path string) (int, error
 		return 0, nil
 	}
 	return int(n.Int64), err
+}
+
+// Series is one project-wide metric of the newest measurement and its last
+// value at the end of each of seven spans, nil where none was measured yet.
+// Prev is the value a report sets for the move it shows, nil for none.
+type Series struct {
+	Metric string      `json:"metric"`
+	Value  float64     `json:"value"`
+	Unit   string      `json:"unit"`
+	Better string      `json:"better"`
+	Prev   *float64    `json:"prev"`
+	Weeks  [7]*float64 `json:"weeks"`
+}
+
+// ProjectPath is the path of a project-wide number.
+const ProjectPath = "."
+
+// Numbers is the project-wide rows of the repository's newest measurement
+// by metric name, each with its last value at or before each of ends.
+func (s *Store) Numbers(ctx context.Context, repository string, ends [7]time.Time) ([]Series, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT metric, value, unit, better FROM code_numbers
+		WHERE repository = $1 AND path = $2 AND commit = `+newestMeasurement+` ORDER BY metric`, repository, ProjectPath)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Series
+	at := map[string]int{}
+	for rows.Next() {
+		var n Series
+		if err := rows.Scan(&n.Metric, &n.Value, &n.Unit, &n.Better); err != nil {
+			return nil, err
+		}
+		at[n.Metric] = len(out)
+		out = append(out, n)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for k, end := range ends {
+		if err := s.lastAt(ctx, repository, end, func(metric string, v float64) {
+			if i, ok := at[metric]; ok {
+				out[i].Weeks[k] = &v
+			}
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// lastAt calls set with the last project-wide value at or before end of
+// each metric measured by then.
+func (s *Store) lastAt(ctx context.Context, repository string, end time.Time, set func(metric string, v float64)) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT ON (metric) metric, value FROM code_numbers
+		WHERE repository = $1 AND path = $2 AND measured_at <= $3 ORDER BY metric, measured_at DESC`, repository, ProjectPath, end)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var metric string
+		var v float64
+		if err := rows.Scan(&metric, &v); err != nil {
+			return err
+		}
+		set(metric, v)
+	}
+	return rows.Err()
 }

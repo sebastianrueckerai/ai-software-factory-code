@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
@@ -402,9 +404,16 @@ func mReviewCov(e metrics.ReviewEvidence) string {
 // endpoint dot (C30). A range narrower than 15% of the weeks' middle
 // widens to 30% so a near-constant figure reads as flat, not swinging.
 func sparkSVG(weeks [7]float64) template.HTML {
-	lo, hi := weeks[0], weeks[0]
-	for _, v := range weeks {
-		lo, hi = math.Min(lo, v), math.Max(hi, v)
+	return sparkPlot(weeks, [7]bool{true, true, true, true, true, true, true})
+}
+
+// sparkPlot is sparkSVG over the weeks that has marks.
+func sparkPlot(weeks [7]float64, has [7]bool) template.HTML {
+	lo, hi := math.Inf(1), math.Inf(-1)
+	for i, v := range weeks {
+		if has[i] {
+			lo, hi = math.Min(lo, v), math.Max(hi, v)
+		}
 	}
 	switch {
 	case hi == lo:
@@ -416,17 +425,81 @@ func sparkSVG(weeks [7]float64) template.HTML {
 	var b strings.Builder
 	b.WriteString(`<svg class="mspark" viewBox="0 0 240 30" aria-hidden="true"><path d="`)
 	x, y := 0.0, 0.0
+	first := true
 	for i, v := range weeks {
+		if !has[i] {
+			continue
+		}
 		x = 1 + float64(i)*238/float64(len(weeks)-1)
 		y = 25 - (v-lo)/(hi-lo)*20
-		if i == 0 {
-			fmt.Fprintf(&b, "M%.1f %.1f", x, y)
-		} else {
-			fmt.Fprintf(&b, "L%.1f %.1f", x, y)
+		cmd := "L"
+		if first {
+			cmd, first = "M", false
 		}
+		fmt.Fprintf(&b, "%s%.1f %.1f", cmd, x, y)
 	}
 	fmt.Fprintf(&b, `"/><circle cx="%.1f" cy="%.1f" r="2"/></svg>`, x, y)
 	return template.HTML(b.String()) // #nosec G203 -- the console's own spark; every number is its own formatting, no input
+}
+
+// mNumSpark is the spark of a measured number's weeks, none where fewer
+// than two weeks hold a value.
+func mNumSpark(weeks [7]*float64) template.HTML {
+	var vals [7]float64
+	var has [7]bool
+	n := 0
+	for i, w := range weeks {
+		if w != nil {
+			vals[i], has[i] = *w, true
+			n++
+		}
+	}
+	if n < 2 {
+		return ""
+	}
+	return sparkPlot(vals, has)
+}
+
+// mNumName is a metric's name as a row's: underscores as spaces, the first
+// letter upper case.
+func mNumName(metric string) string {
+	name := strings.ReplaceAll(metric, "_", " ")
+	r, size := utf8.DecodeRuneInString(name)
+	return string(unicode.ToUpper(r)) + name[size:]
+}
+
+// mSig is v to at most four significant digits, never in exponent form.
+func mSig(v float64) string {
+	r, _ := strconv.ParseFloat(strconv.FormatFloat(v, 'g', 4, 64), 64)
+	return strconv.FormatFloat(r, 'f', -1, 64)
+}
+
+// mNumValue is a measured number's value and its unit after it; a share is
+// a percentage with one decimal.
+func mNumValue(n codehealth.Series) string {
+	switch n.Unit {
+	case "":
+		return mSig(n.Value)
+	case "share":
+		return fmt.Sprintf("%.1f %%", n.Value*100)
+	}
+	return mSig(n.Value) + " " + n.Unit
+}
+
+// mNumMove is the move of a measured number against its Prev, "" where it
+// has none. A share moves in points of one decimal.
+func mNumMove(n codehealth.Series) string {
+	if n.Prev == nil {
+		return ""
+	}
+	d := n.Value - *n.Prev
+	switch n.Unit {
+	case "":
+		return msign(d) + mSig(math.Abs(d))
+	case "share":
+		return msign(d) + fmt.Sprintf("%.1f", math.Abs(d)*100)
+	}
+	return msign(d) + mSig(math.Abs(d)) + " " + n.Unit
 }
 
 // mPath is a file or directory name that fits a row: a long one keeps its

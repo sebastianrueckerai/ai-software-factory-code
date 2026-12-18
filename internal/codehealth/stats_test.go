@@ -77,7 +77,8 @@ detail: true gives every number`)
 }
 
 // Detail gives every number with its rank, then the rows of the newest commit with numbers for this path: c5's,
-// not c4's, and not those of another path.
+// not c4's, and not those of another path. The hotspot of a/x.go reads c5's complexity: 32 * 12.5 = 400, below
+// b/y.go's 35 * 27 = 945.
 func TestStatsDetailGivesEveryNumberAndTheStoredMeasurements(t *testing.T) {
 	s := history(t)
 	ctx := context.Background()
@@ -92,7 +93,7 @@ func TestStatsDetailGivesEveryNumberAndTheStoredMeasurements(t *testing.T) {
 	add("c5", codehealth.Number{Metric: "lines", Path: "a/x.go", Value: 114, Unit: "lines"}, codehealth.Number{Metric: "complexity", Path: "a/x.go", Value: 12.5},
 		codehealth.Number{Metric: "lines", Path: "b/y.go", Value: 27, Unit: "lines"})
 	wantStats(t, s, "a/x.go", true, `a/x.go: 6 changes in 6 commits in 28 days, length 114 lines
-hotspot rank 1 of 2: 3648
+hotspot rank 2 of 2: 400
 changes together with b/y.go in 5 of 5 commits
 alerts and reverts: 3 in this directory (rank 1 of 2)
 cost: median 2.00 EUR per card in this directory (rank 1 of 1), project median 3.00 EUR

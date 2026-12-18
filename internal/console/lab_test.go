@@ -1850,6 +1850,15 @@ func labMetricsReport(now time.Time) metrics.MetricsReport {
 	flat := func(value float64) metrics.Figure {
 		return metrics.Figure{Value: value, Has: true, Weeks: [7]float64{value, value, value, value, value, value, value}}
 	}
+	// measured is a number the check script measured for five weeks: the last five slots hold a value
+	measured := func(metric, unit, better string, value float64, weeks [5]float64) codehealth.Series {
+		s := codehealth.Series{Metric: metric, Unit: unit, Better: better, Value: value}
+		for i, w := range weeks {
+			s.Weeks[i+2] = &w
+		}
+		s.Prev = s.Weeks[2]
+		return s
+	}
 	return metrics.MetricsReport{
 		Repository:    "sf/code",
 		From:          now.AddDate(0, 0, -27),
@@ -1911,6 +1920,10 @@ func labMetricsReport(now time.Time) metrics.MetricsReport {
 			FailedByDir:   []codehealth.Entry{{Name: "internal/factoryd", Value: 18}, {Name: "internal/console", Value: 7}, {Name: "", Value: 1}},
 			FailedPerCard: move(0.8, 1.1, [7]float64{1.3, 1.2, 1.2, 1.1, 1.0, 0.9, 0.8}),
 			Growth:        move(380, 120, [7]float64{90, 150, 60, 210, 140, 120, 380}),
+			Numbers: []codehealth.Series{
+				measured("complexity", "", "lower", 18.4, [5]float64{19.1, 19.0, 18.9, 18.6, 18.4}),
+				measured("test_coverage", "share", "higher", 0.742, [5]float64{0.718, 0.724, 0.731, 0.738, 0.742}),
+			},
 		},
 	}
 }

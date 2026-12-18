@@ -3,6 +3,7 @@ package metrics_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
@@ -54,4 +55,39 @@ func TestProjectMetricsCarriesTheCodeNumbers(t *testing.T) {
 	if empty := reportOf(t, s, "sf/other").Code; empty.Has || empty.Churn != nil || empty.Growth.Has {
 		t.Errorf("a project without changes has code numbers: %+v", empty)
 	}
+}
+
+// The window is Sep 28 to Oct 11, so the week ends are Aug 31, Sep 7, 14, 21, 28, Oct 5 and Oct 12, and the move
+// is against the Sep 14 end. m1 (Sep 10) measured complexity 10 and coverage 0.5, m2 (Oct 3, the newest) 14
+// and 0.6, and a.go's complexity 3, which is no project row. Weeks of complexity: none, none, 10, 10, 10, 14, 14.
+func TestProjectMetricsCarriesTheMeasuredNumbers(t *testing.T) {
+	s := factorydtest.Store(t, "metrics-numbers")
+	ctx := context.Background()
+	h := codehealth.NewStore(s.DB())
+	if _, err := h.AddChanges(ctx, "sf/code", []codehealth.Change{{Commit: "c1", CommittedAt: utc(9, 10, 9, 0), Path: "a.go", Added: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := reportOf(t, s, "sf/code").Code.Numbers; got != nil {
+		t.Errorf("a project without measurements has numbers: %+v", got)
+	}
+	n := func(metric, path string, v float64, unit string) codehealth.Number {
+		return codehealth.Number{Metric: metric, Path: path, Value: v, Unit: unit, Better: "lower"}
+	}
+	for _, m := range []struct {
+		commit string
+		at     time.Time
+		rows   []codehealth.Number
+	}{
+		{"c1", utc(9, 10, 10, 0), []codehealth.Number{n("complexity", ".", 10, ""), n("coverage", ".", 0.5, "share")}},
+		{"c2", utc(10, 3, 10, 0), []codehealth.Number{n("complexity", ".", 14, ""), n("coverage", ".", 0.6, "share"), n("complexity", "a.go", 3, "")}},
+	} {
+		if err := h.AddNumbers(ctx, "sf/code", m.commit, m.at, m.rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := func(v float64) *float64 { return &v }
+	same(t, "numbers", reportOf(t, s, "sf/code").Code.Numbers, []codehealth.Series{
+		{Metric: "complexity", Value: 14, Better: "lower", Prev: f(10), Weeks: [7]*float64{nil, nil, f(10), f(10), f(10), f(14), f(14)}},
+		{Metric: "coverage", Value: 0.6, Unit: "share", Better: "lower", Prev: f(0.5), Weeks: [7]*float64{nil, nil, f(0.5), f(0.5), f(0.5), f(0.6), f(0.6)}},
+	})
 }

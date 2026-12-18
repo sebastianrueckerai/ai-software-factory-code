@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -132,13 +133,59 @@ func TestMetricsPageShowsTheCodeSection(t *testing.T) {
 		`<span title="internal/factoryd">internal/factoryd</span><span class="mshare">5</span>`, `<span title="">(root)</span><span class="mshare">1</span>`,
 		`<span class="mshare">4.10 EUR · 14 cards</span>`, `>Failed checks / card</span><span class="mval">0.8</span>`,
 		`>Growth / week</span><span class="mval">&#43;380 lines</span><span class="mmove">&#43;260</span>`,
+		`>Complexity</span><span class="mval">18.4</span><span class="mmove">−0.7</span><svg class="mspark"`,
+		`>Test coverage</span><span class="mval">74.2 %</span><span class="mmove">&#43;2.4</span><svg class="mspark"`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("code section lacks %s", want)
 		}
 	}
+	unmeasured := labMetricsReport(time.Now().UTC())
+	unmeasured.Code.Numbers = nil
+	if body := page(unmeasured); strings.Contains(body, "Complexity") || strings.Contains(body, "Test coverage") || !strings.Contains(body, ">Growth / week</span>") {
+		t.Errorf("a project with no measurement shows measured rows or lost its other rows:\n%s", body)
+	}
 	empty := page(metrics.MetricsReport{Repository: "sf/code"})
 	if n := strings.Count(empty, `>—</span>`); n != 10 || strings.Contains(empty, `class="mmove"`) {
 		t.Errorf("a project without changes shows %d dashes in 10 rows:\n%s", n, empty)
+	}
+}
+
+func TestMeasuredNumberNamesAndValues(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	for _, c := range []struct {
+		n                  codehealth.Series
+		name, value, moved string
+	}{
+		{codehealth.Series{Metric: "complexity", Value: 12.5, Prev: f(10)}, "Complexity", "12.5", "+2.5"},
+		{codehealth.Series{Metric: "lines_of_code", Value: 12346, Unit: "lines", Prev: f(13000)}, "Lines of code", "12350 lines", "−654 lines"},
+		{codehealth.Series{Metric: "build_time", Value: 1234.56, Unit: "ms"}, "Build time", "1235 ms", ""},
+		{codehealth.Series{Metric: "coverage", Value: 0.8, Unit: "share", Prev: f(0.75)}, "Coverage", "80.0 %", "+5.0"},
+		{codehealth.Series{Metric: "dup", Value: 0.12345, Unit: "share"}, "Dup", "12.3 %", ""},
+		{codehealth.Series{Metric: "tiny", Value: 0.00012346, Prev: f(0.00022346)}, "Tiny", "0.0001235", "−0.0001"},
+		{codehealth.Series{Metric: "none", Value: 0}, "None", "0", ""},
+	} {
+		if got := mNumName(c.n.Metric); got != c.name {
+			t.Errorf("name of %s = %q, want %q", c.n.Metric, got, c.name)
+		}
+		if got := mNumValue(c.n); got != c.value {
+			t.Errorf("value of %s = %q, want %q", c.n.Metric, got, c.value)
+		}
+		if got := mNumMove(c.n); got != c.moved {
+			t.Errorf("move of %s = %q, want %q", c.n.Metric, got, c.moved)
+		}
+	}
+}
+
+// A spark of the weeks that were measured: none where fewer than two weeks hold a value, else a trace of the
+// weeks that do, the first point at the third of seven slots (x 1 + 2*238/6 = 80.3), the last at the end.
+func TestMeasuredNumberSparkDrawsWhereTwoWeeksHoldAValue(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	if got := mNumSpark([7]*float64{nil, nil, nil, nil, nil, nil, f(1)}); got != "" {
+		t.Errorf("one value drew %s", got)
+	}
+	got := string(mNumSpark([7]*float64{nil, nil, f(10), f(10), f(10), f(14), f(14)}))
+	if !strings.HasPrefix(got, `<svg class="mspark"`) || !strings.Contains(got, "M80.3 ") || !strings.Contains(got, `<circle cx="239.0"`) {
+		t.Errorf("spark %s", got)
 	}
 }

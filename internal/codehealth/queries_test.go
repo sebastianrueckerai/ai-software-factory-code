@@ -212,3 +212,59 @@ func TestAProjectWithoutChangesAnswersNothing(t *testing.T) {
 		t.Errorf("totals %+v, %v", tot, err)
 	}
 }
+
+// The newest measurement (c6, Dec 22) gives b/y.go complexity 200, a/x.go none, c/z.go 50 (no length left, so
+// it drops out) and the directory a 9999 (no file); an older one (c1, Dec 3) gave a/x.go 1000, which is not
+// read. y: churn 35 * 200 = 7000; x has no row and keeps churn 32 * length 114 = 3648. The order flips.
+func TestHotspotsUseTheComplexityOfTheNewestMeasurementWhereAFileHasOne(t *testing.T) {
+	s := history(t)
+	ctx := context.Background()
+	for _, m := range []struct {
+		commit string
+		when   time.Time
+		rows   []codehealth.Number
+	}{
+		{"c1", at(12, 3), []codehealth.Number{{Metric: codehealth.ComplexityMetric, Path: "a/x.go", Value: 1000}}},
+		{"c6", at(12, 22), []codehealth.Number{
+			{Metric: codehealth.ComplexityMetric, Path: "b/y.go", Value: 200}, {Metric: codehealth.ComplexityMetric, Path: "c/z.go", Value: 50},
+			{Metric: codehealth.ComplexityMetric, Path: "a", Value: 9999}, {Metric: "other", Path: "a/x.go", Value: 5000}}},
+	} {
+		if err := s.AddNumbers(ctx, "sf/code", m.commit, m.when, m.rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v, err := s.Hotspots(ctx, "sf/code", winFrom, winTo)
+	got(t, "hotspots", v, err, []codehealth.Entry{{Name: "b/y.go", Value: 7000}, {Name: "a/x.go", Value: 3648}})
+}
+
+// m1 (Dec 1) measured complexity 10 and coverage 0.5, m2 (Dec 15, 10:00) 14 and 0.6, and the newest m3
+// (Dec 22) 12 and 0.7 and the file a.go's complexity 3, which is no project row. The ends: Dec 1 00:00 is before
+// every measurement (none), Dec 8 holds m1, Dec 15 10:00 holds m2 (at or before), Dec 22 00:00 still m2,
+// Dec 29 and the two after hold m3. Another repository's numbers count for nothing.
+func TestNumbersAreTheRootRowsOfTheNewestMeasurementWithTheirLastValueAtEachEnd(t *testing.T) {
+	s, _ := store(t)
+	ctx := context.Background()
+	put := func(repo, commit string, when time.Time, rows ...codehealth.Number) {
+		t.Helper()
+		if err := s.AddNumbers(ctx, repo, commit, when, rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("sf/code", "m1", at(12, 1), codehealth.Number{Metric: "complexity", Path: ".", Value: 10, Better: "lower"}, codehealth.Number{Metric: "coverage", Path: ".", Value: 0.5, Unit: "share", Better: "higher"})
+	put("sf/code", "m2", at(12, 15), codehealth.Number{Metric: "complexity", Path: ".", Value: 14, Better: "lower"}, codehealth.Number{Metric: "coverage", Path: ".", Value: 0.6, Unit: "share", Better: "higher"})
+	put("sf/code", "m3", at(12, 22), codehealth.Number{Metric: "complexity", Path: ".", Value: 12, Better: "lower"}, codehealth.Number{Metric: "coverage", Path: ".", Value: 0.7, Unit: "share", Better: "higher"},
+		codehealth.Number{Metric: "complexity", Path: "a.go", Value: 3})
+	put("sf/other", "o1", at(12, 30), codehealth.Number{Metric: "size", Path: ".", Value: 1})
+	f := func(v float64) *float64 { return &v }
+	ends := [7]time.Time{time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC), at(12, 15),
+		time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 12, 0, 0, 0, 0, time.UTC)}
+	v, err := s.Numbers(ctx, "sf/code", ends)
+	got(t, "numbers", v, err, []codehealth.Series{
+		{Metric: "complexity", Value: 12, Better: "lower", Weeks: [7]*float64{nil, f(10), f(14), f(14), f(12), f(12), f(12)}},
+		{Metric: "coverage", Value: 0.7, Unit: "share", Better: "higher", Weeks: [7]*float64{nil, f(0.5), f(0.6), f(0.6), f(0.7), f(0.7), f(0.7)}},
+	})
+	none, err := s.Numbers(ctx, "sf/none", ends)
+	if err != nil || len(none) != 0 {
+		t.Errorf("a repository without measurements: %+v, %v", none, err)
+	}
+}

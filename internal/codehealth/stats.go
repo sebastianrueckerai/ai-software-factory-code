@@ -100,8 +100,8 @@ func (s *Store) Stats(ctx context.Context, repository, target string, detail boo
 	}
 	lines := append([]string{first}, rep.lines...)
 	rows, err := s.db.QueryContext(ctx, `SELECT metric, value, unit FROM code_numbers
-		WHERE repository = $1 AND path = $2 AND commit = (SELECT commit FROM code_numbers WHERE repository = $1 ORDER BY measured_at DESC, commit LIMIT 1)
-		ORDER BY metric`, repository, map[bool]string{true: ".", false: p}[root])
+		WHERE repository = $1 AND path = $2 AND commit = `+newestMeasurement+`
+		ORDER BY metric`, repository, map[bool]string{true: ProjectPath, false: p}[root])
 	if err != nil {
 		return "", err
 	}
