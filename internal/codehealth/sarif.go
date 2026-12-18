@@ -9,7 +9,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"unicode/utf8"
 )
 
 // Finding is one result of a SARIF document: the rule that found it, where,
@@ -84,14 +83,4 @@ func ParseSARIF(r io.Reader) ([]Finding, error) {
 		}
 	}
 	return out, nil
-}
-
-func cutBytes(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
 }
