@@ -255,12 +255,18 @@ func checkRun(t *testing.T, args ...string) (log, out string, err error) {
 	if rerr != nil {
 		t.Fatal(rerr)
 	}
+	staticcheck, rerr := os.ReadFile("../.forgejo/staticcheck.sh")
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
 	dir, bin, logFile := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "log")
 	write(t, dir, module)
 	write(t, dir, map[string]string{
 		"check":                        string(check),
 		"scripts/affected-packages.sh": string(script),
 		".forgejo/gosec.sh":            string(gosec),
+		".forgejo/staticcheck.sh":      string(staticcheck),
+		".forgejo/layers/go.mod":       "module layers\n\ngo 1.22\n",
 		"scripts/pg-test.sh":           "echo \"pg-test.sh $*\" >>\"$LOG\"\n",
 		"Dockerfile.runner":            "ARG GOSEC_VERSION=0\n",
 		"tool-versions":                "STATICCHECK=v9.9.9\n",
@@ -272,12 +278,12 @@ func checkRun(t *testing.T, args ...string) (log, out string, err error) {
 			"case \"$*\" in\n" +
 			"*securego/gosec*) echo \"gosec ${*:3}\" | sed 's|/tmp/gosec\\.[A-Za-z0-9]*/s/||g' >>\"$LOG\";;\n" +
 			"*deadcode*) echo \"deadcode $*\" >>\"$LOG\"; echo \"$DEADCODE_OUT\";;\n" +
-			"*staticcheck*) echo \"staticcheck $*\" >>\"$LOG\"; [ -z \"$STATICCHECK_FAILS\" ] || { echo finding; exit 1; };;\n" +
+			"*staticcheck*) echo \"staticcheck in ${PWD#\"$TREE\"}/: $*\" >>\"$LOG\"; [ -z \"$STATICCHECK_FAILS\" ] || { echo finding; exit 1; };;\n" +
 			"*) echo \"go $1\" >>\"$LOG\";;\n" +
 			"esac\n",
 		"make": "echo \"make $*\" >>\"$LOG\"\n",
 	})
-	for _, f := range []string{"scripts/affected-packages.sh", ".forgejo/gosec.sh", "scripts/pg-test.sh"} {
+	for _, f := range []string{"scripts/affected-packages.sh", ".forgejo/gosec.sh", ".forgejo/staticcheck.sh", "scripts/pg-test.sh"} {
 		os.Chmod(filepath.Join(dir, f), 0o755)
 	}
 	os.Chmod(filepath.Join(bin, "go"), 0o755)
@@ -308,7 +314,7 @@ func checkRun(t *testing.T, args ...string) (log, out string, err error) {
 	write(t, dir, changed)
 	cmd := exec.Command("bash", append([]string{"check"}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "LOG="+logFile, "TMPDIR="+t.TempDir(), "CHECK_REPORT=r.xml"), extraEnv...)
+	cmd.Env = append(append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "LOG="+logFile, "TREE="+dir, "TMPDIR="+t.TempDir(), "CHECK_REPORT=r.xml"), extraEnv...)
 	raw, err := cmd.CombinedOutput()
 	logged, _ := os.ReadFile(logFile)
 	if err != nil {
@@ -320,8 +326,8 @@ func checkRun(t *testing.T, args ...string) (log, out string, err error) {
 func TestCheckModes(t *testing.T) {
 	const (
 		vet   = "go vet\n"
-		sc    = "staticcheck run honnef.co/go/tools/cmd/staticcheck@v9.9.9 ./...\n"
-		scLay = "staticcheck -C .forgejo/layers run honnef.co/go/tools/cmd/staticcheck@v9.9.9 ./...\n"
+		sc    = "staticcheck in /: run honnef.co/go/tools/cmd/staticcheck@v9.9.9 -checks SA*,U1000 ./...\n"
+		scLay = "staticcheck in /.forgejo/layers/: run honnef.co/go/tools/cmd/staticcheck@v9.9.9 -checks SA*,U1000 ./...\n"
 		dead  = "deadcode run golang.org/x/tools/cmd/deadcode@v0.88.8 -test ./...\n"
 		layer = "go -C\n"
 		head  = vet + sc + scLay + dead

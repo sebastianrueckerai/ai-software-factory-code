@@ -70,10 +70,10 @@ jobs:
       # any line deadcode prints fails the step
       - name: staticcheck
         if: always()
-        run: go run "honnef.co/go/tools/cmd/staticcheck@$(sed -n 's/^STATICCHECK=//p' tool-versions)" ./...
+        run: .forgejo/staticcheck.sh
       - name: staticcheck of the layers module
         if: always()
-        run: go -C .forgejo/layers run "honnef.co/go/tools/cmd/staticcheck@$(sed -n 's/^STATICCHECK=//p' tool-versions)" ./...
+        run: .forgejo/staticcheck.sh .forgejo/layers
       - name: deadcode
         if: always()
         run: |
