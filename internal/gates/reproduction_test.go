@@ -21,6 +21,9 @@ func g2Pods(t *testing.T, r *rig) *podCluster {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	t.Cleanup(runner.WaitRungs)
 	r.runner = runner
 	return c
 }

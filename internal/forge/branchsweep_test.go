@@ -76,6 +76,9 @@ func newSweepRig(t *testing.T, projects map[string]string) *sweepRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	t.Cleanup(runner.WaitRungs)
 	return &sweepRig{t: t, fj: fj, pg: pg, fork: fj.BotUser + "/demo-app", sha: fj.Branch(sweepRepo, "main"), runner: runner}
 }
 

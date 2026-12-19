@@ -155,6 +155,9 @@ func (w *world) build() {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	w.t.Cleanup(r.WaitRungs)
 	w.runner = r
 }
 
@@ -263,6 +266,7 @@ func (w *world) withCompletion() {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	w.t.Cleanup(r.WaitRungs)
 	w.runner = r
 }
 
@@ -306,6 +310,7 @@ func (w *world) withGateway() {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	w.t.Cleanup(r.WaitRungs)
 	w.runner = r
 }
 

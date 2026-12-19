@@ -26,6 +26,9 @@ func g8podRig(t *testing.T, change func(*kernel.Task)) (*rig, *podCluster) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	t.Cleanup(runner.WaitRungs)
 	r.runner = runner
 	r.card(func(tk *kernel.Task) {
 		tk.ReproCommand = "go test ./internal/x -run TestY"

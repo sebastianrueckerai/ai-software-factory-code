@@ -62,6 +62,9 @@ func newWorld(t *testing.T, change func(*policy.Tree)) *world {
 	if w.r, err = factoryd.NewRunner(cfg, w.pg, kubeFake{}, w.f, comp, w.objects, &factoryd.SupervisorModel{}); err != nil {
 		t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	t.Cleanup(w.r.WaitRungs)
 	return w
 }
 

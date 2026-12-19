@@ -249,6 +249,9 @@ func (w *world) build(pg *factoryd.PGStore, kube *kube.InClusterKube) *factoryd.
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	w.t.Cleanup(runner.WaitRungs)
 	return runner
 }
 

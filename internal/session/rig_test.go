@@ -226,6 +226,9 @@ func newWorldStore(t *testing.T, o worldOpts) *world {
 	if err != nil {
 		t.Fatalf("NewRunner: %v", err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	t.Cleanup(runner.WaitRungs)
 	fjClient := &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword}
 	// the runner places each session's pod as main's factoryd does: one
 	// big node serves every session a row runs, and a row that tests the

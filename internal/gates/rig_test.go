@@ -123,6 +123,9 @@ func (r *rig) build() {
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	r.t.Cleanup(runner.WaitRungs)
 	r.runner = runner
 }
 

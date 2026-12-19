@@ -289,6 +289,9 @@ func TestWorkSurvivesTheDeadSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	t.Cleanup(runner.WaitRungs)
 	if err := store.CreateTask(ctx, kernel.Task{ID: "t-wip", Status: "queued", Objective: "keep the work of a dead session", Repository: "demo-app/demo-app",
 		Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: 4, SHA: wipBase, RequiredCapabilities: []string{policy.ClassCoder}}); err != nil {
 		t.Fatal(err)

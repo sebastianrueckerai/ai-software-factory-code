@@ -165,6 +165,9 @@ func briefRunner(g *digestWorld, wf factoryd.Workflows, sup *factoryd.Supervisor
 	if err != nil {
 		g.t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	g.t.Cleanup(r.WaitRungs)
 	return r
 }
 

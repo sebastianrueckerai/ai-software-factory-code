@@ -133,6 +133,9 @@ func (e *stepEnv) stepRunner(t *testing.T, port string) *factoryd.Runner {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	t.Cleanup(r.WaitRungs)
 	return r
 }
 
