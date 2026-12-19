@@ -276,6 +276,18 @@ func TestAPlanThatMergedNothingSwitchesItsRulesOnWithoutAnAudit(t *testing.T) {
 	}
 }
 
+// A card that merged and waits for its chain counts as merged before its
+// merge is on record: the plan's failed root files the audit.
+func TestACardThatWaitsForItsChainCountsAsMerged(t *testing.T) {
+	w := auditWorld(t, true)
+	w.exec(`DELETE FROM events WHERE task_id = 't-a'`)
+	w.exec(`UPDATE tasks SET status = 'merged', finished_at = now() WHERE id = 't-b'`)
+	w.finish(planRoot, "failed")
+	if n, on := len(w.auditCards()), w.switchesOn(); n != 1 || len(on) != 0 {
+		t.Errorf("%d audit cards, switches on %+v, want one audit and no switch on", n, on)
+	}
+}
+
 // A switch on that ends failed is written again from main, three times in
 // all. Then one card asks a human, naming the plan, and no audit files.
 func TestASwitchOnThatFailsIsWrittenAgainAndThenAsksAHuman(t *testing.T) {

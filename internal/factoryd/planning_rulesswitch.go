@@ -341,7 +341,8 @@ func (r *planning) rulesEnded(ctx context.Context, root kernel.Task) error {
 // planMerged tells whether a card of the plan whose root's children are
 // children merged after the plan's first switch merged: every card below
 // the root, the successors among them, but no switch and no card of the
-// audit. A plan with no merged switch counts every merge.
+// audit. A plan with no merged switch counts every merge, and a card that
+// merged and waits for its chain counts before its merge is on record.
 func (r *planning) planMerged(ctx context.Context, children []kernel.Task) (bool, error) {
 	var since time.Time
 	var cards []kernel.Task
@@ -375,6 +376,9 @@ func (r *planning) planMerged(ctx context.Context, children []kernel.Task) (bool
 			return false, err
 		}
 		children = append(children, below...)
+	}
+	if slices.ContainsFunc(cards, func(k kernel.Task) bool { return k.Status == "merged" }) {
+		return true, nil
 	}
 	return mergedSince(ctx, r.store, cards, since)
 }
