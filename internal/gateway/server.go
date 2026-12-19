@@ -103,6 +103,8 @@ type ServerOptions struct {
 	AnswerFiler AnswerFiler
 	// DeploymentReader is the deployment_health tool's read at factoryd.
 	DeploymentReader DeploymentReader
+	// CILogReader is the ci_log tool's read at factoryd.
+	CILogReader CILogReader
 	// ImageLooker is the analyze_image tool's look at factoryd.
 	ImageLooker ImageLooker
 	// Digester is the digest tool's Small call at factoryd.

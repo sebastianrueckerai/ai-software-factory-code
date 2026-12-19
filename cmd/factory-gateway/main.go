@@ -110,6 +110,7 @@ func main() {
 		AnswerFiler:      factoryd,
 		Delegator:        factoryd,
 		DeploymentReader: factoryd,
+		CILogReader:      factoryd,
 		ImageLooker:      factoryd,
 		Digester:         factoryd,
 		CodeStats:        codehealth.NewStore(pg.DB()),

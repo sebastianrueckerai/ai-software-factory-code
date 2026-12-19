@@ -710,6 +710,25 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   `k8s/factoryd.yaml`, in `platform` and `forgejo` by the infra
   repository). `factoryd-project` also carries registration's Secrets and
   is never bound in a seed namespace.
+- `ci_log` (`run`, `job`, optional `from_line`): free, listed as
+  `ci_log: {}` in class `coder`. It reads the log of one CI job of the
+  task's own repository, never another. `run` is the N of the run's link
+  `/actions/runs/N`, `job` the job's number as in its link `/jobs/<n>`,
+  counting from 0, or the job's exact name. factoryd finds the run by its
+  number, takes the job's latest attempt, scrubs the whole log with the
+  scrubber of the repair card's tails, strips each line's timestamp and
+  answers one part: the job's name line, at most 200 lines of at most 24 KiB
+  from `from_line`, each as `N: text`, and a last line that says how to read
+  on (`Lines 1 to 200 of 1834. Read on with from_line 201.`) or that the log
+  ends. Of a log longer than 1 MiB it holds the last MiB from its first
+  whole line, and says so. The gateway posts to factoryd's
+  `POST /internal/ci-log` (bearer `gateway-factoryd`,
+  `{task_id, run, job, from_line}`), which answers `{"text"}` and reads
+  with the project's Actions token. A refusal is one sentence that names the
+  state and the fitting action (400 `from_line` past the end, 404 no such
+  run or job with the run's jobs listed, 409 a final task or a job that has
+  not run yet, 502 Forgejo did not answer), and the agent reads it as the
+  tool's error.
 - `analyze_image` (exactly one of `path` and `card_image`, an optional
   `ask` of at most 2000 characters): free, listed as `analyze_image: {}` by a
   class that names `vision_model` (the loader refuses one without). The

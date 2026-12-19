@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -123,6 +124,13 @@ type AnswerFiled struct {
 // substitute a fake.
 type DeploymentReader interface {
 	DeploymentHealth(ctx context.Context, taskID, deployment, namespace string) (string, error)
+}
+
+// CILogReader reads the log of one CI job of the task's own repository, a
+// part of it (the ci_log tool). Implemented by Factoryd; tests substitute a
+// fake.
+type CILogReader interface {
+	CILog(ctx context.Context, taskID string, in CILogIn) (string, error)
 }
 
 // ImageLooker has the task's vision model look at one image (the
@@ -301,6 +309,18 @@ func (f *Factoryd) DeploymentHealth(ctx context.Context, taskID, deployment, nam
 			Deployment string `json:"deployment"`
 			Namespace  string `json:"namespace,omitempty"`
 		}{taskID, deployment, namespace})
+	return factorydText(b, err)
+}
+
+// CILog returns factoryd's part of the job's log, as DeploymentHealth its
+// report.
+func (f *Factoryd) CILog(ctx context.Context, taskID string, in CILogIn) (string, error) {
+	b, err := call(ctx, f.HTTP, http.MethodPost, f.BaseURL+"/internal/ci-log",
+		http.Header{"Authorization": {"Bearer " + f.Token}},
+		struct {
+			TaskID string `json:"task_id"`
+			CILogIn
+		}{taskID, in})
 	return factorydText(b, err)
 }
 
@@ -545,6 +565,15 @@ type DeploymentHealthIn struct {
 	Namespace  string `json:"namespace,omitempty" jsonschema:"a DNS-1123 label; omit to look in each of the project's namespaces"`
 }
 
+// CILogIn is the ci_log tool's input. Job is the job's number (a JSON
+// number) or its name (a JSON string), left open in the schema because a
+// list of two types is one some models' tool calls refuse.
+type CILogIn struct {
+	Run      int64 `json:"run" jsonschema:"the run's number, the N of /actions/runs/N"`
+	Job      any   `json:"job" jsonschema:"the job's number as in its page link /jobs/<n>, counting from 0, or the job's name"`
+	FromLine int   `json:"from_line,omitempty" jsonschema:"the line to read from, 1 or more; omit to read from the start"`
+}
+
 type AnalyzeImageIn struct {
 	Path      string `json:"path,omitempty" jsonschema:"a workspace image file, such as your screenshot: absolute under /workspace or relative to the repository"`
 	CardImage string `json:"card_image,omitempty" jsonschema:"an image on the card's issue or comments: its name, such as img1.png, or its /attachments/ link"`
@@ -746,6 +775,10 @@ func (s *Server) toolServer() *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolDeploymentHealth, Description: "Pod of this project crashing or restarting? Read the deployment's state: pods, restarts, last terminations, the hour's events."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in DeploymentHealthIn) (*mcp.CallToolResult, any, error) {
 			return s.deploymentHealth(ctx, callerOf(ctx), in), nil, nil
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolCILog, Description: "Read the log of one CI job of this repository: run is the run's number, job the job's number or name. Long logs come in parts: from_line reads on."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in CILogIn) (*mcp.CallToolResult, any, error) {
+			return s.ciLog(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolAnalyzeImage, Description: "Image in the issue or your work? Vision model describes it - say what to look for."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in AnalyzeImageIn) (*mcp.CallToolResult, any, error) {
@@ -1312,6 +1345,10 @@ const escalationTimeout = 30 * time.Second
 // deploymentHealthTimeout bounds the read at factoryd.
 const deploymentHealthTimeout = 20 * time.Second
 
+// ciLogTimeout bounds the read of a job's log at factoryd, which reads it
+// from Forgejo whole.
+const ciLogTimeout = 30 * time.Second
+
 // imageLookTimeout bounds an image look at factoryd: the image's read and
 // the vision call (factoryd's operatorTimeout, 2 minutes), inside
 // opencode's MCP timeout.
@@ -1642,6 +1679,48 @@ func (s *Server) deploymentHealth(ctx context.Context, c *toolCaller, in Deploym
 		return toolError(err.Error())
 	}
 	s.auditTool(c, tool, "deployment_read", dep, &c.task.SpentEUR, nil)
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
+}
+
+// ciLog has factoryd read one part of the log of a CI job of the task's own
+// repository. Free, for the classes that list it.
+func (s *Server) ciLog(ctx context.Context, c *toolCaller, in CILogIn) *mcp.CallToolResult {
+	tool := policy.ToolCILog
+	if c.task.Status != "running" {
+		return s.refuseTool(c, tool, "refused_task_status", "the task is "+c.task.Status)
+	}
+	if r := s.admitTool(c, tool); r != nil {
+		return r
+	}
+	switch j := in.Job.(type) {
+	case float64:
+		if j < 0 || j != math.Trunc(j) {
+			in.Job = nil
+		}
+	case string:
+		in.Job = strings.TrimSpace(j)
+		if in.Job == "" {
+			in.Job = nil
+		}
+	default:
+		in.Job = nil
+	}
+	switch {
+	case in.Run < 1:
+		return s.refuseTool(c, tool, "refused_arguments", "run is required: the run's number, the N of its link /actions/runs/N")
+	case in.Job == nil:
+		return s.refuseTool(c, tool, "refused_arguments", "job is required: the job's number as in its link /jobs/<n>, counting from 0, or the job's name")
+	case in.FromLine < 0:
+		return s.refuseTool(c, tool, "refused_arguments", "`from_line` must be 1 or more, or be left out to read from the start")
+	}
+	ctx, cancel := context.WithTimeout(ctx, ciLogTimeout)
+	defer cancel()
+	text, err := s.opts.CILogReader.CILog(ctx, c.task.ID, in)
+	if err != nil {
+		s.auditTool(c, tool, "error_ci_log", textutil.Truncate(err.Error(), 500), &c.task.SpentEUR, nil)
+		return toolError(err.Error())
+	}
+	s.auditTool(c, tool, "ci_log_read", fmt.Sprintf("run %d job %v", in.Run, in.Job), &c.task.SpentEUR, nil)
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 }
 
