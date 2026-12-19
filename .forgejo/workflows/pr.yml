@@ -84,6 +84,30 @@ jobs:
       - name: layers
         if: always()
         run: cd .forgejo/layers && go vet . && go test -count=1 . && go run . ../.. ${{ github.event.pull_request.base.sha }}
+      # The programs for what is no Go code, as bash check runs them: the
+      # runner image holds their binaries. squawk and gitleaks read the
+      # change since the base.
+      - name: shellcheck
+        if: always()
+        run: .forgejo/lint.sh shellcheck
+      - name: shfmt
+        if: always()
+        run: .forgejo/lint.sh shfmt
+      - name: hadolint
+        if: always()
+        run: .forgejo/lint.sh hadolint
+      - name: squawk
+        if: always()
+        run: .forgejo/lint.sh squawk ${{ github.event.pull_request.base.sha }}
+      - name: gitleaks
+        if: always()
+        run: .forgejo/lint.sh gitleaks ${{ github.event.pull_request.base.sha }}
+      - name: biome
+        if: always()
+        run: .forgejo/lint.sh biome
+      - name: tsc
+        if: always()
+        run: .forgejo/lint.sh tsc
       # Affected-package selection: the base's copy of
       # scripts/affected-packages.sh, the rule bash check changed runs in a
       # sandbox. .forgejo is closed to agent edits and a pull request can

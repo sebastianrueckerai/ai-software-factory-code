@@ -16,7 +16,13 @@ never splits a package's list of file paths past 16,383 characters into
 parts that miss each other's names, and without `-quiet`, so a type error
 fails every run. It refuses a package whose list would pass that limit
 from the link: split the package. It lives in `.forgejo/`, which no agent
-branch may change. `bash check changed`, the run an agent's check tool
+branch may change. `.forgejo/lint.sh` beside it runs the programs for what
+is no Go code, one for each call, the one way `bash check`, `ci.yml` and
+`pr.yml` run them: shellcheck and shfmt over the shell scripts, hadolint
+over the Dockerfiles, squawk over the migrations a change adds, gitleaks
+over the commits of a change, and biome and tsc over the scripts of the
+console, the lab and the plugin. A biome or a tsc of another version than
+`Dockerfile.runner` and the plugin's `package.json` name fails by name. `bash check changed`, the run an agent's check tool
 makes before it ends, tests only the packages that
 `scripts/affected-packages.sh` selects for the change since its branch point with `origin/HEAD`,
 without the race detector and two at a time: the packages that import a
@@ -31,10 +37,11 @@ of the same script, so a pull request cannot pick its own tests. `CHECK_REPORT=<
 criteria gate's runner reads that report and no test output. gotestsum
 is the sandbox image's binary (`GOTESTSUM_VERSION` of
 `Dockerfile.sandbox`), and `go run` builds that version where none is
-installed. `.githooks/pre-push` runs `bash check static` on the
+installed. `bash check fix` runs `shfmt -w` and `biome check --write` through
+`.forgejo/lint.sh fix`. `.githooks/pre-push` runs `bash check static` on the
 commit a push to `main` carries and refuses the push on a finding, so a
-push from a clone with the hook on cannot turn `main` red on vet, gofmt or
-gosec (`git push --no-verify` skips it). Turn it on once per clone:
+push from a clone with the hook on cannot turn `main` red on vet, gofmt, gosec
+or those script checks (`git push --no-verify` skips it). Turn it on once per clone:
 `git config core.hooksPath .githooks`. The store tests run only with `FACTORYD_TEST_DATABASE_URL` and
 `GATEWAY_TEST_DATABASE_URL` set to a throwaway Postgres (they wipe it):
 `scripts/pg-test.sh` starts one (PostgreSQL 17's `initdb`, `pg_ctl` and
@@ -48,7 +55,9 @@ Each package behind `FACTORYD_TEST_DATABASE_URL` migrates its own database
 URL's user must be allowed to create databases.
 
 `pr.yml` checks a pull request in one job, `check`, on one runner pod.
-Its steps run in this order: gofmt, `go vet`, gosec, the
+Its steps run in this order: gofmt, `go vet`, gosec, staticcheck,
+deadcode, the layers program, the seven programs of `.forgejo/lint.sh`
+(shellcheck, shfmt, hadolint, squawk, gitleaks, biome, tsc), the
 tests of the selected packages, and the store tests of the rolled
 release. Each step after gofmt runs when a step before it failed, so one
 run names every fault. The steps share one checkout, one module download
