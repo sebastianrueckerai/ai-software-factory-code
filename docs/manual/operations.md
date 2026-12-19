@@ -1024,7 +1024,11 @@ port 8090 only.
   workflows either), and factoryd refuses to open a PR for a commit whose
   entries differ from the base's, closing an already open one. Object ids
   are compared, not diff path listings, so renames out of the directory
-  and quoted non-ASCII names cannot slip past.
+  and quoted non-ASCII names cannot slip past. The rule program in
+  `.forgejo/layers` runs as no workflow, so the comparison leaves its
+  directory out, as a tree by its exact name: the policy puts it in the
+  class `architecture`, and the policy gate refuses its change by any
+  card but the architect's.
 - While a plan of the code repository is open on `main`, or has a card
   in the merge queue (in review, in gate `merge-queue` or holding a queue entry),
   factoryd keeps the Flux Kustomization `flux-system/factory` suspended,
