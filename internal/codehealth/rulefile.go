@@ -78,6 +78,36 @@ func SwitchOff(b []byte, root string, rules []string) ([]byte, error) {
 	return slices.Concat(b[:start], value, b[end:]), nil
 }
 
+// SwitchOn is rule file b with root removed from every list of its object
+// off, and a key whose list is then empty removed, the rest of the file
+// as it was. A file whose off holds root nowhere comes back as it was.
+func SwitchOn(b []byte, root string) ([]byte, error) {
+	if len(bytes.TrimSpace(b)) == 0 {
+		return b, nil
+	}
+	off, err := RulesOff(b)
+	if err != nil {
+		return nil, err
+	}
+	if len(HeldBy(off, root)) == 0 {
+		return b, nil
+	}
+	for rule, roots := range off {
+		if off[rule] = slices.DeleteFunc(roots, func(r string) bool { return r == root }); len(off[rule]) == 0 {
+			delete(off, rule)
+		}
+	}
+	value, err := json.MarshalIndent(off, "  ", "  ")
+	if err != nil {
+		return nil, err
+	}
+	start, end, err := offSpan(b)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(b[:start], value, b[end:]), nil
+}
+
 // offSpan is where the value of the top-level key off sits in b, -1 for a
 // file without it.
 func offSpan(b []byte) (start, end int, err error) {

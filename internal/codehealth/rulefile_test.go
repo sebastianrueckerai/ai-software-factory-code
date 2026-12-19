@@ -66,3 +66,25 @@ func TestSwitchOffLeavesTheRulesAsTheyWere(t *testing.T) {
 		t.Errorf("OtherKeysChanged after a rule's change = %q, want rules", changed)
 	}
 }
+
+// SwitchOn removes the plan root from every list of off and a key whose
+// list is then empty, and leaves the rest of the file as it was: a file
+// whose off holds the root nowhere stays byte for byte.
+func TestSwitchOn(t *testing.T) {
+	for name, c := range map[string]struct{ file, want string }{
+		"another plan shares a rule": {"{\"engine\": \"x\", \"off\": {\"structure/a\": [\"t-plan\", \"t-other\"], \"all\": [\"t-plan\"]}, \"groups\": []}",
+			"{\"engine\": \"x\", \"off\": {\n    \"structure/a\": [\n      \"t-other\"\n    ]\n  }, \"groups\": []}"},
+		"the plan held the only rule": {"{\"off\": {\"all\": [\"t-plan\"]}}", "{\"off\": {}}"},
+		"the plan holds nothing":      {"{\"off\": {\"structure/a\": [\"t-other\"]}}", "{\"off\": {\"structure/a\": [\"t-other\"]}}"},
+		"a file without off":          {"{\"engine\": \"x\"}\n", "{\"engine\": \"x\"}\n"},
+		"no file":                     {"", ""},
+	} {
+		got, err := codehealth.SwitchOn([]byte(c.file), "t-plan")
+		if err != nil || string(got) != c.want {
+			t.Errorf("%s: SwitchOn = %v\n%s\nwant\n%s", name, err, got, c.want)
+		}
+	}
+	if _, err := codehealth.SwitchOn([]byte("[1]"), "t-plan"); err == nil {
+		t.Error("a file that is no object: no error")
+	}
+}
