@@ -413,7 +413,8 @@ func (r *ladder) architectAudit(ctx context.Context, t kernel.Task, repo kernel.
 
 // ArchitectAuditBrief is the brief the audit card of plan title runs on: switch
 // its rules on again in file, where root holds them off, write the
-// architect's rules into the file, add the record d with its number for the
+// architect's rules into the file, change the rule program for a kind of
+// rule the file cannot state, add the record d with its number for the
 // card to fill, and run the check, which does not run the rules elsewhere
 // that another plan holds off.
 func ArchitectAuditBrief(title, file, root, rules string, d codehealth.Decision, elsewhere []string) string {
@@ -422,6 +423,7 @@ func ArchitectAuditBrief(title, file, root, rules string, d codehealth.Decision,
 		fmt.Sprintf("Switch the structure rules of the plan %q on again.", title),
 		fmt.Sprintf("In %s, remove %s from every list under \"off\", and remove a key whose list is then empty.", file, root),
 		"Write these rules into " + file + ": change, add or remove rules so that the file states them, and give each new rule the number of the decision record below as its record:\n\n" + strings.TrimSpace(rules),
+		"Where the architect asks for a kind of rule that the rule file cannot state, change the rule program in .forgejo/layers so that it can, with its tests.",
 		"Add the decision record as a new file in architecture/decisions/ with the next free number at your branch's head and this content:\n\n" + gateresults.Fenced(codehealth.DecisionFile(d)),
 		"Run the check. It runs the rules that were off. Where a rule refuses code, fit the rule file to the architect's text. Change code only for a break of what that text protects.",
 	}
