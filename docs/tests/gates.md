@@ -16,7 +16,7 @@ a change could merge unjudged.
 |---|---|---|---|
 | Merge | merges the approved pull request at the gated head into main as factory-merge with the approver's trailers; the card keeps the merge commit, the merged event names the head | 1 | mergegate_test.go |
 | Merge | refuses a head whose checks are not green, keeping the approval pending; refuses a head that moved after its gates and voids the approval; refuses a plan revision that drops the card's key; holds while a plan criterion has no row | 1 | mergefail_test.go, planrev_test.go, mergegate_test.go |
-| Merge | a revert of a red main merges unless its fix-forward card landed or no pause names it | 1 | mergefail_test.go |
+| Merge | a revert card merges only under the pause that names it, a plan's | 1 | mergefail_test.go |
 | Merge | a failed read of the head's commit errors so the workflow retries it: nothing merges, the second read merges | 1,3 | wip_test.go |
 | every gate | an interim commit is refused by the approval, the review, the audit, the checks wait and the merge, naming it, also when the base repository answers 404 for it at first, and nothing is opened or merged | 1 | wip_test.go |
 | WaitChecks | a re-run's empty commit on the fork is read again until the base repository holds it, and the wait settles on its checks; a commit the base never holds ends the wait, bounded, with its 404 | 1,3 | wip_test.go |

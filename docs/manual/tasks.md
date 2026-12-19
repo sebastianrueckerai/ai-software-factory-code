@@ -253,7 +253,7 @@ task itself. A webhook-created task is mirrored immediately after its
 row exists: `state/queued` for an agent card, and `state/waiting-agent`
 for the human lane, which starts no workflow.
 
-factoryd's own human cards (a stalled or red chain, main still red, a
+factoryd's own human cards (a stalled or red chain, main red after its repair card, a
 refused configuration, held production, a failed or refused roll, an
 alert, a routine's card, a factory pull request on a project without
 agents, a person's issue in the human lane and a plan's workflow card)
