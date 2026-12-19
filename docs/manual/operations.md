@@ -94,7 +94,11 @@ one line for each place, indented by two spaces. A plan that changes the
 architecture switches the rules it breaks off, and the architect's audit
 at its end changes, adds and removes rules in the file (gates.md). A new
 kind of rule, one that these fields cannot say, is a change of the
-program under `.forgejo/`, which only a human lands.
+program in `.forgejo/layers`: the architect's audit asks for it, and the
+audit's card writes it. The policy puts the program in the class
+`architecture`, so no other card may change it. The pull request's own
+copy of the program judges it, so one pull request brings a new kind and
+the rule that uses it.
 
 The last step of the job `check` holds the rule that a migration only
 adds (policy.md). It tests only when a pull request changes a migration
