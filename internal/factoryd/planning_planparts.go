@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -101,25 +103,40 @@ const (
 var ruleEntry = regexp.MustCompile(`^structure/[a-z0-9-]+$`)
 
 // rulesDoor is what the filing of a spec checks its rules_off against: the
-// project's architect setting and the rule an architect's plan must hold
-// off ("" for none).
+// project's architect setting, the rule an architect's plan must hold off
+// ("" for none), and the rules of the rule file on main, or why it holds
+// none that can be named.
 type rulesDoor struct {
 	architect *policy.Architect
 	must      string
+	rules     []string
+	unread    string
 }
 
 // rulesOffFindings are the findings on the structure rules spec s of tool
-// switches off: the list given, each entry a rule's name or all alone, a
-// reason with a list, and a project with an architect.
+// switches off: the list given, each entry all alone or a rule of the
+// rule file on main, a reason with a list, and a project with an
+// architect.
 func rulesOffFindings(tool string, s answers.SpecBody, door rulesDoor) []string {
 	if s.RulesOff == nil {
 		return []string{tool + ": spec.rules_off is missing: give the structure rules this plan breaks on purpose, or all, or an empty list for a plan that changes no architecture"}
 	}
 	var found []string
+	named := false
 	for _, e := range s.RulesOff {
-		if e != plans.RulesAll && !ruleEntry.MatchString(e) {
+		switch {
+		case e == plans.RulesAll:
+		case !ruleEntry.MatchString(e):
 			found = append(found, fmt.Sprintf("%s: spec.rules_off: %q is no rule name: name a rule as structure/ and lower-case letters, digits and hyphens, as the check prints it, or give all", tool, e))
+		case door.architect == nil:
+		case door.unread != "":
+			named = true
+		case !slices.Contains(door.rules, e):
+			found = append(found, fmt.Sprintf("%s: spec.rules_off: %q is no rule of %s on main: name one of %s, or all", tool, e, door.architect.File, strings.Join(door.rules, ", ")))
 		}
+	}
+	if named {
+		found = append(found, fmt.Sprintf("%s: spec.rules_off: %s: give an empty list and plan the work within the rules", tool, door.unread))
 	}
 	if slices.Contains(s.RulesOff, plans.RulesAll) && len(s.RulesOff) > 1 {
 		found = append(found, tool+": spec.rules_off holds all beside other rules: give all alone, or the rules alone")
@@ -241,10 +258,28 @@ func revertFindings(st replanState, a answers.RevertAnswer) []string {
 	return found
 }
 
-// rulesDoor is the door of the rules the filing's spec switches off.
-func (f planFiling) rulesDoor() rulesDoor {
+// rulesDoor is the door of the rules the filing's spec switches off. A
+// step that files a spec in a project with an architect reads the rules
+// of its rule file on main.
+func (r *planning) rulesDoor(ctx context.Context, f planFiling, step string) (rulesDoor, error) {
 	_, project, _ := f.v.ProjectOf(f.t.Repository)
-	return rulesDoor{architect: project.Architect, must: ArchitectRuleOf(f.t)}
+	door := rulesDoor{architect: project.Architect, must: ArchitectRuleOf(f.t)}
+	if door.architect == nil || step != StepPlanSpec && step != StepPlanReplan {
+		return door, nil
+	}
+	file := door.architect.File
+	b, err := r.forgejo.FileAt(ctx, f.repo.Owner, f.repo.Name, kernel.MainBranch, file)
+	switch {
+	case errors.Is(err, kernel.ErrNotFound):
+		door.unread = file + " is not on main, so there is no rule to switch off"
+	case err != nil:
+		return rulesDoor{}, fmt.Errorf("the rule file %s on main: %w", file, err)
+	default:
+		if door.rules, err = codehealth.RuleNames(b); err != nil {
+			door.unread = fmt.Sprintf("%s on main cannot be read (%v), so no rule can be named", file, err)
+		}
+	}
+	return door, nil
 }
 
 // planFiling is what a filing reads of its plan task once: the task, the
@@ -359,7 +394,11 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 	refuse := func(found []string) (plans.PlanResult, error) {
 		return plans.PlanResult{Findings: found}, r.setPart(ctx, taskID, step, part, found)
 	}
-	found := r.partDoor(step, part, f.shape, f.st, f.rulesDoor())
+	door, err := r.rulesDoor(ctx, f, step)
+	if err != nil {
+		return plans.PlanResult{}, err
+	}
+	found := r.partDoor(step, part, f.shape, f.st, door)
 	if len(found) > 0 {
 		return refuse(found)
 	}

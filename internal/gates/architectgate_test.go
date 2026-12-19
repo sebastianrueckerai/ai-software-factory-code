@@ -105,6 +105,52 @@ func TestOnlyTheSwitchAndTheArchitectMayChangeArchitecture(t *testing.T) {
 	}
 }
 
+// With the rule program in the class architecture ahead of the forbidden
+// rest of .forgejo, as the infra policy holds it, a card that changes the
+// program gets the architect's finding, and the architect's card and a
+// card of its plan change it.
+func TestTheRuleProgramIsTheArchitects(t *testing.T) {
+	const program = ".forgejo/layers/main.go"
+	for name, tc := range map[string]struct {
+		source string
+		parent string // the source of the card's parent, the plan's root; "" for none
+		want   []string
+	}{
+		"a card with no plan":           {kernel.SourceAPI, "", []string{factoryd.ArchitectFinding([]string{program})}},
+		"a card of another plan":        {kernel.SourcePlan, kernel.SourceWebhook, []string{factoryd.ArchitectFinding([]string{program})}},
+		"the architect's audit":         {kernel.SourceArchitect, kernel.SourceWebhook, nil},
+		"a card of an architect's plan": {kernel.SourcePlan, kernel.SourceArchitect, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, func(tr *policy.Tree) {
+				architectTree(tr)
+				d := &tr.Document.Risk
+				d.Rules = slices.Insert(d.Rules, 0, policy.RiskRule{Class: "architecture", Paths: []string{".forgejo/layers/**"}})
+			})
+			g1Pull(r, map[string]string{program: "package main\n", "main.go": "package main\n"})
+			parent := ""
+			if tc.parent != "" {
+				parent = "up"
+				if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: parent, Kind: "agent", Track: policy.TrackPlan, Status: "running", Repository: repoFull,
+					Objective: "the plan", Source: tc.parent, IssueNumber: 10}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.card(func(c *kernel.Task) { c.Source, c.Parent = tc.source, parent })
+			g, err := g1Policy(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if g.Class != "normal" || !slices.Equal(g.Paths, []string{"main.go"}) {
+				t.Fatalf("class %q paths %q, want the default class normal on main.go", g.Class, g.Paths)
+			}
+			if !slices.Equal(g.Cheats, tc.want) {
+				t.Fatalf("findings %q, want %q", g.Cheats, tc.want)
+			}
+		})
+	}
+}
+
 func TestACardOutsideArchitectureIsUnaffected(t *testing.T) {
 	r := newRig(t, architectTree)
 	g1Pull(r, map[string]string{"README.md": "x\n"})

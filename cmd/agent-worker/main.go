@@ -1339,7 +1339,7 @@ func (g *workflowDirGuard) observe(ev harness.Event) {
 		}
 	}
 	rel = filepath.ToSlash(rel)
-	dir, ok := workflowDirOf(rel)
+	dir, ok := kernel.WorkflowPath(rel)
 	if !ok {
 		return
 	}
@@ -1359,13 +1359,6 @@ func (g *workflowDirGuard) observe(ev harness.Event) {
 			g.log("workflow dir warning for %s: %v", rel, err)
 		}
 	}()
-}
-
-// workflowDirOf answers the workflow directory a repository-relative path
-// sits under, if any.
-func workflowDirOf(rel string) (string, bool) {
-	top, _, _ := strings.Cut(rel, "/")
-	return kernel.WorkflowDir(top)
 }
 
 // refuseMisnamedMigrations is the migration-naming rule, now factoryd's

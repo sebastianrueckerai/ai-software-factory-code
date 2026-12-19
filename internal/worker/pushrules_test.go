@@ -56,6 +56,53 @@ func (g gitRules) write(name, body string) error {
 	return writeRepoFile(g.dir, name, body)
 }
 
+// The rule program in .forgejo/layers is no workflow directory: a push
+// that changes it passes. A push that changes anything else below
+// .forgejo, or puts a file where the program's directory was, is refused.
+func TestThePushRuleLetsTheRuleProgramChange(t *testing.T) {
+	dir := t.TempDir()
+	g := gitRules{dir: dir}
+	for _, args := range [][]string{{"init", "-b", "main"}, {"config", "user.email", "t@t"}, {"config", "user.name", "t"}} {
+		if out, err := g.run(nil, args...); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	base := g.commit(t, "base", map[string]string{".forgejo/workflows/pr.yml": "on: push\n", ".forgejo/layers/main.go": "package main\n", "README.md": "# repo\n"})
+	reset := func() {
+		t.Helper()
+		if out, err := g.run(nil, "reset", "--hard", base); err != nil {
+			t.Fatalf("reset: %v: %s", err, out)
+		}
+	}
+	for name, c := range map[string]struct {
+		change  func() string
+		refused bool
+	}{
+		"the program changes": {func() string {
+			return g.commit(t, "a rule", map[string]string{".forgejo/layers/main.go": "package main\n\nfunc main() {}\n", ".forgejo/layers/rule.go": "package main\n"})
+		}, false},
+		"a workflow beside the program changes": {func() string {
+			return g.commit(t, "evil", map[string]string{".forgejo/layers/main.go": "package main\n// x\n", ".forgejo/workflows/pr.yml": "on: push\n  - evil\n"})
+		}, true},
+		"a file beside the program comes": {func() string {
+			return g.commit(t, "beside", map[string]string{".forgejo/layersx": "x\n"})
+		}, true},
+		"the program's directory becomes a file": {func() string {
+			if out, err := g.run(nil, "rm", "-rq", ".forgejo/layers"); err != nil {
+				t.Fatalf("git rm: %v: %s", err, out)
+			}
+			return g.commit(t, "a file", map[string]string{".forgejo/layers": "x\n"})
+		}, true},
+	} {
+		head := c.change()
+		err := worker.RefuseWorkflowDirChange(g, dir, base, head)
+		if c.refused != errors.Is(err, worker.ErrPushRefused) || !c.refused && err != nil {
+			t.Errorf("%s: %v, want refused %v", name, err, c.refused)
+		}
+		reset()
+	}
+}
+
 // TestAMergeRefusesToChangeTheFactoryRules walks a session's push through
 // the rules that guard the factory's own parts: a workflow directory
 // change and a misnamed migration are refused where the work can revert

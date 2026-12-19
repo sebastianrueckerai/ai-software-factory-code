@@ -431,7 +431,8 @@ branch exists, else from the base SHA. After a pushed commit
 `Closes #<issue>`, reusing an open PR for that fork branch and recording
 its number on the task; a commit whose `.forgejo`, `.gitea` or `.github`
 tree entry differs from the base's gets no PR, and an already open one is
-closed with the reason), `SetState in-review`, `WaitChecks` on the head commit's
+closed with the reason: the rule program in `.forgejo/layers` is no part
+of the entry, and the policy gate decides who changes it), `SetState in-review`, `WaitChecks` on the head commit's
 combined status, which Forgejo records on the base repository
 (bound `waits.checks`, default 50m). The wait follows the pull request: a
 head no check reported on within 5 minutes (Forgejo started no run) gets

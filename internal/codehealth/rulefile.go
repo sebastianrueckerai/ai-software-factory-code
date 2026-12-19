@@ -26,6 +26,21 @@ func RulesOff(b []byte) (map[string][]string, error) {
 	return f.Off, nil
 }
 
+// RuleNames are the names of the rules of rule file b, sorted. A file
+// without the object rules is an error.
+func RuleNames(b []byte) ([]string, error) {
+	var f struct {
+		Rules map[string]json.RawMessage `json:"rules"`
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		return nil, err
+	}
+	if f.Rules == nil {
+		return nil, errors.New("it holds no object rules")
+	}
+	return slices.Sorted(maps.Keys(f.Rules)), nil
+}
+
 // HeldBy are the rules of off that root holds off, sorted.
 func HeldBy(off map[string][]string, root string) []string {
 	var out []string

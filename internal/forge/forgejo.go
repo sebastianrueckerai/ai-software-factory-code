@@ -1628,7 +1628,9 @@ func (f *Forgejo) JobLog(ctx context.Context, targetURL string) ([]byte, error) 
 
 // WorkflowTreeEntries maps each workflow directory among commit's
 // top-level tree entries, in any case, to the path and object id of every
-// entry naming it; an absent directory has no key. Two commits whose
+// entry naming it; an absent directory has no key. The tree that holds
+// the rule program gives the path, mode and object id of its own entries
+// instead, the program's left out (kernel.IsRuleProgram). Two commits whose
 // value for a workflow directory differs changed something under it,
 // renames, deletions and case variants included,
 // however large the diff.
@@ -1639,8 +1641,22 @@ func (f *Forgejo) WorkflowTreeEntries(ctx context.Context, owner, repo, commit s
 	}
 	entries := map[string]string{}
 	for _, e := range tree {
-		if dir, ok := kernel.WorkflowDir(e.Path); ok {
+		dir, ok := kernel.WorkflowDir(e.Path)
+		if !ok {
+			continue
+		}
+		if !kernel.HoldsRuleProgram(e.Path, e.Type) {
 			entries[dir] += e.Path + " " + e.SHA + "\n"
+			continue
+		}
+		inner, err := f.treeEntries(ctx, owner, repo, e.SHA, false)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range inner {
+			if !kernel.IsRuleProgram(e.Path, c.Path, c.Type) {
+				entries[dir] += e.Path + "/" + c.Path + " " + c.Mode + " " + c.SHA + "\n"
+			}
 		}
 	}
 	return entries, nil

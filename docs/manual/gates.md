@@ -922,7 +922,10 @@ The spec's `rules_off` names the structure rules the plan breaks on
 purpose, as in a re-engineering, or the one entry `all`, and is an empty
 list for a plan that changes no architecture. A list that is not empty
 needs `rules_off_reason`, at most 60 words, and the list holds at most
-20 rules (more: give `all`): the filing refuses each fault by name. A rule
+20 rules (more: give `all`): the filing refuses each fault by name. Each
+entry but `all` is a rule of the project's rule file on main: the filing
+refuses another name and lists the rules the file holds, and it refuses
+every name while the file is not on main or cannot be read. A rule
 the architect switched off inside the plan joins its `rules_off` at every
 later revision. A plan whose `rules_off` is not empty always asks its
 confirmation, also in a process whose plans ask none. The confirmation
@@ -961,7 +964,8 @@ a switch is written from main as it is then, a failed one is written
 again up to three times, and after that, or when a human closes one, a
 human gets a card that names the plan. When a card merged, the plan gets
 one card of the architect: `Architecture audit: <plan>`. The audit card and the cards that carry its work on, a
-successor or a retry, may change `architecture/`, stay on the direct
+successor or a retry, may change `architecture/` and the rule program
+in `.forgejo/layers`, stay on the direct
 track, and the architect answers their cases with `keep` or `ask` only.
 An audit card that fails or closes with the rules still off is filed
 again, at most three times, and then a human gets a card that names the
@@ -976,7 +980,9 @@ counts the cards left out. A read that fails before the audit fails the
 card's start, so no session runs without the brief. The audit becomes the
 card's brief: switch the rules on again, write the architect's rules into
 the rule file, each new rule with the number of the decision record as its
-record, add the record with the next free number, and run the check. The
+record, change the rule program in `.forgejo/layers` where the architect
+asks for a kind of rule that the file cannot state, add the record with
+the next free number, and run the check. The
 rule file holds the rules themselves, so the audit's card changes, adds and
 removes rules there, as operations.md describes for the code repository. A rule that another plan still holds off is named in the brief, as
 the check does not run it yet. An audit that never comes asks a human.

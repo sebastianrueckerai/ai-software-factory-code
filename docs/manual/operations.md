@@ -94,7 +94,11 @@ one line for each place, indented by two spaces. A plan that changes the
 architecture switches the rules it breaks off, and the architect's audit
 at its end changes, adds and removes rules in the file (gates.md). A new
 kind of rule, one that these fields cannot say, is a change of the
-program under `.forgejo/`, which only a human lands.
+program in `.forgejo/layers`: the architect's audit asks for it, and the
+audit's card writes it. The policy puts the program in the class
+`architecture`, so no other card may change it. The pull request's own
+copy of the program judges it, so one pull request brings a new kind and
+the rule that uses it.
 
 The last step of the job `check` holds the rule that a migration only
 adds (policy.md). It tests only when a pull request changes a migration
@@ -1024,7 +1028,11 @@ port 8090 only.
   workflows either), and factoryd refuses to open a PR for a commit whose
   entries differ from the base's, closing an already open one. Object ids
   are compared, not diff path listings, so renames out of the directory
-  and quoted non-ASCII names cannot slip past.
+  and quoted non-ASCII names cannot slip past. The rule program in
+  `.forgejo/layers` runs as no workflow, so the comparison leaves its
+  directory out, as a tree by its exact name: the policy puts it in the
+  class `architecture`, and the policy gate refuses its change by any
+  card but the architect's.
 - While a plan of the code repository is open on `main`, or has a card
   in the merge queue (in review, in gate `merge-queue` or holding a queue entry),
   factoryd keeps the Flux Kustomization `flux-system/factory` suspended,

@@ -154,8 +154,10 @@ func RefuseWorkflowDirChange(g PushGit, own, base, head string) error {
 
 // workflowTreeEntries maps each workflow directory to the ls-tree lines
 // (mode, type, object id, name) of every top-level entry in commit naming
-// it in any case (WorkflowDir); an absent directory has no key. A commit
-// that does not exist fails, it never reads as "no workflow directories".
+// it in any case (WorkflowDir); an absent directory has no key. The tree
+// that holds the rule program gives the lines of its own entries instead,
+// the program's left out (kernel.IsRuleProgram). A commit that does not
+// exist fails, it never reads as "no workflow directories".
 func workflowTreeEntries(g PushGit, own, commit string) (map[string]string, error) {
 	out, err := g.Git(own, "ls-tree", commit)
 	if err != nil {
@@ -163,12 +165,36 @@ func workflowTreeEntries(g PushGit, own, commit string) (map[string]string, erro
 	}
 	entries := map[string]string{}
 	for _, line := range strings.Split(out, "\n") {
-		_, name, _ := strings.Cut(line, "\t")
-		if dir, ok := kernel.WorkflowDir(name); ok {
+		meta, name, _ := strings.Cut(line, "\t")
+		dir, ok := kernel.WorkflowDir(name)
+		if !ok {
+			continue
+		}
+		if !kernel.HoldsRuleProgram(name, treeType(meta)) {
 			entries[dir] += line + "\n"
+			continue
+		}
+		inner, err := g.Git(own, "ls-tree", commit+":"+name)
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range strings.Split(inner, "\n") {
+			m, n, _ := strings.Cut(l, "\t")
+			if l != "" && !kernel.IsRuleProgram(name, n, treeType(m)) {
+				entries[dir] += name + "/" + l + "\n"
+			}
 		}
 	}
 	return entries, nil
+}
+
+// treeType is the type of the ls-tree line whose mode, type and object id
+// are meta.
+func treeType(meta string) string {
+	if f := strings.Fields(meta); len(f) == 3 {
+		return f[1]
+	}
+	return ""
 }
 
 // migrationName is the pattern a migration file carries: a UTC timestamp

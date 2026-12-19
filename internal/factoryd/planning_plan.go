@@ -661,9 +661,7 @@ func citationFindings(p plans.Plan) []string {
 // workflowPath tells whether p, a path in the repository, sits under a
 // workflow directory; an absolute path is none.
 func workflowPath(p string) bool {
-	clean := path.Clean(p)
-	top, _, _ := strings.Cut(clean, "/")
-	_, ok := kernel.WorkflowDir(top)
+	_, ok := kernel.WorkflowPath(path.Clean(p))
 	return ok
 }
 

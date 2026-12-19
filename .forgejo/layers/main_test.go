@@ -437,6 +437,40 @@ func TestTheRuleFile(t *testing.T) {
 	}
 }
 
+// One change brings a new kind of rule and the rule that uses it: the
+// changed program judges the rule file that names the new rule and finds
+// it sound, and the program before the change refuses that file. So the
+// pull request's own copy of the program must judge it.
+func TestANewKindOfRuleAndItsRuleComeInOneChange(t *testing.T) {
+	const rule = `"structure/new-kind": {"record": 2},`
+	dir := repo(t)
+	write(t, dir, map[string]string{layersFile: strings.Replace(layersJSON, `"structure/pg-name": {"record": 2},`, `"structure/pg-name": {"record": 2}, `+rule, 1)})
+	want := "architecture/layers.json: the rule structure/new-kind has only record, and the program carries no rule of that name as code. Give it not, says and action, or remove it."
+	if _, err := run(dir, "main"); err == nil || err.Error() != want {
+		t.Fatalf("the program before the change: %v, want %q", err, want)
+	}
+	program := t.TempDir()
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const anchor = "var codeRules = map[string]struct{ says, action string }{\n"
+	if !strings.Contains(string(src), anchor) {
+		t.Fatalf("main.go lacks %q", anchor)
+	}
+	changed := strings.Replace(string(src), anchor, anchor+"\t\"structure/new-kind\": {\"a new kind holds\", \"Do what it asks.\"},\n", 1)
+	mod, err := os.ReadFile("go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, program, map[string]string{"main.go": changed, "go.mod": string(mod)})
+	cmd := exec.Command("go", "run", ".", dir, "main")
+	cmd.Dir = program
+	if out, err := cmd.CombinedOutput(); err != nil || len(out) != 0 {
+		t.Fatalf("the changed program: %v\n%s\nwant it silent", err, out)
+	}
+}
+
 // The rules are the file's: a rule added to it refuses with no change of
 // the program, a rule removed from it refuses nothing, and a package moved
 // between groups moves its rules.
