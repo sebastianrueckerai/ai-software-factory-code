@@ -939,30 +939,45 @@ that ends failed is opened again from the new main, and the cards' waits
 move to it, at most three times. A switch that still does not merge, or
 that a human closed, gives one card for a human that names the plan and
 the reason. The policy gate compares `off` with the pull request's base:
-a switch only adds its plan's root under the plan's rules, the audit's
-card only removes its plan's root, and a key whose list is empty goes.
+a switch only adds its plan's root under the plan's rules or removes
+that root, the audit's card only removes its plan's root, and a key
+whose list is empty goes.
 Any other change of `off` is a finding that names the entry. A revert
 that the factory files passes. A rule that is off refuses nothing in the
 check. When the plan closes or its root fails, or a revision drops its
-rules, a switch that has not merged closes, and a plan that holds rules
-off on main gets one card of the architect: `Architecture audit:
-<plan>`. The audit card and the cards that carry its work on, a
+rules, a switch that has not merged closes. A plan that holds rules off
+on main then ends them in one of two ways. The fact that decides is
+whether a card of the plan merged a pull request after the plan's first
+switch merged: every card below the root counts, its successors too, but
+no switch and no card of the audit. A merge is the card's
+`pull_request_merged` event, else its merge commit. When no card merged,
+the code is as the rules left it, and no architect runs. factoryd opens
+its own pull request that removes the plan's root from every list under
+`off`, and a key whose list is then empty, as a card of the source
+`rules-switch` whose brief says that the plan ended and none of its cards
+merged. One line goes to the root's timeline (`rules_switched_on`). Such
+a switch is written from main as it is then, a failed one is written
+again up to three times, and after that, or when a human closes one, a
+human gets a card that names the plan. When a card merged, the plan gets
+one card of the architect: `Architecture audit: <plan>`. The audit card and the cards that carry its work on, a
 successor or a retry, may change `architecture/`, stay on the direct
 track, and the architect answers their cases with `keep` or `ask` only.
 An audit card that fails or closes with the rules still off is filed
 again, at most three times, and then a human gets a card that names the
 plan and the rules. Before its first session the architect audits the
 plan with the tools `read_file`, `list_dir`, `code_stats`, `decision` and
-`plan`: what each rule must protect now, the record for the decision log,
+`plan`: what the structure rules must protect now, after the plan, with
+rules changed, added or removed where the plan changed what they
+protect, the record for the decision log,
 and up to five cards of rework, each filed as an agent card titled
 `Rework:`. The part Cards holds at most 24 KiB, with a last line that
 counts the cards left out. A read that fails before the audit fails the
 card's start, so no session runs without the brief. The audit becomes the
-card's brief: switch the rules on again, fit the rule file to the
-architect's text, add the record with the next free number, and run the
-check. The rule file holds the rules themselves, so the audit's card
-changes, adds and removes rules there, each naming its record, as
-operations.md describes for the code repository. A rule that another plan still holds off is named in the brief, as
+card's brief: switch the rules on again, write the architect's rules into
+the rule file, each new rule with the number of the decision record as its
+record, add the record with the next free number, and run the check. The
+rule file holds the rules themselves, so the audit's card changes, adds and
+removes rules there, as operations.md describes for the code repository. A rule that another plan still holds off is named in the brief, as
 the check does not run it yet. An audit that never comes asks a human.
 `ValidatePlan` judges
 it (one line per finding); factoryd adds every card's edge to the

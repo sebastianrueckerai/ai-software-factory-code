@@ -769,8 +769,9 @@ asks a human in Needs you with two to four options. Inside a plan, a change
 switches the rule off for the rest of the plan: the factory opens a second
 switch, the card waits on it and then goes on with the architect's reason.
 Outside a plan, a change files a plan that switches the rule off and closes
-the card. A plan that switched rules off ends with the architect's audit,
-as the plans part of `gates.md` describes. A
+the card. A plan that switched rules off ends with the architect's audit
+when one of its cards merged, and else factoryd switches its rules on
+again with no audit, as the plans part of `gates.md` describes. A
 project with an architect shows the link to its decision log,
 `architecture/decisions` on main, in the Code section of its metrics page,
 and the row `Structure rules off`: each rule that the rule file on main
