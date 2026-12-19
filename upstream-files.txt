@@ -41,6 +41,9 @@ gotestsum v1.13.0 gotestsum_1.13.0_linux_amd64.tar.gz https://github.com/gotesty
 
 # both images' downloads
 node v24.23.0 node-v24.23.0-linux-x64.tar.xz https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz 2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369
+shellcheck v0.12.0 shellcheck-v0.12.0.linux.x86_64.tar.gz https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz 11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
+hadolint v2.16.1 hadolint-linux-x86_64 https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-linux-x86_64 a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244
+squawk v2.75.0 squawk-linux-musl-x64 https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-linux-musl-x64 52aca7f94616f2fee276d6815ed96d34f307e74227166a20ff3f7318d56369ca
 pgdg-key ACCC4CF8 ACCC4CF8.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc 0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76
 
 # The Go of the factory image's stack as a project image's entry
@@ -86,3 +89,6 @@ helm v3.18.4 helm-v3.18.4-linux-amd64.tar.gz.asc https://github.com/helm/helm/re
 # reads the store's copy. No build of this repository reads it. Held: the
 # factory never moves its own builder by itself.
 debian-cloud 20261209-2687 debian-12-genericcloud-amd64-20261209-2687.qcow2 https://cloud.debian.org/images/cloud/bookworm/20261209-2687/debian-12-genericcloud-amd64-20261209-2687.qcow2 21bc962197a5c49c17da68090a107a5a6bb496f65378234a69c73aea20ef7d69 hold
+
+# Biome, which bash check runs on the console's scripts, in both images
+biome 2.6.11 biome-linux-x64-musl https://github.com/biomejs/biome/releases/download/%40biomejs/biome%402.6.11/biome-linux-x64-musl 79a2aa4263eaea099f36d54718476eb419aea23baffc3b9bbcad157497c8a893

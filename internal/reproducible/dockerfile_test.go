@@ -419,14 +419,23 @@ func TestCITakesTheImageInputsFromTheirFile(t *testing.T) {
 	if !slices.Equal(imageInputs(t, "sandbox-base"), []string{"Dockerfile.sandbox"}) {
 		t.Errorf("image-inputs.txt sandbox-base = %v, want Dockerfile.sandbox: the base stage copies nothing from the context", imageInputs(t, "sandbox-base"))
 	}
-	if !slices.Equal(imageInputs(t, "runner"), []string{"Dockerfile.runner"}) {
-		t.Errorf("image-inputs.txt runner = %v, want Dockerfile.runner: the runner reads nothing from the context", imageInputs(t, "runner"))
+	runner := imageInputs(t, "runner")
+	if !slices.Equal(runner, []string{"Dockerfile.runner", "opencode-plugin/package.json", "opencode-plugin/package-lock.json"}) {
+		t.Errorf("image-inputs.txt runner = %v, want Dockerfile.runner and the plugin lockfile's two package files: the runner reads nothing else from the context", runner)
 	}
 	for _, s := range parseDockerfile(t, filepath.Join("..", "..", "Dockerfile.runner")) {
 		for _, line := range s.lines {
 			f := strings.Fields(line)
-			if (f[0] == "COPY" && !strings.HasPrefix(f[1], "--from=")) || (strings.Contains(line, "--mount=type=bind,") && !strings.Contains(line, ",from=")) {
+			if strings.Contains(line, "--mount=type=bind,") && !strings.Contains(line, ",from=") {
 				t.Errorf("Dockerfile.runner stage %s reads the context, which image-inputs.txt's runner line does not name: %s", s.name, line)
+			}
+			if f[0] != "COPY" || strings.HasPrefix(f[1], "--from=") {
+				continue
+			}
+			for _, src := range f[1 : len(f)-1] {
+				if !slices.Contains(runner, src) {
+					t.Errorf("Dockerfile.runner stage %s reads %s from the context, which image-inputs.txt's runner line does not name: %s", s.name, src, line)
+				}
 			}
 		}
 	}
