@@ -87,6 +87,66 @@ const infraRisk = `risk:
     # revert, roll) carry code reviewed in the code repository and stay automatic
     - {name: policy, outcome: requires_approval, human: true}
     - {name: prompts, outcome: requires_approval, human: true, approvers: [sebastian]}
+    - {name: high, outcome: requires_approval}
+    - {name: normal, outcome: auto}
+  rules:
+    - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
+    - {class: migration, paths: ["**/migrations/**", "internal/policy/schema.sql"]}
+    - {class: runner, paths: ["check", "scripts/pg-test.sh"]}
+    - {class: policy, paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc"]}
+    - {class: prompts, paths: ["internal/prompts/**", "internal/writingguide/**"]}
+    - class: high
+      paths: ["k8s/**", "deploy/**", "**/Dockerfile*",
+        "**/go.mod", "**/go.sum", "**/go.work", "**/go.work.sum",
+        "**/package.json", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/yarn.lock", "**/pnpm-lock.yaml",
+        "**/Cargo.toml", "**/Cargo.lock",
+        "**/bun.lock", "**/bun.lockb",
+        "**/pyproject.toml", "**/requirements*.txt", "**/requirements/*.txt", "**/poetry.lock", "**/uv.lock", "**/Pipfile", "**/Pipfile.lock",
+        "**/Gemfile", "**/Gemfile.lock", "**/pom.xml", "**/build.gradle*", "**/settings.gradle*", "**/gradle.lockfile",
+        "**/*.csproj", "**/packages.lock.json", "**/Directory.Packages.props", "**/composer.json", "**/composer.lock",
+        "**/CODEOWNERS",
+        ".*/**"]
+  default: normal
+  large_lines: 1000
+`
+
+// The copy above is the infra repository's block: with INFRA_FACTORY_DIR
+// set to its factory/ directory, the two must be equal.
+func TestInfraRiskIsTheCopy(t *testing.T) {
+	dir := os.Getenv("INFRA_FACTORY_DIR")
+	if dir == "" {
+		t.Skip("INFRA_FACTORY_DIR unset")
+	}
+	files, err := policy.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := policy.ParseTree(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
+	copied, err := Parse([]byte(base + infraRisk + rest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(tree.Document.Risk, copied.Risk) {
+		t.Fatalf("infra risk = %+v\nthe copy = %+v", tree.Document.Risk, copied.Risk)
+	}
+}
+
+// nextInfraRisk is the block the infra repository's factory/policy.yaml
+// takes once this code has rolled. The copy may not run ahead of the shipped
+// block, so the tests of the new classes and rules read this one.
+const nextInfraRisk = `risk:
+  classes:
+    - {name: forbidden, outcome: forbidden}
+    - {name: migration, outcome: requires_approval, migration: true}
+    - {name: runner, outcome: requires_approval}
+    # factoryd's own mechanical pull requests (schema copy, template update,
+    # revert, roll) carry code reviewed in the code repository and stay automatic
+    - {name: policy, outcome: requires_approval, human: true}
+    - {name: prompts, outcome: requires_approval, human: true, approvers: [sebastian]}
     - {name: architecture, outcome: architect}
     - {name: high, outcome: requires_approval}
     - {name: normal, outcome: auto}
@@ -112,13 +172,12 @@ const infraRisk = `risk:
   large_lines: 1000
 `
 
-// In the infra block a settings file of an analysis program is the runner's,
-// also one whose name starts with a dot, which the class high would take
-// else. The rule data of the architecture is the architect's and stays out
-// of the pull request's class.
+// In the next infra block a settings file of an analysis program is the
+// runner's, also one whose name starts with a dot, which the class high
+// would take else. The architecture's rule data stays out of the class.
 func TestInfraRiskClassesOfSettingsFilesAndRuleData(t *testing.T) {
 	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
-	d, err := Parse([]byte(base + infraRisk + rest))
+	d, err := Parse([]byte(base + nextInfraRisk + rest))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,31 +200,6 @@ func TestInfraRiskClassesOfSettingsFilesAndRuleData(t *testing.T) {
 	}
 	if got := d.Risk.ArchitectPaths([]string{"architecture/layers.json", "main.go"}); !slices.Equal(got, []string{"architecture/layers.json"}) {
 		t.Errorf("ArchitectPaths = %v, want the rule data alone", got)
-	}
-}
-
-// The copy above is the infra repository's block: with INFRA_FACTORY_DIR
-// set to its factory/ directory, the two must be equal.
-func TestInfraRiskIsTheCopy(t *testing.T) {
-	dir := os.Getenv("INFRA_FACTORY_DIR")
-	if dir == "" {
-		t.Skip("INFRA_FACTORY_DIR unset")
-	}
-	files, err := policy.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tree, err := policy.ParseTree(files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
-	copied, err := Parse([]byte(base + infraRisk + rest))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(tree.Document.Risk, copied.Risk) {
-		t.Fatalf("infra risk = %+v\nthe copy = %+v", tree.Document.Risk, copied.Risk)
 	}
 }
 
