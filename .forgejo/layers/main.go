@@ -1,52 +1,52 @@
-// Command layers holds the import rules and the ratchets of the plan that
-// cuts internal/factoryd into parts. Run from this directory:
+// Command layers checks the structure rules of a repository: the import
+// rules and the ratchets that keep its architecture. Run from this
+// directory:
 //
 //	go run . <repository root> <base ref>
 //
-// The lists and names the rules work with are data: the file
-// architecture/layers.json of the repository under examination holds
-// kernel, clients, parts, engine, engine_imports, words, taskflow,
-// parts_on_top and counted. An entry is a string or an object with the
-// keys package and why. A missing or malformed file ends the program with
-// exit 2.
+// The rules are data: the file architecture/layers.json of the repository
+// under examination holds them. Its keys:
 //
-// The file's key off switches rules off: each key is a rule's name or all,
-// each value the plan roots' task ids that hold it off. A rule is off while
-// its list is not empty, and every rule is off while the list of all is
-// not. A rule that is off refuses nothing and prints nothing. The rule
-// rule/exact-model-name is never off: the key off holds only structure rules.
+//   - groups: a group's name to its packages. An entry is a string or an
+//     object with the keys package and why. A package is in a group when
+//     it is an entry or below one.
+//   - rules: a rule's name, structure/<name>, to the rule. An import rule
+//     has record (the number of its decision record), says (what it
+//     protects), action (what a card that breaks it does), not (groups)
+//     and its scope: from (groups, absent for every package of the module)
+//     and except (groups). No package of the scope imports a package of
+//     not in its production code, as `go list ./...` reads it. A rule that
+//     this program carries as code (codeRules) has record alone.
+//   - counted: the types whose method counts do not rise.
+//   - off: a rule's name or all to the plan roots' task ids that hold it
+//     off. A rule is off while its list is not empty, and every rule is off
+//     while the list of all is not. A rule that is off refuses nothing.
 //
-// The import rules read the production imports of `go list ./...`:
+// A fault of the file ends the program with one line and exit 2, also
+// while every rule is off. Each rule names a record that
+// architecture/decisions holds.
 //
-//   - The kernel imports no client, no part and not the engine, and
-//     internal/kernel does not import internal/ask.
-//   - A client imports no part and not the engine.
-//   - Only the packages of engine_imports and the parts that left the
-//     engine (parts_on_top) import the engine.
-//   - Nothing under the engine imports a part that left it.
-//   - A package under words imports no part and not the engine.
-//   - The state machine (taskflow) imports no part and not the engine, and
-//     nothing under the engine imports it.
+// The rules carried as code compare the tree against its merge base with
+// the base ref, and read the decision records:
 //
-// The records of architecture/decisions have numbers from 0001 without a
-// gap, and no number twice (structure/decision-numbers).
+//   - structure/method-count: the types of counted and the interface Store,
+//     in the packages of the group engine, get no new method.
+//   - structure/pg-name: no new top-level name starts with Pg and a capital.
+//   - structure/internal-test-files: a package directory gets no more test
+//     files of its own package than it has at the merge base. A package
+//     that did not exist at the base starts with the test files it brings
+//     whose names were at the base.
+//   - structure/decision-numbers: the records have numbers from 0001
+//     without a gap, and no number twice.
 //
-// The rule rule/exact-model-name reads the string literals of every tracked
-// Go file that is no test, not under testdata and not under a folder that
-// starts with a dot. A literal that holds an exact model name of a large
-// provider (exactModel) breaks it: code names a model class, and only the
-// gateway's model map names the model behind it.
+// The rule rule/exact-model-name is never off and needs no record. It reads
+// the string literals of every tracked Go file that is no test, not under
+// testdata and not under a folder that starts with a dot. A literal that
+// holds an exact model name of a large provider (exactModel) breaks it.
 //
-// The ratchets compare the tree against its merge base with the base ref:
-//
-//   - The method counts of the types of counted (Runner and PGStore), and the
-//     method count of the interface Store, in the engine, do not rise.
-//   - No new top-level name that starts with Pg and a capital.
-//   - A package directory gets no more test files of its own package
-//     (internal tests) than it has at the merge base. A new test file
-//     declares the package's _test package. A package that did not exist
-//     at the base starts with the test files it brings: a file of its name
-//     was at the base.
+// Each rule that something breaks prints one line, `<rule>: <says>
+// (decision NNNN). <action>`, and then one line for each place, indented
+// by two spaces. The rules come in the order of their names.
 package main
 
 import (
@@ -69,18 +69,55 @@ import (
 	"unicode"
 )
 
-// rules are the lists and names the import rules and the ratchets work with.
-type rules struct {
-	kernel, clients, parts []string
-	engine                 string
-	engineImports          []string
-	words, taskflow        string
-	partsOnTop, counted    []string
-	off                    map[string][]string
+// layersFile is where a repository keeps its rules.
+const layersFile = "architecture/layers.json"
+
+// decisionsDir holds the decision records, one file each, named by number.
+const decisionsDir = "architecture/decisions"
+
+// rule is one rule of the file. An import rule has every field but from
+// and except, which may be absent. A rule carried as code has record alone.
+type rule struct {
+	Record int      `json:"record"`
+	Says   string   `json:"says"`
+	Action string   `json:"action"`
+	From   []string `json:"from"`
+	Except []string `json:"except"`
+	Not    []string `json:"not"`
 }
 
-// layersFile is where a repository keeps its rules as data.
-const layersFile = "architecture/layers.json"
+// The rules this program carries as code, and their sentences.
+const (
+	methodCount       = "structure/method-count"
+	pgNameRule        = "structure/pg-name"
+	internalTestFiles = "structure/internal-test-files"
+	decisionNumbers   = "structure/decision-numbers"
+	exactModelRule    = "rule/exact-model-name"
+)
+
+var codeRules = map[string]struct{ says, action string }{
+	methodCount: {"the engine's shared types and its interface Store get no new method",
+		"A new method goes on the type of its part, the part its file name's prefix names, and the store's SQL goes on that part's store type."},
+	pgNameRule: {"no new top-level name starts with Pg and a capital",
+		"The store's names go to the part that owns the table, and a test of a part's store is that part's test."},
+	internalTestFiles: {"a package has no more test files of its own package than at the merge base",
+		"A new test file declares the package name with the suffix _test and tests exported names."},
+	decisionNumbers: {"the decision records have numbers from 0001 without a gap, and no number twice",
+		"Give the later of two records with one number the next free number, and close a gap by renumbering the record after it."},
+}
+
+const exactModelHead = exactModelRule + ": only the gateway's model map names an exact model. Code names a model class: small, big, premium or vision."
+
+// engineGroup is the group whose packages hold the types of counted.
+const engineGroup = "engine"
+
+type rules struct {
+	groups  map[string][]string
+	rules   map[string]rule
+	counted []string
+	off     map[string][]string
+	records map[int][]string // number -> file names
+}
 
 // entry is a package or a name, as a plain string or as an object that
 // also says why it is on the list.
@@ -105,7 +142,17 @@ func (e *entry) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// loadRules reads the rules from the file layersFile of the repository at
+func names(es []entry) []string {
+	out := make([]string, len(es))
+	for i, e := range es {
+		out[i] = string(e)
+	}
+	return out
+}
+
+var ruleName = regexp.MustCompile(`^structure/[a-z0-9-]+$`)
+
+// loadRules reads and checks the file layersFile of the repository at
 // root.
 func loadRules(root string) (rules, error) {
 	b, err := os.ReadFile(path.Join(root, layersFile))
@@ -113,51 +160,142 @@ func loadRules(root string) (rules, error) {
 		return rules{}, fmt.Errorf("%s: %w", layersFile, err)
 	}
 	var f struct {
-		Kernel        []entry             `json:"kernel"`
-		Clients       []entry             `json:"clients"`
-		Parts         []entry             `json:"parts"`
-		Engine        entry               `json:"engine"`
-		EngineImports []entry             `json:"engine_imports"`
-		Words         entry               `json:"words"`
-		Taskflow      entry               `json:"taskflow"`
-		PartsOnTop    []entry             `json:"parts_on_top"`
-		Counted       []entry             `json:"counted"`
-		Off           map[string][]string `json:"off"`
+		Groups  map[string][]entry  `json:"groups"`
+		Rules   map[string]rule     `json:"rules"`
+		Counted []entry             `json:"counted"`
+		Off     map[string][]string `json:"off"`
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&f); err != nil {
 		return rules{}, fmt.Errorf("%s: %w", layersFile, err)
 	}
-	names := func(es []entry) []string {
-		out := make([]string, len(es))
-		for i, e := range es {
-			out[i] = string(e)
-		}
-		return out
+	records, err := readRecords(root)
+	if err != nil {
+		return rules{}, err
 	}
-	r := rules{kernel: names(f.Kernel), clients: names(f.Clients), parts: names(f.Parts), engine: string(f.Engine), engineImports: names(f.EngineImports),
-		words: string(f.Words), taskflow: string(f.Taskflow), partsOnTop: names(f.PartsOnTop), counted: names(f.Counted), off: f.Off}
-	for k, v := range map[string][]string{"kernel": r.kernel, "clients": r.clients, "parts": r.parts, "engine": {r.engine}, "engine_imports": r.engineImports,
-		"words": {r.words}, "taskflow": {r.taskflow}, "parts_on_top": r.partsOnTop, "counted": r.counted} {
-		if len(v) == 0 || slices.Contains(v, "") {
-			return rules{}, fmt.Errorf("%s: key %q is missing, empty or holds an empty name", layersFile, k)
-		}
+	r := rules{groups: map[string][]string{}, rules: f.Rules, counted: names(f.Counted), off: f.Off, records: records}
+	for g, es := range f.Groups {
+		r.groups[g] = names(es)
 	}
-	for k := range r.off {
-		if k != "all" && !ruleName.MatchString(k) {
-			return rules{}, fmt.Errorf("%s: off: %q is no rule name: name a rule as structure/<name>, or all", layersFile, k)
-		}
+	if err := r.check(); err != nil {
+		return rules{}, fmt.Errorf("%s: %w", layersFile, err)
 	}
 	return r, nil
 }
 
-var ruleName = regexp.MustCompile(`^structure/[a-z0-9-]+$`)
+func (r rules) check() error {
+	for _, g := range slices.Sorted(maps.Keys(r.groups)) {
+		if len(r.groups[g]) == 0 || slices.Contains(r.groups[g], "") {
+			return fmt.Errorf("the group %s is empty or holds an empty name. Give it one package at least, or remove it.", g)
+		}
+	}
+	if len(r.counted) == 0 || slices.Contains(r.counted, "") {
+		return fmt.Errorf("key %q is missing, empty or holds an empty name", "counted")
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.rules)) {
+		if err := r.checkRule(name); err != nil {
+			return err
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(codeRules)) {
+		if _, ok := r.rules[name]; !ok {
+			return fmt.Errorf("rules has no rule %s, which the program carries as code. Add it with record, the number of the record that holds its reason.", name)
+		}
+	}
+	if _, ok := r.groups[engineGroup]; !ok {
+		return fmt.Errorf("groups has no group %s, which %s reads: the packages where the types of counted sit. Add it.", engineGroup, methodCount)
+	}
+	for _, k := range slices.Sorted(maps.Keys(r.off)) {
+		if _, ok := r.rules[k]; !ok && k != "all" {
+			return fmt.Errorf("off: %q is no rule of rules. Name a rule that rules holds, or all.", k)
+		}
+	}
+	return nil
+}
 
-// isOff reports whether refusal's rule is off.
-func (r rules) isOff(refusal string) bool {
-	name, _, _ := strings.Cut(refusal, ":")
+func (r rules) checkRule(name string) error {
+	ru := r.rules[name]
+	_, code := codeRules[name]
+	recordOnly := ru.Says == "" && ru.Action == "" && len(ru.From)+len(ru.Except)+len(ru.Not) == 0
+	switch {
+	case !ruleName.MatchString(name):
+		return fmt.Errorf("rules: %q is no rule name. Name a rule as structure/ and lower-case letters, digits and hyphens.", name)
+	case ru.Record == 0:
+		return fmt.Errorf("the rule %s names no decision record. Give it record, the number of the record that holds its reason.", name)
+	case len(r.records[ru.Record]) == 0:
+		return fmt.Errorf("the rule %s names the decision record %04d, and %s has no file with that number. Write the record, or name the record that holds the rule's reason.", name, ru.Record, decisionsDir)
+	case code && !recordOnly:
+		return fmt.Errorf("the program carries the rule %s as code. Give it record alone.", name)
+	case code:
+		return nil
+	case recordOnly:
+		return fmt.Errorf("the rule %s has only record, and the program carries no rule of that name as code. Give it not, says and action, or remove it.", name)
+	case len(ru.Not) == 0:
+		return fmt.Errorf("the rule %s has no not. Name the groups whose packages its packages may not import.", name)
+	case ru.Says == "":
+		return fmt.Errorf("the rule %s has no says. Say in one sentence what it protects.", name)
+	case ru.Action == "":
+		return fmt.Errorf("the rule %s has no action. Say in one sentence what a card that breaks it does.", name)
+	case strings.HasSuffix(ru.Says, "."):
+		return fmt.Errorf("the rule %s: says ends with a full stop. Remove it: the program writes the decision after it.", name)
+	}
+	for _, field := range []struct {
+		key    string
+		groups []string
+	}{{"from", ru.From}, {"except", ru.Except}, {"not", ru.Not}} {
+		for _, g := range field.groups {
+			if _, ok := r.groups[g]; !ok {
+				return fmt.Errorf("the rule %s names the group %q in %s, and groups has none of that name. Add the group, or name one of %s.",
+					name, g, field.key, strings.Join(slices.Sorted(maps.Keys(r.groups)), ", "))
+			}
+		}
+	}
+	return nil
+}
+
+// head is the first line of rule's refusal.
+func (r rules) head(name string) string {
+	if name == exactModelRule {
+		return exactModelHead
+	}
+	ru := r.rules[name]
+	if c, ok := codeRules[name]; ok {
+		ru.Says, ru.Action = c.says, c.action
+	}
+	return fmt.Sprintf("%s: %s (decision %04d). %s", name, ru.Says, ru.Record, ru.Action)
+}
+
+// members are the packages of groups.
+func (r rules) members(groups []string) []string {
+	var out []string
+	for _, g := range groups {
+		out = append(out, r.groups[g]...)
+	}
+	return out
+}
+
+func (r rules) isOff(name string) bool {
 	return name != exactModelRule && (len(r.off[name]) > 0 || len(r.off["all"]) > 0)
+}
+
+// finding is one place that breaks a rule.
+type finding struct{ rule, place string }
+
+// report is one refusal for each rule that is on and that findings break:
+// its first line and its places, the rules in the order of their names.
+func (r rules) report(findings []finding) []string {
+	places := map[string][]string{}
+	for _, f := range findings {
+		if !r.isOff(f.rule) {
+			places[f.rule] = append(places[f.rule], "  "+f.place)
+		}
+	}
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(places)) {
+		out = append(out, strings.Join(append([]string{r.head(name)}, places[name]...), "\n"))
+	}
+	return out
 }
 
 func main() {
@@ -187,7 +325,6 @@ func run(root, base string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	refusals := importRules(r, imports)
 	mb, err := git(root, "merge-base", base, "HEAD")
 	if err != nil {
 		return nil, err
@@ -208,19 +345,12 @@ func run(root, base string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	numbers, err := decisionNumbers(root)
-	if err != nil {
-		return nil, err
-	}
 	models, err := exactModels(now)
 	if err != nil {
 		return nil, err
 	}
-	refusals = slices.Concat(refusals, ratchets(r, a, b), numbers, models)
-	return slices.DeleteFunc(refusals, r.isOff), nil
+	return r.report(slices.Concat(importFindings(r, imports), ratchets(r, a, b), r.numberFindings(), models)), nil
 }
-
-const exactModelRule = "rule/exact-model-name"
 
 // exactModel matches the exact names of the product lines of the large
 // providers, whole words and case-insensitive, up to the end of the name.
@@ -230,10 +360,10 @@ const exactModelRule = "rule/exact-model-name"
 // name built by concatenation ("glm-" + "5.4") is not found.
 var exactModel = regexp.MustCompile(`(?i)\b(?:glm-\d|gpt-?\d|o\d-(?:mini|preview)|claude-(?:opus|sonnet|haiku|instant|\d{1,2}\b)|(?:sonnet|opus|haiku)-\d|gemini-(?:\d|pro|flash|ultra)|deepseek-(?:chat|coder|reasoner|[vr]\d)|qwen[\d-]|llama-?\d|mistral-(?:large|medium|small|tiny|nemo|\d)|grok-\d|kimi-k\d|minimax-(?:m\d|abab))(?:[\w.-]*\w)?`)
 
-// exactModels are the refusals of the string literals of the non-test Go
-// files that name an exact model.
-func exactModels(files map[string][]byte) ([]string, error) {
-	var out []string
+// exactModels are the string literals of the non-test Go files that name
+// an exact model.
+func exactModels(files map[string][]byte) ([]finding, error) {
+	var out []finding
 	fset := token.NewFileSet()
 	for _, p := range slices.Sorted(maps.Keys(files)) {
 		if strings.HasSuffix(p, "_test.go") {
@@ -259,8 +389,7 @@ func exactModels(files map[string][]byte) ([]string, error) {
 				if raw {
 					at += strings.Count(val[:m[0]], "\n")
 				}
-				out = append(out, fmt.Sprintf("%s: %s:%d names the exact model %q. Code names a model class (small, big, premium, vision). Only the gateway's model map names an exact model.",
-					exactModelRule, p, at, val[m[0]:m[1]]))
+				out = append(out, finding{exactModelRule, fmt.Sprintf("%s:%d names %q", p, at, val[m[0]:m[1]])})
 			}
 			return true
 		})
@@ -268,14 +397,10 @@ func exactModels(files map[string][]byte) ([]string, error) {
 	return out, nil
 }
 
-// decisionsDir holds the decision records, one file each, named by number.
-const decisionsDir = "architecture/decisions"
-
 var decisionFile = regexp.MustCompile(`^(\d{4})-`)
 
-// decisionNumbers are the refusals of the numbers of the decision records:
-// one for a number that two records hold, and one for the first gap.
-func decisionNumbers(root string) ([]string, error) {
+// readRecords maps the numbers of the decision records to their files.
+func readRecords(root string) (map[int][]string, error) {
 	entries, err := os.ReadDir(path.Join(root, decisionsDir))
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -292,22 +417,25 @@ func decisionNumbers(root string) ([]string, error) {
 		n, _ := strconv.Atoi(m[1])
 		byNumber[n] = append(byNumber[n], e.Name())
 	}
-	var out []string
-	numbers := slices.Sorted(maps.Keys(byNumber))
+	return byNumber, nil
+}
+
+// numberFindings are the numbers that two records hold, and the first gap.
+func (r rules) numberFindings() []finding {
+	var out []finding
+	numbers := slices.Sorted(maps.Keys(r.records))
 	for _, n := range numbers {
-		if names := byNumber[n]; len(names) > 1 {
-			out = append(out, fmt.Sprintf("structure/decision-numbers: %s holds %d records with the number %04d: %s. Each record has its own number: give the later one the next free number.",
-				decisionsDir, len(names), n, strings.Join(names, ", ")))
+		if names := r.records[n]; len(names) > 1 {
+			out = append(out, finding{decisionNumbers, fmt.Sprintf("%s share %04d", strings.Join(names, ", "), n)})
 		}
 	}
 	for i, n := range numbers {
 		if n != i+1 {
-			out = append(out, fmt.Sprintf("structure/decision-numbers: %s has no record %04d, and %s follows: the numbers run from 0001 without a gap. Give %s the number %04d.",
-				decisionsDir, i+1, byNumber[n][0], byNumber[n][0], i+1))
+			out = append(out, finding{decisionNumbers, fmt.Sprintf("%s follows a gap at %04d", r.records[n][0], i+1)})
 			break
 		}
 	}
-	return out, nil
+	return out
 }
 
 // goImports maps each package of the module, by its path inside the
@@ -353,27 +481,25 @@ func under(p string, set ...string) bool {
 	return false
 }
 
-func importRules(r rules, imports map[string][]string) []string {
-	var out []string
-	for _, p := range slices.Sorted(maps.Keys(imports)) {
-		for _, i := range imports[p] {
-			switch {
-			case under(p, r.kernel...) && (under(i, r.clients...) || under(i, r.parts...) || under(i, r.engine)):
-				out = append(out, fmt.Sprintf("structure/kernel-imports: %s imports %s: the kernel imports no client, no part and not the engine. Move the code that needs %s to the part that uses it.", p, i, i))
-			case under(p, "internal/kernel") && under(i, "internal/ask"):
-				out = append(out, fmt.Sprintf("structure/kernel-below-ask: %s imports %s: the kernel sits below ask. Move the code that needs ask into internal/ask.", p, i))
-			case under(p, r.clients...) && (under(i, r.parts...) || under(i, r.engine)):
-				out = append(out, fmt.Sprintf("structure/client-imports: %s imports %s: a client imports no part and not the engine. Move the code that needs %s to the part that uses the client.", p, i, i))
-			case under(p, r.engine) && under(i, r.partsOnTop...):
-				out = append(out, fmt.Sprintf("structure/engine-imports-part: %s imports %s: the engine imports no part that left it. Hand the engine a function that the program's start fills, or move the name down into the engine.", p, i))
-			case under(p, r.words) && (i == r.engine || under(i, r.parts...) || under(i, r.partsOnTop...)):
-				out = append(out, fmt.Sprintf("structure/words-imports: %s imports %s: a package under internal/words imports no part and not the engine. Move the code that needs %s up to the part that uses it.", p, i, i))
-			case p == r.taskflow && (i == r.engine || under(i, r.parts...) || under(i, r.partsOnTop...)):
-				out = append(out, fmt.Sprintf("structure/taskflow-imports: %s imports %s: the state machine imports no part and not the engine. Move the code that needs %s up to the part that uses it, or the name it needs down into a package both import.", p, i, i))
-			case under(p, r.engine) && i == r.taskflow:
-				out = append(out, fmt.Sprintf("structure/taskflow-importers: %s imports %s: nothing under the engine imports the state machine. Move the name it needs down into a package both import, or the code that needs it up to the part that uses it.", p, i))
-			case i == r.engine && !under(p, r.engine) && !slices.Contains(r.engineImports, p) && !under(p, r.partsOnTop...):
-				out = append(out, fmt.Sprintf("structure/engine-importers: %s imports %s: only %s and the parts that left it (%s) import the engine. Import the part that holds the name, or move the name down to it.", p, i, strings.Join(r.engineImports, ", "), strings.Join(r.partsOnTop, ", ")))
+// importFindings are the production imports that break an import rule,
+// each under every rule it breaks.
+func importFindings(r rules, imports map[string][]string) []finding {
+	var out []finding
+	pkgs := slices.Sorted(maps.Keys(imports))
+	for _, name := range slices.Sorted(maps.Keys(r.rules)) {
+		ru := r.rules[name]
+		if len(ru.Not) == 0 {
+			continue
+		}
+		from, except, not := r.members(ru.From), r.members(ru.Except), r.members(ru.Not)
+		for _, p := range pkgs {
+			if len(from) > 0 && !under(p, from...) || under(p, except...) {
+				continue
+			}
+			for _, i := range imports[p] {
+				if under(i, not...) {
+					out = append(out, finding{name, p + " imports " + i})
+				}
 			}
 		}
 	}
@@ -482,7 +608,7 @@ func measure(r rules, files map[string][]byte) (tree, error) {
 		if !test {
 			t.pkgs[path.Dir(p)] = true
 		}
-		inEngine := path.Dir(p) == r.engine
+		inEngine := slices.Contains(r.groups[engineGroup], path.Dir(p))
 		if test && !inEngine {
 			continue
 		}
@@ -551,8 +677,8 @@ func recvName(e ast.Expr) string {
 	}
 }
 
-func ratchets(r rules, then, now tree) []string {
-	var out []string
+func ratchets(r rules, then, now tree) []finding {
+	var out []finding
 	for _, n := range append(slices.Clone(r.counted), "Store") {
 		if len(now.methods[n]) <= len(then.methods[n]) {
 			continue
@@ -563,12 +689,12 @@ func ratchets(r rules, then, now tree) []string {
 				added = append(added, m+" ("+path.Base(now.methods[n][m])+")")
 			}
 		}
-		out = append(out, fmt.Sprintf("structure/method-count: %s has %d methods, %d at the merge base. New: %s. A new method goes on the type of its part, the part its file name's prefix names, and the store's SQL goes on that part's store type.",
-			n, len(now.methods[n]), len(then.methods[n]), strings.Join(added, ", ")))
+		out = append(out, finding{methodCount, fmt.Sprintf("%s has %d methods, %d at the merge base, new: %s",
+			n, len(now.methods[n]), len(then.methods[n]), strings.Join(added, ", "))})
 	}
 	for _, n := range slices.Sorted(maps.Keys(now.pgNames)) {
 		if _, ok := then.pgNames[n]; !ok {
-			out = append(out, fmt.Sprintf("structure/pg-name: %s (%s) is a new Pg name: the store's names go to the part that owns the table, and a test of a part's store is that part's test.", n, now.pgNames[n]))
+			out = append(out, finding{pgNameRule, n + " in " + now.pgNames[n]})
 		}
 	}
 	for _, d := range slices.Sorted(maps.Keys(now.internals)) {
@@ -583,8 +709,7 @@ func ratchets(r rules, then, now tree) []string {
 			}
 		}
 		if len(now.internals[d]) > base {
-			out = append(out, fmt.Sprintf("structure/internal-test-files: %s has %d test files of its own package, %d at the merge base: a new test file declares package %s_test and tests exported names.",
-				d, len(now.internals[d]), base, path.Base(d)))
+			out = append(out, finding{internalTestFiles, fmt.Sprintf("%s has %d, %d at the merge base", d, len(now.internals[d]), base)})
 		}
 	}
 	return out
