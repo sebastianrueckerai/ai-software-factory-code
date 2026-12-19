@@ -1,8 +1,10 @@
 package codehealth
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"path"
 	"strings"
 	"time"
@@ -31,7 +33,8 @@ func (r Refusal) Error() string { return string(r) }
 // Stats is the text of the code_stats tool for one file or directory of
 // the repository ("." or "" is the whole repository): the summary names
 // the numbers in which the path is in the project's top ten, detail gives
-// every number and the stored measurements of the newest measured commit.
+// every number that has data and the stored measurements of the newest
+// measured commit.
 func (s *Store) Stats(ctx context.Context, repository, target string, detail bool, now time.Time) (string, error) {
 	has, err := s.HasChanges(ctx, repository)
 	if err != nil {
@@ -76,7 +79,7 @@ func (s *Store) Stats(ctx context.Context, repository, target string, detail boo
 		if err != nil {
 			return "", err
 		}
-		first += fmt.Sprintf(", length %d lines", n)
+		first = fmt.Sprintf("%s: %d lines, %d changes in %d commits in 28 days", name, n, changes, commits)
 		if err := s.fileLines(ctx, repository, p, from, to, rep); err != nil {
 			return "", err
 		}
@@ -88,42 +91,63 @@ func (s *Store) Stats(ctx context.Context, repository, target string, detail boo
 		} else if isFile {
 			dir = ""
 		}
-		if err := s.dirLines(ctx, repository, dir, from, to, rep); err != nil {
+		if err := s.dirLines(ctx, repository, dir, isFile, from, to, rep); err != nil {
 			return "", err
 		}
 	}
+	lines := append([]string{first}, rep.lines...)
 	if !detail {
 		if len(rep.lines) == 0 {
-			rep.lines = append(rep.lines, "nothing stands out here")
+			lines = append(lines, fmt.Sprintf("no number here is among the project's %d worst", topN))
 		}
-		return strings.Join(append(append([]string{first}, rep.lines...), "detail: true gives every number"), "\n"), nil
+		return strings.Join(lines, "\n"), nil
 	}
-	lines := append([]string{first}, rep.lines...)
 	rows, err := s.db.QueryContext(ctx, `SELECT metric, value, unit FROM code_numbers
 		WHERE repository = $1 AND path = $2 AND commit = `+newestMeasurement+`
-		ORDER BY metric`, repository, map[bool]string{true: ProjectPath, false: p}[root])
+		ORDER BY unit, metric`, repository, map[bool]string{true: ProjectPath, false: p}[root])
 	if err != nil {
 		return "", err
 	}
 	defer rows.Close()
+	var unit string
+	var group []string
+	flush := func() {
+		if len(group) > 0 {
+			line := strings.Join(group, ", ")
+			if unit != "" {
+				line = unit + ": " + line
+			}
+			lines = append(lines, line)
+		}
+		group = nil
+	}
 	for rows.Next() {
-		var metric, unit string
+		var metric, u string
 		var v float64
-		if err := rows.Scan(&metric, &v, &unit); err != nil {
+		if err := rows.Scan(&metric, &v, &u); err != nil {
 			return "", err
 		}
-		lines = append(lines, strings.TrimSpace(fmt.Sprintf("%s: %g %s", metric, v, unit)))
+		if u != unit {
+			flush()
+			unit = u
+		}
+		group = append(group, fmt.Sprintf("%s %g", metric, v))
 	}
 	if err := rows.Err(); err != nil {
 		return "", err
 	}
+	flush()
 	if root {
 		counts, err := s.RefusalsByRule(ctx, repository, from, to)
 		if err != nil {
 			return "", err
 		}
+		var rules []string
 		for _, c := range counts {
-			lines = append(lines, fmt.Sprintf("%s: refused %d cards in 28 days", c.Rule, c.Cards))
+			rules = append(rules, fmt.Sprintf("%s %d", c.Rule, c.Cards))
+		}
+		if len(rules) > 0 {
+			lines = append(lines, "refused cards in 28 days: "+strings.Join(rules, ", "))
 		}
 	}
 	if len(lines) > detailLines {
@@ -134,7 +158,8 @@ func (s *Store) Stats(ctx context.Context, repository, target string, detail boo
 }
 
 // report collects the lines of the numbers: the summary keeps a line only
-// when its rank is in the top ten, the detail keeps its long form always.
+// when its rank is in the project's top ten, the detail keeps its long form
+// always.
 type report struct {
 	detail bool
 	lines  []string
@@ -148,6 +173,19 @@ func (r *report) number(rank int, short, long string) {
 	}
 }
 
+// group adds a heading and its lines, and nothing when no line is left.
+func (r *report) group(heading, indent string, lines []string) {
+	if len(lines) == 0 {
+		return
+	}
+	if heading != "" {
+		r.lines = append(r.lines, heading)
+	}
+	for _, l := range lines {
+		r.lines = append(r.lines, indent+l)
+	}
+}
+
 func rankOf(list []Entry, name string) (Entry, int) {
 	for i, e := range list {
 		if e.Name == name {
@@ -158,22 +196,24 @@ func rankOf(list []Entry, name string) (Entry, int) {
 }
 
 // fileLines are the numbers of one file: its hotspot rank and the files
-// that change with it.
+// that change with it. The shares count against the commits of the file
+// with the fewer; a line names its own count where it differs from the
+// heading's.
 func (s *Store) fileLines(ctx context.Context, repository, file string, from, to time.Time, rep *report) error {
 	hot, err := s.hotspots(ctx, repository, from, to, allRows)
 	if err != nil {
 		return err
 	}
-	if e, r := rankOf(hot, file); r > 0 {
-		rep.number(r, fmt.Sprintf("hotspot rank %d of %d", r, len(hot)), fmt.Sprintf("hotspot rank %d of %d: %.0f", r, len(hot), e.Value))
-	} else {
-		rep.number(0, "", "hotspot: none in 28 days")
+	if _, r := rankOf(hot, file); r > 0 {
+		line := fmt.Sprintf("hotspot rank %d of %d", r, len(hot))
+		rep.number(r, line, line)
 	}
 	pairs, err := s.together(ctx, repository, from, to, allRows)
 	if err != nil {
 		return err
 	}
-	shown := 0
+	var heading int
+	var lines []string
 	for i, pr := range pairs {
 		other := pr.A
 		switch file {
@@ -183,21 +223,27 @@ func (s *Store) fileLines(ctx context.Context, repository, file string, from, to
 		default:
 			continue
 		}
-		if !rep.detail && (i >= topN || shown == 3) {
+		if !rep.detail && (i >= topN || len(lines) == 3) {
 			continue
 		}
-		shown++
-		rep.lines = append(rep.lines, fmt.Sprintf("changes together with %s in %d of %.0f commits", other, pr.Shared, float64(pr.Shared)/pr.Share))
+		of := int(math.Round(float64(pr.Shared) / pr.Share))
+		if len(lines) == 0 {
+			heading = of
+		}
+		line := fmt.Sprintf("%s %d", other, pr.Shared)
+		if of != heading {
+			line += fmt.Sprintf(" of %d", of)
+		}
+		lines = append(lines, line)
 	}
-	if rep.detail && shown == 0 {
-		rep.lines = append(rep.lines, "changes together: none")
-	}
+	rep.group(fmt.Sprintf("changes together with, in shared of %d commits:", heading), "  ", lines)
 	return nil
 }
 
 // dirLines are the numbers of a directory: the alerts and reverts, the
-// cost and the failed checks of the cards whose commit changed it most.
-func (s *Store) dirLines(ctx context.Context, repository, dir string, from, to time.Time, rep *report) error {
+// cost and the failed checks of the cards whose commit changed it most. A
+// file's directory gets a heading and an indent.
+func (s *Store) dirLines(ctx context.Context, repository, dir string, ofFile bool, from, to time.Time, rep *report) error {
 	alerts, err := s.alertsReverts(ctx, repository, from, to, allRows)
 	if err != nil {
 		return err
@@ -214,26 +260,26 @@ func (s *Store) dirLines(ctx context.Context, repository, dir string, from, to t
 	if err != nil {
 		return err
 	}
-	project := "none"
+	project := ""
 	if tot.HasCost {
-		project = fmt.Sprintf("%.2f EUR", tot.MedianCost)
+		project = fmt.Sprintf(", project %.2f", tot.MedianCost)
 	}
+	sub := &report{detail: rep.detail}
 	count := func(label string, list []Entry) {
-		e, r := rankOf(list, dir)
-		if r == 0 {
-			rep.number(0, "", fmt.Sprintf("%s: 0 in this directory", label))
-			return
+		if e, r := rankOf(list, dir); r > 0 {
+			sub.number(r, fmt.Sprintf("%s %.0f (rank %d)", label, e.Value, r), fmt.Sprintf("%s %.0f (rank %d of %d)", label, e.Value, r, len(list)))
 		}
-		rep.number(r, fmt.Sprintf("%s: %.0f in this directory (rank %d)", label, e.Value, r),
-			fmt.Sprintf("%s: %.0f in this directory (rank %d of %d)", label, e.Value, r, len(list)))
 	}
 	count("alerts and reverts", alerts)
 	if e, r := rankOf(costs, dir); r > 0 {
-		rep.number(r, fmt.Sprintf("cost: median %.2f EUR per card in this directory, project median %s", e.Value, project),
-			fmt.Sprintf("cost: median %.2f EUR per card in this directory (rank %d of %d), project median %s", e.Value, r, len(costs), project))
-	} else {
-		rep.number(0, "", fmt.Sprintf("cost: fewer than %d cards in this directory, project median %s", costMinCards, project))
+		sub.number(r, fmt.Sprintf("cost median %.2f EUR per card (rank %d)%s", e.Value, r, project),
+			fmt.Sprintf("cost median %.2f EUR per card (rank %d of %d)%s", e.Value, r, len(costs), project))
 	}
 	count("failed checks", failed)
+	if ofFile {
+		rep.group("directory "+cmp.Or(dir, ".")+":", "  ", sub.lines)
+	} else {
+		rep.group("", "", sub.lines)
+	}
 	return nil
 }

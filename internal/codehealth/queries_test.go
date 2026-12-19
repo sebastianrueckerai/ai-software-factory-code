@@ -222,7 +222,7 @@ func TestARenameInTheWindowCarriesTheChurnToTheNewName(t *testing.T) {
 	p, err := s.Together(ctx, "sf/code", winFrom, winTo)
 	got(t, "together", p, err, []codehealth.Pair{{A: "x/b.go", B: "y/c.go", Shared: 5, Share: 1}})
 	text, err := s.Stats(ctx, "sf/code", "x/b.go", false, winTo)
-	if first, _, _ := strings.Cut(text, "\n"); err != nil || first != "x/b.go: 5 changes in 5 commits in 28 days, length 106 lines" {
+	if first, _, _ := strings.Cut(text, "\n"); err != nil || first != "x/b.go: 106 lines, 5 changes in 5 commits in 28 days" {
 		t.Errorf("stats of x/b.go: %q, %v", first, err)
 	}
 	if _, err := s.Stats(ctx, "sf/code", "x/a.go", false, winTo); !errors.As(err, new(codehealth.Refusal)) {

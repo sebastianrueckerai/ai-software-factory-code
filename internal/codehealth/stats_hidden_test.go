@@ -15,7 +15,7 @@ func TestStatsDetailStillGivesAProjectNumberAPageMayHide(t *testing.T) {
 		t.Fatal(err)
 	}
 	v, err := stats(t, s, "sf/code", ".", true)
-	if err != nil || !strings.Contains(v, "\ncomment_ratio: 0.25 share") {
-		t.Errorf("detail %q, %v lacks comment_ratio", v, err)
+	if err != nil || !strings.Contains(v, "\nshare: comment_ratio 0.25") {
+		t.Errorf("detail %q, %v lacks the unit line of comment_ratio", v, err)
 	}
 }

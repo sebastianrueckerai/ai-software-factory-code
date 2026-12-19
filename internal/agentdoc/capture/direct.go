@@ -876,8 +876,8 @@ var agentDocArchitectCase = factoryd.ArchitectMaterial{
 		{Path: "internal/factoryd/import.go", Added: 18, Deleted: 3}, {Path: "internal/factoryd/import_test.go", Added: 47}},
 	RuleCards: 4,
 	Decisions: []string{"0001 The layers of the code and the direction of imports", "0002 The store does not grow", "0003 A new test file tests exported names"},
-	Stats: []string{"internal/console: 214 changes in 61 commits in 28 days\nalerts and reverts: 2 in this directory (rank 3)\ncost: median 1.90 EUR per card in this directory, project median 1.40 EUR\nfailed checks: 9 in this directory (rank 2)\ndetail: true gives every number",
-		"internal/factoryd: 655 changes in 140 commits in 28 days\nalerts and reverts: 4 in this directory (rank 1)\ncost: median 2.40 EUR per card in this directory, project median 1.40 EUR\nfailed checks: 14 in this directory (rank 1)\ndetail: true gives every number"},
+	Stats: []string{"internal/console: 214 changes in 61 commits in 28 days\nalerts and reverts 2 (rank 3)\ncost median 1.90 EUR per card (rank 4), project 1.40\nfailed checks 9 (rank 2)",
+		"internal/factoryd: 655 changes in 140 commits in 28 days\nalerts and reverts 4 (rank 1)\ncost median 2.40 EUR per card (rank 1), project 1.40\nfailed checks 14 (rank 1)"},
 }
 
 // agentDocArchitect drives the architect's conversation on the fixture

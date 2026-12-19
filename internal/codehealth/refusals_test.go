@@ -120,7 +120,7 @@ func TestStatsDetailOfTheWholeRepositoryNamesTheRefusedRules(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	wantStats(t, s, ".", true, ".: 62 changes in 6 commits in 28 days\nstructure/a: refused 3 cards in 28 days")
+	wantStats(t, s, ".", true, ".: 62 changes in 6 commits in 28 days\nrefused cards in 28 days: structure/a 3")
 	if v, _ := stats(t, s, "sf/code", "a/x.go", true); strings.Contains(v, "refused") {
 		t.Errorf("a file's detail names the rules: %s", v)
 	}
