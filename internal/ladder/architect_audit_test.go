@@ -39,7 +39,7 @@ const rulesOnMain = "{\n  \"engine\": \"internal/factoryd\",\n  \"off\": {\n    
 // auditWorld is architectWorld whose architect names the rule file, and a
 // running plan t-root (issue 7) that switched structure/engine-importers
 // off, on main when held, with two done cards, the first with its pull
-// request of one file.
+// request of one file, merged now.
 func auditWorld(t *testing.T, held bool) *world {
 	t.Helper()
 	w := architectWorld(t)
@@ -71,11 +71,32 @@ func auditWorld(t *testing.T, held bool) *world {
 	w.task("t-a", "done", func(k *kernel.Task) {
 		k.Source, k.Parent, k.PlanKey, k.PRNumber, k.Objective = kernel.SourcePlan, planRoot, "reader", pr.Number, "Move the reader\n\nMove it."
 	})
+	w.mergedAt("t-a", time.Now())
 	w.task("t-b", "done", func(k *kernel.Task) {
 		k.Source, k.Parent, k.PlanKey, k.Objective = kernel.SourcePlan, planRoot, "board", "Count the board's rows\n\nCount them."
 	})
 	w.repo()
 	return w
+}
+
+// mergedAt records that card id's pull request merged at at.
+func (w *world) mergedAt(id string, at time.Time) {
+	w.t.Helper()
+	if _, err := w.pg.Record(w.t.Context(), kernel.Event{TaskID: id, Repository: demoRepo, Kind: kernel.EventPullRequestMerged, At: at,
+		Detail: map[string]any{"by": "factory"}}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// switchesOn are the plan root's switch cards that factoryd filed to
+// switch its rules on again: all but t-switch, oldest first.
+func (w *world) switchesOn() []kernel.Task {
+	w.t.Helper()
+	children, err := w.pg.TasksByParent(w.t.Context(), planRoot)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return slices.DeleteFunc(children, func(k kernel.Task) bool { return k.Source != kernel.SourceRulesSwitch || k.ID == "t-switch" })
 }
 
 // finish ends task id final through the run's Finish.
@@ -189,24 +210,130 @@ func TestAnAuditThatEndsIsFiledAgainAndThenAsksAHuman(t *testing.T) {
 	}
 }
 
-// A switch that merges after its plan closed ends the plan's rules: the
-// audit files.
-func TestASwitchThatMergesAfterThePlanFilesTheAudit(t *testing.T) {
+// A plan none of whose cards merged after its switch merged files no
+// audit when it closes or its root fails: the code is as the rules left
+// it. The merged switch is no card of the plan's work, and a card that
+// merged before the switch changed nothing under the switched rules.
+// factoryd opens the pull request that removes the plan's root from off,
+// one line goes to the root's timeline, and once that pull request merges
+// the rules are on and still no audit files.
+func TestAPlanThatMergedNothingSwitchesItsRulesOnWithoutAnAudit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before bool
+		end    func(w *world)
+	}{
+		"closed, only the switch merged":          {false, func(w *world) { w.closePlan() }},
+		"failed, only the switch merged":          {false, func(w *world) { w.finish(planRoot, "failed") }},
+		"closed, a card merged before the switch": {true, func(w *world) { w.closePlan() }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := auditWorld(t, true)
+			w.exec(`DELETE FROM events WHERE task_id = 't-a'`)
+			if tc.before {
+				w.mergedAt("t-a", time.Now().Add(-2*time.Hour))
+			}
+			merged := time.Now().Add(-time.Hour)
+			w.task("t-switch", "done", func(k *kernel.Task) {
+				k.Source, k.Parent, k.Objective, k.FinishedAt = kernel.SourceRulesSwitch, planRoot, "Switch off structure rules for the plan Board reader\n\nThe switch.", &merged
+			})
+			w.mergedAt("t-switch", merged)
+			tc.end(w)
+			if n := len(w.auditCards()); n != 0 {
+				t.Fatalf("%d audit cards, want none", n)
+			}
+			on := w.switchesOn()
+			if len(on) != 1 || on[0].PRNumber == 0 {
+				t.Fatalf("switches on %+v, want one with its pull request", on)
+			}
+			title, body, _ := strings.Cut(on[0].Objective, "\n\n")
+			if title != "Switch on structure rules for the plan Board reader" || !strings.Contains(body, `The plan "Board reader" ended, and none of its cards merged, so no architect audits it.`) {
+				t.Errorf("switch on %q", on[0].Objective)
+			}
+			pr := w.fj.Issue(demoRepo, on[0].PRNumber)
+			head, _ := w.fj.File(pr.Pull.HeadRepo, pr.Pull.Head, ruleFile)
+			want := "{\n  \"engine\": \"internal/factoryd\",\n  \"off\": {}\n}\n"
+			if head != want {
+				t.Errorf("the switch on's rule file\n%s\nwant\n%s", head, want)
+			}
+			tl, err := w.obj.Get(t.Context(), "sessions/"+planRoot+"/timeline.jsonl")
+			if err != nil {
+				t.Fatal(err)
+			}
+			line := `"step":"` + factoryd.StepRulesSwitchedOn + `"`
+			if n := strings.Count(string(tl), line); n != 1 {
+				t.Errorf("%d lines %s on the root's timeline, want 1:\n%s", n, line, tl)
+			}
+			w.fj.Commit(demoRepo, "main", "the switch on merged", map[string]string{ruleFile: want})
+			w.exec(`UPDATE tasks SET status = 'merged', finished_at = now() WHERE id = $1`, on[0].ID)
+			if err := w.r.EndCovered(t.Context(), on[0].ID, 7); err != nil {
+				t.Fatal(err)
+			}
+			w.finish(planRoot, "failed")
+			if n, k := len(w.auditCards()), w.switchesOn(); n != 0 || len(k) != 1 || k[0].Status != "done" {
+				t.Errorf("after the switch on merged: %d audit cards, switches on %+v", n, k)
+			}
+		})
+	}
+}
+
+// A switch on that ends failed is written again from main, three times in
+// all. Then one card asks a human, naming the plan, and no audit files.
+func TestASwitchOnThatFailsIsWrittenAgainAndThenAsksAHuman(t *testing.T) {
+	w := auditWorld(t, true)
+	w.exec(`DELETE FROM events WHERE task_id = 't-a'`)
+	w.closePlan()
+	on := w.switchesOn()[0]
+	for try := 2; try <= 3; try++ {
+		w.finish(on.ID, "failed")
+		next, ok, err := w.pg.Task(t.Context(), plans.RetryID(on.ID))
+		if err != nil || !ok || next.Source != kernel.SourceRulesSwitch || next.PRNumber == 0 || next.PRNumber == on.PRNumber {
+			t.Fatalf("try %d: %+v (%v), want a new switch on with its own pull request", try, next, err)
+		}
+		on = next
+	}
+	w.finish(on.ID, "failed")
+	if n := len(w.switchesOn()); n != 3 {
+		t.Errorf("%d switches on, want 3", n)
+	}
+	children, err := w.pg.TasksByParent(t.Context(), planRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var humans []kernel.Task
+	for _, k := range children {
+		if k.Source == kernel.SourceRulesStuck {
+			humans = append(humans, k)
+		}
+	}
+	if len(humans) != 1 || humans[0].Kind != "human" ||
+		!strings.Contains(humans[0].Objective, `The plan "Board reader" ended, and none of its cards merged. The pull request that switches its structure rules on again ended failed 3 times.`) {
+		t.Fatalf("human cards %+v", humans)
+	}
+	if n := len(w.auditCards()); n != 0 {
+		t.Errorf("%d audit cards, want none", n)
+	}
+}
+
+// A switch that merges after its plan closed ends the plan's rules. No
+// card of the plan ran with them off, as every card merged before the
+// switch did: factoryd switches them on again, and no audit files.
+func TestASwitchThatMergesAfterThePlanSwitchesTheRulesOnAgain(t *testing.T) {
 	w := auditWorld(t, false)
 	is := w.fj.AddIssue(demoRepo, w.fj.BotUser, "Switch off structure rules for the plan Board reader", "the switch")
 	w.task("t-switch", "merged", func(k *kernel.Task) {
 		k.Source, k.Parent, k.IssueNumber, k.Objective = kernel.SourceRulesSwitch, planRoot, is.Number, "Switch off structure rules for the plan Board reader\n\nThe switch."
 	})
 	w.closePlan()
-	if n := len(w.auditCards()); n != 0 {
-		t.Fatalf("%d audit cards before the switch merged, want none", n)
+	if n, on := len(w.auditCards()), w.switchesOn(); n != 0 || len(on) != 0 {
+		t.Fatalf("before the switch merged: %d audit cards, switches on %+v, want none", n, on)
 	}
 	w.fj.Commit(demoRepo, "main", "the switch merged", map[string]string{ruleFile: rulesOnMain})
+	w.mergedAt("t-switch", time.Now().Add(time.Minute))
 	if err := w.r.EndCovered(t.Context(), "t-switch", 7); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(w.auditCards()); n != 1 {
-		t.Errorf("%d audit cards after the switch merged, want 1", n)
+	if n, on := len(w.auditCards()), w.switchesOn(); n != 0 || len(on) != 1 {
+		t.Errorf("after the switch merged: %d audit cards, switches on %+v, want none and one", n, on)
 	}
 }
 

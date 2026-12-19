@@ -9,6 +9,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
@@ -41,9 +42,20 @@ func rulesSwitchID(root, key string) string {
 // which adds plan to the off list of file under rules.
 func RulesSwitchCard(plan, file string, rules []string, number int64) brief.Text {
 	b := cases.SourceBriefs[kernel.SourceRulesSwitch](cases.BriefFacts{Name: plan})
-	b.Body = fmt.Sprintf("factoryd opened pull request #%d: it adds the plan to the list off of %s under %s. Its merge switches these structure rules off for the plan's cards, "+
-		"and the architect's audit at the plan's end switches them on again.\n", number, file, strings.Join(rules, ", "))
+	b.Body = fmt.Sprintf("factoryd opened pull request #%d: it adds the plan to the list off of %s under %s. Its merge switches these structure rules off for the plan's cards. "+
+		"At the plan's end the architect's audit switches them on again, or factoryd does when none of the plan's cards merged.\n", number, file, strings.Join(rules, ", "))
 	return b
+}
+
+// RulesSwitchOnCard is the brief of the card of pull request number,
+// which removes plan from every list of off in file, so rules are on
+// again: the plan ended, and none of its cards merged.
+func RulesSwitchOnCard(plan, file string, rules []string, number int64) brief.Text {
+	return brief.Text{Title: "Switch on structure rules for the plan " + plan,
+		Why:     fmt.Sprintf("The plan %q ended, and none of its cards merged. The code is as the rules left it, so no architect audits the plan.", plan),
+		Summary: "A pull request that removes the plan from the rule file's list of rules that are off. The project's checks run on it.",
+		Body: fmt.Sprintf("The plan %q ended, and none of its cards merged, so no architect audits it. factoryd opened pull request #%d: it removes the plan from the list off of %s. "+
+			"Its merge switches these structure rules on again: %s.\n", plan, number, file, strings.Join(rules, ", "))}
 }
 
 // rulesSwitches are the open switch cards of plan root t that each card of
@@ -70,7 +82,7 @@ func (r *planning) rulesSwitches(ctx context.Context, t kernel.Task, repo kernel
 	if len(missing) == 0 {
 		return open, nil
 	}
-	sw, _, err := r.openRulesSwitch(ctx, t, repo, file, missing, rulesSwitchID(t.ID, fmt.Sprintf("revision %d", revision)), true)
+	sw, _, err := r.openRulesSwitch(ctx, t, repo, file, missing, rulesSwitchID(t.ID, fmt.Sprintf("revision %d", revision)), true, false)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +147,7 @@ func (r *planning) openSwitches(ctx context.Context, root string) ([]kernel.Task
 // left, and a card that ended without its merge stands for its
 // replacement (switchEnd). With poke, a card it files tells the human's
 // inbox; filed says this call filed the card.
-func (r *planning) openRulesSwitch(ctx context.Context, t kernel.Task, repo kernel.Repo, file string, rules []string, id string, poke bool) (k kernel.Task, filed bool, err error) {
+func (r *planning) openRulesSwitch(ctx context.Context, t kernel.Task, repo kernel.Repo, file string, rules []string, id string, poke, on bool) (k kernel.Task, filed bool, err error) {
 	if k, ok, err := r.store.Task(ctx, id); err != nil || ok {
 		if err != nil {
 			return k, false, err
@@ -162,20 +174,24 @@ func (r *planning) openRulesSwitch(ctx context.Context, t kernel.Task, repo kern
 	if pr == nil {
 		switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, branch); {
 		case errors.Is(err, kernel.ErrNotFound):
-			if err := r.commitSwitch(ctx, t, repo, fork, branch, file, rules); err != nil {
+			if err := r.commitSwitch(ctx, t, repo, fork, branch, file, rules, on); err != nil {
 				return kernel.Task{}, false, err
 			}
 		case err != nil:
 			return kernel.Task{}, false, err
 		}
 		body := fmt.Sprintf("The plan #%d breaks these structure rules on purpose: %s. This pull request adds it to the list off of %s.", t.IssueNumber, strings.Join(rules, ", "), file)
-		created, err := r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, kernel.MainBranch, RulesSwitchCard(planName(t), file, rules, 0).Title, body)
+		if on {
+			body = fmt.Sprintf("The plan #%d ended, and none of its cards merged. This pull request removes it from the list off of %s, so these structure rules are on again: %s.",
+				t.IssueNumber, file, strings.Join(rules, ", "))
+		}
+		created, err := r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, kernel.MainBranch, switchCard(planName(t), file, rules, 0, on).Title, body)
 		if err != nil {
 			return kernel.Task{}, false, err
 		}
 		pr = &created
 	}
-	b := RulesSwitchCard(planName(t), file, rules, pr.Number)
+	b := switchCard(planName(t), file, rules, pr.Number, on)
 	k, _, err = FileFactoryPRTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, r.cfg.Policy().Document.Budget, p, b, nil, kernel.Task{
 		ID: id, RiskClass: "standard", Objective: alerts.IssueObjective(b.Title, b.Body), SHA: main, Source: kernel.SourceRulesSwitch, Parent: t.ID,
 	}, pr.Number, "")
@@ -189,9 +205,18 @@ func (r *planning) openRulesSwitch(ctx context.Context, t kernel.Task, repo kern
 	return k, true, nil
 }
 
+// switchCard is the brief of a switch that switches rules off, or on.
+func switchCard(plan, file string, rules []string, number int64, on bool) brief.Text {
+	if on {
+		return RulesSwitchOnCard(plan, file, rules, number)
+	}
+	return RulesSwitchCard(plan, file, rules, number)
+}
+
 // commitSwitch writes the file of the fork's main, synced with main just
-// before, with plan root t under rules on a new branch of the bot's fork.
-func (r *planning) commitSwitch(ctx context.Context, t kernel.Task, repo, fork kernel.Repo, branch, file string, rules []string) error {
+// before, with plan root t under rules, or with t removed from off when
+// on, on a new branch of the bot's fork.
+func (r *planning) commitSwitch(ctx context.Context, t kernel.Task, repo, fork kernel.Repo, branch, file string, rules []string, on bool) error {
 	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
 		return err
 	}
@@ -202,7 +227,14 @@ func (r *planning) commitSwitch(ctx context.Context, t kernel.Task, repo, fork k
 	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		return err
 	}
-	next, err := codehealth.SwitchOff(b, t.ID, rules)
+	var next []byte
+	verb := "Switch off "
+	if on {
+		verb = "Switch on "
+		next, err = codehealth.SwitchOn(b, t.ID)
+	} else {
+		next, err = codehealth.SwitchOff(b, t.ID, rules)
+	}
 	if err != nil {
 		return fmt.Errorf("%s on main: %w", file, err)
 	}
@@ -211,7 +243,7 @@ func (r *planning) commitSwitch(ctx context.Context, t kernel.Task, repo, fork k
 		return err
 	}
 	_, err = r.forgejo.CommitFiles(ctx, fork.Owner, fork.Name, kernel.MainBranch, branch, forge.Attribution{Role: kernel.SourceRulesSwitch, Task: t.ID},
-		"Switch off "+strings.Join(rules, ", ")+" for plan #"+fmt.Sprint(t.IssueNumber), changes)
+		verb+strings.Join(rules, ", ")+" for plan #"+fmt.Sprint(t.IssueNumber), changes)
 	return err
 }
 
@@ -226,11 +258,14 @@ func auditID(root string, n int) string {
 // root failed, a revision dropped them, its audit's work ended without
 // switching them on, or its switch merged after the plan's end
 // (rulesEndOf). Each switch card of the plan that is still
-// open closes. When main's rule file holds rules off for the plan, one
-// card of the architect files on the direct track, below the plan's root,
-// titled Architecture audit: and the plan's title: before its first
-// session the architect audits the plan's end. A plan whose rules never
-// reached main files no audit, nor does one whose audit's work is open.
+// open closes, but not a switch on. When main's rule file holds rules off
+// for the plan and a card of the plan merged after its switch, one card of
+// the architect files on the direct track, below the plan's root, titled
+// Architecture audit: and the plan's title: before its first session the
+// architect audits the plan's end. With no such merge the code is as the
+// rules left it, and factoryd switches them on again with no audit
+// (switchOn). A plan whose rules never reached main files no audit, nor
+// does one whose audit's work is open.
 // After rulesTries audits one card asks a human. A switch that merged and
 // waits for its chain stays.
 func (r *planning) rulesEnded(ctx context.Context, root kernel.Task) error {
@@ -241,8 +276,9 @@ func (r *planning) rulesEnded(ctx context.Context, root kernel.Task) error {
 	if err != nil {
 		return err
 	}
+	on := switchOnIDs(root.ID)
 	for _, sw := range open {
-		if sw.Status == "merged" {
+		if sw.Status == "merged" || slices.Contains(on, sw.ID) {
 			continue
 		}
 		if err := CloseIssueAsFactory(ctx, r.store, r.forgejo, sw, fmt.Sprintf("The plan %q ended before this switch merged, so its rules stay on.", planName(root))); err != nil {
@@ -256,6 +292,12 @@ func (r *planning) rulesEnded(ctx context.Context, root kernel.Task) error {
 	children, err := r.store.TasksByParent(ctx, root.ID)
 	if err != nil {
 		return err
+	}
+	if merged, err := r.planMerged(ctx, children); err != nil || !merged {
+		if err != nil {
+			return err
+		}
+		return r.switchOn(ctx, root, held)
 	}
 	audits := 0
 	for _, k := range children {
@@ -293,6 +335,110 @@ func (r *planning) rulesEnded(ctx context.Context, root kernel.Task) error {
 	_, _, err = FileAgentTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, p, b, nil, kernel.Task{
 		ID: auditID(root.ID, audits), RiskClass: "standard", Source: kernel.SourceArchitect, Parent: root.ID, Objective: alerts.IssueObjective(b.Title, b.Body),
 		BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, p.Budget, policy.TrackDirect, 0)})
+	return err
+}
+
+// planMerged tells whether a card of the plan whose root's children are
+// children merged after the plan's first switch merged: every card below
+// the root, the successors among them, but no switch and no card of the
+// audit. A plan with no merged switch counts every merge.
+func (r *planning) planMerged(ctx context.Context, children []kernel.Task) (bool, error) {
+	var since time.Time
+	var cards []kernel.Task
+	seen := map[string]bool{}
+	for len(children) > 0 {
+		k := children[0]
+		children = children[1:]
+		if seen[k.ID] {
+			continue
+		}
+		seen[k.ID] = true
+		if k.Source == kernel.SourceRulesSwitch {
+			at, ok, err := cardMergedAt(ctx, r.store, k)
+			if err != nil {
+				return false, err
+			}
+			if ok && (since.IsZero() || at.Before(since)) {
+				since = at
+			}
+			continue
+		}
+		if _, audit, err := auditOf(ctx, r.store, k); err != nil || audit {
+			if err != nil {
+				return false, err
+			}
+			continue
+		}
+		cards = append(cards, k)
+		below, err := r.store.TasksByParent(ctx, k.ID)
+		if err != nil {
+			return false, err
+		}
+		children = append(children, below...)
+	}
+	return mergedSince(ctx, r.store, cards, since)
+}
+
+// StepRulesSwitchedOn is the plan root's timeline step of factoryd
+// switching the plan's rules on again by itself.
+const StepRulesSwitchedOn = "rules_switched_on"
+
+// switchOnIDs are the ids of plan root's switches on, the first and each
+// one that replaces the one before.
+func switchOnIDs(root string) []string {
+	ids := []string{rulesSwitchID(root, "on")}
+	for len(ids) < rulesTries {
+		ids = append(ids, plans.RetryID(ids[len(ids)-1]))
+	}
+	return ids
+}
+
+// switchOn switches plan root's rules held on main on again with no
+// audit, as none of the plan's cards merged: factoryd opens the pull
+// request that removes the root from off, says so once on the root's
+// timeline, and writes it again from main for each one that failed, up to
+// rulesTries. Then, or when a human closed one, one card asks a human.
+func (r *planning) switchOn(ctx context.Context, root kernel.Task, held []string) error {
+	repo, err := kernel.SplitRepo(root.Repository)
+	if err != nil {
+		return err
+	}
+	file := RulesFileOf(r.cfg.Policy(), root.Repository)
+	happened := fmt.Sprintf("The plan %q ended, and none of its cards merged.", planName(root))
+	ids := switchOnIDs(root.ID)
+	for i, id := range ids {
+		k, ok, err := r.store.Task(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			if _, err := r.timeline.AppendOnce(ctx, root.ID, StepRulesSwitchedOn, map[string]any{"rules": held, "switch": id,
+				"line": happened + " factoryd switches its structure rules on again with no audit: " + strings.Join(held, ", ") + "."}); err != nil {
+				return err
+			}
+			_, _, err = r.openRulesSwitch(ctx, root, repo, file, held, id, false, true)
+			return err
+		}
+		end := k.Status
+		if end == "closing" {
+			end = k.ClosingFinal
+		}
+		if !kernel.Final(end) || end == "done" {
+			return nil
+		}
+		if end == "failed" && i < len(ids)-1 {
+			continue
+		}
+		if end == "closed" {
+			happened += " The pull request that switches its structure rules on again was closed."
+		} else {
+			happened += fmt.Sprintf(" The pull request that switches its structure rules on again ended failed %d times.", i+1)
+		}
+		break
+	}
+	_, err = r.fileRulesStuck(ctx, root, repo, rulesSwitchID(root.ID, "on stuck"), RulesStuckQuestion(planName(root), happened,
+		fmt.Sprintf("%s In %s, remove `%s` from every list under off, and remove a key whose list is then empty, as one commit on main, and say that you did it.",
+			happened, file, root.ID)))
 	return err
 }
 
@@ -347,6 +493,13 @@ func (r *planning) planRules(ctx context.Context, t kernel.Task) ([]string, erro
 // a human for the plan's rules. A plan that holds its rules on main by
 // now waits on nothing, and a plan that ended takes no replacement.
 func (r *planning) switchEnded(ctx context.Context, sw kernel.Task, final, reason string) error {
+	if slices.Contains(switchOnIDs(sw.Parent), sw.ID) {
+		root, _, err := r.Task(ctx, sw.Parent)
+		if err != nil {
+			return err
+		}
+		return r.rulesEnded(ctx, root)
+	}
 	if k, ok, err := r.store.Task(ctx, plans.RetryID(sw.ID)); err != nil || ok {
 		if err != nil {
 			return err
@@ -385,7 +538,7 @@ func (r *planning) switchEnded(ctx context.Context, sw kernel.Task, final, reaso
 	}
 	var next kernel.Task
 	if final == "failed" && ended < rulesTries {
-		next, _, err = r.openRulesSwitch(ctx, root, repo, file, missing, plans.RetryID(sw.ID), false)
+		next, _, err = r.openRulesSwitch(ctx, root, repo, file, missing, plans.RetryID(sw.ID), false, false)
 	} else {
 		happened := fmt.Sprintf("The switch of the plan %q ended %s: %s.", planName(root), final, strings.TrimSuffix(reason, "."))
 		next, err = r.fileRulesStuck(ctx, root, repo, plans.RetryID(sw.ID), RulesStuckQuestion(planName(root), happened,

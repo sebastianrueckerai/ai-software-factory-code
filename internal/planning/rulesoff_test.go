@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -300,44 +301,67 @@ func confirm(w *world, n int) {
 }
 
 // A revision that drops the rules the plan holds off on main ends them as
-// the plan's end does: the switch still open closes, and the architect's
-// audit card files below the plan's root.
-func TestARevisionThatDropsTheRulesFilesTheAudit(t *testing.T) {
-	ctx := context.Background()
-	w := newWorld(t)
-	withArchitect(w, ruleFilePath)
-	w.f.Commit("linkshort/linkshort", "main", "the rules", map[string]string{ruleFilePath: layersOnMain})
-	questRequest(w, rulesPlan(rulesReason, engineRule))
-	confirm(w, 1)
-	w.mustRequest("t-plan", 1)
-	sw := switchOf(w)
-	w.f.Commit("linkshort/linkshort", "main", "an earlier switch merged", map[string]string{ruleFilePath: "{\n  \"off\": {\"structure/kernel-imports\": [\"t-plan\"]}\n}\n"})
-	dropped := testPlan()
-	dropped.Cards[1].Brief = "Create, list and delete links, each with its owner."
-	if res, err := questFile(w, dropped); err != nil || len(res.Findings) > 0 || res.Revision != 2 {
-		t.Fatalf("revision 2: %+v (%v)", res, err)
-	}
-	if err := w.activity(plans.ActivityRequestPlan, nil, "t-plan", 2, int64(7)); err != nil {
-		t.Fatal(err)
-	}
-	confirm(w, 2)
-	w.mustRequest("t-plan", 2)
-	children, err := w.pg.TasksByParent(ctx, "t-plan")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var audits []string
-	for _, k := range children {
-		if factoryd.IsAuditCard(k) {
-			title, _, _ := strings.Cut(k.Objective, "\n\n")
-			audits = append(audits, title)
-		}
-	}
-	if !slices.Equal(audits, []string{"Architecture audit: Link shortener"}) {
-		t.Errorf("audit cards %q", audits)
-	}
-	if is := w.f.Issue("linkshort/linkshort", sw.IssueNumber); is.State != "closed" {
-		t.Errorf("the open switch's issue is %s, want it closed", is.State)
+// the plan's end does: the switch still open closes. When a card of the
+// plan merged, the architect's audit card files below the plan's root.
+// When none did, no audit files, and factoryd's own pull request switches
+// the rules on again.
+func TestARevisionThatDropsTheRulesEndsThem(t *testing.T) {
+	for name, merged := range map[string]bool{"a card merged": true, "no card merged": false} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			w := newWorld(t)
+			withArchitect(w, ruleFilePath)
+			w.f.Commit("linkshort/linkshort", "main", "the rules", map[string]string{ruleFilePath: layersOnMain})
+			questRequest(w, rulesPlan(rulesReason, engineRule))
+			confirm(w, 1)
+			w.mustRequest("t-plan", 1)
+			sw := switchOf(w)
+			w.f.Commit("linkshort/linkshort", "main", "an earlier switch merged", map[string]string{ruleFilePath: "{\n  \"off\": {\"structure/kernel-imports\": [\"t-plan\"]}\n}\n"})
+			if merged {
+				cards, err := w.pg.PlanCards(ctx, "t-plan")
+				if err != nil || len(cards) == 0 {
+					t.Fatalf("cards %v (%v)", cards, err)
+				}
+				if _, err := w.pg.Record(ctx, kernel.Event{TaskID: cards[0].ID, Repository: "linkshort/linkshort", Kind: kernel.EventPullRequestMerged, At: time.Now(),
+					Detail: map[string]any{"by": "factory"}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dropped := testPlan()
+			dropped.Cards[1].Brief = "Create, list and delete links, each with its owner."
+			if res, err := questFile(w, dropped); err != nil || len(res.Findings) > 0 || res.Revision != 2 {
+				t.Fatalf("revision 2: %+v (%v)", res, err)
+			}
+			if err := w.activity(plans.ActivityRequestPlan, nil, "t-plan", 2, int64(7)); err != nil {
+				t.Fatal(err)
+			}
+			confirm(w, 2)
+			w.mustRequest("t-plan", 2)
+			children, err := w.pg.TasksByParent(ctx, "t-plan")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var audits, on []string
+			for _, k := range children {
+				title, _, _ := strings.Cut(k.Objective, "\n\n")
+				switch {
+				case factoryd.IsAuditCard(k):
+					audits = append(audits, title)
+				case k.Source == kernel.SourceRulesSwitch && k.ID != sw.ID:
+					on = append(on, title)
+				}
+			}
+			wantAudits, wantOn := []string{"Architecture audit: Link shortener"}, []string(nil)
+			if !merged {
+				wantAudits, wantOn = nil, []string{"Switch on structure rules for the plan Link shortener"}
+			}
+			if !slices.Equal(audits, wantAudits) || !slices.Equal(on, wantOn) {
+				t.Errorf("audit cards %q, switches on %q, want %q and %q", audits, on, wantAudits, wantOn)
+			}
+			if is := w.f.Issue("linkshort/linkshort", sw.IssueNumber); is.State != "closed" {
+				t.Errorf("the open switch's issue is %s, want it closed", is.State)
+			}
+		})
 	}
 }
 
