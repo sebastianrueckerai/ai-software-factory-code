@@ -447,6 +447,9 @@ func (r *gates) CloseHeldPlan(ctx context.Context, id, by, note string, approver
 		r.wakeHeld(ctx, t.Repository)
 		// the plan no longer waits on its failed card
 		r.ownFailedCard(ctx, t, kernel.Task{})
+		if err := r.rulesEnded(ctx, t); err != nil {
+			return waived, "", false, err
+		}
 	}
 	return waived, words, merged, nil
 }
@@ -1204,7 +1207,7 @@ func (r *gates) draftDelta(ctx context.Context, t kernel.Task, repo kernel.Repo,
 		log.Printf("plan %s: the delta card's record: %v", t.ID, err)
 		return
 	}
-	if _, err := r.fileChildren(ctx, t, repo, v, process, fmt.Sprintf("plan #%d", t.IssueNumber), merged, kernel.FactoryDecider, true, revision, "", old); err != nil {
+	if _, err := r.fileChildren(ctx, t, repo, v, process, fmt.Sprintf("plan #%d", t.IssueNumber), merged, kernel.FactoryDecider, true, revision, "", old, nil); err != nil {
 		log.Printf("plan %s: file the delta card: %v", t.ID, err)
 		return
 	}
@@ -2181,9 +2184,14 @@ func (r *gates) runTry(ctx context.Context, try *gateTry, commit string, run fun
 // it. A close that fails before its record stands records nothing, and
 // the next pass closes again; one that fails after it is the heal pass's
 // to finish. A close whose row failed runs again on the next pass; the
-// issue still hears of it once.
+// issue still hears of it once. The plan's structure rules end before the
+// record (rulesEnded), so a failed end runs again too.
 func (r *gates) closePlan(ctx context.Context, t kernel.Task, repo kernel.Repo, criteria int, comment string) {
 	if t.IssueNumber != 0 && !r.closePlanIssue(ctx, t, repo, comment) {
+		return
+	}
+	if err := r.rulesEnded(ctx, t); err != nil {
+		log.Printf("plan %s: the end of its structure rules: %s", t.ID, MaskedErr(err))
 		return
 	}
 	r.timeline.RecordEvent(ctx, t.ID, kernel.EventPlanClosed, map[string]any{"criteria": criteria})

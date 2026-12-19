@@ -32,6 +32,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/dephealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/digest"
@@ -222,6 +223,7 @@ func main() {
 		WorkerPort:           harness.MessagePort,
 		Models:               ladder,
 		Bus:                  eventBus,
+		Health:               codehealth.NewStore(store.DB()),
 		AnswerTokens:         envInt("ANSWER_TOKENS", 8192),
 		HeadroomTokens:       envInt("HEADROOM_TOKENS", 16384),
 		Supervisor: factoryd.SupervisorConfig{
@@ -468,6 +470,7 @@ func main() {
 		PullSecret: env("PULL_SECRET", "forgejo-registry"), RunnerImage: mustEnv("CI_RUNNER_IMAGE"), WorkerImage: workerImage, Commit: commit,
 		StoreHost: registryHost, Scrub: runner.Scrub}
 	jobs.Upstream, jobs.Config, jobs.DocsToken = upstream, configSource, docsToken
+	jobs.Health = codehealth.NewStore(store.DB())
 	rollout := &factoryd.RolloutChecks{Alerts: store}
 	runner.Rollout = rollout
 	jobs.Follow = &upkeep.FollowDeps{Moves: &inner, Cards: store, Rollout: rollout}
@@ -770,6 +773,7 @@ func main() {
 		Projects:             store,
 		Events:               store,
 		Figures:              store,
+		CodeStats:            codehealth.NewStore(store.DB()),
 		Bus:                  eventBus,
 		ConfigRepo:           forgejo.PublicURL + "/" + configRepo.String(),
 		ConfigDir:            configDir,

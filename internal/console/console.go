@@ -254,6 +254,8 @@ type Config struct {
 	Events Events
 	// Figures answers a project's metrics page (factoryd.PGStore.Metrics).
 	Figures Metrics
+	// CodeStats answers the chat's code_stats tool (codehealth.Store).
+	CodeStats CodeStats
 	// Bus is the in-process event broadcaster: the stream subscribes to it
 	// so every Record fans out without polling the table (factoryd.EventBus).
 	Bus *factoryd.EventBus
@@ -747,6 +749,8 @@ func New(cfg Config) (*Console, error) {
 		return nil, errors.New("console: no CardStep")
 	case cfg.BoardDigest == nil:
 		return nil, errors.New("console: no BoardDigest")
+	case cfg.CodeStats == nil:
+		return nil, errors.New("console: no CodeStats")
 	case cfg.OpenCasesOf == nil:
 		return nil, errors.New("console: no OpenCasesOf")
 	case cfg.CaseSteps == nil:

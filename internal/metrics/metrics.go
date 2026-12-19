@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -180,20 +181,11 @@ type GateBoundCoverage struct {
 
 // The divide-and-conquer fact contracts (roadmap 336): one payload per
 // fact family, its identity in explicit fields. The identity is the
-// persistence contract — one row or one timeline line per identity,
-// whichever retry records it first — so a restart after a crash leaves
-// one fact, not two, and loses none. The event payloads set
-// Event.IdentityKey, unique where not null (migration
-// 20261108120000_metrics_identities.sql); Record drops a repeat. The
-// step payloads record through AppendFactOnce, which skips a step a
-// line of its name with the same identity already holds.
-
-// StepFact is a timeline fact's payload: the step's detail line and the
-// identity that makes the fact one fact.
-type StepFact interface {
-	Detail() map[string]any
-	Identity() map[string]any
-}
+// persistence contract — one row per identity, whichever retry records
+// it first — so a restart after a crash leaves one fact, not two, and
+// loses none. The event payloads set Event.IdentityKey, unique where not
+// null (migration 20261108120000_metrics_identities.sql); Record drops a
+// repeat.
 
 // SessionEndFact is one session's end on a card, the session_end step:
 // outcome is a SessionOutcome word, the panel's cause. Cause is how the
@@ -207,19 +199,6 @@ type SessionEndFact struct {
 	Cause   string
 	Summary string
 	Started time.Time
-}
-
-func (f SessionEndFact) Detail() map[string]any {
-	d := map[string]any{"session": f.Session, "parent": f.Parent, "model": f.Model, "attempt": f.Attempt,
-		"outcome": f.Outcome, "summary": f.Summary, "started": textutil.RFC3339(f.Started)}
-	if f.Cause != "" {
-		d["cause"] = f.Cause
-	}
-	return d
-}
-
-func (f SessionEndFact) Identity() map[string]any {
-	return map[string]any{"session": f.Session, "attempt": f.Attempt}
 }
 
 // Event is the end's row of task's card in repository's issue, ended
@@ -276,15 +255,6 @@ type ReviewAttemptFact struct {
 	TurnedFrom string
 	Summary    string
 	Note       string
-}
-
-func (f ReviewAttemptFact) Detail() map[string]any {
-	return map[string]any{"pr": f.PR, "commit": f.Commit, "round": f.Round, "model": f.Model,
-		"verdict": f.Verdict, "summary": f.Summary, "note": f.Note}
-}
-
-func (f ReviewAttemptFact) Identity() map[string]any {
-	return map[string]any{"commit": f.Commit, "round": f.Round}
 }
 
 // MaxFactReason bounds a fact row's reason; the notes it carries are
@@ -615,6 +585,7 @@ type MetricsReport struct {
 	SessionTime      SessionTime     `json:"session_time"`
 	CIDuration       Figure          `json:"ci_duration"`
 	DivideConquer    DivideConquer   `json:"divide_conquer"`
+	Code             Code            `json:"code"`
 }
 
 // metricWindow is the spans every figure reads: the window, the
@@ -1775,6 +1746,9 @@ func (s *MetricsStore) ProjectMetrics(ctx context.Context, repository string, fr
 		return r, err
 	}
 	if r.DivideConquer.EurPerMergedLine, r.DivideConquer.FixedEurPerCard, r.DivideConquer.EconomicsCoverage, err = metricEconomics(ctx, db, repository, w); err != nil {
+		return r, err
+	}
+	if r.Code, err = metricCode(ctx, codehealth.NewStore(db), repository, w); err != nil {
 		return r, err
 	}
 	return r, nil

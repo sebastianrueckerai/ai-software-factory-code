@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"log"
 	"math"
 	"os"
@@ -305,6 +306,8 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 	// stop
 	factoryStopped := func() bool { return stoppedBefore || podStopped.Load() != 0 }
 	digest := newDigestBuilder(time.Now())
+	var refused codehealth.SessionRefusals
+	defer func() { recordRefusals(ctx, r.cfg.Health, t, "session", "", refused.Refusals()) }()
 	// deathNow reads how the pod ended, or is ending when live. A result
 	// the worker sent, but a stop factoryd did not send, is its own end; a
 	// stop this factoryd sent is for a decision it holds.
@@ -937,6 +940,9 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 				}
 			}
 			digest.add(*ev, now)
+			if exit, ok := detailInt(*ev, "exit"); ok && ev.Kind == harness.EventCommand && detailString(*ev, "tool") == "check" {
+				refused.Check(detailString(*ev, "output"), exit != 0)
+			}
 			trip := sup.Event(*ev, now)
 			if n := sup.TakeNudge(); n != nil && trip == nil && r.holds(ctx, t.ID, s.owner) {
 				trip = r.nudge(ctx, t, s, sup, ns, podName, s.messageToken, *n)

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -249,6 +250,12 @@ type ProjectConfig struct {
 	// a notification line leaves the factory for the venue's servers.
 	// Absent or true: delivery is on.
 	Messengers *bool `yaml:"messengers,omitempty" json:"messengers,omitempty"`
+	// The vulnerability scan follows the calls from this project's Go code into its dependencies and says for each finding whether the code reaches the vulnerable function. It needs the factory's Go module proxy.
+	ScanCallAnalysis bool `yaml:"scan_call_analysis,omitempty" json:"scan_call_analysis,omitempty"`
+	// An architect agent decides each case of a broken structure rule in this project.
+	Architect *Architect `yaml:"architect,omitempty" json:"architect,omitempty"`
+	// The metrics page's section Code leaves out the numbers this setting names.
+	CodePage *CodePage `yaml:"code_page,omitempty" json:"code_page,omitempty"`
 	// Notify are the Forgejo users told about the project's cards; empty:
 	// the project's approvers.
 	Notify []string `yaml:"notify,omitempty" json:"notify"`
@@ -737,6 +744,41 @@ type ImagePin struct {
 	Egress []string `yaml:"egress,omitempty" json:"egress,omitempty"`
 }
 
+// DefaultArchitectAttempts is how often the working agent may correct a
+// refusal when the file names no count.
+const DefaultArchitectAttempts = 1
+
+// MaxArchitectAttempts bounds the corrections a file may allow.
+const MaxArchitectAttempts = 5
+
+// Architect is a project's setting for the cases of broken structure rules.
+type Architect struct {
+	// The names of the rules whose refusals open a case, as glob patterns.
+	Rules []string `yaml:"rules" json:"rules"`
+	// How often the working agent may try to correct a refusal of one rule before the case opens.
+	Attempts *int `yaml:"attempts,omitempty" json:"attempts,omitempty"`
+	// The rule file below architecture/, whose key off switches structure rules off for a plan.
+	File string `yaml:"file,omitempty" json:"file,omitempty"`
+}
+
+// ArchitectDir is the folder of a project's rule file and decision log.
+const ArchitectDir = "architecture/"
+
+// CodePage is a project's setting for the section Code of its metrics page.
+type CodePage struct {
+	// The names of the numbers the page does not show: a number the project's check measures, or a row the factory computes. The number is still measured and stored.
+	Hide []string `yaml:"hide,omitempty" json:"hide,omitempty"`
+}
+
+// AttemptCount is the corrections the working agent gets: the file's, else
+// DefaultArchitectAttempts.
+func (a Architect) AttemptCount() int {
+	if a.Attempts == nil {
+		return DefaultArchitectAttempts
+	}
+	return *a.Attempts
+}
+
 // Validate checks the file's shape; name is its file name without .yaml.
 // A factory project is its own organisation <name>/<name>
 // whose objects registration creates; a seed project's objects are the
@@ -921,6 +963,37 @@ func (p ProjectConfig) Validate(name string) error {
 	}
 	if p.QueueCap < 0 {
 		bad("queue_cap %d: a count of cards", p.QueueCap)
+	}
+	if a := p.Architect; a != nil {
+		if len(a.Rules) == 0 {
+			bad("architect: rules needs at least one pattern over rule names, for example structure/*")
+		}
+		for _, r := range a.Rules {
+			if _, err := path.Match(r, ""); err != nil || r == "" {
+				bad("architect: rules: %q is no pattern over rule names", r)
+			}
+		}
+		if n := a.AttemptCount(); n < 0 || n > MaxArchitectAttempts {
+			bad("architect: attempts %d: from 0 to %d", n, MaxArchitectAttempts)
+		}
+		if a.File == "" {
+			bad("architect: file names the rule file, for example %slayers.json", ArchitectDir)
+		}
+		if f := a.File; f != "" && (path.Clean(f) != f || !strings.HasPrefix(f, ArchitectDir) || f == ArchitectDir) {
+			bad("architect: file %q: name the rule file by its path below %s, such as %slayers.json", f, ArchitectDir, ArchitectDir)
+		}
+	}
+	if cp := p.CodePage; cp != nil {
+		seen := map[string]bool{}
+		for _, n := range cp.Hide {
+			switch {
+			case n == "":
+				bad("code_page: hide has an empty name")
+			case seen[n]:
+				bad("code_page: hide names %q twice", n)
+			}
+			seen[n] = true
+		}
 	}
 	if p.RefillBelow < 0 {
 		bad("refill_below %d: a count of cards", p.RefillBelow)

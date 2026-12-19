@@ -22,13 +22,13 @@ for df in "$@"; do
       image=${ref%@*}
       needs+=("image ${image%:*} ${image##*:} ${ref#*@}")
     fi
-  done < upstream-images.txt
+  done <upstream-images.txt
   while read -r package version name _ sum _; do
     case "$package" in '' | '#'*) continue ;; esac
     if grep -qF "sha256:$sum" "$df"; then
       needs+=("file $package $version $name")
     fi
-  done < upstream-files.txt
+  done <upstream-files.txt
   if grep -qF generic/go-modules/ "$df"; then
     needs+=("file go-modules $(sha go.sum) go-modules.tar.gz")
   fi
@@ -40,19 +40,21 @@ done
 mapfile -t needs < <(printf '%s\n' "${needs[@]}" | sort -u)
 # held image <name> <tag> <digest> | held file <package> <version> <file>
 held() {
-  if [ "$1" = file ]; then
-    curl -fsS -o /dev/null -I "$store/api/packages/upstream/generic/$2/$3/$4"
+  local -a a
+  read -ra a <<<"$1"
+  if [ "${a[0]}" = file ]; then
+    curl -fsS -o /dev/null -I "$store/api/packages/upstream/generic/${a[1]}/${a[2]}/${a[3]}"
     return
   fi
   local token
-  token=$(curl -fsS "$store/v2/token?scope=repository:upstream/$2:pull" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
-  curl -fsS -o /dev/null -I -H "Authorization: Bearer $token" "$store/v2/upstream/$2/manifests/$4"
+  token=$(curl -fsS "$store/v2/token?scope=repository:upstream/${a[1]}:pull" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+  curl -fsS -o /dev/null -I -H "Authorization: Bearer $token" "$store/v2/upstream/${a[1]}/manifests/${a[3]}"
 }
 deadline=$((SECONDS + wait))
 while :; do
   missing=()
   for n in "${needs[@]}"; do
-    held $n 2>/dev/null || missing+=("${n#* }")
+    held "$n" 2>/dev/null || missing+=("${n#* }")
   done
   if [ "${#missing[@]}" -eq 0 ]; then
     echo "the store holds the ${#needs[@]} inputs $* read"

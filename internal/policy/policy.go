@@ -204,7 +204,7 @@ const DefaultParallelTurns = 3
 // whose first call hands out their instructions.
 var ChatTools = []string{ToolManual, "new_card", "edit", "escalate", "ask", "board", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff",
 	"plan", "pr", "file", "tree", "grep", "outline", "uses", "web_search", "web_scrape", "research", "session", "session_steps", "session_step", "session_search", "ci",
-	"alerts", "deployment_health", "cluster_facts", "resources", "settings", "policy", "project_images",
+	"alerts", "deployment_health", "cluster_facts", "code_stats", "resources", "settings", "policy", "project_images",
 	"promote_resource", "release_resource",
 	"request_image", "answer", "comment", "tell_card", "retry",
 	"request_changes", "approve_merge", "deny_merge", "rerun_checks", "answer_criteria", "set_accent", "invite", "github_export",
@@ -1110,6 +1110,9 @@ const (
 	PurposeThinIssue      = "thin-issue"
 	PurposeAskedQuestion  = "asked-question"
 	PurposeSeveralAsks    = "several-asks"
+	// PurposeArchitect is the architect's conversation on a case of a
+	// broken structure rule, on Premium, paid by the card.
+	PurposeArchitect = "architect"
 )
 
 // LookTypes are the image types a look takes, sniffed from its bytes.
@@ -1146,7 +1149,7 @@ func LookSizeRefusal(name string) string {
 }
 
 // Purposes are the factoryd purposes the gateway admits.
-var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}
+var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks, PurposeArchitect}
 
 // The model classes every text call names (Sebastian, 2026-10-20). Big
 // and Small are LiteLLM aliases routed to their z.ai model. Premium is a pay-per-token
@@ -1181,7 +1184,7 @@ func AnswerLadder(purpose, alias string) []string {
 // AnswerPurposes are the purposes whose typed answers climb, each of whose
 // aliases the gateway admits with its AnswerLadder. The digest's typed
 // answer, the follow move's liveness probe, stays on its alias.
-var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}
+var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks, PurposeArchitect}
 
 // Label is the label model's alias: Jev, TypeSafe AI's model, which
 // answers a yes or no or a choice with its probability and writes no text.
@@ -1376,6 +1379,10 @@ const (
 	// own; with it the named task's, a read of the classes that
 	// supervise.
 	ToolTaskCosts = "task_costs"
+	// ToolCodeStats answers the statistics of one file or directory of
+	// the task's repository: how often it changes, what its cards cost,
+	// which alerts it caused and which files change with it.
+	ToolCodeStats = "code_stats"
 )
 
 // SourceToolRequest is the source of a tool card, which adds a tool an
@@ -1441,7 +1448,7 @@ func CutAskRefusal(reason string, parts []string) string {
 const EscalateChoiceMissing = "escalate: choice is missing: name the one of your choices you recommend, by label or number"
 
 // FreeTools are the tools a class lists without caps.
-var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts}
+var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolCodeStats}
 
 // ToolPrices are the tool prices no provider API reports.
 type ToolPrices struct {
@@ -1808,11 +1815,14 @@ const ClassChat = "chat"
 // (PurposeModels has every turn's); the compaction's is Small, for a chat
 // task only; a chat task's look is the chat block's vision model, a
 // session's its class's. The text facts' (asked-question, several-asks) are
-// Small, on any task.
+// Small, on any task, and the architect's Premium.
 func (d Document) FactoryModel(classes []string, purpose string) string {
 	chat := slices.Contains(classes, ClassChat)
 	if purpose == PurposeDigest || purpose == PurposeTitle || purpose == PurposeAskedQuestion || purpose == PurposeSeveralAsks {
 		return Small
+	}
+	if purpose == PurposeArchitect {
+		return Premium
 	}
 	if purpose == PurposeVision && chat {
 		return d.ChatOf(ProjectConfig{}).VisionModel

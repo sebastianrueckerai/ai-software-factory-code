@@ -1,0 +1,14 @@
+step: architect
+purpose: architect
+reader: human
+forms: []
+chunks: []
+paragraph: architect
+facts: text
+answer: architect
+tools:
+  builtin: []
+  gateway: []
+  chat: []
+agents_md: false
+budget_words: 1000

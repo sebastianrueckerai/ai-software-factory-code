@@ -61,7 +61,9 @@ type Routine struct {
 	// agentdoc, the regeneration of the agent context map and the card
 	// flow from the code and the live configuration, committed into the
 	// document repository when they lag, or scan, policy.yaml's daily
-	// vulnerability scan of every project's main.
+	// vulnerability scan of every project's main, or code-review, a
+	// project's review of its own code, stage by stage (Stages), whose
+	// numbers stage stores the file changes of main's history.
 	Pass string `yaml:"pass,omitempty" json:"pass,omitempty"`
 	// WhileOpen says what a run does while the last card is open: hold
 	// (the default) skips the run, file opens another, and fold, a
@@ -85,6 +87,20 @@ type Routine struct {
 	// its branch, while the run has filed fewer than this many. 0, the
 	// default, files none: a dropped group stays dropped.
 	AdaptCards int `yaml:"adapt_cards,omitempty" json:"adapt_cards,omitempty"`
+	// Stages are the stages a code-review run does: numbers, findings
+	// and comparison. Absent: all three.
+	Stages []string `yaml:"stages,omitempty" json:"stages,omitempty"`
+	// Factor is the factor of a code-review run's comparison, above 0.
+	// Absent: 2.
+	Factor *float64 `yaml:"factor,omitempty" json:"factor,omitempty"`
+	// Starts are the names of the numbers a code-review run's comparison
+	// stage examines: each a non-empty name. Absent: every number it can
+	// compare.
+	Starts []string `yaml:"starts,omitempty" json:"starts,omitempty"`
+	// Cleanup says what a code-review run does when its comparison finds a
+	// number clearly worse: ask (the default) files a card for a human,
+	// start files the same text as a card for an agent.
+	Cleanup string `yaml:"cleanup,omitempty" json:"cleanup,omitempty"`
 }
 
 // WhyMax bounds a routine's why line, in runes, as every card's.
@@ -99,12 +115,20 @@ const (
 	OnConfigurationVersion = "configuration-version"
 	OnPushMain             = "push-main"
 
-	PassTemplate  = "template"
-	PassLongWaits = "long-waits"
-	PassUpdate    = "update"
-	PassFollow    = "follow"
-	PassAgentdoc  = "agentdoc"
-	PassScan      = "scan"
+	PassTemplate   = "template"
+	PassLongWaits  = "long-waits"
+	PassUpdate     = "update"
+	PassFollow     = "follow"
+	PassAgentdoc   = "agentdoc"
+	PassScan       = "scan"
+	PassCodeReview = "code-review"
+
+	StageNumbers    = "numbers"
+	StageFindings   = "findings"
+	StageComparison = "comparison"
+
+	CleanupAsk   = "ask"
+	CleanupStart = "start"
 
 	WhileOpenHold  = "hold"
 	WhileOpenFold  = "fold"
@@ -119,7 +143,9 @@ const (
 var (
 	RoutineFiles    = []string{FilesHuman, FilesAgent, FilesPullRequest, FilesReport}
 	RoutineEvents   = []string{OnConfigurationVersion, OnPushMain}
-	RoutinePasses   = []string{PassTemplate, PassLongWaits, PassUpdate, PassFollow, PassAgentdoc, PassScan}
+	RoutinePasses   = []string{PassTemplate, PassLongWaits, PassUpdate, PassFollow, PassAgentdoc, PassScan, PassCodeReview}
+	RoutineStages   = []string{StageNumbers, StageFindings, StageComparison}
+	RoutineCleanup  = []string{CleanupAsk, CleanupStart}
 	WhileOpenValues = []string{WhileOpenHold, WhileOpenFold, WhileOpenFile}
 	MissedValues    = []string{MissedFileOnce, MissedSkip}
 	TellValues      = []string{TellInbox, TellQuiet}
@@ -151,8 +177,8 @@ func (r Routine) Validate(where string) error {
 	}
 	switch r.Files {
 	case FilesReport:
-		if r.Pass != "" && r.Pass != PassLongWaits && r.Pass != PassAgentdoc && r.Pass != PassScan {
-			return fmt.Errorf("%s: a report routine's pass is long-waits, agentdoc or scan, not %q", at, r.Pass)
+		if r.Pass != "" && r.Pass != PassLongWaits && r.Pass != PassAgentdoc && r.Pass != PassScan && r.Pass != PassCodeReview {
+			return fmt.Errorf("%s: a report routine's pass is long-waits, agentdoc, scan or code-review, not %q", at, r.Pass)
 		}
 	case FilesHuman, FilesAgent:
 		// a card routine runs on its brief alone: the card body is the
@@ -215,6 +241,12 @@ func (r Routine) Validate(where string) error {
 		return fmt.Errorf("%s: brief %q: the scan pass takes none, its report names what it found and did", at, r.Brief)
 	case r.WhileOpen != "" && r.Pass == PassScan:
 		return fmt.Errorf("%s: while_open is a card's rule, and the scan pass files no card of its own: the update routines and the cases it starts hold their own", at)
+	case r.Brief != "" && r.Pass == PassCodeReview:
+		return fmt.Errorf("%s: brief %q: the code-review pass takes none, its report names what each stage did", at, r.Brief)
+	case r.WhileOpen != "" && r.Pass == PassCodeReview:
+		return fmt.Errorf("%s: while_open is a card's rule, and the code-review pass holds its own run while its review card is open", at)
+	case r.Pass != PassCodeReview && (len(r.Stages) > 0 || r.Factor != nil || len(r.Starts) > 0 || r.Cleanup != ""):
+		return fmt.Errorf("%s: stages, factor, starts and cleanup are the code-review pass's settings, and this routine's pass is %q", at, r.Pass)
 	case r.BudgetEUR < 0:
 		return fmt.Errorf("%s: budget_eur %v: an amount in EUR, 0 or more", at, r.BudgetEUR)
 	case r.BudgetEUR > 0 && !r.Updates():
@@ -232,10 +264,53 @@ func (r Routine) Validate(where string) error {
 	case r.Files == FilesReport && r.Tell == TellQuiet:
 		return fmt.Errorf("%s: a report routine with tell quiet tells nobody: its report is the poke, so tell inbox", at)
 	}
+	if err := r.validateReview(at); err != nil {
+		return err
+	}
 	if r.Brief != "" && (path.Dir(r.Brief) != DirRoutines || path.Ext(r.Brief) != ".md") {
 		return fmt.Errorf("%s: brief %q: a file %s/<name>.md", at, r.Brief, DirRoutines)
 	}
 	return nil
+}
+
+// validateReview checks the settings of a code-review routine.
+func (r Routine) validateReview(at string) error {
+	for i, st := range r.Stages {
+		switch {
+		case !slices.Contains(RoutineStages, st):
+			return fmt.Errorf("%s: stages: %q is not one of %v", at, st, RoutineStages)
+		case slices.Contains(r.Stages[:i], st):
+			return fmt.Errorf("%s: stages: %q is given twice", at, st)
+		}
+	}
+	if r.Factor != nil && !(*r.Factor > 0) {
+		return fmt.Errorf("%s: factor %v: a number above 0", at, *r.Factor)
+	}
+	if slices.Contains(r.Starts, "") {
+		return fmt.Errorf("%s: starts: a start is a non-empty name", at)
+	}
+	if r.Cleanup != "" && !slices.Contains(RoutineCleanup, r.Cleanup) {
+		return fmt.Errorf("%s: cleanup %q is not one of %v", at, r.Cleanup, RoutineCleanup)
+	}
+	return nil
+}
+
+// ReviewCleanup is what a code-review routine does with a number clearly
+// worse: ask unless its cleanup says start.
+func (r Routine) ReviewCleanup() string {
+	if r.Cleanup == "" {
+		return CleanupAsk
+	}
+	return r.Cleanup
+}
+
+// ReviewStages are the stages a code-review routine does: its Stages, all
+// of RoutineStages when it names none.
+func (r Routine) ReviewStages() []string {
+	if len(r.Stages) == 0 {
+		return RoutineStages
+	}
+	return r.Stages
 }
 
 // Updates says whether r runs the update pass.
@@ -399,8 +474,15 @@ func (r Routine) Toggles() bool {
 	return r.Files == FilesHuman || r.Files == FilesAgent
 }
 
-// WhileOpenRule is while_open, hold when the file leaves it out.
-func (r Routine) WhileOpenRule() string { return cmp.Or(r.WhileOpen, WhileOpenHold) }
+// WhileOpenRule is while_open, hold when the file leaves it out. A
+// code-review run always files: its comparison stage holds itself while its
+// review card is open, and its other stages go on.
+func (r Routine) WhileOpenRule() string {
+	if r.Pass == PassCodeReview {
+		return WhileOpenFile
+	}
+	return cmp.Or(r.WhileOpen, WhileOpenHold)
+}
 
 // MissedRule is missed, file-once when the file leaves it out.
 func (r Routine) MissedRule() string { return cmp.Or(r.Missed, MissedFileOnce) }

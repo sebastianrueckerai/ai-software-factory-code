@@ -634,6 +634,9 @@ var agentSources = []agentSource{
 		brief.Body = "The follow routine moves part openbao, lane human, to the versions of the upstream lists.\n\n- ghcr.io/openbao/openbao: 2.6.3 to 2.7.3"
 		return b.briefed(n, status, kernel.SourceFollow, 3*time.Hour, brief)
 	}, cases.BriefFacts{Name: "openbao"}},
+	{kernel.SourceRulesSwitch, func(b *builder, n int64, status string) kernel.Task {
+		return b.briefed(n, status, kernel.SourceRulesSwitch, 3*time.Hour, factoryd.RulesSwitchCard("board export", "architecture/layers.json", []string{"structure/engine-importers"}, 2072))
+	}, cases.BriefFacts{Name: "board export"}},
 	{kernel.SourceImageRemoval, func(b *builder, n int64, status string) kernel.Task {
 		return b.briefed(n, status, kernel.SourceImageRemoval, 3*time.Hour, upkeep.ImageRemovalCard("opencode-worker-heavy", Project))
 	}, cases.BriefFacts{Name: "opencode-worker-heavy"}},
@@ -726,6 +729,11 @@ var humanSources = []humanSource{
 			upkeep.FollowFailure{Why: "the status “flux/flux-system” of the merge commit 4f2b175 is failure: HelmRelease platform/litellm: upgrade retries exhausted",
 				Merged: true, Commit: "4f2b175a6d53", Returned: upkeep.FollowReturned{PR: 2102, Held: true}})
 	}), cases.BriefFacts{Name: "litellm"}},
+	{kernel.SourceRulesStuck, escalates(kernel.SourceRulesStuck, "factoryd", func(*builder) cases.HumanQuestion {
+		happened := `The switch of the plan "board export" ended failed: factory pull request: the pull request no longer merges into main.`
+		return factoryd.RulesStuckQuestion("board export", happened, happened+" The plan's cards wait until these structure rules are off for it: structure/engine-importers. "+
+			"In architecture/layers.json, add `t-5c1e09a2b7d4` under each of them in the list off, as one commit on main, and say that you did it. Or close the plan.")
+	}), cases.BriefFacts{Name: "board export"}},
 	{kernel.SourceRerun, escalates(kernel.SourceRerun, "factoryd", func(*builder) cases.HumanQuestion {
 		return roll.RerunQuestion(3380, mainRedSHA, "test", []string{roll.LostRunnerLine("test, https://git.example/sf/code/actions/runs/3380/jobs/0", "", 0, time.Time{}, new(kernel.Moments))},
 			nil, roll.RerunWhy(nil, nil, same))
@@ -1384,7 +1392,7 @@ func (b *builder) merge(group, name string) Fixture {
 	gates := gateresults.GateResults{ChecksPassed: true, Policy: gateresults.PolicyGate{Class: policy.ClassHigh, Outcome: policy.OutcomeRequiresApproval,
 		MergeRule: policy.MergeHuman, Migrations: []string{"internal/factoryd/migrations/0031_chat_proposals.sql"}, Lines: 212, LargeLines: 800}}
 	_, _, unmet := taskflow.AutoMerge(gates, review, t.Source)
-	gates.Audit = &gateresults.AuditResult{Verdict: "findings", Model: "big", Deployment: "zai/glm-5.3", Findings: []gateresults.AuditFinding{{Item: "token stored in clear",
+	gates.Audit = &gateresults.AuditResult{Verdict: "findings", Model: "big", Deployment: "acme/model-large", Findings: []gateresults.AuditFinding{{Item: "token stored in clear",
 		File: "internal/factoryd/chat.go", Line: 268, Why: "the proposal row keeps its token unhashed; a database reader could replay a Do it within its 30 minutes"}}}
 	in := gateresults.ApprovalInput{PR: gateresults.PullRequest{Number: t.PRNumber, URL: fmt.Sprintf("https://git.example/sf/code/pulls/%d", t.PRNumber)},
 		Commit: "4be1c07e2a9f63d1b0c58e7a2f4d9c31a6b8e054", Gates: gates, Review: review, WhyHuman: unmet}
@@ -1454,7 +1462,7 @@ func (b *builder) planAsk(group, name string, confirm bool) Fixture {
 		Changes: []string{"The feed shows the last day of events.", "The feed shows the last week of events.", "The feed shows the 500 newest events, whatever their age."}}
 	row := factoryd.PlanQuestionRow(q, 1, 1)
 	if confirm {
-		q = plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: factoryd.ConfirmationQuestion(1, *p)}
+		q = plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: factoryd.ConfirmationQuestion(1, *p, nil)}
 		row = factoryd.ConfirmationRow(q, 1, 1)
 	}
 	p.Questions = []plans.PlanQuestion{q}
@@ -1745,6 +1753,7 @@ func (b *builder) cards() {
 	agent("GitHub sync", "in-review", kernel.SourceGitHubSync, sourced(kernel.SourceGitHubSync))
 	agent("follow", "in-review", kernel.SourceFollow, sourced(kernel.SourceFollow))
 	agent("image removal", "queued", kernel.SourceImageRemoval, sourced(kernel.SourceImageRemoval))
+	agent("rules switch", "in-review", kernel.SourceRulesSwitch, sourced(kernel.SourceRulesSwitch))
 
 	b.out = append(b.out, b.humanIssue(GroupCard, "human issue", b.next(), humanIssueTitle, humanIssueBody,
 		factoryd.IssueQuestion(humanIssueTitle, humanIssueBody, "alice", true), 2*time.Hour))
@@ -1783,7 +1792,7 @@ func (b *builder) cards() {
 	b.out = append(b.out, b.filedHuman(GroupCard, "chain repair (human)", b.next(), kernel.SourceChainRepair, "",
 		chain.RepairQuestion(Repository, chainSHA, []string{chain.RequiredContextLine("deploy/staging", "failure")}, "https://git.example/sf/code/actions/runs/88", nil), 2*time.Hour))
 	for _, s := range []struct{ name, source string }{
-		{"roll refused", kernel.SourceRollRefused}, {"roll failed", kernel.SourceRollFailed}, {"follow failed", kernel.SourceFollowFailed}, {"rerun", kernel.SourceRerun},
+		{"roll refused", kernel.SourceRollRefused}, {"roll failed", kernel.SourceRollFailed}, {"follow failed", kernel.SourceFollowFailed}, {"rules stuck", kernel.SourceRulesStuck}, {"rerun", kernel.SourceRerun},
 		{"still red", kernel.SourceStillRed}, {"config rejected", kernel.SourceConfig}, {"month cap", kernel.SourceMonthCap},
 		{"provider freeze", kernel.SourceFreezeCard},
 		{"judgment budget", kernel.SourceChatBudget}, {"production held", kernel.SourceProductionHeld},

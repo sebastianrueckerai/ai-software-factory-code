@@ -21,7 +21,7 @@ import (
 // integration card with one item per criterion.
 func testPlan() plans.Plan {
 	return plans.Plan{Spec: &plans.Spec{Outcome: "A link shortener: links with slugs that redirect and count clicks.",
-		Glossary: []string{"slug: the short key a link gets", "click: one redirect served"}},
+		Glossary: []string{"slug: the short key a link gets", "click: one redirect served"}, RulesOff: []string{}},
 		Summary: "The foundation first, then links and redirects, then the acceptance tests.", Criteria: []plans.PlanCriterion{
 			{ID: "links_crud", Kind: plans.CriterionTest, Promise: "A link made through the API is kept.", Claim: "a link created through the API is stored", Inputs: "POST /api/links with a url", Expected: "201 and the row in the store", Suite: "internal/links", Name: "TestCreateLink"},
 			{ID: "redirect_302", Kind: plans.CriterionTest, Promise: "A short link sends its visitor on.", Claim: "a slug redirects", Inputs: "GET /abc", Expected: "302", Suite: "internal/links", Name: "TestRedirect"},

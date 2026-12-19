@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
@@ -175,5 +176,21 @@ func TestChatReadsAreNeverProposed(t *testing.T) {
 		if !ok || tool.write || slices.Contains(policy.DefaultChat.Confirm, name) {
 			t.Errorf("tool %s: offered %v, write %v, confirmed by default %v; want a read run at once", name, ok, tool.write, slices.Contains(policy.DefaultChat.Confirm, name))
 		}
+	}
+}
+
+// code_stats is a rare tool of the project agent: it reads the chat's own project, takes detail as a boolean and
+// refuses a path with no history with the store's sentence.
+func TestChatCodeStats(t *testing.T) {
+	r, g := newReadsRig(t)
+	equal(t, "the reads", reads(t, r, g, "code_stats", `{"path":"internal/a"}`, "code_stats", `{"path":".","detail":true}`, "code_stats", `{"path":"nope"}`), []string{
+		"stats of internal/a in sf/code, detail false",
+		"stats of . in sf/code, detail true",
+		`Refused: no file or directory "nope" in the stored history of sf/code`,
+	})
+	tool, _ := r.c.chatTool("code_stats")
+	d := tool.def(false)
+	if d.Description != codehealth.ToolAbout || !strings.Contains(fmt.Sprint(d.Parameters), codehealth.PathAbout) || !strings.Contains(fmt.Sprint(d.Parameters), codehealth.DetailAbout) {
+		t.Errorf("declaration = %+v", d)
 	}
 }

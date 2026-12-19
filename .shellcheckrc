@@ -1,0 +1,2 @@
+# The single quotes of the Go template in .forgejo/gosec.sh.
+disable=SC2016

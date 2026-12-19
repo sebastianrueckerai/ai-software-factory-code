@@ -1,0 +1,22 @@
+# Kept: prefer-robust-stmts, adding-foreign-key-constraint, adding-serial-primary-key-field.
+# The ban-drop rules guard against data loss: internal/schema/additive_test.go decides which drops a
+# migration may hold, so squawk does not decide it twice. The other excluded rules guard zero-downtime
+# changes of large live tables, and the factory runs one writer on small tables.
+excluded_rules = [
+  "require-lock-timeout",
+  "require-statement-timeout",
+  "require-concurrent-index-creation",
+  "require-concurrent-index-deletion",
+  "prefer-bigint-over-int",
+  "prefer-bigint-over-smallint",
+  "constraint-missing-not-valid",
+  "ban-drop-constraint",
+  "ban-drop-column",
+  "ban-drop-table",
+  "ban-drop-default",
+  "ban-drop-not-null",
+  "prefer-identity",
+  "renaming-column",
+  "renaming-table",
+  "renaming-object",
+]

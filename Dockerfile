@@ -4,6 +4,7 @@
 # their upstreams.
 ARG UPSTREAM=git.aisoftwarefactory.world/upstream/
 FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:18ca4da30c300da23df0aa5a8e4c2bd2d1bffdebdd157069347b9460a121273a AS build
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # roadmap 232: this stage's only clock is the commit's; ci.yml passes
 # --build-arg SOURCE_DATE_EPOCH=<commit time> so a content-identical tree
 # builds the same digest at any wall-clock time. The stage builds offline
@@ -44,6 +45,7 @@ RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/fa
 # harness copies it into. osusergo keeps archive/tar's os/user off glibc's
 # NSS. Offline on the store's go-modules tarball, as the build stage.
 FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:18ca4da30c300da23df0aa5a8e4c2bd2d1bffdebdd157069347b9460a121273a AS codemap
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG SOURCE_DATE_EPOCH
 ENV SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH \
     GOPROXY=off \

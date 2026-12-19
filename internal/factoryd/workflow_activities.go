@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"log"
 	"maps"
 	"math"
@@ -1133,6 +1134,17 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 			res := sessionResult(s, sessionOutcome{start: f})
 			res.Model = s.model
 			return res, nil
+		}
+		// a structure rule that refused the card past its corrections:
+		// the architect's case comes before the next session, and an
+		// audit card's audit before its first
+		if stop, due, err := r.ArchitectStop(ctx, t); err != nil && IsAuditCard(t) {
+			return activityio.SessionResult{}, named("the architect's audit", err)
+		} else if err != nil {
+			log.Printf("task %s: read whether the architect decides: %v", t.ID, err)
+		} else if due {
+			return activityio.SessionResult{SessionID: s.id, Outcome: activityio.OutcomeEscalate, Summary: stop.Reason, Reason: stop.Reason,
+				Kind: stop.Kind, StartFailed: true, Model: s.model}, nil
 		}
 		s.images = r.issueImages(ctx, t, s.policy, in.AnswerComments)
 		// least privilege: read on the task's repository, the
@@ -2694,6 +2706,7 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 		if res.State != "" {
 			if res.State == activityio.ChecksFailure {
 				res = checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo))
+				recordRefusals(ctx, r.cfg.Health, t, "ci", sha, codehealth.StructureRefusals(strings.Join(res.Findings, "\n")))
 				res.Findings = append(res.Findings, notes...)
 				r.annotateMainFailures(ctx, t, repo, cs, &res)
 			}
@@ -3374,6 +3387,13 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 		return err
 	}
 	if !ok || kernel.Final(t.Status) || (t.Status == "merged") != afterMerge {
+		if ok && !afterMerge && t.Source == kernel.SourceRulesSwitch && (t.Status == "failed" || t.Status == "closed") {
+			return r.switchEnded(ctx, t, t.Status, reason)
+		}
+		if ok && kernel.Final(t.Status) {
+			// a retry after the end: the rules' end runs again
+			return r.rulesEndOf(ctx, t, t.Status)
+		}
 		return nil // nothing to finish here: gone, already final, or not this entry's
 	}
 	// the end the run decided is stored before any Forgejo read or
@@ -3381,6 +3401,12 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 	// with it; a merged card stays merged
 	if !afterMerge {
 		if err := r.store.CloseTask(ctx, taskID, closable, final, reason); err != nil {
+			return err
+		}
+	}
+	// a switch's replacement takes its cards before they hear of its end
+	if t.Source == kernel.SourceRulesSwitch && (final == "failed" || final == "closed") {
+		if err := r.switchEnded(ctx, t, final, reason); err != nil {
 			return err
 		}
 	}
@@ -3471,6 +3497,9 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 	// after the final state, never ahead of an end that may not come; a
 	// crash between the two loses only this record
 	TaskEnded(ctx, r.timeline, r.store, r.forgejo, r.cfg.Workflows, t, final, why)
+	if err := r.rulesEndOf(ctx, t, final); err != nil {
+		return err
+	}
 	if final == "failed" {
 		// the end is done; a failed send leaves the impasse to the sweep
 		if err := r.impasse(ctx, t); err != nil {

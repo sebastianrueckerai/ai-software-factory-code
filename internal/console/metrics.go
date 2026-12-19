@@ -2,7 +2,9 @@ package console
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -13,7 +15,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -61,6 +68,12 @@ func (c *Console) projectMetrics(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cannot read the figures", http.StatusInternalServerError)
 		return
 	}
+	var hidden map[string]bool
+	if v, ok := c.inForce(r.Context()); ok {
+		if _, cfg, ok := v.ProjectOf(p.Repository); ok && cfg.CodePage != nil {
+			report.Code, hidden = report.Code.Hide(cfg.CodePage.Hide)
+		}
+	}
 	if q.Get("format") == "json" {
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(report); err != nil { // #nosec G104 -- best-effort response write
@@ -79,7 +92,75 @@ func (c *Console) projectMetrics(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	c.render(w, "metrics.html", map[string]any{"User": s.user, "CSRF": s.csrf, "Factory": true,
-		"Project": p.Name, "Report": report, "Windows": wins})
+		"Project": p.Name, "Report": report, "Hidden": hidden, "Windows": wins, "Decisions": c.decisionsLink(r.Context(), p.Repository),
+		"RulesOff": c.rulesOff(r, p.Repository)})
+}
+
+// ruleOff is one structure rule the rule file on main switches off, with
+// the titles of the plans that hold it off.
+type ruleOff struct {
+	Rule, Plans string
+}
+
+// rulesOff are the structure rules the rule file on main of repository's
+// project switches off, sorted by name, read as the human; none for a
+// project without an architect, and one row that says so for a file
+// that cannot be read.
+func (c *Console) rulesOff(r *http.Request, repository string) []ruleOff {
+	v, ok := c.inForce(r.Context())
+	if !ok {
+		return nil
+	}
+	_, cfg, ok := v.ProjectOf(repository)
+	if !ok || cfg.Architect == nil || cfg.Architect.File == "" {
+		return nil
+	}
+	route, err := rawRoute(repository, cfg.Architect.File, kernel.MainBranch)
+	if err != nil {
+		return nil
+	}
+	var raw []byte
+	err = c.as(r.Context(), current(r), http.MethodGet, route, nil, http.StatusOK, &raw)
+	if ae := (*apiError)(nil); errors.As(err, &ae) && ae.status == http.StatusNotFound {
+		return nil
+	}
+	var off map[string][]string
+	if err == nil {
+		off, err = codehealth.RulesOff(raw)
+	}
+	if err != nil {
+		log.Printf("console: the rule file of %s: %v", repository, err)
+		return []ruleOff{{Rule: cfg.Architect.File, Plans: "cannot be read"}}
+	}
+	titles := map[string]string{}
+	out := make([]ruleOff, 0, len(off))
+	for _, rule := range slices.Sorted(maps.Keys(off)) {
+		names := make([]string, 0, len(off[rule]))
+		for _, root := range off[rule] {
+			if _, ok := titles[root]; !ok {
+				titles[root] = root
+				if t, ok, err := c.cfg.Tasks.Task(r.Context(), root); err == nil && ok {
+					titles[root] = cmp.Or(t.PlanName, strings.TrimRight(brief.CardTitle(t), ".?! "), root)
+				}
+			}
+			names = append(names, titles[root])
+		}
+		out = append(out, ruleOff{Rule: rule, Plans: strings.Join(names, " · ")})
+	}
+	return out
+}
+
+// decisionsLink is the forge's page of the decision log on main of a
+// repository whose project has an architect, "" for one without.
+func (c *Console) decisionsLink(ctx context.Context, repository string) string {
+	v, ok := c.inForce(ctx)
+	if !ok {
+		return ""
+	}
+	if _, cfg, ok := v.ProjectOf(repository); !ok || cfg.Architect == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s/%s/src/branch/%s/architecture/decisions", strings.TrimSuffix(c.cfg.ForgejoPublicURL, "/"), repository, kernel.MainBranch)
 }
 
 // metricsWindowLink is one word of the window control: the days it
@@ -401,9 +482,16 @@ func mReviewCov(e metrics.ReviewEvidence) string {
 // endpoint dot (C30). A range narrower than 15% of the weeks' middle
 // widens to 30% so a near-constant figure reads as flat, not swinging.
 func sparkSVG(weeks [7]float64) template.HTML {
-	lo, hi := weeks[0], weeks[0]
-	for _, v := range weeks {
-		lo, hi = math.Min(lo, v), math.Max(hi, v)
+	return sparkPlot(weeks, [7]bool{true, true, true, true, true, true, true})
+}
+
+// sparkPlot is sparkSVG over the weeks that has marks.
+func sparkPlot(weeks [7]float64, has [7]bool) template.HTML {
+	lo, hi := math.Inf(1), math.Inf(-1)
+	for i, v := range weeks {
+		if has[i] {
+			lo, hi = math.Min(lo, v), math.Max(hi, v)
+		}
 	}
 	switch {
 	case hi == lo:
@@ -415,15 +503,100 @@ func sparkSVG(weeks [7]float64) template.HTML {
 	var b strings.Builder
 	b.WriteString(`<svg class="mspark" viewBox="0 0 240 30" aria-hidden="true"><path d="`)
 	x, y := 0.0, 0.0
+	first := true
 	for i, v := range weeks {
+		if !has[i] {
+			continue
+		}
 		x = 1 + float64(i)*238/float64(len(weeks)-1)
 		y = 25 - (v-lo)/(hi-lo)*20
-		if i == 0 {
-			fmt.Fprintf(&b, "M%.1f %.1f", x, y)
-		} else {
-			fmt.Fprintf(&b, "L%.1f %.1f", x, y)
+		cmd := "L"
+		if first {
+			cmd, first = "M", false
 		}
+		fmt.Fprintf(&b, "%s%.1f %.1f", cmd, x, y)
 	}
 	fmt.Fprintf(&b, `"/><circle cx="%.1f" cy="%.1f" r="2"/></svg>`, x, y)
 	return template.HTML(b.String()) // #nosec G203 -- the console's own spark; every number is its own formatting, no input
 }
+
+// mNumSpark is the spark of a measured number's weeks, none where fewer
+// than two weeks hold a value.
+func mNumSpark(weeks [7]*float64) template.HTML {
+	var vals [7]float64
+	var has [7]bool
+	n := 0
+	for i, w := range weeks {
+		if w != nil {
+			vals[i], has[i] = *w, true
+			n++
+		}
+	}
+	if n < 2 {
+		return ""
+	}
+	return sparkPlot(vals, has)
+}
+
+// mNumName is a metric's name as a row's: underscores as spaces, the first
+// letter upper case.
+func mNumName(metric string) string {
+	name := strings.ReplaceAll(metric, "_", " ")
+	r, size := utf8.DecodeRuneInString(name)
+	return string(unicode.ToUpper(r)) + name[size:]
+}
+
+// mSig is v to at most four significant digits, never in exponent form.
+func mSig(v float64) string {
+	r, _ := strconv.ParseFloat(strconv.FormatFloat(v, 'g', 4, 64), 64)
+	return strconv.FormatFloat(r, 'f', -1, 64)
+}
+
+// mNumValue is a measured number's value and its unit after it; a share is
+// a percentage with one decimal.
+func mNumValue(n codehealth.Series) string {
+	switch n.Unit {
+	case "":
+		return mSig(n.Value)
+	case "share":
+		return fmt.Sprintf("%.1f %%", n.Value*100)
+	}
+	return mSig(n.Value) + " " + n.Unit
+}
+
+// mNumMove is the move of a measured number against its Prev, "" where it
+// has none. A share moves in points of one decimal.
+func mNumMove(n codehealth.Series) string {
+	if n.Prev == nil {
+		return ""
+	}
+	d := n.Value - *n.Prev
+	switch n.Unit {
+	case "":
+		return msign(d) + mSig(math.Abs(d))
+	case "share":
+		return msign(d) + fmt.Sprintf("%.1f", math.Abs(d)*100)
+	}
+	return msign(d) + mSig(math.Abs(d)) + " " + n.Unit
+}
+
+// mPath is a file or directory name that fits a row: a long one keeps its
+// end, from the nearest slash, behind an ellipsis; the root is "(root)".
+func mPath(name string) string { return shortPath(name, 44) }
+
+func shortPath(name string, n int) string {
+	if name == "" {
+		return "(root)"
+	}
+	r := []rune(name)
+	if len(r) <= n {
+		return name
+	}
+	tail := string(r[len(r)-n+2:])
+	if i := strings.IndexByte(tail, '/'); i >= 0 {
+		tail = tail[i:]
+	}
+	return "…" + tail
+}
+
+func mPair(p codehealth.Pair) string { return shortPath(p.A, 24) + " · " + shortPath(p.B, 24) }

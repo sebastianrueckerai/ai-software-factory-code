@@ -232,6 +232,11 @@ func init() {
 		{Name: "wait_on_ask", Hold: func(ctx context.Context, r *ladder, c cases.Case) (bool, error) {
 			return r.waitOnAsk(ctx, c)
 		}},
+		// the architect switched the case's rule off for the card's plan: the
+		// card waits on the switch, and goes on once it merged
+		{Name: "wait_on_switch", Hold: func(ctx context.Context, r *ladder, c cases.Case) (bool, error) {
+			return r.waitOnSwitch(ctx, c)
+		}},
 	}
 }
 
@@ -447,6 +452,11 @@ func (r *ladder) Climb(ctx context.Context, t kernel.Task, c cases.Case, f cases
 	if from == 0 {
 		if err := r.tripStep(ctx, c.ID, found); err != nil {
 			return cases.TripOutcome{}, err
+		}
+		if c.Kind == casekinds.CaseArchitecture {
+			if started, err := r.startArchitect(ctx, t, c); err != nil || started {
+				return cases.TripOutcome{CaseID: c.ID, Rung: 1}, err
+			}
 		}
 		if r.rungOneJudges(t, c, f) {
 			var err error
@@ -926,8 +936,9 @@ func (r *ladder) momentStep(ctx context.Context, c cases.Case) error {
 type HandUp struct {
 	Action, Grounds, Found string
 	// Rung is the rung that handed the case up, ActionRung the rung whose
-	// recommendation Action is
+	// recommendation Action is, and Actor who took that rung's step
 	Rung, ActionRung int
+	Actor            string
 	// Before is what the rung below an expired one found, for the face to
 	// carry beside the expiry
 	Before string
@@ -999,7 +1010,7 @@ func HandedUpBy(steps []cases.CaseStep, from int, found string) *HandUp {
 		}
 		return up
 	}
-	up.Rung = first.Rung
+	up.Rung, up.Actor = first.Rung, first.Actor
 	if from == 0 {
 		// rung 0 climbs after a rung judged the case already: what that
 		// rung found is the face's, not rung 0's
@@ -1063,6 +1074,8 @@ func foundLine(up *HandUp) string {
 		return up.Found
 	case up.Rung == 2:
 		return "The factory agent found:\n\n" + cardfaces.Quoted(up.Found)
+	case up.Actor == kernel.ArchitectDecider:
+		return "The architect found:\n\n" + cardfaces.Quoted(up.Found)
 	}
 	return "The check-in found:\n\n" + cardfaces.Quoted(up.Found)
 }
@@ -1628,6 +1641,8 @@ func tripKey(kind casekinds.CaseKind, reason string, asked *casekinds.AskFacts, 
 		}
 	case kind == casekinds.CaseProviderRefused && f.Model != "":
 		return caseStateKey(kind, "model "+f.Model, "")
+	case kind == casekinds.CaseArchitecture:
+		return architectRule(reason)
 	}
 	if asked != nil && asked.Question != "" {
 		return caseStateKey(kind, asked.Question, "")

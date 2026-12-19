@@ -117,6 +117,8 @@ func nearValue(a, b reflect.Value) bool {
 	switch a.Kind() {
 	case reflect.Float64:
 		return math.Abs(a.Float()-b.Float()) < 1e-9
+	case reflect.Pointer:
+		return a.IsNil() == b.IsNil() && (a.IsNil() || nearValue(a.Elem(), b.Elem()))
 	case reflect.Struct:
 		for i := range a.NumField() {
 			if !nearValue(a.Field(i), b.Field(i)) {

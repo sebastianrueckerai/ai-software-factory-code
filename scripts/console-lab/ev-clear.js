@@ -8,12 +8,28 @@ const { chromium } = require("playwright");
 const base = process.env.BASE || "http://127.0.0.1:8090";
 const labDir = process.env.CONSOLE_LAB_DIR || "/tmp/claude-1000/console-lab";
 const out = process.env.OUT || path.join(labDir, "ev");
-const [name, value] = fs.readFileSync(path.join(labDir, "cookie.txt"), "utf8").trim().split(/=(.*)/s);
+const [name, value] = fs
+  .readFileSync(path.join(labDir, "cookie.txt"), "utf8")
+  .trim()
+  .split(/=(.*)/s);
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-  await ctx.addCookies([{ name, value, domain: new URL(base).hostname, path: "/", secure: true, httpOnly: true, sameSite: "Lax" }]);
+  const ctx = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+  });
+  await ctx.addCookies([
+    {
+      name,
+      value,
+      domain: new URL(base).hostname,
+      path: "/",
+      secure: true,
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
   await ctx.addInitScript(() => localStorage.setItem("theme", "dark"));
   const p = await ctx.newPage();
   await fetch(base + "/lab/scenario/poke", { headers: { cookie: name + "=" + value } });
@@ -27,4 +43,7 @@ const [name, value] = fs.readFileSync(path.join(labDir, "cookie.txt"), "utf8").t
   await p.locator("#chat").screenshot({ path: out + "/clear-after.png" });
   console.log("shots in " + out);
   await browser.close();
-})().catch((e) => { console.error(e); process.exit(1); });
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

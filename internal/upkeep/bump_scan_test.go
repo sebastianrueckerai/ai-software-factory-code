@@ -29,9 +29,13 @@ func bumpScanLog(t *testing.T, ecos []string, findings []upkeep.Finding) string 
 		for _, v := range f.Fixed {
 			events = append(events, map[string]string{"fixed": v})
 		}
+		group := pkg{"ids": []string{f.ID}, "aliases": append([]string{f.ID}, f.Aliases...), "max_severity": f.Severity}
+		if f.Reach != upkeep.ReachUnknown {
+			group["experimental_analysis"] = pkg{f.ID: pkg{"called": f.Reach == upkeep.ReachReached, "unimportant": false}}
+		}
 		pkgs = append(pkgs, pkg{
 			"package": pkg{"name": f.Package.Name, "version": f.Version, "ecosystem": f.Package.Ecosystem},
-			"groups":  []any{pkg{"ids": []string{f.ID}, "aliases": append([]string{f.ID}, f.Aliases...), "max_severity": f.Severity}},
+			"groups":  []any{group},
 			"vulnerabilities": []any{pkg{"id": f.ID, "affected": []any{pkg{
 				"package": pkg{"ecosystem": f.Package.Ecosystem, "name": f.Package.Name}, "ranges": []any{pkg{"events": events}}}}}},
 		})

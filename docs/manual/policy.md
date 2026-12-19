@@ -1321,3 +1321,151 @@ A regeneration fails, and ships nothing, when an agent's own prompt names in bac
 word that its request does not carry: no tool, no field of a tool's schema or of a JSON
 message, and no value of a field. A quoted example line is not read. The tests of
 `cmd/agentdoc` and the check-in's moments hold the same rule at each commit.
+
+## The code-review routine
+
+A project file reviews its own code with a report routine of `pass: code-review`.
+policy.yaml refuses one. `brief` and `while_open` are refused: the routine takes no brief,
+and its run always goes on, since its comparison holds itself while its review card is
+open. Four settings belong to this pass alone and any other pass refuses them:
+
+- `stages`: a list of `numbers`, `findings` and `comparison`. Absent: all three.
+- `factor`: a number above 0. Absent: 2.
+- `starts`: a list of non-empty names. Absent: every number the comparison can compare.
+  The comparison examines only the numbers with these names; a name that matches nothing
+  is no error.
+- `cleanup`: `ask` or `start`. Absent: `ask`. See the stage `comparison`.
+
+The stages run in the order `numbers`, `findings`, `comparison`.
+
+```yaml
+routines:
+  - name: code-review
+    title: Review the code
+    schedule:
+      - cron: "0 5 * * *"
+    files: report
+    pass: code-review
+```
+
+### Hiding a number from the page
+
+The project file can hide numbers from the section "Code" of the metrics page:
+
+```yaml
+code_page:
+  hide: [comment_ratio, growth]
+```
+
+`hide` is a list of names. Each name is not empty and no name stands twice. A name that
+matches no number is no error, so a project can hide a number that its check does not
+print yet. A hidden number is still measured and stored. The tool `code_stats` still
+gives it, and the stage `comparison` still examines it. Only the page does not show it.
+
+A measured number has the name that `bash check measure` prints for it, for example
+`comment_ratio`. The rows that the factory computes itself have these fixed names:
+
+| Name | Row |
+| --- | --- |
+| `churn` | Churn |
+| `hotspots` | Hotspots |
+| `together` | Files that change together |
+| `alerts_reverts` | Alerts and reverts / 100 cards |
+| `alerts_reverts_by_dir` | Alerts and reverts by directory |
+| `cost` | Cost, median card |
+| `cost_by_dir` | Cost by directory |
+| `failed_checks` | Failed checks / card |
+| `failed_checks_by_dir` | Failed checks by directory |
+| `refusals` | Refusals for each structure rule |
+| `growth` | Growth / week |
+
+The link to the decision log of a project with an architect is not a number and stays.
+
+One run of `numbers` does this:
+
+1. A pod on the project's own sandbox image fetches main with its whole history and
+   prints `git log --first-parent -m -M -z --numstat` of the commits after the newest one
+   the store holds, or of all of them for a first run. The pod holds a read token of the
+   bot, reaches the in-cluster Forgejo alone, and has 2 CPU, 2 GiB and 20 minutes.
+2. factoryd stores each file change of the output once. A malformed output stores
+   nothing and fails the run with the parser's message and the project's name. A path
+   that is not UTF-8 is malformed.
+3. When the `check` script names the mode `measure`, the pod runs `bash check measure`
+   on the head of main, unless the store already holds the numbers of that commit. A
+   script that fails, runs past its 600 seconds or prints what the parser refuses fails
+   the run, which is not tried again, with the last five lines of its error output.
+4. The report line is `numbers: N file changes of M commits stored` or `numbers: no
+   change`.
+
+A run ends as `no change` unless a stage filed a card, with the lines of its stages as
+its note. A card of `findings` ends it as `reported`, a card of `comparison` as `filed`.
+
+### The stage `findings`
+
+The stage runs the deep analyses of the project's check script and files a card for each
+new finding. It uses no model.
+
+1. A second pod, with the same image, token, egress and limits as the one of `numbers`,
+   fetches the head of main with one commit of history. When the first five lines of the
+   `check` script name the mode `deep` in `# modes:`, the pod runs `bash check deep` with
+   a time limit of 900 seconds and an environment of its own. The script prints one SARIF
+   2.1.0 document. Without the mode the report says `findings: the check script has no
+   mode deep`.
+2. factoryd reads at most 1,000 results. A result's identity is its rule, its file and its
+   fingerprints; the same identity is the same finding in every run. A document that is
+   not valid, a result without a rule, a result that is not UTF-8 or holds a NUL byte, a
+   script that runs past its time and a script that fails with no document fail the
+   run, which is not tried again, with the project, the cause and the last five lines of
+   the script's error output. A result may name its rule by `ruleIndex` into its run's
+   `tool.driver.rules`.
+3. A finding that is new gets one card for an agent, titled `Finding: <rule> in <file>`
+   with the rule and the file cut at 120 bytes each, at most five per run, in the order
+   of the document. A new finding past the five is not stored, so a later run files it. A
+   known finding files nothing and moves its last-seen time.
+4. A finding is corrected when a complete document no longer holds it: its row goes, and
+   when the same finding comes back in a later run it is new and gets a card. A document
+   is complete when the script exited with 0 and the document holds fewer than 1,000
+   results. Any other run corrects nothing.
+5. The report says `findings: N new, K cards filed, M known`, or `findings: none`, with
+   `, C corrected` when it corrected any and `, bash check deep exited with X` when the
+   script failed after it printed a document. The cards do not hold the routine: only the
+   review card of `comparison` does.
+
+### The stage `comparison`
+
+The stage compares the numbers of the project now with their base and files one card when
+a number is clearly worse. It uses no model.
+
+1. It examines the three values the factory computes itself, each over the 28 days before
+   the run: `alerts_reverts` (alerts and reverts per 100 merged cards), `cost` (the median
+   cost of a merged card, EUR) and `failed_checks` (failed check runs per merged card),
+   and every project-wide number of `bash check measure` whose `better` is `lower` or
+   `higher`. Lower is better for the three values.
+2. The base of a number is its value stored with the last review card of the project. With
+   no review card yet, it is the value 30 days before the run. A number with neither is
+   skipped.
+3. The usual monthly change of a number is the median size of its change over 30 days,
+   read at the run and at every week before it, up to 52 weeks, wherever the number has a
+   value at both ends. A number with fewer than 3 such changes has too little history
+   and is never clearly worse.
+4. A number is clearly worse when it moved in the bad direction by more than `factor`
+   times its usual monthly change. A usual monthly change of 0 counts: any move in the
+   bad direction is clearly worse.
+5. Nothing worse: the report says `comparison: no number is clearly worse (N examined, K
+   with too little history)`, or `comparison: no change` when no number was examined, and
+   nothing is filed.
+6. Something worse: one card titled `Code review: N numbers got worse`. Its text names each
+   number with its base, its value and its usual monthly change; the up to five
+   places that carry each number most, a place being a directory or, for a number
+   measured per file, a file; what the first eight of those places cost over 28 days
+   (alerts and reverts, median cost and failed checks of a directory, hotspot files);
+   their candidates for unused code; and the scope for a cleanup. It has at most 60
+   lines. With `cleanup: ask` the card is a human card in Needs you with the usual
+   answers, and the answer "Have the factory do it" files this text as the card for an
+   agent. With `cleanup: start` the text is filed at once as a card for an agent. The
+   values of all examined numbers are stored with the card as the base of the next
+   comparison, so closing the card with any answer files no second card for the same values.
+7. While the review card of the routine is open, the stage files nothing and reports
+   `comparison: held, the review card #N is open`; the stage `numbers` still runs.
+8. A project with no stored review card gets one more line in its report: the cards the
+   rule would have filed at each weekly point of the past 52 weeks, with their dates.

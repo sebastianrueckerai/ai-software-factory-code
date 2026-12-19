@@ -752,7 +752,34 @@ into, and its settings. The settings are its file
 `merge_rule` auto|human (the policy loader refuses `auto` unless the project file also says `autonomy: autonomous`, full auto; the dial and the filing form write both keys), `objects` factory|seed, `agents` coder|none,
 `notify` (empty: the policy's approvers), `namespaces` (each one project's),
 `environments` (namespace, path, hostname), `quota`, `secrets`, `envelope`,
-`standing`, and for `objects: seed` the `tokens` it is read with. Absent
+`standing`, `architect` (an object: `rules`, glob patterns over the names of
+the structure rules whose refusals open a case, at least one, `attempts`,
+from 0 to 5, default 1: the corrections the working agent gets before a case
+opens, and `file`, the rule file below `architecture/` that holds the
+structure rules, such as `architecture/layers.json`, which the block needs: the loader refuses a
+block without it. The factory records a refusal when a session's last check ends with
+it, and when CI refuses a commit with it: a refusal that the agent corrected
+in the same session is none. Past the corrections the card's
+next session waits on a case of the kind `architecture`, which the architect,
+a model step on `premium` paid by the card, decides. A card of a plan gives
+the architect the part Plan: the plan's title, its outcome and the rules it
+switched off, and the tool `plan` reads the whole plan. The architect keeps
+the rule and gives the session its advice, or changes the architecture, or
+asks a human in Needs you with two to four options. Inside a plan, a change
+switches the rule off for the rest of the plan: the factory opens a second
+switch, the card waits on it and then goes on with the architect's reason.
+Outside a plan, a change files a plan that switches the rule off and closes
+the card. A plan that switched rules off ends with the architect's audit
+when one of its cards merged, and else factoryd switches its rules on
+again with no audit, as the plans part of `gates.md` describes. A
+project with an architect shows the link to its decision log,
+`architecture/decisions` on main, in the Code section of its metrics page,
+and the row `Structure rules off`: each rule that the rule file on main
+switches off, with the titles of the plans that hold it),
+`code_page` (an object: `hide`, a list of names of numbers that the Code section of
+its metrics page does not show; the names are in the code-review routine's section of
+the policy manual),
+and for `objects: seed` the `tokens` it is read with. Absent
 blocks take the policy's `project_default` (quota, the standing block;
 built in: 2 CPU / 4Gi / 10Gi, a closed standing block) and
 `envelope_default`. Table `projects` keeps only what registration minted

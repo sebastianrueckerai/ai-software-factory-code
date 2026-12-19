@@ -72,8 +72,8 @@ type Costs interface {
 	Enforced(ctx context.Context, at time.Time) (policy.Enforced, error)
 	ModelCalls(ctx context.Context, taskID string) ([]policy.ModelCall, error)
 	// CallTotals sums the tasks' audit call rows: their tokens and the
-	// modeled cost and plan credits derived from them at read time
-	// (roadmap 206), one query, no stored aggregate.
+	// modeled cost derived from them at read time (roadmap 206), one
+	// query, no stored aggregate.
 	CallTotals(ctx context.Context, tasks []string) (map[string]policy.CallTotals, error)
 }
 
@@ -106,6 +106,12 @@ type Projects interface {
 // project's figures over a window of UTC days and the one before it.
 type Metrics interface {
 	ProjectMetrics(ctx context.Context, repository string, from, to time.Time) (metrics.MetricsReport, error)
+}
+
+// CodeStats is the code_stats tool's seam (codehealth.Store): the text of
+// one file's or directory's statistics on one repository.
+type CodeStats interface {
+	Stats(ctx context.Context, repository, path string, detail bool, now time.Time) (string, error)
 }
 
 // Events is the event spine (factoryd.Events): one row per action,

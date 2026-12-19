@@ -239,6 +239,8 @@ func DeciderWords(actor string) string {
 		return "the factory"
 	case kernel.CheckinDecider:
 		return "the check-in"
+	case kernel.ArchitectDecider:
+		return "the architect"
 	case kernel.ChatUser:
 		return "the factory agent"
 	case plans.FinderPlanner:

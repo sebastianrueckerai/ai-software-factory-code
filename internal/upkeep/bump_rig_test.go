@@ -287,6 +287,12 @@ func (b *bumpRig) answerPods() {
 func (b *bumpRig) endPod(ns string, body []byte, secret map[string]string) {
 	var o struct {
 		Metadata struct{ Name string } `json:"metadata"`
+		Spec     struct {
+			Containers []struct {
+				Command []string
+				Env     []struct{ Name, Value string }
+			}
+		}
 	}
 	if err := json.Unmarshal(body, &o); err != nil {
 		b.t.Error(err)
@@ -294,10 +300,21 @@ func (b *bumpRig) endPod(ns string, body []byte, secret map[string]string) {
 	}
 	kind := "copy pod"
 	switch {
+	case o.Metadata.Name == "code-review" || o.Metadata.Name == "code-findings":
+		kind = o.Metadata.Name + " pod"
+		secret = maps.Clone(secret)
+		for _, e := range o.Spec.Containers[0].Env {
+			secret["env:"+e.Name] = e.Value
+		}
 	case secret["list"] != "":
 		kind = "update pod"
 	case secret["held"] != "":
 		kind = "scan pod"
+		secret = maps.Clone(secret)
+		secret["program"] = o.Spec.Containers[0].Command[2]
+		for _, e := range o.Spec.Containers[0].Env {
+			secret["env:"+e.Name] = e.Value
+		}
 	case secret["ecosystems"] != "":
 		kind = "database pod"
 	}

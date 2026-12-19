@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"io"
 	"log/slog"
 	"net/http"
@@ -176,8 +177,9 @@ func newWorld(t *testing.T) *world { return newWorldStore(t, worldOpts{}) }
 // worldOpts shape a world: with noProject its store's ProjectByRepository
 // answers no project; with fakeGit its git base is the fake forge's
 // loopback URL, for a git that runs as a subprocess and so reaches no
-// cluster name the in-process clients rewrite.
-type worldOpts struct{ noProject, fakeGit bool }
+// cluster name the in-process clients rewrite; with architect the
+// project has an architect for every structure rule.
+type worldOpts struct{ noProject, fakeGit, architect bool }
 
 // newWorldStore builds the world o shapes.
 func newWorldStore(t *testing.T, o worldOpts) *world {
@@ -192,7 +194,17 @@ func newWorldStore(t *testing.T, o worldOpts) *world {
 		AccessKey: store.AccessKey, SecretKey: store.SecretKey, HTTP: store.Client()}
 	gw := newGateway(t)
 	flows := &flowBook{}
-	cfg := factorydtest.Config(policyVersion)
+	version := policyVersion
+	if o.architect {
+		version = func() policy.Version {
+			v := policyVersion()
+			p := v.Projects["repo"]
+			p.Architect = &policy.Architect{Rules: []string{"structure/*"}, File: "architecture/layers.json"}
+			v.Projects["repo"] = p
+			return v
+		}
+	}
+	cfg := factorydtest.Config(version)
 	cfg.WorkerImage = "store.test/factory/worker@sha256:abc"
 	cfg.PullSecret = "forgejo-registry"
 	cfg.FactoryNamespace = "factory"
@@ -204,6 +216,7 @@ func newWorldStore(t *testing.T, o worldOpts) *world {
 	worker := workertest.New(t)
 	cfg.WorkerPort = worker.Port()
 	cfg.ChecksPoll = time.Millisecond
+	cfg.Health = codehealth.NewStore(pg.DB())
 	cfg.Workflows = flows
 	cfg.Timeline = &factoryd.Timeline{Objects: s3, Store: pg, Events: pg}
 	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kc), &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},

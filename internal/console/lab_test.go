@@ -30,6 +30,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -780,6 +781,38 @@ func (r *rig) labSeed(name string) (string, error) {
 		return "", fmt.Errorf("no scenario %q: busy, idle, fire, quiet, assisted, threads, compacted, poke, escalation, history, wake, stopped, thinking, metrics, tokens, criteria, human, document, cases, planslots, room-ahead, room-money or room-chat", name)
 	}
 	return r.seedScene(scene(time.Now())), nil
+}
+
+// TestLabScenesSeed seeds every scene of the lab in one store: a scene whose
+// rows the store refuses fails here and not at a shoot.
+func TestLabScenesSeed(t *testing.T) {
+	r := newRig(t)
+	for _, name := range slices.Sorted(maps.Keys(labScenes)) {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if v := recover(); v != nil {
+					t.Fatalf("seeding %s: %v", name, v)
+				}
+			}()
+			drawer, err := r.labSeed(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "room-chat" {
+				ck, _ := r.loggedIn(t)
+				body := r.do(httptest.NewRequest(http.MethodGet, "/cards/"+drawer+"/drawer?tab=overview", nil), ck).Body.String()
+				if want := `choice:fund_chat`; !strings.Contains(body, want) {
+					t.Errorf("the chat's budget card offers no %s:\n%s", want, body)
+				}
+			}
+			if name == "tokens" {
+				now := time.Now()
+				if _, err := r.pg.AddChatToken(context.Background(), factoryd.ChatToken{Hash: "minted", Login: "sebastian", Repository: labCodeProject.Repository, Name: "minted", Created: now, Expires: now.Add(time.Hour)}); err != nil {
+					t.Fatalf("a token minted after the seeded ones: %v", err)
+				}
+			}
+		})
+	}
 }
 
 // labCodeProject is the project every Go-coded scene shows.
@@ -1776,7 +1809,8 @@ func fireScene(now time.Time) labScene {
 		labEvent(620, kernel.EventCardSteered, "sebastian", kernel.ViaButton, ago(4*time.Minute), map[string]any{"text": "Push what you have."}),
 		labStatus(615, "running", gateresults.GateProvider, ago(2*time.Minute)),
 		labStatus(621, "running", gateresults.GateProvider, ago(time.Minute)),
-		labEvent(610, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, ago(12*time.Minute), nil),
+		labEvent(610, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, ago(12*time.Minute),
+			map[string]any{"ask": "the session cap is reached: every finding sent to the agent so far goes to a human", "case_kind": string(casekinds.CaseSessionCap)}),
 		labEvent(623, kernel.EventDependencySet, "sebastian", kernel.ViaButton, ago(20*time.Minute), nil),
 		labStatus(604, "failed", "", ago(70*time.Minute)),
 		labStatus(609, "failed", "", ago(35*time.Minute)),
@@ -1849,6 +1883,15 @@ func labMetricsReport(now time.Time) metrics.MetricsReport {
 	flat := func(value float64) metrics.Figure {
 		return metrics.Figure{Value: value, Has: true, Weeks: [7]float64{value, value, value, value, value, value, value}}
 	}
+	// measured is a number the check script measured for five weeks: the last five slots hold a value
+	measured := func(metric, unit, better string, value float64, weeks [5]float64) codehealth.Series {
+		s := codehealth.Series{Metric: metric, Unit: unit, Better: better, Value: value}
+		for i, w := range weeks {
+			s.Weeks[i+2] = &w
+		}
+		s.Prev = s.Weeks[2]
+		return s
+	}
 	return metrics.MetricsReport{
 		Repository:    "sf/code",
 		From:          now.AddDate(0, 0, -27),
@@ -1891,12 +1934,37 @@ func labMetricsReport(now time.Time) metrics.MetricsReport {
 			Weeks: [7]float64{9, 9, 9, 9, 9, 9, 9}},
 		ChatWork: metrics.ChatWork{Calls: 312, Minutes: 41, PrevCalls: 274, PrevMinutes: 36,
 			Weeks: [7]float64{238, 251, 262, 274, 288, 299, 312}},
+		Code: metrics.Code{
+			Has: true,
+			Churn: []codehealth.Entry{
+				{Name: "internal/factoryd/workflow_activities.go", Value: 1840}, {Name: "internal/console/board.go", Value: 1310},
+				{Name: "internal/metrics/metrics.go", Value: 960}, {Name: "internal/factoryd/store.go", Value: 720},
+				{Name: "internal/console/templates/partials/board_card_drawer_details.html", Value: 410}},
+			Hotspots: []codehealth.Entry{
+				{Name: "internal/factoryd/workflow_activities.go", Value: 9200000}, {Name: "internal/console/board.go", Value: 5400000},
+				{Name: "internal/metrics/metrics.go", Value: 2500000}, {Name: "internal/factoryd/store.go", Value: 1900000}},
+			Together: []codehealth.Pair{
+				{A: "internal/factoryd/runner.go", B: "internal/console/board.go", Shared: 14, Share: 0.82},
+				{A: "internal/factoryd/store.go", B: "internal/metrics/metrics.go", Shared: 9, Share: 0.64}},
+			AlertsReverts: []codehealth.Entry{{Name: "internal/factoryd", Value: 5}, {Name: "internal/console", Value: 2}, {Name: "cmd/factoryd", Value: 1}},
+			DefectsPer100: move(9.7, 12.0, [7]float64{14, 13, 12, 12, 11, 10, 9.7}),
+			CostByDir:     []codehealth.Entry{{Name: "internal/factoryd", Value: 4.1, Cards: 14}, {Name: "internal/console", Value: 2.3, Cards: 9}},
+			CostMedian:    move(2.6, 2.9, [7]float64{3.4, 3.3, 3.1, 3.0, 2.9, 2.7, 2.6}),
+			FailedByDir:   []codehealth.Entry{{Name: "internal/factoryd", Value: 18}, {Name: "internal/console", Value: 7}, {Name: "", Value: 1}},
+			Refusals:      []codehealth.RuleCount{{Rule: "structure/engine-importers", Cards: 3, Refusals: 7}, {Rule: "structure/state-machine", Cards: 1, Refusals: 1}},
+			FailedPerCard: move(0.8, 1.1, [7]float64{1.3, 1.2, 1.2, 1.1, 1.0, 0.9, 0.8}),
+			Growth:        move(380, 120, [7]float64{90, 150, 60, 210, 140, 120, 380}),
+			Numbers: []codehealth.Series{
+				measured("complexity", "", "lower", 18.4, [5]float64{19.1, 19.0, 18.9, 18.6, 18.4}),
+				measured("test_coverage", "share", "higher", 0.742, [5]float64{0.718, 0.724, 0.731, 0.738, 0.742}),
+			},
+		},
 	}
 }
 
 // casesScene is the busy board with the Needs you column as cases: #603
 // holds four cases at the human, #610 one, and #611 waits at the month
-// cap, whose Not now names the cap's turn.
+// cap in place of the busy board's running #611, whose Not now names the cap's turn.
 func casesScene(now time.Time) labScene {
 	s := busyScene(now)
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
@@ -1911,7 +1979,7 @@ func casesScene(now time.Time) labScene {
 		Escalation: "the month cap cannot fund a call: Reset the month's count in the console's status panel, or raise the month cap in policy.yaml by a commit, " +
 			"and answer, or wait for the next UTC month and answer.", EscalatedAt: ago(40 * time.Minute)}
 	monthCap.SpentEUR = 0.92
-	s.tasks = append(s.tasks, capped, monthCap)
+	s.tasks = append(slices.DeleteFunc(s.tasks, func(b cardfaces.BoardTask) bool { return b.ID == monthCap.ID }), capped, monthCap)
 	// card #603's question is its newest case's: the budget floor's
 	for i := range s.tasks {
 		if s.tasks[i].ID == labID(603) {
@@ -2113,6 +2181,14 @@ func roomChatScene(now time.Time) labScene {
 	k.Kind, k.Source, k.Parent, k.BudgetEUR, k.ModelAlias = "human", kernel.SourceChatBudget, chat.ID, chat.BudgetEUR, ""
 	s.tasks = append([]cardfaces.BoardTask{{Task: k, Escalation: q.Ask, EscalatedAt: now.Add(-2 * time.Hour), Question: &q}, {Task: chat}}, s.tasks...)
 	s.room = map[string]cases.CaseFacts{chat.ID: {BudgetEUR: chat.BudgetEUR, SpentEUR: chat.SpentEUR, LeftEUR: chat.Left(), MonthLeftEUR: 120 - s.spend}}
+	asked := cases.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourceChatBudget, Via: kernel.ViaFactoryd}.Event(k)
+	c, err := factoryd.CaseFromAsk(k, asked, "")
+	if err != nil {
+		panic(err)
+	}
+	c.ID, c.Status, c.OpenedAt, c.CommentID = 142, cases.CaseAtHuman, now.Add(-2*time.Hour), 1142
+	s.cases = map[string][]cases.Case{k.ID: {c}}
+	s.asks = map[int64]cases.CaseAsk{142: {At: c.OpenedAt, Detail: asked.Detail}}
 	s.drawer = k.ID
 	return s
 }
@@ -2349,6 +2425,10 @@ func (r *rig) seedChat(s labScene, project labProject) {
 		r.sql(t, `INSERT INTO chat_tokens (id, hash, login, repository, name, sealed, conversation, created_at, expires_at, last_used)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, nil, k.ID, cmp.Or(k.Hash, fmt.Sprint("lab-token-", k.ID)), k.Login, k.Repository, k.Name, k.Sealed, k.Conversation,
 			k.Created, k.Expires, sql.NullTime{Time: k.LastUsed, Valid: !k.LastUsed.IsZero()})
+	}
+	if len(s.chatTokens) > 0 {
+		// a token the page mints takes the next id past the seeded ones
+		r.sql(t, `SELECT setval(pg_get_serial_sequence('chat_tokens', 'id'), (SELECT max(id) FROM chat_tokens))`, nil)
 	}
 	r.spend(t, repository, now, s.spend-s.chatSpend, false)
 	r.spend(t, repository, now, s.chatSpend, true)

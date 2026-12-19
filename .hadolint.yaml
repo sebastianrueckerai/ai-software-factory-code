@@ -1,0 +1,3 @@
+ignored:
+  # The apt installs read snapshot.debian.org at a date the Dockerfile pins, which fixes every version.
+  - DL3008

@@ -24,9 +24,15 @@
 set -euo pipefail
 base=${1:?usage: $0 <base>}
 cd "$(git rev-parse --show-toplevel)"
-full() { echo "$1: full suite" >&2; echo "./..."; exit 0; }
+full() {
+  echo "$1: full suite" >&2
+  echo "./..."; exit 0
+}
 point=$(git merge-base "$base" HEAD) || full "no branch point with $base"
-changed=$({ git diff --name-only "$point"; git ls-files --others --exclude-standard; } | sort -u) || full "cannot diff against $base"
+changed=$({
+  git diff --name-only "$point"
+  git ls-files --others --exclude-standard
+} | sort -u) || full "cannot diff against $base"
 echo "changed files:" >&2
 echo "$changed" >&2
 [ -n "$changed" ] || full "empty diff"
@@ -37,8 +43,7 @@ if ! grep -qv '^k8s/' <<<"$changed"; then
   # git grep exits 1 when nothing matches
   readers=$({ git grep --untracked -lE '"(\.\./)+k8s/' -- '*_test.go' || [ $? -eq 1 ]; } | xargs -r -n1 dirname | sort -u | sed 's|^|./|') ||
     full "cannot find the tests that read k8s/"
-  # shellcheck disable=SC2086
-  pkgs=$([ -z "$readers" ] || go list $readers | paste -sd' ') ||
+  pkgs=$(xargs -r go list <<<"$readers" | paste -sd' ') ||
     full "go list failed on a package that reads k8s/"
   echo "a diff confined to k8s/: the packages whose tests read it: ${pkgs:-none}" >&2
   [ -z "$pkgs" ] || echo "$pkgs"

@@ -84,7 +84,6 @@ func TestPoolConfirmationAccess(t *testing.T) {
 	r, path := NewAcceptanceRig(t, false)
 	r.PutInfraFile(accInfraFile, accPoolHead)
 	r.AddProjectWriter("bob")
-	ck, csrf := r.Login(t)
 	r.SetLoadedPool(10)
 	args := `{"action":"set","eur":10,"reason":"Allow two small verified follow-ups"}`
 
@@ -102,7 +101,7 @@ func TestPoolConfirmationAccess(t *testing.T) {
 		`text {"text":"Understood."}`, `done {}`})
 	equal(t, "the non-approver's offer status", lastToolRow(t, r, "bob", "set_pool").Status, http.StatusForbidden)
 	equal(t, "the writes the non-approver's offer made", poolWrites(r), 0)
-	ck, csrf = r.LoginAs(t, "sebastian")
+	ck, csrf := r.LoginAs(t, "sebastian")
 
 	// full autonomy still proposes: the human's press alone runs a pool
 	// change

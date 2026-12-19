@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"io"
 	"log"
 	"maps"
@@ -99,6 +100,9 @@ type RunnerConfig struct {
 	// CIQueue holds the spawner's queue times for the checks step's jobs;
 	// nil = none measured.
 	CIQueue *CIQueue
+	// Health stores the structure rules' refusals a card meets; nil stores
+	// none.
+	Health *codehealth.Store
 	// Metrics receives the timeline's gate durations; nil = the no-op meter.
 	Metrics *telemetry.Metrics
 	// Timeline records the cards' events; nil builds the store's own.
@@ -175,6 +179,9 @@ type runnerBase struct {
 	// Checkin is the check-in's model client, wired like the supervisor's
 	// (the gateway under the task's account); a test scripts it
 	Checkin checkinChat
+	// Architect is the architect's model client, the check-in's under the
+	// purpose architect on the card's account; a test scripts it
+	Architect checkinChat
 	// startPoll is how often a pod's start is read
 	startPoll time.Duration
 	// rooms orders the sessions waiting for a node
@@ -390,8 +397,9 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 		cfg.Timeline = &Timeline{Objects: objects, Metrics: cfg.Metrics, Events: store, Store: store}
 	}
 	runner := assemble(&runnerBase{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
-		Checkin: &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token},
-		objects: objects, timeline: cfg.Timeline, startPoll: cfg.StartPoll, Scrub: redact.New()})
+		objects: objects, timeline: cfg.Timeline, startPoll: cfg.StartPoll, Scrub: redact.New(),
+		Checkin:   &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token},
+		Architect: &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token, Purpose: policy.PurposeArchitect}})
 	return runner, nil
 }
 

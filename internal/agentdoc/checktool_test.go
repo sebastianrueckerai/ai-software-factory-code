@@ -25,7 +25,10 @@ const later = globalThis.setTimeout
 globalThis.setTimeout = (fn, ms, ...rest) => { timers.push(ms); return later(fn, ms === 600000 && fast ? fast : ms, ...rest) }
 const hooks = await (await import(pathToFileURL(plugin))).default({})
 const tool = hooks.tool.check
-const result = await tool.execute({}, { directory: repo, worktree: repo, abort: new AbortController().signal, metadata() {} })
+const aborter = new AbortController()
+const abortAfter = Number(process.env.CHECK_TEST_ABORT_MS) || null
+if (abortAfter) later(() => aborter.abort(), abortAfter)
+const result = await tool.execute({}, { directory: repo, worktree: repo, abort: aborter.signal, metadata() {} })
 console.log(JSON.stringify({ result, timers }))
 `
 
@@ -160,5 +163,60 @@ func TestCheckToolAnswersTheExitAndTheLastLines(t *testing.T) {
 		if !slices.Contains(run.Timers, 600000) {
 			t.Errorf("%s: timers %v, want one of 600000 ms", name, run.Timers)
 		}
+	}
+}
+
+// A script whose modes line names fix runs bash check fix before the check, its output unseen by the
+// model; a script without the mode runs the check alone.
+func TestCheckToolRunsFixOnlyWhereTheScriptHasTheMode(t *testing.T) {
+	body := "echo \"$1\" >>calls\n[ \"$1\" = fix ] && echo fixed-a-file\necho \"mode: $1\"\n"
+	for name, tc := range map[string]struct {
+		modes string
+		calls string
+	}{
+		"with fix":    {"# modes: static changed test fix\n", "fix\nchanged\n"},
+		"without fix": {"# modes: static changed test\n", "changed\n"},
+		"no modes":    {"", "changed\n"},
+	} {
+		repo := checkRepo(t, tc.modes+body)
+		answer, _ := runCheckTool(t, repo).answer(t)
+		if want := "mode: changed\npassed: end the session with your last message"; !strings.HasSuffix(answer, want) || strings.Contains(answer, "fixed-a-file") {
+			t.Errorf("%s: answer = %q, want the check's output alone, ending %q", name, answer, want)
+		}
+		if calls, _ := os.ReadFile(filepath.Join(repo, "calls")); string(calls) != tc.calls {
+			t.Errorf("%s: the script ran with %q, want %q", name, calls, tc.calls)
+		}
+	}
+}
+
+// A fix that fails or runs past its time does not stop the check: its output stays unseen and the check's verdict is the answer.
+func TestCheckToolRunsTheCheckAfterAFixThatFailsOrTimesOut(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fix string
+		env []string
+	}{
+		"fails":     {"echo fix-broke\nexit 3\n", nil},
+		"times out": {"echo fix-hangs\nsleep 30 &\nwait\n", []string{"CHECK_TEST_TIMEOUT_MS=300"}},
+	} {
+		repo := checkRepo(t, "# modes: static changed fix\nif [ \"$1\" = fix ]; then\n"+tc.fix+"fi\necho \"mode: $1\"\n")
+		answer, meta := runCheckTool(t, repo, tc.env...).answer(t)
+		if want := "mode: changed\npassed: end the session with your last message"; !strings.HasSuffix(answer, want) || strings.Contains(answer, "fix-") {
+			t.Errorf("%s: answer = %q, want the check's output alone, ending %q", name, answer, want)
+		}
+		if meta.Exit == nil || *meta.Exit != 0 {
+			t.Errorf("%s: metadata = %+v, want the check's exit 0", name, meta)
+		}
+	}
+}
+
+// An abort during fix ends the call at once: the check does not start.
+func TestCheckToolDoesNotRunTheCheckAfterAnAbortDuringFix(t *testing.T) {
+	repo := checkRepo(t, "# modes: static changed fix\nif [ \"$1\" = fix ]; then\nsleep 30 &\nwait\nfi\necho \"$1\" >>calls\n")
+	run := runCheckTool(t, repo, "CHECK_TEST_ABORT_MS=300")
+	if run.took > 10*time.Second {
+		t.Errorf("the aborted call answered after %s", run.took)
+	}
+	if calls, err := os.ReadFile(filepath.Join(repo, "calls")); err == nil {
+		t.Errorf("the check ran after the abort: %q", calls)
 	}
 }

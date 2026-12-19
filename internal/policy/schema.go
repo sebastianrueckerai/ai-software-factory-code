@@ -40,9 +40,9 @@ func (k fileKind) schemaFile() string { return k.name + ".schema.json" }
 // minimums and maximums bound number fields, keyed Type.Field;
 // exclusiveMinimums keep them above the value.
 var (
-	exclusiveMinimums = map[string]float64{"LabelStep.Bound": 0}
-	minimums          = map[string]float64{"ChatConfig.MonthlyEUR": 0, "ProjectBudget.TaskMaxEUR": 0, "Limits.Steps": 1, "Risk.LargeLines": 0, "Limits.NudgeAfter": 2, "Limits.Nudges": 1, "Limits.SameCall": 2, "Limits.ReviewDiffKiB": DefaultReviewDiffKiB, "Limits.WarnAt": 1, "Limits.PlanWarnAt": 1, "Limits.NoPushSpend": 1, "Limits.GateReserveEUR": 0, "PlanShape.MinCards": 1, "PlanShape.MaxCards": 2, "ProjectConfig.QueueCap": 0, "ChatConfig.ParallelTurns": 1, "ChatConfig.Window": 1000, "Draw.Sessions": 1, "Draw.EUR": 0, "Waits.NoPushSessions": 0}
-	maximums          = map[string]float64{"LabelStep.Bound": 1, "PlanShape.MinCards": 20, "PlanShape.MaxCards": 20, "Limits.ReviewDiffKiB": MaxReviewDiffKiB, "Limits.WarnAt": 99, "Limits.PlanWarnAt": 99, "Limits.NoPushSpend": 99}
+	exclusiveMinimums = map[string]float64{"LabelStep.Bound": 0, "Routine.Factor": 0}
+	minimums          = map[string]float64{"ChatConfig.MonthlyEUR": 0, "ProjectBudget.TaskMaxEUR": 0, "Limits.Steps": 1, "Risk.LargeLines": 0, "Limits.NudgeAfter": 2, "Limits.Nudges": 1, "Limits.SameCall": 2, "Limits.ReviewDiffKiB": DefaultReviewDiffKiB, "Limits.WarnAt": 1, "Limits.PlanWarnAt": 1, "Limits.NoPushSpend": 1, "Limits.GateReserveEUR": 0, "PlanShape.MinCards": 1, "PlanShape.MaxCards": 2, "ProjectConfig.QueueCap": 0, "ChatConfig.ParallelTurns": 1, "ChatConfig.Window": 1000, "Draw.Sessions": 1, "Draw.EUR": 0, "Waits.NoPushSessions": 0, "Architect.Attempts": 0}
+	maximums          = map[string]float64{"LabelStep.Bound": 1, "PlanShape.MinCards": 20, "PlanShape.MaxCards": 20, "Limits.ReviewDiffKiB": MaxReviewDiffKiB, "Limits.WarnAt": 99, "Limits.PlanWarnAt": 99, "Limits.NoPushSpend": 99, "Architect.Attempts": MaxArchitectAttempts}
 )
 
 // enums are the enumerated values of fields, keyed Type.Field: a string
@@ -52,7 +52,7 @@ var enums = map[string][]string{
 	"Document.Supervisor":            slices.Sorted(maps.Keys(DefaultDetectors)),
 	"Document.Labels":                LabelPurposes,
 	"Class.Tools":                    append(slices.Clone(PaidTools), FreeTools...),
-	"RiskClass.Outcome":              {OutcomeForbidden, OutcomeRequiresApproval, OutcomeAuto},
+	"RiskClass.Outcome":              {OutcomeForbidden, OutcomeRequiresApproval, OutcomeAuto, OutcomeArchitect},
 	"ProjectConfig.MergeRule":        MergeRules,
 	"ProjectConfig.Objects":          ObjectOwners,
 	"ProjectConfig.Agents":           AgentModes,
@@ -83,6 +83,8 @@ var enums = map[string][]string{
 	"Routine.WhileOpen":              WhileOpenValues,
 	"Routine.Missed":                 MissedValues,
 	"Routine.Tell":                   TellValues,
+	"Routine.Stages":                 RoutineStages,
+	"Routine.Cleanup":                RoutineCleanup,
 	"Trigger.On":                     RoutineEvents,
 	"Escalation.Judgment":            JudgmentValues,
 }

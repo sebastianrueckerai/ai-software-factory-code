@@ -72,12 +72,14 @@ type SpecAnswer struct {
 	Questions []Question `json:"questions,omitempty" desc:"open points the spec leaves to the human: only a choice with no clearly correct answer"`
 }
 
-// SpecBody is the spec: the outcome, the glossary and whether the work
-// deploys.
+// SpecBody is the spec: the outcome, the glossary, whether the work
+// deploys and the structure rules the plan switches off.
 type SpecBody struct {
-	Outcome  string   `json:"outcome" desc:"the outcome, a few sentences"`
-	Glossary []string `json:"glossary,omitempty" desc:"one entry per component, as term: what it is"`
-	Deploy   bool     `json:"deploy" desc:"true when the work changes the manifests under deploy/, such as a Secret, an environment variable, a volume or a Service. When it is true, one card has deploy/ in its directories"`
+	Outcome        string   `json:"outcome" desc:"the outcome, a few sentences"`
+	Glossary       []string `json:"glossary,omitempty" desc:"one entry per component, as term: what it is"`
+	Deploy         bool     `json:"deploy" desc:"true when the work changes the manifests under deploy/, such as a Secret, an environment variable, a volume or a Service. When it is true, one card has deploy/ in its directories"`
+	RulesOff       []string `json:"rules_off" desc:"Structure rules that this plan breaks on purpose, as in a re-engineering: their names, or all. Empty for a plan that changes no architecture."`
+	RulesOffReason string   `json:"rules_off_reason,omitempty" desc:"One sentence: why the plan must break them."`
 }
 
 // CriteriaAnswer is the planner's second step: a session files it with

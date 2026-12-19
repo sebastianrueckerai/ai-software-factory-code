@@ -2159,7 +2159,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 	// reach Needs you as the plan waits
 	if confirm, _, err := r.confirms(ctx, t, p); err != nil {
 		return plans.PlanRef{}, err
-	} else if confirm {
+	} else if confirm && len(p.Criteria) > 0 {
 		if err := r.askHoldouts(ctx, t, rev.Revision, p); err != nil {
 			return plans.PlanRef{}, err
 		}
@@ -2379,7 +2379,11 @@ func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision 
 	case !ask && same == 0:
 		return nil
 	}
-	q := plans.PlanQuestion{Text: r.untrusted(t, ConfirmationQuestion(revision, p)), Kind: plans.QuestionConfirmation}
+	dropped, err := r.droppedRules(ctx, t.ID, revision, p)
+	if err != nil {
+		return err
+	}
+	q := plans.PlanQuestion{Text: r.untrusted(t, ConfirmationQuestion(revision, p, dropped)), Kind: plans.QuestionConfirmation}
 	idx, inserted, err := r.store.PutPlanConfirmation(ctx, t.ID, revision, q)
 	if err != nil {
 		return err
@@ -2411,6 +2415,23 @@ func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision 
 	return r.confirmedRow(ctx, t, revision)
 }
 
+// droppedRules are the structure rules the revision before revision
+// switched off and p does not.
+func (r *planning) droppedRules(ctx context.Context, id string, revision int, p plans.Plan) ([]string, error) {
+	if revision < 2 {
+		return nil, nil
+	}
+	prev, _, err := r.planAt(ctx, id, revision-1)
+	if err != nil || prev == nil || prev.Spec == nil {
+		return nil, err
+	}
+	keep := cmp.Or(p.Spec, &plans.Spec{}).RulesOff
+	if slices.Contains(keep, plans.RulesAll) {
+		return nil, nil
+	}
+	return slices.DeleteFunc(slices.Clone(prev.Spec.RulesOff), func(rule string) bool { return slices.Contains(keep, rule) }), nil
+}
+
 // confirmedRow writes the plan_question_answered row of revision's
 // confirmation when factoryd answered it, keyed so that every try writes
 // it once; a human's answer has the console's row.
@@ -2429,12 +2450,13 @@ func (r *planning) confirmedRow(ctx context.Context, t kernel.Task, revision int
 }
 
 // confirms reports whether plan p of task t asks the confirmation: it
-// carries criteria, and no revision's confirmation was answered yet or p
+// carries criteria or switches structure rules off, and no revision's
+// confirmation was answered yet or p
 // changes the spec or a criterion of the newest revision whose
 // confirmation was. same is that revision when p reads as it does
 // (samePlanText): its confirmation stands for p, which asks none.
 func (r *planning) confirms(ctx context.Context, t kernel.Task, p plans.Plan) (ask bool, same int, err error) {
-	if len(p.Criteria) == 0 {
+	if len(p.Criteria) == 0 && (p.Spec == nil || len(p.Spec.RulesOff) == 0) {
 		return false, 0, nil
 	}
 	confirmed, ok, err := r.store.PlanConfirmed(ctx, t.ID)
@@ -2489,12 +2511,14 @@ func foldedPlan(p plans.Plan) (any, error) {
 	return fold(v), nil
 }
 
-// specChanged tells whether next changes prev's spec, its outcome or its
-// glossary, or a criterion, compared by value: revisions apart may hold
-// one id with two definitions.
+// specChanged tells whether next changes prev's spec, its outcome, its
+// glossary or the structure rules it switches off with their reason, or a
+// criterion, compared by value: revisions apart may hold one id with two
+// definitions.
 func specChanged(prev, next plans.Plan) bool {
 	a, b := cmp.Or(prev.Spec, &plans.Spec{}), cmp.Or(next.Spec, &plans.Spec{})
-	if a.Outcome != b.Outcome || !slices.Equal(a.Glossary, b.Glossary) || len(prev.Criteria) != len(next.Criteria) {
+	if a.Outcome != b.Outcome || !slices.Equal(a.Glossary, b.Glossary) || !slices.Equal(a.RulesOff, b.RulesOff) || a.RulesOffReason != b.RulesOffReason ||
+		len(prev.Criteria) != len(next.Criteria) {
 		return true
 	}
 	held := map[string]plans.PlanCriterion{}
@@ -2510,15 +2534,22 @@ func specChanged(prev, next plans.Plan) bool {
 }
 
 // ConfirmationQuestion is the confirmation question's text: what an
-// answer does, the spec inline, the criteria by id and kind, the outline
-// later rounds plan, and where the whole plan reads.
-func ConfirmationQuestion(revision int, p plans.Plan) string {
+// answer does, the spec inline with the structure rules it switches off
+// and those it dropped, the criteria by id and kind, the outline later
+// rounds plan, and where the whole plan reads.
+func ConfirmationQuestion(revision int, p plans.Plan, dropped []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Confirmation of the spec and the criteria of plan revision %d: Confirm the plan fixes the spec and the criteria; Ask for changes sends your words to the next planner round. The criteria are fixed only when this is confirmed.",
 		revision)
 	if p.Spec != nil {
 		if o := strings.TrimSpace(p.Spec.Outcome); o != "" {
 			fmt.Fprintf(&b, "\nOutcome: %s", o)
+		}
+		if len(p.Spec.RulesOff) > 0 {
+			fmt.Fprintf(&b, "\n%s", RulesOffConfirmation(*p.Spec))
+		}
+		if len(dropped) > 0 {
+			fmt.Fprintf(&b, "\nThis plan no longer switches off: %s.", strings.Join(dropped, ", "))
 		}
 		if len(p.Spec.Glossary) > 0 {
 			fmt.Fprintf(&b, "\nGlossary: %s", strings.Join(p.Spec.Glossary, "; "))
@@ -2528,12 +2559,20 @@ func ConfirmationQuestion(revision int, p plans.Plan) string {
 	for i, c := range p.Criteria {
 		ids[i] = c.ID + " (" + c.Kind + ")"
 	}
-	fmt.Fprintf(&b, "\nCriteria: %s.", strings.Join(ids, ", "))
+	if len(ids) > 0 {
+		fmt.Fprintf(&b, "\nCriteria: %s.", strings.Join(ids, ", "))
+	}
 	if laterRounds(p) {
 		fmt.Fprintf(&b, "\nStill to plan, in later rounds: %s.", strings.Join(p.Outline, "; "))
 	}
 	b.WriteString("\nThe whole plan is in the plan's comment on this issue.")
 	return b.String()
+}
+
+// RulesOffConfirmation is the confirmation question's line of a spec that
+// switches structure rules off.
+func RulesOffConfirmation(s plans.Spec) string {
+	return strings.TrimSpace(fmt.Sprintf("This plan switches off structure rules: %s. %s", s.RulesOffLine(), s.RulesOffReason))
 }
 
 // postPlan puts revision's comment on the plan's issue, sanitised, with
@@ -2674,7 +2713,11 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 		return ChildrenResult{}, fmt.Errorf("record %s: %w", stepFiling, err)
 	}
 	author := cmp.Or(t.Author, r.forgejo.BotUser)
-	cards, err := r.fileChildren(ctx, t, repo, v, process, fmt.Sprintf("plan #%d", t.IssueNumber), p, author, t.AuthorWriter, revision, step.Origin, old)
+	switches, err := r.rulesSwitches(ctx, t, repo, revision, p)
+	if err != nil {
+		return ChildrenResult{}, err
+	}
+	cards, err := r.fileChildren(ctx, t, repo, v, process, fmt.Sprintf("plan #%d", t.IssueNumber), p, author, t.AuthorWriter, revision, step.Origin, old, switches)
 	if err != nil {
 		return ChildrenResult{}, err
 	}
@@ -2774,8 +2817,10 @@ func (r *planning) revertTakenOff(ctx context.Context, t kernel.Task, repo kerne
 // one, and a card that already holds its issue — kept by this filing, or
 // filed before the rows were — records none, so a legacy card stays
 // unknown. A human card's moment comes before its row: the row and its
-// ask land with the issue's number, in one transaction.
-func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.Repo, v policy.Version, process, of string, p plans.Plan, approver string, writer bool, revision int, origin string, old []kernel.Task) ([]kernel.Task, error) {
+// ask land with the issue's number, in one transaction. Each card of the
+// round depends on each of switches too, the pull requests that switch
+// the plan's structure rules off.
+func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.Repo, v policy.Version, process, of string, p plans.Plan, approver string, writer bool, revision int, origin string, old []kernel.Task, switches []kernel.Task) ([]kernel.Task, error) {
 	edges := plans.PlanEdges(p)
 	order := plans.PlanOrder(p, edges)
 	_, project, _ := v.ProjectOf(t.Repository)
@@ -2819,6 +2864,9 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 				on[d] = dep
 			}
 			deps = append(deps, dep)
+		}
+		for _, sw := range switches {
+			deps = append(deps, plans.Dependency{TaskID: sw.ID, Issue: sw.IssueNumber, Key: kernel.SourceRulesSwitch})
 		}
 		title := r.untrusted(t, c.Title)
 		// a row of the key that started or ended runs on its own work; one
@@ -2958,7 +3006,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		cards[c.Key] = card
 	}
 	for _, c := range order {
-		if c.Round < p.Round || len(edges[c.Key]) == 0 {
+		if c.Round < p.Round || len(edges[c.Key]) == 0 && len(switches) == 0 {
 			continue
 		}
 		child := cards[c.Key]
@@ -2966,9 +3014,18 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		if err != nil {
 			return nil, err
 		}
+		var issues []int64
 		for _, d := range dependsOn(order, edges, c.Key) {
-			if dep := on[d]; dep.DeliveredBy == 0 && !forge.DependsOnIssue(have, repo, dep.Issue) {
-				if err := r.forgejo.AddIssueDependency(ctx, repo, child.IssueNumber, dep.Issue); err != nil {
+			if dep := on[d]; dep.DeliveredBy == 0 {
+				issues = append(issues, dep.Issue)
+			}
+		}
+		for _, sw := range switches {
+			issues = append(issues, sw.IssueNumber)
+		}
+		for _, n := range issues {
+			if !forge.DependsOnIssue(have, repo, n) {
+				if err := r.forgejo.AddIssueDependency(ctx, repo, child.IssueNumber, n); err != nil {
 					return nil, err
 				}
 			}

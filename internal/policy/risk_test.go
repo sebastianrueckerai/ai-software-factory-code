@@ -87,14 +87,16 @@ const infraRisk = `risk:
     # revert, roll) carry code reviewed in the code repository and stay automatic
     - {name: policy, outcome: requires_approval, human: true}
     - {name: prompts, outcome: requires_approval, human: true, approvers: [sebastian]}
+    - {name: architecture, outcome: architect}
     - {name: high, outcome: requires_approval}
     - {name: normal, outcome: auto}
   rules:
     - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
     - {class: migration, paths: ["**/migrations/**", "internal/policy/schema.sql"]}
-    - {class: runner, paths: ["check", "scripts/pg-test.sh"]}
+    - {class: runner, paths: ["check", "scripts/pg-test.sh", "tool-versions", "biome.json", "biome.jsonc", "tsconfig.json", "internal/console/tsconfig.json", ".shellcheckrc", ".hadolint.yaml", ".squawk.toml", ".gitleaks.toml", "**/biome.json", "**/biome.jsonc", "**/.shellcheckrc", ".gitleaksignore"]}
     - {class: policy, paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc"]}
     - {class: prompts, paths: ["internal/prompts/**", "internal/writingguide/**"]}
+    - {class: architecture, paths: ["architecture/**"]}
     - class: high
       paths: ["k8s/**", "deploy/**", "**/Dockerfile*",
         "**/go.mod", "**/go.sum", "**/go.work", "**/go.work.sum",
@@ -109,6 +111,38 @@ const infraRisk = `risk:
   default: normal
   large_lines: 1000
 `
+
+// In the infra block a settings file of an analysis program is the runner's,
+// also one whose name starts with a dot, which the class high would take
+// else. The rule data of the architecture is the architect's and stays out
+// of the pull request's class.
+func TestInfraRiskClassesOfSettingsFilesAndRuleData(t *testing.T) {
+	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
+	d, err := Parse([]byte(base + infraRisk + rest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		changed []string
+		class   string
+		paths   []string
+	}{
+		{[]string{".shellcheckrc", "internal/console/tsconfig.json", "biome.jsonc", "main.go"}, "runner", []string{".shellcheckrc", "biome.jsonc", "internal/console/tsconfig.json"}},
+		{[]string{"scripts/.shellcheckrc"}, "runner", []string{"scripts/.shellcheckrc"}},
+		{[]string{"web/biome.jsonc", "main.go"}, "runner", []string{"web/biome.jsonc"}},
+		{[]string{".gitleaksignore"}, "runner", []string{".gitleaksignore"}},
+		{[]string{".editorconfig", "main.go"}, "high", []string{".editorconfig"}},
+		{[]string{"web/tsconfig.json"}, "normal", []string{"web/tsconfig.json"}},
+		{[]string{"architecture/layers.json", "main.go"}, "normal", []string{"main.go"}},
+	} {
+		if c := d.Risk.Classify(tc.changed, 0); c.Class.Name != tc.class || !slices.Equal(c.Paths, tc.paths) {
+			t.Errorf("Classify(%v) = class %s paths %v, want class %s paths %v", tc.changed, c.Class.Name, c.Paths, tc.class, tc.paths)
+		}
+	}
+	if got := d.Risk.ArchitectPaths([]string{"architecture/layers.json", "main.go"}); !slices.Equal(got, []string{"architecture/layers.json"}) {
+		t.Errorf("ArchitectPaths = %v, want the rule data alone", got)
+	}
+}
 
 // The copy above is the infra repository's block: with INFRA_FACTORY_DIR
 // set to its factory/ directory, the two must be equal.

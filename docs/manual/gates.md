@@ -7,8 +7,11 @@ activities, each with a timeline step and a comment on the pull request:
    every page; a rename counts its old and new name, which the compare
    API's file list cannot tell) and classifies them under the policy
    version in force (`risk` in the policy file: ordered path globs to a
-   class, a default, the classes most severe first, each `forbidden` or
-   `requires_approval`, `migration: true` for schema migrations). The
+   class, a default, the classes most severe first, each `forbidden`,
+   `requires_approval`, `auto` or `architect` (only the factory's switch of
+   structure rules, the architect's cards and the cards below a card of the
+   architect may change its paths, and a card of a plan that switches rules
+   off not the rule file), `migration: true` for schema migrations). The
    class goes on the task row (`risk_class`). A pull request over the
    policy's `large_lines` (1000; 0 switches it off) is class large: a
    person approves it, or denies it (requesting changes sends it back to
@@ -915,6 +918,68 @@ card of some round, checked in the last round. The spec's `deploy` says
 whether the work changes the manifests under `deploy/`. When it is true,
 one card of some round has `deploy/` in its `directories`, checked in the
 last round. The plan's comment marks that card in a deploy column.
+The spec's `rules_off` names the structure rules the plan breaks on
+purpose, as in a re-engineering, or the one entry `all`, and is an empty
+list for a plan that changes no architecture. A list that is not empty
+needs `rules_off_reason`, at most 60 words, and the list holds at most
+20 rules (more: give `all`): the filing refuses each fault by name. A rule
+the architect switched off inside the plan joins its `rules_off` at every
+later revision. A plan whose `rules_off` is not empty always asks its
+confirmation, also in a process whose plans ask none. The confirmation
+shows the rules and the reason after the outcome, a revision that drops
+rules names them (`This plan no longer switches off: <names>.`), and a
+revision that changes either asks it again. When the confirmed plan files
+its cards, factoryd first opens its own pull request that adds the plan's
+root under each rule in the rule file's `off`, written from the file on
+main at that moment, with a card of the source `rules-switch`, and every
+card of the round depends on that card. It merges as a template update
+does: by the merge rule auto, else a human approves it. The human's inbox
+gets one line, for the architect's switch inside a plan too. A switch
+that ends failed is opened again from the new main, and the cards' waits
+move to it, at most three times. A switch that still does not merge, or
+that a human closed, gives one card for a human that names the plan and
+the reason. The policy gate compares `off` with the pull request's base:
+a switch only adds its plan's root under the plan's rules or removes
+that root, the audit's card only removes its plan's root, and a key
+whose list is empty goes.
+Any other change of `off` is a finding that names the entry. A revert
+that the factory files passes. A rule that is off refuses nothing in the
+check. When the plan closes or its root fails, or a revision drops its
+rules, a switch that has not merged closes. A plan that holds rules off
+on main then ends them in one of two ways. The fact that decides is
+whether a card of the plan merged a pull request after the plan's first
+switch merged: every card below the root counts, its successors too, but
+no switch and no card of the audit. A merge is the card's
+`pull_request_merged` event, else its merge commit, and a card in the
+state `merged`, which waits for its chain, counts as merged. When no card merged,
+the code is as the rules left it, and no architect runs. factoryd opens
+its own pull request that removes the plan's root from every list under
+`off`, and a key whose list is then empty, as a card of the source
+`rules-switch` whose brief says that the plan ended and none of its cards
+merged. One line goes to the root's timeline (`rules_switched_on`). Such
+a switch is written from main as it is then, a failed one is written
+again up to three times, and after that, or when a human closes one, a
+human gets a card that names the plan. When a card merged, the plan gets
+one card of the architect: `Architecture audit: <plan>`. The audit card and the cards that carry its work on, a
+successor or a retry, may change `architecture/`, stay on the direct
+track, and the architect answers their cases with `keep` or `ask` only.
+An audit card that fails or closes with the rules still off is filed
+again, at most three times, and then a human gets a card that names the
+plan and the rules. Before its first session the architect audits the
+plan with the tools `read_file`, `list_dir`, `code_stats`, `decision` and
+`plan`: what the structure rules must protect now, after the plan, with
+rules changed, added or removed where the plan changed what they
+protect, the record for the decision log,
+and up to five cards of rework, each filed as an agent card titled
+`Rework:`. The part Cards holds at most 24 KiB, with a last line that
+counts the cards left out. A read that fails before the audit fails the
+card's start, so no session runs without the brief. The audit becomes the
+card's brief: switch the rules on again, write the architect's rules into
+the rule file, each new rule with the number of the decision record as its
+record, add the record with the next free number, and run the check. The
+rule file holds the rules themselves, so the audit's card changes, adds and
+removes rules there, as operations.md describes for the code repository. A rule that another plan still holds off is named in the brief, as
+the check does not run it yet. An audit that never comes asks a human.
 `ValidatePlan` judges
 it (one line per finding); factoryd adds every card's edge to the
 foundation card and the integration card's to every other, within one

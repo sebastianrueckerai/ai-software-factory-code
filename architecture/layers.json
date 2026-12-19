@@ -1,0 +1,71 @@
+{
+  "groups": {
+    "kernel": ["internal/kernel", "internal/ask"],
+    "ask": ["internal/ask"],
+    "clients": ["internal/objects", "internal/kube", "internal/forge", "internal/registry"],
+    "parts": [
+      "internal/upkeep", "internal/roll", "internal/messenger", "internal/intake", "internal/projects",
+      "internal/chain", "internal/agentdoc", "internal/metrics", "internal/freeze"
+    ],
+    "engine": ["internal/factoryd"],
+    "engine_imports": [
+      "cmd/factoryd",
+      "internal/console",
+      {"package": "internal/facefixtures", "why": "builds the card faces' fixtures from the engine and the parts on top of it"}
+    ],
+    "words": ["internal/words"],
+    "taskflow": ["internal/taskflow"],
+    "parts_on_top": [
+      "internal/freeze", "internal/agentdoc/capture", "internal/upkeep", "internal/projects", "internal/messenger", "internal/digest",
+      "internal/monitor", "internal/intake", "internal/chain", "internal/roll"
+    ]
+  },
+  "rules": {
+    "structure/kernel-imports": {
+      "record": 1, "from": ["kernel"], "not": ["clients", "parts", "engine"],
+      "says": "the kernel imports no client, no part and not the engine",
+      "action": "Move the code that needs the import to the part that uses it."
+    },
+    "structure/kernel-below-ask": {
+      "record": 1, "from": ["kernel"], "except": ["ask"], "not": ["ask"],
+      "says": "the kernel sits below ask",
+      "action": "Move the code that needs ask into internal/ask."
+    },
+    "structure/client-imports": {
+      "record": 1, "from": ["clients"], "not": ["parts", "engine"],
+      "says": "a client imports no part and not the engine",
+      "action": "Move the code that needs the import to the part that uses the client."
+    },
+    "structure/engine-imports-part": {
+      "record": 1, "from": ["engine"], "not": ["parts_on_top"],
+      "says": "the engine imports no part that left it",
+      "action": "Hand the engine a function that the program's start fills, or move the name down into the engine."
+    },
+    "structure/engine-importers": {
+      "record": 1, "except": ["engine", "engine_imports", "parts_on_top"], "not": ["engine"],
+      "says": "only the groups engine_imports and parts_on_top of architecture/layers.json import the engine",
+      "action": "Import the part that holds the name, or move the name down to it."
+    },
+    "structure/words-imports": {
+      "record": 1, "from": ["words"], "not": ["engine", "parts", "parts_on_top"],
+      "says": "a package under internal/words imports no part and not the engine",
+      "action": "Move the code that needs the import up to the part that uses it."
+    },
+    "structure/taskflow-imports": {
+      "record": 1, "from": ["taskflow"], "not": ["engine", "parts", "parts_on_top"],
+      "says": "the state machine imports no part and not the engine",
+      "action": "Move the code that needs the import up to the part that uses it, or the name it needs down into a package both import."
+    },
+    "structure/taskflow-importers": {
+      "record": 1, "from": ["engine"], "not": ["taskflow"],
+      "says": "nothing under the engine imports the state machine",
+      "action": "Move the name it needs down into a package both import, or the code that needs it up to the part that uses it."
+    },
+    "structure/method-count": {"record": 2},
+    "structure/pg-name": {"record": 2},
+    "structure/internal-test-files": {"record": 3},
+    "structure/decision-numbers": {"record": 4}
+  },
+  "counted": ["Runner", "PGStore"],
+  "off": {}
+}

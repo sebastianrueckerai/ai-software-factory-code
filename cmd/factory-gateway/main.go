@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/openbao"
@@ -111,6 +112,7 @@ func main() {
 		DeploymentReader: factoryd,
 		ImageLooker:      factoryd,
 		Digester:         factoryd,
+		CodeStats:        codehealth.NewStore(pg.DB()),
 		Briefs:           factoryd,
 		Cloud:            cloud,
 		Telemetry:        tel,

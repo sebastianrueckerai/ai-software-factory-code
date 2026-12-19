@@ -231,7 +231,7 @@ func newWorldFor(t *testing.T, change func(*policy.Tree)) *world {
 func (w *world) reTree(change func(*policy.Tree)) {
 	w.t.Helper()
 	change(&w.tree)
-	v, _, err := w.pg.RecordPolicy(w.t.Context(), "ladder-2", w.tree)
+	v, _, err := w.pg.RecordPolicy(w.t.Context(), fmt.Sprintf("ladder-%d", w.v.ID+1), w.tree)
 	if err != nil {
 		w.t.Fatal(err)
 	}

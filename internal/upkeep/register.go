@@ -7,6 +7,7 @@ import (
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
@@ -41,6 +42,9 @@ type Jobs struct {
 	// Upstream runs the one-shot pods: the copy, the update, the scan and
 	// the agentdoc pass; nil copies nothing.
 	Upstream *UpstreamPod
+	// Health holds the file changes the code-review pass stores; nil
+	// refuses the pass.
+	Health *codehealth.Store
 	// Follow wires the follow routine's moves; nil runs none.
 	Follow *FollowDeps
 	// Config reads the configuration tree at a commit: the agentdoc pass

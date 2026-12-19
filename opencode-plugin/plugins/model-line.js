@@ -5,12 +5,16 @@
 // place outside the gateway's own configuration that names one, so the
 // two sentences fold into one.
 export default async () => ({
+  /**
+   * @param {{ model?: { name?: string } }} input
+   * @param {{ system: string[] }} output
+   */
   "experimental.chat.system.transform": async (input, output) => {
-    const name = input.model?.name
-    if (!name) return
-    const both = /You are powered by the model named .+?\. The exact model ID is [^\n]+/
+    const name = input.model?.name;
+    if (!name) return;
+    const both = /You are powered by the model named .+?\. The exact model ID is [^\n]+/;
     for (const [i, text] of output.system.entries()) {
-      output.system[i] = text.replace(both, () => `You are powered by ${name}.`)
+      output.system[i] = text.replace(both, () => `You are powered by ${name}.`);
     }
   },
-})
+});

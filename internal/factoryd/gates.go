@@ -25,6 +25,7 @@ import (
 
 	"go.temporal.io/sdk/activity"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -220,6 +221,23 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		}
 	}
 	g.Cheats = cheats(diffFiles)
+	if arch := v.Document.Risk.ArchitectPaths(paths); len(arch) > 0 {
+		slices.Sort(arch)
+		refused, err := r.architectRefused(ctx, t, arch, RulesFileOf(v, t.Repository))
+		if err != nil {
+			return gateresults.PolicyGate{}, err
+		}
+		if len(refused) > 0 {
+			g.Cheats = append(g.Cheats, ArchitectFinding(refused))
+		}
+	}
+	if file := RulesFileOf(v, t.Repository); file != "" && slices.Contains(paths, file) {
+		found, err := r.offFindings(ctx, t, repo, pr, commit, file)
+		if err != nil {
+			return gateresults.PolicyGate{}, err
+		}
+		g.Cheats = append(g.Cheats, found...)
+	}
 	if g.FactoryFiles, err = r.factoryFileFindings(ctx, repo, pr, commit, files); err != nil {
 		return gateresults.PolicyGate{}, err
 	}
@@ -260,6 +278,151 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	}
 	r.record(ctx, t.ID, "gate_policy", gateresults.GateEnd(t, gateresults.GatePolicy, detail))
 	return g, nil
+}
+
+// ArchitectFinding is the policy gate's finding on a card that changes
+// paths of the class architect it may not change.
+func ArchitectFinding(paths []string) string {
+	return fmt.Sprintf("this card changes %s, which only the factory's switch and the architect's audit may change. Undo that change. "+
+		"If a structure rule stands in the way of the card, leave the code as the card needs it: the architect decides after the second refusal.", strings.Join(paths, ", "))
+}
+
+// architectRefused are the paths of arch, the class architect's, that card
+// t may not change. The factory's switch, a change factoryd wrote, the
+// architect's own cards and the cards that carry its audit on change them. A card below a card of the architect, its parents walked to
+// the root, changes them too, but the rule file when its plan switches
+// rules off. Every other card changes none of them.
+func (r *gates) architectRefused(ctx context.Context, t kernel.Task, arch []string, file string) ([]string, error) {
+	if alerts.MechanicalSource(t.Source) || t.Source == kernel.SourceArchitect {
+		return nil, nil
+	}
+	if _, audit, err := auditOf(ctx, r.store, t); err != nil || audit {
+		return nil, err
+	}
+	up, err := ancestors(ctx, r.store, t)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(up, func(a kernel.Task) bool { return a.Source == kernel.SourceArchitect }) {
+		return arch, nil
+	}
+	if file == "" || !slices.Contains(arch, file) {
+		return nil, nil
+	}
+	root := up[len(up)-1]
+	off := ArchitectRuleOf(root) != ""
+	if !off {
+		p, _, err := r.planAt(ctx, root.ID, 0)
+		if err != nil {
+			return nil, err
+		}
+		off = p != nil && p.Spec != nil && len(p.Spec.RulesOff) > 0
+	}
+	if off {
+		return []string{file}, nil
+	}
+	return nil, nil
+}
+
+// offFindings are the findings on what card t's pull request pr does to
+// the list off of the rule file at commit, compared with its merge base:
+// a switch adds its plan's root under the plan's rules or removes that
+// root alone, and the audit's work removes its plan's root from every list, and a key whose
+// list is then empty, alone. Another card's change of the file is the
+// class's own question (architectRefused).
+func (r *gates) offFindings(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, file string) ([]string, error) {
+	root := t.Parent
+	audit, onAudit, err := auditOf(ctx, r.store, t)
+	switch {
+	case err != nil:
+		return nil, err
+	case onAudit:
+		root = audit.Parent
+	case t.Source != kernel.SourceRulesSwitch:
+		return nil, nil
+	}
+	st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
+	if err != nil {
+		return nil, err
+	}
+	read := func(ref string) ([]byte, map[string][]string, error) {
+		b, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, ref, file)
+		if errors.Is(err, kernel.ErrNotFound) {
+			return nil, nil, nil
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		off, err := codehealth.RulesOff(b)
+		return b, off, err
+	}
+	baseFile, base, err := read(st.MergeBase)
+	if err != nil {
+		return nil, err
+	}
+	headFile, head, err := read(cmp.Or(commit, st.HeadSHA))
+	if err != nil {
+		return nil, fmt.Errorf("%s at the pull request's head: %w", file, err)
+	}
+	added, removed := codehealth.OffChange(base, head)
+	var out []string
+	if !onAudit {
+		for _, key := range codehealth.OtherKeysChanged(baseFile, headFile) {
+			out = append(out, fmt.Sprintf("the switch changes the key %s of %s, and a switch changes off alone. Undo that change.", key, file))
+		}
+		rules, err := r.planRules(ctx, kernel.Task{ID: root})
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range added {
+			if h.Root != root || !slices.Contains(rules, h.Rule) {
+				out = append(out, fmt.Sprintf("off: this card adds %s under %s, and a switch adds only its plan's root %s under the plan's rules (%s). Undo that change.",
+					h.Root, h.Rule, root, strings.Join(rules, ", ")))
+			}
+		}
+		for _, h := range removed {
+			if h.Root != root {
+				out = append(out, fmt.Sprintf("off: this card removes %s from %s, and a switch removes only its plan's root %s. Undo that change.", h.Root, h.Rule, root))
+			}
+		}
+		return out, nil
+	}
+	for _, h := range added {
+		out = append(out, fmt.Sprintf("off: this card adds %s under %s, and the audit's card adds nothing. Undo that change.", h.Root, h.Rule))
+	}
+	for _, h := range removed {
+		if h.Root != root {
+			out = append(out, fmt.Sprintf("off: this card removes %s from %s, and the audit's card removes only its plan's root %s. Undo that change.", h.Root, h.Rule, root))
+		}
+	}
+	for _, rule := range slices.Sorted(maps.Keys(head)) {
+		switch {
+		case slices.Contains(head[rule], root):
+			out = append(out, fmt.Sprintf("off: %s still holds %s: remove it from the list, and remove the key if its list is then empty.", rule, root))
+		case len(head[rule]) == 0:
+			out = append(out, fmt.Sprintf("off: the key %s holds an empty list: remove the key.", rule))
+		}
+	}
+	return out, nil
+}
+
+// ancestors are card t's parents, its parent first and the root last: a
+// parent that is gone, or one seen before, ends the walk.
+func ancestors(ctx context.Context, store interface {
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+}, t kernel.Task) ([]kernel.Task, error) {
+	var out []kernel.Task
+	seen := map[string]bool{t.ID: true}
+	for id := t.Parent; id != "" && !seen[id]; {
+		seen[id] = true
+		p, ok, err := store.Task(ctx, id)
+		if err != nil || !ok {
+			return out, err
+		}
+		out = append(out, p)
+		id = p.Parent
+	}
+	return out, nil
 }
 
 // factoryFileFindings are the findings of the factory's files in the
