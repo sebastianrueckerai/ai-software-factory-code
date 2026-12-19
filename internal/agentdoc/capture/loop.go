@@ -153,7 +153,7 @@ func agentDocLoopSpans(id string, b harness.TaskBrief, tag string) []agentdoc.Sp
 		fmt.Fprintf(&posters, "\n%s\n%s\n%s", popen, p, pclose)
 	}
 	standing := worker.StandingLine(b, open, closing, popen, pclose)
-	guide, symbol := b.Report, "codingFacts"
+	guide, symbol := b.Report, "CodingFacts"
 	if id == "coding" || id == "message-responder" {
 		guide = worker.CodingFacts(b)
 	} else {
@@ -164,32 +164,32 @@ func agentDocLoopSpans(id string, b harness.TaskBrief, tag string) []agentdoc.Sp
 	}
 	s := []agentdoc.Span{}
 	if len(b.LeftOut) > 0 {
-		s = append(s, agentdoc.Span{Name: "what the bounds left out", Symbol: "briefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		s = append(s, agentdoc.Span{Name: "what the bounds left out", Symbol: "BriefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: "factoryd left out what is past this brief's bounds; the issue and the card keep it:\n" + notes.String() + "\n"})
 	}
 	s = append(s, []agentdoc.Span{
-		{Name: "the repository line", Symbol: "briefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		{Name: "the repository line", Symbol: "BriefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: fmt.Sprintf("Repository: %s at %s\n", b.Repository, b.SHA)},
 		{Name: "the session's facts", Symbol: "SessionFacts.Line", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: b.Facts + "\n"},
 		{Name: "the sandbox facts", Symbol: "SandboxFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
 			Text: worker.SandboxFacts(b.Image) + "\n"},
-		{Name: "the author's standing", Symbol: "briefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		{Name: "the author's standing", Symbol: "BriefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: standing},
-		{Name: "the brief's opening marker", Symbol: "briefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the brief's opening marker", Symbol: "BriefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
 			Text: "\n" + open + "\n"},
 		{Name: "the card's brief", Symbol: "CardBrief.AgentText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: b.Objective},
-		{Name: "the brief's closing marker", Symbol: "briefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the brief's closing marker", Symbol: "BriefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
 			Text: "\n" + closing},
 	}...)
 	if b.IssueURL != "" {
-		s = append(s, agentdoc.Span{Name: "the issue link", Symbol: "briefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		s = append(s, agentdoc.Span{Name: "the issue link", Symbol: "BriefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: fmt.Sprintf("Issue: %s\n", b.IssueURL)})
 	}
 	if len(b.PosterInfo) > 0 {
 		s = append(s,
-			agentdoc.Span{Name: "the poster heading", Symbol: "briefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+			agentdoc.Span{Name: "the poster heading", Symbol: "BriefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
 				Text: "\n\nPoster information (oldest first):"},
 			agentdoc.Span{Name: "the author's answers", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true,
 				Text: posters.String()})
@@ -199,7 +199,7 @@ func agentDocLoopSpans(id string, b harness.TaskBrief, tag string) []agentdoc.Sp
 		for _, f := range b.Findings {
 			fmt.Fprintf(&lines, "\n- %s", f)
 		}
-		s = append(s, agentdoc.Span{Name: "the findings", Symbol: "briefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		s = append(s, agentdoc.Span{Name: "the findings", Symbol: "BriefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: "\nFindings from earlier attempts:" + lines.String() + "\n" + worker.FindingsTail})
 	}
 	if id == "coding" {
@@ -211,7 +211,7 @@ func agentDocLoopSpans(id string, b harness.TaskBrief, tag string) []agentdoc.Sp
 		s = append(s, agentdoc.Span{Name: "the repository map", Symbol: "RepoMap", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: "\n\n" + b.Map})
 	}
 	if len(b.Tools) > 0 {
-		s = append(s, agentdoc.Span{Name: "the tools line", Symbol: "toolsLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		s = append(s, agentdoc.Span{Name: "the tools line", Symbol: "ToolsLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
 			Text: "\n\n" + worker.ToolsLine + strings.Repeat("\n", min(len(guide), 1))})
 	}
 	if guide == "" {
