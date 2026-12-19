@@ -342,8 +342,12 @@ func ArchitectStatement(m ArchitectMaterial) string {
 	if len(m.Files) == 0 {
 		change = []string{"the card has no pull request yet"}
 	}
+	rule := codehealth.RefusalLines(m.Refusals)
+	if len(rule) == 0 {
+		rule = []string{m.Rule}
+	}
 	parts := []string{
-		"Rule:\n" + strings.Join(append([]string{m.Rule}, m.Refusals...), "\n"),
+		"Rule:\n" + strings.Join(rule, "\n"),
 		"Card:\n" + strings.TrimSpace(m.Title+"\n\n"+m.Brief),
 	}
 	if m.Plan != nil {
@@ -629,9 +633,10 @@ func decisionLine(name string) string {
 }
 
 // ArchitectReason is the stop of the case of rule, which refused the card n
-// times with texts: its first word is the rule.
+// times with texts, each line of the texts once: its first word is the
+// rule.
 func ArchitectReason(rule string, n int, texts []string) string {
-	return fmt.Sprintf("%s refused this card %d times.\n\n%s", rule, n, strings.Join(texts, "\n"))
+	return fmt.Sprintf("%s refused this card %d times.\n\n%s", rule, n, strings.Join(codehealth.RefusalLines(texts), "\n"))
 }
 
 // architectRule is the rule an architecture case's reason names, or the

@@ -20,7 +20,8 @@ import (
 
 const (
 	engineRule    = "structure/engine-importers"
-	engineRefusal = "structure/engine-importers: internal/console imports internal/factoryd"
+	engineRefusal = "structure/engine-importers: only the groups engine_imports and parts_on_top of architecture/layers.json import the engine (decision 0001). " +
+		"Import the part that holds the name, or move the name down to it.\n  internal/console imports internal/factoryd"
 	// architectSystem is the architect's system text as the task gives it.
 	architectSystem = `You are the architect of this project. A change broke a structure rule, and the working agent could not correct it within the rule. You decide what happens now.
 
@@ -62,7 +63,7 @@ func (w *world) refuse(taskID, rule string, n int) {
 	w.t.Helper()
 	for range n {
 		if err := w.cfg.Health.AddRefusals(w.t.Context(), taskID, demoRepo, "session", "", time.Now(),
-			[]codehealth.StructureRefusal{{Rule: rule, Text: rule + ": internal/console imports internal/factoryd"}}); err != nil {
+			[]codehealth.StructureRefusal{{Rule: rule, Text: strings.Replace(engineRefusal, engineRule, rule, 1)}}); err != nil {
 			w.t.Fatal(err)
 		}
 	}
@@ -260,7 +261,7 @@ func TestKeepGivesTheNextSessionTheArchitectsAdvice(t *testing.T) {
 		t.Fatalf("%d calls, want 1", len(calls))
 	}
 	first := calls[0]
-	wantMaterial := "Rule:\n" + engineRule + "\n" + engineRefusal +
+	wantMaterial := "Rule:\n" + engineRefusal +
 		"\n\nCard:\nCount the skipped rows\n\nThe importer skips rows without a date. Count them on the board." +
 		"\n\nChange:\nthe card has no pull request yet\n\nRefusals:\nthis rule refused 1 cards in 28 days\n\nDecisions:\nnone\n\nStatistics:\nnone\nCalls left 20;"
 	switch {
