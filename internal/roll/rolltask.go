@@ -134,7 +134,7 @@ type Roller struct {
 	// subjects and titles may point there or at the Forgejo host
 	LinkHosts func() []string
 	Poll      time.Duration
-	// Scrub cleans the job log lines a fix-forward card carries of secrets
+	// Scrub cleans the job log lines a repair card carries of secrets
 	Scrub *redact.Scrubber
 	// Flux suspends the factory's own Kustomization while held (setFlux)
 	Flux FluxSwitch
@@ -153,9 +153,6 @@ type Roller struct {
 	waited map[int64]string
 	// main is main's head as a roll reads it, read once per poll
 	main *factoryd.MainHead
-	// conflicted is "<red sha> <main's head>" of the main-red revert that
-	// last conflicted: the revert clones main again only once main moved
-	conflicted string
 	// fluxLevel is the suspend setFlux last set, "suspended" or "resumed",
 	// "" since the start or a refused set; fluxErr is the text of its last refused suspend,
 	// fluxReadErr of its last failed read of Flux's state, each logged

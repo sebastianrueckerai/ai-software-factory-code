@@ -1,11 +1,12 @@
 package roll_test
 
 import (
-	"strings"
+	"context"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 func TestAScheduledRunIsNotMainsCI(t *testing.T) {
@@ -20,17 +21,22 @@ func TestAScheduledRunIsNotMainsCI(t *testing.T) {
 	}
 }
 
-func TestAGreenRunEndsAnAgentRevertThatDidNotMerge(t *testing.T) {
+func TestAGreenRunEndsTheRedMainCard(t *testing.T) {
 	w := mfNewWorld(t)
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 1, "boom"))
 	fix := w.Card(kernel.Task{Source: kernel.SourceMainFix, Status: "closed"})
-	rev := w.Card(kernel.Task{Source: kernel.SourceRevert, Status: "running"})
-	w.PauseOf(red, bad, time.Now().Add(-3*time.Hour), fix.ID, rev.ID)
+	w.PauseOf(red, bad, time.Now().Add(-3*time.Hour), fix.ID, "")
+	w.Polls(1)
+	p, _ := w.Pause()
+	redMain := w.Task(p.FixTask)
 	w.Run("success", w.Commit("fixed"), mfJob("check", "success", 1, "ok"))
 	w.Polls(1)
-	is := w.Issue(rev.IssueNumber)
-	if is.State != "closed" || len(is.Comments) != 1 || !strings.Contains(is.Comments[0].Body, ": main is green without this revert. Closing this issue.") {
-		t.Fatalf("revert issue %q, comments %+v", is.State, is.Comments)
+	if p, ok := w.Pause(); ok {
+		t.Fatalf("pause %+v, want it ended by the green run", p)
+	}
+	events, err := w.S.IntakeEvents(context.Background(), redMain.ID)
+	if err != nil || !cases.BotCloseRecorded(events, redMain) {
+		t.Fatalf("events %+v (%v), want the red main card's close recorded", events, err)
 	}
 }

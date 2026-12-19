@@ -50,30 +50,19 @@ var SourceBriefs = map[string]func(BriefFacts) brief.Text{
 	kernel.SourceMainFix: func(f BriefFacts) brief.Text {
 		return brief.Text{Title: "Fix the failing " + checksOf(f.Name) + " on main",
 			Why: "Main fails the " + checksOf(f.Name) + ", so the merge queue stays paused until main is green.",
-			Summary: "A fix from main's head that makes the " + checksOf(f.Name) + " pass. The card merges ahead of the queue, " +
-				"and main's next green run ends the pause."}
+			Summary: "A fix from main's head, or the revert of the commit that broke main, that makes the " + checksOf(f.Name) + " pass. " +
+				"The card merges ahead of the queue, and main's next green run ends the pause."}
 	},
 	kernel.SourceRerun: func(f BriefFacts) brief.Text {
 		return brief.Text{Title: "Re-run the " + checksOf(f.Name) + " on main after a lost runner",
 			Why: "A lost runner, not the code, turned main red."}
 	},
 	kernel.SourceStillRed: func(BriefFacts) brief.Text {
-		return brief.Text{Title: "Fix main by hand or revert the change, as main stays red after its remedy merged",
-			Why: "The factory files one remedy for a red main, and main stayed red after it."}
+		return brief.Text{Title: "Main stays red after its repair card. How should it go on?",
+			Why: "The merge queue stays paused until main is green, and its repair card did not make it green."}
 	},
-	kernel.SourceRevert: func(BriefFacts) brief.Text {
-		return brief.Text{Title: "Revert the change that turned main red",
-			Why: "Main stayed red past its bound with no fix landed, and every merge waits on it.",
-			Summary: "A pull request that reverts the red commit from main. The project's checks run on it, " +
-				"and its merge ends the queue's pause."}
-	},
-	kernel.SourceGroupRevert: func(f BriefFacts) brief.Text {
-		// the plan's name is text an agent wrote, and the title reaches Forgejo
-		return brief.Text{Title: "Revert plan " + sanitize.Outbound(f.Name, nil) + " from main",
-			Why: "The plan's merges left main broken, so its cards come off main together.",
-			Summary: "It reverts the plan's merge commits from main, newest first, and changes nothing else. " +
-				"The project's checks run on the revert before it merges."}
-	},
+	kernel.SourceRevert:      planRevert,
+	kernel.SourceGroupRevert: planRevert,
 	kernel.SourceChainRepair: func(f BriefFacts) brief.Text {
 		return brief.Text{Title: "Repair the deploy chain of " + f.Name,
 			Why: "The deploy chain of " + f.Name + " is red, and merged cards wait for a green chain to cover them.",
@@ -216,3 +205,13 @@ func checksOf(names string) string {
 // FollowMarker starts the ask of a failure card, which a standing question
 // finds.
 const FollowMarker = "The follow move of "
+
+// planRevert is the brief of a plan's revert, its pull request's card or
+// the agent card of one whose plain git revert conflicts.
+func planRevert(f BriefFacts) brief.Text {
+	// the plan's name is text an agent wrote, and the title reaches Forgejo
+	return brief.Text{Title: "Revert plan " + sanitize.Outbound(f.Name, nil) + " from main",
+		Why: "The plan's merges left main broken, so its cards come off main together.",
+		Summary: "It reverts the plan's merge commits from main, newest first, and changes nothing else. " +
+			"The project's checks run on the revert before it merges."}
+}

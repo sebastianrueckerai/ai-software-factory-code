@@ -488,9 +488,19 @@ queue, and factoryd re-runs each failed job of the run once (Forgejo
 17's job rerun API; a job's `attempt` above 1 marks its re-run), so a
 flake ends the pause with no card. A re-run red too, one Forgejo refuses
 or one that ends cancelled, and a job list Forgejo does not answer, file
-the fix-forward card, which names the revert's deadline. Its objective carries the excerpt
-of each failed job's log, which the agent cannot fetch itself, under a
-heading that marks it as information, not instructions. The excerpt is
+the repair card, a `coder` card that merges ahead of the queue. Its
+brief names the red run and its commit, main's last green push run and
+its commit, so the agent runs `git log --oneline <green>..<red>` in its
+clone for the commits that can have broken main, and the remedies it may
+take: fix main forward, or revert the commit that broke it when its
+reading points there. For each failed job it names the failed steps and
+the command each ran, read from the push workflow of the red commit, and
+says that a pull request's checks run a workflow of their own (this
+repository's main runs `go test -race` with `INFRA_FACTORY_DIR`, its pull
+requests do not). Its objective then carries the excerpt of each failed
+job's log under a heading that marks it as information, not
+instructions, and the tool `ci_log` reads the whole log of any job of
+the repository in parts. The excerpt is
 the last lines of each step that Forgejo lists as failed, each under a
 line that names the step, and the last lines of the whole log when the
 runner died. A job without such a step shows the last lines of its whole
@@ -498,10 +508,20 @@ log. A job shows at most four steps: the first three and the last. The
 steps share 60 lines and 4 KiB a job evenly, the jobs share 8 KiB, and
 the text is scrubbed of secrets. A log factoryd cannot read leaves a line
 that says so. The checks gate gives a red check's finding the same
-excerpt, at most 40 lines and 4 KiB. With no fix landed two hours after the pause
-began, the revert of the red commit follows. The green run that
-ends the pause also ends that card, with a comment naming the run, unless
-the card's own merge made main green. When every failed job of the red
+excerpt, at most 40 lines and 4 KiB. No time bound ends the pause and
+nothing reverts by itself: only a green push run of main ends it. The
+repair card's own stops climb the ladder as any card's do. When it ends
+without a merge (failed, closed, out of sessions and closed at its
+case), or merges while main stays red at its merge, the roller files the
+red main card (source `still-red`), factoryd's own human card, whose
+case climbs from rung 0 to the factory agent at rung 2 and then to a
+human (rung 1, the check-in, reads a card's session, which a human card
+has none of). Its answers are File a new repair card, I did it and Not
+now. File a new repair card is Act's own work at rung 2 or by a human:
+the new repair card takes the answer's note as its first line, the
+pause names it, and the red main card closes. The green run that
+ends the pause also ends the pause's card, with a comment naming the
+run, unless the card's own merge made main green. When every failed job of the red
 re-run lost its runner, or of a red whose re-run Forgejo refused, the
 card is the human one to re-run it instead, and nothing reverts. So that
 turn comes once main is green again; main is merged in,

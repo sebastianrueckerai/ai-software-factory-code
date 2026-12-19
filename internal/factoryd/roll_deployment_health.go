@@ -265,11 +265,12 @@ func DeploymentHealthHandler(store HealthStore, kube DeploymentHealthReader, now
 	}
 }
 
-// routes are the gateway's deployment_health read and a project's read of
-// its release, which carries its own read token.
+// routes are the gateway's deployment_health and ci_log reads and a project's
+// read of its release, which carries its own read token.
 func (r *roll) routes(store *PGStore, kube *kube.InClusterKube) []Route {
 	return []Route{
 		{"POST /internal/deployment-health", BearerGateway, DeploymentHealthHandler(store, kube, time.Now)},
+		{"POST /internal/ci-log", BearerGateway, CILogHandler(store, r.forgejo, func(s string) string { return r.Scrub.String(s) })},
 		{"GET /projects/{name}/release", BearerNone, ProjectReleaseHandler(store, store, time.Now)},
 	}
 }

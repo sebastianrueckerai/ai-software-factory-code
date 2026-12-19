@@ -2,6 +2,8 @@ package roll
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -10,10 +12,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
 
 // RevertWindow is how long after a task finished a revert of its pull
@@ -43,6 +49,10 @@ type RevertBook interface {
 	// SetDiffSize writes the task's diff size: the changed files and the
 	// hunks' inserted and deleted lines.
 	SetDiffSize(ctx context.Context, id string, files, insertions, deletions int) error
+	// Task is the task id, found or not.
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+	// CreateTask files the row of task t.
+	CreateTask(ctx context.Context, t kernel.Task) error
 	factoryd.ProjectLookup
 }
 
@@ -52,12 +62,16 @@ type RevertBook interface {
 // same repository after its task finished and within RevertWindow of it
 // that undoes every file it changed (reverts); a fix is reverted too when
 // its alert is filed again after the task finished (the refile path of
-// the SigNoz intake), within the same window.
+// the SigNoz intake), within the same window. The work card of a person,
+// a routine or the API on the direct track that a revert undid is filed
+// again, once, as a card of its own (refile).
 type RevertPass struct {
-	Book    RevertBook
-	Forgejo *forge.Forgejo
-	Metrics *telemetry.Metrics
-	Now     func() time.Time
+	Book      RevertBook
+	Forgejo   *forge.Forgejo
+	Workflows factoryd.Workflows
+	Timeline  *factoryd.Timeline
+	Metrics   *telemetry.Metrics
+	Now       func() time.Time
 }
 
 // Loop runs the pass now and every RevertEvery until ctx ends.
@@ -167,6 +181,9 @@ func (p *RevertPass) task(ctx context.Context, t kernel.Task, prs []forge.Merged
 		if !reverts(agent, later) {
 			continue
 		}
+		if err := p.refile(ctx, t, pr); err != nil {
+			return err
+		}
 		marked, err := p.Book.MarkReverted(ctx, t.ID, pr.MergedAt)
 		if err != nil || !marked {
 			return err
@@ -175,6 +192,48 @@ func (p *RevertPass) task(ctx context.Context, t kernel.Task, prs []forge.Merged
 		factoryd.CountReverted(ctx, p.Metrics, p.Book, t.Repository)
 		return nil
 	}
+	return nil
+}
+
+// RefileID is the id of the card that files card id's undone work again.
+func RefileID(id string) string {
+	sum := sha256.Sum256([]byte("refile " + id))
+	return "t-" + hex.EncodeToString(sum[:6])
+}
+
+// RefileLine is the first line of the card that does the work of card old
+// again after pull request pr undid it.
+func RefileLine(old kernel.Task, pr forge.MergedPullRequest) string {
+	return fmt.Sprintf("Pull request #%d, \"%s\", undid the merged work of #%d (pull request #%d). This card does that work again on main as it stands now.",
+		pr.Number, pr.Title, old.IssueNumber, old.PRNumber)
+}
+
+// refile files the work of t, which pull request pr undid, as one new
+// card with t's brief. Only the work card of a person, a routine or the
+// API on the direct track is filed again: a plan's card follows its plan,
+// an alert's fix the alert's next firing, and every other card is the
+// factory's own. A card whose successor stands is not filed again.
+func (p *RevertPass) refile(ctx context.Context, t kernel.Task, pr forge.MergedPullRequest) error {
+	if t.Track != policy.TrackDirect || t.PlanKey != "" || !slices.Contains([]string{kernel.SourceWebhook, kernel.SourceAPI, kernel.SourceRoutine}, t.Source) {
+		return nil
+	}
+	if _, found, err := p.Book.Task(ctx, RefileID(t.ID)); err != nil || found {
+		return err
+	}
+	project, ok, err := p.Book.ProjectByRepository(ctx, t.Repository)
+	if err != nil || !ok {
+		return err
+	}
+	body := alerts.IssueObjective(RefileLine(t, pr), cardfaces.ContinuesBody(kernel.Task{Objective: t.Objective}))
+	card := kernel.Task{ID: RefileID(t.ID), Priority: t.Priority, RiskClass: t.RiskClass, BudgetEUR: t.BudgetEUR, Source: t.Source, Author: t.Author,
+		AuthorWriter: t.AuthorWriter, Image: t.Image, ToolImage: t.ToolImage, Rung: t.Rung, SHA: t.SHA, ChatFiled: t.ChatFiled, Repository: t.Repository}
+	title := brief.CardTitle(t)
+	filed, ref, err := factoryd.FileAgentTask(ctx, p.Book, p.Forgejo, p.Workflows, p.Timeline, project,
+		brief.Text{Title: title, Why: t.Why, Summary: t.Summary, Body: body}, nil, card)
+	if err != nil {
+		return err
+	}
+	log.Printf("revert pass: task %s (%s #%d) undone by #%d is filed again as task %s, issue #%d", t.ID, t.Repository, t.PRNumber, pr.Number, filed.ID, ref.Number)
 	return nil
 }
 

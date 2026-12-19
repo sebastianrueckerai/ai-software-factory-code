@@ -822,6 +822,13 @@ parent's.
   a diff over 1 MiB is never judged), or the
   task's alert is filed again (the SigNoz intake's refile) after the task
   finished and within 14 days. Each mark counts once.
+  When a pull request undoes the work card of a person, a routine or the
+  API on the direct track, the pass also files that card again, once: a new card
+  with the same title and text, whose first line names the pull request
+  that undid the work and its title. A plan's card files nothing: the mark
+  tells its plan that the card's work is off main, and the plan's gates and
+  its replan treat the card as not landed. An alert's fix follows its alert
+  firing again, and every other card is the factory's own.
 
 ### factory-gateway
 

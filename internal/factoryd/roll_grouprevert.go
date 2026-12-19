@@ -327,7 +327,7 @@ func (r *roll) fileGroupRevert(ctx context.Context, p kernel.Task, repo kernel.R
 		for i, m := range merges {
 			named[i] = fmt.Sprintf("#%d %s", m.IssueNumber, m.MergeCommit)
 		}
-		b := cases.SourceBriefs[kernel.SourceGroupRevert](cases.BriefFacts{Name: planName(p)})
+		b := cases.SourceBriefs[kernel.SourceRevert](cases.BriefFacts{Name: planName(p)})
 		b.Body = fmt.Sprintf("Takes plan #%d's merged cards off main, newest first: %s.\n\nWhy: %s\n\n"+
 			"The merge queue of %s waits for this revert. A salvage branch of the bot's fork keeps main as it stood before the plan's first revert.",
 			p.IssueNumber, strings.Join(named, ", "), why, p.Repository)

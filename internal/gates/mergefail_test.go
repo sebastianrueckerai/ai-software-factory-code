@@ -97,35 +97,25 @@ func TestAMergeRefusesAHeadWhoseChecksAreNotGreen(t *testing.T) {
 	}
 }
 
-func TestARevertCardMergesUnlessItsFixForwardCardLanded(t *testing.T) {
+// A revert card merges only under the pause that names it, a plan's: one
+// that outlived its pause would revert commits on a main that went on.
+func TestARevertCardMergesOnlyUnderThePauseThatNamesIt(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		fix     kernel.Task
-		noPause bool
+		paused  bool
 		refusal string
 	}{
-		{"fix merged", kernel.Task{Status: "merged", MergeCommit: "m9"}, false, "fix-forward card #40 (fix1)"},
-		{"fix merging", kernel.Task{Status: "in-review", Gate: gateresults.GateMerge}, false, "fix-forward card #40 (fix1)"},
-		{"fix closed", kernel.Task{Status: "closed"}, false, ""},
-		{"the pause ended", kernel.Task{Status: "closed"}, true, "no pause of the merge queue names this revert"},
+		{"its plan's pause stands", true, ""},
+		{"the pause ended", false, "no pause of the merge queue names this revert: the plan's revert ended without it"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t, nil)
 			g2Green(r)
 			r.card(func(c *kernel.Task) { c.Source = kernel.SourceRevert })
-			fix := tc.fix
-			fix.ID, fix.Source, fix.Kind, fix.Track, fix.Repository, fix.IssueNumber, fix.Objective, fix.BudgetEUR = "fix1", kernel.SourceMainFix, "agent", "direct", repoFull, 40, "fix main", 5
-			if err := r.pg.CreateTask(t.Context(), fix); err != nil {
-				t.Fatal(err)
-			}
-			exec(t, r.pg, `UPDATE tasks SET status = $2, gate = $3, merge_commit = $4 WHERE id = $1`, fix.ID, fix.Status, fix.Gate, fix.MergeCommit)
-			if !tc.noPause {
-				p := cases.QueuePause{Project: repoFull, RunID: 58, SHA: "bad1bad", Since: time.Now().Add(-3 * time.Hour), FixTask: "fix1"}
-				if ok, err := r.pg.PauseQueue(t.Context(), p); err != nil || !ok {
+			if tc.paused {
+				p := cases.QueuePause{Project: repoFull, Since: time.Now().Add(-time.Hour), Plan: "t-plan", RevertTask: r.task}
+				if ok, err := r.pg.PauseQueueForRevert(t.Context(), p); err != nil || !ok {
 					t.Fatalf("pause = %v, %v", ok, err)
-				}
-				if err := r.pg.SetQueuePauseRevert(t.Context(), repoFull, r.task); err != nil {
-					t.Fatal(err)
 				}
 			}
 			res, err := g2Merge(t, r, "sebastian")

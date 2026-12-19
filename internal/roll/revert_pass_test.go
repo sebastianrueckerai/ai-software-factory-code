@@ -12,6 +12,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
@@ -77,6 +79,7 @@ type grPassRig struct {
 	c       *forge.Forgejo
 	s       *factoryd.PGStore
 	pass    *roll.RevertPass
+	wf      *mfWorkflows
 	reader  func(name string) map[string]float64
 	counter int
 }
@@ -86,8 +89,11 @@ func newGrPassRig(t *testing.T, repos ...string) *grPassRig {
 	f, c := grForge(t, repos...)
 	s, _ := grStore(t, map[string]string{"demo": grRepo})
 	m, reader := grMetrics(t)
-	return &grPassRig{t: t, f: f, c: c, s: s,
-		pass:   &roll.RevertPass{Book: s, Forgejo: c, Metrics: m, Now: func() time.Time { return grPassNow }},
+	o := objectstest.New(t)
+	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.Client()}, Store: s, Events: s}
+	wf := &mfWorkflows{}
+	return &grPassRig{t: t, f: f, c: c, s: s, wf: wf,
+		pass:   &roll.RevertPass{Book: s, Forgejo: c, Workflows: wf, Timeline: tl, Metrics: m, Now: func() time.Time { return grPassNow }},
 		reader: func(name string) map[string]float64 { return grSums(t, reader, name) }}
 }
 
@@ -105,10 +111,18 @@ func (r *grPassRig) merge(repository, diff string) int64 {
 // card files a done agent task of repository whose pull request is pr, finished at finished.
 func (r *grPassRig) card(id, repository string, pr int64, finished *time.Time) {
 	r.t.Helper()
+	r.cardOf(kernel.Task{ID: id, Objective: "o", Repository: repository, Source: "webhook"}, pr, finished)
+}
+
+// cardOf is card for task t, whose risk class, budget and track are the rig's.
+func (r *grPassRig) cardOf(t kernel.Task, pr int64, finished *time.Time) {
+	r.t.Helper()
 	ctx := context.Background()
-	if err := r.s.CreateTask(ctx, kernel.Task{ID: id, RiskClass: "standard", BudgetEUR: 1, Status: "queued", Objective: "o", Repository: repository, Source: "webhook", Track: "direct"}); err != nil {
+	t.RiskClass, t.BudgetEUR, t.Status, t.Track = "standard", 1, "queued", "direct"
+	if err := r.s.CreateTask(ctx, t); err != nil {
 		r.t.Fatal(err)
 	}
+	id := t.ID
 	if _, err := r.s.DB().ExecContext(ctx, `UPDATE tasks SET status = 'done', pr_number = $2, finished_at = $3 WHERE id = $1`, id, pr, finished); err != nil {
 		r.t.Fatal(err)
 	}

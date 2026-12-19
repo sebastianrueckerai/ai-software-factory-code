@@ -43,6 +43,7 @@ const (
 	VariantRoll     = "roll"
 	VariantFollow   = "follow"
 	VariantThaw     = "thaw"
+	VariantRepair   = "repair"
 	VariantOverrule = "overrule"
 	VariantOwnWords = "own_words"
 	VariantHeld     = "held"

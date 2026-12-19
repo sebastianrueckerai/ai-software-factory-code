@@ -2,23 +2,11 @@ package factoryd
 
 import (
 	"context"
-	"fmt"
 	"log"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
-
-// Landing tells a remedy card of a red main whose merge runs (its gate is
-// merge) or ran (RemedyMerge).
-func Landing(ctx context.Context, forgejo *forge.Forgejo, t kernel.Task) (bool, error) {
-	if !kernel.Final(t.Status) && t.Gate == gateresults.GateMerge {
-		return true, nil
-	}
-	_, merged, err := RemedyMerge(ctx, forgejo, t)
-	return merged, err
-}
 
 // RemedyMerge tells whether remedy card t's pull request merged, and its
 // merge commit where known: the recorded one, else the forge's, where a
@@ -48,11 +36,9 @@ func RemedyMerge(ctx context.Context, forgejo *forge.Forgejo, t kernel.Task) (co
 }
 
 // revertRefusal is why revert card t does not merge, "" when it does: a
-// revert merges only under the pause that names it (a red main's, a
-// plan's), as a green main ends the pause before the revert's end, and a
-// merge retry or an end that failed would revert a commit on a green main;
-// and a red main's revert gives way to its fix-forward card whose merge
-// runs or ran (landing).
+// revert merges only under the pause that names it, a plan's, as a merge
+// retry or an end that failed after the pause's end would revert commits
+// on a main that went on without them.
 func (r *roll) revertRefusal(ctx context.Context, t kernel.Task) (string, error) {
 	if t.Source != kernel.SourceRevert {
 		return "", nil
@@ -62,16 +48,7 @@ func (r *roll) revertRefusal(ctx context.Context, t kernel.Task) (string, error)
 	case err != nil:
 		return "", err
 	case !paused || p.RevertTask != t.ID:
-		return "no pause of the merge queue names this revert: main turned green, or the plan's revert ended, without it", nil
-	case p.FixTask == "":
-		return "", nil
+		return "no pause of the merge queue names this revert: the plan's revert ended without it", nil
 	}
-	fix, ok, err := r.store.Task(ctx, p.FixTask)
-	if err != nil || !ok {
-		return "", err
-	}
-	if landed, err := Landing(ctx, r.forgejo, fix); err != nil || !landed {
-		return "", err
-	}
-	return fmt.Sprintf("the fix-forward card #%d (%s) of main's red merged or merges: a red main gets one remedy at a time", fix.IssueNumber, fix.ID), nil
+	return "", nil
 }

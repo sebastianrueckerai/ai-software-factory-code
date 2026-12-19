@@ -195,6 +195,20 @@ func (f *fakeDeploymentReader) DeploymentHealth(_ context.Context, taskID, deplo
 	return f.text, f.err
 }
 
+type fakeCILogReader struct {
+	mu    sync.Mutex
+	calls []string
+	text  string
+	err   error
+}
+
+func (f *fakeCILogReader) CILog(_ context.Context, taskID string, in gateway.CILogIn) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, fmt.Sprintf("%s|%d|%T %v|%d", taskID, in.Run, in.Job, in.Job, in.FromLine))
+	return f.text, f.err
+}
+
 type fakeImageLooker struct {
 	mu    sync.Mutex
 	calls []string
@@ -240,6 +254,7 @@ func (f *fakeCodeStats) Stats(_ context.Context, repository, path string, detail
 type toolEnv struct {
 	stats       *fakeCodeStats
 	deployments *fakeDeploymentReader
+	cilog       *fakeCILogReader
 	looker      *fakeImageLooker
 	digester    *fakeDigester
 	store       *memStore
@@ -268,6 +283,7 @@ func newToolEnvAs(t *testing.T, task gateway.Task, pv policy.Version, session, s
 	answers := &fakeAnswerFiler{}
 	delegator := &fakeDelegator{}
 	deployments := &fakeDeploymentReader{text: "deployment web: 2/2 ready"}
+	cilog := &fakeCILogReader{text: "Run 7, job check (number 0), attempt 1, failure:\n1: ok\nLines 1 to 1 of 1: the end of the log."}
 	looker := &fakeImageLooker{text: "img1.png (Screenshot.png): a login form, the button grey"}
 	digester := &fakeDigester{text: "docs/plan.md: two cards, the store first", parts: 1}
 	stats := &fakeCodeStats{}
@@ -278,7 +294,7 @@ func newToolEnvAs(t *testing.T, task gateway.Task, pv policy.Version, session, s
 		Replicate: &gateway.Replicate{BaseURL: providers.URL, Key: "r8-key", HTTP: providers.Client(), CancelBackoff: time.Millisecond},
 		Fal:       &gateway.Fal{RunURL: providers.URL, APIURL: providers.URL, Key: "fal-key", HTTP: providers.Client()},
 		Escalator: esc, ProofsFiler: proofs, AnswerFiler: answers, Delegator: delegator,
-		DeploymentReader: deployments, ImageLooker: looker, Digester: digester,
+		DeploymentReader: deployments, CILogReader: cilog, ImageLooker: looker, Digester: digester,
 	})
 	srv := httptest.NewServer(s.Routes("test"))
 	t.Cleanup(srv.Close)
@@ -289,7 +305,7 @@ func newToolEnvAs(t *testing.T, task gateway.Task, pv policy.Version, session, s
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { clientSession.Close() })
-	return &toolEnv{stats: stats, store: store, providers: providers, escalator: esc, proofs: proofs, answers: answers, delegator: delegator, deployments: deployments, looker: looker, digester: digester, session: clientSession}
+	return &toolEnv{stats: stats, store: store, providers: providers, escalator: esc, proofs: proofs, answers: answers, delegator: delegator, deployments: deployments, cilog: cilog, looker: looker, digester: digester, session: clientSession}
 }
 
 type stepHeader struct{ step string }
@@ -745,4 +761,76 @@ func TestCodeStatsDeclarationCarriesTheSharedTexts(t *testing.T) {
 		return
 	}
 	t.Fatal("code_stats is not listed")
+}
+
+// ci_log hands the run, the job as the model gave it (a number or a name) and from_line to factoryd, for the task's own repository.
+func TestCILogPassesItsArgumentsToFactoryd(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	for _, args := range []map[string]any{
+		{"run": 7, "job": 0},
+		{"run": 7, "job": " image ", "from_line": 201},
+	} {
+		text, isErr := e.call(t, policy.ToolCILog, args)
+		if isErr || text != e.cilog.text {
+			t.Fatalf("call %v = %q, %v", args, text, isErr)
+		}
+	}
+	if want := []string{"42|7|float64 0|0", "42|7|string image|201"}; !slices.Equal(e.cilog.calls, want) {
+		t.Errorf("calls = %q, want %q", e.cilog.calls, want)
+	}
+	if a := e.lastAudit(t); a.Tool != policy.ToolCILog || a.Decision != "ci_log_read" {
+		t.Errorf("audit = %+v", a)
+	}
+}
+
+func TestCILogRefusesACallThatNamesNoRunOrJob(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	const run = "refused by policy (refused_arguments): run is required: the run's number, the N of its link /actions/runs/N. The tool did not run."
+	const job = "refused by policy (refused_arguments): job is required: the job's number as in its link /jobs/<n>, counting from 0, or the job's name. The tool did not run."
+	const from = "refused by policy (refused_arguments): `from_line` must be 1 or more, or be left out to read from the start. The tool did not run."
+	for _, c := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"run": 0, "job": 0}, run},
+		{map[string]any{"run": -3, "job": "check"}, run},
+		{map[string]any{"run": 7, "job": -1}, job},
+		{map[string]any{"run": 7, "job": 1.5}, job},
+		{map[string]any{"run": 7, "job": "  "}, job},
+		{map[string]any{"run": 7, "job": true}, job},
+		{map[string]any{"run": 7, "job": 0, "from_line": -1}, from},
+	} {
+		if text, isErr := e.call(t, policy.ToolCILog, c.args); !isErr || text != c.want || e.lastAudit(t).Decision != "refused_arguments" {
+			t.Errorf("%v = %q, %v, want %q", c.args, text, isErr, c.want)
+		}
+	}
+	if len(e.cilog.calls) != 0 {
+		t.Errorf("factoryd was called: %q", e.cilog.calls)
+	}
+	e.cilog.err = errors.New("no run 99 of sf/code: the run's number is the N of its link /actions/runs/N")
+	if text, isErr := e.call(t, policy.ToolCILog, map[string]any{"run": 99, "job": 0}); !isErr || text != e.cilog.err.Error() || e.lastAudit(t).Decision != "error_ci_log" {
+		t.Errorf("factoryd's refusal = %q, %v, %+v", text, isErr, e.lastAudit(t))
+	}
+}
+
+// The declaration is the one text, and job's schema names no list of types.
+func TestCILogDeclaration(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	list, err := e.session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		if tool.Name != policy.ToolCILog {
+			continue
+		}
+		const about = "Read the log of one CI job of this repository: run is the run's number, job the job's number or name. Long logs come in parts: from_line reads on."
+		b, _ := json.Marshal(tool.InputSchema)
+		if tool.Description != about || strings.Contains(string(b), `"null"`) || strings.Contains(string(b), `"type":[`) {
+			t.Errorf("declaration = %q, %s", tool.Description, b)
+		}
+		t.Logf("%s", b)
+		return
+	}
+	t.Fatal("ci_log is not listed")
 }

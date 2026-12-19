@@ -256,6 +256,10 @@ type ladder struct {
 	// reaching the factory via (freeze.RetrySwitch.RetryFreeze); Act's retry of a
 	// frozen case runs it
 	RetryFreeze func(ctx context.Context, cardID, by, via string) error
+	// RepairMain files the new repair card that the answer on red main card
+	// t asks for, note its first line, and answers it (Roller.RepairMain);
+	// Act's successor on a red main card runs it
+	RepairMain func(ctx context.Context, t kernel.Task, note string) (kernel.Task, error)
 	// caseLocks holds a *sync.Mutex by case id, so Act answers one case
 	// once at a time (one factoryd replica), and cardLocks one by task id,
 	// so Act takes a card's presses on no case and its rooms one at a time

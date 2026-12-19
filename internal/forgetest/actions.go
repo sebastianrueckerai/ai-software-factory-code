@@ -214,7 +214,8 @@ func (f *Forgejo) routeActions() {
 		for i := len(repo.Actions.Runs) - 1; i >= 0; i-- {
 			run := repo.Actions.Runs[i]
 			if (q.Get("event") == "" || run.Event == q.Get("event")) && (q.Get("status") == "" || run.Status == q.Get("status")) &&
-				(q.Get("head_sha") == "" || run.CommitSHA == q.Get("head_sha")) && (q.Get("ref") == "" || run.PrettyRef == q.Get("ref")) {
+				(q.Get("head_sha") == "" || run.CommitSHA == q.Get("head_sha")) && (q.Get("ref") == "" || run.PrettyRef == q.Get("ref")) &&
+				(q.Get("run_number") == "" || strconv.FormatInt(run.Index, 10) == q.Get("run_number")) {
 				runs = append(runs, run)
 			}
 		}
