@@ -268,6 +268,9 @@ func newParkRig(t *testing.T) *parkRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	t.Cleanup(runner.WaitRungs)
 
 	// the signed webhook intake over the same store, its events recorded
 	// by the runner's own timeline so the answers land in the cases

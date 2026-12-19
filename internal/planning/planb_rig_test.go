@@ -69,6 +69,9 @@ func (w *world) planbCompletion(store factoryd.Store) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	w.t.Cleanup(r.WaitRungs)
 	w.runner = r
 }
 

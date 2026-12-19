@@ -73,6 +73,9 @@ func newWorld(t *testing.T, change func(*policy.Tree)) *world {
 	if w.r, err = factoryd.NewRunner(w.runnerConfig(), w.pg, nil, w.f, nil, w.objects, &factoryd.SupervisorModel{}); err != nil {
 		t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	t.Cleanup(w.r.WaitRungs)
 	w.tl = &factoryd.Timeline{Objects: w.objects, Events: w.pg, Store: w.pg}
 	return w
 }

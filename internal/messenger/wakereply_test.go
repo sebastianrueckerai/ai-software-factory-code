@@ -32,6 +32,9 @@ func TestAWakeReplyIsReadOnceMoreOnlyWhenItWouldReachTheHuman(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	t.Cleanup(r.WaitRungs)
 	chat, err := s.EnsureChatTask(ctx, "wake-proj", "sf/wake", 10, time.Now())
 	if err != nil {
 		t.Fatal(err)

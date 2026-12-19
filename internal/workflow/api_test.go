@@ -66,6 +66,9 @@ func (a *apiWorld) rerun() {
 	if err != nil {
 		a.t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	a.t.Cleanup(r.WaitRungs)
 	tokens := map[factoryd.Bearer]string{factoryd.BearerIntake: "intake", factoryd.BearerGateway: "gw"}
 	for _, route := range append(factoryd.Routes(r, a.pg, nil, &factoryd.OperatorModel{}), intake.Routes(a.pg, nil)...) {
 		h := route.Handler
@@ -167,6 +170,7 @@ func TestEveryRouteRefusesARequestWithoutItsToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(r.WaitRungs)
 	other := map[factoryd.Bearer]string{factoryd.BearerIntake: "gw", factoryd.BearerGateway: "intake"}
 	var open []string
 	for _, route := range append(factoryd.Routes(r, a.pg, nil, &factoryd.OperatorModel{}), intake.Routes(a.pg, nil)...) {

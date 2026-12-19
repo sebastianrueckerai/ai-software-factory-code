@@ -91,6 +91,9 @@ func newGrRig(t *testing.T) *grRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	t.Cleanup(r.WaitRungs)
 	g.r = r
 	g.base = g.f.Branch(grRepo, "main")
 	g.planIssue = g.f.AddIssue(grRepo, g.f.BotUser, "the link API", "plan body").Number

@@ -97,6 +97,9 @@ func plWaitEnv(t *testing.T, store *factoryd.PGStore, objects *stubObjects, star
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	t.Cleanup(runner.WaitRungs)
 	var suite testsuite.WorkflowTestSuite
 	suite.SetLogger(tlog.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
 	env = suite.NewTestWorkflowEnvironment()

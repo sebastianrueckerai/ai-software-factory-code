@@ -150,6 +150,9 @@ func TestReportSessionRefusesAnOpeningTheBudgetCannotPay(t *testing.T) {
 		&factoryd.Completion{Store: w.pg, Forgejo: w.fj, LiteLLM: litellmKeys(t)}, w.objects, &factoryd.SupervisorModel{}); err != nil {
 		t.Fatal(err)
 	} else {
+		// the next test empties the database and restarts its ids: work left
+		// running here would write into that test's cases
+		t.Cleanup(r.WaitRungs)
 		w.runner = r
 	}
 	ctx := context.Background()

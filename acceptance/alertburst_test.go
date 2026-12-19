@@ -182,6 +182,9 @@ func newCardDeps(t *testing.T, rig *intakeRig) *cardDeps {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	t.Cleanup(runner.WaitRungs)
 	d.runner = runner
 	return d
 }

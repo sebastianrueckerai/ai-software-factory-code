@@ -784,6 +784,10 @@ func (r *ladder) signalFaced(ctx context.Context, taskID string, c cases.Case, c
 	}
 }
 
+// WaitRungs waits until the rung work running in the background has ended:
+// the rung 1 conversations, the architect's, and the faced signals.
+func (r *ladder) WaitRungs() { r.rungs.Wait() }
+
 // rungTwoFlags are the monitor flags that skip rung 1 and go to rung 2:
 // one about the board, not one card's work, and one a model judged
 // already, the review model's judgment of a plan's proof.

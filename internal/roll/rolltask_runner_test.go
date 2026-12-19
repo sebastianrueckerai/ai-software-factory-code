@@ -42,6 +42,9 @@ func (w *rtWorld) rtRunnerOf(gatewayURL string, probe func(context.Context) []st
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	// the next test empties the database and restarts its ids: work left
+	// running here would write into that test's cases
+	w.t.Cleanup(r.WaitRungs)
 	r.Rollout = &factoryd.RolloutChecks{Alerts: alerts, Probe: probe}
 	return r
 }
