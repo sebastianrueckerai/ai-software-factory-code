@@ -585,8 +585,8 @@ type taskCostsAnswer struct {
 
 // CodeStatsIn is the code_stats tool's input.
 type CodeStatsIn struct {
-	Path   string `json:"path" jsonschema:"File or directory, relative to the repository root. \".\" is the whole repository."`
-	Detail bool   `json:"detail,omitempty" jsonschema:"true returns every stored number. The default is a short summary of what stands out."`
+	Path   string `json:"path" jsonschema:"File or folder, relative to the repository root. \".\" is the whole repository."`
+	Detail bool   `json:"detail,omitempty" jsonschema:"true: every number. Default: only the numbers where this path is among the project's 10 worst."`
 }
 
 // The bounds of a digest's arguments.

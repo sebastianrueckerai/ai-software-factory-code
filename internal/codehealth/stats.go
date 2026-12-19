@@ -17,9 +17,9 @@ const (
 // The texts of the code_stats tool on both surfaces, the gateway's and the
 // chat's.
 const (
-	ToolAbout   = "Statistics about one file or directory on this repository's main branch: how often it changes, what its cards cost, which alerts it caused and which files change with it. Call it before you decide where a change goes or how large a card is."
-	PathAbout   = `File or directory, relative to the repository root. "." is the whole repository.`
-	DetailAbout = "true returns every stored number. The default is a short summary of what stands out."
+	ToolAbout   = "Code health numbers of a file or folder on main, from static analysis and the git history: size, complexity, how often it changes, what its cards cost, the alerts and failed checks it caused. For decisions about the code's structure."
+	PathAbout   = `File or folder, relative to the repository root. "." is the whole repository.`
+	DetailAbout = "true: every number. Default: only the numbers where this path is among the project's 10 worst."
 )
 
 // Refusal is a request that names a path or a repository with no stored
