@@ -121,7 +121,8 @@ func TestACardOutsideArchitectureIsUnaffected(t *testing.T) {
 const offOnMain = "{\n  \"engine\": \"internal/factoryd\",\n  \"off\": {\"structure/pg-name\": [\"t-other\"], \"structure/client-imports\": [\"t-root\", \"t-other\"]}\n}\n"
 
 // The gate compares what a switch or the audit does to off with main: a
-// switch adds its plan's root under the plan's rules alone, and the audit
+// switch adds its plan's root under the plan's rules or removes that root
+// alone, and the audit
 // removes its plan's root from every list, and a key whose list is then
 // empty, alone. Each other change is a finding that names the entry.
 func TestTheGateComparesWhatACardDoesToOff(t *testing.T) {
@@ -135,7 +136,8 @@ func TestTheGateComparesWhatACardDoesToOff(t *testing.T) {
 		"the switch adds another rule": {false, "{" + others + ", \"structure/client-imports\": [\"t-root\", \"t-other\"], \"structure/kernel-imports\": [\"t-root\"]}",
 			[]string{"off: this card adds t-root under structure/kernel-imports, and a switch adds only its plan's root t-root under the plan's rules (structure/engine-importers). Undo that change."}},
 		"the switch removes another plan's hold": {false, "{\"structure/client-imports\": [\"t-root\", \"t-other\"], \"structure/engine-importers\": [\"t-root\"]}",
-			[]string{"off: this card removes t-other from structure/pg-name, and a switch removes nothing. Undo that change."}},
+			[]string{"off: this card removes t-other from structure/pg-name, and a switch removes only its plan's root t-root. Undo that change."}},
+		"the switch removes its plan's root": {false, "{" + others + ", \"structure/client-imports\": [\"t-other\"]}", nil},
 		"the switch changes another key": {false, "{" + others + ", \"structure/client-imports\": [\"t-root\", \"t-other\"], \"structure/engine-importers\": [\"t-root\"]}, \"words\": \"internal/words\"",
 			[]string{"the switch changes the key words of architecture/layers.json, and a switch changes off alone. Undo that change."}},
 		"the audit removes its root": {true, "{" + others + ", \"structure/client-imports\": [\"t-other\"]}", nil},

@@ -326,8 +326,8 @@ func (r *gates) architectRefused(ctx context.Context, t kernel.Task, arch []stri
 
 // offFindings are the findings on what card t's pull request pr does to
 // the list off of the rule file at commit, compared with its merge base:
-// a switch adds its plan's root under the plan's rules alone, and the
-// audit's work removes its plan's root from every list, and a key whose
+// a switch adds its plan's root under the plan's rules or removes that
+// root alone, and the audit's work removes its plan's root from every list, and a key whose
 // list is then empty, alone. Another card's change of the file is the
 // class's own question (architectRefused).
 func (r *gates) offFindings(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, file string) ([]string, error) {
@@ -381,7 +381,9 @@ func (r *gates) offFindings(ctx context.Context, t kernel.Task, repo kernel.Repo
 			}
 		}
 		for _, h := range removed {
-			out = append(out, fmt.Sprintf("off: this card removes %s from %s, and a switch removes nothing. Undo that change.", h.Root, h.Rule))
+			if h.Root != root {
+				out = append(out, fmt.Sprintf("off: this card removes %s from %s, and a switch removes only its plan's root %s. Undo that change.", h.Root, h.Rule, root))
+			}
 		}
 		return out, nil
 	}
