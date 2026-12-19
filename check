@@ -25,8 +25,8 @@
 # `bash check fix` runs the programs that correct their own findings, and
 # no analysis and no test. No check scans for known
 # vulnerabilities: the factory's daily scan of main does.
-# .forgejo/layers holds the import rules and the ratchets of the cut of
-# internal/factoryd into parts, against the branch point with origin/HEAD.
+# .forgejo/layers checks the structure rules of architecture/layers.json,
+# the ratchets against the branch point with origin/HEAD among them.
 # It also refuses an exact model name in a string literal of non-test code.
 set -euo pipefail
 cd "$(dirname "$0")"

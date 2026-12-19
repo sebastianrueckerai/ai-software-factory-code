@@ -960,7 +960,9 @@ counts the cards left out. A read that fails before the audit fails the
 card's start, so no session runs without the brief. The audit becomes the
 card's brief: switch the rules on again, fit the rule file to the
 architect's text, add the record with the next free number, and run the
-check. A rule that another plan still holds off is named in the brief, as
+check. The rule file holds the rules themselves, so the audit's card
+changes, adds and removes rules there, each naming its record, as
+operations.md describes for the code repository. A rule that another plan still holds off is named in the brief, as
 the check does not run it yet. An audit that never comes asks a human.
 `ValidatePlan` judges
 it (one line per finding); factoryd adds every card's edge to the

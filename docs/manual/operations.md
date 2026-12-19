@@ -64,6 +64,29 @@ failed step that names no test failed on main under its own name. When
 main fails another way, or its job cannot be read, the finding stays the
 pull request's own.
 
+The structure rules of this repository sit in its rule file
+`architecture/layers.json`, and the program in `.forgejo/layers` checks
+them in `bash check` and in both workflows. The file names groups of
+packages and the rules. A package is in a group when it is an entry of
+the group or below one. An import rule names the number of its decision
+record (`record`), what it protects (`says`, one sentence without a full
+stop), what a card that breaks it does (`action`), the groups whose
+packages it may not import (`not`), and its scope: the groups it holds
+for (`from`, every package of the module when absent) and the groups it
+leaves out (`except`). The rules that need more than imports, the method
+counts, new `Pg` names, test files of a package's own package and the
+numbers of the decision records, are code of the program, and the file
+gives each of them its record alone. The program refuses a file whose
+rule names no record in `architecture/decisions`, a group that does not
+exist, or a rule of the program that the file leaves out, and the line it
+prints names the fault and the fix. For each rule that something breaks
+it prints one line, `<rule>: <says> (decision NNNN). <action>`, and then
+one line for each place, indented by two spaces. A plan that changes the
+architecture switches the rules it breaks off, and the architect's audit
+at its end changes, adds and removes rules in the file (gates.md). A new
+kind of rule, one that these fields cannot say, is a change of the
+program under `.forgejo/`, which only a human lands.
+
 The last step of the job `check` holds the rule that a migration only
 adds (policy.md). It tests only when a pull request changes a migration
 or the policy schema, and ends at once otherwise. The release that
