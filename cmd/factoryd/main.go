@@ -613,7 +613,7 @@ func main() {
 		Interval: envDuration("DEPENDENCY_HEALTH_INTERVAL", time.Minute)}
 	rollout.Probe = depProber.Check
 	begin.Go(func() { depProber.Run(ctx) })
-	revertPass := &roll.RevertPass{Book: store, Forgejo: forgejo, Metrics: meters, Now: time.Now}
+	revertPass := &roll.RevertPass{Book: store, Forgejo: forgejo, Workflows: workflows, Timeline: runner.Timeline(), Metrics: meters, Now: time.Now}
 	begin.Go(func() { revertPass.Loop(ctx) })
 	if ciCollector != nil {
 		begin.Go(func() { ciCollector.Run(ctx) })
