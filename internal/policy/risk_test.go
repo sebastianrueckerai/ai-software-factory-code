@@ -91,6 +91,7 @@ const infraRisk = `risk:
     - {name: high, outcome: requires_approval}
     - {name: normal, outcome: auto}
   rules:
+    - {class: architecture, paths: [".forgejo/layers/**"]}
     - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
     - {class: migration, paths: ["**/migrations/**", "internal/policy/schema.sql"]}
     - {class: runner, paths: ["check", "scripts/pg-test.sh", "tool-versions", "biome.json", "biome.jsonc", "tsconfig.json", "internal/console/tsconfig.json", ".shellcheckrc", ".hadolint.yaml", ".squawk.toml", ".gitleaks.toml", "**/biome.json", "**/biome.jsonc", "**/.shellcheckrc", ".gitleaksignore"]}
@@ -137,49 +138,11 @@ func TestInfraRiskIsTheCopy(t *testing.T) {
 	}
 }
 
-// nextInfraRisk is the block the infra repository's factory/policy.yaml
-// takes once this code has landed: the rule program under .forgejo/layers
-// is the architecture's.
-const nextInfraRisk = `risk:
-  classes:
-    - {name: forbidden, outcome: forbidden}
-    - {name: migration, outcome: requires_approval, migration: true}
-    - {name: runner, outcome: requires_approval}
-    # factoryd's own mechanical pull requests (schema copy, template update,
-    # revert, roll) carry code reviewed in the code repository and stay automatic
-    - {name: policy, outcome: requires_approval, human: true}
-    - {name: prompts, outcome: requires_approval, human: true, approvers: [sebastian]}
-    - {name: architecture, outcome: architect}
-    - {name: high, outcome: requires_approval}
-    - {name: normal, outcome: auto}
-  rules:
-    - {class: architecture, paths: [".forgejo/layers/**"]}
-    - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
-    - {class: migration, paths: ["**/migrations/**", "internal/policy/schema.sql"]}
-    - {class: runner, paths: ["check", "scripts/pg-test.sh", "tool-versions", "biome.json", "biome.jsonc", "tsconfig.json", "internal/console/tsconfig.json", ".shellcheckrc", ".hadolint.yaml", ".squawk.toml", ".gitleaks.toml", "**/biome.json", "**/biome.jsonc", "**/.shellcheckrc", ".gitleaksignore"]}
-    - {class: policy, paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc"]}
-    - {class: prompts, paths: ["internal/prompts/**", "internal/writingguide/**"]}
-    - {class: architecture, paths: ["architecture/**"]}
-    - class: high
-      paths: ["k8s/**", "deploy/**", "**/Dockerfile*",
-        "**/go.mod", "**/go.sum", "**/go.work", "**/go.work.sum",
-        "**/package.json", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/yarn.lock", "**/pnpm-lock.yaml",
-        "**/Cargo.toml", "**/Cargo.lock",
-        "**/bun.lock", "**/bun.lockb",
-        "**/pyproject.toml", "**/requirements*.txt", "**/requirements/*.txt", "**/poetry.lock", "**/uv.lock", "**/Pipfile", "**/Pipfile.lock",
-        "**/Gemfile", "**/Gemfile.lock", "**/pom.xml", "**/build.gradle*", "**/settings.gradle*", "**/gradle.lockfile",
-        "**/*.csproj", "**/packages.lock.json", "**/Directory.Packages.props", "**/composer.json", "**/composer.lock",
-        "**/CODEOWNERS",
-        ".*/**"]
-  default: normal
-  large_lines: 1000
-`
-
-// In the next infra block the rule program is the architecture's, as the
+// In the infra block the rule program is the architecture's, as the
 // first matching rule decides, and the rest of .forgejo stays forbidden.
-func TestNextInfraRiskGivesTheRuleProgramToTheArchitect(t *testing.T) {
+func TestInfraRiskGivesTheRuleProgramToTheArchitect(t *testing.T) {
 	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
-	d, err := Parse([]byte(base + nextInfraRisk + rest))
+	d, err := Parse([]byte(base + infraRisk + rest))
 	if err != nil {
 		t.Fatal(err)
 	}
