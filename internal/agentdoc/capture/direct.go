@@ -860,9 +860,10 @@ var agentDocArchitectPlan = factoryd.ArchitectPlan{Title: "Board reader out of t
 // runs 120 words, a pull request of six files in two directories, a log
 // of three records and the statistics of both directories.
 var agentDocArchitectCase = factoryd.ArchitectMaterial{
-	Rule:     "structure/engine-importers",
-	Refusals: []string{"structure/engine-importers: internal/console imports internal/factoryd, and only cmd/factoryd, internal/console and the parts on top of the engine may import it"},
-	Title:    "Count the skipped rows on the board",
+	Rule: "structure/engine-importers",
+	Refusals: []string{"structure/engine-importers: only the groups engine_imports and parts_on_top of architecture/layers.json import the engine (decision 0001). " +
+		"Import the part that holds the name, or move the name down to it.\n  internal/console imports internal/factoryd"},
+	Title: "Count the skipped rows on the board",
 	Brief: "The nightly import skips every row that has no date, and nobody sees how many it skipped. " +
 		"The board shows the rows the import read, so a human believes the import is complete when it is not. " +
 		"Count the skipped rows in the importer and store the count with the import's run. " +
@@ -927,9 +928,84 @@ var agentDocAuditCase = factoryd.ArchitectAuditMaterial{
 		{Title: "Count the skipped rows on the board", State: "done", Files: []factoryd.ArchitectFile{{Path: "internal/board/reader.go", Added: 24, Deleted: 2},
 			{Path: "internal/console/templates/board.html", Added: 9, Deleted: 2}, {Path: "internal/board/reader_test.go", Added: 47}}},
 	},
-	RuleFile: "{\n  \"engine\": \"internal/factoryd\",\n  \"engine_imports\": [\"cmd/factoryd\", \"internal/console\"],\n  \"parts_on_top\": [\"internal/upkeep\", \"internal/projects\"],\n" +
-		"  \"off\": {\n    \"structure/engine-importers\": [\n      \"t-5c1e09a2b7d4\"\n    ]\n  }\n}\n",
-	Decisions: []string{"0001 The layers of the code and the direction of imports", "0002 The store does not grow", "0003 A new test file tests exported names"},
+	RuleFile: `{
+  "groups": {
+    "kernel": ["internal/kernel", "internal/ask"],
+    "ask": ["internal/ask"],
+    "clients": ["internal/objects", "internal/kube", "internal/forge", "internal/registry"],
+    "parts": [
+      "internal/upkeep", "internal/roll", "internal/messenger", "internal/intake", "internal/projects",
+      "internal/chain", "internal/agentdoc", "internal/metrics", "internal/freeze"
+    ],
+    "engine": ["internal/factoryd"],
+    "engine_imports": [
+      "cmd/factoryd",
+      "internal/console",
+      {"package": "internal/facefixtures", "why": "builds the card faces' fixtures from the engine and the parts on top of it"}
+    ],
+    "words": ["internal/words"],
+    "taskflow": ["internal/taskflow"],
+    "parts_on_top": [
+      "internal/freeze", "internal/agentdoc/capture", "internal/upkeep", "internal/projects", "internal/messenger", "internal/digest",
+      "internal/monitor", "internal/intake", "internal/chain", "internal/roll"
+    ]
+  },
+  "rules": {
+    "structure/kernel-imports": {
+      "record": 1, "from": ["kernel"], "not": ["clients", "parts", "engine"],
+      "says": "the kernel imports no client, no part and not the engine",
+      "action": "Move the code that needs the import to the part that uses it."
+    },
+    "structure/kernel-below-ask": {
+      "record": 1, "from": ["kernel"], "except": ["ask"], "not": ["ask"],
+      "says": "the kernel sits below ask",
+      "action": "Move the code that needs ask into internal/ask."
+    },
+    "structure/client-imports": {
+      "record": 1, "from": ["clients"], "not": ["parts", "engine"],
+      "says": "a client imports no part and not the engine",
+      "action": "Move the code that needs the import to the part that uses the client."
+    },
+    "structure/engine-imports-part": {
+      "record": 1, "from": ["engine"], "not": ["parts_on_top"],
+      "says": "the engine imports no part that left it",
+      "action": "Hand the engine a function that the program's start fills, or move the name down into the engine."
+    },
+    "structure/engine-importers": {
+      "record": 1, "except": ["engine", "engine_imports", "parts_on_top"], "not": ["engine"],
+      "says": "only the groups engine_imports and parts_on_top of architecture/layers.json import the engine",
+      "action": "Import the part that holds the name, or move the name down to it."
+    },
+    "structure/words-imports": {
+      "record": 1, "from": ["words"], "not": ["engine", "parts", "parts_on_top"],
+      "says": "a package under internal/words imports no part and not the engine",
+      "action": "Move the code that needs the import up to the part that uses it."
+    },
+    "structure/taskflow-imports": {
+      "record": 1, "from": ["taskflow"], "not": ["engine", "parts", "parts_on_top"],
+      "says": "the state machine imports no part and not the engine",
+      "action": "Move the code that needs the import up to the part that uses it, or the name it needs down into a package both import."
+    },
+    "structure/taskflow-importers": {
+      "record": 1, "from": ["engine"], "not": ["taskflow"],
+      "says": "nothing under the engine imports the state machine",
+      "action": "Move the name it needs down into a package both import, or the code that needs it up to the part that uses it."
+    },
+    "structure/method-count": {"record": 2},
+    "structure/pg-name": {"record": 2},
+    "structure/internal-test-files": {"record": 3},
+    "structure/decision-numbers": {"record": 4}
+  },
+  "counted": ["Runner", "PGStore"],
+  "off": {
+    "structure/engine-importers": [
+      "t-5c1e09a2b7d4"
+    ]
+  }
+}
+`,
+	Decisions: []string{"0001 The layers of the code and the direction of imports", "0002 The store does not grow", "0003 A new test file tests exported names",
+		"0004 The structure rules are the architecture, and a plan that changes the architecture changes the rules"},
 }
 
 // agentDocArchitectAudit drives the architect's audit on the fixture
