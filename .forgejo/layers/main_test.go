@@ -637,10 +637,12 @@ func TestExactModelNameCannotBeHeldOff(t *testing.T) {
 	}
 }
 
-// The repository's own tree loads its rule file and breaks no rule that
-// is on.
-func TestTheRealTreeIsSilent(t *testing.T) {
-	if got, err := run("../..", "HEAD"); err != nil || len(got) > 0 {
-		t.Fatalf("run = %q, %v, want no refusal", got, err)
+// The repository's own rule file loads: each rule names a record that
+// architecture/decisions holds, and the file holds every rule the program
+// carries as code. Whether the tree breaks a rule is the program's run to
+// say, in the same job.
+func TestTheRealRuleFileLoads(t *testing.T) {
+	if _, err := loadRules("../.."); err != nil {
+		t.Fatal(err)
 	}
 }

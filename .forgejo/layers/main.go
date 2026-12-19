@@ -26,8 +26,8 @@
 // while every rule is off. Each rule names a record that
 // architecture/decisions holds.
 //
-// The rules carried as code compare the tree against its merge base with
-// the base ref, and read the decision records:
+// The rules carried as code. The first three compare the tree against its
+// merge base with the base ref:
 //
 //   - structure/method-count: the types of counted and the interface Store,
 //     in the packages of the group engine, get no new method.
@@ -46,7 +46,8 @@
 //
 // Each rule that something breaks prints one line, `<rule>: <says>
 // (decision NNNN). <action>`, and then one line for each place, indented
-// by two spaces. The rules come in the order of their names.
+// by two spaces. The rules come in the order of their names. The line of
+// rule/exact-model-name names no decision.
 package main
 
 import (
