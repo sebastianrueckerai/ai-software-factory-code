@@ -196,9 +196,8 @@ func rankOf(list []Entry, name string) (Entry, int) {
 }
 
 // fileLines are the numbers of one file: its hotspot rank and the files
-// that change with it. The shares count against the commits of the file
-// with the fewer; a line names its own count where it differs from the
-// heading's.
+// that change with it, each with the shared commits of the commits of the
+// file with the fewer.
 func (s *Store) fileLines(ctx context.Context, repository, file string, from, to time.Time, rep *report) error {
 	hot, err := s.hotspots(ctx, repository, from, to, allRows)
 	if err != nil {
@@ -212,7 +211,6 @@ func (s *Store) fileLines(ctx context.Context, repository, file string, from, to
 	if err != nil {
 		return err
 	}
-	var heading int
 	var lines []string
 	for i, pr := range pairs {
 		other := pr.A
@@ -226,17 +224,9 @@ func (s *Store) fileLines(ctx context.Context, repository, file string, from, to
 		if !rep.detail && (i >= topN || len(lines) == 3) {
 			continue
 		}
-		of := int(math.Round(float64(pr.Shared) / pr.Share))
-		if len(lines) == 0 {
-			heading = of
-		}
-		line := fmt.Sprintf("%s %d", other, pr.Shared)
-		if of != heading {
-			line += fmt.Sprintf(" of %d", of)
-		}
-		lines = append(lines, line)
+		lines = append(lines, fmt.Sprintf("%s %d of %d", other, pr.Shared, int(math.Round(float64(pr.Shared)/pr.Share))))
 	}
-	rep.group(fmt.Sprintf("changes together with, in shared of %d commits:", heading), "  ", lines)
+	rep.group("changes together with (shared commits):", "  ", lines)
 	return nil
 }
 

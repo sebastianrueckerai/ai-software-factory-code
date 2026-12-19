@@ -33,8 +33,8 @@ func wantStats(t *testing.T, s *codehealth.Store, path string, detail bool, want
 func TestStatsOfAFileThatStandsOutInEveryNumber(t *testing.T) {
 	wantStats(t, history(t), "a/x.go", false, `a/x.go: 114 lines, 6 changes in 6 commits in 28 days
 hotspot rank 1 of 2
-changes together with, in shared of 5 commits:
-  b/y.go 5
+changes together with (shared commits):
+  b/y.go 5 of 5
 directory a:
   alerts and reverts 3 (rank 1)
   cost median 2.00 EUR per card (rank 1), project 3.00
@@ -110,8 +110,8 @@ func TestStatsDetailGivesEveryNumberAndTheStoredMeasurements(t *testing.T) {
 		codehealth.Number{Metric: "comments", Path: "a/x.go", Value: 20, Unit: "lines"}, codehealth.Number{Metric: "lines", Path: "b/y.go", Value: 27, Unit: "lines"})
 	wantStats(t, s, "a/x.go", true, `a/x.go: 114 lines, 6 changes in 6 commits in 28 days
 hotspot rank 2 of 2
-changes together with, in shared of 5 commits:
-  b/y.go 5
+changes together with (shared commits):
+  b/y.go 5 of 5
 directory a:
   alerts and reverts 3 (rank 1 of 2)
   cost median 2.00 EUR per card (rank 1 of 1), project 3.00
