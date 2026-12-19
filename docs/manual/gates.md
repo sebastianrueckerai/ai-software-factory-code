@@ -950,7 +950,8 @@ on main then ends them in one of two ways. The fact that decides is
 whether a card of the plan merged a pull request after the plan's first
 switch merged: every card below the root counts, its successors too, but
 no switch and no card of the audit. A merge is the card's
-`pull_request_merged` event, else its merge commit. When no card merged,
+`pull_request_merged` event, else its merge commit, and a card in the
+state `merged`, which waits for its chain, counts as merged. When no card merged,
 the code is as the rules left it, and no architect runs. factoryd opens
 its own pull request that removes the plan's root from every list under
 `off`, and a key whose list is then empty, as a card of the source
