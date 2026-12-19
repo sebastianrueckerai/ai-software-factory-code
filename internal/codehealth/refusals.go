@@ -3,13 +3,15 @@ package codehealth
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
 // StructureRefusal is one refusal of a structure rule, as the rule program
-// prints it: a line that starts with the rule's name and a colon.
+// prints it: a line that starts with the rule's name and a colon, and the
+// lines of its places, each indented by two spaces.
 type StructureRefusal struct{ Rule, Text string }
 
 const refusalTextMax = 500
@@ -21,19 +23,45 @@ var (
 )
 
 // StructureRefusals are the refusals in a command's or a CI job's output,
-// once for each distinct line, in the order they appear. Colour codes and
-// the timestamp of a CI log line do not count.
+// once for each distinct refusal, in the order they appear. Colour codes
+// and the timestamp of a CI log line do not count.
 func StructureRefusals(output string) []StructureRefusal {
 	var out []StructureRefusal
 	seen := map[string]bool{}
+	var rule string
+	var text []string
+	flush := func() {
+		if t := strings.Join(text, "\n"); rule != "" && !seen[t] {
+			seen[t] = true
+			out = append(out, StructureRefusal{Rule: rule, Text: cutBytes(t, refusalTextMax)})
+		}
+		rule, text = "", nil
+	}
 	for _, line := range strings.Split(ansiCodes.ReplaceAllString(output, ""), "\n") {
 		line = strings.TrimRight(logStamp.ReplaceAllString(line, ""), "\r")
-		m := refusalLine.FindStringSubmatch(line)
-		if m == nil || seen[line] {
+		if rule != "" && strings.HasPrefix(line, "  ") {
+			text = append(text, line)
 			continue
 		}
-		seen[line] = true
-		out = append(out, StructureRefusal{Rule: m[1], Text: cutBytes(line, refusalTextMax)})
+		flush()
+		if m := refusalLine.FindStringSubmatch(line); m != nil {
+			rule, text = m[1], []string{line}
+		}
+	}
+	flush()
+	return out
+}
+
+// RefusalLines are the distinct lines of the refusals texts in the order
+// they come: a rule's line once, and each place once.
+func RefusalLines(texts []string) []string {
+	var out []string
+	for _, t := range texts {
+		for _, line := range strings.Split(t, "\n") {
+			if !slices.Contains(out, line) {
+				out = append(out, line)
+			}
+		}
 	}
 	return out
 }

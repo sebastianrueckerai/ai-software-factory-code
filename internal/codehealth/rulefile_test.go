@@ -2,6 +2,7 @@ package codehealth_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
@@ -39,5 +40,29 @@ func TestSwitchOff(t *testing.T) {
 	}
 	if got := codehealth.HeldBy(off, "t-2"); !reflect.DeepEqual(got, []string{"all", "structure/a"}) {
 		t.Errorf("HeldBy = %q", got)
+	}
+}
+
+// In a rule file that holds its rules, SwitchOff changes the value of off
+// alone: RulesOff reads the switch, and no other key changed.
+func TestSwitchOffLeavesTheRulesAsTheyWere(t *testing.T) {
+	head := "{\n  \"groups\": {\"engine\": [\"internal/factoryd\"], \"off\": [\"internal/off\"]},\n  \"rules\": {\n" +
+		"    \"structure/engine-importers\": {\"record\": 1, \"except\": [\"engine\"], \"not\": [\"engine\"], \"says\": \"only the engine imports the engine\", \"action\": \"Move it.\"},\n" +
+		"    \"structure/pg-name\": {\"record\": 2}\n  },\n  \"off\": "
+	tail := ",\n  \"counted\": [\"Runner\"]\n}\n"
+	file := head + "{}" + tail
+	got, err := codehealth.SwitchOff([]byte(file), "t-plan", []string{"structure/engine-importers"})
+	if want := head + "{\n    \"structure/engine-importers\": [\n      \"t-plan\"\n    ]\n  }" + tail; err != nil || string(got) != want {
+		t.Fatalf("SwitchOff = %v\n%s\nwant\n%s", err, got, want)
+	}
+	off, err := codehealth.RulesOff(got)
+	if err != nil || !reflect.DeepEqual(off, map[string][]string{"structure/engine-importers": {"t-plan"}}) {
+		t.Errorf("RulesOff = %v, %v", off, err)
+	}
+	if changed := codehealth.OtherKeysChanged([]byte(file), got); len(changed) != 0 {
+		t.Errorf("OtherKeysChanged = %q, want none", changed)
+	}
+	if changed := codehealth.OtherKeysChanged([]byte(file), []byte(strings.Replace(string(got), `"record": 2`, `"record": 3`, 1))); !reflect.DeepEqual(changed, []string{"rules"}) {
+		t.Errorf("OtherKeysChanged after a rule's change = %q, want rules", changed)
 	}
 }

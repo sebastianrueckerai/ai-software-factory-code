@@ -14,6 +14,8 @@ func refusal(rule, text string) codehealth.StructureRefusal {
 	return codehealth.StructureRefusal{Rule: rule, Text: text}
 }
 
+// A refusal is the line of a structure rule and the indented lines of its
+// places that follow it.
 func TestStructureRefusalsReadsTheRuleProgramsLines(t *testing.T) {
 	long := "structure/r: " + strings.Repeat("x", 600)
 	wide := "structure/r: " + strings.Repeat("é", 300)
@@ -29,6 +31,17 @@ func TestStructureRefusalsReadsTheRuleProgramsLines(t *testing.T) {
 		"none":        {"", nil},
 		"cut":         {long, []codehealth.StructureRefusal{refusal("structure/r", long[:500])}},
 		"cut by rune": {wide, []codehealth.StructureRefusal{refusal("structure/r", wide[:499])}},
+		"places": {"ok\nstructure/a: s (decision 0001). Act.\n  p imports q\n  r imports s\nfailed: layers\n  later\n",
+			[]codehealth.StructureRefusal{refusal("structure/a", "structure/a: s (decision 0001). Act.\n  p imports q\n  r imports s")}},
+		"places with CI stamps": {"2026-12-18T10:00:00.1Z structure/a: s\r\n2026-12-18T10:00:00.2Z   p imports q\r\n",
+			[]codehealth.StructureRefusal{refusal("structure/a", "structure/a: s\n  p imports q")}},
+		"places of two rules": {"structure/a: s\n  p\nstructure/b: t\n  q\n  r\n",
+			[]codehealth.StructureRefusal{refusal("structure/a", "structure/a: s\n  p"), refusal("structure/b", "structure/b: t\n  q\n  r")}},
+		"places of another rule": {"  stray\nrule/exact-model-name: x\n  a.go:3 names \"y\"\nstructure/a: s\n  p\n",
+			[]codehealth.StructureRefusal{refusal("structure/a", "structure/a: s\n  p")}},
+		"a refusal twice": {"structure/a: s\n  p\nstructure/a: s\n  p\nstructure/a: s\n  q\n",
+			[]codehealth.StructureRefusal{refusal("structure/a", "structure/a: s\n  p"), refusal("structure/a", "structure/a: s\n  q")}},
+		"places cut": {"structure/r: s\n  " + strings.Repeat("x", 600), []codehealth.StructureRefusal{refusal("structure/r", ("structure/r: s\n  " + strings.Repeat("x", 600))[:500])}},
 	} {
 		if got := codehealth.StructureRefusals(c.out); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %q, want %q", name, got, c.want)
@@ -139,5 +152,14 @@ func TestATasksRulesAndItsNewestRefusalTexts(t *testing.T) {
 	}
 	if got, err := s.RefusalTexts(ctx, "t2", "structure/a", 3); err != nil || len(got) != 0 {
 		t.Errorf("another task's texts: %q, %v", got, err)
+	}
+}
+
+// The lines of several refusals of one rule: its line once and each place
+// once, in the order they come.
+func TestRefusalLinesNameEachLineOnce(t *testing.T) {
+	got := codehealth.RefusalLines([]string{"structure/a: s\n  p\n  q", "structure/a: s\n  q\n  r", "structure/a: t\n  p"})
+	if want := []string{"structure/a: s", "  p", "  q", "  r", "structure/a: t"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("RefusalLines = %q, want %q", got, want)
 	}
 }
