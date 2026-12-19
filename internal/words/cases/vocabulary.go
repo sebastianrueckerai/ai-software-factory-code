@@ -34,6 +34,7 @@ var Vocabulary = []Answer{
 		Fields: []Field{{Name: "sessions", Label: "Sessions' worth", Kind: FieldNumber, Default: roomSessions, Min: 1, Max: MaxRoomSessions},
 			{Name: "money", Label: "Money", Kind: FieldCheck, Default: roomMoney}}},
 	{Action: ActSuccessor, Label: "Start a fresh card on this work", Effect: "Ends this card. A new card goes on from its branch with a full budget."},
+	{Action: ActSuccessor, Variant: VariantRepair, Label: "File a new repair card", Effect: "Files a new repair card with your note as its first line. The merge queue stays paused until main is green."},
 	{Action: ActRetry, Label: "Try the failed card again", Effect: "Files the failed card again as a new card."},
 	{Action: ActRetry, Variant: VariantRoll, Label: "Try the roll again", Effect: "Starts the image roll again."},
 	{Action: ActRetry, Variant: VariantFollow, Label: "Try the move again", Effect: "Opens a new pull request for the same versions and closes this card."},

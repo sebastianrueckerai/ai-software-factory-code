@@ -289,11 +289,6 @@ func (w *mfWorld) Pulls() []*forgetest.Issue {
 	return out
 }
 
-// Fork is the bot's fork of the repository.
-func (w *mfWorld) Fork() string {
-	return w.F.BotUser + "/ai-software-factory-code"
-}
-
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 // Finish ends run and its first job in status, as a re-run's end does.

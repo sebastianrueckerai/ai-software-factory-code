@@ -1804,6 +1804,12 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			note, posted, err = c.answerHoldReplan(ctx, a, t, plan, takeOff, label)
 			return posted, err
 		}
+	case value == cases.ActSuccessor && t.Source == kernel.SourceStillRed:
+		// Act files the repair card, the human's words its note
+		if q.ChoiceValue(text) != "" {
+			text = ""
+		}
+		res.Note = text
 	case value == cases.ActDeployNow:
 		if err := c.admit(ctx, accessTable["POST /projects/{name}/deploy-now"], a, t.Repository, ""); err != nil {
 			return "", err
@@ -1956,7 +1962,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	if err != nil {
 		return "", err
 	}
-	if out.Proposed || value == cases.ActDeployNow || thaws {
+	if out.Proposed || value == cases.ActDeployNow || thaws || value == cases.ActSuccessor && t.Source == kernel.SourceStillRed {
 		return out.Text, nil
 	}
 	return note, nil

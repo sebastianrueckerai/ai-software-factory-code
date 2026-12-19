@@ -1,7 +1,7 @@
 // Package roll takes a merged change to production: the roller that cuts
 // each roll's branch and commits its images, the roll watcher that
 // records a deployment's live images, the release keeper that holds and
-// releases production, the fix-forward of a red main and the revert pass
+// releases production, the repair of a red main and the revert pass
 // that lands a revert of it. It sits on top of the run engine
 // (internal/factoryd) and imports it; the engine never imports it.
 package roll

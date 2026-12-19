@@ -27,7 +27,7 @@ var replayCoverage = map[string]string{
 	"I12": "internal/freeze TestTheOuterGuardsCardSaysToRaiseMaxBudgetAndMasksTheRefusal",
 	"I13": "internal/gates TestAReviewThatCannotAnswerIsANoteOnThePullRequestAndTheCard",
 	"I14": "internal/console TestChatCompactionHalvesAnEmptySummariser",
-	"I15": "internal/roll TestAGreenRunEndsAnAgentRevertThatDidNotMerge",
+	"I15": "internal/roll TestAGreenRunEndsTheRedMainCard",
 	"I16": "internal/planning TestImpassePassSendsAFailedCardWithLiveDependentsToItsPlanner",
 	"I17": "internal/facefixtures TestBudgetFloorWithFindingsAsksOnce",
 	"I18": "internal/workflow TestFinishClosesEveryOpenAlertOfTheCardAndKeepsTheJudgedOnes",

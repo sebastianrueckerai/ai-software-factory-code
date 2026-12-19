@@ -98,22 +98,22 @@ const SourceConfig = "config"
 // run of main pauses the project's merge queue and re-runs each failed job
 // once through Forgejo's job rerun API, so a flake (main's run 3176: the
 // build cache unreachable for seconds) files nothing. A re-run red too, or
-// one Forgejo refuses, files the fix-forward card, and when no fix lands
-// within mainRedBound of the pause, factoryd files the revert of the red
-// commit as a factory-PR card, which ends the fix-forward card: a red main
-// gets one automatic remedy at a time, and a red that outlives the
-// remedy's merge goes to a person (stillRed). A red whose every failed job
-// lost its runner (killed, shut down, or its docker daemon restarted) is
-// no commit's fault and reverts nothing: its card is the human one to
-// re-run it. The next green run of main ends the pause and the pause's
-// cards, unless a card's own merge made main green, then wakes the
-// queue's heads.
+// one Forgejo refuses, files the repair card, whose agent fixes main
+// forward or reverts the commit that broke it. A repair card that ends
+// without a merge, or merges while main stays red, files the red main
+// card, whose case climbs the ladder and whose answer may file a new
+// repair card. No time bound ends the pause and nothing reverts by itself.
+// A red whose every failed job lost its runner (killed, shut down, or its
+// docker daemon restarted) is no commit's fault: its card is the human one
+// to re-run it. The next green run of main ends the pause and the pause's
+// card, unless the card's own merge made main green, then wakes the
+// queue's heads. SourceRevert is the source of a plan's revert card.
 const (
 	SourceMainFix = "mainfix"
 	SourceRerun   = "rerun"
 	SourceRevert  = "revert"
-	// SourceStillRed is the human card of a pause whose remedy merged
-	// while main stayed red (stillRed).
+	// SourceStillRed is the red main card: the human card of a pause whose
+	// repair card ended or merged while main stayed red (stillRed).
 	SourceStillRed = "still-red"
 	// SourceGroupRevert is the agent card of a plan's group revert whose
 	// plain git revert conflicts (RevertGroup).

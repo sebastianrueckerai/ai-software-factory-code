@@ -20,7 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// mainLogRead is how many bytes of a fix-forward card's log the tails of
+// mainLogRead is how many bytes of a repair card's log the tails of
 // its failed jobs are read from.
 const mainLogRead = 64 << 10
 

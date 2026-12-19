@@ -592,17 +592,15 @@ var agentSources = []agentSource{
 		return b.briefed(n, status, kernel.SourceRoll, 3*time.Hour, roll.RollBrief(rollSummary(), rollChanges))
 	}, cases.BriefFacts{Name: "factoryd, gateway"}},
 	{kernel.SourceMainFix, func(b *builder, n int64, status string) kernel.Task {
-		br, said := roll.MainFixCard(3380, mainRedSHA, "test", "https://git.example/sf/code/actions/runs/3380", b.now.Add(-50*time.Minute))
-		t := b.briefed(n, status, kernel.SourceMainFix, 3*time.Hour, br)
-		t.Moments = said
-		return t
+		br := roll.MainFixCard(forge.ActionRun{Index: 3380, CommitSHA: mainRedSHA}, "test", "https://git.example/sf/code/actions/runs/3380", &forge.ActionRun{Index: 3377, CommitSHA: chainSHA})
+		return b.briefed(n, status, kernel.SourceMainFix, 3*time.Hour, br)
 	}, cases.BriefFacts{Name: "test"}},
 	{kernel.SourceRevert, func(b *builder, n int64, status string) kernel.Task {
-		br, said := roll.RevertCard(cases.QueuePause{SHA: mainRedSHA, RunID: 3380, FixTask: TaskID(2089), Since: b.now.Add(-5 * time.Hour)})
-		t := b.briefed(n, status, kernel.SourceRevert, 3*time.Hour, br)
-		t.Moments = said
-		return t
-	}, cases.BriefFacts{}},
+		br := cases.SourceBriefs[kernel.SourceRevert](cases.BriefFacts{Name: "board export"})
+		br.Body = "Takes plan #1990's merged cards off main, newest first: #2004 ea6d0655f05a, #2002 7c41d9e2b8a0.\n\nWhy: the plan's merges left main broken.\n\n" +
+			"The merge queue of " + Repository + " waits for this revert. A salvage branch of the bot's fork keeps main as it stood before the plan's first revert."
+		return b.briefed(n, status, kernel.SourceRevert, 3*time.Hour, br)
+	}, cases.BriefFacts{Name: "board export"}},
 	{kernel.SourceGroupRevert, func(b *builder, n int64, status string) kernel.Task {
 		plan := kernel.Task{IssueNumber: 1990, PlanName: "board export"}
 		merges := []kernel.Task{{IssueNumber: 2004, MergeCommit: "ea6d0655f05a"}, {IssueNumber: 2002, MergeCommit: "7c41d9e2b8a0"}, {IssueNumber: 2001, MergeCommit: "1f9e3c5a7b2d"}}
@@ -739,7 +737,7 @@ var humanSources = []humanSource{
 			nil, roll.RerunWhy(nil, nil, same))
 	}), cases.BriefFacts{Name: "test"}},
 	{kernel.SourceStillRed, escalates(kernel.SourceStillRed, "factoryd", func(*builder) cases.HumanQuestion {
-		return roll.StillRedQuestion(3384, mainRedSHA, roll.StillRedRemedy(false, 2090), "https://git.example/sf/code/actions/runs/3384")
+		return roll.StillRedQuestion(3384, mainRedSHA, "the repair card #2090 ended failed without a merge", "https://git.example/sf/code/actions/runs/3384")
 	}), cases.BriefFacts{}},
 	{kernel.SourceChainStall, escalates(kernel.SourceChainStall, "the chain poller", func(b *builder) cases.HumanQuestion {
 		return chain.StallQuestion(Repository, chainSHA, b.now.Add(-160*time.Minute), []string{chain.RequiredContextLine("factory/roll", "pending")}, []int64{2064})

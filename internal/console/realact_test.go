@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -310,6 +311,38 @@ func TestEveryHumanCardChoiceMeetsTheRealAct(t *testing.T) {
 				if value != cases.AnswerPark && value != factoryd.AnswerKeepWaiting && work == 0 {
 					t.Fatalf("no work ran for %s", value)
 				}
+			}
+		})
+	}
+}
+
+// The red main card's new repair card is Act's own work: a human's press and the factory
+// agent's at full auto each file it once with their words as its note, the case ends, and
+// the console runs no work of its own.
+func TestTheRedMainCardsNewRepairCardMeetsTheRealAct(t *testing.T) {
+	q := cases.HumanQuestion{Ask: "Main stays red after its repair card. How should it go on?", Choices: roll.RedMainChoices}
+	for _, caller := range []string{"member", "agent"} {
+		t.Run(caller, func(t *testing.T) {
+			r := newRig(t)
+			ra := newRealAct(t, "t-rm", 52, kernel.SourceStillRed, q, policy.AutonomyFullAuto)
+			ra.wire(r, "t-rm", false)
+			type call struct{ card, note string }
+			var calls []call
+			ra.runner.RepairMain = func(_ context.Context, card kernel.Task, note string) (kernel.Task, error) {
+				calls = append(calls, call{card.ID, note})
+				return kernel.Task{ID: "t-new", IssueNumber: 90}, nil
+			}
+			_, s := r.loggedIn(t)
+			a := actor{s: s, repository: raRepo, via: kernel.ViaButton, decider: "member", level: policy.AutonomyFullAuto}
+			if caller == "agent" {
+				a = actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto, wake: true, birth: kernel.EventCaseClimbed}
+			}
+			said, err := r.c.doAnswerCase(t.Context(), a, "t-rm", ra.caseID, "Revert commit 1a2b3c4.", cases.ActSuccessor, nil)
+			if err != nil || !strings.Contains(said, "Filed the repair card #90. The merge queue stays paused until main is green.") {
+				t.Fatalf("said %q, err %v", said, err)
+			}
+			if want := []call{{"t-rm", "Revert commit 1a2b3c4."}}; !slices.Equal(calls, want) || ra.caseNow(t).Status != cases.CaseResolved || len(r.fg.patched) != 0 {
+				t.Fatalf("calls %+v, case %s, patched %v; want one filing with the note, the case ended and no console work", calls, ra.caseNow(t).Status, r.fg.patched)
 			}
 		})
 	}

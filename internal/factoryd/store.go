@@ -5683,7 +5683,7 @@ type PlanAnswer struct {
 }
 
 // slotFreeSources are the sources whose cards take no work slot: the unbound
-// ones, and the fix-forward card of a red main, which a pause of the merge
+// ones, and the repair card of a red main, which a pause of the merge
 // queue must not hold behind cards waiting in the merge gate. It keeps what
 // Unbound takes away: its card_created event, its line bound, the work
 // bound, replan and the heal pass's pull.

@@ -96,8 +96,8 @@ func (e ErrActRefused) Error() string { return string(e) }
 func agentRefused(s string) ErrActRefused { return ErrActRefused(s) }
 
 // outsideActions are the actions Act runs outside the run, before the
-// case ends.
-var outsideActions = []string{cases.ActRetry, cases.ActReplan, cases.ActClose, cases.ActDeployNow, cases.ActSalvage, cases.ActRunCriteria, cases.ActDropPromise}
+// case ends: a successor is the red main card's new repair card.
+var outsideActions = []string{cases.ActRetry, cases.ActReplan, cases.ActClose, cases.ActDeployNow, cases.ActSalvage, cases.ActRunCriteria, cases.ActDropPromise, cases.ActSuccessor}
 
 // lockWithin takes mu, or gives up when ctx ends: the wait for a case's
 // or a card's lock is bounded by the answer's own context.
@@ -250,6 +250,8 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	// the freeze card's own retry ends its freeze: the one choice besides
 	// the deploy that Act carries out itself
 	thaws := choice && res.Action == cases.ActRetry && t.Source == kernel.SourceFreezeCard
+	// the red main card's new repair card is the other one
+	repairs := choice && res.Action == cases.ActSuccessor && t.Source == kernel.SourceStillRed
 	if choice {
 		if res.Action == cases.ActDeployNow {
 			deploy, _ := cases.ActionByName(cases.ActDeployNow)
@@ -324,7 +326,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	via := cmp.Or(in.Via, kernel.ViaFactoryd)
 	var out ActResult
 	var draw *CaseDraw
-	if !choice || res.Action == cases.ActDeployNow || thaws {
+	if !choice || res.Action == cases.ActDeployNow || thaws || repairs {
 		if out.Did, err = r.actOutside(ctx, t, f, in); err != nil {
 			return out, err
 		}
@@ -1246,6 +1248,10 @@ func (r *ladder) actOutside(ctx context.Context, t kernel.Task, f cases.CaseFact
 		return r.deployNow(ctx, t, in)
 	case cases.ActSalvage:
 		return r.salvage(ctx, t, f, in)
+	case cases.ActSuccessor:
+		if t.Source == kernel.SourceStillRed {
+			return r.repairMain(ctx, t, in)
+		}
 	case cases.ActRunCriteria:
 		return r.askTestRun(ctx, t, in.By)
 	case cases.ActDropPromise:
@@ -1297,6 +1303,25 @@ func (r *ladder) actOutside(ctx context.Context, t kernel.Task, f cases.CaseFact
 		return []cases.CaseAction{{Action: cases.ActReplan, Result: said}}, nil
 	}
 	return nil, nil
+}
+
+// repairMain files the new repair card that the answer on red main card t
+// asks for, the answer's note its first line (RepairMain). Its refusals
+// come back as Act's, the secrets of any other failure masked.
+func (r *ladder) repairMain(ctx context.Context, t kernel.Task, in ActInput) ([]cases.CaseAction, error) {
+	if r.RepairMain == nil {
+		return nil, errors.New("no roller is wired to file a repair card")
+	}
+	card, err := r.RepairMain(ctx, t, in.Res.Note)
+	var refused ErrActRefused
+	switch {
+	case errors.As(err, &refused):
+		return nil, refused
+	case err != nil:
+		return nil, fmt.Errorf("the repair card of card %s was not filed: press again: %s", cases.ShownName(t), r.scrub(err.Error()))
+	}
+	return []cases.CaseAction{{Action: cases.ActSuccessor, Args: map[string]any{"successor": card.ID, "issue": card.IssueNumber},
+		Result: fmt.Sprintf("Filed the repair card #%d. The merge queue stays paused until main is green.", card.IssueNumber)}}, nil
 }
 
 // ErrNotHeld refuses a Deploy now while no plan holds production.
