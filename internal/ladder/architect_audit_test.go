@@ -27,7 +27,7 @@ const auditSystem = `You are the architect of this project. A plan that switched
 The part Plan says what the plan wanted and which rules it switched off. The part Cards lists its cards and the files each one changed. The decision log holds the decisions behind the rules. Read the code that the plan changed before you judge it.
 
 Call the tool audit one time.
-- rules: for each rule that was off, say what it must protect now: which packages or files may do what. The card that switches the rules on fits the rule file to this. If a rule has no purpose any more, say that it goes.
+- rules: say what the structure rules must protect now, after this plan: which packages may import what, and what else must hold. Start from the rules that were off. Change a rule, add a rule or remove a rule where the plan changed what it protects. The card that switches the rules on writes this into the rule file.
 - record: the record for the decision log: title, situation, decision, rules.
 - rework: cards for code that the plan left in a bad state, each with a title and a brief. None if the state is good. At most five.
 
@@ -441,7 +441,7 @@ func TestTheAuditBecomesTheCardsBrief(t *testing.T) {
 	brief := "Architecture audit: Board reader\n\n" +
 		"Switch the structure rules of the plan \"Board reader\" on again.\n\n" +
 		"In architecture/layers.json, remove t-root from every list under \"off\", and remove a key whose list is then empty.\n\n" +
-		"Fit the rule file to what the architect wrote:\n\nstructure/engine-importers: only cmd/factoryd and the parts on top import the engine.\n\n" +
+		"Write these rules into architecture/layers.json: change, add or remove rules so that the file states them, and give each new rule the number of the decision record below as its record:\n\nstructure/engine-importers: only cmd/factoryd and the parts on top import the engine.\n\n" +
 		"Add the decision record as a new file in architecture/decisions/ with the next free number at your branch's head and this content:\n\n" +
 		"```\n# NNNN. The board reads through its own part\n\nDate: " + time.Now().UTC().Format(time.DateOnly) + "\nDecided by: the architect\nCase: " + fmt.Sprint(c.ID) +
 		"\n\n## Situation\n\nThe plan moved the board reader out of the engine.\n\n## Decision\n\nThe console imports internal/board.\n\n## Rules\n\nNo rule changed.\n```\n\n" +
