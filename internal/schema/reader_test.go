@@ -47,12 +47,20 @@ func TestFactoryReaderCannotReadATokenColumn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u.User = url.User(readerRole)
+	// A query parameter wins over the authority's user, as in libpq, so the role goes
+	// there and the authority's user goes.
+	q := u.Query()
+	q.Set("user", readerRole)
+	u.RawQuery, u.User = q.Encode(), nil
 	as, err := sql.Open("pgx", u.String())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer as.Close() // #nosec G104 -- read only
+	var who string
+	if err := as.QueryRow(`SELECT current_user`).Scan(&who); err != nil || who != readerRole {
+		t.Fatalf("connected as %q, want %s: %v", who, readerRole, err)
+	}
 	var names int
 	if err := as.QueryRow(`SELECT count(name) FROM projects`).Scan(&names); err != nil {
 		t.Fatalf("as %s, SELECT name FROM projects: %v", readerRole, err)
