@@ -104,7 +104,8 @@ func newRegisterRig(t *testing.T, file string) *registerRig {
 		WebhookURL: "http://factoryd.factory.svc.cluster.local:8080/webhooks/forgejo", WebhookSecret: "hook-secret",
 		FactoryNamespace: "factory", PullSecret: "forgejo-registry", GitURL: "https://git.example", RegistryHost: "git.example",
 		ProjectsUser: projectsUser,
-		HostKey:      func(context.Context) (string, error) { return "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ", nil }}
+		HostKey:      func(context.Context) (string, error) { return "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ", nil },
+		GateImage:    "git.example/sf/gate@sha256:0000", ForgejoSSH: "forgejo-ssh.forgejo.svc.cluster.local:22"}
 	log.SetOutput(r.log)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	return r

@@ -40,7 +40,10 @@ import (
 // ProjectKube is the slice of the Kubernetes API registration uses.
 type ProjectKube interface {
 	Apply(ctx context.Context, path string, obj map[string]any) (kube.Change, error)
+	// Delete removes the object at path and reports whether it was there.
+	Delete(ctx context.Context, path string) (bool, error)
 	GetSecretData(ctx context.Context, namespace, name string) (map[string]string, error)
+	NamespacesByLabel(ctx context.Context, key, value string) ([]string, error)
 	Deployments(ctx context.Context, namespace string) ([]kube.DeploymentState, error)
 	NamespaceLabel(ctx context.Context, name, key string) (string, error)
 	// SecretsByLabels lists namespace's Secrets that carry every label of
@@ -85,6 +88,10 @@ type Registrar struct {
 	// HostKey scans Forgejo's SSH host key from inside the cluster;
 	// nil: no FACTORY_SSH_HOST_KEY.
 	HostKey func(ctx context.Context) (string, error)
+	// GateImage is the image of a customer project's gate (GATE_IMAGE);
+	// ForgejoSSH is the address, host:port, the gate's fetches reach
+	// Forgejo's SSH at, the one HostKey scans.
+	GateImage, ForgejoSSH string
 	// OpenBao holds the Forgejo site admin's login at forge.AdminSecret.
 	OpenBao forge.SecretReader
 	// Mirrors are the projects' GitHub mirror rows, whose state each poll
@@ -1088,6 +1095,8 @@ func (run *reconcileRun) cluster(ctx context.Context) {
 			run.generatedSecret(ctx, ns, entry, labels)
 		}
 	}
+	// the gate reads the namespaces through the bindings above
+	run.gate(ctx, p) // #nosec G104 -- each object's failure is logged by its step
 	if len(p.Environments) == 0 {
 		return
 	}

@@ -94,8 +94,10 @@ func TestRegisterMakesTheProjectAndSettles(t *testing.T) {
 		main["required_approvals"] != float64(0) || main["apply_to_admins"] != true || main["enable_push_whitelist"] != true {
 		t.Errorf("main's protection = %v: want auto to need no approval, sebastian and the merge bot alone to push and merge, the gate to approve, admins bound", main)
 	}
-	if len(repo.Keys) != 1 || repo.Keys[0].Title != "factory-roll" || repo.Keys[0].ReadOnly {
-		t.Errorf("deploy keys = %+v", repo.Keys)
+	// the roll's key alone is writable; the gate's is read-only
+	roll := slices.DeleteFunc(slices.Clone(repo.Keys), func(k forgetest.DeployKey) bool { return k.Title != "factory-roll" })
+	if len(roll) != 1 || roll[0].ReadOnly {
+		t.Errorf("the roll's deploy key = %+v, want one writable", roll)
 	}
 	if got := r.forge.Branches(registerRepo); len(got) != 0 {
 		t.Fatalf("branches = %v before main's first commit", got)

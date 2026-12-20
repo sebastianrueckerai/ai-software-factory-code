@@ -141,6 +141,8 @@ func newRegistrar(store *projects.Store, forgejo *forge.Forgejo, kc projects.Pro
 		HostKey: func(ctx context.Context) (string, error) {
 			return kube.ScanHostKey(ctx, daemonURL("FORGEJO_SSH_ADDR"), 10*time.Second)
 		},
+		GateImage:    mustEnv("GATE_IMAGE"),
+		ForgejoSSH:   daemonURL("FORGEJO_SSH_ADDR"),
 		ProjectsUser: projectsUser(),
 		GitHub: &forge.GitHub{API: "https://api.github.com", Git: "https://github.com",
 			Forgejo: daemonURL("FORGEJO_URL")},
