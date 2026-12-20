@@ -59,3 +59,32 @@ func TestAnUnsignedImageRefusesTheCommitWithAHumanCard(t *testing.T) {
 		t.Fatalf("status = %q %q", st, d)
 	}
 }
+
+// A run is judged once every image job of main CI reports success. A run
+// whose gate job or fake provider job still runs or failed waits, though
+// the three older jobs report success, and that job green, the run rolls.
+func TestARunWaitsForTheGateAndFakeProviderImageJobs(t *testing.T) {
+	for _, job := range []string{"ci / image-gate (push)", "ci / image-fake-provider (push)"} {
+		t.Run(job, func(t *testing.T) {
+			w := newRtWorld(t)
+			next := w.pins.with(1, "att-1", "gate")
+			sha := w.push("the gate image changed", map[string]string{"main.go": "package main // 2\n"}, "success", false)
+			for _, c := range rtGreen {
+				if c != job {
+					w.f.AddStatus(rtCode, sha, c, "success")
+				}
+			}
+			w.publishCommit(sha, next)
+			w.polls(2)
+			if r, ok := w.request(sha); ok {
+				t.Fatalf("request = %+v; want none while %s is not green\nlog: %s", r, job, w.logged())
+			}
+			w.f.AddStatus(rtCode, sha, job, "success")
+			w.polls(2)
+			r, ok := w.request(sha)
+			if !ok || r.TaskID == "" {
+				t.Fatalf("request = %+v, %v; want the roll once %s is green\nlog: %s", r, ok, job, w.logged())
+			}
+		})
+	}
+}

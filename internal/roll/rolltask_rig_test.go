@@ -276,10 +276,10 @@ func (w *rtWorld) pushImage(tag, img string, b rtBuild) {
 	w.reg.PutManifest("sf/"+img, b.digest(img), b.index(img))
 }
 
-var rtGreen = []string{"ci / image (push)", "ci / image-sandbox (push)", "ci / image-runner (push)"}
+var rtGreen = []string{"ci / image (push)", "ci / image-sandbox (push)", "ci / image-runner (push)", "ci / image-fake-provider (push)", "ci / image-gate (push)"}
 
 // push commits files on main as a merged change would and gives it a push
-// run in status, its three image jobs green when green; it answers the
+// run in status, its five image jobs green when green; it answers the
 // commit.
 func (w *rtWorld) push(message string, files map[string]string, status string, green bool) string {
 	w.t.Helper()
