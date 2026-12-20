@@ -919,11 +919,11 @@ func waitBindable(t *testing.T, port int) {
 	}
 }
 
-// startGate runs gate.sh with the stand-in API in its kubeconfig, its served
-// copies under dir/git, its keys under dir/keys, FORGEJO_SSH at ssh and env
-// on top of a bare environment. The gate, its programs and the processes
-// they start end with the test, as a process group.
-func startGate(t *testing.T, api, dir, ssh string, env ...string) *gateRun {
+// startGate runs gate.sh with the stand-in API in its kubeconfig, its keys
+// under dir/keys and env on top of a bare environment: each run names its
+// FORGEJO_SSH and its served copies. The gate, its programs and the
+// processes they start end with the test, as a process group.
+func startGate(t *testing.T, api, dir string, env ...string) *gateRun {
 	t.Helper()
 	script, err := filepath.Abs("../gate/gate.sh")
 	if err != nil {
@@ -939,8 +939,7 @@ func startGate(t *testing.T, api, dir, ssh string, env ...string) *gateRun {
 	g := &gateRun{cmd: exec.Command("sh", script), log: logFile.Name(), done: make(chan struct{})}
 	g.cmd.Env = append([]string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "KUBECONFIG=" + filepath.Join(dir, "kubeconfig"),
-		"GATE_GIT_DIR=" + filepath.Join(dir, "git"), "GATE_KEYS=" + filepath.Join(dir, "keys"),
-		"GATE_KNOWN_HOSTS=" + filepath.Join(dir, "known_hosts"), "FORGEJO_SSH=" + ssh,
+		"GATE_KEYS=" + filepath.Join(dir, "keys"), "GATE_KNOWN_HOSTS=" + filepath.Join(dir, "known_hosts"),
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
 	}, env...)
 	g.cmd.Stdout, g.cmd.Stderr = logFile, logFile
@@ -1001,6 +1000,27 @@ func (g *gateRun) stop(t *testing.T) {
 	<-g.done
 }
 
+// waitEnded waits until the gate ended. A gate that runs on fails the test
+// with its output.
+func (g *gateRun) waitEnded(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !g.ended(); {
+		if time.Now().After(deadline) {
+			t.Fatalf("the gate runs on:\n%s", g.output())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// gitRun runs git in dir without the user's configuration, as the gate's
+// git runs, and answers its output and its error.
+func gitRun(dir string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	return cmd.CombinedOutput()
+}
+
 // throughTheGate answers the status and the body of a request to the gate's
 // proxy.
 func throughTheGate(t *testing.T, method, path string) (int, string) {
@@ -1024,8 +1044,9 @@ func throughTheGate(t *testing.T, method, path string) (int, string) {
 // The gate serves reads and refuses writes: kubectl proxy answers a DELETE
 // with 403 and passes a GET to the API, git daemon refuses a push because
 // receive-pack is not enabled and serves a clone, and a fetch that fails is
-// logged while the gate runs on. A GATE_SIGNOZ or GATE_PG whose key is
-// missing leaves caddy or pgbouncer off and the gate up.
+// logged while the gate runs on, and a shell exit of the loop, an unset
+// variable, ends the gate. A GATE_SIGNOZ or GATE_PG whose key is missing
+// leaves caddy or pgbouncer off and the gate up.
 func TestTheGateRefusesWrites(t *testing.T) {
 	if _, err := exec.LookPath("kubectl"); err != nil {
 		t.Skip("no kubectl on PATH: the gate image has it, the runner image does not")
@@ -1058,11 +1079,13 @@ func TestTheGateRefusesWrites(t *testing.T) {
 	git(t, served, "remote", "set-url", "origin", "ssh://git@"+forgejo+"/owner/name.git")
 	write(t, dir, map[string]string{"keys/owner_name": "unused: the port refuses before ssh reads it\n", "known_hosts": ""})
 
+	gitDir, repos := filepath.Join(dir, "git"), "GATE_REPOS=owner/name"
+
 	// a key that is missing leaves its program off and the gate up. The run
-	// comes first: the refused push of the run below leaves the daemon's port
+	// comes first: the refused push of the last run leaves the daemon's port
 	// in TIME_WAIT for a minute, and no daemon binds it again before that.
 	keys := filepath.Join(dir, "keys")
-	gate := startGate(t, api.URL, dir, forgejo, "GATE_REPOS=owner/name", "GATE_SIGNOZ=1", "GATE_PG=1", "GATE_PG_HOST=127.0.0.1")
+	gate := startGate(t, api.URL, dir, repos, "GATE_GIT_DIR="+gitDir, "FORGEJO_SSH="+forgejo, "GATE_SIGNOZ=1", "GATE_PG=1", "GATE_PG_HOST=127.0.0.1")
 	gate.up(t)
 	gate.waitLine(t, "gate: caddy stays off: "+filepath.Join(keys, "signoz")+" is missing or empty\n")
 	gate.waitLine(t, "gate: pgbouncer stays off: "+filepath.Join(keys, "pg")+" is missing or empty\n")
@@ -1071,7 +1094,17 @@ func TestTheGateRefusesWrites(t *testing.T) {
 	}
 	gate.stop(t)
 
-	gate = startGate(t, api.URL, dir, forgejo, "GATE_REPOS=owner/name")
+	// the loop meets an unset variable, a shell exit: it ends, logs the code
+	// dash gives (2) and the gate ends with it
+	gate = startGate(t, api.URL, dir, repos, "GATE_GIT_DIR="+filepath.Join(dir, "git-unset"))
+	gate.waitLine(t, "gate: the fetch loop ended with code 2: the pod starts again\n")
+	gate.waitEnded(t)
+	if code := gate.cmd.ProcessState.ExitCode(); code != 1 {
+		t.Errorf("the gate ended with code %d, want 1:\n%s", code, gate.output())
+	}
+	gate.stop(t)
+
+	gate = startGate(t, api.URL, dir, repos, "GATE_GIT_DIR="+gitDir, "FORGEJO_SSH="+forgejo)
 	gate.up(t)
 	mu.Lock()
 	seen = nil
@@ -1092,11 +1125,11 @@ func TestTheGateRefusesWrites(t *testing.T) {
 		t.Errorf("the stand-in saw %q, want the GET alone", requests)
 	}
 
-	if out, err := exec.Command("git", "-C", src, "push", "git://127.0.0.1:9418/owner/name", "HEAD:refs/heads/x").CombinedOutput(); err == nil || !strings.Contains(string(out), "service not enabled") {
+	if out, err := gitRun(src, "push", "git://127.0.0.1:9418/owner/name", "HEAD:refs/heads/x"); err == nil || !strings.Contains(string(out), "service not enabled") {
 		t.Errorf("git push through the gate = %v, %q, want a failure that says service not enabled", err, out)
 	}
 	clone := filepath.Join(dir, "clone")
-	if out, err := exec.Command("git", "clone", "-q", "git://127.0.0.1:9418/owner/name", clone).CombinedOutput(); err != nil {
+	if out, err := gitRun(dir, "clone", "-q", "git://127.0.0.1:9418/owner/name", clone); err != nil {
 		t.Fatalf("git clone through the gate: %v\n%s", err, out)
 	}
 	if got := git(t, clone, "rev-parse", "HEAD"); got != head {

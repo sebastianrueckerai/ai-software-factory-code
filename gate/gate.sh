@@ -18,7 +18,7 @@ run() {
   log "$name starts"
   (
     code=0
-    "$@" || code=$?
+    ("$@") || code=$?
     log "$name ended with code $code: the pod starts again"
     kill -USR1 "$$" 2>/dev/null
   ) &
@@ -34,12 +34,14 @@ fetch() {
         log "$repo: $key is missing or empty, not fetched"
         continue
       fi
-      ssh="ssh -i $key -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes"
+      ssh="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=10"
       if [ -d "$dir" ]; then
         GIT_SSH_COMMAND=$ssh git -C "$dir" fetch --prune
       else
-        mkdir -p "${dir%/*}" &&
-          GIT_SSH_COMMAND=$ssh git clone --quiet --mirror "ssh://git@${FORGEJO_SSH}/$repo.git" "$dir" &&
+        rm -rf "$dir.tmp" &&
+          mkdir -p "${dir%/*}" &&
+          GIT_SSH_COMMAND=$ssh git clone --quiet --mirror "ssh://git@${FORGEJO_SSH}/$repo.git" "$dir.tmp" &&
+          mv "$dir.tmp" "$dir" &&
           log "$repo: cloned"
       fi || log "$repo: fetch failed, the next try is in 60 s"
     done
@@ -58,14 +60,13 @@ run "the fetch loop" fetch
 
 if [ -n "${GATE_PG:-}" ]; then
   if [ -s "$keys/pg" ]; then
-    # /etc/pgbouncer is root's in the image, so the file goes where the gate user writes
     password=$(cat "$keys/pg")
     (
       umask 077
-      printf '[databases]\ngateway = host=%s port=%s user=factory_reader password=%s\n\n[pgbouncer]\nlisten_addr = 0.0.0.0\nlisten_port = %s\nauth_type = any\n' \
-        "$GATE_PG_HOST" "${GATE_PG_PORT:-5432}" "$password" "${GATE_PG_LISTEN:-6432}" >/tmp/pgbouncer.ini
+      printf '[databases]\ngateway = host=%s port=%s user=factory_reader password=%s\n\n[pgbouncer]\nlisten_addr = 0.0.0.0\nlisten_port = 6432\nauth_type = any\n' \
+        "$GATE_PG_HOST" "${GATE_PG_PORT:-5432}" "$password" >/etc/pgbouncer/pgbouncer.ini
     )
-    run pgbouncer pgbouncer /tmp/pgbouncer.ini
+    run pgbouncer pgbouncer /etc/pgbouncer/pgbouncer.ini
   else
     log "pgbouncer stays off: $keys/pg is missing or empty"
   fi

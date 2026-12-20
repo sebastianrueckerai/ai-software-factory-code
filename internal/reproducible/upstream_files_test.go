@@ -120,6 +120,9 @@ func TestUpstreamFilesNameEveryDownload(t *testing.T) {
 			if p == "" {
 				t.Fatalf("%s: ADD %s reads outside the store's generic packages", f, url)
 			}
+			if prev, ok := want[p]; ok && prev != sha {
+				t.Fatalf("%s: ADD %s is pinned at sha256 %s, a Dockerfile before it pins %s", f, url, sha, prev)
+			}
 			want[p] = sha
 		}
 	}

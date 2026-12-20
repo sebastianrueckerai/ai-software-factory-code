@@ -9,6 +9,7 @@ ARG SHELLCHECK_VERSION=0.12.0
 ARG HADOLINT_VERSION=2.16.1
 ARG SQUAWK_VERSION=2.75.0
 ARG BIOME_VERSION=2.6.11
+ARG KUBECTL_VERSION=1.36.4
 
 # Every outside image comes from the factory's store by the digest
 # upstream-images.txt pins (roadmap 203). A build with no login to the
@@ -82,6 +83,7 @@ LABEL org.opencontainers.image.source=https://git.aisoftwarefactory.world/sf/ai-
 # allowlist for tooling.
 ARG FORGEJO_RUNNER_VERSION
 ARG BIOME_VERSION
+ARG KUBECTL_VERSION
 ARG DEBIAN_SNAPSHOT=20261122T000000Z
 ARG POSTGRESQL_VERSION=17.12-1.pgdg12+1
 ARG LIBPQ_VERSION=18.7-1.pgdg12+2
@@ -157,6 +159,11 @@ RUN --mount=type=bind,from=downloads,source=/node.tar.xz,target=/tmp/node.tar.xz
 # Biome, which bash check runs on the console's scripts: one static file,
 # the store's copy of its line of upstream-files.txt, at the line's sha256.
 ADD --checksum=sha256:79a2aa4263eaea099f36d54718476eb419aea23baffc3b9bbcad157497c8a893 --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/biome/${BIOME_VERSION}/biome-linux-x64-musl /usr/local/bin/biome
+
+# kubectl, which the gate's test of bash check runs against a stand-in API:
+# the store's copy of Dockerfile.gate's line of upstream-files.txt, at the
+# line's sha256.
+ADD --checksum=sha256:8b8f088da2dab964f853b38464033b1be15ede2839eca751482357c45abdd05a --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/kubectl/v${KUBECTL_VERSION}/kubectl /usr/local/bin/kubectl
 
 # tsc, which bash check runs over the console's scripts, with the types of
 # Node that the lab scripts read: check finds the types beside tsc.

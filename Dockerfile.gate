@@ -57,9 +57,11 @@ RUN test -x /usr/lib/git-core/git-daemon && git --version && kubectl version --c
 
 # useradd dates the gate's /etc/shadow entry by SOURCE_DATE_EPOCH, else by
 # the build's day. The commit's clock changes on every commit, so it comes
-# after the apt and tool layers and leaves them cached.
+# after the apt and tool layers and leaves them cached. pgbouncer's directory
+# and its packaged ini go to the gate user, whose program writes its own ini
+# there at start.
 ARG SOURCE_DATE_EPOCH
-RUN useradd -m -u 1000 -s /bin/bash gate
+RUN useradd -m -u 1000 -s /bin/bash gate && chown gate:gate /etc/pgbouncer /etc/pgbouncer/pgbouncer.ini
 USER 1000:1000
 ENV HOME=/home/gate
 WORKDIR /workspace
