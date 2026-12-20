@@ -1,0 +1,1 @@
+Run one read-only shell command in this project's inspection pod: bash, git, kubectl, jq, and for the factory psql. kubectl reads the project's namespaces, git clones git://gate:9418/<owner>/<name>. Nothing can be changed.

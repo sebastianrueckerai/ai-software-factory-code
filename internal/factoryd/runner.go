@@ -67,6 +67,7 @@ import (
 type RunnerConfig struct {
 	AgentNamespacePrefix string      // "factory-agents-"
 	WorkerImage          string      // pinned digest
+	GateImage            string      // the gates' image (GATE_IMAGE), which the architect's inspection pods run beside them
 	RegistryHost         string      // the store's host, where project images live (REGISTRY_HOST)
 	PullSecret           string      // registry pull secret copied into task namespaces
 	PriorityClass        string      // the priority class of the sandbox pods; "" for none

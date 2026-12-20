@@ -442,7 +442,14 @@ resources page, a period that recurs and no instant.
   24 hours inside the 30 days the log keeps; cut at 12 KiB. A refusal
   carries 400 for a bad ask, 403 for a window asked without the factory's
   access, naming the session form, 404 for a session with no record and
-  409 when the factory keeps no cluster facts) and
+  409 when the factory keeps no cluster facts), `inspect` (one read-only
+  shell command in a pod beside the project's gate, which is deleted at
+  the command's end: bash, git, kubectl and jq there, and psql beside the
+  factory's gate; kubectl and git read through the gate alone, so nothing
+  can be changed. The answer opens with `exit <code>, <n> bytes`, is
+  scrubbed and cut at 32 KiB with a last line that says so, a command
+  that runs past 60 seconds is stopped and named, and two commands of a
+  project run at once, a third refused) and
   `project_images` (the project's pins in force with their tools, egress,
   short digest and key, its open tool cards, and its cards in
   `waiting-image` with the image each waits for), and
@@ -763,9 +770,11 @@ in the same session is none. Past the corrections the card's
 next session waits on a case of the kind `architecture`, which the architect,
 a model step on `premium` paid by the card, decides. A card of a plan gives
 the architect the part Plan: the plan's title, its outcome and the rules it
-switched off, and the tool `plan` reads the whole plan. The architect keeps
-the rule and gives the session its advice, or changes the architecture, or
-asks a human in Needs you with two to four options. Inside a plan, a change
+switched off, and the tool `plan` reads the whole plan. Its `inspect` tool
+runs one read-only command in a pod beside the project's gate, as the
+project agent's does. The architect keeps the rule and gives the session
+its advice, or changes the architecture, or asks a human in Needs you with
+two to four options. Inside a plan, a change
 switches the rule off for the rest of the plan: the factory opens a second
 switch, the card waits on it and then goes on with the architect's reason.
 Outside a plan, a change files a plan that switches the rule off and closes

@@ -243,6 +243,10 @@ type Config struct {
 	// (factoryd.DeploymentHealthText); its refusals are
 	// *factoryd.HealthRefusal.
 	DeploymentHealth func(ctx context.Context, p kernel.Project, deployment, namespace string) (string, error)
+	// Inspect runs one read-only shell command of the project in a pod
+	// beside its gate (factoryd.Inspect); a refusal is *factoryd.HealthRefusal
+	// or factoryd.ErrInspectBusy.
+	Inspect func(ctx context.Context, p kernel.Project, command string) (string, error)
 	// ClusterFacts reads what the cluster did to a session of card taskID,
 	// or, with no session, the incidents between since and until
 	// (factoryd.ClusterFactsReader.Text), leaving out the session's last command
@@ -777,6 +781,8 @@ func New(cfg Config) (*Console, error) {
 		return nil, errors.New("console: no DeploymentHealth")
 	case cfg.ClusterFacts == nil:
 		return nil, errors.New("console: no ClusterFacts")
+	case cfg.Inspect == nil:
+		return nil, errors.New("console: no Inspect")
 	case cfg.AnswerPlan == nil:
 		return nil, errors.New("console: no AnswerPlan")
 	case cfg.AnswerPlanQuestions == nil:

@@ -245,6 +245,72 @@ func (s *Server) AppendLog(podPath, text string) {
 	s.logs[r.key()] += text
 }
 
+// EndPod ends the pod at podPath as the kubelet reports an ended
+// container: the phase is phase, reason the pod's own (DeadlineExceeded,
+// Evicted, "" for none), and the pod's first container terminated with
+// exitCode, Completed on zero and Error otherwise.
+func (s *Server) EndPod(podPath, phase, reason string, exitCode int32) {
+	r, ok := parse(podPath)
+	if !ok || r.name == "" || r.resource != "pods" || r.sub != "" {
+		s.t.Fatalf("kubetest: %s is no pod's path", podPath)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o, ok := s.objects[r.key()]
+	if !ok {
+		s.t.Fatalf("kubetest: pod %s does not exist", podPath)
+	}
+	st, _ := o["status"].(map[string]any)
+	if st == nil {
+		st = map[string]any{}
+		o["status"] = st
+	}
+	st["phase"] = phase
+	if reason != "" {
+		st["reason"] = reason
+	}
+	ended := "Error"
+	if exitCode == 0 {
+		ended = "Completed"
+	}
+	name := "container"
+	if spec, _ := o["spec"].(map[string]any); spec != nil {
+		if cs, _ := spec["containers"].([]any); len(cs) > 0 {
+			name, _ = cs[0].(map[string]any)["name"].(string)
+		}
+	}
+	st["containerStatuses"] = []any{map[string]any{"name": name,
+		"state": map[string]any{"terminated": map[string]any{"exitCode": exitCode, "reason": ended}}}}
+}
+
+// AwaitPods answers the paths of the pods a client created in namespace
+// ns with names of prefix, in the order of their creation, waiting for n
+// of them: fewer when not all came in 10 seconds. The pods' status and
+// log are then the test's to set.
+func (s *Server) AwaitPods(ns, prefix string, n int) []string {
+	created := "/api/v1/namespaces/" + ns + "/pods"
+	var paths []string
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		paths = nil
+		for _, r := range s.Requests() {
+			if r.Method != http.MethodPost || r.Path != created {
+				continue
+			}
+			var pod struct {
+				Metadata struct {
+					Name string `json:"name"`
+				} `json:"metadata"`
+			}
+			if json.Unmarshal(r.Body, &pod) == nil && strings.HasPrefix(pod.Metadata.Name, prefix) {
+				paths = append(paths, created+"/"+pod.Metadata.Name)
+			}
+		}
+		if len(paths) >= n || time.Now().After(end) {
+			return paths
+		}
+	}
+}
+
 func (s *Server) nextVersion() string {
 	s.version++
 	return strconv.Itoa(s.version)

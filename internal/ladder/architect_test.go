@@ -269,7 +269,7 @@ func TestKeepGivesTheNextSessionTheArchitectsAdvice(t *testing.T) {
 		t.Errorf("system text\n%s", first.system)
 	case !strings.HasPrefix(first.last, wantMaterial):
 		t.Errorf("material\n%s\nwant it to open\n%s", first.last, wantMaterial)
-	case !reflect.DeepEqual(first.tools, []string{"read_file", "list_dir", "code_stats", "decision", "plan", "decide"}):
+	case !reflect.DeepEqual(first.tools, []string{"read_file", "list_dir", "code_stats", "decision", "plan", "inspect", "decide"}):
 		t.Errorf("tools %q", first.tools)
 	case first.purpose != policy.PurposeArchitect || first.task != task.ID || first.model != policy.Premium:
 		t.Errorf("call on %s for %s under %s, want premium for the card under architect", first.model, first.task, first.purpose)
@@ -473,5 +473,44 @@ func TestTheArchitectsTools(t *testing.T) {
 	}
 	if !strings.Contains(calls[0].last, "Decisions:\n0001 The layers of the code\n0002 The store does not grow\n0003 Test files test exported names\n") {
 		t.Errorf("the first request's decision log:\n%s", calls[0].last)
+	}
+}
+
+// The architect inspects the project through its gate: its call runs one pod
+// beside demo-app's gate, under the project's label, the conversation reads
+// the exit line over the log, and the pod is deleted.
+func TestTheArchitectInspectsThroughTheGate(t *testing.T) {
+	w := architectWorld(t)
+	w.decisions()
+	task := w.architectCard("t-inspect")
+	ended := make(chan string, 1)
+	go func() {
+		paths := w.api.AwaitPods("factory-agents-gate-demo-app", "inspect-", 1)
+		if len(paths) != 1 {
+			w.t.Error("no inspection pod beside demo-app's gate")
+			ended <- ""
+			return
+		}
+		pod, _ := w.api.Object(paths[0])
+		if !reflect.DeepEqual(pod["metadata"].(map[string]any)["labels"], map[string]any{"factory/inspect": demoProject}) {
+			w.t.Errorf("the pod's labels %v, want the project's alone", pod["metadata"].(map[string]any)["labels"])
+		}
+		w.api.SetLog(paths[0], "NAME AGE\nweb-1 3d\n")
+		w.api.EndPod(paths[0], "Succeeded", "", 0)
+		ended <- paths[0]
+	}()
+	w.gw.replies = []gwReply{
+		{tool: "inspect", args: `{"command":"kubectl get pods -n demo-staging"}`},
+		decide(`{"answer":"keep","advice":"` + keepAdvice + `"}`),
+	}
+	w.awaitCase(w.tripArchitect(task).CaseID, cases.CaseResolved)
+	if path := <-ended; path == "" {
+		t.Fatal("no pod ran the command")
+	} else if _, exists := w.api.Object(path); exists {
+		t.Errorf("the inspection pod %s was not deleted", path)
+	}
+	calls := w.gw.asked()
+	if conv := calls[len(calls)-1].last; !strings.Contains(conv, "tool inspect {\"command\":\"kubectl get pods -n demo-staging\"} answered:\nexit 0, 18 bytes\nNAME AGE\nweb-1 3d\n") {
+		t.Errorf("the conversation lacks the inspection's answer:\n%s", conv)
 	}
 }

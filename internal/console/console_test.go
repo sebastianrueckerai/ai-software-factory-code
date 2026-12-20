@@ -675,10 +675,12 @@ type rig struct {
 	holdCalls   []string // "task|release|reason|by" per HoldCard
 	handed      []string // "task by user" per GoCard
 	goErr       error
-	metrics     *sdkmetric.ManualReader
-	invited     []string // "repository user permission" per AddCollaborator
-	issueDeps   []string // "repository#issue on #dependency", the bot's issue dependencies
-	closed      []string // "task by user" per CloseCard
+	// inspectErr is what Inspect returns beside its answer
+	inspectErr error
+	metrics    *sdkmetric.ManualReader
+	invited    []string // "repository user permission" per AddCollaborator
+	issueDeps  []string // "repository#issue on #dependency", the bot's issue dependencies
+	closed     []string // "task by user" per CloseCard
 	// closeAnswers are "task by user "note" after [writes]" per
 	// RecordCloseAnswer: the Forgejo writes made before it; its id is the
 	// entry's number, which dropped lists per DropCloseAnswer
@@ -795,6 +797,12 @@ func newRig(t *testing.T) *rig {
 		},
 		ClusterFacts: func(ctx context.Context, taskID, sessionID string, since, until time.Time, hideCommand bool) (string, error) {
 			return factoryd.ClusterFactsReader{Store: rigCluster{r: r}, Live: rigLive{r}}.Text(ctx, taskID, sessionID, since, until, time.Date(2026, 10, 22, 22, 0, 0, 0, time.UTC), hideCommand)
+		},
+		Inspect: func(_ context.Context, p kernel.Project, command string) (string, error) {
+			if r.inspectErr != nil {
+				return "", r.inspectErr
+			}
+			return fmt.Sprintf("exit 0, %d bytes\n%s ran %s", len(p.Name)+len(" ran ")+len(command), p.Name, command), nil
 		},
 		CodeStats: fakeCodeStats{},
 		Projects:  r.projects, Events: r.pg, Figures: r.pg, Bus: r.events.bus, Chat: r.pg, ChatTokens: r.pg, Mirrors: r.mirrors, Routines: r.routines,

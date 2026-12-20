@@ -204,7 +204,7 @@ const DefaultParallelTurns = 3
 // whose first call hands out their instructions.
 var ChatTools = []string{ToolManual, "new_card", "edit", "escalate", "ask", "board", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff",
 	"plan", "pr", "file", "tree", "grep", "outline", "uses", "web_search", "web_scrape", "research", "session", "session_steps", "session_step", "session_search", "ci",
-	"alerts", "deployment_health", "cluster_facts", "code_stats", "resources", "settings", "policy", "project_images",
+	"alerts", "deployment_health", ToolInspect, "cluster_facts", "code_stats", "resources", "settings", "policy", "project_images",
 	"promote_resource", "release_resource",
 	"request_image", "answer", "comment", "tell_card", "retry",
 	"request_changes", "approve_merge", "deny_merge", "rerun_checks", "answer_criteria", "set_accent", "invite", "github_export",
@@ -1386,6 +1386,10 @@ const (
 	// ToolCILog reads the log of one CI job of the task's own repository,
 	// in parts.
 	ToolCILog = "ci_log"
+	// ToolInspect runs one read-only shell command in a pod beside the
+	// project's gate (factoryd.Inspect): the project agent's tool and the
+	// architect's.
+	ToolInspect = "inspect"
 )
 
 // SourceToolRequest is the source of a tool card, which adds a tool an

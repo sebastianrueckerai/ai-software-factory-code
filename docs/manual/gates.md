@@ -990,10 +990,10 @@ track, and the architect answers their cases with `keep` or `ask` only.
 An audit card that fails or closes with the rules still off is filed
 again, at most three times, and then a human gets a card that names the
 plan and the rules. Before its first session the architect audits the
-plan with the tools `read_file`, `list_dir`, `code_stats`, `decision` and
-`plan`: what the structure rules must protect now, after the plan, with
-rules changed, added or removed where the plan changed what they
-protect, the record for the decision log,
+plan with the tools `read_file`, `list_dir`, `code_stats`, `decision`,
+`plan` and `inspect`: what the structure rules must protect now, after
+the plan, with rules changed, added or removed where the plan changed
+what they protect, the record for the decision log,
 and up to five cards of rework, each filed as an agent card titled
 `Rework:`. The part Cards holds at most 24 KiB, with a last line that
 counts the cards left out. A read that fails before the audit fails the

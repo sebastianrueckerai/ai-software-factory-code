@@ -52,6 +52,8 @@ type world struct {
 	tree policy.Tree
 	v    policy.Version
 	kube *kube.InClusterKube
+	// api is the fake API server kube's client reaches
+	api *kubetest.Server
 }
 
 // ladderTree is the fixture tree: the factory's policy.yaml, the maintenance
@@ -200,7 +202,7 @@ func newWorldFor(t *testing.T, change func(*policy.Tree)) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.kube = kube
+	w.kube, w.api = kube, kt
 	w.fj = forgetest.New(t)
 	w.fj.AddRepo(demoRepo, map[string]string{"README.md": "demo\n"})
 	w.fj.Grant(demoRepo, w.fj.BotUser, "write")

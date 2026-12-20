@@ -16,4 +16,4 @@ sandbox-base Dockerfile.sandbox
 # the runner copies the plugin lockfile's package files, for the TypeScript of bash check
 runner Dockerfile.runner opencode-plugin/package.json opencode-plugin/package-lock.json
 fake-provider cmd/fake-provider/Dockerfile .dockerignore go.mod go.sum cmd/fake-provider internal/fakemodel :(exclude,glob)**/*_test.go
-gate Dockerfile.gate gate/gate.sh
+gate Dockerfile.gate gate/gate.sh gate/kubeconfig

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
@@ -193,4 +194,33 @@ func TestChatCodeStats(t *testing.T) {
 	if d.Description != codehealth.ToolAbout || !strings.Contains(fmt.Sprint(d.Parameters), codehealth.PathAbout) || !strings.Contains(fmt.Sprint(d.Parameters), codehealth.DetailAbout) {
 		t.Errorf("declaration = %+v", d)
 	}
+}
+
+// inspect is a rare tool of the project agent and a tool of the architect:
+// both declare the one text, with the command as its only argument. The
+// call hands factoryd the turn's project and the command, and a refusal
+// reaches the agent word for word.
+func TestTheConsoleAndTheArchitectDeclareInspect(t *testing.T) {
+	const declaration = "Run one read-only shell command in this project's inspection pod: bash, git, kubectl, jq, and for the factory psql. kubectl reads the project's namespaces, git clones git://gate:9418/<owner>/<name>. Nothing can be changed."
+	i := slices.IndexFunc(tools, func(tool chatTool) bool { return tool.name == policy.ToolInspect })
+	architect := factoryd.ArchitectTools()
+	a := slices.IndexFunc(architect, func(tool factoryd.CheckinTool) bool { return tool.Name == policy.ToolInspect })
+	if i < 0 || a < 0 {
+		t.Fatalf("inspect among the console's tools %t and the architect's %t, want both", i >= 0, a >= 0)
+	}
+	for name, tool := range map[string]factoryd.OperatorTool{
+		"the console's":   tools[i].def(false),
+		"the architect's": {Name: architect[a].Name, Description: architect[a].Description, Parameters: architect[a].Parameters},
+	} {
+		schema, _ := json.Marshal(tool.Parameters)
+		if tool.Description != declaration || tool.Name != policy.ToolInspect || !strings.Contains(string(schema), `"properties":{"command":{"description":"the shell command, one line","type":"string"}},"required":["command"]`) {
+			t.Errorf("%s declaration = %+v %s", name, tool, schema)
+		}
+	}
+	r, g := newReadsRig(t)
+	equal(t, "the reads", reads(t, r, g, "inspect", `{"command":"kubectl get pods -n factory"}`), []string{
+		"exit 0, 56 bytes\nai-software-factory-code ran kubectl get pods -n factory"})
+	r.inspectErr = factoryd.ErrInspectBusy
+	equal(t, "the refusal", reads(t, r, g, "inspect", `{"command":"kubectl get pods -n factory"}`), []string{
+		"Refused: two inspect commands of this project run: wait for one to end"})
 }
