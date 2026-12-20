@@ -63,3 +63,4 @@ RUN useradd -m -u 1000 -s /bin/bash gate
 USER 1000:1000
 ENV HOME=/home/gate
 WORKDIR /workspace
+COPY --chmod=0755 gate/gate.sh /usr/local/bin/gate
