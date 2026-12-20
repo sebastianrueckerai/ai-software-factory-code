@@ -68,12 +68,20 @@ func TestFactoryReaderCannotReadATokenColumn(t *testing.T) {
 // credentialName matches the columns whose name says credential.
 var credentialName = regexp.MustCompile(`(?i)token|secret|password|key|access|refresh|csrf`)
 
-// denied is the credential columns the migration leaves factory_reader
-// unreadable on purpose, as table.column. The migration alone decides what
-// the role reads, so the test reads that from the database's grants, and
-// this list names what is unreadable by decision and not by omission.
+// denied is the columns the migration leaves factory_reader unreadable on
+// purpose, as table.column: the credentials, and the columns that carry one
+// under another name (a chat message's proposal and tool_calls hold the
+// press capability, chat_tokens.sealed the encrypted chat token). The
+// migration alone decides what the role reads, so the test reads that from
+// the database's grants, and this list names what is unreadable by decision
+// and not by omission.
 var denied = []string{
+	"chat_messages.proposal",
+	"chat_messages.token",
+	"chat_messages.tool_calls",
 	"chat_proposals.token",
+	"chat_tokens.hash",
+	"chat_tokens.sealed",
 	"console_sessions.access",
 	"console_sessions.csrf",
 	"console_sessions.refresh",
