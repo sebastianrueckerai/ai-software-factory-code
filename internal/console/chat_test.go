@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
@@ -553,6 +554,12 @@ func readStream(resp *http.Response) (int, []string, []string, error) {
 func postFiles(r *rig, ck *http.Cookie, s *session, path string, form url.Values, files ...testFile) (int, []string, []string, error) {
 	srv := httptest.NewServer(r.c)
 	defer srv.Close()
+	return postStreamTo(srv.URL, srv.Client(), ck, s, path, form, files...)
+}
+
+// postStreamTo is postFiles to base with client, a server of the test's
+// own.
+func postStreamTo(base string, client *http.Client, ck *http.Cookie, s *session, path string, form url.Values, files ...testFile) (int, []string, []string, error) {
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
 	for k, vs := range form {
@@ -578,13 +585,13 @@ func postFiles(r *rig, ck *http.Cookie, s *session, path string, form url.Values
 	if err := w.Close(); err != nil {
 		return 0, nil, nil, err
 	}
-	req, err := http.NewRequest(http.MethodPost, srv.URL+path, &body)
+	req, err := http.NewRequest(http.MethodPost, base+path, &body)
 	if err != nil {
 		return 0, nil, nil, err
 	}
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	req.AddCookie(ck)
-	resp, err := srv.Client().Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -978,6 +985,35 @@ func TestChatModelRefusal(t *testing.T) {
 	g.replies = [][]string{{`STATUS 400 {"error":{"message":"Invalid schema for function 'system': None is not of type 'object'.","type":"invalid_request_error","param":"tools[0].parameters"}}`}}
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"hello"}})
 	equal(t, "model refused", events, []string{`error {"message":"The model refused the call (400): {\"error\":{\"message\":\"Invalid schema for function 'system': None is not of type 'object'.\",\"type\":\"invalid_request_error\",\"param\":\"tools[0].parameters\"}} Retrying will not change it; the refusal needs a fix."}`})
+}
+
+// A tool call can run longer than the console server's write timeout: an
+// inspect command answers after 61 to 75 seconds, and WriteTimeout is a
+// minute. The stream's writer moves the write deadline before every write,
+// so the tool's result and the turn's end still reach the human. The
+// server is the production chain's, the telemetry handler over the
+// console, with both timeouts below the call.
+func TestAChatStreamOutlivesTheWriteTimeout(t *testing.T) {
+	r, g := newReadsRig(t)
+	r.c.cfg.Inspect = func(ctx context.Context, p kernel.Project, command string) (string, error) {
+		time.Sleep(2 * time.Second)
+		return "exit none, 0 bytes, stopped at the limit of 60 seconds\n", nil
+	}
+	ck, s := r.loggedIn(t)
+	g.replies = [][]string{{fetchCall(1, "inspect", `{"command":"kubectl get pods -n factory"}`)}, {say("Read.")}}
+	srv := httptest.NewUnstartedServer(telemetry.Handler(nil, "factoryd", r.c))
+	srv.Config.ReadTimeout, srv.Config.WriteTimeout = time.Second, time.Second
+	srv.Start()
+	t.Cleanup(srv.Close)
+	code, events, _, err := postStreamTo(srv.URL, srv.Client(), ck, s, chatPath, url.Values{"message": {"read"}})
+	if err != nil || code != http.StatusOK || len(events) != 4 || !strings.HasPrefix(events[0], `tool {"arguments":{"name":"inspect"},"duration_ms":0,"name":"tool_schema","result":"`) {
+		t.Fatalf("the turn past the write timeout = %d, %v, %q, want its stream", code, err, events)
+	}
+	equal(t, "the turn past the write timeout", events[1:], []string{
+		`tool {"arguments":{"command":"kubectl get pods -n factory"},"duration_ms":0,"name":"inspect","result":"exit none, 0 bytes, stopped at the limit of 60 seconds\n"}`,
+		`text {"text":"Read."}`,
+		"done {}",
+	})
 }
 
 // A GitHub token in the human's message reaches neither the store nor the model,

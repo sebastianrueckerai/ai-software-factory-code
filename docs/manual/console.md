@@ -449,7 +449,8 @@ resources page, a period that recurs and no instant.
   can be changed, and the pod's network reaches the gate and its name
   server alone. The answer opens with `exit <code>, <n> bytes`, is
   scrubbed and cut at 32 KiB with a last line that says so, a command
-  that runs past 60 seconds is stopped and named, and two commands of a
+  that runs past 60 seconds is stopped and named, a pod that never ran is
+  named by what held it as the cluster said it, and two commands of a
   project run at once, a third refused) and
   `project_images` (the project's pins in force with their tools, egress,
   short digest and key, its open tool cards, and its cards in

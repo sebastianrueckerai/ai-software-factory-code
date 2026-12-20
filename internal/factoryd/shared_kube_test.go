@@ -216,8 +216,10 @@ func inspectPodIs(t *testing.T, name string, pod map[string]any, project string,
 }
 
 // A command that runs past its minute is stopped by the pod's deadline and
-// the answer names it: the kubelet's end with the partial log, and, when
-// nothing reports an end, the wait's own stop, the pod deleted either way.
+// the answer names it: the kubelet's end with the log, and, when nothing
+// reports an end, the wait's own stop with the last lines written so far,
+// the pod deleted either way. A container that ended without its pod is
+// read as an ended pod.
 func TestInspectStopsALongCommand(t *testing.T) {
 	for name, tc := range map[string]struct {
 		end  func(s *kubetest.Server, path string)
@@ -230,6 +232,14 @@ func TestInspectStopsALongCommand(t *testing.T) {
 		"nothing ends it": {func(s *kubetest.Server, path string) {
 			s.SetPodStatus(path, "Running", "10.0.0.7")
 		}, inspectStopped},
+		"nothing ends it, with output so far": {func(s *kubetest.Server, path string) {
+			s.SetLog(path, "line 1\nline 2\n")
+			s.SetPodStatus(path, "Running", "10.0.0.7")
+		}, "exit none, 14 bytes, stopped at the limit of 60 seconds\nline 1\nline 2\n"},
+		"the kubelet is late to say the container ended": {func(s *kubetest.Server, path string) {
+			s.SetLog(path, "late\n")
+			s.Put(path, `{"status":{"phase":"Running","containerStatuses":[{"name":"inspect","state":{"terminated":{"exitCode":137,"reason":"Error"}}}]}}`)
+		}, "exit 137, 5 bytes\nlate\n"},
 	} {
 		inspectBound(t, 300*time.Millisecond)
 		s, k := inspectAPI(t)
@@ -245,6 +255,49 @@ func TestInspectStopsALongCommand(t *testing.T) {
 		}
 		if _, exists := s.Object(paths[0]); exists {
 			t.Errorf("%s: the pod %s was not deleted", name, paths[0])
+		}
+	}
+}
+
+// A pod that never ran is not a slow command. The wait's answer names what
+// held it, as the cluster said it, with the action that fits, and reads no
+// log: no node took the pod, its image did not pull, or anything else.
+func TestInspectNamesAPodThatNeverStarted(t *testing.T) {
+	s, k := inspectAPI(t)
+	inspectBound(t, time.Second)
+	for name, tc := range map[string]struct{ status, want string }{
+		"no node takes the pod": {
+			`{"status":{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","reason":"Unschedulable","message":"0/3 nodes are available: 2 Insufficient cpu, 1 node(s) had untolerated taint {key: node-role.kubernetes.io/control-plane}."}]}}`,
+			"exit none, 0 bytes, the pod was not scheduled in 1 second, so the command never ran: 0/3 nodes are available: 2 Insufficient cpu, " +
+				"1 node(s) had untolerated taint {key: node-role.kubernetes.io/control-plane}. Try again later, or ask a human if no node takes the pod.\n",
+		},
+		"the image does not pull": {
+			`{"status":{"phase":"Pending","containerStatuses":[{"name":"inspect","state":{"waiting":{"reason":"ImagePullBackOff","message":"Back-off pulling image \"reg/gate@sha256:abc\""}}}]}}`,
+			"exit none, 0 bytes, the pod's image did not pull in 1 second, so the command never ran: Back-off pulling image \"reg/gate@sha256:abc\". " +
+				"A human must repair the image or its pull secret: the same command fails until then.\n",
+		},
+		"the container is still being made": {
+			`{"status":{"phase":"Pending","containerStatuses":[{"name":"inspect","state":{"waiting":{"reason":"ContainerCreating","message":"running the sandbox"}}}]}}`,
+			"exit none, 0 bytes, the pod did not start in 1 second, so the command never ran: ContainerCreating: running the sandbox. Ask a human if it stays so.\n",
+		},
+		"the cluster says nothing": {"", "exit none, 0 bytes, the pod did not start in 1 second, so the command never ran: the cluster gave no reason. Ask a human if it stays so.\n"},
+	} {
+		before := len(s.AwaitPods(inspectAcmeNS, "inspect-", 0))
+		ch := inspectCall(t.Context(), k, inspectAcme, "kubectl get pods")
+		paths := s.AwaitPods(inspectAcmeNS, "inspect-", before+1)
+		if len(paths) != before+1 {
+			t.Fatalf("%s: no pod was created", name)
+		}
+		path := paths[before]
+		if tc.status != "" {
+			s.Put(path, tc.status)
+		}
+		got := <-ch
+		if got.err != nil || got.answer != tc.want {
+			t.Errorf("%s: Inspect = %q, %v, want %q", name, got.answer, got.err, tc.want)
+		}
+		if _, exists := s.Object(path); exists {
+			t.Errorf("%s: the pod %s was not deleted", name, path)
 		}
 	}
 }
