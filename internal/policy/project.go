@@ -549,6 +549,17 @@ type Companion struct {
 	Sandbox bool `yaml:"sandbox,omitempty" json:"sandbox,omitempty"`
 }
 
+// ReadRepositories are the repositories the project reads: its own and
+// each companion's, sorted.
+func (p ProjectConfig) ReadRepositories() []string {
+	repos := []string{p.Repository}
+	for _, c := range p.Companions {
+		repos = append(repos, c.Repository)
+	}
+	slices.Sort(repos)
+	return repos
+}
+
 // CacheCap is the cap of each of the project's caches in GiB: its
 // cache_gib, else DefaultCacheGiB.
 func (p ProjectConfig) CacheCap() int { return cmp.Or(p.CacheGiB, DefaultCacheGiB) }
@@ -1036,6 +1047,11 @@ func (p ProjectConfig) Validate(name string) error {
 		}
 		if p.Repository != name+"/"+name {
 			bad("objects factory: repository %q: a project is its own organisation, its repository %s/%s", p.Repository, name, name)
+		}
+		for _, c := range p.Companions {
+			if owner, _, ok := strings.Cut(c.Repository, "/"); ok && owner != name {
+				bad("companion %s belongs to another owner: a project reads only repositories of its own owner", c.Repository)
+			}
 		}
 		for _, ns := range p.Namespaces {
 			if reservedNamespace(ns) {
