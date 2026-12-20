@@ -874,7 +874,7 @@ func (r *Roller) retriedNotRunning(ctx context.Context, sha string) (string, err
 	if len(not) == 0 {
 		return "", nil
 	}
-	return "the Deployments " + strings.Join(not, ", ") + " of the factory namespace do not run main's pinned images", nil
+	return "the factory's Deployments " + strings.Join(not, ", ") + " do not run main's pinned images", nil
 }
 
 // rolledCommit is the commit whose images main's pins carry: the

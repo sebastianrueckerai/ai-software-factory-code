@@ -81,7 +81,7 @@ func (p rtPins) with(n int, att string, imgs ...string) rtPins {
 	return out
 }
 
-// rtManifests renders the three manifests of the code repository, pinning
+// rtManifests renders the four manifests of the code repository, pinning
 // pins and naming commit as factoryd's FACTORY_COMMIT.
 func rtManifests(pins rtPins, commit string) map[string]string {
 	ref := func(img string) string { return rtRegistry + img + "@" + pins[img].digest(img) }
@@ -128,6 +128,16 @@ spec:
       containers:
       - name: fake-provider
         image: ` + ref("fake-provider") + `
+`,
+		"k8s/gate-factory.yaml": `apiVersion: apps/v1
+kind: Deployment
+metadata: {name: gate, namespace: factory-agents-gate-factory}
+spec:
+  template:
+    spec:
+      containers:
+      - name: gate
+        image: ` + ref("gate") + `
 `,
 	}
 }

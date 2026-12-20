@@ -79,3 +79,43 @@ func TestAnImageRollIsRecordedForEachDeploymentWhenItIsLive(t *testing.T) {
 		}
 	}
 }
+
+// A change of the gate image rolls both of its references: factoryd, whose
+// env names it, and the factory's own gate, whose Deployment lives in its own
+// namespace. Each is read where it lives and gets its row once it is live.
+func TestAGateRollIsReadInEachOfItsDeploymentsNamespaces(t *testing.T) {
+	w := newGrWatch(t, time.Hour)
+	pins := grOldPins()
+	pins.gate = grNew
+	sha := w.roll(pins, "2026-09-28T10:05:40Z")
+	gate := grRegistry + "gate@" + grNew
+	gateDeployment := "/apis/apps/v1/namespaces/factory-agents-gate-factory/deployments/gate"
+	w.deploy("factoryd", grDeployment("2026-09-28T10:07:10Z", "2026-09-28T10:09:50Z", grRegistry+"factory-gateway@"+grOld, gate))
+	w.api.Put(gateDeployment, grDeployment("2026-09-28T10:07:10Z", "", gate))
+
+	w.step()
+	factorydRoll := factoryd.Roll{SHA: sha, Image: "gate", Deployment: "factoryd",
+		PushedAt: grT("2026-09-28T10:05:40Z"), AppliedAt: grT("2026-09-28T10:07:10Z"), LiveAt: grT("2026-09-28T10:09:50Z")}
+	if got := w.rows(); !reflect.DeepEqual(got, map[string]factoryd.Roll{sha + "/gate": factorydRoll}) {
+		t.Fatalf("rows with the gate still rolling %+v, want factoryd's alone", got)
+	}
+	for _, r := range w.api.Requests() {
+		if r.Path == "/apis/apps/v1/namespaces/factory/deployments/gate" {
+			t.Fatalf("the gate's Deployment was read in the factory's namespace")
+		}
+	}
+
+	w.api.Put(gateDeployment, grDeployment("2026-09-28T10:07:10Z", "2026-09-28T10:11:00Z", gate))
+	w.steps(2)
+	gateRoll := factoryd.Roll{SHA: sha, Image: "gate-factory", Deployment: "gate",
+		PushedAt: grT("2026-09-28T10:05:40Z"), AppliedAt: grT("2026-09-28T10:07:10Z"), LiveAt: grT("2026-09-28T10:11:00Z")}
+	if got, want := w.rows(), map[string]factoryd.Roll{sha + "/gate": factorydRoll, sha + "/gate-factory": gateRoll}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("rows %+v, want %+v", got, want)
+	}
+	durations := w.reader("factory.roll.duration")
+	for deployment, want := range map[string]grPoint{"deployment=factoryd": {1, 250}, "deployment=gate": {1, 320}} {
+		if got := durations[deployment]; got != want {
+			t.Errorf("factory.roll.duration of %s = %v, want %v", deployment, got, want)
+		}
+	}
+}

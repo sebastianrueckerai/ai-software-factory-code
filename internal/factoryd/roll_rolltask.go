@@ -673,11 +673,13 @@ func (r *roll) rolloutConfirmed(ctx context.Context, repo kernel.Repo, pr int64)
 }
 
 // LiveDeployments are the Deployments of pending that run every reference
-// the merge changed and are available after Flux applied it.
+// the merge changed and are available after Flux applied it, each read in
+// the namespace of its target: the factory's own unless the target names
+// another.
 func LiveDeployments(ctx context.Context, kube DeploymentReader, namespace string, pending map[string][]RollChange) ([]string, error) {
 	live := []string{}
 	for dep, changes := range pending {
-		d, err := kube.Deployment(ctx, namespace, dep)
+		d, err := kube.Deployment(ctx, changes[0].Target.DeploymentNamespace(namespace), dep)
 		if err != nil {
 			return nil, err
 		}

@@ -221,9 +221,10 @@ func (w *RollWatcher) refAt(ctx context.Context, ref string, t factoryd.RollTarg
 }
 
 // measure records dep's roll once it runs every changed reference and is
-// available after Flux applied it.
+// available after Flux applied it. A target's Deployment stands in the
+// factory's namespace unless the target names another.
 func (w *RollWatcher) measure(ctx context.Context, dep string, changes []factoryd.RollChange) (bool, error) {
-	d, err := w.Kube.Deployment(ctx, w.Namespace, dep)
+	d, err := w.Kube.Deployment(ctx, changes[0].Target.DeploymentNamespace(w.Namespace), dep)
 	if err != nil {
 		return false, err
 	}

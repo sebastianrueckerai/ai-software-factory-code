@@ -46,7 +46,8 @@ var (
 
 // grPins are the digests the code repository's manifests pin: factoryd's own
 // image and the gateway's (one image, two Deployments), the worker, the runner,
-// the sandbox base, the gate and the fake provider.
+// the sandbox base, the gate (in factoryd's env and in the factory's own gate's
+// Deployment) and the fake provider.
 type grPins struct{ factoryd, gateway, worker, runner, base, gate, fake string }
 
 func grOldPins() grPins {
@@ -97,6 +98,18 @@ spec:
       containers:
       - name: fake-provider
         image: ` + grRegistry + `fake-provider@` + p.fake + `
+`,
+		"k8s/gate-factory.yaml": `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gate
+  namespace: factory-agents-gate-factory
+spec:
+  template:
+    spec:
+      containers:
+      - name: gate
+        image: ` + grRegistry + `gate@` + p.gate + `
 `,
 	}
 }

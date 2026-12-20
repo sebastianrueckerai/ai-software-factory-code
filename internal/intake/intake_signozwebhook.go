@@ -1000,7 +1000,8 @@ func (in *AlertIntake) rolloutAt(ctx context.Context, at time.Time, name, ns str
 	if name == restartWindowAlert && ns == in.Namespace {
 		checked := map[string]bool{}
 		for _, target := range factoryd.RollTargets {
-			if checked[target.Deployment] {
+			// a Deployment outside the factory's namespace holds no window for its alerts
+			if checked[target.Deployment] || target.Namespace != "" {
 				continue
 			}
 			checked[target.Deployment] = true

@@ -1,0 +1,251 @@
+# The factory's own gate (the read gate, gate/gate.sh): the static twin of
+# the customer gates internal/projects/gate.go makes, in the namespace no
+# project lists. Its account reads the five namespaces of the factory and
+# the nodes, and one pod serves kubectl proxy, git daemon, pgbouncer and the
+# SigNoz proxy to the sandboxes and inspection pods of the factory's two
+# projects. The keys are the seed's (scripts/seed-secrets.sh of the infra
+# repository): Secret gate-keys holds a read-only deploy key per repository
+# and known_hosts, and the pg and signoz keys once later cards add them.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: factory-agents-gate-factory
+  labels: {factory/gate: factory, pod-security.kubernetes.io/enforce: restricted}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gate
+  namespace: factory-agents-gate-factory
+  labels: {factory/gate: factory}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: factory-gate
+  namespace: factory
+  labels: {factory/gate: factory}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}
+subjects:
+- {kind: ServiceAccount, name: gate, namespace: factory-agents-gate-factory}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: factory-gate
+  namespace: platform
+  labels: {factory/gate: factory}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}
+subjects:
+- {kind: ServiceAccount, name: gate, namespace: factory-agents-gate-factory}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: factory-gate
+  namespace: forgejo
+  labels: {factory/gate: factory}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}
+subjects:
+- {kind: ServiceAccount, name: gate, namespace: factory-agents-gate-factory}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: factory-gate
+  namespace: flux-system
+  labels: {factory/gate: factory}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}
+subjects:
+- {kind: ServiceAccount, name: gate, namespace: factory-agents-gate-factory}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: factory-gate
+  namespace: cnpg-system
+  labels: {factory/gate: factory}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}
+subjects:
+- {kind: ServiceAccount, name: gate, namespace: factory-agents-gate-factory}
+---
+# Nodes are cluster-scoped, outside view: reading them is the factory's
+# gate's one right beyond the five namespaces.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: factory-gate-nodes
+rules:
+- apiGroups: [""]
+  resources: [nodes]
+  verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: factory-gate-nodes
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: factory-gate-nodes}
+subjects:
+- {kind: ServiceAccount, name: gate, namespace: factory-agents-gate-factory}
+---
+# What factoryd keeps in the gate's namespace, as in each customer's: the
+# inspect tool runs its pods beside the gate (internal/projects/gate.go).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: factoryd
+  namespace: factory-agents-gate-factory
+  labels: {factory/gate: factory}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: factoryd-gate}
+subjects:
+- {kind: ServiceAccount, name: factoryd, namespace: factory}
+---
+# One pod of the gate image runs the program gate under gVisor as its user
+# 1000: kubectl proxy, which refuses every write, with the account's own
+# token projected for an hour where kubectl reads it in-cluster; git daemon
+# over the copies the loop fetches behind the deploy keys; and pgbouncer and
+# the SigNoz proxy, which stay off until Secret gate-keys holds their keys.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gate
+  namespace: factory-agents-gate-factory
+  labels: {factory/gate: factory}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: gate}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: gate, factory/gate: factory}
+    spec:
+      serviceAccountName: gate
+      runtimeClassName: gvisor
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      # every callee is named in full, so the first DNS query is the one the
+      # egress policy admits; search-path expansions would be refused
+      dnsConfig: {options: [{name: ndots, value: "1"}]}
+      imagePullSecrets: [{name: forgejo-registry}]
+      containers:
+      - name: gate
+        image: git.aisoftwarefactory.world/sf/gate@sha256:0000000000000000000000000000000000000000000000000000000000000000
+        command: [gate]
+        ports:
+        - {name: kube, containerPort: 8001}
+        - {name: git, containerPort: 9418}
+        - {name: pg, containerPort: 6432}
+        - {name: signoz, containerPort: 8080}
+        env:
+        - name: GATE_REPOS
+          value: sf/ai-software-factory-code sf/ai-software-factory-infra sf/ai-software-factory
+        - name: GATE_PG
+          value: "1"
+        - name: GATE_SIGNOZ
+          value: "1"
+        - name: GATE_PG_HOST
+          value: sf-cluster-rw.platform.svc.cluster.local
+        - name: FORGEJO_SSH
+          value: forgejo-ssh.forgejo.svc.cluster.local:22
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+        resources:
+          requests: {cpu: 100m, memory: 128Mi}
+          limits: {cpu: "1", memory: 512Mi}
+        volumeMounts:
+        - {name: git, mountPath: /srv/git}
+        - {name: keys, mountPath: /keys, readOnly: true}
+        - {name: known-hosts, mountPath: /known_hosts, readOnly: true}
+        - {name: token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+      volumes:
+      - name: git
+        emptyDir: {sizeLimit: 2Gi}
+      - {name: keys, secret: {secretName: gate-keys}}
+      - name: known-hosts
+        secret: {secretName: gate-keys, items: [{key: known_hosts, path: known_hosts}]}
+      # the account's token and the cluster's CA, where kubectl reads them
+      - name: token
+        projected:
+          sources:
+          - serviceAccountToken: {path: token, expirationSeconds: 3600}
+          - configMap: {name: kube-root-ca.crt, items: [{key: ca.crt, path: ca.crt}]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gate
+  namespace: factory-agents-gate-factory
+  labels: {factory/gate: factory}
+spec:
+  selector: {app.kubernetes.io/name: gate}
+  ports:
+  - {name: kube, port: 8001, targetPort: kube}
+  - {name: git, port: 9418, targetPort: git}
+  - {name: pg, port: 6432, targetPort: pg}
+  - {name: signoz, port: 8080, targetPort: signoz}
+---
+# The gate is reached by the sandboxes of the factory's two projects, in
+# their task namespaces, and by the inspection pods beside it, on the proxy
+# and the daemon; the inspection pods alone reach pgbouncer and the SigNoz
+# proxy. Out, it reaches the API server, Forgejo's SSH, Postgres and
+# SigNoz's server, and kube-dns for the names of those three alone.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: gate
+  namespace: factory-agents-gate-factory
+  labels: {factory/gate: factory}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: gate}
+  ingress:
+  - fromEndpoints:
+    - matchLabels: {factory/project: ai-software-factory-code}
+      matchExpressions:
+      - {key: "k8s:io.cilium.k8s.namespace.labels.factory.ai/task", operator: Exists}
+    - matchLabels: {factory/project: ai-software-factory-infra}
+      matchExpressions:
+      - {key: "k8s:io.cilium.k8s.namespace.labels.factory.ai/task", operator: Exists}
+    toPorts:
+    - ports: [{port: "8001", protocol: TCP}, {port: "9418", protocol: TCP}]
+  - fromEndpoints:
+    - matchLabels: {"k8s:io.kubernetes.pod.namespace": factory-agents-gate-factory, factory/inspect: ai-software-factory-code}
+    - matchLabels: {"k8s:io.kubernetes.pod.namespace": factory-agents-gate-factory, factory/inspect: ai-software-factory-infra}
+    toPorts:
+    - ports: [{port: "8001", protocol: TCP}, {port: "9418", protocol: TCP}, {port: "6432", protocol: TCP}, {port: "8080", protocol: TCP}]
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        "k8s:io.kubernetes.pod.namespace": kube-system
+        "k8s:k8s-app": kube-dns
+    toPorts:
+    - ports: [{port: "53", protocol: ANY}]
+      rules:
+        dns:
+        - matchName: forgejo-ssh.forgejo.svc.cluster.local
+        - matchName: sf-cluster-rw.platform.svc.cluster.local
+        - matchName: signoz.platform.svc.cluster.local
+  - toEntities: [kube-apiserver]
+  - toEndpoints:
+    - matchLabels:
+        "k8s:io.kubernetes.pod.namespace": forgejo
+        "k8s:app.kubernetes.io/name": forgejo
+    toPorts:
+    - ports: [{port: "2222", protocol: TCP}]
+  - toEndpoints:
+    - matchLabels:
+        "k8s:io.kubernetes.pod.namespace": platform
+        cnpg.io/cluster: sf-cluster
+    toPorts:
+    - ports: [{port: "5432", protocol: TCP}]
+  - toEndpoints:
+    - matchLabels:
+        "k8s:io.kubernetes.pod.namespace": platform
+        app.kubernetes.io/instance: signoz
+        app.kubernetes.io/component: signoz
+    toPorts:
+    - ports: [{port: "8080", protocol: TCP}]
