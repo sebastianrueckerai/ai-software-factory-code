@@ -871,7 +871,7 @@ func (run *reconcileRun) deployKey(ctx context.Context, secrets []string) (kube.
 	if err := f.PutActionSecret(ctx, repo, SecretDeployKey, private); err != nil {
 		return "", err
 	}
-	if err := f.AddDeployKey(ctx, repo, deployKeyTitle, public); err != nil {
+	if _, err := f.AddDeployKey(ctx, repo, deployKeyTitle, public, false); err != nil {
 		return "", err
 	}
 	if len(ours) > 0 || slices.Contains(secrets, SecretDeployKey) {

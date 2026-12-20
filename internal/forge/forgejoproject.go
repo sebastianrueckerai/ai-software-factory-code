@@ -324,11 +324,18 @@ func (f *Forgejo) DeleteDeployKey(ctx context.Context, repo kernel.Repo, id int6
 	return err
 }
 
-// AddDeployKey adds a deploy key with write.
-func (f *Forgejo) AddDeployKey(ctx context.Context, repo kernel.Repo, title, publicKey string) error {
-	_, err := f.projectsCall(ctx, http.MethodPost, "/api/v1/repos/"+repo.String()+"/keys",
-		MustJSON(map[string]any{"title": title, "key": publicKey, "read_only": false}), http.StatusCreated)
-	return err
+// AddDeployKey adds a deploy key, with write unless readOnly.
+func (f *Forgejo) AddDeployKey(ctx context.Context, repo kernel.Repo, title, publicKey string, readOnly bool) (int64, error) {
+	body, err := f.projectsCall(ctx, http.MethodPost, "/api/v1/repos/"+repo.String()+"/keys",
+		MustJSON(map[string]any{"title": title, "key": publicKey, "read_only": readOnly}), http.StatusCreated)
+	if err != nil {
+		return 0, err
+	}
+	var key DeployKey
+	if err := json.Unmarshal(body, &key); err != nil {
+		return 0, err
+	}
+	return key.ID, nil
 }
 
 func AdminExists(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), path string) (bool, []byte, error) {
