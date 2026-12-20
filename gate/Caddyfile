@@ -5,7 +5,7 @@
 	# blocks: respond stands before reverse_proxy in the directive order.
 	@read {
 		method GET POST
-		path /api/v5/query_range /api/v1/logs* /api/v1/traces* /api/v1/alerts
+		path /api/v5/query_range /api/v1/logs /api/v1/logs/* /api/v1/traces /api/v1/traces/* /api/v1/alerts
 	}
 	handle @read {
 		reverse_proxy signoz.platform.svc.cluster.local:8080 {

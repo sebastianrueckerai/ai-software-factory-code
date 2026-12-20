@@ -1140,9 +1140,11 @@ func TestTheGateProxiesSigNozWithTheKey(t *testing.T) {
 		}
 		want = append(want, fmt.Sprintf("%s %s key=%q auth=%q cookie=%q", call[0], call[1], key, "", ""))
 	}
-	// every other method and path is refused at the gate
+	// every other method and path is refused at the gate, a path that only
+	// starts like a listed one included
 	for _, call := range [][2]string{{"DELETE", "/api/v1/alerts"}, {"PUT", "/api/v1/logs"}, {"PATCH", "/api/v1/traces/abc"}, {"HEAD", "/api/v1/alerts"},
 		{"OPTIONS", "/api/v1/logs"}, {"GET", "/api/v1/rules"}, {"GET", "/api/v1/channels"}, {"GET", "/api/v1/users"}, {"POST", "/api/v1/service_accounts"},
+		{"GET", "/api/v1/logsarchive"}, {"GET", "/api/v1/tracesearch"},
 		{"GET", "/api/v1/logs/../rules"}, {"GET", "/api/v5/query_range/../labels"}, {"GET", "/"}} {
 		if code, body := through(call[0], call[1], nil); code != 403 {
 			t.Errorf("%s %s through the proxy = %d %q, want 403", call[0], call[1], code, body)
