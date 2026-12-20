@@ -236,10 +236,13 @@ spec:
         "k8s:app.kubernetes.io/name": forgejo
     toPorts:
     - ports: [{port: "2222", protocol: TCP}]
+  # the primary alone: sf-cluster-rw routes to it, and CNPG moves the label
+  # to the new primary at a switchover
   - toEndpoints:
     - matchLabels:
         "k8s:io.kubernetes.pod.namespace": platform
         cnpg.io/cluster: sf-cluster
+        cnpg.io/instanceRole: primary
     toPorts:
     - ports: [{port: "5432", protocol: TCP}]
   - toEndpoints:

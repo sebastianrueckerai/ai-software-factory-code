@@ -844,7 +844,10 @@ func rowLabel(row alerts.Alert, key string) string {
 func (in *AlertIntake) fluxRollouts(ctx context.Context) ([]kube.Rollout, error) {
 	rollouts, err := in.Flux.FluxRollouts(ctx)
 	return slices.DeleteFunc(rollouts, func(r kube.Rollout) bool {
-		return slices.ContainsFunc(factoryd.RollTargets, func(t factoryd.RollTarget) bool { return slices.Contains(r.Deployments, in.Namespace+"/"+t.Deployment) })
+		// a target outside the factory's namespace never stands in this namespace's lists
+		return slices.ContainsFunc(factoryd.RollTargets, func(t factoryd.RollTarget) bool {
+			return t.Namespace == "" && slices.Contains(r.Deployments, in.Namespace+"/"+t.Deployment)
+		})
 	}), err
 }
 
