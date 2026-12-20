@@ -32,6 +32,8 @@ const (
 	// gateRole is the ClusterRole factoryd is bound to in a gate namespace
 	// (k8s/factoryd.yaml).
 	gateRole = "factoryd-gate"
+	// inspectName is the name of the inspection pods' network policy.
+	inspectName = "inspect"
 	// knownHosts is the gate-keys key of the known_hosts line gate.sh reads.
 	knownHosts = "known_hosts"
 	// serviceAccountPath is where a pod's service-account token lives, where kubectl
@@ -44,10 +46,10 @@ const (
 // project lists, the account gate bound to view in each of the project's
 // namespaces and nowhere else, one read-only deploy key per repository the
 // project reads, the pod that serves kubectl proxy and git daemon with
-// them, its Service and its network policy. A project not registered yet
-// waits: its keys need its repository. The answer is the error that
-// stopped it, which its step logged; an object that fails alone does not
-// stop the rest.
+// them, its Service, its network policy and the inspection pods' own, which
+// reaches the gate alone. A project not registered yet waits: its keys
+// need its repository. The answer is the error that stopped it, which its
+// step logged; an object that fails alone does not stop the rest.
 func (run *reconcileRun) gate(ctx context.Context, p kernel.Project) error {
 	if !p.Minted() {
 		run.line("gate", Waiting)
@@ -96,7 +98,41 @@ func (run *reconcileRun) gate(ctx context.Context, p kernel.Project) error {
 			"spec":     policy,
 		})
 	}
+	run.apply(ctx, ns+" networkpolicy "+inspectName, "/apis/cilium.io/v2/namespaces/"+ns+"/ciliumnetworkpolicies/"+inspectName, map[string]any{
+		"apiVersion": "cilium.io/v2", "kind": "CiliumNetworkPolicy",
+		"metadata": map[string]any{"name": inspectName, "namespace": ns, "labels": labels},
+		"spec":     inspectNetworkPolicy(p),
+	})
 	return nil
+}
+
+// inspectNetworkPolicy is the network of the project's inspection pods
+// (factoryd.Inspect): out to the gate of their own namespace alone, on the
+// proxy and the daemon, and to kube-dns for the gate's name alone. No
+// inspection pod reaches the API server, Forgejo or any address outside
+// the cluster.
+func inspectNetworkPolicy(p kernel.Project) map[string]any {
+	return map[string]any{
+		"endpointSelector": map[string]any{"matchLabels": map[string]string{kube.InspectLabel: p.Name}},
+		"egress": []any{
+			map[string]any{"toEndpoints": []any{map[string]any{"matchLabels": map[string]string{
+				"k8s:io.kubernetes.pod.namespace": kernel.GateNamespace(p.Name), "k8s:app.kubernetes.io/name": gateName}}},
+				"toPorts": ciliumPorts("TCP", strconv.Itoa(kernel.GateKubePort), strconv.Itoa(kernel.GateGitPort))},
+			map[string]any{"toEndpoints": []any{map[string]any{"matchLabels": map[string]string{
+				"k8s:io.kubernetes.pod.namespace": "kube-system", "k8s:k8s-app": "kube-dns"}}},
+				"toPorts": []any{map[string]any{"ports": []any{map[string]any{"port": "53", "protocol": "ANY"}},
+					"rules": map[string]any{"dns": []any{map[string]any{"matchName": kernel.GateService(p.Name)}}}}}},
+		},
+	}
+}
+
+// ciliumPorts is a toPorts clause of the ports on proto.
+func ciliumPorts(proto string, ps ...string) []any {
+	var out []any
+	for _, port := range ps {
+		out = append(out, map[string]any{"port": port, "protocol": proto})
+	}
+	return []any{map[string]any{"ports": out}}
 }
 
 // gateBindings deletes the gate's binding to view in every namespace
@@ -360,14 +396,7 @@ func gateNetworkPolicy(p kernel.Project, ssh string) (map[string]any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Forgejo's SSH address %q: %w", ssh, err)
 	}
-	ports := func(proto string, ps ...string) []any {
-		var out []any
-		for _, port := range ps {
-			out = append(out, map[string]any{"port": port, "protocol": proto})
-		}
-		return []any{map[string]any{"ports": out}}
-	}
-	served := ports("TCP", strconv.Itoa(kernel.GateKubePort), strconv.Itoa(kernel.GateGitPort))
+	served := ciliumPorts("TCP", strconv.Itoa(kernel.GateKubePort), strconv.Itoa(kernel.GateGitPort))
 	return map[string]any{
 		"endpointSelector": map[string]any{"matchLabels": map[string]string{"app.kubernetes.io/name": gateName}},
 		"ingress": []any{
@@ -387,7 +416,7 @@ func gateNetworkPolicy(p kernel.Project, ssh string) (map[string]any, error) {
 			map[string]any{"toEntities": []any{"kube-apiserver"}},
 			map[string]any{"toEndpoints": []any{map[string]any{"matchLabels": map[string]string{
 				"k8s:io.kubernetes.pod.namespace": "forgejo", "k8s:app.kubernetes.io/name": "forgejo"}}},
-				"toPorts": ports("TCP", "2222")},
+				"toPorts": ciliumPorts("TCP", "2222")},
 		},
 	}, nil
 }

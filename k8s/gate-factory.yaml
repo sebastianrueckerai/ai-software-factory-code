@@ -252,3 +252,34 @@ spec:
         app.kubernetes.io/component: signoz
     toPorts:
     - ports: [{port: "8080", protocol: TCP}]
+---
+# The factory's inspection pods (internal/factoryd/inspect.go) reach this
+# gate alone, on its four ports, and kube-dns for its name alone: no API
+# server, no other pod, no address outside the cluster. The customer gates'
+# policy of the same name is internal/projects/gate.go's.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: inspect
+  namespace: factory-agents-gate-factory
+  labels: {factory/gate: factory}
+spec:
+  endpointSelector:
+    matchExpressions:
+    - {key: factory/inspect, operator: In, values: [ai-software-factory-code, ai-software-factory-infra]}
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        "k8s:io.kubernetes.pod.namespace": factory-agents-gate-factory
+        "k8s:app.kubernetes.io/name": gate
+    toPorts:
+    - ports: [{port: "8001", protocol: TCP}, {port: "9418", protocol: TCP}, {port: "6432", protocol: TCP}, {port: "8080", protocol: TCP}]
+  - toEndpoints:
+    - matchLabels:
+        "k8s:io.kubernetes.pod.namespace": kube-system
+        "k8s:k8s-app": kube-dns
+    toPorts:
+    - ports: [{port: "53", protocol: ANY}]
+      rules:
+        dns:
+        - matchName: gate.factory-agents-gate-factory.svc.cluster.local

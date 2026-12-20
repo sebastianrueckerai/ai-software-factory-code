@@ -84,9 +84,10 @@ func (r *registerRig) readKeys(repo string) []forgetest.DeployKey {
 
 // A customer project's gate reads its own namespaces alone: the namespace
 // no project lists, the account gate, one binding of it to view per
-// namespace of the file, view bound nowhere else in the cluster, and a
-// network that lets in the project's own sandboxes and inspection pods and
-// reaches the API server and Forgejo's SSH alone.
+// namespace of the file, view bound nowhere else in the cluster, a network
+// that lets in the project's own sandboxes and inspection pods and reaches
+// the API server and Forgejo's SSH alone, and the inspection pods' own
+// network, which reaches that gate alone.
 func TestACustomerProjectGetsItsGateInItsOwnNamespaces(t *testing.T) {
 	r := newRegisterRig(t, registerDemoFile(""))
 	r.register(t)
@@ -141,6 +142,16 @@ func TestACustomerProjectGetsItsGateInItsOwnNamespaces(t *testing.T) {
 		if strings.Contains(policy, refused) {
 			t.Errorf("the gate's network policy names %q:\n%s", refused, policy)
 		}
+	}
+	// the inspection pods reach their own gate and kube-dns for its name alone
+	inspect := r.specJSON(t, "/apis/cilium.io/v2/namespaces/"+gateNS+"/ciliumnetworkpolicies/inspect")
+	want := `{"egress":[` +
+		`{"toEndpoints":[{"matchLabels":{"k8s:app.kubernetes.io/name":"gate","k8s:io.kubernetes.pod.namespace":"` + gateNS + `"}}],` + ports + `},` +
+		`{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"kube-system","k8s:k8s-app":"kube-dns"}}],` +
+		`"toPorts":[{"ports":[{"port":"53","protocol":"ANY"}],"rules":{"dns":[{"matchName":"gate.` + gateNS + `.svc.cluster.local"}]}}]}],` +
+		`"endpointSelector":{"matchLabels":{"factory/inspect":"demo-app"}}}`
+	if inspect != want {
+		t.Errorf("the inspection pods' network policy = %s,\nwant %s", inspect, want)
 	}
 }
 

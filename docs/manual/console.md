@@ -446,7 +446,8 @@ resources page, a period that recurs and no instant.
   shell command in a pod beside the project's gate, which is deleted at
   the command's end: bash, git, kubectl and jq there, and psql beside the
   factory's gate; kubectl and git read through the gate alone, so nothing
-  can be changed. The answer opens with `exit <code>, <n> bytes`, is
+  can be changed, and the pod's network reaches the gate and its name
+  server alone. The answer opens with `exit <code>, <n> bytes`, is
   scrubbed and cut at 32 KiB with a last line that says so, a command
   that runs past 60 seconds is stopped and named, and two commands of a
   project run at once, a third refused) and

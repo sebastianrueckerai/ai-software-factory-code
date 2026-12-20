@@ -245,7 +245,9 @@ func inspectLogText(ctx context.Context, k InspectKube, ns, name string, scrub f
 // grace after it, half a CPU and 256 Mi. It reaches the gate by its short
 // name, as the image's kubeconfig and GATE_GIT say, and beside the
 // factory's gate the database through pgbouncer. Its label is the
-// project's name, which the gate's policy admits it by.
+// project's name, which the gate's policy admits it by, and the policy
+// inspect of the gate's namespace lets it reach nothing but the gate and
+// kube-dns for the gate's name.
 func inspectPod(p kernel.Project, image, pullSecret, command string) map[string]any {
 	env := []any{
 		map[string]any{"name": "KUBECONFIG", "value": inspectKubeconfig},
