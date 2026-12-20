@@ -27,7 +27,8 @@ rules:
   resources: [rolebindings]
   # delete: any RoleBinding in factory-agents-* namespaces, and outside
   # them only a gate's binding to view in a namespace its project no longer
-  # lists, which the policy below confines
+  # lists or whose gate answered yes to its proof, which the policy below
+  # confines
   verbs: [create, get, patch, delete]
 - apiGroups: [rbac.authorization.k8s.io]
   resources: [clusterroles]
@@ -432,9 +433,11 @@ spec:
       has(object.metadata.labels) && 'factory/project' in object.metadata.labels &&
       object.metadata.name == object.metadata.labels['factory/project'] + '-git' &&
       (!has(object.type) || object.type == 'Opaque')
-  # a project's gate binding to view in a namespace the project no longer
-  # lists, which internal/projects/gate.go deletes: the binding factoryd
-  # made, by its name, its labels, its role and its one subject
+  # a project's gate binding to view, which internal/projects/gate.go
+  # deletes in a namespace the project no longer lists and
+  # internal/projects/gatecheck.go in everyone once the gate reads beyond
+  # its cut: the binding factoryd made, by its name, its labels, its role
+  # and its one subject
   - name: gateBinding
     expression: >-
       variables.kind == 'RoleBinding' && request.operation == 'DELETE' &&

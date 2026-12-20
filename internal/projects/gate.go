@@ -143,18 +143,25 @@ func (run *reconcileRun) gateBindings(ctx context.Context, p kernel.Project, rba
 		return
 	}
 	for _, ns := range slices.Sorted(slices.Values(nss)) {
-		if slices.Contains(p.Namespaces, ns) {
-			continue
+		if !slices.Contains(p.Namespaces, ns) {
+			run.dropGateBinding(ctx, rbac, ns)
 		}
-		object := ns + " rolebinding " + gateBinding
-		found, err := run.r.Kube.Delete(ctx, rbac+ns+"/rolebindings/"+gateBinding)
-		switch {
-		case run.fail(object, err):
-		case found:
-			run.line(object, kube.Deleted)
-		default:
-			run.line(object, kube.Unchanged)
-		}
+	}
+}
+
+// dropGateBinding deletes the gate's binding to view in namespace ns and
+// logs what it did: the stale pass drops one in a namespace the project no
+// longer lists, the gate's check every one of a gate that reads beyond
+// its cut.
+func (run *reconcileRun) dropGateBinding(ctx context.Context, rbac, ns string) {
+	object := ns + " rolebinding " + gateBinding
+	found, err := run.r.Kube.Delete(ctx, rbac+ns+"/rolebindings/"+gateBinding)
+	switch {
+	case run.fail(object, err):
+	case found:
+		run.line(object, kube.Deleted)
+	default:
+		run.line(object, kube.Unchanged)
 	}
 }
 
