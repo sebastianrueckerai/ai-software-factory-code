@@ -418,6 +418,9 @@ func main() {
 	begin.Do(func() { runner.BootSweep(ctx) })
 	registrar := newRegistrar(projectsStore, forgejo, kubeClient, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
 	registrar.Cards, registrar.Infra = projectsStore, configSource
+	// a Sync from GitHub files its card through Tasks, as the template pass
+	// files its cards through Cards
+	registrar.Tasks = projectsStore
 	registrar.Workflows, registrar.Timeline = workflows, runner.Timeline()
 	webhookIntake.MainPushed = registrar.MainPushed
 	// the routines' clocks are Temporal schedules, their merge counters and

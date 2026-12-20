@@ -18,13 +18,15 @@ import (
 // whether the gate's account may list pods in a namespace of another
 // project, read a Secret in each of the project's namespaces and create a
 // Deployment in the first, and each answer must be no. The check reads
-// the cluster alone. A yes on a customer project's gate cuts it: the
-// gate's bindings to view go, so the gate reads nothing until its next
-// reconcile makes them again and asks once more. For both kinds one human
-// card asks on the project's repository, naming the question and the
-// namespace, while none stands. The proof stops at the first yes. The
-// answer is the error that stopped the check itself, which its line
-// logged; a gate not made yet (a project not registered) is not asked.
+// the cluster alone. A yes on a customer project's gate deletes the
+// bindings to view that the factory made in the project's namespaces. A
+// grant the factory did not make stands until a human removes it, and the
+// next reconcile makes the bindings again and asks once more. For both
+// kinds one human card asks on the project's repository, naming the
+// question and the namespace, while none stands. The proof stops at the
+// first yes. The answer is the error that stopped the check itself, which
+// its line logged; a gate not made yet (a project not registered) is not
+// asked.
 func (run *reconcileRun) checkGate(ctx context.Context, p kernel.Project) error {
 	if p.Objects != policy.ObjectsSeed && !p.Minted() {
 		return nil
@@ -103,33 +105,37 @@ func (run *reconcileRun) fileReadGate(ctx context.Context, p kernel.Project, use
 	if stands && !kernel.Final(card.Status) {
 		return "card " + card.ID + " stands"
 	}
-	t, err := factoryd.EscalateToHuman(ctx, run.r.Cards, run.r.Forgejo, p.Repo(), readGateQuestion(p, user, q, p.Objects != policy.ObjectsSeed),
-		"factoryd", kernel.Task{Source: kernel.SourceReadGate})
+	t, err := factoryd.EscalateToHuman(ctx, run.r.Cards, run.r.Forgejo, p.Repo(),
+		ReadGateQuestion(p, user, q.verb, q.resource, q.namespace, p.Objects != policy.ObjectsSeed), "factoryd", kernel.Task{Source: kernel.SourceReadGate})
 	if run.fail("gate check "+q.String(), err) {
 		return "the card was not filed"
 	}
 	return "card " + t.ID + " asks"
 }
 
-// readGateQuestion is the card of a gate whose account user answered yes
-// to q: what the factory asked and heard, where a grant nobody made on
-// purpose hides, and what the factory did about it, cut naming whether it
-// deleted the gate's bindings.
-func readGateQuestion(p kernel.Project, user string, q gateQuestion, cut bool) cases.HumanQuestion {
-	gate := p.GateName()
-	ask := fmt.Sprintf("The gate of %s may %s.", gate, q)
-	did := "The gate's bindings are the infrastructure repository's, which the factory leaves as they are."
+// ReadGateQuestion is the card of a gate whose account user answered yes
+// to the question of verb resource in namespace: what the factory asked
+// and heard, where a grant nobody made on purpose hides, and what the
+// factory did about it. The card says both facts: with cut, that the
+// factory deleted the gate's bindings to view, and that a grant the
+// factory did not make stands until a human removes it, since the cut
+// takes none of those.
+func ReadGateQuestion(p kernel.Project, user, verb, resource, namespace string, cut bool) cases.HumanQuestion {
+	q := gateQuestion{verb, resource, namespace}
+	b := cases.SourceBriefs[kernel.SourceReadGate](cases.BriefFacts{Name: p.GateName(), Of: q.String()})
+	did := "The gate's bindings to view are the infrastructure repository's."
 	if cut {
-		did = "The factory deleted the gate's bindings, so the gate reads nothing until its next reconcile makes them again and asks once more."
+		did = "The factory deleted the gate's bindings to view."
 	}
 	return cases.HumanQuestion{
-		Ask: ask + " Find the grant and remove it.",
-		Why: "A gate reads its own project's namespaces alone, so a right beyond them is a grant nobody made on purpose.",
-		Info: fmt.Sprintf("After the reconcile of %s the factory asked the API server whether %s may %s, and the answer was yes.\n\n"+
-			"Look for a RoleBinding or a ClusterRoleBinding of that account, or of the groups system:serviceaccounts and system:authenticated, "+
-			"that the factory did not make, or for a change to the ClusterRole view, and remove it.\n\n%s", p.Name, user, q, did),
+		Ask: b.Title,
+		Why: b.Why,
+		Info: fmt.Sprintf("After the reconcile of %s the factory asked the API server whether `%s` may %s, and the answer was yes.\n\n"+
+			"Look for a `RoleBinding` or a `ClusterRoleBinding` of that account, or of the groups `system:serviceaccounts` and `system:authenticated`, "+
+			"that the factory did not make, or for a change to the `view` ClusterRole, and remove it.\n\n%s A grant the factory did not make stands until a human removes it.",
+			p.Name, user, q, did),
 		Choices:  factoryd.HumanDoneChoices,
-		Happened: ask,
+		Happened: fmt.Sprintf("The gate of %s may %s.", p.GateName(), q),
 		Waits:    "Nothing changes until the grant is gone: each reconcile proves the gate again.",
 		Check:    "Closes the card. The factory asks the question again at the gate's next reconcile and files a new card if the answer is still yes.",
 	}

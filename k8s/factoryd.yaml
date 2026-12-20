@@ -435,9 +435,9 @@ spec:
       (!has(object.type) || object.type == 'Opaque')
   # a project's gate binding to view, which internal/projects/gate.go
   # deletes in a namespace the project no longer lists and
-  # internal/projects/gatecheck.go in everyone once the gate reads beyond
-  # its cut: the binding factoryd made, by its name, its labels, its role
-  # and its one subject
+  # internal/projects/gatecheck.go in each of the project's namespaces once
+  # the gate reads beyond its cut: the binding factoryd made, by its name,
+  # its labels, its role and its one subject
   - name: gateBinding
     expression: >-
       variables.kind == 'RoleBinding' && request.operation == 'DELETE' &&

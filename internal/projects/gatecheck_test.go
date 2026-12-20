@@ -67,9 +67,10 @@ func readGateCards(t *testing.T, r *registerRig) []kernel.Task {
 
 // A grant that lets demo-app's gate list pods in factory, the first
 // namespace of the first other project, is found after the reconcile: the
-// gate's bindings to view go in both of its namespaces, so it reads
-// nothing, and one card asks on the project's repository, naming the
-// question and the namespace. The proof stops at that first yes. While
+// gate's bindings to view go in both of its namespaces, and one card asks
+// on the project's repository, naming the question and the namespace and
+// saying both facts, that the factory deleted its bindings and that the
+// grant it did not make stands. The proof stops at that first yes. While
 // the grant and the card stand, the next reconcile makes the bindings,
 // cuts them again and files no second card.
 func TestAGateThatCanReadAnotherProjectLosesItsBindings(t *testing.T) {
@@ -103,7 +104,9 @@ func TestAGateThatCanReadAnotherProjectLosesItsBindings(t *testing.T) {
 	card := cards[0]
 	if card.Kind != "human" || card.Status != "waiting-agent" || card.Repository != registerRepo || card.IssueNumber != 0 ||
 		!strings.HasPrefix(card.Objective, "The gate of demo-app may list pods in factory.") ||
-		!strings.Contains(card.Objective, gateUser("demo-app")+" may list pods in factory, and the answer was yes") {
+		!strings.Contains(card.Objective, "`"+gateUser("demo-app")+"` may list pods in factory, and the answer was yes") ||
+		!strings.Contains(card.Objective, "The factory deleted the gate's bindings to view. A grant the factory did not make stands until a human removes it.") ||
+		strings.Contains(card.Objective, "reads nothing") {
 		t.Errorf("the card = %+v\n%s", card, card.Objective)
 	}
 
@@ -191,8 +194,10 @@ func TestTheFactorysGateFilesACardAloneWhenItReadsASecret(t *testing.T) {
 	}
 	cards := readGateCards(t, r)
 	if len(cards) != 1 || cards[0].Kind != "human" || cards[0].Repository != "sf/ai-software-factory-code" ||
-		!strings.HasPrefix(cards[0].Objective, "The gate of factory may get secrets in factory.") {
-		t.Fatalf("cards of source read-gate = %+v, want one on the code project's repository naming the question", cards)
+		!strings.HasPrefix(cards[0].Objective, "The gate of factory may get secrets in factory.") ||
+		!strings.Contains(cards[0].Objective, "bindings to view are the infrastructure repository's. A grant the factory did not make stands until a human removes it.") ||
+		strings.Contains(cards[0].Objective, "deleted") {
+		t.Fatalf("cards of source read-gate = %+v, want one on the code project's repository naming the question and the grant that stands", cards)
 	}
 	if !strings.Contains(r.log.String(), "project ai-software-factory-code: gate check get secrets in factory: yes: card "+cards[0].ID) {
 		t.Errorf("no line says the gate reads a Secret:\n%s", r.log)
