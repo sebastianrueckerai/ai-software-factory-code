@@ -36,7 +36,7 @@ func offline(s *dockerfileStage, run string) bool {
 	return strings.Contains(run, "GOPROXY=off") && strings.Contains(run, "GOFLAGS=-mod=mod")
 }
 
-// Every Go build of the three images restores the store's go-modules package for its go.sum and runs
+// Every Go build of the images restores the store's go-modules package for its go.sum and runs
 // offline. The download cache is fetched under go.sum's sha256, and every go call that builds, vets, tests or resolves runs with GOPROXY=off.
 func TestGoBuildsRestoreTheStoresModuleCache(t *testing.T) {
 	want := []struct {
@@ -46,6 +46,7 @@ func TestGoBuildsRestoreTheStoresModuleCache(t *testing.T) {
 		{"Dockerfile", []string{"build", "codemap"}},
 		{"Dockerfile.sandbox", []string{"build", "codemap"}},
 		{"Dockerfile.runner", nil},
+		{"Dockerfile.gate", nil},
 	}
 	for _, w := range want {
 		t.Run(w.file, func(t *testing.T) {

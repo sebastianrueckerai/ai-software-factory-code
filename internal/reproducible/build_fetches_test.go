@@ -55,14 +55,14 @@ func buildFetchHosts(t *testing.T) map[string]bool {
 	return hosts
 }
 
-// buildFetchFiles holds where a build names its fetches: the three
-// images' Dockerfiles, the workflow that builds them, and the build VM's
+// buildFetchFiles holds where a build names its fetches: the images'
+// Dockerfiles, the workflow that builds them, and the build VM's
 // cloud-init (internal/chain/chain_buildvm.go).
 func buildFetchFiles(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for _, f := range []string{
-		"Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox",
+		"Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox", "Dockerfile.gate",
 		filepath.Join(".forgejo", "workflows", "ci.yml"),
 		filepath.Join("internal", "chain", "chain_buildvm.go"),
 	} {

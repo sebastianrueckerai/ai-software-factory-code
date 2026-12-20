@@ -114,7 +114,7 @@ func runsGoBuild(s *dockerfileStage) bool {
 }
 
 func TestDockerfilesPinSourceDateEpochInEveryBuildStage(t *testing.T) {
-	// Hand-derived from the three Dockerfiles as they stand: these and only
+	// Hand-derived from the four Dockerfiles as they stand: these and only
 	// these stages run `go build`.
 	want := []struct {
 		file   string
@@ -123,6 +123,7 @@ func TestDockerfilesPinSourceDateEpochInEveryBuildStage(t *testing.T) {
 		{"Dockerfile", []string{"build", "codemap"}},
 		{"Dockerfile.sandbox", []string{"build", "codemap"}},
 		{"Dockerfile.runner", nil},
+		{"Dockerfile.gate", nil},
 	}
 	for _, w := range want {
 		t.Run(w.file, func(t *testing.T) {
@@ -182,7 +183,7 @@ var goCall = regexp.MustCompile(`(^|[\s;&|/])go\s+[a-z]`)
 const telemetryOff = `printf off > "$HOME/.config/go/telemetry/mode"`
 
 func TestDockerfilesTurnGoTelemetryOffBeforeTheFirstGoCall(t *testing.T) {
-	// Hand-derived from the three Dockerfiles: these and only these stages
+	// Hand-derived from the four Dockerfiles: these and only these stages
 	// run the go command (go mod download, go build, go version).
 	want := []struct {
 		file   string
@@ -191,6 +192,7 @@ func TestDockerfilesTurnGoTelemetryOffBeforeTheFirstGoCall(t *testing.T) {
 		{"Dockerfile", []string{"build", "codemap"}},
 		{"Dockerfile.sandbox", []string{"build", "codemap", "final"}},
 		{"Dockerfile.runner", []string{"final"}},
+		{"Dockerfile.gate", nil},
 	}
 	for _, w := range want {
 		t.Run(w.file, func(t *testing.T) {
@@ -240,6 +242,7 @@ func TestDockerfilesDropTheAptInstallClocks(t *testing.T) {
 		{"Dockerfile", []string{"final"}, clocks},
 		{"Dockerfile.sandbox", []string{"base"}, withSSLCert},
 		{"Dockerfile.runner", []string{"final"}, withSSLCert},
+		{"Dockerfile.gate", []string{"final"}, withSSLCert},
 	}
 	for _, w := range want {
 		t.Run(w.file, func(t *testing.T) {
@@ -276,6 +279,7 @@ func TestDockerfilesDateUseraddByTheEpoch(t *testing.T) {
 		{"Dockerfile", nil},
 		{"Dockerfile.sandbox", []string{"base"}},
 		{"Dockerfile.runner", []string{"final"}},
+		{"Dockerfile.gate", []string{"final"}},
 	}
 	for _, w := range want {
 		t.Run(w.file, func(t *testing.T) {
@@ -323,7 +327,7 @@ func goToolchain(t *testing.T) string {
 func TestDockerfilesBuildWithOneGo(t *testing.T) {
 	v := goToolchain(t)
 	from := regexp.MustCompile(`(?m)^FROM \$\{UPSTREAM\}docker\.io/library/golang:([^@\s]+)@sha256:[0-9a-f]{64}\b`)
-	want := map[string][]string{"Dockerfile": {v, v}, "Dockerfile.sandbox": {v, v, v}, "Dockerfile.runner": {v}, "cmd/fake-provider/Dockerfile": {v}}
+	want := map[string][]string{"Dockerfile": {v, v}, "Dockerfile.sandbox": {v, v, v}, "Dockerfile.runner": {v}, "cmd/fake-provider/Dockerfile": {v}, "Dockerfile.gate": {}}
 	for file, versions := range want {
 		b, err := os.ReadFile(filepath.Join("..", "..", file))
 		if err != nil {
@@ -393,7 +397,7 @@ func imageInputs(t *testing.T, image string) []string {
 
 // ci.yml takes each image's epoch from the image's line of image-inputs.txt, which a card
 // may edit, as no agent may push to .forgejo/. This holds for the runner, gateway,
-// sandbox and sandbox base images.
+// sandbox, sandbox base, fake provider and gate images.
 func TestCITakesTheImageInputsFromTheirFile(t *testing.T) {
 	ci, err := os.ReadFile(filepath.Join("..", "..", ".forgejo", "workflows", "ci.yml"))
 	if err != nil {
@@ -412,6 +416,7 @@ func TestCITakesTheImageInputsFromTheirFile(t *testing.T) {
 		"BASE_EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^sandbox-base //p' image-inputs.txt))",
 		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^runner //p' image-inputs.txt))",
 		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^fake-provider //p' image-inputs.txt))",
+		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^gate //p' image-inputs.txt))",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("ci.yml's epochs:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -422,6 +427,9 @@ func TestCITakesTheImageInputsFromTheirFile(t *testing.T) {
 	runner := imageInputs(t, "runner")
 	if !slices.Equal(runner, []string{"Dockerfile.runner", "opencode-plugin/package.json", "opencode-plugin/package-lock.json"}) {
 		t.Errorf("image-inputs.txt runner = %v, want Dockerfile.runner and the plugin lockfile's two package files: the runner reads nothing else from the context", runner)
+	}
+	if !slices.Equal(imageInputs(t, "gate"), []string{"Dockerfile.gate"}) {
+		t.Errorf("image-inputs.txt gate = %v, want Dockerfile.gate: the gate copies nothing from the context", imageInputs(t, "gate"))
 	}
 	for _, s := range parseDockerfile(t, filepath.Join("..", "..", "Dockerfile.runner")) {
 		for _, line := range s.lines {
@@ -437,6 +445,17 @@ func TestCITakesTheImageInputsFromTheirFile(t *testing.T) {
 					t.Errorf("Dockerfile.runner stage %s reads %s from the context, which image-inputs.txt's runner line does not name: %s", s.name, src, line)
 				}
 			}
+		}
+	}
+}
+
+// Every image main CI builds has exactly one line of image-inputs.txt, the
+// one its job reads the image's epoch from. Hand-derived: the six images of
+// the five image jobs.
+func TestEveryImageHasItsInputsLine(t *testing.T) {
+	for _, image := range []string{"gateway", "sandbox", "sandbox-base", "runner", "fake-provider", "gate"} {
+		if len(imageInputs(t, image)) == 0 {
+			t.Errorf("image-inputs.txt: the line of image %s names no path", image)
 		}
 	}
 }
@@ -484,7 +503,7 @@ func TestImageBuildsCopyTheRootPackage(t *testing.T) {
 // Every file a Dockerfile downloads with ADD carries its checksum: the
 // bytes behind a URL can change, and the image with them.
 func TestDockerfileDownloadsCarryAChecksum(t *testing.T) {
-	for _, f := range []string{"Dockerfile", "Dockerfile.sandbox", "Dockerfile.runner"} {
+	for _, f := range []string{"Dockerfile", "Dockerfile.sandbox", "Dockerfile.runner", "Dockerfile.gate"} {
 		for _, s := range parseDockerfile(t, filepath.Join("..", "..", f)) {
 			for _, line := range s.lines {
 				fields := strings.Fields(line)
@@ -510,7 +529,7 @@ func TestDockerfileDownloadsCarryAChecksum(t *testing.T) {
 // fails the build. Each wget runs once per try with a timeout and quiet, inside a bounded
 // loop. curl carries --retry-all-errors and a time bound per try.
 func TestDockerfileFetchesAreBoundedAndQuiet(t *testing.T) {
-	for _, f := range []string{"Dockerfile", "Dockerfile.sandbox", "Dockerfile.runner"} {
+	for _, f := range []string{"Dockerfile", "Dockerfile.sandbox", "Dockerfile.runner", "Dockerfile.gate"} {
 		b, err := os.ReadFile(filepath.Join("..", "..", f))
 		if err != nil {
 			t.Fatal(err)
@@ -565,7 +584,8 @@ var (
 
 // Every apt source an image installs from is dated or version-pinned, so a cache miss on a
 // later day installs the same packages. Debian's come from the dated snapshot, PGDG's from
-// its archive pinned so that only a package named with its version comes from it.
+// its archive pinned so that only a package named with its version comes from it. The
+// gate installs PostgreSQL's client alone, at the same pins.
 func TestDockerfilesTakeAptFromDatedOrVersionPinnedSources(t *testing.T) {
 	want := []struct {
 		file   string
@@ -574,6 +594,7 @@ func TestDockerfilesTakeAptFromDatedOrVersionPinnedSources(t *testing.T) {
 		{"Dockerfile", []string{"final"}},
 		{"Dockerfile.sandbox", []string{"base"}},
 		{"Dockerfile.runner", []string{"final"}},
+		{"Dockerfile.gate", []string{"final"}},
 	}
 	pins := map[string]string{}
 	for _, w := range want {

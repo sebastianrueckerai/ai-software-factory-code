@@ -114,7 +114,7 @@ func TestUpstreamFilesNameEveryDownload(t *testing.T) {
 		t.Fatalf("upstream-files.txt lists %d lines the builds read and the %d lines no build reads, want its %d", len(listed), len(notBuilt), len(pins.Files()))
 	}
 	want := map[string]string{}
-	for _, f := range []string{"Dockerfile.runner", "Dockerfile.sandbox"} {
+	for _, f := range []string{"Dockerfile.runner", "Dockerfile.sandbox", "Dockerfile.gate"} {
 		for url, sha := range addDownloads(t, filepath.Join("..", "..", f)) {
 			p := storePath(url)
 			if p == "" {
@@ -123,8 +123,8 @@ func TestUpstreamFilesNameEveryDownload(t *testing.T) {
 			want[p] = sha
 		}
 	}
-	if len(want) != 14 {
-		t.Errorf("the builds download %d files, want the fourteen of the two Dockerfiles", len(want))
+	if len(want) != 15 {
+		t.Errorf("the builds download %d files, want the fifteen of the three Dockerfiles", len(want))
 	}
 	if bk := pins.FileOf("buildkit"); want[bk.StorePath()] != bk.SHA256 || bk.SHA256 == "" {
 		t.Errorf("upstream-files.txt: the build VM's buildkit line %q is no download of Dockerfile.runner", bk)

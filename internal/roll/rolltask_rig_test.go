@@ -36,7 +36,7 @@ const (
 	rtRegistry = "git.aisoftwarefactory.world/sf/"
 )
 
-var rtImages = []string{"factory-gateway", "opencode-worker", "sandbox-base", "ci-runner", "fake-provider"}
+var rtImages = []string{"factory-gateway", "opencode-worker", "sandbox-base", "ci-runner", "fake-provider", "gate"}
 
 // rtPlatform is the platform manifest digest of build n of image img.
 func rtPlatform(img string, n int) string {
@@ -105,6 +105,8 @@ spec:
           value: ` + ref("opencode-worker") + `
         - name: SANDBOX_BASE_IMAGE
           value: ` + ref("sandbox-base") + `
+        - name: GATE_IMAGE
+          value: ` + ref("gate") + `
 `,
 		"k8s/deployment.yaml": `apiVersion: apps/v1
 kind: Deployment

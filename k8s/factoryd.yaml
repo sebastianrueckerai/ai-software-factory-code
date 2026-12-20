@@ -744,6 +744,8 @@ spec:
           value: git.aisoftwarefactory.world/sf/opencode-worker@sha256:f3f72c1ec6b22f2857c848faa8f4e88eb15f10032147a62beac13fdf11224ef9
         - name: SANDBOX_BASE_IMAGE
           value: git.aisoftwarefactory.world/sf/sandbox-base@sha256:af30539f52689da8cd9d385afdbf0178e2f9fe2b2d4ed4b36b83b132b967a7f9
+        - name: GATE_IMAGE
+          value: git.aisoftwarefactory.world/sf/gate@sha256:0000000000000000000000000000000000000000000000000000000000000000
         - name: GATEWAY_URL
           value: http://factory-gateway.factory.svc.cluster.local:8081
         - name: INTAKE_TOKEN

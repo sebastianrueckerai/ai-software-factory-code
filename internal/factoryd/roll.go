@@ -20,8 +20,9 @@ type RollTarget struct {
 
 // RollTargets are the images main CI's image jobs push: factory-gateway
 // (both control-plane binaries), opencode-worker with sandbox-base, its
-// stage without the harness, ci-runner, and fake-provider, the load
-// test's model; the worker, base and runner references are factoryd's env.
+// stage without the harness, ci-runner, fake-provider, the load test's
+// model, and gate, the read gate's programs; the worker, base, runner and
+// gate references are factoryd's env.
 var RollTargets = []RollTarget{
 	{Name: "factoryd", File: "k8s/factoryd.yaml", Image: "factory-gateway", Deployment: "factoryd"},
 	{Name: "gateway", File: "k8s/deployment.yaml", Image: "factory-gateway", Deployment: "factory-gateway"},
@@ -29,6 +30,7 @@ var RollTargets = []RollTarget{
 	{Name: "sandbox-base", File: "k8s/factoryd.yaml", Image: "sandbox-base", Deployment: "factoryd"},
 	{Name: "ci-runner", File: "k8s/factoryd.yaml", Image: "ci-runner", Deployment: "factoryd"},
 	{Name: "fake-provider", File: "k8s/fake-provider.yaml", Image: "fake-provider", Deployment: "fake-provider"},
+	{Name: "gate", File: "k8s/factoryd.yaml", Image: "gate", Deployment: "factoryd"},
 }
 
 // PinnedRef finds the one digest-pinned reference to image in a manifest:

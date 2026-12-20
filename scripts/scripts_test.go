@@ -702,8 +702,8 @@ func TestMainJobsAreBoundedInMemory(t *testing.T) {
 			t.Errorf("an image builder has no memory bound: %s", strings.TrimSpace(line))
 		}
 	}
-	if builders != 4 {
-		t.Errorf("ci.yml has %d image builders, want 4", builders)
+	if builders != 5 {
+		t.Errorf("ci.yml has %d image builders, want 5", builders)
 	}
 }
 

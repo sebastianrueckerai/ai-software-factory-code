@@ -61,7 +61,7 @@ const (
 // within a fifth of a second, while registry.npmjs.org, its tarballs, the
 // store and snapshot.debian.org answer 200.
 var buildVMUpstreamHosts = []string{
-	"github.com", "nodejs.org", "code.forgejo.org", "www.postgresql.org",
+	"github.com", "nodejs.org", "code.forgejo.org", "www.postgresql.org", "dl.k8s.io",
 }
 
 // dnsWireName is host as its bytes stand inside a DNS query — each label

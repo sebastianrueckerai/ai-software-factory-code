@@ -1099,7 +1099,7 @@ port 8090 only.
 CI pushes images by digest. A deploy is a commit that rolls the digests
 in `k8s/factoryd.yaml`, `k8s/deployment.yaml` and `k8s/fake-provider.yaml`
 (factoryd, the gateway, `WORKER_IMAGE`, `SANDBOX_BASE_IMAGE`,
-`CI_RUNNER_IMAGE` and the load test's fake provider), and factoryd opens it as a task of
+`CI_RUNNER_IMAGE`, `GATE_IMAGE` and the load test's fake provider), and factoryd opens it as a task of
 source `roll`. Every roll sets `FACTORY_COMMIT` to the commit it is cut
 at, whose build every pin it writes is: the images carry no commit, so a
 commit that changes no image still builds the same digest and rolls nothing. Every minute it reads the code repository's

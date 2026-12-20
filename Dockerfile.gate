@@ -1,0 +1,65 @@
+ARG KUBECTL_VERSION=1.36.4
+
+# Every outside image comes from the factory's store by the digest
+# upstream-images.txt pins (roadmap 203). A build with no login to the
+# store (a local one) passes UPSTREAM= and pulls the same digest from its
+# upstream.
+ARG UPSTREAM=git.aisoftwarefactory.world/upstream/
+
+# The gate pod and the inspection pods of the read gate run the standard
+# programs of this image and nothing of this repository. Debian's packages
+# come from snapshot.debian.org at DEBIAN_SNAPSHOT, and PostgreSQL 17's
+# client from the PGDG archive at the versions named, as in
+# Dockerfile.sandbox, which says why.
+# The install's clocks go with it: ssl-cert (postgresql-common, which the
+# client and pgbouncer depend on) generates a random snakeoil pair, and
+# ldconfig's aux-cache and the apt, dpkg and alternatives logs carry the
+# build's time.
+# The PGDG signing key, the store's copy of its line of
+# upstream-files.txt (roadmap 203, step 2) at the line's sha256.
+FROM ${UPSTREAM}docker.io/library/debian:bookworm-slim@sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f
+LABEL org.opencontainers.image.source=https://git.aisoftwarefactory.world/sf/ai-software-factory-code
+ARG KUBECTL_VERSION
+ARG DEBIAN_SNAPSHOT=20261122T000000Z
+ARG POSTGRESQL_VERSION=17.12-1.pgdg12+1
+ARG LIBPQ_VERSION=18.7-1.pgdg12+2
+ARG POSTGRESQL_COMMON_VERSION=297.pgdg12+1
+ADD --checksum=sha256:0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76 https://git.aisoftwarefactory.world/api/packages/upstream/generic/pgdg-key/ACCC4CF8/ACCC4CF8.asc /etc/apt/keyrings/pgdg.asc
+RUN chmod 0644 /etc/apt/keyrings/pgdg.asc \
+      && printf '%s\n' 'Acquire::Retries "8";' 'Acquire::http::Timeout "60";' 'Acquire::https::Timeout "60";' 'Acquire::Check-Valid-Until "false";' \
+           > /etc/apt/apt.conf.d/80snapshot \
+      && rm /etc/apt/sources.list.d/debian.sources \
+      && printf '%s\n' "deb http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT} bookworm main" \
+           "deb http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT} bookworm-updates main" \
+           "deb http://snapshot.debian.org/archive/debian-security/${DEBIAN_SNAPSHOT} bookworm-security main" > /etc/apt/sources.list \
+      && printf '%s\n' 'Package: *' 'Pin: origin apt-archive.postgresql.org' 'Pin-Priority: 1' > /etc/apt/preferences.d/pgdg-archive \
+      && DEBIAN_FRONTEND=noninteractive apt-get update \
+      && apt-get install -y --no-install-recommends ca-certificates \
+      && echo "deb [signed-by=/etc/apt/keyrings/pgdg.asc,B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8] https://apt-archive.postgresql.org/pub/repos/apt bookworm-pgdg-archive main" \
+           > /etc/apt/sources.list.d/pgdg.list \
+      && apt-get update \
+      && apt-get install -y --no-install-recommends bash git openssh-client jq \
+           postgresql-client-17=${POSTGRESQL_VERSION} libpq5=${LIBPQ_VERSION} \
+           postgresql-common=${POSTGRESQL_COMMON_VERSION} postgresql-client-common=${POSTGRESQL_COMMON_VERSION} \
+           pgbouncer caddy \
+      && rm -rf /var/lib/apt/lists/* \
+      && rm /etc/ssl/certs/ssl-cert-snakeoil.pem /etc/ssl/private/ssl-cert-snakeoil.key /var/cache/ldconfig/aux-cache \
+           /var/log/alternatives.log /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log
+
+# kubectl, the store's copy of its line of upstream-files.txt at the line's
+# sha256, at the version of upstream-images.txt's kubectl line.
+ADD --checksum=sha256:8b8f088da2dab964f853b38464033b1be15ede2839eca751482357c45abdd05a --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/kubectl/v${KUBECTL_VERSION}/kubectl /usr/local/bin/kubectl
+
+# Each program answers before the image leaves: a package or the download
+# that is missing fails the build here, not a pod. The daemon is checked
+# by its path: the slim base unpacks no man page, so --help cannot answer.
+RUN test -x /usr/lib/git-core/git-daemon && git --version && kubectl version --client && pgbouncer --version && caddy version && psql --version
+
+# useradd dates the gate's /etc/shadow entry by SOURCE_DATE_EPOCH, else by
+# the build's day. The commit's clock changes on every commit, so it comes
+# after the apt and tool layers and leaves them cached.
+ARG SOURCE_DATE_EPOCH
+RUN useradd -m -u 1000 -s /bin/bash gate
+USER 1000:1000
+ENV HOME=/home/gate
+WORKDIR /workspace

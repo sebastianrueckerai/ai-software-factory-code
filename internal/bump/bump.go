@@ -27,7 +27,7 @@ var PinFiles = slices.Concat([]string{"upstream-images.txt", "upstream-files.txt
 
 // Dockerfiles are every Dockerfile of the repository: each FROM, ADD and
 // version ARG of a pin moves with its line.
-var Dockerfiles = []string{"Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox", "cmd/fake-provider/Dockerfile"}
+var Dockerfiles = []string{"Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox", "cmd/fake-provider/Dockerfile", "Dockerfile.gate"}
 
 const (
 	imagesList  = "upstream-images.txt"
