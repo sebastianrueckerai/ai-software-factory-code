@@ -195,7 +195,7 @@ func TestTheFactorysGateFilesACardAloneWhenItReadsASecret(t *testing.T) {
 	cards := readGateCards(t, r)
 	if len(cards) != 1 || cards[0].Kind != "human" || cards[0].Repository != "sf/ai-software-factory-code" ||
 		!strings.HasPrefix(cards[0].Objective, "The gate of factory may get secrets in factory.") ||
-		!strings.Contains(cards[0].Objective, "bindings to view are the infrastructure repository's. A grant the factory did not make stands until a human removes it.") ||
+		!strings.Contains(cards[0].Objective, "bindings to view are the code repository's. A grant the factory did not make stands until a human removes it.") ||
 		strings.Contains(cards[0].Objective, "deleted") {
 		t.Fatalf("cards of source read-gate = %+v, want one on the code project's repository naming the question and the grant that stands", cards)
 	}

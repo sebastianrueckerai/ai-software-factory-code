@@ -123,7 +123,7 @@ func (run *reconcileRun) fileReadGate(ctx context.Context, p kernel.Project, use
 func ReadGateQuestion(p kernel.Project, user, verb, resource, namespace string, cut bool) cases.HumanQuestion {
 	q := gateQuestion{verb, resource, namespace}
 	b := cases.SourceBriefs[kernel.SourceReadGate](cases.BriefFacts{Name: p.GateName(), Of: q.String()})
-	did := "The gate's bindings to view are the infrastructure repository's."
+	did := "The gate's bindings to view are the code repository's."
 	if cut {
 		did = "The factory deleted the gate's bindings to view."
 	}
