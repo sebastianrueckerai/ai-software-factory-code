@@ -245,6 +245,7 @@ func cardReads(cfg *console.Config, tasks console.Tasks) {
 	// over these; those that wire theirs later replace them
 	cfg.DeploymentHealth = func(context.Context, kernel.Project, string, string) (string, error) { return "", nil }
 	cfg.ClusterFacts = func(context.Context, string, string, time.Time, time.Time, bool) (string, error) { return "", nil }
+	cfg.Inspect = func(context.Context, kernel.Project, string) (string, error) { return "", nil }
 	if cfg.AnswerPlan == nil {
 		cfg.AnswerPlan = func(context.Context, string, int, int, string, string, string) error { return nil }
 	}
