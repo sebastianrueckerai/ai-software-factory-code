@@ -120,8 +120,8 @@
   found" — re-asks at the next ordinal, up to 3 fresh tokens, then fails
   naming the refused credential; a genuinely missing repository still
   fails as before.
-  The sandbox image (`Dockerfile.sandbox`) carries opencode, git, ripgrep,
-  the Go toolchain (the same pin as the runner image), PostgreSQL 17's
+  The sandbox image (`Dockerfile.sandbox`) carries opencode, git, kubectl,
+  ripgrep, the Go toolchain (the same pin as the runner image), PostgreSQL 17's
   server for `scripts/pg-test.sh`, gotestsum for `bash check test` and
   `agentdoc`, which a project routine of `pass: agentdoc` runs in a pod of
   the upstream copy's shape (`UpstreamPod.Agentdoc`): `agentdoc -check
@@ -132,15 +132,22 @@
   factoryd commits it as the docs writer (see the agentdoc routine in
   [policy.md](policy.md));
   its stage `base`, pushed as `sf/sandbox-base`, is the same without the
-  harness, Go and Node and keeps gotestsum, apt's dated sources kept
-  for the images built on it; its
+  harness, Go and Node and keeps gotestsum, kubectl and apt's dated sources
+  kept for the images built on it; its
   egress (`workerEgressSpec`) is default-deny plus the
-  gateway, the in-cluster Forgejo, Athens, the factory's Go module proxy
-  (infra k8s/platform/athens) on its HTTP port 3000, and
+  gateway, the project's own gate (the read gate, `gate/gate.sh`) on its
+  kubectl proxy 8001 and git daemon 9418, the in-cluster Forgejo, Athens,
+  the factory's Go module proxy (infra k8s/platform/athens) on its HTTP
+  port 3000, and
   `registry.npmjs.org` by name on 443, SigNoz's collector pods on 4318 when factoryd has
   an `OTEL_EXPORTER_OTLP_ENDPOINT` (the worker's own spans and metrics;
   the pod gets the same variable), and kube-dns for exactly
-  those names; the cloud metadata address is denied outright. The module proxy is a covert
+  those names; the cloud metadata address is denied outright. Before the
+  agent starts, the worker writes `~/.kube/config` with one cluster, the
+  gate's proxy at `GATE_KUBE`, and a context that names no user, so the
+  agent's kubectl holds no credential; a sandbox reaches no other
+  project's gate.
+  The module proxy is a covert
   channel: a `go get` of a made-up module path carries that path out
   through Athens's upstream fetch on a miss, so an agent can leak a few
   hundred bytes per request through it. The factory accepts this as the price of a usable Go

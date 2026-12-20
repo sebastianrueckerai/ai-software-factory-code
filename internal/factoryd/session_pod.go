@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -192,7 +193,8 @@ func (r *session) setupNamespace(ctx context.Context, t *kernel.Task, base forge
 			if err != nil {
 				return fmt.Errorf("read leases: %w", err)
 			}
-			return r.kube.ApplyCiliumNetworkPolicy(ctx, ns, sessionfacts.WorkerEgress, r.workerEgressSpec(egress, leased[t.ID]))
+			gate, _ := r.taskGate(t.Repository)
+			return r.kube.ApplyCiliumNetworkPolicy(ctx, ns, sessionfacts.WorkerEgress, r.workerEgressSpec(egress, leased[t.ID], gate))
 		}},
 		{"git token secret", func() error {
 			return r.kube.CreateSecret(ctx, ns, "task-git", "", map[string]string{"REPO_TOKEN": base.Secret})
@@ -423,6 +425,19 @@ func (f *EnvFit) text(name, s, what string) string {
 // reattach reads back.
 const workerContainer = "worker"
 
+// taskGate is the gate of the project whose file names repository, the
+// factory's for a seed project and the project's own otherwise, and the
+// project's name, which a sandbox of the project carries as its label and
+// the gate's policy admits it by. "", "" when no project's file names the
+// repository.
+func (r *session) taskGate(repository string) (gate, project string) {
+	project, c, ok := r.cfg.Policy().ProjectOf(repository)
+	if !ok {
+		return "", ""
+	}
+	return kernel.Project{Name: project, Objects: c.Objects}.GateName(), project
+}
+
 func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 	tools := prompts.Offered(s.step, s.policy.Tools(t.RequiredCapabilities, policy.ToolCard(t.Source, t.ToolImage)), s.change)
 	if s.report {
@@ -549,7 +564,15 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 		manifest, _ := json.Marshal(s.image)
 		env = append(env, map[string]any{"name": "IMAGE_MANIFEST", "value": string(manifest)})
 	}
+	// the project's gate, which the agent's kubectl and git read through
+	gate, project := r.taskGate(t.Repository)
+	service := kernel.GateService(gate)
+	env = append(env,
+		map[string]any{"name": "GATE_KUBE", "value": "http://" + net.JoinHostPort(service, strconv.Itoa(kernel.GateKubePort))},
+		map[string]any{"name": "GATE_GIT", "value": "git://" + net.JoinHostPort(service, strconv.Itoa(kernel.GateGitPort))})
 	pod := r.sandboxPodSpec(t, s.step, r.sandboxImage(t), s.cache, env, true)
+	// the gate's policy admits the pod by the project's label
+	pod["metadata"].(map[string]any)["labels"].(map[string]string)[kube.ProjectLabel] = project
 	// the clone init container alone holds the read token: the agent's
 	// container gets the clone in the workspace and no token (the push
 	// token reaches the worker on POST /push once the agent is dead). It
@@ -761,26 +784,49 @@ func AthensEgress() map[string]any {
 	}
 }
 
+// gateEgress admits a project's gate to a sandbox of the project: the
+// Service gate of the gate's namespace, on the kubectl proxy and the git
+// daemon ports.
+func gateEgress(gate string) map[string]any {
+	return map[string]any{
+		"toEndpoints": []any{map[string]any{
+			"matchLabels": map[string]string{
+				"k8s:io.kubernetes.pod.namespace": kernel.GateNamespace(gate),
+				"k8s:app.kubernetes.io/name":      "gate",
+			},
+		}},
+		"toPorts": []any{map[string]any{
+			"ports": []any{
+				map[string]any{"port": strconv.Itoa(kernel.GateKubePort), "protocol": "TCP"},
+				map[string]any{"port": strconv.Itoa(kernel.GateGitPort), "protocol": "TCP"},
+			},
+		}},
+	}
+}
+
 // workerEgressSpec is the sandbox network policy (architecture 6.4, research
-// Q4): default-deny egress for workers, a hard deny to the cloud metadata
-// address, and exactly five allows: the model gateway's port, Forgejo's
+// Q4) of a task of the project whose gate is gate: default-deny egress for
+// workers, a hard deny to the cloud metadata address, and exactly six
+// allows: the model gateway's port, the project's own gate (the read gate,
+// gate/gate.sh) on its kubectl proxy and git daemon ports, Forgejo's
 // HTTP port, the factory's Go module proxy (infra k8s/platform/athens) on
 // its HTTP port, the image's registries by name on 443 (the factory
 // image's is the npm registry: the image carries the Go toolchain and
 // Node, and a registry joins by name with the toolchain that needs it; a
 // project image's are its egress), and kube-dns for exactly those
-// names. DNS is allowlisted by name because an open resolver is itself an
-// exfiltration channel. No other registry is reachable. opencode's first-run
-// npm install (its @opencode-ai/plugin dependency) is baked into the image at
-// build time from opencode-plugin/'s checked-in lockfile, so opencode itself
-// never installs at runtime. Workers reach
-// Forgejo through its in-cluster service, not the public host: in-cluster
-// DNS answers that host with the gateway ClusterIP, which Cilium's toFQDNs
-// cannot authorize (the envoy fronting it answers 403), while the service
-// path is identity-scoped. The live gateway pods carry the plain `app`
-// label, not app.kubernetes.io/name. Its one ingress admits factoryd on the
-// worker's message port; every other ingress is denied.
-func (r *session) workerEgressSpec(registries, leased []string) map[string]any {
+// names. No sandbox reaches another project's gate. DNS is allowlisted by
+// name because an open resolver is itself an exfiltration channel. No other
+// registry is reachable. opencode's first-run npm install (its
+// @opencode-ai/plugin dependency) is baked into the image at build time
+// from opencode-plugin/'s checked-in lockfile, so opencode itself never
+// installs at runtime. Workers reach Forgejo through its in-cluster
+// service, not the public host: in-cluster DNS answers that host with the
+// gateway ClusterIP, which Cilium's toFQDNs cannot authorize (the envoy
+// fronting it answers 403), while the service path is identity-scoped.
+// The live gateway pods carry the plain `app` label, not
+// app.kubernetes.io/name. Its one ingress admits factoryd on the worker's
+// message port; every other ingress is denied.
+func (r *session) workerEgressSpec(registries, leased []string, gate string) map[string]any {
 	dnsNames := []any{}
 	for _, name := range sandboxNames(r.cfg, registries) {
 		dnsNames = append(dnsNames, map[string]any{"matchName": name})
@@ -799,6 +845,10 @@ func (r *session) workerEgressSpec(registries, leased []string) map[string]any {
 		},
 		ForgejoHTTPEgress(),
 		AthensEgress(),
+	}
+	if gate != "" {
+		dnsNames = append(dnsNames, map[string]any{"matchName": kernel.GateService(gate)})
+		egress = append(egress, gateEgress(gate))
 	}
 	// an empty toFQDNs would admit 443 to every destination
 	if len(registries) > 0 {

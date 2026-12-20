@@ -254,6 +254,9 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	if err != nil {
 		return s, startError{"harness", err}
 	}
+	if err := writeKubeconfig(s.env.home, s.env.gateKube); err != nil {
+		return s, startError{"kubeconfig", err}
+	}
 	s.repoDir = filepath.Join(ws, "repo")
 	if err := fetched(ws); err != nil {
 		return s, startError{"clone", err}
@@ -528,6 +531,35 @@ func useHarness(exe, home string) error {
 	return os.CopyFS(config, os.DirFS(filepath.Join(bin, "..", "opencode-home", ".config", "opencode")))
 }
 
+// kubeconfig is the agent's kubeconfig: one cluster, the gate's kubectl
+// proxy, and one context that selects it and names no user, so the agent's
+// kubectl holds no credential and reads through the gate's token alone.
+const kubeconfig = `apiVersion: v1
+kind: Config
+clusters:
+- name: gate
+  cluster:
+    server: %s
+contexts:
+- name: gate
+  context:
+    cluster: gate
+current-context: gate
+`
+
+// writeKubeconfig writes the kubeconfig of home for the gate's proxy at
+// server (GATE_KUBE). Without a server it writes nothing.
+func writeKubeconfig(home, server string) error {
+	if server == "" {
+		return nil
+	}
+	dir := filepath.Join(home, ".kube")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "config"), []byte(fmt.Sprintf(kubeconfig, server)), 0o600)
+}
+
 const (
 	workspace = "/workspace"
 	// pushWait bounds the wait for factoryd's push token: the pod's 60 s
@@ -620,6 +652,9 @@ type workerEnv struct {
 	// (EGRESS_DIRECT_IP, an IP and a port) are public targets the egress
 	// probe must not reach
 	egressCanary, egressDirectIP string
+	// gateKube (GATE_KUBE) is the kubectl proxy of the project's gate, the
+	// server of the kubeconfig the start writes; "" writes none
+	gateKube string
 }
 
 func loadEnv() (workerEnv, error) {
@@ -647,6 +682,7 @@ func loadEnv() (workerEnv, error) {
 	e.companionDirs = strings.Fields(str("COMPANION_DIRS"))
 	e.facts = str("FACTS")
 	e.egressCanary, e.egressDirectIP = str("EGRESS_CANARY"), str("EGRESS_DIRECT_IP")
+	e.gateKube = str("GATE_KUBE")
 	required := map[string]string{
 		"TASK_ID": e.taskID, "REPOSITORY": e.repository, "STEP": e.step,
 		"BRANCH": e.branch, "GATEWAY_URL": e.gatewayURL, "TOKEN_FILE": e.tokenFile, "MODEL": e.model,

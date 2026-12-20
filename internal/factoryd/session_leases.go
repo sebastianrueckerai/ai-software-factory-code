@@ -58,7 +58,8 @@ func (r *session) AdmitLeases(ctx context.Context) error {
 		if t.ImageDigest != "" {
 			egress = t.ImageEgress
 		}
-		want := r.workerEgressSpec(egress, leased[id])
+		gate, _ := r.taskGate(t.Repository)
+		want := r.workerEgressSpec(egress, leased[id], gate)
 		have, err := r.kube.CiliumNetworkPolicySpec(ctx, ns, sessionfacts.WorkerEgress)
 		if errors.Is(err, kube.ErrForbidden) {
 			// no RoleBinding yet or any more: setupNamespace applies the

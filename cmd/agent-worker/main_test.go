@@ -41,7 +41,7 @@ func setRequiredEnv(t *testing.T) {
 		"AUTHOR": "", "AUTHOR_STANDING": "", "CARD_ROLE": "", "DOCS_DIR": "", "COMPANION_DIRS": "", "FACTS": "",
 		"MODE": "", "REPORT_GUIDE": "", "FINDINGS": "", "ANSWERS": "", "POSTER_INFO": "", "TOOLS": "",
 		"DIRECTORIES": "", "MIGRATION_GLOBS": "", "PIN_FILES": "", "LEFT_OUT": "", "IMAGE_MANIFEST": "", "OTEL_EXPORTER_OTLP_ENDPOINT": "",
-		"STEP_CHANGE": "",
+		"STEP_CHANGE": "", "GATE_KUBE": "",
 		// a start puts its executable's directory first on PATH
 		"PATH": os.Getenv("PATH"),
 	} {
@@ -1145,5 +1145,38 @@ func TestSessionLinesMaskTheSessionsOwnTokens(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("lines lack %s:\n%s", want, got)
 		}
+	}
+}
+
+// The worker writes the agent's kubeconfig for its project's gate: one
+// cluster, the gate's kubectl proxy, and one context that selects it and
+// names no user, so no credential sits in the sandbox. Without a gate it
+// writes nothing.
+func TestTheWorkerWritesAKubeconfigWithoutCredentials(t *testing.T) {
+	home := t.TempDir()
+	gate := "http://gate.factory-agents-gate-acme.svc.cluster.local:8001"
+	if err := writeKubeconfig(home, gate); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(home, ".kube", "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "apiVersion: v1\nkind: Config\nclusters:\n- name: gate\n  cluster:\n    server: " + gate +
+		"\ncontexts:\n- name: gate\n  context:\n    cluster: gate\ncurrent-context: gate\n"
+	if string(b) != want {
+		t.Fatalf("kubeconfig =\n%s\nwant\n%s", b, want)
+	}
+	for _, secret := range []string{"token", "client-key", "password", "user"} {
+		if strings.Contains(string(b), secret) {
+			t.Errorf("the kubeconfig holds %q:\n%s", secret, b)
+		}
+	}
+	home = t.TempDir()
+	if err := writeKubeconfig(home, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".kube")); !os.IsNotExist(err) {
+		t.Fatalf("without a gate the worker wrote %s/.kube: %v", home, err)
 	}
 }

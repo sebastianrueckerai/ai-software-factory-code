@@ -14,7 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -181,4 +184,88 @@ func (deadPodKube) NodeState(context.Context, string) (kube.NodeState, error) {
 
 func (deadPodKube) PodEvents(context.Context, string, string) ([]kube.PodEvent, error) {
 	return nil, nil
+}
+
+// gateSession is a session on a configuration of the two kinds of project:
+// acme, a customer's, and the code repository, a seed project's.
+func gateSession(t *testing.T) *session {
+	t.Helper()
+	return &session{runnerBase: &runnerBase{
+		cfg: RunnerConfig{Policy: func() policy.Version {
+			return policy.Version{Tree: policy.Tree{Projects: map[string]policy.ProjectConfig{
+				"acme":                     {Repository: "acme/acme", Objects: policy.ObjectsFactory},
+				"ai-software-factory-code": {Repository: "sf/ai-software-factory-code", Objects: policy.ObjectsSeed},
+			}}}
+		}},
+		forgejo: &forge.Forgejo{BotUser: "factory-agent"},
+	}}
+}
+
+// A session's pod knows its project's gate: its env names the gate's kubectl
+// proxy and git daemon, and it carries the label the gate's policy admits it
+// by. A customer project has its own gate, and the factory's own projects
+// share the factory's.
+func TestTheWorkerPodKnowsItsGate(t *testing.T) {
+	for name, tc := range map[string]struct{ repository, gate, project string }{
+		"a customer project": {"acme/acme", "gate.factory-agents-gate-acme.svc.cluster.local", "acme"},
+		"a seed project":     {"sf/ai-software-factory-code", "gate.factory-agents-gate-factory.svc.cluster.local", "ai-software-factory-code"},
+	} {
+		pod := gateSession(t).workerPodSpec(kernel.Task{ID: "t1", Repository: tc.repository},
+			sessionSpec{id: "s1", step: "coding", repo: kernel.Repo{Owner: "acme", Name: "acme"}, startRef: "b3da"})
+		env := map[string]string{}
+		for _, e := range pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["env"].([]map[string]any) {
+			if v, ok := e["value"].(string); ok {
+				env[e["name"].(string)] = v
+			}
+		}
+		want := map[string]string{"GATE_KUBE": "http://" + tc.gate + ":8001", "GATE_GIT": "git://" + tc.gate + ":9418"}
+		for k, v := range want {
+			if env[k] != v {
+				t.Errorf("%s: env %s = %q, want %q", name, k, env[k], v)
+			}
+		}
+		if got := pod["metadata"].(map[string]any)["labels"].(map[string]string)[kube.ProjectLabel]; got != tc.project {
+			t.Errorf("%s: label %s = %q, want the project's name %q", name, kube.ProjectLabel, got, tc.project)
+		}
+	}
+}
+
+// A session's sandbox reaches its own project's gate and no other: the
+// egress policy of a task of acme admits the gate of factory-agents-gate-acme
+// on the proxy and the daemon ports, resolves its name, and names no other
+// gate.
+func TestTheWorkerEgressAdmitsOnlyItsOwnGate(t *testing.T) {
+	spec := gateSession(t).workerEgressSpec(nil, nil, "acme")
+	var rules []string
+	for _, rule := range spec["egress"].([]any) {
+		b, err := json.Marshal(rule)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rules = append(rules, string(b))
+	}
+	all := strings.Join(rules, "\n")
+	if gates, acme := strings.Count(all, "factory-agents-gate-"), strings.Count(all, "factory-agents-gate-acme"); gates != 2 || acme != 2 {
+		t.Fatalf("%d gate namespaces named and %d of acme's, want two and two:\n%s", gates, acme, all)
+	}
+	var toGate, dns bool
+	for _, rule := range rules {
+		if !strings.Contains(rule, "factory-agents-gate-") {
+			continue
+		}
+		if strings.Contains(rule, `"k8s:app.kubernetes.io/name":"gate"`) {
+			toGate = true
+			for _, want := range []string{`"k8s:io.kubernetes.pod.namespace":"factory-agents-gate-acme"`, `{"port":"8001","protocol":"TCP"}`, `{"port":"9418","protocol":"TCP"}`} {
+				if !strings.Contains(rule, want) {
+					t.Errorf("the rule to the gate lacks %s:\n%s", want, rule)
+				}
+			}
+		}
+		if strings.Contains(rule, `"k8s:k8s-app":"kube-dns"`) {
+			dns = strings.Contains(rule, `{"matchName":"gate.factory-agents-gate-acme.svc.cluster.local"}`)
+		}
+	}
+	if !toGate || !dns {
+		t.Errorf("to the gate %t, its name on the DNS allowlist %t, want both:\n%s", toGate, dns, all)
+	}
 }
