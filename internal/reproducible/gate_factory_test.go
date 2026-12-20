@@ -126,6 +126,27 @@ func TestTheFactoryGateBindsOnlyTheFactoryNamespaces(t *testing.T) {
 	}
 }
 
+// The SigNoz objects job holds one right in the gate's namespace, the
+// manifest's to grant: a binding to ClusterRole signoz-objects-gate, which
+// lets it keep the signoz key of Secret gate-keys, and to nothing else anywhere.
+func TestTheObjectsJobIsBoundToTheGateKeysAlone(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "k8s", "gate-factory.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range documents(t, content) {
+		if slices.Contains(d.Subjects, subject{Kind: "ServiceAccount", Name: "signoz-objects", Namespace: "platform"}) &&
+			(d.Kind == "RoleBinding" || d.Kind == "ClusterRoleBinding") {
+			got = append(got, d.Kind+" "+d.Metadata.Namespace+"/"+d.Metadata.Name+" to "+d.RoleRef.Kind+" "+d.RoleRef.Name)
+		}
+	}
+	want := []string{"RoleBinding " + gateNamespace + "/signoz-objects to ClusterRole signoz-objects-gate"}
+	if !slices.Equal(got, want) {
+		t.Errorf("the objects job's bindings %q, want %q", got, want)
+	}
+}
+
 // The factory's inspection pods reach the factory's gate alone, on its
 // four ports, and kube-dns for its name alone: no API server, no other
 // pod, no address outside the cluster. The whole policy is compared, so a

@@ -8,6 +8,7 @@ set -eu
 git_dir=${GATE_GIT_DIR:-/srv/git}
 keys=${GATE_KEYS:-/keys}
 known_hosts=${GATE_KNOWN_HOSTS:-/known_hosts}
+caddyfile=${GATE_CADDYFILE:-/etc/caddy/Caddyfile}
 
 log() { printf 'gate: %s\n' "$*" >&2; }
 
@@ -74,7 +75,9 @@ fi
 
 if [ -n "${GATE_SIGNOZ:-}" ]; then
   if [ -s "$keys/signoz" ]; then
-    run caddy caddy run --config /etc/caddy/Caddyfile
+    SIGNOZ_API_KEY=$(cat "$keys/signoz")
+    export SIGNOZ_API_KEY
+    run caddy caddy run --config "$caddyfile"
   else
     log "caddy stays off: $keys/signoz is missing or empty"
   fi

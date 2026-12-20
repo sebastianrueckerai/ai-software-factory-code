@@ -3,9 +3,10 @@
 # project lists. Its account reads the five namespaces of the factory and
 # the nodes, and one pod serves kubectl proxy, git daemon, pgbouncer and the
 # SigNoz proxy to the sandboxes and inspection pods of the factory's two
-# projects. The keys are the seed's (scripts/seed-secrets.sh of the infra
-# repository): Secret gate-keys holds a read-only deploy key per repository
-# and known_hosts, and the pg and signoz keys once later cards add them.
+# projects. Secret gate-keys holds a read-only deploy key per repository,
+# known_hosts and pg, which the seed writes (scripts/seed-secrets.sh of the
+# infra repository), and signoz, the viewer key the proxy adds, which the
+# SigNoz objects job writes (k8s/platform/signoz/objects.sh there).
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -99,6 +100,21 @@ metadata:
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: factoryd-gate}
 subjects:
 - {kind: ServiceAccount, name: factoryd, namespace: factory}
+---
+# What the SigNoz objects job keeps in the gate's namespace: the signoz key
+# of Secret gate-keys, through its ClusterRole signoz-objects-gate (the infra
+# repository's k8s/platform/signoz/objects.yaml), that Secret and nothing else
+# here. The binding sits with the namespace because the platform, which holds
+# the job, is Ready before this namespace exists.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: signoz-objects
+  namespace: factory-agents-gate-factory
+  labels: {factory/gate: factory}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: signoz-objects-gate}
+subjects:
+- {kind: ServiceAccount, name: signoz-objects, namespace: platform}
 ---
 # One pod of the gate image runs the program gate under gVisor as its user
 # 1000: kubectl proxy, which refuses every write, with the account's own

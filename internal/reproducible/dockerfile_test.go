@@ -428,8 +428,8 @@ func TestCITakesTheImageInputsFromTheirFile(t *testing.T) {
 	if !slices.Equal(runner, []string{"Dockerfile.runner", "opencode-plugin/package.json", "opencode-plugin/package-lock.json"}) {
 		t.Errorf("image-inputs.txt runner = %v, want Dockerfile.runner and the plugin lockfile's two package files: the runner reads nothing else from the context", runner)
 	}
-	if !slices.Equal(imageInputs(t, "gate"), []string{"Dockerfile.gate", "gate/gate.sh", "gate/kubeconfig"}) {
-		t.Errorf("image-inputs.txt gate = %v, want Dockerfile.gate and the gate's program and kubeconfig, which the image copies", imageInputs(t, "gate"))
+	if !slices.Equal(imageInputs(t, "gate"), []string{"Dockerfile.gate", "gate/gate.sh", "gate/kubeconfig", "gate/Caddyfile"}) {
+		t.Errorf("image-inputs.txt gate = %v, want Dockerfile.gate and the gate's program, kubeconfig and Caddyfile, which the image copies", imageInputs(t, "gate"))
 	}
 	for _, s := range parseDockerfile(t, filepath.Join("..", "..", "Dockerfile.runner")) {
 		for _, line := range s.lines {

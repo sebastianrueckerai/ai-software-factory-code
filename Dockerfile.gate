@@ -70,3 +70,6 @@ WORKDIR /workspace
 COPY --chmod=0755 gate/gate.sh /usr/local/bin/gate
 # Where an inspection pod's kubectl reads the gate (KUBECONFIG).
 COPY --chmod=0644 gate/kubeconfig /etc/gate/kubeconfig
+# The SigNoz proxy's Caddyfile, which caddy reads at start. Its key reaches
+# caddy through the environment gate.sh gives it, never through this file.
+COPY --chmod=0644 gate/Caddyfile /etc/caddy/Caddyfile

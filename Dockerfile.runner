@@ -97,7 +97,9 @@ ARG POSTGRESQL_COMMON_VERSION=297.pgdg12+1
 # the key of this fingerprint, over HTTPS (the archive serves no HTTP, so
 # ca-certificates comes first), and only at the versions named below: the
 # archive's pin of 1 leaves apt no candidate there otherwise (its newest
-# libpq5 is a beta). The install creates no cluster.
+# libpq5 is a beta). The install creates no cluster. caddy is the gate image's
+# (Dockerfile.gate): the gate's test of bash check runs it against a stand-in
+# SigNoz.
 # The install's clocks go with it: ssl-cert (postgresql-common depends on
 # it; scripts/pg-test.sh runs its server without TLS) generates a random
 # snakeoil pair, and ldconfig's aux-cache and the apt, dpkg and
@@ -124,6 +126,7 @@ RUN chmod 0644 /etc/apt/keyrings/pgdg.asc \
            git openssh-client bash curl tar xz-utils ca-certificates gcc libc6-dev \
            postgresql-17=${POSTGRESQL_VERSION} postgresql-client-17=${POSTGRESQL_VERSION} libpq5=${LIBPQ_VERSION} \
            postgresql-common=${POSTGRESQL_COMMON_VERSION} postgresql-client-common=${POSTGRESQL_COMMON_VERSION} \
+           caddy \
       && rm -rf /var/lib/apt/lists/* \
       && rm /etc/ssl/certs/ssl-cert-snakeoil.pem /etc/ssl/private/ssl-cert-snakeoil.key /var/cache/ldconfig/aux-cache \
            /var/log/alternatives.log /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log

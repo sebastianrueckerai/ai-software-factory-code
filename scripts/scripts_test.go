@@ -962,22 +962,29 @@ func startGate(t *testing.T, api, dir string, env ...string) *gateRun {
 // the test with its output.
 func (g *gateRun) up(t *testing.T) {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
 	for _, port := range []string{"8001", "9418"} {
-		for {
-			conn, err := net.DialTimeout("tcp", "127.0.0.1:"+port, time.Second)
-			if err == nil {
-				conn.Close()
-				break
-			}
-			if g.ended() || time.Now().After(deadline) {
-				t.Fatalf("port %s does not answer (gate ended: %v):\n%s", port, g.ended(), g.output())
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
+		g.portUp(t, port)
 	}
 	if g.ended() {
 		t.Fatalf("the gate ended behind its ports:\n%s", g.output())
+	}
+}
+
+// portUp waits until the gate answers on 127.0.0.1:port. A gate that ends
+// first fails the test with its output.
+func (g *gateRun) portUp(t *testing.T, port string) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		conn, err := net.DialTimeout("tcp", "127.0.0.1:"+port, time.Second)
+		if err == nil {
+			conn.Close()
+			return
+		}
+		if g.ended() || time.Now().After(deadline) {
+			t.Fatalf("port %s does not answer (gate ended: %v):\n%s", port, g.ended(), g.output())
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 
@@ -1041,6 +1048,117 @@ func throughTheGate(t *testing.T, method, path string) (int, string) {
 	return resp.StatusCode, string(body)
 }
 
+// The gate's SigNoz proxy: gate.sh reads the key into caddy's environment and
+// starts caddy on gate/Caddyfile, whose copy here names a stand-in SigNoz and
+// a port of this test. A GET or POST on a listed path reaches the stand-in
+// with the key in SIGNOZ-API-KEY and no credential of the client's, and every
+// other method and path answers 403 and never reaches it. A GATE_SIGNOZ
+// without the key keeps caddy off and the gate up: TestTheGateRefusesWrites,
+// which comes after this test, since its refused push leaves port 9418 in
+// TIME_WAIT for a minute and nothing here does.
+func TestTheGateProxiesSigNozWithTheKey(t *testing.T) {
+	for _, program := range []string{"kubectl", "caddy"} {
+		if _, err := exec.LookPath(program); err != nil {
+			t.Skipf("no %s on PATH", program)
+		}
+	}
+	waitBindable(t, 9418)
+	api := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(api.Close)
+	var mu sync.Mutex
+	var seen []string
+	signoz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, fmt.Sprintf("%s %s key=%q auth=%q cookie=%q", r.Method, r.URL.RequestURI(), r.Header.Get("SIGNOZ-API-KEY"), r.Header.Get("Authorization"), r.Header.Get("Cookie")))
+		mu.Unlock()
+		fmt.Fprintf(w, "the stand-in saw %s %s\n", r.Method, r.URL.RequestURI())
+	}))
+	t.Cleanup(signoz.Close)
+
+	// the Caddyfile as the image holds it, on the stand-in and a free port
+	cfg, err := os.ReadFile(filepath.Join("..", "gate", "Caddyfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	free := func() string {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := l.Addr().String()
+		l.Close()
+		return addr
+	}
+	_, port, err := net.SplitHostPort(free())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, swap := range [][2]string{{"signoz.platform.svc.cluster.local:8080", strings.TrimPrefix(signoz.URL, "http://")}, {":8080 {", ":" + port + " {"}} {
+		if n := strings.Count(string(cfg), swap[0]); n != 1 {
+			t.Fatalf("gate/Caddyfile names %q %d times, want once:\n%s", swap[0], n, cfg)
+		}
+		cfg = []byte(strings.Replace(string(cfg), swap[0], swap[1], 1))
+	}
+	key := "x+y/z0123456789abcdefghijklmnopqrstuvwxyz01234="
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"Caddyfile": string(cfg), "keys/signoz": key})
+	gate := startGate(t, api.URL, dir, "GATE_GIT_DIR="+filepath.Join(dir, "git"), "GATE_REPOS=owner/name", "FORGEJO_SSH="+free(),
+		"GATE_SIGNOZ=1", "GATE_CADDYFILE="+filepath.Join(dir, "Caddyfile"))
+	gate.up(t)
+	gate.portUp(t, port)
+	gate.waitLine(t, "gate: caddy starts\n")
+
+	through := func(method, path string, headers map[string]string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequest(method, "http://127.0.0.1:"+port+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, value := range headers {
+			req.Header.Set(name, value)
+		}
+		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, string(body)
+	}
+
+	// the listed paths pass to the stand-in with the key of the file, in
+	// place of whatever credential the client sent
+	var want []string
+	for _, call := range [][2]string{{"GET", "/api/v5/query_range"}, {"POST", "/api/v5/query_range"}, {"GET", "/api/v1/logs"}, {"POST", "/api/v1/logs"},
+		{"GET", "/api/v1/logs/abc?limit=1"}, {"POST", "/api/v1/traces"}, {"GET", "/api/v1/traces/abc/spans"}, {"GET", "/api/v1/alerts"}} {
+		code, body := through(call[0], call[1], map[string]string{"SIGNOZ-API-KEY": "the client's key", "Authorization": "Bearer the client's bearer", "Cookie": "accessToken=the client's"})
+		if code != 200 || body != "the stand-in saw "+call[0]+" "+call[1]+"\n" {
+			t.Errorf("%s %s through the proxy = %d %q, want the stand-in's answer", call[0], call[1], code, body)
+		}
+		want = append(want, fmt.Sprintf("%s %s key=%q auth=%q cookie=%q", call[0], call[1], key, "", ""))
+	}
+	// every other method and path is refused at the gate
+	for _, call := range [][2]string{{"DELETE", "/api/v1/alerts"}, {"PUT", "/api/v1/logs"}, {"PATCH", "/api/v1/traces/abc"}, {"HEAD", "/api/v1/alerts"},
+		{"OPTIONS", "/api/v1/logs"}, {"GET", "/api/v1/rules"}, {"GET", "/api/v1/channels"}, {"GET", "/api/v1/users"}, {"POST", "/api/v1/service_accounts"},
+		{"GET", "/api/v1/logs/../rules"}, {"GET", "/api/v5/query_range/../labels"}, {"GET", "/"}} {
+		if code, body := through(call[0], call[1], nil); code != 403 {
+			t.Errorf("%s %s through the proxy = %d %q, want 403", call[0], call[1], code, body)
+		}
+	}
+	mu.Lock()
+	got := strings.Join(seen, "\n")
+	mu.Unlock()
+	if got != strings.Join(want, "\n") {
+		t.Errorf("the stand-in saw:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
+	}
+	if gate.ended() {
+		t.Errorf("the gate ended:\n%s", gate.output())
+	}
+}
+
 // The gate serves reads and refuses writes: kubectl proxy answers a DELETE
 // with 403 and passes a GET to the API, git daemon refuses a push because
 // receive-pack is not enabled and serves a clone, and a fetch that fails is
@@ -1049,7 +1167,7 @@ func throughTheGate(t *testing.T, method, path string) (int, string) {
 // leaves caddy or pgbouncer off and the gate up.
 func TestTheGateRefusesWrites(t *testing.T) {
 	if _, err := exec.LookPath("kubectl"); err != nil {
-		t.Skip("no kubectl on PATH: the gate image has it, the runner image does not")
+		t.Skip("no kubectl on PATH")
 	}
 	waitBindable(t, 9418)
 	var mu sync.Mutex
