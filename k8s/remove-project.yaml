@@ -23,11 +23,11 @@ metadata:
   namespace: factory
 ---
 # Cluster scope holds what cannot be namespaced: listing the project's
-# namespaces by their factory/project label, and deleting them and the
-# Kustomizations inside them (the project's namespaces are whatever the
-# configuration names, so they cannot be listed by name in RBAC). The
-# ValidatingAdmissionPolicy below confines both deletes to a project's
-# labelled objects.
+# namespaces by their factory/project label and its gate's by factory/gate,
+# and deleting them and the Kustomizations inside them (the project's
+# namespaces are whatever the configuration names, so they cannot be
+# listed by name in RBAC). The ValidatingAdmissionPolicy below confines
+# both deletes to a project's labelled objects.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -85,9 +85,10 @@ subjects:
 # create or update anything, never touch an unlabelled object — and only
 # the shapes registration made: a Flux Kustomization named after the
 # project inside one of its labelled namespaces, the labelled namespace
-# itself, the project's labelled GitRepository in flux-system and its
-# <project>-git credential. Everything else this account asks for is
-# denied, so the RBAC above is the belt and this the braces.
+# itself, the gate's labelled namespace, the project's labelled
+# GitRepository in flux-system and its <project>-git credential.
+# Everything else this account asks for is denied, so the RBAC above is
+# the belt and this the braces.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -112,12 +113,14 @@ spec:
     expression: request.kind.kind
   # a project's namespace, labelled factory/project and not a seed
   # project's (factory/objects: those are the infra
-  # repository's, and a removal never touches them)
+  # repository's, and a removal never touches them), or its gate's,
+  # labelled factory/gate
   - name: projectNamespace
     expression: >-
       variables.kind == 'Namespace' && request.operation == 'DELETE' &&
-      has(oldObject.metadata.labels) && 'factory/project' in oldObject.metadata.labels &&
-      !('factory/objects' in oldObject.metadata.labels)
+      has(oldObject.metadata.labels) &&
+      (('factory/project' in oldObject.metadata.labels && !('factory/objects' in oldObject.metadata.labels)) ||
+       'factory/gate' in oldObject.metadata.labels)
   # the project's Kustomization: inside one of its labelled namespaces,
   # named after the project the namespace carries
   - name: projectKustomization
@@ -146,7 +149,7 @@ spec:
       (variables.projectNamespace || variables.projectKustomization ||
        variables.projectSource || variables.projectGitSecret) &&
       request.operation == 'DELETE'
-    message: the removal's account only deletes a project's namespaces, Kustomizations, GitRepository and git credential
+    message: the removal's account only deletes a project's namespaces, its gate's, Kustomizations, GitRepository and git credential
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

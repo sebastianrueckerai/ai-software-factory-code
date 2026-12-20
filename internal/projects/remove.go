@@ -54,10 +54,10 @@ type RemovalStore interface {
 }
 
 // RemovalKube is the slice of the Kubernetes API removal uses: the
-// project's namespaces by their factory/project label (the file that held
-// them is gone before the removal may run, so the cluster is what names
-// them) and one delete, which answers whether the object was there (an
-// object already gone is no error).
+// project's namespaces by their factory/project label and its gate's by
+// factory/gate (the file that held them is gone before the removal may
+// run, so the cluster is what names them) and one delete, which answers
+// whether the object was there (an object already gone is no error).
 type RemovalKube interface {
 	NamespacesByLabel(ctx context.Context, key, value string) ([]string, error)
 	Delete(ctx context.Context, path string) (bool, error)
@@ -252,11 +252,16 @@ func (run *removalRun) exportOff(ctx context.Context, repo kernel.Repo, dry bool
 // namespaces, so Flux's finalizer prunes what they applied, then the
 // namespaces (each holding the labels, quota, limit range, network
 // policy, Flux account, pull secret and generated secrets registration
-// made), the GitRepository and its secret.
+// made), then the gate's namespace (its pod, its keys and the bindings
+// went with theirs), the GitRepository and its secret.
 func (run *removalRun) cluster(ctx context.Context, dry bool) {
 	rem, name := run.rem, run.name
 	nss, err := rem.Kube.NamespacesByLabel(ctx, kube.ProjectLabel, name)
 	if run.fail("namespaces", err) {
+		return
+	}
+	gates, err := rem.Kube.NamespacesByLabel(ctx, kube.GateLabel, name)
+	if run.fail("gate namespaces", err) {
 		return
 	}
 	slices.Sort(nss)
@@ -280,6 +285,9 @@ func (run *removalRun) cluster(ctx context.Context, dry bool) {
 	}
 	for _, ns := range nss {
 		del("namespace "+ns, "/api/v1/namespaces/"+ns)
+	}
+	for _, ns := range slices.Sorted(slices.Values(gates)) {
+		del("gate namespace "+ns, "/api/v1/namespaces/"+ns)
 	}
 	del("flux gitrepository", "/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/"+name)
 	del("flux secret "+name+"-git", "/api/v1/namespaces/flux-system/secrets/"+name+"-git")
