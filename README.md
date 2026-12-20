@@ -47,7 +47,7 @@ or gosec finding (`git config core.hooksPath .githooks` once per clone).
 | [Gates](docs/manual/gates.md) | Checks, policy, review, approval and the merge queue; supervision of a running session |
 | [Policy](docs/manual/policy.md) | Configuration, the policy document, costs and budgets; the agent's tools; commissioned resources |
 | [Console](docs/manual/console.md) | The console's pages and the chat with the project agent; projects and their files |
-| [Operations](docs/manual/operations.md) | Build and test in full, the untrusted pull-request runner, telemetry, operating and shipping |
+| [Operations](docs/manual/operations.md) | Build and test in full, the untrusted pull-request runner, the read gate, telemetry, operating and shipping |
 
 ## Security
 

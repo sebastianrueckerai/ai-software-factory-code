@@ -1,6 +1,6 @@
 # Operations
 
-Build and test machinery, the pull-request runner, telemetry, factoryd's own network, day-to-day operation and shipping.
+Build and test machinery, the pull-request runner, the read gate, telemetry, factoryd's own network, day-to-day operation and shipping.
 
 ## Build and test
 
@@ -679,6 +679,184 @@ environment is factoryd's, from the base's ConfigMap. With `hetzner`:
   plus its IPv4.
 
 
+## The read gate
+
+An agent reads its project through a gate: the repositories, the
+namespaces of the cluster with the logs of their pods, and for the
+factory's own projects the factory's database and SigNoz. The gate is one
+pod per project that holds the project's read credentials and refuses
+every write. None of the gate's credentials sits in a pod that runs an
+agent's command, no project reads another's, and what a project may read
+comes from its file alone.
+
+- **The gate.** One pod in the namespace `factory-agents-gate-<project>`,
+  which no project lists (label `factory/gate`, pod security `restricted`).
+  It runs the gate image (`Dockerfile.gate`: Debian's git, pgbouncer and
+  caddy, PostgreSQL 17's psql, kubectl, bash and jq, and nothing of this
+  repository) as user 1000 under gVisor, with no automounted token: the
+  account's own token is projected for an hour where kubectl reads it in
+  the cluster. factoryd's admission policy refuses a gate's Deployment
+  without gVisor, a non-root user, limits on every container and no
+  automounted token. Its program `gate/gate.sh` runs each part in the
+  background and ends when one of them ends, so the pod starts again.
+  factoryd makes a customer project's gate (`objects: factory`) in its
+  reconcile, once the project's namespaces stand
+  (`internal/projects/gate.go`), with the image that `GATE_IMAGE` names. A
+  project not registered yet waits, since its keys need its repository,
+  and the removal of a project deletes the gate's namespace with the
+  project's. The factory's own projects (`objects: seed`) share one gate,
+  named `factory`, which Flux applies from this repository's
+  `k8s/gate-factory.yaml`, and the roll pins its image there and in
+  factoryd's `GATE_IMAGE` (Ship).
+- **The cluster.** The gate's ServiceAccount `gate` is bound to
+  Kubernetes' ClusterRole `view` by a RoleBinding `factory-gate` in each
+  of the project's `namespaces` and in no other namespace. `view` reads
+  pods and their logs, events, Deployments, Services and ConfigMaps. It
+  reads no Secret and no RBAC object, and it writes nothing. A customer
+  project gets no cluster-wide binding. The factory's gate is bound in
+  `factory`, `platform`, `forgejo`, `flux-system` and `cnpg-system`, and
+  its one right beyond them is the ClusterRole `factory-gate-nodes`, which
+  reads nodes. A namespace the project's file no longer lists loses its
+  binding at the next reconcile.
+- **The repositories.** The gate serves the project's `repository` and
+  each of its `companions`. It holds one read-only deploy key per
+  repository, titled `factory-read-gate`, and a key of that title that may
+  write is deleted. It clones each repository once as a mirror over
+  Forgejo's SSH, with the host key checked against its `known_hosts`, and
+  fetches each every 60 seconds: a fetch that fails is logged and tried
+  again 60 seconds later, and a repository whose key is missing is not
+  fetched. `git daemon` serves the copies at
+  `git://<gate>:9418/<owner>/<name>`: a clone and a fetch pass, a push
+  fails with `service not enabled`. A customer project is its own Forgejo
+  organisation, and the loader refuses a companion of another owner
+  (`companion <repository> belongs to another owner: a project reads only
+  repositories of its own owner`), so its gate's keys reach its own
+  repositories alone. The factory's gate serves
+  `sf/ai-software-factory-code`, `sf/ai-software-factory-infra` and
+  `sf/ai-software-factory`.
+- **The database, the factory's gate alone.** pgbouncer on port 6432
+  logs every connection in to the `gateway` database as `factory_reader`,
+  a role that may `SELECT` and nothing else: every table of the schema,
+  but no column that holds a credential. `console_sessions` it does not
+  read at all, and six tables it reads column by column: `projects`
+  without its five tokens, a mirror without its token, a live session
+  without its message token, a chat proposal without its token, a chat
+  message without its proposal, token and tool calls, and a chat token
+  without its hash and sealed half. pgbouncer asks the client for no
+  password and ignores the user it names, so the network policy is the
+  access control: the inspection pods of the factory's projects (the pods
+  of the `inspect` tool, below) alone reach the port. The grants are one
+  migration
+  (`20261220190223_factory_reader.sql`), which grants only when the role
+  exists, since the seed creates the role outside the migrations, and a
+  migration applies once: the role must exist before the first boot that
+  applies the file. A base that gets the role later needs the file's row
+  deleted from `schema_migrations` and factoryd or the gateway restarted,
+  which applies it again. The test `TestEveryCredentialColumnIsDecided`
+  holds the set: a column must be readable by the role, on the test's deny
+  list, or `console_sessions`'s, so a new table, or a new column whose
+  name says credential, forces a grant or a place on the deny list.
+- **SigNoz, the factory's gate alone.** caddy on port 8080 forwards to
+  SigNoz's server with the header `SIGNOZ-API-KEY`, the key of the service
+  account `factory-gate`, which holds SigNoz's viewer role, and without
+  the client's `Authorization` and `Cookie`. Only `GET` and `POST` to
+  `/api/v5/query_range`, `/api/v1/logs*`, `/api/v1/traces*` and
+  `/api/v1/alerts` pass, the queries for metrics, logs, traces and
+  alerts. Every other method and path answers 403. The reader sends no
+  credential and never sees the key.
+- **Who reaches it.** The gate's network policy admits the project's
+  sandboxes (pods labelled `factory/project: <project>` in task
+  namespaces) and its inspection pods (in the gate's own namespace,
+  labelled `factory/inspect: <project>`) on 8001 and 9418, and the
+  inspection pods alone on 6432 and 8080. Out, a gate reaches the API
+  server, Forgejo's SSH and kube-dns for their names, and the factory's
+  gate also the primary of `sf-cluster` on 5432 (CNPG moves that label to
+  the new primary at a switchover) and SigNoz's server on 8080. No gate
+  reaches another. A sandbox's egress admits its own gate's Service on
+  8001 and 9418 and kube-dns for its name alone, so no sandbox reaches
+  another project's gate. An inspection pod reaches its gate alone on the
+  ports the gate serves, and kube-dns for the gate's name: no API server,
+  no other pod, no address outside the cluster.
+- **From a sandbox.** A session pod's environment names its gate twice:
+  `GATE_KUBE` is the proxy,
+  `http://gate.factory-agents-gate-<project>.svc.cluster.local:8001`, and
+  `GATE_GIT` the daemon, `git://` on the same host and port 9418, where
+  `<owner>/<name>` names a repository. Before the agent starts, the
+  worker writes `~/.kube/config` with one cluster at the proxy and a
+  context that names no user, so the agent's kubectl holds no credential
+  and reads with the gate's token alone. The proxy refuses every `POST`,
+  `PUT`, `PATCH` and `DELETE` with 403 and keeps its default refused
+  paths, so `exec` and `attach` into a pod are refused too, and anything
+  that passed would meet `view`, which writes nothing. So `kubectl get`,
+  `kubectl describe` and `kubectl logs` answer, and `apply`, `delete`,
+  `exec`, `cp` and `port-forward` are refused. A `git` command against
+  `$GATE_GIT/<owner>/<name>` clones and fetches, and no push reaches a
+  repository. The brief tells the agent: "kubectl reads your project's
+  cluster through a read-only gate, and git://… serves your project's
+  repositories read-only."
+- **The inspect tool.** The console's project agent and the architect
+  have no sandbox, so their tool `inspect` runs one command for them
+  ([console.md](console.md) names the tool): a pod beside the gate, in
+  the gate's namespace, of the gate's image under `bash -lc`, deleted at
+  every end. It holds no token and no volume. Its `KUBECONFIG` is the
+  image's `/etc/gate/kubeconfig`, the proxy at its short name with no
+  user and no namespace, and its `GATE_GIT` is `git://gate:9418/`. So it
+  has a sandbox's reads, and beside the factory's gate also psql through
+  pgbouncer (`PGHOST=gate`, `PGPORT=6432`, `PGUSER=factory_reader`,
+  `PGDATABASE=gateway`) and the SigNoz proxy on `gate:8080`. The answer's
+  first line is `exit <code>, <n> bytes`.
+- **The proof.** After every reconcile that made or read the gate, which
+  runs at boot, at each new configuration version and every hour,
+  factoryd asks the API server, as `kubectl auth can-i` does, whether the
+  account `system:serviceaccount:<gate namespace>:gate` may `list pods`
+  in a namespace of another project (the first namespace of the first
+  other project by name, a customer project's for the factory's gate,
+  since the factory's projects share it), `get secrets` in each of the
+  project's own namespaces and `create deployments` in the project's
+  first namespace. Each answer must be `no`. A passing proof writes no
+  line. The first `yes` stops the proof and logs `project <name>: gate
+  check <verb> <resource> in <namespace>: yes: card <id> asks`. For a
+  customer project the factory then deletes the gate's RoleBindings
+  `factory-gate` in each of the project's namespaces, so the gate reads
+  no namespace until the next reconcile makes them again. For both kinds
+  it files a human card on the project's repository, of source
+  `read-gate`, titled `The gate of <project> may <verb> <resource> in
+  <namespace>. Find the grant and remove it.`, which names where a grant
+  nobody made on purpose hides: a RoleBinding or a ClusterRoleBinding of
+  that account or of the groups `system:serviceaccounts` and
+  `system:authenticated`, or a change to the `view` ClusterRole. For the
+  factory's gate the factory cuts nothing, since Flux applies its
+  bindings from `k8s/gate-factory.yaml`, and each of the factory's two
+  projects proves the gate in its own reconcile and files on its own
+  repository.
+
+  The card says what the deletion cannot do: a grant the factory did not
+  make stands until a human removes it. The deletion takes the factory's
+  own bindings alone. The next reconcile makes them again and asks once
+  more, so a human who closes the card without removing the grant gets a
+  new card at that reconcile.
+- **Where the credentials live.** In the Secret `gate-keys` of the gate's
+  namespace, mounted read-only into the gate pod alone: one read-only
+  deploy key per repository under `owner_name`, and `known_hosts`,
+  Forgejo's host key. The factory's Secret also holds `pg`, the password
+  of `factory_reader`, and `signoz`, the viewer key. For a customer
+  project factoryd writes the Secret before the key reaches Forgejo, so
+  a run cut between the two leaves Forgejo without a key, which the next
+  reconcile makes again, never a key whose private half is lost. The seed
+  of the infra repository writes the factory's
+  (`scripts/seed-secrets.sh` there) and the SigNoz objects job its
+  `signoz` key. pgbouncer and caddy stay off until the Secret holds their
+  keys. Nothing of it reaches a sandbox or an inspection pod.
+- **The limits.** An `inspect` command holds 1 to 8192 bytes and runs
+  60 seconds at most, the deadline of its pod, and one that ignores the
+  stop ends five seconds later. Its log is read to 1 MiB, scrubbed and
+  cut at 32 KiB, with a last line that says so. Two commands of a project
+  run at once, a third is refused. An inspection pod gets 0.5 CPU and
+  256 Mi. A gate requests 0.1 CPU and 128 Mi, with limits of 1 CPU and
+  512 Mi, and 2 Gi of room for the copies. A sandbox's reads through its
+  gate have no bound of their own.
+
+
 ## Telemetry
 
 Every binary sends OpenTelemetry metrics, traces and logs over OTLP HTTP
@@ -1092,6 +1270,14 @@ port 8090 only.
   queue drains in order and every card ends `done`, no real spend, and no
   case reaches a human. The last line is `load-test: PASS` or
   `load-test: FAIL (<letters>)`, and the cards still open are closed.
+- Prove a gate by hand with the proof's own question, which answers `no`
+  while the gate reads no namespace beyond its project's, here for a
+  namespace of another project:
+  `kubectl auth can-i --as=system:serviceaccount:factory-agents-gate-<project>:gate list pods -n <namespace>`
+  A card of source `read-gate` names the question that answered `yes`:
+  remove the binding or the role change it names, then close the card.
+  The next reconcile proves the gate again and files a new card while
+  the answer is still `yes` (the read gate).
 
 
 ## Ship

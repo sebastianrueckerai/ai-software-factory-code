@@ -981,6 +981,10 @@ ready"), which nothing clears; for a factory project:
   environment's namespace (`serviceAccountName: flux`, `targetNamespace` that
   namespace, `prune`): Flux takes the account from the Kustomization's own
   namespace, and the deployer role cannot change it.
+- The project's gate, once the namespaces stand: a customer project's read
+  gate in the namespace `factory-agents-gate-<name>`, made by the same
+  reconcile and proved right after it (the read gate, in
+  [operations.md](operations.md#the-read-gate)).
 - The admission policy confines all of it: only labelled namespaces (a
   namespace without the label never gets it, one never moves to another
   project), these kinds, these bindings, the one network policy `project`, no

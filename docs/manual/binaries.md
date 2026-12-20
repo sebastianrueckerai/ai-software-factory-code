@@ -27,7 +27,7 @@
   stop, inside the pod's 150 s grace), and Temporal retries the
   interrupted attempt on the new pod, which continues the chain from the
   heartbeat and the pushed branch. It also
-  runs the CI spawner (see [the untrusted pull-request runner](operations.md#the-untrusted-pull-request-runner-ruling-78)) in the same process, on the same
+  runs the CI spawner (see [the untrusted pull-request runner](operations.md#the-untrusted-pull-request-runner)) in the same process, on the same
   in-cluster Kubernetes client.
 - `cmd/factory-gateway`: the enforcement point. Validates the pod's
   projected ServiceAccount JWT and checks the call against the policy
@@ -135,18 +135,33 @@
   harness, Go and Node and keeps gotestsum, kubectl and apt's dated sources
   kept for the images built on it; its
   egress (`workerEgressSpec`) is default-deny plus the
-  gateway, the project's own gate (the read gate, `gate/gate.sh`) on its
+  gateway, the project's own gate (the read gate, `gate/gate.sh`, in
+  [operations.md](operations.md#the-read-gate)) on its
   kubectl proxy 8001 and git daemon 9418, the in-cluster Forgejo, Athens,
   the factory's Go module proxy (infra k8s/platform/athens) on its HTTP
   port 3000, and
   `registry.npmjs.org` by name on 443, SigNoz's collector pods on 4318 when factoryd has
   an `OTEL_EXPORTER_OTLP_ENDPOINT` (the worker's own spans and metrics;
   the pod gets the same variable), and kube-dns for exactly
-  those names; the cloud metadata address is denied outright. Before the
-  agent starts, the worker writes `~/.kube/config` with one cluster, the
-  gate's proxy at `GATE_KUBE`, and a context that names no user, so the
-  agent's kubectl holds no credential; a sandbox reaches no other
-  project's gate.
+  those names. The cloud metadata address is denied outright. The pod's
+  environment names its gate twice: `GATE_KUBE` is the proxy's address,
+  `http://gate.factory-agents-gate-<project>.svc.cluster.local:8001`, and
+  `GATE_GIT` the daemon's, `git://` on the same host and port 9418, where
+  `<owner>/<name>` names a repository. Before the agent starts, the worker
+  writes `~/.kube/config` with one cluster, the gate's proxy at
+  `GATE_KUBE`, and a context that names no user, so the agent's kubectl
+  holds no credential and reads the project's namespaces with the gate's
+  token alone: the proxy refuses every write method, the gate's role can
+  write nothing, and the daemon serves no push. A sandbox reaches no
+  other project's gate, and no credential of a gate's reaches a sandbox:
+  they stay in the gate's Secret, which the gate pod alone reads. The
+  gate pod runs the gate image (`Dockerfile.gate`) as user 1000 under
+  gVisor without an automounted token: the account's own token is
+  projected for an hour. The pods of the `inspect` tool (factoryd's
+  `Inspect`) run the same image the same way with no token at all, one
+  `bash -lc` command in a pod with no volume, deleted at the command's
+  end. It has a sandbox's reads through the gate, and beside the factory's
+  gate also psql through pgbouncer and the SigNoz proxy.
   The module proxy is a covert
   channel: a `go get` of a made-up module path carries that path out
   through Athens's upstream fetch on a miss, so an agent can leak a few
