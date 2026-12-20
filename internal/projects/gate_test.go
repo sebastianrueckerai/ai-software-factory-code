@@ -7,7 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // gateNS is demo-app's gate namespace.
@@ -124,7 +128,7 @@ func TestACustomerProjectGetsItsGateInItsOwnNamespaces(t *testing.T) {
 	for _, want := range []string{
 		`"endpointSelector":{"matchLabels":{"app.kubernetes.io/name":"gate"}}`,
 		`"fromEndpoints":[{"matchExpressions":[{"key":"k8s:io.cilium.k8s.namespace.labels.factory.ai/task","operator":"Exists"}],"matchLabels":{"factory/project":"demo-app"}}],` + ports,
-		`"fromEndpoints":[{"matchLabels":{"factory/inspect":"demo-app"}}],` + ports,
+		`"fromEndpoints":[{"matchLabels":{"factory/inspect":"demo-app","k8s:io.kubernetes.pod.namespace":"` + gateNS + `"}}],` + ports,
 		`"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"kube-system","k8s:k8s-app":"kube-dns"}}],"toPorts":[{"ports":[{"port":"53","protocol":"ANY"}],"rules":{"dns":[{"matchName":"forgejo-ssh.forgejo.svc.cluster.local"}]}}]`,
 		`"toEntities":["kube-apiserver"]`,
 		`"toEndpoints":[{"matchLabels":{"k8s:app.kubernetes.io/name":"forgejo","k8s:io.kubernetes.pod.namespace":"forgejo"}}],"toPorts":[{"ports":[{"port":"2222","protocol":"TCP"}]}]`,
@@ -133,7 +137,7 @@ func TestACustomerProjectGetsItsGateInItsOwnNamespaces(t *testing.T) {
 			t.Errorf("the gate's network policy lacks %s:\n%s", want, policy)
 		}
 	}
-	for _, refused := range []string{"world", "fromEntities", "6432", "8080", "factory-agents-gate"} {
+	for _, refused := range []string{"world", "fromEntities", "6432", "8080", "gate-acme"} {
 		if strings.Contains(policy, refused) {
 			t.Errorf("the gate's network policy names %q:\n%s", refused, policy)
 		}
@@ -244,6 +248,90 @@ func TestTheGateKeysAreReadOnlyAndOnePerRepository(t *testing.T) {
 	}
 	if got := r.lines(); !slices.Contains(got, "gate key demo-app/demo-app: updated") || !slices.Contains(got, "gate key demo-app/lib: no change") {
 		t.Errorf("the keys' lines:\n%s", r.log)
+	}
+}
+
+// publicKey is the base64 half of the public key of an OpenSSH private key:
+// what Forgejo holds of a deploy key.
+func publicKey(t *testing.T, private string) string {
+	t.Helper()
+	signer, err := ssh.ParsePrivateKey([]byte(private))
+	if err != nil {
+		t.Fatalf("the gate's private deploy key: %v", err)
+	}
+	return strings.Fields(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))[1]
+}
+
+// Two projects that read one repository keep a gate key each. The title
+// factory-read-gate is every gate's, so a key of it counts as a gate's only
+// when its public half is the one of the private half the gate's Secret
+// holds: neither reconcile deletes the other's key, and each of the two keys
+// stands over two reconciles of both projects.
+func TestTwoProjectsReadingOneRepositoryEachKeepTheirOwnGateKey(t *testing.T) {
+	r := newRegisterRig(t, registerDemoFile("companions: [{repository: demo-app/lib}]\n"))
+	r.forge.AddRepo("demo-app/lib", map[string]string{"README.md": "lib\n"})
+	r.files["projects/acme.yaml"] = []byte(policy.Header("projects/acme.yaml") + "\n" + `repository: acme/acme
+merge_rule: auto
+autonomy: autonomous
+objects: factory
+agents: coder
+process: maintenance
+namespaces: [acme-staging]
+environments:
+  - {namespace: acme-staging, path: deploy/staging}
+`)
+	r.record(t, registerDemoFile("companions: [{repository: demo-app/lib}]\n"))
+	for _, name := range []string{"demo-app", "acme"} {
+		if _, err := r.reg.Register(t.Context(), name, false); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, r.log)
+		}
+	}
+	// the loader refuses a companion of another owner today: acme is given
+	// the shared one by hand, as a later rule or a hand edit would
+	acme := func() kernel.Project {
+		t.Helper()
+		p, ok, err := r.store.Project(t.Context(), "acme")
+		if err != nil || !ok {
+			t.Fatalf("acme's row: %v, %v", ok, err)
+		}
+		p.Companions = []policy.Companion{{Repository: "demo-app/lib"}}
+		return p
+	}
+	for round := 0; round < 2; round++ {
+		for _, p := range []kernel.Project{r.row(t), acme()} {
+			if err := r.reg.Reconcile(t.Context(), p); err != nil {
+				t.Fatalf("round %d, %s: %v\n%s", round, p.Name, err, r.log)
+			}
+		}
+	}
+	// two read-only keys of the title, and each project's private half is
+	// the half of exactly one of them
+	keys := r.readKeys("demo-app/lib")
+	if len(keys) != 2 || !keys[0].ReadOnly || !keys[1].ReadOnly {
+		t.Fatalf("demo-app/lib's read gate keys = %+v, want two read-only", keys)
+	}
+	for project, ns := range map[string]string{"demo-app": gateNS, "acme": "factory-agents-gate-acme"} {
+		mine := publicKey(t, r.secret(t, ns, "gate-keys")["demo-app_lib"])
+		var standing []int64
+		for _, k := range keys {
+			if strings.Fields(k.Key)[1] == mine {
+				standing = append(standing, k.ID)
+			}
+		}
+		if len(standing) != 1 {
+			t.Errorf("%s's private half is the half of %d keys of demo-app/lib: %+v", project, len(standing), keys)
+		}
+	}
+	// no reconcile deleted a deploy key, and the second round found both standing
+	for _, c := range r.forge.Calls("DELETE") {
+		if strings.Contains(c, "/keys/") {
+			t.Errorf("a reconcile deleted a deploy key: %s", c)
+		}
+	}
+	for _, project := range []string{"demo-app", "acme"} {
+		if !strings.Contains(r.log.String(), "project "+project+": gate key demo-app/lib: no change") {
+			t.Errorf("no reconcile found %s's key of demo-app/lib standing:\n%s", project, r.log)
+		}
 	}
 }
 

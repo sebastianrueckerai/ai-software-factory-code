@@ -305,9 +305,11 @@ func (f *Forgejo) AdminAddCollaborator(ctx context.Context, a AdminAuth, repo ke
 	return addCollaborator(ctx, f.AdminCall(a), repo, user, permission)
 }
 
-// DeployKey is a repository deploy key.
+// DeployKey is a repository deploy key: Key is its public half as Forgejo
+// holds it.
 type DeployKey struct {
 	ID       int64  `json:"id"`
+	Key      string `json:"key"`
 	Title    string `json:"title"`
 	ReadOnly bool   `json:"read_only"`
 }

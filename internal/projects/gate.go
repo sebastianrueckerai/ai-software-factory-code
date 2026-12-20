@@ -10,7 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"golang.org/x/crypto/ssh"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
@@ -87,11 +88,14 @@ func (run *reconcileRun) gate(ctx context.Context, p kernel.Project) error {
 	run.apply(ctx, ns+" deployment "+gateName, "/apis/apps/v1/namespaces/"+ns+"/deployments/"+gateName,
 		gateDeployment(p, run.r.GateImage, run.r.PullSecret, run.r.ForgejoSSH))
 	run.apply(ctx, ns+" service "+gateName, core+"/services/"+gateName, gateService(p))
-	run.apply(ctx, ns+" networkpolicy "+gateName, "/apis/cilium.io/v2/namespaces/"+ns+"/ciliumnetworkpolicies/"+gateName, map[string]any{
-		"apiVersion": "cilium.io/v2", "kind": "CiliumNetworkPolicy",
-		"metadata": map[string]any{"name": gateName, "namespace": ns, "labels": labels},
-		"spec":     gateNetworkPolicy(p, run.r.ForgejoSSH),
-	})
+	policy, err := gateNetworkPolicy(p, run.r.ForgejoSSH)
+	if !run.fail(ns+" networkpolicy "+gateName, err) {
+		run.apply(ctx, ns+" networkpolicy "+gateName, "/apis/cilium.io/v2/namespaces/"+ns+"/ciliumnetworkpolicies/"+gateName, map[string]any{
+			"apiVersion": "cilium.io/v2", "kind": "CiliumNetworkPolicy",
+			"metadata": map[string]any{"name": gateName, "namespace": ns, "labels": labels},
+			"spec":     policy,
+		})
+	}
 	return nil
 }
 
@@ -188,9 +192,11 @@ type gateKey struct {
 }
 
 // gateKey is the key repository needs made, nil when the one it has
-// stands: Forgejo holds exactly one titled factory-read-gate, read-only,
-// and private is the half the Secret keeps. Otherwise the keys of that
-// title are deleted and a new pair is made.
+// stands. Every project's gate titles its key factory-read-gate, and two
+// projects may read one repository, so a key of that title is this gate's
+// only when its public half is the one of private, the half the Secret
+// keeps. The other gates' keys are never deleted. A key of the title that
+// may write is junk: it goes.
 func (run *reconcileRun) gateKey(ctx context.Context, repository, private string) (*gateKey, error) {
 	repo, err := kernel.SplitRepo(repository)
 	if err != nil {
@@ -200,29 +206,54 @@ func (run *reconcileRun) gateKey(ctx context.Context, repository, private string
 	if err != nil {
 		return nil, err
 	}
-	var ours []forge.DeployKey
+	mine, standing, changed := publicKey(private), false, private != ""
 	for _, k := range keys {
-		if k.Title == gateKeyTitle {
-			ours = append(ours, k)
+		if k.Title != gateKeyTitle {
+			continue
+		}
+		switch {
+		case !k.ReadOnly:
+			if err := run.r.Forgejo.DeleteDeployKey(ctx, repo, k.ID); err != nil {
+				return nil, err
+			}
+			changed = true
+		case mine != "" && keyBlob(k.Key) == mine:
+			standing = true
 		}
 	}
-	if len(ours) == 1 && ours[0].ReadOnly && private != "" {
+	if standing {
 		return nil, nil
-	}
-	for _, k := range ours {
-		if err := run.r.Forgejo.DeleteDeployKey(ctx, repo, k.ID); err != nil {
-			return nil, err
-		}
 	}
 	public, priv, err := NewDeployKey(run.p.Name + " read gate")
 	if err != nil {
 		return nil, err
 	}
 	change := kube.Created
-	if len(ours) > 0 || private != "" {
+	if changed {
 		change = kube.Updated
 	}
 	return &gateKey{repo: repo, public: public, private: priv, change: change}, nil
+}
+
+// publicKey is the base64 half of the public key of an OpenSSH private key,
+// "" for none or one that cannot be read: a half that stands for nothing
+// is replaced by the next key.
+func publicKey(private string) string {
+	signer, err := ssh.ParsePrivateKey([]byte(private))
+	if err != nil {
+		return ""
+	}
+	return keyBlob(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+}
+
+// keyBlob is the base64 half of an authorized key line, its type and its
+// comment left out; a bare line is the half alone.
+func keyBlob(line string) string {
+	f := strings.Fields(line)
+	if len(f) < 2 {
+		return strings.TrimSpace(line)
+	}
+	return f[1]
 }
 
 // knownHostsLine is the known_hosts line of addr, host:port, and Forgejo's
@@ -321,11 +352,14 @@ func gateService(p kernel.Project) map[string]any {
 
 // gateNetworkPolicy is the gate's network: in, the project's sandboxes
 // (pods of its factory/project label in task namespaces) and its
-// inspection pods on the proxy and the daemon; out, the API server, and
-// kube-dns for the name of Forgejo's SSH alone and its port. No gate
-// reaches another.
-func gateNetworkPolicy(p kernel.Project, ssh string) map[string]any {
-	host, _, _ := net.SplitHostPort(ssh)
+// inspection pods in the gate's own namespace, on the proxy and the
+// daemon; out, the API server, and kube-dns for the name of Forgejo's SSH
+// alone and its port. No gate reaches another.
+func gateNetworkPolicy(p kernel.Project, ssh string) (map[string]any, error) {
+	host, _, err := net.SplitHostPort(ssh)
+	if err != nil {
+		return nil, fmt.Errorf("Forgejo's SSH address %q: %w", ssh, err)
+	}
 	ports := func(proto string, ps ...string) []any {
 		var out []any
 		for _, port := range ps {
@@ -341,7 +375,8 @@ func gateNetworkPolicy(p kernel.Project, ssh string) map[string]any {
 				"matchLabels":      map[string]string{kube.ProjectLabel: p.Name},
 				"matchExpressions": []any{map[string]any{"key": "k8s:io.cilium.k8s.namespace.labels.factory.ai/task", "operator": "Exists"}},
 			}}, "toPorts": served},
-			map[string]any{"fromEndpoints": []any{map[string]any{"matchLabels": map[string]string{kube.InspectLabel: p.Name}}},
+			map[string]any{"fromEndpoints": []any{map[string]any{"matchLabels": map[string]string{
+				"k8s:io.kubernetes.pod.namespace": kernel.GateNamespace(p.Name), kube.InspectLabel: p.Name}}},
 				"toPorts": served},
 		},
 		"egress": []any{
@@ -354,5 +389,5 @@ func gateNetworkPolicy(p kernel.Project, ssh string) map[string]any {
 				"k8s:io.kubernetes.pod.namespace": "forgejo", "k8s:app.kubernetes.io/name": "forgejo"}}},
 				"toPorts": ports("TCP", "2222")},
 		},
-	}
+	}, nil
 }

@@ -25,8 +25,9 @@ rules:
   verbs: [create, delete, list, get, patch]
 - apiGroups: [rbac.authorization.k8s.io]
   resources: [rolebindings]
-  # delete: a gate's binding to view in a namespace its project no longer
-  # lists, the one RoleBinding the policy below lets factoryd delete
+  # delete: any RoleBinding in factory-agents-* namespaces, and outside
+  # them only a gate's binding to view in a namespace its project no longer
+  # lists, which the policy below confines
   verbs: [create, get, patch, delete]
 - apiGroups: [rbac.authorization.k8s.io]
   resources: [clusterroles]
@@ -491,7 +492,8 @@ spec:
        'pod-security.kubernetes.io/enforce' in object.metadata.labels &&
        object.metadata.labels['pod-security.kubernetes.io/enforce'] == 'restricted' &&
        (variables.gate
-        ? (object.metadata.labels['factory/gate'] == object.metadata.name.substring('factory-agents-gate-'.size()) &&
+        ? ('factory/gate' in object.metadata.labels &&
+           object.metadata.labels['factory/gate'] == object.metadata.name.substring('factory-agents-gate-'.size()) &&
            !('factory.ai/task' in object.metadata.labels))
         : ('factory.ai/task' in object.metadata.labels && !('factory/gate' in object.metadata.labels))))
     message: a task namespace must carry factory.ai/task and a gate namespace factory/gate, never both, each with pod-security.kubernetes.io/enforce=restricted
