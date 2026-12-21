@@ -722,7 +722,7 @@ comes from its file alone.
   each of its `companions`. It holds one read-only deploy key per
   repository, titled `factory-read-gate`, and a key of that title that may
   write is deleted. It clones each repository once as a mirror over
-  Forgejo's SSH, with the host key checked against its `known_hosts`, and
+  Forgejo's SSH, with the host key checked against the file `/known_hosts/known_hosts`, and
   fetches each every 60 seconds: a fetch that fails is logged and tried
   again 60 seconds later, and a repository whose key is missing is not
   fetched. `git daemon` serves the copies at
@@ -841,7 +841,8 @@ comes from its file alone.
 - **Where the credentials live.** In the Secret `gate-keys` of the gate's
   namespace, mounted read-only into the gate pod alone: one read-only
   deploy key per repository under `owner_name`, and `known_hosts`,
-  Forgejo's host key. The factory's Secret also holds `pg`, the password
+  Forgejo's host key, which the pod sees as the file `/known_hosts/known_hosts`
+  under the mounted directory `/known_hosts`. The factory's Secret also holds `pg`, the password
   of `factory_reader`, and `signoz`, the viewer key. For a customer
   project factoryd writes the Secret before the key reaches Forgejo, so
   a run cut between the two leaves Forgejo without a key, which the next

@@ -7,7 +7,7 @@ set -eu
 
 git_dir=${GATE_GIT_DIR:-/srv/git}
 keys=${GATE_KEYS:-/keys}
-known_hosts=${GATE_KNOWN_HOSTS:-/known_hosts}
+known_hosts=${GATE_KNOWN_HOSTS:-/known_hosts/known_hosts}
 caddyfile=${GATE_CADDYFILE:-/etc/caddy/Caddyfile}
 
 log() { printf 'gate: %s\n' "$*" >&2; }

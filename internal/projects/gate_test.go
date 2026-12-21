@@ -1,8 +1,12 @@
 package projects_test
 
 import (
+	"encoding/json"
 	"maps"
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -365,5 +369,41 @@ func TestTheGatePodRunsUnderTheAdmissionRules(t *testing.T) {
 	}
 	if pull := r.secret(t, gateNS, "forgejo-registry")[".dockerconfigjson"]; pull != factoryPull {
 		t.Errorf("the gate namespace's pull secret = %s; want the factory's pull login %s", pull, factoryPull)
+	}
+}
+
+// The Deployment mounts the host key as the directory /known_hosts holding
+// the file known_hosts, so the file gate.sh reads by default is the two together.
+func TestTheGateDeploymentMountsTheFileGateShReads(t *testing.T) {
+	script, err := os.ReadFile(filepath.Join("..", "..", "gate", "gate.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`known_hosts=\$\{GATE_KNOWN_HOSTS:-([^}]*)\}`).FindSubmatch(script)
+	if m == nil {
+		t.Fatal("gate/gate.sh sets no default for known_hosts")
+	}
+	var spec struct {
+		Containers []struct {
+			VolumeMounts []struct{ Name, MountPath string }
+		}
+		Volumes []struct {
+			Name   string
+			Secret struct{ Items []struct{ Key, Path string } }
+		}
+	}
+	if err := json.Unmarshal([]byte(gatePodSpec), &spec); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, v := range spec.Volumes {
+		for _, mount := range spec.Containers[0].VolumeMounts {
+			if v.Name == "known-hosts" && mount.Name == "known-hosts" {
+				got = append(got, mount.MountPath+"/"+v.Secret.Items[0].Path)
+			}
+		}
+	}
+	if !slices.Equal(got, []string{string(m[1])}) {
+		t.Errorf("the Deployment mounts the host key file at %q, gate.sh reads %q", got, m[1])
 	}
 }

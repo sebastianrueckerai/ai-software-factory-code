@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -186,5 +187,73 @@ func TestInspectionPodsReachTheFactoryGateAlone(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("the inspection pods' policy =\n%v\nwant\n%v", got, want)
+	}
+}
+
+// gateScriptKnownHosts is the file gate.sh gives ssh when GATE_KNOWN_HOSTS is unset.
+func gateScriptKnownHosts(t *testing.T) string {
+	t.Helper()
+	script, err := os.ReadFile(filepath.Join("..", "..", "gate", "gate.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`known_hosts=\$\{GATE_KNOWN_HOSTS:-([^}]*)\}`).FindSubmatch(script)
+	if m == nil {
+		t.Fatal("gate/gate.sh sets no default for known_hosts")
+	}
+	return string(m[1])
+}
+
+// A Secret volume mounted at a path holds each item as a file below it, so
+// the file ssh reads is the mount path and the item's path together. The
+// factory's gate mounts known-hosts at /known_hosts with the item
+// known_hosts, and gate.sh's default must name that file, not the directory.
+func TestTheFactoryGateMountsTheFileGateShReads(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "k8s", "gate-factory.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type deployment struct {
+		Kind string
+		Spec struct {
+			Template struct {
+				Spec struct {
+					Containers []struct {
+						VolumeMounts []struct {
+							Name      string
+							MountPath string `yaml:"mountPath"`
+						} `yaml:"volumeMounts"`
+					}
+					Volumes []struct {
+						Name   string
+						Secret struct{ Items []struct{ Key, Path string } }
+					}
+				}
+			}
+		}
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(content))
+	var got []string
+	for {
+		var d deployment
+		if err := dec.Decode(&d); err == io.EOF {
+			break
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if d.Kind != "Deployment" {
+			continue
+		}
+		pod := d.Spec.Template.Spec
+		for _, v := range pod.Volumes {
+			for _, m := range pod.Containers[0].VolumeMounts {
+				if v.Name == "known-hosts" && m.Name == "known-hosts" {
+					got = append(got, m.MountPath+"/"+v.Secret.Items[0].Path)
+				}
+			}
+		}
+	}
+	if want := gateScriptKnownHosts(t); !slices.Equal(got, []string{want}) {
+		t.Errorf("the manifest mounts the host key file at %q, gate.sh reads %q", got, want)
 	}
 }
