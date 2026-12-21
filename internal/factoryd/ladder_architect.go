@@ -230,10 +230,6 @@ func architectAnswerTool() (prompts.Tool, error) {
 	return tool, nil
 }
 
-// ArchitectInspect is the architect's inspect tool, the project agent's
-// too (policy.ToolInspect): one command in a pod beside the project's gate.
-const ArchitectInspect = policy.ToolInspect
-
 // The tools of the architect's conversation.
 const (
 	ArchitectDecide   = "decide"
@@ -248,9 +244,9 @@ const (
 	architectReadBytes = 24 << 10
 )
 
-// architectInspectAbout is the declaration of inspect, which the project
-// agent's tool declares too: internal/prompts/tools/inspect.md.
-var architectInspectAbout, _ = prompts.ToolText(ArchitectInspect)
+// InspectAbout is the declaration of inspect, the architect's tool and the
+// project agent's: internal/prompts/tools/inspect.md.
+var InspectAbout, _ = prompts.ToolText(policy.ToolInspect)
 
 // ArchitectTools are the tools the architect reads with, and decide, the
 // one that ends its conversation, last.
@@ -276,7 +272,7 @@ func ArchitectTools() []CheckinTool {
 		{Name: architectDecision, Description: "Read one record of the decision log by its number.",
 			Parameters: object(map[string]any{"number": map[string]any{"type": "integer"}}, "number")},
 		planTool,
-		{Name: ArchitectInspect, Description: architectInspectAbout,
+		{Name: policy.ToolInspect, Description: InspectAbout,
 			Parameters: object(map[string]any{"command": str("the shell command, one line")}, "command")},
 		{Name: ArchitectDecide, Description: "Give your decision. Call it one time.", Parameters: decide.Parameters},
 	}
@@ -472,7 +468,7 @@ func (r *ladder) projectOf(repository string) kernel.Project {
 }
 
 func (p architectTools) Tool(ctx context.Context, name string, args map[string]any) (string, bool, error) {
-	if name == ArchitectInspect {
+	if name == policy.ToolInspect {
 		command, _ := args["command"].(string)
 		if p.project.Name == "" {
 			return "", false, errors.New("no project's file names " + p.repo.String() + ", so there is no gate to inspect through")

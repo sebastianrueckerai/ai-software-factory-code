@@ -96,8 +96,9 @@ func Inspect(ctx context.Context, k InspectKube, p kernel.Project, image, pullSe
 		scrub = redact.New().String
 	}
 	sum := sha256.Sum256([]byte(command))
+	start := time.Now()
 	line := func(code string, n int) {
-		log.Printf("inspect: project=%s caller=%s exit=%s bytes=%d sha=%s", p.Name, caller, code, n, hex.EncodeToString(sum[:])[:12])
+		log.Printf("inspect: project=%s caller=%s exit=%s bytes=%d ms=%d sha=%s", p.Name, caller, code, n, time.Since(start).Milliseconds(), hex.EncodeToString(sum[:])[:12])
 	}
 	release, err := inspectAdmit(p.Name)
 	if err != nil {

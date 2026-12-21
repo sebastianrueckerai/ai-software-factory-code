@@ -8,10 +8,13 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // gateNamespace is the namespace of the factory's gate (k8s/gate-factory.yaml).
@@ -164,8 +167,8 @@ func TestInspectionPodsReachTheFactoryGateAlone(t *testing.T) {
 			map[string]any{"toEndpoints": []any{map[string]any{"matchLabels": map[string]any{
 				"k8s:io.kubernetes.pod.namespace": gateNamespace, "k8s:app.kubernetes.io/name": "gate"}}},
 				"toPorts": []any{map[string]any{"ports": []any{
-					map[string]any{"port": "8001", "protocol": "TCP"}, map[string]any{"port": "9418", "protocol": "TCP"},
-					map[string]any{"port": "6432", "protocol": "TCP"}, map[string]any{"port": "8080", "protocol": "TCP"}}}}},
+					map[string]any{"port": strconv.Itoa(kernel.GateKubePort), "protocol": "TCP"}, map[string]any{"port": strconv.Itoa(kernel.GateGitPort), "protocol": "TCP"},
+					map[string]any{"port": strconv.Itoa(kernel.GatePGPort), "protocol": "TCP"}, map[string]any{"port": strconv.Itoa(kernel.GateSigNozPort), "protocol": "TCP"}}}}},
 			map[string]any{"toEndpoints": []any{map[string]any{"matchLabels": map[string]any{
 				"k8s:io.kubernetes.pod.namespace": "kube-system", "k8s:k8s-app": "kube-dns"}}},
 				"toPorts": []any{map[string]any{"ports": []any{map[string]any{"port": "53", "protocol": "ANY"}},

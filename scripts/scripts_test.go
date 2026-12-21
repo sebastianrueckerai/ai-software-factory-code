@@ -1053,7 +1053,7 @@ func throughTheGate(t *testing.T, method, path string) (int, string) {
 // a port of this test. A GET or POST on a listed path reaches the stand-in
 // with the key in SIGNOZ-API-KEY and no credential of the client's, and every
 // other method and path answers 403 and never reaches it. A GATE_SIGNOZ
-// without the key keeps caddy off and the gate up: TestTheGateRefusesWrites,
+// without the key keeps caddy waiting and the gate up: TestTheGateRefusesWrites,
 // which comes after this test, since its refused push leaves port 9418 in
 // TIME_WAIT for a minute and nothing here does.
 func TestTheGateProxiesSigNozWithTheKey(t *testing.T) {
@@ -1101,10 +1101,13 @@ func TestTheGateProxiesSigNozWithTheKey(t *testing.T) {
 	}
 	key := "x+y/z0123456789abcdefghijklmnopqrstuvwxyz01234="
 	dir := t.TempDir()
-	write(t, dir, map[string]string{"Caddyfile": string(cfg), "keys/signoz": key})
+	// the key comes after the gate started, as the objects job's does on a cold rebuild
+	write(t, dir, map[string]string{"Caddyfile": string(cfg)})
 	gate := startGate(t, api.URL, dir, "GATE_GIT_DIR="+filepath.Join(dir, "git"), "GATE_REPOS=owner/name", "FORGEJO_SSH="+free(),
-		"GATE_SIGNOZ=1", "GATE_CADDYFILE="+filepath.Join(dir, "Caddyfile"))
+		"GATE_SIGNOZ=1", "GATE_CADDYFILE="+filepath.Join(dir, "Caddyfile"), "GATE_KEY_WAIT=0.2", "GATE_KEY_CHECK=0.3")
 	gate.up(t)
+	gate.waitLine(t, "gate: "+filepath.Join(dir, "keys", "signoz")+" is missing or empty: signoz waits for it\n")
+	write(t, dir, map[string]string{"keys/signoz": key})
 	gate.portUp(t, port)
 	gate.waitLine(t, "gate: caddy starts\n")
 
@@ -1133,7 +1136,10 @@ func TestTheGateProxiesSigNozWithTheKey(t *testing.T) {
 	// place of whatever credential the client sent
 	var want []string
 	for _, call := range [][2]string{{"GET", "/api/v5/query_range"}, {"POST", "/api/v5/query_range"}, {"GET", "/api/v1/logs"}, {"POST", "/api/v1/logs"},
-		{"GET", "/api/v1/logs/abc?limit=1"}, {"POST", "/api/v1/traces"}, {"GET", "/api/v1/traces/abc/spans"}, {"GET", "/api/v1/alerts"}} {
+		{"GET", "/api/v1/logs/abc?limit=1"}, {"POST", "/api/v1/traces"}, {"GET", "/api/v1/traces/abc/spans"}, {"GET", "/api/v1/alerts"},
+		{"GET", "/api/v1/fields/keys?signal=logs"}, {"GET", "/api/v1/fields/values?signal=logs&name=k8s.namespace.name"},
+		{"GET", "/api/v3/autocomplete/attribute_keys?dataSource=logs"}, {"GET", "/api/v3/autocomplete/attribute_values?dataSource=logs"},
+		{"GET", "/api/v1/services/list"}, {"POST", "/api/v1/services"}, {"POST", "/api/v1/listErrors"}} {
 		code, body := through(call[0], call[1], map[string]string{"SIGNOZ-API-KEY": "the client's key", "Authorization": "Bearer the client's bearer", "Cookie": "accessToken=the client's"})
 		if code != 200 || body != "the stand-in saw "+call[0]+" "+call[1]+"\n" {
 			t.Errorf("%s %s through the proxy = %d %q, want the stand-in's answer", call[0], call[1], code, body)
@@ -1145,7 +1151,8 @@ func TestTheGateProxiesSigNozWithTheKey(t *testing.T) {
 	for _, call := range [][2]string{{"DELETE", "/api/v1/alerts"}, {"PUT", "/api/v1/logs"}, {"PATCH", "/api/v1/traces/abc"}, {"HEAD", "/api/v1/alerts"},
 		{"OPTIONS", "/api/v1/logs"}, {"GET", "/api/v1/rules"}, {"GET", "/api/v1/channels"}, {"GET", "/api/v1/users"}, {"POST", "/api/v1/service_accounts"},
 		{"GET", "/api/v1/logsarchive"}, {"GET", "/api/v1/tracesearch"},
-		{"GET", "/api/v1/logs/../rules"}, {"GET", "/api/v5/query_range/../labels"}, {"GET", "/"}} {
+		{"GET", "/api/v1/logs/../rules"}, {"GET", "/api/v5/query_range/../labels"}, {"GET", "/"},
+		{"POST", "/api/v1/count_errors"}, {"GET", "/api/v1/services/other"}, {"GET", "/api/v1/fields"}, {"DELETE", "/api/v1/services"}} {
 		if code, body := through(call[0], call[1], nil); code != 403 {
 			t.Errorf("%s %s through the proxy = %d %q, want 403", call[0], call[1], code, body)
 		}
@@ -1159,6 +1166,20 @@ func TestTheGateProxiesSigNozWithTheKey(t *testing.T) {
 	if gate.ended() {
 		t.Errorf("the gate ended:\n%s", gate.output())
 	}
+	// every read lands in the gate's log, which reaches SigNoz, and the key
+	// never does
+	gate.waitLine(t, `"uri":"/api/v5/query_range"`)
+	if strings.Contains(gate.output(), key) {
+		t.Errorf("the gate's log holds the key:\n%s", gate.output())
+	}
+
+	// a key replaced under the running caddy ends the gate, so the pod starts again
+	write(t, dir, map[string]string{"keys/signoz": key + "-rotated"})
+	gate.waitLine(t, "gate: "+filepath.Join(dir, "keys", "signoz")+" changed: the pod starts again\n")
+	gate.waitEnded(t)
+	if code := gate.cmd.ProcessState.ExitCode(); code != 1 {
+		t.Errorf("the gate ended with code %d, want 1:\n%s", code, gate.output())
+	}
 }
 
 // The gate serves reads and refuses writes: kubectl proxy answers a DELETE
@@ -1166,7 +1187,7 @@ func TestTheGateProxiesSigNozWithTheKey(t *testing.T) {
 // receive-pack is not enabled and serves a clone, and a fetch that fails is
 // logged while the gate runs on, and a shell exit of the loop, an unset
 // variable, ends the gate. A GATE_SIGNOZ or GATE_PG whose key is missing
-// leaves caddy or pgbouncer off and the gate up.
+// leaves caddy or pgbouncer waiting for it and the gate up.
 func TestTheGateRefusesWrites(t *testing.T) {
 	if _, err := exec.LookPath("kubectl"); err != nil {
 		t.Skip("no kubectl on PATH")
@@ -1201,14 +1222,14 @@ func TestTheGateRefusesWrites(t *testing.T) {
 
 	gitDir, repos := filepath.Join(dir, "git"), "GATE_REPOS=owner/name"
 
-	// a key that is missing leaves its program off and the gate up. The run
+	// a key that is missing leaves its program waiting and the gate up. The run
 	// comes first: the refused push of the last run leaves the daemon's port
 	// in TIME_WAIT for a minute, and no daemon binds it again before that.
 	keys := filepath.Join(dir, "keys")
 	gate := startGate(t, api.URL, dir, repos, "GATE_GIT_DIR="+gitDir, "FORGEJO_SSH="+forgejo, "GATE_SIGNOZ=1", "GATE_PG=1", "GATE_PG_HOST=127.0.0.1")
 	gate.up(t)
-	gate.waitLine(t, "gate: caddy stays off: "+filepath.Join(keys, "signoz")+" is missing or empty\n")
-	gate.waitLine(t, "gate: pgbouncer stays off: "+filepath.Join(keys, "pg")+" is missing or empty\n")
+	gate.waitLine(t, "gate: "+filepath.Join(keys, "signoz")+" is missing or empty: signoz waits for it\n")
+	gate.waitLine(t, "gate: "+filepath.Join(keys, "pg")+" is missing or empty: pg waits for it\n")
 	if code, body := throughTheGate(t, "GET", "/api/v1/namespaces/x/pods"); code != 200 || gate.ended() {
 		t.Errorf("without the keys the gate answers %d %q and ended: %v, want its proxy up and the gate running:\n%s", code, body, gate.ended(), gate.output())
 	}

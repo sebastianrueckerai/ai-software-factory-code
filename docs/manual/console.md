@@ -451,7 +451,9 @@ resources page, a period that recurs and no instant.
   scrubbed and cut at 32 KiB with a last line that says so, a command
   that runs past 60 seconds is stopped and named, a pod that never ran is
   named by what held it as the cluster said it, and two commands of a
-  project run at once, a third refused) and
+  project run at once, a third refused; through the factory's gate it
+  reads every project's data, so a human who writes none of the factory's
+  own code is refused with 403) and
   `project_images` (the project's pins in force with their tools, egress,
   short digest and key, its open tool cards, and its cards in
   `waiting-image` with the image each waits for), and

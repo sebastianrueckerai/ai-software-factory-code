@@ -1,11 +1,12 @@
 :8080 {
+	log
 	# SigNoz's reads for the inspection pods, each with the viewer key gate.sh
 	# reads from /keys/signoz into SIGNOZ_API_KEY (the image's caddy 2.6.2
 	# reads no file placeholder) and with no credential of the client's. Handle
 	# blocks: respond stands before reverse_proxy in the directive order.
 	@read {
 		method GET POST
-		path /api/v5/query_range /api/v1/logs /api/v1/logs/* /api/v1/traces /api/v1/traces/* /api/v1/alerts
+		path /api/v5/query_range /api/v1/logs /api/v1/logs/* /api/v1/traces /api/v1/traces/* /api/v1/alerts /api/v1/fields/keys /api/v1/fields/values /api/v3/autocomplete/attribute_keys /api/v3/autocomplete/attribute_values /api/v1/services/list /api/v1/services /api/v1/listErrors
 	}
 	handle @read {
 		reverse_proxy signoz.platform.svc.cluster.local:8080 {

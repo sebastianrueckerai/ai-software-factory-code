@@ -1720,10 +1720,6 @@ func boardViewParams() map[string]any {
 	return p
 }
 
-// inspectAbout is the declaration of inspect, which the architect's tool
-// declares too: internal/prompts/tools/inspect.md.
-var inspectAbout, _ = prompts.ToolText(policy.ToolInspect)
-
 // tools are the project agent's tools in policy.ChatTools' order. The
 // table is built in init: its runs reach code that reads it, a cycle Go
 // refuses in a variable's initializer.
@@ -1911,8 +1907,17 @@ func init() {
 		{name: policy.ToolInspect, title: "Inspect the project",
 			params:   map[string]any{"command": str("the shell command, one line")},
 			required: []string{"command"},
-			about:    inspectAbout,
+			about:    factoryd.InspectAbout,
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
+				if t.p.GateName() == kernel.FactoryGate {
+					if err := t.c.factoryAccess(t.r.Context(), t.a); err != nil {
+						var denied *refusal
+						if errors.As(err, &denied) && denied.status == http.StatusForbidden {
+							err = refuse(http.StatusForbidden, "inspect through the factory's gate reads every project's data: ask a factory writer")
+						}
+						return "", nil, err
+					}
+				}
 				s, err := t.c.cfg.Inspect(t.r.Context(), t.p, in.Command)
 				var no *factoryd.HealthRefusal
 				switch {
@@ -1922,7 +1927,7 @@ func init() {
 					return "", nil, refuse(no.Status, no.Msg)
 				case err != nil:
 					log.Printf("console: inspect: %v", err)
-					return "", nil, refuse(http.StatusBadGateway, "the inspection did not run: try again shortly")
+					return "", nil, refuse(http.StatusBadGateway, "the inspection did not run: "+errText(err))
 				}
 				return s, nil, nil
 			}},

@@ -760,10 +760,22 @@ comes from its file alone.
   SigNoz's server with the header `SIGNOZ-API-KEY`, the key of the service
   account `factory-gate`, which holds SigNoz's viewer role, and without
   the client's `Authorization` and `Cookie`. Only `GET` and `POST` to
-  `/api/v5/query_range`, `/api/v1/logs*`, `/api/v1/traces*` and
-  `/api/v1/alerts` pass, the queries for metrics, logs, traces and
-  alerts. Every other method and path answers 403. The reader sends no
-  credential and never sees the key.
+  `/api/v5/query_range`, `/api/v1/logs*`, `/api/v1/traces*`,
+  `/api/v1/alerts`, `/api/v1/fields/keys`, `/api/v1/fields/values`,
+  `/api/v3/autocomplete/attribute_keys`,
+  `/api/v3/autocomplete/attribute_values`, `/api/v1/services/list`,
+  `/api/v1/services` and `/api/v1/listErrors` pass, the queries for
+  metrics, logs, traces and alerts and the lists that name what to ask
+  for. Every other method and path answers 403. The reader sends no
+  credential and never sees the key. The image holds `curl` and the note
+  `/etc/gate/signoz.md`, which shows one working `query_range` call and
+  the field names: a namespace of a log is `resource.k8s.namespace.name`,
+  since a filter on `attribute.k8s.namespace.name` finds no log row. Each
+  read lands in the gate's log with its method and path. The logs of the
+  gate's namespace reach SigNoz's logs, the gates' audit trail. The
+  inspection pods run in that namespace, so the whole output of each
+  `inspect` command reaches SigNoz's logs unscrubbed: the scrub applies to
+  the answer the agent gets alone.
 - **Who reaches it.** The gate's network policy admits the project's
   sandboxes (pods labelled `factory/project: <project>` in task
   namespaces) and its inspection pods (in the gate's own namespace,
@@ -819,12 +831,18 @@ comes from its file alone.
   other project by name, a customer project's for the factory's gate,
   since the factory's projects share it), `get secrets` in each of the
   project's own namespaces and `create deployments` in the project's
-  first namespace. Each answer must be `no`. A passing proof writes no
+  first namespace. Each answer must be `no`. A fourth question lists the
+  pods of each of the project's namespaces: no pod may carry an env var
+  whose name holds `password`, `secret`, `token` or `key` (any case) with a
+  literal value, since `view` reads pod specs. A passing proof writes no
   line. The first `yes` stops the proof and logs `project <name>: gate
   check <verb> <resource> in <namespace>: yes: card <id> asks`. For a
   customer project the factory then deletes the gate's RoleBindings
   `factory-gate` in each of the project's namespaces, so the gate reads
-  no namespace until the next reconcile makes them again. For both kinds
+  no namespace until the next reconcile makes them again. A literal
+  credential in a pod files its card, which names the pod, the container
+  and the env var and never the value, and cuts nothing, since a literal
+  is not a grant. For both kinds
   it files a human card on the project's repository, of source
   `read-gate`, titled `The gate of <project> may <verb> <resource> in
   <namespace>. Find the grant and remove it.`, which names where a grant
@@ -835,6 +853,10 @@ comes from its file alone.
   bindings from `k8s/gate-factory.yaml`, and each of the factory's two
   projects proves the gate in its own reconcile and files on its own
   repository.
+
+  A delete that fails leaves the bindings and changes the card's words to
+  "The factory could not delete the gate's bindings to view. Remove them
+  by hand."
 
   The card says what the deletion cannot do: a grant the factory did not
   make stands until a human removes it. The deletion takes the factory's
@@ -854,8 +876,12 @@ comes from its file alone.
   reconcile makes again, never a key whose private half is lost. The seed
   of the infra repository writes the factory's
   (`scripts/seed-secrets.sh` there) and the SigNoz objects job its
-  `signoz` key. pgbouncer and caddy stay off until the Secret holds their
-  keys. Nothing of it reaches a sandbox or an inspection pod.
+  `signoz` key. pgbouncer and caddy start once the Secret holds their keys,
+  which the gate looks for every 10 seconds, so a cold rebuild needs no
+  restart of the gate. Every 60 seconds it compares each key with the one
+  its program started with, and a key that changed ends the gate, so the
+  pod starts again with the new one. Nothing of it reaches a sandbox or an
+  inspection pod.
 - **The limits.** An `inspect` command holds 1 to 8192 bytes and runs
   60 seconds at most, the deadline of its pod, and one that ignores the
   stop ends five seconds later. Its log is read to 1 MiB, scrubbed and
