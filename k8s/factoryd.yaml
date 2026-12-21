@@ -832,13 +832,13 @@ spec:
         # the commit factoryd's image comes from, which a roll writes with
         # its digest: the schema copier orders main's copies by it
         - name: FACTORY_COMMIT
-          value: "1516c1c63be742dec0aece1e848aae9216d70eca"
+          value: "98bd64e37e9bcdeb983278457d7abfe3710a6f7c"
         - name: WORKER_IMAGE
           value: git.aisoftwarefactory.world/sf/opencode-worker@sha256:0ed0d40bd5ecff99f1af9cb39eb7d332441c6d447dc360b1f5848acf28864869
         - name: SANDBOX_BASE_IMAGE
           value: git.aisoftwarefactory.world/sf/sandbox-base@sha256:8adbc27a76b0bf7b7aae4985211e626dbaa886e666ff4260603a75ecde9bcc74
         - name: GATE_IMAGE
-          value: git.aisoftwarefactory.world/sf/gate@sha256:b2235dbaa780d1d5175efca8d8da148a0e19557d777d6138122694409458009d
+          value: git.aisoftwarefactory.world/sf/gate@sha256:80bde274665d22126a2c24ad59455c2320c8ab125adaeebfbfec16f221e2b0bd
         - name: GATEWAY_URL
           value: http://factory-gateway.factory.svc.cluster.local:8081
         - name: INTAKE_TOKEN

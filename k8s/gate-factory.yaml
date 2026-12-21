@@ -148,7 +148,7 @@ spec:
       imagePullSecrets: [{name: forgejo-registry}]
       containers:
       - name: gate
-        image: git.aisoftwarefactory.world/sf/gate@sha256:b2235dbaa780d1d5175efca8d8da148a0e19557d777d6138122694409458009d
+        image: git.aisoftwarefactory.world/sf/gate@sha256:80bde274665d22126a2c24ad59455c2320c8ab125adaeebfbfec16f221e2b0bd
         command: [gate]
         ports:
         - {name: kube, containerPort: 8001}
