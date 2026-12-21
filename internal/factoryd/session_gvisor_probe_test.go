@@ -193,8 +193,9 @@ func gateSession(t *testing.T) *session {
 	return &session{runnerBase: &runnerBase{
 		cfg: RunnerConfig{Policy: func() policy.Version {
 			return policy.Version{Tree: policy.Tree{Projects: map[string]policy.ProjectConfig{
-				"acme":                     {Repository: "acme/acme", Objects: policy.ObjectsFactory},
-				"ai-software-factory-code": {Repository: "sf/ai-software-factory-code", Objects: policy.ObjectsSeed},
+				"acme":                      {Repository: "acme/acme", Objects: policy.ObjectsFactory, Namespaces: []string{"acme-staging", "acme-prod"}},
+				"ai-software-factory-code":  {Repository: "sf/ai-software-factory-code", Objects: policy.ObjectsSeed, Namespaces: []string{"factory"}},
+				"ai-software-factory-infra": {Repository: "sf/ai-software-factory-infra", Objects: policy.ObjectsSeed, Namespaces: []string{"platform", "forgejo"}},
 			}}}
 		}},
 		forgejo: &forge.Forgejo{BotUser: "factory-agent"},
@@ -206,9 +207,9 @@ func gateSession(t *testing.T) *session {
 // by. A customer project has its own gate, and the factory's own projects
 // share the factory's.
 func TestTheWorkerPodKnowsItsGate(t *testing.T) {
-	for name, tc := range map[string]struct{ repository, gate, project string }{
-		"a customer project": {"acme/acme", "gate.factory-agents-gate-acme.svc.cluster.local", "acme"},
-		"a seed project":     {"sf/ai-software-factory-code", "gate.factory-agents-gate-factory.svc.cluster.local", "ai-software-factory-code"},
+	for name, tc := range map[string]struct{ repository, gate, project, namespaces string }{
+		"a customer project": {"acme/acme", "gate.factory-agents-gate-acme.svc.cluster.local", "acme", "acme-staging acme-prod"},
+		"a seed project":     {"sf/ai-software-factory-code", "gate.factory-agents-gate-factory.svc.cluster.local", "ai-software-factory-code", "factory platform forgejo"},
 	} {
 		pod := gateSession(t).workerPodSpec(kernel.Task{ID: "t1", Repository: tc.repository},
 			sessionSpec{id: "s1", step: "coding", repo: kernel.Repo{Owner: "acme", Name: "acme"}, startRef: "b3da"})
@@ -218,7 +219,7 @@ func TestTheWorkerPodKnowsItsGate(t *testing.T) {
 				env[e["name"].(string)] = v
 			}
 		}
-		want := map[string]string{"GATE_KUBE": "http://" + tc.gate + ":8001", "GATE_GIT": "git://" + tc.gate + ":9418"}
+		want := map[string]string{"GATE_KUBE": "http://" + tc.gate + ":8001", "GATE_GIT": "git://" + tc.gate + ":9418", "GATE_NAMESPACES": tc.namespaces}
 		for k, v := range want {
 			if env[k] != v {
 				t.Errorf("%s: env %s = %q, want %q", name, k, env[k], v)

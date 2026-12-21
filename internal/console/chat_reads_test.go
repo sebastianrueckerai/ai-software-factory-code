@@ -201,7 +201,7 @@ func TestChatCodeStats(t *testing.T) {
 // call hands factoryd the turn's project and the command, and a refusal
 // reaches the agent word for word.
 func TestTheConsoleAndTheArchitectDeclareInspect(t *testing.T) {
-	const declaration = "Run one read-only shell command in this project's inspection pod: bash, git, kubectl, jq, and for the factory psql. kubectl reads the project's namespaces, git clones git://gate:9418/<owner>/<name>. Nothing can be changed."
+	const declaration = "Run one read-only shell command in this project's inspection pod: bash, git, kubectl, jq, and for the factory psql. kubectl reads the project's namespaces ($GATE_NAMESPACES, pass -n), and git clone $GATE_GIT/<owner>/<name> reads its repositories. For the factory, gate:8080 is SigNoz, and `cat /etc/gate/signoz.md` shows how to query it. Nothing can be changed."
 	i := slices.IndexFunc(tools, func(tool chatTool) bool { return tool.name == policy.ToolInspect })
 	architect := factoryd.ArchitectTools()
 	a := slices.IndexFunc(architect, func(tool factoryd.CheckinTool) bool { return tool.Name == policy.ToolInspect })

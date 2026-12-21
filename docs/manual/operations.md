@@ -782,10 +782,14 @@ comes from its file alone.
   `http://gate.factory-agents-gate-<project>.svc.cluster.local:8001`, and
   `GATE_GIT` the daemon, `git://` on the same host and port 9418, whose
   value carries no path, and `<owner>/<name>` is appended for a
-  repository. Before the agent starts, the
-  worker writes `~/.kube/config` with one cluster at the proxy and a
-  context that names no user, so the agent's kubectl holds no credential
-  and reads with the gate's token alone. The proxy refuses every `POST`,
+  repository. A third variable, `GATE_NAMESPACES`, lists the namespaces
+  the gate reads, space-separated: the project's own, and for the
+  factory's projects those of both seed projects. Before the agent
+  starts, the worker writes `~/.kube/config` with one cluster at the proxy
+  and a context that names no user and the first of those namespaces, so
+  the agent's kubectl holds no credential and reads with the gate's token
+  alone. The cluster-wide lists (`namespaces`, and `pods` in `default`)
+  are refused, so the agent passes `-n` for any other namespace. The proxy refuses every `POST`,
   `PUT`, `PATCH` and `DELETE` with 403 and keeps its default refused
   paths, so `exec` and `attach` into a pod are refused too, and anything
   that passed would meet `view`, which writes nothing. So `kubectl get`,
@@ -793,16 +797,17 @@ comes from its file alone.
   `exec`, `cp` and `port-forward` are refused. A `git` command against
   `$GATE_GIT/<owner>/<name>` clones and fetches, and no push reaches a
   repository. The brief tells the agent: "kubectl reads your project's
-  cluster through a read-only gate, and git://… serves your project's
-  repositories read-only."
+  namespaces ($GATE_NAMESPACES, pass -n) through a read-only gate, and git
+  clone $GATE_GIT/<owner>/<name> reads its repositories."
 - **The inspect tool.** The console's project agent and the architect
   have no sandbox, so their tool `inspect` runs one command for them
   ([console.md](console.md) names the tool): a pod beside the gate, in
   the gate's namespace, of the gate's image under `bash -lc`, deleted at
   every end. It holds no token and no volume. Its `KUBECONFIG` is the
   image's `/etc/gate/kubeconfig`, the proxy at its short name with no
-  user and no namespace, and its `GATE_GIT` is `git://gate:9418/`. So it
-  has a sandbox's reads, and beside the factory's gate also psql through
+  user and no namespace, its `GATE_GIT` is `git://gate:9418`, with no
+  trailing slash, and its `GATE_NAMESPACES` lists the gate's namespaces.
+  So it has a sandbox's reads, and beside the factory's gate also psql through
   pgbouncer (`PGHOST=gate`, `PGPORT=6432`, `PGUSER=factory_reader`,
   `PGDATABASE=gateway`) and the SigNoz proxy on `gate:8080`. The answer's
   first line is `exit <code>, <n> bytes`.

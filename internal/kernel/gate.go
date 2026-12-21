@@ -1,6 +1,11 @@
 package kernel
 
-import "github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+import (
+	"maps"
+	"slices"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+)
 
 // FactoryGate is the gate name of every objects: seed project: the
 // factory's own projects share one gate.
@@ -30,4 +35,23 @@ func (p Project) GateName() string {
 		return FactoryGate
 	}
 	return p.Name
+}
+
+// GateNamespaces are the namespaces the gate named gate reads: those of
+// every project of tree whose file gives it, projects by name, each in its
+// file's order, none twice. The seed projects share the factory's gate.
+func GateNamespaces(tree policy.Tree, gate string) []string {
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(tree.Projects)) {
+		c := tree.Projects[name]
+		if (Project{Name: name, Objects: c.Objects}).GateName() != gate {
+			continue
+		}
+		for _, ns := range c.Namespaces {
+			if !slices.Contains(out, ns) {
+				out = append(out, ns)
+			}
+		}
+	}
+	return out
 }

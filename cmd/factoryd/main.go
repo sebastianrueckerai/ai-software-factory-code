@@ -776,6 +776,7 @@ func main() {
 			return factoryd.ClusterFactsReader{Store: store, Live: store, Kube: kubeClient}.Text(ctx, taskID, sessionID, since, until, time.Now(), hideCommand)
 		},
 		Inspect: func(ctx context.Context, p kernel.Project, command string) (string, error) {
+			p.Namespaces = kernel.GateNamespaces(policyLoader.Current().Tree, p.GateName())
 			return factoryd.Inspect(ctx, kubeClient, p, registrar.GateImage, registrar.PullSecret, factoryd.InspectCallerConsole, command, scrub.String)
 		},
 		Projects:             store,

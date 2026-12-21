@@ -53,8 +53,8 @@ func inspectAPI(t *testing.T) (*kubetest.Server, *kube.InClusterKube) {
 // own gate, and the code repository's, a seed project's beside the
 // factory's gate.
 var (
-	inspectAcme = kernel.Project{Name: "acme", Objects: policy.ObjectsFactory}
-	inspectCode = kernel.Project{Name: "ai-software-factory-code", Objects: policy.ObjectsSeed}
+	inspectAcme = kernel.Project{Name: "acme", Objects: policy.ObjectsFactory, Namespaces: []string{"acme-staging", "acme-prod"}}
+	inspectCode = kernel.Project{Name: "ai-software-factory-code", Objects: policy.ObjectsSeed, Namespaces: []string{"factory", "platform"}}
 )
 
 const (
@@ -183,7 +183,10 @@ func inspectPodIs(t *testing.T, name string, pod map[string]any, project string,
 	for _, e := range p.Spec.Containers[0].Env {
 		env[e.Name] = e.Value
 	}
-	want := map[string]string{"KUBECONFIG": "/etc/gate/kubeconfig", "GATE_GIT": "git://gate:9418/"}
+	want := map[string]string{"KUBECONFIG": "/etc/gate/kubeconfig", "GATE_GIT": "git://gate:9418", "GATE_NAMESPACES": "acme-staging acme-prod"}
+	if project == inspectCode.Name {
+		want["GATE_NAMESPACES"] = "factory platform"
+	}
 	if pg {
 		maps.Copy(want, map[string]string{"PGHOST": "gate", "PGPORT": "6432", "PGUSER": "factory_reader", "PGDATABASE": "gateway"})
 	}

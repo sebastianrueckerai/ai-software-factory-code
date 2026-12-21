@@ -459,13 +459,16 @@ type architectTools struct {
 }
 
 // projectOf is the project whose file names repository, as its inspections
-// need it: the name and the objects that name its gate.
+// need it: the name and the objects that name its gate, and the gate's
+// namespaces.
 func (r *ladder) projectOf(repository string) kernel.Project {
 	name, c, ok := r.cfg.Policy().ProjectOf(repository)
 	if !ok {
 		return kernel.Project{}
 	}
-	return kernel.Project{Name: name, Objects: c.Objects}
+	p := kernel.Project{Name: name, Objects: c.Objects}
+	p.Namespaces = kernel.GateNamespaces(r.cfg.Policy().Tree, p.GateName())
+	return p
 }
 
 func (p architectTools) Tool(ctx context.Context, name string, args map[string]any) (string, bool, error) {
