@@ -48,12 +48,12 @@ const (
 // project reads, the pod that serves kubectl proxy and git daemon with
 // them, its Service, its network policy and the inspection pods' own, which
 // reaches the gate alone. A project not registered yet waits: its keys
-// need its repository. The answer is the error that stopped it, which its
-// step logged; an object that fails alone does not stop the rest.
-func (run *reconcileRun) gate(ctx context.Context, p kernel.Project) error {
+// need its repository. A failing step logs its line; an object that fails
+// alone does not stop the rest.
+func (run *reconcileRun) gate(ctx context.Context, p kernel.Project) {
 	if !p.Minted() {
 		run.line("gate", Waiting)
-		return nil
+		return
 	}
 	ns := kernel.GateNamespace(p.Name)
 	labels := map[string]string{kube.GateLabel: p.Name}
@@ -65,7 +65,7 @@ func (run *reconcileRun) gate(ctx context.Context, p kernel.Project) error {
 			kube.GateLabel: p.Name, "pod-security.kubernetes.io/enforce": "restricted"}},
 	})
 	if run.fail("namespace "+ns, err) {
-		return err
+		return
 	}
 	run.line("namespace "+ns, c)
 	// factoryd's own rights in the namespace come first: the rest uses them
@@ -109,7 +109,6 @@ func (run *reconcileRun) gate(ctx context.Context, p kernel.Project) error {
 		"metadata": map[string]any{"name": inspectName, "namespace": ns, "labels": labels},
 		"spec":     inspectNetworkPolicy(p),
 	})
-	return nil
 }
 
 // inspectNetworkPolicy is the network of the project's inspection pods
@@ -158,8 +157,8 @@ func (run *reconcileRun) gateBindings(ctx context.Context, p kernel.Project, rba
 // dropGateBinding deletes the gate's binding to view in namespace ns and
 // logs what it did: the stale pass drops one in a namespace the project no
 // longer lists, the gate's check every one of a gate that reads beyond
-// its cut.
-func (run *reconcileRun) dropGateBinding(ctx context.Context, rbac, ns string) {
+// its cut. The answer is the error of the delete.
+func (run *reconcileRun) dropGateBinding(ctx context.Context, rbac, ns string) error {
 	object := ns + " rolebinding " + gateBinding
 	found, err := run.r.Kube.Delete(ctx, rbac+ns+"/rolebindings/"+gateBinding)
 	switch {
@@ -169,6 +168,7 @@ func (run *reconcileRun) dropGateBinding(ctx context.Context, rbac, ns string) {
 	default:
 		run.line(object, kube.Unchanged)
 	}
+	return err
 }
 
 // gateKeys keeps the Secret gate-keys of the gate's namespace: the private

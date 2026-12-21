@@ -3,6 +3,7 @@ package projects_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"reflect"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 )
 
 const subjectAccessReviews = "/apis/authorization.k8s.io/v1/subjectaccessreviews"
@@ -202,4 +204,68 @@ func TestTheFactorysGateFilesACardAloneWhenItReadsASecret(t *testing.T) {
 	if !strings.Contains(r.log.String(), "project ai-software-factory-code: gate check get secrets in factory: yes: card "+cards[0].ID) {
 		t.Errorf("no line says the gate reads a Secret:\n%s", r.log)
 	}
+}
+
+// A pod of the project's namespace with an env var named like a credential
+// and a literal value is read by the gate's view: the proof files one card
+// naming the pod, the container and the env var and never the value, cuts
+// no binding, since a literal is not a grant, and passes a pod that
+// references its credential from a Secret or holds a literal under a
+// harmless name.
+func TestAPodWithALiteralCredentialFilesACardAndCutsNothing(t *testing.T) {
+	r := newRegisterRig(t, registerDemoFile(""))
+	r.register(t)
+	r.kube.Put("/api/v1/namespaces/demo-staging/pods/clean", `{"spec":{"containers":[{"name":"app","env":[`+
+		`{"name":"DB_PASSWORD","valueFrom":{"secretKeyRef":{"name":"db","key":"password"}}},{"name":"LOG_LEVEL","value":"debug"}]}]}}`)
+	r.kube.Put("/api/v1/namespaces/demo-prod/pods/offender", `{"spec":{"initContainers":[{"name":"setup","env":[{"name":"MONKEY","value":"ape"}]}],`+
+		`"containers":[{"name":"web","env":[{"name":"PORT","value":"80"},{"name":"Api_Token","value":"hunter2-literal"}]}]}}`)
+	r.log.Reset()
+	if err := r.reconcile(t); err != nil {
+		t.Fatalf("%v\n%s", err, r.log)
+	}
+	if got := r.bindings(t, "view"); !reflect.DeepEqual(got, map[string][]string{"demo-staging": {"factory-gate"}, "demo-prod": {"factory-gate"}}) {
+		t.Errorf("view is bound in %v, want the gate's two bindings: a literal cuts nothing", got)
+	}
+	cards := readGateCards(t, r)
+	if len(cards) != 1 {
+		t.Fatalf("cards of source read-gate = %+v, want one", cards)
+	}
+	o := cards[0].Objective
+	for _, want := range []string{"The gate of demo-app may read the literal value of env MONKEY of container setup of pod offender in demo-prod.",
+		"`MONKEY`", "`setup`", "`offender`", "No binding was deleted: a literal is not a grant."} {
+		if !strings.Contains(o, want) {
+			t.Errorf("the card lacks %q:\n%s", want, o)
+		}
+	}
+	if strings.Contains(r.log.String(), "hunter2") || strings.Contains(o, "hunter2") {
+		t.Errorf("a value reached the card or the log:\n%s\n%s", o, r.log)
+	}
+}
+
+// A gate whose bindings cannot be deleted tells the human so, and does not
+// say the factory deleted them.
+func TestAFailedCutIsSaidOnTheCard(t *testing.T) {
+	r := newRegisterRig(t, registerDemoFile(""))
+	r.register(t)
+	r.reg.Kube = refusesDeletes{r.reg.Kube}
+	r.kube.Allow(gateUser("demo-app"), "list", "pods", "factory")
+	r.log.Reset()
+	if err := r.reconcile(t); err == nil {
+		t.Fatalf("the reconcile reports no failure of the delete:\n%s", r.log)
+	}
+	cards := readGateCards(t, r)
+	if len(cards) != 1 {
+		t.Fatalf("cards of source read-gate = %+v, want one", cards)
+	}
+	o := cards[0].Objective
+	if !strings.Contains(o, "The factory could not delete the gate's bindings to view. Remove them by hand.") || strings.Contains(o, "The factory deleted") {
+		t.Errorf("the card does not say the cut failed:\n%s", o)
+	}
+}
+
+// refusesDeletes is a cluster that answers every delete with an error.
+type refusesDeletes struct{ projects.ProjectKube }
+
+func (refusesDeletes) Delete(context.Context, string) (bool, error) {
+	return false, errors.New("forbidden")
 }

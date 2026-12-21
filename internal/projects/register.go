@@ -50,6 +50,9 @@ type ProjectKube interface {
 	// labels.
 	SecretsByLabels(ctx context.Context, namespace string, labels map[string]string) ([]kube.KubeSecret, error)
 	CanI(ctx context.Context, user, verb, resource, namespace string) (bool, error)
+	// PodEnvLiterals names the env vars of namespace's pods that carry a
+	// literal value.
+	PodEnvLiterals(ctx context.Context, namespace string) ([]kube.EnvLiteral, error)
 }
 
 // Registrar keeps every project's objects. A
@@ -495,7 +498,7 @@ func (run *reconcileRun) seed(ctx context.Context) {
 			run.line(object, kube.Change(fmt.Sprintf("wrong: %q, %q, want %q, %q; the infra repository sets them", label, objects, run.p.Name, policy.ObjectsSeed)))
 		}
 	}
-	run.checkGate(ctx, run.p) // #nosec G104 -- each question's failure is logged by its line
+	run.checkGate(ctx, run.p)
 }
 
 // seedWebhook reports whether the repository's webhook reaches factoryd,
@@ -1100,8 +1103,8 @@ func (run *reconcileRun) cluster(ctx context.Context) {
 	}
 	// the gate reads the namespaces through the bindings above, and its
 	// check proves that it reads nothing else
-	run.gate(ctx, p)      // #nosec G104 -- each object's failure is logged by its step
-	run.checkGate(ctx, p) // #nosec G104 -- each question's failure is logged by its line
+	run.gate(ctx, p)
+	run.checkGate(ctx, p)
 	if len(p.Environments) == 0 {
 		return
 	}
