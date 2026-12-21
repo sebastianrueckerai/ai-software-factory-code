@@ -146,8 +146,9 @@
   those names. The cloud metadata address is denied outright. The pod's
   environment names its gate twice: `GATE_KUBE` is the proxy's address,
   `http://gate.factory-agents-gate-<project>.svc.cluster.local:8001`, and
-  `GATE_GIT` the daemon's, `git://` on the same host and port 9418, where
-  `<owner>/<name>` names a repository. Before the agent starts, the worker
+  `GATE_GIT` the daemon's, `git://` on the same host and port 9418, whose
+  value carries no path, and `<owner>/<name>` is appended for a
+  repository. Before the agent starts, the worker
   writes `~/.kube/config` with one cluster, the gate's proxy at
   `GATE_KUBE`, and a context that names no user, so the agent's kubectl
   holds no credential and reads the project's namespaces with the gate's

@@ -39,6 +39,11 @@ type bumpLoopRig struct {
 	script map[string][]bumpStep
 	// nothing are the groups whose lookup moves nothing on the current main.
 	nothing map[string]bool
+	// at is when the run is due and began, the time both clocks stand at:
+	// the workflow's, and the run's start, which bounds the loop by the
+	// routine's own slot (bumpBounds). trigger is how the run started.
+	at      time.Time
+	trigger string
 
 	mu    sync.Mutex
 	reads map[string]int
@@ -50,7 +55,7 @@ func newBumpLoopRig(t *testing.T, tweak func(*policy.Routine)) *bumpLoopRig {
 	t.Helper()
 	files := bumpMain()
 	delete(files, "upstream-images.txt")
-	l := &bumpLoopRig{script: map[string][]bumpStep{}, nothing: map[string]bool{}, reads: map[string]int{}, pulls: map[string][]int{}}
+	l := &bumpLoopRig{script: map[string][]bumpStep{}, nothing: map[string]bool{}, reads: map[string]int{}, pulls: map[string][]int{}, at: bumpDue, trigger: "cron"}
 	l.bumpRig = newBumpRigTree(t, files, func(tree *policy.Tree) {
 		p := tree.Projects[bumpProject]
 		routines := slices.Clone(p.Routines)
@@ -62,6 +67,7 @@ func newBumpLoopRig(t *testing.T, tweak func(*policy.Routine)) *bumpLoopRig {
 		p.Routines = routines
 		tree.Projects[bumpProject] = p
 	}, bumpThree)
+	l.runner.Routines = loopStore{RoutineRunStore: l.runner.Routines, l: l}
 	l.pod = func(kind string, secret map[string]string) (string, int32) {
 		if kind != "update pod" {
 			return "", 0
@@ -72,6 +78,23 @@ func newBumpLoopRig(t *testing.T, tweak func(*policy.Routine)) *bumpLoopRig {
 		return bumpUpdateLog(t, bumpThree), 0
 	}
 	return l
+}
+
+// loopStore stands a run's start at the rig's clock: the database stamps it
+// with its own now().
+type loopStore struct {
+	upkeep.RoutineRunStore
+	l *bumpLoopRig
+}
+
+func (s loopStore) BeginRoutineRun(ctx context.Context, r kernel.RoutineRun, skip bool) (kernel.RoutineRun, bool, error) {
+	run, began, err := s.RoutineRunStore.BeginRoutineRun(ctx, r, skip)
+	if err != nil || !began {
+		return run, began, err
+	}
+	_, err = s.l.store.DB().ExecContext(ctx, `UPDATE routine_runs SET started = $4 WHERE project = $1 AND routine = $2 AND run = $3`, r.Project, r.Routine, run.Run, s.l.at)
+	run.Started = s.l.at
+	return run, began, err
 }
 
 // keyOf names the card id in the script: "combined", the group of a trial
@@ -139,6 +162,7 @@ func (l *bumpLoopRig) run(t *testing.T) error {
 	var ts testsuite.WorkflowTestSuite
 	env := ts.NewTestWorkflowEnvironment()
 	env.SetTestTimeout(time.Minute)
+	env.SetStartTime(l.at)
 	env.RegisterWorkflow(upkeep.RoutineRunWorkflow)
 	for name, fn := range map[string]any{
 		upkeep.ActivityRoutineRun:       l.runner.RoutineRun,
@@ -151,7 +175,7 @@ func (l *bumpLoopRig) run(t *testing.T) error {
 	} {
 		env.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
 	}
-	env.ExecuteWorkflow(upkeep.RoutineRunWorkflow, activityio.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue})
+	env.ExecuteWorkflow(upkeep.RoutineRunWorkflow, activityio.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: l.trigger, Due: l.at})
 	if !env.IsWorkflowCompleted() {
 		t.Fatal("the workflow did not complete")
 	}
@@ -218,8 +242,34 @@ func TestTheRunTriesEachGroupOnItsOwnCard(t *testing.T) {
 		t.Errorf("drops %+v %v, want go's alone", drops, err)
 	}
 	// each trial is filed after the card before it ended
-	if kit, goes := l.pulls["buildkit"], l.pulls["go"]; kit[len(kit)-1] != 2 || goes[0] != 3 {
+	kit, goes := l.pulls["buildkit"], l.pulls["go"]
+	if len(kit) == 0 || len(goes) == 0 || kit[len(kit)-1] != 2 || goes[0] != 3 {
 		t.Errorf("pull requests held at buildkit's last read %v and go's first %v: want 2 and 3", kit, goes)
+	}
+}
+
+// A run begun within two hours of the routine's next slot closes its
+// combined card at once and tries no unit alone: the next run, due at the
+// slot, tries every unit again.
+func TestTheRunTriesNoUnitWithinTwoHoursOfItsNextSlot(t *testing.T) {
+	l := newBumpLoopRig(t, nil)
+	l.at, l.trigger = time.Date(2026, 3, 16, 5, 37, 0, 0, berlin), upkeep.TriggerRunNow
+	l.script["combined"] = []bumpStep{{status: "running"}, {status: "closed", spent: 0.4, red: bumpRed}}
+	if err := l.run(t); err != nil {
+		t.Fatal(err)
+	}
+	run, _ := l.record(t)
+	if want := "the checks of #1 failed after one re-run, so each unit was tried alone: not tried: buildkit v0.34.2 → v0.35.1, go 1.26.10 → 1.26.11, node v24.22.2 → v24.22.3"; run.Outcome != "closed" || run.Note != want {
+		t.Errorf("run %+v, want closed with %q", run, want)
+	}
+	if titles := l.titles(); len(titles) != 1 {
+		t.Errorf("pull requests %q, want the combined one alone", titles)
+	}
+	if drops, err := l.store.BumpDrops(t.Context(), bumpProject, "weekly-bump"); err != nil || len(drops) != 0 {
+		t.Errorf("drops %+v %v, want none", drops, err)
+	}
+	if is := l.fj.Issue(bumpRepo, run.Issue); is == nil || is.State != "closed" {
+		t.Errorf("combined card's issue %+v, want closed by the run", is)
 	}
 }
 
