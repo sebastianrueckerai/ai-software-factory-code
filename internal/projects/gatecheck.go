@@ -77,7 +77,7 @@ func (run *reconcileRun) checkGate(ctx context.Context, p kernel.Project) {
 			return
 		}
 		for _, e := range literals {
-			if credentialEnv.MatchString(e.Name) {
+			if credentialEnv.MatchString(e.Name) && !notAValue.MatchString(e.Name) {
 				q := gateQuestion{"read", "the literal value of env " + e.Name + " of container " + e.Container + " of pod " + e.Pod, ns}
 				run.line("gate check "+q.String(), kube.Change("yes: "+run.fileReadGate(ctx, p, q, ReadGateLiteral(p, e, ns))))
 				return
@@ -86,8 +86,13 @@ func (run *reconcileRun) checkGate(ctx context.Context, p kernel.Project) {
 	}
 }
 
-// credentialEnv is the name of an env var that holds a credential.
-var credentialEnv = regexp.MustCompile(`(?i)password|secret|token|key`)
+// credentialEnv is the name of an env var that holds a credential, and
+// notAValue the names that say where one is or how it is kept: a file, a
+// path or a mode (Forgejo's GITEA_ADMIN_PASSWORD_MODE is keepUpdated).
+var (
+	credentialEnv = regexp.MustCompile(`(?i)password|secret|token|key`)
+	notAValue     = regexp.MustCompile(`(?i)_(file|path|mode)$`)
+)
 
 // gateQuestion is one question of the proof: may the gate's account verb
 // resource in namespace.

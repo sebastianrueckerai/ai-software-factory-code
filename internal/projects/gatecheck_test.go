@@ -216,7 +216,8 @@ func TestAPodWithALiteralCredentialFilesACardAndCutsNothing(t *testing.T) {
 	r := newRegisterRig(t, registerDemoFile(""))
 	r.register(t)
 	r.kube.Put("/api/v1/namespaces/demo-staging/pods/clean", `{"spec":{"containers":[{"name":"app","env":[`+
-		`{"name":"DB_PASSWORD","valueFrom":{"secretKeyRef":{"name":"db","key":"password"}}},{"name":"LOG_LEVEL","value":"debug"}]}]}}`)
+		`{"name":"DB_PASSWORD","valueFrom":{"secretKeyRef":{"name":"db","key":"password"}}},{"name":"LOG_LEVEL","value":"debug"},`+
+		`{"name":"ADMIN_PASSWORD_MODE","value":"keepUpdated"},{"name":"TOKEN_FILE","value":"/run/token"}]}]}}`)
 	r.kube.Put("/api/v1/namespaces/demo-prod/pods/offender", `{"spec":{"initContainers":[{"name":"setup","env":[{"name":"MONKEY","value":"ape"}]}],`+
 		`"containers":[{"name":"web","env":[{"name":"PORT","value":"80"},{"name":"Api_Token","value":"hunter2-literal"}]}]}}`)
 	r.log.Reset()

@@ -837,7 +837,8 @@ comes from its file alone.
   first namespace. Each answer must be `no`. A fourth question lists the
   pods of each of the project's namespaces: no pod may carry an env var
   whose name holds `password`, `secret`, `token` or `key` (any case) with a
-  literal value, since `view` reads pod specs. A passing proof writes no
+  literal value, since `view` reads pod specs. A name that ends in `_FILE`,
+  `_PATH` or `_MODE` passes: it says where a credential is, not what it is. A passing proof writes no
   line. The first `yes` stops the proof and logs `project <name>: gate
   check <verb> <resource> in <namespace>: yes: card <id> asks`. For a
   customer project the factory then deletes the gate's RoleBindings
