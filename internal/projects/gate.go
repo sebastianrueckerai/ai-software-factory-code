@@ -149,7 +149,7 @@ func (run *reconcileRun) gateBindings(ctx context.Context, p kernel.Project, rba
 	}
 	for _, ns := range slices.Sorted(slices.Values(nss)) {
 		if !slices.Contains(p.Namespaces, ns) {
-			run.dropGateBinding(ctx, rbac, ns)
+			_ = run.dropGateBinding(ctx, rbac, ns) // its line logs a failure, the next reconcile tries again
 		}
 	}
 }
