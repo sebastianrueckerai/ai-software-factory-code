@@ -213,6 +213,7 @@ func main() {
 	runner, err := factoryd.NewRunner(factoryd.RunnerConfig{
 		AgentNamespacePrefix: env("AGENT_NAMESPACE_PREFIX", "factory-agents-"),
 		WorkerImage:          workerImage,
+		GateImage:            mustEnv("GATE_IMAGE"),
 		RegistryHost:         registryHost,
 		PullSecret:           env("PULL_SECRET", "forgejo-registry"),
 		PriorityClass:        os.Getenv("SESSION_PRIORITY_CLASS"),
@@ -417,6 +418,9 @@ func main() {
 	begin.Do(func() { runner.BootSweep(ctx) })
 	registrar := newRegistrar(projectsStore, forgejo, kubeClient, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
 	registrar.Cards, registrar.Infra = projectsStore, configSource
+	// a Sync from GitHub files its card through Tasks, as the template pass
+	// files its cards through Cards
+	registrar.Tasks = projectsStore
 	registrar.Workflows, registrar.Timeline = workflows, runner.Timeline()
 	webhookIntake.MainPushed = registrar.MainPushed
 	// the routines' clocks are Temporal schedules, their merge counters and
@@ -770,6 +774,9 @@ func main() {
 		},
 		ClusterFacts: func(ctx context.Context, taskID, sessionID string, since, until time.Time, hideCommand bool) (string, error) {
 			return factoryd.ClusterFactsReader{Store: store, Live: store, Kube: kubeClient}.Text(ctx, taskID, sessionID, since, until, time.Now(), hideCommand)
+		},
+		Inspect: func(ctx context.Context, p kernel.Project, command string) (string, error) {
+			return factoryd.Inspect(ctx, kubeClient, p, registrar.GateImage, registrar.PullSecret, factoryd.InspectCallerConsole, command, scrub.String)
 		},
 		Projects:             store,
 		Events:               store,

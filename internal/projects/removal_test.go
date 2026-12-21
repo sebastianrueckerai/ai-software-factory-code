@@ -86,9 +86,10 @@ func TestARefusedRemovalNamesTheStateAndTouchesNothing(t *testing.T) {
 }
 
 // A dry run acts on nothing. A removal is register's inverse: the cluster's
-// objects in order, the forge's repositories, users and tokens, the LiteLLM
-// keys and the rows of this project go, nothing of another project is
-// touched, and a second run after a clean one makes nothing and fails nothing.
+// objects in order, the gate's namespace with them, the forge's
+// repositories, users and tokens, the LiteLLM keys and the rows of this
+// project go, nothing of another project is touched, and a second run
+// after a clean one makes nothing and fails nothing.
 func TestARemovalUndoesWhatRegistrationMadeAndADryRunOrASecondRunChangesNothing(t *testing.T) {
 	ctx := context.Background()
 	r := newRemovalRig(t)
@@ -116,18 +117,21 @@ func TestARemovalUndoesWhatRegistrationMadeAndADryRunOrASecondRunChangesNothing(
 	if chat, _, err := r.store.Task(ctx, r.chat); err != nil || chat.Status != "closed" {
 		t.Fatalf("the chat after the removal: %s, %v; want closed", chat.Status, err)
 	}
-	// the Kustomizations before their namespaces, then the GitRepository and its secret
+	// the Kustomizations before their namespaces, then the gate's namespace,
+	// the GitRepository and its secret
 	if got, want := r.kubeDeletes(), []string{
 		"/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/demo-prod/kustomizations/demo-app",
 		"/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/demo-staging/kustomizations/demo-app",
 		"/api/v1/namespaces/demo-prod",
 		"/api/v1/namespaces/demo-staging",
+		"/api/v1/namespaces/factory-agents-gate-demo-app",
 		"/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/demo-app",
 		"/api/v1/namespaces/flux-system/secrets/demo-app-git",
 	}; !slices.Equal(got, want) {
 		t.Fatalf("cluster deletes %v, want %v", got, want)
 	}
-	for _, path := range []string{"/api/v1/namespaces/demo-prod", "/api/v1/namespaces/demo-staging", "/api/v1/namespaces/flux-system/secrets/demo-app-git"} {
+	for _, path := range []string{"/api/v1/namespaces/demo-prod", "/api/v1/namespaces/demo-staging", "/api/v1/namespaces/factory-agents-gate-demo-app",
+		"/api/v1/namespaces/flux-system/secrets/demo-app-git"} {
 		if _, ok := r.kube.Object(path); ok {
 			t.Errorf("%s lives", path)
 		}

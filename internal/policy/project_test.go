@@ -1,6 +1,7 @@
 package policy_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -109,5 +110,28 @@ func TestProjectConfigValidate(t *testing.T) {
 		Tokens: &policy.SeedTokens{Read: policy.SecretConfig}}
 	if err := seed.Validate("x"); err != nil {
 		t.Fatalf("a seed project in a factory namespace: %v", err)
+	}
+}
+
+// A customer project is its own Forgejo organisation, so its companions
+// are that organisation's repositories: its gate holds no key to another
+// owner's.
+func TestACustomerCompanionOfAnotherOwnerIsRefused(t *testing.T) {
+	acme := policy.ProjectConfig{Repository: "acme/acme", MergeRule: policy.MergeHuman, Objects: policy.ObjectsFactory, Agents: policy.AgentsCoder,
+		Companions: []policy.Companion{{Repository: "other/lib"}}}
+	err := acme.Validate("acme")
+	if err == nil || !strings.Contains(err.Error(), "companion other/lib belongs to another owner: a project reads only repositories of its own owner") {
+		t.Fatalf("err = %v, want one naming the companion of another owner", err)
+	}
+}
+
+func TestACustomerCompanionOfItsOwnerPasses(t *testing.T) {
+	acme := policy.ProjectConfig{Repository: "acme/acme", MergeRule: policy.MergeHuman, Objects: policy.ObjectsFactory, Agents: policy.AgentsCoder,
+		Companions: []policy.Companion{{Repository: "acme/zu"}, {Repository: "acme/lib", Sandbox: true}}}
+	if err := acme.Validate("acme"); err != nil {
+		t.Fatalf("a customer project with companions of its own owner: %v", err)
+	}
+	if got, want := acme.ReadRepositories(), []string{"acme/acme", "acme/lib", "acme/zu"}; !slices.Equal(got, want) {
+		t.Errorf("ReadRepositories = %v, want %v", got, want)
 	}
 }

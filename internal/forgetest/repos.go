@@ -682,6 +682,19 @@ func (f *Forgejo) routeRepos() {
 		repo.Keys = append(repo.Keys, k)
 		writeJSON(w, http.StatusCreated, k)
 	})
+	m.HandleFunc("DELETE /api/v1/repos/{owner}/{repo}/keys/{id}", func(w http.ResponseWriter, r *http.Request) {
+		repo := f.repo(w, r, "admin")
+		if repo == nil {
+			return
+		}
+		i := slices.IndexFunc(repo.Keys, func(k DeployKey) bool { return k.ID == pathInt(r, "id") })
+		if i < 0 {
+			apiError(w, http.StatusNotFound, "deploy key does not exist")
+			return
+		}
+		repo.Keys = slices.Delete(repo.Keys, i, i+1)
+		w.WriteHeader(http.StatusNoContent)
+	})
 	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/push_mirrors", func(w http.ResponseWriter, r *http.Request) {
 		if repo := f.repo(w, r, "admin"); repo != nil {
 			page(f, w, r, repo.Mirrors)

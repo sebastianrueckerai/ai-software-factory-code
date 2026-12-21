@@ -5,14 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -702,8 +707,8 @@ func TestMainJobsAreBoundedInMemory(t *testing.T) {
 			t.Errorf("an image builder has no memory bound: %s", strings.TrimSpace(line))
 		}
 	}
-	if builders != 4 {
-		t.Errorf("ci.yml has %d image builders, want 4", builders)
+	if builders != 5 {
+		t.Errorf("ci.yml has %d image builders, want 5", builders)
 	}
 }
 
@@ -867,4 +872,390 @@ func TestPrePushChecksThePushedCommitInAWorktree(t *testing.T) {
 			t.Errorf("%s: the commit's mark: %v, want it only when the check passed", name, err)
 		}
 	}
+}
+
+// A gate run: gate.sh in a process group of its own, its output in a file
+// of its own and its end in a channel. A file, not a pipe: the gate's
+// programs hold their stderr after the gate ends, and Wait would wait for
+// the pipe.
+type gateRun struct {
+	cmd  *exec.Cmd
+	log  string
+	done chan struct{}
+}
+
+func (g *gateRun) output() string {
+	raw, _ := os.ReadFile(g.log)
+	return string(raw)
+}
+
+func (g *gateRun) ended() bool {
+	select {
+	case <-g.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// waitBindable waits until a program without SO_REUSEADDR, as git daemon,
+// can bind 127.0.0.1:port: a refused push leaves the port in TIME_WAIT for
+// a minute, so the run before this one blocks it.
+func waitBindable(t *testing.T, port int) {
+	t.Helper()
+	for deadline := time.Now().Add(70 * time.Second); ; time.Sleep(time.Second) {
+		fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}, Port: port})
+		syscall.Close(fd)
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("127.0.0.1:%d stays bound for 70 s (%v): a listener holds it, or a refused push ended less than a minute ago", port, err)
+		}
+	}
+}
+
+// startGate runs gate.sh with the stand-in API in its kubeconfig, its keys
+// under dir/keys and env on top of a bare environment: each run names its
+// FORGEJO_SSH and its served copies. The gate, its programs and the
+// processes they start end with the test, as a process group.
+func startGate(t *testing.T, api, dir string, env ...string) *gateRun {
+	t.Helper()
+	script, err := filepath.Abs("../gate/gate.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, map[string]string{"kubeconfig": "apiVersion: v1\nkind: Config\nclusters:\n- name: s\n  cluster:\n    server: " + api +
+		"\ncontexts:\n- name: c\n  context:\n    cluster: s\n    user: \"\"\ncurrent-context: c\nusers: []\n"})
+	logFile, err := os.CreateTemp(dir, "gate-*.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logFile.Close()
+	g := &gateRun{cmd: exec.Command("sh", script), log: logFile.Name(), done: make(chan struct{})}
+	g.cmd.Env = append([]string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "KUBECONFIG=" + filepath.Join(dir, "kubeconfig"),
+		"GATE_KEYS=" + filepath.Join(dir, "keys"), "GATE_KNOWN_HOSTS=" + filepath.Join(dir, "known_hosts"),
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+	}, env...)
+	g.cmd.Stdout, g.cmd.Stderr = logFile, logFile
+	g.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := g.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		g.cmd.Wait()
+		close(g.done)
+	}()
+	t.Cleanup(func() {
+		syscall.Kill(-g.cmd.Process.Pid, syscall.SIGKILL)
+		<-g.done
+	})
+	return g
+}
+
+// up waits until the gate's two ports answer. A gate that ends first fails
+// the test with its output.
+func (g *gateRun) up(t *testing.T) {
+	t.Helper()
+	for _, port := range []string{"8001", "9418"} {
+		g.portUp(t, port)
+	}
+	if g.ended() {
+		t.Fatalf("the gate ended behind its ports:\n%s", g.output())
+	}
+}
+
+// portUp waits until the gate answers on 127.0.0.1:port. A gate that ends
+// first fails the test with its output.
+func (g *gateRun) portUp(t *testing.T, port string) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		conn, err := net.DialTimeout("tcp", "127.0.0.1:"+port, time.Second)
+		if err == nil {
+			conn.Close()
+			return
+		}
+		if g.ended() || time.Now().After(deadline) {
+			t.Fatalf("port %s does not answer (gate ended: %v):\n%s", port, g.ended(), g.output())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// waitLine waits until the gate's output holds line. A gate that ends first
+// fails the test with its output.
+func (g *gateRun) waitLine(t *testing.T, line string) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(g.output(), line); {
+		if g.ended() || time.Now().After(deadline) {
+			t.Fatalf("the gate did not log %q (gate ended: %v):\n%s", line, g.ended(), g.output())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// stop ends the gate and everything it started.
+func (g *gateRun) stop(t *testing.T) {
+	t.Helper()
+	syscall.Kill(-g.cmd.Process.Pid, syscall.SIGKILL)
+	<-g.done
+}
+
+// waitEnded waits until the gate ended. A gate that runs on fails the test
+// with its output.
+func (g *gateRun) waitEnded(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !g.ended(); {
+		if time.Now().After(deadline) {
+			t.Fatalf("the gate runs on:\n%s", g.output())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// gitRun runs git in dir without the user's configuration, as the gate's
+// git runs, and answers its output and its error.
+func gitRun(dir string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	return cmd.CombinedOutput()
+}
+
+// throughTheGate answers the status and the body of a request to the gate's
+// proxy.
+func throughTheGate(t *testing.T, method, path string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest(method, "http://127.0.0.1:8001"+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, string(body)
+}
+
+// The gate's SigNoz proxy: gate.sh reads the key into caddy's environment and
+// starts caddy on gate/Caddyfile, whose copy here names a stand-in SigNoz and
+// a port of this test. A GET or POST on a listed path reaches the stand-in
+// with the key in SIGNOZ-API-KEY and no credential of the client's, and every
+// other method and path answers 403 and never reaches it. A GATE_SIGNOZ
+// without the key keeps caddy off and the gate up: TestTheGateRefusesWrites,
+// which comes after this test, since its refused push leaves port 9418 in
+// TIME_WAIT for a minute and nothing here does.
+func TestTheGateProxiesSigNozWithTheKey(t *testing.T) {
+	for _, program := range []string{"kubectl", "caddy"} {
+		if _, err := exec.LookPath(program); err != nil {
+			t.Skipf("no %s on PATH", program)
+		}
+	}
+	waitBindable(t, 9418)
+	api := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(api.Close)
+	var mu sync.Mutex
+	var seen []string
+	signoz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, fmt.Sprintf("%s %s key=%q auth=%q cookie=%q", r.Method, r.URL.RequestURI(), r.Header.Get("SIGNOZ-API-KEY"), r.Header.Get("Authorization"), r.Header.Get("Cookie")))
+		mu.Unlock()
+		fmt.Fprintf(w, "the stand-in saw %s %s\n", r.Method, r.URL.RequestURI())
+	}))
+	t.Cleanup(signoz.Close)
+
+	// the Caddyfile as the image holds it, on the stand-in and a free port
+	cfg, err := os.ReadFile(filepath.Join("..", "gate", "Caddyfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	free := func() string {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := l.Addr().String()
+		l.Close()
+		return addr
+	}
+	_, port, err := net.SplitHostPort(free())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, swap := range [][2]string{{"signoz.platform.svc.cluster.local:8080", strings.TrimPrefix(signoz.URL, "http://")}, {":8080 {", ":" + port + " {"}} {
+		if n := strings.Count(string(cfg), swap[0]); n != 1 {
+			t.Fatalf("gate/Caddyfile names %q %d times, want once:\n%s", swap[0], n, cfg)
+		}
+		cfg = []byte(strings.Replace(string(cfg), swap[0], swap[1], 1))
+	}
+	key := "x+y/z0123456789abcdefghijklmnopqrstuvwxyz01234="
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"Caddyfile": string(cfg), "keys/signoz": key})
+	gate := startGate(t, api.URL, dir, "GATE_GIT_DIR="+filepath.Join(dir, "git"), "GATE_REPOS=owner/name", "FORGEJO_SSH="+free(),
+		"GATE_SIGNOZ=1", "GATE_CADDYFILE="+filepath.Join(dir, "Caddyfile"))
+	gate.up(t)
+	gate.portUp(t, port)
+	gate.waitLine(t, "gate: caddy starts\n")
+
+	through := func(method, path string, headers map[string]string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequest(method, "http://127.0.0.1:"+port+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, value := range headers {
+			req.Header.Set(name, value)
+		}
+		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, string(body)
+	}
+
+	// the listed paths pass to the stand-in with the key of the file, in
+	// place of whatever credential the client sent
+	var want []string
+	for _, call := range [][2]string{{"GET", "/api/v5/query_range"}, {"POST", "/api/v5/query_range"}, {"GET", "/api/v1/logs"}, {"POST", "/api/v1/logs"},
+		{"GET", "/api/v1/logs/abc?limit=1"}, {"POST", "/api/v1/traces"}, {"GET", "/api/v1/traces/abc/spans"}, {"GET", "/api/v1/alerts"}} {
+		code, body := through(call[0], call[1], map[string]string{"SIGNOZ-API-KEY": "the client's key", "Authorization": "Bearer the client's bearer", "Cookie": "accessToken=the client's"})
+		if code != 200 || body != "the stand-in saw "+call[0]+" "+call[1]+"\n" {
+			t.Errorf("%s %s through the proxy = %d %q, want the stand-in's answer", call[0], call[1], code, body)
+		}
+		want = append(want, fmt.Sprintf("%s %s key=%q auth=%q cookie=%q", call[0], call[1], key, "", ""))
+	}
+	// every other method and path is refused at the gate, a path that only
+	// starts like a listed one included
+	for _, call := range [][2]string{{"DELETE", "/api/v1/alerts"}, {"PUT", "/api/v1/logs"}, {"PATCH", "/api/v1/traces/abc"}, {"HEAD", "/api/v1/alerts"},
+		{"OPTIONS", "/api/v1/logs"}, {"GET", "/api/v1/rules"}, {"GET", "/api/v1/channels"}, {"GET", "/api/v1/users"}, {"POST", "/api/v1/service_accounts"},
+		{"GET", "/api/v1/logsarchive"}, {"GET", "/api/v1/tracesearch"},
+		{"GET", "/api/v1/logs/../rules"}, {"GET", "/api/v5/query_range/../labels"}, {"GET", "/"}} {
+		if code, body := through(call[0], call[1], nil); code != 403 {
+			t.Errorf("%s %s through the proxy = %d %q, want 403", call[0], call[1], code, body)
+		}
+	}
+	mu.Lock()
+	got := strings.Join(seen, "\n")
+	mu.Unlock()
+	if got != strings.Join(want, "\n") {
+		t.Errorf("the stand-in saw:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
+	}
+	if gate.ended() {
+		t.Errorf("the gate ended:\n%s", gate.output())
+	}
+}
+
+// The gate serves reads and refuses writes: kubectl proxy answers a DELETE
+// with 403 and passes a GET to the API, git daemon refuses a push because
+// receive-pack is not enabled and serves a clone, and a fetch that fails is
+// logged while the gate runs on, and a shell exit of the loop, an unset
+// variable, ends the gate. A GATE_SIGNOZ or GATE_PG whose key is missing
+// leaves caddy or pgbouncer off and the gate up.
+func TestTheGateRefusesWrites(t *testing.T) {
+	if _, err := exec.LookPath("kubectl"); err != nil {
+		t.Skip("no kubectl on PATH")
+	}
+	waitBindable(t, 9418)
+	var mu sync.Mutex
+	var seen []string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		fmt.Fprintf(w, "the stand-in saw %s %s\n", r.Method, r.URL.Path)
+	}))
+	t.Cleanup(api.Close)
+	// a closed port stands in for Forgejo's: each fetch of the gate fails
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	forgejo := listener.Addr().String()
+	listener.Close()
+
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	git(t, dir, "init", "-q", "-b", "main", "src")
+	git(t, src, "commit", "-q", "--allow-empty", "-m", "base")
+	head := git(t, src, "rev-parse", "HEAD")
+	served := filepath.Join(dir, "git", "owner", "name.git")
+	git(t, dir, "clone", "-q", "--mirror", src, served)
+	git(t, served, "remote", "set-url", "origin", "ssh://git@"+forgejo+"/owner/name.git")
+	write(t, dir, map[string]string{"keys/owner_name": "unused: the port refuses before ssh reads it\n", "known_hosts": ""})
+
+	gitDir, repos := filepath.Join(dir, "git"), "GATE_REPOS=owner/name"
+
+	// a key that is missing leaves its program off and the gate up. The run
+	// comes first: the refused push of the last run leaves the daemon's port
+	// in TIME_WAIT for a minute, and no daemon binds it again before that.
+	keys := filepath.Join(dir, "keys")
+	gate := startGate(t, api.URL, dir, repos, "GATE_GIT_DIR="+gitDir, "FORGEJO_SSH="+forgejo, "GATE_SIGNOZ=1", "GATE_PG=1", "GATE_PG_HOST=127.0.0.1")
+	gate.up(t)
+	gate.waitLine(t, "gate: caddy stays off: "+filepath.Join(keys, "signoz")+" is missing or empty\n")
+	gate.waitLine(t, "gate: pgbouncer stays off: "+filepath.Join(keys, "pg")+" is missing or empty\n")
+	if code, body := throughTheGate(t, "GET", "/api/v1/namespaces/x/pods"); code != 200 || gate.ended() {
+		t.Errorf("without the keys the gate answers %d %q and ended: %v, want its proxy up and the gate running:\n%s", code, body, gate.ended(), gate.output())
+	}
+	gate.stop(t)
+
+	// the loop meets an unset variable, a shell exit: it ends, logs the code
+	// dash gives (2) and the gate ends with it
+	gate = startGate(t, api.URL, dir, repos, "GATE_GIT_DIR="+filepath.Join(dir, "git-unset"))
+	gate.waitLine(t, "gate: the fetch loop ended with code 2: the pod starts again\n")
+	gate.waitEnded(t)
+	if code := gate.cmd.ProcessState.ExitCode(); code != 1 {
+		t.Errorf("the gate ended with code %d, want 1:\n%s", code, gate.output())
+	}
+	gate.stop(t)
+
+	gate = startGate(t, api.URL, dir, repos, "GATE_GIT_DIR="+gitDir, "FORGEJO_SSH="+forgejo)
+	gate.up(t)
+	mu.Lock()
+	seen = nil
+	mu.Unlock()
+
+	// kubectl proxy filters the method itself: the stand-in never sees it
+	if code, body := throughTheGate(t, "DELETE", "/api/v1/namespaces/x"); code != 403 && code != 405 {
+		t.Errorf("DELETE through the gate = %d %q, want 403 or 405", code, body)
+	}
+	code, body := throughTheGate(t, "GET", "/api/v1/namespaces/x/pods")
+	if code != 200 || body != "the stand-in saw GET /api/v1/namespaces/x/pods\n" {
+		t.Errorf("GET through the gate = %d %q, want the stand-in's answer", code, body)
+	}
+	mu.Lock()
+	requests := strings.Join(seen, ", ")
+	mu.Unlock()
+	if requests != "GET /api/v1/namespaces/x/pods" {
+		t.Errorf("the stand-in saw %q, want the GET alone", requests)
+	}
+
+	if out, err := gitRun(src, "push", "git://127.0.0.1:9418/owner/name", "HEAD:refs/heads/x"); err == nil || !strings.Contains(string(out), "service not enabled") {
+		t.Errorf("git push through the gate = %v, %q, want a failure that says service not enabled", err, out)
+	}
+	clone := filepath.Join(dir, "clone")
+	if out, err := gitRun(dir, "clone", "-q", "git://127.0.0.1:9418/owner/name", clone); err != nil {
+		t.Fatalf("git clone through the gate: %v\n%s", err, out)
+	}
+	if got := git(t, clone, "rev-parse", "HEAD"); got != head {
+		t.Errorf("the clone's HEAD = %s, want the served commit %s", got, head)
+	}
+
+	// the fetch loop meets a refused connection, logs it and goes on
+	gate.waitLine(t, "gate: owner/name: fetch failed, the next try is in 60 s\n")
 }

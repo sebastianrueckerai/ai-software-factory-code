@@ -114,6 +114,7 @@ type toolInput struct {
 	Autonomy    string   `json:"autonomy,omitempty"`
 	Content     string   `json:"content,omitempty"`
 	QueueCap    int      `json:"queue_cap,omitempty"`
+	Command     string   `json:"command,omitempty"` // inspect's shell command
 	// Old and New are a document edit's passage and its replacement,
 	// BaseSHA256 the hash the document was read with; Find narrows a
 	// document read to the lines that hold it, Regex makes Find a pattern,
@@ -1719,6 +1720,10 @@ func boardViewParams() map[string]any {
 	return p
 }
 
+// inspectAbout is the declaration of inspect, which the architect's tool
+// declares too: internal/prompts/tools/inspect.md.
+var inspectAbout, _ = prompts.ToolText(policy.ToolInspect)
+
 // tools are the project agent's tools in policy.ChatTools' order. The
 // table is built in init: its runs reach code that reads it, a cycle Go
 // refuses in a variable's initializer.
@@ -1902,6 +1907,24 @@ func init() {
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				s, err := t.c.deploymentHealthText(t.r.Context(), t.p, in.Deployment, in.Namespace)
 				return s, nil, err
+			}},
+		{name: policy.ToolInspect, title: "Inspect the project",
+			params:   map[string]any{"command": str("the shell command, one line")},
+			required: []string{"command"},
+			about:    inspectAbout,
+			run: func(t *turn, in toolInput) (string, *inverse, error) {
+				s, err := t.c.cfg.Inspect(t.r.Context(), t.p, in.Command)
+				var no *factoryd.HealthRefusal
+				switch {
+				case errors.Is(err, factoryd.ErrInspectBusy):
+					return "", nil, refuse(http.StatusTooManyRequests, err.Error())
+				case errors.As(err, &no):
+					return "", nil, refuse(no.Status, no.Msg)
+				case err != nil:
+					log.Printf("console: inspect: %v", err)
+					return "", nil, refuse(http.StatusBadGateway, "the inspection did not run: try again shortly")
+				}
+				return s, nil, nil
 			}},
 		{name: "code_stats", title: "Read the code statistics",
 			params: map[string]any{"path": str(codehealth.PathAbout),
@@ -2698,6 +2721,7 @@ var toolNotes = `  diff, pr, file and ci read Forgejo; alerts, resources, settin
   read_attachment reads the thread's documents in chunks, never the whole file: the head first, then from and to, or find.
   for a long document, summarize_attachment first and read_attachment's ranges only where its answer points.
   file, diff, read_doc and session_step answer an ask with one small digest of the read; read the raw slice where its answer points.
+  inspect runs each command in a fresh pod beside the project's gate, which ends with it: nothing a command writes is there for the next call, so clone and read in one command.
   for a file you cannot name, tree first and grep for its words.
   web_search and web_scrape spend the judgment budget per call: search wide, read a page only when its snippet promises, and name the url you scraped.
   research hands one question to a researcher on a cheaper tier: reach for it when a question needs many reads across the repository, the documents or the web; one grep or one file read is faster made directly.

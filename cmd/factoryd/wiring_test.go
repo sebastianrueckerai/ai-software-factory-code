@@ -89,3 +89,16 @@ func TestMainWiresTheCloseOfGoneEvents(t *testing.T) {
 		}
 	}
 }
+
+// main.go hands the registrar the store for the cards it files outside any
+// card's workflow (Tasks), as it does for the template pass (Cards).
+// Without it a Sync from GitHub opens its pull request and files no card.
+func TestMainWiresTheRegistrarsTasks(t *testing.T) {
+	mainGo, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`\bregistrar\.Tasks\s*=`).Match(mainGo) {
+		t.Errorf("main.go does not wire registrar.Tasks, so a Sync from GitHub files no card")
+	}
+}

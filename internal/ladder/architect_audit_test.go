@@ -441,7 +441,7 @@ func TestTheAuditBecomesTheCardsBrief(t *testing.T) {
 		t.Errorf("system text\n%s", first.system)
 	case !strings.HasPrefix(first.last, material):
 		t.Errorf("material\n%s\nwant it to open\n%s", first.last, material)
-	case !reflect.DeepEqual(first.tools, []string{"read_file", "list_dir", "code_stats", "decision", "plan", "audit"}):
+	case !reflect.DeepEqual(first.tools, []string{"read_file", "list_dir", "code_stats", "decision", "plan", "inspect", "audit"}):
 		t.Errorf("tools %q", first.tools)
 	case first.purpose != policy.PurposeArchitect || first.task != audit.ID || first.model != policy.Premium:
 		t.Errorf("call on %s for %s under %s, want premium for the audit card under architect", first.model, first.task, first.purpose)

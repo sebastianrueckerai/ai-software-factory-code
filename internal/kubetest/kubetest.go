@@ -1,9 +1,10 @@
 // Package kubetest is a fake Kubernetes API server over HTTPS for tests:
 // objects by their REST path, lists with label and field selectors and in
-// chunks, create, delete, server-side apply, a pod's log, the bearer token
-// checked on every request, and scripted faults. Dir holds the token and
-// the CA certificate as a pod's service-account mount does, so a client
-// under test connects and authenticates through its real code.
+// chunks, create, delete, server-side apply, a pod's log, SubjectAccessReviews
+// a test scripts the answers of, the bearer token checked on every request,
+// and scripted faults. Dir holds the token and the CA certificate as a pod's
+// service-account mount does, so a client under test connects and
+// authenticates through its real code.
 //
 // It does not check that an object's namespace exists, deletes at once
 // where the API server may finish a delete later, and ends a followed log
@@ -49,7 +50,14 @@ type Server struct {
 	logs     map[string]string         // by pod path
 	requests []Request
 	faults   []Fault
+	// allows are the SubjectAccessReviews a test answers yes, by question;
+	// every other question answers no.
+	allows map[review]bool
 }
+
+// review is one SubjectAccessReview's question: whether user may verb
+// resource, as kubectl names it (TYPE or TYPE.GROUP), in namespace.
+type review struct{ user, verb, resource, namespace string }
 
 // Request is one request the server received, before its fault or answer.
 type Request struct {
@@ -85,7 +93,7 @@ func Throttle(retryAfter string) Fault {
 
 // New starts a server that the test's end stops.
 func New(t testing.TB) *Server {
-	s := &Server{t: t, token: "kubetest-token", objects: map[string]map[string]any{}, logs: map[string]string{}, Dir: t.TempDir()}
+	s := &Server{t: t, token: "kubetest-token", objects: map[string]map[string]any{}, logs: map[string]string{}, allows: map[review]bool{}, Dir: t.TempDir()}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(s.serve))
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0) // a client that refuses the certificate is a test's own finding
 	// No keep-alives: a session in a synctest bubble cannot carry a
@@ -123,6 +131,15 @@ func (s *Server) Fail(faults ...Fault) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.faults = append(s.faults, faults...)
+}
+
+// Allow answers yes to the SubjectAccessReview of user on verb resource in
+// namespace, as a grant does, resource as kubectl names it (TYPE or
+// TYPE.GROUP); a question no Allow names answers no.
+func (s *Server) Allow(user, verb, resource, namespace string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.allows[review{user, verb, resource, namespace}] = true
 }
 
 // Requests are the requests received so far.
@@ -245,6 +262,72 @@ func (s *Server) AppendLog(podPath, text string) {
 	s.logs[r.key()] += text
 }
 
+// EndPod ends the pod at podPath as the kubelet reports an ended
+// container: the phase is phase, reason the pod's own (DeadlineExceeded,
+// Evicted, "" for none), and the pod's first container terminated with
+// exitCode, Completed on zero and Error otherwise.
+func (s *Server) EndPod(podPath, phase, reason string, exitCode int32) {
+	r, ok := parse(podPath)
+	if !ok || r.name == "" || r.resource != "pods" || r.sub != "" {
+		s.t.Fatalf("kubetest: %s is no pod's path", podPath)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o, ok := s.objects[r.key()]
+	if !ok {
+		s.t.Fatalf("kubetest: pod %s does not exist", podPath)
+	}
+	st, _ := o["status"].(map[string]any)
+	if st == nil {
+		st = map[string]any{}
+		o["status"] = st
+	}
+	st["phase"] = phase
+	if reason != "" {
+		st["reason"] = reason
+	}
+	ended := "Error"
+	if exitCode == 0 {
+		ended = "Completed"
+	}
+	name := "container"
+	if spec, _ := o["spec"].(map[string]any); spec != nil {
+		if cs, _ := spec["containers"].([]any); len(cs) > 0 {
+			name, _ = cs[0].(map[string]any)["name"].(string)
+		}
+	}
+	st["containerStatuses"] = []any{map[string]any{"name": name,
+		"state": map[string]any{"terminated": map[string]any{"exitCode": exitCode, "reason": ended}}}}
+}
+
+// AwaitPods answers the paths of the pods a client created in namespace
+// ns with names of prefix, in the order of their creation, waiting for n
+// of them: fewer when not all came in 10 seconds. The pods' status and
+// log are then the test's to set.
+func (s *Server) AwaitPods(ns, prefix string, n int) []string {
+	created := "/api/v1/namespaces/" + ns + "/pods"
+	var paths []string
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		paths = nil
+		for _, r := range s.Requests() {
+			if r.Method != http.MethodPost || r.Path != created {
+				continue
+			}
+			var pod struct {
+				Metadata struct {
+					Name string `json:"name"`
+				} `json:"metadata"`
+			}
+			if json.Unmarshal(r.Body, &pod) == nil && strings.HasPrefix(pod.Metadata.Name, prefix) {
+				paths = append(paths, created+"/"+pod.Metadata.Name)
+			}
+		}
+		if len(paths) >= n || time.Now().After(end) {
+			return paths
+		}
+	}
+}
+
 func (s *Server) nextVersion() string {
 	s.version++
 	return strconv.Itoa(s.version)
@@ -354,6 +437,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		notFound(w, ref)
+	case r.Method == http.MethodPost && ref.gv == "/apis/authorization.k8s.io/v1" && ref.resource == "subjectaccessreviews" && ref.name == "":
+		s.subjectAccessReview(w, body)
 	case r.Method == http.MethodPost && ref.name == "":
 		s.create(w, ref, body)
 	case r.Method == http.MethodDelete && ref.name != "" && ref.sub == "":
@@ -379,6 +464,32 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeStatus(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "the server does not allow this method on the requested resource")
 	}
+}
+
+// subjectAccessReview answers one SubjectAccessReview as the API server
+// does a user no grant covers: allowed when the test allowed the question
+// (Allow), denied otherwise.
+func (s *Server) subjectAccessReview(w http.ResponseWriter, body []byte) {
+	var sar struct {
+		Spec map[string]any `json:"spec"`
+	}
+	if err := json.Unmarshal(body, &sar); err != nil {
+		writeStatus(w, http.StatusBadRequest, "BadRequest", err.Error())
+		return
+	}
+	attrs, _ := sar.Spec["resourceAttributes"].(map[string]any)
+	field := func(key string) string { v, _ := attrs[key].(string); return v }
+	user, _ := sar.Spec["user"].(string)
+	resource := field("resource")
+	if group := field("group"); group != "" {
+		resource += "." + group
+	}
+	status := map[string]any{"allowed": false, "reason": ""}
+	if s.allows[review{user, field("verb"), resource, field("namespace")}] {
+		status = map[string]any{"allowed": true, "reason": "RBAC: allowed by kubetest"}
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"kind": "SubjectAccessReview", "apiVersion": "authorization.k8s.io/v1",
+		"metadata": map[string]any{"creationTimestamp": nil}, "spec": sar.Spec, "status": status})
 }
 
 func notFound(w http.ResponseWriter, r ref) {

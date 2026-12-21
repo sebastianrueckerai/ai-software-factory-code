@@ -1,0 +1,170 @@
+package schema_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
+)
+
+const readerRole = "factory_reader"
+
+// readerDB is a scratch database with every migration applied while
+// factory_reader exists, so the reader's migration granted what it grants.
+func readerDB(t *testing.T) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("pgx", schematest.DSN(t, "schema_reader"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DO $$ BEGIN
+		IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '` + readerRole + `') THEN
+			CREATE ROLE factory_reader LOGIN;
+		END IF;
+	END $$`); err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+// factory_reader reads a project's name and cannot read its pull token, as
+// the database answers the role itself.
+func TestFactoryReaderCannotReadATokenColumn(t *testing.T) {
+	readerDB(t).Close() // #nosec G104 -- the role connects below
+	u, err := url.Parse(schematest.DSN(t, "schema_reader"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A query parameter wins over the authority's user, as in libpq, so the role goes
+	// there and the authority's user goes.
+	q := u.Query()
+	q.Set("user", readerRole)
+	u.RawQuery, u.User = q.Encode(), nil
+	as, err := sql.Open("pgx", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer as.Close() // #nosec G104 -- read only
+	var who string
+	if err := as.QueryRow(`SELECT current_user`).Scan(&who); err != nil || who != readerRole {
+		t.Fatalf("connected as %q, want %s: %v", who, readerRole, err)
+	}
+	var names int
+	if err := as.QueryRow(`SELECT count(name) FROM projects`).Scan(&names); err != nil {
+		t.Fatalf("as %s, SELECT name FROM projects: %v", readerRole, err)
+	}
+	var token string
+	err = as.QueryRow(`SELECT pull_token FROM projects`).Scan(&token)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "42501" || !strings.Contains(pgErr.Message, "permission denied") {
+		t.Fatalf("as %s, SELECT pull_token FROM projects = %v, want permission denied", readerRole, err)
+	}
+}
+
+// credentialName matches the columns whose name says credential.
+var credentialName = regexp.MustCompile(`(?i)token|secret|password|key|access|refresh|csrf`)
+
+// denied is the columns the migration leaves factory_reader unreadable on
+// purpose, as table.column: the credentials, and the columns that carry one
+// under another name (a chat message's proposal and tool_calls hold the
+// press capability, chat_tokens.sealed the encrypted chat token). The
+// migration alone decides what the role reads, so the test reads that from
+// the database's grants, and this list names what is unreadable by decision
+// and not by omission.
+var denied = []string{
+	"chat_messages.proposal",
+	"chat_messages.token",
+	"chat_messages.tool_calls",
+	"chat_proposals.token",
+	"chat_tokens.hash",
+	"chat_tokens.sealed",
+	"console_sessions.access",
+	"console_sessions.csrf",
+	"console_sessions.refresh",
+	"console_sessions.token_expiry",
+	"live_sessions.message_token",
+	"project_mirrors.token",
+	"projects.chat_token",
+	"projects.gate_token",
+	"projects.git_token",
+	"projects.merge_token",
+	"projects.pull_token",
+}
+
+// Every column of the schema is decided for factory_reader: the role reads
+// it, the deny list names it, or its table is console_sessions, which gets
+// no grant at all. A credential column nobody decided and a column the role
+// should read but cannot each fail the test. A table the test adds fails
+// it too, which proves the guard bites.
+func TestEveryCredentialColumnIsDecided(t *testing.T) {
+	db := readerDB(t)
+	defer db.Close() // #nosec G104 -- the schema is read and one scratch table made
+	// undecided are the credential columns neither read nor denied, and
+	// the other columns the role cannot read
+	undecided := func() (credential, unreadable []string) {
+		rows, err := db.Query(`SELECT table_name, column_name,
+			has_column_privilege($1, 'public.' || table_name, column_name, 'SELECT')
+			FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position`, readerRole)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close() // #nosec G104 -- rows.Err below holds any error of the read
+		for rows.Next() {
+			var table, column string
+			var readable bool
+			if err := rows.Scan(&table, &column, &readable); err != nil {
+				t.Fatal(err)
+			}
+			name := table + "." + column
+			switch on := slices.Contains(denied, name); {
+			case readable && on:
+				t.Errorf("%s is on the deny list and readable by %s", name, readerRole)
+			case !readable && on, !readable && table == "console_sessions": // decided: denied, or no grant at all
+			case !readable && credentialName.MatchString(column):
+				credential = append(credential, name)
+			case !readable:
+				unreadable = append(unreadable, name)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return credential, unreadable
+	}
+	if credential, unreadable := undecided(); len(credential) > 0 || len(unreadable) > 0 {
+		t.Errorf("credential columns neither readable by %s nor on the deny list: %s\nother columns it cannot read: %s",
+			readerRole, strings.Join(credential, ", "), strings.Join(unreadable, ", "))
+	}
+	var gone string
+	if err := db.QueryRow(`SELECT coalesce(string_agg(d, ', '), '') FROM unnest($1::text[]) d WHERE NOT EXISTS (
+		SELECT FROM information_schema.columns WHERE table_schema = 'public' AND table_name || '.' || column_name = d)`, denied).Scan(&gone); err != nil {
+		t.Fatal(err)
+	}
+	if gone != "" {
+		t.Errorf("the deny list names columns that are gone: %s", gone)
+	}
+	if _, err := db.Exec(`CREATE TABLE t (id int, api_key text)`); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := db.Exec(`DROP TABLE t`); err != nil {
+			t.Error(err)
+		}
+	}()
+	credential, unreadable := undecided()
+	if !slices.Equal(credential, []string{"t.api_key"}) || !slices.Equal(unreadable, []string{"t.id"}) {
+		t.Errorf("after a table with an api_key column: undecided credential %v, want [t.api_key]; other unreadable %v, want [t.id]", credential, unreadable)
+	}
+}

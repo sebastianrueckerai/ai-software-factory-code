@@ -264,6 +264,31 @@ func (k *InClusterKube) Delete(ctx context.Context, path string) (bool, error) {
 	return true, nil
 }
 
+// CanI asks the API server whether user may verb resource in namespace,
+// as kubectl auth can-i does: one SubjectAccessReview, answered by its
+// status. resource is kubectl's, TYPE or TYPE.GROUP (deployments.apps). A
+// service account is asked with the groups its token carries, so a right
+// bound to a group is seen too. The project reconcile proves a gate's cut
+// with it.
+func (k *InClusterKube) CanI(ctx context.Context, user, verb, resource, namespace string) (bool, error) {
+	resource, group, _ := strings.Cut(resource, ".")
+	spec := map[string]any{"user": user, "resourceAttributes": map[string]any{
+		"namespace": namespace, "verb": verb, "resource": resource, "group": group}}
+	if account, ok := strings.CutPrefix(user, "system:serviceaccount:"); ok {
+		ns, _, _ := strings.Cut(account, ":")
+		spec["groups"] = []string{"system:serviceaccounts", "system:serviceaccounts:" + ns, "system:authenticated"}
+	}
+	var sar struct {
+		Status struct {
+			Allowed bool `json:"allowed"`
+		} `json:"status"`
+	}
+	_, err := k.Call(ctx, http.MethodPost, "/apis/authorization.k8s.io/v1/subjectaccessreviews", map[string]any{
+		"apiVersion": "authorization.k8s.io/v1", "kind": "SubjectAccessReview", "spec": spec,
+	}, &sar)
+	return sar.Status.Allowed, err
+}
+
 // NamespacesByLabel lists the names of the namespaces holding key=value
 // (value "": the key set to anything), a Terminating one still among
 // them. The boot sweep, the CI spawner, remove-project and buildvm's

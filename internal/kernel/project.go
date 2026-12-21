@@ -127,6 +127,12 @@ func (p Project) Repo() Repo {
 	return Repo{Owner: owner, Name: name}
 }
 
+// ReadRepositories are the repositories the project reads: its own and
+// each companion's, sorted.
+func (p Project) ReadRepositories() []string {
+	return policy.ProjectConfig{Repository: p.Repository, Companions: p.Companions}.ReadRepositories()
+}
+
 // NotifyOrApprovers is who the project's pings go to: its notify list,
 // else its approvers.
 func (p Project) NotifyOrApprovers(approvers []string) []string {

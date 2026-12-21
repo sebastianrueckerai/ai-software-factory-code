@@ -500,11 +500,16 @@ func (r *Roller) noteFluxRefused(ctx context.Context) error {
 	return nil
 }
 
-// imageContexts are main CI's three image jobs' commit-status contexts:
-// the images they publish are what a roll rolls.
-var imageContexts = []string{"ci / image (push)", "ci / image-sandbox (push)", "ci / image-runner (push)"}
+// imageContexts are main CI's five image jobs' commit-status contexts:
+// the images they publish are what a roll rolls, and the judge reads every
+// target of factoryd.RollTargets, so a job left out here would be read
+// before its image is in the registry.
+var imageContexts = []string{
+	"ci / image (push)", "ci / image-sandbox (push)", "ci / image-runner (push)",
+	"ci / image-fake-provider (push)", "ci / image-gate (push)",
+}
 
-// imagesGreen reads whether sha's three image jobs report success. The
+// imagesGreen reads whether sha's five image jobs report success. The
 // roller judges a run on this, not on the run's own state: the run may
 // still be running when its images are green.
 func (r *Roller) imagesGreen(ctx context.Context, sha string) (bool, error) {
@@ -869,7 +874,7 @@ func (r *Roller) retriedNotRunning(ctx context.Context, sha string) (string, err
 	if len(not) == 0 {
 		return "", nil
 	}
-	return "the Deployments " + strings.Join(not, ", ") + " of the factory namespace do not run main's pinned images", nil
+	return "the factory's Deployments " + strings.Join(not, ", ") + " do not run main's pinned images", nil
 }
 
 // rolledCommit is the commit whose images main's pins carry: the

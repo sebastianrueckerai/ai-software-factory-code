@@ -9,6 +9,7 @@ ARG SHELLCHECK_VERSION=0.12.0
 ARG HADOLINT_VERSION=2.16.1
 ARG SQUAWK_VERSION=2.75.0
 ARG BIOME_VERSION=2.6.11
+ARG KUBECTL_VERSION=1.36.4
 
 # Every outside image comes from the factory's store by the digest
 # upstream-images.txt pins (roadmap 203). A build with no login to the
@@ -82,6 +83,7 @@ LABEL org.opencontainers.image.source=https://git.aisoftwarefactory.world/sf/ai-
 # allowlist for tooling.
 ARG FORGEJO_RUNNER_VERSION
 ARG BIOME_VERSION
+ARG KUBECTL_VERSION
 ARG DEBIAN_SNAPSHOT=20261122T000000Z
 ARG POSTGRESQL_VERSION=17.12-1.pgdg12+1
 ARG LIBPQ_VERSION=18.7-1.pgdg12+2
@@ -95,7 +97,9 @@ ARG POSTGRESQL_COMMON_VERSION=297.pgdg12+1
 # the key of this fingerprint, over HTTPS (the archive serves no HTTP, so
 # ca-certificates comes first), and only at the versions named below: the
 # archive's pin of 1 leaves apt no candidate there otherwise (its newest
-# libpq5 is a beta). The install creates no cluster.
+# libpq5 is a beta). The install creates no cluster. caddy is the gate image's
+# (Dockerfile.gate): the gate's test of bash check runs it against a stand-in
+# SigNoz.
 # The install's clocks go with it: ssl-cert (postgresql-common depends on
 # it; scripts/pg-test.sh runs its server without TLS) generates a random
 # snakeoil pair, and ldconfig's aux-cache and the apt, dpkg and
@@ -122,6 +126,7 @@ RUN chmod 0644 /etc/apt/keyrings/pgdg.asc \
            git openssh-client bash curl tar xz-utils ca-certificates gcc libc6-dev \
            postgresql-17=${POSTGRESQL_VERSION} postgresql-client-17=${POSTGRESQL_VERSION} libpq5=${LIBPQ_VERSION} \
            postgresql-common=${POSTGRESQL_COMMON_VERSION} postgresql-client-common=${POSTGRESQL_COMMON_VERSION} \
+           caddy \
       && rm -rf /var/lib/apt/lists/* \
       && rm /etc/ssl/certs/ssl-cert-snakeoil.pem /etc/ssl/private/ssl-cert-snakeoil.key /var/cache/ldconfig/aux-cache \
            /var/log/alternatives.log /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log
@@ -157,6 +162,11 @@ RUN --mount=type=bind,from=downloads,source=/node.tar.xz,target=/tmp/node.tar.xz
 # Biome, which bash check runs on the console's scripts: one static file,
 # the store's copy of its line of upstream-files.txt, at the line's sha256.
 ADD --checksum=sha256:79a2aa4263eaea099f36d54718476eb419aea23baffc3b9bbcad157497c8a893 --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/biome/${BIOME_VERSION}/biome-linux-x64-musl /usr/local/bin/biome
+
+# kubectl, which the gate's test of bash check runs against a stand-in API:
+# the store's copy of Dockerfile.gate's line of upstream-files.txt, at the
+# line's sha256.
+ADD --checksum=sha256:8b8f088da2dab964f853b38464033b1be15ede2839eca751482357c45abdd05a --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/kubectl/v${KUBECTL_VERSION}/kubectl /usr/local/bin/kubectl
 
 # tsc, which bash check runs over the console's scripts, with the types of
 # Node that the lab scripts read: check finds the types beside tsc.

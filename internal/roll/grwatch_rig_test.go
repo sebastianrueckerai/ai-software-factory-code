@@ -41,15 +41,17 @@ var (
 	grRunner           = grDigest("2")
 	grWorkerOld        = grDigest("3")
 	grBase, grFakeProv = grDigest("5"), grDigest("6")
+	grGate             = grDigest("7")
 )
 
 // grPins are the digests the code repository's manifests pin: factoryd's own
 // image and the gateway's (one image, two Deployments), the worker, the runner,
-// the sandbox base and the fake provider.
-type grPins struct{ factoryd, gateway, worker, runner, base, fake string }
+// the sandbox base, the gate (in factoryd's env and in the factory's own gate's
+// Deployment) and the fake provider.
+type grPins struct{ factoryd, gateway, worker, runner, base, gate, fake string }
 
 func grOldPins() grPins {
-	return grPins{factoryd: grOld, gateway: grOld, worker: grWorkerOld, runner: grRunner, base: grBase, fake: grFakeProv}
+	return grPins{factoryd: grOld, gateway: grOld, worker: grWorkerOld, runner: grRunner, base: grBase, gate: grGate, fake: grFakeProv}
 }
 
 // files are the manifests under k8s/ that pin p, as main CI writes them.
@@ -72,6 +74,8 @@ spec:
           value: ` + grRegistry + `opencode-worker@` + p.worker + `
         - name: SANDBOX_BASE_IMAGE
           value: ` + grRegistry + `sandbox-base@` + p.base + `
+        - name: GATE_IMAGE
+          value: ` + grRegistry + `gate@` + p.gate + `
 `,
 		"k8s/deployment.yaml": `apiVersion: apps/v1
 kind: Deployment
@@ -94,6 +98,18 @@ spec:
       containers:
       - name: fake-provider
         image: ` + grRegistry + `fake-provider@` + p.fake + `
+`,
+		"k8s/gate-factory.yaml": `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gate
+  namespace: factory-agents-gate-factory
+spec:
+  template:
+    spec:
+      containers:
+      - name: gate
+        image: ` + grRegistry + `gate@` + p.gate + `
 `,
 	}
 }

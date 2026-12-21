@@ -802,6 +802,10 @@ var humanSources = []humanSource{
 		fx.Task.Objective = alerts.IssueObjective(q.Ask, q.Info)
 		return fx
 	}, cases.BriefFacts{}},
+	{kernel.SourceReadGate, escalates(kernel.SourceReadGate, "factoryd", func(*builder) cases.HumanQuestion {
+		return projects.ReadGateQuestion(kernel.Project{Name: "loadtest", Objects: policy.ObjectsFactory},
+			"system:serviceaccount:factory-agents-gate-loadtest:gate", "list", "pods", "factory", true)
+	}), cases.BriefFacts{Name: "loadtest", Of: "list pods in factory"}},
 }
 
 // platformDeathsQuestion is the platform card's ask over four deaths of the

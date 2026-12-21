@@ -384,7 +384,8 @@ func (r *ladder) architectAudit(ctx context.Context, t kernel.Task, repo kernel.
 		r.rungUp(ctx, t, c, f, stepID, RungOutcome{}, "", "", "the architect could not read the plan it audits: "+r.scrub(err.Error()), nil)
 		return
 	}
-	out := r.ArchitectAuditConverse(ctx, r.Architect, t, m, architectTools{r: r, repo: repo, ref: kernel.MainBranch, onWhat: kernel.MainBranch, root: root.ID})
+	out := r.ArchitectAuditConverse(ctx, r.Architect, t, m, architectTools{r: r, repo: repo, ref: kernel.MainBranch, onWhat: kernel.MainBranch, root: root.ID,
+		project: r.projectOf(t.Repository)})
 	rung := RungOutcome{CostEUR: out.CostEUR, Read: out.Read}
 	if out.Answer == nil {
 		r.rungUp(ctx, t, c, f, stepID, rung, "", "", out.Found, nil)

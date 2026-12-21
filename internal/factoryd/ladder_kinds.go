@@ -17,7 +17,7 @@ func CardSources() []string {
 		kernel.SourceGroupRevert, kernel.SourceChainRepair, kernel.SourceChainStall, kernel.SourceAlert,
 		kernel.SourceGitHubSync, kernel.SourceSchemaCopy, kernel.SourceTemplateUpdate, kernel.SourceFollow, kernel.SourceFollowFailed, kernel.SourceImageRemoval,
 		kernel.SourceRulesSwitch, kernel.SourceRulesStuck, kernel.SourceChat, kernel.SourceChatBudget, kernel.SourceMonthCap, kernel.SourceFreezeCard, kernel.SourceConfig, kernel.SourceProductionHeld, kernel.SourcePlatformDeaths, kernel.SourceProviderOutage,
-		kernel.SourceAnswerRepair, kernel.SourceArchitect, kernel.SourceRework,
+		kernel.SourceAnswerRepair, kernel.SourceArchitect, kernel.SourceRework, kernel.SourceReadGate,
 	}
 }
 

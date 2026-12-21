@@ -230,6 +230,10 @@ func architectAnswerTool() (prompts.Tool, error) {
 	return tool, nil
 }
 
+// ArchitectInspect is the architect's inspect tool, the project agent's
+// too (policy.ToolInspect): one command in a pod beside the project's gate.
+const ArchitectInspect = policy.ToolInspect
+
 // The tools of the architect's conversation.
 const (
 	ArchitectDecide   = "decide"
@@ -243,6 +247,10 @@ const (
 	// the bytes of the lines one read_file gives
 	architectReadBytes = 24 << 10
 )
+
+// architectInspectAbout is the declaration of inspect, which the project
+// agent's tool declares too: internal/prompts/tools/inspect.md.
+var architectInspectAbout, _ = prompts.ToolText(ArchitectInspect)
 
 // ArchitectTools are the tools the architect reads with, and decide, the
 // one that ends its conversation, last.
@@ -268,6 +276,8 @@ func ArchitectTools() []CheckinTool {
 		{Name: architectDecision, Description: "Read one record of the decision log by its number.",
 			Parameters: object(map[string]any{"number": map[string]any{"type": "integer"}}, "number")},
 		planTool,
+		{Name: ArchitectInspect, Description: architectInspectAbout,
+			Parameters: object(map[string]any{"command": str("the shell command, one line")}, "command")},
 		{Name: ArchitectDecide, Description: "Give your decision. Call it one time.", Parameters: decide.Parameters},
 	}
 }
@@ -443,9 +453,31 @@ type architectTools struct {
 	ref, onWhat string
 	// root is the plan the card works in, "" outside any
 	root string
+	// project is the project of the card's repository, whose gate its
+	// inspect calls run beside; the zero project when no file names it
+	project kernel.Project
+}
+
+// projectOf is the project whose file names repository, as its inspections
+// need it: the name and the objects that name its gate.
+func (r *ladder) projectOf(repository string) kernel.Project {
+	name, c, ok := r.cfg.Policy().ProjectOf(repository)
+	if !ok {
+		return kernel.Project{}
+	}
+	return kernel.Project{Name: name, Objects: c.Objects}
 }
 
 func (p architectTools) Tool(ctx context.Context, name string, args map[string]any) (string, bool, error) {
+	if name == ArchitectInspect {
+		command, _ := args["command"].(string)
+		if p.project.Name == "" {
+			return "", false, errors.New("no project's file names " + p.repo.String() + ", so there is no gate to inspect through")
+		}
+		// the answer is scrubbed and cut in Inspect, its first line whole
+		out, err := Inspect(ctx, p.r.kube, p.project, p.r.cfg.GateImage, p.r.cfg.PullSecret, InspectCallerArchitect, command, p.r.scrub)
+		return out, false, err
+	}
 	readCut := false
 	text, err := func() (string, error) {
 		where, _ := args["path"].(string)
@@ -739,7 +771,7 @@ func (r *ladder) architect(ctx context.Context, caseID, stepID int64) {
 		return
 	}
 	f := cases.FactsOf(c)
-	tools := architectTools{r: r, repo: repo, ref: kernel.MainBranch, onWhat: kernel.MainBranch}
+	tools := architectTools{r: r, repo: repo, ref: kernel.MainBranch, onWhat: kernel.MainBranch, project: r.projectOf(t.Repository)}
 	if f.Head != "" {
 		tools.ref, tools.onWhat = f.Head, "the card's head "+textutil.ShortSHA(f.Head)
 	}

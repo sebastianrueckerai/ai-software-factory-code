@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -128,5 +129,38 @@ func TestADeletedNamespaceTakesItsContentsWithIt(t *testing.T) {
 	}
 	if code, _ := call(t, s, "GET", "/api/v1/namespaces/ns/pods/p/log", "", ""); code != 404 {
 		t.Errorf("a deleted pod's log: %d, want 404", code)
+	}
+}
+
+// A SubjectAccessReview answers allowed for a question the test allowed
+// and denied for any other: the account, the verb, the resource, its group
+// and the namespace each tell two questions apart.
+func TestASubjectAccessReviewAnswersWhatTheTestAllowed(t *testing.T) {
+	s := kubetest.New(t)
+	allowed := func(user, verb, resource, group, namespace string) bool {
+		body := fmt.Sprintf(`{"apiVersion":"authorization.k8s.io/v1","kind":"SubjectAccessReview","spec":{"user":%q,"resourceAttributes":{"namespace":%q,"verb":%q,"resource":%q,"group":%q}}}`,
+			user, namespace, verb, resource, group)
+		code, out := call(t, s, "POST", "/apis/authorization.k8s.io/v1/subjectaccessreviews", "application/json", body)
+		status, _ := out["status"].(map[string]any)
+		return code == http.StatusCreated && status["allowed"] == true
+	}
+	const gate = "system:serviceaccount:ns:gate"
+	s.Allow(gate, "list", "pods", "other")
+	s.Allow(gate, "create", "deployments.apps", "ns")
+	for _, c := range []struct {
+		user, verb, resource, group, namespace string
+		want                                   bool
+	}{
+		{gate, "list", "pods", "", "other", true},
+		{gate, "list", "pods", "", "third", false},
+		{gate, "get", "pods", "", "other", false},
+		{gate, "list", "secrets", "", "other", false},
+		{"system:serviceaccount:ns:flux", "list", "pods", "", "other", false},
+		{gate, "create", "deployments", "apps", "ns", true},
+		{gate, "create", "deployments", "", "ns", false},
+	} {
+		if got := allowed(c.user, c.verb, c.resource, c.group, c.namespace); got != c.want {
+			t.Errorf("%s may %s %s.%s in %s = %v", c.user, c.verb, c.resource, c.group, c.namespace, got)
+		}
 	}
 }

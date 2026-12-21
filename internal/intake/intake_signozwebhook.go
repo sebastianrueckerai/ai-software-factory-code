@@ -844,7 +844,10 @@ func rowLabel(row alerts.Alert, key string) string {
 func (in *AlertIntake) fluxRollouts(ctx context.Context) ([]kube.Rollout, error) {
 	rollouts, err := in.Flux.FluxRollouts(ctx)
 	return slices.DeleteFunc(rollouts, func(r kube.Rollout) bool {
-		return slices.ContainsFunc(factoryd.RollTargets, func(t factoryd.RollTarget) bool { return slices.Contains(r.Deployments, in.Namespace+"/"+t.Deployment) })
+		// a target outside the factory's namespace never stands in this namespace's lists
+		return slices.ContainsFunc(factoryd.RollTargets, func(t factoryd.RollTarget) bool {
+			return t.Namespace == "" && slices.Contains(r.Deployments, in.Namespace+"/"+t.Deployment)
+		})
 	}), err
 }
 
@@ -1000,7 +1003,8 @@ func (in *AlertIntake) rolloutAt(ctx context.Context, at time.Time, name, ns str
 	if name == restartWindowAlert && ns == in.Namespace {
 		checked := map[string]bool{}
 		for _, target := range factoryd.RollTargets {
-			if checked[target.Deployment] {
+			// a Deployment outside the factory's namespace holds no window for its alerts
+			if checked[target.Deployment] || target.Namespace != "" {
 				continue
 			}
 			checked[target.Deployment] = true

@@ -40,12 +40,16 @@ import (
 // ProjectKube is the slice of the Kubernetes API registration uses.
 type ProjectKube interface {
 	Apply(ctx context.Context, path string, obj map[string]any) (kube.Change, error)
+	// Delete removes the object at path and reports whether it was there.
+	Delete(ctx context.Context, path string) (bool, error)
 	GetSecretData(ctx context.Context, namespace, name string) (map[string]string, error)
+	NamespacesByLabel(ctx context.Context, key, value string) ([]string, error)
 	Deployments(ctx context.Context, namespace string) ([]kube.DeploymentState, error)
 	NamespaceLabel(ctx context.Context, name, key string) (string, error)
 	// SecretsByLabels lists namespace's Secrets that carry every label of
 	// labels.
 	SecretsByLabels(ctx context.Context, namespace string, labels map[string]string) ([]kube.KubeSecret, error)
+	CanI(ctx context.Context, user, verb, resource, namespace string) (bool, error)
 }
 
 // Registrar keeps every project's objects. A
@@ -85,6 +89,10 @@ type Registrar struct {
 	// HostKey scans Forgejo's SSH host key from inside the cluster;
 	// nil: no FACTORY_SSH_HOST_KEY.
 	HostKey func(ctx context.Context) (string, error)
+	// GateImage is the image of a customer project's gate (GATE_IMAGE);
+	// ForgejoSSH is the address, host:port, the gate's fetches reach
+	// Forgejo's SSH at, the one HostKey scans.
+	GateImage, ForgejoSSH string
 	// OpenBao holds the Forgejo site admin's login at forge.AdminSecret.
 	OpenBao forge.SecretReader
 	// Mirrors are the projects' GitHub mirror rows, whose state each poll
@@ -105,7 +113,8 @@ type Registrar struct {
 		TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	}
 	// Cards is the store's task side, which the template pass files its
-	// cards through (roadmap 187); nil files none.
+	// cards through (roadmap 187) and the gate's check its card; nil files
+	// none.
 	Cards FactoryPRCardStore
 	// Workflows starts the cards the template pass files (roadmap 187);
 	// Timeline records their events. Like the Roller's, they are set once
@@ -486,6 +495,7 @@ func (run *reconcileRun) seed(ctx context.Context) {
 			run.line(object, kube.Change(fmt.Sprintf("wrong: %q, %q, want %q, %q; the infra repository sets them", label, objects, run.p.Name, policy.ObjectsSeed)))
 		}
 	}
+	run.checkGate(ctx, run.p) // #nosec G104 -- each question's failure is logged by its line
 }
 
 // seedWebhook reports whether the repository's webhook reaches factoryd,
@@ -871,7 +881,7 @@ func (run *reconcileRun) deployKey(ctx context.Context, secrets []string) (kube.
 	if err := f.PutActionSecret(ctx, repo, SecretDeployKey, private); err != nil {
 		return "", err
 	}
-	if err := f.AddDeployKey(ctx, repo, deployKeyTitle, public); err != nil {
+	if _, err := f.AddDeployKey(ctx, repo, deployKeyTitle, public, false); err != nil {
 		return "", err
 	}
 	if len(ours) > 0 || slices.Contains(secrets, SecretDeployKey) {
@@ -1088,6 +1098,10 @@ func (run *reconcileRun) cluster(ctx context.Context) {
 			run.generatedSecret(ctx, ns, entry, labels)
 		}
 	}
+	// the gate reads the namespaces through the bindings above, and its
+	// check proves that it reads nothing else
+	run.gate(ctx, p)      // #nosec G104 -- each object's failure is logged by its step
+	run.checkGate(ctx, p) // #nosec G104 -- each question's failure is logged by its line
 	if len(p.Environments) == 0 {
 		return
 	}

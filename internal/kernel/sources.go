@@ -36,6 +36,11 @@ const SourceProviderOutage = "provider_outage"
 // shape (FileAnswerRepair): the step's fallback stands meanwhile.
 const SourceAnswerRepair = "answer-repair"
 
+// SourceReadGate is the source of the human-lane card factoryd files when
+// a project's gate answers yes to a question of its proof after a
+// reconcile: it reads another project, reads a Secret or writes.
+const SourceReadGate = "read-gate"
+
 // The sources of a card filed from outside: SourceWebhook an issue
 // labelled in Forgejo, by a human or the chat, SourceAPI the intake API's
 // POST /tasks.

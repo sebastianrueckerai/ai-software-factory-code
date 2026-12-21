@@ -100,11 +100,12 @@ func newRegisterRig(t *testing.T, file string) *registerRig {
 	r.forge.AddUser("sebastian", "sebastian-pw")
 	r.kube, r.kc = newKube(t)
 	r.record(t, file)
-	r.reg = &projects.Registrar{Forgejo: fj, Kube: r.kc, Store: r.store, Policy: func() policy.Tree { return r.tree }, OpenBao: r.kv,
+	r.reg = &projects.Registrar{Forgejo: fj, Kube: r.kc, Store: r.store, Cards: r.store, Policy: func() policy.Tree { return r.tree }, OpenBao: r.kv,
 		WebhookURL: "http://factoryd.factory.svc.cluster.local:8080/webhooks/forgejo", WebhookSecret: "hook-secret",
 		FactoryNamespace: "factory", PullSecret: "forgejo-registry", GitURL: "https://git.example", RegistryHost: "git.example",
 		ProjectsUser: projectsUser,
-		HostKey:      func(context.Context) (string, error) { return "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ", nil }}
+		HostKey:      func(context.Context) (string, error) { return "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ", nil },
+		GateImage:    "git.example/sf/gate@sha256:0000", ForgejoSSH: "forgejo-ssh.forgejo.svc.cluster.local:22"}
 	log.SetOutput(r.log)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	return r

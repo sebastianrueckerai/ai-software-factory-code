@@ -162,6 +162,11 @@ var SourceBriefs = map[string]func(BriefFacts) brief.Text{
 		return brief.Text{Title: "The model provider refuses the project agent's calls. Check the provider.",
 			Why: "While the provider refuses its calls, no stopped card of the project is judged, so the asks that wait on it come to you through this card alone."}
 	},
+	// Name is the gate's project, Of the question that answered yes
+	kernel.SourceReadGate: func(f BriefFacts) brief.Text {
+		return brief.Text{Title: "The gate of " + f.Name + " may " + f.Of + ". Find the grant and remove it.",
+			Why: "A gate reads its own project's namespaces alone, so a right beyond them is a grant nobody made on purpose."}
+	},
 	kernel.SourceAnswerRepair: func(f BriefFacts) brief.Text {
 		return brief.Text{Title: "Fix the " + f.Name + " step's answers, then close this card",
 			Why: "No rung of the step's answer ladder gave an answer of its shape, so the step goes on without one."}
