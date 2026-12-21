@@ -63,7 +63,8 @@ RUN test -x /usr/lib/git-core/git-daemon && git --version && kubectl version --c
 # clones a repository.
 ARG SOURCE_DATE_EPOCH
 RUN useradd -m -u 1000 -s /bin/bash gate && mkdir -p /workspace \
-      && chown gate:gate /workspace /etc/pgbouncer /etc/pgbouncer/pgbouncer.ini
+      && chown gate:gate /workspace /etc/pgbouncer /etc/pgbouncer/pgbouncer.ini \
+      && install -d -o gate -g gate /etc/gate
 USER 1000:1000
 ENV HOME=/home/gate
 WORKDIR /workspace
