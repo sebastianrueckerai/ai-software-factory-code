@@ -722,7 +722,7 @@ comes from its file alone.
   each of its `companions`. It holds one read-only deploy key per
   repository, titled `factory-read-gate`, and a key of that title that may
   write is deleted. It clones each repository once as a mirror over
-  Forgejo's SSH, with the host key checked against its `known_hosts`, and
+  Forgejo's SSH, with the host key checked against the file `/known_hosts/known_hosts`, and
   fetches each every 60 seconds: a fetch that fails is logged and tried
   again 60 seconds later, and a repository whose key is missing is not
   fetched. `git daemon` serves the copies at
@@ -760,10 +760,25 @@ comes from its file alone.
   SigNoz's server with the header `SIGNOZ-API-KEY`, the key of the service
   account `factory-gate`, which holds SigNoz's viewer role, and without
   the client's `Authorization` and `Cookie`. Only `GET` and `POST` to
-  `/api/v5/query_range`, `/api/v1/logs*`, `/api/v1/traces*` and
-  `/api/v1/alerts` pass, the queries for metrics, logs, traces and
-  alerts. Every other method and path answers 403. The reader sends no
-  credential and never sees the key.
+  `/api/v5/query_range`, `/api/v1/logs*`, `/api/v1/traces*`,
+  `/api/v1/alerts`, `/api/v1/fields/keys`, `/api/v1/fields/values`,
+  `/api/v3/autocomplete/attribute_keys`,
+  `/api/v3/autocomplete/attribute_values`, `/api/v1/services/list`,
+  `/api/v1/services` and `/api/v1/listErrors` pass, the queries for
+  metrics, logs, traces and alerts and the lists that name what to ask
+  for. Every other method and path answers 403. The reader sends no
+  credential and never sees the key. The image holds `curl` and the note
+  `/etc/gate/signoz.md`, which shows one working `query_range` call and
+  the field names: a namespace of a log is `resource.k8s.namespace.name`,
+  since a filter on `attribute.k8s.namespace.name` finds no log row. Each
+  read lands in the gate's log with its method and path. The logs of the
+  gate's namespace reach SigNoz's logs, the gates' audit trail. The
+  inspection pods run in that namespace, so the whole output of each
+  `inspect` command reaches SigNoz's logs unscrubbed: the scrub applies to
+  the answer the agent gets alone. The API server's audit events of the
+  gates' accounts (every request they make, at level `Metadata`, from
+  the node's audit log) reach SigNoz's logs as the service
+  `kube-apiserver-audit`, kept as long as SigNoz keeps logs.
 - **Who reaches it.** The gate's network policy admits the project's
   sandboxes (pods labelled `factory/project: <project>` in task
   namespaces) and its inspection pods (in the gate's own namespace,
@@ -782,10 +797,14 @@ comes from its file alone.
   `http://gate.factory-agents-gate-<project>.svc.cluster.local:8001`, and
   `GATE_GIT` the daemon, `git://` on the same host and port 9418, whose
   value carries no path, and `<owner>/<name>` is appended for a
-  repository. Before the agent starts, the
-  worker writes `~/.kube/config` with one cluster at the proxy and a
-  context that names no user, so the agent's kubectl holds no credential
-  and reads with the gate's token alone. The proxy refuses every `POST`,
+  repository. A third variable, `GATE_NAMESPACES`, lists the namespaces
+  the gate reads, space-separated: the project's own, and for the
+  factory's projects those of both seed projects. Before the agent
+  starts, the worker writes `~/.kube/config` with one cluster at the proxy
+  and a context that names no user and the first of those namespaces, so
+  the agent's kubectl holds no credential and reads with the gate's token
+  alone. The cluster-wide lists (`namespaces`, and `pods` in `default`)
+  are refused, so the agent passes `-n` for any other namespace. The proxy refuses every `POST`,
   `PUT`, `PATCH` and `DELETE` with 403 and keeps its default refused
   paths, so `exec` and `attach` into a pod are refused too, and anything
   that passed would meet `view`, which writes nothing. So `kubectl get`,
@@ -793,16 +812,17 @@ comes from its file alone.
   `exec`, `cp` and `port-forward` are refused. A `git` command against
   `$GATE_GIT/<owner>/<name>` clones and fetches, and no push reaches a
   repository. The brief tells the agent: "kubectl reads your project's
-  cluster through a read-only gate, and git://… serves your project's
-  repositories read-only."
+  namespaces ($GATE_NAMESPACES, pass -n) through a read-only gate, and git
+  clone $GATE_GIT/<owner>/<name> reads its repositories."
 - **The inspect tool.** The console's project agent and the architect
   have no sandbox, so their tool `inspect` runs one command for them
   ([console.md](console.md) names the tool): a pod beside the gate, in
   the gate's namespace, of the gate's image under `bash -lc`, deleted at
   every end. It holds no token and no volume. Its `KUBECONFIG` is the
   image's `/etc/gate/kubeconfig`, the proxy at its short name with no
-  user and no namespace, and its `GATE_GIT` is `git://gate:9418/`. So it
-  has a sandbox's reads, and beside the factory's gate also psql through
+  user and no namespace, its `GATE_GIT` is `git://gate:9418`, with no
+  trailing slash, and its `GATE_NAMESPACES` lists the gate's namespaces.
+  So it has a sandbox's reads, and beside the factory's gate also psql through
   pgbouncer (`PGHOST=gate`, `PGPORT=6432`, `PGUSER=factory_reader`,
   `PGDATABASE=gateway`) and the SigNoz proxy on `gate:8080`. The answer's
   first line is `exit <code>, <n> bytes`.
@@ -814,12 +834,19 @@ comes from its file alone.
   other project by name, a customer project's for the factory's gate,
   since the factory's projects share it), `get secrets` in each of the
   project's own namespaces and `create deployments` in the project's
-  first namespace. Each answer must be `no`. A passing proof writes no
+  first namespace. Each answer must be `no`. A fourth question lists the
+  pods of each of the project's namespaces: no pod may carry an env var
+  whose name holds `password`, `secret`, `token` or `key` (any case) with a
+  literal value, since `view` reads pod specs. A name that ends in `_FILE`,
+  `_PATH` or `_MODE` passes: it says where a credential is, not what it is. A passing proof writes no
   line. The first `yes` stops the proof and logs `project <name>: gate
   check <verb> <resource> in <namespace>: yes: card <id> asks`. For a
   customer project the factory then deletes the gate's RoleBindings
   `factory-gate` in each of the project's namespaces, so the gate reads
-  no namespace until the next reconcile makes them again. For both kinds
+  no namespace until the next reconcile makes them again. A literal
+  credential in a pod files its card, which names the pod, the container
+  and the env var and never the value, and cuts nothing, since a literal
+  is not a grant. For both kinds
   it files a human card on the project's repository, of source
   `read-gate`, titled `The gate of <project> may <verb> <resource> in
   <namespace>. Find the grant and remove it.`, which names where a grant
@@ -831,6 +858,10 @@ comes from its file alone.
   projects proves the gate in its own reconcile and files on its own
   repository.
 
+  A delete that fails leaves the bindings and changes the card's words to
+  "The factory could not delete the gate's bindings to view. Remove them
+  by hand."
+
   The card says what the deletion cannot do: a grant the factory did not
   make stands until a human removes it. The deletion takes the factory's
   own bindings alone. The next reconcile makes them again and asks once
@@ -841,15 +872,20 @@ comes from its file alone.
 - **Where the credentials live.** In the Secret `gate-keys` of the gate's
   namespace, mounted read-only into the gate pod alone: one read-only
   deploy key per repository under `owner_name`, and `known_hosts`,
-  Forgejo's host key. The factory's Secret also holds `pg`, the password
+  Forgejo's host key, which the pod sees as the file `/known_hosts/known_hosts`
+  under the mounted directory `/known_hosts`. The factory's Secret also holds `pg`, the password
   of `factory_reader`, and `signoz`, the viewer key. For a customer
   project factoryd writes the Secret before the key reaches Forgejo, so
   a run cut between the two leaves Forgejo without a key, which the next
   reconcile makes again, never a key whose private half is lost. The seed
   of the infra repository writes the factory's
   (`scripts/seed-secrets.sh` there) and the SigNoz objects job its
-  `signoz` key. pgbouncer and caddy stay off until the Secret holds their
-  keys. Nothing of it reaches a sandbox or an inspection pod.
+  `signoz` key. pgbouncer and caddy start once the Secret holds their keys,
+  which the gate looks for every 10 seconds, so a cold rebuild needs no
+  restart of the gate. Every 60 seconds it compares each key with the one
+  its program started with, and a key that changed ends the gate, so the
+  pod starts again with the new one. Nothing of it reaches a sandbox or an
+  inspection pod.
 - **The limits.** An `inspect` command holds 1 to 8192 bytes and runs
   60 seconds at most, the deadline of its pod, and one that ignores the
   stop ends five seconds later. Its log is read to 1 MiB, scrubbed and

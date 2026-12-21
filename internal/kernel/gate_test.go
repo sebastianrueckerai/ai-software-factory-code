@@ -1,6 +1,7 @@
 package kernel_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,5 +45,24 @@ func TestGateNamespaceFitsALabel(t *testing.T) {
 	err := (policy.ProjectConfig{}).Validate(strings.Repeat("a", 38))
 	if err == nil || !strings.Contains(err.Error(), "at most 37") {
 		t.Fatalf("a 38-character project name: err = %v, want one naming the bound 37", err)
+	}
+}
+
+// A gate reads the namespaces of every project that names it: the seed
+// projects' together, by project name, and a customer's alone.
+func TestAGateReadsTheNamespacesOfItsProjects(t *testing.T) {
+	tree := policy.Tree{Projects: map[string]policy.ProjectConfig{
+		"ai-software-factory-infra": {Objects: policy.ObjectsSeed, Namespaces: []string{"platform", "forgejo", "factory"}},
+		"ai-software-factory-code":  {Objects: policy.ObjectsSeed, Namespaces: []string{"factory"}},
+		"acme":                      {Objects: policy.ObjectsFactory, Namespaces: []string{"acme-staging", "acme-prod"}},
+	}}
+	for gate, want := range map[string][]string{
+		"factory": {"factory", "platform", "forgejo"},
+		"acme":    {"acme-staging", "acme-prod"},
+		"nobody":  nil,
+	} {
+		if got := kernel.GateNamespaces(tree, gate); !slices.Equal(got, want) {
+			t.Errorf("gate %s reads %q, want %q", gate, got, want)
+		}
 	}
 }

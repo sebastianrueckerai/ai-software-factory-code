@@ -59,8 +59,8 @@ const (
 // registry.npmjs.org both sit on Cloudflare. Verified on the stock
 // debian-12 image with the first four: the matches load, the hosts refuse
 // within a fifth of a second, while registry.npmjs.org, its tarballs, the
-// store and snapshot.debian.org answer 200. dl.k8s.io joined with the
-// gate image and is not verified on a build VM.
+// store and snapshot.debian.org answer 200. dl.k8s.io is not verified on a
+// build VM.
 var buildVMUpstreamHosts = []string{
 	"github.com", "nodejs.org", "code.forgejo.org", "www.postgresql.org", "dl.k8s.io",
 }

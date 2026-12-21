@@ -201,7 +201,7 @@ func TestChatCodeStats(t *testing.T) {
 // call hands factoryd the turn's project and the command, and a refusal
 // reaches the agent word for word.
 func TestTheConsoleAndTheArchitectDeclareInspect(t *testing.T) {
-	const declaration = "Run one read-only shell command in this project's inspection pod: bash, git, kubectl, jq, and for the factory psql. kubectl reads the project's namespaces, git clones git://gate:9418/<owner>/<name>. Nothing can be changed."
+	const declaration = "Run one read-only shell command in this project's inspection pod: bash, git, kubectl, jq, and for the factory psql. kubectl reads the project's namespaces ($GATE_NAMESPACES, pass -n), and git clone $GATE_GIT/<owner>/<name> reads its repositories. For the factory, gate:8080 is SigNoz, and `cat /etc/gate/signoz.md` shows how to query it. Nothing can be changed."
 	i := slices.IndexFunc(tools, func(tool chatTool) bool { return tool.name == policy.ToolInspect })
 	architect := factoryd.ArchitectTools()
 	a := slices.IndexFunc(architect, func(tool factoryd.CheckinTool) bool { return tool.Name == policy.ToolInspect })
@@ -223,4 +223,43 @@ func TestTheConsoleAndTheArchitectDeclareInspect(t *testing.T) {
 	r.inspectErr = factoryd.ErrInspectBusy
 	equal(t, "the refusal", reads(t, r, g, "inspect", `{"command":"kubectl get pods -n factory"}`), []string{
 		"Refused: two inspect commands of this project run: wait for one to end"})
+	r.inspectErr = errors.New("the inspection pod was not created: quota exhausted")
+	equal(t, "the failure", reads(t, r, g, "inspect", `{"command":"kubectl get pods -n factory"}`), []string{
+		"Refused: the inspection did not run: the inspection pod was not created: quota exhausted"})
+}
+
+// Through the factory's gate inspect reads every project's rows and all of
+// SigNoz, so it takes a writer of the factory's code, as the factory's
+// other cross-project tools do. Through a customer's gate a member of the
+// project inspects.
+func TestInspectThroughTheFactorysGateNeedsAFactoryWriter(t *testing.T) {
+	r, _, _ := newChatRig(t)
+	members(r)
+	factory := kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code", Objects: policy.ObjectsSeed, Namespaces: []string{"factory"}}
+	demo := kernel.Project{Name: "demo", Repository: "demo/demo", Objects: policy.ObjectsFactory, Namespaces: []string{"demo-staging"}}
+	for _, tc := range []struct {
+		name, user string
+		project    kernel.Project
+		status     int
+		want       string
+	}{
+		{"a writer of the factory's code", "alice", factory, 0, "exit 0, 45 bytes\nai-software-factory-code ran kubectl get pods"},
+		{"a human who writes another project", "bob", factory, http.StatusForbidden, "inspect through the factory's gate reads every project's data: ask a factory writer"},
+		{"a human who writes the customer's project", "bob", demo, 0, "exit 0, 25 bytes\ndemo ran kubectl get pods"},
+	} {
+		_, s := memberLogin(t, r, tc.user)
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
+		tool, _ := r.c.chatTool(policy.ToolInspect)
+		v, _ := r.c.inForce(req.Context())
+		got, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: tc.project.Repository, via: kernel.ViaChat},
+			p: tc.project, cfg: v.Document.ChatOf(v.Projects[tc.project.Name])}, toolInput{Command: "kubectl get pods"})
+		var no *refusal
+		switch {
+		case tc.status == 0 && (err != nil || got != tc.want):
+			t.Errorf("%s: inspect = %q, %v, want %q", tc.name, got, err, tc.want)
+		case tc.status != 0 && (!errors.As(err, &no) || no.status != tc.status || no.msg != tc.want):
+			t.Errorf("%s: inspect = %q, %v, want %d %q", tc.name, got, err, tc.status, tc.want)
+		}
+	}
 }

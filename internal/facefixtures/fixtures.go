@@ -804,7 +804,7 @@ var humanSources = []humanSource{
 	}, cases.BriefFacts{}},
 	{kernel.SourceReadGate, escalates(kernel.SourceReadGate, "factoryd", func(*builder) cases.HumanQuestion {
 		return projects.ReadGateQuestion(kernel.Project{Name: "loadtest", Objects: policy.ObjectsFactory},
-			"system:serviceaccount:factory-agents-gate-loadtest:gate", "list", "pods", "factory", true)
+			"system:serviceaccount:factory-agents-gate-loadtest:gate", "list", "pods", "factory", projects.CutDone)
 	}), cases.BriefFacts{Name: "loadtest", Of: "list pods in factory"}},
 }
 

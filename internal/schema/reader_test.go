@@ -103,6 +103,14 @@ var denied = []string{
 	"projects.pull_token",
 }
 
+// credentialValue is a column name that says it holds a credential, and
+// readableHashes are the readable columns of that name that hold a hash:
+// a hash is not a credential.
+var (
+	credentialValue = regexp.MustCompile(`(?i)token|secret|password|csrf|credential|private|sealed`)
+	readableHashes  = []string{"projects.read_token_hash", "projects.hook_secret_hash"}
+)
+
 // Every column of the schema is decided for factory_reader: the role reads
 // it, the deny list names it, or its table is console_sessions, which gets
 // no grant at all. A credential column nobody decided and a column the role
@@ -113,8 +121,8 @@ func TestEveryCredentialColumnIsDecided(t *testing.T) {
 	defer db.Close() // #nosec G104 -- the schema is read and one scratch table made
 	// undecided are the credential columns neither read nor denied, and
 	// the other columns the role cannot read
-	undecided := func() (credential, unreadable []string) {
-		rows, err := db.Query(`SELECT table_name, column_name,
+	undecided := func() (credential, unreadable, exposed []string) {
+		rows, err := db.Query(`SELECT table_name, column_name, data_type,
 			has_column_privilege($1, 'public.' || table_name, column_name, 'SELECT')
 			FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position`, readerRole)
 		if err != nil {
@@ -122,15 +130,17 @@ func TestEveryCredentialColumnIsDecided(t *testing.T) {
 		}
 		defer rows.Close() // #nosec G104 -- rows.Err below holds any error of the read
 		for rows.Next() {
-			var table, column string
+			var table, column, dataType string
 			var readable bool
-			if err := rows.Scan(&table, &column, &readable); err != nil {
+			if err := rows.Scan(&table, &column, &dataType, &readable); err != nil {
 				t.Fatal(err)
 			}
 			name := table + "." + column
 			switch on := slices.Contains(denied, name); {
 			case readable && on:
 				t.Errorf("%s is on the deny list and readable by %s", name, readerRole)
+			case readable && (dataType == "text" || dataType == "bytea") && credentialValue.MatchString(column) && !slices.Contains(readableHashes, name):
+				exposed = append(exposed, name)
 			case !readable && on, !readable && table == "console_sessions": // decided: denied, or no grant at all
 			case !readable && credentialName.MatchString(column):
 				credential = append(credential, name)
@@ -141,11 +151,11 @@ func TestEveryCredentialColumnIsDecided(t *testing.T) {
 		if err := rows.Err(); err != nil {
 			t.Fatal(err)
 		}
-		return credential, unreadable
+		return credential, unreadable, exposed
 	}
-	if credential, unreadable := undecided(); len(credential) > 0 || len(unreadable) > 0 {
-		t.Errorf("credential columns neither readable by %s nor on the deny list: %s\nother columns it cannot read: %s",
-			readerRole, strings.Join(credential, ", "), strings.Join(unreadable, ", "))
+	if credential, unreadable, exposed := undecided(); len(credential) > 0 || len(unreadable) > 0 || len(exposed) > 0 {
+		t.Errorf("credential columns neither readable by %s nor on the deny list: %s\nother columns it cannot read: %s\nreadable text or bytea columns named like a credential and not on the list of hashes: %s",
+			readerRole, strings.Join(credential, ", "), strings.Join(unreadable, ", "), strings.Join(exposed, ", "))
 	}
 	var gone string
 	if err := db.QueryRow(`SELECT coalesce(string_agg(d, ', '), '') FROM unnest($1::text[]) d WHERE NOT EXISTS (
@@ -163,8 +173,21 @@ func TestEveryCredentialColumnIsDecided(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	credential, unreadable := undecided()
+	credential, unreadable, _ := undecided()
 	if !slices.Equal(credential, []string{"t.api_key"}) || !slices.Equal(unreadable, []string{"t.id"}) {
 		t.Errorf("after a table with an api_key column: undecided credential %v, want [t.api_key]; other unreadable %v, want [t.id]", credential, unreadable)
+	}
+	// a table-wide grant covers a column added later, so a readable column
+	// named like a credential is what a later migration adds unnoticed
+	if _, err := db.Exec(`ALTER TABLE tasks ADD COLUMN api_token text`); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := db.Exec(`ALTER TABLE tasks DROP COLUMN api_token`); err != nil {
+			t.Error(err)
+		}
+	}()
+	if _, _, exposed := undecided(); !slices.Equal(exposed, []string{"tasks.api_token"}) {
+		t.Errorf("after a readable tasks.api_token: exposed %v, want [tasks.api_token]", exposed)
 	}
 }

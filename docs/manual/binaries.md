@@ -148,9 +148,11 @@
   `http://gate.factory-agents-gate-<project>.svc.cluster.local:8001`, and
   `GATE_GIT` the daemon's, `git://` on the same host and port 9418, whose
   value carries no path, and `<owner>/<name>` is appended for a
-  repository. Before the agent starts, the worker
+  repository, and `GATE_NAMESPACES` lists the namespaces the gate reads.
+  Before the agent starts, the worker
   writes `~/.kube/config` with one cluster, the gate's proxy at
-  `GATE_KUBE`, and a context that names no user, so the agent's kubectl
+  `GATE_KUBE`, and a context that names no user and the first of those
+  namespaces, so the agent's kubectl
   holds no credential and reads the project's namespaces with the gate's
   token alone: the proxy refuses every write method, the gate's role can
   write nothing, and the daemon serves no push. A sandbox reaches no

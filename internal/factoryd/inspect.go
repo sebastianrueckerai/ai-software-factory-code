@@ -96,8 +96,9 @@ func Inspect(ctx context.Context, k InspectKube, p kernel.Project, image, pullSe
 		scrub = redact.New().String
 	}
 	sum := sha256.Sum256([]byte(command))
+	start := time.Now()
 	line := func(code string, n int) {
-		log.Printf("inspect: project=%s caller=%s exit=%s bytes=%d sha=%s", p.Name, caller, code, n, hex.EncodeToString(sum[:])[:12])
+		log.Printf("inspect: project=%s caller=%s exit=%s bytes=%d ms=%d sha=%s", p.Name, caller, code, n, time.Since(start).Milliseconds(), hex.EncodeToString(sum[:])[:12])
 	}
 	release, err := inspectAdmit(p.Name)
 	if err != nil {
@@ -303,7 +304,8 @@ func inspectLogText(ctx context.Context, k InspectKube, ns, name string, scrub f
 // under bash -lc in the gate's namespace, under gVisor as the image's user
 // with no token and no volume, bounded by the limit's seconds and the
 // grace after it, half a CPU and 256 Mi. It reaches the gate by its short
-// name, as the image's kubeconfig and GATE_GIT say, and beside the
+// name, as the image's kubeconfig and GATE_GIT say, with the gate's
+// namespaces (p.Namespaces) in GATE_NAMESPACES, and beside the
 // factory's gate the database through pgbouncer. Its label is the
 // project's name, which the gate's policy admits it by, and the policy
 // inspect of the gate's namespace lets it reach nothing but the gate and
@@ -311,7 +313,8 @@ func inspectLogText(ctx context.Context, k InspectKube, ns, name string, scrub f
 func inspectPod(p kernel.Project, image, pullSecret, command string) map[string]any {
 	env := []any{
 		map[string]any{"name": "KUBECONFIG", "value": inspectKubeconfig},
-		map[string]any{"name": "GATE_GIT", "value": "git://gate:" + strconv.Itoa(kernel.GateGitPort) + "/"},
+		map[string]any{"name": "GATE_GIT", "value": "git://gate:" + strconv.Itoa(kernel.GateGitPort)},
+		map[string]any{"name": "GATE_NAMESPACES", "value": strings.Join(p.Namespaces, " ")},
 	}
 	if p.GateName() == kernel.FactoryGate {
 		for _, e := range [][2]string{{"PGHOST", "gate"}, {"PGPORT", strconv.Itoa(kernel.GatePGPort)}, {"PGUSER", "factory_reader"}, {"PGDATABASE", "gateway"}} {

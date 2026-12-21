@@ -41,7 +41,7 @@ func setRequiredEnv(t *testing.T) {
 		"AUTHOR": "", "AUTHOR_STANDING": "", "CARD_ROLE": "", "DOCS_DIR": "", "COMPANION_DIRS": "", "FACTS": "",
 		"MODE": "", "REPORT_GUIDE": "", "FINDINGS": "", "ANSWERS": "", "POSTER_INFO": "", "TOOLS": "",
 		"DIRECTORIES": "", "MIGRATION_GLOBS": "", "PIN_FILES": "", "LEFT_OUT": "", "IMAGE_MANIFEST": "", "OTEL_EXPORTER_OTLP_ENDPOINT": "",
-		"STEP_CHANGE": "", "GATE_KUBE": "",
+		"STEP_CHANGE": "", "GATE_KUBE": "", "GATE_NAMESPACES": "",
 		// a start puts its executable's directory first on PATH
 		"PATH": os.Getenv("PATH"),
 	} {
@@ -1150,12 +1150,12 @@ func TestSessionLinesMaskTheSessionsOwnTokens(t *testing.T) {
 
 // The worker writes the agent's kubeconfig for its project's gate: one
 // cluster, the gate's kubectl proxy, and one context that selects it and
-// names no user, so no credential sits in the sandbox. Without a gate it
-// writes nothing.
+// names no user, so no credential sits in the sandbox, and whose namespace
+// is the first of the gate's. Without a gate it writes nothing.
 func TestTheWorkerWritesAKubeconfigWithoutCredentials(t *testing.T) {
 	home := t.TempDir()
 	gate := "http://gate.factory-agents-gate-acme.svc.cluster.local:8001"
-	if err := writeKubeconfig(home, gate); err != nil {
+	if err := writeKubeconfig(home, gate, "acme-staging acme-prod"); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(home, ".kube", "config"))
@@ -1163,7 +1163,7 @@ func TestTheWorkerWritesAKubeconfigWithoutCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "apiVersion: v1\nkind: Config\nclusters:\n- name: gate\n  cluster:\n    server: " + gate +
-		"\ncontexts:\n- name: gate\n  context:\n    cluster: gate\ncurrent-context: gate\n"
+		"\ncontexts:\n- name: gate\n  context:\n    cluster: gate\n    namespace: acme-staging\ncurrent-context: gate\n"
 	if string(b) != want {
 		t.Fatalf("kubeconfig =\n%s\nwant\n%s", b, want)
 	}
@@ -1173,7 +1173,14 @@ func TestTheWorkerWritesAKubeconfigWithoutCredentials(t *testing.T) {
 		}
 	}
 	home = t.TempDir()
-	if err := writeKubeconfig(home, ""); err != nil {
+	if err := writeKubeconfig(home, gate, ""); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(home, ".kube", "config")); err != nil || strings.Contains(string(b), "namespace") {
+		t.Errorf("a gate that lists no namespace left one in the kubeconfig: %v\n%s", err, b)
+	}
+	home = t.TempDir()
+	if err := writeKubeconfig(home, "", "acme-staging"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".kube")); !os.IsNotExist(err) {

@@ -254,7 +254,7 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	if err != nil {
 		return s, startError{"harness", err}
 	}
-	if err := writeKubeconfig(s.env.home, s.env.gateKube); err != nil {
+	if err := writeKubeconfig(s.env.home, s.env.gateKube, s.env.gateNamespaces); err != nil {
 		return s, startError{"kubeconfig", err}
 	}
 	s.repoDir = filepath.Join(ws, "repo")
@@ -533,7 +533,8 @@ func useHarness(exe, home string) error {
 
 // kubeconfig is the agent's kubeconfig: one cluster, the gate's kubectl
 // proxy, and one context that selects it and names no user, so the agent's
-// kubectl holds no credential and reads through the gate's token alone.
+// kubectl holds no credential and reads through the gate's token alone. The
+// context's namespace is the first of the gate's, as the cluster names none.
 const kubeconfig = `apiVersion: v1
 kind: Config
 clusters:
@@ -543,21 +544,26 @@ clusters:
 contexts:
 - name: gate
   context:
-    cluster: gate
+    cluster: gate%s
 current-context: gate
 `
 
 // writeKubeconfig writes the kubeconfig of home for the gate's proxy at
-// server (GATE_KUBE). Without a server it writes nothing.
-func writeKubeconfig(home, server string) error {
+// server (GATE_KUBE), its context in the first of namespaces
+// (GATE_NAMESPACES, space-separated). Without a server it writes nothing.
+func writeKubeconfig(home, server, namespaces string) error {
 	if server == "" {
 		return nil
+	}
+	namespace := ""
+	if first := strings.Fields(namespaces); len(first) > 0 {
+		namespace = "\n    namespace: " + first[0]
 	}
 	dir := filepath.Join(home, ".kube")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "config"), []byte(fmt.Sprintf(kubeconfig, server)), 0o600)
+	return os.WriteFile(filepath.Join(dir, "config"), []byte(fmt.Sprintf(kubeconfig, server, namespace)), 0o600)
 }
 
 const (
@@ -655,6 +661,8 @@ type workerEnv struct {
 	// gateKube (GATE_KUBE) is the kubectl proxy of the project's gate, the
 	// server of the kubeconfig the start writes; "" writes none
 	gateKube string
+	// gateNamespaces (GATE_NAMESPACES) are the namespaces the gate reads
+	gateNamespaces string
 }
 
 func loadEnv() (workerEnv, error) {
@@ -683,6 +691,7 @@ func loadEnv() (workerEnv, error) {
 	e.facts = str("FACTS")
 	e.egressCanary, e.egressDirectIP = str("EGRESS_CANARY"), str("EGRESS_DIRECT_IP")
 	e.gateKube = str("GATE_KUBE")
+	e.gateNamespaces = str("GATE_NAMESPACES")
 	required := map[string]string{
 		"TASK_ID": e.taskID, "REPOSITORY": e.repository, "STEP": e.step,
 		"BRANCH": e.branch, "GATEWAY_URL": e.gatewayURL, "TOKEN_FILE": e.tokenFile, "MODEL": e.model,

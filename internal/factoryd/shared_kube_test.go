@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -53,8 +54,8 @@ func inspectAPI(t *testing.T) (*kubetest.Server, *kube.InClusterKube) {
 // own gate, and the code repository's, a seed project's beside the
 // factory's gate.
 var (
-	inspectAcme = kernel.Project{Name: "acme", Objects: policy.ObjectsFactory}
-	inspectCode = kernel.Project{Name: "ai-software-factory-code", Objects: policy.ObjectsSeed}
+	inspectAcme = kernel.Project{Name: "acme", Objects: policy.ObjectsFactory, Namespaces: []string{"acme-staging", "acme-prod"}}
+	inspectCode = kernel.Project{Name: "ai-software-factory-code", Objects: policy.ObjectsSeed, Namespaces: []string{"factory", "platform"}}
 )
 
 const (
@@ -133,8 +134,8 @@ func TestInspectRunsOnePodAndDeletesIt(t *testing.T) {
 		}) {
 			t.Errorf("%s: the pod %s was not deleted", name, path)
 		}
-		if want := "inspect: project=" + tc.project.Name + " caller=project-agent exit=0 bytes=6 sha=584a331fd6b0\n"; !strings.Contains(logs.String(), want) {
-			t.Errorf("%s: the log lacks %q:\n%s", name, want, logs.String())
+		if want := regexp.MustCompile(`inspect: project=` + tc.project.Name + ` caller=project-agent exit=0 bytes=6 ms=\d+ sha=584a331fd6b0\n`); !want.MatchString(logs.String()) {
+			t.Errorf("%s: the log lacks a line matching %q:\n%s", name, want, logs.String())
 		}
 	}
 }
@@ -183,7 +184,10 @@ func inspectPodIs(t *testing.T, name string, pod map[string]any, project string,
 	for _, e := range p.Spec.Containers[0].Env {
 		env[e.Name] = e.Value
 	}
-	want := map[string]string{"KUBECONFIG": "/etc/gate/kubeconfig", "GATE_GIT": "git://gate:9418/"}
+	want := map[string]string{"KUBECONFIG": "/etc/gate/kubeconfig", "GATE_GIT": "git://gate:9418", "GATE_NAMESPACES": "acme-staging acme-prod"}
+	if project == inspectCode.Name {
+		want["GATE_NAMESPACES"] = "factory platform"
+	}
 	if pg {
 		maps.Copy(want, map[string]string{"PGHOST": "gate", "PGPORT": "6432", "PGUSER": "factory_reader", "PGDATABASE": "gateway"})
 	}
@@ -345,7 +349,7 @@ func TestInspectRefusesAThirdCommand(t *testing.T) {
 	if _, running := s.Object(paths[0]); !running {
 		t.Errorf("the refusal ended a running pod")
 	}
-	if want := "inspect: project=acme caller=architect exit=refused bytes=0 sha=67c6a6ff8127\n"; !strings.Contains(logs.String(), want) {
+	if want := regexp.MustCompile(`inspect: project=acme caller=architect exit=refused bytes=0 ms=\d+ sha=67c6a6ff8127\n`); !want.MatchString(logs.String()) {
 		t.Errorf("the log lacks %q:\n%s", want, logs.String())
 	}
 	other := inspectCall(t.Context(), k, inspectCode, "true")

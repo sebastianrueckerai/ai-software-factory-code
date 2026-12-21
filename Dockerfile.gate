@@ -38,7 +38,7 @@ RUN chmod 0644 /etc/apt/keyrings/pgdg.asc \
       && echo "deb [signed-by=/etc/apt/keyrings/pgdg.asc,B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8] https://apt-archive.postgresql.org/pub/repos/apt bookworm-pgdg-archive main" \
            > /etc/apt/sources.list.d/pgdg.list \
       && apt-get update \
-      && apt-get install -y --no-install-recommends bash git openssh-client jq \
+      && apt-get install -y --no-install-recommends bash curl git openssh-client jq \
            postgresql-client-17=${POSTGRESQL_VERSION} libpq5=${LIBPQ_VERSION} \
            postgresql-common=${POSTGRESQL_COMMON_VERSION} postgresql-client-common=${POSTGRESQL_COMMON_VERSION} \
            pgbouncer caddy \
@@ -53,7 +53,7 @@ ADD --checksum=sha256:8b8f088da2dab964f853b38464033b1be15ede2839eca751482357c45a
 # Each program answers before the image leaves: a package or the download
 # that is missing fails the build here, not a pod. The daemon is checked
 # by its path: the slim base unpacks no man page, so --help cannot answer.
-RUN test -x /usr/lib/git-core/git-daemon && git --version && kubectl version --client && pgbouncer --version && caddy version && psql --version
+RUN test -x /usr/lib/git-core/git-daemon && test -x /usr/bin/curl && git --version && kubectl version --client && pgbouncer --version && caddy version && psql --version
 
 # useradd dates the gate's /etc/shadow entry by SOURCE_DATE_EPOCH, else by
 # the build's day. The commit's clock changes on every commit, so it comes
@@ -74,3 +74,4 @@ COPY --chmod=0644 gate/kubeconfig /etc/gate/kubeconfig
 # The SigNoz proxy's Caddyfile, which caddy reads at start. Its key reaches
 # caddy through the environment gate.sh gives it, never through this file.
 COPY --chmod=0644 gate/Caddyfile /etc/caddy/Caddyfile
+COPY --chmod=0644 gate/signoz.md /etc/gate/signoz.md

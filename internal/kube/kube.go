@@ -642,6 +642,50 @@ func (k *InClusterKube) PodEnv(ctx context.Context, namespace, name, container s
 	return nil, fmt.Errorf("pod %s/%s has no container %s: %w", namespace, name, container, kernel.ErrNotFound)
 }
 
+// EnvLiteral names one env var of a pod's container that carries a literal
+// value. The value itself is never read out.
+type EnvLiteral struct{ Pod, Container, Name string }
+
+// PodEnvLiterals lists every env var with a literal value, in the init
+// containers and the containers of every pod in namespace, pods in name
+// order. The read gate's proof asks it whether a pod spec, which a gate's
+// view reads, holds a credential as a value.
+func (k *InClusterKube) PodEnvLiterals(ctx context.Context, namespace string) ([]EnvLiteral, error) {
+	type container struct {
+		Name string `json:"name"`
+		Env  []struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		} `json:"env"`
+	}
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+			Spec struct {
+				InitContainers []container `json:"initContainers"`
+				Containers     []container `json:"containers"`
+			} `json:"spec"`
+		} `json:"items"`
+	}
+	if err := k.getJSON(ctx, "/api/v1/namespaces/"+namespace+"/pods", &list); err != nil {
+		return nil, err
+	}
+	var out []EnvLiteral
+	for _, pod := range list.Items {
+		for _, c := range append(slices.Clone(pod.Spec.InitContainers), pod.Spec.Containers...) {
+			for _, e := range c.Env {
+				if e.Value != "" {
+					out = append(out, EnvLiteral{Pod: pod.Metadata.Name, Container: c.Name, Name: e.Name})
+				}
+			}
+		}
+	}
+	slices.SortStableFunc(out, func(a, b EnvLiteral) int { return strings.Compare(a.Pod, b.Pod) })
+	return out, nil
+}
+
 // PodInitFinished is when the pod's first init container exited 0 with
 // the termination message "ready", false with no error otherwise — also
 // while no init container has run. The CI spawner tells a provisioned
