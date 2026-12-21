@@ -692,7 +692,7 @@ comes from its file alone.
 - **The gate.** One pod in the namespace `factory-agents-gate-<project>`,
   which no project lists (label `factory/gate`, pod security `restricted`).
   It runs the gate image (`Dockerfile.gate`: Debian's git, pgbouncer and
-  caddy, PostgreSQL 17's psql, kubectl, bash and jq, and nothing of this
+  caddy, PostgreSQL 17's psql, kubectl, bash and jq, and no binary of this
   repository) as user 1000 under gVisor, with no automounted token: the
   account's own token is projected for an hour where kubectl reads it in
   the cluster. factoryd's admission policy refuses a gate's Deployment
@@ -780,8 +780,9 @@ comes from its file alone.
 - **From a sandbox.** A session pod's environment names its gate twice:
   `GATE_KUBE` is the proxy,
   `http://gate.factory-agents-gate-<project>.svc.cluster.local:8001`, and
-  `GATE_GIT` the daemon, `git://` on the same host and port 9418, where
-  `<owner>/<name>` names a repository. Before the agent starts, the
+  `GATE_GIT` the daemon, `git://` on the same host and port 9418, whose
+  value carries no path, and `<owner>/<name>` is appended for a
+  repository. Before the agent starts, the
   worker writes `~/.kube/config` with one cluster at the proxy and a
   context that names no user, so the agent's kubectl holds no credential
   and reads with the gate's token alone. The proxy refuses every `POST`,
@@ -833,8 +834,10 @@ comes from its file alone.
   The card says what the deletion cannot do: a grant the factory did not
   make stands until a human removes it. The deletion takes the factory's
   own bindings alone. The next reconcile makes them again and asks once
-  more, so a human who closes the card without removing the grant gets a
-  new card at that reconcile.
+  more. The factory keeps one `read-gate` card standing at a time and
+  files a new one only once that card is closed, so a human who closes
+  the card without removing the grant gets a new one at the next
+  reconcile.
 - **Where the credentials live.** In the Secret `gate-keys` of the gate's
   namespace, mounted read-only into the gate pod alone: one read-only
   deploy key per repository under `owner_name`, and `known_hosts`,
