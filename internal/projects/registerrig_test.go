@@ -77,9 +77,16 @@ secrets: [demo-write-token/token]
 ` + extra
 }
 
+// factoryPull is the docker config of the factory namespace's pull secret,
+// the registry-read login the factory's own pods pull with: a gate's
+// namespace holds a copy of it, as its pods pull the factory's gate image.
+const factoryPull = `{"auths":{"git.example":{"username":"fake","password":"fake",` +
+	`"auth":"ZmFrZTpmYWtl"}}}`
+
 // newRegisterRig records the fixture tree with demo-app's file as file and
 // builds the Registrar over it. The fake Forgejo holds the site admin and
-// the factory's bots, and no organisation.
+// the factory's bots, and no organisation; the fake cluster holds the
+// factory namespace's pull secret alone.
 func newRegisterRig(t *testing.T, file string) *registerRig {
 	t.Helper()
 	files, err := policy.ReadDir("../policy/testdata/tree")
@@ -99,6 +106,8 @@ func newRegisterRig(t *testing.T, file string) *registerRig {
 	}
 	r.forge.AddUser("sebastian", "sebastian-pw")
 	r.kube, r.kc = newKube(t)
+	r.kube.Put("/api/v1/namespaces/factory/secrets/forgejo-registry",
+		`{"type":"kubernetes.io/dockerconfigjson","data":{".dockerconfigjson":"`+base64.StdEncoding.EncodeToString([]byte(factoryPull))+`"}}`)
 	r.record(t, file)
 	r.reg = &projects.Registrar{Forgejo: fj, Kube: r.kc, Store: r.store, Cards: r.store, Policy: func() policy.Tree { return r.tree }, OpenBao: r.kv,
 		WebhookURL: "http://factoryd.factory.svc.cluster.local:8080/webhooks/forgejo", WebhookSecret: "hook-secret",

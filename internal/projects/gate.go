@@ -82,11 +82,17 @@ func (run *reconcileRun) gate(ctx context.Context, p kernel.Project) error {
 	}
 	run.gateBindings(ctx, p, rbac)
 	run.gateKeys(ctx, p, ns, labels)
-	run.apply(ctx, ns+" secret "+run.r.PullSecret, core+"/secrets/"+run.r.PullSecret, map[string]any{
-		"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/dockerconfigjson",
-		"metadata": map[string]any{"name": run.r.PullSecret, "namespace": ns, "labels": labels},
-		"data":     map[string]string{".dockerconfigjson": base64.StdEncoding.EncodeToString(run.pullConfig())},
-	})
+	// the gate's pod and the inspection pods pull the factory's image, which
+	// a project's pull login cannot read: the copy is the factory's own
+	object := ns + " secret " + run.r.PullSecret
+	data, err := run.r.Kube.GetSecretData(ctx, run.r.FactoryNamespace, run.r.PullSecret)
+	if !run.fail(object, err) {
+		run.apply(ctx, object, core+"/secrets/"+run.r.PullSecret, map[string]any{
+			"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/dockerconfigjson",
+			"metadata": map[string]any{"name": run.r.PullSecret, "namespace": ns, "labels": labels},
+			"data":     map[string]string{".dockerconfigjson": base64.StdEncoding.EncodeToString([]byte(data[".dockerconfigjson"]))},
+		})
+	}
 	run.apply(ctx, ns+" deployment "+gateName, "/apis/apps/v1/namespaces/"+ns+"/deployments/"+gateName,
 		gateDeployment(p, run.r.GateImage, run.r.PullSecret, run.r.ForgejoSSH))
 	run.apply(ctx, ns+" service "+gateName, core+"/services/"+gateName, gateService(p))

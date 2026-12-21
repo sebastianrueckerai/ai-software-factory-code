@@ -350,7 +350,8 @@ environments:
 // makes: under gVisor, with no automounted token but its own, projected
 // for an hour where kubectl reads it in-cluster, as user 1000 that may
 // not escalate, with cpu and memory limits. The Service serves the proxy
-// and the daemon, and the namespace holds the project's pull login.
+// and the daemon, and the namespace holds the factory's pull login, which
+// reads the gate image, never the project's, which cannot.
 func TestTheGatePodRunsUnderTheAdmissionRules(t *testing.T) {
 	r := newRegisterRig(t, registerDemoFile(""))
 	r.register(t)
@@ -362,7 +363,7 @@ func TestTheGatePodRunsUnderTheAdmissionRules(t *testing.T) {
 		`{"ports":[{"name":"kube","port":8001,"targetPort":"kube"},{"name":"git","port":9418,"targetPort":"git"}],"selector":{"app.kubernetes.io/name":"gate"}}`; got != want {
 		t.Errorf("the gate's Service = %s, want %s", got, want)
 	}
-	if pull := r.secret(t, gateNS, "forgejo-registry")[".dockerconfigjson"]; !strings.Contains(pull, `"username":"ci-demo-app"`) {
-		t.Errorf("the gate namespace's pull secret = %s; want the project's pull login", pull)
+	if pull := r.secret(t, gateNS, "forgejo-registry")[".dockerconfigjson"]; pull != factoryPull {
+		t.Errorf("the gate namespace's pull secret = %s; want the factory's pull login %s", pull, factoryPull)
 	}
 }
