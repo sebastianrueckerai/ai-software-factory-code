@@ -775,7 +775,10 @@ comes from its file alone.
   gate's namespace reach SigNoz's logs, the gates' audit trail. The
   inspection pods run in that namespace, so the whole output of each
   `inspect` command reaches SigNoz's logs unscrubbed: the scrub applies to
-  the answer the agent gets alone.
+  the answer the agent gets alone. The API server's audit events of the
+  gates' accounts (every request they make, at level `Metadata`, from
+  the node's audit log) reach SigNoz's logs as the service
+  `kube-apiserver-audit`, kept as long as SigNoz keeps logs.
 - **Who reaches it.** The gate's network policy admits the project's
   sandboxes (pods labelled `factory/project: <project>` in task
   namespaces) and its inspection pods (in the gate's own namespace,
