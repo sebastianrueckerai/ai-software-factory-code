@@ -689,7 +689,7 @@ spec:
       containers:
       - name: factoryd
         # same image as the gateway; the deployment picks the other binary
-        image: git.aisoftwarefactory.world/sf/factory-gateway@sha256:9c5c76977504bd05d5b0c2fc3c2b96619accea5bc80c145dd746127e3597ee0f
+        image: git.aisoftwarefactory.world/sf/factory-gateway@sha256:ffef6073086da99d882cdd8143288facb38965679d4e597ec39c6a206486fd71
         command: [factoryd]
         ports: [{name: http, containerPort: 8080}, {name: console, containerPort: 8090}]
         env:
@@ -818,7 +818,7 @@ spec:
         - name: SIGNOZ_WEBHOOK_PASSWORD
           valueFrom: {secretKeyRef: {name: signoz-webhook, key: password}}
         - name: CI_RUNNER_IMAGE
-          value: git.aisoftwarefactory.world/sf/ci-runner@sha256:aa00096e0020b63d92bd439e4c77ce2780a6fa33b612ae0f34172fb6fea4fb05
+          value: git.aisoftwarefactory.world/sf/ci-runner@sha256:eb3aa6deec6c0f7f108099603bae97d6794617ed9739c7d963dad5a465421f93
         - name: LITELLM_MASTER_KEY
           valueFrom: {secretKeyRef: {name: litellm-master-key, key: masterkey}}
         - name: S3_ENDPOINT
@@ -832,11 +832,11 @@ spec:
         # the commit factoryd's image comes from, which a roll writes with
         # its digest: the schema copier orders main's copies by it
         - name: FACTORY_COMMIT
-          value: "74dfa69c93658c86204b85bfabaed3ed615bb5d8"
+          value: "60e2dcda3841d205ea75c882cb667acc27f985be"
         - name: WORKER_IMAGE
-          value: git.aisoftwarefactory.world/sf/opencode-worker@sha256:f3f72c1ec6b22f2857c848faa8f4e88eb15f10032147a62beac13fdf11224ef9
+          value: git.aisoftwarefactory.world/sf/opencode-worker@sha256:0ed0d40bd5ecff99f1af9cb39eb7d332441c6d447dc360b1f5848acf28864869
         - name: SANDBOX_BASE_IMAGE
-          value: git.aisoftwarefactory.world/sf/sandbox-base@sha256:af30539f52689da8cd9d385afdbf0178e2f9fe2b2d4ed4b36b83b132b967a7f9
+          value: git.aisoftwarefactory.world/sf/sandbox-base@sha256:8adbc27a76b0bf7b7aae4985211e626dbaa886e666ff4260603a75ecde9bcc74
         - name: GATE_IMAGE
           value: git.aisoftwarefactory.world/sf/gate@sha256:0000000000000000000000000000000000000000000000000000000000000000
         - name: GATEWAY_URL
