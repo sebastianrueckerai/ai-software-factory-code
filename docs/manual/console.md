@@ -755,7 +755,11 @@ resources page, a period that recurs and no instant.
   the next turn on.
   `GET /projects/{name}/chat` answers the last 100 as JSON. The `chat`
   block of `policy.yaml` or a project file (`model`, `monthly_eur`,
-  `confirm`; defaults in `policy.DefaultChat`) sets the rest; a project
+  `confirm`, `compact_at`; defaults in `policy.DefaultChat`) sets the
+  rest. `compact_at` is the context in tokens past which a thread
+  compacts before its turn, its newest call's tokens as the audit booked
+  them and the new line; absent, 80 percent of the window the gateway
+  serves for the chat's alias. A project
   file's keys replace the policy's, its `monthly_eur` at most the
   policy's. By default the OK is asked for `new_card`, `request_image`,
   `answer` and `tell_card` (text injected into the board could otherwise make
