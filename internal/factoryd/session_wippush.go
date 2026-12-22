@@ -53,39 +53,19 @@ type wipOutcome struct {
 }
 
 // wipPart is one file of the pushed work and the lines it changes
-// (added plus deleted), the parts a card over its bound is cut along.
+// (added plus deleted), the parts a replan cuts the card's work along.
 type wipPart struct {
 	Path  string `json:"path"`
 	Lines int    `json:"lines"`
 }
 
 // wipParts are the files of the card's work on the pushed branch against
-// main, the one the line bound measures: the largest wipPartsMax of them,
-// the count of the rest, or unread when the listing failed, which costs the
-// push nothing: it is information.
+// main: the largest wipPartsMax of them and the count of the rest, none
+// when the listing failed, which costs the push nothing: it is
+// information.
 type wipParts struct {
-	list   []wipPart
-	more   int
-	unread bool
-}
-
-// text is the parts in a stop's words, "" when there are none to name.
-func (p wipParts) text() string {
-	switch {
-	case p.unread:
-		return "the list of files could not be read"
-	case len(p.list) == 0:
-		return ""
-	}
-	items := make([]string, len(p.list))
-	for i, f := range p.list {
-		items[i] = fmt.Sprintf("%s %d", f.Path, f.Lines)
-	}
-	text := "its files by changed lines: " + strings.Join(items, ", ")
-	if p.more > 0 {
-		text += fmt.Sprintf(", and %d more files", p.more)
-	}
-	return text
+	list []wipPart
+	more int
 }
 
 // interimSlot is the one slot of the interim push's body handling, and
@@ -474,7 +454,7 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 	if err != nil {
 		return "", wipParts{}, err
 	}
-	// no line bound: the supervisor's size trip measures the card's diff
+	// no line bound: the merge gate measures the card's final diff
 	parts := listWipParts(g, own, s.startRef, head)
 	if err := worker.RefuseWorkflowDirChange(g, own, s.startRef, head); err != nil {
 		return "", wipParts{}, err
@@ -499,8 +479,8 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 
 // listWipParts lists the files the work changes, a move at its new path,
 // against the merge base of main and the work, the card's diff, else
-// against the start when main is not there to read. A failed listing is
-// unread, never an error.
+// against the start when main is not there to read. A failed listing lists
+// none, never an error.
 func listWipParts(g worker.PushGit, own, start, head string) wipParts {
 	from := start
 	if mb, err := g.Git(own, "merge-base", kernel.MainBranch, head); err == nil && mb != "" {
@@ -509,7 +489,7 @@ func listWipParts(g worker.PushGit, own, start, head string) wipParts {
 	out, err := g.Git(own, "diff", "--numstat", "-z", "-M", from, head)
 	if err != nil {
 		log.Printf("list the interim push's files: %v", err)
-		return wipParts{unread: true}
+		return wipParts{}
 	}
 	var all []wipPart
 	entries := strings.Split(out, "\x00")

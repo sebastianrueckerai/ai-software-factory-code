@@ -17,8 +17,17 @@ type SessionFacts struct {
 	ReserveEUR          float64 // the gate reserve a session's calls leave to the gates
 	TimeLeft            time.Duration
 	Attempt, Sessions   int
-	LineBound           int   // the card's line bound (EffectiveLineBound)
-	Carries             int64 // the pull request a carry card carries, 0 for none
+	// LineBound is a coding session's card's line bound
+	// (EffectiveLineBound), and the direct track's for a planner session
+	// that files cards; 0 for any other session
+	LineBound int
+	Carries   int64 // the pull request a carry card carries, 0 for none
+}
+
+// lineBoundFact is the direct track's line bound, lines, as the readers
+// that size a change by it read it.
+func lineBoundFact(lines int) string {
+	return fmt.Sprintf("The direct track's line bound: at most %d changed lines, added plus deleted, tests included.", lines)
 }
 
 // Line is the brief's line of the facts; a carry card's names the pull
@@ -29,6 +38,9 @@ func (f SessionFacts) Line() string {
 	switch {
 	case f.Attempt == 0:
 		line += "."
+		if f.LineBound > 0 {
+			line += " " + lineBoundFact(f.LineBound) + " Every card the plan files is a direct card."
+		}
 	default:
 		line += fmt.Sprintf("; session %d of the %d the policy allows before a human is asked.", f.Attempt, f.Sessions)
 		line += fmt.Sprintf(" This card plans at most %d changed lines, the direct track's line bound.", f.LineBound)

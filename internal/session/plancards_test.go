@@ -35,6 +35,10 @@ func (w *world) specAndCriteria(t *testing.T) {
 	}
 }
 
+// cutBound is the fact a planner session that files cards reads in its
+// facts line, at the rig's line bound.
+const cutBound = "The direct track's line bound: at most 600 changed lines, added plus deleted, tests included. Every card the plan files is a direct card."
+
 // putCard stores t-plan's card row, then its brief unless brief is "".
 func (w *world) putCard(t *testing.T, row, brief string) {
 	t.Helper()
@@ -91,6 +95,10 @@ func TestTheCardsSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 	// it, so the session compacts on it
 	if got := w.podEnvs[0]["COMPACTION_MODEL"]; got != "factory/small" {
 		t.Fatalf("COMPACTION_MODEL %q, want factory/small", got)
+	}
+	// the rig's policy holds tracks.direct.line_bound 600
+	if facts := w.podEnvs[0]["FACTS"]; !strings.Contains(facts, cutBound) {
+		t.Fatalf("the facts lack the line bound %q:\n%s", cutBound, facts)
 	}
 	brief := w.podEnvs[0]["FINDINGS"]
 	for _, want := range []string{"The plan draft.", "Cards: 1", "links-api", "feature", "The hand-in, filed with no outline, would refuse:",
@@ -153,6 +161,10 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 	if len(w.podEnvs) != 1 {
 		t.Fatalf("%d pods, want the replan session's", len(w.podEnvs))
 	}
+	// the rig's policy holds tracks.direct.line_bound 600
+	if facts := w.podEnvs[0]["FACTS"]; !strings.Contains(facts, cutBound) {
+		t.Fatalf("the facts lack the line bound %q:\n%s", cutBound, facts)
+	}
 	brief := w.podEnvs[0]["FINDINGS"]
 	for _, want := range []string{"The plan draft, a copy of revision 1.", "Cards: 2", "links-api", "links-ui", "drafted", "brief missing", "The hand-in would refuse:", "plan: card links-ui has no brief: write_brief stores it"} {
 		if !strings.Contains(brief, want) {
@@ -207,6 +219,9 @@ func TestACutCriteriaSessionsNextBriefShowsWhatItStored(t *testing.T) {
 	})
 	if len(w.podEnvs) != 1 || w.podEnvs[0]["STEP"] != "planner-criteria" {
 		t.Fatalf("%d pods, want the criteria session's", len(w.podEnvs))
+	}
+	if facts := w.podEnvs[0]["FACTS"]; strings.Contains(facts, "line bound") {
+		t.Fatalf("the criteria session files no card, but its facts state a line bound:\n%s", facts)
 	}
 	brief := w.podEnvs[0]["FINDINGS"]
 	for _, want := range []string{"Spec: outcome set (17 characters), glossary 0, deploy no, rules off none, summary 12 characters. plan_read spec shows it whole.",

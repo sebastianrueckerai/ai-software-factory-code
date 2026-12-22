@@ -310,7 +310,7 @@ func agentDocCheckin(ctx context.Context, gwURL string, v policy.Version, hc *ht
 	ask := &gateresults.CheckInAsk{
 		Moment:        sessionfacts.CheckInSession,
 		ParentSession: "s-fixture-01",
-		Trip:          &sessionfacts.TripReport{Detector: sessionfacts.TripSize, Detail: "the card's remaining work against its bounds"},
+		Trip:          &sessionfacts.TripReport{Detector: sessionfacts.TripNoWrite, Detail: "agent events for 5m0s without a file write or edit"},
 		Messages:      []string{"Wrap the change up; the session's budget is thin."},
 	}
 	parent := []byte("2026-10-31T12:00:00Z agent message: the fix is half done\n")

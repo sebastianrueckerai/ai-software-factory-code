@@ -112,8 +112,15 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		if s.parent != "" {
 			s.findings = append(s.findings, r.unreadMessages(ctx, t.ID, s.parent, parentRecord)...)
 		}
+		lineBound := EffectiveLineBound(s.policy, t.Usage)
+		switch {
+		case s.step == stepPlanCards || s.step == StepPlanReplan:
+			lineBound = s.policy.Tracks.Direct.LineBound
+		case s.report:
+			lineBound = 0
+		}
 		s.facts = SessionFacts{BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), ReserveEUR: s.policy.Limits.GateReserve(), TimeLeft: time.Until(sessionDeadline(time.Now(), left, s.latest)),
-			Attempt: s.attempt, Sessions: s.sessions, LineBound: EffectiveLineBound(s.policy, t.Usage), Carries: s.pull}.Line()
+			Attempt: s.attempt, Sessions: s.sessions, LineBound: lineBound, Carries: s.pull}.Line()
 		if err := r.kube.CreatePod(ctx, ns, podName, r.workerPodSpec(t, s)); err != nil {
 			return out, fmt.Errorf("create pod: %w", err)
 		}
@@ -247,9 +254,6 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 	} else {
 		log.Printf("task %s: session %s: the card's spend at the session's start is unknown, so spend_no_push is off for this session", t.ID, s.id)
 		supCfg.NoPushSpend = 0
-	}
-	if sizeBounded(t, s) {
-		supCfg.SizeLines = EffectiveLineBound(s.policy, t.Usage)
 	}
 	if s.attempt == 1 && r.canClimb(s) {
 		supCfg.CheapCap = cheapAttemptCap
@@ -636,12 +640,6 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 				commitPush.tried = commitPush.head
 				commitPush.retry.Store(false)
 			}
-			if trip.Kind == sessionfacts.TripSize && wip.head != "" {
-				trip.Detail += ", and the work is pushed as the branch's work in progress"
-				if text := wip.parts.text(); text != "" {
-					trip.Detail += ", " + text
-				}
-			}
 			if wip.refusal != "" {
 				// the push may have taken minutes: the session may be
 				// another attempt's by now
@@ -662,10 +660,10 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 				}
 			}
 			answered := make(chan struct{})
-			lines, started := sup.CardLines(), sup.started
+			started := sup.started
 			go func() {
 				defer close(answered)
-				d, ck, ride = r.checkinLive(callCtx, t, s, ns, podName, recorder, trip, slices.Clone(messages), workerStop, deadline, lines, started, wip)
+				d, ck, ride = r.checkinLive(callCtx, t, s, ns, podName, recorder, trip, slices.Clone(messages), workerStop, deadline, started, wip)
 			}()
 			for answering := true; answering; {
 				select {
@@ -1050,10 +1048,6 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 		return &gateresults.CheckInOutcome{Decision: sessionfacts.CheckHandover, Record: rec}, false
 	}
 	if alias := r.callModel(t, policy.PurposeCheckin); alias != "" {
-		lines := -1
-		if ask.Gates != nil {
-			lines = ask.Gates.Policy.Lines
-		}
 		if t.PRNumber > 0 {
 			tl, err := r.objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
 			if err != nil {
@@ -1073,7 +1067,7 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 		}
 		tools := &runnerTools{r: r, taskID: t.ID, ns: ns, pod: pod, token: s.messageToken, parent: parent, head: s.startRef, ask: &ask}
 		out := r.judged(ctx, t, s, &ask, eurLeft, func(eurLeft float64) gateresults.CheckInOutcome {
-			ask.Pace, ask.CostState = r.pace(ctx, t, s, lines, time.Now(), deadline), r.costState(ctx, t, limits.GateReserve())
+			ask.Pace, ask.CostState = r.pace(ctx, t, s, time.Now(), deadline), r.costState(ctx, t, limits.GateReserve())
 			row, now := r.cardNow(ctx, t, s)
 			tools.facts = checkinFacts(row, now, wipOutcome{})
 			return r.RunCheckin(ForCard(ctx, t), callTask, alias, &ask, CutTail(parent, limits.CheckinTailBytes()), r.Checkin, tools,
@@ -1111,15 +1105,15 @@ func startCheckinTime(limits policy.Limits, deadline time.Time) time.Duration {
 }
 
 // pace states where the card stands for a check-in, from a fresh read of
-// its row (cardNow): the spend, the line bound and the session cap with
-// an extend's raises, the agent time of the earlier sessions plus this
-// one's. A report session has no card bound and no session count: nil.
-func (r *session) pace(ctx context.Context, t kernel.Task, s sessionSpec, lines int, started, deadline time.Time) *sessionfacts.Pace {
+// its row (cardNow): the spend and the session cap with an extend's
+// raises, the agent time of the earlier sessions plus this one's. A report
+// session has no card bound and no session count: nil.
+func (r *session) pace(ctx context.Context, t kernel.Task, s sessionSpec, started, deadline time.Time) *sessionfacts.Pace {
 	if s.report {
 		return nil
 	}
 	t, s = r.cardNow(ctx, t, s)
-	return &sessionfacts.Pace{Lines: lines, BoundLines: EffectiveLineBound(s.policy, t.Usage), SpentEUR: t.EnforcedSpent(), BudgetEUR: t.BudgetEUR,
+	return &sessionfacts.Pace{SpentEUR: t.EnforcedSpent(), BudgetEUR: t.BudgetEUR,
 		ReserveEUR: s.policy.Limits.GateReserve(), SpentMinutes: int((t.Usage.AgentTime + time.Since(started)).Minutes()), LeftMinutes: int(time.Until(deadline).Minutes()),
 		Attempt: s.attempt, Sessions: s.sessions}
 }
@@ -1145,7 +1139,7 @@ func (r *session) cardNow(ctx context.Context, t kernel.Task, s sessionSpec) (ke
 func (r *session) judged(ctx context.Context, t kernel.Task, s sessionSpec, ask *gateresults.CheckInAsk, eurLeft float64, run func(eurLeft float64) gateresults.CheckInOutcome) gateresults.CheckInOutcome {
 	out := run(eurLeft)
 	for out.Decision == cases.RungHandUp && ask.Pace != nil {
-		read, now := ask.Pace, r.pace(ctx, t, s, 0, time.Now(), time.Now())
+		read, now := ask.Pace, r.pace(ctx, t, s, time.Now(), time.Now())
 		if now.Sessions <= read.Sessions {
 			break
 		}
@@ -1203,18 +1197,13 @@ func (r *session) holds(ctx context.Context, taskID, owner string) bool {
 	return err == nil && ok
 }
 
-// sizeBounded: the session codes a card the work bound covers, so the
-// card's diff has the direct track's line bound. A report and a planner
-// session write no card's code.
-func sizeBounded(t kernel.Task, s sessionSpec) bool {
-	return !s.report && !s.planner && t.Kind == "agent" && !plans.IsUnbound(t)
-}
-
 // cuttable: the planner can cut the rest of the session's card into
 // smaller cards: a plan's card or its successor goes back to its plan, a
-// direct card only where its project's process has a plan track.
+// direct card only where its project's process has a plan track. A report
+// and a planner session write no card's code, and a card outside the
+// work bound is no card to cut.
 func cuttable(t kernel.Task, s sessionSpec) bool {
-	return sizeBounded(t, s) && (kernel.IsPlanCard(t) || s.planTrack)
+	return !s.report && !s.planner && t.Kind == "agent" && !plans.IsUnbound(t) && (kernel.IsPlanCard(t) || s.planTrack)
 }
 
 // closeOffered: the check-in may close the session's card, because the run

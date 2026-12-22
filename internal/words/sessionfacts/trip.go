@@ -22,8 +22,6 @@ const (
 	// (NudgeSent), or the provider's refusal of repeated calls
 	// (sessionResult); a redirect, no supervisor call
 	TripLoop TripKind = "loop"
-	// TripSize: the card's diff passed the direct track's line bound, once a session
-	TripSize TripKind = "size"
 	// TripReplan: a person asked for the card's replan, TripHold a human
 	// put the card on hold; decided already, no supervisor call
 	TripReplan TripKind = "replan"

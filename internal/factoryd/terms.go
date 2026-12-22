@@ -19,7 +19,7 @@ var Terms = map[string]string{
 	"agent time":      "Agent time is how long AI agents may work on a card in total, not counting waits for checks or reviews.",
 	"session floor":   "The session floor is the least free money a card must hold before an AI agent may start a new run on it.",
 	"month cap":       "The month cap is the most money a project, or the whole factory, may spend on AI models in one calendar month.",
-	"line bound":      "The line bound is the most lines a card's change may add and remove together, and a larger push is refused.",
+	"line bound":      "The line bound is the most lines a card's change is planned to add and remove together, tests included, and the merge gate measures the final change.",
 	"gate":            "A gate is a check a pull request must pass before it merges, such as the tests, the review or a human's yes.",
 	"chain":           "The chain is the run of checks and deploys on main that takes merged work live.",
 	"monitor":         "The monitor is a check without AI that reads each card's record and flags a card whose record looks wrong.",

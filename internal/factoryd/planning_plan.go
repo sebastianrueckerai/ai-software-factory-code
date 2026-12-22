@@ -1237,8 +1237,8 @@ func ImageList(pins map[string]policy.ImagePin) string {
 }
 
 // EffectiveLineBound is a direct card's line bound: the direct track's
-// under the policy d plus its opened proofs' lines. The supervisor's size
-// trip reads it.
+// under the policy d plus its opened proofs' lines. The session's facts
+// state it, and the merge gate records the final diff against it.
 func EffectiveLineBound(d policy.Document, u kernel.TaskUsage) int {
 	return d.Tracks.Direct.LineBound + u.ProofLines
 }

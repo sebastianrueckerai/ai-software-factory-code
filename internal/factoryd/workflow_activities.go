@@ -1696,11 +1696,10 @@ const replanGuidanceMarker = "\nIts guidance: "
 
 // replanText is the planner's text of a replan: the check-in's names the
 // trip it judged, with its reason and guidance, and a person's is their
-// reason, each bounded at maxHandoverMessage. Two trips' details are
-// quoted: the size trip's, factoryd's own line counts, and the agent's
-// request_cut, the parts it proposes. That detail stands whole outside
-// the bound, which would drop parts: its reason and parts are bounded
-// already. Every other detail can quote the agent's calls.
+// reason, each bounded at maxHandoverMessage. The agent's request_cut's
+// detail, the parts it proposes, is quoted whole outside the bound, which
+// would drop parts: its reason and parts are bounded already. Every other
+// detail can quote the agent's calls.
 func replanText(trip *sessionfacts.Trip, d sessionfacts.Decision) string {
 	if trip.Kind == sessionfacts.TripReplan {
 		return textutil.Truncate(d.Reason, maxHandoverMessage)
@@ -1710,10 +1709,7 @@ func replanText(trip *sessionfacts.Trip, d sessionfacts.Decision) string {
 		judged += replanGuidanceMarker + d.Guidance
 	}
 	after := string(trip.Kind) + " trip"
-	switch trip.Kind {
-	case sessionfacts.TripSize:
-		after += " (" + trip.Detail + ")"
-	case sessionfacts.TripAgentCut:
+	if trip.Kind == sessionfacts.TripAgentCut {
 		return "The check-in decided replan after the " + after + " (" + trip.Detail + "): " + textutil.Truncate(judged, maxHandoverMessage)
 	}
 	return textutil.Truncate("The check-in decided replan after the "+after+": "+judged, maxHandoverMessage)
