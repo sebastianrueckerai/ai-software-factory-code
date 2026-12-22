@@ -1,9 +1,15 @@
 package worker
 
 import (
+	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // IdentityProxy is the localhost identity hop inside the sandbox: the harness
@@ -19,6 +25,92 @@ type IdentityProxy struct {
 	// X-Factory-Step. The gateway reads it only to pick the step's pinned
 	// texts, so the agent cannot raise its standing by forging the header.
 	Step string
+	// Workspace is the clone the session works in: a file_proofs call
+	// names each test by its path there, and the proxy sends the file
+	// (fillProofs).
+	Workspace string
+}
+
+// maxRPC bounds the JSON-RPC request the proxy reads to fill a
+// file_proofs call; a larger one passes as it came.
+const maxRPC = 1 << 20
+
+// fillProofs is body, an MCP JSON-RPC request, with each proof of a
+// file_proofs call given the code of the file its path names in
+// workspace (proofCode); any other request, a batch among them, is body
+// as it is.
+func fillProofs(body []byte, workspace string) []byte {
+	var rpc map[string]json.RawMessage
+	var call struct {
+		Method string `json:"method"`
+		Params struct {
+			Name      string `json:"name"`
+			Arguments struct {
+				Proofs []map[string]json.RawMessage `json:"proofs"`
+			} `json:"arguments"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(body, &rpc) != nil || json.Unmarshal(body, &call) != nil || call.Method != "tools/call" || call.Params.Name != policy.ToolFileProofs {
+		return body
+	}
+	var params, args map[string]json.RawMessage
+	if json.Unmarshal(rpc["params"], &params) != nil || json.Unmarshal(params["arguments"], &args) != nil {
+		return body
+	}
+	for _, proof := range call.Params.Arguments.Proofs {
+		var path string
+		_ = json.Unmarshal(proof["path"], &path)
+		proof["code"], _ = json.Marshal(proofCode(workspace, path))
+	}
+	var err error
+	if args["proofs"], err = json.Marshal(call.Params.Arguments.Proofs); err != nil {
+		return body
+	}
+	if params["arguments"], err = json.Marshal(args); err != nil {
+		return body
+	}
+	if rpc["params"], err = json.Marshal(params); err != nil {
+		return body
+	}
+	out, err := json.Marshal(rpc)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
+// proofCode is the file at path in workspace, at most one byte past
+// policy.MaxProofCode: a clean relative path to a regular file whose
+// links resolve inside workspace. Any other path reads as "", which the
+// filing refuses by the path.
+func proofCode(workspace, path string) string {
+	if !filepath.IsLocal(path) {
+		return ""
+	}
+	root, err := filepath.EvalSymlinks(workspace)
+	if err != nil {
+		return ""
+	}
+	file, err := filepath.EvalSymlinks(filepath.Join(root, path))
+	if err != nil {
+		return ""
+	}
+	if rel, err := filepath.Rel(root, file); err != nil || !filepath.IsLocal(rel) {
+		return ""
+	}
+	f, err := os.Open(file) // #nosec G304 -- a regular file under the session's own workspace, checked above
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
+	b, err := io.ReadAll(io.LimitReader(f, policy.MaxProofCode+1))
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 func (p *IdentityProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -38,10 +130,23 @@ func (p *IdentityProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	body := io.Reader(r.Body)
+	if r.Method == http.MethodPost && r.URL.Path == "/mcp" && p.Workspace != "" {
+		head, err := io.ReadAll(io.LimitReader(r.Body, maxRPC+1))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		body = io.MultiReader(bytes.NewReader(head), r.Body)
+		if len(head) <= maxRPC {
+			body = bytes.NewReader(fillProofs(head, p.Workspace))
+		}
+	}
+
 	// host is always the fixed GatewayURL above; only the path/query is
 	// request-influenced, and absolute-form targets are rejected above.
 	target := strings.TrimSuffix(p.GatewayURL, "/") + r.URL.RequestURI()
-	req, err := http.NewRequestWithContext(r.Context(), r.Method, target, r.Body) // #nosec G704
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, target, body) // #nosec G704
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return

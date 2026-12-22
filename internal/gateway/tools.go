@@ -554,7 +554,7 @@ type ProofIn struct {
 	Path      string `json:"path" jsonschema:"the test file, relative to the repository's root"`
 	Suite     string `json:"suite" jsonschema:"the package bash check test runs, such as ./proofs/size_bound"`
 	Name      string `json:"name" jsonschema:"the test's name, such as TestSizeBound"`
-	Code      string `json:"code" jsonschema:"the test file's whole content"`
+	Code      string `json:"code,omitempty" jsonschema:"the test file's whole content, which the sandbox reads from path"`
 	Artifact  string `json:"artifact,omitempty" jsonschema:"for a judgement or human criterion: the file the test writes under CHECK_ARTIFACTS"`
 }
 
@@ -663,7 +663,15 @@ var (
 	escalateSchema = withAskLine(plainArrays[EscalateIn]())
 	cutSchema      = plainArrays[RequestCutIn]()
 	proofsSchema   = plainArrays[ProofsIn]()
+	proofsAsked    = withoutCode(plainArrays[ProofsIn]())
 )
+
+// withoutCode is s, the proofs' schema, as the model reads it: each proof
+// without its code, which the sandbox adds from the file at its path.
+func withoutCode(s *jsonschema.Schema) *jsonschema.Schema {
+	delete(s.Properties["proofs"].Items.Properties, "code")
+	return s
+}
 
 // maxQuestion bounds an escalation's question and reason and an
 // information request's fields; maxRecommendation the recommendation.
@@ -725,9 +733,22 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in DelegateIn) (*mcp.CallToolResult, any, error) {
 			return s.delegate(ctx, callerOf(ctx), in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolFileProofs, Description: "File one test per criterion and hold-out. The call runs each test at main, which takes minutes. A refusal names each finding: fix them and file again. The last passing filing stands.", InputSchema: proofsSchema},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in ProofsIn) (*mcp.CallToolResult, any, error) {
-			return s.fileProofs(ctx, callerOf(ctx), in), nil, nil
+	// raw, since the sandbox's proxy adds each proof's code to the call after the model named its path
+	proofs, err := proofsSchema.Resolve(nil)
+	if err != nil {
+		panic(err)
+	}
+	srv.AddTool(&mcp.Tool{Name: policy.ToolFileProofs, Description: "Name each test by criterion, path, suite and name; the sandbox sends each file as it is on disk. " +
+		"The call runs each test at main, which takes minutes. A refusal names each finding: fix them and file again. The last passing filing stands.", InputSchema: proofsAsked},
+		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			var in ProofsIn
+			if err := schemaRefusal(proofs, req.Params.Arguments); err != nil {
+				return toolError(fmt.Sprintf("%s refused:\n- the arguments break %s's schema: %v. Give each proof's fields within the schema", policy.ToolFileProofs, policy.ToolFileProofs, err)), nil
+			}
+			if err := json.Unmarshal(req.Params.Arguments, &in); err != nil {
+				return toolError(fmt.Sprintf("%s refused:\n- the arguments do not decode: %v", policy.ToolFileProofs, err)), nil
+			}
+			return s.fileProofs(ctx, callerOf(ctx), in), nil
 		})
 	mcp.AddTool(srv, filingTool[answers.ScreeningAnswer](policy.ToolFileScreening, "File your verdict on the issue. A refusal names what to fix: file again. A stored verdict is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ScreeningAnswer) (*mcp.CallToolResult, any, error) {

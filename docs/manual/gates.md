@@ -1207,9 +1207,15 @@ The criteria sweep opens one prover for an open plan that owes proofs,
 once its foundation card is done, or at once for a plan without one: a
 report task of source `prover` and class `prover` at main's head. Its
 session writes one test per criterion of kind test, judgement and human
-and per okayed hold-out on main and files the set through `file_proofs`,
-three filings at most, the last that passed standing. The call checks
-the set's shape. A set of the right shape runs at main while the session
+and per okayed hold-out on main, each in a file of its workspace, and
+files the set through `file_proofs`, three filings at most, the last
+that passed standing. The call names each test by its path; the
+sandbox's identity proxy reads each file there and adds its code to the
+call before it leaves the pod. A path outside the workspace, through a
+link out of it, or of no regular file arrives without code, which the
+call refuses by that path, and a file past 16 KiB arrives a byte past
+it, which the call refuses as too big. The call checks the set's
+shape. A set of the right shape runs at main while the session
 runs: first factoryd deletes any runner pod left in the session's
 namespace and waits until it is gone, because the namespace's quota
 holds the session's pod and one runner pod. Then one runner pod fetches

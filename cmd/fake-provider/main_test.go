@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -140,7 +141,7 @@ func TestCanned(t *testing.T) {
 	holds[[]answers.SpecPut](t, "put_spec")
 	holds[[]answers.Criterion](t, "put_criterion")
 	holds[[]answers.Card](t, "put_card")
-	holds[[]gateway.ProofIn](t, "file_proofs")
+	holds[gateway.ProofsIn](t, "file_proofs")
 }
 
 // holds decodes the canned answer name.json into T, refusing a field the
@@ -199,5 +200,54 @@ func TestEachDraftSessionPutsItsItemsThenHandsIn(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A prover session writes its canned tests into the workspace on its
+// first turn, then names each by its path in file_proofs, with no code:
+// the sandbox's proxy sends each file.
+func TestTheProverWritesItsTestsThenFilesTheirPaths(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
+	defer srv.Close()
+	offered := tools(toolCall("bash", `{"command":{}}`), toolCall("factory-tools_file_proofs", `{"proofs":{}}`))
+	raw, err := os.ReadFile(filepath.Join("testdata", "proof_files.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []struct{ Path, Code string }
+	if err := json.Unmarshal(raw, &files); err != nil || len(files) != 1 {
+		t.Fatalf("proof_files.json: %v, %d files", err, len(files))
+	}
+	call := func(turn int) (string, string) {
+		t.Helper()
+		messages := `{"role":"user","content":"prove it"}` + strings.Repeat(`,{"role":"assistant","content":"ok"}`, turn)
+		_, _, body := ask(t, srv.URL, `{"model":"scripted","messages":[`+messages+`],"tools":`+offered+`}`)
+		var res struct {
+			Choices []struct {
+				Message struct {
+					ToolCalls []struct {
+						Function struct{ Name, Arguments string }
+					} `json:"tool_calls"`
+				}
+			}
+		}
+		if err := json.Unmarshal([]byte(body), &res); err != nil || len(res.Choices) != 1 || len(res.Choices[0].Message.ToolCalls) != 1 {
+			t.Fatalf("turn %d: %s, %v; want one tool call", turn, body, err)
+		}
+		f := res.Choices[0].Message.ToolCalls[0].Function
+		return f.Name, f.Arguments
+	}
+	name, args := call(0)
+	var bash struct{ Command string }
+	want := "sleep 30 && mkdir -p proofs/load_file_lines && printf %s " + base64.StdEncoding.EncodeToString([]byte(files[0].Code)) +
+		" | base64 -d > " + files[0].Path
+	if err := json.Unmarshal([]byte(args), &bash); err != nil || name != "bash" || bash.Command != want {
+		t.Fatalf("turn 0: %s %s, %v; want bash %q", name, args, err, want)
+	}
+	name, args = call(1)
+	var filed struct{ Proofs []map[string]string }
+	if err := json.Unmarshal([]byte(args), &filed); err != nil || name != "factory-tools_file_proofs" || len(filed.Proofs) != 1 ||
+		filed.Proofs[0]["path"] != files[0].Path || filed.Proofs[0]["code"] != "" {
+		t.Fatalf("turn 1: %s %s, %v; want file_proofs naming the path and no code", name, args, err)
 	}
 }

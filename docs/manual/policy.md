@@ -583,7 +583,10 @@ infra's classes put the platform above sessions and sessions above CI.
 The gateway serves the agent's tools over MCP at `/mcp` (streamable
 HTTP, stateless, `github.com/modelcontextprotocol/go-sdk`), behind the
 same task-JWT check and task lookup as the model path. The sandbox's
-identity proxy forwards `/mcp` with the pod JWT like the model calls;
+identity proxy forwards `/mcp` with the pod JWT like the model calls,
+and fills each proof of a `file_proofs` call with the file its path
+names in the session's workspace, one JSON-RPC request of at most 1 MiB
+at a time; every other request passes as it came;
 opencode's config names it the remote MCP server `factory-tools`
 (timeout 150 s, above the slowest connector; the pinned opencode cuts a
 tool call at this timeout), and the model sees the tools as

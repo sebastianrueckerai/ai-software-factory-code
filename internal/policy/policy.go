@@ -1129,6 +1129,11 @@ const MaxLookBytes = 8 << 20
 // MaxCardAcceptance is the most acceptance items a card carries.
 const MaxCardAcceptance = 10
 
+// MaxProofCode is the most bytes a prover's test file holds: the
+// sandbox reads one byte past it, so the filing still sees a file too
+// big.
+const MaxProofCode = 16 << 10
+
 // DigestBudget is the time one digest call has for all its parts, inside
 // the 600 s an MCP call gets (factoryd's mcpTimeoutMS), and DigestPartTime
 // the time one part is planned at: no more parts than fit the budget.

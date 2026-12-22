@@ -400,7 +400,9 @@ func TestAFilingIsRefusedForItsShapeBeforeAnyTestRuns(t *testing.T) {
 			f[0].Code = strings.Repeat("a", 16<<10+1)
 			return f
 		},
-			"file_proofs: size_bound: code is 16385 bytes, at most 16384"),
+			`file_proofs: size_bound: path "proofs/size_bound/size_bound_test.go": the file is over 16384 bytes: split its test`),
+		"no code, as from a path the sandbox could not read": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Code = ""; return f },
+			`file_proofs: size_bound: path "proofs/size_bound/size_bound_test.go" holds no readable file in your workspace: write the test there, then file again`),
 		"an artifact with a digit in its extension": refuse(calm("reads_calm.mp4")),
 		"an artifact with an empty extension":       refuse(calm("reads_calm."), calmOK),
 	}
