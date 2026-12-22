@@ -102,6 +102,9 @@ type Intake struct {
 	// write stands, and a post that fails never fails the merge. nil
 	// records none.
 	MergeReceipt func(ctx context.Context, taskID string, pr int64) error
+	// Replan sends a plan at rest back to its planner for by, comment its
+	// note: the runner's Replan. nil sends none.
+	Replan func(ctx context.Context, taskID, by, comment string) (string, error)
 
 	refuseMu sync.Mutex
 	trustMu  sync.Mutex
@@ -1403,7 +1406,52 @@ func (in *Intake) recordComment(ctx context.Context, t kernel.Task, onPR bool, n
 	case fresh && !onPR:
 		in.countAnswer(ctx, t, c.Author, trusted, c.ID)
 	}
+	if kind == "issue_comment" && !answer && plans.ClosablePlan(t) {
+		return in.planAtRest(ctx, t, e)
+	}
 	return in.signalEvent(ctx, t.ID, e, number)
+}
+
+// planAtRest takes trusted comment e on plan t at rest, whose cards are
+// filed and whose planner reads no comment: an approver's comment sends
+// the plan back to the planner with its words as the note, and a refusal
+// of that, or a writer's comment, gets a reply that names the state and
+// the way on. The event is claimed first, as a signal's is, so the webhook
+// and a heal pass act on it once.
+func (in *Intake) planAtRest(ctx context.Context, t kernel.Task, e kernel.IntakeEvent) error {
+	if !e.Trusted || e.Signalled || in.Replan == nil {
+		return nil
+	}
+	if claimed, err := in.Store.SetSignalled(ctx, e.ID, true); err != nil || !claimed {
+		return err
+	}
+	text := fmt.Sprintf("Plan #%d has filed its cards, so no planner reads this comment. An approver of the project sends the plan back to the planner: "+
+		"with a comment here, or with Send back to the planner on the plan's card.", t.IssueNumber)
+	if slices.Contains(in.Policy().ApproversOf(t.Repository), e.Author) {
+		_, err := in.Replan(ctx, t.ID, e.Author, e.Body)
+		var no plans.ErrNoReplan
+		switch {
+		case err == nil:
+			log.Printf("intake: %s's comment %d sends plan %s back to the planner", e.Author, e.CommentID, t.ID)
+			return nil
+		case !errors.As(err, &no):
+			if _, release := in.Store.SetSignalled(ctx, e.ID, false); release != nil {
+				log.Printf("intake: comment %d on plan %s: the replan failed (%v) and its claim stays: %v", e.CommentID, t.ID, err, release)
+			}
+			return err
+		}
+		text = no.Error()
+	}
+	repo, err := kernel.SplitRepo(t.Repository)
+	if err != nil {
+		return err
+	}
+	scrub := in.Scrub
+	if scrub == nil {
+		scrub = redact.New()
+	}
+	_, err = in.Forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, scrub.String(text))
+	return err
 }
 
 // planAnswer is whether c is the console's comment of its author's answer

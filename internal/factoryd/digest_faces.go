@@ -221,7 +221,8 @@ func moreActions(f cases.Facts) []cases.Answer {
 // MoreOf are the actions of card t, which holds no case, by its state: a
 // live card's replan, more room, a word to its running session and its
 // end; a failed card's retry and its close; a plan at rest its
-// close, whose note waives the promises it leaves open; a held card's
+// replan, but a closed one's, and its close, whose note waives the
+// promises it leaves open; a held card's
 // release first, and the hold of a card that takes one, held or not, with the words of a started card for one that runs or ran; on every
 // card a thread, and on every card but a done or closed one its brief and
 // its colour.
@@ -232,6 +233,8 @@ func MoreOf(t kernel.Task, f cases.Facts) []cases.Answer {
 	f.Card = t
 	var keys []string
 	switch {
+	case plans.ClosablePlan(t) && t.Status != "closed":
+		keys = []string{cases.ActReplan + "/" + cases.VariantHeld, cases.ActClose}
 	case plans.ClosablePlan(t):
 		keys = []string{cases.ActClose}
 	case t.Status == "failed":

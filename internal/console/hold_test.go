@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -61,6 +62,31 @@ func holdAskRig(t *testing.T) (*rig, rigEvents, *[]deployCall, *[]replanCall) {
 		cardfaces.BoardTask{Task: kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Process: "spec",
 			Repository: "sf/code", IssueNumber: 12, Objective: "A plan."}})
 	return r, r.events, deploys, replans
+}
+
+// A change request on a plan at rest, its cards filed, is its replan with
+// the human's words as the note: no planner reads the issue any more. The
+// plan's own card offers the replan beside its close.
+func TestAChangeRequestOnAPlanAtRestReplansIt(t *testing.T) {
+	r, events, _, replans := holdAskRig(t)
+	_, s := r.loggedIn(t)
+	a := actor{s: s, repository: "sf/code", via: kernel.ViaButton, decider: "member"}
+	before := events.count()
+	said, err := r.c.doRequestChanges(t.Context(), a, "t-pl", "Quote the labels in the layout criterion.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "the answer", said, "The planner replans on top of what is merged.")
+	equal(t, "the replans", *replans, []replanCall{{"t-pl", "sebastian", "Quote the labels in the layout criterion.", false}})
+	checkRows(t, events, before, wantRow{kind: kernel.EventCardReplanned, repo: "sf/code", taskID: "t-pl",
+		detail: map[string]any{"comment": "Quote the labels in the layout criterion."}})
+	var keys []string
+	for _, m := range factoryd.MoreOf(kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, IssueNumber: 12}, cases.Facts{}) {
+		keys = append(keys, m.Key())
+	}
+	if !slices.Contains(keys, cases.ActReplan+"/"+cases.VariantHeld) || !slices.Contains(keys, cases.ActClose) {
+		t.Errorf("the plan card's actions = %v, want its replan and its close", keys)
+	}
 }
 
 // holdAsk is the ask t-ask (#77) as the release keeper files it for the
