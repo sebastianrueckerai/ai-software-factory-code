@@ -999,9 +999,11 @@ by item with no field typed again: a put of an id or a key the draft no
 longer holds starts from the item as that revision holds it, a
 criterion put back so takes back the draft's replacement of it, and a
 card put back so comes with its filed brief. `plan_read` shows the filed
-item beside the draft's while they differ, and a drop names the put that
-undoes it. A hand-in of a draft that is the newest revision again stores
-no revision: its answer is the newest, whose filing ends the replan. `file_spec` hands the spec in with the
+item, the spec included, beside the draft's while they differ, and a
+drop names the put that undoes it. A hand-in of a draft that is the
+newest revision again stores no revision: its answer is the newest,
+whose filing keeps the plan's cards and ends the replan, and the plan's
+issue tells the human every card was kept. `file_spec` hands the spec in with the
 questions, and refuses a draft without a spec, a spec that names no
 `rules_off` and the findings the spec was stored with; `file_criteria`
 refuses a draft without criteria, criteria where the shape has no
