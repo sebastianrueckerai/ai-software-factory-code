@@ -161,6 +161,10 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 	if len(w.podEnvs) != 1 {
 		t.Fatalf("%d pods, want the replan session's", len(w.podEnvs))
 	}
+	// the planner reads the code as main holds it now, not the plan's base
+	if main := w.fj.Branch(repo, kernel.MainBranch); main == "" || main == "abc123" || w.podEnvs[0]["REPO_SHA"] != main {
+		t.Fatalf("the replan session starts at %q, main's head is %q, the plan's base abc123", w.podEnvs[0]["REPO_SHA"], main)
+	}
 	// the rig's policy holds tracks.direct.line_bound 600
 	if facts := w.podEnvs[0]["FACTS"]; !strings.Contains(facts, cutBound) {
 		t.Fatalf("the facts lack the line bound %q:\n%s", cutBound, facts)

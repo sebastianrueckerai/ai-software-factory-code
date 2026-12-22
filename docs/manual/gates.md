@@ -1108,8 +1108,10 @@ lie under a workflow directory files as a human's card. The cards and the
 replan sessions' facts line states the direct track's line bound: "The
 direct track's line bound: at most N changed lines, added plus deleted,
 tests included. Every card of the plan that an agent builds is a direct
-card." Each planner session (the repo map, the spec,
-the criteria, the cards) gets the plan track's own time,
+card." Each planner session, a replan's and a later round's too, clones
+the repository at main's head, the merged cards of its plan included; the
+plan's base commit stays the one it was filed at. Each planner session
+(the repo map, the spec, the criteria, the cards) gets the plan track's own time,
 `tracks.plan.session_time`, and the card's agent time cuts none of them
 (change id `plan-session-time`). Each gets the planner class's
 scheduled check-in at every `check_in` of its time. A card's
