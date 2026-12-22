@@ -9,7 +9,7 @@ facts: session
 answer: ""
 tools:
   builtin: [outline, uses, glob, grep, read]
-  gateway: [manual, file_spec, analyze_image, digest, web_scrape, web_search]
+  gateway: [manual, put_spec, plan_list, plan_read, file_spec, analyze_image, digest, web_scrape, web_search]
   chat: []
 agents_md: false
 budget_words: 374

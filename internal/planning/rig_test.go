@@ -347,12 +347,12 @@ func (w *world) startRun(id string) {
 }
 
 // filePart files part of step on task id as a run's session does, on the
-// draft the run started (StartPlanDraft): the cards
-// step puts each card of the part's cards with put_card, and then hands
-// the rest of the part in with file_cards; a replan whose part holds
-// cards first drops each card of the draft the part leaves out, then puts
-// each of the part's, and hands the rest in with file_replan. A refused
-// put or drop is the result.
+// draft the run started (StartPlanDraft), part a step's whole answer as
+// one call filed it before the draft: the spec's fields and the summary
+// go by put_spec; a criteria or a replan part's criteria first drop each
+// criterion of the draft the part leaves out, then put each of the
+// part's, and so do its cards; the rest of the part is handed in with
+// the step's tool. A refused put or drop is the result.
 func (w *world) filePart(id, step string, part json.RawMessage) (plans.PlanResult, error) {
 	w.t.Helper()
 	ctx := context.Background()
@@ -361,44 +361,67 @@ func (w *world) filePart(id, step string, part json.RawMessage) (plans.PlanResul
 	if err := json.Unmarshal(part, &fields); err != nil {
 		w.t.Fatal(err)
 	}
-	raw, ok := fields["cards"]
-	if step != "planner-cards" && (step != "planner-replan" || !ok) {
-		return w.runner.FilePart(ctx, id, step, part)
+	call := func(tool string, args json.RawMessage) []string {
+		w.t.Helper()
+		res, err := w.runner.FileAnswer(ctx, id, tool, args)
+		if err != nil {
+			w.t.Fatalf("%s: %v", tool, err)
+		}
+		return res.Findings
 	}
-	var cards []json.RawMessage
-	if ok {
-		if err := json.Unmarshal(raw, &cards); err != nil {
+	spec := map[string]json.RawMessage{}
+	if raw, ok := fields["spec"]; ok {
+		if err := json.Unmarshal(raw, &spec); err != nil {
 			w.t.Fatal(err)
 		}
 	}
-	delete(fields, "cards")
-	if step == "planner-replan" {
-		keys := map[string]bool{}
-		for _, c := range cards {
-			var k struct{ Key string }
-			if err := json.Unmarshal(c, &k); err != nil {
+	if raw, ok := fields["summary"]; ok {
+		spec["summary"] = raw
+	}
+	_, given := fields["spec"]
+	if _, ok := fields["summary"]; given || ok {
+		args, _ := json.Marshal(spec)
+		if found := call(policy.ToolPutSpec, args); len(found) > 0 {
+			return plans.PlanResult{Findings: found}, nil
+		}
+	}
+	delete(fields, "spec")
+	delete(fields, "summary")
+	for _, list := range []struct{ key, kind, id, tool string }{{"criteria", "criterion", "id", policy.ToolPutCriterion}, {"cards", "card", "key", policy.ToolPutCard}} {
+		raw, ok := fields[list.key]
+		if !ok {
+			continue
+		}
+		delete(fields, list.key)
+		var items []json.RawMessage
+		if err := json.Unmarshal(raw, &items); err != nil {
+			w.t.Fatal(err)
+		}
+		keep := map[string]bool{}
+		for _, it := range items {
+			var k map[string]any
+			if err := json.Unmarshal(it, &k); err != nil {
 				w.t.Fatal(err)
 			}
-			keys[k.Key] = true
+			keep[fmt.Sprint(k[list.id])] = true
 		}
 		d, _, err := w.pg.PlanDraft(ctx, id)
 		if err != nil {
 			w.t.Fatal(err)
 		}
 		for _, it := range d.Items {
-			if keys[it.ID] {
+			if it.Kind != list.kind || keep[it.ID] {
 				continue
 			}
-			drop, _ := json.Marshal(answers.PlanDrop{Of: "card", ID: it.ID, Reason: "The replan leaves it out."})
-			if res, err := w.runner.FileAnswer(ctx, id, policy.ToolPlanDrop, drop); err != nil || len(res.Findings) > 0 {
-				return plans.PlanResult{Findings: res.Findings}, err
+			drop, _ := json.Marshal(answers.PlanDrop{Of: list.kind, ID: it.ID, Reason: "The part leaves it out."})
+			if found := call(policy.ToolPlanDrop, drop); len(found) > 0 {
+				return plans.PlanResult{Findings: found}, nil
 			}
 		}
-	}
-	for _, c := range cards {
-		res, err := w.runner.FileAnswer(ctx, id, policy.ToolPutCard, c)
-		if err != nil || len(res.Findings) > 0 {
-			return plans.PlanResult{Findings: res.Findings}, err
+		for _, it := range items {
+			if found := call(list.tool, it); len(found) > 0 {
+				return plans.PlanResult{Findings: found}, nil
+			}
 		}
 	}
 	rest, err := json.Marshal(fields)

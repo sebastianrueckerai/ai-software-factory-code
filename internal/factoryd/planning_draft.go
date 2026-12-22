@@ -22,15 +22,33 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
-// draftCard is the kind of a plan draft's card items.
-const draftCard = "card"
+// The kinds of a plan draft's items: its one spec, its criteria and its
+// cards.
+const (
+	draftSpec      = "spec"
+	draftCriterion = "criterion"
+	draftCard      = "card"
+)
 
 // draftSteps are the planner steps each draft tool serves.
 var draftSteps = map[string][]string{
-	policy.ToolPutCard:  {stepPlanCards, StepPlanReplan},
-	policy.ToolPlanList: {stepPlanCards, StepPlanReplan},
-	policy.ToolPlanRead: {stepPlanCards, StepPlanReplan},
-	policy.ToolPlanDrop: {stepPlanCards, StepPlanReplan},
+	policy.ToolPutSpec:      {StepPlanSpec, StepPlanReplan},
+	policy.ToolPutCriterion: {stepPlanCriteria, StepPlanReplan},
+	policy.ToolPutCard:      {stepPlanCards, StepPlanReplan},
+	policy.ToolPlanList:     {StepPlanSpec, stepPlanCriteria, stepPlanCards, StepPlanReplan},
+	policy.ToolPlanRead:     {StepPlanSpec, stepPlanCriteria, stepPlanCards, StepPlanReplan},
+	policy.ToolPlanDrop:     {stepPlanCriteria, stepPlanCards, StepPlanReplan},
+}
+
+// putTools are the tools that store each kind of item: a step drops the
+// kinds it puts.
+var putTools = map[string]string{draftSpec: policy.ToolPutSpec, draftCriterion: policy.ToolPutCriterion, draftCard: policy.ToolPutCard}
+
+// specItem is the body of a draft's spec item: the spec's fields and the
+// summary put_spec stores, and the questions its step's hand-in gave.
+type specItem struct {
+	answers.SpecPut
+	Questions []plans.PlanQuestion `json:"questions,omitempty"`
 }
 
 // The states of a card row of the draft, from the plan's record: a
@@ -98,21 +116,42 @@ func (r *planning) StartPlanDraft(ctx context.Context, taskID string) error {
 }
 
 // copyDraft starts the draft of a run on plan f's newest revision as its
-// copy: the revision's cards in its order, but each whose card is a row of
-// the record (stoppedState), and an in-work card with the entry it runs
-// on, the one of the revision it started against. A draft that copied the newest is continued,
-// so a session cut short loses nothing; a plan with no revision keeps its
+// copy: the revision's spec with its summary, its criteria, and its cards
+// in its order, but each whose card is a row of the record (stoppedState),
+// and an in-work card with the entry it runs on, the one of the revision
+// it started against. A draft that copied the newest is continued, so a
+// session cut short loses nothing; a plan with no revision keeps its
 // draft as it is.
 func (r *planning) copyDraft(ctx context.Context, f planFiling) error {
 	if f.st.newest == nil {
 		return nil
 	}
+	newest := *f.st.newest
 	err := r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(d *PlanDraft) (bool, error) {
 		if d.Base == f.st.revision {
 			return false, nil
 		}
-		*d = PlanDraft{TaskID: d.TaskID, Base: f.st.revision, Plan: json.RawMessage("{}")}
-		for _, c := range f.st.newest.Cards {
+		*d = PlanDraft{TaskID: d.TaskID, Base: f.st.revision}
+		var spec specItem
+		if newest.Spec != nil {
+			s := newest.Spec
+			spec.SpecBody = answers.SpecBody{Outcome: s.Outcome, Glossary: s.Glossary, Deploy: s.Deploy, RulesOff: s.RulesOff, RulesOffReason: s.RulesOffReason}
+		}
+		spec.Summary = newest.Summary
+		body, err := json.Marshal(spec)
+		if err != nil {
+			return false, err
+		}
+		d.Items = append(d.Items, DraftItem{Kind: draftSpec, ID: draftSpec, Pos: 1, Body: body})
+		for i, c := range newest.Criteria {
+			body, err := json.Marshal(c)
+			if err != nil {
+				return false, err
+			}
+			d.Items = append(d.Items, DraftItem{Kind: draftCriterion, ID: c.ID, Pos: i + 1, Body: body})
+		}
+		pos := 0
+		for _, c := range newest.Cards {
 			if k, ok := f.st.recordCard(c.Key); ok && stoppedState(f.st, k) != "" {
 				continue
 			}
@@ -124,7 +163,8 @@ func (r *planning) copyDraft(ctx context.Context, f planFiling) error {
 			if err != nil {
 				return false, err
 			}
-			d.Items = append(d.Items, DraftItem{Kind: draftCard, ID: c.Key, Pos: len(d.Items) + 1, Body: body})
+			pos++
+			d.Items = append(d.Items, DraftItem{Kind: draftCard, ID: c.Key, Pos: pos, Body: body})
 		}
 		return true, nil
 	})
@@ -152,6 +192,10 @@ func (r *planning) FileDraft(ctx context.Context, taskID, tool string, raw json.
 		return AnswerFiled{Findings: found}, err
 	}
 	switch tool {
+	case policy.ToolPutSpec:
+		return r.putSpec(ctx, f, step, raw)
+	case policy.ToolPutCriterion:
+		return r.putCriterion(ctx, f, step, raw)
 	case policy.ToolPutCard:
 		return r.putCard(ctx, f, step, raw)
 	case policy.ToolPlanDrop:
@@ -161,7 +205,7 @@ func (r *planning) FileDraft(ctx context.Context, taskID, tool string, raw json.
 	if err != nil {
 		return AnswerFiled{}, err
 	}
-	p, found, err := draftHandIn(f, d)
+	p, found, err := dryHandIn(f, step, d)
 	if err != nil {
 		return AnswerFiled{}, err
 	}
@@ -172,10 +216,10 @@ func (r *planning) FileDraft(ctx context.Context, taskID, tool string, raw json.
 	if found := draftArgs(tool, raw, &a); found != nil {
 		return AnswerFiled{Findings: found}, nil
 	}
-	if a.Of != "" && a.Of != "cards" {
-		return AnswerFiled{Findings: []string{tool + `: of names one list of the draft, cards, or none for the whole draft`}}, nil
+	if !slices.Contains([]string{"", "criteria", "cards"}, a.Of) {
+		return AnswerFiled{Findings: []string{tool + `: of names one list of the draft, criteria or cards, or none for the whole draft`}}, nil
 	}
-	return AnswerFiled{Text: draftRows(f.st, p, d, a.Of == "cards") + handInTail(step, found)}, nil
+	return AnswerFiled{Text: draftRows(f.st, p, d, step, a.Of) + handInTail(step, found)}, nil
 }
 
 // draftArgs decodes raw, the arguments of tool, into v, refusing a field
@@ -189,94 +233,219 @@ func draftArgs(tool string, raw json.RawMessage, v any) []string {
 	return nil
 }
 
-// putCard stores one card in the draft of plan f: the fields raw gives
-// replace the stored card's, the others stay, and the checks that read
-// the card alone run on the card that results. The card stores with its
-// findings; only arguments that do not decode, a key out of pattern or a
-// new card past the round's bound store nothing. A put that changes no
-// field stores nothing either: it writes no row and counts no brief try.
-func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw json.RawMessage) (AnswerFiled, error) {
-	const tool = policy.ToolPutCard
-	var a answers.Card
-	if found := draftArgs(tool, raw, &a); found != nil {
-		return AnswerFiled{Findings: found}, nil
+// putArgs decodes raw, the arguments of put tool, into v and into the
+// fields it gives.
+func putArgs(tool string, raw json.RawMessage, v any) (map[string]json.RawMessage, []string) {
+	if found := draftArgs(tool, raw, v); found != nil {
+		return nil, found
 	}
 	var given map[string]json.RawMessage
 	if found := draftArgs(tool, raw, &given); found != nil {
-		return AnswerFiled{Findings: found}, nil
+		return nil, found
 	}
-	if !cardKey.MatchString(a.Key) {
-		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: key %q: lowercase letters, digits and dashes, 2 to 32. Choose another key", tool, a.Key)}}, nil
+	return given, nil
+}
+
+// itemIndex is the place of draft d's item kind id in its items, -1 for
+// none.
+func itemIndex(d PlanDraft, kind, id string) int {
+	return slices.IndexFunc(d.Items, func(it DraftItem) bool { return it.Kind == kind && it.ID == id })
+}
+
+// mergeItem is item i of draft d (none for -1) with the fields given in
+// place of its own, decoded into v, and whether d's item already decodes
+// into v as the merge does: the put changes nothing.
+func mergeItem(d PlanDraft, i int, given map[string]json.RawMessage, v any) (unchanged bool, err error) {
+	merged := map[string]json.RawMessage{}
+	if i >= 0 {
+		if err := json.Unmarshal(d.Items[i].Body, &merged); err != nil {
+			return false, fmt.Errorf("draft %s %s: %w", d.Items[i].Kind, d.Items[i].ID, err)
+		}
 	}
-	refs, err := r.BotRefs(ctx, f.v.Tree, f.t)
+	maps.Copy(merged, given)
+	b, err := json.Marshal(merged)
+	if err != nil {
+		return false, err
+	}
+	if err := json.Unmarshal(b, v); err != nil {
+		return false, fmt.Errorf("draft item: %w", err)
+	}
+	if i < 0 {
+		return false, nil
+	}
+	was := reflect.New(reflect.TypeOf(v).Elem())
+	if err := json.Unmarshal(d.Items[i].Body, was.Interface()); err != nil {
+		return false, fmt.Errorf("draft %s %s: %w", d.Items[i].Kind, d.Items[i].ID, err)
+	}
+	return reflect.DeepEqual(was.Elem().Interface(), reflect.ValueOf(v).Elem().Interface()), nil
+}
+
+// setItem stores v as draft d's item kind id with found, in place of item
+// i or after the kind's last.
+func setItem(d *PlanDraft, i int, kind, id string, v any, found []string) error {
+	body, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	it := DraftItem{Kind: kind, ID: id, Pos: lastPos(*d, kind) + 1, Body: body, Findings: found}
+	if i >= 0 {
+		it.Pos = d.Items[i].Pos
+		d.Items[i] = it
+	} else {
+		d.Items = append(d.Items, it)
+	}
+	return nil
+}
+
+// put is what a put stored, for its answer: the item's kind and id,
+// whether it is new or unchanged, the fields given and the item's
+// findings.
+type put struct {
+	kind, id         string
+	isNew, unchanged bool
+	given            map[string]json.RawMessage
+	found            []string
+}
+
+// stored writes the row of the put p by step, unless it changed nothing,
+// and answers it: what it stored, the item's findings and what the
+// hand-in of step on draft d of plan f still lacks. also is a sentence
+// after the stored line.
+func (r *planning) stored(ctx context.Context, f planFiling, step string, d PlanDraft, p put, also string) (AnswerFiled, error) {
+	if !p.unchanged {
+		detail := map[string]any{"step": step, "kind": p.kind, "id": p.id, "op": "put", "findings": len(p.found)}
+		r.timeline.RecordRow(ctx, f.t.ID, kernel.EventPlanItem, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
+	}
+	_, lacks, err := dryHandIn(f, step, d)
 	if err != nil {
 		return AnswerFiled{}, err
 	}
-	pins := ProjectPins(f.v, f.t.Repository)
-	var refused string
-	var found []string
+	name := p.kind + " " + p.id
+	if p.kind == draftSpec {
+		name = draftSpec
+	}
+	var b strings.Builder
+	switch {
+	case p.unchanged:
+		fmt.Fprintf(&b, "%s is unchanged: it holds every field given. ", name)
+	case p.isNew:
+		fmt.Fprintf(&b, "stored %s (new). ", name)
+	default:
+		fmt.Fprintf(&b, "stored %s (changed: %s). ", name, strings.Join(slices.Sorted(maps.Keys(p.given)), ", "))
+	}
+	b.WriteString(also)
+	if len(p.found) == 0 {
+		fmt.Fprintf(&b, "No findings on this %s.\n", p.kind)
+	} else {
+		again := p.id + " again"
+		if p.kind == draftSpec {
+			again = "it again"
+		}
+		fmt.Fprintf(&b, "%s on this %s:\n- %s\nPut %s with the fields that fix them.\n", textutil.Plural(len(p.found), "finding", "findings"), p.kind, strings.Join(p.found, "\n- "), again)
+	}
+	b.WriteString(handInLine(step, lacks))
+	return AnswerFiled{Text: b.String()}, nil
+}
+
+// putSpec stores the spec of the draft of plan f: the fields raw gives
+// replace the stored spec's, the others stay, and the checks that read
+// the spec alone run on the spec that results: its outcome, and the
+// rules it switches off once it names them. Only arguments that do not
+// decode store nothing.
+func (r *planning) putSpec(ctx context.Context, f planFiling, step string, raw json.RawMessage) (AnswerFiled, error) {
+	const tool = policy.ToolPutSpec
+	given, found := putArgs(tool, raw, &answers.SpecPut{})
+	if found != nil {
+		return AnswerFiled{Findings: found}, nil
+	}
+	door, err := r.rulesDoor(ctx, f, step)
+	if err != nil {
+		return AnswerFiled{}, err
+	}
+	p := put{kind: draftSpec, id: draftSpec, given: given}
 	var d PlanDraft
-	isNew, unchanged := false, false
 	err = r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
-		merged := map[string]json.RawMessage{}
-		i := slices.IndexFunc(draft.Items, func(it DraftItem) bool { return it.Kind == draftCard && it.ID == a.Key })
-		switch n := len(roundOf(draftCards(*draft), filingRound(f.st.step, f.st.newest))); {
-		case i >= 0:
-			if err := json.Unmarshal(draft.Items[i].Body, &merged); err != nil {
-				return false, fmt.Errorf("draft card %s: %w", a.Key, err)
-			}
-		case n >= f.shape.MaxCards:
-			refused = fmt.Sprintf("%s: the draft holds %d cards, the bound of a round. Fold the work into a card it holds, or leave it to a later round", tool, n)
-			return false, nil
-		default:
-			isNew = true
-		}
-		maps.Copy(merged, given)
-		b, err := json.Marshal(merged)
+		i := itemIndex(*draft, draftSpec, draftSpec)
+		var s specItem
+		unchanged, err := mergeItem(*draft, i, given, &s)
 		if err != nil {
 			return false, err
 		}
-		var c plans.PlanCard
-		if err := json.Unmarshal(b, &c); err != nil {
-			return false, fmt.Errorf("draft card %s: %w", a.Key, err)
-		}
-		var held *plans.PlanCard
-		if i >= 0 {
-			var was plans.PlanCard
-			if err := json.Unmarshal(draft.Items[i].Body, &was); err != nil {
-				return false, fmt.Errorf("draft card %s: %w", a.Key, err)
-			}
-			if reflect.DeepEqual(was, c) {
-				unchanged, found, d = true, draft.Items[i].Findings, *draft
-				return false, nil
-			}
-			held = &was
-		}
-		_, from := given["from"]
-		if refused = putRefusal(f.st, *draft, c, held, from); refused != "" {
+		d, p.isNew = *draft, i < 0
+		if unchanged {
+			p.unchanged, p.found = true, draft.Items[i].Findings
 			return false, nil
 		}
-		found = cardFindings(c, f.v.Document.Limits, pins)
-		c.Image = cardImage(c.Image)
-		key := cardBriefKey(f.t.ID, c.Key)
-		briefs, err := cardBrief(&c, refs, r.briefs.Try(key))
-		if err != nil {
-			briefs = []string{"plan: card " + c.Key + ": " + brief.UnreadRefs(err)}
+		p.found = specFindings(plans.Plan{Spec: specBody(s.SpecBody)}, f.shape)
+		if s.RulesOff != nil {
+			p.found = append(p.found, rulesOffFindings(tool, s.SpecBody, door)...)
 		}
-		if len(briefs) > 0 {
-			r.briefs.Refused(key)
+		if err := setItem(draft, i, draftSpec, draftSpec, s, p.found); err != nil {
+			return false, err
 		}
-		found = append(found, briefs...)
-		body, err := json.Marshal(c)
+		d = *draft
+		return true, nil
+	})
+	if err != nil {
+		no, err := handedIn(tool, err)
+		return AnswerFiled{Findings: no}, err
+	}
+	return r.stored(ctx, f, step, d, p, "")
+}
+
+// putCriterion stores one criterion in the draft of plan f: the fields
+// raw gives replace the stored criterion's, the others stay, and the
+// checks that read the criterion alone run on the criterion that
+// results. It stores with its findings; arguments that do not decode, an
+// id out of pattern, a definition a revision holds under another, a
+// replaces that names no current criterion of the plan and a new
+// criterion past the bound store nothing. A criterion that replaces
+// another takes it out of the draft's criteria, and a new one its place.
+func (r *planning) putCriterion(ctx context.Context, f planFiling, step string, raw json.RawMessage) (AnswerFiled, error) {
+	const tool = policy.ToolPutCriterion
+	var a answers.Criterion
+	given, found := putArgs(tool, raw, &a)
+	if found != nil {
+		return AnswerFiled{Findings: found}, nil
+	}
+	if !criterionID.MatchString(a.ID) {
+		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: id %q: snake_case, 2 to 32. Choose another id", tool, a.ID)}}, nil
+	}
+	var revisions []plans.Plan
+	if f.st.newest != nil {
+		var err error
+		if revisions, err = r.planRevisions(ctx, f.t.ID, f.st.revision, f.st.read); err != nil {
+			return AnswerFiled{}, err
+		}
+	}
+	p := put{kind: draftCriterion, id: a.ID, given: given}
+	var refused, replaced string
+	var d PlanDraft
+	err := r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
+		i := itemIndex(*draft, draftCriterion, a.ID)
+		var c plans.PlanCriterion
+		unchanged, err := mergeItem(*draft, i, given, &c)
 		if err != nil {
 			return false, err
 		}
-		it := DraftItem{Kind: draftCard, ID: c.Key, Pos: lastPos(*draft, draftCard) + 1, Body: body, Findings: found}
-		if i >= 0 {
-			it.Pos = draft.Items[i].Pos
-			draft.Items[i] = it
-		} else {
-			draft.Items = append(draft.Items, it)
+		d, p.isNew = *draft, i < 0
+		if unchanged {
+			p.unchanged, p.found = true, draft.Items[i].Findings
+			return false, nil
+		}
+		if refused = criterionRefusal(revisions, *draft, c, i < 0); refused != "" {
+			return false, nil
+		}
+		p.found = append(criterionFindings(c), PromiseBounds([]plans.PlanCriterion{c})...)
+		if err := setItem(draft, i, draftCriterion, c.ID, c, p.found); err != nil {
+			return false, err
+		}
+		// a replacement takes the place of the criterion it replaces
+		if j := itemIndex(*draft, draftCriterion, c.Replaces); c.Replaces != c.ID && j >= 0 {
+			if i < 0 {
+				draft.Items[len(draft.Items)-1].Pos = draft.Items[j].Pos
+			}
+			draft.Items, replaced = slices.Delete(draft.Items, j, j+1), c.Replaces
 		}
 		d = *draft
 		return true, nil
@@ -288,31 +457,125 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 	case refused != "":
 		return AnswerFiled{Findings: []string{refused}}, nil
 	}
-	if !unchanged {
-		r.timeline.RecordRow(ctx, f.t.ID, kernel.EventPlanItem, kernel.FactoryDecider, kernel.ViaFactoryd,
-			map[string]any{"step": step, "kind": draftCard, "id": a.Key, "op": "put", "findings": len(found)})
+	delete(p.given, "id")
+	also := ""
+	if replaced != "" {
+		also = fmt.Sprintf("It replaces %s, which leaves the draft's criteria. ", replaced)
 	}
-	_, lacks, err := draftHandIn(f, d)
+	return r.stored(ctx, f, step, d, p, also)
+}
+
+// criterionRefusal is the refusal of a put that makes criterion c in
+// draft d of a plan whose stored revisions are revisions, "" for none: an
+// id never changes its meaning, a replaces names a criterion of the
+// newest revision, and the draft holds at most policy.MaxCardAcceptance
+// criteria. isNew tells that d holds no criterion of c's id.
+func criterionRefusal(revisions []plans.Plan, d PlanDraft, c plans.PlanCriterion, isNew bool) string {
+	const tool = policy.ToolPutCriterion
+	known := false
+	for i := len(revisions) - 1; i >= 0; i-- {
+		if slices.ContainsFunc(revisions[i].Criteria, func(e plans.PlanCriterion) bool { return e.ID == c.ID && e != c }) {
+			return fmt.Sprintf(`%s: an id never changes its meaning: revision %d holds %s with another definition. Put it under a new id with "replaces": "%s"`, tool, i+1, c.ID, c.ID)
+		}
+		known = known || slices.Contains(revisions[i].Criteria, c)
+	}
+	// a criterion a revision holds with this definition carries its
+	// replaces as history, not as a replacement it makes now
+	if c.Replaces != "" && !known {
+		var current []plans.PlanCriterion
+		if len(revisions) > 0 {
+			current = revisions[len(revisions)-1].Criteria
+		}
+		if c.Replaces == c.ID || !slices.ContainsFunc(current, func(e plans.PlanCriterion) bool { return e.ID == c.Replaces }) {
+			return fmt.Sprintf("%s: replaces %s, which is no current criterion of the plan. Name the id of a criterion the plan's newest revision holds, or leave replaces out", tool, c.Replaces)
+		}
+	}
+	n := len(draftCriteria(d))
+	if isNew && itemIndex(d, draftCriterion, c.Replaces) < 0 && n >= policy.MaxCardAcceptance {
+		return fmt.Sprintf("%s: the draft holds %d criteria, the bound. %s one, or put this one with replaces in place of one", tool, n, policy.ToolPlanDrop)
+	}
+	return ""
+}
+
+// putCard stores one card in the draft of plan f: the fields raw gives
+// replace the stored card's, the others stay, and the checks that read
+// the card alone run on the card that results. The card stores with its
+// findings; only arguments that do not decode, a key out of pattern, a
+// new card past the round's bound and what a replan may not change store
+// nothing. A put that changes no field stores nothing either: it writes
+// no row and counts no brief try.
+func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw json.RawMessage) (AnswerFiled, error) {
+	const tool = policy.ToolPutCard
+	var a answers.Card
+	given, found := putArgs(tool, raw, &a)
+	if found != nil {
+		return AnswerFiled{Findings: found}, nil
+	}
+	if !cardKey.MatchString(a.Key) {
+		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: key %q: lowercase letters, digits and dashes, 2 to 32. Choose another key", tool, a.Key)}}, nil
+	}
+	refs, err := r.BotRefs(ctx, f.v.Tree, f.t)
 	if err != nil {
 		return AnswerFiled{}, err
 	}
-	delete(given, "key")
-	var b strings.Builder
+	pins := ProjectPins(f.v, f.t.Repository)
+	p := put{kind: draftCard, id: a.Key, given: given}
+	var refused string
+	var d PlanDraft
+	err = r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
+		i := itemIndex(*draft, draftCard, a.Key)
+		if n := len(roundOf(draftCards(*draft), filingRound(f.st.step, f.st.newest))); i < 0 && n >= f.shape.MaxCards {
+			refused = fmt.Sprintf("%s: the draft holds %d cards, the bound of a round. Fold the work into a card it holds, or leave it to a later round", tool, n)
+			return false, nil
+		}
+		var c plans.PlanCard
+		unchanged, err := mergeItem(*draft, i, given, &c)
+		if err != nil {
+			return false, err
+		}
+		d, p.isNew = *draft, i < 0
+		if unchanged {
+			p.unchanged, p.found = true, draft.Items[i].Findings
+			return false, nil
+		}
+		var held *plans.PlanCard
+		if i >= 0 {
+			var was plans.PlanCard
+			if err := json.Unmarshal(draft.Items[i].Body, &was); err != nil {
+				return false, fmt.Errorf("draft card %s: %w", a.Key, err)
+			}
+			held = &was
+		}
+		_, from := given["from"]
+		if refused = putRefusal(f.st, *draft, c, held, from); refused != "" {
+			return false, nil
+		}
+		p.found = cardFindings(c, f.v.Document.Limits, pins)
+		c.Image = cardImage(c.Image)
+		key := cardBriefKey(f.t.ID, c.Key)
+		briefs, err := cardBrief(&c, refs, r.briefs.Try(key))
+		if err != nil {
+			briefs = []string{"plan: card " + c.Key + ": " + brief.UnreadRefs(err)}
+		}
+		if len(briefs) > 0 {
+			r.briefs.Refused(key)
+		}
+		p.found = append(p.found, briefs...)
+		if err := setItem(draft, i, draftCard, c.Key, c, p.found); err != nil {
+			return false, err
+		}
+		d = *draft
+		return true, nil
+	})
 	switch {
-	case unchanged:
-		fmt.Fprintf(&b, "card %s is unchanged: it holds every field given. ", a.Key)
-	case isNew:
-		fmt.Fprintf(&b, "stored card %s (new). ", a.Key)
-	default:
-		fmt.Fprintf(&b, "stored card %s (changed: %s). ", a.Key, strings.Join(slices.Sorted(maps.Keys(given)), ", "))
+	case err != nil:
+		no, err := handedIn(tool, err)
+		return AnswerFiled{Findings: no}, err
+	case refused != "":
+		return AnswerFiled{Findings: []string{refused}}, nil
 	}
-	if len(found) == 0 {
-		b.WriteString("No findings on this card.\n")
-	} else {
-		fmt.Fprintf(&b, "%s on this card:\n- %s\nPut %s again with the fields that fix them.\n", textutil.Plural(len(found), "finding", "findings"), strings.Join(found, "\n- "), a.Key)
-	}
-	b.WriteString(handInLine(step, lacks))
-	return AnswerFiled{Text: b.String()}, nil
+	delete(p.given, "key")
+	return r.stored(ctx, f, step, d, p, "")
 }
 
 // handInLine is what the hand-in of step's draft still lacks, in one line.
@@ -374,68 +637,49 @@ func putRefusal(st replanState, d PlanDraft, c plans.PlanCard, held *plans.PlanC
 		return fmt.Sprintf("%s: from %s, which this replan takes off main: its work leaves main only after the hand-in. Start from main, or leave from out", tool, c.From)
 	case st.merged[x.ID] && !st.reverted[x.ID]:
 		return fmt.Sprintf("%s: from %s, which merged: its work is on main, so leave from out and start from main", tool, c.From)
-	case slices.ContainsFunc(d.Items, func(it DraftItem) bool { return it.Kind == draftCard && it.ID == c.From }):
+	case itemIndex(d, draftCard, c.From) >= 0:
 		return fmt.Sprintf("%s: from %s, which the draft still holds: %s %s first, or leave from out", tool, c.From, policy.ToolPlanDrop, c.From)
 	}
 	return ""
 }
 
-// revertKeys are the keys of the cards the revert part of draft d takes
-// off main, in its order.
+// revertKeys are the keys of the cards the revert of draft d takes off
+// main, in its order.
 func revertKeys(d PlanDraft) []string {
-	parts, err := draftParts(d)
-	if err != nil {
-		return nil
-	}
-	var a answers.RevertAnswer
-	if raw, ok := parts[stepPlanRevert]; !ok || json.Unmarshal(raw, &a) != nil {
-		return nil
-	}
 	var keys []string
-	for _, c := range a.Cards {
+	for _, c := range d.TakeOff {
 		keys = append(keys, c.Key)
 	}
 	return keys
 }
 
 // readItem answers plan_read on draft d of the plan whose record is st and
-// which makes plan p: a card as put_card takes it, its state and its
-// findings, or the spec with its summary and outline, or the criteria, as
-// p holds them.
+// which makes plan p: the spec as put_spec takes it with the plan's
+// outline, a criterion or every one as put_criterion takes them, or a
+// card as put_card takes it with its state, each with its findings.
 func readItem(st replanState, d PlanDraft, p plans.Plan, raw json.RawMessage) AnswerFiled {
 	const tool = policy.ToolPlanRead
 	var a answers.PlanRead
 	if found := draftArgs(tool, raw, &a); found != nil {
 		return AnswerFiled{Findings: found}
 	}
-	var whole any
 	switch a.Of {
-	case "spec":
-		whole = struct {
-			Spec    *plans.Spec `json:"spec"`
-			Summary string      `json:"summary"`
-			Outline []string    `json:"outline,omitempty"`
-		}{p.Spec, p.Summary, p.Outline}
-	case "criteria":
-		whole = struct {
-			Criteria []plans.PlanCriterion `json:"criteria"`
-		}{p.Criteria}
+	case draftSpec:
+		return readSpec(d, p)
+	case draftCriterion:
+		return readCriteria(st, d, p, a.ID)
+	case draftCard:
+	default:
+		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: of %q: give of spec, of criterion with a criterion's id or none, or of card with a card's key", tool, a.Of)}}
 	}
-	if whole != nil {
-		body, _ := json.MarshalIndent(whole, "", "  ")
-		return AnswerFiled{Text: fmt.Sprintf("The plan's %s, as the hand-in files them:\n```json\n%s\n```\n", a.Of, body)}
-	}
-	if found := ofCard(tool, a.Of); found != nil {
-		return AnswerFiled{Findings: found}
-	}
-	i := slices.IndexFunc(d.Items, func(it DraftItem) bool { return it.Kind == draftCard && it.ID == a.ID })
+	i := itemIndex(d, draftCard, a.ID)
 	if i < 0 {
 		if k, ok := st.recordCard(a.ID); ok && k.PlanKey != "" {
 			if ended := stoppedState(st, k); ended != "" {
 				return AnswerFiled{Text: fmt.Sprintf("card %s (#%d) is a row of the plan's record, no card of the draft: it %s. Its key is spent; its record is card-%d.md in your clone.\n", a.ID, k.IssueNumber, endedLine(ended), k.IssueNumber)}
 			}
 		}
-		return AnswerFiled{Findings: []string{noItem(tool, a.ID)}}
+		return AnswerFiled{Findings: []string{noItem(tool, draftCard, a.ID)}}
 	}
 	it := d.Items[i]
 	var c answers.Card
@@ -450,10 +694,83 @@ func readItem(st replanState, d PlanDraft, p plans.Plan, raw json.RawMessage) An
 		b.WriteString(", its brief filed unchecked")
 	}
 	fmt.Fprintf(&b, ", %s.\n```json\n%s\n```\n", textutil.Plural(len(it.Findings), "finding", "findings"), body)
-	if len(it.Findings) > 0 {
-		b.WriteString("Findings:\n- " + strings.Join(it.Findings, "\n- ") + "\n")
+	b.WriteString(findingsBlock(it.Findings))
+	return AnswerFiled{Text: b.String()}
+}
+
+// findingsBlock lists an item's findings under their head, "" for none.
+func findingsBlock(found []string) string {
+	if len(found) == 0 {
+		return ""
+	}
+	return "Findings:\n- " + strings.Join(found, "\n- ") + "\n"
+}
+
+// readSpec answers plan_read of the spec of draft d, which makes plan p.
+func readSpec(d PlanDraft, p plans.Plan) AnswerFiled {
+	i := itemIndex(d, draftSpec, draftSpec)
+	if i < 0 {
+		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: the draft holds no spec. %s stores it", policy.ToolPlanRead, policy.ToolPutSpec)}}
+	}
+	var s specItem
+	if json.Unmarshal(d.Items[i].Body, &s) != nil {
+		return AnswerFiled{Findings: []string{policy.ToolPlanRead + ": the spec does not decode: put it again"}}
+	}
+	body, _ := json.MarshalIndent(s.SpecPut, "", "  ")
+	var b strings.Builder
+	fmt.Fprintf(&b, "The spec, as %s takes it, %s.\n```json\n%s\n```\n", policy.ToolPutSpec, textutil.Plural(len(d.Items[i].Findings), "finding", "findings"), body)
+	b.WriteString(findingsBlock(d.Items[i].Findings))
+	if len(p.Outline) > 0 {
+		b.WriteString("The outline of the later rounds:\n- " + strings.Join(p.Outline, "\n- ") + "\n")
 	}
 	return AnswerFiled{Text: b.String()}
+}
+
+// readCriteria answers plan_read of criterion id of draft d of the plan
+// whose record is st and which makes plan p, or of every criterion for
+// none.
+func readCriteria(st replanState, d PlanDraft, p plans.Plan, id string) AnswerFiled {
+	const tool = policy.ToolPlanRead
+	cited := citations(p)
+	var b strings.Builder
+	for _, it := range d.Items {
+		if it.Kind != draftCriterion || id != "" && it.ID != id {
+			continue
+		}
+		var c answers.Criterion
+		if json.Unmarshal(it.Body, &c) != nil {
+			fmt.Fprintf(&b, "criterion %s does not decode: put it again.\n", it.ID)
+			continue
+		}
+		body, _ := json.MarshalIndent(c, "", "  ")
+		fmt.Fprintf(&b, "criterion %s: cited by %s, %s.\n```json\n%s\n```\n", it.ID, orNone(cited[it.ID]), textutil.Plural(len(it.Findings), "finding", "findings"), body)
+		b.WriteString(findingsBlock(it.Findings))
+	}
+	switch {
+	case b.Len() > 0:
+		return AnswerFiled{Text: b.String()}
+	case id == "":
+		return AnswerFiled{Text: fmt.Sprintf("The draft holds no criteria. %s stores one.\n", policy.ToolPutCriterion)}
+	}
+	if gone := leaving(d, st.newest, id); gone != "" {
+		return AnswerFiled{Text: fmt.Sprintf("criterion %s leaves the plan's criteria with the hand-in: %s.\n", id, gone)}
+	}
+	return AnswerFiled{Findings: []string{noItem(tool, draftCriterion, id)}}
+}
+
+// leaving is how criterion id of newest, the plan's newest revision,
+// left draft d's criteria: "replaced by <x>" or "retired"; "" for an id
+// the draft holds or newest lacks.
+func leaving(d PlanDraft, newest *plans.Plan, id string) string {
+	if newest == nil || itemIndex(d, draftCriterion, id) >= 0 || !slices.ContainsFunc(newest.Criteria, func(c plans.PlanCriterion) bool { return c.ID == id }) {
+		return ""
+	}
+	for _, c := range draftCriteria(d) {
+		if c.Replaces == id {
+			return "replaced by " + c.ID
+		}
+	}
+	return "retired"
 }
 
 // endedLine is how a card that ended as stoppedState names it reads.
@@ -474,8 +791,10 @@ func rowCell(st replanState, key string) string {
 	return state
 }
 
-// dropItem answers plan_drop on the draft of plan f: the card leaves it,
-// with the reason on its row. A merged card on main stays, but the
+// dropItem answers plan_drop on the draft of plan f: the criterion or
+// the card leaves it, with the reason on its row. A step drops only the
+// kinds it puts. A criterion of the plan's newest revision retires; one
+// that already left is named so. A merged card on main stays, but the
 // integration card, which a revision that adds cards replaces; a card a
 // human holds stays, for only a human closes it.
 func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw json.RawMessage) (AnswerFiled, error) {
@@ -484,14 +803,14 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 	if found := draftArgs(tool, raw, &a); found != nil {
 		return AnswerFiled{Findings: found}, nil
 	}
-	if found := ofCard(tool, a.Of); found != nil {
+	if found := dropsKind(step, a.Of); found != nil {
 		return AnswerFiled{Findings: found}, nil
 	}
 	reason := strings.TrimSpace(a.Reason)
 	if n := utf8.RuneCountInString(reason); n == 0 || n > answers.MaxDropReason || strings.ContainsAny(reason, "\r\n") {
 		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: give a reason, one line: what makes %s needless", tool, a.ID)}}, nil
 	}
-	if k, ok := f.st.recordCard(a.ID); ok && k.Held() {
+	if k, ok := f.st.recordCard(a.ID); a.Of == draftCard && ok && k.Held() {
 		v, err := holdView(ctx, r.store, k)
 		if err != nil {
 			return AnswerFiled{}, err
@@ -503,17 +822,20 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 	var refused string
 	dropped := false
 	err := r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
-		i := slices.IndexFunc(draft.Items, func(it DraftItem) bool { return it.Kind == draftCard && it.ID == a.ID })
+		i := itemIndex(*draft, a.Of, a.ID)
 		if i < 0 {
+			d = *draft
 			return false, nil
 		}
-		var c plans.PlanCard
-		if err := json.Unmarshal(draft.Items[i].Body, &c); err != nil {
-			return false, fmt.Errorf("draft card %s: %w", a.ID, err)
-		}
-		if rowState(f.st, a.ID) == rowDone && c.Role != kernel.RoleIntegration {
-			refused = fmt.Sprintf("%s: card %s is merged and on main. A human's replan that takes work off main can take it off", tool, a.ID)
-			return false, nil
+		if a.Of == draftCard {
+			var c plans.PlanCard
+			if err := json.Unmarshal(draft.Items[i].Body, &c); err != nil {
+				return false, fmt.Errorf("draft card %s: %w", a.ID, err)
+			}
+			if rowState(f.st, a.ID) == rowDone && c.Role != kernel.RoleIntegration {
+				refused = fmt.Sprintf("%s: card %s is merged and on main. A human's replan that takes work off main can take it off", tool, a.ID)
+				return false, nil
+			}
 		}
 		draft.Items, dropped = slices.Delete(draft.Items, i, i+1), true
 		d = *draft
@@ -525,11 +847,25 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 		return AnswerFiled{Findings: no}, err
 	case refused != "":
 		return AnswerFiled{Findings: []string{refused}}, nil
+	case !dropped && a.Of == draftCriterion && leaving(d, f.st.newest, a.ID) != "":
+		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: criterion %s is already %s", tool, a.ID, leaving(d, f.st.newest, a.ID))}}, nil
 	case !dropped:
-		return AnswerFiled{Findings: []string{noItem(tool, a.ID)}}, nil
+		return AnswerFiled{Findings: []string{noItem(tool, a.Of, a.ID)}}, nil
 	}
 	r.timeline.RecordRow(ctx, f.t.ID, kernel.EventPlanItem, kernel.FactoryDecider, kernel.ViaFactoryd,
-		map[string]any{"step": step, "kind": draftCard, "id": a.ID, "op": "drop", "findings": 0, "reason": reason})
+		map[string]any{"step": step, "kind": a.Of, "id": a.ID, "op": "drop", "findings": 0, "reason": reason})
+	if a.Of == draftCriterion {
+		var cites []string
+		for _, c := range draftCards(d) {
+			if slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion == a.ID }) {
+				cites = append(cites, c.Key)
+			}
+		}
+		if len(cites) == 0 {
+			return AnswerFiled{Text: fmt.Sprintf("dropped criterion %s. No card cites it.", a.ID)}, nil
+		}
+		return AnswerFiled{Text: fmt.Sprintf("dropped criterion %s. Cards that cite it: %s.", a.ID, strings.Join(cites, ", "))}, nil
+	}
 	var needs []string
 	for _, c := range draftCards(d) {
 		if slices.Contains(c.DependsOn, a.ID) {
@@ -546,20 +882,33 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 	return AnswerFiled{Text: text}, nil
 }
 
-// ofCard refuses of, the kind a draft tool names, when it is no card.
-func ofCard(tool, of string) []string {
-	if of == draftCard {
+// dropsKind refuses a drop of kind of at step when the step puts no item
+// of that kind: it names the kind the step drops.
+func dropsKind(step, of string) []string {
+	var own []string
+	for _, kind := range []string{draftCriterion, draftCard} {
+		if slices.Contains(draftSteps[putTools[kind]], step) {
+			own = append(own, "of "+kind)
+		}
+	}
+	if slices.Contains(own, "of "+of) {
 		return nil
 	}
-	if tool == policy.ToolPlanRead {
-		return []string{fmt.Sprintf("%s: of %q: give of card with a card's key, or of spec or criteria", tool, of)}
-	}
-	return []string{fmt.Sprintf("%s: of %q: this step's draft holds cards: give of card", tool, of)}
+	return []string{fmt.Sprintf("%s: of %q: the %s step drops no %s. Give %s", policy.ToolPlanDrop, of, strings.TrimPrefix(step, "planner-"), plural(of), orJoin(own))}
 }
 
-// noItem refuses a call of tool on card id, which the draft does not hold.
-func noItem(tool, id string) string {
-	return fmt.Sprintf("%s: the draft holds no card %s. %s names the cards it holds", tool, id, policy.ToolPlanList)
+// plural is the plural of an item's kind.
+func plural(kind string) string {
+	if kind == draftCriterion {
+		return "criteria"
+	}
+	return kind + "s"
+}
+
+// noItem refuses a call of tool on item id of kind, which the draft does
+// not hold.
+func noItem(tool, kind, id string) string {
+	return fmt.Sprintf("%s: the draft holds no %s %s. %s names the %s it holds", tool, kind, id, policy.ToolPlanList, plural(kind))
 }
 
 // lastPos is the place of the last of draft d's items of kind, 0 for none.
@@ -586,46 +935,112 @@ func draftCards(d PlanDraft) []plans.PlanCard {
 	return out
 }
 
-// draftHandIn is the hand-in of the draft's last step run dry on draft d
-// of plan f: the plan the held parts and the draft's cards make, as
-// handInFindings judges it, and its findings: the ones each card was
-// stored with, then the plan's. The cards step's dry run files no outline
-// and no questions; a replan's keeps what its held part does not give.
-func draftHandIn(f planFiling, d PlanDraft) (plans.Plan, []string, error) {
-	parts, err := draftParts(d)
-	if err != nil {
-		return plans.Plan{}, nil, err
+// draftCriteria are the criteria draft d holds, in their order; a body
+// that does not decode is left out.
+func draftCriteria(d PlanDraft) []plans.PlanCriterion {
+	var out []plans.PlanCriterion
+	for _, it := range d.Items {
+		var c plans.PlanCriterion
+		if it.Kind == draftCriterion && json.Unmarshal(it.Body, &c) == nil {
+			out = append(out, c)
+		}
 	}
-	delete(parts, stepPlanCards)
-	p, err := assemblePlan(f.path, f.st.newest, parts, draftCards(d))
-	if err != nil {
-		return plans.Plan{}, nil, err
-	}
-	p.Spec = withRules(p.Spec, f.architectRules)
-	p, found := handInFindings(f.st, f.shape, p, cardsFound(d))
-	return p, found, nil
+	return out
 }
 
-// cardsFound are the findings draft d's cards were stored with, in their
-// order.
-func cardsFound(d PlanDraft) []string {
+// draftSpecOf is the spec item draft d holds, and whether it holds one
+// that decodes.
+func draftSpecOf(d PlanDraft) (specItem, bool) {
+	var s specItem
+	i := itemIndex(d, draftSpec, draftSpec)
+	return s, i >= 0 && json.Unmarshal(d.Items[i].Body, &s) == nil
+}
+
+// itemsFound are the findings draft d's items of kinds were stored with:
+// the kinds in their order, each kind's items in theirs.
+func itemsFound(d PlanDraft, kinds ...string) []string {
 	var found []string
-	for _, it := range d.Items {
-		if it.Kind == draftCard {
-			found = append(found, it.Findings...)
+	for _, kind := range kinds {
+		for _, it := range d.Items {
+			if it.Kind == kind {
+				found = append(found, it.Findings...)
+			}
 		}
 	}
 	return found
 }
 
+// draftPlan is the plan draft d of plan f makes with part, the hand-in's
+// own arguments of the run's last step (nil for none), as the hand-in
+// files it: assemblePlan, with the rules the architect switched off.
+func draftPlan(f planFiling, d PlanDraft, part json.RawMessage) (plans.Plan, error) {
+	p, err := assemblePlan(f.path, f.st.newest, d, part)
+	if err != nil {
+		return plans.Plan{}, err
+	}
+	p.Spec = withRules(p.Spec, f.architectRules)
+	return p, nil
+}
+
+// dryHandIn is the hand-in of step run dry on draft d of plan f: the
+// plan the draft makes, and the findings the hand-in would refuse it
+// for (stepFindings). The cards step's dry run files no outline and no
+// questions; a replan's keeps the plan's outline.
+func dryHandIn(f planFiling, step string, d PlanDraft) (plans.Plan, []string, error) {
+	p, err := draftPlan(f, d, nil)
+	if err != nil {
+		return plans.Plan{}, nil, err
+	}
+	p, found := stepFindings(f, step, d, p, nil)
+	return p, found, nil
+}
+
+// stepFindings are the findings the hand-in of step refuses draft d of
+// plan f for, which makes plan p, with questions, those the hand-in
+// asks, and p as the hand-in stores it. The spec's and the criteria's
+// steps judge their items: the findings each was stored with, then the
+// set's. The last step of a path judges the whole plan
+// (handInFindings) on the findings every item was stored with.
+func stepFindings(f planFiling, step string, d PlanDraft, p plans.Plan, questions []plans.PlanQuestion) (plans.Plan, []string) {
+	switch step {
+	case StepPlanSpec:
+		s, ok := draftSpecOf(d)
+		if !ok {
+			return p, []string{fmt.Sprintf("%s: the draft holds no spec: %s stores it", policy.ToolFileSpec, policy.ToolPutSpec)}
+		}
+		found := itemsFound(d, draftSpec)
+		if s.RulesOff == nil {
+			found = append(found, fmt.Sprintf("%s: the spec names no rules_off: %s rules_off with the structure rules this plan breaks on purpose, or all, or an empty list for a plan that changes no architecture", policy.ToolFileSpec, policy.ToolPutSpec))
+		}
+		return p, slices.Concat(found, questionFindings(questions), questionBounds(questions))
+	case stepPlanCriteria:
+		return p, append(itemsFound(d, draftCriterion), criteriaSetFindings(p.Criteria, f.shape)...)
+	case stepPlanRevert:
+		return p, nil
+	}
+	return handInFindings(f.st, f.shape, p, itemsFound(d, draftSpec, draftCriterion, draftCard))
+}
+
 // draftRows are the rows of draft d of the plan whose record is st and
-// which makes plan p: the spec, the criteria and the cards, or the cards
-// alone. A card row shows its state in the record; the record's cards
-// that ended, which the draft no longer holds, and the cards a revert
-// takes off main follow.
-func draftRows(st replanState, p plans.Plan, d PlanDraft, cardsOnly bool) string {
+// which makes plan p, as step's session reads them: of the spec, the
+// criteria and the cards, of the lists the step reads, or of one list.
+// A card row shows its state in the record; the record's cards that
+// ended, which the draft no longer holds, and the cards a revert takes
+// off main follow.
+func draftRows(st replanState, p plans.Plan, d PlanDraft, step, of string) string {
 	var b strings.Builder
-	if !cardsOnly {
+	lists := []string{draftSpec, draftCriterion, draftCard}
+	switch {
+	case of == "criteria":
+		lists = []string{draftCriterion}
+	case of == "cards":
+		lists = []string{draftCard}
+	case step == StepPlanSpec:
+		lists = []string{draftSpec}
+	case step == stepPlanCriteria:
+		lists = []string{draftSpec, draftCriterion}
+	}
+	if of == "" {
 		b.WriteString("The plan draft")
 		if p.Round > 1 {
 			fmt.Fprintf(&b, " of round %d", p.Round)
@@ -634,37 +1049,92 @@ func draftRows(st replanState, p plans.Plan, d PlanDraft, cardsOnly bool) string
 			fmt.Fprintf(&b, ", a copy of revision %d", d.Base)
 		}
 		b.WriteString(".\n")
-		if s := p.Spec; s == nil {
-			b.WriteString("Spec: none.\n")
-		} else {
-			deploy := "no"
-			if s.Deploy {
-				deploy = "yes"
+	}
+	// none is the line of an empty list: its put tool, for the step that
+	// puts it
+	none := func(head, kind string) {
+		if slices.Contains(draftSteps[putTools[kind]], step) {
+			fmt.Fprintf(&b, "%s: none. %s stores it.\n", head, putTools[kind])
+			return
+		}
+		fmt.Fprintf(&b, "%s: none.\n", head)
+	}
+	for _, list := range lists {
+		switch list {
+		case draftSpec:
+			i := itemIndex(d, draftSpec, draftSpec)
+			if i < 0 {
+				none("Spec", draftSpec)
+				continue
 			}
+			s, _ := draftSpecOf(d)
 			outcome := "empty"
 			if n := utf8.RuneCountInString(s.Outcome); n > 0 {
 				outcome = fmt.Sprintf("set (%d characters)", n)
 			}
-			off := "none"
-			if len(s.RulesOff) > 0 {
-				off = strings.Join(s.RulesOff, ", ")
+			deploy := "no"
+			if s.Deploy {
+				deploy = "yes"
 			}
-			fmt.Fprintf(&b, "Spec: outcome %s, glossary %d, deploy %s, rules off %s. %s spec shows it whole.\n", outcome, len(s.Glossary), deploy, off, policy.ToolPlanRead)
+			off := "not given"
+			switch {
+			case len(s.RulesOff) > 0:
+				off = strings.Join(s.RulesOff, ", ")
+			case s.RulesOff != nil:
+				off = "none"
+			}
+			found := ""
+			if n := len(d.Items[i].Findings); n > 0 {
+				found = ", " + textutil.Plural(n, "finding", "findings")
+			}
+			fmt.Fprintf(&b, "Spec: outcome %s, glossary %d, deploy %s, rules off %s, summary %d characters%s. %s spec shows it whole.\n",
+				outcome, len(s.Glossary), deploy, off, utf8.RuneCountInString(s.Summary), found, policy.ToolPlanRead)
+		case draftCriterion:
+			criteria := slices.DeleteFunc(slices.Clone(d.Items), func(it DraftItem) bool { return it.Kind != draftCriterion })
+			if len(criteria) == 0 {
+				none("Criteria", draftCriterion)
+			} else {
+				cited := citations(p)
+				fmt.Fprintf(&b, "Criteria: %d\n", len(criteria))
+				rows := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+				for _, it := range criteria {
+					var c plans.PlanCriterion
+					_ = json.Unmarshal(it.Body, &c)
+					fmt.Fprintf(rows, "  %s\t%s\tcited by %s\t%s\t%q\n", it.ID, c.Kind, orNone(cited[it.ID]), textutil.Plural(len(it.Findings), "finding", "findings"), PromiseLine(c))
+				}
+				_ = rows.Flush()
+			}
+			if st.newest != nil {
+				var gone []string
+				for _, c := range st.newest.Criteria {
+					if why := leaving(d, st.newest, c.ID); why != "" {
+						gone = append(gone, fmt.Sprintf("%s (%s)", c.ID, why))
+					}
+				}
+				if len(gone) > 0 {
+					fmt.Fprintf(&b, "Leaving the plan's criteria with the hand-in: %s.\n", strings.Join(gone, ", "))
+				}
+			}
+		case draftCard:
+			cardRows(&b, st, p, d, step)
 		}
-		cited := citations(p)
-		fmt.Fprintf(&b, "Criteria: %d\n", len(p.Criteria))
-		rows := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-		for _, c := range p.Criteria {
-			fmt.Fprintf(rows, "  %s\t%s\tcited by %s\t%q\n", c.ID, c.Kind, orNone(cited[c.ID]), PromiseLine(c))
-		}
-		_ = rows.Flush()
 	}
+	return b.String()
+}
+
+// cardRows writes the card rows of draft d of the plan whose record is st
+// and which makes plan p into b, as step's session reads them.
+func cardRows(b *strings.Builder, st replanState, p plans.Plan, d PlanDraft, step string) {
 	cards := slices.DeleteFunc(slices.Clone(d.Items), func(it DraftItem) bool { return it.Kind != draftCard })
 	if len(cards) == 0 {
-		fmt.Fprintf(&b, "Cards: none. %s stores the first.\n", policy.ToolPutCard)
+		if slices.Contains(draftSteps[policy.ToolPutCard], step) {
+			fmt.Fprintf(b, "Cards: none. %s stores the first.\n", policy.ToolPutCard)
+		} else {
+			b.WriteString("Cards: none.\n")
+		}
 	} else {
-		fmt.Fprintf(&b, "Cards: %d\n", len(cards))
-		rows := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+		fmt.Fprintf(b, "Cards: %d\n", len(cards))
+		rows := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
 		for _, it := range cards {
 			var c plans.PlanCard
 			_ = json.Unmarshal(it.Body, &c)
@@ -693,7 +1163,7 @@ func draftRows(st replanState, p plans.Plan, d PlanDraft, cardsOnly bool) string
 	}
 	if len(ended) > 0 {
 		b.WriteString("Ended, rows of the record and no cards of the draft: their keys are spent.\n")
-		rows := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+		rows := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
 		for _, line := range ended {
 			_, _ = rows.Write([]byte(line))
 		}
@@ -704,9 +1174,8 @@ func draftRows(st replanState, p plans.Plan, d PlanDraft, cardsOnly bool) string
 		for _, k := range p.TakeOffMain {
 			off = append(off, fmt.Sprintf("%s (%s)", k, p.TakeOffReasons[k]))
 		}
-		fmt.Fprintf(&b, "Coming off main after the hand-in: %s.\n", strings.Join(off, ", "))
+		fmt.Fprintf(b, "Coming off main after the hand-in: %s.\n", strings.Join(off, ", "))
 	}
-	return b.String()
 }
 
 // handInTail is what the hand-in of step would do with the draft, whose

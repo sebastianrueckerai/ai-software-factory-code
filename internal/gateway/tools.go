@@ -738,11 +738,11 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ReproAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileRepro, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.SpecAnswer](policy.ToolFileSpec, "File your spec, summary and questions. A refusal names what to fix: file again. A stored spec is your answer: end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.SpecAnswer](policy.ToolFileSpec, "Hand in the stored spec and your questions. A refusal names what to fix: fix it with put_spec and hand in again. A stored spec is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.SpecAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileSpec, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.CriteriaAnswer](policy.ToolFileCriteria, "File the criteria of the spec. A refusal names what to fix: file again. Stored criteria are your answer: end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.CriteriaAnswer](policy.ToolFileCriteria, "Hand in the stored criteria. A refusal names criteria by id: fix each with put_criterion and hand in again. Stored criteria are your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CriteriaAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCriteria, in), nil, nil
 		})
@@ -755,8 +755,10 @@ func (s *Server) toolServer() *mcp.Server {
 		tool *mcp.Tool
 		of   string
 	}{
-		{putSchema[answers.Card](policy.ToolPutCard, "key", "Store one card, new or changed. Give the key and the fields to set; the rest stay. Answers with that card's findings. Free."), "the card's"},
-		{filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "Hand in the replan: the draft's cards, and the fields you give, each in place of the plan's; a field you leave out keeps the plan's. A refusal names what to fix: fix it and hand in again. A stored plan is your answer: end the session. Free."), "the replan's"},
+		{putSchema[answers.SpecPut](policy.ToolPutSpec, "Store the spec's fields and the plan's summary, all or some. Give the fields to set; the rest stay. Answers with the spec's findings. Free."), "the spec's"},
+		{putSchema[answers.Criterion](policy.ToolPutCriterion, "Store one criterion, new or changed. Give the id and the fields to set; the rest stay. Answers with that criterion's findings. Free.", "id"), "the criterion's"},
+		{putSchema[answers.Card](policy.ToolPutCard, "Store one card, new or changed. Give the key and the fields to set; the rest stay. Answers with that card's findings. Free.", "key"), "the card's"},
+		{filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "Hand in the replan: the draft's spec, criteria and cards, and the outline when you give one, in place of the plan's. A refusal names what to fix: fix it and hand in again. A stored plan is your answer: end the session. Free."), "the replan's"},
 	} {
 		name := raw.tool.Name
 		args, err := raw.tool.InputSchema.(*jsonschema.Schema).Resolve(nil)
@@ -774,7 +776,7 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanList) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanList, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.PlanRead](policy.ToolPlanRead, "Read one card of the draft whole, with its state and findings, or the spec with its summary and outline, or the criteria, as the hand-in files them. Free."),
+	mcp.AddTool(srv, filingTool[answers.PlanRead](policy.ToolPlanRead, "Read the draft's spec with its summary and outline, one criterion or every one, or one card whole, with its state, each with its findings. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanRead) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanRead, in), nil, nil
 		})
@@ -1889,10 +1891,10 @@ func filingTool[T any](name, description string) *mcp.Tool {
 
 // putSchema is the tool name stores one T through: the answer tool's
 // schema of T with address, the field that names the item, its one
-// required field.
-func putSchema[T any](name, address, description string) *mcp.Tool {
+// required field, none for the draft's one spec.
+func putSchema[T any](name, description string, address ...string) *mcp.Tool {
 	t := filingTool[T](name, description)
-	t.InputSchema.(*jsonschema.Schema).Required = []string{address}
+	t.InputSchema.(*jsonschema.Schema).Required = address
 	return t
 }
 

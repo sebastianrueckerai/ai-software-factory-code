@@ -612,7 +612,8 @@ type Store interface {
 	PlanDraft(ctx context.Context, id string) (PlanDraft, bool, error)
 	// EditPlanDraft runs edit on task id's draft, an empty one when it has
 	// none, inside one transaction that holds the draft's row, and stores
-	// what edit leaves: the parts, the findings and the items. edit
+	// what edit leaves: the steps handed in, the revert's cards, the
+	// findings and the items. edit
 	// answers false to store nothing. base is the newest revision the
 	// caller's run read: when a hand-in stored another since, edit does
 	// not run and the error is a *HandedIn.
@@ -5699,14 +5700,17 @@ const (
 	DecisionRevise = "revise"
 )
 
-// PlanDraft is the plan of a planner's refused filing and the findings it
-// was refused for, the items its draft tools stored one call each, and
-// Base, the revision whose cards the items started as (0: none). It is
-// never a revision: no gate reads it and it opens no card.
+// PlanDraft is a planner run's draft: the items its draft tools stored
+// one call each, Base, the revision they started as a copy of (0: none),
+// Handed, the steps of the run whose hand-in passed, TakeOff, the cards a
+// passed revert takes off main, and Findings, those its last refused
+// hand-in had. It is never a revision: no gate reads it and it opens no
+// card.
 type PlanDraft struct {
 	TaskID   string
 	Base     int
-	Plan     json.RawMessage
+	Handed   []string
+	TakeOff  []answers.Revert
 	Findings []string
 	Items    []DraftItem
 }
@@ -5720,8 +5724,9 @@ func (e *HandedIn) Error() string {
 	return fmt.Sprintf("the plan's revision %d is stored and its draft handed in", e.Revision)
 }
 
-// DraftItem is one item of a plan draft: its kind (a card), its id, its
-// place among the kind's items, its body (a plans.PlanCard) and the
+// DraftItem is one item of a plan draft: its kind (the spec, a criterion
+// or a card), its id, its place among the kind's items, its body (the
+// spec's fields, a plans.PlanCriterion or a plans.PlanCard) and the
 // findings of the checks that read it alone.
 type DraftItem struct {
 	Kind, ID string

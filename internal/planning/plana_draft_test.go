@@ -22,11 +22,11 @@ import (
 
 // itemRows are t-plan's plan_item rows of the cards step, newest first,
 // as "op id findings".
-func (w *world) itemRows() []string { return w.stepItemRows(roundsStepCards) }
+func (w *world) itemRows() []string { return w.kindRows(roundsStepCards, "card") }
 
-// stepItemRows are t-plan's plan_item rows of step, newest first, as "op
-// id findings".
-func (w *world) stepItemRows(step string) []string {
+// kindRows are t-plan's plan_item rows of step on items of kind, every
+// kind for "", newest first, as "op id findings".
+func (w *world) kindRows(step, kind string) []string {
 	w.t.Helper()
 	rows, err := w.pg.TaskEventsOfKind(context.Background(), "t-plan", kernel.EventPlanItem, 50)
 	if err != nil {
@@ -34,13 +34,9 @@ func (w *world) stepItemRows(step string) []string {
 	}
 	var out []string
 	for _, e := range rows {
-		if e.Detail["step"] != step {
-			continue
+		if e.Detail["step"] == step && (kind == "" || e.Detail["kind"] == kind) {
+			out = append(out, fmt.Sprintf("%v %v %v", e.Detail["op"], e.Detail["id"], e.Detail["findings"]))
 		}
-		if e.Detail["kind"] != "card" {
-			w.t.Fatalf("row %v: want kind card", e.Detail)
-		}
-		out = append(out, fmt.Sprintf("%v %v %v", e.Detail["op"], e.Detail["id"], e.Detail["findings"]))
 	}
 	return out
 }
@@ -120,10 +116,10 @@ func TestADraftCardIsPutChangedReadListedAndDropped(t *testing.T) {
 		`  redirects   feature     drafted  depends on links-api, redirects  cites redirect_302  2 findings  "Card redirects"` + "\n" +
 		"The hand-in, filed with no outline, would refuse:\n  - " + redirectsSelf + "\n  - " + redirectsBare + "\n  - " + noIntegration
 	wantText(t, "the list", w.draft(policy.ToolPlanList, answers.PlanList{}),
-		"The plan draft.\nSpec: outcome set (66 characters), glossary 2, deploy no, rules off none. plan_read spec shows it whole.\nCriteria: 3\n"+
-			`  links_crud    test       cited by links-api   "A link made through the API is kept."`+"\n"+
-			`  redirect_302  test       cited by redirects   "A short link sends its visitor on."`+"\n"+
-			`  all_green     invariant  cited by foundation  "The existing tests stay green."`+"\n"+cards)
+		"The plan draft.\nSpec: outcome set (66 characters), glossary 2, deploy no, rules off none, summary 74 characters. plan_read spec shows it whole.\nCriteria: 3\n"+
+			`  links_crud    test       cited by links-api   0 findings  "A link made through the API is kept."`+"\n"+
+			`  redirect_302  test       cited by redirects   0 findings  "A short link sends its visitor on."`+"\n"+
+			`  all_green     invariant  cited by foundation  0 findings  "The existing tests stay green."`+"\n"+cards)
 	wantText(t, "the cards' list", w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}), cards)
 	wantRefused(t, "a drop without a reason", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: " "}),
 		"plan_drop: give a reason, one line: what makes links-api needless")
@@ -163,10 +159,14 @@ func TestADraftToolRefusesWhatItCannotStore(t *testing.T) {
 			`put_card: key "Links": lowercase letters, digits and dashes, 2 to 32. Choose another key`},
 		{"no key", policy.ToolPutCard, map[string]any{"title": "Links"},
 			`put_card: key "": lowercase letters, digits and dashes, 2 to 32. Choose another key`},
-		{"a read of a criterion", policy.ToolPlanRead, map[string]any{"of": "criterion", "id": "links_crud"},
-			`plan_read: of "criterion": give of card with a card's key, or of spec or criteria`},
-		{"a list of the criteria", policy.ToolPlanList, map[string]any{"of": "criteria"},
-			"plan_list: of names one list of the draft, cards, or none for the whole draft"},
+		{"a read of a stage", policy.ToolPlanRead, map[string]any{"of": "stage", "id": "core"},
+			`plan_read: of "stage": give of spec, of criterion with a criterion's id or none, or of card with a card's key`},
+		{"a list of the stages", policy.ToolPlanList, map[string]any{"of": "stages"},
+			"plan_list: of names one list of the draft, criteria or cards, or none for the whole draft"},
+		{"a drop of a criterion", policy.ToolPlanDrop, map[string]any{"of": "criterion", "id": "links_crud", "reason": "Not needed."},
+			`plan_drop: of "criterion": the cards step drops no criteria. Give of card`},
+		{"a put of a criterion", policy.ToolPutCriterion, map[string]any{"id": "links_crud", "promise": "A link is kept."},
+			"put_criterion: the run is at its cards step: file it with file_cards"},
 	} {
 		wantRefused(t, c.name, w.draft(c.tool, c.args), c.want)
 	}
@@ -234,7 +234,9 @@ func TestPutsInParallelLoseNothing(t *testing.T) {
 	}
 	var places []int
 	for _, it := range d.Items {
-		places = append(places, it.Pos)
+		if it.Kind == "card" {
+			places = append(places, it.Pos)
+		}
 	}
 	if slices.Sort(places); !slices.Equal(places, []int{1, 2, 3, 4, 5, 6, 7, 8}) {
 		t.Fatalf("places %v, want one card each in 1 to 8", places)
@@ -295,9 +297,9 @@ func TestTheDrawGuardReadsStoredPartsAndItemsFromTheRows(t *testing.T) {
 	}
 	draw()
 	since("the spec stored before the draw", false)
-	res, err := w.roundsFile(roundsStepCrit, answers.CriteriaAnswer{Criteria: []answers.Criterion{{ID: "links_crud", Kind: "test", Promise: "A link is kept."}}})
-	if err != nil || len(res.Findings) != 1 {
-		t.Fatalf("a criterion without its fields: %+v, %v; want one finding", res, err)
+	res, err := w.roundsFile(roundsStepCrit, map[string]any{})
+	if err != nil || !slices.Equal(res.Findings, []string{"plan: no criteria: the plan's integration card runs them, so give at least one"}) {
+		t.Fatalf("a hand-in of no criteria: %+v, %v; want it refused", res, err)
 	}
 	wantRefusedRow(t, w, roundsStepCrit, res.Findings)
 	since("a refused hand-in", false)
@@ -369,8 +371,8 @@ func TestARefusedHandInNamesTheCardAndKeepsTheDraft(t *testing.T) {
 		t.Fatalf("hand-in: %+v, %v; want the export card's empty brief", res, err)
 	}
 	wantRefusedRow(t, w, roundsStepCards, res.Findings)
-	if d, _, err := w.pg.PlanDraft(context.Background(), "t-plan"); err != nil || len(d.Items) != 8 {
-		t.Fatalf("the draft after the refusal: %d items, %v; want the 8 cards", len(d.Items), err)
+	if d, _, err := w.pg.PlanDraft(context.Background(), "t-plan"); err != nil || len(d.Items) != 1+10+8 {
+		t.Fatalf("the draft after the refusal: %d items, %v; want the spec, the 10 criteria and the 8 cards", len(d.Items), err)
 	}
 	_, _, fixed := whiteboard()
 	for _, c := range fixed {

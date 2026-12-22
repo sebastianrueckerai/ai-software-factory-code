@@ -13,6 +13,24 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
+// specAndCriteria stores t-plan's spec and its one criterion and hands
+// each step in.
+func (w *world) specAndCriteria(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	for _, f := range []struct{ tool, args, step string }{
+		{policy.ToolPutSpec, `{"outcome":"A link shortener.","rules_off":[],"summary":"Links first."}`, "planner-spec"},
+		{policy.ToolPutCriterion, `{"id":"all_green","kind":"invariant","promise":"The tests stay green.","suite":"./..."}`, "planner-criteria"},
+	} {
+		if res, err := w.runner.FileAnswer(ctx, "t-plan", f.tool, json.RawMessage(f.args)); err != nil || len(res.Findings) > 0 {
+			t.Fatalf("%s: %+v, %v", f.tool, res, err)
+		}
+		if res, err := w.runner.FilePart(ctx, "t-plan", f.step, json.RawMessage(`{}`)); err != nil || len(res.Findings) > 0 {
+			t.Fatalf("%s: %+v, %v", f.step, res, err)
+		}
+	}
+}
+
 // A cards session's brief carries the draft's index, its rows and what
 // the hand-in still lacks, and no JSON of the draft: not after a session
 // that stored a card and had its hand-in refused either.
@@ -26,14 +44,7 @@ func TestTheCardsSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 	if err := w.s3.Put(ctx, "sessions/t-plan/timeline.jsonl", nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []struct{ step, part string }{
-		{"planner-spec", `{"spec":{"outcome":"A link shortener.","rules_off":[],"deploy":false},"summary":"Links first."}`},
-		{"planner-criteria", `{"criteria":[{"id":"all_green","kind":"invariant","promise":"The tests stay green.","suite":"./..."}]}`},
-	} {
-		if res, err := w.runner.FilePart(ctx, "t-plan", f.step, json.RawMessage(f.part)); err != nil || len(res.Findings) > 0 {
-			t.Fatalf("%s: %+v, %v", f.step, res, err)
-		}
-	}
+	w.specAndCriteria(t)
 	card := `{"key":"links-api","role":"feature","title":"Links API","why":"So a human can make short links.","summary":"It serves the links. A test makes one.",` +
 		`"brief":"Build the links API.","acceptance":[{"criterion":"all_green","text":"go test ./... passes"}]}`
 	if res, err := w.runner.FileAnswer(ctx, "t-plan", policy.ToolPutCard, json.RawMessage(card)); err != nil || len(res.Findings) > 0 {
@@ -85,14 +96,7 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 	if err := w.s3.Put(ctx, "sessions/t-plan/timeline.jsonl", nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []struct{ step, part string }{
-		{"planner-spec", `{"spec":{"outcome":"A link shortener.","rules_off":[],"deploy":false},"summary":"Links first."}`},
-		{"planner-criteria", `{"criteria":[{"id":"all_green","kind":"invariant","promise":"The tests stay green.","suite":"./..."}]}`},
-	} {
-		if res, err := w.runner.FilePart(ctx, "t-plan", f.step, json.RawMessage(f.part)); err != nil || len(res.Findings) > 0 {
-			t.Fatalf("%s: %+v, %v", f.step, res, err)
-		}
-	}
+	w.specAndCriteria(t)
 	card := `{"key":"links-api","role":"integration","title":"Links API","why":"So a human can make short links.","summary":"It serves the links. A test makes one.",` +
 		`"brief":"Build the links API.","acceptance":[{"criterion":"all_green","text":"go test ./... passes"}]}`
 	if res, err := w.runner.FileAnswer(ctx, "t-plan", policy.ToolPutCard, json.RawMessage(card)); err != nil || len(res.Findings) > 0 {
@@ -138,6 +142,62 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 		}
 	}
 	for _, not := range []string{"```json", "your last plan", `"key"`} {
+		if strings.Contains(brief, not) {
+			t.Fatalf("the brief holds %q:\n%s", not, brief)
+		}
+	}
+}
+
+// A criteria session cut short loses only the call in flight: the next
+// session runs the criteria step again, and its brief carries the spec's
+// row and the two criteria the cut session stored, not their JSON.
+func TestACutCriteriaSessionsNextBriefShowsWhatItStored(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-plan", Status: "running", Objective: "Link shortener\n\nBuild a link shortener.", Repository: repo, SHA: "abc123",
+		IssueNumber: 5, Author: "visitor", Process: "spec", Track: policy.TrackPlan, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.s3.Put(ctx, "sessions/t-plan/timeline.jsonl", nil); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := w.runner.FileAnswer(ctx, "t-plan", policy.ToolPutSpec, json.RawMessage(`{"outcome":"A link shortener.","rules_off":[],"summary":"Links first."}`)); err != nil || len(res.Findings) > 0 {
+		t.Fatalf("put_spec: %+v, %v", res, err)
+	}
+	if res, err := w.runner.FilePart(ctx, "t-plan", "planner-spec", json.RawMessage(`{}`)); err != nil || len(res.Findings) > 0 {
+		t.Fatalf("file_spec: %+v, %v", res, err)
+	}
+	for _, c := range []string{
+		`{"id":"all_green","kind":"invariant","promise":"The tests stay green.","suite":"./..."}`,
+		`{"id":"links_kept","kind":"human","promise":"A link is kept.","claim":"a link survives a restart"}`,
+	} {
+		if res, err := w.runner.FileAnswer(ctx, "t-plan", policy.ToolPutCriterion, json.RawMessage(c)); err != nil || len(res.Findings) > 0 {
+			t.Fatalf("put_criterion: %+v, %v", res, err)
+		}
+	}
+	ended := reportFinishedLine(true, "no filing") + "\n" + resultLine(true, "no filing") + "\n"
+	synctest.Test(t, func(t *testing.T) {
+		bubble := make(chan struct{})
+		defer close(bubble)
+		go w.runPod(t, bubble, "t-plan", []string{ended})
+		env := w.actEnv()
+		env.SetTestTimeout(24 * time.Hour)
+		if _, err := env.ExecuteActivity(plans.ActivityRunPlan, "t-plan", "factory/small", int64(7), []string(nil), time.Duration(0), time.Duration(0),
+			[]string(nil), []int64(nil), time.Duration(0), false); err != nil {
+			t.Logf("RunPlan: %v", err)
+		}
+	})
+	if len(w.podEnvs) != 1 || w.podEnvs[0]["STEP"] != "planner-criteria" {
+		t.Fatalf("%d pods, want the criteria session's", len(w.podEnvs))
+	}
+	brief := w.podEnvs[0]["FINDINGS"]
+	for _, want := range []string{"Spec: outcome set (17 characters), glossary 0, deploy no, rules off none, summary 12 characters. plan_read spec shows it whole.",
+		"Criteria: 2", "all_green", "links_kept", "1 finding", "The hand-in would refuse:", "plan: criterion links_kept: kind human names its claim and the evidence the approver sees"} {
+		if !strings.Contains(brief, want) {
+			t.Fatalf("the brief lacks %q:\n%s", want, brief)
+		}
+	}
+	for _, not := range []string{"```json", "Cards:", `"id"`} {
 		if strings.Contains(brief, not) {
 			t.Fatalf("the brief holds %q:\n%s", not, brief)
 		}

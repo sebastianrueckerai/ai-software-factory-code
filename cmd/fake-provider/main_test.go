@@ -137,6 +137,8 @@ func TestCanned(t *testing.T) {
 	holds[answers.SpecAnswer](t, "file_spec")
 	holds[answers.CriteriaAnswer](t, "file_criteria")
 	holds[answers.CardsAnswer](t, "file_cards")
+	holds[[]answers.SpecPut](t, "put_spec")
+	holds[[]answers.Criterion](t, "put_criterion")
 	holds[[]answers.Card](t, "put_card")
 	holds[[]gateway.ProofIn](t, "file_proofs")
 }
@@ -163,24 +165,38 @@ func holds[T any](t *testing.T, name string) {
 	}
 }
 
-// A cards session stores its canned cards one put a turn, then hands them
-// in with file_cards and ends.
-func TestTheCardsSessionPutsEachCardThenHandsIn(t *testing.T) {
+// A spec, a criteria and a cards session each store their canned items
+// one put a turn, then hand them in with the step's tool and end.
+func TestEachDraftSessionPutsItsItemsThenHandsIn(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
 	defer srv.Close()
-	offered := tools(toolCall("factory-tools_file_cards", `{}`), toolCall("factory-tools_put_card", `{"key":{}}`))
-	for turn, want := range [][]string{
-		{`"name":"factory-tools_put_card"`, `"arguments":"{\"key\":\"load-file\",`},
-		{`"name":"factory-tools_put_card"`, `"arguments":"{\"key\":\"load-second-line\",`},
-		{`"name":"factory-tools_put_card"`, `"arguments":"{\"key\":\"load-check\",`},
-		{`"name":"factory-tools_file_cards"`, `"arguments":"{}"`},
-		{`"finish_reason":"stop"`},
+	for _, c := range []struct {
+		filing, put string
+		turns       [][]string
+	}{
+		{"file_spec", "put_spec", [][]string{
+			{`"name":"factory-tools_put_spec"`, `"arguments":"{\"outcome\":\"The repository gains a text file`},
+			{`"name":"factory-tools_file_spec"`, `"arguments":"{\"questions\":[]}"`},
+		}},
+		{"file_criteria", "put_criterion", [][]string{
+			{`"name":"factory-tools_put_criterion"`, `\"id\":\"load_file_lines\"`},
+			{`"name":"factory-tools_file_criteria"`, `"arguments":"{}"`},
+		}},
+		{"file_cards", "put_card", [][]string{
+			{`"name":"factory-tools_put_card"`, `"arguments":"{\"key\":\"load-file\",`},
+			{`"name":"factory-tools_put_card"`, `"arguments":"{\"key\":\"load-second-line\",`},
+			{`"name":"factory-tools_put_card"`, `"arguments":"{\"key\":\"load-check\",`},
+			{`"name":"factory-tools_file_cards"`, `"arguments":"{}"`},
+		}},
 	} {
-		messages := `{"role":"user","content":"plan it"}` + strings.Repeat(`,{"role":"assistant","content":"ok"}`, turn)
-		_, _, body := ask(t, srv.URL, `{"model":"scripted","messages":[`+messages+`],"tools":`+offered+`}`)
-		for _, w := range want {
-			if !strings.Contains(body, w) {
-				t.Fatalf("turn %d: %s, want %s", turn, body, w)
+		offered := tools(toolCall("factory-tools_"+c.filing, `{}`), toolCall("factory-tools_"+c.put, `{"key":{}}`))
+		for turn, want := range append(c.turns, []string{`"finish_reason":"stop"`}) {
+			messages := `{"role":"user","content":"plan it"}` + strings.Repeat(`,{"role":"assistant","content":"ok"}`, turn)
+			_, _, body := ask(t, srv.URL, `{"model":"scripted","messages":[`+messages+`],"tools":`+offered+`}`)
+			for _, w := range want {
+				if !strings.Contains(body, w) {
+					t.Fatalf("%s turn %d: %s, want %s", c.filing, turn, body, w)
+				}
 			}
 		}
 	}
