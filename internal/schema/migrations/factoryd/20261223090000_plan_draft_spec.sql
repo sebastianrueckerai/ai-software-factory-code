@@ -54,4 +54,7 @@ UPDATE plan_drafts p SET
 	take_off = CASE WHEN d.revert_ok AND jsonb_typeof(d.plan->'planner-revert'->'cards') = 'array' THEN d.plan->'planner-revert'->'cards' ELSE '[]' END
 FROM draft_parts d WHERE d.task_id = p.task_id;
 
-ALTER TABLE plan_drafts ALTER COLUMN plan SET DEFAULT '{}';
+DO $$
+BEGIN
+	ALTER TABLE plan_drafts ALTER COLUMN plan SET DEFAULT '{}';
+END $$;
