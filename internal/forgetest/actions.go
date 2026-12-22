@@ -35,12 +35,14 @@ type Run struct {
 	EventPayload string    `json:"event_payload"`
 	Jobs         []*Job    `json:"-"`
 	Reruns       int       `json:"-"`
+	Cancels      int       `json:"-"`
 }
 
 // Job is one job of a run. Logs holds its log by attempt ("1") or by
 // attempt and step ("1/2").
 type Job struct {
 	ID      int64             `json:"id"`
+	RunID   int64             `json:"run_id"`
 	Name    string            `json:"name"`
 	Status  string            `json:"status"`
 	Attempt int64             `json:"attempt"`
@@ -105,6 +107,7 @@ func (f *Forgejo) AddRun(full string, run Run, jobs ...Job) *Run {
 		if j.ID == 0 {
 			j.ID = f.id()
 		}
+		j.RunID = run.ID
 		run.Jobs = append(run.Jobs, &j)
 	}
 	r.Actions.Runs = append(r.Actions.Runs, &run)
@@ -227,6 +230,40 @@ func (f *Forgejo) routeActions() {
 		p, limit = max(p, 1), min(cmpInt(limit, f.DefaultItems), f.MaxItems)
 		from := min((p-1)*limit, len(runs))
 		writeJSON(w, http.StatusOK, map[string]any{"workflow_runs": runs[from:min(from+limit, len(runs))], "total_count": len(runs)})
+	})
+	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/actions/runs/{id}", func(w http.ResponseWriter, r *http.Request) {
+		repo := f.repo(w, r, "read")
+		if repo == nil {
+			return
+		}
+		for _, run := range repo.Actions.Runs {
+			if run.ID == pathInt(r, "id") {
+				writeJSON(w, http.StatusOK, run)
+				return
+			}
+		}
+		apiError(w, http.StatusNotFound, "run does not exist")
+	})
+	// a cancel ends every job not done as cancelled, the run with them
+	m.HandleFunc("POST /api/v1/repos/{owner}/{repo}/actions/runs/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		repo := f.repo(w, r, "write")
+		if repo == nil {
+			return
+		}
+		for _, run := range repo.Actions.Runs {
+			if run.ID == pathInt(r, "id") {
+				run.Cancels++
+				run.Status = "cancelled"
+				for _, j := range run.Jobs {
+					if !done(j.Status) {
+						j.Status = "cancelled"
+					}
+				}
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		apiError(w, http.StatusNotFound, "run does not exist")
 	})
 	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/actions/runs/{id}/jobs", func(w http.ResponseWriter, r *http.Request) {
 		repo := f.repo(w, r, "read")

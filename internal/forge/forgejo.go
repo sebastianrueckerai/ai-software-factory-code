@@ -472,6 +472,7 @@ func codeWrite(mode string) bool {
 // names the job's current attempt, which a runner may ask for alone.
 type CIJob struct {
 	ID     int64    `json:"id"`
+	RunID  int64    `json:"run_id"`
 	Name   string   `json:"name"`
 	RunsOn []string `json:"runs_on"`
 	Status string   `json:"status"`
@@ -569,6 +570,38 @@ type ActionRun struct {
 }
 
 func (r ActionRun) Finished() bool { return DoneStatus(r.Status) }
+
+// PullNumber is the pull request a pull_request run checks, from its
+// payload; 0 for a run of another event.
+func (r ActionRun) PullNumber() int64 {
+	var p struct {
+		Number int64 `json:"number"`
+	}
+	if r.Event != "pull_request" || json.Unmarshal([]byte(r.EventPayload), &p) != nil {
+		return 0
+	}
+	return p.Number
+}
+
+// ActionRunByID reads owner/repo's action run runID.
+func (f *Forgejo) ActionRunByID(ctx context.Context, token, owner, repo string, runID int64) (ActionRun, error) {
+	body, err := f.TokenCall(token)(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/actions/runs/%d", owner, repo, runID), nil, http.StatusOK)
+	if err != nil {
+		return ActionRun{}, err
+	}
+	var run ActionRun
+	if err := json.Unmarshal(body, &run); err != nil {
+		return ActionRun{}, fmt.Errorf("forgejo run %d of %s/%s: %w", runID, owner, repo, err)
+	}
+	return run, nil
+}
+
+// CancelActionRun cancels owner/repo's action run runID, its waiting and
+// running jobs with it.
+func (f *Forgejo) CancelActionRun(ctx context.Context, token, owner, repo string, runID int64) error {
+	_, err := f.TokenCall(token)(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/actions/runs/%d/cancel", owner, repo, runID), nil, anySuccess)
+	return err
+}
 
 // PushedRef is a push run's full ref from its payload, "" when it names
 // none: unlike PrettyRef, which reads "main" for a tag named main too, it
@@ -1953,7 +1986,16 @@ func (f *Forgejo) ListIssueComments(ctx context.Context, owner, repo string, num
 // PullRequestState reads pull request number: open, closed or merged, and
 // its head commit.
 func (f *Forgejo) PullRequestState(ctx context.Context, owner, repo string, number int64) (PullRequestRef, error) {
-	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner, repo, number), nil, http.StatusOK)
+	return pullRequestState(ctx, f.Call, owner, repo, number)
+}
+
+// PullRequestStateAs is PullRequestState as token's user.
+func (f *Forgejo) PullRequestStateAs(ctx context.Context, token, owner, repo string, number int64) (PullRequestRef, error) {
+	return pullRequestState(ctx, f.TokenCall(token), owner, repo, number)
+}
+
+func pullRequestState(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), owner, repo string, number int64) (PullRequestRef, error) {
+	body, err := call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner, repo, number), nil, http.StatusOK)
 	if err != nil {
 		return PullRequestRef{}, err
 	}
