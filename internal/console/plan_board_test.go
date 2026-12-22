@@ -308,3 +308,20 @@ func TestThePlanCardShowsItsAccountByStage(t *testing.T) {
 		t.Errorf("the plan card's account lacks\n%s\nin\n%s", want, body)
 	}
 }
+
+// A stage_started row whose stage the newest revision no longer holds
+// opens no window: the prover's 0.40 at 2:00, after the row of gone at
+// 1:45, stays in core, so core keeps stagedPlan's 3.29 and the stages
+// still sum to the total of 4.52.
+func TestAStageTheRevisionDroppedOpensNoWindow(t *testing.T) {
+	r, g := newReadsRig(t)
+	stagedPlan(t, r)
+	r.sql(t, `INSERT INTO events (at, repository, task_id, issue_number, kind, actor, via, detail) VALUES ($1, 'sf/code', 't-sp', 30, $2, 'factory', 'factoryd', '{"stage":"gone","revision":1}')`,
+		nil, stagedT0.Add(105*time.Minute), kernel.EventStageStarted)
+	got := reads(t, r, g, "plan", `{"task_id":"t-sp"}`)[0]
+	for _, want := range []string{"\n- core: 3.29 EUR, 7 sessions,", "\n- polish: 1.23 EUR,", "\n- total: 4.52 EUR,"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the plan read lacks %q in\n%s", want, got)
+		}
+	}
+}

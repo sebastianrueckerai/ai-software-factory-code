@@ -143,18 +143,22 @@ type PlanAccount struct {
 // of every helper task under them, and the cost of the case steps on
 // those tasks. A card's rows count in the stage its key is stamped with
 // in p; every other row in the stage window it fell in: the first stage
-// from the plan's start, each later one from its stage_started row. A
-// key p no longer holds counts in the window its card was filed in.
+// from the plan's start, each later one from its stage_started row; a
+// row of a stage p no longer holds opens no window. A key p no longer
+// holds counts in the window its card was filed in.
 func (s *policyStore) PlanAccount(ctx context.Context, plan string, p plans.Plan) (PlanAccount, error) {
 	list := stageList(p)
-	var keys, stamps []string
+	var ids, keys, stamps []string
+	for _, st := range list {
+		ids = append(ids, st.ID)
+	}
 	for _, c := range p.Cards {
 		keys, stamps = append(keys, c.Key), append(stamps, c.Stage)
 	}
 	rows, err := s.db.QueryContext(ctx, `WITH windows AS (
 			SELECT stage, at AS since, lead(at) OVER (ORDER BY at) AS till FROM (
 				SELECT $4::text AS stage, '-infinity'::timestamptz AS at
-				UNION ALL SELECT detail->>'stage', at FROM events WHERE task_id = $1 AND kind = $5) s),
+				UNION ALL SELECT detail->>'stage', at FROM events WHERE task_id = $1 AND kind = $5 AND detail->>'stage' = ANY($6)) s),
 		stamps AS (SELECT * FROM unnest($2::text[], $3::text[]) AS m(key, stage)),
 		tree AS (
 			SELECT id, NULL::text AS key, NULL::timestamptz AS filed FROM tasks WHERE id = $1
@@ -174,7 +178,7 @@ func (s *policyStore) PlanAccount(ctx context.Context, plan string, p plans.Plan
 		FROM spent x LEFT JOIN stamps m ON m.key = x.key
 			JOIN windows w ON x.at >= w.since AND (w.till IS NULL OR x.at < w.till)
 		GROUP BY ROLLUP(COALESCE(m.stage, w.stage))`,
-		plan, keys, stamps, list[0].ID, kernel.EventStageStarted)
+		plan, keys, stamps, list[0].ID, kernel.EventStageStarted, ids)
 	if err != nil {
 		return PlanAccount{}, err
 	}

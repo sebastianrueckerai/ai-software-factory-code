@@ -262,7 +262,8 @@ resources page, a period that recurs and no instant.
   successors, of its prover and of the helper tasks under them. A card's
   rows count in the stage its key is stamped with in the newest revision,
   every other row in the stage window it fell in: the first stage from the
-  plan's start, each later one from its `stage_started` row. Check-in calls
+  plan's start, each later one from its `stage_started` row, a row of a
+  stage the revision no longer holds opening none. Check-in calls
   and the project agent's turns about a card outside a case are booked on
   the chat task with no card in the row, so the account cannot see them.
   No guard reads it. The card's forms keep the project filter; a
