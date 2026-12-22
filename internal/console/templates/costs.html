@@ -15,8 +15,9 @@
 <thead><tr><th scope="col">Task, line</th><th scope="col" class="num">EUR</th></tr></thead>
 <tbody>
 {{range .Tasks}}<tr><th scope="row"><a href="/tasks/{{.TaskID}}/timeline">{{.TaskID}}</a></th><td class="num">{{eur .EUR}}</td></tr>
-{{range .Lines}}<tr class="line"><td>{{.Kind}} {{.Ref}}</td><td class="num">{{eur .EUR}}</td></tr>
-{{end}}{{else}}<tr><td colspan="2">No spend recorded.</td></tr>{{end}}
+{{range .Shares}}{{if .Name}}<tr class="line"><td><b>{{.Name}}</b></td><td class="num"><b>{{eur .EUR}}</b></td></tr>
+{{end}}{{range .Lines}}<tr class="line"><td>{{.Kind}} {{.Ref}}</td><td class="num">{{eur .EUR}}</td></tr>
+{{end}}{{end}}{{else}}<tr><td colspan="2">No spend recorded.</td></tr>{{end}}
 </tbody>
 </table></div>
 {{with .Problem}}<p class="problem" role="alert">{{.}}</p>

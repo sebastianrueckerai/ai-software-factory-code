@@ -589,6 +589,8 @@ func (agentDocCosts) ModelCalls(context.Context, string) ([]policy.ModelCall, er
 	return nil, nil
 }
 
+func (agentDocCosts) TaskLines(context.Context, string) ([]policy.CostLine, error) { return nil, nil }
+
 func (agentDocCosts) CallTotals(context.Context, []string) (map[string]policy.CallTotals, error) {
 	return nil, nil
 }

@@ -416,6 +416,7 @@ func main() {
 		}
 	})
 	begin.Do(func() { runner.BootSweep(ctx) })
+	begin.Do(func() { runner.ResumeRungs(ctx, store) })
 	registrar := newRegistrar(projectsStore, forgejo, kubeClient, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
 	registrar.Cards, registrar.Infra = projectsStore, configSource
 	// a Sync from GitHub files its card through Tasks, as the template pass

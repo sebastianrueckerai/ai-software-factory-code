@@ -80,8 +80,10 @@ func TestAChatTaskIsFiledOncePerMonthAndItsBudgetNeverFalls(t *testing.T) {
 }
 
 // A project's month spend sums its tasks' ledger rows of that UTC month,
-// the chat's as its own line; another project's rows and another month's
-// stay out. A task's spend since a time sums its rows from that time on.
+// the chat's as its own line and the check-ins and briefs booked on the
+// chat as a line of that; another project's rows and another month's stay
+// out. A task's lines sum its rows by kind and ref. A task's spend since a
+// time sums its rows from that time on.
 func TestASpendSumsTheLedgerRowsOfItsTasksAndItsTime(t *testing.T) {
 	s, ctx := factorydtest.Store(t, "engine"), context.Background()
 	oct := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
@@ -96,14 +98,15 @@ func TestASpendSumsTheLedgerRowsOfItsTasksAndItsTime(t *testing.T) {
 		}
 	}
 	for _, row := range []struct {
-		task, day string
-		eur       float64
+		task, day, ref string
+		eur            float64
 	}{
-		{chat.ID, "2026-10-02", 0.25}, {chat.ID, "2026-10-11", 0.5}, {"t-card", "2026-10-05", 1.5},
-		{"t-card", "2026-09-30", 4}, {"t-card", "2026-11-01", 8}, {"t-other", "2026-10-05", 16},
+		{chat.ID, "2026-10-02", "checkin/big", 0.25}, {chat.ID, "2026-10-05", "brief/big", 0.125}, {chat.ID, "2026-10-11", "operator/big", 0.5},
+		{chat.ID, "2026-10-12", "operator/big", 0.0625}, {"t-card", "2026-10-05", "checkin/big", 1.5},
+		{"t-card", "2026-09-30", "x", 4}, {"t-card", "2026-11-01", "x", 8}, {"t-other", "2026-10-05", "x", 16},
 	} {
-		if _, err := s.DB().ExecContext(ctx, `INSERT INTO ledger (task_id, day, kind, ref, eur) VALUES ($1, $2, 'model', 'x', $3)`,
-			row.task, row.day, row.eur); err != nil {
+		if _, err := s.DB().ExecContext(ctx, `INSERT INTO ledger (task_id, day, kind, ref, eur) VALUES ($1, $2, 'model', $3, $4)`,
+			row.task, row.day, row.ref, row.eur); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -111,8 +114,13 @@ func TestASpendSumsTheLedgerRowsOfItsTasksAndItsTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != (kernel.ProjectSpend{EUR: 2.25, ChatEUR: 0.75, AllEUR: 2.25}) {
-		t.Fatalf("spend = %+v, want 2.25 with the chat's 0.75, 2.25 in all", got)
+	if got != (kernel.ProjectSpend{EUR: 2.4375, ChatEUR: 0.9375, JudgmentEUR: 0.375, AllEUR: 2.4375}) {
+		t.Fatalf("spend = %+v, want 2.4375 with the chat's 0.9375, of it 0.375 judgment, 2.4375 in all", got)
+	}
+	lines, err := s.TaskLines(ctx, chat.ID)
+	want := []policy.CostLine{{Kind: "model", Ref: "brief/big", EUR: 0.125}, {Kind: "model", Ref: "checkin/big", EUR: 0.25}, {Kind: "model", Ref: "operator/big", EUR: 0.5625}}
+	if err != nil || !slices.Equal(lines, want) {
+		t.Fatalf("the chat's lines = %+v, %v; want %+v", lines, err, want)
 	}
 
 	// a task's spend since a time counts its rows from that time on

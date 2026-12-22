@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -39,5 +40,16 @@ func TestMonthMeterReadsTheEnforcedSpend(t *testing.T) {
 	}
 	if d.Status.Spend.EUR != 45 || d.Status.CapEUR != 60 || d.Status.FactoryCap {
 		t.Errorf("under the file's cap: month %.2f of %.2f, factory cap %v, want 45.00 of 60, the project's own spend", d.Status.Spend.EUR, d.Status.CapEUR, d.Status.FactoryCap)
+	}
+}
+
+// Under a project's own cap the agent reads the month's spend split into the cards and the chat, and the
+// chat's into its own turns and the factory's judgment booked on it: 7.50 - 5.25 = 2.25 for the cards,
+// 5.25 - 3.04 = 2.21 for the chat's own turns.
+func TestSpendWordsSplitTheChatsOwnTurnsFromTheJudgment(t *testing.T) {
+	got := spendWords(kernel.ProjectSpend{EUR: 7.5, ChatEUR: 5.25, JudgmentEUR: 3.04, AllEUR: 7.5}, 20, false, time.Now())
+	want := "spend this month 7.50 of 20.00 EUR: the cards 2.25 EUR, the chat 5.25 EUR (its own turns 2.21 EUR, the factory's judgment: check-ins and card briefs 3.04 EUR)"
+	if got != want {
+		t.Fatalf("spendWords = %q, want %q", got, want)
 	}
 }

@@ -71,6 +71,8 @@ type Costs interface {
 	// board's figures against the caps.
 	Enforced(ctx context.Context, at time.Time) (policy.Enforced, error)
 	ModelCalls(ctx context.Context, taskID string) ([]policy.ModelCall, error)
+	// TaskLines is a task's spend by ledger kind and ref.
+	TaskLines(ctx context.Context, taskID string) ([]policy.CostLine, error)
 	// CallTotals sums the tasks' audit call rows: their tokens and the
 	// modeled cost derived from them at read time (roadmap 206), one
 	// query, no stored aggregate.

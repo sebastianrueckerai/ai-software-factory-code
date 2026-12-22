@@ -2530,6 +2530,7 @@ func (l *labLedger) Enforced(_ context.Context, at time.Time) (policy.Enforced, 
 }
 
 func (l *labLedger) ModelCalls(context.Context, string) ([]policy.ModelCall, error) { return nil, nil }
+func (l *labLedger) TaskLines(context.Context, string) ([]policy.CostLine, error)   { return nil, nil }
 
 func (l *labLedger) CallTotals(context.Context, []string) (map[string]policy.CallTotals, error) {
 	return nil, nil

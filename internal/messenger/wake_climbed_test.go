@@ -1,11 +1,14 @@
 package messenger_test
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
 // A case handed to rung 2 wakes one turn on the venue human's inbox, its
@@ -49,5 +52,41 @@ func TestAClimbedCaseWakesOneTurnOnceOnTheInbox(t *testing.T) {
 	}
 	if got := wakeCursorOf(t, r.s, "sf/wake"); got < again {
 		t.Fatalf("the cursor %d stayed behind the second climb %d", got, again)
+	}
+}
+
+// heldStarter is the wake seam of a factoryd that stops during the turn: StartWake returns only once
+// released.
+type heldStarter struct{ called, release chan struct{} }
+
+func (h heldStarter) StartWake(context.Context, string, string, int64, string, string, []string, ...int64) error {
+	h.called <- struct{}{}
+	<-h.release
+	return errors.New("the process is gone")
+}
+
+// A wake turn's mark and cursor land when the turn ends, so a factoryd that stops during the turn leaves
+// both behind: the next factoryd's Waker wakes the same case again at its first pass.
+func TestAWakeTurnARestartCutWakesAgain(t *testing.T) {
+	r := wakeNewRig(t, nil)
+	climbed := wakeClimb(t, r.s, "sf/wake", "t-1", "Raise the month cap?")
+	held := heldStarter{called: make(chan struct{}, 1), release: make(chan struct{})}
+	gone := &messenger.Waker{Store: r.s, Start: held, Now: r.w.Now, Current: r.w.Current}
+	t.Cleanup(func() {
+		close(held.release)
+		gone.Drain()
+	})
+	if err := gone.Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	<-held.called
+
+	r.drain(t)
+	calls := r.starter.recorded()
+	if len(calls) != 1 || len(calls[0].cases) != 1 || !strings.Contains(calls[0].text, "Raise the month cap?") {
+		t.Fatalf("the next factoryd's wakes = %+v, want one on the case", calls)
+	}
+	if got := wakeCursorOf(t, r.s, "sf/wake"); got < climbed {
+		t.Fatalf("the cursor %d stayed behind the climb %d", got, climbed)
 	}
 }

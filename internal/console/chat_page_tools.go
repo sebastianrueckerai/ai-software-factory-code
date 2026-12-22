@@ -382,7 +382,11 @@ func (c *Console) costsByText(ctx context.Context, a actor, by, from, to string)
 		}
 	case "card":
 		for _, t := range ledger.Tasks {
-			lines = append(lines, fmt.Sprintf("  %s %s", t.TaskID, textutil.EUR(t.EUR)))
+			line := fmt.Sprintf("  %s %s", t.TaskID, textutil.EUR(t.EUR))
+			if factoryd.IsChatTask(t.TaskID) {
+				line += " (" + sharesText(chatShares(t.Lines)) + ")"
+			}
+			lines = append(lines, line)
 			grand += t.EUR
 		}
 	case "tier":

@@ -1,0 +1,79 @@
+package proofs_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
+)
+
+// heldChat is the check-in's model of a factoryd that stops mid-call: its call answers only once released,
+// and then with an error, as a call the process lost.
+type heldChat struct{ called, release chan struct{} }
+
+func (h heldChat) Call(context.Context, string, string, factoryd.CheckinRequest) (factoryd.CheckinResponse, error) {
+	select {
+	case h.called <- struct{}{}:
+	default:
+	}
+	<-h.release
+	return factoryd.CheckinResponse{}, errors.New("the process is gone")
+}
+
+// A factoryd that stops while rung 1 talks leaves the step in progress. The next factoryd runs the
+// conversation again when its work starts, on that same step: the case resolves on the answer, the card
+// holds one step of rung 1, ended resolved, so the per-card count of rung 1 runs reads 1, not 2.
+func TestARestartRunsAnInterruptedCheckinAgainOnItsStep(t *testing.T) {
+	ch := &chat{answers: []factoryd.CheckinResponse{verdictOn(confirmed)}}
+	g := newCheckinRig(t, ch)
+	held := heldChat{called: make(chan struct{}, 1), release: make(chan struct{})}
+	g.runner.Checkin = held
+	t.Cleanup(func() { close(held.release) })
+	ctx := context.Background()
+	in := cases.Stop{Reason: "the session cap", Kind: casekinds.CaseSessionCap}.Input()
+	in.TaskID, in.Head = g.id, g.head
+	val, err := g.activity(ctx, stepnames.ActivityOpenTrip, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out cases.TripOutcome
+	if err := val.Get(&out); err != nil {
+		t.Fatal(err)
+	}
+	<-held.called
+	steps, err := g.pg.CaseSteps(ctx, out.CaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, ok := factoryd.InProgress(steps, 1)
+	if !ok {
+		t.Fatalf("no step of rung 1 in progress while its call runs: %+v", steps)
+	}
+
+	g.build()
+	g.runner.Checkin = ch
+	g.runner.ResumeRungs(ctx, g.pg)
+	await(t, "the case to resolve", func() bool {
+		c, _ := g.pg.CaseByID(ctx, out.CaseID)
+		return c.Status == cases.CaseResolved
+	})
+	if got := ch.inputs(); len(got) != 1 {
+		t.Fatalf("the model after the restart was asked %d times, want once", len(got))
+	}
+	var n int
+	if err := g.pg.DB().QueryRowContext(ctx, `SELECT count(*) FROM case_steps s JOIN cases c ON c.id = s.case_id WHERE c.task_id = $1 AND s.rung = 1`, g.id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	steps, err = g.pg.CaseSteps(ctx, out.CaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := len(steps) - 1
+	if n != 1 || steps[i].ID != first.ID || steps[i].Rung != 1 || steps[i].Outcome != cases.StepResolved {
+		t.Fatalf("rung 1's steps on the card = %d, the last step %+v; want the one step %d, resolved", n, steps[i], first.ID)
+	}
+}

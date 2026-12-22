@@ -1,10 +1,12 @@
 package ladder_test
 
 import (
+	"errors"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -84,6 +86,7 @@ func (w *world) caseByID(id int64) cases.Case {
 
 // A card gets its limit of rung 1 steps over all its cases and not one more, also when several
 // check-ins ask for the last one at once: one gets it, the others are at the limit, and none fails.
+// The first two steps end handed up before the next starts, as one judgment runs on a card at a time.
 func TestACardGetsItsRung1LimitAndNotOneMore(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
@@ -99,8 +102,12 @@ func TestACardGetsItsRung1LimitAndNotOneMore(t *testing.T) {
 		return cases.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: cases.StepInProgress, DueAt: &due}
 	}
 	for _, c := range []cases.Case{first, second} {
-		if id, atLimit, err := w.pg.StartRung1Step(ctx, "t-r1", limit, step(c)); err != nil || atLimit || id == 0 {
+		id, atLimit, err := w.pg.StartCardRung(ctx, "t-r1", limit, step(c))
+		if err != nil || atLimit || id == 0 {
 			t.Fatalf("step %d of %d = %d, %v, %v; want it written", c.ID, limit, id, atLimit, err)
+		}
+		if err := w.pg.EndCaseStep(ctx, cases.CaseStep{ID: id, Outcome: cases.StepHandedUp}); err != nil {
+			t.Fatal(err)
 		}
 	}
 	const racers = 6
@@ -111,7 +118,7 @@ func TestACardGetsItsRung1LimitAndNotOneMore(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			id, atLimit, err := w.pg.StartRung1Step(ctx, "t-r1", limit, step(second))
+			id, atLimit, err := w.pg.StartCardRung(ctx, "t-r1", limit, step(second))
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
@@ -140,5 +147,70 @@ func TestACardGetsItsRung1LimitAndNotOneMore(t *testing.T) {
 	}
 	if rung1 != limit {
 		t.Fatalf("the card holds %d rung 1 steps, want its limit %d", rung1, limit)
+	}
+}
+
+// One judgment runs on a card at a time: while a step of rung 1 or 2 is in progress on one of its cases,
+// a step on another case of the card is refused with that step, also when the two ask at once, and once
+// the step has ended the other case's step starts.
+func TestACardHoldsOneRungStepAtATime(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	w.task("t-one", "running")
+	capped := w.openCase(casekinds.CaseSessionCap, "t-one", "the session cap")
+	flag, _, err := w.pg.OpenCase(ctx, cases.Case{TaskID: "t-one", Repository: demoRepo, Kind: casekinds.CaseMonitorFlag, StateKey: "grant_bought_nothing|session 2", Problem: "Monitor flag: grant_bought_nothing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	due := time.Now().Add(time.Hour)
+	step := func(c cases.Case, rung int) cases.CaseStep {
+		return cases.CaseStep{CaseID: c.ID, Rung: rung, Actor: kernel.CheckinDecider, Outcome: cases.StepInProgress, DueAt: &due}
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var started []int64
+	var held []factoryd.ErrCardRungHeld
+	for _, c := range []cases.Case{capped, flag} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			id, _, err := w.pg.StartCardRung(ctx, "t-one", 6, step(c, 1))
+			mu.Lock()
+			defer mu.Unlock()
+			var h factoryd.ErrCardRungHeld
+			switch {
+			case errors.As(err, &h):
+				held = append(held, h)
+			case err != nil:
+				t.Errorf("case %d's step: %v", c.ID, err)
+			default:
+				started = append(started, id)
+			}
+		}()
+	}
+	wg.Wait()
+	if len(started) != 1 || len(held) != 1 || held[0].Step.ID != started[0] || held[0].Step.Rung != 1 {
+		t.Fatalf("started %v, held %+v; want one step started and the other case held by it", started, held)
+	}
+	waiting := flag
+	if held[0].Step.CaseID == flag.ID {
+		waiting = capped
+	}
+	if err := w.pg.EndCaseStep(ctx, cases.CaseStep{ID: started[0], Outcome: cases.StepHandedUp}); err != nil {
+		t.Fatal(err)
+	}
+	two, _, err := w.pg.StartCardRung(ctx, "t-one", 0, step(cases.Case{ID: held[0].Step.CaseID}, 2))
+	if err != nil {
+		t.Fatalf("rung 2 on the case whose rung 1 ended: %v", err)
+	}
+	var h factoryd.ErrCardRungHeld
+	if _, _, err := w.pg.StartCardRung(ctx, "t-one", 6, step(waiting, 1)); !errors.As(err, &h) || h.Step.ID != two || h.Step.Rung != 2 {
+		t.Fatalf("rung 1 on case %d while rung 2 works on the other = %v, want held by step %d", waiting.ID, err, two)
+	}
+	if err := w.pg.EndCaseStep(ctx, cases.CaseStep{ID: two, Outcome: cases.StepHandedUp}); err != nil {
+		t.Fatal(err)
+	}
+	if id, atLimit, err := w.pg.StartCardRung(ctx, "t-one", 6, step(waiting, 1)); err != nil || atLimit || id == 0 {
+		t.Fatalf("rung 1 on case %d once the card's rungs ended = %d, %v, %v; want it written", waiting.ID, id, atLimit, err)
 	}
 }

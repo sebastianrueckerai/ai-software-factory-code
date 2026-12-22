@@ -1163,8 +1163,11 @@ type statusLine struct {
 	// ChatEUR is the spend of the month's chat task, holds included,
 	// against ChatBudgetEUR, the judgment budget: the task's budget, the
 	// policy's monthly figure before the month's first turn files it. A
-	// budget of 0 shows no row.
+	// budget of 0 shows no row. ChatShares is the task's booked spend split
+	// into the chat's own turns and the factory's judgment (chatShares),
+	// "" before its first call.
 	ChatEUR, ChatBudgetEUR float64
+	ChatShares             string
 	// Backstop is LiteLLM's own budget, nil when unread; BackstopHit says
 	// its spend reached its max.
 	Backstop    *factoryd.Backstop
@@ -2492,6 +2495,12 @@ func (c *Console) statusLine(ctx context.Context, v *boardView, f boardFilter, p
 		}
 		if s.ChatBudgetEUR = monthly; stop.task.Kind == kernel.KindChat {
 			s.ChatEUR, s.ChatBudgetEUR = stop.task.EnforcedSpent(), stop.task.BudgetEUR
+			if lines, err := c.cfg.Costs.TaskLines(ctx, stop.task.ID); err != nil {
+				log.Printf("console: the spend lines of %s: %v", stop.task.ID, err)
+				d.Problems = append(d.Problems, "the chat's spend lines could not be read")
+			} else if len(lines) > 0 {
+				s.ChatShares = "booked: " + sharesText(chatShares(lines))
+			}
 		}
 		if eur := chatResetEUR(stop.task, monthly); s.Approver && stop.task.Kind == kernel.KindChat && eur > 0 {
 			s.ChatPress = &capPress{Action: "/projects/" + p.Name + "/chat/reset", Label: "Reset the judgment budget", CapEUR: monthly, Hit: s.ChatSpent, CSRF: d.CSRF, Filter: f,
@@ -2699,7 +2708,8 @@ func (c *Console) monthFigures(ctx context.Context, v policy.Version, p kernel.P
 // restarted the cap's count, the spend this month is the month's whole and
 // the count since the reset (CapResetWords) stands apart.
 func spendWords(spend kernel.ProjectSpend, capEUR float64, factory bool, now time.Time) string {
-	cards := fmt.Sprintf("the cards %s EUR, the chat %s EUR", textutil.EUR(spend.EUR-spend.ChatEUR), textutil.EUR(spend.ChatEUR))
+	cards := fmt.Sprintf("the cards %s EUR, the chat %s EUR (its own turns %s EUR, the factory's judgment: check-ins and card briefs %s EUR)", textutil.EUR(spend.EUR-spend.ChatEUR),
+		textutil.EUR(spend.ChatEUR), textutil.EUR(spend.ChatEUR-spend.JudgmentEUR), textutil.EUR(spend.JudgmentEUR))
 	if spend.Reset == nil {
 		head := fmt.Sprintf("spend this month %s of %s EUR", textutil.EUR(spend.EUR), textutil.EUR(capEUR))
 		if spend.Hit {
