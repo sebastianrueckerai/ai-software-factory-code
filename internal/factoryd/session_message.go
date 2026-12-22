@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -176,7 +177,9 @@ func (r *session) nudge(ctx context.Context, t kernel.Task, s sessionSpec, sup *
 
 // MessageSession hands text from user, a writer of the task's project, to
 // the task's running session the way the supervisor's message goes (6.6):
-// the worker's POST /message, recorded as a message step from user. A task
+// the worker's POST /message, recorded as a message step from user with
+// its text, which the next session's brief carries when this session
+// never read it (unreadMessages). A task
 // whose session is in its start check-in answers a SessionStartingError,
 // one with no session running in this factoryd ErrNoLiveSession, the
 // worker's answers are messageWorker's.
@@ -200,7 +203,7 @@ func (r *session) MessageSession(ctx context.Context, taskID, user, text string)
 	if err == nil {
 		err = r.messageWorker(ctx, w.ns, w.pod, w.token, p)
 	}
-	detail := map[string]any{"session": w.session, "from": user}
+	detail := map[string]any{"session": w.session, "from": user, "text": r.Scrub.String(text)}
 	if err != nil {
 		detail["error"] = r.Scrub.String(err.Error())
 	}
@@ -217,6 +220,45 @@ func SessionMessage(user, text string) string {
 		from = "the project agent"
 	}
 	return "A message from " + from + ": " + text
+}
+
+// unreadMessages are the findings the next session's brief carries of
+// the messages from a writer or the project agent that session never
+// read, from card taskID's timeline and the session's record: each one
+// delivered, its message step's time, after the newest model step the
+// record shows starting (model_running), since a session reads a message
+// at the start of its next model step. A record that cannot be read shows
+// no model step, so each message counts unread. Each says when it was
+// sent and holds the message as the session would have read it
+// (SessionMessage), oldest first.
+func (r *session) unreadMessages(ctx context.Context, taskID, session string, record func() ([]byte, error)) []string {
+	tl, err := r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
+	if err != nil {
+		log.Printf("task %s: the messages to session %s: %v", taskID, session, err)
+		return nil
+	}
+	var read time.Time
+	if rec, err := record(); err == nil {
+		for raw := range bytes.SplitSeq(rec, []byte("\n")) {
+			var ev harness.Event
+			if json.Unmarshal(raw, &ev) == nil && ev.Kind == harness.EventModelRunning && ev.Time.After(read) {
+				read = ev.Time
+			}
+		}
+	}
+	var out []string
+	for raw := range bytes.SplitSeq(tl, []byte("\n")) {
+		var l struct {
+			Step, Session, From, Text, Error string
+			Time                             time.Time
+		}
+		if json.Unmarshal(raw, &l) != nil || l.Step != "message" || l.Session != session || l.From == "" || l.Error != "" || !l.Time.After(read) {
+			continue
+		}
+		out = append(out, "the last session ended before it read this message, sent at "+kernel.Moment{At: l.Time, Layout: kernel.LayoutClock}.Words()+": "+
+			SessionMessage(l.From, l.Text))
+	}
+	return out
 }
 
 // message sends the supervisor's guidance into the running session and

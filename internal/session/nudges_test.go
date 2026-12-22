@@ -2,10 +2,13 @@ package session_test
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
@@ -45,5 +48,65 @@ func TestAHumanMessageReachesTheRunningSession(t *testing.T) {
 	timeline := timelineOf(t, w, "t1")
 	if !strings.Contains(timeline, `"step":"message"`) || !strings.Contains(timeline, `"from":"sebastian"`) {
 		t.Fatalf("the record lacks the delivery: %s", timeline)
+	}
+}
+
+// A message the session never read reaches the next session: it came after
+// the session's last model step started and the session ended with no step
+// after it, so the next session's brief holds it once among its findings,
+// after the ones the session handed on, with its sender and its time. A
+// message a later model step read is not carried.
+func TestAMessageTheSessionNeverReadReachesTheNextSession(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		after bool
+	}{{"no model step after it", false}, {"a model step after it", true}} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
+				Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+			// the session's first model step starts with it, on the bubble's
+			// clock, which starts at 2000-01-01 00:00 UTC
+			step := envLine(harness.Event{Kind: harness.EventModelRunning, Time: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)}) + "\n"
+			var sent time.Time
+			res, err := w.drive(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, func() error {
+				if err := waitBrief(w); err != nil {
+					return err
+				}
+				if err := w.runner.MessageSession(context.Background(), "t1", "sebastian", "also fix the lint error"); err != nil {
+					return err
+				}
+				sent = time.Now()
+				time.Sleep(time.Second)
+				if c.after {
+					w.moreLog("t1", envLine(harness.Event{Kind: harness.EventModelRunning, Time: time.Now()})+"\n")
+				}
+				w.moreLog("t1", resultLine(true, "done")+"\n")
+				return nil
+			}, step)
+			if err != nil {
+				t.Fatalf("RunSession: %v", err)
+			}
+			handed := []string{"previous session ended without a pushed commit: done"}
+			if !slices.Equal(res.Findings, handed) {
+				t.Fatalf("the session's findings = %q, want %q", res.Findings, handed)
+			}
+			if _, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 2, Model: "factory/small", Findings: res.Findings, ParentSessionID: res.SessionID},
+				resultLine(true, "done")); err != nil {
+				t.Fatalf("the next session: %v", err)
+			}
+			want := handed
+			if !c.after {
+				want = append(want, "the last session ended before it read this message, sent at "+sent.UTC().Format("15:04")+
+					" UTC: A message from sebastian, a writer of this project: also fix the lint error")
+			}
+			var findings []string
+			if err := json.Unmarshal([]byte(w.podEnvs[len(w.podEnvs)-1]["FINDINGS"]), &findings); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(findings, want) {
+				t.Fatalf("the next brief's findings = %q, want %q", findings, want)
+			}
+		})
 	}
 }
