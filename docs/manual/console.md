@@ -140,7 +140,10 @@ resources page, a period that recurs and no instant.
   whose count a reset restarted (who, when, the count before and the
   period's whole), LiteLLM's backstop as its own row, the judgment
   budget's row (the month's chat task's spend against its budget, the
-  policy's `chat.monthly_eur` before the month's first turn) and the
+  policy's `chat.monthly_eur` before the month's first turn, and under it
+  the task's booked spend in two shares with their sums: the chat's own
+  turns, and the factory's judgment it pays for, the check-ins of rung 1
+  and of the sessions and the card editor's briefs) and the
   escalation pool's row: its money, a gauge of its fullest part and its
   words under it. Each row's label says when its count resets by itself,
   "(resets 1 December at 01:00 CET)": the day's and the month's at the
@@ -352,8 +355,11 @@ resources page, a period that recurs and no instant.
   factoryd's namespace (`Forgejo.Writers`).
 - `/costs`: the ledger per day and kind and per task for 14 days, each
   task with its lines per kind and ref (a model review is its own line,
-  `model review/<alias>`), today against the day cap, and the window's
-  cap resets. `/policy`: the version in force, linked to its file
+  `model review/<alias>`), a chat task's lines under its two shares with
+  their sums (the chat's own turns; the factory's judgment, `checkin/` and
+  `brief/`), today against the day cap, and the window's cap resets. The
+  project agent's costs tool by card and its month spend name the same two
+  shares of the chat. `/policy`: the version in force, linked to its file
   in the infra repository for edits.
 - The project agent (stage 15 phase 4a, architecture 5.7): a writer of a
   project chats at `POST /projects/{name}/chat` (form field `message`;

@@ -1152,6 +1152,23 @@ func LookSizeRefusal(name string) string {
 // Purposes are the factoryd purposes the gateway admits.
 var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks, PurposeArchitect}
 
+// JudgmentPurposes are the factoryd purposes whose calls the factory books
+// on a project's chat task beside the chat's own turns: the check-ins,
+// rung 1's and a session's, and the card editor's briefs.
+var JudgmentPurposes = []string{PurposeCheckin, PurposeBrief}
+
+// JudgmentRef says ledger ref is a model call of a JudgmentPurposes
+// purpose, purpose/alias.
+func JudgmentRef(ref string) bool {
+	purpose, _, ok := strings.Cut(ref, "/")
+	return ok && slices.Contains(JudgmentPurposes, purpose)
+}
+
+// JudgmentRefSQL is JudgmentRef on the SQL column ref.
+func JudgmentRefSQL(ref string) string {
+	return "strpos(" + ref + ", '/') > 0 AND split_part(" + ref + ", '/', 1) IN ('" + strings.Join(JudgmentPurposes, "', '") + "')"
+}
+
 // The model classes every text call names (Sebastian, 2026-10-20). Big
 // and Small are LiteLLM aliases routed to their z.ai model. Premium is a pay-per-token
 // model with its own month cap (Budget.PremiumMonthEUR) that falls back to

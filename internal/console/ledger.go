@@ -8,10 +8,13 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // costDays is how far back /costs looks, today included.
@@ -23,6 +26,47 @@ type costRow struct {
 	Day   string
 	Kinds []float64 // in ledgerKinds order
 	Total float64
+}
+
+// costTask is a task's spend as the costs page lists it: its sum, and its
+// lines in shares, one unnamed share for a card, the two chatShares for a
+// project's chat task.
+type costTask struct {
+	TaskID string
+	EUR    float64
+	Shares []chatShare
+}
+
+// chatShare is one share of a task's spend: a name, its sum and its lines.
+type chatShare struct {
+	Name  string
+	EUR   float64
+	Lines []policy.CostLine
+}
+
+// chatShares splits a chat task's lines into the chat's own turns and the
+// factory's judgment the chat task pays for (policy.JudgmentRef), each
+// with its sum, in that order.
+func chatShares(lines []policy.CostLine) []chatShare {
+	out := []chatShare{{Name: "the chat's own turns"}, {Name: "the factory's judgment: check-ins and card briefs"}}
+	for _, l := range lines {
+		i := 0
+		if l.Kind == policy.KindModel && policy.JudgmentRef(l.Ref) {
+			i = 1
+		}
+		out[i].EUR += l.EUR
+		out[i].Lines = append(out[i].Lines, l)
+	}
+	return out
+}
+
+// sharesText is shares on one line, each with its sum.
+func sharesText(shares []chatShare) string {
+	parts := make([]string, len(shares))
+	for i, s := range shares {
+		parts[i] = s.Name + " " + textutil.EUR(s.EUR) + " EUR"
+	}
+	return strings.Join(parts, "; ")
 }
 
 // resetRow is a cap reset as the costs page lists it: Project is the
@@ -89,6 +133,13 @@ func (c *Console) costs(w http.ResponseWriter, r *http.Request) {
 			todayTotal = d.Total
 		}
 	}
+	tasks := make([]costTask, len(ledger.Tasks))
+	for i, t := range ledger.Tasks {
+		tasks[i] = costTask{TaskID: t.TaskID, EUR: t.EUR, Shares: []chatShare{{EUR: t.EUR, Lines: t.Lines}}}
+		if factoryd.IsChatTask(t.TaskID) {
+			tasks[i].Shares = chatShares(t.Lines)
+		}
+	}
 	var problem string
 	resets, err := c.capResets(r.Context(), v, from, to)
 	if err != nil {
@@ -97,7 +148,7 @@ func (c *Console) costs(w http.ResponseWriter, r *http.Request) {
 	}
 	s := current(r)
 	c.render(w, "costs.html", map[string]any{"User": s.user, "CSRF": s.csrf, "Factory": true,
-		"From": ledger.From, "To": ledger.To, "Kinds": ledgerKinds, "Days": rows, "Tasks": ledger.Tasks,
+		"From": ledger.From, "To": ledger.To, "Kinds": ledgerKinds, "Days": rows, "Tasks": tasks,
 		"Today": todayTotal, "DayCap": v.Document.Budget.DayEUR, "PolicyID": v.ID, "Resets": resets, "Problem": problem})
 }
 

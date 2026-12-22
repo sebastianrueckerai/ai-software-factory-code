@@ -3036,18 +3036,19 @@ func (s *storeBase) ProjectMonthSpend(ctx context.Context, repository string, at
 	var p kernel.ProjectSpend
 	r := policy.CapReset{Cap: policy.CapProject, Repository: repository}
 	counted := policy.CountedSQL(policy.CapProject, "$1", "$2::timestamptz", "t.finished_at")
-	err := s.db.QueryRowContext(ctx, `SELECT s.eur, s.chat, s.whole,
+	err := s.db.QueryRowContext(ctx, `SELECT s.eur, s.chat, s.judgment, s.whole,
 		EXISTS (SELECT 1 FROM audit a JOIN tasks r ON r.id = a.task_id
 			WHERE a.decision = $4 AND r.repository = $1 AND a.ts >= `+policy.CapCountStartSQL(policy.CapProject, "$1", "$2::timestamptz")+`),
 		COALESCE(n.id, 0), COALESCE(n.at, 'epoch'), COALESCE(n.login, ''), COALESCE(n.before_eur, 0)
 		FROM (SELECT COALESCE(sum(l.eur) FILTER (WHERE `+counted+`), 0)::float8 AS eur,
 				COALESCE(sum(l.eur) FILTER (WHERE t.kind = $3 AND `+counted+`), 0)::float8 AS chat,
+				COALESCE(sum(l.eur) FILTER (WHERE t.kind = $3 AND `+policy.JudgmentRefSQL("l.ref")+` AND `+counted+`), 0)::float8 AS judgment,
 				COALESCE(sum(l.eur), 0)::float8 AS whole
 			FROM ledger l JOIN tasks t ON t.id = l.task_id
 			WHERE t.repository = $1 AND l.day >= date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date
 			AND l.day < (date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC') + interval '1 month')::date) s
 		LEFT JOIN LATERAL (`+policy.NewestResetSQL(policy.CapProject, "$1", "$2::timestamptz")+`) n ON true`,
-		repository, at, kernel.KindChat, policy.RefusedProjectCap).Scan(&p.EUR, &p.ChatEUR, &p.AllEUR, &p.Hit, &r.ID, &r.At, &r.Login, &r.BeforeEUR)
+		repository, at, kernel.KindChat, policy.RefusedProjectCap).Scan(&p.EUR, &p.ChatEUR, &p.JudgmentEUR, &p.AllEUR, &p.Hit, &r.ID, &r.At, &r.Login, &r.BeforeEUR)
 	if err != nil {
 		return kernel.ProjectSpend{}, err
 	}
@@ -3976,12 +3977,17 @@ func (q *CIQueue) Seconds(taskID int64) (float64, bool) {
 // a chat of its own.
 func ChatTaskID(name string, registered, at time.Time) string {
 	at = at.UTC()
-	id := "t-chat-" + name + "-"
+	id := chatTaskPrefix + name + "-"
 	if registered.After(time.Date(at.Year(), at.Month(), 1, 0, 0, 0, 0, time.UTC)) {
 		id += registered.UTC().Format("02T150405-")
 	}
 	return id + at.Format("2006-01")
 }
+
+const chatTaskPrefix = "t-chat-"
+
+// IsChatTask says task id is a project's chat task of a month (ChatTaskID).
+func IsChatTask(id string) bool { return strings.HasPrefix(id, chatTaskPrefix) }
 
 // chainGreen is the forge's number of the newest green run of the card's
 // repository, 0 for none — the number the board's links and words speak,
