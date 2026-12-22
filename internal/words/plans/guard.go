@@ -22,7 +22,7 @@ func PlanAnswerRefusal(rung int, autonomy string, confirming, takesOffMain, inte
 	case rung == 3:
 		return ""
 	case intent:
-		return "A change past what was asked is the human's, made on the plan's card with " + IntentKeep + " or " + IntentUndo + "." + PlanAgentStep
+		return "Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card with " + IntentKeep + " or " + IntentUndo + "." + PlanAgentStep
 	case rung != 2:
 		return textutil.Capitalize(casekinds.Who(rung)) + " decides no plan answer: it is the factory agent's at full auto, or the human's, made on the plan's card."
 	case autonomy == "":

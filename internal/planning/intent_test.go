@@ -293,7 +293,7 @@ func TestTheAgentAnswersNoIntentQuestion(t *testing.T) {
 	_, err := w.runner.Act(ctx, factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: kernel.ChatUser, Rung: 2,
 		Res: cases.Resolution{Action: cases.ActNote, Note: "x"}})
 	var refused factoryd.ErrActRefused
-	if !errors.As(err, &refused) || !strings.HasPrefix(err.Error(), "A change past what was asked is the human's, made on the plan's card with Keep the change or Undo the change.") {
+	if !errors.As(err, &refused) || !strings.HasPrefix(err.Error(), "Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card with Keep the change or Undo the change.") {
 		t.Fatalf("Act = %v, want the intent question's refusal", err)
 	}
 }

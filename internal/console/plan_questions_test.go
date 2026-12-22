@@ -277,7 +277,7 @@ func TestAnIntentQuestionIsTheHumansAlone(t *testing.T) {
 	agent.decider, agent.level = "agent", policy.AutonomyFullAuto
 	_, err := r.c.doAnswerPlanQuestion(t.Context(), agent, "t-p", 1, 1, "", plans.IntentKeep)
 	var no *refusal
-	const want = "A change past what was asked is the human's, made on the plan's card with Keep the change or Undo the change." + agentStep
+	const want = "Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card with Keep the change or Undo the change." + agentStep
 	if !errors.As(err, &no) || no.status != http.StatusConflict || no.msg != want {
 		t.Fatalf("the agent's answer = %v, want 409 %q", err, want)
 	}
