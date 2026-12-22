@@ -371,22 +371,7 @@ func TestACutResponseTellsAPlannerStepTheWayOn(t *testing.T) {
 			if res.Success != c.ends {
 				t.Fatalf("Run = %+v, want success %v", res, c.ends)
 			}
-			b, err := os.ReadFile(filepath.Join(dir, "requests.jsonl"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var said []string
-			for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-				var r struct{ Path, Body string }
-				if json.Unmarshal([]byte(line), &r) != nil || !strings.HasSuffix(r.Path, "/prompt_async") {
-					continue
-				}
-				var body struct {
-					Parts []struct{ Text string } `json:"parts"`
-				}
-				_ = json.Unmarshal([]byte(r.Body), &body)
-				said = append(said, body.Parts[0].Text)
-			}
+			said := prompted(t, dir)
 			if len(said) != c.prompts {
 				t.Fatalf("%d prompts, want %d: %q", len(said), c.prompts, said)
 			}
@@ -396,6 +381,62 @@ func TestACutResponseTellsAPlannerStepTheWayOn(t *testing.T) {
 			const want = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."
 			if said[1] != want || len(notes) != 1 || notes[0] != want {
 				t.Fatalf("the cut's message %q, notes %v; want %q once", said[1], notes, want)
+			}
+		})
+	}
+}
+
+// prompted are the texts of the session's messages the fake server got
+// in dir, the first prompt first.
+func prompted(t *testing.T, dir string) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "requests.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		var r struct{ Path, Body string }
+		if json.Unmarshal([]byte(line), &r) != nil || !strings.HasSuffix(r.Path, "/prompt_async") {
+			continue
+		}
+		var body struct {
+			Parts []struct{ Text string } `json:"parts"`
+		}
+		_ = json.Unmarshal([]byte(r.Body), &body)
+		said = append(said, body.Parts[0].Text)
+	}
+	return said
+}
+
+// A cut gets the cut's message again only after the session stored an
+// item since the last one: three cuts in a row get one message and the
+// second ends the turn, and a stored item between two cuts earns the
+// second its own. A run whose last model step was cut is no success.
+func TestACutGetsTheMessageAgainOnlyAfterAStoredItem(t *testing.T) {
+	for _, c := range []struct {
+		steps    string
+		messages int
+	}{{"cut,cut,cut", 1}, {"cut,put,cut,cut", 2}} {
+		t.Run(c.steps, func(t *testing.T) {
+			oc, dir := fakeOpencode(t, "cuts")
+			t.Setenv("FAKE_SERVE_STEPS", c.steps)
+			oc.Budget = worker.LoopBudget
+			p, err := oc.Text(harness.TaskBrief{Step: "planner-cards", Objective: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			notes := 0
+			res := oc.Run(context.Background(), p, func(ev harness.Event) {
+				if ev.Kind == harness.EventNote && ev.Detail["cut_message"] != nil {
+					notes++
+				}
+			})
+			if res.Success {
+				t.Errorf("Run = %+v, want no success", res)
+			}
+			if said := prompted(t, dir); len(said) != 1+c.messages || notes != c.messages {
+				t.Fatalf("prompts %q and %d notes, want the brief and %d cut messages", said, notes, c.messages)
 			}
 		})
 	}

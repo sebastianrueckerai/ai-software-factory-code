@@ -117,7 +117,9 @@
   books to the task like the session's own calls; a response of a step
   with item writers cut at its output limit gets the way on as the
   session's next message, and the session runs on past the idle the cut
-  ends its turn on; `buildOpencodeConfig`, its golden file and
+  ends its turn on; a later cut gets it again only after the session
+  stored an item since, and any other cut ends the turn as opencode ends
+  it; `buildOpencodeConfig`, its golden file and
   the fixture `TestRecordOpencodeFixture` records from the pinned binary
   with `OPENCODE_RECORD_BIN` set, on every version bump), kills
   and reaps every other process when the agent is done, then fetches

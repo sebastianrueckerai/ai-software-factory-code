@@ -102,11 +102,14 @@ func (c *catalog) sessionEnv(step string) ([]string, error) {
 // itemWriters are the draft tools that store one item of a plan a call.
 var itemWriters = []string{policy.ToolPutSpec, policy.ToolPutCriterion, policy.ToolPutCard, policy.ToolWriteBrief, policy.ToolEditBrief}
 
+// ItemWriter tells whether tool stores one item of a plan a call.
+func ItemWriter(tool string) bool { return slices.Contains(itemWriters, tool) }
+
 // CutWay is the way on for a step offered tools whose model step was cut
 // at its output limit, which loses what it was writing: one item a call
 // with the step's item writers; "" for a step that has none.
 func CutWay(tools []string) string {
-	writers := slices.DeleteFunc(slices.Clone(tools), func(t string) bool { return !slices.Contains(itemWriters, t) })
+	writers := slices.DeleteFunc(slices.Clone(tools), func(t string) bool { return !ItemWriter(t) })
 	if len(writers) == 0 {
 		return ""
 	}

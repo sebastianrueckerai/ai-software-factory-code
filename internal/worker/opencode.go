@@ -346,7 +346,9 @@ func cutText(step string, change policy.StepChange, limit int) string {
 // until it goes idle, ctx ends or the server exits. A model step cut at
 // its output limit gets cut, when it is not "", as the session's next
 // message: the session runs on past the idle the cut may end its turn
-// on, until a model step starts after it.
+// on, until a model step starts after it. A cut gets the message again
+// only after the session stored an item of its plan since the last one;
+// any other cut ends the turn as opencode ends it.
 func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt, cut string, p *opencodeParser, emit func(harness.Event), exited <-chan struct{}) error {
 	evCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -389,7 +391,9 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 
 	m := &serveMapper{session: created.ID}
 	var replyErr error
-	told := false // the cut's message is out, and no model step started since
+	// said: a message of the worker's is out, and no model step started
+	// since; cutSaid: the cut's message is out, and no item stored since
+	said, cutSaid := false, false
 	lines := &lineWriter{
 		line: func(b []byte) {
 			data, ok := bytes.CutPrefix(b, []byte("data:"))
@@ -402,16 +406,18 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 			}
 			switch {
 			case out.step:
-				told = false
-			case out.cut && cut != "":
+				said = false
+			case out.stored:
+				cutSaid = false
+			case out.cut && cut != "" && !cutSaid:
 				if err := o.say(ctx, cut); err != nil {
 					log.Printf("opencode: the cut's message: %v", err)
 				} else {
-					told = true
+					said, cutSaid = true, true
 					emit(harness.Event{Time: time.Now(), Kind: harness.EventNote, Detail: map[string]any{"cut_message": cut}})
 				}
 			}
-			m.idle = m.idle && !told
+			m.idle = m.idle && !said
 			if out.permission != "" {
 				if err := serveCall(ctx, base+"/permission/"+url.PathEscape(out.permission)+"/reply", map[string]string{"reply": "once"}, nil); err != nil {
 					replyErr = fmt.Errorf("answer permission %s: %w", out.permission, err)
@@ -541,8 +547,9 @@ type serveMapper struct {
 type served struct {
 	line       []byte
 	permission string
-	// step marks a model step's start, cut its finish at the output limit
-	step, cut bool
+	// step marks a model step's start, cut its finish at the output
+	// limit, stored a call of an item writer that stored its item
+	step, cut, stored bool
 }
 
 func (m *serveMapper) event(data []byte, at time.Time) served {
@@ -576,6 +583,7 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 			ID        string `json:"id"`
 			SessionID string `json:"sessionID"`
 			Type      string `json:"type"`
+			Tool      string `json:"tool"`
 			Reason    string `json:"reason"`
 			State     struct {
 				Status string `json:"status"`
@@ -592,7 +600,9 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 		}
 		switch {
 		case part.Type == "tool" && (part.State.Status == "completed" || part.State.Status == "error"):
-			return runLine("tool_use", "part", pr.Part)
+			out := runLine("tool_use", "part", pr.Part)
+			out.stored = part.State.Status == "completed" && prompts.ItemWriter(strings.TrimPrefix(part.Tool, "factory-tools_"))
+			return out
 		case part.Type == "tool" && part.State.Status == "pending":
 			return runLine("tool_input", "part", pr.Part)
 		case part.Type == "tool" && part.State.Status == "running" && part.ID != "" && !m.started[part.ID]:
