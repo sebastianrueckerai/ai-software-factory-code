@@ -802,10 +802,14 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   factoryd asks the pod's worker for (`POST /size`, then `POST /file`,
   under the session's message bearer), through the same `os.Root` open as
   `POST /image`. The file must be UTF-8 text without a NUL byte, not
-  empty. One part is the window of `small` less a fiftieth of it, less the
-  ask and less the answer's 2,048 tokens (reserved on every call, the
-  window may count input and output together), at 3 bytes a token, the
-  densest text. A file of one part is one call; a longer one is read in
+  empty. A file of at most 32,768 bytes, the answer's cap of 8,192 tokens
+  at 4 bytes a token, is no longer than its digest may be: it comes back
+  whole, `path is N bytes, ... so here it is whole:` and the text, in no
+  call. One part is the window of `small` less a fiftieth of it, less the
+  ask and less 16,384 tokens, twice the answer's cap, for the digest so far
+  and the answer (reserved on every call, the window may count input and
+  output together), at 3 bytes a token, the densest text. A file of one
+  part is one call; a longer one is read in
   parts, cut after a newline in the part's second half, else at its byte
   bound, each call asking the same question over the digest so far and the
   next lines; the last digest is the answer. A part the model refuses as
