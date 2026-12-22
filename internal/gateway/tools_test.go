@@ -1013,7 +1013,7 @@ func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) 
 		{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA", "code": "package x\n"},
 		{"criterion": "c2", "path": "b_test.go", "suite": "./x", "name": "TestB"},
 	}})
-	if want := "filing 1 stands with each test's run at main. Filings left: 2. You may end the session."; isErr || text != want {
+	if want := "filing 1 stands with each test's run at main. It is this session's answer: the session ends here."; isErr || text != want {
 		t.Fatalf("the filing: %q, %v; want %q", text, isErr, want)
 	}
 	want := []gateway.ProofIn{{Criterion: "c1", Path: "a_test.go", Suite: "./x", Name: "TestA", Code: "package x\n"}, {Criterion: "c2", Path: "b_test.go", Suite: "./x", Name: "TestB"}}
