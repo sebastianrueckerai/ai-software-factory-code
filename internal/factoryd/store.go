@@ -5700,10 +5700,12 @@ const (
 )
 
 // PlanDraft is the plan of a planner's refused filing and the findings it
-// was refused for, and the items its draft tools stored one call each. It
-// is never a revision: no gate reads it and it opens no card.
+// was refused for, the items its draft tools stored one call each, and
+// Base, the revision whose cards the items started as (0: none). It is
+// never a revision: no gate reads it and it opens no card.
 type PlanDraft struct {
 	TaskID   string
+	Base     int
 	Plan     json.RawMessage
 	Findings []string
 	Items    []DraftItem
