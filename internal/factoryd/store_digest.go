@@ -194,7 +194,7 @@ func planOfBrief(ctx context.Context, s BriefReads, t, plan kernel.Task, p plans
 		}
 		bp.Index, bp.Role, bp.Section, b.Acceptance = i+1, c.Role, c.Section, c.Acceptance
 		for _, k := range p.Criteria {
-			if slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion == k.ID }) {
+			if p.Cites(c, k.ID) {
 				b.Criteria = append(b.Criteria, k)
 			}
 		}

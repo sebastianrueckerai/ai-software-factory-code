@@ -62,7 +62,7 @@ func (w *world) roundsContinueFromUi(t *testing.T, dirs []string) kernel.Task {
 	// the closed ui card is no card of the draft; the merged integration
 	// card leaves it, and a new one checks the whole feature again
 	wantText(t, "the integration card's drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "integration", Reason: "A new integration card checks the whole feature again."}),
-		"dropped card integration. No card's depends_on names it.")
+		"dropped card integration. No card's depends_on names it. put_card with key integration alone puts it back as revision 1 files it.")
 	for _, c := range []draftCard{{Card: answers.Card{
 		Key: "ui2", Role: "feature", Title: "UI again", Why: "So the ui gets finished.",
 		Summary: "It finishes the ui. A test renders the page.", Directories: dirs,

@@ -327,10 +327,13 @@ func TestAReplanReplacesAndRetiresCriteria(t *testing.T) {
 		t.Fatalf("the replacement: %+v", res)
 	}
 	wantText(t, "the retirement", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "demo_ok", Reason: "The demo board is gone."}),
-		"dropped criterion demo_ok. Cards that cite it: integration.")
+		"dropped criterion demo_ok. Cards that cite it: integration. put_criterion with id demo_ok alone puts it back as revision 1 holds it.")
 	for id, how := range map[string]string{"export_png": "replaced by export_png_2x", "demo_ok": "retired"} {
 		wantRefused(t, "a drop of "+id, w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: id, Reason: "Gone."}), "plan_drop: criterion "+id+" is already "+how)
-		wantText(t, "a read of "+id, w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: id}), "criterion "+id+" leaves the plan's criteria with the hand-in: "+how+".\n")
+		if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: id}).Text; !strings.HasPrefix(got, "criterion "+id+" leaves the plan's criteria with the hand-in: "+how+
+			". put_criterion with its id alone puts it back as revision 1 holds it:\n```json\n{\n  \"id\": \""+id+"\",") {
+			t.Fatalf("a read of %s:\n%s", id, got)
+		}
 	}
 	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "criteria"}).Text; !strings.Contains(got, "\nLeaving the plan's criteria with the hand-in: export_png (replaced by export_png_2x), demo_ok (retired).\n") {
 		t.Fatalf("the list:\n%s", got)

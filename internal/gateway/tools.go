@@ -777,8 +777,8 @@ func (s *Server) toolServer() *mcp.Server {
 		of   string
 	}{
 		{putSchema[answers.SpecPut](policy.ToolPutSpec, "Store the spec's fields and the plan's summary, all or some. Give the fields to set; the rest stay. Answers with the spec's findings. Free."), "the spec's"},
-		{putSchema[answers.Criterion](policy.ToolPutCriterion, "Store one criterion, new or changed. Give the id and the fields to set; the rest stay. Answers with that criterion's findings. Free.", "id"), "the criterion's"},
-		{putSchema[answers.Card](policy.ToolPutCard, "Store one card's row, new or changed: every field but its brief, which write_brief stores. Give the key and the fields to set; the rest stay. Answers with the row's findings. Free.", "key"), "the card's"},
+		{putSchema[answers.Criterion](policy.ToolPutCriterion, "Store one criterion, new or changed. Give the id and the fields to set; the rest stay. The id alone puts back a criterion of the newest revision that the draft no longer holds. Answers with that criterion's findings. Free.", "id"), "the criterion's"},
+		{putSchema[answers.Card](policy.ToolPutCard, "Store one card's row, new or changed: every field but its brief, which write_brief stores. Give the key and the fields to set; the rest stay. The key alone puts back a card of the newest revision that the draft no longer holds, with its brief. Answers with the row's findings. Free.", "key"), "the card's"},
 		{filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "Hand in the replan: the draft's spec, criteria and cards, and the outline when you give one, in place of the plan's. A refusal names what to fix: fix it and hand in again. A stored plan is your answer: end the session. Free."), "the replan's"},
 	} {
 		name := raw.tool.Name

@@ -435,7 +435,7 @@ func (b *builder) planChild(n int64, status, key string, age time.Duration) kern
 	for _, d := range c.DependsOn {
 		deps = append(deps, plans.Dependency{Key: d})
 	}
-	body := factoryd.CardBody(c, nil, "plan #1947", i+1, len(plan1947Cards), "controller", deps, "")
+	body := factoryd.CardBody(c, plans.Plan{}, "plan #1947", i+1, len(plan1947Cards), "controller", deps, "")
 	t := b.card(n, status, kernel.SourcePlan, age, c.Title+"\n\n"+body)
 	t.Parent, t.PlanKey, t.Author, t.BudgetEUR, t.Why, t.Summary = plan1947ID, key, "controller", 4, c.Why, c.Summary
 	return t

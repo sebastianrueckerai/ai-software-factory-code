@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 const proverClassYAML = `  prover:
@@ -105,5 +106,49 @@ func TestThePassOpensTheProverOnceTheFoundationIsDone(t *testing.T) {
 	}
 	if !slices.Equal(wf.starts(), []string{got.ID}) {
 		t.Fatalf("started = %v, want the prover once", wf.starts())
+	}
+}
+
+// A replan that replaces criterion door by door_twice owes door_twice a
+// proof: door's stored proof is none of it, so the prover that filed for
+// revision 1 runs again for revision 2.
+func TestTheProverRunsAgainForTheCriterionThatReplacedAProvenOne(t *testing.T) {
+	r, _ := newProverRig(t)
+	ctx := context.Background()
+	p := filingPlan()
+	var rows []gateresults.PlanProof
+	for i, c := range p.Criteria[:4] {
+		pp := stored(c.ID, "", "")
+		pp.Idx, pp.State = i+1, gateresults.ProofStored
+		rows = append(rows, pp)
+	}
+	r.seedPlan(p, "done", rows...)
+	r.cardOf("c-base-"+r.task, "base", "done")
+	r.cardOf("c-integ-"+r.task, "integ", "queued")
+	r.runner.CriteriaPass(ctx)
+	prover := func() kernel.Task {
+		got, ok, err := r.pg.ReportOf(ctx, r.plan(), kernel.SourceProver)
+		if err != nil || !ok {
+			t.Fatalf("the prover: %v, %v", ok, err)
+		}
+		return got
+	}
+	first := prover()
+	if err := r.pg.TransitionTask(ctx, first.ID, []string{"queued"}, "done"); err != nil {
+		t.Fatal(err)
+	}
+	r.runner.CriteriaPass(ctx)
+	if got := prover(); got.Status != "done" || got.PlanRevision != 1 {
+		t.Fatalf("the prover with every proof stored: %s for revision %d; want done for revision 1", got.Status, got.PlanRevision)
+	}
+	twice := p.Criteria[1]
+	twice.ID, twice.Replaces = "door_twice", "door"
+	p.Criteria[1], p.Replaced = twice, map[string]string{"door": "door_twice"}
+	if _, err := r.pg.AddPlanRevision(ctx, r.plan(), mustMarshal(p), "sha2"); err != nil {
+		t.Fatal(err)
+	}
+	r.runner.CriteriaPass(ctx)
+	if got := prover(); got.ID != first.ID || got.Status != "queued" || got.PlanRevision != 2 {
+		t.Fatalf("the prover after the replacement: %s %s for revision %d; want %s queued for revision 2", got.ID, got.Status, got.PlanRevision, first.ID)
 	}
 }
