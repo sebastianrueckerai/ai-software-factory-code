@@ -53,9 +53,14 @@ func (st replanState) recordCard(ref string) (kernel.Task, bool) {
 	return kernel.Task{}, false
 }
 
-// rowState is the state of the draft's card key in the plan's record st.
+// rowState is the state of the draft's card key in the plan's record st:
+// a card that ended after the draft copied it shows how it ended.
 func rowState(st replanState, key string) string {
-	if k, ok := st.recordCard(key); ok && st.merged[k.ID] && !st.reverted[k.ID] {
+	k, ok := st.recordCard(key)
+	if ended := stoppedState(st, k); ok && ended != "" {
+		return endedLine(ended)
+	}
+	if ok && st.merged[k.ID] && !st.reverted[k.ID] {
 		return rowDone
 	}
 	if _, ok := st.started[key]; ok {
@@ -345,9 +350,6 @@ func putRefusal(st replanState, d PlanDraft, c plans.PlanCard, held *plans.PlanC
 		return fmt.Sprintf(`%s: card %s ended %s, so its key is spent. Put a new card under a new key with "from": "%s" to go on from its work`, tool, c.Key, ended, c.Key)
 	}
 	if entry, ok := st.started[c.Key]; ok {
-		if held != nil {
-			entry = *held
-		}
 		if !sameEntry(c, entry) {
 			return fmt.Sprintf("%s: card %s started against revision %d, so its entry stays as revision %d has it. Leave it, or %s it to stop it", tool, c.Key, k.PlanRevision, k.PlanRevision, policy.ToolPlanDrop)
 		}

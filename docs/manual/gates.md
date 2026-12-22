@@ -993,7 +993,8 @@ main: a row of the record whose key is spent. Each card row shows its
 state: `done` (merged and on main, its entry stays; only the merged
 integration card may be dropped, which a revision that adds cards
 needs), `in work` (started: its entry stays as the revision it started
-against has it, and a drop stops it at the hand-in), or `drafted`. A
+against has it, and a drop stops it at the hand-in), `drafted`, or, for
+a card that ended after the copy, how it ended. A
 card leaves the plan only by `plan_drop` with its reason, never by
 omission, and `plan_drop` refuses a card a human holds. `put_card`
 refuses, storing nothing, a change of a done or in-work card, a spent
@@ -1006,7 +1007,11 @@ a refused hand-in keeps the fields it gave for the next one. Its
 hand-in refuses what reads the cards together: two cards that start
 from one old card, a merged integration card beside added cards, a card
 taken off main whose met criteria the revision still cites, and a cut
-whose branch holds work with no card that names it in `from`. A revert
+whose branch holds work with no card that names it in `from`. It also
+judges each card against the record as it stands at the hand-in: a card
+that ended after the copy is refused until `plan_drop` takes it out, and
+a card that started after a put changed its entry is refused until its
+entry is the one it started against again. A revert
 that passes takes its cards out of the draft, and the rows show them
 coming off main. When a revision's cards file, `fileRevision` judges each
 card again against the record as it stands then: a key that ended or a

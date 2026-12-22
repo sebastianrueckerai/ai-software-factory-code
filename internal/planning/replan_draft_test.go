@@ -217,6 +217,66 @@ func TestAReplanRefusesAtThePutWhatItMayNotChange(t *testing.T) {
 	}
 }
 
+// A card that ended after the run copied the plan is judged at the
+// hand-in, not first at the filing: its row shows how it ended, the list
+// and the hand-in refuse it naming the drop, and once dropped the plan
+// files without it.
+func TestAReplanRefusesACardThatEndedAfterTheCopy(t *testing.T) {
+	w := replanRecordWorld(t)
+	w.startRun("t-plan")
+	c := roundsCard("redirects-2", "feature", "redirect_302")
+	c.Directories, c.From = []string{"internal/links"}, "redirects"
+	c.Acceptance = append(c.Acceptance, answers.Item{Criterion: "links_crud", Text: "TestCreateLink in internal/links: a link is kept"})
+	if res := w.draft(policy.ToolPutCard, c); len(res.Findings) > 0 {
+		t.Fatalf("the put: %q", res.Findings)
+	}
+	w.setStatus("t-links-api", "failed")
+	const ended = `card links-api ended failed, so its key is spent: plan_drop links-api if the draft holds it, and put a new card under a new key with "from": "links-api" to go on from its work`
+	got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}).Text
+	if !strings.Contains(got, "\n  links-api    feature      ended failed #11  depends on -") || !strings.HasSuffix(got, "The hand-in would refuse:\n  - "+ended) {
+		t.Fatalf("the list:\n%s", got)
+	}
+	if res, err := w.roundsFile(roundsStepReplan, map[string]any{}); err != nil || !slices.Equal(res.Findings, []string{ended}) {
+		t.Fatalf("the hand-in: %+v, %v; want %q", res, err, ended)
+	}
+	if res := w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "It failed."}); len(res.Findings) > 0 {
+		t.Fatalf("the drop: %q", res.Findings)
+	}
+	if res, err := w.roundsFile(roundsStepReplan, map[string]any{}); err != nil || len(res.Findings) > 0 || res.Revision != 2 {
+		t.Fatalf("the hand-in after the drop: %+v, %v; want revision 2", res, err)
+	}
+}
+
+// A drafted card whose entry the draft changed and which then started
+// against revision 1 is refused at the hand-in, and a put of revision 1's
+// entry again files.
+func TestAReplanRefusesACardThatStartedAfterItsPut(t *testing.T) {
+	w := replanRecordWorld(t)
+	w.startRun("t-plan")
+	c := roundsCard("redirects-2", "feature", "redirect_302")
+	c.Directories, c.From = []string{"internal/links"}, "redirects"
+	c.Acceptance = append(c.Acceptance, answers.Item{Criterion: "links_crud", Text: "TestCreateLink in internal/links: a link is kept"})
+	if res := w.draft(policy.ToolPutCard, c); len(res.Findings) > 0 {
+		t.Fatalf("the put: %q", res.Findings)
+	}
+	before, _ := w.roundsStored(1)
+	stats := before.Cards[slices.IndexFunc(before.Cards, func(c plans.PlanCard) bool { return c.Key == "stats" })]
+	if res := w.draft(policy.ToolPutCard, map[string]any{"key": "stats", "summary": "It counts the clicks of a link. A test clicks twice."}); len(res.Findings) > 0 {
+		t.Fatalf("the put of stats: %q", res.Findings)
+	}
+	w.exec(`UPDATE tasks SET plan_revision = 1, status = 'running' WHERE id = 't-stats'`)
+	const started = "card stats started against revision 1, so its entry stays as revision 1 has it: put it with that entry again, or plan_drop it to stop it"
+	if res, err := w.roundsFile(roundsStepReplan, map[string]any{}); err != nil || !slices.Equal(res.Findings, []string{started}) {
+		t.Fatalf("the hand-in: %+v, %v; want %q", res, err, started)
+	}
+	if res := w.draft(policy.ToolPutCard, map[string]any{"key": "stats", "summary": stats.Summary}); len(res.Findings) > 0 {
+		t.Fatalf("the put of revision 1's entry: %q", res.Findings)
+	}
+	if res, err := w.roundsFile(roundsStepReplan, map[string]any{}); err != nil || len(res.Findings) > 0 || res.Revision != 2 {
+		t.Fatalf("the hand-in with revision 1's entry: %+v, %v; want revision 2", res, err)
+	}
+}
+
 // A card a human holds stays in the plan: its drop is refused with the
 // hold, and the card stays in the draft.
 func TestAReplanCannotDropAHeldCard(t *testing.T) {

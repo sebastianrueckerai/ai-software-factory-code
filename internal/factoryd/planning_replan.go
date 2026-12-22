@@ -1344,10 +1344,9 @@ func replanFindings(st replanState, next plans.Plan) []string {
 }
 
 // recordFindings judges the cards of revision next one by one against the
-// plan's record st as it stands when the revision's cards file: a card
-// may have ended or started since put_card judged it. The next
-// draft copies the record (copyDraft), so it holds no ended card and an
-// in-work card's entry as the card runs it.
+// plan's record st as it stands at the hand-in and again when the
+// revision's cards file: a card may have ended or started since put_card
+// judged it.
 func recordFindings(st replanState, next plans.Plan) []string {
 	var found []string
 	for _, c := range next.Cards {
@@ -1356,14 +1355,14 @@ func recordFindings(st replanState, next plans.Plan) []string {
 		switch {
 		case !row || k.PlanKey == "":
 		case ended == "taken off main":
-			found = append(found, fmt.Sprintf(`card %s was taken off main, so its key is spent and the next draft holds it no more: put a new card under a new key with "from": "%s" to land it again from salvage`, c.Key, c.Key))
+			found = append(found, fmt.Sprintf(`card %s was taken off main, so its key is spent: %s %s if the draft holds it, and put a new card under a new key with "from": "%s" to land it again from salvage`, c.Key, policy.ToolPlanDrop, c.Key, c.Key))
 		case ended != "" && k.PlanRevision == 0:
-			found = append(found, fmt.Sprintf("card %s ended %s before it started, so its key is spent and the next draft holds it no more: put its work under a new key", c.Key, ended))
+			found = append(found, fmt.Sprintf("card %s ended %s before it started, so its key is spent: %s %s if the draft holds it, and put its work under a new key", c.Key, ended, policy.ToolPlanDrop, c.Key))
 		case ended != "":
-			found = append(found, fmt.Sprintf(`card %s ended %s, so its key is spent and the next draft holds it no more: put a new card under a new key with "from": "%s" to go on from its work`, c.Key, ended, c.Key))
+			found = append(found, fmt.Sprintf(`card %s ended %s, so its key is spent: %s %s if the draft holds it, and put a new card under a new key with "from": "%s" to go on from its work`, c.Key, ended, policy.ToolPlanDrop, c.Key, c.Key))
 		}
 		if entry, ok := st.started[c.Key]; ok && !sameEntry(c, entry) {
-			found = append(found, fmt.Sprintf("card %s started against revision %d, so the next draft holds its entry as revision %d has it: leave it, or %s it to stop it", c.Key, k.PlanRevision, k.PlanRevision, policy.ToolPlanDrop))
+			found = append(found, fmt.Sprintf("card %s started against revision %d, so its entry stays as revision %d has it: put it with that entry again, or %s it to stop it", c.Key, k.PlanRevision, k.PlanRevision, policy.ToolPlanDrop))
 		}
 	}
 	return found

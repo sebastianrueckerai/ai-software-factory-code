@@ -1917,7 +1917,7 @@ func (r *planning) filed(ctx context.Context, f planFiling, p plans.Plan, n int,
 // handInFindings are the findings the hand-in of plan p, a run's whole
 // plan, reads nothing for: cards, the findings p's cards were stored with
 // on their own, then the follow-ups', the set's (planSetFindings) and the
-// record's (replanFindings), and p as the hand-in stores it. The plan
+// record's (recordFindings, replanFindings), and p as the hand-in stores it. The plan
 // files the round filingRound names: factoryd stamps it on the plan and
 // on each card no revision stamped before, so a card of an earlier round
 // keeps its round.
@@ -1931,7 +1931,7 @@ func handInFindings(st replanState, shape policy.PlanShape, p plans.Plan, cards 
 		}
 		p.Cards[i].Image = cardImage(p.Cards[i].Image)
 	}
-	return p, slices.Concat(cards, followUpFindings(roundCards(p)), planSetFindings(p, shape, ""), PromiseBounds(p.Criteria), questionBounds(p.Questions), replanFindings(st, p))
+	return p, slices.Concat(cards, followUpFindings(roundCards(p)), planSetFindings(p, shape, ""), PromiseBounds(p.Criteria), questionBounds(p.Questions), recordFindings(st, p), replanFindings(st, p))
 }
 
 // planBriefKey, escalateBriefKey and delegateBriefKey are task id's keys
