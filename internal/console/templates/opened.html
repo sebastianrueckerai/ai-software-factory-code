@@ -34,7 +34,7 @@
 {{end}}{{end}}{{with .Plan}}<details class="fold" data-sec="plan"><summary>The plan<span class="hint">{{.Hint}}</span></summary><div class="fold-body">
 {{with .Outcome}}<p>{{.}}</p>
 {{end}}{{with .Account}}<div class="tscroll"><table class="account"><thead><tr><th scope="col">stage</th><th scope="col" class="num">EUR</th><th scope="col" class="num">sessions</th><th scope="col" class="num">cards filed</th><th scope="col" class="num">cards done</th><th scope="col" class="num">cases, EUR</th></tr></thead><tbody>{{range .}}<tr><th scope="row">{{.Name}}</th><td class="num">{{eur .EUR}}</td><td class="num">{{.Sessions}}</td><td class="num">{{.Filed}}</td><td class="num">{{.Done}}</td><td class="num">{{eur .CaseEUR}}</td></tr>{{end}}</tbody></table></div>
-<p class="meta">EUR counts the calls booked on the plan, its cards and its prover, and what the steps of their cases cost, which the project's chat pays: cases, EUR is that part. Check-in calls and the project agent's turns about a card outside a case name no card, so they are not counted.</p>
+<p class="meta">EUR includes the cost of cases. Not counted: check-ins and chat turns outside a case, as their calls name no card.</p>
 {{end}}<ol class="plan-rows">{{range .Cards}}<li{{if .This}} class="this" aria-current="true"{{end}}>{{.Title}}{{if not .Issue}} <span class="meta">not filed yet</span>{{end}}{{if .This}} <span class="meta">this card</span>{{end}}</li>{{end}}</ol>
 {{if or .Section .Whole}}<p class="links">{{with .Section}}{{.}}{{end}}{{if and .Section .Whole}} · {{end}}{{with .Whole}}<a href="{{.}}">open the plan's card</a>{{end}}</p>
 {{end}}</div></details>

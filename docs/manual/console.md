@@ -264,9 +264,10 @@ resources page, a period that recurs and no instant.
   rows count in the stage its key is stamped with in the newest revision,
   every other row in the stage window it fell in: the first stage from the
   plan's start, each later one from its `stage_started` row, a row of a
-  stage the revision no longer holds opening none. Check-in calls
-  and the project agent's turns about a card outside a case are booked on
-  the chat task with no card in the row, so the account cannot see them.
+  stage the revision no longer holds opening none. Check-ins and
+  chat turns outside a case are booked on the project's chat task, and no
+  column names their card, so the account cannot count them; a check-in
+  that is a step of a case counts through that step's cost.
   No guard reads it. The card's forms keep the project filter; a
   browser's form is answered with a redirect to the board, htmx with the
   board itself.

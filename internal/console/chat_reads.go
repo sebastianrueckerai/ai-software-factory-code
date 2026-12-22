@@ -450,7 +450,7 @@ func (t *turn) planText(in toolInput) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b.WriteString("\naccount (EUR holds what the steps of the plan's cases cost; check-in calls and your turns about a card outside a case name no card, so they are not counted):")
+	b.WriteString("\naccount (EUR includes the cost of cases; check-ins and chat turns outside a case are not counted):")
 	line := func(name string, l factoryd.AccountLine) {
 		fmt.Fprintf(&b, "\n- %s: %s EUR, %s, %d of %s done, %s EUR of it on cases.", name, textutil.EUR(l.EUR),
 			textutil.Plural(l.Sessions, "session", "sessions"), l.Done, textutil.Plural(l.Filed, "card", "cards"), textutil.EUR(l.CaseEUR))

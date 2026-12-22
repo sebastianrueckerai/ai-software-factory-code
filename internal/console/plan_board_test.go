@@ -307,6 +307,9 @@ func TestThePlanCardShowsItsAccountByStage(t *testing.T) {
 	if !strings.Contains(body, `<tbody>`+want+`</tbody>`) {
 		t.Errorf("the plan card's account lacks\n%s\nin\n%s", want, body)
 	}
+	if note := `<p class="meta">EUR includes the cost of cases. Not counted: check-ins and chat turns outside a case, as their calls name no card.</p>`; !strings.Contains(body, note) {
+		t.Errorf("the plan card's account lacks its note %s", note)
+	}
 }
 
 // A stage_started row whose stage the newest revision no longer holds
