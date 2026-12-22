@@ -13,6 +13,32 @@ import (
 
 const replanWhy = "stopped for the replan of plan #1"
 
+// A press on a plan whose replan is pending adds nothing to it: it is
+// refused with who asked, when and the first line of the note, and the
+// fitting action. Nothing reopens and no step is written, so a failed
+// plan's run never replays the earlier note for the later press.
+func TestAPressOnAPendingReplanIsRefusedWithItsState(t *testing.T) {
+	const asked = `a replan asked by sebastian at 2026-12-22 22:20 UTC ("One change only, and the rest stays.")`
+	for _, tc := range []struct{ status, want string }{
+		{"failed", "Plan #1 failed with " + asked + " still pending, so this press adds nothing to it. Its case in Needs you starts the plan's last step again (Retry) or ends the plan (Close)."},
+		{"running", "Plan #1 is being replanned for " + asked + ", so this press adds nothing to it. To change what the planner does, message its session (tell_card), or wait for its revision and replan then."},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			x := replanWorld(t, tc.status, 1)
+			x.putTimeline("p", `{"step":"replan","origin":"person","by":"sebastian","comment":"One change only, and the rest stays.\nThe criterion keeps its id.","revision":1,"time":"2026-12-22T22:20:55Z"}`+"\n")
+			if _, err := x.replan("p", factoryd.ReplanAsk{By: "controller", Comment: "This replan only clears the failed state."}); err == nil || err.Error() != tc.want {
+				t.Fatalf("the press: %v, want %q", err, tc.want)
+			}
+			if got := x.wf.reopened(); len(got) != 0 {
+				t.Fatalf("reopens %+v, want none", got)
+			}
+			if got := x.steps("p"); len(got) != 1 || got[0].By != "sebastian" {
+				t.Fatalf("the plan's replan steps %+v, want sebastian's alone", got)
+			}
+		})
+	}
+}
+
 func TestReplanOfAPlanStopsItsStartedOpenCards(t *testing.T) {
 	x := replanWorld(t, "done", 2)
 	x.startCards()

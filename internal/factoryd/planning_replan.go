@@ -814,17 +814,19 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 		return r.awaitOffMain(ctx, p, step)
 	}
 	if pending {
-		if ask.Card != "" && !slices.Contains(step.Stops, ask.Card) {
-			// the pending replan carries none of this card's words; a reopen
-			// that stalled is healed first, so the revision the line names comes
-			if p.Status == "done" || p.Status == "failed" {
-				if _, err := r.completeReplan(ctx, p, step); err != nil {
+		// the press adds nothing to the pending replan: it is refused. A
+		// reopen of a done plan that stalled is healed first, so the
+		// revision the refusal names comes; a failed plan's last step is
+		// its case's to start again (failedPlan)
+		if p.Status == "done" {
+			if _, err := r.completeReplan(ctx, p, step); err != nil {
+				var no plans.ErrNoReplan
+				if !errors.As(err, &no) {
 					return "", err
 				}
 			}
-			return "", beingReplanned(p)
 		}
-		return r.completeReplan(ctx, p, step)
+		return "", beingReplanned(p, step)
 	}
 	replannable, closed, err := r.planReplannable(ctx, p)
 	switch {
@@ -885,7 +887,12 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 		return "", fmt.Errorf("record %s: %w", plans.StepReplan, err)
 	}
 	if !wrote {
-		return "", beingReplanned(p)
+		// another press wrote its step first
+		won, _, err := r.pendingReplan(ctx, p)
+		if err != nil {
+			return "", err
+		}
+		return "", beingReplanned(p, won)
 	}
 	note := ""
 	if step.OffMain {
@@ -981,16 +988,28 @@ func (r *planning) awaitOffMain(ctx context.Context, p kernel.Task, step plans.R
 	return r.completeReplan(ctx, p, step)
 }
 
-// beingReplanned refuses a press on plan p, whose replan is pending.
-func beingReplanned(p kernel.Task) plans.ErrNoReplan {
-	return plans.ErrNoReplan(fmt.Sprintf("Plan #%d is being replanned: wait for its revision.", p.IssueNumber))
+// beingReplanned refuses a press on plan p, whose replan step is pending:
+// who asked for it, when, and its note's first line, and what the presser
+// does instead: message the planner's session or wait for the revision,
+// or, for a failed plan, answer the plan's case.
+func beingReplanned(p kernel.Task, step plans.ReplanStep) plans.ErrNoReplan {
+	asked := fmt.Sprintf("a replan asked by %s at %s UTC", cmp.Or(step.By, "the factory"), step.Time.UTC().Format(kernel.LayoutStamp))
+	if note := textutil.FirstLine(cmp.Or(step.Comment, step.Work)); note != "" {
+		asked += fmt.Sprintf(" (%q)", textutil.Truncate(note, 200))
+	}
+	if p.Status == "failed" {
+		return plans.ErrNoReplan(fmt.Sprintf("Plan #%d failed with %s still pending, so this press adds nothing to it. Its case in Needs you starts the plan's last step again (Retry) or ends the plan (Close).",
+			p.IssueNumber, asked))
+	}
+	return plans.ErrNoReplan(fmt.Sprintf("Plan #%d is being replanned for %s, so this press adds nothing to it. To change what the planner does, message its session (tell_card), or wait for its revision and replan then.",
+		p.IssueNumber, asked))
 }
 
-// completeReplan carries out plan p's pending replan step, for the press
-// that wrote it and for any later one, so a press heals one that failed
-// partway: the plan reopened, then each of the step's stops that still
-// runs stopped, so the waits they hand over land on an open plan. A press
-// that finds nothing left to do is refused: the plan is being replanned.
+// completeReplan carries out plan p's pending replan step for the press
+// that wrote it, and heals one that failed partway: the plan reopened,
+// then each of the step's stops that still runs stopped, so the waits
+// they hand over land on an open plan. With nothing left to do it is
+// refused: the plan is being replanned.
 func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans.ReplanStep) (string, error) {
 	acted := p.Status == "done" || p.Status == "failed"
 	var err error
@@ -1042,7 +1061,7 @@ func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans
 		acted = true
 	}
 	if !acted {
-		return "", beingReplanned(p)
+		return "", beingReplanned(p, step)
 	}
 	note := stopsNote(p, len(step.Stops)-len(spared), branchless)
 	for _, k := range spared {

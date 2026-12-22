@@ -1265,7 +1265,12 @@ task ends `done` (`plan revision <n> filed <k> cards`). A person's
 close of a done plan's issue that the webhook missed ends the plan card
 `closed` in the criteria pass (`doneIssueCheck`), and the group closes
 once none of its cards is open (done, failed or closed). Plans do not
-nest: a plan files direct cards only. A failed plan that cards wait on
+nest: a plan files direct cards only. A replan pressed on a plan whose
+replan step is still pending adds nothing to it: the press is refused
+with who asked, when and the note's first line, and names the fitting
+action (message the planner's session, or wait for the revision; on a
+failed plan, its case). A done plan's stalled reopen is healed first. A
+failed plan that cards wait on
 has no planner above it: the impasse pass opens one `dependency_failed`
 case on the plan, keyed by the plan, that names its run's end reason.
 Its Retry (rung 0's once, then rung 2's or a human's, or Retry on the
