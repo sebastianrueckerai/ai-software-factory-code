@@ -2505,14 +2505,12 @@ func (r *gates) deltaRoundBound() time.Duration {
 func (r *gates) DeltaPassBound() time.Duration { return r.deltaRoundBound() + time.Minute }
 
 // criteriaParents are the plans the criteria and delta passes visit, in id
-// order: the plans with verdict rows, those of the open groups, those
-// between rounds and every one in its last round with criteria, its
-// integration card filed and no plan_closed, whatever rows it holds, that
-// is done or failed, or closed after a run of the gate on main's head: a
-// run that withdrew its rows and was cut when a human closed the plan card
-// leaves it no row. A plan closed with no such run is visited only for its
-// verdict rows, its open group or its rounds still to plan: no run
-// withdrew its rows.
+// order: the plans with verdict rows, those of the open groups, and every
+// one awaiting its close (PlansAwaitingClose), whatever rows it holds: a
+// plan without criteria and without a merge too, whose failed card the
+// pass gives an owner, and one closed after a run of the gate on main's
+// head, a run that withdrew its rows and was cut when a human closed the
+// plan card, which leaves it no row.
 func (r *gates) criteriaParents(ctx context.Context) []string {
 	ids, err := r.store.CriteriaVerdictTasks(ctx)
 	if err != nil {
@@ -2539,9 +2537,9 @@ func (r *gates) criteriaParents(ctx context.Context) []string {
 			parents[g.Plan] = true
 		}
 	}
-	awaiting, err := r.store.PlansAwaitingCriteria(ctx)
+	awaiting, err := r.store.PlansAwaitingClose(ctx)
 	if err != nil {
-		log.Printf("criteria pass: the plans awaiting their criteria: %v", err)
+		log.Printf("criteria pass: the plans awaiting their close: %v", err)
 	}
 	for _, id := range awaiting {
 		parents[id] = true

@@ -118,3 +118,32 @@ func TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose(t *testing.T) {
 		})
 	}
 }
+
+// A plan without criteria whose one card failed and none merged is read by
+// the sweep all the same: its failed card is a case at the human.
+func TestAFailedCardOfAPlanWithoutCriteriaOrMergeIsACase(t *testing.T) {
+	ctx := context.Background()
+	x := replanBase(t)
+	w := x.world
+	w.f.Issue(repo, 1).Labels = append(w.f.Issue(repo, 1).Labels, "plan", "state/done")
+	w.f.Issue(repo, 5).Labels = append(w.f.Issue(repo, 5).Labels, "agent", "state/failed")
+	w.create(kernel.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: "webhook", Repository: repo,
+		IssueNumber: 1, Status: "done", BudgetEUR: 5})
+	w.create(kernel.Task{ID: "c", Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourcePlan, Parent: "p",
+		Repository: repo, PlanKey: "links-api", IssueNumber: 5, Status: "failed",
+		Objective: "Mind the links api\n\nIts card failed before it started."})
+	if _, err := w.pg.AddPlanRevision(ctx, "p", json.RawMessage(`{"cards":[{"key":"links-api","role":"feature"}]}`), "sha-1"); err != nil {
+		t.Fatal(err)
+	}
+	x.putTimeline("p", "")
+	x.putTimeline("c", "")
+	x.runner.CriteriaPass(ctx)
+	open, err := w.pg.OpenCasesOf(ctx, "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open) != 1 || open[0].Kind != casekinds.CaseDependencyFailed || open[0].StateKey != "c" ||
+		open[0].Problem != "A card of this plan failed. Try it again, or end it so the plan goes on?" {
+		t.Fatalf("the plan's cases %+v, want the failed card's ask at the human", open)
+	}
+}
