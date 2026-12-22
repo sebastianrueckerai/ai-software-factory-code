@@ -1,6 +1,7 @@
 package cases_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,5 +54,28 @@ func TestAReportCardAtItsBudgetRunsNoMore(t *testing.T) {
 				t.Errorf("%s, rung %d: close refusal = %q, want none", kind, rung, got)
 			}
 		}
+	}
+}
+
+// Give more room's form carries an optional note beside the room, which
+// the press's resolution holds for the next session, and the room's args
+// leave out.
+func TestGiveMoreRoomCarriesANoteForTheNextSession(t *testing.T) {
+	a, ok := cases.AnswerOf(cases.ActExtend)
+	if !ok {
+		t.Fatal("no Give more room")
+	}
+	i := slices.IndexFunc(a.Fields, func(f cases.Field) bool { return f.Name == "note" })
+	if i < 0 || a.Fields[i].Kind != cases.FieldText || a.Fields[i].Required {
+		t.Fatalf("Give more room's fields = %+v, want an optional note", a.Fields)
+	}
+	values := map[string]string{"sessions": "1", "money": "yes", "note": "Quote the labels, as the layout criterion now says."}
+	res, err := a.Press(cases.Facts{}, values, "")
+	if err != nil || res.Note != values["note"] {
+		t.Errorf("the press = %+v, %v; want its note %q", res, err, values["note"])
+	}
+	args, _, err := cases.ArgsOf(a, func(name string) string { return values[name] })
+	if _, held := args["note"]; err != nil || held {
+		t.Errorf("the room's args = %v, %v; want no note among them", args, err)
 	}
 }
