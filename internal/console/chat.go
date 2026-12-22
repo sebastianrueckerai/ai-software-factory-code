@@ -154,6 +154,10 @@ type turn struct {
 	readNo    int
 	nextRead  int64
 	readEnded bool
+	// wakeRow is the row of the turn's wake; wakeTextRefused says a
+	// deciding wake's text was refused once (wakeText)
+	wakeRow         int64
+	wakeTextRefused bool
 	// wakeCards are the task ids of the cards the turn's wake is about, as
 	// the Waker passed them (StartWake).
 	wakeCards []string
@@ -1492,6 +1496,9 @@ func (t *turn) run(id, notice string) {
 			return
 		}
 		refusal := t.choiceText(answer)
+		if refusal == "" {
+			refusal = t.wakeText(answer)
+		}
 		ended := len(answer.ToolCalls) == 0 && refusal == "" || proposed || row.Kind == messenger.MessageAsk || t.readEnded
 		if ids := t.c.turns.heard(t.key(), ended); len(ids) > 0 {
 			t.land(ids)
@@ -1507,7 +1514,9 @@ func (t *turn) run(id, notice string) {
 		}
 		if ended {
 			if t.replyOpens(row) {
-				t.openReply(rowID, row.Content)
+				if err := t.handOn(strconv.FormatInt(rowID, 10), factoryd.ReplyTell, row.Content, nil); err != nil {
+					log.Printf("console: the case of a wake's reply on %s: %v", t.p.Name, err)
+				}
 			}
 			t.questionTurn(row)
 			t.send("done", struct{}{})
@@ -1752,8 +1761,6 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 		result, status = fmt.Sprintf("Refused: %s is a rare tool and its schema is not in this thread. Call %s with name %q, then call %s.", call.Name, ToolSchemaName, call.Name, call.Name), http.StatusConflict
 	case t.parked[call.Name]:
 		result = "Refused: an open ask of this thread binds `" + call.Name + "`, and only the human's press runs it. " + askOpenRule
-	case t.readerRefusal(call.Name) != "":
-		result, status = t.readerRefusal(call.Name), http.StatusConflict
 	case t.gate(call.Name, &result):
 	case json.Unmarshal([]byte(cmp.Or(args, "{}")), &in) != nil:
 		result = "The arguments are no JSON object of " + call.Name + "'s parameters."
@@ -1792,9 +1799,6 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 		raw := json.RawMessage(cmp.Or(args, "{}"))
 		if !reflect.DeepEqual(in, asked) {
 			raw, _ = json.Marshal(in)
-		}
-		if r := t.readerRefusal("ask"); r != "" {
-			return r, "", http.StatusConflict
 		}
 		if t.a.wake {
 			return t.pressAsk(tool.name, raw, desc)

@@ -115,11 +115,10 @@ func TestADueTimerFiresOnceOnItsThread(t *testing.T) {
 	}
 }
 
-// A watched card's moves that the factory carries on by itself wake
-// nobody: its intake's start, its first session, a gate passed, a close
-// under way, its merge and a wait for the agent, a slot, a dependency or
-// an image. Its stop at the merge approval wakes the thread, and so does
-// its end once the minute since that wake passed.
+// A watched card's moves before its end wake nobody: its intake's start,
+// its first session, a gate passed, a close under way, its merge, a wait
+// for the agent, a slot, a dependency or an image, and its stops on a
+// human, whose own ask reaches the human. Its end wakes the thread.
 func TestAWatchedCardsMoveOnItsOwnWakesNobody(t *testing.T) {
 	r := wakeNewRig(t, map[string]policy.ProjectConfig{
 		"wake-proj": {Repository: "sf/wake", Autonomy: policy.AutonomyAssisted, Notify: []string{"sebastian"}},
@@ -132,7 +131,8 @@ func TestAWatchedCardsMoveOnItsOwnWakesNobody(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, m := range [][2]string{{"running", "intake"}, {"running", "session"}, {"in-review", "checks"}, {"in-review", "review"},
-		{"closing", "merge"}, {"merged", "merge"}, {"waiting-agent", ""}, {"queued", "session"}, {"waiting-deps", ""}, {"waiting-image", "session"}} {
+		{"closing", "merge"}, {"merged", "merge"}, {"waiting-agent", ""}, {"queued", "session"}, {"waiting-deps", ""}, {"waiting-image", "session"},
+		{"waiting-human", ""}, {"waiting-poster", ""}, {"in-review", "approval"}} {
 		id := wakeMoveTo(t, r.s, "sf/wake", "t-1", kernel.ViaFactoryd, m[0], m[1])
 		r.drain(t)
 		if calls := r.starter.recorded(); len(calls) != 0 {
@@ -142,15 +142,9 @@ func TestAWatchedCardsMoveOnItsOwnWakesNobody(t *testing.T) {
 			t.Fatalf("the cursor %d stayed behind the move to %s/%s, %d", got, m[0], m[1], id)
 		}
 	}
-	wakeMoveTo(t, r.s, "sf/wake", "t-1", kernel.ViaFactoryd, "in-review", "approval")
-	r.drain(t)
-	if calls := r.starter.recorded(); len(calls) != 1 || calls[0].birth != factoryd.WakeCard {
-		t.Fatalf("the stop at the approval woke %+v, want one card wake", calls)
-	}
-	r.advance(61 * time.Second)
 	wakeMoveTo(t, r.s, "sf/wake", "t-1", kernel.ViaFactoryd, "done", "")
 	r.drain(t)
-	if calls := r.starter.recorded(); len(calls) != 2 {
-		t.Fatalf("the end woke %d turns in all, want 2: %+v", len(calls), calls)
+	if calls := r.starter.recorded(); len(calls) != 1 || calls[0].birth != factoryd.WakeCard {
+		t.Fatalf("the end woke %+v, want one card wake", calls)
 	}
 }

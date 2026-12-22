@@ -114,7 +114,7 @@ func (t *turn) offered() []factoryd.OperatorTool {
 	var core, attached, fetched, index []chatTool
 	for _, tool := range t.c.chatTools() {
 		if tool.name == "read_reply" {
-			if t.isReader() {
+			if id, _ := t.reader(); id != 0 || t.decides() {
 				core = append(core, tool)
 			}
 			continue

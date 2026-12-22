@@ -6,9 +6,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -198,10 +200,9 @@ func TestResumeReadsStartsTheReadOnTheRepliesThread(t *testing.T) {
 	}
 	open := []cases.Case{{ID: 77, Repository: "sf/code", StateKey: strconv.FormatInt(reply, 10)}}
 	r.c.cfg.OpenWakeReads = func(context.Context) ([]cases.Case, error) { return open, nil }
-	r.c.cfg.CaseByID = func(_ context.Context, id int64) (cases.Case, error) {
-		return cases.Case{ID: id, Problem: "Plan #12 waits on four answers."}, nil
+	r.c.cfg.WakeReplyFirstRead = func(context.Context, int64) (cases.CaseStep, error) {
+		return cases.CaseStep{Decision: factoryd.ReplyTell, Found: "Plan #12 waits on four answers."}, nil
 	}
-	r.c.cfg.WakeReplyRead = func(context.Context, int64) (int, error) { return 1, nil }
 	g.replies = [][]string{{say("Nothing to do.")}}
 	r.c.ResumeReads(t.Context())
 	if !waitFor(t, 5*time.Second, func() bool { return len(g.calls()) == 1 }) {
@@ -211,7 +212,103 @@ func TestResumeReadsStartsTheReadOnTheRepliesThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) < 2 || rows[1].Role != "user" || rows[1].BirthKind != kernel.EventCaseClimbed || !strings.HasPrefix(rows[1].Content, "Case 77: a wake turn of this project's chat ended with the text below.") {
+	if len(rows) < 2 || rows[1].Role != "user" || rows[1].BirthKind != kernel.EventCaseClimbed || !strings.HasPrefix(rows[1].Content, "Case 77: a wake turn of this project's chat chose tell, with the text below.") {
 		t.Fatalf("rows after the reply = %+v; want the reader's statement of case 77 as the next user row", rows)
 	}
+}
+
+// wakeReads records what a watch's wake hands on: the cases it opens, by
+// their key and text, and the reads it ends, by case and outcome.
+type wakeReads struct {
+	mu     sync.Mutex
+	opened []string
+	read   []string
+}
+
+func (w *wakeReads) seen() ([]string, []string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.opened), slices.Clone(w.read)
+}
+
+// A watched card's wake decides its own end with read_reply: nothing ends
+// it with no case and no further call. Text alone is refused once, and
+// text it still ends with opens a case as a tell. A tell by read_reply
+// opens the case on the wake's row and starts the read on premium, whose
+// statement names the wake's decision.
+func TestAWatchWakeDecidesItsOwnEnd(t *testing.T) {
+	newWake := func(t *testing.T, second bool) (*rig, *chatGateway, *wakeReads, int64) {
+		r, chat, g := newChatRig(t)
+		r.loggedIn(t)
+		conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := &wakeReads{}
+		r.c.cfg.OpenWakeReply = func(_ context.Context, _, key, text string) (int64, error) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			w.opened = append(w.opened, key+" "+text)
+			return 77, nil
+		}
+		r.c.cfg.ReadWakeReply = func(_ context.Context, id int64, outcome, found string, _ map[string]any) (bool, error) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			w.read = append(w.read, strconv.FormatInt(id, 10)+" "+outcome+" "+found)
+			return second, nil
+		}
+		r.c.cfg.WakeReplyFirstRead = func(context.Context, int64) (cases.CaseStep, error) {
+			return cases.CaseStep{Decision: factoryd.ReplyTell, Found: "#5 waits for its review."}, nil
+		}
+		return r, g, w, conv
+	}
+	wake := func(t *testing.T, r *rig, conv int64) {
+		if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeCard, "The watched card #5 moved.", []string{"t-m"}); err != nil {
+			t.Fatalf("StartWake: %v", err)
+		}
+	}
+	t.Run("nothing", func(t *testing.T) {
+		r, g, w, conv := newWake(t, false)
+		g.replies = [][]string{{call(1, "read_reply", `{"outcome":"nothing","text":"#5 moved into review."}`)}}
+		wake(t, r, conv)
+		opened, read := w.seen()
+		if n := len(g.calls()); n != 1 || len(opened) != 0 || len(read) != 0 {
+			t.Fatalf("%d model calls, opened %q, read %q; want 1 call and no case", n, opened, read)
+		}
+	})
+	t.Run("text twice", func(t *testing.T) {
+		r, g, w, conv := newWake(t, false)
+		g.replies = [][]string{{say("Nothing needs you.")}, {say("#5 waits for its review.")}}
+		wake(t, r, conv)
+		calls := g.calls()
+		if len(calls) != 2 {
+			t.Fatalf("%d model calls, want 2", len(calls))
+		}
+		msgs := messages(t, calls[1])
+		equal(t, "the refusal", msgs[len(msgs)-1]["content"], wakeTextRefusal)
+		opened, read := w.seen()
+		if len(opened) != 1 || !strings.HasSuffix(opened[0], " #5 waits for its review.") || !slices.Equal(read, []string{"77 tell #5 waits for its review."}) {
+			t.Fatalf("opened %q, read %q; want the second text opened and read as a tell", opened, read)
+		}
+	})
+	t.Run("tell", func(t *testing.T) {
+		r, g, w, conv := newWake(t, true)
+		g.replies = [][]string{{call(1, "read_reply", `{"outcome":"tell","text":"#5 waits for its review."}`)}, {say("Read.")}}
+		wake(t, r, conv)
+		if !waitFor(t, 5*time.Second, func() bool { return len(g.calls()) == 2 }) {
+			t.Fatalf("%d model calls, want the wake's and the read's", len(g.calls()))
+		}
+		opened, read := w.seen()
+		rows, err := r.pg.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(opened) != 1 || opened[0] != strconv.FormatInt(rows[0].ID, 10)+" #5 waits for its review." || !slices.Equal(read, []string{"77 tell #5 waits for its review."}) {
+			t.Fatalf("opened %q, read %q; want the case on the wake's row %d, read as a tell", opened, read, rows[0].ID)
+		}
+		msgs := messages(t, g.calls()[1])
+		if last := msgs[len(msgs)-1]["content"].(string); !strings.HasPrefix(last, "Case 77: a wake turn of this project's chat chose tell, with the text below.") {
+			t.Fatalf("the read's statement = %q", last)
+		}
+	})
 }

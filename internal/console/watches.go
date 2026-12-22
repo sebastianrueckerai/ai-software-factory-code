@@ -42,7 +42,7 @@ func (t *turn) liveNamed(in toolInput) (kernel.Task, string, error) {
 }
 
 // watchCard is the watch_card tool: the thread subscribes to the card's
-// stops on a human and its end (watchWakes).
+// end (watchWakes).
 func (t *turn) watchCard(in toolInput) (string, error) {
 	task, name, err := t.liveNamed(in)
 	if err != nil {
@@ -51,14 +51,14 @@ func (t *turn) watchCard(in toolInput) (string, error) {
 	if err := t.c.cfg.Chat.AddChatWatch(t.r.Context(), t.p.Repository, t.owner, t.conv, task.ID); err != nil {
 		var taken *messenger.WatchTakenError
 		if errors.As(err, &taken) {
-			return name + " is already watched by " + taken.Login + "'s thread: its stops on a human and its end wake that thread, which you can read.", nil
+			return name + " is already watched by " + taken.Login + "'s thread: its end wakes that thread, which you can read.", nil
 		}
 		if errors.Is(err, messenger.ErrChatWakeCap) {
 			return "", refuse(http.StatusConflict, err.Error())
 		}
 		return "", refuse(http.StatusInternalServerError, "cannot watch the card")
 	}
-	return "Watching " + name + ": its stops on a human and its end wake this thread.", nil
+	return "Watching " + name + ": its end wakes this thread. A stop that needs your judgment wakes you as a case, and a stop on a human reaches the human by its own ask.", nil
 }
 
 // unwatchCard is the unwatch_card tool: the thread's subscription ends.

@@ -57,8 +57,8 @@ const (
 	// CaseProviderOutage is the ask of the human card filed when the model
 	// provider keeps refusing the project agent's calls
 	CaseProviderOutage CaseKind = "provider_outage"
-	// CaseWakeReply is a wake turn's reply that ended in text: the project
-	// agent reads it, on big and then, when the outcome goes to the human,
+	// CaseWakeReply is a wake turn's tell or ask for the human: the wake's
+	// decision is its first read, and the project agent reads it once more
 	// on premium
 	CaseWakeReply CaseKind = "wake_reply"
 	// CaseArchitecture is a structure rule that refused the card again

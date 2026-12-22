@@ -24,10 +24,11 @@ const (
 // ReplyOutcomes are the outcomes of a read, in the order the reader is told.
 func ReplyOutcomes() []string { return []string{ReplyHandled, ReplyAsk, ReplyTell, ReplyNothing} }
 
-// OpenWakeReply opens the case of a wake turn's reply text on the chat's task
-// and starts its first read, a rung 2 step on big. key is the reply row's id,
-// so a reply opens one case. It answers the case id, 0 when the reply has a
-// case already or the judgment budget is spent.
+// OpenWakeReply opens the case of a wake turn's tell or ask on the chat's
+// task and starts its first read, a rung 2 step the wake's own decision
+// ends (ReadWakeReply). key is the wake's row, so a wake opens one case. It
+// answers the case id, 0 when the wake has a case already or the judgment
+// budget is spent.
 func (r *session) OpenWakeReply(ctx context.Context, taskID, key, text string) (int64, error) {
 	t, _, err := r.Task(ctx, taskID)
 	if err != nil {

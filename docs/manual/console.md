@@ -423,18 +423,21 @@ resources page, a period that recurs and no instant.
   that says so, and the next message goes on. When a wake's turn ends
   this way, each ask the factory agent held goes to the human at once,
   and its card says that the factory agent did not answer. A wake's
-  turn that ends in text opens a case of kind `wake_reply` on the chat's
-  task, and the text is its problem. A timer wake's plain text opens
-  no case, so no read follows. The project agent reads the case in
-  a turn of its own on `big`, at the project's autonomy level, and ends
-  it with `read_reply`: `handled` or `nothing` resolve it; `tell` and
-  `ask` go to the human, and on the first read they start a second read
-  on `premium`, which may end with any outcome, `ask` and `tell` coming
-  to the human as a chat row. A case has at most one read on each step.
-  A factoryd that starts drops the wake rows the stopped one left
-  queued, which the Waker sends again from their events, and starts
+  turn, other than a case's or a timer's, decides its own end with `read_reply`
+  and no `case_id`: `handled` or `nothing` end it with no case and no
+  further turn; `tell` and `ask` open a case of kind `wake_reply` on the
+  chat's task, the text its problem and the wake's decision its first
+  read, and start a read on `premium`. Text alone reaches no human: a
+  wake that ends in text without `read_reply` is refused once, and text
+  it still ends with is a `tell`. A timer wake's plain text opens no
+  case. The project agent reads the case in a turn of its own on
+  `premium`, at the project's autonomy level, and ends it with
+  `read_reply` and its `case_id` with any outcome, `ask` and `tell`
+  coming to the human as a chat row. A case has at most one read on
+  each step. A factoryd that starts drops the wake rows the stopped one
+  left queued, which the Waker sends again from their events, and starts
   again each read the stopped one left in progress within its due, on
-  the thread of the reply. In
+  the thread of the wake. In
   a wake's turn a call that needs a human's press becomes an `ask` whose
   `Do it` choice runs the call, and a first read's `ask`, `escalate` and
   `attach_analysis` are refused: its question goes through `read_reply`.
@@ -689,12 +692,12 @@ resources page, a period that recurs and no instant.
   run. In that wake the plan's
   `answer` and `request_changes` run as the agent at every level, and
   below full auto the plan's guard refuses them, naming `attach_analysis`.
-  A wake counts its cases. A watched card wakes its thread when it stops
-  on a human (`waiting-human`, `waiting-poster`, the merge approval) or
+  A wake counts its cases. A watched card wakes its thread when it
   ends. Its other moves (a start, a session, a gate passed, a close under
-  way, a wait for a slot, a dependency, an image or the agent's judgment)
-  wake nobody: the factory carries them on by itself, and a stop there
-  that needs judgment opens a case, whose climb wakes the agent.
+  way, a wait for a slot, a dependency, an image or the agent's judgment,
+  a stop on a human) wake nobody: the factory carries them on by itself,
+  a stop that needs judgment opens a case, whose climb wakes the agent,
+  and a stop on a human reaches the human by its own ask.
   `watch_card` and `set_timer` refuse a card
   that has ended and name its status: an ended card moves no more, and
   its end takes the thread's watches and timers of it. A timer that names
