@@ -69,12 +69,14 @@ type promise struct {
 	need kube.PodNeed
 }
 
-// nodeRoom is one read of the room: what each untainted node has left, or
-// that the nodes could not be read, which leaves no room.
+// nodeRoom is one read of the room: what each untainted node has left and
+// holds with no pod on it (whole), or that the nodes could not be read,
+// which leaves no room.
 type nodeRoom struct {
 	read    bool
 	names   []string
 	free    []kube.PodNeed
+	whole   []kube.PodNeed
 	reserve int64 // the caches' reserve of storage on every node
 	// running holds the namespaces of the session pods on a node and of
 	// the promises
@@ -127,6 +129,7 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 			Storage: n.Allocatable - n.Requested - reserve,
 			CPU:     n.AllocatableCPU - n.RequestedCPU,
 			Memory:  n.AllocatableMemory - n.RequestedMemory})
+		room.whole = append(room.whole, kube.PodNeed{Storage: n.Allocatable - reserve, CPU: n.AllocatableCPU, Memory: n.AllocatableMemory})
 	}
 	waiting := unplaced
 	for _, u := range unplaced {
@@ -188,6 +191,22 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed) (node 
 	}, "", nil
 }
 
+// Never reports whether no untainted node could hold need even with no
+// pod on it: such a pod waits for nothing and is created to go Pending,
+// whose session ends not started and whose card asks a human
+// (pod_never_started). Nodes that cannot be read answer false.
+func (r *Placer) Never(ctx context.Context, need kube.PodNeed) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	room, err := r.look(ctx)
+	return err == nil && room.never(need)
+}
+
+// never is Never on this read.
+func (r *nodeRoom) never(need kube.PodNeed) bool {
+	return r.read && !slices.ContainsFunc(r.whole, need.FitsIn)
+}
+
 // fit is the node with room for need that has the most memory free, -1
 // for none: pods spread as the scheduler spreads them.
 func (r *nodeRoom) fit(need kube.PodNeed) int {
@@ -221,16 +240,20 @@ func largestFirst(needs []kube.PodNeed) []kube.PodNeed {
 // holding one now. Every holder without a session pod on a node or a
 // promise keeps the need of its track's session pods, the largest first;
 // t fits when a node has room left for its own need. A holder no node can
-// take refuses every card: the nodes are already short of what the
-// admitted cards need.
+// take now refuses every card: the nodes are already short of what the
+// admitted cards need. A need no node could ever hold (never) waits for
+// nothing: such a card is admitted, and as a holder it takes no room.
 func (r *nodeRoom) admits(holders []kernel.Task, t kernel.Task) bool {
 	if !r.read {
 		return false
 	}
+	if r.never(r.need(t.Track)) {
+		return true
+	}
 	var needs []kube.PodNeed
 	for _, h := range holders {
-		if h.ID != t.ID && !r.running[r.namespace(h.ID)] {
-			needs = append(needs, r.need(h.Track))
+		if need := r.need(h.Track); h.ID != t.ID && !r.running[r.namespace(h.ID)] && !r.never(need) {
+			needs = append(needs, need)
 		}
 	}
 	room := &nodeRoom{free: slices.Clone(r.free)}

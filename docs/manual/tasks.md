@@ -148,7 +148,10 @@ order); the heal pass re-derives the same admission every minute. A
 never-started card waits while an older card of its project waits for a
 slot, so a card whose session the nodes can take (a planner step's 1Gi)
 never starts ahead of an older one they have no room for yet (a coding
-step's 4Gi).
+step's 4Gi). A card whose session pod no untainted node could hold even
+empty waits for nothing: it is admitted, takes no room as a holder, and
+its pod goes Pending, so after three sessions in a row that never started
+it asks a human (`pod_never_started`, naming what the pod waits on).
 
 A card back from a wait (a human's answer, an approval, a dependency, a
 room given after a cap) passes the same bound at its session start

@@ -136,7 +136,8 @@ func (q *roomQueue) back(w *roomWaiter) {
 }
 
 // try takes room for w when it is first in line and a node has the room,
-// and leaves the line; else it says why w waits.
+// and leaves the line, as it does for a pod no node could ever hold
+// (Placer.Never); else it says why w waits.
 func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (release func(), why string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -146,6 +147,9 @@ func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (relea
 	_, release, why, err := room.Take(ctx, w.pod, w.need)
 	if err != nil {
 		return nil, "the nodes cannot be read"
+	}
+	if release == nil && room.Never(ctx, w.need) {
+		release = func() {}
 	}
 	if release != nil {
 		q.waiters = q.waiters[1:]

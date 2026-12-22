@@ -26,6 +26,7 @@ var (
 	smallNeed   = kube.PodNeed{Storage: 2 * gib, CPU: 250, Memory: gib}
 	codingNeed  = kube.PodNeed{Storage: 7 * gib, CPU: 500, Memory: 4 * gib}
 	heavyCINeed = kube.PodNeed{Storage: 6 * gib, CPU: 2000, Memory: 4500 * mib}
+	hugeNeed    = kube.PodNeed{Storage: 7 * gib, CPU: 500, Memory: 16 * gib}
 )
 
 var codeCaches = factoryd.CIRepo{AgentCache: "cache-agent-code", CacheGiB: 10}
@@ -258,5 +259,41 @@ func TestANewerSmallCardWaitsForAnOlderOneTheNodesCannotTakeYet(t *testing.T) {
 	factoryd.PullQueued(ctx, s, w, "o/app")
 	if fmt.Sprint(rec.ids) != "[old new]" {
 		t.Fatalf("the pull started %v, want [old new]", rec.ids)
+	}
+}
+
+// A plan card whose sessions need 16 GiB, more than the one node holds with no
+// pod on it (12929.95Mi), waits for nothing: it is admitted, its session's
+// pod goes Pending and its card asks a human (pod_never_started). Its pod
+// takes no room, so a newer direct card's 4096Mi still fits in the
+// 7809.95Mi beside h1's running session, though the huge card holds a slot
+// with no pod on a node. Never says so of 16 GiB, not of 4096Mi.
+func TestACardNoNodeCouldHoldBlocksNoNewerCard(t *testing.T) {
+	ctx := context.Background()
+	api := kubetest.New(t)
+	putNode(api, "a", "89671164575", "7950m", "13240272Ki", "[]")
+	putPod(api, "ns-h1", "worker-s-h1", "a", "7Gi", "500m", "5120Mi")
+	s := factorydtest.Store(t, "workflow")
+	p := placer(t, api)
+	p.Need = func(track string) kube.PodNeed {
+		if track == "plan" {
+			return hugeNeed
+		}
+		return codingNeed
+	}
+	w, _ := bounded(s, p)
+	if admit(t, s, w, "direct", "h1") != 1 {
+		t.Fatal("h1 was not admitted")
+	}
+	if admit(t, s, w, "plan", "huge") != 1 {
+		huge, _, _ := s.Task(ctx, "huge")
+		t.Fatalf("the card no node could hold waits: %q", huge.QueueReason)
+	}
+	if admit(t, s, w, "direct", "new") != 1 {
+		newer, _, _ := s.Task(ctx, "new")
+		t.Fatalf("the newer direct card waits behind the huge one: %q", newer.QueueReason)
+	}
+	if !p.Never(ctx, hugeNeed) || p.Never(ctx, codingNeed) {
+		t.Fatalf("Never(16 GiB) = %v, Never(4096Mi) = %v; want true and false", p.Never(ctx, hugeNeed), p.Never(ctx, codingNeed))
 	}
 }
