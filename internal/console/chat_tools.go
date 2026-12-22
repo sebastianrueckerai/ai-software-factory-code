@@ -1003,10 +1003,8 @@ func (t *turn) decideHoldout(ctx context.Context, k kernel.Task, in toolInput) (
 	case verb == "":
 		return "", refuseAgent(http.StatusBadRequest, fmt.Sprintf("An extra promise is kept or dropped with `decision` %s or %s.", factoryd.DecisionKeep, factoryd.DecisionDrop))
 	}
-	if err := t.holdoutRead(ctx, k, in.Revision, in.Holdout); err != nil {
-		return "", err
-	}
-	if err := t.c.doDecideHoldout(ctx, a, in.TaskID, in.Revision, in.Holdout, verb, in.Text); err != nil {
+	read := func(k kernel.Task) error { return t.holdoutRead(ctx, k, in.Revision, in.Holdout) }
+	if err := t.c.doDecideHoldout(ctx, a, in.TaskID, in.Revision, in.Holdout, verb, in.Text, read); err != nil {
 		return "", err
 	}
 	done := "Kept"
@@ -1017,21 +1015,18 @@ func (t *turn) decideHoldout(ctx context.Context, k kernel.Task, in toolInput) (
 }
 
 // holdoutRead refuses a decision on extra promise idx of plan k's
-// revision while the thread the model holds lacks its facts, or while idx
-// is none of the revision's open ones, with each open one's facts; with
-// none open the door names the state.
+// revision while the thread the model holds lacks its facts, with each
+// open one's facts; an idx none of the open ones has is the door's to
+// refuse.
 func (t *turn) holdoutRead(ctx context.Context, k kernel.Task, revision, idx int) error {
 	proofs, err := t.c.cfg.Tasks.PlanProofs(ctx, k.ID)
 	if err != nil {
 		return err
 	}
 	open := factoryd.OpenHoldouts(proofs, revision)
-	if len(open) == 0 {
-		return nil
-	}
 	i := slices.IndexFunc(open, func(p gateresults.PlanProof) bool { return p.Idx == idx })
 	if i < 0 {
-		return refuseAgent(http.StatusConflict, fmt.Sprintf("Revision %d of plan #%d has no open extra promise %d. ", revision, k.IssueNumber, idx)+factoryd.HoldoutOffer(revision, open))
+		return nil
 	}
 	th, _, err := t.c.cfg.Chat.Conversation(ctx, t.p.Repository, t.owner, t.conv)
 	if err != nil {

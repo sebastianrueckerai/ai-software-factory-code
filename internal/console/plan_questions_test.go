@@ -214,6 +214,7 @@ func TestASecondPlanAnswerPressIsRefusedInWords(t *testing.T) {
 // thread holds: a number no open one has is refused with each open one's
 // claim, inputs and expected values, and so is a known number while the
 // thread lacks them; once a result of the turn carried them it keeps it.
+// Below full auto the refusal is the level's, before any facts.
 func TestAnExtraPromiseIsKeptOnlyOnTheFactsTheThreadHolds(t *testing.T) {
 	r, trn, _ := planGuardRig(t, true)
 	fetchIn(t, trn, "answer")
@@ -240,6 +241,11 @@ func TestAnExtraPromiseIsKeptOnlyOnTheFactsTheThreadHolds(t *testing.T) {
 		res, _, _ := trn.call(factoryd.OperatorCall{Name: "answer", Arguments: `{"task_id":"t-p","revision":1,"holdout":` + idx + `,"decision":"keep","text":"the request implies it"}`})
 		return res
 	}
+	trn.a.level = policy.AutonomyAutonomous
+	if got, want := keep("4"), "Refused: The project runs at autonomous, and below full auto an extra promise is the human's, kept or dropped with Keep it or Drop it on its page of the plan's card."+agentStep; got != want {
+		t.Errorf("below full auto: %q, want %q", got, want)
+	}
+	trn.a.level = policy.AutonomyFullAuto
 	if got, want := keep("2"), "Refused: Revision 1 of plan #20 has no open extra promise 2. "+facts; got != want {
 		t.Errorf("an unknown number: %q, want %q", got, want)
 	}
