@@ -767,7 +767,7 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CriteriaAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCriteria, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.CardsAnswer](policy.ToolFileCards, "Hand in the stored cards and your questions. A refusal names cards by key: fix each with put_card, write_brief or edit_brief and hand in again. A stored stage is your answer: end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.CardsAnswer](policy.ToolFileCards, "Hand in the stored cards and your questions. A refusal names cards by key: fix each with put_card, write_brief or edit_brief and hand in again. A stored plan is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CardsAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCards, in), nil, nil
 		})
