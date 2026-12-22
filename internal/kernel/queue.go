@@ -8,4 +8,8 @@ package kernel
 // first refusal's time holds.
 const WorkBoundReason = "work bound "
 
+// NodesFull marks, inside a card's queue reason, that the count had room
+// and the nodes had none for the card's session pod.
+const NodesFull = " on the nodes"
+
 const QueueNoIssue = "no issue"

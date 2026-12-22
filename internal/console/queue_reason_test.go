@@ -54,6 +54,17 @@ func TestACardsRefusalKeepsItsFirstTime(t *testing.T) {
 	read("a new reason", "work bound 2 of 2", at(2*time.Hour))
 	set("work bound 3 of 2", 2*time.Hour+30*time.Minute)
 	read("the count's reason at new numbers", "work bound 3 of 2", at(2*time.Hour))
+	wait := func(step, want string) {
+		t.Helper()
+		board, err := pg.BoardTasks(ctx, "linkshort/linkshort")
+		if err != nil || len(board) != 1 || board[0].SlotWait != want {
+			t.Fatalf("%s: BoardTasks = %+v (err %v), want the wait %q", step, board, err, want)
+		}
+	}
+	wait("the count holds the card", "waits for its turn to start, 0 ahead (0 running)")
+	set("work bound 0 of 0 on the nodes", 3*time.Hour)
+	read("the nodes' reason is the count's kind", "work bound 0 of 0 on the nodes", at(2*time.Hour))
+	wait("the nodes hold the card", "waits for room on the nodes, 0 ahead (0 running)")
 	set("no issue", 4*time.Hour)
 	read("a plain reason after the count's", "no issue", at(4*time.Hour))
 	if err := pg.SetAdmitted(ctx, "t-q"); err != nil {

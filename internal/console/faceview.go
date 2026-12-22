@@ -526,7 +526,7 @@ func queueWait(t kernel.Task, slot string) string {
 	case slot != "":
 		return slot
 	case r == "" || strings.HasPrefix(r, kernel.WorkBoundReason):
-		return "waits for its turn to start"
+		return cardfaces.SlotWaitWords(r)
 	case r == factoryd.QueueMonthCap:
 		return "waits for the project's month cap to rise"
 	case strings.HasPrefix(r, factoryd.QueueWaitsOn):

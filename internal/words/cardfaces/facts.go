@@ -70,9 +70,9 @@ type BoardTask struct {
 	// HeldFor is the issue of the open plan whose card this one waits
 	// behind in gate merge-queue without a queue row, 0 for none.
 	HeldFor int64
-	// SlotWait is the face's "waits for its turn to start, N ahead (L running)" of a card
-	// queued for a work slot, "" for any other: the resumed cards come
-	// first, then the never-started ones by filing.
+	// SlotWait is the face's "<SlotWaitWords>, N ahead (L running)" of a
+	// card queued for a work slot, "" for any other: the resumed cards
+	// come first, then the never-started ones by filing.
 	SlotWait string
 	Question *cases.HumanQuestion
 	// AskRow is the detail of the live ask case's newest question_asked row.
@@ -141,6 +141,15 @@ type CardRows struct {
 func SlotWaiter(t kernel.Task) bool {
 	return t.Status == "queued" && t.QueueSince != nil && t.Hold == nil &&
 		(strings.HasPrefix(t.QueueReason, kernel.WorkBoundReason) || strings.HasPrefix(t.QueueReason, ResumedWaitReason))
+}
+
+// SlotWaitWords is what a card with queue reason r waits for: room on
+// the nodes when no node can take its session pod, else its turn.
+func SlotWaitWords(r string) string {
+	if strings.Contains(r, kernel.NodesFull) {
+		return "waits for room on the nodes"
+	}
+	return "waits for its turn to start"
 }
 
 // FiledStep is the card's filing: by its source, against its plan
