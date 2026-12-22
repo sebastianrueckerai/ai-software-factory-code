@@ -56,7 +56,7 @@ const (
 	chatPostRoom   = 168 << 20
 	// chatWindow bounds each write of a chat stream: longer than a model
 	// call, during which the stream writes nothing.
-	chatWindow = 3 * time.Minute
+	chatWindow = factoryd.OperatorTimeout + time.Minute
 )
 
 // keep stores a proposal (kind proposal) or an applied action's undo

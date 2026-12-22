@@ -34,14 +34,16 @@ type OperatorModel struct {
 	HTTP       *http.Client // nil = http.DefaultClient
 }
 
-// operatorTimeout bounds one call, its stream included; OperatorTokens
-// is the answer's max_tokens, which the gateway may clamp further to the
-// task's headroom.
+// OperatorTimeout bounds one call, its stream included: OperatorTokens at
+// the slowest rate big gave, 48 tokens a second, take 341 s, and a turn
+// on big reasons for minutes before its first word. OperatorTokens is the
+// answer's max_tokens, which the gateway may clamp further to the task's
+// headroom.
 const (
-	operatorTimeout = 2 * time.Minute
+	OperatorTimeout = 6 * time.Minute
 	OperatorTokens  = 16384
 	// windowTimeout bounds the window ask alone: a metadata GET, not a
-	// model call, so it waits none of operatorTimeout's room.
+	// model call, so it waits none of OperatorTimeout's room.
 	windowTimeout = 10 * time.Second
 )
 
@@ -85,7 +87,7 @@ func (e *StatusError) Error() string {
 }
 
 // Stream is one call of alias on task taskID's account with messages and
-// tools, cut after operatorTimeout: each piece of the answer's text goes
+// tools, cut after OperatorTimeout: each piece of the answer's text goes
 // to text as it arrives, each piece of its reasoning to think, and the
 // answer comes back with its tool calls in their index order. The
 // reasoning is never part of the answer. A gateway refusal is a
@@ -277,7 +279,7 @@ func (m *OperatorModel) callRaw(ctx context.Context, purpose, taskID, thread str
 	if err != nil {
 		return OperatorMessage{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, operatorTimeout)
+	ctx, cancel := context.WithTimeout(ctx, OperatorTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.GatewayURL+"/v1/chat/completions", bytes.NewReader(payload)) // #nosec G704 -- the host is the configured GatewayURL; a caller's words ride only the body
 	if err != nil {
