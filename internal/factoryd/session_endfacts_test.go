@@ -86,6 +86,10 @@ func TestTheWayOnFollowsTheMeasuredCause(t *testing.T) {
 	if want := "plan: a model step cut at its output limit loses the answer it was writing: store one item per call with put_card"; got[2] != want {
 		t.Fatalf("cut finding = %q, want %q", got[2], want)
 	}
+	replan := noPlanFindings(StepPlanReplan, policy.StepChange{}, "", "x", work, []string{policy.ToolPutSpec, policy.ToolPutCriterion, policy.ToolPutCard, policy.ToolPlanDrop, policy.ToolFileReplan})
+	if want := "plan: a model step cut at its output limit loses the answer it was writing: store one item per call with put_spec, put_criterion and put_card"; replan[2] != want {
+		t.Fatalf("replan's cut finding = %q, want %q", replan[2], want)
+	}
 	if want := "the planner session read 2 files before it ended, 100 bytes in 600ms of tool calls: /workspace/repo/f1.go, /workspace/repo/f2.go. Their text ended with it: outline the code files and read only the ranges the plan needs."; got[3] != want {
 		t.Fatalf("reads finding = %q, want %q", got[3], want)
 	}

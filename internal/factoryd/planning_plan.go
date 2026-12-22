@@ -1653,8 +1653,8 @@ func noPlanFindings(step string, change policy.StepChange, text, why string, wor
 	}
 	if work.last.cut() != "" {
 		way := "file earlier and smaller"
-		if i := slices.IndexFunc(tools, func(t string) bool { return strings.HasPrefix(t, "put_") }); i >= 0 {
-			way = "store one item per call with " + tools[i]
+		if puts := slices.DeleteFunc(slices.Clone(tools), func(t string) bool { return !strings.HasPrefix(t, "put_") }); len(puts) > 0 {
+			way = "store one item per call with " + textutil.AndList(puts)
 		}
 		found = append(found, "plan: a model step cut at its output limit loses the answer it was writing: "+way)
 	}
