@@ -706,8 +706,11 @@ resources page, a period that recurs and no instant.
   fetch is refused with the call that fetches it. The conversation
   is `chat_messages`, per project and human, each assistant row with its
   tool calls and their results; a turn's context is the system prompt
-  with the thread's summary, the thread's last 200 messages, then one
-  last message, the project now: the time of the turn's start, the
+  with the thread's summary, the thread's last 200 messages, and the
+  project now at the tail of the last user message (the human's or a
+  wake's, after a `---` line; after a refused press's tool result a user
+  message of its own, so no two user messages stand in a row): the time
+  of the turn's start, the
   project's status line (for a project without a board, one factoryd
   does not work on, that it has none and its spend this month against
   its month cap; a project with no agents has a board of human-lane
@@ -718,7 +721,8 @@ resources page, a period that recurs and no instant.
   pass through `sanitize.Inbound`. A replayed row carries the time it
   was said or read, never its age, so the system prompt and the replay
   are the same bytes from one turn of a thread to the next and the
-  provider's prompt cache serves them; a compaction's new summary
+  provider's prompt cache serves them; a row that carried the project
+  now replays without it, a compaction's new summary
   rewrites them once, and a read of the turn before is left out from
   the next turn on.
   `GET /projects/{name}/chat` answers the last 100 as JSON. The `chat`

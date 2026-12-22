@@ -2412,12 +2412,14 @@ func (c *Console) chatUndo(w http.ResponseWriter, r *http.Request) {
 
 // context is the turn's conversation for the model: the system prompt
 // with the thread's summary, its rows after the summary as the turn
-// replays them, then the project now (agentNow): the time, the status line
-// read at this turn's start, the line of its sandbox images and the
-// thread's open question when a reply passed it. The system prompt and the
+// replays them, and the project now (agentNow) at the tail of the last
+// message (nowMark): the time, the status line read at this turn's start,
+// the line of its sandbox images and the thread's open question when a
+// reply passed it. The system prompt and the
 // replay are the same bytes from turn to turn of a thread, a compaction's
 // new summary aside, so the provider's prompt cache serves them; what the
-// turn reads now rides the last message. The board and the events are the
+// turn reads now rides the last message, whose stored row replays later
+// without it. The board and the events are the
 // tools'. The turn stamps every tool result it stores with the time of
 // this read.
 func (t *turn) context() ([]factoryd.OperatorMessage, error) {
@@ -2455,7 +2457,23 @@ func (t *turn) context() ([]factoryd.OperatorMessage, error) {
 		return nil, err
 	}
 	msgs := append([]factoryd.OperatorMessage{factoryd.SystemMessage(system)}, t.replay(live)...)
-	return append(msgs, factoryd.OperatorMessage{Role: "user", Content: agentNow(t.freshRead, sanitize.Inbound(now), t.carriedQuestion)}), nil
+	return withNow(msgs, agentNow(t.freshRead, sanitize.Inbound(now), t.carriedQuestion)), nil
+}
+
+// nowMark parts a turn's last user message from the project now that
+// rides its tail.
+const nowMark = "\n\n---\n"
+
+// withNow is msgs with block, the project now, at the tail of their last
+// message when that is a user's, the human's or a wake's, under nowMark,
+// else as a user message of its own after a refused press's tool result:
+// no two user messages stand in a row.
+func withNow(msgs []factoryd.OperatorMessage, block string) []factoryd.OperatorMessage {
+	if last := &msgs[len(msgs)-1]; last.Role == "user" {
+		last.Content += nowMark + block
+		return msgs
+	}
+	return append(msgs, factoryd.OperatorMessage{Role: "user", Content: block})
 }
 
 // replay is rows as the turn's context holds them, each tool call

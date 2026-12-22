@@ -148,7 +148,7 @@ func agentDocChatAgent(ctx context.Context, op *factoryd.OperatorModel, v policy
 			Text: agentIdentity(f)},
 		{Name: "the human's message", Symbol: "(*Console).chatPost", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocAsk},
 		{Name: "the project now", Symbol: "agentNow", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: agentNow(c.clock(), now, "")},
+			Text: nowMark + agentNow(c.clock(), now, "")},
 		{Name: "board status", Symbol: "(*turn).snapshot", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: status},
 		{Name: "sandbox images", Symbol: "imagesFact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: images},
 	}
@@ -671,17 +671,22 @@ func AgentDocConsoleMoment(ctx context.Context, id, moment string, v policy.Vers
 	if len(recs) != 1 {
 		return nil, agentdoc.Recorded{}, fmt.Errorf("%d calls crossed the wire, want one", len(recs))
 	}
+	last := msgs[len(msgs)-1].Content
+	block := last[strings.LastIndex(last, nowMark+"The project now:\n"):]
 	spans := []agentdoc.Span{
 		agentDocStanding(system),
 		{Name: "project, human and autonomy", Symbol: "agentIdentity", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true,
 			Text: agentIdentity(f)},
 		{Name: "the project now", Symbol: "agentNow", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: msgs[len(msgs)-1].Content},
+			Text: block},
 		{Name: "board status", Symbol: "(*turn).snapshot", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: status},
 		{Name: "sandbox images", Symbol: "imagesFact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: imagesFact(p)},
 	}
-	for _, om := range msgs[1 : len(msgs)-1] {
+	for _, om := range msgs[1:] {
 		text := om.Content + callsText(om.ToolCalls)
+		if before, _, ok := strings.Cut(text, block); ok {
+			text = before
+		}
 		if text == "" {
 			continue
 		}

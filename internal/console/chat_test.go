@@ -623,23 +623,34 @@ func messages(t *testing.T, req map[string]any) []map[string]any {
 	return out
 }
 
-// replayed are a project agent's call's messages before its last, the
-// project now, which it holds is there.
+// replayed are a project agent's call's messages without the project
+// now, which it holds rides the last message: the tail of a user's under
+// nowMark, or a user message of its own.
 func replayed(t *testing.T, req map[string]any) []map[string]any {
 	t.Helper()
 	msgs := messages(t, req)
+	last := msgs[len(msgs)-1]
+	content, _ := last["content"].(string)
+	if human, _, ok := strings.Cut(content, nowMark+"The project now:\n"); ok {
+		last["content"] = human
+		return msgs
+	}
 	projectNow(t, req)
 	return msgs[:len(msgs)-1]
 }
 
-// projectNow is a project agent's call's last message, the project now.
+// projectNow is a project agent's call's project now, from its last
+// message.
 func projectNow(t *testing.T, req map[string]any) string {
 	t.Helper()
 	msgs := messages(t, req)
 	last := msgs[len(msgs)-1]
 	content, _ := last["content"].(string)
+	if _, now, ok := strings.Cut(content, nowMark); ok {
+		content = now
+	}
 	if last["role"] != "user" || !strings.HasPrefix(content, "The project now:\nIt is ") {
-		t.Fatalf("the call's last message is not the project now: %v", last)
+		t.Fatalf("the call's last message carries no project now: %v", last)
 	}
 	return content
 }
@@ -714,10 +725,11 @@ func TestChatTextReply(t *testing.T) {
 }
 
 // Two turns of one thread a minute apart, with the project's spend moved
-// between them, send the same bytes up to the later turn's own rows: the
-// tools, the system message and every row the earlier turn sent stand, and
-// what the turn reads now rides its last message, so the provider's prompt
-// cache serves the whole earlier prompt.
+// between them, send the same bytes up to the earlier turn's project now:
+// the tools, the system message and every row the earlier turn sent stand,
+// the human's message that ended it stands up to nowMark, and what a turn
+// reads now rides the tail of its last message, so the provider's prompt
+// cache serves all of the earlier prompt but that tail.
 func TestChatTurnsOfAThreadShareTheirPrefix(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -736,7 +748,7 @@ func TestChatTurnsOfAThreadShareTheirPrefix(t *testing.T) {
 	}
 	earlier, later := calls[2], calls[3]
 	equal(t, "the tools", later["tools"], earlier["tools"])
-	em, lm := earlier["messages"].([]any), later["messages"].([]any)
+	em, lm := messages(t, earlier), messages(t, later)
 	n := len(em) - 1
 	for i := range n {
 		a, _ := json.Marshal(em[i])
@@ -744,6 +756,64 @@ func TestChatTurnsOfAThreadShareTheirPrefix(t *testing.T) {
 		if string(a) != string(b) {
 			t.Errorf("message %d of the later turn moved:\n%s\nwant\n%s", i, b, a)
 		}
+	}
+	if want := lm[n]["content"].(string) + nowMark + projectNow(t, earlier); em[n]["role"] != "user" || lm[n]["role"] != "user" || em[n]["content"] != want {
+		t.Errorf("the earlier turn's last message = %v, want the later turn's replay of it %v and the project now under nowMark", em[n], lm[n])
+	}
+}
+
+// The project now rides the tail of the last user message, the human's or
+// a wake's, and after a refused press's tool result it is a user message
+// of its own: no two user messages stand in a row.
+func TestTheProjectNowRidesTheLastUserMessage(t *testing.T) {
+	roles := func(msgs []factoryd.OperatorMessage) []string {
+		var out []string
+		for _, m := range msgs {
+			out = append(out, m.Role+": "+m.Content)
+		}
+		return out
+	}
+	for name, tc := range map[string]struct {
+		msgs []factoryd.OperatorMessage
+		want []string
+	}{
+		"the human's message": {
+			[]factoryd.OperatorMessage{{Role: "system", Content: "s"}, {Role: "user", Content: "what is open?"}},
+			[]string{"system: s", "user: what is open?\n\n---\nNOW"}},
+		"a wake's row after an answer": {
+			[]factoryd.OperatorMessage{{Role: "system", Content: "s"}, {Role: "user", Content: "hi"}, {Role: "assistant", Content: "hello"}, {Role: "user", Content: "Wake: 1 ask waits."}},
+			[]string{"system: s", "user: hi", "assistant: hello", "user: Wake: 1 ask waits.\n\n---\nNOW"}},
+		"a refused press": {
+			[]factoryd.OperatorMessage{{Role: "system", Content: "s"}, {Role: "user", Content: "merge it"}, {Role: "assistant"}, {Role: "tool", Content: "Refused: the head moved."}},
+			[]string{"system: s", "user: merge it", "assistant: ", "tool: Refused: the head moved.", "user: NOW"}},
+	} {
+		if got := roles(withNow(tc.msgs, "NOW")); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// A wake's turn sends its own row with the project now at its tail: the
+// system message, then one user message.
+func TestAWakesTurnEndsOnItsRowAndTheProjectNow(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	r.loggedIn(t)
+	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.replies = [][]string{{say("Nothing to do.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits.", nil); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	msgs := messages(t, g.calls()[0])
+	var roles []any
+	for _, m := range msgs {
+		roles = append(roles, m["role"])
+	}
+	last, _ := msgs[len(msgs)-1]["content"].(string)
+	if !slices.Equal(roles, []any{"system", "user"}) || !strings.HasPrefix(last, "Wake: 1 ask waits.\n\n---\nThe project now:\nIt is ") {
+		t.Fatalf("the wake's call = roles %v, last %q; want system then the wake's row with the project now", roles, last)
 	}
 }
 
