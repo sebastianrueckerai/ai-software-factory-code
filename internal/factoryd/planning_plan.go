@@ -2783,7 +2783,7 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 	if len(findings) > 0 {
 		note := fmt.Sprintf("revision %d files no cards. The planner was told:\n\n%s", revision, "- "+strings.Join(findings, "\n- "))
 		r.commentOnce(ctx, t, repo, t.IssueNumber, textutil.Capitalize(r.untrusted(t, note)))
-		r.record(ctx, t.ID, "plan_refused", map[string]any{"revision": revision, "findings": findings})
+		r.planRefused(ctx, t.ID, stepFiling, findings)
 		return ChildrenResult{Refused: findings}, nil
 	}
 	step, pending, err := r.pendingReplan(ctx, t)

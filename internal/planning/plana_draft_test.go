@@ -51,6 +51,16 @@ func wantRefused(t *testing.T, what string, got factoryd.AnswerFiled, want strin
 	}
 }
 
+// wantRefusedRow fails t unless t-plan's plan_refused rows are one, of
+// step with findings.
+func wantRefusedRow(t *testing.T, w *world, step string, findings []string) {
+	t.Helper()
+	rows, err := w.pg.TaskEventsOfKind(context.Background(), "t-plan", kernel.EventPlanRefused, 5)
+	if err != nil || len(rows) != 1 || rows[0].Detail["step"] != step || fmt.Sprint(rows[0].Detail["findings"]) != fmt.Sprint(findings) {
+		t.Fatalf("plan_refused rows %+v, %v; want one of step %s with %q", rows, err, step, findings)
+	}
+}
+
 const (
 	noIntegration = "plan: 0 cards with role integration; the process wants exactly one"
 	redirectsSelf = "plan: card redirects: depends on itself"
@@ -281,10 +291,7 @@ func TestTheDrawGuardReadsStoredPartsAndItemsFromTheRows(t *testing.T) {
 	if err != nil || len(res.Findings) != 1 {
 		t.Fatalf("a criterion without its fields: %+v, %v; want one finding", res, err)
 	}
-	refused, err := w.pg.TaskEventsOfKind(ctx, "t-plan", kernel.EventPlanRefused, 5)
-	if err != nil || len(refused) != 1 || refused[0].Detail["step"] != roundsStepCrit || refused[0].Detail["findings"] != float64(1) {
-		t.Fatalf("plan_refused rows %+v, %v; want one of the criteria step with 1 finding", refused, err)
-	}
+	wantRefusedRow(t, w, roundsStepCrit, res.Findings)
 	since("a refused hand-in", false)
 	if res, err := w.roundsFile(roundsStepCrit, roundsCriteria()); err != nil || len(res.Findings) > 0 {
 		t.Fatalf("criteria: %+v, %v", res, err)
@@ -353,10 +360,7 @@ func TestARefusedHandInNamesTheCardAndKeepsTheDraft(t *testing.T) {
 	if err != nil || !slices.Equal(res.Findings, []string{"plan: card export: brief empty"}) {
 		t.Fatalf("hand-in: %+v, %v; want the export card's empty brief", res, err)
 	}
-	refused, err := w.pg.TaskEventsOfKind(context.Background(), "t-plan", kernel.EventPlanRefused, 5)
-	if err != nil || len(refused) != 1 || refused[0].Detail["step"] != roundsStepCards || refused[0].Detail["findings"] != float64(1) {
-		t.Fatalf("plan_refused rows %+v, %v", refused, err)
-	}
+	wantRefusedRow(t, w, roundsStepCards, res.Findings)
 	if d, _, err := w.pg.PlanDraft(context.Background(), "t-plan"); err != nil || len(d.Items) != 8 {
 		t.Fatalf("the draft after the refusal: %d items, %v; want the 8 cards", len(d.Items), err)
 	}

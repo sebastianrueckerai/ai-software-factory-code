@@ -206,13 +206,13 @@ func (w *world) planbFinal(id string) string {
 func (w *world) planbPlanSteps(id string) []string {
 	w.t.Helper()
 	var out []string
-	for _, e := range w.stepsOf(id, "children_created", "plan_revision", "plan_invalid", "plan_refused", "approval_requested") {
+	for _, e := range w.stepsOf(id, "children_created", "plan_revision", "plan_invalid", "approval_requested") {
 		switch e["step"] {
 		case "children_created":
 			out = append(out, fmt.Sprintf("children_created %v", e["issues"]))
 		case "plan_revision":
 			out = append(out, fmt.Sprintf("plan_revision %v %v", e["revision"], e["cards"]))
-		case "plan_invalid", "plan_refused":
+		case "plan_invalid":
 			out = append(out, fmt.Sprintf("%s %v", e["step"], e["findings"]))
 		case "approval_requested":
 			out = append(out, fmt.Sprintf("approval_requested %v", e["revision"]))

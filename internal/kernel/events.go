@@ -181,8 +181,9 @@ const EventPlanPart = "plan_part"
 // the count of the item's findings, and a drop's "reason".
 const EventPlanItem = "plan_item"
 
-// EventPlanRefused is the row of a planner step's hand-in that factoryd
-// refused: detail {"step", "findings"}, their count.
+// EventPlanRefused is the row of a plan factoryd refused: a planner
+// step's hand-in, or the filing of a stored revision's cards (step
+// "filing"): detail {"step", "findings"}.
 const EventPlanRefused = "plan_refused"
 
 // EventChatBudgetSpent is factoryd's record, on a project's chat task of

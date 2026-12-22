@@ -370,7 +370,7 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 		return plans.PlanResult{Findings: found}, err
 	}
 	refuse := func(found []string) (plans.PlanResult, error) {
-		r.timeline.RecordRow(ctx, taskID, kernel.EventPlanRefused, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"step": step, "findings": len(found)})
+		r.planRefused(ctx, taskID, step, found)
 		if err := r.setPart(ctx, taskID, f.st.revision, step, part, found); err != nil {
 			no, err := handedIn(plannerTools[step], err)
 			return plans.PlanResult{Findings: no}, err
@@ -425,6 +425,13 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 		return refuse(found)
 	}
 	return r.filed(ctx, f, p, n, sha)
+}
+
+// planRefused is the row of a plan factoryd refused at step, with its
+// findings: a planner step's hand-in, or the filing of a stored
+// revision's cards (stepFiling).
+func (r *planning) planRefused(ctx context.Context, taskID, step string, findings []string) {
+	r.timeline.RecordRow(ctx, taskID, kernel.EventPlanRefused, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"step": step, "findings": findings})
 }
 
 // handedIn is err of a draft write by a call of tool: the refusal a
