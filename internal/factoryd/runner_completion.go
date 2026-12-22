@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // Completion is the task completion path: flip the task to closing (the
@@ -147,11 +148,13 @@ func (c *Completion) SettleSpend(ctx context.Context) (int, error) {
 }
 
 // NameKeys walks LiteLLM's keys once for the keys with a task and no alias,
-// which taskKeys cannot find: one of a task not yet settled gets the
-// alias the gateway mints with, so its spend counts at settlement; a
-// blocked one of a settled task, or of a task the store does not hold, is
-// retired. It returns how many keys it named and deleted.
-func (c *Completion) NameKeys(ctx context.Context) (named, deleted int, err error) {
+// which a gateway of the release before minted: one of a task not yet
+// settled gets the alias the gateway mints with, so its spend counts at
+// settlement; a blocked one of a settled task, or of a task the store does
+// not hold, is retired. The last walk, once no such gateway mints any
+// more, leaves every key with its alias (AliasesOnly). It returns how many
+// keys it named and deleted.
+func (c *Completion) NameKeys(ctx context.Context, last bool) (named, deleted int, err error) {
 	byTask := map[string][]liteKey{}
 	if err := c.LiteLLM.walkKeys(ctx, url.Values{}, func(k liteKey) {
 		if id, _ := k.Metadata["task_id"].(string); id != "" && k.Alias == "" {
@@ -160,6 +163,11 @@ func (c *Completion) NameKeys(ctx context.Context) (named, deleted int, err erro
 	}); err != nil {
 		return 0, 0, err
 	}
+	defer func() {
+		if last && err == nil {
+			c.LiteLLM.AliasesOnly.Store(true)
+		}
+	}()
 	if len(byTask) == 0 {
 		return 0, 0, nil
 	}
@@ -207,21 +215,29 @@ func (c *Completion) retire(ctx context.Context, keys []liteKey) error {
 	return c.Store.RetireKeySpend(ctx, spend, func() error { return c.LiteLLM.deleteKeys(ctx, hashes) })
 }
 
+// keyWalkAgain is when the last NameKeys walk runs after factoryd's
+// start, and again after a walk that failed: past a roll's overlap, in
+// which the gateway of the release before mints keys until its pod ends,
+// within its grace period of a loop call's drain (cmd/factory-gateway).
+var keyWalkAgain = 2 * worker.LoopCallTime
+
 // SettleLoop runs a SettleSpend pass every interval until ctx ends, and a
-// NameKeys walk at its start and every hour after. It has its own
-// goroutine, so a slow LiteLLM never delays task claims.
+// NameKeys walk at its start and its last one keyWalkAgain after. It has
+// its own goroutine, so a slow LiteLLM never delays task claims.
 func (c *Completion) SettleLoop(ctx context.Context, every time.Duration) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
-	c.nameKeys(ctx)
-	walk := time.NewTicker(time.Hour)
+	c.nameKeys(ctx, false)
+	walk := time.NewTimer(keyWalkAgain)
 	defer walk.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-walk.C:
-			c.nameKeys(ctx)
+			if !c.nameKeys(ctx, true) {
+				walk.Reset(keyWalkAgain)
+			}
 		case <-tick.C:
 			n, err := c.SettleSpend(ctx)
 			if err != nil {
@@ -234,15 +250,17 @@ func (c *Completion) SettleLoop(ctx context.Context, every time.Duration) {
 	}
 }
 
-// nameKeys runs NameKeys and logs what it changed.
-func (c *Completion) nameKeys(ctx context.Context) {
-	named, deleted, err := c.NameKeys(ctx)
+// nameKeys runs NameKeys, logs what it changed and reports whether it ran
+// through.
+func (c *Completion) nameKeys(ctx context.Context, last bool) bool {
+	named, deleted, err := c.NameKeys(ctx, last)
 	if err != nil {
 		log.Printf("name keys: %v", err)
 	}
 	if named+deleted > 0 {
 		log.Printf("name keys: named %d keys of unsettled tasks, deleted %d blocked keys of settled ones", named, deleted)
 	}
+	return err == nil
 }
 
 // reconcile revokes every token named for the task and blocks its keys.

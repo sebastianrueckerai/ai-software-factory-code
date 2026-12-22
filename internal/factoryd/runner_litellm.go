@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -38,6 +39,11 @@ type LiteLLMAdmin struct {
 	MasterKey string
 	HTTP      *http.Client // nil = a call-sized timeout
 	PageSize  int          // key/list page size, default 100
+	// AliasesOnly is set once every key has its alias (Completion.NameKeys
+	// after a roll's overlap): until then a task's keys are the keys whose
+	// metadata names it, which a gateway of the release before minted
+	// without one.
+	AliasesOnly atomic.Bool
 
 	now         func() time.Time // nil = time.Now
 	mu          sync.Mutex       // guards the three below
@@ -163,8 +169,12 @@ func (l *LiteLLMAdmin) DeleteTaskKeys(ctx context.Context, taskIDs []string) (in
 // keys whose metadata names the task, since the filter matches a
 // substring.
 func (l *LiteLLMAdmin) taskKeys(ctx context.Context, taskID string) ([]liteKey, error) {
+	filter := url.Values{}
+	if l.AliasesOnly.Load() {
+		filter = url.Values{"key_alias": {gateway.TaskKeyAlias(taskID)}, "substring_matching": {"true"}}
+	}
 	var keys []liteKey
-	err := l.walkKeys(ctx, url.Values{"key_alias": {gateway.TaskKeyAlias(taskID)}, "substring_matching": {"true"}}, func(k liteKey) {
+	err := l.walkKeys(ctx, filter, func(k liteKey) {
 		if id, _ := k.Metadata["task_id"].(string); id == taskID {
 			keys = append(keys, k)
 		}

@@ -22,9 +22,12 @@
   reading their spend list that task's keys alone; once a task's spend is
   settled its blocked keys are deleted and their spend is kept with the
   task (`retired_spend_eur`), which a later settlement of the task,
-  reopened, counts beside the keys that are left; an hourly walk names a
-  key minted without an alias while its task is unsettled and deletes it
-  the same way once blocked under a settled task. The new pod of a roll starts beside the old one, migrates,
+  reopened, counts beside the keys that are left. A walk at factoryd's
+  start, and its last one about an hour later, once a roll's old gateway
+  mints no more, names a key minted without an alias while its task is
+  unsettled and deletes it the same way once blocked under a settled task;
+  until that last walk, blocking and reading a task's keys list every key
+  and take those whose metadata names the task. The new pod of a roll starts beside the old one, migrates,
   becomes ready and starts no work until the old pod released the work lock in
   the database (Postgres frees it when the old pod's connection ends, so a crash
   frees it too); a new pod that never becomes ready leaves the old one running.

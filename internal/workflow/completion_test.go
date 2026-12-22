@@ -225,7 +225,9 @@ func TestTheFinalSettlementDeletesTheCardsBlockedKeys(t *testing.T) {
 // A key minted without an alias is named while its task is unsettled, so
 // its spend counts at the final settlement, and deleted once blocked under
 // a settled task or a task the store does not hold; one with an alias, and
-// a live one of no unsettled task, stay as they are.
+// a live one of no unsettled task, stay as they are. The first walk leaves
+// the keys read by their metadata; the last, with nothing left to do,
+// reads them by alias from then on, which finds the card's three.
 func TestNameKeysNamesTheUnsettledAndDeletesTheSettledBlocked(t *testing.T) {
 	f := &fakeKeys{keys: []map[string]any{
 		liteKey("a1b2c3d4e5f60718293a", cardID, "agent", "", true, 0.5),
@@ -236,9 +238,10 @@ func TestNameKeysNamesTheUnsettledAndDeletesTheSettledBlocked(t *testing.T) {
 	}}
 	c := finishedCard(t, f)
 	c.LiteLLM.PageSize = 2 // the walk reads three pages
-	named, deleted, err := c.NameKeys(t.Context())
-	if err != nil || named != 2 || deleted != 1 {
-		t.Fatalf("NameKeys = %d named, %d deleted, %v; want 2 and 1", named, deleted, err)
+	c.LiteLLM.AliasesOnly.Store(false)
+	named, deleted, err := c.NameKeys(t.Context(), false)
+	if err != nil || named != 2 || deleted != 1 || c.LiteLLM.AliasesOnly.Load() {
+		t.Fatalf("NameKeys = %d named, %d deleted, %v, aliases only %v; want 2, 1 and not yet", named, deleted, err, c.LiteLLM.AliasesOnly.Load())
 	}
 	var aliases []string
 	for _, k := range f.keys {
@@ -248,6 +251,9 @@ func TestNameKeysNamesTheUnsettledAndDeletesTheSettledBlocked(t *testing.T) {
 		"live1 ", "named t1900/agent/b1"}
 	if !slices.Equal(aliases, want) {
 		t.Fatalf("keys = %q, want %q", aliases, want)
+	}
+	if named, deleted, err = c.NameKeys(t.Context(), true); err != nil || named+deleted != 0 || !c.LiteLLM.AliasesOnly.Load() {
+		t.Fatalf("the last NameKeys = %d named, %d deleted, %v, aliases only %v; want none and aliases only", named, deleted, err, c.LiteLLM.AliasesOnly.Load())
 	}
 	if spend, err := c.LiteLLM.TaskSpend(t.Context(), cardID); err != nil || spend != 0.875 {
 		t.Fatalf("the card's spend after the naming = %v, %v; want all three keys' 0.875", spend, err)
