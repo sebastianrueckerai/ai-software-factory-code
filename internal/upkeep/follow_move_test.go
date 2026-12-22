@@ -89,6 +89,9 @@ func TestAMoveOfTheAloneLaneChecksMergesAndJudgesAndStartsTheNextRun(t *testing.
 	if runs := r.wf.Runs(); len(runs) != 1 || runs[0].Trigger != upkeep.TriggerRunNow || runs[0].Routine != "follow" || runs[0].Project != followProject {
 		t.Fatalf("next runs = %+v, want one run-now of the follow routine", runs)
 	}
+	if left := r.partBranches("litellm"); len(left) != 0 {
+		t.Fatalf("the merged move left its branches %v on the fork", left)
+	}
 }
 
 func TestAMergeIsRefusedWhenTheBranchWasPushedAfterTheChecks(t *testing.T) {
@@ -137,5 +140,8 @@ func TestAMoveOfTheHumanLaneAsksForTheMergeAndGoesOnOnceAHumanMerges(t *testing.
 	}
 	if got := r.comments(2)[1]; got != "Follow routine: asked a human: card “Merge the follow routine's move of part cache?”." {
 		t.Fatalf("second step = %q", got)
+	}
+	if left := r.partBranches("cache"); len(left) != 0 {
+		t.Fatalf("the move a human merged left its branches %v on the fork", left)
 	}
 }

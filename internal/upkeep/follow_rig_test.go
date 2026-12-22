@@ -351,15 +351,22 @@ func (r *followRig) branches() []string {
 	return bs
 }
 
-// moveBranch is the one branch of the bot's fork that the follow routine made.
-func (r *followRig) moveBranch(part string) string {
-	r.t.Helper()
+// partBranches are the branches of the bot's fork that the follow routine
+// made for part.
+func (r *followRig) partBranches(part string) []string {
 	var found []string
 	for _, b := range r.branches() {
 		if strings.HasPrefix(b, "factory/follow-"+part+"-") {
 			found = append(found, b)
 		}
 	}
+	return found
+}
+
+// moveBranch is the one branch of the bot's fork that the follow routine made.
+func (r *followRig) moveBranch(part string) string {
+	r.t.Helper()
+	found := r.partBranches(part)
 	if len(found) != 1 {
 		r.t.Fatalf("branches of %s = %v, want one", part, found)
 	}

@@ -83,6 +83,9 @@ func followFailed(t *testing.T) (*followRig, kernel.Task) {
 	if !ok {
 		t.Fatal("no failure card")
 	}
+	if left := r.partBranches("litellm"); len(left) != 0 {
+		t.Fatalf("the closed move left its branches %v on the fork", left)
+	}
 	return r, card
 }
 
