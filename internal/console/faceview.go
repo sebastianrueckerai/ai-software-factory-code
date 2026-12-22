@@ -66,6 +66,17 @@ type faceView struct {
 	Found, own template.HTML
 	// Routine is the routine the face stands for, nil for a card.
 	Routine *routineFoot
+	// Stage is the stage of a plan the face stands for, nil for a card.
+	Stage *stageFoot
+}
+
+// stageFoot is the foot of a stage's ghost: its key, the plan's id and the
+// stage's, its items in the foot's order, the last the plan's name, and
+// Running while its cards build.
+type stageFoot struct {
+	Key     string
+	Items   []template.HTML
+	Running bool
 }
 
 // routineFoot is the foot of a routine's face (C16, C46): its key, the

@@ -253,7 +253,19 @@ resources page, a period that recurs and no instant.
   revise. A done plan lists its cards by issue and state. A plan of more
   than one stage lists its stages in its drawer, the one it cuts marked
   `(now)`, and the chat's plan read lists each stage with its state, its
-  title and its cards, how many done. The plan card's plan fold holds the
+  title and its cards, how many done. The board stands such a plan's
+  stages as ghosts at the foot of their columns, a view of the newest
+  revision with no button: a stage ahead under Queued with its summary and
+  `not planned yet`, the running stage under In progress with `building`
+  and its cards done, and a done stage under Done with its cards and
+  `promises met or waived`, each only while its column's menu shows all.
+  The running stage is planned while the newest `stage_started` row names
+  the stage after the revision's own, or while the plan's planner runs; it then has
+  no ghost, and the plan card's place ends `· stage i of n · <title> ·
+  planning`. A plan closed or failed shows its done stages alone, and
+  only while its card is on the board; an open plan's stages stand even
+  when its card, done while its stage builds, has left Done. The plan
+  card's plan fold holds the
   plan's account (`PlanAccount`), a row per stage to the cent and the
   total, their sum, and the
   plan read holds the same as lines: the EUR, the sessions that made a

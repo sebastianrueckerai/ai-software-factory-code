@@ -125,6 +125,9 @@ type Tasks interface {
 	PlanRound(ctx context.Context, id string, revision int) (cardfaces.PlanRound, error)
 	// PlanCards are the cards plan task plan filed.
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
+	// OpenPlans are repository's plans without a plan_closed row
+	// (factoryd's OpenPlans).
+	OpenPlans(ctx context.Context, repository string) ([]kernel.Task, error)
 	// PlanDelivered says whether every card plan filed is delivered —
 	// done, merged or closed, or cut into a successor that is — and the
 	// first card that is not (factoryd.PlanDelivered).

@@ -469,7 +469,8 @@ var labScenes = map[string]func(now time.Time) labScene{"busy": busyScene, "idle
 	"assisted": assistedScene, "threads": threadsScene, "compacted": compactedScene, "poke": pokeScene, "escalation": escalationScene,
 	"history": historyScene, "wake": wakeScene, "stopped": stoppedScene, "thinking": thinkingScene, "metrics": metricsScene, "tokens": tokensScene, "criteria": criteriaScene,
 	"human": humanScene, "document": documentScene, "cases": casesScene, "planslots": planSlotsScene,
-	"closed-asks": closedAsksScene, "room-ahead": roomAheadScene, "room-money": roomMoneyScene, "room-chat": roomChatScene}
+	"closed-asks": closedAsksScene, "room-ahead": roomAheadScene, "room-money": roomMoneyScene, "room-chat": roomChatScene,
+	"stages": stagesScene}
 
 // threadsScene is the busy board with sebastian's four threads: the open
 // one on the session store, a planning thread with a turn in flight, a
@@ -778,7 +779,7 @@ var labPRFiles = map[string]string{
 func (r *rig) labSeed(name string) (string, error) {
 	scene, ok := labScenes[name]
 	if !ok {
-		return "", fmt.Errorf("no scenario %q: busy, idle, fire, quiet, assisted, threads, compacted, poke, escalation, history, wake, stopped, thinking, metrics, tokens, criteria, human, document, cases, planslots, room-ahead, room-money or room-chat", name)
+		return "", fmt.Errorf("no scenario %q: busy, idle, fire, quiet, assisted, threads, compacted, poke, escalation, history, wake, stopped, thinking, metrics, tokens, criteria, human, document, cases, planslots, room-ahead, room-money, room-chat or stages", name)
 	}
 	return r.seedScene(scene(time.Now())), nil
 }
@@ -1860,6 +1861,43 @@ func quietScene(now time.Time) labScene {
 		Agents: "coder", Process: "spec", Namespaces: []string{"factory"},
 		Chain: policy.ChainConfig{Requires: []string{"factory/roll"}}}
 	s.events = []kernel.Event{labStatus(624, "running", gateresults.GateSession, now.Add(-3*time.Minute))}
+	return s
+}
+
+// stagesScene is the quiet board with its routines and plan #640 of
+// three stages, the second building: the board stands its stages as
+// ghosts beside the routines' (C16).
+func stagesScene(now time.Time) labScene {
+	s := quietScene(now)
+	s.addRoutines(now, false)
+	plan := labCard(now, 640, "done", "plan", 30*time.Hour, "Whiteboard: a shared board of notes",
+		"A board of notes that several people edit at once, with a toolbar and a link to share it.")
+	plan.PlanName = "whiteboard"
+	child := func(issue int64, status, key, title string, age time.Duration) kernel.Task {
+		k := labCard(now, issue, status, "direct", age, title, "Card "+key+" of plan #640, written by the planner.")
+		k.Source, k.Parent, k.PlanKey = kernel.SourcePlan, plan.ID, key
+		return k
+	}
+	s.tasks = append(s.tasks, cardfaces.BoardTask{Task: plan},
+		cardfaces.BoardTask{Task: finished(child(641, "done", "board-api", "Board API: store and serve the notes", 29*time.Hour), now, 24*time.Hour, 0.61)},
+		cardfaces.BoardTask{Task: finished(child(642, "done", "board-page", "Board page: draw the notes", 28*time.Hour), now, 22*time.Hour, 0.48)},
+		cardfaces.BoardTask{Task: finished(child(643, "done", "integration-core", "Acceptance tests of the board", 27*time.Hour), now, 20*time.Hour, 0.30)},
+		cardfaces.BoardTask{Task: child(644, "running", "toolbar", "Toolbar: pen, note and eraser", 3*time.Hour)},
+		cardfaces.BoardTask{Task: child(645, "queued", "undo", "Undo and redo of every edit", 3*time.Hour)},
+		cardfaces.BoardTask{Task: child(646, "queued", "integration-polish", "Acceptance tests of the toolbar", 3*time.Hour)})
+	raw, _ := json.Marshal(plans.Plan{Summary: "The board first, then its toolbar, then sharing.", Stage: "polish", OrderWhy: "A toolbar needs a board to draw on.",
+		Stages: []plans.Stage{
+			{ID: "core", Title: "The board and its API", Summary: "Notes on a board, stored and served."},
+			{ID: "polish", Title: "Polish the toolbar", Summary: "The toolbar's tools, and undo and redo.", After: []string{"core"}},
+			{ID: "sharing", Title: "Share a board", Summary: "A link that opens a board for others to read or edit.", After: []string{"polish"}}},
+		Cards: []plans.PlanCard{
+			{Key: "board-api", Role: "foundation", Title: "Board API", Stage: "core"},
+			{Key: "board-page", Role: "feature", Title: "Board page", Stage: "core"},
+			{Key: "integration-core", Role: "integration", Title: "Acceptance tests of the board", Stage: "core"},
+			{Key: "toolbar", Role: "feature", Title: "Toolbar", Stage: "polish"},
+			{Key: "undo", Role: "feature", Title: "Undo", Stage: "polish"},
+			{Key: "integration-polish", Role: "integration", Title: "Acceptance tests of the toolbar", Stage: "polish"}}})
+	s.plans = map[string][]plans.PlanRevision{plan.ID: {{TaskID: plan.ID, Revision: 1, Plan: raw, SHA256: "57a6"}}}
 	return s
 }
 
