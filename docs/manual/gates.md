@@ -1210,7 +1210,8 @@ a cycle. An invalid
 plan goes back to the planner as its findings. A valid one is the task's
 next revision (`plan_revisions`, timeline `plan_revision`), and
 `RequestPlan` asks its questions (and the confirmation of its spec and
-criteria, once). A revision with no question files its cards in the same
+criteria, once, and again for a revision that changes the spec, its
+stages or a criterion). A revision with no question files its cards in the same
 step and no click (roadmap 225): `fileRevision` judges it again (a
 finding files nothing, comments `Revision <n> files no cards.` with the
 findings the planner was told, as a list, once

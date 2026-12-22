@@ -382,3 +382,50 @@ func TestAHumansMetVerdictStandsAtTheNextStageThatLeavesItsCriterionAlone(t *tes
 		t.Fatalf("stage stats' integration card holds %+v (%v); want looks_plain met by ana alone", rows, err)
 	}
 }
+
+// A stage turn that drops a stage ahead changes the spec, as a changed
+// criterion does: its revision asks the human's confirmation again. A
+// turn that changes neither asks none.
+func TestAStageTurnThatDropsAStageAsksTheConfirmation(t *testing.T) {
+	for _, drop := range []bool{false, true} {
+		t.Run(fmt.Sprintf("drop %v", drop), func(t *testing.T) {
+			ctx := context.Background()
+			w := stagesWorldWith(t, nil, func(step string, part map[string]any) {
+				if step == stagesStepSpec {
+					part["order_why"] = "The stats count the clicks the links serve."
+					part["stages"] = []answers.StagePut{{ID: "links", Title: "Links and redirects", Summary: "Short links that redirect."},
+						{ID: "stats", Title: "Click stats", Summary: "A link's clicks, counted.", After: []string{"links"}},
+						{ID: "docs", Title: "Docs", Summary: "A page on short links.", After: []string{"stats"}}}
+				}
+			})
+			w.confirmSpec("t-plan", 1)
+			w.withCompletion()
+			w.stagesMergeFirstStage()
+			if err := w.runner.Timeline().Append(ctx, "t-plan", stagesReplanStep,
+				map[string]any{"origin": kernel.ReplanStage, "revision": 1, "stage": "stats"}); err != nil {
+				t.Fatal(err)
+			}
+			w.startRun("t-plan")
+			if drop {
+				w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "stage", ID: "docs", Reason: "The stats page documents itself."})
+			}
+			if res := w.handIn(stagesStepCrit, map[string]any{}); len(res.Findings) > 0 {
+				t.Fatalf("the criteria's hand-in: %+v", res)
+			}
+			page := stagesCard("stats", "feature", "links_crud")
+			page.Directories = []string{"internal/stats"}
+			integration := stagesCard("integration-stats", "integration", "")
+			integration.Acceptance, integration.Directories = nil, []string{"acceptance/", "internal/stats"}
+			for _, c := range []draftCard{page, integration} {
+				w.putCard(c)
+			}
+			if res := w.handIn(stagesStepCards, map[string]any{}); len(res.Findings) > 0 || res.Revision != 2 {
+				t.Fatalf("the cards' hand-in: %+v", res)
+			}
+			_, _ = w.requestPlan("t-plan", 2)
+			if _, asked, err := w.pg.ConfirmationIndex(ctx, "t-plan", 2); err != nil || asked != drop {
+				t.Fatalf("revision 2 asks a confirmation: %v (%v); want %v", asked, err, drop)
+			}
+		})
+	}
+}

@@ -2432,13 +2432,15 @@ func foldedPlan(p plans.Plan) (any, error) {
 }
 
 // specChanged tells whether next changes prev's spec, its outcome, its
-// glossary or the structure rules it switches off with their reason, or a
-// criterion, compared by value: revisions apart may hold one id with two
-// definitions.
+// glossary or the structure rules it switches off with their reason, its
+// stages, or a criterion, compared by value: revisions apart may hold one
+// id with two definitions.
 func specChanged(prev, next plans.Plan) bool {
 	a, b := cmp.Or(prev.Spec, &plans.Spec{}), cmp.Or(next.Spec, &plans.Spec{})
 	if a.Outcome != b.Outcome || !slices.Equal(a.Glossary, b.Glossary) || !slices.Equal(a.RulesOff, b.RulesOff) || a.RulesOffReason != b.RulesOffReason ||
-		len(prev.Criteria) != len(next.Criteria) {
+		!slices.EqualFunc(prev.Stages, next.Stages, func(x, y plans.Stage) bool {
+			return x.ID == y.ID && x.Title == y.Title && x.Summary == y.Summary && slices.Equal(x.After, y.After)
+		}) || len(prev.Criteria) != len(next.Criteria) {
 		return true
 	}
 	held := map[string]plans.PlanCriterion{}
