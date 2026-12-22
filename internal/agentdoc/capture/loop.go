@@ -595,7 +595,7 @@ func agentDocLoopRun(ctx context.Context, id, bin, bake string, v policy.Version
 	model.oc = &worker.Opencode{
 		Binary: bin, WorkDir: dir, TokenFile: token,
 		Model: agentDocLoopSessionModel(id, v), Stronger: "factory/" + policy.Big,
-		Budget:     worker.TokenBudget{AnswerTokens: 8192, HeadroomTokens: 16384},
+		Budget:     worker.LoopBudget,
 		Steps:      v.Document.Limits.Steps,
 		GatewayURL: srv.URL,
 	}

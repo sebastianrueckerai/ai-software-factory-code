@@ -43,6 +43,10 @@ type TokenBudget struct {
 	HeadroomTokens int
 }
 
+// LoopBudget is a loop session's budget. big's reasoning on a step that
+// drafts a whole spec runs past 24k tokens before its first word.
+var LoopBudget = TokenBudget{AnswerTokens: 8192, HeadroomTokens: 57344}
+
 func (b TokenBudget) OutputLimit() (int, error) {
 	if b.AnswerTokens <= 0 {
 		return 0, fmt.Errorf("token budget: AnswerTokens must be positive, is %d", b.AnswerTokens)
