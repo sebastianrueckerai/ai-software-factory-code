@@ -74,9 +74,13 @@ type Supervisor struct {
 // openCall is a tool call the harness reported running: since when, by
 // factoryd's clock, and which tool.
 type openCall struct {
-	at   time.Time
-	tool string
+	at    time.Time
+	tool  string
+	bound time.Duration
 }
+
+// modelStep is the open call a model step in flight holds: one at a time.
+const modelStep = "\x00model"
 
 // NewSupervisor starts watching a session at now; taskStarted anchors the
 // wall-clock cap (the agent time earlier sessions used lies before now),
@@ -118,13 +122,20 @@ func (s *Supervisor) Event(ev harness.Event, at time.Time) *sessionfacts.Trip {
 		return s.tripped
 	}
 	s.lastSeen = at
-	if ev.Kind == harness.EventToolRunning {
-		// a call's start says the harness works, no more: no agent event,
-		// so it moves no detector but the stall
+	// a call's start says the harness works, no more: no agent event, so
+	// it moves no detector but the stall. A model step reasons or writes a
+	// tool call's arguments for minutes and says nothing meanwhile.
+	switch ev.Kind {
+	case harness.EventToolRunning:
 		if id := detailString(ev, "call_id"); id != "" {
-			s.open[id] = openCall{at: at, tool: detailString(ev, "tool")}
+			s.open[id] = openCall{at: at, tool: detailString(ev, "tool"), bound: s.cfg.OpenCallBound}
 		}
 		return s.limits(at)
+	case harness.EventModelRunning:
+		s.open[modelStep] = openCall{at: at, tool: "model", bound: s.cfg.ModelCallBound}
+		return s.limits(at)
+	case harness.EventModelCall:
+		delete(s.open, modelStep)
 	}
 	if id := detailString(ev, "call_id"); id != "" {
 		delete(s.open, id)
@@ -254,26 +265,25 @@ func (s *Supervisor) Tick(now time.Time) *sessionfacts.Trip {
 	}
 	if silent := now.Sub(s.lastSeen); silent >= s.cfg.NoProgressAfter {
 		detail := fmt.Sprintf("no harness events for %s", silent.Round(time.Second))
-		// a test run is silent while it works; a call open past the bound
-		// is a hung tool or an end the harness lost
-		if call, ok := s.oldestOpen(); ok {
-			age := now.Sub(call.at)
-			if age < s.cfg.OpenCallBound {
-				return nil
-			}
-			detail += fmt.Sprintf(", a %s call open for %s", call.tool, age.Round(time.Second))
+		// a test run or a model step is silent while it works; a call open
+		// past its bound is a hung tool, a hung stream or an end the
+		// harness lost
+		if call, ok := s.overdueOpen(now); ok {
+			detail += fmt.Sprintf(", a %s call open for %s", call.tool, now.Sub(call.at).Round(time.Second))
+		} else if len(s.open) > 0 {
+			return nil
 		}
 		return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripNoProgress, Detail: detail})
 	}
 	return nil
 }
 
-// oldestOpen is the open tool call that started first.
-func (s *Supervisor) oldestOpen() (openCall, bool) {
+// overdueOpen is the open call past its bound that started first.
+func (s *Supervisor) overdueOpen(now time.Time) (openCall, bool) {
 	var oldest openCall
 	ok := false
 	for _, c := range s.open {
-		if !ok || c.at.Before(oldest.at) {
+		if now.Sub(c.at) >= c.bound && (!ok || c.at.Before(oldest.at)) {
 			oldest, ok = c, true
 		}
 	}

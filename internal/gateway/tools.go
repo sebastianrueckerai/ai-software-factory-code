@@ -1350,7 +1350,7 @@ const deploymentHealthTimeout = 20 * time.Second
 const ciLogTimeout = 30 * time.Second
 
 // imageLookTimeout bounds an image look at factoryd: the image's read and
-// the vision call (factoryd's operatorTimeout, 2 minutes), inside
+// the vision call, whose answer the policy holds at 4096 tokens, inside
 // opencode's MCP timeout.
 const imageLookTimeout = 145 * time.Second
 

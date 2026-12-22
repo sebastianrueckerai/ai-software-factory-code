@@ -54,10 +54,11 @@ const (
 	chatDocMax     = 4
 	chatDocBytes   = 32 << 20
 	chatPostRoom   = 168 << 20
-	// chatWindow bounds each write of a chat stream: longer than a model
-	// call, during which the stream writes nothing.
-	chatWindow = 3 * time.Minute
 )
+
+// chatWindow bounds each write of a chat stream: longer than a model
+// call, during which the stream writes nothing.
+var chatWindow = factoryd.OperatorTimeout + time.Minute
 
 // keep stores a proposal (kind proposal) or an applied action's undo
 // (kind undo) of tool with args for the human on the project, for
