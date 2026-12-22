@@ -744,6 +744,18 @@ func (s *Store) WakeMarkAt(ctx context.Context, repository, key string) (time.Ti
 	return at, true, nil
 }
 
+// DropQueuedWakes deletes the wake rows a stopped factoryd left queued and
+// answers how many: the Waker sends each of those wakes again from the events,
+// marks and rows that name it, so a turn that lands the old row beside the new
+// one reads the wake twice. A human's queued words and a poke stay.
+func (s *Store) DropQueuedWakes(ctx context.Context) (int64, error) {
+	res, err := s.DB().ExecContext(ctx, `DELETE FROM chat_messages WHERE queued AND role = 'user' AND kind = '' AND birth_kind <> ''`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // RoadmapPullStamp is the head of docs/roadmap.md repository's last pull
 // turn read, and when it read it; false before the first pull.
 func (s *Store) RoadmapPullStamp(ctx context.Context, repository string) (string, bool, error) {

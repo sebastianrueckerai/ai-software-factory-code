@@ -870,6 +870,15 @@ func main() {
 	if err != nil {
 		log.Fatalf("console: %v", err)
 	}
+	// a wake a stopped factoryd left queued is sent again by the Waker, from
+	// its events, so the old row goes before the Waker's first pass
+	begin.Do(func() {
+		if n, err := messengerStore.DropQueuedWakes(ctx); err != nil {
+			log.Printf("wake: the queued wakes a restart left: %v", err)
+		} else if n > 0 {
+			log.Printf("wake: %d queued wake rows of the previous factoryd dropped; the Waker sends them again", n)
+		}
+	})
 	begin.Go(func() {
 		(&messenger.Poker{Store: messengerStore, Current: policyLoader.Current, Line: consoleHandler}).Loop(ctx, 5*time.Second)
 	})
