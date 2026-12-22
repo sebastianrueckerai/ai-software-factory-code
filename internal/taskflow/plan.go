@@ -114,6 +114,8 @@ func (t *taskRun) planLoop() (string, error) {
 	// that wait, a cap's or a stop's; by: the person who ended it
 	var named []string
 	waited, asked, by := false, false, ""
+	// roomAsk: the wait's ask is a stop only room ends (waitsOnRoom)
+	roomAsk := false
 	for {
 		// the draw is the row's, read before every cap check, an
 		// extend made while a session ran included
@@ -140,6 +142,7 @@ func (t *taskRun) planLoop() (string, error) {
 			if err := t.ask(ask, cases.EscalationQuestion(ask.Reason), nil); err != nil {
 				return t.finish("failed", escalateFailed+activityio.ErrMessage(err))
 			}
+			roomAsk = t.waitsOnRoom(ask.Kind)
 			ask, wait, asked = cases.Stop{}, true, true
 		}
 		healed = false
@@ -151,7 +154,7 @@ func (t *taskRun) planLoop() (string, error) {
 			by = ""
 			// rung 0 took the stop: no one was asked
 			if t.resolution == nil {
-				final, why, next, answered, by = t.awaitPlan(&ref, floor, onCap)
+				final, why, next, answered, by = t.awaitPlan(&ref, floor, onCap, roomAsk)
 				if t.resolution == nil {
 					t.leavePlanWait(final, why, answered, onCap)
 				}
@@ -201,7 +204,7 @@ func (t *taskRun) planLoop() (string, error) {
 			// the draw is the row's: an extend raised it and the loop's top
 			// reads the caps again, so a plain answer to an ask asks again
 			waited = !wait
-			onCap = nil
+			onCap, roomAsk = nil, false
 			continue
 		}
 		// remaining is the time the run's sessions share; under
@@ -711,8 +714,10 @@ func (t *taskRun) planEnded() (final, why string, ok bool) {
 // The resolution of the case the plan waits on ends the
 // wait at once (versionCases), taken as t.resolution, its note a finding.
 // by is the newest person among the writers of the answers to revision ref
-// and of the comments that asked, "" for none.
-func (t *taskRun) awaitPlan(ref *plans.PlanRef, floor int64, onCap *capWait) (final, why string, findings []string, answered bool, by string) {
+// and of the comments that asked, "" for none. On a room ask a writer's
+// comment gives no room: it ends nothing, and leads the findings the wait
+// ends with, for the session the room starts.
+func (t *taskRun) awaitPlan(ref *plans.PlanRef, floor int64, onCap *capWait, roomAsk bool) (final, why string, findings []string, answered bool, by string) {
 	onCap.start(t)
 	defer onCap.stop()
 	wake := []string{stepnames.SignalIssueClosed, stepnames.SignalHumanComment}
@@ -720,6 +725,7 @@ func (t *taskRun) awaitPlan(ref *plans.PlanRef, floor int64, onCap *capWait) (fi
 	wake = append(wake, stepnames.SignalCaseResolved)
 	answered = false
 	resolved := false
+	var kept []string
 	pass := func() (heard []int64, stop bool) {
 		if final, why, stop = t.planEnded(); stop {
 			return nil, true
@@ -733,6 +739,10 @@ func (t *taskRun) awaitPlan(ref *plans.PlanRef, floor int64, onCap *capWait) (fi
 		}
 		answered = answered || ok
 		out, heard, writer := t.planComments(floor)
+		if roomAsk {
+			kept, by = append(kept, out...), cmp.Or(answerer, by)
+			return nil, false
+		}
 		findings, by = append(findings, out...), cmp.Or(writer, answerer, by)
 		return heard, false
 	}
@@ -748,10 +758,10 @@ func (t *taskRun) awaitPlan(ref *plans.PlanRef, floor int64, onCap *capWait) (fi
 			if final != "" {
 				return final, why, nil, false, ""
 			}
-			return "", "", findings, answered, by
+			return "", "", append(kept, findings...), answered, by
 		}
 		if answered || len(findings) > 0 || resolved || onCap.over() {
-			return "", "", findings, answered, by
+			return "", "", append(kept, findings...), answered, by
 		}
 	}
 }

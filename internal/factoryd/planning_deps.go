@@ -341,10 +341,11 @@ func (e ErrNoGo) Error() string { return string(e) }
 // Go files human card taskID's work as an agent card (the go action) and
 // returns its issue: the card's own brief becomes the agent's, its text
 // opening with "Continues #N.", a routine's card with who handed it over, and
-// the run's row moves to the new card, so the hold keeps holding and the
-// run ends with the card that ran the work. The hand-over is claimed
-// before the filing, so of two racing goes only the first files; a
-// filing that fails releases the claim for the retry. The card itself is
+// the run's row that names the card moves to the new card, so the hold keeps
+// holding and the run ends with the card that ran the work. The hand-over is
+// claimed before the filing, the one decider of a second go: of two racing
+// goes only the first files; a filing that fails releases the claim for
+// the retry. The card itself is
 // left as it was: the close that follows records the hand-over. A plan's
 // card's agent card takes its place in the plan (handOver), and the issues
 // show the waits it took over. A card whose
@@ -380,13 +381,13 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	// the run row left the card: the go already filed its hand-over
-	if t.Source == kernel.SourceRoutine && !filed {
-		return 0, ErrNoGo(fmt.Sprintf("Card %s was already handed over.", cases.ShownName(t)))
-	}
+	routine := t.Source == kernel.SourceRoutine
 	name, labels := "", []string(nil)
+	if routine {
+		labels = []string{"routine"}
+	}
 	if filed {
-		name, labels = run.Project, []string{"routine"}
+		name = run.Project
 	} else {
 		var ok bool
 		if name, _, ok = v.ProjectOf(t.Repository); !ok {
@@ -401,7 +402,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 		return 0, ErrNoGo(fmt.Sprintf("project %s runs no agents: the factory cannot do this card; do it yourself and press Done", name))
 	}
 	b := brief.Text{Title: brief.CardTitle(t), Why: t.Why, Summary: t.Summary, Body: cardfaces.ContinuesBody(t)}
-	if filed {
+	if routine {
 		// a card with no issue continues none, and its text may be empty
 		parts := slices.DeleteFunc([]string{b.Body}, func(s string) bool { return s == "" })
 		b.Body = strings.Join(append(parts, "handed over by "+by), "\n\n")

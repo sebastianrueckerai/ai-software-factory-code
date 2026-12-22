@@ -42,7 +42,7 @@ func (t *turn) liveNamed(in toolInput) (kernel.Task, string, error) {
 }
 
 // watchCard is the watch_card tool: the thread subscribes to the card's
-// stops on a human and its end (watchWakes).
+// end (watchWakes).
 func (t *turn) watchCard(in toolInput) (string, error) {
 	task, name, err := t.liveNamed(in)
 	if err != nil {
@@ -51,14 +51,14 @@ func (t *turn) watchCard(in toolInput) (string, error) {
 	if err := t.c.cfg.Chat.AddChatWatch(t.r.Context(), t.p.Repository, t.owner, t.conv, task.ID); err != nil {
 		var taken *messenger.WatchTakenError
 		if errors.As(err, &taken) {
-			return name + " is already watched by " + taken.Login + "'s thread: its stops on a human and its end wake that thread, which you can read.", nil
+			return name + " is already watched by " + taken.Login + "'s thread: its end wakes that thread, which you can read.", nil
 		}
 		if errors.Is(err, messenger.ErrChatWakeCap) {
 			return "", refuse(http.StatusConflict, err.Error())
 		}
 		return "", refuse(http.StatusInternalServerError, "cannot watch the card")
 	}
-	return "Watching " + name + ": its stops on a human and its end wake this thread.", nil
+	return "Watching " + name + ": its end wakes this thread. A stop that needs your judgment wakes you as a case, and a stop on a human reaches the human by its own ask.", nil
 }
 
 // unwatchCard is the unwatch_card tool: the thread's subscription ends.
@@ -77,6 +77,9 @@ func (t *turn) unwatchCard(in toolInput) (string, error) {
 	return "Watch ended on " + name + ".", nil
 }
 
+// timerNoteMax is the most characters a timer's note holds.
+const timerNoteMax = 200
+
 // setTimer is the set_timer tool: one timer, its note the wake's first
 // line, waiting for what waits_for names. A timer that names a card in
 // task_id, one that has not ended, ends with it, and replaces this
@@ -89,8 +92,8 @@ func (t *turn) setTimer(in toolInput) (string, error) {
 	if in.Minutes < 1 || in.Minutes > 1440 {
 		return "", refuse(http.StatusBadRequest, "The timer is 1 to 1440 minutes from now.")
 	}
-	if n := len([]rune(in.Note)); n < 1 || n > 200 {
-		return "", refuse(http.StatusBadRequest, "The note is 1 to 200 characters.")
+	if n := len([]rune(in.Note)); n < 1 || n > timerNoteMax {
+		return "", refuse(http.StatusBadRequest, fmt.Sprintf("The note is %d characters; a note holds 1 to %d.", n, timerNoteMax))
 	}
 	if !slices.Contains(messenger.TimerWaits, in.WaitsFor) {
 		return "", refuse(http.StatusBadRequest, "`waits_for` is time or human. A timer that names a card in `task_id` ends with the card.")

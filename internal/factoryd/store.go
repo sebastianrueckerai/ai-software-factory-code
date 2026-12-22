@@ -244,10 +244,6 @@ type Store interface {
 	// AskAnchors are the faces of a task's ask cases that its issue comments
 	// answer (askAnchorsOf), oldest comment first.
 	AskAnchors(ctx context.Context, taskID string) ([]cases.AskAnchor, error)
-	// TouchedByPerson reports whether a person acted on the task: an intake
-	// event whose author is neither factoryd nor one of bots, or an answer
-	// or park recorded as question_answered.
-	TouchedByPerson(ctx context.Context, taskID string, bots ...string) (bool, error)
 	// SetSignalled sets whether event id reached the task's workflow and
 	// reports whether that changed it: setting true is the claim to signal
 	// it, exclusive between the webhook path and the heal pass; setting
@@ -376,7 +372,8 @@ type Store interface {
 	// stored card.
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	// StandingQuestion is the human card of repository whose objective
-	// holds marker and that still waits, false for none.
+	// holds marker and that still waits, else the live agent card its
+	// hand-over filed; false for none.
 	StandingQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error)
 	// AddAskLine adds line to the info of card taskID's newest ask from
 	// source, once.
@@ -750,9 +747,12 @@ type Store interface {
 	TaskEvents(ctx context.Context, id string, limit int) ([]kernel.Event, error)
 	// TaskEventsOfKind lists task id's events of kind newest first, at most limit.
 	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
-	// AlertByFingerprint is the newest alert row of kind and fingerprint:
-	// an alert card's pre-check reads whether its alert still fires.
+	// AlertByFingerprint is the newest alert row of kind and fingerprint.
 	AlertByFingerprint(ctx context.Context, kind, fingerprint string) (alerts.Alert, bool, error)
+	// CardAlerts are the series of card taskID's SigNoz alert, the newest
+	// row of each fingerprint naming the card: whether the card's alert
+	// still fires is whether one of them does (AlertFires).
+	CardAlerts(ctx context.Context, taskID string) ([]alerts.Alert, error)
 	// The cases of a card (ladder_cases.go): one record per problem, with the
 	// steps of the rungs that worked on it.
 	OpenCase(ctx context.Context, c cases.Case) (cases.Case, bool, error)

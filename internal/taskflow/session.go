@@ -480,18 +480,26 @@ func NoAnswerReason(n int, last string) cases.Stop {
 
 // ProverUnprovedReason is the ask of a prover whose run ended with no
 // filing standing while its plan owes u's proofs: the prover's own
-// escalate's, as a coding agent's, when it asked.
+// escalate's, as a coding agent's, when it asked, also once its filing
+// stood and its proofs are stored.
 func ProverUnprovedReason(u activityio.Unproved) cases.Stop {
-	missing := fmt.Sprintf("The prover's run ended with %d of the plan's %s not stored.", u.Owed-u.Stored, textutil.Plural(u.Owed, "proof", "proofs"))
-	if u.Asked != nil {
-		return cases.Stop{Reason: u.Why + "\n\n" + missing, Kind: casekinds.CaseAgentEscalate}
+	proofs := fmt.Sprintf("The prover's run ended with %d of the plan's %s not stored.", u.Owed-u.Stored, textutil.Plural(u.Owed, "proof", "proofs"))
+	if u.Stored >= u.Owed {
+		proofs = fmt.Sprintf("The plan's %s stored.", textutil.Plural(u.Owed, "proof is", "proofs are"))
 	}
-	return cases.Stop{Reason: missing + "\nOnce the prover ends, the criteria gate holds each criterion without a stored proof unmet.\nHow the run ended: " + u.Why, Kind: casekinds.CaseOther}
+	if u.Asked != nil {
+		return cases.Stop{Reason: u.Why + "\n\n" + proofs, Kind: casekinds.CaseAgentEscalate}
+	}
+	return cases.Stop{Reason: proofs + "\nOnce the prover ends, the criteria gate holds each criterion without a stored proof unmet.\nHow the run ended: " + u.Why, Kind: casekinds.CaseOther}
 }
 
 // ProverEndReason is the end of a prover whose wait on its
-// ProverUnprovedReason ended it why: the plan's proofs it leaves unstored.
+// ProverUnprovedReason ended it why: the plan's proofs it leaves unstored,
+// or that it stored.
 func ProverEndReason(u activityio.Unproved, why string) string {
+	if u.Stored >= u.Owed {
+		return fmt.Sprintf("%s; the prover ended with the plan's %s stored", why, textutil.Plural(u.Owed, "proof", "proofs"))
+	}
 	return fmt.Sprintf("%s; the prover ended with %d of the plan's %s not stored", why, u.Owed-u.Stored, textutil.Plural(u.Owed, "proof", "proofs"))
 }
 

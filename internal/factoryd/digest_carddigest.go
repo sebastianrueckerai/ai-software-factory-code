@@ -159,7 +159,7 @@ func (r *digest) cardDigest(ctx context.Context, rows cardfaces.CardRows) (cardd
 		helperSteps(r.Scrub, rows.Helpers))
 	slices.SortStableFunc(steps, func(a, b carddigest.DigestStep) int { return a.At.Compare(b.At) })
 	for i := range steps {
-		steps[i].N, steps[i].Offset, steps[i].Count = i+1, steps[i].At.Sub(steps[0].At), 1
+		steps[i].N, steps[i].Count = i+1, 1
 	}
 	d := carddigest.CardDigest{Head: head, Steps: steps, Waits: r.cfg.Policy().WaitsOf(t.Repository), CaseSteps: rows.CaseSteps, At: time.Now(), Cases: rows.Cases,
 		IssueCloses: finishClosesIssue(t, t.Status, cardfaces.MergedBefore(rows.Events)),

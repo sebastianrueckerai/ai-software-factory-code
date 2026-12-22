@@ -721,8 +721,8 @@ func (s *Store) PutChatQuestion(ctx context.Context, repository, login string, c
 	return err
 }
 
-// ChatWatch is a human's stored subscription on a card: the card's stops
-// on a human and its end wake the watching thread (watchWakes).
+// ChatWatch is a human's stored subscription on a card: the card's end
+// wakes the watching thread (watchWakes).
 type ChatWatch struct {
 	Repository   string
 	Login        string

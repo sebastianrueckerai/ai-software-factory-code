@@ -13,30 +13,57 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
-// A wake turn that ends in text opens a case. The project agent reads it in
-// a turn of its own, on big; an outcome that goes to the human (ask or tell)
-// is read once more on premium, which may handle it instead.
+// A wake turn decides its own end with read_reply: nothing and handled end
+// it there; an ask or a tell opens a case with the wake's decision as its
+// first read, and the project agent reads it once more on premium, which
+// may handle it instead. Text alone reaches no human: the turn is refused
+// once, and text it still ends with is a tell.
 
-// replyOpens reports whether a turn's last reply, a plain row, opens a case:
-// a turn the Waker started that is no case's own turn, no reader's and no
-// timer wake's: a timer that found nothing to do ends without a read.
-func (t *turn) replyOpens(row messenger.ChatMessage) bool {
-	return t.a.wake && !t.a.caseWake() && t.a.birth != factoryd.WakeTimer && t.c.cfg.OpenWakeReply != nil && row.Kind == "" && len(row.ToolCalls) == 0 && strings.TrimSpace(row.Content) != ""
+// decides reports whether the turn is a wake that decides its own end: one
+// the Waker started that is no case's own turn and no timer's, as a timer
+// that found nothing to do ends without a word, and that no human's
+// message joined, as the turn's text answers that human.
+func (t *turn) decides() bool {
+	return t.a.wake && !t.a.caseWake() && t.a.birth != factoryd.WakeTimer && !t.joined && t.c.cfg.OpenWakeReply != nil
 }
 
-// openReply opens the case of reply row id and, once the turn is done,
-// starts its first read.
-func (t *turn) openReply(id int64, text string) {
-	ctx := context.WithoutCancel(t.r.Context())
-	caseID, err := t.c.cfg.OpenWakeReply(ctx, t.a.chatTask, strconv.FormatInt(id, 10), text)
-	if err != nil {
-		log.Printf("console: the case of a wake's reply on %s: %v", t.p.Name, err)
-		return
+// replyOpens reports whether a deciding wake's last reply, a plain row,
+// opens a case as a tell.
+func (t *turn) replyOpens(row messenger.ChatMessage) bool {
+	return t.decides() && row.Kind == "" && len(row.ToolCalls) == 0 && strings.TrimSpace(row.Content) != ""
+}
+
+// wakeTextRefusal is the refusal of a deciding wake's reply in text.
+const wakeTextRefusal = "A wake's text reaches no human. End this turn with `read_reply`: outcome nothing or handled when no human needs to hear of it, tell or ask with `text` when one does."
+
+// wakeText is wakeTextRefusal for a deciding wake's reply that ends in text,
+// once a turn; "" for any other reply.
+func (t *turn) wakeText(answer factoryd.OperatorMessage) string {
+	if !t.decides() || t.wakeTextRefused || len(answer.ToolCalls) > 0 || strings.TrimSpace(answer.Content) == "" {
+		return ""
 	}
-	t.nextRead = caseID
+	t.wakeTextRefused = true
+	return wakeTextRefusal
+}
+
+// handOn opens the case of a wake's outcome for the human, key its row,
+// with the wake's decision as its first read, and starts the read on
+// premium once the turn is done. A spent judgment budget opens none.
+func (t *turn) handOn(key, outcome, text string, args map[string]any) error {
+	ctx := context.WithoutCancel(t.r.Context())
+	id, err := t.c.cfg.OpenWakeReply(ctx, t.a.chatTask, key, text)
+	if err != nil || id == 0 {
+		return err
+	}
+	if second, err := t.c.cfg.ReadWakeReply(ctx, id, outcome, text, args); err != nil || !second {
+		return err
+	}
+	t.nextRead = id
+	return nil
 }
 
 // startRead starts the read of case id as a wake turn on the thread.
@@ -101,29 +128,17 @@ func (c *Console) ResumeReads(ctx context.Context) {
 	}
 }
 
-// replyStatement is what the reader of case id receives.
+// replyStatement is what the reader of case id receives: the wake's
+// decision and its words.
 func (c *Console) replyStatement(ctx context.Context, id int64, level string) (string, error) {
-	k, err := c.cfg.CaseByID(ctx, id)
-	if err != nil {
-		return "", err
-	}
-	read, err := c.cfg.WakeReplyRead(ctx, id)
+	first, err := c.cfg.WakeReplyFirstRead(ctx, id)
 	if err != nil {
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Case %d: a wake turn of this project's chat ended with the text below. No human has read it. The project is at autonomy level %s.\n\n%s\n\n", id, level, k.Problem)
-	b.WriteString("Read it and act with your tools, as that level lets you. Then end the case with `read_reply`, its `case_id` and one outcome:\n")
+	fmt.Fprintf(&b, "Case %d: a wake turn of this project's chat chose %s, with the text below. No human has read it. The project is at autonomy level %s.\n\n%s\n\n", id, first.Decision, level, first.Found)
+	b.WriteString("Read it and act with your tools, as that level lets you: handle it yourself if you can, or end with the outcome you judge right. End the case with `read_reply`, its `case_id` and one outcome:\n")
 	b.WriteString("- handled: you acted, or the text needs nothing more.\n- nothing: the text says nothing a human or a tool needs.\n- tell: a human must read it. Put the message in `text`.\n- ask: a human must decide. Put the question in `text` and two to four answers in `choices`.\n")
-	if read == 2 {
-		first, err := c.cfg.WakeReplyFirstRead(ctx, id)
-		if err != nil {
-			return "", err
-		}
-		fmt.Fprintf(&b, "\nThis is the second read, on premium. The first read chose %s: %s\nHandle it yourself if you can, or end with the outcome you judge right.\n", first.Decision, first.Found)
-	} else {
-		b.WriteString("\nThis is the first read. An ask or a tell is read once more by a stronger reader before it reaches the human.\n")
-	}
 	return b.String(), nil
 }
 
@@ -149,28 +164,18 @@ func (t *turn) reader() (caseID int64, read int) {
 	return 0, 0
 }
 
-// readerRefusal is the refusal of a tool a first read may not run: its
-// outcome goes through `read_reply`, so the second read sees it before a human.
-func (t *turn) readerRefusal(name string) string {
-	if _, read := t.reader(); read != 1 {
-		return ""
-	}
-	switch name {
-	case "ask", "escalate", "attach_analysis":
-		return "Refused: this is a first read, and a question to the human goes through `read_reply` with outcome ask, which a stronger reader reads before the human does."
-	}
-	return ""
-}
-
-// checkReadReply is read_reply's check: the case the turn reads, an outcome
-// of the list, and the text and choices a human reads.
+// checkReadReply is read_reply's check: a turn that reads a case, with its
+// id, or a deciding wake, an outcome of the list, and the text and choices
+// a human reads.
 func (t *turn) checkReadReply(in *toolInput) error {
 	id, _ := t.reader()
-	if id == 0 {
-		return refuse(http.StatusConflict, "No wake reply case is open in this turn: `read_reply` ends the read of a wake's reply, in the turn that reads it.")
-	}
-	if in.CaseID != id {
+	switch {
+	case id == 0 && !t.decides():
+		return refuse(http.StatusConflict, t.notDeciding())
+	case id != 0 && in.CaseID != id:
 		return refuse(http.StatusBadRequest, fmt.Sprintf("`case_id`: the case this turn reads is %d.", id))
+	case id == 0 && in.CaseID != 0:
+		return refuse(http.StatusBadRequest, "`case_id`: this wake reads no case; leave it out.")
 	}
 	if !slices.Contains(factoryd.ReplyOutcomes(), in.Outcome) {
 		return refuse(http.StatusBadRequest, fmt.Sprintf("`outcome`: one of %s.", strings.Join(factoryd.ReplyOutcomes(), ", ")))
@@ -185,15 +190,44 @@ func (t *turn) checkReadReply(in *toolInput) error {
 	return nil
 }
 
+// notDeciding is read_reply's refusal in a turn that neither decides a
+// wake nor reads a case: how this turn ends instead.
+func (t *turn) notDeciding() string {
+	const only = " `read_reply` ends only a watch's or a refill's wake, or the read of a wake's reply."
+	switch {
+	case t.a.caseWake():
+		ids := make([]string, len(t.wakeCases))
+		for i, id := range t.wakeCases {
+			ids[i] = strconv.FormatInt(id, 10)
+		}
+		return "This turn holds case " + textutil.AndList(ids) + ": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says." + only
+	case t.a.wake && t.a.birth == factoryd.WakeTimer:
+		return "A timer's wake ends in text, which opens no case." + only
+	}
+	return "This turn answers a human, who reads your text: answer in text." + only
+}
+
 func (t *turn) readReply(in toolInput) (string, *inverse, error) {
 	id, read := t.reader()
+	args := map[string]any{"text": in.Text, "choices": in.Choices}
+	if id == 0 {
+		t.readEnded = true
+		if in.Outcome != factoryd.ReplyAsk && in.Outcome != factoryd.ReplyTell {
+			return "This wake ended with " + in.Outcome + ": no human is told. This turn ends.", nil, nil
+		}
+		if err := t.handOn(strconv.FormatInt(t.wakeRow, 10), in.Outcome, in.Text, args); err != nil {
+			t.readEnded = false
+			return "", nil, refuse(http.StatusInternalServerError, "cannot open the case of this wake's "+in.Outcome)
+		}
+		return "This wake ended with " + in.Outcome + ". A read on premium follows before the human sees it. This turn ends.", nil, nil
+	}
 	ctx := context.WithoutCancel(t.r.Context())
 	if read == 2 && in.Outcome == factoryd.ReplyAsk {
 		if _, err := t.askMember(toolInput{Ask: in.Text, Choices: in.Choices}); err != nil {
 			return "", nil, err
 		}
 	}
-	second, err := t.c.cfg.ReadWakeReply(ctx, id, in.Outcome, in.Text, map[string]any{"text": in.Text, "choices": in.Choices})
+	second, err := t.c.cfg.ReadWakeReply(ctx, id, in.Outcome, in.Text, args)
 	if err != nil {
 		t.ask = nil
 		return "", nil, err
@@ -215,20 +249,13 @@ func (t *turn) readReply(in toolInput) (string, *inverse, error) {
 }
 
 func readReplyTool() chatTool {
-	return chatTool{name: "read_reply", title: "End the read of a wake's reply", write: true, check: (*turn).checkReadReply,
-		params: map[string]any{"case_id": map[string]any{"type": "integer", "minimum": 1, "description": "the case you read"},
+	return chatTool{name: "read_reply", title: "End a wake's turn", write: true, check: (*turn).checkReadReply,
+		params: map[string]any{"case_id": map[string]any{"type": "integer", "minimum": 1, "description": "the case you read; none in a wake that reads no case"},
 			"outcome": map[string]any{"type": "string", "enum": factoryd.ReplyOutcomes()},
 			"text":    str("the message or the question the human reads, for tell and ask"),
 			"choices": map[string]any{"type": "array", "minItems": 2, "maxItems": factoryd.MaxChoices, "items": map[string]any{"type": "string"},
 				"description": "answers the human may press, for ask"}},
-		required: []string{"case_id", "outcome"},
-		about:    "End the read of a wake's reply with its outcome.",
+		required: []string{"outcome"},
+		about:    "End a wake's turn, or the read of a wake's reply, with its outcome.",
 		run:      (*turn).readReply}
-}
-
-// isReader reports whether the turn reads a wake's reply, the one turn that
-// holds read_reply.
-func (t *turn) isReader() bool {
-	id, _ := t.reader()
-	return id != 0
 }

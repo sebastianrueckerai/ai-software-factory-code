@@ -241,6 +241,10 @@ LiteLLM's `aliases` map from every alias the key allows to that model. The
 call stays booked under its alias, at the alias's price, so the spend rails
 read as before. The value exists for the load test's project, whose cards
 the scripted provider answers; a file without it sends nothing on the wire.
+The scripted provider writes the card editor's text of each card from that
+card's own facts: the stop's problem as the headline, the card's why as
+the summary, and for each choice the effect line code wrote for it, else
+"The card goes on with this choice.".
 
 The gateway checks a model call in this order: the caller (a sandbox's
 JWT, or factoryd's `gateway-factoryd` token with its `X-Factory-*`
@@ -398,7 +402,9 @@ hold, and a failed call books the cost LiteLLM reports for it, else
 nothing. The caller reads the booked cost from the answer: a stream's
 from its usage chunk, a JSON answer's from the gateway's `X-Gateway-Cost`
 header, so a case step's cost (a check-in's at rung 1, the project
-agent's turn at rung 2) is the ledger's. A call with no cost whose caller left, or whose upstream answer
+agent's turn at rung 2) is the ledger's. A turn's cost goes on the rung 2
+steps of the cases it served, its own wake's and those of the wake rows it
+read, shared evenly; a wake queued behind it books its own turn's. A call with no cost whose caller left, or whose upstream answer
 ended before its end (a stream before its `[DONE]` line, a JSON answer
 short of its body), is priced from LiteLLM's spend log by the hold id the
 gateway tags it with: the rows' sum, nothing when the log shows none
@@ -1190,7 +1196,8 @@ its server, beyond the sandbox's allowlist, for at most the lease.
 upstream lists, which the schema copy keeps at the tree's root. It is a pure
 function over the tree's files: it calls no host and writes nothing itself.
 A reference is found by its marker, a comment line directly above the line that
-holds the value:
+holds the value; in a file whose comments open with `//`, such as go.mod, the
+marker reads `// pin` in place of `# pin`:
 
 | Marker | The program writes |
 |---|---|
@@ -1198,7 +1205,7 @@ holds the value:
 | `# pin <name>:<tag pattern>` | the same, where lines share a name; `*` stands for one run of digits |
 | `# pin chart <chart>` | the version of the `helm` line whose archive is `<chart>-<version>.tgz` |
 | `# pin image-of <archive>` | tag: first 12 hex of the `onto` line's sha256; digest: the store's digest of that file-derived image |
-| `# pin file <package>` | on the marked line, the version, the URL or the sha256, whichever stands there |
+| `# pin file <package>` | on the marked line, the version, the URL or the sha256, whichever stands there; a version written `go<version>`, as go.mod's toolchain line writes it, keeps its `go` |
 | `# pin copy <package>` | the file the line names is replaced by the store's copy of the file line, checked against its sha256 |
 
 A value that fits no shape, a key with no line or several, a marker outside every

@@ -93,7 +93,7 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 		}},
 		{"a check-in cut before its decision", nil, func(g *digestWorld) []carddigest.DigestFlag {
 			g.line(10, "checkin", map[string]any{"round": 1, "record": sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, ToolCalls: 3}})
-			return []carddigest.DigestFlag{{Name: "checkin_cut", Detail: "+0:10"}}
+			return []carddigest.DigestFlag{{Name: "checkin_cut", Detail: carddigest.ClockText(g.at(10))}}
 		}},
 		{"a push between them", nil, func(g *digestWorld) []carddigest.DigestFlag {
 			for i, outcome := range []string{"no_push", "pushed", "no_push", "no_push"} {

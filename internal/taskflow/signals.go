@@ -89,7 +89,15 @@ func (t *taskRun) awaitHumanUntil(s cases.Stop, choices []string, end waitEnd) (
 	if t.resolution != nil {
 		return "", "", nil
 	}
+	t.roomWait = t.waitsOnRoom(s.Kind)
+	defer func() { t.roomWait = false }()
 	return t.awaitAnswer(question, end)
+}
+
+// waitsOnRoom reports whether a wait on a stop of kind k ends only by
+// room (casekinds.RoomKind, versionRoomWait).
+func (t *taskRun) waitsOnRoom(k casekinds.CaseKind) bool {
+	return casekinds.RoomKind(k) && workflow.GetVersion(t.ctx, "room-wait", workflow.DefaultVersion, versionRoomWait) >= versionRoomWait
 }
 
 // ask escalates the task with stop s, whose reason asks question, and the
@@ -248,6 +256,12 @@ func (t *taskRun) awaitAnswer(question string, end waitEnd) (final, why string, 
 			}
 			if slices.Contains(t.answerKeys, activityio.AnswerKey{Escalation: t.escalation, Comment: sig.Comment}) {
 				return // the webhook's copy of a resolution's comment
+			}
+			if t.roomWait {
+				// words give no room: they wait for the session the room
+				// starts, and the ask stands
+				t.insertAnswer(activityio.AnswerKey{Escalation: t.escalation, Comment: sig.Comment}, activityio.AnswerText(sig.Author, question, sig.Body, sig.At))
+				return
 			}
 			if t.resolution == nil {
 				t.resolution = &cases.Resolution{Action: cases.ActContinue, Note: sig.Body}

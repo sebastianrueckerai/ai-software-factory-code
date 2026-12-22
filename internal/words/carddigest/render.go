@@ -101,7 +101,7 @@ func lifeText(s DigestStep) string {
 }
 
 // DigestLine is step s as one line of the digest: its number before the
-// fold, the one CardStep takes, its offset, its kind with its actor, and
+// fold, the one CardStep takes, its UTC clock time, its kind with its actor, and
 // its outcome, with the run's length and a session's cost and calls.
 func DigestLine(s DigestStep) string {
 	label := s.Kind
@@ -119,7 +119,7 @@ func DigestLine(s DigestStep) string {
 	if s.Calls > 0 {
 		outcome += fmt.Sprintf(", %s EUR, %s", textutil.EUR(s.CostEUR), textutil.Plural(s.Calls, "call", "calls"))
 	}
-	return fmt.Sprintf(" %3d %-6s  %-22s → %s\n", s.N, OffsetText(s.Offset), label, outcome)
+	return fmt.Sprintf(" %3d %s  %-22s → %s\n", s.N, ClockText(s.At), label, outcome)
 }
 
 // FlagsText is flags by name, each with its detail in brackets.
@@ -142,7 +142,13 @@ func StatusText(status, gate string) string {
 	return status + ", " + gate
 }
 
-// OffsetText is d as +h:mm, the hours unbounded.
-func OffsetText(d time.Duration) string {
-	return fmt.Sprintf("+%d:%02d", int(d/time.Hour), int(d%time.Hour/time.Minute))
+// ClockText is t as the UTC clock time hh:mm, the time an agent writes to
+// a human without a sum of its own.
+func ClockText(t time.Time) string {
+	return t.UTC().Format("15:04")
+}
+
+// DayText is t's UTC date, the line that leads a day's steps.
+func DayText(t time.Time) string {
+	return t.UTC().Format("2006-01-02") + " UTC"
 }

@@ -229,3 +229,45 @@ func TestARedeliveryIsProcessedOnce(t *testing.T) {
 		t.Fatalf("intake events %+v, want one, keyed by the delivery, signalled", ev)
 	}
 }
+
+// A comment on a plan at rest, its cards filed, reaches no planner and
+// replans nothing: a writer's gets one reply, however often it is
+// delivered, that names who sends the plan back and how, and an approver's
+// or the project agent's, which the console posts as their answers and
+// closing words, gets none.
+func TestACommentOnAPlanAtRestGetsAReplyAndReplansNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		approvers []string
+		author    string
+		reply     []string
+	}{
+		{"a writer's", []string{"alice"}, writer, []string{"Plan #1 has filed its cards, so no planner reads this comment. " +
+			"An approver of the project sends the plan back to the planner with Send back to the planner on the plan's card."}},
+		{"an approver's", []string{writer}, writer, nil},
+		{"the project agent's", []string{"alice"}, kernel.ChatUser, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			r.tree.Document.Approvers = tc.approvers
+			if tc.author != writer {
+				r.fj.AddUser(tc.author, "agent-pw")
+				r.fj.Grant(codeRepo, tc.author, "write")
+			}
+			is := r.fj.AddIssue(codeRepo, writer, "A plan", "The plan.")
+			eventsCard(t, r, kernel.Task{ID: "t-pl", Status: "done", Track: "plan", IssueNumber: is.Number})
+			eventsDeliver(t, r, "issue_comment", eventsComment("created", is.Number, tc.author, 71, "Quote the labels.", false))
+			eventsDeliver(t, r, "issue_comment", eventsComment("created", is.Number, tc.author, 71, "Quote the labels.", false))
+			if len(eventsSignals(r)) != 0 {
+				t.Fatalf("signals %q, want none", eventsSignals(r))
+			}
+			var replies []string
+			for _, c := range r.fj.Issue(codeRepo, is.Number).Comments {
+				replies = append(replies, c.Body)
+			}
+			if !slices.Equal(replies, tc.reply) {
+				t.Fatalf("replies %q, want %q", replies, tc.reply)
+			}
+		})
+	}
+}

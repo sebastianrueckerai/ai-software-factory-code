@@ -135,11 +135,11 @@ func wakeClimbCase(t *testing.T, s *messenger.Store, repository, task, problem s
 }
 
 // wakeMove records a card's move, its status change, of task on repository
-// through via to waiting-human, a move that wakes a watcher, and returns the
+// through via to done, a move that wakes a watcher, and returns the
 // row's id.
 func wakeMove(t *testing.T, s *messenger.Store, repository, task, via string) int64 {
 	t.Helper()
-	return wakeMoveTo(t, s, repository, task, via, "waiting-human", "")
+	return wakeMoveTo(t, s, repository, task, via, "done", "")
 }
 
 // wakeMoveTo records task's move to status at gate.

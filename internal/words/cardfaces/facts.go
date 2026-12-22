@@ -364,11 +364,11 @@ func FiledDetail(b *strings.Builder, by string, t kernel.Task, h carddigest.Dige
 	}
 }
 
-// SessionDetail is session id's timeline lines, one each, at their
-// offsets from the card's start, and the read of its transcript that
+// SessionDetail is session id's timeline lines, one each, at their UTC
+// clock times, and the read of its transcript that
 // transcript names: n is its place among the card's session starts,
 // oldest first, as the chat's session_steps counts them.
-func SessionDetail(b *strings.Builder, id string, lines [][]byte, start time.Time, transcript TranscriptPointer) {
+func SessionDetail(b *strings.Builder, id string, lines [][]byte, transcript TranscriptPointer) {
 	var out []string
 	starts, n := 0, 0
 	for i, raw := range lines {
@@ -383,7 +383,7 @@ func SessionDetail(b *strings.Builder, id string, lines [][]byte, start time.Tim
 			continue
 		}
 		at, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(m["time"]))
-		text := fmt.Sprintf(" %-6s  line %d  %v", carddigest.OffsetText(at.Sub(start)), i+1, m["step"])
+		text := fmt.Sprintf(" %s  line %d  %v", carddigest.ClockText(at), i+1, m["step"])
 		var fields []string
 		for _, k := range slices.Sorted(maps.Keys(m)) {
 			if k != "step" && k != "time" && k != "session" {

@@ -3,15 +3,19 @@ package console
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -198,10 +202,9 @@ func TestResumeReadsStartsTheReadOnTheRepliesThread(t *testing.T) {
 	}
 	open := []cases.Case{{ID: 77, Repository: "sf/code", StateKey: strconv.FormatInt(reply, 10)}}
 	r.c.cfg.OpenWakeReads = func(context.Context) ([]cases.Case, error) { return open, nil }
-	r.c.cfg.CaseByID = func(_ context.Context, id int64) (cases.Case, error) {
-		return cases.Case{ID: id, Problem: "Plan #12 waits on four answers."}, nil
+	r.c.cfg.WakeReplyFirstRead = func(context.Context, int64) (cases.CaseStep, error) {
+		return cases.CaseStep{Decision: factoryd.ReplyTell, Found: "Plan #12 waits on four answers."}, nil
 	}
-	r.c.cfg.WakeReplyRead = func(context.Context, int64) (int, error) { return 1, nil }
 	g.replies = [][]string{{say("Nothing to do.")}}
 	r.c.ResumeReads(t.Context())
 	if !waitFor(t, 5*time.Second, func() bool { return len(g.calls()) == 1 }) {
@@ -211,7 +214,241 @@ func TestResumeReadsStartsTheReadOnTheRepliesThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) < 2 || rows[1].Role != "user" || rows[1].BirthKind != kernel.EventCaseClimbed || !strings.HasPrefix(rows[1].Content, "Case 77: a wake turn of this project's chat ended with the text below.") {
+	if len(rows) < 2 || rows[1].Role != "user" || rows[1].BirthKind != kernel.EventCaseClimbed || !strings.HasPrefix(rows[1].Content, "Case 77: a wake turn of this project's chat chose tell, with the text below.") {
 		t.Fatalf("rows after the reply = %+v; want the reader's statement of case 77 as the next user row", rows)
+	}
+}
+
+// wakeReads records what a watch's wake hands on: the cases it opens, by
+// their key and text, and the reads it ends, by case and outcome.
+type wakeReads struct {
+	mu     sync.Mutex
+	opened []string
+	read   []string
+}
+
+func (w *wakeReads) seen() ([]string, []string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.opened), slices.Clone(w.read)
+}
+
+// A watched card's wake decides its own end with read_reply: nothing ends
+// it with no case and no further call. Text alone is refused once, and
+// text it still ends with opens a case as a tell. A tell by read_reply
+// opens the case on the wake's row and starts the read on premium, whose
+// statement names the wake's decision.
+func TestAWatchWakeDecidesItsOwnEnd(t *testing.T) {
+	newWake := func(t *testing.T, second bool) (*rig, *chatGateway, *wakeReads, int64) {
+		r, chat, g := newChatRig(t)
+		r.loggedIn(t)
+		conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := &wakeReads{}
+		r.c.cfg.OpenWakeReply = func(_ context.Context, _, key, text string) (int64, error) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			w.opened = append(w.opened, key+" "+text)
+			return 77, nil
+		}
+		r.c.cfg.ReadWakeReply = func(_ context.Context, id int64, outcome, found string, _ map[string]any) (bool, error) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			w.read = append(w.read, strconv.FormatInt(id, 10)+" "+outcome+" "+found)
+			return second, nil
+		}
+		r.c.cfg.WakeReplyFirstRead = func(context.Context, int64) (cases.CaseStep, error) {
+			return cases.CaseStep{Decision: factoryd.ReplyTell, Found: "#5 waits for its review."}, nil
+		}
+		return r, g, w, conv
+	}
+	wake := func(t *testing.T, r *rig, conv int64) {
+		if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeCard, "The watched card #5 moved.", []string{"t-m"}); err != nil {
+			t.Fatalf("StartWake: %v", err)
+		}
+	}
+	t.Run("nothing", func(t *testing.T) {
+		r, g, w, conv := newWake(t, false)
+		g.replies = [][]string{{call(1, "read_reply", `{"outcome":"nothing","text":"#5 moved into review."}`)}}
+		wake(t, r, conv)
+		opened, read := w.seen()
+		if n := len(g.calls()); n != 1 || len(opened) != 0 || len(read) != 0 {
+			t.Fatalf("%d model calls, opened %q, read %q; want 1 call and no case", n, opened, read)
+		}
+	})
+	t.Run("text twice", func(t *testing.T) {
+		r, g, w, conv := newWake(t, false)
+		g.replies = [][]string{{say("Nothing needs you.")}, {say("#5 waits for its review.")}}
+		wake(t, r, conv)
+		calls := g.calls()
+		if len(calls) != 2 {
+			t.Fatalf("%d model calls, want 2", len(calls))
+		}
+		msgs := messages(t, calls[1])
+		equal(t, "the refusal", msgs[len(msgs)-1]["content"], wakeTextRefusal)
+		opened, read := w.seen()
+		rows, err := r.pg.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(opened) != 1 || opened[0] != strconv.FormatInt(rows[0].ID, 10)+" #5 waits for its review." || !slices.Equal(read, []string{"77 tell #5 waits for its review."}) {
+			t.Fatalf("opened %q, read %q; want the second text opened on the wake's row %d and read as a tell", opened, read, rows[0].ID)
+		}
+	})
+	t.Run("tell", func(t *testing.T) {
+		r, g, w, conv := newWake(t, true)
+		g.replies = [][]string{{call(1, "read_reply", `{"outcome":"tell","text":"#5 waits for its review."}`)}, {say("Read.")}}
+		wake(t, r, conv)
+		if !waitFor(t, 5*time.Second, func() bool { return len(g.calls()) == 2 }) {
+			t.Fatalf("%d model calls, want the wake's and the read's", len(g.calls()))
+		}
+		opened, read := w.seen()
+		rows, err := r.pg.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(opened) != 1 || opened[0] != strconv.FormatInt(rows[0].ID, 10)+" #5 waits for its review." || !slices.Equal(read, []string{"77 tell #5 waits for its review."}) {
+			t.Fatalf("opened %q, read %q; want the case on the wake's row %d, read as a tell", opened, read, rows[0].ID)
+		}
+		msgs := messages(t, g.calls()[1])
+		if last := msgs[len(msgs)-1]["content"].(string); !strings.HasPrefix(last, "Case 77: a wake turn of this project's chat chose tell, with the text below.") {
+			t.Fatalf("the read's statement = %q", last)
+		}
+	})
+}
+
+// A turn's cost goes on the cases it served, its own wake's: a human's
+// turn between the wakes books on none, a wake queued behind it keeps its
+// case for its own turn, which books its own cost. A failed turn's cost
+// waits for its retry, which books both on the failed turn's case.
+func TestATurnBooksItsCostOnTheCasesItServed(t *testing.T) {
+	var b wakeBooks
+	b.add("k", []int64{13275})
+	b.add("k", []int64{13273})
+	if served, _ := b.spend("k", 0.03, true, nil); served != nil {
+		t.Fatalf("a human's turn on the thread booked on %v, want no case", served)
+	}
+	served, eur := b.spend("k", 0.18, true, []int64{13275})
+	if !slices.Equal(served, []int64{13275}) || eur != 0.18 {
+		t.Fatalf("the reader's turn booked %v EUR on %v, want 0.18 on 13275", eur, served)
+	}
+	served, eur = b.spend("k", 0.09, true, []int64{13273})
+	if !slices.Equal(served, []int64{13273}) || eur != 0.09 {
+		t.Fatalf("the queued wake's turn booked %v EUR on %v, want 0.09 on 13273", eur, served)
+	}
+	if served, eur = b.spend("k", 0.05, true, nil); served != nil || eur != 0 {
+		t.Fatalf("a turn on a settled thread booked %v EUR on %v, want nothing", eur, served)
+	}
+	b.add("k", []int64{7})
+	if served, _ = b.spend("k", 0.04, false, []int64{7}); served != nil {
+		t.Fatalf("a failed turn booked on %v, want nothing before its retry", served)
+	}
+	if served, eur = b.spend("k", 0.06, true, nil); !slices.Equal(served, []int64{7}) || eur != 0.1 {
+		t.Fatalf("the retry booked %v EUR on %v, want 0.10 on 7", eur, served)
+	}
+}
+
+// read_reply stands in every turn's tool list, and a turn it does not end
+// is refused with how that turn ends: a human's in text, a timer's wake in
+// text that opens no case, a case's wake by its case's tools.
+func TestReadReplyOutsideAWakeItEndsNamesHowTheTurnEnds(t *testing.T) {
+	const only = " `read_reply` ends only a watch's or a refill's wake, or the read of a wake's reply."
+	readReply := call(1, "read_reply", `{"outcome":"nothing"}`)
+	refusal := func(t *testing.T, g *chatGateway) string {
+		t.Helper()
+		calls := g.calls()
+		if len(calls) != 2 {
+			t.Fatalf("%d model calls, want 2", len(calls))
+		}
+		msgs := messages(t, calls[1])
+		for _, m := range msgs {
+			if m["role"] == "tool" {
+				return m["content"].(string)
+			}
+		}
+		t.Fatalf("no tool result in %v", msgs)
+		return ""
+	}
+	t.Run("a human's turn", func(t *testing.T) {
+		r, _, g := newChatRig(t)
+		ck, s := r.loggedIn(t)
+		g.replies = [][]string{{readReply}, {say("Two cards wait.")}}
+		chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what is open?"}})
+		equal(t, "the refusal", refusal(t, g), "Refused: This turn answers a human, who reads your text: answer in text."+only)
+	})
+	t.Run("a timer's wake", func(t *testing.T) {
+		r, chat, g := newChatRig(t)
+		r.loggedIn(t)
+		conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.replies = [][]string{{readReply}, {say("#5 is green.")}}
+		if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeTimer, "Timer: check #5's checks.", nil); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "the refusal", refusal(t, g), "Refused: A timer's wake ends in text, which opens no case."+only)
+	})
+	t.Run("a case's wake", func(t *testing.T) {
+		r, chat, g := newChatRig(t)
+		r.loggedIn(t)
+		conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _, err := r.pg.OpenCase(t.Context(), cases.Case{TaskID: "t-m", Repository: "sf/code", Kind: casekinds.CaseMergeApproval, StateKey: "1", Problem: "#5 waits for a merge approval."})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.replies = [][]string{{readReply}, {say("Approved.")}}
+		if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #5.", []string{"t-m"}, c.ID); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "the refusal", refusal(t, g), "Refused: This turn holds case "+strconv.FormatInt(c.ID, 10)+": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says."+only)
+	})
+}
+
+// A human's message that joins a watch's wake on their own thread turns
+// its text into the human's answer: the text is not refused and opens no
+// case.
+func TestAWatchWakeAHumanJoinedAnswersInText(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	var opened []string
+	var mu sync.Mutex
+	r.c.cfg.OpenWakeReply = func(_ context.Context, _, key, text string) (int64, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		opened = append(opened, key+" "+text)
+		return 77, nil
+	}
+	r.c.cfg.ReadWakeReply = func(context.Context, int64, string, string, map[string]any) (bool, error) { return false, nil }
+	// the last reply stands for a refused text's second try
+	g.replies = [][]string{{say("Watching #5.")}, {call(1, "board", `{}`)}, {say("#5 merged; nothing waits on you.")}, {say("#5 merged.")}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"watch #5"}})
+	conv, err := chat.CurrentConversation(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.hold, g.arrived = make(chan struct{}), make(chan struct{}, 4)
+	done := make(chan error, 1)
+	go func() {
+		done <- r.c.StartWake(context.Background(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeCard, "The watched card #5 moved.", []string{"t-m"})
+	}()
+	<-g.arrived
+	_, events, _, err := postStream(r, ck, s, chatPath, url.Values{"message": {"did #5 merge?"}})
+	close(g.hold)
+	if err := <-done; err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	if err != nil || !slices.ContainsFunc(events, func(e string) bool { return strings.HasPrefix(e, "joined ") }) {
+		t.Fatalf("the human's message: %v, events %q; want it joined to the wake", err, events)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if n := len(g.calls()); n != 3 || len(opened) != 0 {
+		t.Fatalf("%d model calls, opened %q; want the human's turn, the wake's two calls and no case", n, opened)
 	}
 }

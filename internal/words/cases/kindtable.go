@@ -189,7 +189,7 @@ const (
 	capRetires      = "the cap no longer binds a session, by a reset, a raise or its period's turn: the run's own wait or rung 0 resumes the card (cap_wait)"
 	providerRetires = "a call on the card's model answered since the stop: rung 0 resumes the card (provider_answers)"
 	sessionsRetire  = "a session of any card started since the stop and the platform ended none since: rung 0 resumes the card (sessions_run)"
-	wakeReplyReader = "a wake's reply is no card's session: the project agent reads it, first on big and then on premium"
+	wakeReplyReader = "a wake's reply is no card's session: the wake decided it goes to the human, and the project agent reads it once more on premium"
 	roomIsSpend     = "the card used what it was given, and more room is a spend that a rung or a human grants"
 )
 

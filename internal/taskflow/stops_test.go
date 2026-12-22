@@ -121,3 +121,33 @@ func TestTheSessionCapCardListsEachFindingOnceAndAsksOnce(t *testing.T) {
 		t.Fatalf("sessions = %d, want the sessions the grant and the answer bought", len(h.sessions))
 	}
 }
+
+// A writer's comment on a card at its session cap gives no room: the ask
+// stands, so the cap asks once, and the comment waits as an answer for
+// the session the room buys.
+func TestACommentAtTheSessionCapLeavesTheAskStanding(t *testing.T) {
+	h := newRig(t, func(h *rig) {
+		h.cfg.MaxSessions = 2
+		h.checksResults = []activityio.ChecksResult{
+			{State: activityio.ChecksFailure, Findings: []string{"the login test fails"}},
+			{State: activityio.ChecksFailure, Findings: []string{"the login test fails"}},
+			{State: activityio.ChecksFailure, Findings: []string{"the login test fails"}},
+			{State: activityio.ChecksSuccess},
+			{State: activityio.ChecksSuccess},
+		}
+		h.sessionResults = []activityio.SessionResult{pushed("s1", "c1"), pushed("s2", "c2")}
+	})
+	h.signalAfter(4*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	h.signalAfter(10*time.Minute, stepnames.SignalHumanComment, activityio.TaskSignal{Author: "sebastian", Comment: 99001, Body: "Mock the clock in the login test."})
+	h.answerCaseAfter(30*time.Minute, 701)
+	h.env.RegisterDelayedCallback(func() { h.usageRow.RaisedSessions = 1 }, 30*time.Minute)
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q; want done", final)
+	}
+	if len(h.asks) != 1 {
+		t.Fatalf("asks = %d, want the cap card once: %q", len(h.asks), h.asks)
+	}
+	if len(h.sessions) != 3 || !slices.ContainsFunc(h.sessions[2].Answers, func(a string) bool { return strings.Contains(a, "Mock the clock in the login test.") }) {
+		t.Fatalf("sessions = %d, the last one's answers %q; want three, the comment among the last one's answers", len(h.sessions), h.sessions[len(h.sessions)-1].Answers)
+	}
+}

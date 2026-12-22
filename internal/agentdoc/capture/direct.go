@@ -725,8 +725,8 @@ func agentDocLife() carddigest.CardDigest {
 	return carddigest.CardDigest{Head: carddigest.DigestHead{Issue: 42, BudgetEUR: 3, SpentEUR: 0.41, Status: "in-review", Gate: gateresults.GateApproval},
 		Steps: []carddigest.DigestStep{
 			{N: 1, At: at, Kind: "filed", Actor: "fixture-author", Outcome: "direct card", Count: 1},
-			{N: 2, At: at.Add(5 * time.Minute), Offset: 5 * time.Minute, Kind: "session", Actor: "1 small", Outcome: "pushed a1b2c3d", Count: 1},
-			{N: 3, At: at.Add(30 * time.Minute), Offset: 30 * time.Minute, Kind: "review", Outcome: "changes_requested", Count: 1},
+			{N: 2, At: at.Add(5 * time.Minute), Kind: "session", Actor: "1 small", Outcome: "pushed a1b2c3d", Count: 1},
+			{N: 3, At: at.Add(30 * time.Minute), Kind: "review", Outcome: "changes_requested", Count: 1},
 		}}
 }
 

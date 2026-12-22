@@ -2,7 +2,6 @@ package digest_test
 
 import (
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -60,8 +59,8 @@ func TestADigestReadsEveryStepKind(t *testing.T) {
 		t.Fatalf("%d steps, want %d:\n%s", len(steps), len(want), d.Render())
 	}
 	for i, w := range want {
-		if s := steps[i]; s.Kind != w.kind || s.Offset != time.Duration(w.minute)*time.Minute {
-			t.Errorf("step %d = %s at %v, want %s at +%d m", i+1, s.Kind, s.Offset, w.kind, w.minute)
+		if s := steps[i]; s.Kind != w.kind || !s.At.Equal(g.at(w.minute)) {
+			t.Errorf("step %d = %s at %v, want %s at %v", i+1, s.Kind, s.At, w.kind, g.at(w.minute))
 		}
 	}
 	if len(d.Flags) != 0 {

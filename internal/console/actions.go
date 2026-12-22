@@ -1229,7 +1229,9 @@ func (c *Console) holdoutsOpen(ctx context.Context, t kernel.Task, revision int)
 
 // requestChangesCheck is the check of a's change request text on plan
 // id, which it answers: the changes asked for, and a plan a's answer may
-// reach (planAnswerGuard).
+// reach (planAnswerGuard). On a plan at rest, its cards filed, the change
+// request is its replan, under the replan's rules: an approver's, and
+// replanCheck.
 func (c *Console) requestChangesCheck(ctx context.Context, a actor, id, text string) (kernel.Task, error) {
 	text = strings.TrimSpace(text)
 	if text == "" || len(text) > 64<<10 {
@@ -1239,18 +1241,29 @@ func (c *Console) requestChangesCheck(ctx context.Context, a actor, id, text str
 	if err != nil {
 		return t, err
 	}
+	if plans.ClosablePlan(t) {
+		if err := c.admit(ctx, accessTable["replan"], a, t.Repository, "plan "+cardRef(a, t)); err != nil {
+			return t, err
+		}
+		return t, c.replanCheck(ctx, a, t, text, false)
+	}
 	return t, c.planAnswerGuard(ctx, a, t, 0, false)
 }
 
 // doRequestChanges posts a writer's change request on plan id's issue
 // as its decider (posterOf); intake hands it to the planner. The plan's
 // pending request is denied as theirs at once: the planner answers a new
-// revision.
+// revision. On a plan at rest no planner reads the issue: the request
+// sends the plan back to the planner with its words as the note
+// (doReplan).
 func (c *Console) doRequestChanges(ctx context.Context, a actor, id, text string) (string, error) {
 	text = strings.TrimSpace(text)
 	t, err := c.requestChangesCheck(ctx, a, id, text)
 	if err != nil {
 		return "", err
+	}
+	if plans.ClosablePlan(t) {
+		return c.doReplan(ctx, a, t.ID, text, false)
 	}
 	if err := c.comment(ctx, a, t, text, nil); err != nil {
 		return "", &forgejoRefusal{what: "post the change request", err: err}

@@ -164,3 +164,64 @@ func TestTheScanStartsTheUpdateForAFixAndKeepsOneCardForTheRest(t *testing.T) {
 }
 
 func n2s(n int) string { return string(rune('0' + n)) }
+
+// A scan card handed to the factory stands as its agent card: while the
+// agent card works, a scan that finds the same vulnerability files no
+// second card and leaves the agent card as it is; once the agent card
+// ends with the vulnerability still in main, the next scan files a new
+// card.
+func TestTheAgentCardOfAHandedOverScanCardIsItsOpenCard(t *testing.T) {
+	b := newBumpRigTree(t, bumpMain(), func(tree *policy.Tree) {
+		tree.Document.Routines = append(tree.Document.Routines, policy.Routine{Name: "vulnerability-scan", Title: "Scan main of every project",
+			Files: policy.FilesReport, Pass: policy.PassScan, Schedule: []policy.Trigger{{Cron: "30 4 * * *"}}})
+	})
+	found := []upkeep.Finding{{Package: upkeep.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/net"}, Version: "0.1.0", Path: "go.mod", ID: "GO-2026-4"}}
+	day := bumpDue.UTC().Format("20060102")
+	b.pod = func(kind string, secret map[string]string) (string, int32) {
+		if kind == "database pod" {
+			b.fj.AddPackageFile("upstream", "generic", "osv-database", day, "Go.zip", "")
+			return "copied Go\n", 0
+		}
+		if secret["held"] == "\n" {
+			return bumpScanLog(t, []string{"Go"}, nil), 0
+		}
+		return bumpScanLog(t, []string{"Go"}, found), 0
+	}
+	due := bumpDue
+	run := func() {
+		t.Helper()
+		if _, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Routine: "vulnerability-scan", Trigger: "cron", Due: due}); err != nil {
+			t.Fatal(err)
+		}
+		due = due.Add(time.Hour)
+	}
+	scanCards := func() []kernel.Task {
+		return slices.DeleteFunc(bumpCards(t, b), func(c kernel.Task) bool { return c.Source != kernel.SourceRoutine || c.Kind != "human" })
+	}
+	run()
+	cards := scanCards()
+	if len(cards) != 1 {
+		t.Fatalf("cards %+v, want one scan card", cards)
+	}
+	const title = "Decide what ai-software-factory-code does about 1 known vulnerability no update moves"
+	agent := kernel.Task{ID: "t-agent", Kind: "agent", Status: "running", Track: policy.TrackDirect, Source: kernel.SourceRoutine, Repository: bumpRepo, RiskClass: "standard",
+		Objective: title + "\n\nhanded over by alice", BudgetEUR: 2}
+	if err := b.store.CreateTask(t.Context(), agent); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.store.EndClosed(t.Context(), cards[0].ID, cases.HumanCardWaits, "The factory runs it as #9."); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	got, _, err := b.store.Task(t.Context(), agent.ID)
+	if n := len(scanCards()); err != nil || n != 1 || got.Status != "running" || got.Objective != agent.Objective {
+		t.Fatalf("the scan while the agent card works: %d scan cards, agent card %s %q (%v); want the one closed card and the agent card as it was", n, got.Status, got.Objective, err)
+	}
+	if _, err := b.store.DB().ExecContext(t.Context(), `UPDATE tasks SET status = 'failed', finished_at = now() WHERE id = $1`, agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	if cards := scanCards(); len(cards) != 2 || !strings.HasPrefix(cards[1].Objective, title) || cards[1].ID == cards[0].ID {
+		t.Fatalf("the scan after the agent card failed: cards %+v, want a new scan card", cards)
+	}
+}

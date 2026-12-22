@@ -13,7 +13,7 @@ import (
 )
 
 // proofFreeze is a card whose session of attempt on minute 180 to 192 the provider refused with a limit that
-// resets at +10:00, the grant of a session at +2:30 before it; now is the clock's minute.
+// resets at minute 600, the grant of a session at minute 150 before it; now is the clock's minute.
 func proofFreeze(t *testing.T, now int) *digestWorld {
 	g := newDigest(t, now, nil)
 	g.event(150, kernel.EventSessionGranted, "sebastian", map[string]any{"sessions": 1})
@@ -41,7 +41,7 @@ func TestADigestIsQuietInsideTheFreeze(t *testing.T) {
 		g := proofFreeze(t, 620)
 		g.line(300, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": sessionfacts.CheckinRefusedReason + "class frozen"})
 		g.line(610, "checkin", map[string]any{"moment": "gate", "decision": "handover", "reason": sessionfacts.CheckinRefusedReason + "overloaded"})
-		if want := []carddigest.DigestFlag{{Name: "checkin_refused", Detail: "+10:10"}}; !slices.Equal(g.digest().Flags, want) {
+		if want := []carddigest.DigestFlag{{Name: "checkin_refused", Detail: carddigest.ClockText(g.at(610))}}; !slices.Equal(g.digest().Flags, want) {
 			t.Fatalf("Flags = %v, want the check-in outside the freeze to flag: %v", g.digest().Flags, want)
 		}
 	})

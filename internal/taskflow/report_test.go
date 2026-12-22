@@ -141,3 +141,27 @@ func TestAProversEscalationAsksWithItsQuestionAndChoices(t *testing.T) {
 		t.Fatalf("trip = %q %s %q %+v, want %q agent_escalate, the two choices and the asked facts", in.Reason, in.Kind, in.Choices, in.Asked, want)
 	}
 }
+
+// A prover that asked once its filing stood asks with its question and
+// the plan's proofs stored, and the case's close ends it with them stored.
+func TestAProverThatAskedWithItsProofsStoredSaysSo(t *testing.T) {
+	var runs [][]string
+	asked := &casekinds.AskFacts{Question: "Hold-out key_log expects three log rows; main's store logs one per key. Which holds?", Choice: 2}
+	h := proverRig(t, &runs, activityio.ReportResult{Unproved: &activityio.Unproved{Why: "The agent asks: " + asked.Question, Owed: 5, Stored: 5,
+		Asked: asked, Choices: []string{"Prove it as written", "Drop the hold-out"}}})
+	h.signalAfter(30*time.Minute, stepnames.SignalIssueClosed, activityio.TaskSignal{Author: "sebastian"})
+	h.env.RegisterDelayedCallback(func() {
+		h.env.SignalWorkflow(stepnames.SignalCaseResolved, activityio.TaskSignal{Author: "sebastian", At: h.env.Now(),
+			Case: &activityio.CaseSignal{CaseID: 701, Rung: 3, By: "sebastian", Res: cases.Resolution{Action: cases.ActClose}}})
+	}, 31*time.Minute)
+	if final := h.run(); final != "closed" {
+		t.Fatalf("final = %q, want closed", final)
+	}
+	const want = "The agent asks: Hold-out key_log expects three log rows; main's store logs one per key. Which holds?\n\nThe plan's 5 proofs are stored."
+	if len(h.tripInputs) != 1 || h.tripInputs[0].Reason != want || h.tripInputs[0].Kind != casekinds.CaseAgentEscalate {
+		t.Fatalf("trips %+v, want one agent_escalate reading %q", h.tripInputs, want)
+	}
+	if end := [][2]string{{"closed", "issue closed without merge; the prover ended with the plan's 5 proofs stored"}}; !reflect.DeepEqual(h.finals, end) {
+		t.Fatalf("Finish calls = %v, want %v", h.finals, end)
+	}
+}

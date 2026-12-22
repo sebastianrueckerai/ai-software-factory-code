@@ -157,6 +157,9 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 		switch t.Source {
 		case kernel.SourceProver:
 			owed, err := r.proverOwes(ctx, t, cmp.Or(ended, proverLastMessage))
+			if err == nil && owed == nil && asked != nil {
+				owed, err = r.proverAsksStored(ctx, t, parent)
+			}
 			if owed != nil && asked != nil {
 				// the prover's own escalate asks as a coding session's does
 				owed.Why, owed.Asked, owed.Choices = asked.Reason, asked.Asked, asked.Choices

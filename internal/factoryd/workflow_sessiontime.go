@@ -15,15 +15,16 @@ const otherClass = "other"
 
 // SessionTimeFact is where one session's time went, by what its harness
 // reported ran: its bash calls by the project's command classes, its other
-// tools by name.
+// tools by name, with their time and their calls.
 type SessionTimeFact struct {
-	Session  string // with Attempt: the identity
-	Attempt  int
-	Started  time.Time
-	Commands time.Duration
-	Classes  map[string]*ClassTime
-	Tools    map[string]time.Duration
-	Longest  *LongestCommand
+	Session   string // with Attempt: the identity
+	Attempt   int
+	Started   time.Time
+	Commands  time.Duration
+	Classes   map[string]*ClassTime
+	Tools     map[string]time.Duration
+	ToolCalls map[string]int
+	Longest   *LongestCommand
 }
 
 // ClassTime is one class's commands: their time, their count and, for a
@@ -43,9 +44,11 @@ type LongestCommand struct {
 }
 
 // SessionTimeOf sums a session's transcript: classOf names a command's
-// class, "" for other. A call's start holds no time, its end does.
+// class, "" for other. A call's start holds no time, its end does, and a
+// call that wrote many files counts once.
 func SessionTimeOf(events []harness.Event, classOf func(command string) string) SessionTimeFact {
-	f := SessionTimeFact{Classes: map[string]*ClassTime{}, Tools: map[string]time.Duration{}}
+	f := SessionTimeFact{Classes: map[string]*ClassTime{}, Tools: map[string]time.Duration{}, ToolCalls: map[string]int{}}
+	seen := map[string]bool{}
 	for _, ev := range events {
 		took := commandDuration(ev)
 		command, isCommand := "", false
@@ -59,7 +62,11 @@ func SessionTimeOf(events []harness.Event, classOf func(command string) string) 
 			command, _ = args["command"].(string)
 			isCommand = true
 		case ev.Kind == harness.EventToolCall, ev.Kind == harness.EventFileChange:
-			f.Tools[detailString(ev, "tool")] += took
+			if call := detailString(ev, "call_id"); call == "" || !seen[call] {
+				seen[call] = true
+				f.Tools[detailString(ev, "tool")] += took
+				f.ToolCalls[detailString(ev, "tool")]++
+			}
 			continue
 		}
 		if !isCommand {
@@ -103,12 +110,15 @@ func (f SessionTimeFact) Event(task, repository string, issue int64, ended time.
 		}
 		classes[name] = row
 	}
-	tools := map[string]any{}
+	tools, calls := map[string]any{}, map[string]any{}
 	for name, took := range f.Tools {
 		tools[name] = took.Milliseconds()
 	}
+	for name, n := range f.ToolCalls {
+		calls[name] = n
+	}
 	detail := map[string]any{"session": f.Session, "attempt": f.Attempt, "wall_ms": ended.Sub(f.Started).Milliseconds(),
-		"commands_ms": f.Commands.Milliseconds(), "classes": classes, "tools": tools}
+		"commands_ms": f.Commands.Milliseconds(), "classes": classes, "tools": tools, "tool_calls": calls}
 	if f.Longest != nil {
 		detail["longest"] = map[string]any{"class": f.Longest.Class, "ms": f.Longest.Took.Milliseconds(), "command": f.Longest.Command}
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -80,7 +81,7 @@ func (c *Console) StartWake(ctx context.Context, project, login string, conversa
 	}
 	booked = true // from here a turn of the thread settles the cases: this one, or the one that reads the note
 	c.books.note(t.key(), id, cases)
-	t.wakeCases, t.wakeCards = slices.Clone(cases), slices.Clone(cards)
+	t.wakeCases, t.wakeCards, t.wakeRow = slices.Clone(cases), slices.Clone(cards), id
 	t.detach()
 	t.quiet()
 	t.takeTurn(pos, wait)
@@ -99,11 +100,11 @@ func (c *Console) StartWake(ctx context.Context, project, login string, conversa
 	return nil
 }
 
-// wakeBook is a thread's wakes not settled yet: the cases they named and the
-// cost of the wake turns that ran for them.
+// wakeBook is a thread's wakes not settled yet: the cases they named, the
+// cost of the turns that ran for them and the cases those turns served.
 type wakeBook struct {
-	cases []int64
-	eur   float64
+	cases, served []int64
+	eur           float64
 	// notes are the cases by the row of the wake that named them
 	notes map[int64][]int64
 }
@@ -297,39 +298,55 @@ func (t *turn) waitProvider(sctx context.Context, tries int, detail string) bool
 	}
 }
 
-// spend adds eur to the thread's book; when settle, it takes the book out and
-// answers it.
-func (b *wakeBooks) spend(key string, eur float64, settle bool) (wakeBook, bool) {
+// spend adds eur, the cost of a turn, to the thread's book with the cases
+// the turn served, its wakes' (wakeCases). When settle, the book's cost goes
+// out with the served cases it holds, and the cases of wakes still to run
+// stay for their own turns.
+func (b *wakeBooks) spend(key string, eur float64, settle bool, served []int64) ([]int64, float64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	w := b.by[key]
 	if w == nil {
-		return wakeBook{}, false
+		return nil, 0
 	}
 	w.eur += eur
-	if !settle {
-		return wakeBook{}, false
+	for _, id := range served {
+		if slices.Contains(w.cases, id) && !slices.Contains(w.served, id) {
+			w.served = append(w.served, id)
+		}
 	}
-	delete(b.by, key)
-	return *w, true
+	if !settle {
+		return nil, 0
+	}
+	out, total := w.served, w.eur
+	w.cases = slices.DeleteFunc(w.cases, func(id int64) bool { return slices.Contains(out, id) })
+	maps.DeleteFunc(w.notes, func(_ int64, ids []int64) bool {
+		return !slices.ContainsFunc(ids, func(id int64) bool { return slices.Contains(w.cases, id) })
+	})
+	w.served, w.eur = nil, 0
+	if len(w.cases) == 0 {
+		delete(b.by, key)
+	}
+	return out, total
 }
 
-// settleCost is the end of a wake turn: the cost of every model call it made
+// settleCost is the end of a turn: the cost of every model call it made
 // (their usage.cost, read from the responses; no store) joins its thread's
-// book, and unless a retry turn follows, the book is written on the rung 2
-// step of each case the thread's wakes named, shared evenly. A wake whose
-// note another turn read, and the retry of a failed turn, settle there.
+// book, and unless a retry turn follows, the book's cost is written on the
+// rung 2 step of each case the turn's wakes named, shared evenly: its own
+// wake's and those of the wake rows it landed. A wake queued behind it
+// keeps its case for its own turn.
 func (t *turn) settleCost() {
 	if t.sink == nil || t.c.cfg.AddStepCost == nil {
 		return
 	}
-	book, ok := t.c.books.spend(t.key(), t.sink.Total(), !t.retryPending)
-	if !ok || len(book.cases) == 0 || book.eur <= 0 {
+	served, eur := t.c.books.spend(t.key(), t.sink.Total(), !t.retryPending, t.wakeCases)
+	if len(served) == 0 || eur <= 0 {
 		return
 	}
 	ctx := context.WithoutCancel(t.r.Context())
-	for _, id := range book.cases {
-		if err := t.c.cfg.AddStepCost(ctx, id, 2, book.eur/float64(len(book.cases))); err != nil {
+	for _, id := range served {
+		if err := t.c.cfg.AddStepCost(ctx, id, 2, eur/float64(len(served))); err != nil {
 			log.Printf("console: the cost of rung 2's step on case %d: %v", id, err)
 		}
 	}

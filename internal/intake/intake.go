@@ -1403,7 +1403,34 @@ func (in *Intake) recordComment(ctx context.Context, t kernel.Task, onPR bool, n
 	case fresh && !onPR:
 		in.countAnswer(ctx, t, c.Author, trusted, c.ID)
 	}
+	if kind == "issue_comment" && !answer && t.Track == policy.TrackPlan && t.Status == "done" {
+		return in.planAtRest(ctx, t, e)
+	}
 	return in.signalEvent(ctx, t.ID, e, number)
+}
+
+// planAtRest answers trusted comment e on plan t at rest, its cards filed,
+// whose planner reads no comment: a writer's gets a reply that names who
+// sends the plan back and how. A comment replans nothing: the console posts
+// an approver's case answers and closing words, and the project agent's,
+// on the plan's issue as their comments, so an approver's or the agent's
+// comment gets no reply either. The event is claimed first, as a signal's
+// is, so the webhook and a heal pass reply once.
+func (in *Intake) planAtRest(ctx context.Context, t kernel.Task, e kernel.IntakeEvent) error {
+	if !e.Trusted || e.Signalled || e.Author == kernel.ChatUser || slices.Contains(in.Policy().ApproversOf(t.Repository), e.Author) {
+		return nil
+	}
+	if claimed, err := in.Store.SetSignalled(ctx, e.ID, true); err != nil || !claimed {
+		return err
+	}
+	repo, err := kernel.SplitRepo(t.Repository)
+	if err != nil {
+		return err
+	}
+	text := fmt.Sprintf("Plan #%d has filed its cards, so no planner reads this comment. An approver of the project sends the plan back to the planner "+
+		"with Send back to the planner on the plan's card.", t.IssueNumber)
+	_, err = in.Forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, text)
+	return err
 }
 
 // planAnswer is whether c is the console's comment of its author's answer

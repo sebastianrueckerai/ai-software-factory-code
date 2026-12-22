@@ -423,21 +423,25 @@ resources page, a period that recurs and no instant.
   that says so, and the next message goes on. When a wake's turn ends
   this way, each ask the factory agent held goes to the human at once,
   and its card says that the factory agent did not answer. A wake's
-  turn that ends in text opens a case of kind `wake_reply` on the chat's
-  task, and the text is its problem. A timer wake's plain text opens
-  no case, so no read follows. The project agent reads the case in
-  a turn of its own on `big`, at the project's autonomy level, and ends
-  it with `read_reply`: `handled` or `nothing` resolve it; `tell` and
-  `ask` go to the human, and on the first read they start a second read
-  on `premium`, which may end with any outcome, `ask` and `tell` coming
-  to the human as a chat row. A case has at most one read on each step.
-  A factoryd that starts drops the wake rows the stopped one left
-  queued, which the Waker sends again from their events, and starts
+  turn, other than a case's or a timer's, decides its own end with `read_reply`
+  and no `case_id`: `handled` or `nothing` end it with no case and no
+  further turn; `tell` and `ask` open a case of kind `wake_reply` on the
+  chat's task, the text its problem and the wake's decision its first
+  read, and start a read on `premium`. Text alone reaches no human: a
+  wake that ends in text without `read_reply` is refused once, and text
+  it still ends with is a `tell`. A timer wake's plain text opens no
+  case. The project agent reads the case in a turn of its own on
+  `premium`, at the project's autonomy level, and ends it with
+  `read_reply` and its `case_id` with any outcome, `ask` and `tell`
+  coming to the human as a chat row. A case has at most one read on
+  each step. A factoryd that starts drops the wake rows the stopped one
+  left queued, which the Waker sends again from their events, and starts
   again each read the stopped one left in progress within its due, on
-  the thread of the reply. In
+  the thread of the wake. `read_reply` stands in every turn's tool list,
+  so the turns of a thread send one tool list; a turn that is neither a
+  deciding wake nor a read is refused, with how that turn ends. In
   a wake's turn a call that needs a human's press becomes an `ask` whose
-  `Do it` choice runs the call, and a first read's `ask`, `escalate` and
-  `attach_analysis` are refused: its question goes through `read_reply`.
+  `Do it` choice runs the call.
   Its tools (`policy.ChatTools`) are the reads `manual` (with no topic
   the list of topics; with the topic `factory` the factory's manual,
   rendered from the code at call time, whose states, gates and section on
@@ -689,12 +693,12 @@ resources page, a period that recurs and no instant.
   run. In that wake the plan's
   `answer` and `request_changes` run as the agent at every level, and
   below full auto the plan's guard refuses them, naming `attach_analysis`.
-  A wake counts its cases. A watched card wakes its thread when it stops
-  on a human (`waiting-human`, `waiting-poster`, the merge approval) or
+  A wake counts its cases. A watched card wakes its thread when it
   ends. Its other moves (a start, a session, a gate passed, a close under
-  way, a wait for a slot, a dependency, an image or the agent's judgment)
-  wake nobody: the factory carries them on by itself, and a stop there
-  that needs judgment opens a case, whose climb wakes the agent.
+  way, a wait for a slot, a dependency, an image or the agent's judgment,
+  a stop on a human) wake nobody: the factory carries them on by itself,
+  a stop that needs judgment opens a case, whose climb wakes the agent,
+  and a stop on a human reaches the human by its own ask.
   `watch_card` and `set_timer` refuse a card
   that has ended and name its status: an ended card moves no more, and
   its end takes the thread's watches and timers of it. A timer that names
@@ -1297,20 +1301,35 @@ agent task at the default branch's head (source `alert`, standing
 agent brings its own); a firing still resent 30 minutes after its task
 ended is filed once more; a later firing comments `fired again at <time>`
 while that task runs and files a new issue once it ended; a resend of the
-same firing does nothing. A firing of the same cause as an earlier card
-(the same rule and labels, a failed Job's name read as its CronJob's, so
-the runs of one CronJob are one cause) joins that card instead of filing
-one, and no new judgment starts: while the card is live, and, for a human
-card of a rule that clears, while the firing starts sooner after the clear
-than the last firing lasted, from its start to that clear, so a rule that
-flapped for hours files a new card when it fires again a day later. Its
-alerts row names the card, the card's case counts the firings (`firings`,
-`last_fired`) and a live card's story says "It fired N times, the last at
-<time>". An event joins a live card only, since the card's end is a fact
-that changed, and an agent card that ended merged its fix or closed, so a
-firing after it files anew; a resolve comments `resolved at <time>` once,
-and is recorded on the alerts row even when its filing failed, so a later
-firing files anew. Every minute, beside the heal pass, factoryd reads
+same firing does nothing. A firing of the same rule in the same namespace
+as an earlier card joins that card instead of filing one, and no new
+judgment starts: every series of a rule that clears (one set of labels,
+one fingerprint, such as the chain poller of one repository) is one card,
+while an event joins only the card of its cause (the same rule and labels,
+a failed Job's name read as its CronJob's, so the runs of one CronJob are
+one cause), since each failure closes on its own later fact. It joins
+while the card is live, and, for a human card of a rule that clears, while
+the firing starts sooner after the clear than the last firing lasted, from
+its start to that clear, so a rule that flapped for hours files a new card
+when it fires again a day later. Its alerts row names the card. A firing of
+a series the card holds is counted on its case (`firings`, `last_fired`)
+and a live card's story says "It fired N times, the last at <time>"; a new
+series is not counted, its issue comment says the alert fires on one more
+series, and the story of a card with several names each by the labels
+that tell them apart ("It has fired since <time> on 3 of 4 series: ...;
+<series> cleared at <time>"), under the one headline. An event joins a
+live card only, since the card's end is a fact that changed, and an agent
+card that ended merged its fix or closed, so a firing after it files anew;
+a resolve comments `resolved at <time>` once (`for <series>` on a card
+with several), and is recorded on the alerts row even when its filing
+failed, so a later firing files anew. A human card stays while one of its
+series fires. When the last clears, a card no person touched (an intake
+row, an answer, a comment on its issue, the `noise` label) closes at that
+resolve, its line saying when the alert fired and when it cleared ("The
+alert fired on 4 series from <start> until <clear>."), every series' row
+judged `unjudged` by factoryd; a card a person touched stays, its face
+saying that the alert cleared. The same holds for factoryd's own alerts
+below. Every minute, beside the heal pass, factoryd reads
 SigNoz's list of firing alerts (`GET /api/v1/alerts` on SigNoz v0.143.0,
 logged in as a viewer-role user, secret `factory/signoz-factoryd`) and
 resolves the same way each row that still fires while SigNoz no longer
@@ -1319,8 +1338,9 @@ a minute (SigNoz's rules evaluate every minute); only the issue of a task
 still running hears of such a resolve, so stale rows of finished cards
 resolve quietly; a list whose active alerts carry no fingerprint
 resolves nothing. An alert card's pre-check
-before its first model call reads the card's alerts row: a resolve after
-its start closes the card. A rule labelled `event: "true"` (`Job failed`,
+before its first model call reads the alerts rows of the card's series:
+when none still fires, the card closes. A rule labelled `event: "true"`
+(`Job failed`,
 `Volume claim not provisioned`, `HelmRelease failed or went back`,
 `Premium served by another model`) marks a failure that happened: its
 resolve is recorded without a comment and closes no card, neither through

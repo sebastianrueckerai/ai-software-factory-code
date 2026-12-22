@@ -45,9 +45,9 @@ func (r *digest) CardStep(ctx context.Context, taskID string, n int, cardRead st
 		cardfaces.CriteriaDetail(&b, s, rows.Verdicts)
 	case s.Kind == "session" && rows.Task.Source == kernel.SourceProver:
 		// a prover's transcript holds its tests: no read points at it
-		cardfaces.SessionDetail(&b, s.Ref.Session, lines, d.Steps[0].At, func(string, int) string { return "" })
+		cardfaces.SessionDetail(&b, s.Ref.Session, lines, func(string, int) string { return "" })
 	case s.Kind == "session":
-		cardfaces.SessionDetail(&b, s.Ref.Session, lines, d.Steps[0].At, transcript)
+		cardfaces.SessionDetail(&b, s.Ref.Session, lines, transcript)
 	case s.Kind == "ask":
 		if err := r.askDetail(ctx, &b, s, rows); err != nil {
 			return "", err
