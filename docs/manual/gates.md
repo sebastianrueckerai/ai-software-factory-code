@@ -975,10 +975,17 @@ stored cards in with the outline and the questions: the hand-in judges
 the round as a whole (`min_cards` to `max_cards` cards, the foundation
 and the integration cards, the dependencies, the citations), and a
 refusal names each card by key and keeps the draft. A card's brief that
-the door refuses on its own third put stores unchecked. Each stored put
-and drop is an event row `plan_item`, a refused hand-in a row
-`plan_refused`, and a stored spec or criteria part a row `plan_part`,
-which the draw guard counts as what a planner's draw bought. The next
+the door refuses on its own third put stores unchecked; a put that
+changes no field stores nothing and counts no try. The hand-in reads the
+draft and stores the revision under the draft's row, so a put beside it
+lands first and is judged with it, or comes after and is refused: the
+plan is handed in, and a change to it is a replan. The gateway checks
+`put_card`'s fields against its schema, as it checks every typed tool's.
+Each stored put and drop is an event row `plan_item`, a refused hand-in,
+or a stored revision whose cards cannot file, a row `plan_refused` with
+the step and the findings, and a stored spec or criteria part a row
+`plan_part`; the draw guard counts the items and the parts as what a
+planner's draw bought. The next
 cards session's brief carries the draft's rows, not its JSON. Each card
 files on the direct track. Each planner session (the repo map, the spec,
 the criteria, the cards) gets the plan track's own time,
