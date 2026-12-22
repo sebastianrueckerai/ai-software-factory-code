@@ -1,8 +1,8 @@
 // Package follow moves the references of the infra tree to the lines of the
 // code repository's upstream lists. A reference is found by its marker, a
-// comment line "# pin <key>" directly above the line that holds the value;
-// the program rewrites that line by the shape of the value and replaces the
-// files that the lists pin as copies. Run is a pure function over the
+// comment line "# pin <key>" ("// pin <key>" in go.mod) directly above the
+// line that holds the value; the program rewrites that line by the shape
+// of the value and replaces the files that the lists pin as copies. Run is a pure function over the
 // tree's files: it reads the lists from the tree, calls the store through
 // Store for the two things the lists do not hold, and writes nothing.
 package follow
@@ -304,12 +304,16 @@ func isPinComment(text string) bool {
 	return ok
 }
 
-// parseMarker reads a line as a marker: verb is "" for a plain key, else
-// chart, image-of, file or copy. perr names what is wrong with a line that
-// starts as a marker and is none.
+// parseMarker reads a line as a marker, "# pin" or in a file whose
+// comments open with // such as go.mod "// pin": verb is "" for a plain
+// key, else chart, image-of, file or copy. perr names what is wrong with a
+// line that starts as a marker and is none.
 func parseMarker(text string) (verb, arg string, ok bool, perr string) {
 	t := strings.TrimSpace(text)
 	rest, found := strings.CutPrefix(t, "# pin ")
+	if !found {
+		rest, found = strings.CutPrefix(t, "// pin ")
+	}
 	if !found {
 		return "", "", false, ""
 	}

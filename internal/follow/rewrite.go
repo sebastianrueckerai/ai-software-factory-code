@@ -159,7 +159,8 @@ func (l lists) copy(files map[string][]byte, file, line, pkg string, store Store
 }
 
 // file1 rewrites the last scalar of a file marker's line by what stands
-// there: a sha256, a URL or a version.
+// there: a sha256, a URL or a version, go<version> as go.mod's toolchain
+// names it.
 func (l lists) file1(line, pkg string) (outcome, error) {
 	f, err := l.file(pkg)
 	if err != nil {
@@ -180,8 +181,12 @@ func (l lists) file1(line, pkg string) (outcome, error) {
 	case strings.Contains(old, "/") || digestRe.MatchString(old):
 		return outcome{}, fmt.Errorf("the value %q is no version, URL or 64 hex: the marker is above a line of another shape", old)
 	default:
-		want = f.Version
-		if downgrade(old, want) {
+		pre := ""
+		if v, ok := strings.CutPrefix(old, "go"); ok && bareVer.MatchString(v) {
+			pre = "go"
+		}
+		want = pre + f.Version
+		if downgrade(strings.TrimPrefix(old, pre), f.Version) {
 			return outcome{}, downgradeError(old, want)
 		}
 	}
