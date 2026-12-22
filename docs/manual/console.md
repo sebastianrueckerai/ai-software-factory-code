@@ -439,10 +439,9 @@ resources page, a period that recurs and no instant.
   again each read the stopped one left in progress within its due, on
   the thread of the wake. `read_reply` stands in every turn's tool list,
   so the turns of a thread send one tool list; a turn that is neither a
-  deciding wake nor a read is refused. In
+  deciding wake nor a read is refused, with how that turn ends. In
   a wake's turn a call that needs a human's press becomes an `ask` whose
-  `Do it` choice runs the call, and a first read's `ask`, `escalate` and
-  `attach_analysis` are refused: its question goes through `read_reply`.
+  `Do it` choice runs the call.
   Its tools (`policy.ChatTools`) are the reads `manual` (with no topic
   the list of topics; with the topic `factory` the factory's manual,
   rendered from the code at call time, whose states, gates and section on

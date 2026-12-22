@@ -54,8 +54,9 @@ func (r *session) startRead(ctx context.Context, t kernel.Task, caseID int64) er
 	return err
 }
 
-// WakeReplyRead is the number of the read of case id in progress: 1 runs on
-// big, 2 on premium. 0 when no read is in progress.
+// WakeReplyRead is the number of the read of case id in progress: 2, the
+// read on premium after the wake's own decision. 0 when no read is in
+// progress.
 func (r *session) WakeReplyRead(ctx context.Context, caseID int64) (int, error) {
 	steps, err := r.store.CaseSteps(ctx, caseID)
 	if err != nil {
