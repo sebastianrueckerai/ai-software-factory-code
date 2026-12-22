@@ -93,11 +93,11 @@ func storePath(url string) string {
 }
 
 // notBuilt are the packages of upstream-files.txt that no build of this
-// repository downloads: the infra repository's follow reads four, the
-// factory image's stack as a project image's entry (FactoryStack) golang,
-// the runbook's machine runs four held ones, and the local base's build
-// VMs boot debian-cloud.
-var notBuilt = []string{"cnpg-operator", "barman-cloud-plugin", "local-path-provisioner", "go", "golang",
+// repository downloads: the infra repository's follow reads three, the
+// factory image's stack as a project image's entry (FactoryStack) and the
+// infra repository's template golang, the runbook's machine runs four held
+// ones, and the local base's build VMs boot debian-cloud.
+var notBuilt = []string{"cnpg-operator", "barman-cloud-plugin", "local-path-provisioner", "golang",
 	"terraform-provider-hcloud", "tofu", "flux", "helm", "debian-cloud"}
 
 // buildFiles is upstream-files.txt's lines that the builds read.

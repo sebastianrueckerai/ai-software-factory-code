@@ -561,7 +561,6 @@ func main() {
 	passes.Run(ctx, "platform_card", time.Minute, 2*time.Minute, platformCard.Check)
 	outageCards := &freeze.ProviderOutageCards{Store: &freeze.Store{PGStore: store}, Forgejo: forgejo, Timeline: runner.Timeline(), Policy: policyLoader.Current, Scrub: scrub, Metrics: meters, Now: time.Now}
 	passes.Run(ctx, "provider_outage", time.Minute, 2*time.Minute, outageCards.Check)
-	passes.Run(ctx, "cleared_alerts", time.Minute, 2*time.Minute, alertIntake.CloseCleared)
 	passes.Run(ctx, "event_alerts", time.Minute, 2*time.Minute, alertIntake.CloseGoneEvents)
 	// a rollout not settled at its window's cap raises its own alert
 	passes.Run(ctx, "rollout", time.Minute, 2*time.Minute, func(ctx context.Context) error {

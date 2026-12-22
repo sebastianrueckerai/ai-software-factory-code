@@ -241,6 +241,10 @@ LiteLLM's `aliases` map from every alias the key allows to that model. The
 call stays booked under its alias, at the alias's price, so the spend rails
 read as before. The value exists for the load test's project, whose cards
 the scripted provider answers; a file without it sends nothing on the wire.
+The scripted provider writes the card editor's text of each card from that
+card's own facts: the stop's problem as the headline, the card's why as
+the summary, and for each choice the effect line code wrote for it, else
+"The card goes on with this choice.".
 
 The gateway checks a model call in this order: the caller (a sandbox's
 JWT, or factoryd's `gateway-factoryd` token with its `X-Factory-*`
@@ -1192,7 +1196,8 @@ its server, beyond the sandbox's allowlist, for at most the lease.
 upstream lists, which the schema copy keeps at the tree's root. It is a pure
 function over the tree's files: it calls no host and writes nothing itself.
 A reference is found by its marker, a comment line directly above the line that
-holds the value:
+holds the value; in a file whose comments open with `//`, such as go.mod, the
+marker reads `// pin` in place of `# pin`:
 
 | Marker | The program writes |
 |---|---|
@@ -1200,7 +1205,7 @@ holds the value:
 | `# pin <name>:<tag pattern>` | the same, where lines share a name; `*` stands for one run of digits |
 | `# pin chart <chart>` | the version of the `helm` line whose archive is `<chart>-<version>.tgz` |
 | `# pin image-of <archive>` | tag: first 12 hex of the `onto` line's sha256; digest: the store's digest of that file-derived image |
-| `# pin file <package>` | on the marked line, the version, the URL or the sha256, whichever stands there |
+| `# pin file <package>` | on the marked line, the version, the URL or the sha256, whichever stands there; a version written `go<version>`, as go.mod's toolchain line writes it, keeps its `go` |
 | `# pin copy <package>` | the file the line names is replaced by the store's copy of the file line, checked against its sha256 |
 
 A value that fits no shape, a key with no line or several, a marker outside every

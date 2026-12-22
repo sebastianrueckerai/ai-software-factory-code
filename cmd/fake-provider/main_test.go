@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -93,12 +92,18 @@ func ask(t *testing.T, url, body string) (int, http.Header, string) {
 	return res.StatusCode, res.Header, string(b)
 }
 
-func TestTheCardEditorsEffectsNameTheChoicesOfTheRequest(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
-	defer srv.Close()
+// editOf is the card editor's answer the fake gives to facts, a user
+// message as digest.CardEditor.EditFacts writes it.
+func editOf(t *testing.T, url, facts string) digest.CardEditAnswer {
+	t.Helper()
 	props := `{"headline":{},"summary":{},"detail":{},"effects":{}}`
-	facts := `{\"card\":{},\"choices\":[{\"label\":\"Run the failed checks again\"},{\"label\":\"Reject and close it\",\"effect\":\"The card ends.\"}]}`
-	_, _, body := ask(t, srv.URL, `{"model":"scripted","messages":[{"role":"system","content":"card-editor"},{"role":"user","content":"`+facts+`"}],"tool_choice":{"type":"function","function":{"name":"answer"}},"tools":`+tools(toolCall("answer", props))+`}`)
+	body, err := json.Marshal(map[string]any{"model": "scripted", "messages": []map[string]string{{"role": "system", "content": "card-editor"}, {"role": "user", "content": facts}},
+		"tool_choice": map[string]any{"type": "function", "function": map[string]string{"name": "answer"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := strings.TrimSuffix(string(body), "}") + `,"tools":` + tools(toolCall("answer", props)) + `}`
+	_, _, got := ask(t, url, req)
 	var out struct {
 		Choices []struct {
 			Message struct {
@@ -108,21 +113,51 @@ func TestTheCardEditorsEffectsNameTheChoicesOfTheRequest(t *testing.T) {
 			}
 		}
 	}
-	if err := json.Unmarshal([]byte(body), &out); err != nil || len(out.Choices) != 1 || len(out.Choices[0].Message.ToolCalls) != 1 {
-		t.Fatalf("body %s: %v", body, err)
+	if err := json.Unmarshal([]byte(got), &out); err != nil || len(out.Choices) != 1 || len(out.Choices[0].Message.ToolCalls) != 1 {
+		t.Fatalf("body %s: %v", got, err)
 	}
 	var answer digest.CardEditAnswer
 	if err := json.Unmarshal([]byte(out.Choices[0].Message.ToolCalls[0].Function.Arguments), &answer); err != nil {
 		t.Fatal(err)
 	}
-	want := []digest.CardEffect{{Choice: "Run the failed checks again", Effect: "The card goes on with this choice."}, {Choice: "Reject and close it", Effect: "The card goes on with this choice."}}
-	if !slices.Equal(answer.Effects, want) {
-		t.Errorf("effects %+v, want %+v", answer.Effects, want)
-	}
 	var in any
-	_ = json.Unmarshal([]byte(strings.ReplaceAll(facts, `\"`, `"`)), &in)
+	if err := json.Unmarshal([]byte(facts), &in); err != nil {
+		t.Fatal(err)
+	}
 	if faults := answer.Faults(in); len(faults) != 0 {
 		t.Errorf("the engine refuses the answer: %v", faults)
+	}
+	return answer
+}
+
+// The load test's model edits each card from that card's own facts, never
+// from another: of two cards of one project, the plan card's edit names its
+// plan and the scan card's its findings, the headline the stop's problem,
+// the summary the card's why, and each choice's effect the line code wrote
+// for it, else one that says the card goes on.
+func TestTheCardEditorsAnswerDescribesTheCardOfTheRequest(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
+	defer srv.Close()
+	plan := editOf(t, srv.URL, `{"card":{"title":"Add the load file","why":"A human confirms a plan before its cards start."},`+
+		`"stop":{"problem":"The load test's plan waits for a human to confirm its three cards"},`+
+		`"choices":[{"label":"Confirm the plan","effect":"The three cards start."},{"label":"Ask for changes"}]}`)
+	scan := editOf(t, srv.URL, `{"card":{"title":"Decide what loadtest does about 67 known vulnerabilities no update moves","why":"Known vulnerabilities stand in main, and no update of the factory moves them away."},`+
+		`"stop":{"problem":"Decide what loadtest does about 67 known vulnerabilities no update moves"},`+
+		`"choices":[{"label":"I did it","effect":"Closes the card."},{"label":"Have the factory do it","effect":"Files the work as a card for an agent."},{"label":"Not now"}]}`)
+	for _, c := range []struct {
+		got  digest.CardEditAnswer
+		want digest.CardEditAnswer
+	}{
+		{plan, digest.CardEditAnswer{Headline: "The load test's plan waits for a human to confirm its three cards", Summary: "A human confirms a plan before its cards start.",
+			Effects: []digest.CardEffect{{Choice: "Confirm the plan", Effect: "The three cards start."}, {Choice: "Ask for changes", Effect: "The card goes on with this choice."}}}},
+		{scan, digest.CardEditAnswer{Headline: "Decide what loadtest does about 67 known vulnerabilities no update moves",
+			Summary: "Known vulnerabilities stand in main, and no update of the factory moves them away.",
+			Effects: []digest.CardEffect{{Choice: "I did it", Effect: "Closes the card."}, {Choice: "Have the factory do it", Effect: "Files the work as a card for an agent."},
+				{Choice: "Not now", Effect: "The card goes on with this choice."}}}},
+	} {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("edit %+v, want %+v", c.got, c.want)
+		}
 	}
 }
 
@@ -134,7 +169,6 @@ func TestCanned(t *testing.T) {
 	holds[factoryd.NameAnswer](t, "name")
 	holds[factoryd.JudgementAnswer](t, "reason,verdict")
 	holds[factoryd.ReviewAnswer](t, "claims,findings,strict_improvement,summary,verdict")
-	holds[digest.CardEditAnswer](t, "detail,effects,headline,summary")
 	holds[answers.SpecAnswer](t, "file_spec")
 	holds[answers.CriteriaAnswer](t, "file_criteria")
 	holds[answers.CardsAnswer](t, "file_cards")

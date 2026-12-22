@@ -504,12 +504,15 @@ func (s *rollStore) RetryableRoll(ctx context.Context, repository string, backof
 }
 
 // StandingQuestion is repository's human card still waiting whose ask
-// carries marker: the question the marker names stands, no ladder
-// escalates twice while it does, and its answer, when one comes, is the
-// card's to consume.
+// carries marker, else the live agent card a hand-over of such a card
+// filed, its title the ask: the question the marker names stands, no
+// ladder escalates twice while it does, and its answer, when one comes, is
+// the card's to consume.
 func (s *rollStore) StandingQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error) {
-	return s.oneTask(ctx, `repository = $1 AND kind = 'human' AND status = ANY($3) AND objective LIKE '%' || $2 || '%'`,
-		repository, marker, cases.HumanCardWaits)
+	return s.oneTask(ctx, `repository = $1 AND objective LIKE '%' || $2 || '%'
+		AND (kind = 'human' AND status = ANY($3) OR kind <> 'human' AND status <> ALL($4))
+		ORDER BY kind = 'human' DESC, created_at LIMIT 1`,
+		repository, marker, cases.HumanCardWaits, cases.FinalStatuses)
 }
 
 // RollRetirees are repository's cards whose reason its newest merged roll,

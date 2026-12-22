@@ -51,6 +51,7 @@ func filesList() string {
 	return strings.Join([]string{
 		"node v24.22.3 node-v24.22.3-linux-x64.tar.xz https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz " + nodeSum,
 		"cnpg v1.30.2 cnpg.yaml https://example.org/cnpg.yaml " + sumHex(copyBytes),
+		"golang 1.26.12 go1.26.12.linux-amd64.tar.gz https://go.dev/dl/go1.26.12.linux-amd64.tar.gz " + strings.Repeat("3", 64),
 		"",
 	}, "\n")
 }
@@ -136,6 +137,9 @@ func TestRunRewritesEachShape(t *testing.T) {
 		{"file URL", "# pin file node",
 			`url: https://nodejs.org/dist/v24.20.0/node-v24.20.0-linux-x64.tar.xz`, `url: https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz`,
 			follow.Move{"file node", "https://nodejs.org/dist/v24.20.0/node-v24.20.0-linux-x64.tar.xz", "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz", "v24.22.3"}},
+		{"go.mod's toolchain under a Go comment", "// pin file golang",
+			`toolchain go1.25.14`, `toolchain go1.26.12`,
+			follow.Move{"file golang", "go1.25.14", "go1.26.12", "1.26.12"}},
 		{"file sha256", "# pin file node",
 			`ARG NODE_SHA256=` + strings.Repeat("e", 64), `ARG NODE_SHA256=` + nodeSum,
 			follow.Move{"file node", "sha256:eeeeeeeeeeee", "sha256:4f2b175a6d53", "v24.22.3"}},

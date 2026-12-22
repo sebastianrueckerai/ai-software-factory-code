@@ -1176,15 +1176,23 @@ func (r *ladder) conditionGone(ctx context.Context, t kernel.Task) (gone bool, w
 		groups, err := r.store.OpenGroups(ctx)
 		return len(groups[t.Repository]) == 0, stands("a plan is open on main of %s", t.Repository), err
 	case kernel.SourceAlert:
-		row, ok, err := r.store.AlertByFingerprint(ctx, alerts.AlertSigNoz, t.AlertFingerprint)
-		if err != nil || !ok {
+		rows, err := r.store.CardAlerts(ctx, t.ID)
+		if err != nil || len(rows) == 0 {
 			return false, stands("its alert is not on record"), err
 		}
-		resolved, _ := row.Detail["resolved_at"].(string)
-		_, firing := FiringSince(row)
-		return row.Detail["event"] != true && resolved != "" && !firing, stands("its alert fires, or is an event no resolve clears"), nil
+		return !AlertFires(rows), stands("its alert fires, or is an event no resolve clears"), nil
 	}
 	return false, fmt.Sprintf("no code checks card %s's condition", cases.ShownName(t)), nil
+}
+
+// AlertFires reports whether the alert of a card whose series are rows
+// (CardAlerts) still fires: a series that fires (FiringSince), or an event
+// (eventLabel), which no resolve clears.
+func AlertFires(rows []alerts.Alert) bool {
+	return slices.ContainsFunc(rows, func(a alerts.Alert) bool {
+		_, firing := FiringSince(a)
+		return firing || a.Detail["event"] == true
+	})
 }
 
 // FiringSince is the start alerts row a records, and whether it still

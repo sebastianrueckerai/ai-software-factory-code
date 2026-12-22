@@ -54,19 +54,19 @@ squawk v2.75.0 squawk-linux-musl-x64 https://github.com/sbdchd/squawk/releases/d
 pgdg-key ACCC4CF8 ACCC4CF8.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc 0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76
 
 # The Go of the factory image's stack as a project image's entry
-# (FactoryStack, internal/factoryd/session_sandbox.go), which a tool card's entry
+# (FactoryStack, internal/worker/sandbox.go), which a tool card's entry
 # starts from: the version of Dockerfile.sandbox's golang base, which a
-# test holds it to. No build of this repository reads it.
+# test holds it to. The infra repository's ts-go template follows it too,
+# its sandbox's Go tool and its go.mod's toolchain line. No build of this
+# repository reads it.
 golang 1.26.12 go1.26.12.linux-amd64.tar.gz https://go.dev/dl/go1.26.12.linux-amd64.tar.gz 625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f patch group go
 
 # The infra repository's: the unedited release files that its vendored
 # manifests are copied from, each at the version of the image lines the
-# manifest runs, and the Go tarball of the ts-go template's tool, in its
-# minor. Nothing in this repository's builds reads them.
+# manifest runs. Nothing in this repository's builds reads them.
 cnpg-operator 1.30.2 cnpg-1.30.2.yaml https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.2/cnpg-1.30.2.yaml ea4cc355b394e10661d30c6b409cefb19029dd973bccb76b1ed8c789985bc68c group cnpg
 barman-cloud-plugin v0.16.0 manifest.yaml https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml aee614683892dd4b44ff9f7afaca55254f1c28de17abbaa0552bf2e1228f7155 group barman-cloud
 local-path-provisioner v0.0.38 local-path-storage.yaml https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.38/deploy/local-path-storage.yaml 85003e103b1582ec3e745ed89b3f6d9f92b669c8cab5324b9016014200d23fe8 group local-path-provisioner
-go 1.25.14 go1.25.14.linux-amd64.tar.gz https://go.dev/dl/go1.25.14.linux-amd64.tar.gz a21ae5633a269bcd7e90cf767e48225633795e99d831742cbf3397064fee7712 patch
 
 # What runs outside the cluster, on the runbook's machine: OpenTofu, its
 # Hetzner provider and the command-line tools. The update never moves
