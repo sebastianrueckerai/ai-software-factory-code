@@ -499,7 +499,7 @@ func TestChatAppliedWithUndo(t *testing.T) {
 
 	g.replies = [][]string{{say("Fine.")}}
 	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"and now?"}})
-	msgs := messages(t, g.calls()[3])
+	msgs := replayed(t, g.calls()[3])
 	var shape []string
 	for _, m := range msgs[1:] {
 		line := fmt.Sprintf("%v %q", m["role"], m["content"])
@@ -521,7 +521,7 @@ func TestChatAppliedWithUndo(t *testing.T) {
 		`user "mark #5 blue"`,
 		fmt.Sprintf(`assistant %q calls call_1 tool_schema {"name":"board"}`, earlier("Let me look.")),
 		`tool call_1 "[fetched in an earlier turn: the schema stands in your tool list]"`,
-		`tool call_2 "[read at ` + read + `, 0 min ago, in an earlier turn: its result is left out, as the project may have changed since; call board again for the present]"`,
+		`tool call_2 "[read at ` + read + `, in an earlier turn: its result is left out, as the project may have changed since; call board again for the present]"`,
 		fmt.Sprintf(`assistant %q calls call_3 tool_schema {"name":"set_accent"}`, earlier("Setting it.")),
 		`tool call_3 "[fetched in an earlier turn: the schema stands in your tool list]"`,
 		`tool call_4 "The accent of #5 is set. The human may undo it."`,

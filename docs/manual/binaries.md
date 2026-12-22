@@ -17,7 +17,12 @@
   with factoryd's boot secrets, after the worker masked the session's push
   token by value in every line it sent; `sessions/<task>/timeline.jsonl` records the
   task's whole path. Spend settlement against LiteLLM and the orphan
-  sweep run beside it. The new pod of a roll starts beside the old one, migrates,
+  sweep run beside it. The gateway mints every key of a task with an
+  alias that starts with the task id, so blocking a task's keys and
+  reading their spend list that task's keys alone; once a task's spend is
+  settled its blocked keys are deleted, and an hourly walk names a key
+  minted without an alias while its task is unsettled and deletes it once
+  blocked under a settled task. The new pod of a roll starts beside the old one, migrates,
   becomes ready and starts no work until the old pod released the work lock in
   the database (Postgres frees it when the old pod's connection ends, so a crash
   frees it too); a new pod that never becomes ready leaves the old one running.

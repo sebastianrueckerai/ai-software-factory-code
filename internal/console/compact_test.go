@@ -30,7 +30,7 @@ func seedTurns(t *testing.T, chat *messenger.Store, names ...string) {
 func contents(t *testing.T, call map[string]any) []string {
 	t.Helper()
 	var out []string
-	for _, m := range messages(t, call)[1:] {
+	for _, m := range replayed(t, call)[1:] {
 		out = append(out, m["role"].(string)+" "+m["content"].(string))
 	}
 	return out

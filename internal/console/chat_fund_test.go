@@ -270,7 +270,7 @@ func TestChatFundAndGoResumesTheStoppedTurns(t *testing.T) {
 	}
 	var resumed []string
 	for _, call := range calls[3:] {
-		msgs := messages(t, call)
+		msgs := replayed(t, call)
 		for _, m := range msgs {
 			if content, _ := m["content"].(string); strings.Contains(content, "is used up") {
 				t.Errorf("a resumed turn reads the stop row: %q", content)

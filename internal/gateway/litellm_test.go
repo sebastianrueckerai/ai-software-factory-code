@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +116,9 @@ func TestLiteLLMMint(t *testing.T) {
 			}
 			if meta["slot"] != "agent" {
 				t.Fatalf("metadata.slot = %v, want agent for the task's own slot", meta["slot"])
+			}
+			if alias, _ := gotPayload["key_alias"].(string); !regexp.MustCompile(`^42/agent/[0-9a-f]{16}$`).MatchString(alias) {
+				t.Fatalf("key_alias = %q, want 42/agent/ and 16 hex digits", alias)
 			}
 		})
 	}

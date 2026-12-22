@@ -1102,9 +1102,9 @@ type completion struct {
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
-	Usage struct {
-		Cost float64 `json:"cost"`
-	} `json:"usage"`
+	// cost is the gateway's booked cost (gateway.HeaderCost), 0 when it
+	// names none
+	cost        float64
 	outputLimit int
 }
 
@@ -1129,6 +1129,7 @@ func postChat(ctx context.Context, client *http.Client, url, token, taskID, purp
 		return completion{}, "", fmt.Errorf("unreadable completion: %s", textutil.Truncate(string(body), 300))
 	}
 	c.outputLimit, _ = strconv.Atoi(header.Get(gateway.HeaderOutputLimit))
+	c.cost, _ = strconv.ParseFloat(header.Get(gateway.HeaderCost), 64)
 	return c, header.Get(gateway.HeaderDeployment), nil
 }
 
@@ -1241,6 +1242,7 @@ const backstopTTL = time.Minute
 
 type liteKey struct {
 	Token    string         `json:"token"`
+	Alias    string         `json:"key_alias"`
 	Blocked  bool           `json:"blocked"`
 	Spend    float64        `json:"spend"`
 	Metadata map[string]any `json:"metadata"`

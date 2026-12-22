@@ -711,16 +711,26 @@ resources page, a period that recurs and no instant.
   of the thread carries an attachment. A rare tool called before its
   fetch is refused with the call that fetches it. The conversation
   is `chat_messages`, per project and human, each assistant row with its
-  tool calls and their results; a turn's context is the project's status
-  line (for a project without a board, one factoryd does not work on,
-  that it has none and its spend this month against its month cap; a
-  project with no agents has a board of human-lane cards, whose line it
-  reads), a
-  line of its sandbox images (`Sandbox images:` the pins in force
-  with their tools, and what a card without an image runs; none for a
-  project without agents), the thread's
-  summary and its last 200 messages, the status and every tool text
-  through `sanitize.Inbound`.
+  tool calls and their results; a turn's context is the system prompt
+  with the thread's summary, the thread's last 200 messages, and the
+  project now at the tail of the last user message (the human's or a
+  wake's, after a `---` line; after a refused press's tool result a user
+  message of its own, so no two user messages stand in a row): the time
+  of the turn's start, the
+  project's status line (for a project without a board, one factoryd
+  does not work on, that it has none and its spend this month against
+  its month cap; a project with no agents has a board of human-lane
+  cards, whose line it reads), a line of its sandbox images (`Sandbox
+  images:` the pins in force with their tools, and what a card without
+  an image runs; none for a project without agents) and the thread's
+  open question when a reply passed it; the status and every tool text
+  pass through `sanitize.Inbound`. A replayed row carries the time it
+  was said or read, never its age, so the system prompt and the replay
+  are the same bytes from one turn of a thread to the next and the
+  provider's prompt cache serves them; a row that carried the project
+  now replays without it, a compaction's new summary
+  rewrites them once, and a read of the turn before is left out from
+  the next turn on.
   `GET /projects/{name}/chat` answers the last 100 as JSON. The `chat`
   block of `policy.yaml` or a project file (`model`, `monthly_eur`,
   `confirm`; defaults in `policy.DefaultChat`) sets the rest; a project

@@ -457,6 +457,7 @@ func TestChatCompletions(t *testing.T) {
 		wantReason      string // "" = don't check
 		wantOverHold    string // the last audit row's over-hold flag
 		wantDeployment  string // the last audit row's deployment
+		wantCost        string // the answer's HeaderCost, the booked cost of an unstreamed answer
 		wantErrType     string // "" = no error body expected
 		wantBody        string // "" = don't check
 		wantUpstreamReq string // "" = the client body forwarded verbatim
@@ -614,6 +615,7 @@ func TestChatCompletions(t *testing.T) {
 			wantBody:        `{"choices":[{"message":{"role":"assistant"}}]}`,
 			wantSpent:       ptr(2.1),
 			wantMint:        true,
+			wantCost:        "0.1",
 			wantUpstreamHit: 1,
 		},
 		{
@@ -627,6 +629,7 @@ func TestChatCompletions(t *testing.T) {
 			wantDecision:    "allowed",
 			wantOverHold:    "COST OVER HOLD: model small cost 0.50 EUR against a hold of 0.13 EUR; booked in full",
 			wantSpent:       ptr(2.5),
+			wantCost:        "0.5",
 			wantUpstreamHit: 1,
 		},
 		{
@@ -730,6 +733,7 @@ func TestChatCompletions(t *testing.T) {
 			wantStatus:      http.StatusOK,
 			wantDecision:    "allowed",
 			wantSpent:       ptr(2.0005),
+			wantCost:        "0.0005",
 			wantUpstreamHit: 1,
 		},
 		{
@@ -763,6 +767,7 @@ func TestChatCompletions(t *testing.T) {
 			// tokens at 4e-6
 			wantUpstreamReq: `{"allowed_openai_params":["reasoning_effort"],"max_completion_tokens":2451,"messages":[],"model":"small","reasoning_effort":"high"}`,
 			wantSpent:       ptr(0.001),
+			wantCost:        "0.001",
 			wantUpstreamHit: 1,
 		},
 		{
@@ -793,6 +798,7 @@ func TestChatCompletions(t *testing.T) {
 			wantDecision:    "allowed",
 			wantUpstreamReq: `{"allowed_openai_params":["reasoning_effort"],"messages":[],"model":"small","reasoning_effort":"high"}`,
 			wantSpent:       ptr(2.1),
+			wantCost:        "0.1",
 			wantUpstreamHit: 1,
 			wantAlias:       "small",
 		},
@@ -871,6 +877,9 @@ func TestChatCompletions(t *testing.T) {
 			}
 			if last.Deployment != tt.wantDeployment {
 				t.Fatalf("deployment = %q, want %q", last.Deployment, tt.wantDeployment)
+			}
+			if c := rr.Header().Get(gateway.HeaderCost); c != tt.wantCost {
+				t.Fatalf("the answer's cost header = %q, want %q", c, tt.wantCost)
 			}
 			// an agent never learns the deployment behind its alias
 			if d := rr.Header().Get(gateway.HeaderDeployment); d != "" {

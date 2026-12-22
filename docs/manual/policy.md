@@ -327,7 +327,9 @@ The caps hold on the call itself. Prices per alias come from LiteLLM's
 `GET /model/info` (the figures it bills with), read every 5 minutes: per
 alias the maximum over its deployments of every per-token input rate
 (base, long-context `*_above_*_tokens`, service tiers, cache writes,
-`tiered_pricing`), every output and reasoning rate, and `max_output_tokens`.
+`tiered_pricing`), every output and reasoning rate, every cache-read rate
+(an explicit cache's read too, `explicit_cache_read_input_token_cost`),
+and `max_output_tokens`.
 An OpenAI deployment's rates no gateway call reaches are left out: the service tiers (flex, priority,
 ultrafast) and the batch API's, the 12-hour cache's, web search's and, without `data_residency`, the
 regional uplift; the gateway forwards none of the options that reach them (`service_tier`,
@@ -393,7 +395,10 @@ deletes the hold and books the real cost onto `tasks.spent_eur` and the
 ledger; an unknown cost (no cost header, a finished stream without its
 usage chunk, a value that is not a finite non-negative number) books the
 hold, and a failed call books the cost LiteLLM reports for it, else
-nothing. A call with no cost whose caller left, or whose upstream answer
+nothing. The caller reads the booked cost from the answer: a stream's
+from its usage chunk, a JSON answer's from the gateway's `X-Gateway-Cost`
+header, so a case step's cost (a check-in's at rung 1, the project
+agent's turn at rung 2) is the ledger's. A call with no cost whose caller left, or whose upstream answer
 ended before its end (a stream before its `[DONE]` line, a JSON answer
 short of its body), is priced from LiteLLM's spend log by the hold id the
 gateway tags it with: the rows' sum, nothing when the log shows none

@@ -252,7 +252,8 @@ func deploymentAccount(mi map[string]json.RawMessage) (string, int, error) {
 // deploymentPrice is one deployment's worst case over every per-token rate
 // LiteLLM can bill a text call through the gateway with: the base,
 // long-context (*_above_*_tokens), service-tier, cache-write,
-// tiered_pricing and off_peak_pricing rates, and apart the cache-read rate.
+// tiered_pricing and off_peak_pricing rates, and apart the cache-read rate,
+// an explicit cache's read among them.
 // An OpenAI deployment's rates no gateway call reaches are out
 // (openAIUnbilled); residency says whether the deployment sets
 // data_residency. Any other cost field carrying a value (per query,
@@ -360,7 +361,7 @@ func openAIUnbilled(k string, residency bool) bool {
 func (p *Price) addRate(k string, raw json.RawMessage) error {
 	var input, cache, output bool
 	switch {
-	case strings.HasPrefix(k, "cache_read_input_token_cost"):
+	case strings.HasPrefix(k, "cache_read_input_token_cost"), strings.HasPrefix(k, "explicit_cache_read_input_token_cost"):
 		cache = true
 	case strings.HasPrefix(k, "input_cost_per_token"), strings.HasPrefix(k, "cache_creation_input_token_cost"):
 		input = true
