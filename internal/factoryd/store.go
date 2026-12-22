@@ -173,9 +173,11 @@ type Store interface {
 	// spend, so they never hold up settlement.
 	RecentlyFinishedTasks(ctx context.Context, within time.Duration) ([]string, error)
 	// SettleSpend raises the task's booked model spend (its model and
-	// settlement rows) to at least reported, LiteLLM's model spend: it books
-	// the raise as a settlement row, sets spent_eur to the task's ledger sum
-	// and reports whether it booked one.
+	// settlement rows) to at least reported, LiteLLM's model spend on the
+	// task's keys, with the spend of its retired keys
+	// (workflowStore.RetireKeySpend): it books the raise as a settlement
+	// row, sets spent_eur to the task's ledger sum and reports whether it
+	// booked one.
 	SettleSpend(ctx context.Context, id string, reported float64) (bool, error)
 	// UnsettledTasks lists tasks that finished at least olderThan ago, on
 	// the store's clock, with no open model hold and no final settlement
@@ -185,7 +187,8 @@ type Store interface {
 	// settlement yet: the live ones and the finished ones before it.
 	UnsettledOf(ctx context.Context, ids []string) ([]string, error)
 	// SettleSpendFinal sets the task's booked model spend to reported,
-	// LiteLLM's final figure, down as well as up: it books the
+	// LiteLLM's final figure, with the spend of its retired keys, down as
+	// well as up: it books the
 	// difference as a settlement row, sets spent_eur to the task's ledger
 	// sum, marks the task settled and reports whether it booked a row; a
 	// settled task is never listed again.
@@ -2493,13 +2496,15 @@ func (s *storeBase) SettleSpend(ctx context.Context, id string, reported float64
 		return false, err
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
-	err = tx.QueryRowContext(ctx, `SELECT 1 FROM tasks WHERE id = $1 FOR UPDATE`, id).Scan(new(int))
+	var retired float64
+	err = tx.QueryRowContext(ctx, `SELECT retired_spend_eur::float8 FROM tasks WHERE id = $1 FOR UPDATE`, id).Scan(&retired)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	if err != nil {
 		return false, err
 	}
+	reported += retired
 	var booked float64
 	if err := tx.QueryRowContext(ctx,
 		`SELECT COALESCE(sum(eur), 0)::float8 FROM ledger WHERE task_id = $1 AND kind IN ($2, $3)`,
@@ -2572,13 +2577,15 @@ func (s *storeBase) SettleSpendFinal(ctx context.Context, id string, reported fl
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
 	var finished time.Time
-	err = tx.QueryRowContext(ctx, `SELECT finished_at FROM tasks WHERE id = $1 AND settled_at IS NULL FOR UPDATE`, id).Scan(&finished)
+	var retired float64
+	err = tx.QueryRowContext(ctx, `SELECT finished_at, retired_spend_eur::float8 FROM tasks WHERE id = $1 AND settled_at IS NULL FOR UPDATE`, id).Scan(&finished, &retired)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	if err != nil {
 		return false, err
 	}
+	reported += retired
 	var booked float64
 	if err := tx.QueryRowContext(ctx,
 		`SELECT COALESCE(sum(eur), 0)::float8 FROM ledger WHERE task_id = $1 AND kind IN ($2, $3)`,

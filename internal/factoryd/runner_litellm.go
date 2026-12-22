@@ -129,32 +129,16 @@ func (l *LiteLLMAdmin) BlockTaskKeys(ctx context.Context, taskID string) (int, e
 // TaskSpend sums the spend LiteLLM has recorded on task taskID's keys.
 func (l *LiteLLMAdmin) TaskSpend(ctx context.Context, taskID string) (float64, error) {
 	keys, err := l.taskKeys(ctx, taskID)
-	if err != nil {
-		return 0, err
-	}
+	return spendOf(keys), err
+}
+
+// spendOf is the spend LiteLLM recorded on keys.
+func spendOf(keys []liteKey) float64 {
 	var spend float64
 	for _, k := range keys {
 		spend += k.Spend
 	}
-	return spend, nil
-}
-
-// DeleteBlockedKeys deletes task taskID's blocked keys and returns how
-// many: once the task's spend is settled nothing reads them, and LiteLLM's
-// spend log keeps their calls. A live key, factoryd's slot, stays for the
-// gateway that caches it.
-func (l *LiteLLMAdmin) DeleteBlockedKeys(ctx context.Context, taskID string) (int, error) {
-	keys, err := l.taskKeys(ctx, taskID)
-	if err != nil {
-		return 0, err
-	}
-	var hashes []string
-	for _, k := range keys {
-		if k.Blocked {
-			hashes = append(hashes, k.Token)
-		}
-	}
-	return len(hashes), l.deleteKeys(ctx, hashes)
+	return spend
 }
 
 // DeleteTaskKeys deletes every key of the task ids from LiteLLM and

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -193,9 +194,9 @@ func finishedCard(t *testing.T, keys *fakeKeys) *factoryd.Completion {
 	return &factoryd.Completion{Store: g.pg, LiteLLM: keys.admin(t)}
 }
 
-// The final settlement sets the card to its keys' 0.875 EUR and deletes
-// its two blocked keys, which nothing reads after; its live factoryd key
-// stays for the gateway that caches it.
+// The final settlement sets the card to its keys' 0.875 EUR, read in one
+// list, and deletes its two blocked keys; its live factoryd key stays for
+// the gateway that caches it.
 func TestTheFinalSettlementDeletesTheCardsBlockedKeys(t *testing.T) {
 	keys := cardKeys()
 	keys[1]["blocked"], keys[4]["blocked"] = true, true
@@ -208,7 +209,7 @@ func TestTheFinalSettlementDeletesTheCardsBlockedKeys(t *testing.T) {
 	if err != nil || task.SpentEUR != 0.875 {
 		t.Fatalf("the card's spend = %v, %v; want its keys' 0.875", task.SpentEUR, err)
 	}
-	want := []string{cardKeyList, cardKeyList, "POST /key/delete"}
+	want := []string{cardKeyList, "POST /key/delete"}
 	if got := f.seen(); !slices.Equal(got, want) {
 		t.Fatalf("requests = %q, want %q", got, want)
 	}
@@ -250,5 +251,39 @@ func TestNameKeysNamesTheUnsettledAndDeletesTheSettledBlocked(t *testing.T) {
 	}
 	if spend, err := c.LiteLLM.TaskSpend(t.Context(), cardID); err != nil || spend != 0.875 {
 		t.Fatalf("the card's spend after the naming = %v, %v; want all three keys' 0.875", spend, err)
+	}
+}
+
+// A card reopened after its settlement keeps what its deleted keys spent.
+// The first settlement books 0.875 and deletes k1 and k2 (0.75). The card
+// is reopened and spends 0.1 more on a new key k9 in a call the gateway
+// could not book, and ends again: LiteLLM holds k3's 0.125 and k9's 0.1,
+// and with the 0.75 of the deleted keys the card stands at 0.975, the
+// 0.875 and the 0.1, not at 0.225.
+func TestAReopenedCardKeepsTheSpendOfItsDeletedKeys(t *testing.T) {
+	ctx := t.Context()
+	keys := cardKeys()
+	keys[1]["blocked"], keys[4]["blocked"] = true, true
+	f := &fakeKeys{keys: keys}
+	c := finishedCard(t, f)
+	if _, err := c.SettleSpend(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pg := c.Store.(*factoryd.PGStore)
+	if err := pg.TransitionTask(ctx, cardID, []string{"done"}, "queued"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.DB().ExecContext(ctx, `UPDATE tasks SET status = 'done', finished_at = now() - interval '3 hours' WHERE id = $1`, cardID); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.keys = append(f.keys, liteKey("k9", cardID, "agent", cardID+"/agent/b9", true, 0.1))
+	f.mu.Unlock()
+	if _, err := c.SettleSpend(ctx); err != nil {
+		t.Fatal(err)
+	}
+	task, _, err := c.Store.Task(ctx, cardID)
+	if err != nil || math.Abs(task.SpentEUR-0.975) > 1e-9 {
+		t.Fatalf("the reopened card's spend = %v, %v; want 0.975", task.SpentEUR, err)
 	}
 }

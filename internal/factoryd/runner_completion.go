@@ -24,11 +24,18 @@ import (
 // task in closing: spend is already impossible, so a retry can finish the
 // cleanup (Stage 4 gate item).
 type Completion struct {
-	Store   Store
+	Store   completionStore
 	Forgejo *forge.Forgejo
 	LiteLLM *LiteLLMAdmin
 	// Metrics counts the completed task's outcome; nil counts none.
 	Metrics *telemetry.Metrics
+}
+
+// completionStore is the store the completion path writes: the engine's,
+// and the workflow part's keeping of deleted keys' spend.
+type completionStore interface {
+	Store
+	RetireKeySpend(ctx context.Context, spend map[string]float64, del func() error) error
 }
 
 // Complete ends task taskID in state, the end its run decided being
@@ -94,7 +101,7 @@ func (c *Completion) finished(ctx context.Context, taskID, state string) {
 // gateway could not book (an abandoned stream) still counts; a task past
 // the window is set to LiteLLM's figure once, down as well as up, since a
 // call the gate cut was booked at its hold, and its blocked keys are
-// deleted, which nothing reads after. It reads each task's keys alone and
+// retired (retire). It reads each task's keys alone and
 // returns how many tasks' spend it changed.
 func (c *Completion) SettleSpend(ctx context.Context) (int, error) {
 	ids, err := c.Store.RecentlyFinishedTasks(ctx, SpendSettleWindow)
@@ -119,12 +126,12 @@ func (c *Completion) SettleSpend(ctx context.Context) (int, error) {
 		}
 	}
 	for _, id := range final {
-		spend, err := c.LiteLLM.TaskSpend(ctx, id)
+		keys, err := c.LiteLLM.taskKeys(ctx, id)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("task %s: final: %w", id, err))
 			continue
 		}
-		ok, err := c.Store.SettleSpendFinal(ctx, id, spend)
+		ok, err := c.Store.SettleSpendFinal(ctx, id, spendOf(keys))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("task %s: final: %w", id, err))
 			continue
@@ -132,7 +139,7 @@ func (c *Completion) SettleSpend(ctx context.Context) (int, error) {
 		if ok {
 			changed++
 		}
-		if _, err := c.LiteLLM.DeleteBlockedKeys(ctx, id); err != nil {
+		if err := c.retire(ctx, slices.DeleteFunc(keys, func(k liteKey) bool { return !k.Blocked })); err != nil {
 			errs = append(errs, fmt.Errorf("task %s: delete its blocked keys: %w", id, err))
 		}
 	}
@@ -143,7 +150,7 @@ func (c *Completion) SettleSpend(ctx context.Context) (int, error) {
 // which taskKeys cannot find: one of a task not yet settled gets the
 // alias the gateway mints with, so its spend counts at settlement; a
 // blocked one of a settled task, or of a task the store does not hold, is
-// deleted. It returns how many keys it named and deleted.
+// retired. It returns how many keys it named and deleted.
 func (c *Completion) NameKeys(ctx context.Context) (named, deleted int, err error) {
 	byTask := map[string][]liteKey{}
 	if err := c.LiteLLM.walkKeys(ctx, url.Values{}, func(k liteKey) {
@@ -160,7 +167,7 @@ func (c *Completion) NameKeys(ctx context.Context) (named, deleted int, err erro
 	if err != nil {
 		return 0, 0, err
 	}
-	var gone []string
+	var gone []liteKey
 	for _, id := range slices.Sorted(maps.Keys(byTask)) {
 		for _, k := range byTask[id] {
 			switch {
@@ -170,17 +177,34 @@ func (c *Completion) NameKeys(ctx context.Context) (named, deleted int, err erro
 				}
 				named++
 			case k.Blocked:
-				gone = append(gone, k.Token)
+				gone = append(gone, k)
 			}
 		}
 	}
 	for batch := range slices.Chunk(gone, 100) {
-		if err := c.LiteLLM.deleteKeys(ctx, batch); err != nil {
+		if err := c.retire(ctx, batch); err != nil {
 			return named, deleted, err
 		}
 		deleted += len(batch)
 	}
 	return named, deleted, nil
+}
+
+// retire deletes keys from LiteLLM and keeps their spend with their tasks
+// (workflowStore.RetireKeySpend), so a task reopened after its settlement
+// still counts what they spent.
+func (c *Completion) retire(ctx context.Context, keys []liteKey) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	spend := map[string]float64{}
+	hashes := make([]string, len(keys))
+	for i, k := range keys {
+		id, _ := k.Metadata["task_id"].(string)
+		spend[id] += k.Spend
+		hashes[i] = k.Token
+	}
+	return c.Store.RetireKeySpend(ctx, spend, func() error { return c.LiteLLM.deleteKeys(ctx, hashes) })
 }
 
 // SettleLoop runs a SettleSpend pass every interval until ctx ends, and a

@@ -20,9 +20,11 @@
   sweep run beside it. The gateway mints every key of a task with an
   alias that starts with the task id, so blocking a task's keys and
   reading their spend list that task's keys alone; once a task's spend is
-  settled its blocked keys are deleted, and an hourly walk names a key
-  minted without an alias while its task is unsettled and deletes it once
-  blocked under a settled task. The new pod of a roll starts beside the old one, migrates,
+  settled its blocked keys are deleted and their spend is kept with the
+  task (`retired_spend_eur`), which a later settlement of the task,
+  reopened, counts beside the keys that are left; an hourly walk names a
+  key minted without an alias while its task is unsettled and deletes it
+  the same way once blocked under a settled task. The new pod of a roll starts beside the old one, migrates,
   becomes ready and starts no work until the old pod released the work lock in
   the database (Postgres frees it when the old pod's connection ends, so a crash
   frees it too); a new pod that never becomes ready leaves the old one running.
