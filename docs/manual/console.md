@@ -208,16 +208,21 @@ resources page, a period that recurs and no instant.
   revision's open questions. Each question and the confirmation opens a
   case at rung 0, which climbs to rung 2, rung 1 skipped. At full auto
   rung 2 answers a question, keeps or drops each extra promise (hold-out)
-  of the revision's round, whose claim, inputs and expected result its
-  wake's statement lists, and confirms a revision that takes nothing off
-  main once every one is decided; else it hands the case up with its
-  analysis and its recommended answer. It keeps or drops one with
-  `answer` (`revision`, `holdout`, `decision` keep or drop, its reason
-  as `text`) through the door a human's Keep it or Drop it uses, which
-  refuses it below full auto; the `holdout_decided` row records its
-  reason, and nothing is posted on the issue, which the building agents
-  read. Below full auto a human keeps or drops each on its page, whose
-  ask quotes the claim. The plan card
+  of the revision's round, whose claim, inputs and expected result the
+  wake's statement of each of the revision's cases lists, and confirms a
+  revision that takes nothing off main once every one is decided; else
+  it hands the case up with its analysis and its recommended answer. It
+  keeps or drops one with `answer` (`revision`, `holdout`, `decision`
+  keep or drop, its reason as `text`) through the door a human's Keep it
+  or Drop it uses, which refuses it below full auto. The chat refuses a
+  number no open extra promise has, and one whose claim, inputs and
+  expected values the thread past its summary does not hold, and its
+  refusal, like the refused confirmation's, lists each open one with
+  those facts. The `holdout_decided` row records its reason, and nothing
+  is posted on the issue, which the building agents read. Below full
+  auto a human keeps or drops each on its page, whose ask quotes the
+  claim and whose story names its test's inputs and expected values.
+  The plan card
   reaches Needs you and the card's drawer only once a case of its
   revision is at the human; until then the plan sits in In progress and
   the chat's answer to a climbing question refuses, naming the case and
@@ -232,7 +237,15 @@ resources page, a period that recurs and no instant.
   every answer is that choice and the confirmation is confirmed, the
   revision files its cards as it is, with no planner session. Any other
   answer goes to the planner, and its next revision with no open question
-  files the cards. The cards file `queued` on the direct track, and the
+  files the cards. Each answer's effect line says so from code, after the
+  planner's line of what a choice changes: the recommended choice "The
+  plan stays as filed: no planner round.", any other choice, the free
+  answer and “Ask for changes” that the plan goes back to the planner for
+  another round, with the sessions, minutes and money of the round that
+  wrote the revision (the plan's sessions started since the revision
+  before, each up to its last ledger row, and the plan's ledger in that
+  span). Rung 2's statement of the question lists the same line for each
+  answer. The cards file `queued` on the direct track, and the
   plan card ends done. A stale revision shows `the plan changed to
   revision <m>; reload` on the card. Each question's page and the
   confirmation's page offer “Ask for changes”, which posts a comment as the human, which the
@@ -283,12 +296,21 @@ resources page, a period that recurs and no instant.
   money would pass the card's spend limit, it raises the limit first. The
   opened card shows these figures before the press: five buttons set the
   count, and a table of what is left, what the press adds and what the
-  card then has shows the agent time and the money. The money's tick
+  card then has shows the agent time and the money. Beside the count a
+  line says what one session of the card costs, from its sessions so
+  far, and under the table one says apart what the count is worth and
+  what it adds to the card's limits (“2 sessions' worth is about 28
+  minutes and 2.40 EUR. With 18 min and 2.00 EUR left, it adds 24 min and
+  1.60 EUR to the card's limits.”). The money's tick
   follows the count, set when the card lacks money for it, until the human
   sets it; until then the press weighs the room with its money, as the
-  table does. A press whose money and spend limit moved by 0.10 EUR at most
-  since the table showed them, as a running card's do with each model
-  call, gives the money worked out at the press. “Add money to the
+  table does. The press posts the room the card left when the table was
+  read: its starts, agent time and money left and its spend limit. Every
+  count's raises follow from them, so a press of a count the table did
+  not show yet gives that count's raises, and a press after a give or a
+  session meets “The room changed”. Money left that moved by 0.10 EUR at
+  most and agent time left that moved by a minute at most, as a running
+  card's do, still hold, and the press gives what it works out then. “Add money to the
   chat” on the chat's budget card shows the money row alone, the amount
   in its adds column. On a card that
   ended it is refused. After a grant that bought nothing (a session
@@ -408,7 +430,11 @@ resources page, a period that recurs and no instant.
   it with `read_reply`: `handled` or `nothing` resolve it; `tell` and
   `ask` go to the human, and on the first read they start a second read
   on `premium`, which may end with any outcome, `ask` and `tell` coming
-  to the human as a chat row. A case has at most one read on each step. In
+  to the human as a chat row. A case has at most one read on each step.
+  A factoryd that starts drops the wake rows the stopped one left
+  queued, which the Waker sends again from their events, and starts
+  again each read the stopped one left in progress within its due, on
+  the thread of the reply. In
   a wake's turn a call that needs a human's press becomes an `ask` whose
   `Do it` choice runs the call, and a first read's `ask`, `escalate` and
   `attach_analysis` are refused: its question goes through `read_reply`.
@@ -733,7 +759,11 @@ resources page, a period that recurs and no instant.
   the next turn on.
   `GET /projects/{name}/chat` answers the last 100 as JSON. The `chat`
   block of `policy.yaml` or a project file (`model`, `monthly_eur`,
-  `confirm`; defaults in `policy.DefaultChat`) sets the rest; a project
+  `confirm`, `compact_at`; defaults in `policy.DefaultChat`) sets the
+  rest. `compact_at` is the context in tokens past which a thread
+  compacts before its turn, its newest call's tokens as the audit booked
+  them and the new line; absent, 80 percent of the window the gateway
+  serves for the chat's alias. A project
   file's keys replace the policy's, its `monthly_eur` at most the
   policy's. By default the OK is asked for `new_card`, `request_image`,
   `answer` and `tell_card` (text injected into the board could otherwise make

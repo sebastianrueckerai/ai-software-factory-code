@@ -25,10 +25,15 @@ const (
 	ApprovalCriteriaRerun = "criteria_rerun"
 )
 
+// RequestSuperseded is the status of a request the factory closed because
+// a newer request or a new attempt replaced it.
+const RequestSuperseded = "superseded"
+
 // ApprovalRequest is a decision the factory waits on a human for:
 // kind merge is a task's pull request through its gates (Spec a
 // MergeSpec), kind resource a commissioning request (Task 53). Status:
-// pending, approved or denied.
+// pending, approved, denied (a refusal) or superseded (replaced by a newer
+// request or a new attempt: nobody refused it).
 type ApprovalRequest struct {
 	ID           int64
 	Kind         string

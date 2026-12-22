@@ -2457,7 +2457,7 @@ func (r *gates) movedHead(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 	note := fmt.Sprintf("withdrawn: the head moved to %s after its gates. The new head is judged again, and a green head gets a new request", head)
 	r.comment(ctx, t, repo, pr, fmt.Sprintf("The merge of %s after %s's approval was refused: %s\n\nThe approval request is %s.",
 		commit, approver, res.Refusal, note))
-	if err := r.store.ResolveApprovals(ctx, t.ID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, note); err != nil {
+	if err := r.store.ResolveApprovals(ctx, t.ID, kernel.ApprovalMerge, kernel.RequestSuperseded, kernel.FactoryDecider, note); err != nil {
 		log.Printf("task %s: void the approval request: %v", t.ID, err)
 	}
 	r.record(ctx, t.ID, cases.StepMergeMovedHead, gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "head": head, "approver": approver}))

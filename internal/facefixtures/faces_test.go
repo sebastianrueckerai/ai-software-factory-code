@@ -344,3 +344,41 @@ func TestBudgetFloorWithFindingsAsksOnce(t *testing.T) {
 		t.Errorf("answers %v", got)
 	}
 }
+
+// A plan question's choices say from code what each costs: the planner's
+// line of what it changes, then that the recommended one keeps the plan as
+// filed, and that any other, the human's own words included, sends the
+// plan back to the planner, at what the round that wrote the revision
+// cost; the confirmation's Ask for changes says the same.
+func TestAPlanAnswersEffectSaysTheRoundItCostsOrSaves(t *testing.T) {
+	round := cardfaces.PlanFacts{Round: cardfaces.PlanRound{Revision: 1, Sessions: 3, Time: 98 * time.Minute, EUR: 1.94}}
+	const back = " for another round; the round that wrote revision 1 took 3 sessions, 98 minutes and 1.94 EUR."
+	want := map[casekinds.CaseKind]map[string]string{
+		casekinds.CasePlanQuestion: {
+			"One day":             "The feed shows the last day of events. The plan goes back to the planner" + back,
+			"One week":            "The feed shows the last week of events. The plan goes back to the planner" + back,
+			"The 500 newest rows": "The feed shows the 500 newest events, whatever their age. The plan stays as filed: no planner round.",
+			"Answer in my words":  "The plan goes back to the planner with your words" + back,
+		},
+		casekinds.CasePlanConfirmation: {"Ask for changes": "The plan goes back to the planner with your note" + back},
+	}
+	seen := 0
+	for _, fx := range facefixtures.All() {
+		if fx.Group != facefixtures.GroupCase || fx.Case == nil || want[fx.Case.Kind] == nil {
+			continue
+		}
+		c := factoryd.OnPlan(*fx.Case, round)
+		face := factoryd.FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c), Card: fx.Task})
+		for _, a := range slices.Concat(face.Answers, face.Over, face.More) {
+			if w, ok := want[c.Kind][a.Label]; ok {
+				seen++
+				if a.Effect != w {
+					t.Errorf("%s %q: effect %q, want %q", c.Kind, a.Label, a.Effect, w)
+				}
+			}
+		}
+	}
+	if seen != 5 {
+		t.Errorf("%d of the 5 answers found", seen)
+	}
+}

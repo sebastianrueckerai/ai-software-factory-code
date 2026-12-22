@@ -56,7 +56,7 @@ func TestAMergeRefusedOnAMovedHeadVoidsTheApproval(t *testing.T) {
 		t.Fatalf("comments %q", got)
 	}
 	a := g2Approval(t, r)
-	if a.Status != "denied" || a.DecidedBy != kernel.FactoryDecider || !strings.Contains(a.DecisionNote, "moved to "+moved) {
+	if a.Status != kernel.RequestSuperseded || a.DecidedBy != kernel.FactoryDecider || !strings.Contains(a.DecisionNote, "moved to "+moved) {
 		t.Fatalf("approval = %+v, want the granted approval voided by the factory", a)
 	}
 	r.timelineStep("merge_moved_head")

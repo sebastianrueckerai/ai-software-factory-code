@@ -149,7 +149,7 @@ func (r *rig) request(t testing.TB, q kernel.ApprovalRequest) {
 // approval reads request id as it stands.
 func (r *rig) approval(t testing.TB, id int64) kernel.ApprovalRequest {
 	t.Helper()
-	for _, status := range []string{"pending", "approved", "denied"} {
+	for _, status := range []string{"pending", "approved", "denied", "superseded"} {
 		rows, err := r.pg.ApprovalRequests(context.Background(), status)
 		if err != nil {
 			t.Fatal(err)

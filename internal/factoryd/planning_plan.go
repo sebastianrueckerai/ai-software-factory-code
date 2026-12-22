@@ -552,6 +552,10 @@ func criteriaSetFindings(criteria []plans.PlanCriterion, shape policy.PlanShape)
 	return out
 }
 
+// proofsDir is the repository's top directory the prover writes the
+// hold-outs' tests in, which the building agents never see.
+const proofsDir = "proofs"
+
 // criterionFindings are the findings on criterion c alone: well formed
 // for its kind, every field the kind uses present and every other field
 // empty.
@@ -584,6 +588,9 @@ func criterionFindings(c plans.PlanCriterion) []string {
 		}
 		for _, f := range suiteFindings(c.Suite) {
 			add("%s", f)
+		}
+		if strings.HasPrefix(path.Clean(c.Suite)+"/", proofsDir+"/") {
+			add("suite %q lies under %s/, where the prover writes the hold-outs' tests, which no card may list: name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there", c.Suite, proofsDir)
 		}
 		if c.Name != "" && !proofName.MatchString(c.Name) {
 			const name = "a test's name of letters, digits, _ and the / of a subtest, such as TestSizeBound or TestSizeBound/over"
@@ -637,7 +644,7 @@ func citationFindings(p plans.Plan) []string {
 				out = append(out, fmt.Sprintf("plan: criterion %s is cited by no card", k.ID))
 			}
 			if k.Kind == plans.CriterionTest && k.Suite != "" && k.Name != "" && !carried(p, k) {
-				out = append(out, fmt.Sprintf("plan: criterion %s: its test %s in %s is carried by no card: cite it in a card whose directories hold the suite, or file a card that writes its test", k.ID, k.Name, k.Suite))
+				out = append(out, fmt.Sprintf("plan: criterion %s: its test %s in %s is carried by no card: the builder of a card that cites it and lists a directory holding the suite writes the test, so cite it in such a card and have its brief say to write the test, or file a card that writes it", k.ID, k.Name, k.Suite))
 			}
 		}
 	}
@@ -1433,7 +1440,7 @@ func resolveAnswered(ctx context.Context, store Store, taskID string, revision i
 	default:
 		reason = fmt.Sprintf("superseded: revision %d is confirmed, its cards file", revision)
 	}
-	return store.ResolveApprovals(ctx, taskID, kernel.ApprovalPlan, "denied", kernel.FactoryDecider, reason)
+	return store.ResolveApprovals(ctx, taskID, kernel.ApprovalPlan, kernel.RequestSuperseded, kernel.FactoryDecider, reason)
 }
 
 // OpenPlanQuestions is how many of plan revision's questions have no

@@ -142,6 +142,8 @@ func TestParseTreeRejects(t *testing.T) {
 			"policy: budget.premium_month_eur must not be negative (0: premium has no cap of its own)"},
 		"a routing block": {edit("policy.yaml", "budget:\n", "routing: {slow_seconds_per_1000_tokens: 30}\nbudget:\n"),
 			"field routing not found in type policy.Document"},
+		"a chat window": {edit("policy.yaml", "budget:\n", "chat: {window: 40000}\nbudget:\n"),
+			"field window not found in type policy.ChatConfig; chat.window is gone: chat.compact_at is the context in tokens past which a thread compacts before its turn"},
 		"a session model on a code class": {edit("policy.yaml", "    session: code\n", "    session: code\n    session_model: big\n"),
 			`policy.yaml: classes.coder: session_model "big": a code session runs on factoryd's ladder, only a plan or report class names its model`},
 		"a session model the class may not call": {edit("policy.yaml", "    session: plan\n", "    session: plan\n    session_model: premium\n"),

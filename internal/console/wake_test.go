@@ -1,8 +1,10 @@
 package console
 
 import (
+	"context"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // A turn does not wait the provider's minutes between its retries: a test
@@ -176,5 +179,39 @@ func TestWakeApproveMergeRefusedOnMergeRuleHuman(t *testing.T) {
 		{name: "approve_merge", result: "Approved pull request #9; factoryd merges it. It cannot be undone."}})
 	if q := r.approval(t, 4); q.Status != "approved" || q.DecidedBy != kernel.ChatUser {
 		t.Fatalf("request 4 %s by %s, want approved by %s", q.Status, q.DecidedBy, kernel.ChatUser)
+	}
+}
+
+// A read of a wake's reply that a stopped factoryd left in progress runs
+// again on the thread of the reply, with the reader's statement; a read the
+// store no longer lists starts nothing.
+func TestResumeReadsStartsTheReadOnTheRepliesThread(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	r.loggedIn(t)
+	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", messenger.ChatMessage{Role: "assistant", Content: "Plan #12 waits on four answers.", Conversation: conv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := []cases.Case{{ID: 77, Repository: "sf/code", StateKey: strconv.FormatInt(reply, 10)}}
+	r.c.cfg.OpenWakeReads = func(context.Context) ([]cases.Case, error) { return open, nil }
+	r.c.cfg.CaseByID = func(_ context.Context, id int64) (cases.Case, error) {
+		return cases.Case{ID: id, Problem: "Plan #12 waits on four answers."}, nil
+	}
+	r.c.cfg.WakeReplyRead = func(context.Context, int64) (int, error) { return 1, nil }
+	g.replies = [][]string{{say("Nothing to do.")}}
+	r.c.ResumeReads(t.Context())
+	if !waitFor(t, 5*time.Second, func() bool { return len(g.calls()) == 1 }) {
+		t.Fatalf("the resumed read made %d model calls; want 1", len(g.calls()))
+	}
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) < 2 || rows[1].Role != "user" || rows[1].BirthKind != kernel.EventCaseClimbed || !strings.HasPrefix(rows[1].Content, "Case 77: a wake turn of this project's chat ended with the text below.") {
+		t.Fatalf("rows after the reply = %+v; want the reader's statement of case 77 as the next user row", rows)
 	}
 }

@@ -135,10 +135,10 @@ func (r *planning) BecomePlan(ctx context.Context, taskID string, sw plans.PlanS
 	return plans.PlanSwitchResult{Switched: true}, nil
 }
 
-// SupersedeApproval denies card taskID's pending merge approval with
+// SupersedeApproval supersedes card taskID's pending merge approval with
 // reason: a replan of the card in review supersedes it, refused or not.
 func (r *planning) SupersedeApproval(ctx context.Context, taskID, reason string) error {
-	return r.store.ResolveApprovals(ctx, taskID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, reason)
+	return r.store.ResolveApprovals(ctx, taskID, kernel.ApprovalMerge, kernel.RequestSuperseded, kernel.FactoryDecider, reason)
 }
 
 // relabelPlan labels card t's issue plan in place of agent. The label only

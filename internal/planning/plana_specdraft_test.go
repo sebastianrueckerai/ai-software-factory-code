@@ -365,3 +365,28 @@ func TestAReplanReplacesAndRetiresCriteria(t *testing.T) {
 		t.Fatalf("revision 2's criteria %q, want %q", ids, want)
 	}
 }
+
+// A test criterion's test is written by the card that cites it, in the
+// package whose code it checks: a suite in a proofs/ directory, where the
+// prover writes the hold-outs' tests, is a finding on the criterion, so no
+// card lists proofs/ to carry it. The whiteboard's board_crud moved there
+// is one; a package named proofs deeper down is none; back in
+// internal/board it passes.
+func TestACriterionsSuiteInAProofsDirectoryIsAFinding(t *testing.T) {
+	w := roundsStart(t, nil)
+	spec, criteria, _ := whiteboard()
+	if res, err := w.roundsFile(roundsStepSpec, spec); err != nil || len(res.Findings) > 0 {
+		t.Fatalf("spec: %+v, %v", res, err)
+	}
+	c := criteria.Criteria[0]
+	c.Suite = "./proofs/board_crud"
+	const found = `plan: criterion board_crud: suite "./proofs/board_crud" lies under proofs/, where the prover writes the hold-outs' tests, which no card may list: ` +
+		"name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there"
+	wantText(t, "board_crud in proofs/", w.draft(policy.ToolPutCriterion, c),
+		"stored criterion board_crud (new). 1 finding on this criterion:\n- "+found+"\nPut board_crud again with the fields that fix them.\nThe hand-in still lacks 1 thing: plan_list shows them.")
+	if got := w.draft(policy.ToolPutCriterion, map[string]any{"id": "board_crud", "suite": "./internal/proofs"}); !strings.HasPrefix(got.Text, "stored criterion board_crud (changed: suite). No findings on this criterion.\n") {
+		t.Fatalf("board_crud in internal/proofs: %q, refused %q; want no finding on the criterion", got.Text, got.Findings)
+	}
+	wantText(t, "board_crud in internal/board", w.draft(policy.ToolPutCriterion, map[string]any{"id": "board_crud", "suite": "internal/board"}),
+		"stored criterion board_crud (changed: suite). No findings on this criterion.\nThe hand-in would pass: hand it in with file_criteria.")
+}

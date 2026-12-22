@@ -192,8 +192,9 @@ type toolInput struct {
 	// arguments carry it
 	undo bool
 
-	// Shown is a give_room proposal's guard, the room its line named by
-	// factoryd.RoomGuard's names, which Act weighs at Do it.
+	// Shown is a give_room proposal's guard, the room the card left when
+	// its line was read, by cases.RoomGuard's names, which Act weighs at
+	// Do it.
 	Shown map[string]string `json:"shown,omitempty"`
 	// Seen is the state a write's offer judged (pinSeen), which its run
 	// compares.
@@ -1002,7 +1003,8 @@ func (t *turn) decideHoldout(ctx context.Context, k kernel.Task, in toolInput) (
 	case verb == "":
 		return "", refuseAgent(http.StatusBadRequest, fmt.Sprintf("An extra promise is kept or dropped with `decision` %s or %s.", factoryd.DecisionKeep, factoryd.DecisionDrop))
 	}
-	if err := t.c.doDecideHoldout(ctx, a, in.TaskID, in.Revision, in.Holdout, verb, in.Text); err != nil {
+	read := func(k kernel.Task) error { return t.holdoutRead(ctx, k, in.Revision, in.Holdout) }
+	if err := t.c.doDecideHoldout(ctx, a, in.TaskID, in.Revision, in.Holdout, verb, in.Text, read); err != nil {
 		return "", err
 	}
 	done := "Kept"
@@ -1010,6 +1012,37 @@ func (t *turn) decideHoldout(ctx context.Context, k kernel.Task, in toolInput) (
 		done = "Dropped"
 	}
 	return fmt.Sprintf("%s extra promise %d of plan #%d.", done, in.Holdout, k.IssueNumber), nil
+}
+
+// holdoutRead refuses a decision on extra promise idx of plan k's
+// revision while the thread the model holds lacks its facts, with each
+// open one's facts; an idx none of the open ones has is the door's to
+// refuse.
+func (t *turn) holdoutRead(ctx context.Context, k kernel.Task, revision, idx int) error {
+	proofs, err := t.c.cfg.Tasks.PlanProofs(ctx, k.ID)
+	if err != nil {
+		return err
+	}
+	open := factoryd.OpenHoldouts(proofs, revision)
+	i := slices.IndexFunc(open, func(p gateresults.PlanProof) bool { return p.Idx == idx })
+	if i < 0 {
+		return nil
+	}
+	th, _, err := t.c.cfg.Chat.Conversation(ctx, t.p.Repository, t.owner, t.conv)
+	if err != nil {
+		return err
+	}
+	rows, err := t.c.cfg.Chat.ChatMessages(ctx, t.p.Repository, t.owner, t.conv, chatContextMax)
+	if err != nil {
+		return err
+	}
+	line := cardfaces.HoldoutFactOf(open[i]).Line()
+	for _, row := range append(liveRows(th, rows), messenger.ChatMessage{ToolCalls: t.calls}) {
+		if strings.Contains(row.Content, line) || slices.ContainsFunc(row.ToolCalls, func(c messenger.ChatToolCall) bool { return strings.Contains(c.Result, line) }) {
+			return nil
+		}
+	}
+	return refuseAgent(http.StatusConflict, fmt.Sprintf("Extra promise %d of plan #%d is decided on its claim, inputs and expected values, which this thread does not hold yet: read them here, then keep or drop it. ", idx, k.IssueNumber)+factoryd.HoldoutOffer(revision, open))
 }
 
 // fileForCase files the card of in as the file_card of the live case of card

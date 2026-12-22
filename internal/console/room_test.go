@@ -102,6 +102,28 @@ func TestThePressAppliesWhatTheReadoutShowed(t *testing.T) {
 	}
 }
 
+// The readout says apart what the count is worth and what it adds to the
+// card's limits, and a press of another count than the readout's gives
+// that count: the guard is the room the card left, which every count's
+// raises follow from. By hand, 3 sessions' worth: the room now is 1, so
+// the target is 4, 3 more starts, 4 x 14 - 18 = 38 minutes and
+// 4 x 1.20 - 2.00 = 2.80 EUR, under the spend limit of 10.00.
+func TestAPressOfAnotherCountThanTheReadoutsGivesThatCount(t *testing.T) {
+	r, ra := aheadRig(t)
+	ck, s := r.loggedIn(t)
+	body, guard := readout(t, r, ck, "t-run", "2", "yes")
+	if want := "2 sessions&#39; worth is about 28 minutes and 2.40 EUR. With 18 min and 2.00 EUR left, it adds 24 min and 1.60 EUR to the card&#39;s limits."; !strings.Contains(body, want) {
+		t.Fatalf("the readout %s, want it to say %q", body, want)
+	}
+	if rec := pressRoom(t, r, ck, s.csrf, "t-run", "3", guard); rec.Code != http.StatusSeeOther {
+		t.Fatalf("the press of 3 on the readout of 2 = %d: %s", rec.Code, rec.Body)
+	}
+	if card := ra.stored(t, "t-run"); card.Usage.RaisedSessions != 4 || card.Usage.RaisedTime != 78*time.Minute || kernel.Cents(card.BudgetEUR) != 880 || kernel.Cents(card.CeilingEUR) != 1000 {
+		t.Fatalf("#32 after the press: %d raised sessions, %s raised time, %.2f EUR under %.2f; want 4, 1h18m, 8.80 under 10.00",
+			card.Usage.RaisedSessions, card.Usage.RaisedTime, card.BudgetEUR, card.CeilingEUR)
+	}
+}
+
 // When the card's agent time moves between the readout and the press, the press is
 // refused with the new figures, changes nothing and asks the readout to read
 // again. The readout then guards the new figures, and a second press gives them.
@@ -122,7 +144,7 @@ func TestAPressAfterTheCardRanOnIsRefused(t *testing.T) {
 		t.Fatalf("the refused press changed #32: %d raised sessions, %s raised time, %.2f EUR", card.Usage.RaisedSessions, card.Usage.RaisedTime, card.BudgetEUR)
 	}
 	_, guard = readout(t, r, ck, "t-run", "2", "yes")
-	if want := (url.Values{"extend.shown_now": {"0"}, "extend.shown_starts": {"1"}, "extend.shown_agent_time_s": {"1020"}, "extend.shown_eur": {"0.40"}, "extend.shown_limit": {"0.00"}}); guard.Encode() != want.Encode() {
+	if want := (url.Values{"extend.shown_starts_left": {"1"}, "extend.shown_time_left_s": {"840"}, "extend.shown_money_left": {"2.00"}, "extend.shown_ceiling": {"10.00"}}); guard.Encode() != want.Encode() {
 		t.Fatalf("the readout after the card ran on guards %v, want %v", guard, want)
 	}
 	if rec := pressRoom(t, r, ck, s.csrf, "t-run", "2", guard); rec.Code != http.StatusSeeOther {

@@ -130,6 +130,58 @@ func TestPlanLoopAsksAtTheSessionCapAndTakesAnExtend(t *testing.T) {
 	}
 }
 
+// envSignals is the workflow client that hands a signal to the test's run.
+type envSignals struct {
+	factoryd.Workflows
+	r *planbRun
+}
+
+func (e envSignals) Signal(_ context.Context, _, name string, sig activityio.TaskSignal) error {
+	e.r.env.SignalWorkflow(name, sig)
+	return nil
+}
+
+// The third session files revision 2 with a question, and the project
+// agent's answer is not the recommended choice: the plan needs one more
+// planner round, an agent's answer grants no session, the cap is reached,
+// and the ask says so, not that the revision waits for its answers.
+func TestPlanLoopsCapAfterAnswersThatChangeTheRevisionNamesThePendingRound(t *testing.T) {
+	const finding = "plan: card web: size huge: split it; a card is one package, one page or one set of endpoints"
+	w := newWorld(t)
+	plan := w.planbPlanTask("alice")
+	w.planbEarlier(plan.ID)
+	p := testPlan()
+	p.Questions = []plans.PlanQuestion{{Text: "How long are the links kept?", Choices: []string{"30 days", "A year"}, Recommended: "A year",
+		Grounds: "a year covers a campaign", Changes: []string{"Links go after 30 days.", "Links stay a year."}}}
+	r := w.planbRunOf(plan.ID)
+	r.planner(planbSessionTime, planbSays(finding), planbSays(finding), r.planbStores(p))
+	r.env.RegisterDelayedCallback(func() {
+		ctx := context.Background()
+		qs, err := w.pg.PlanQuestions(ctx, plan.ID, 2)
+		if err != nil || len(qs) == 0 {
+			t.Errorf("revision 2's questions %+v, %v", qs, err)
+			return
+		}
+		for i, q := range qs {
+			decision, answer := "", "30 days"
+			if q.Kind == plans.QuestionConfirmation {
+				decision, answer = plans.DecisionConfirm, ""
+			}
+			if err := factoryd.AnswerPlan(ctx, w.pg, envSignals{r: r}, plan.ID, 2, i+1, decision, answer, kernel.ChatUser); err != nil {
+				t.Errorf("answer %d: %v", i+1, err)
+			}
+		}
+	}, time.Hour)
+	r.signalAfter(2*time.Hour, stepnames.SignalIssueClosed, activityio.TaskSignal{Author: "alice"})
+	if final := r.run(); final != "closed" {
+		t.Fatalf("final %q, want closed", final)
+	}
+	const want = taskflow.CapReachedLadder + "\nlast: plan revision 2 is answered and its answers change it: one more planner session revises it with them"
+	if got := w.planbAsks(plan.ID); len(got) != 1 || !strings.HasPrefix(got[0], want) {
+		t.Fatalf("the questions put to a human %q, want one that starts %q", got, want)
+	}
+}
+
 // planbPrices is a fixed price book, so the session floor reads a cost.
 type planbPrices struct{}
 

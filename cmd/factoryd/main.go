@@ -581,7 +581,7 @@ func main() {
 	begin.Go(func() { chatBudgetCards.Loop(ctx, time.Minute) })
 	ciRuns := &chain.CIRuns{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Metrics: meters, Runs: store}
 	begin.Go(func() { ciRuns.Run(ctx) })
-	rolls := &roll.RollWatcher{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Branch: "main",
+	rolls := &roll.RollWatcher{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Branch: "main",
 		Namespace: kubeClient.Namespace(), Kube: kubeClient, Store: store, Metrics: meters, Poll: 15 * time.Second, Timeout: 30 * time.Minute}
 	begin.Go(func() { rolls.Run(ctx) })
 	// the roll as a factory task: main CI's images of a green
@@ -841,6 +841,7 @@ func main() {
 		ReadWakeReply:      runner.ReadWakeReply,
 		WakeReplyRead:      runner.WakeReplyRead,
 		WakeReplyFirstRead: runner.WakeReplyFirstRead,
+		OpenWakeReads:      func(ctx context.Context) ([]cases.Case, error) { return runner.OpenWakeReads(ctx, store) },
 		RefusedRung2:       runner.RefusedRung2,
 		ProviderWait:       runner.WaitOnProvider,
 		AddStepCost:        store.AddRungCost,
@@ -870,6 +871,16 @@ func main() {
 	if err != nil {
 		log.Fatalf("console: %v", err)
 	}
+	// the wakes and reads a stopped factoryd left unfinished start from their
+	// own rows again, before the Waker's first pass
+	begin.Do(func() {
+		if n, err := messengerStore.DropQueuedWakes(ctx); err != nil {
+			log.Printf("wake: the queued wakes a restart left: %v", err)
+		} else if n > 0 {
+			log.Printf("wake: %d queued wake rows of the previous factoryd dropped; the Waker sends them again", n)
+		}
+		consoleHandler.ResumeReads(ctx)
+	})
 	begin.Go(func() {
 		(&messenger.Poker{Store: messengerStore, Current: policyLoader.Current, Line: consoleHandler}).Loop(ctx, 5*time.Second)
 	})
@@ -881,7 +892,7 @@ func main() {
 	// pulls the roadmap
 	begin.Go(func() {
 		(&messenger.Waker{Store: messengerStore, Current: policyLoader.Current, Start: consoleHandler,
-			RoadmapHead: consoleHandler.RoadmapHead, Statement: runner.RungTwoStatement, Board: runner.BoardText}).Loop(ctx, 5*time.Second)
+			RoadmapHead: consoleHandler.RoadmapHead, Statement: func(ctx context.Context, id int64) (string, error) { return runner.RungTwoStatement(ctx, id, store) }, Board: runner.BoardText}).Loop(ctx, 5*time.Second)
 	})
 	// the text of each card that needs a human: one model call each, a pass
 	// after the card asks, so filing never waits on the editor

@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -206,5 +207,54 @@ func TestASecondPlanAnswerPressIsRefusedInWords(t *testing.T) {
 	const want = "Plan #20 waits for no answers now: it was answered already, or it moved on. Reload the board."
 	if !errors.As(err, &no) || no.status != http.StatusConflict || no.msg != want {
 		t.Errorf("a press after the plan was answered = %v, want 409 %q", err, want)
+	}
+}
+
+// At full auto the agent keeps an extra promise only on the facts its
+// thread holds: a number no open one has is refused with each open one's
+// claim, inputs and expected values, and so is a known number while the
+// thread lacks them; once a result of the turn carried them it keeps it.
+// Below full auto the refusal is the level's, before any facts.
+func TestAnExtraPromiseIsKeptOnlyOnTheFactsTheThreadHolds(t *testing.T) {
+	r, trn, _ := planGuardRig(t, true)
+	fetchIn(t, trn, "answer")
+	trn.a.level, trn.a.wake, trn.owner = policy.AutonomyFullAuto, true, "sebastian"
+	conv, err := r.pg.NewConversation(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trn.conv = conv
+	if _, err := r.pg.AddChatMessage(t.Context(), "sf/code", "sebastian", messenger.ChatMessage{Role: "user", Content: "Wake: plan #20 waits.", Conversation: conv}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pg.PutPlanProofs(t.Context(), "t-p", 1, []gateresults.PlanProof{{Idx: 4, Round: 1, ID: "one_write", Origin: gateresults.ProofOriginHoldout,
+		State: gateresults.ProofProposed, Claim: "Two writes with one revision keep the first", Inputs: "two PUTs of revision 3 at once", Expected: "one 200 and one 409"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := trn.begin(); err != nil {
+		t.Fatal(err)
+	}
+	const facts = "This revision's extra promises wait to be kept or dropped, and its confirmation waits for them: each is a claim the plan's criteria missed, which a test the building agents never see checks once it is kept. " +
+		"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text).\n" +
+		"- holdout 4: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409"
+	keep := func(idx string) string {
+		res, _, _ := trn.call(factoryd.OperatorCall{Name: "answer", Arguments: `{"task_id":"t-p","revision":1,"holdout":` + idx + `,"decision":"keep","text":"the request implies it"}`})
+		return res
+	}
+	trn.a.level = policy.AutonomyAutonomous
+	if got, want := keep("4"), "Refused: The project runs at autonomous, and below full auto an extra promise is the human's, kept or dropped with Keep it or Drop it on its page of the plan's card."+agentStep; got != want {
+		t.Errorf("below full auto: %q, want %q", got, want)
+	}
+	trn.a.level = policy.AutonomyFullAuto
+	if got, want := keep("2"), "Refused: Revision 1 of plan #20 has no open extra promise 2. "+facts; got != want {
+		t.Errorf("an unknown number: %q, want %q", got, want)
+	}
+	got := keep("4")
+	if want := "Refused: Extra promise 4 of plan #20 is decided on its claim, inputs and expected values, which this thread does not hold yet: read them here, then keep or drop it. " + facts; got != want {
+		t.Errorf("a number whose facts the thread lacks: %q, want %q", got, want)
+	}
+	trn.calls = []messenger.ChatToolCall{{Name: "answer", Result: got}}
+	if got, want := keep("4"), "Kept extra promise 4 of plan #20. It cannot be undone."; got != want {
+		t.Errorf("after the refusal carried the facts: %q, want %q", got, want)
 	}
 }

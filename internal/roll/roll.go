@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -37,13 +36,12 @@ type RollStore interface {
 // RollWatcher records the rolls of the code repository's main: the newest
 // commit that touched k8s/ (the merge of a pull request that did), for
 // every roll target whose reference it changed against its first parent, once the target's Deployment runs it and is
-// available on it. The push is the created time of the commit's push run.
+// available on it. The push is the time of the commit: a roll's merge touches k8s/ alone and starts no CI run.
 // It watches from boot on, so a roll that restarts only the gateway is
 // measured too; factoryd's own roll is measured by the factoryd it starts.
 type RollWatcher struct {
 	Forgejo             *forge.Forgejo
 	Owner, Repo, Branch string
-	Token               string // reads the repository's Actions
 	Namespace           string
 	Kube                factoryd.DeploymentReader
 	Store               RollStore
@@ -242,17 +240,11 @@ func (w *RollWatcher) measure(ctx context.Context, dep string, changes []factory
 		return false, nil
 	}
 	if w.pushed.IsZero() {
-		// a few: a scheduled run of the commit, filed under push too, drops out
-		runs, err := w.Forgejo.ActionRuns(ctx, w.Token, w.Owner, w.Repo, url.Values{"event": {"push"}, "head_sha": {w.sha}, "limit": {"5"}})
+		pushed, err := w.Forgejo.CommitTime(ctx, w.Owner, w.Repo, w.sha)
 		if err != nil {
 			return false, err
 		}
-		if len(runs) == 0 {
-			log.Printf("roll %s: no push run for the commit; not recorded", w.sha)
-			w.done = true
-			return false, nil
-		}
-		w.pushed = runs[0].Created
+		w.pushed = pushed
 	}
 	inserted := false
 	var names []string

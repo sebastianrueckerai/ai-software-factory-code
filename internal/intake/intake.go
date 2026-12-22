@@ -1268,7 +1268,7 @@ func (in *Intake) withdrawMovedHead(ctx context.Context, p *pullRequestPayload) 
 		return
 	}
 	note := movedHeadWithdrawn(p.PullRequest.Head.SHA)
-	if err := in.Store.ResolveApprovals(ctx, taskID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, note); err != nil {
+	if err := in.Store.ResolveApprovals(ctx, taskID, kernel.ApprovalMerge, kernel.RequestSuperseded, kernel.FactoryDecider, note); err != nil {
 		log.Printf("task %s: withdraw the merge approval on a moved head: %v", taskID, err)
 	}
 	in.Timeline.RecordEvent(ctx, taskID, cases.StepMergeMovedHead, map[string]any{"pr": p.PullRequest.Index, "head": p.PullRequest.Head.SHA, "note": note})

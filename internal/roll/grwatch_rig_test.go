@@ -250,7 +250,7 @@ func (w *grWatch) restart(timeout time.Duration) {
 
 // watcher is a RollWatcher of the rig, on its own metrics.
 func (w *grWatch) watcher(m *telemetry.Metrics, timeout time.Duration) *roll.RollWatcher {
-	return &roll.RollWatcher{Forgejo: w.c, Owner: "sf", Repo: "code", Branch: "main", Token: grProjectsToken, Namespace: grNamespace,
+	return &roll.RollWatcher{Forgejo: w.c, Owner: "sf", Repo: "code", Branch: "main", Namespace: grNamespace,
 		Kube: grKubeOn(w.t, w.api), Store: w.s, Metrics: m, Poll: time.Nanosecond, Timeout: timeout}
 }
 
@@ -273,14 +273,11 @@ func (w *grWatch) deploy(name, body string) {
 	w.api.Put("/apis/apps/v1/namespaces/"+grNamespace+"/deployments/"+name, body)
 }
 
-// roll commits pins on main, answering the commit; run says when its push run was created.
-func (w *grWatch) roll(p grPins, run string) string {
+// roll commits pins on main, answering the commit; at is its commit time.
+// It starts no CI run, as a roll's merge under k8s/ starts none.
+func (w *grWatch) roll(p grPins, at string) string {
 	w.t.Helper()
-	sha := w.f.Commit(grCode, "main", "roll", p.files())
-	if run != "" {
-		w.f.AddRun(grCode, forgetest.Run{CommitSHA: sha, Event: "push", Status: "success", Created: grT(run)})
-	}
-	return sha
+	return w.f.CommitAt(grCode, "main", "roll", p.files(), at)
 }
 
 // rows are the rolls the store holds, by sha/image.

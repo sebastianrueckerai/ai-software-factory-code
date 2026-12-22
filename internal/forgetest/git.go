@@ -16,6 +16,7 @@ import (
 
 // store holds the bare git repositories of a fake, one per "owner/name".
 type store struct {
+	date string // GIT_COMMITTER_DATE of the next commits, when set
 	root string
 	env  []string
 }
@@ -243,6 +244,9 @@ func (s *store) write(full, parent string, changes []change, message, author, em
 	env := []string{"GIT_INDEX_FILE=" + index}
 	if author != "" {
 		env = append(env, "GIT_AUTHOR_NAME="+author, "GIT_AUTHOR_EMAIL="+email, "GIT_COMMITTER_NAME="+author, "GIT_COMMITTER_EMAIL="+email)
+	}
+	if s.date != "" {
+		env = append(env, "GIT_COMMITTER_DATE="+s.date, "GIT_AUTHOR_DATE="+s.date)
 	}
 	defer os.Remove(index)
 	dir := s.dir(full)

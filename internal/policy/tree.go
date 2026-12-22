@@ -381,6 +381,12 @@ func parseBody[T any](b []byte, kind fileKind, check func(T) error) (T, error) {
 	return out, nil
 }
 
+// retiredKeys are the strict decoder's refusals of a key a policy once
+// held, each with the key that took its place.
+var retiredKeys = map[string]string{
+	"field window not found in type policy.ChatConfig": "chat.window is gone: chat.compact_at is the context in tokens past which a thread compacts before its turn",
+}
+
 // decodeOne decodes the single YAML document of b into out.
 func decodeOne(b []byte, out any, strict bool) error {
 	dec := yaml.NewDecoder(bytes.NewReader(b))
@@ -388,6 +394,14 @@ func decodeOne(b []byte, out any, strict bool) error {
 	if err := dec.Decode(out); err != nil {
 		if errors.Is(err, io.EOF) {
 			return errors.New("empty document")
+		}
+		var te *yaml.TypeError
+		if errors.As(err, &te) {
+			for i, e := range te.Errors {
+				if _, what, _ := strings.Cut(e, ": "); retiredKeys[what] != "" {
+					te.Errors[i] += "; " + retiredKeys[what]
+				}
+			}
 		}
 		return err
 	}

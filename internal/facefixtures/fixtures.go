@@ -1167,7 +1167,7 @@ func (b *builder) ranPage(fx Fixture, i int, run cardfaces.RunFact, name string)
 // promise the plan's own list missed.
 func (b *builder) holdoutPage() Fixture {
 	fx := b.planAsk(GroupVariant, "plan_approval on an extra promise's page", true)
-	page := factoryd.OnHoldout(*fx.Case, cardfaces.HoldoutFact{Idx: 1, Claim: "A steer typed while the feed reloads still shows once."})
+	page := factoryd.OnHoldout(*fx.Case, cardfaces.HoldoutFact{Idx: 1, Claim: "A steer typed while the feed reloads still shows once.", Inputs: "one steer typed during a feed reload", Expected: "the feed shows the steer once"})
 	fx.Case, fx.Facts = &page, cases.FactsOf(page)
 	return fx
 }

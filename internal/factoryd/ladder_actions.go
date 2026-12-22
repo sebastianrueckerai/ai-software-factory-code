@@ -57,7 +57,7 @@ func shownRefusal(f cases.CaseFacts, r cases.Resolution) string {
 	if !ok {
 		return ""
 	}
-	shown := room.Shown()
+	shown := cases.RoomShown(f)
 	guarded, same := false, true
 	for _, k := range cases.RoomGuard {
 		v, ok := r.Args[k]
@@ -70,20 +70,28 @@ func shownRefusal(f cases.CaseFacts, r cases.Resolution) string {
 	return room.MovedText(f)
 }
 
-// guardDriftCents is how far a guard's money and spend limit may lie from
-// the press's: a running card's money moves with each model call.
-const guardDriftCents = 10
+// How far a guard's money and agent time left may lie from the press's: a
+// running card's money moves with each model call, its agent time with
+// each beat.
+const (
+	guardDriftCents   = 10
+	guardDriftSeconds = 60
+)
 
 // guardHolds says posted, guard k as the readout showed it, agrees with
-// now, as the press works it out: the room and the time exactly, the money
-// and the spend limit within guardDriftCents.
+// now, as the press reads it: the starts and the spend limit exactly, the
+// money within guardDriftCents and the agent time within
+// guardDriftSeconds.
 func guardHolds(k, posted, now string) bool {
-	if k != "shown_eur" && k != "shown_limit" {
-		return posted == now
-	}
 	a, errA := strconv.ParseFloat(posted, 64)
 	b, errB := strconv.ParseFloat(now, 64)
-	return errA == nil && errB == nil && max(kernel.Cents(a)-kernel.Cents(b), kernel.Cents(b)-kernel.Cents(a)) <= guardDriftCents
+	switch {
+	case k == "shown_money_left":
+		return errA == nil && errB == nil && max(kernel.Cents(a)-kernel.Cents(b), kernel.Cents(b)-kernel.Cents(a)) <= guardDriftCents
+	case k == "shown_time_left_s":
+		return errA == nil && errB == nil && max(a-b, b-a) <= guardDriftSeconds
+	}
+	return posted == now
 }
 
 // drawText says draw d's three parts.

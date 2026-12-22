@@ -65,9 +65,9 @@ func TestASynchronizeWithdrawsTheMergeApproval(t *testing.T) {
 			"repository":   map[string]any{"full_name": codeRepo}, "sender": map[string]string{"login": writer}}
 	}
 	eventsDeliver(t, r, "pull_request_sync", sync("factory/t1"))
-	if a := approval("t1", kernel.ApprovalMerge); a.Status != "denied" || a.DecidedBy != kernel.FactoryDecider ||
+	if a := approval("t1", kernel.ApprovalMerge); a.Status != kernel.RequestSuperseded || a.DecidedBy != kernel.FactoryDecider ||
 		a.DecisionNote != "withdrawn: superseded by head c2deadbe; the checks run on c2deadbe, and a green head gets a new request" {
-		t.Fatalf("merge approval of t1 %+v, want denied by factoryd as superseded by the new head", a)
+		t.Fatalf("merge approval of t1 %+v, want superseded by factoryd by the new head", a)
 	}
 	if a, b := approval("t1", kernel.ApprovalResource), approval("t2", kernel.ApprovalMerge); a.Status != "pending" || b.Status != "pending" {
 		t.Fatalf("only t1's merge approval was withdrawn: %+v %+v", a, b)
