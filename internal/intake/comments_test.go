@@ -230,41 +230,42 @@ func TestARedeliveryIsProcessedOnce(t *testing.T) {
 	}
 }
 
-// A comment on a plan at rest, its cards filed, reaches no planner: an
-// approver's sends the plan back to the planner with its words as the
-// note, once however often it is delivered, and a writer's who is no
-// approver gets a reply that names who may.
-func TestACommentOnAPlanAtRestReplansIt(t *testing.T) {
+// A comment on a plan at rest, its cards filed, reaches no planner and
+// replans nothing: a writer's gets one reply, however often it is
+// delivered, that names who sends the plan back and how, and an approver's
+// or the project agent's, which the console posts as their answers and
+// closing words, gets none.
+func TestACommentOnAPlanAtRestGetsAReplyAndReplansNothing(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		approvers []string
-		replans   []string
-		reply     string
+		author    string
+		reply     []string
 	}{
-		{"an approver's", []string{writer}, []string{"t-pl sebastian: Quote the labels."}, ""},
-		{"a writer's", []string{"alice"}, nil, "Plan #1 has filed its cards, so no planner reads this comment. An approver of the project sends the plan back to the planner: " +
-			"with a comment here, or with Send back to the planner on the plan's card."},
+		{"a writer's", []string{"alice"}, writer, []string{"Plan #1 has filed its cards, so no planner reads this comment. " +
+			"An approver of the project sends the plan back to the planner with Send back to the planner on the plan's card."}},
+		{"an approver's", []string{writer}, writer, nil},
+		{"the project agent's", []string{"alice"}, kernel.ChatUser, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t)
 			r.tree.Document.Approvers = tc.approvers
-			var replans []string
-			r.in.Replan = func(_ context.Context, id, by, comment string) (string, error) {
-				replans = append(replans, id+" "+by+": "+comment)
-				return "", nil
+			if tc.author != writer {
+				r.fj.AddUser(tc.author, "agent-pw")
+				r.fj.Grant(codeRepo, tc.author, "write")
 			}
 			is := r.fj.AddIssue(codeRepo, writer, "A plan", "The plan.")
 			eventsCard(t, r, kernel.Task{ID: "t-pl", Status: "done", Track: "plan", IssueNumber: is.Number})
-			eventsDeliver(t, r, "issue_comment", eventsComment("created", is.Number, writer, 71, "Quote the labels.", false))
-			eventsDeliver(t, r, "issue_comment", eventsComment("created", is.Number, writer, 71, "Quote the labels.", false))
-			if !slices.Equal(replans, tc.replans) || len(eventsSignals(r)) != 0 {
-				t.Fatalf("replans %q, signals %q; want replans %q and no signal", replans, eventsSignals(r), tc.replans)
+			eventsDeliver(t, r, "issue_comment", eventsComment("created", is.Number, tc.author, 71, "Quote the labels.", false))
+			eventsDeliver(t, r, "issue_comment", eventsComment("created", is.Number, tc.author, 71, "Quote the labels.", false))
+			if len(eventsSignals(r)) != 0 {
+				t.Fatalf("signals %q, want none", eventsSignals(r))
 			}
 			var replies []string
 			for _, c := range r.fj.Issue(codeRepo, is.Number).Comments {
 				replies = append(replies, c.Body)
 			}
-			if tc.reply == "" && len(replies) != 0 || tc.reply != "" && !slices.Equal(replies, []string{tc.reply}) {
+			if !slices.Equal(replies, tc.reply) {
 				t.Fatalf("replies %q, want %q", replies, tc.reply)
 			}
 		})

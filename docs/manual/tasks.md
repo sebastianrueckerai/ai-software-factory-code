@@ -493,9 +493,10 @@ comment on the task's issue) answers an escalation, except one that only
 room ends (a cap of sessions, time or money): words give no room, so
 there the comment ends neither the wait nor its ask, and waits as an
 answer for the session the room starts. On a plan at rest, its cards
-filed, no planner reads its issue: an approver's comment there sends the
-plan back to the planner with its words as the note, and any other
-writer's gets a reply that names who may. The console's change request
+filed, no planner reads its issue, and a comment there replans nothing: a
+writer's gets a reply that names who sends the plan back and how, and an
+approver's or the project agent's gets none, as the console posts their
+case answers and closing words there. The console's change request
 on such a plan is its replan too, under the replan's rules, and the
 plan's card offers Send back to the planner beside its close. Comments and reviews
 signal only when their author may write the repository's code: a member

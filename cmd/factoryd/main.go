@@ -383,10 +383,7 @@ func main() {
 	webhookIntake := &intake.Intake{
 		Store: store, Forgejo: forgejo, Workflows: workflows, BotUser: forgejo.BotUser,
 		Secret: webhookSecret, Policy: func() policy.Tree { return policyLoader.Current().Tree }, Projects: store, Metrics: meters,
-		Timeline: runner.Timeline(), CloseMerged: runner.CloseMerged,
-		Replan: func(ctx context.Context, taskID, by, comment string) (string, error) {
-			return runner.Replan(ctx, taskID, factoryd.ReplanAsk{By: by, Comment: comment})
-		}, ProjectsUser: projectsUser(), Filings: store, Scrub: scrub,
+		Timeline: runner.Timeline(), CloseMerged: runner.CloseMerged, ProjectsUser: projectsUser(), Filings: store, Scrub: scrub,
 		MergeReceipt: runner.RecordMergeReceiptAndComment,
 	}
 	runner.Writes = webhookIntake.Writes
