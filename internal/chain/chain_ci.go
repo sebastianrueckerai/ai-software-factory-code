@@ -280,8 +280,12 @@ type roomWait struct {
 	why   string
 }
 
+// noRoomKey is the cause of a job no node has room for.
+const noRoomKey = "no-room"
+
 // noRoom adds to st the cause of a waiting job that no node has had room
-// for since ciStartWait: it gets no pod, so no pod shows what it waits on.
+// for since ciStartWait, counted from the last poll that saw no runner pod
+// run: it gets no pod, so no pod shows what it waits on.
 // It reports whether why is news for the job, the log's line to write.
 func (s *CISpawner) noRoom(job int64, label, why string, st *runnerStarts) (news bool) {
 	if s.roomless == nil {
@@ -294,7 +298,7 @@ func (s *CISpawner) noRoom(job int64, label, why string, st *runnerStarts) (news
 	news, w.why = w.why != why, why
 	s.roomless[job] = w
 	if s.now().Sub(w.since) >= ciStartWait {
-		st.add("no-room", "no node has room for them", w.since.Add(ciStartWait), fmt.Sprintf("job %d (%s) gets no runner pod: %s", job, label, why))
+		st.add(noRoomKey, "no node has room for them", w.since.Add(ciStartWait), fmt.Sprintf("job %d (%s) gets no runner pod: %s", job, label, why))
 	}
 	return news
 }
@@ -567,6 +571,14 @@ func (s *CISpawner) raiseStarts(ctx context.Context, starts *runnerStarts, waiti
 	}
 	if s.raise == nil || starts.unread || len(unread) > 0 {
 		return
+	}
+	if starts.running {
+		// behind a running runner pod a job waits in a queue, on no cause
+		for id, w := range s.roomless {
+			w.since = s.now()
+			s.roomless[id] = w
+		}
+		starts.holds = slices.DeleteFunc(starts.holds, func(h RunnerHold) bool { return h.Key == noRoomKey })
 	}
 	started := starts.running || !slices.Contains(slices.Collect(maps.Values(waiting)), true)
 	if err := s.raise(ctx, starts.holds, started, s.now()); err != nil {
