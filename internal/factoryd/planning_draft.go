@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -88,7 +89,8 @@ func draftArgs(tool string, raw json.RawMessage, v any) []string {
 // replace the stored card's, the others stay, and the checks that read
 // the card alone run on the card that results. The card stores with its
 // findings; only arguments that do not decode, a key out of pattern or a
-// new card past the round's bound store nothing.
+// new card past the round's bound store nothing. A put that changes no
+// field stores nothing either: it writes no row and counts no brief try.
 func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw json.RawMessage) (AnswerFiled, error) {
 	const tool = policy.ToolPutCard
 	var a answers.Card
@@ -110,7 +112,7 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 	var refused string
 	var found []string
 	var d PlanDraft
-	isNew := false
+	isNew, unchanged := false, false
 	err = r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
 		merged := map[string]json.RawMessage{}
 		i := slices.IndexFunc(draft.Items, func(it DraftItem) bool { return it.Kind == draftCard && it.ID == a.Key })
@@ -133,6 +135,16 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 		var c plans.PlanCard
 		if err := json.Unmarshal(b, &c); err != nil {
 			return false, fmt.Errorf("draft card %s: %w", a.Key, err)
+		}
+		if i >= 0 {
+			var was plans.PlanCard
+			if err := json.Unmarshal(draft.Items[i].Body, &was); err != nil {
+				return false, fmt.Errorf("draft card %s: %w", a.Key, err)
+			}
+			if reflect.DeepEqual(was, c) {
+				unchanged, found, d = true, draft.Items[i].Findings, *draft
+				return false, nil
+			}
 		}
 		found = cardFindings(c, f.v.Document.Limits, pins)
 		c.Image = cardImage(c.Image)
@@ -166,23 +178,24 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 	case refused != "":
 		return AnswerFiled{Findings: []string{refused}}, nil
 	}
-	r.timeline.RecordRow(ctx, f.t.ID, kernel.EventPlanItem, kernel.FactoryDecider, kernel.ViaFactoryd,
-		map[string]any{"step": step, "kind": draftCard, "id": a.Key, "op": "put", "findings": len(found)})
+	if !unchanged {
+		r.timeline.RecordRow(ctx, f.t.ID, kernel.EventPlanItem, kernel.FactoryDecider, kernel.ViaFactoryd,
+			map[string]any{"step": step, "kind": draftCard, "id": a.Key, "op": "put", "findings": len(found)})
+	}
 	_, lacks, err := draftHandIn(f, d)
 	if err != nil {
 		return AnswerFiled{}, err
 	}
 	delete(given, "key")
-	what := "new"
-	switch {
-	case isNew:
-	case len(given) == 0:
-		what = "unchanged"
-	default:
-		what = "changed: " + strings.Join(slices.Sorted(maps.Keys(given)), ", ")
-	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "stored card %s (%s). ", a.Key, what)
+	switch {
+	case unchanged:
+		fmt.Fprintf(&b, "card %s is unchanged: it holds every field given. ", a.Key)
+	case isNew:
+		fmt.Fprintf(&b, "stored card %s (new). ", a.Key)
+	default:
+		fmt.Fprintf(&b, "stored card %s (changed: %s). ", a.Key, strings.Join(slices.Sorted(maps.Keys(given)), ", "))
+	}
 	if len(found) == 0 {
 		b.WriteString("No findings on this card.\n")
 	} else {

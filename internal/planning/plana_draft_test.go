@@ -169,20 +169,27 @@ func TestADraftToolRefusesWhatItCannotStore(t *testing.T) {
 
 // A card whose brief the door refuses stores with the refusal on each of
 // its first two tries, and on the third it stores without it, stamped
-// unchecked, as a whole filing's last try does.
+// unchecked, as a whole filing's last try does. A put that changes no
+// field is no try: it stores nothing and writes no row.
 func TestTheThirdRefusedBriefTryStoresTheCardUnchecked(t *testing.T) {
 	w := cardsStepWorld(t, nil)
 	c := roundsCard("links-api", "feature", "links_crud")
 	c.Title = "Links for fooBar"
 	const refusal = `plan: card links-api: The title names "fooBar". A title uses plain words. Move "fooBar" to the text.`
-	wantText(t, "the first try", w.draft(policy.ToolPutCard, c),
-		"stored card links-api (new). 1 finding on this card:\n- "+refusal+"\nPut links-api again with the fields that fix them.\nThe hand-in still lacks 5 things: plan_list shows them.")
-	wantText(t, "the second try", w.draft(policy.ToolPutCard, map[string]any{"key": "links-api"}),
-		"stored card links-api (unchanged). 1 finding on this card:\n- "+refusal+"\nPut links-api again with the fields that fix them.\nThe hand-in still lacks 5 things: plan_list shows them.")
-	wantText(t, "the third try", w.draft(policy.ToolPutCard, map[string]any{"key": "links-api"}),
-		"stored card links-api (unchanged). No findings on this card.\nThe hand-in still lacks 4 things: plan_list shows them.")
+	const refused = " 1 finding on this card:\n- " + refusal + "\nPut links-api again with the fields that fix them.\nThe hand-in still lacks 5 things: plan_list shows them."
+	wantText(t, "the first try", w.draft(policy.ToolPutCard, c), "stored card links-api (new)."+refused)
+	for _, same := range []map[string]any{{"key": "links-api"}, {"key": "links-api", "title": c.Title, "role": "feature"}} {
+		wantText(t, "a put of what the card holds", w.draft(policy.ToolPutCard, same), "card links-api is unchanged: it holds every field given."+refused)
+	}
+	wantText(t, "the second try", w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "summary": "It builds the links API. Its acceptance tests check it."}),
+		"stored card links-api (changed: summary)."+refused)
+	wantText(t, "the third try", w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "summary": "It serves the links API. Its acceptance tests check it."}),
+		"stored card links-api (changed: summary). No findings on this card.\nThe hand-in still lacks 4 things: plan_list shows them.")
 	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "card", ID: "links-api"}); !strings.HasPrefix(got.Text, "card links-api: drafted, its brief filed unchecked, 0 findings.\n") {
 		t.Fatalf("the read: %+v", got)
+	}
+	if got, want := w.itemRows(), []string{"put links-api 0", "put links-api 1", "put links-api 1"}; !slices.Equal(got, want) {
+		t.Fatalf("rows %q, want %q: an unchanged put writes none", got, want)
 	}
 }
 
