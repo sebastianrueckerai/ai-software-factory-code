@@ -172,6 +172,10 @@ const EventPlanReplanned = "plan_replanned"
 // EventPlanRevision is the row of a planner session's filed revision.
 const EventPlanRevision = "plan_revision"
 
+// EventPlanPart is the row of a planner step's part stored before its
+// plan files, the spec or the criteria: detail {"step"}.
+const EventPlanPart = "plan_part"
+
 // EventChatBudgetSpent is factoryd's record, on a project's chat task of
 // the month, of the judgment budget being spent: the gateway refusing a
 // chat call for that task's own budget (refused_budget), or a case that

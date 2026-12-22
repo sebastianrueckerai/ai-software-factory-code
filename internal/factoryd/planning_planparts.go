@@ -403,7 +403,11 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 		return refuse(found)
 	}
 	if step != f.path[len(f.path)-1] {
-		return plans.PlanResult{}, r.setPart(ctx, taskID, step, part, nil)
+		if err := r.setPart(ctx, taskID, step, part, nil); err != nil {
+			return plans.PlanResult{}, err
+		}
+		r.record(ctx, taskID, kernel.EventPlanPart, map[string]any{"step": step})
+		return plans.PlanResult{}, nil
 	}
 	parts, err := r.heldParts(ctx, taskID)
 	if err != nil {
