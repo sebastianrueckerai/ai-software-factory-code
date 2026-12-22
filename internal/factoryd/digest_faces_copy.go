@@ -70,7 +70,7 @@ var effectFills = map[string]func(cases.Facts) string{
 		return ""
 	},
 	cases.ActExtend: func(f cases.Facts) string {
-		return "Gives the card more sessions' worth, and " + cardfaces.Onward(f, "it goes on") + "."
+		return strings.TrimSpace("Gives the card more sessions' worth, and " + cardfaces.Onward(f, "it goes on") + ". " + cases.BoughtNothingLine(f))
 	},
 	cases.ActReplan: func(f cases.Facts) string {
 		switch {
