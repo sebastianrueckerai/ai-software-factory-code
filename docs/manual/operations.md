@@ -564,7 +564,8 @@ run's commit (a push or force-push), the job gets no runner and its run is cance
 which takes it out of Forgejo's queue. Forgejo 17 cancels neither by itself.
 
 The runner image (`Dockerfile.runner`) ships forgejo-runner, git, bash,
-node, the Go toolchain, gosec, osv-scanner for the daily scan,
+node, the Go toolchain, gosec, osv-scanner for the daily scan, unzip
+for the database copy's check of each OSV download,
 PostgreSQL 17's server for `scripts/pg-test.sh`, `buildctl` and `crane`,
 and nothing that builds
 images: no rootless BuildKit comes up under gVisor, and a root build pod

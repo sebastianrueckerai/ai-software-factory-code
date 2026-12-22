@@ -123,7 +123,7 @@ RUN chmod 0644 /etc/apt/keyrings/pgdg.asc \
            > /etc/apt/sources.list.d/pgdg.list \
       && apt-get update \
       && apt-get install -y --no-install-recommends \
-           git openssh-client bash curl tar xz-utils ca-certificates gcc libc6-dev \
+           git openssh-client bash curl tar xz-utils unzip ca-certificates gcc libc6-dev \
            postgresql-17=${POSTGRESQL_VERSION} postgresql-client-17=${POSTGRESQL_VERSION} libpq5=${LIBPQ_VERSION} \
            postgresql-common=${POSTGRESQL_COMMON_VERSION} postgresql-client-common=${POSTGRESQL_COMMON_VERSION} \
            caddy \
