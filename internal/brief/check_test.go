@@ -75,6 +75,7 @@ func TestTheBriefCheckRefusesEachDefectAndAcceptsItsNearMiss(t *testing.T) {
 		{"a title over 70 runes", titled(briefTitle2101), brief.Work, "70"},
 		{"an empty title", titled(" "), brief.Work, "title"},
 		{"a line number in the text", with(func(b *brief.Text) { b.Body = "Fix the date bug near line 88 of `due.go`." }), brief.Work, "line 88"},
+		{"a value of a test named like a line, and the way out", with(func(b *brief.Text) { b.Body = "The parse fails with Line 5 and a reason." }), brief.Work, "quote a value in backticks"},
 		{"a #N in the title", titled("Change two lines after #2100 merges"), brief.Work, "#2100"},
 		{"a camelCase word in the title", titled(briefTitle2100), brief.Work, "doClose"},
 		{"an ask of two questions", titled("Fund it? Park it?"), brief.Ask, "question"},
@@ -93,6 +94,7 @@ func TestTheBriefCheckRefusesEachDefectAndAcceptsItsNearMiss(t *testing.T) {
 		{"a log in a fence", with(func(b *brief.Text) {
 			b.Body = "The run's log:\n\n```\nFAIL #999 on factory/t-0a1b2c3d4e5f\nsee [x](docs/none.md)\n```\n\nFix it."
 		}), brief.Work, ""},
+		{"a value of a test in backticks", with(func(b *brief.Text) { b.Body = "The parse fails with `ParseError{Line: 5}` and a reason." }), brief.Work, ""},
 		{"code in the text", with(func(b *brief.Text) {
 			b.Summary = "It runs `go test -run #999` and keeps `[x](docs/none.md)` as a sample."
 		}), brief.Work, ""},

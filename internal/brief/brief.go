@@ -211,7 +211,7 @@ func check(b Text, job Job, refs RefResolver, on [4]bool) []string {
 		}
 		if i > 1 && job == Work {
 			for _, x := range lineNumber.FindAllString(prose, -1) {
-				add(fmt.Sprintf("The text names %q. Lines move with a merge. Name the function or the type.", x))
+				add(fmt.Sprintf("The text names %q. Lines move with a merge. Name the function or the type, or quote a value in backticks.", x))
 			}
 		}
 		// a body may number its own steps
