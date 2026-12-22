@@ -317,7 +317,7 @@ func TestCriteriaPutInParallelLoseNothing(t *testing.T) {
 func TestAReplanReplacesAndRetiresCriteria(t *testing.T) {
 	w := whiteboardReplan(t)
 	wantRefused(t, "a changed definition", w.draft(policy.ToolPutCriterion, map[string]any{"id": "export_png", "expected": "a PNG of 1600 by 1200"}),
-		`put_criterion: an id never changes its meaning: revision 1 holds export_png with another definition. Put it under a new id with "replaces": "export_png", or put its id alone to put it back as revision 1 holds it (plan_read criterion export_png shows it)`)
+		`put_criterion: an id never changes its meaning: revision 1 holds export_png with another definition. Put it under a new id with "replaces": "export_png"`)
 	wantRefused(t, "a replaces of no criterion", w.draft(policy.ToolPutCriterion, map[string]any{"id": "share_link", "replaces": "share_board"}),
 		"put_criterion: replaces share_board, which is no current criterion of the plan. Name the id of a criterion the plan's newest revision holds, or leave replaces out")
 	double := answers.Criterion{ID: "export_png_2x", Kind: "test", Promise: "A board exports at twice its size.", Claim: "the export renders the board twice as large",

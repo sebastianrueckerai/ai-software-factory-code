@@ -189,7 +189,7 @@ func TestADraftGoesBackToTheFiledRevisionByIDsAlone(t *testing.T) {
 		t.Fatalf("the replacement: %q", res.Findings)
 	}
 	wantRefused(t, "export_png retyped wrong", w.draft(policy.ToolPutCriterion, map[string]any{"id": "export_png", "kind": "test", "expected": "a PNG"}),
-		`put_criterion: an id never changes its meaning: revision 1 holds export_png with another definition. Put it under a new id with "replaces": "export_png", or put its id alone to put it back as revision 1 holds it (plan_read criterion export_png shows it)`)
+		`put_criterion: an id never changes its meaning: revision 1 holds export_png with another definition. Put it under a new id with "replaces": "export_png", or put the id alone to put it back as revision 1 holds it`)
 	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: "export_png"}).Text; !strings.HasPrefix(got,
 		"criterion export_png leaves the plan's criteria with the hand-in: replaced by export_png_2x. Revision 1 holds it so, and put_criterion with its id alone puts it back:\n```json\n{\n  \"id\": \"export_png\",") ||
 		!strings.Contains(got, `"expected": "a PNG of 800 by 600",`) {

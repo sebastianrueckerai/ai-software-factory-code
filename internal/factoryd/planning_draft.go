@@ -575,8 +575,8 @@ func criterionRefusal(revisions []plans.Plan, d PlanDraft, c plans.PlanCriterion
 	for i := len(revisions) - 1; i >= 0; i-- {
 		if slices.ContainsFunc(revisions[i].Criteria, func(e plans.PlanCriterion) bool { return e.ID == c.ID && e != c }) {
 			back := ""
-			if n := len(revisions); slices.ContainsFunc(revisions[n-1].Criteria, func(e plans.PlanCriterion) bool { return e.ID == c.ID }) {
-				back = fmt.Sprintf(", or put its id alone to put it back as revision %d holds it (%s criterion %s shows it)", n, policy.ToolPlanRead, c.ID)
+			if n := len(revisions); itemIndex(d, draftCriterion, c.ID) < 0 && slices.ContainsFunc(revisions[n-1].Criteria, func(e plans.PlanCriterion) bool { return e.ID == c.ID }) {
+				back = fmt.Sprintf(", or put the id alone to put it back as revision %d holds it", n)
 			}
 			return fmt.Sprintf(`%s: an id never changes its meaning: revision %d holds %s with another definition. Put it under a new id with "replaces": "%s"%s`, tool, i+1, c.ID, c.ID, back)
 		}
