@@ -2,7 +2,6 @@ package console
 
 import (
 	"context"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"net/http"
 	"slices"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // A turn does not wait the provider's minutes between its retries: a test
