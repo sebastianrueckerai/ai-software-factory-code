@@ -430,7 +430,11 @@ resources page, a period that recurs and no instant.
   it with `read_reply`: `handled` or `nothing` resolve it; `tell` and
   `ask` go to the human, and on the first read they start a second read
   on `premium`, which may end with any outcome, `ask` and `tell` coming
-  to the human as a chat row. A case has at most one read on each step. In
+  to the human as a chat row. A case has at most one read on each step.
+  A factoryd that starts drops the wake rows the stopped one left
+  queued, which the Waker sends again from their events, and starts
+  again each read the stopped one left in progress within its due, on
+  the thread of the reply. In
   a wake's turn a call that needs a human's press becomes an `ask` whose
   `Do it` choice runs the call, and a first read's `ask`, `escalate` and
   `attach_analysis` are refused: its question goes through `read_reply`.
