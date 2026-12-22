@@ -382,7 +382,7 @@ func TestTheBoardShowsAPlansStagesAsGhosts(t *testing.T) {
 		return out + "</p>\n</article>"
 	}
 	core := ghost("core", "Stage 1 of 3 · The board and its API", "", `<span class="it">done</span>`, `<span class="it">2 cards</span>`,
-		`<span class="it">the plan's promises settled</span>`, `<span class="it">`+chip+`</span>`)
+		`<span class="it">promises met or waived</span>`, `<span class="it">`+chip+`</span>`)
 	polish := ghost("polish", "Stage 2 of 3 · Polish the toolbar", "", `<span class="it run"><i class="dot" aria-hidden="true"></i>building</span>`,
 		`<span class="it">0 of 2 cards done</span>`, `<span class="it">`+chip+`</span>`)
 	sharing := ghost("sharing", "Stage 3 of 3 · Share a board", "A link that opens a board read-only.", `<span class="it">not planned yet</span>`,

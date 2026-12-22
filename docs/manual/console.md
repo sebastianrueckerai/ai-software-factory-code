@@ -257,8 +257,8 @@ resources page, a period that recurs and no instant.
   stages as ghosts at the foot of their columns, a view of the newest
   revision with no button: a stage ahead under Queued with its summary and
   `not planned yet`, the running stage under In progress with `building`
-  and its cards done, and a done stage under Done with its cards and `the
-  plan's promises settled`, each only while its column's menu shows all.
+  and its cards done, and a done stage under Done with its cards and
+  `promises met or waived`, each only while its column's menu shows all.
   The running stage is planned while the newest `stage_started` row names
   the stage after the revision's own, or while the plan's planner runs; it then has
   no ghost, and the plan card's place ends `· stage i of n · <title> ·

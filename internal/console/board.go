@@ -2655,7 +2655,7 @@ func (c *Console) placeStages(ctx context.Context, v *boardView, d *boardData, f
 			col := colDone
 			switch {
 			case it.State == "done" || ended && it.State == "running" && k.Status == "done":
-				ghost.Stage.Items = []template.HTML{"done", escaped(textutil.Plural(it.Cards, "card", "cards")), "the plan's promises settled", chip}
+				ghost.Stage.Items = []template.HTML{"done", escaped(textutil.Plural(it.Cards, "card", "cards")), "promises met or waived", chip}
 			case ended && k.Status != "done":
 				continue
 			case it.State == "ahead":
