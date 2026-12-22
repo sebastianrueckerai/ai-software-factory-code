@@ -1486,7 +1486,7 @@ func (t *turn) run(id, notice string) {
 			row.Kind, row.Content, row.Choices, row.Proposal = t.ask.Kind, t.ask.Content, t.ask.Choices, t.ask.Proposal
 			t.ask = nil
 		}
-		rowID, ok := t.save(row)
+		_, ok := t.save(row)
 		if !ok {
 			return
 		}
@@ -1514,7 +1514,7 @@ func (t *turn) run(id, notice string) {
 		}
 		if ended {
 			if t.replyOpens(row) {
-				if err := t.handOn(strconv.FormatInt(rowID, 10), factoryd.ReplyTell, row.Content, nil); err != nil {
+				if err := t.handOn(strconv.FormatInt(t.wakeRow, 10), factoryd.ReplyTell, row.Content, nil); err != nil {
 					log.Printf("console: the case of a wake's reply on %s: %v", t.p.Name, err)
 				}
 			}

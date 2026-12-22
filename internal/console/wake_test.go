@@ -289,8 +289,12 @@ func TestAWatchWakeDecidesItsOwnEnd(t *testing.T) {
 		msgs := messages(t, calls[1])
 		equal(t, "the refusal", msgs[len(msgs)-1]["content"], wakeTextRefusal)
 		opened, read := w.seen()
-		if len(opened) != 1 || !strings.HasSuffix(opened[0], " #5 waits for its review.") || !slices.Equal(read, []string{"77 tell #5 waits for its review."}) {
-			t.Fatalf("opened %q, read %q; want the second text opened and read as a tell", opened, read)
+		rows, err := r.pg.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(opened) != 1 || opened[0] != strconv.FormatInt(rows[0].ID, 10)+" #5 waits for its review." || !slices.Equal(read, []string{"77 tell #5 waits for its review."}) {
+			t.Fatalf("opened %q, read %q; want the second text opened on the wake's row %d and read as a tell", opened, read, rows[0].ID)
 		}
 	})
 	t.Run("tell", func(t *testing.T) {
