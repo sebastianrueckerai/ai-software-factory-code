@@ -920,8 +920,8 @@ func readItem(st replanState, d PlanDraft, p plans.Plan, raw json.RawMessage) An
 			}
 		}
 		if filed != nil {
-			return AnswerFiled{Text: fmt.Sprintf("card %s leaves the plan with the hand-in. Revision %d files its row so, and %s with its key alone puts it back with its brief:\n```json\n%s\n```\n",
-				a.ID, st.revision, policy.ToolPutCard, filedCardRow(filed))}
+			return AnswerFiled{Text: fmt.Sprintf("card %s leaves the plan with the hand-in. %s with its key alone puts it back with its brief, as revision %d files it:\n```json\n%s\n```\n",
+				a.ID, policy.ToolPutCard, st.revision, filedCardRow(filed))}
 		}
 		return AnswerFiled{Findings: []string{noItem(tool, draftCard, a.ID)}}
 	}
@@ -1051,8 +1051,8 @@ func readCriteria(st replanState, d PlanDraft, p plans.Plan, id string) AnswerFi
 		filed, _, _ := filedItem(st, draftCriterion, id)
 		_ = json.Unmarshal(filed, &c)
 		body, _ := json.MarshalIndent(c, "", "  ")
-		return AnswerFiled{Text: fmt.Sprintf("criterion %s leaves the plan's criteria with the hand-in: %s. Revision %d holds it so, and %s with its id alone puts it back:\n```json\n%s\n```\n",
-			id, gone, st.revision, policy.ToolPutCriterion, body)}
+		return AnswerFiled{Text: fmt.Sprintf("criterion %s leaves the plan's criteria with the hand-in: %s. %s with its id alone puts it back as revision %d holds it:\n```json\n%s\n```\n",
+			id, gone, policy.ToolPutCriterion, st.revision, body)}
 	}
 	return AnswerFiled{Findings: []string{noItem(tool, draftCriterion, id)}}
 }

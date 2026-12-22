@@ -331,7 +331,7 @@ func TestAReplanReplacesAndRetiresCriteria(t *testing.T) {
 	for id, how := range map[string]string{"export_png": "replaced by export_png_2x", "demo_ok": "retired"} {
 		wantRefused(t, "a drop of "+id, w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: id, Reason: "Gone."}), "plan_drop: criterion "+id+" is already "+how)
 		if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: id}).Text; !strings.HasPrefix(got, "criterion "+id+" leaves the plan's criteria with the hand-in: "+how+
-			". Revision 1 holds it so, and put_criterion with its id alone puts it back:\n```json\n{\n  \"id\": \""+id+"\",") {
+			". put_criterion with its id alone puts it back as revision 1 holds it:\n```json\n{\n  \"id\": \""+id+"\",") {
 			t.Fatalf("a read of %s:\n%s", id, got)
 		}
 	}
