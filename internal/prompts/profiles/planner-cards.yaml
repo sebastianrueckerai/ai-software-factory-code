@@ -16,3 +16,4 @@ budget_words: 494
 size: small
 reasoning: low
 output_tokens: 16384
+compaction: small

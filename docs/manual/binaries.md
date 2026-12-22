@@ -112,9 +112,11 @@
   `reasoning_effort` each call of the build agent sends, and
   `output_tokens`, the output limit of one response under the session
   budget's (the planner's spec, criteria, cards and replan steps: `low`
-  and 16384); the session compacts on `COMPACTION_MODEL`, the `small`
-  class when the task's classes list it, which the gateway admits and
-  books to the task like the session's own calls; a response of a step
+  and 16384); the session compacts on `COMPACTION_MODEL`, the class its
+  step's profile names in `compaction` (`small` for the planner's steps
+  and the prover, whose state lives in the draft or in files) when the
+  task's classes list it, which the gateway admits and books to the task
+  like the session's own calls, and on its own model otherwise; a response of a step
   with item writers cut at its output limit gets the way on as the
   session's next message, and the session runs on past the idle the cut
   ends its turn on; a later cut gets it again only after the session

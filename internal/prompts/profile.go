@@ -51,6 +51,11 @@ type Profile struct {
 	// OutputTokens bounds one response of a harness session's model below
 	// the session budget's limit, reasoning included; 0 keeps the budget's.
 	OutputTokens int `yaml:"output_tokens"`
+	// Compaction is the class a harness session compacts its context on,
+	// policy.Small, when the task's classes list it: a step whose state
+	// lives in the factory's draft or in files. "" compacts on the
+	// session's own model.
+	Compaction string `yaml:"compaction"`
 }
 
 // Reasonings are the reasoning_effort values a profile names: "none"
@@ -316,8 +321,11 @@ func (c *catalog) check(p Profile) error {
 	if p.Size != "" && len(p.Tools.Builtin) == 0 {
 		return bad("size needs tools.builtin: only a harness session has a pod")
 	}
-	if (p.Reasoning != "" || p.OutputTokens != 0) && len(p.Tools.Builtin) == 0 {
-		return bad("reasoning and output_tokens need tools.builtin: they bound a harness session's model")
+	if (p.Reasoning != "" || p.OutputTokens != 0 || p.Compaction != "") && len(p.Tools.Builtin) == 0 {
+		return bad("reasoning, output_tokens and compaction need tools.builtin: they bound a harness session's model")
+	}
+	if p.Compaction != "" && p.Compaction != policy.Small {
+		return bad("compaction %q, want %s or none", p.Compaction, policy.Small)
 	}
 	if p.Reasoning != "" && !slices.Contains(Reasonings, p.Reasoning) {
 		return bad("reasoning %q, want one of %v or none", p.Reasoning, Reasonings)

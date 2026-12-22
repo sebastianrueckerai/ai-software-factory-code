@@ -87,7 +87,8 @@ func TestTheCardsSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 	if len(w.podEnvs) != 1 {
 		t.Fatalf("%d pods, want the cards session's", len(w.podEnvs))
 	}
-	// the planner class lists small, so the session compacts on it
+	// the cards step's profile names small and the planner class lists
+	// it, so the session compacts on it
 	if got := w.podEnvs[0]["COMPACTION_MODEL"]; got != "factory/small" {
 		t.Fatalf("COMPACTION_MODEL %q, want factory/small", got)
 	}

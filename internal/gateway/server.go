@@ -820,13 +820,16 @@ var forwardedFields = map[string]bool{
 var passedParams = []string{"reasoning_effort", "response_format"}
 
 // smallThinking is how deep the small class thinks on a call of purpose,
-// set on every small call over what its caller sent. An agent session in a
-// sandbox (purpose "") codes or explores and thinks high. Factoryd's own
-// calls summarise, extract or pick a label the label model left open, and
-// think at the lowest depth z.ai offers. LiteLLM forwards reasoning_effort
-// to z.ai, and its router drops a deployment's thinking setting beside it.
-func smallThinking(purpose string) string {
-	if purpose == "" {
+// with tools or without, set on every small call over what its caller
+// sent. An agent session's call in a sandbox (purpose "") with tools
+// codes or explores and thinks high; one without tools is the harness
+// compacting the session's context. That and factoryd's own calls
+// summarise, extract or pick a label the label model left open, and
+// think at the lowest depth z.ai offers. LiteLLM forwards
+// reasoning_effort to z.ai, and its router drops a deployment's thinking
+// setting beside it.
+func smallThinking(purpose string, tools bool) string {
+	if purpose == "" && tools {
 		return "high"
 	}
 	return "minimal"
@@ -882,7 +885,9 @@ func parseChat(body []byte, purpose string) (chatRequest, error) {
 		}
 	}
 	if req.Model == policy.Small {
-		req.fields["reasoning_effort"], _ = json.Marshal(smallThinking(purpose))
+		var tools []json.RawMessage
+		_ = json.Unmarshal(req.fields["tools"], &tools)
+		req.fields["reasoning_effort"], _ = json.Marshal(smallThinking(purpose, len(tools) > 0))
 	}
 	var passed []string
 	for _, f := range passedParams {

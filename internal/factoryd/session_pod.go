@@ -438,15 +438,17 @@ func (r *session) taskGate(repository string) (gate, project string) {
 	return kernel.Project{Name: project, Objects: c.Objects}.GateName(), project
 }
 
-// compactionModel is the model a session of task t on model compacts
-// its context on: the small class of model's provider when t's classes
-// in d list it, which the gateway then admits and books to t; "" keeps
-// the session's own model.
-func compactionModel(d policy.Document, t kernel.Task, model string) string {
-	if !d.AllowsModel(t.RequiredCapabilities, policy.Small) {
+// compactionModel is the model a session of task t on model, at step
+// with the project's change, compacts its context on: the class its
+// profile names (prompts.Profile.Compaction) on model's provider when
+// t's classes in d list it, which the gateway then admits and books to
+// t; "" keeps the session's own model.
+func compactionModel(d policy.Document, t kernel.Task, step string, change policy.StepChange, model string) string {
+	p, _ := prompts.ProfileOf(step, change)
+	if p.Compaction == "" || !d.AllowsModel(t.RequiredCapabilities, p.Compaction) {
 		return ""
 	}
-	return policy.OnAlias(model, policy.Small)
+	return policy.OnAlias(model, p.Compaction)
 }
 
 func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
@@ -469,7 +471,7 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 		{"name": "TOKEN_FILE", "value": "/var/run/secrets/tokens/gateway"},
 		{"name": "MODEL", "value": s.model},
 		{"name": "STRONGER_MODEL", "value": r.cfg.Models.Stronger},
-		{"name": "COMPACTION_MODEL", "value": compactionModel(s.policy, t, s.model)},
+		{"name": "COMPACTION_MODEL", "value": compactionModel(s.policy, t, s.step, s.change, s.model)},
 		{"name": "ANSWER_TOKENS", "value": strconv.Itoa(r.cfg.AnswerTokens)},
 		{"name": "HEADROOM_TOKENS", "value": strconv.Itoa(r.cfg.HeadroomTokens)},
 		{"name": "STEPS", "value": strconv.Itoa(s.policy.Limits.StepCap())},

@@ -14,3 +14,4 @@ tools:
 agents_md: false
 budget_words: 312
 size: small
+compaction: small
