@@ -13,6 +13,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -475,6 +476,26 @@ func NoAnswerReason(n int, last string) cases.Stop {
 	return cases.Stop{Reason: fmt.Sprintf(noModelAnswer+"%d sessions in a row ended without one and took no number of the session cap. "+
 		"Find what kept the model from answering (the gateway, the provider or the session's pod), then answer to start the next session. The last stop: %s",
 		n, last), Kind: casekinds.CaseNoAnswer, Facts: map[string]any{cases.FactInARow: n}}
+}
+
+// ProverUnprovedReason is the ask of a prover whose run ended with no
+// filing standing while its plan owes u's proofs: the prover's own
+// escalate's, as a coding agent's, when it asked.
+func ProverUnprovedReason(u activityio.Unproved) cases.Stop {
+	if u.Asked != nil {
+		return cases.Stop{Reason: fmt.Sprintf("%s\n\nThe plan owes %s and holds %d of them stored. An answer runs the prover again, which reads it; a close (`close`) ends the prover.",
+			u.Why, textutil.Plural(u.Owed, "proof", "proofs"), u.Stored), Kind: casekinds.CaseAgentEscalate}
+	}
+	return cases.Stop{Reason: fmt.Sprintf("The prover's run ended with no filing of the plan's proofs standing: the plan owes %s and holds %d of them stored. "+
+		"Answer to run the prover again (`resume`, or `continue` with a note as its next run's guidance), or close it (`close`) to end it, "+
+		"and the criteria gate then holds each criterion without a stored proof unmet. How the run ended: %s",
+		textutil.Plural(u.Owed, "proof", "proofs"), u.Stored, u.Why), Kind: casekinds.CaseOther}
+}
+
+// ProverEndReason is the end of a prover whose wait on its
+// ProverUnprovedReason ended it why: the plan's proofs it leaves unstored.
+func ProverEndReason(u activityio.Unproved, why string) string {
+	return fmt.Sprintf("%s; the prover ended with %d of the plan's %s not stored", why, u.Owed-u.Stored, textutil.Plural(u.Owed, "proof", "proofs"))
 }
 
 // PodNeverStartedReason is the ask of a card whose pod never started in n

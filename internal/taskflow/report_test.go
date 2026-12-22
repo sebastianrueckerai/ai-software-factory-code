@@ -1,0 +1,144 @@
+package taskflow_test
+
+import (
+	"context"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/mock"
+	"go.temporal.io/sdk/workflow"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
+)
+
+// cutProver is a prover run whose only session was cut at its output limit
+// with none of the plan's five proofs stored.
+var cutProver = activityio.ReportResult{Unproved: &activityio.Unproved{
+	Why:  "its last model step to end was cut at its output limit (finish reason length) after 65535 output tokens, 65535 of them reasoning; then no last message",
+	Owed: 5}}
+
+// proverRig is the rig of a plan's prover, a report task of class prover:
+// RunReport answers results in order, the last repeating, and runs records
+// the answers each run got.
+func proverRig(t *testing.T, runs *[][]string, results ...activityio.ReportResult) *rig {
+	h := newRig(t, func(h *rig) {
+		h.taskCfg = &activityio.TaskConfig{Process: "spec", Track: policy.TrackDirect, Class: policy.ClassProver, Session: policy.SessionReport, SupervisorTimeout: 30 * time.Minute}
+	})
+	h.env.OnActivity(stepnames.ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+		func(_ context.Context, _, _ string, _ int64, answers []string, _ bool) (activityio.ReportResult, error) {
+			*runs = append(*runs, answers)
+			return results[min(len(*runs), len(results))-1], nil
+		})
+	return h
+}
+
+// A prover run that leaves the plan's proofs owed asks on a case of its
+// own, naming how the run ended, the proofs owed and the answers, and the
+// task waits on it.
+func TestAProverRunThatLeavesTheProofsOwedAsksOnACase(t *testing.T) {
+	var runs [][]string
+	h := proverRig(t, &runs, cutProver)
+	h.runLoose()
+	if len(h.finals) != 0 {
+		t.Fatalf("Finish calls = %v, want none: the task waits on its case", h.finals)
+	}
+	const want = "The prover's run ended with no filing of the plan's proofs standing: the plan owes 5 proofs and holds 0 of them stored. " +
+		"Answer to run the prover again (`resume`, or `continue` with a note as its next run's guidance), or close it (`close`) to end it, " +
+		"and the criteria gate then holds each criterion without a stored proof unmet. " +
+		"How the run ended: its last model step to end was cut at its output limit (finish reason length) after 65535 output tokens, 65535 of them reasoning; then no last message"
+	if len(h.asks) != 1 || h.asks[0] != want {
+		t.Fatalf("asks = %q, want one:\n%s", h.asks, want)
+	}
+	if k := h.tripInputs[0].Kind; k != casekinds.CaseOther {
+		t.Fatalf("case kind = %q, want other", k)
+	}
+	if len(runs) != 1 {
+		t.Fatalf("prover runs = %d, want 1", len(runs))
+	}
+}
+
+// The case's continue runs the prover again with its note as the run's
+// guidance, and a run that files ends the task done.
+func TestAnAnswerToTheProversCaseRunsItAgain(t *testing.T) {
+	var runs [][]string
+	h := proverRig(t, &runs, cutProver, activityio.ReportResult{})
+	h.env.RegisterDelayedCallback(func() {
+		h.env.SignalWorkflow(stepnames.SignalCaseResolved, activityio.TaskSignal{Author: "factory-chat", At: h.env.Now(),
+			Case: &activityio.CaseSignal{CaseID: 701, Rung: 2, By: "factory-chat",
+				Res: cases.Resolution{Action: cases.ActContinue, Note: "file after each two tests; keep each thought short"}}})
+	}, 30*time.Minute)
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q, want done", final)
+	}
+	if want := [][2]string{{"done", "report kept on the task, no issue comment"}}; !reflect.DeepEqual(h.finals, want) {
+		t.Fatalf("Finish calls = %v, want %v", h.finals, want)
+	}
+	if len(runs) != 2 || len(runs[0]) != 0 || len(runs[1]) != 1 || !strings.HasSuffix(runs[1][0], ": file after each two tests; keep each thought short") {
+		t.Fatalf("the runs' answers = %q, want none, then the case's note", runs)
+	}
+}
+
+// The case's close ends the prover closed, its reason naming the proofs it
+// leaves unstored, and runs it no more.
+func TestTheCloseOfTheProversCaseEndsItWithTheProofsOwed(t *testing.T) {
+	var runs [][]string
+	h := proverRig(t, &runs, cutProver)
+	// Act's close of a card with no issue: the issue_closed signal, then the
+	// case's resolution
+	h.signalAfter(30*time.Minute, stepnames.SignalIssueClosed, activityio.TaskSignal{Author: "sebastian"})
+	h.env.RegisterDelayedCallback(func() {
+		h.env.SignalWorkflow(stepnames.SignalCaseResolved, activityio.TaskSignal{Author: "sebastian", At: h.env.Now(),
+			Case: &activityio.CaseSignal{CaseID: 701, Rung: 3, By: "sebastian", Res: cases.Resolution{Action: cases.ActClose}}})
+	}, 31*time.Minute)
+	if final := h.run(); final != "closed" {
+		t.Fatalf("final = %q, want closed", final)
+	}
+	if want := [][2]string{{"closed", "issue closed without merge; the prover ended with 5 of the plan's 5 proofs not stored"}}; !reflect.DeepEqual(h.finals, want) {
+		t.Fatalf("Finish calls = %v, want %v", h.finals, want)
+	}
+	if len(runs) != 1 {
+		t.Fatalf("prover runs = %d, want 1", len(runs))
+	}
+}
+
+// A run from before the prover's case, whose history holds no marker of
+// it, finishes done on an Unproved run and opens no case, as it did.
+func TestARunFromBeforeTheProversCaseFinishesAsItDid(t *testing.T) {
+	var runs [][]string
+	h := proverRig(t, &runs, cutProver)
+	h.env.OnGetVersion("prover-unproved", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q, want done", final)
+	}
+	if want := [][2]string{{"done", "report kept on the task, no issue comment"}}; !reflect.DeepEqual(h.finals, want) || len(h.asks) != 0 || len(runs) != 1 {
+		t.Fatalf("Finish calls = %v, asks %q, runs %d; want %v, no ask, one run", h.finals, h.asks, len(runs), want)
+	}
+}
+
+// A prover whose own escalate ended its run asks as a coding agent does:
+// the agent's question, its facts and its choices on an agent's
+// escalation, with the plan's proofs owed.
+func TestAProversEscalationAsksWithItsQuestionAndChoices(t *testing.T) {
+	var runs [][]string
+	asked := &casekinds.AskFacts{Question: "Hold-out label_round_trip expects a label with a double quote to round-trip; main's Parse refuses one. Which holds?",
+		Why: "the board model on main refuses a double quote in any label", Recommendation: "drop the hold-out", Choice: 2}
+	h := proverRig(t, &runs, activityio.ReportResult{Unproved: &activityio.Unproved{Why: "The agent asks: " + asked.Question, Owed: 15, Stored: 0,
+		Asked: asked, Choices: []string{"Prove it as written", "Drop the hold-out"}}})
+	h.runLoose()
+	if len(h.finals) != 0 || len(h.tripInputs) != 1 {
+		t.Fatalf("Finish calls = %v, trips %d, want none and one", h.finals, len(h.tripInputs))
+	}
+	in := h.tripInputs[0]
+	const want = "The agent asks: Hold-out label_round_trip expects a label with a double quote to round-trip; main's Parse refuses one. Which holds?\n\n" +
+		"The plan owes 15 proofs and holds 0 of them stored. An answer runs the prover again, which reads it; a close (`close`) ends the prover."
+	if in.Reason != want || in.Kind != casekinds.CaseAgentEscalate || !reflect.DeepEqual(in.Choices, []string{"Prove it as written", "Drop the hold-out"}) ||
+		in.Asked == nil || in.Asked.Question != asked.Question || in.Asked.Recommendation != asked.Recommendation || in.Asked.Choice != 2 {
+		t.Fatalf("trip = %q %s %q %+v, want %q agent_escalate, the two choices and the asked facts", in.Reason, in.Kind, in.Choices, in.Asked, want)
+	}
+}

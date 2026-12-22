@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -37,6 +38,21 @@ type ReportResult struct {
 	Capped *plans.CapRefusal `json:",omitempty"`
 	// NotStarted: the session's pod never left Pending, and why.
 	NotStarted string `json:",omitempty"`
+	// Unproved: a prover's run ended with no filing standing while its
+	// plan owes proofs.
+	Unproved *Unproved `json:",omitempty"`
+}
+
+// Unproved is how a prover's run ended without the proofs its plan owes:
+// why, in factoryd's words, and the plan's due proofs, Owed of them in
+// all and Stored of those stored. Asked are the facts of the prover's own
+// escalate that ended it, Why then its question, and Choices its choices;
+// nil for a run that asked nothing.
+type Unproved struct {
+	Why          string
+	Owed, Stored int
+	Asked        *casekinds.AskFacts `json:",omitempty"`
+	Choices      []string            `json:",omitempty"`
 }
 
 // ScreeningAsks opens the escalation of a suspect screening verdict.

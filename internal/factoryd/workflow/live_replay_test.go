@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	enumspb "go.temporal.io/api/enums/v1"
 	historypb "go.temporal.io/api/history/v1"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
@@ -79,6 +80,29 @@ func TestALiveHistoryWithARenamedActivityFailsTheReplay(t *testing.T) {
 		if err := replayLive(hist); err == nil || !strings.Contains(err.Error(), "NoSuchActivity") {
 			t.Errorf("%s: replay of a renamed activity = %v, want an error naming it", filepath.Base(f), err)
 		}
+	}
+}
+
+// The live run of a prover from before its case failed on its RunReport.
+// The same history with that RunReport answering Unproved, as a worker
+// from before the case would have taken it, replays too: the version gate
+// keeps such a run on its old end, with no case.
+func TestAProverRunFromBeforeItsCaseReplaysOnAnUnprovedAnswer(t *testing.T) {
+	hist := liveHistory(t, "testdata/live/task-t-19b647493d2b.json")
+	i := slices.IndexFunc(hist.Events, func(e *historypb.HistoryEvent) bool { return e.GetActivityTaskFailedEventAttributes() != nil })
+	if i < 0 {
+		t.Fatal("the prover's history holds no failed activity")
+	}
+	failed := hist.Events[i].GetActivityTaskFailedEventAttributes()
+	result, err := converter.GetDefaultDataConverter().ToPayloads(activityio.ReportResult{Unproved: &activityio.Unproved{Why: "no last message", Owed: 5}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hist.Events[i].EventType = enumspb.EVENT_TYPE_ACTIVITY_TASK_COMPLETED
+	hist.Events[i].Attributes = &historypb.HistoryEvent_ActivityTaskCompletedEventAttributes{ActivityTaskCompletedEventAttributes: &historypb.ActivityTaskCompletedEventAttributes{
+		Result: result, ScheduledEventId: failed.ScheduledEventId, StartedEventId: failed.StartedEventId, Identity: failed.Identity}}
+	if err := replayLive(hist); err != nil {
+		t.Fatal(err)
 	}
 }
 

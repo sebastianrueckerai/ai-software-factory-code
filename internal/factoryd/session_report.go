@@ -78,8 +78,10 @@ func openReport(ctx context.Context, store Store, workflows Workflows, budget po
 // prover's session ends in the store of its last accepted filing's rows
 // (storeProofs), which a retry after the session runs
 // alone, as does a retry with too little time left for a session and a
-// filing that stands. A prover's summary is factoryd's, never the model's
-// words.
+// filing that stands. A prover's run that ends with no filing standing
+// while its plan owes proofs keeps no summary and ends Unproved
+// (proverOwes), whose case runs it again or ends it. A prover's summary is
+// factoryd's, never the model's words.
 func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64, answers []string, roomWaited bool) (activityio.ReportResult, error) {
 	if roomWaited {
 		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
@@ -98,11 +100,12 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 	text := t.AgentSummary
 	if text == "" {
 		began := time.Now()
-		guide, step, extra, session := "", "screening", reportExtra{}, true
+		guide, step, extra, session, ended := "", "screening", reportExtra{}, true, ""
+		var asked *sessionfacts.Decision
 		switch t.Source {
 		case kernel.SourceProver:
 			step = "prover"
-			if session, err = r.proverSessionDue(ctx, t); err != nil {
+			if session, ended, err = r.proverSessionDue(ctx, t); err != nil {
 				return activityio.ReportResult{}, err
 			}
 			if session {
@@ -138,13 +141,25 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 				if t.Source != kernel.SourceProver {
 					return activityio.ReportResult{}, activityio.TerminalError("the report session ended without a report: %s", end.why)
 				}
+				ended = end.why
+			} else if end.stopped {
+				ended = end.report
 			}
+			asked = end.asked
 		}
 		// the prover's answer is its filing, which outlives a session that
 		// ended without a last message; a screening's is the answer its
 		// session filed, if it filed one
 		switch t.Source {
 		case kernel.SourceProver:
+			owed, err := r.proverOwes(ctx, t, cmp.Or(ended, proverLastMessage))
+			if owed != nil && asked != nil {
+				// the prover's own escalate asks as a coding session's does
+				owed.Why, owed.Asked, owed.Choices = asked.Reason, asked.Asked, asked.Choices
+			}
+			if err != nil || owed != nil {
+				return activityio.ReportResult{Unproved: owed}, err
+			}
 			if text, err = r.proverSummary(ctx, t); err != nil {
 				return activityio.ReportResult{}, err
 			}
@@ -172,15 +187,18 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 }
 
 // reportEnd is how a report-mode session ended. report is the agent's
-// last message, or why a stop ended it; with none, why says why the
+// last message, or why a stop ended it (stopped); with none, why says why the
 // session ended without one, from what was measured: its last model step
 // cut at its output limit, the supervisor's stop, its time running out,
 // else the worker's own words. capped is the gateway's refusal of its
 // model call at a cap. escalate is a stop for a human; start, a session
 // that could not start, and pending, one whose pod never left Pending,
-// leave no report. work is what the session's work measured.
+// leave no report. work is what the session's work measured. asked is
+// the agent's own escalate that ended it, nil for none.
 type reportEnd struct {
 	report, why, escalate string
+	stopped               bool
+	asked                 *sessionfacts.Decision
 	start                 *sessionfacts.StartFailure
 	pending               *podPending
 	capped                *plans.CapRefusal
@@ -307,13 +325,20 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 	if out.death != nil {
 		r.putDeath(ctx, t.ID, s.id, *out.death)
 	}
+	// the agent's own escalate ends the session, whatever the stopped
+	// worker reports after it
+	asked := out.decision != nil && out.trip != nil && out.trip.Kind == sessionfacts.TripAgentEscalation
 	switch {
-	case out.result != nil && out.result.Success:
+	case out.result != nil && out.result.Success && !asked:
 		end.report = out.result.Summary
 	case out.decision != nil && out.trip != nil:
 		end.report = fmt.Sprintf("The session stopped (%s, %s): %s", out.trip.Kind, out.decision.Action, cmp.Or(out.decision.Reason, out.decision.Guidance, out.trip.Detail))
+		end.stopped = true
 		if out.decision.Action == sessionfacts.ActionEscalate {
 			end.escalate = end.report
+		}
+		if asked {
+			end.asked = out.decision
 		}
 	case out.start != nil:
 		end.why, end.start = out.start.Error(), out.start
