@@ -259,8 +259,8 @@ resources page, a period that recurs and no instant.
   `not planned yet`, the running stage under In progress with `building`
   and its cards done, and a done stage under Done with its cards and `the
   plan's promises settled`, each only while its column's menu shows all.
-  The running stage is planned while a `stage_started` row names a stage
-  after the revision's own, or while the plan's planner runs; it then has
+  The running stage is planned while the newest `stage_started` row names
+  the stage after the revision's own, or while the plan's planner runs; it then has
   no ghost, and the plan card's place ends `· stage i of n · <title> ·
   planning`. A plan closed or failed shows its done stages alone, and
   only while its card is on the board; an open plan's stages stand even

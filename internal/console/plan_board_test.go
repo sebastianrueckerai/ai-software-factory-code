@@ -481,3 +481,23 @@ func TestAPlanWithCardsBeforeStagesShowsItsStageAhead(t *testing.T) {
 		}
 	}
 }
+
+// A stage_started row of a stage the newest revision no longer holds
+// starts no turn: polish still builds under In progress, sharing stands
+// ahead under Queued, and the plan's card names no stage in planning.
+func TestAStageTheRevisionDroppedPlansNoTurn(t *testing.T) {
+	r := newRig(t)
+	stagedPlan(t, r)
+	r.sql(t, `INSERT INTO events (at, repository, task_id, issue_number, kind, actor, via, detail) VALUES ($1, 'sf/code', 't-sp', 30, $2, 'factory', 'factoryd', '{"stage":"gone","revision":1}')`,
+		nil, stagedT0.Add(48*time.Hour), kernel.EventStageStarted)
+	ck, _ := r.loggedIn(t)
+	body := r.do(httptest.NewRequest(http.MethodGet, "/?project="+labCodeProject.Name, nil), ck).Body.String()
+	for title, key := range map[string]string{"In progress": "t-sp/polish", "Queued": "t-sp/sharing"} {
+		if got := col(t, body, title); !strings.Contains(got, `data-stage="`+key+`"`) {
+			t.Errorf("%s lacks the ghost of %s:\n%s", title, key, got)
+		}
+	}
+	if face := faceOf(t, body, "t-sp"); strings.Contains(face, "planning") {
+		t.Errorf("the plan's card names a stage in planning:\n%s", face)
+	}
+}

@@ -2694,9 +2694,9 @@ func (c *Console) boardStages(ctx context.Context, v *boardView, t kernel.Task) 
 
 // stagesOf are plan t's stages (factoryd.StageItems) on p, its newest
 // revision, and its cards (factoryd.PlanWaits), as the board and the plan
-// read show them: the stage a stage_started row names after p's own is the
-// running one, in planning, and so is p's own while the plan's planner
-// runs; none for a plan of one stage.
+// read show them: the stage after p's own, once the newest stage_started
+// row names it, is the running one, in planning, and so is p's own while
+// the plan's planner runs; none for a plan of one stage.
 func (c *Console) stagesOf(ctx context.Context, t kernel.Task, p plans.Plan, cards []kernel.Task) ([]factoryd.StageItem, error) {
 	started, err := c.cfg.Events.TaskEventsOfKind(ctx, t.ID, kernel.EventStageStarted, 1)
 	if err != nil {
@@ -2706,7 +2706,10 @@ func (c *Console) stagesOf(ctx context.Context, t kernel.Task, p plans.Plan, car
 	if len(started) > 0 {
 		next, _ = started[0].Detail["stage"].(string)
 	}
-	items := factoryd.StageItems(p, cards, next != "" && next != p.Stage)
+	items := factoryd.StageItems(p, cards, false)
+	if i := slices.IndexFunc(items, func(it factoryd.StageItem) bool { return it.ID == p.Stage }); i >= 0 && i+1 < len(items) && items[i+1].ID == next {
+		items = factoryd.StageItems(p, cards, true)
+	}
 	for i := range items {
 		if items[i].State == "running" && t.Status == "running" {
 			items[i].Phase = "planning"
