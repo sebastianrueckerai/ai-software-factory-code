@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -140,6 +143,19 @@ func (g *digestWorld) card(change func(*kernel.Task)) {
 
 // at is m minutes into the card's life.
 func (g *digestWorld) at(m int) time.Time { return g.start.Add(time.Duration(m) * time.Minute) }
+
+// clocked is flags with each @m of a detail said as the clock time of
+// minute m.
+func (g *digestWorld) clocked(flags []carddigest.DigestFlag) []carddigest.DigestFlag {
+	out := slices.Clone(flags)
+	for i := range out {
+		out[i].Detail = regexp.MustCompile(`@\d+`).ReplaceAllStringFunc(out[i].Detail, func(m string) string {
+			n, _ := strconv.Atoi(m[1:])
+			return carddigest.ClockText(g.at(n))
+		})
+	}
+	return out
+}
 
 // line appends a line of step to the card's timeline, as the timeline's writer does, at minute m.
 func (g *digestWorld) line(m int, step string, detail map[string]any) {

@@ -207,8 +207,8 @@ func (d CardDigest) Folded() []DigestStep {
 	return out
 }
 
-// Render is the digest as text: the head, one line per folded step, and
-// the flags.
+// Render is the digest as text: the head, one line per folded step under
+// a line for its UTC day, and the flags.
 func (d CardDigest) Render() string {
 	h := d.Head
 	head := []string{fmt.Sprintf("#%d", h.Issue)}
@@ -231,7 +231,12 @@ func (d CardDigest) Render() string {
 	}
 	var b strings.Builder
 	b.WriteString(strings.Join(head, " · ") + "\n")
+	day := ""
 	for _, s := range d.Folded() {
+		if dt := DayText(s.At); dt != day {
+			day = dt
+			b.WriteString(day + "\n")
+		}
 		b.WriteString(DigestLine(s))
 		if s.Message != "" {
 			fmt.Fprintf(&b, "%s message: %s\n", strings.Repeat(" ", 4), s.Message)
@@ -293,7 +298,6 @@ type DigestHead struct {
 type DigestStep struct {
 	N                    int
 	At                   time.Time
-	Offset               time.Duration
 	Kind, Actor, Outcome string
 	CostEUR              float64
 	Findings             []string

@@ -124,7 +124,7 @@ func TestTheBoardDigestNamesACardItCannotDigestAndGoesOn(t *testing.T) {
 		t.Fatalf("cards = %+v, want #1410 first, named unreadable", d.Cards)
 	}
 	if c := d.Cards[1]; c.Issue != 1472 || c.Unreadable != "" || !c.SlotHeld ||
-		!slices.Equal(c.Flags, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since +0:00"}}) {
+		!slices.Equal(c.Flags, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since " + carddigest.ClockText(g.base.Add(-24*time.Hour+time.Minute))}}) {
 		t.Fatalf("the next card = %+v, want #1472 read whole with its quiet run flagged", c)
 	}
 }

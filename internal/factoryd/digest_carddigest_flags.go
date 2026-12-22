@@ -122,10 +122,10 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardfaces
 			// the hold answered it, not the card — a check-in stands at its
 			// moment, so only a freeze covering it quiets it
 			if s.Refused && !d.FrozenAt(s.At) {
-				refusedAt = carddigest.OffsetText(s.Offset)
+				refusedAt = carddigest.ClockText(s.At)
 			}
 			if s.State == "" {
-				add("checkin_cut", carddigest.OffsetText(s.Offset))
+				add("checkin_cut", carddigest.ClockText(s.At))
 			}
 			for _, id := range s.Findings {
 				if confirmed[id]++; confirmed[id] == 2 {
@@ -208,7 +208,7 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardfaces
 	// own due_at. A provider-limit freeze carries no bound: the freeze
 	// card owns the one escalation, however long the provider holds.
 	if w, ok := d.OwnedWait(); ok && w.Kind != "provider_limit" && (w.Kind == "rung_answer" || d.At.Sub(w.Since) > d.Waits.Bound(w.Kind)) {
-		since := " since " + carddigest.OffsetText(w.Since.Sub(steps[0].At))
+		since := " since " + carddigest.ClockText(w.Since)
 		add("wait_over_bound", w.Kind+since)
 		if detail := d.PassedOver(w.Since); w.Kind == "queued" && detail != "" {
 			add("queued_over_bound", detail)

@@ -55,21 +55,21 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 		{"queued with a reason", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) { queued(g, "waits on #7") }, 90, nil},
 		{"queued with no reason", func(c *kernel.Task) { c.Status = "queued" }, nil, 90, nil},
 		{"waiting on dependencies", func(c *kernel.Task) { c.Status = "waiting-deps" }, moved(10, "waiting-deps", gateresults.GateDependencies), 48*60 + 11,
-			[]carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "dependency since +0:10"}}},
+			[]carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "dependency since @10"}}},
 		{"in a gate with no gate time of its own", inReview(gateresults.GateReview), func(g *digestWorld) {
 			exec(g.t, g.pg, `UPDATE tasks SET gate_since = NULL WHERE id = $1`, cardID)
 			moved(30, "in-review", gateresults.GateReview)(g)
 		}, 6*60 + 31,
-			[]carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "gate since +0:30"}}},
+			[]carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "gate since @30"}}},
 		{"in a gate since its own start", inReview(gateresults.GateReview), func(g *digestWorld) {
 			exec(g.t, g.pg, `UPDATE tasks SET gate_since = $2 WHERE id = $1`, cardID, g.at(40))
 			moved(30, "in-review", gateresults.GateChecks)(g)
-		}, 6*60 + 41, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "gate since +0:40"}}},
+		}, 6*60 + 41, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "gate since @40"}}},
 		{"at the approval", inReview(gateresults.GateApproval), moved(30, "in-review", gateresults.GateApproval), 6*60 + 31, nil},
 		{"a failed merge with its retry pending", inReview(gateresults.GateMerge), func(g *digestWorld) {
 			moved(30, "in-review", gateresults.GateMerge)(g)
 			g.line(50, "merge_failed", map[string]any{"pr": 12, "commit": "c1", "error": "forgejo is down"})
-		}, 111, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "merge_retry since +0:50"}}},
+		}, 111, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "merge_retry since @50"}}},
 		{"a failed merge a later step followed", inReview(gateresults.GateMerge), func(g *digestWorld) {
 			moved(30, "in-review", gateresults.GateMerge)(g)
 			g.line(50, "merge_failed", map[string]any{"pr": 12, "commit": "c1", "error": "forgejo is down"})
@@ -78,10 +78,10 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 		{"a provider refusal", nil, func(g *digestWorld) {
 			g.session(10, 12, 1, string(activityio.OutcomeProviderRefused))
 			g.line(12, cardfaces.StepProviderRefused, map[string]any{"status": 529, "reason": "overloaded", "backoff_s": 120})
-		}, 45, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "provider_backoff since +0:14"}}},
+		}, 45, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "provider_backoff since @14"}}},
 		{"a quiet run", nil, func(g *digestWorld) {
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
-		}, 51, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since +0:20"}}},
+		}, 51, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since @20"}}},
 		{"queued while its next session waits for a node", func(c *kernel.Task) { c.Status = "queued" },
 			func(g *digestWorld) { queued(g, sessionfacts.NodeWaitReason+"no node has 4Gi of memory free") }, 90 * 24 * 60, nil},
 		{"a run that moves", nil, func(g *digestWorld) {
@@ -95,10 +95,10 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 			moved(5, "running", gateresults.GateSession)(g)
 			g.line(10, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 			g.spend(g.at(4*60+29), 0.01)
-		}, 5 * 60, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since +4:29"}}},
-		{"a rung's step past its due", nil, rungStep(cases.CaseOpen, 1, 45), 46, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "rung_answer since +0:10"}}},
+		}, 5 * 60, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since @269"}}},
+		{"a rung's step past its due", nil, rungStep(cases.CaseOpen, 1, 45), 46, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "rung_answer since @10"}}},
 		{"a rung's step past a due inside the bound", nil, rungStep(cases.CaseOpen, 1, 20), 21,
-			[]carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "rung_answer since +0:10"}}},
+			[]carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "rung_answer since @10"}}},
 		{"a rung's step not yet due", nil, rungStep(cases.CaseOpen, 1, 50), 46, nil},
 		{"a rung's step on a case that ended", nil, rungStep(cases.CaseResolved, 1, 45), 46, nil},
 		{"the human's step past its due", nil, func(g *digestWorld) {
@@ -120,8 +120,8 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 			if tc.seed != nil {
 				tc.seed(g)
 			}
-			if got := g.digest().Flags; !slices.Equal(got, tc.flags) {
-				t.Fatalf("Flags = %v, want %v", got, tc.flags)
+			if got, want := g.digest().Flags, g.clocked(tc.flags); !slices.Equal(got, want) {
+				t.Fatalf("Flags = %v, want %v", got, want)
 			}
 		})
 	}

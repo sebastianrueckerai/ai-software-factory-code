@@ -50,11 +50,11 @@ func TestTheMonitorWatchesAHeldCardUntilItParks(t *testing.T) {
 	}{
 		{"running", nil, func(g *digestWorld) {
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
-		}, 51, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since +0:20"}}},
+		}, 51, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since @20"}}},
 		{"in review", func(c *kernel.Task) { c.Status, c.Gate = "in-review", gateresults.GateReview }, func(g *digestWorld) {
 			exec(g.t, g.pg, `UPDATE tasks SET gate_since = NULL WHERE id = $1`, cardID)
 			g.event(30, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "in-review", "gate": gateresults.GateReview})
-		}, 6*60 + 31, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "gate since +0:30"}}},
+		}, 6*60 + 31, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "gate since @30"}}},
 		{"parked", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) {
 			g.proofHeld("on hold: after the split", g.at(60))
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
@@ -64,8 +64,8 @@ func TestTheMonitorWatchesAHeldCardUntilItParks(t *testing.T) {
 			g := newDigest(t, c.at, c.change)
 			exec(t, g.pg, `UPDATE tasks SET hold_at = $2, hold_by = 'sebastian', hold_reason = 'after the split' WHERE id = $1`, cardID, g.at(0))
 			c.seed(g)
-			if got := g.digest().Flags; !slices.Equal(got, c.flags) {
-				t.Fatalf("Flags = %v, want %v", got, c.flags)
+			if got, want := g.digest().Flags, g.clocked(c.flags); !slices.Equal(got, want) {
+				t.Fatalf("Flags = %v, want %v", got, want)
 			}
 		})
 	}
