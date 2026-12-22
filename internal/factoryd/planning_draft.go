@@ -1614,7 +1614,11 @@ func draftRows(f planFiling, p plans.Plan, d PlanDraft, step, of string) string 
 				for _, it := range criteria {
 					var c plans.PlanCriterion
 					_ = json.Unmarshal(it.Body, &c)
-					fmt.Fprintf(rows, "  %s\t%s\tcited by %s\t%s\t%q\n", it.ID, c.Kind, orNone(cited[it.ID]), textutil.Plural(len(it.Findings), "finding", "findings"), PromiseLine(c))
+					fmt.Fprintf(rows, "  %s\t%s\tcited by %s\t%s\t%q", it.ID, c.Kind, orNone(cited[it.ID]), textutil.Plural(len(it.Findings), "finding", "findings"), PromiseLine(c))
+					if v := st.verdicts[it.ID]; v != "" {
+						fmt.Fprintf(rows, "\t%s", v)
+					}
+					fmt.Fprintln(rows)
 				}
 				_ = rows.Flush()
 			}

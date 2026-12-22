@@ -989,7 +989,9 @@ title, why line, summary and section, and a brief's text. `plan_read`
 gives the spec with its summary, one stage or criterion or every one, or
 one card's row and its brief; `plan_drop` (with a one-line reason) takes
 one stage, criterion or card out, a card with its brief, of the kinds
-the step puts; and `plan_list` shows the draft's rows, each card's brief missing,
+the step puts; and `plan_list` shows the draft's rows, each criterion's
+verdict where one stands (met, not met or waived, at the stage of the
+integration card that holds it), each card's brief missing,
 stored or stored with findings, and what the hand-in would refuse, its
 checks run on the draft without storing anything. A card whose row is
 stored and whose brief is not is a draft the hand-in refuses by key.

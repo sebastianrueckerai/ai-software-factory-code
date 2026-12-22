@@ -303,7 +303,8 @@ func TestAStageTurnReplacesOneCriterionRetiresOneAndCutsItsOwnCards(t *testing.T
 // criterion, and a stage that does not work on it shows the human nothing
 // new. A criterion a card of the stage cites is the human's to judge
 // again, and a test criterion is the gate's to run again. A criterion a
-// human waived at the end of the stage before retires.
+// human waived at the end of the stage before retires. The criteria rows
+// of the turn show each verdict that stands, and the stage of its card.
 func TestAHumansMetVerdictStandsAtTheNextStageThatLeavesItsCriterionAlone(t *testing.T) {
 	ctx := context.Background()
 	w := stagesWorldWith(t, nil, func(step string, part map[string]any) {
@@ -340,6 +341,12 @@ func TestAHumansMetVerdictStandsAtTheNextStageThatLeavesItsCriterionAlone(t *tes
 		t.Fatal(err)
 	}
 	w.startRun("t-plan")
+	list := w.draft(policy.ToolPlanList, answers.PlanList{Of: "criteria"}).Text
+	for id, want := range map[string]string{"links_crud": "met at stage links", "looks_plain": "met at stage links", "all_green": `green."`} {
+		if i := strings.Index(list, "  "+id+" "); i < 0 || !strings.HasSuffix(strings.SplitN(list[i:], "\n", 2)[0], want) {
+			t.Fatalf("the criteria rows lack %s ending %q:\n%s", id, want, list)
+		}
+	}
 	if res := w.handIn(stagesStepCrit, map[string]any{}); len(res.Findings) > 0 {
 		t.Fatalf("the criteria's hand-in: %+v", res)
 	}

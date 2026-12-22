@@ -1145,7 +1145,8 @@ func (r *planning) oldCardsOf(ctx context.Context, p kernel.Task, step plans.Rep
 // by key, the criteria each merged card's acceptance items cited in the
 // revision it ran against; read holds
 // the revisions it read, by number, so a later read of the plan's
-// history reads each revision once.
+// history reads each revision once; verdicts the criteria's verdicts as
+// a criteria row shows them (criteriaVerdicts).
 type replanState struct {
 	prev        *plans.Plan
 	newest      *plans.Plan
@@ -1161,6 +1162,7 @@ type replanState struct {
 	integration map[string]bool
 	met         map[string][]string
 	read        map[int]*plans.Plan
+	verdicts    map[string]string
 }
 
 // replanState reads plan p's record for replanFindings of its revision
@@ -1246,6 +1248,9 @@ func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of
 			st.started[k.PlanKey] = ran.Cards[i]
 		}
 	}
+	if st.verdicts, err = r.criteriaVerdicts(ctx, st); err != nil {
+		return replanState{}, err
+	}
 	if pending && step.Origin == kernel.ReplanCut {
 		st.cut = step.Card
 		head, err := r.WorkHead(ctx, step.Card)
@@ -1255,6 +1260,47 @@ func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of
 		st.cutWork = head != ""
 	}
 	return st, nil
+}
+
+// criteriaVerdicts are the verdicts of the criteria of st's newest
+// revision as a criteria row shows them, by id: the standing row on the
+// integration card of the latest stage that holds one, and that stage.
+func (r *planning) criteriaVerdicts(ctx context.Context, st replanState) (map[string]string, error) {
+	out := map[string]string{}
+	if st.newest == nil {
+		return out, nil
+	}
+	p := *st.newest
+	stageOf := map[string]string{}
+	for _, c := range p.Cards {
+		if c.Role == kernel.RoleIntegration {
+			stageOf[c.Key] = c.Stage
+		}
+	}
+	homes := slices.DeleteFunc(slices.Clone(st.old), func(k kernel.Task) bool {
+		_, ok := stageOf[k.PlanKey]
+		return k.Source != kernel.SourcePlan || !ok
+	})
+	slices.SortStableFunc(homes, func(a, b kernel.Task) int {
+		return stageIndex(p, stageOf[a.PlanKey]) - stageIndex(p, stageOf[b.PlanKey])
+	})
+	for _, k := range homes {
+		rows, err := r.store.CriteriaVerdicts(ctx, k.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range p.Criteria {
+			v, ok := StandingRow(rows, c)
+			if !ok {
+				continue
+			}
+			out[c.ID] = strings.Replace(v.Verdict, "unmet", "not met", 1)
+			if s := stageOf[k.PlanKey]; s != "" {
+				out[c.ID] += " at stage " + s
+			}
+		}
+	}
+	return out, nil
 }
 
 // planAt is plan task id's revision n decoded, the newest for 0, and its
