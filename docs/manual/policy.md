@@ -218,7 +218,7 @@ tool-cap and envelope matrices one row per block.
 | escalation.card_draw.sessions | the sessions the code and the check-in may draw from the pool for one card over its whole life | 0 and absent read the same: the part takes policy.yaml's figure, there 2 sessions | "the card's draw bound leaves room for %s" |
 | escalation.card_draw.agent_time | the agent time the code and the check-in may draw from the pool for one card over its whole life | 0 and absent read the same: the part takes policy.yaml's figure, there 1h | "the card's draw bound leaves room for %s" |
 | escalation.card_draw.eur | the money the code and the check-in may draw from the pool for one card over its whole life | 0 and absent read the same: the part takes policy.yaml's figure, there 4 EUR | "the card's draw bound leaves room for %s" |
-| tracks.direct.line_bound | the changed lines, added plus deleted, a direct card plans at most, plus the lines of its opened proofs | required; 0 is refused: "policy: tracks.direct.line_bound must be positive" | past it the supervisor's size trip asks the check-in once whether the card goes on or is replanned |
+| tracks.direct.line_bound | the changed lines, added plus deleted, tests included, a direct card plans at most, plus the lines of its opened proofs | required; 0 is refused: "policy: tracks.direct.line_bound must be positive" | the track step and the planner size cards by it; no session check measures it, and the merge gate records each card's final diff against it |
 | tracks.plan.session_time | the agent time of each planner session; a planning run holds at most 4 | required; 0 is refused: "policy: tracks.plan.session_time must lie between 1m and 72h0m0s, is %s" | the session stops at its time, and the planning run asks a human for more room |
 | chat.monthly_eur | the judgment budget: the project's chat task's budget each UTC month, which pays the chat, rung 1, rung 2, the check-in's judgment and the card editor | 0 and absent read the same: the policy's figure, which DefaultChat sets at 10 | a wake reads "the chat of %s stands at its judgment budget of %s EUR: the judgment budget is used up". The board shows "the judgment budget is spent: the chat stands until it is raised or the month turns". A chat call the budget cannot fit meets the gateway's refused_budget |
 | classes.<c>.tools | the gateway tools a task of the class may call: a paid tool with its per-task caps (max_requests, max_eur), a free tool as {} | a tool the class does not list is not allowed at all, which is not a cap of 0. A paid tool's caps are refused at load when not positive | the requests cap: "%s: %d of %d calls used on %s: go on without it", decision refused_tool_requests. The money cap: "%s: %s EUR used and a worst case of %s EUR exceed the cap of %s EUR on %s by %s EUR: go on without it", decision refused_tool_eur |
@@ -447,10 +447,14 @@ gateway refuses a client's `thinking` field. It refuses a client's
 run with `drop_params`, so a LiteLLM provider config that does not list
 a field drops it unless the call names it, and JSON mode would come back
 as free text. On the `small` alias the gateway sets `reasoning_effort`
-itself, over what the call sent: `high` for an agent session in a sandbox,
-which codes or explores, and `minimal` for factoryd's own calls, which
-summarise or extract. LiteLLM forwards it to z.ai, and a cut answer's
-`low` rung on `small` thinks at `minimal`. An
+itself, over what the call sent: `high` for an agent session's call in a
+sandbox with tools, which codes or explores, and `minimal` for one
+without tools and for factoryd's own calls, which summarise or extract. LiteLLM forwards it to z.ai, and a cut answer's
+`low` rung on `small` thinks at `minimal`. A session's compaction on
+`small` comes from the sandbox without tools and thinks `minimal`. A session's call on
+`big` carries the `reasoning_effort` its step's profile names (the
+planner's item steps `low`); LiteLLM forwards a level to z.ai as given,
+and `none` as thinking off. An
 admitted call's answer names the output limit the call got in
 `X-Gateway-Output-Limit`. A reasoning model can think a whole limit
 away, so factoryd's typed calls read why the answer stopped: an answer

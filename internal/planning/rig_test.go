@@ -351,8 +351,9 @@ func (w *world) startRun(id string) {
 // one call filed it before the draft: the spec's fields and the summary
 // go by put_spec; a criteria or a replan part's criteria first drop each
 // criterion of the draft the part leaves out, then put each of the
-// part's, and so do its cards; the rest of the part is handed in with
-// the step's tool. A refused put or drop is the result.
+// part's, and so do its cards, each card's row by put_card and its brief,
+// when it holds one, by write_brief; the rest of the part is handed in
+// with the step's tool. A refused put or drop is the result.
 func (w *world) filePart(id, step string, part json.RawMessage) (plans.PlanResult, error) {
 	w.t.Helper()
 	ctx := context.Background()
@@ -419,7 +420,27 @@ func (w *world) filePart(id, step string, part json.RawMessage) (plans.PlanResul
 			}
 		}
 		for _, it := range items {
+			var brief string
+			if list.tool == policy.ToolPutCard {
+				var row map[string]json.RawMessage
+				if err := json.Unmarshal(it, &row); err != nil {
+					w.t.Fatal(err)
+				}
+				_ = json.Unmarshal(row["brief"], &brief)
+				delete(row, "brief")
+				delete(row, "brief_unchecked")
+				it, _ = json.Marshal(row)
+			}
 			if found := call(list.tool, it); len(found) > 0 {
+				return plans.PlanResult{Findings: found}, nil
+			}
+			if brief == "" {
+				continue
+			}
+			var key struct{ Key string }
+			_ = json.Unmarshal(it, &key)
+			text, _ := json.Marshal(answers.BriefWrite{Key: key.Key, Text: brief})
+			if found := call(policy.ToolWriteBrief, text); len(found) > 0 {
 				return plans.PlanResult{Findings: found}, nil
 			}
 		}

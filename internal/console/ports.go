@@ -224,6 +224,9 @@ type Chat interface {
 	// the queue for the retry turn of a turn that read it and failed.
 	StartQueued(ctx context.Context, repository, login string, id int64) (int64, error)
 	RequeueChatMessage(ctx context.Context, repository, login string, id int64) error
+	// ChatRowThread is the thread, its human and its number, that holds row
+	// id of repository.
+	ChatRowThread(ctx context.Context, repository string, id int64) (login string, conversation int64, ok bool, err error)
 	// the inbox thread, made the first time it is asked for; the archive
 	// and its restore; the hard delete, which answers the rows it took
 	EnsureInbox(ctx context.Context, repository, login string) (int64, error)

@@ -16,6 +16,7 @@ import (
 // month.
 type Readout struct {
 	Time, Money   RoomRow
+	Grant         string
 	Limit, Starts string
 	Month         string
 }
@@ -38,7 +39,7 @@ func EachLine(f cases.CaseFacts) string {
 
 // ReadoutOf is the readout of room r on f.
 func ReadoutOf(f cases.CaseFacts, r cases.Room) Readout {
-	out := Readout{Time: RoomRow{Left: minShown(r.TimeLeft)}, Limit: r.LimitLine(f), Starts: r.StartsLine(), Month: MonthLine(f)}
+	out := Readout{Time: RoomRow{Left: minShown(r.TimeLeft)}, Grant: r.GrantText(), Limit: r.LimitLine(f), Starts: r.StartsLine(), Month: MonthLine(f)}
 	if r.AgentTime > 0 {
 		out.Time.Adds, out.Time.Then = cases.MinText(r.AgentTime), minShown(r.TimeLeft+r.AgentTime)
 	} else {

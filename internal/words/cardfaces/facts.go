@@ -70,9 +70,9 @@ type BoardTask struct {
 	// HeldFor is the issue of the open plan whose card this one waits
 	// behind in gate merge-queue without a queue row, 0 for none.
 	HeldFor int64
-	// SlotWait is the face's "waits for its turn to start, N ahead (L running)" of a card
-	// queued for a work slot, "" for any other: the resumed cards come
-	// first, then the never-started ones by filing.
+	// SlotWait is the face's "<SlotWaitWords>, N ahead (L running)" of a
+	// card queued for a work slot, "" for any other: the resumed cards
+	// come first, then the never-started ones by filing.
 	SlotWait string
 	Question *cases.HumanQuestion
 	// AskRow is the detail of the live ask case's newest question_asked row.
@@ -141,6 +141,15 @@ type CardRows struct {
 func SlotWaiter(t kernel.Task) bool {
 	return t.Status == "queued" && t.QueueSince != nil && t.Hold == nil &&
 		(strings.HasPrefix(t.QueueReason, kernel.WorkBoundReason) || strings.HasPrefix(t.QueueReason, ResumedWaitReason))
+}
+
+// SlotWaitWords is what a card with queue reason r waits for: room on
+// the nodes when no node can take its session pod, else its turn.
+func SlotWaitWords(r string) string {
+	if strings.Contains(r, kernel.NodesFull) {
+		return "waits for room on the nodes"
+	}
+	return "waits for its turn to start"
 }
 
 // FiledStep is the card's filing: by its source, against its plan
@@ -1019,11 +1028,22 @@ func RunOn(f cases.Facts) (RunFact, bool) {
 	return run, ok
 }
 
-// HoldoutFact is the extra promise one page of a plan's confirmation asks
-// about: its index among the round's and its claim.
+// HoldoutFact is the extra promise one ask to keep or drop it names: its
+// index among the round's, its claim, and its test's inputs and expected
+// values. HoldoutFactOf builds it for every asker.
 type HoldoutFact struct {
-	Idx   int
-	Claim string
+	Idx                     int
+	Claim, Inputs, Expected string
+}
+
+// HoldoutFactOf is hold-out p's fact.
+func HoldoutFactOf(p gateresults.PlanProof) HoldoutFact {
+	return HoldoutFact{Idx: p.Idx, Claim: p.Claim, Inputs: p.Inputs, Expected: p.Expected}
+}
+
+// Line is h as an agent's statement lists it, whole.
+func (h HoldoutFact) Line() string {
+	return fmt.Sprintf("- holdout %d: %s\n  inputs: %s\n  expected: %s", h.Idx, h.Claim, h.Inputs, h.Expected)
 }
 
 // PlanFacts are what a plan's question and confirmation name of the plan:
@@ -1037,6 +1057,45 @@ type PlanFacts struct {
 	Cards, Promises      []string
 	OffMain, OffMainWhys []string
 	HoldoutsOpen, Asks   int
+	Round                PlanRound
+}
+
+// PlanRound is the planner round that wrote a plan's revision, from the
+// plan's ledger: its sessions, their time and the plan's money in it.
+type PlanRound struct {
+	Revision, Sessions int
+	Time               time.Duration
+	EUR                float64
+}
+
+// AsFiledEffect is what an answer that keeps a plan's revision as filed
+// does.
+const AsFiledEffect = "The plan stays as filed: no planner round."
+
+// AnotherRound is what an answer that changes a plan's revision does: the
+// plan goes back to the planner, with the answer's words where it has
+// them, and what the round that wrote the revision cost.
+func AnotherRound(r PlanRound, with string) string {
+	back := "The plan goes back to the planner" + with + " for another round"
+	if r.Sessions == 0 {
+		return back + "."
+	}
+	return fmt.Sprintf("%s; the round that wrote revision %d took %s, %s and %s EUR.", back, r.Revision,
+		textutil.Plural(r.Sessions, "session", "sessions"), cases.MinutesWord(r.Time), textutil.EUR(r.EUR))
+}
+
+// ChoiceEffect is the effect of choice on a plan's question: the
+// planner's line of what it changes, then AsFiledEffect for the choice the
+// revision was planned on, AnotherRound for any other.
+func ChoiceEffect(change string, recommended bool, r PlanRound) string {
+	end := AnotherRound(r, "")
+	if recommended {
+		end = AsFiledEffect
+	}
+	if change = strings.TrimSpace(change); change == "" {
+		return end
+	}
+	return cases.EndSentence(change) + " " + end
 }
 
 func PromiseOnFacts(f cases.Facts) (PromiseFact, bool) { return PromiseOn(f.Case) }

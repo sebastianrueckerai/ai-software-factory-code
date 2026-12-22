@@ -144,7 +144,7 @@ func (t *taskRun) planLoop() (string, error) {
 		}
 		healed = false
 		if wait {
-			named = findings
+			named, revision := findings, ref.Revision
 			var final, why string
 			var next []string
 			answered := false
@@ -181,6 +181,7 @@ func (t *taskRun) planLoop() (string, error) {
 			// words a planner must weave in starts the session below. A
 			// run from before the change keeps the session routing its
 			// history was written under
+			words, refused := len(next) > 0, false
 			if answered && ref.Revision != 0 && len(findings) == 0 {
 				if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, requestPlanOptions()), plans.ActivityRequestPlan, t.taskID, ref.Revision, t.cfg.PolicyVersion).Get(t.ctx, &ref); err != nil {
 					return t.finish("failed", "request plan: "+activityio.ErrMessage(err))
@@ -189,10 +190,13 @@ func (t *taskRun) planLoop() (string, error) {
 					if final != "" {
 						return t.finish(final, why)
 					}
-					findings = append(findings, next...)
+					findings, refused = append(findings, next...), len(next) > 0
 				} else {
 					wait, asked = true, false
 				}
+			}
+			if !wait {
+				reason = cmp.Or(planWaitEnded(revision, answered, refused, words), reason)
 			}
 			// the draw is the row's: an extend raised it and the loop's top
 			// reads the caps again, so a plain answer to an ask asks again
@@ -365,6 +369,24 @@ func (t *taskRun) planLoop() (string, error) {
 		t.approvalRequested = workflow.Now(t.ctx)
 		reason = fmt.Sprintf("plan revision %d waits for its answers", ref.Revision)
 	}
+}
+
+// planWaitEnded is how the wait on plan revision ended when a planner
+// session follows it, with what that session does, "" when nothing named
+// ended it: the answers took the revision whole and changed it, the filing
+// of the answered revision was refused, or words for the planner came.
+func planWaitEnded(revision int, answered, refused, words bool) string {
+	switch {
+	case revision == 0:
+		return ""
+	case refused:
+		return fmt.Sprintf("plan revision %d is answered and its filing was refused: one more planner session files it again with the refusals", revision)
+	case words:
+		return fmt.Sprintf("words for the planner came on plan revision %d: one more planner session revises it with them", revision)
+	case answered:
+		return fmt.Sprintf("plan revision %d is answered and its answers change it: one more planner session revises it with them", revision)
+	}
+	return ""
 }
 
 // replans tells a run whose waits take a person's replan:

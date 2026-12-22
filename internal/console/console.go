@@ -116,6 +116,9 @@ type Tasks interface {
 	// PlanProofs are plan task id's blind proofs, every round's, in idx
 	// order; a round's rows carry its number.
 	PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error)
+	// PlanRound is what the planner round that wrote revision of plan task
+	// id cost (factoryd's PlanRound).
+	PlanRound(ctx context.Context, id string, revision int) (cardfaces.PlanRound, error)
 	// PlanCards are the cards plan task plan filed.
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 	// PlanDelivered says whether every card plan filed is delivered —
@@ -491,6 +494,10 @@ type Config struct {
 	ReadWakeReply      func(ctx context.Context, caseID int64, outcome, found string, args map[string]any) (bool, error)
 	WakeReplyRead      func(ctx context.Context, caseID int64) (int, error)
 	WakeReplyFirstRead func(ctx context.Context, caseID int64) (cases.CaseStep, error)
+	// OpenWakeReads are the wake reply cases with a read in progress within
+	// its due (factoryd.Runner.OpenWakeReads), which ResumeReads starts again
+	// after a restart.
+	OpenWakeReads func(ctx context.Context) ([]cases.Case, error)
 	// HandUpRung2 ends rung 2's step on a case of card taskID (caseID, or
 	// with 0 the card's open case rung 2 holds) handed up with found, the
 	// recommendation and the turn's reads, and faces the human

@@ -98,15 +98,15 @@ func (req *request) has(name string) bool {
 	return slices.ContainsFunc(req.Tools, func(t tool) bool { return t.Function.Name == name })
 }
 
-// put is the first of the draft's put tools req offers: a planner step
-// that stores its items one call each.
-func (req *request) put() (string, bool) {
-	for _, t := range req.Tools {
-		if strings.HasPrefix(t.Function.Name, "factory-tools_put_") {
-			return t.Function.Name, true
-		}
-	}
-	return "", false
+// itemWriters are the draft tools that store one item a call, in the
+// order a step stores them: the spec, the criteria, the cards' rows, then
+// their briefs.
+var itemWriters = []string{"factory-tools_put_spec", "factory-tools_put_criterion", "factory-tools_put_card", "factory-tools_write_brief"}
+
+// writers are the item writers req offers: a planner step that stores
+// its items one call each.
+func (req *request) writers() []string {
+	return slices.DeleteFunc(slices.Clone(itemWriters), func(name string) bool { return !req.has(name) })
 }
 
 // forced is the function tool_choice names and its properties.
@@ -197,19 +197,25 @@ func (s *server) decide(req *request, turn int, text string) (tool string, args 
 	}
 	if filing, step, ok := req.filing(); ok {
 		if args, err := s.canned("file_" + step); err == nil {
-			// a draft step stores its canned items one put a turn, then hands them in
-			if put, ok := req.put(); ok {
-				var items []json.RawMessage
-				raw, err := s.canned(strings.TrimPrefix(put, "factory-tools_"))
-				if err == nil {
-					err = json.Unmarshal(raw, &items)
+			// a draft step stores its canned items one call a turn, each
+			// writer's in turn, then hands them in
+			if writers := req.writers(); len(writers) > 0 {
+				at := turn
+				for _, writer := range writers {
+					var items []json.RawMessage
+					raw, err := s.canned(strings.TrimPrefix(writer, "factory-tools_"))
+					if err == nil {
+						err = json.Unmarshal(raw, &items)
+					}
+					switch {
+					case err != nil:
+						return "", nil, "", err
+					case at < len(items):
+						return writer, items[at], "", nil
+					}
+					at -= len(items)
 				}
-				switch {
-				case err != nil:
-					return "", nil, "", err
-				case turn < len(items):
-					return put, items[turn], "", nil
-				case turn == len(items):
+				if at == 0 {
 					return filing, args, "", nil
 				}
 				return "", nil, "done", nil

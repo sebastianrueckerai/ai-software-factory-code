@@ -184,12 +184,11 @@ type ChatConfig struct {
 	// once, across its threads and humans, which guards the chat task's
 	// month budget (roadmap 239). Absent: DefaultParallelTurns.
 	ParallelTurns int `yaml:"parallel_turns,omitempty" json:"parallel_turns,omitempty"`
-	// Window is the context window in tokens of the alias the project
-	// agent calls: a thread compacts before a turn projected past 80
-	// percent of it (roadmap 239). The provider's own refusal of a prompt
-	// past its window is the bound that always holds. Absent: the window
-	// the gateway serves for the alias.
-	Window int `yaml:"window,omitempty" json:"window,omitempty"`
+	// CompactAt is the context in tokens past which a thread compacts
+	// before its turn. Absent: 80 percent of the window the gateway serves
+	// for the alias the project agent calls. The provider's own refusal of
+	// a prompt past its window is the bound that always holds.
+	CompactAt int `yaml:"compact_at,omitempty" json:"compact_at,omitempty"`
 	// Tools are the paid gateway tools the chat may call, with the chat
 	// task's per-tool caps: the web door's two, a policy that lists one
 	// carrying its Firecrawl prices. Absent: the chat reaches no web.
@@ -318,7 +317,7 @@ func (d Document) ChatOf(p ProjectConfig) ChatConfig {
 		c.MonthlyEUR = cmp.Or(b.MonthlyEUR, c.MonthlyEUR)
 		c.DocRepo = cmp.Or(b.DocRepo, c.DocRepo)
 		c.ParallelTurns = cmp.Or(b.ParallelTurns, c.ParallelTurns)
-		c.Window = cmp.Or(b.Window, c.Window)
+		c.CompactAt = cmp.Or(b.CompactAt, c.CompactAt)
 		if b.Confirm != nil {
 			c.Confirm = b.Confirm
 		}
@@ -374,8 +373,8 @@ func (c *ChatConfig) validate() error {
 	if c.ParallelTurns < 0 {
 		return errors.New("chat.parallel_turns must not be negative")
 	}
-	if c.Window != 0 && c.Window < 1000 {
-		return errors.New("chat.window must be at least 1000 tokens")
+	if c.CompactAt != 0 && c.CompactAt < 1000 {
+		return errors.New("chat.compact_at must be at least 1000 tokens")
 	}
 	if c.DocRepo != "" && !repositoryName.MatchString(c.DocRepo) {
 		return fmt.Errorf("chat.doc_repo %q: owner/name in lower case", c.DocRepo)
@@ -1402,11 +1401,14 @@ const (
 	ToolFileReplan   = "file_replan"
 	ToolFileRevert   = "file_revert"
 	// The planner's draft tools: the spec's fields, one criterion or one
-	// card stored, the draft's rows and what its hand-in would refuse, one
+	// card's row stored, one card's brief written whole or one passage of
+	// it replaced, the draft's rows and what its hand-in would refuse, one
 	// item read and one dropped.
 	ToolPutSpec      = "put_spec"
 	ToolPutCriterion = "put_criterion"
 	ToolPutCard      = "put_card"
+	ToolWriteBrief   = "write_brief"
+	ToolEditBrief    = "edit_brief"
 	ToolPlanList     = "plan_list"
 	ToolPlanRead     = "plan_read"
 	ToolPlanDrop     = "plan_drop"
@@ -1492,7 +1494,7 @@ func CutAskRefusal(reason string, parts []string) string {
 const EscalateChoiceMissing = "escalate: choice is missing: name the one of your choices you recommend, by label or number"
 
 // FreeTools are the tools a class lists without caps.
-var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolPutSpec, ToolPutCriterion, ToolPutCard, ToolPlanList, ToolPlanRead, ToolPlanDrop, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolCodeStats, ToolCILog}
+var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolPutSpec, ToolPutCriterion, ToolPutCard, ToolWriteBrief, ToolEditBrief, ToolPlanList, ToolPlanRead, ToolPlanDrop, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolCodeStats, ToolCILog}
 
 // ToolPrices are the tool prices no provider API reports.
 type ToolPrices struct {
@@ -2025,9 +2027,9 @@ type TrackValues struct {
 
 // DirectTrack is the direct track's values.
 type DirectTrack struct {
-	// LineBound is the changed lines, added plus deleted, a direct card
-	// plans at most: past it the supervisor's size trip asks the check-in
-	// whether the card goes on or is replanned.
+	// LineBound is the changed lines, added plus deleted, tests included,
+	// a direct card plans at most: the track step and the planner size
+	// cards by it, and the merge gate records the final diff against it.
 	LineBound int `yaml:"line_bound" json:"line_bound"`
 }
 

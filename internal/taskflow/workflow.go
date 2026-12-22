@@ -427,6 +427,12 @@ const (
 	// on that case and runs the report once it resolves, or at a cap's own
 	// end. A run from before runs the report at once.
 	versionReportOpenStop workflow.Version = 1
+	// versionProverUnproved (change id "prover-unproved", read at a report
+	// run that ended Unproved): a prover whose run ended with no filing
+	// standing while its plan owes proofs asks on a case, its own escalate's
+	// when it asked, whose answer runs it again and whose close ends it. A
+	// run from before finishes done.
+	versionProverUnproved workflow.Version = 1
 	// versionAutoMovedHead (change id "auto-moved-head"): a head that moved
 	// past its gates, whoever moved it (the merge gate's update, the merge
 	// queue's sync, a push), merges after its checks alone only when its
@@ -1802,7 +1808,8 @@ func (t *taskRun) lifecycle() (string, error) {
 // report is a report task's run: one session in report mode
 // whose last message becomes the issue comment, then done; a session the
 // provider refused runs again after the wait, refusals the ones in a row,
-// and one the gate supervisor stopped runs again on the human's answer.
+// and one the gate supervisor stopped runs again on the human's answer, as
+// does a prover's run that left its plan's proofs owed.
 func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "running").Get(t.ctx, nil); err != nil {
 		return t.finish("failed", "set running: "+activityio.ErrMessage(err))
@@ -1862,6 +1869,16 @@ func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 		return t.report(stronger, refusals)
 	}
 	t.providerAnswered(&refusals, nil)
+	if res.Unproved != nil &&
+		workflow.GetVersion(t.ctx, "prover-unproved", workflow.DefaultVersion, versionProverUnproved) >= versionProverUnproved {
+		// the plan still owes the proofs: the case's answer runs the prover
+		// again, and its close ends it
+		t.askFacts = res.Unproved.Asked
+		if final, why, _ := t.awaitHuman(ProverUnprovedReason(*res.Unproved), res.Unproved.Choices); final != "" {
+			return t.finish(final, ProverEndReason(*res.Unproved, why))
+		}
+		return t.report(stronger, refusals)
+	}
 	return t.finish("done", "report kept on the task, no issue comment")
 }
 

@@ -87,9 +87,25 @@ const issueTitleMax = 255
 // error, which each caller answers in its own channel. A title no issue
 // carries, empty or over 255 characters, is refused on every try.
 func Admit(b Text, job Job, refs RefResolver, try int) (unchecked bool, refused []string, err error) {
-	lines := Check(b, job, refs)
+	return admit(b, [4]bool{true, true, true, true}, job, refs, try)
+}
+
+// AdmitRow is Admit over a card's title, why line and summary, and
+// AdmitBody over its body: a card whose row and brief are stored by
+// separate calls passes each part at its own call, on its own try.
+func AdmitRow(b Text, job Job, refs RefResolver, try int) (unchecked bool, refused []string, err error) {
+	return admit(b, [4]bool{true, true, true, false}, job, refs, try)
+}
+
+func AdmitBody(b Text, job Job, refs RefResolver, try int) (unchecked bool, refused []string, err error) {
+	return admit(b, [4]bool{false, false, false, true}, job, refs, try)
+}
+
+// admit is Admit over the fields on marks, as check reads them.
+func admit(b Text, on [4]bool, job Job, refs RefResolver, try int) (unchecked bool, refused []string, err error) {
+	lines := check(b, job, refs, on)
 	switch n := utf8.RuneCountInString(strings.TrimSpace(b.Title)); {
-	case n == 0 || n > issueTitleMax:
+	case on[0] && (n == 0 || n > issueTitleMax):
 		return false, lines, nil
 	case refs.Err() != nil && try < Tries:
 		return false, nil, refs.Err()

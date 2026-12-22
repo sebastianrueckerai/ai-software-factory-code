@@ -165,8 +165,9 @@ type PlanDrop struct {
 	Reason string `json:"reason" max:"maxDropReason" desc:"one line: what makes the item needless"`
 }
 
-// Card is one card of a plan, as the planner writes it: one pull request,
-// one session. The stamps factoryd adds are not here.
+// Card is one card's row of a plan, as the planner writes it: one pull
+// request, one session. Its brief is stored apart (BriefWrite), and the
+// stamps factoryd adds are not here.
 type Card struct {
 	Key         string     `json:"key" desc:"lowercase letters, digits and dashes, 2 to 32"`
 	Role        string     `json:"role" enum:"foundation,feature,integration"`
@@ -174,7 +175,6 @@ type Card struct {
 	Why         string     `json:"why" max:"maxWhy" line:"why"`
 	Summary     string     `json:"summary" max:"maxCardSummary" line:"summary"`
 	Section     string     `json:"section,omitempty" desc:"the part of a document the card builds: its path in the document repository and #heading"`
-	Brief       string     `json:"brief" line:"brief"`
 	Directories []string   `json:"directories,omitempty" desc:"paths relative to the repository's root, guidance for the card's agent"`
 	DependsOn   []string   `json:"depends_on,omitempty" desc:"keys of the cards this card needs merged first"`
 	FollowUps   []FollowUp `json:"follow_ups,omitempty" desc:"work this card leaves to another card of the round, one line each; omit it when it leaves none"`
@@ -183,6 +183,20 @@ type Card struct {
 	RungReason  string     `json:"rung_reason,omitempty" desc:"one line"`
 	Image       string     `json:"image,omitempty" desc:"the project's pinned image the card runs on; omit it for the default"`
 	From        string     `json:"from,omitempty" desc:"the key of the old card whose work this card starts from"`
+}
+
+// BriefWrite is write_brief's ask: a card's whole brief.
+type BriefWrite struct {
+	Key  string `json:"key" desc:"the key of a card the draft holds"`
+	Text string `json:"text" line:"brief"`
+}
+
+// BriefEdit is edit_brief's ask: one passage of a card's stored brief
+// replaced.
+type BriefEdit struct {
+	Key string `json:"key" desc:"the key of a card whose brief the draft holds"`
+	Old string `json:"old" desc:"the passage to replace, exactly as the brief holds it, once"`
+	New string `json:"new" desc:"the text in its place; empty deletes the passage"`
 }
 
 // FollowUp is work a card leaves to another card of its filing.

@@ -2,15 +2,19 @@ package workflow_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	commonpb "go.temporal.io/api/common/v1"
+	enumspb "go.temporal.io/api/enums/v1"
 	historypb "go.temporal.io/api/history/v1"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
@@ -18,11 +22,13 @@ import (
 	tlog "go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // The histories in testdata/live are recorded runs of the live cluster,
@@ -79,6 +85,95 @@ func TestALiveHistoryWithARenamedActivityFailsTheReplay(t *testing.T) {
 		if err := replayLive(hist); err == nil || !strings.Contains(err.Error(), "NoSuchActivity") {
 			t.Errorf("%s: replay of a renamed activity = %v, want an error naming it", filepath.Base(f), err)
 		}
+	}
+}
+
+// The live run of a prover from before its case failed on its RunReport.
+// The same history with that RunReport answering Unproved, as a worker
+// from before the case would have taken it, replays too: the version gate
+// keeps such a run on its old end, with no case.
+func TestAProverRunFromBeforeItsCaseReplaysOnAnUnprovedAnswer(t *testing.T) {
+	hist := liveHistory(t, "testdata/live/task-t-19b647493d2b.json")
+	i := slices.IndexFunc(hist.Events, func(e *historypb.HistoryEvent) bool { return e.GetActivityTaskFailedEventAttributes() != nil })
+	if i < 0 {
+		t.Fatal("the prover's history holds no failed activity")
+	}
+	failed := hist.Events[i].GetActivityTaskFailedEventAttributes()
+	result, err := converter.GetDefaultDataConverter().ToPayloads(activityio.ReportResult{Unproved: &activityio.Unproved{Why: "no last message", Owed: 5}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hist.Events[i].EventType = enumspb.EVENT_TYPE_ACTIVITY_TASK_COMPLETED
+	hist.Events[i].Attributes = &historypb.HistoryEvent_ActivityTaskCompletedEventAttributes{ActivityTaskCompletedEventAttributes: &historypb.ActivityTaskCompletedEventAttributes{
+		Result: result, ScheduledEventId: failed.ScheduledEventId, StartedEventId: failed.StartedEventId, Identity: failed.Identity}}
+	if err := replayLive(hist); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A prover that was mid-session at the roll replays on the new worker,
+// and its session's Unproved end, the new worker's answer, takes the case:
+// the version marker, then the case's trip.
+func TestAProverMidSessionAtTheRollAsksOnItsCase(t *testing.T) {
+	hist := liveHistory(t, "testdata/live/task-t-19b647493d2b.json")
+	i := slices.IndexFunc(hist.Events, func(e *historypb.HistoryEvent) bool { return e.GetActivityTaskFailedEventAttributes() != nil })
+	if i < 0 || i+3 > len(hist.Events) {
+		t.Fatal("the prover's history holds no failed activity")
+	}
+	failed := hist.Events[i].GetActivityTaskFailedEventAttributes()
+	dc := converter.GetDefaultDataConverter()
+	payloads := func(v any) *commonpb.Payloads {
+		p, err := dc.ToPayloads(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// the history up to the session's start is the running workflow's
+	// at the roll; the session ends after it
+	events := slices.Clone(hist.Events[:i])
+	events = append(events, &historypb.HistoryEvent{EventId: int64(i + 1), EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_COMPLETED,
+		Attributes: &historypb.HistoryEvent_ActivityTaskCompletedEventAttributes{ActivityTaskCompletedEventAttributes: &historypb.ActivityTaskCompletedEventAttributes{
+			Result: payloads(activityio.ReportResult{Unproved: &activityio.Unproved{Why: "no last message", Owed: 5}}), ScheduledEventId: failed.ScheduledEventId,
+			StartedEventId: failed.StartedEventId, Identity: failed.Identity}}})
+	events = append(events, hist.Events[i+1], hist.Events[i+2])
+	completed := hist.Events[i+3]
+	if completed.GetWorkflowTaskCompletedEventAttributes() == nil {
+		t.Fatalf("event %d is %s, want the workflow task's completion", completed.EventId, completed.EventType)
+	}
+	marker := &historypb.HistoryEvent{EventId: completed.EventId + 1, EventType: enumspb.EVENT_TYPE_MARKER_RECORDED,
+		Attributes: &historypb.HistoryEvent_MarkerRecordedEventAttributes{MarkerRecordedEventAttributes: &historypb.MarkerRecordedEventAttributes{
+			MarkerName: "Version", WorkflowTaskCompletedEventId: completed.EventId,
+			Details: map[string]*commonpb.Payloads{"change-id": payloads("prover-unproved"), "version": payloads(1)}}}}
+	// the change versions the run upserts, the newest list and this one
+	var sa *commonpb.SearchAttributes
+	for _, e := range events {
+		if u := e.GetUpsertWorkflowSearchAttributesEventAttributes(); u != nil {
+			sa = proto.Clone(u.GetSearchAttributes()).(*commonpb.SearchAttributes)
+		}
+	}
+	var versions []string
+	if err := json.Unmarshal(sa.GetIndexedFields()["TemporalChangeVersion"].GetData(), &versions); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(append(versions, "prover-unproved-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sa.IndexedFields["TemporalChangeVersion"].Data = data
+	upsert := &historypb.HistoryEvent{EventId: completed.EventId + 2, EventType: enumspb.EVENT_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES,
+		Attributes: &historypb.HistoryEvent_UpsertWorkflowSearchAttributesEventAttributes{UpsertWorkflowSearchAttributesEventAttributes: &historypb.UpsertWorkflowSearchAttributesEventAttributes{
+			WorkflowTaskCompletedEventId: completed.EventId, SearchAttributes: sa}}}
+	trip := &historypb.HistoryEvent{EventId: completed.EventId + 3, EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED,
+		Attributes: &historypb.HistoryEvent_ActivityTaskScheduledEventAttributes{ActivityTaskScheduledEventAttributes: &historypb.ActivityTaskScheduledEventAttributes{
+			ActivityId: strconv.FormatInt(completed.EventId+3, 10), ActivityType: &commonpb.ActivityType{Name: stepnames.ActivityOpenTrip},
+			TaskQueue: hist.Events[i-2].GetActivityTaskScheduledEventAttributes().GetTaskQueue(), WorkflowTaskCompletedEventId: completed.EventId}}}
+	for _, e := range []*historypb.HistoryEvent{events[i], marker, upsert, trip} {
+		e.EventTime = completed.EventTime
+	}
+	hist.Events = append(events, completed, marker, upsert, trip)
+	if err := replayLive(hist); err != nil {
+		t.Fatal(err)
 	}
 }
 

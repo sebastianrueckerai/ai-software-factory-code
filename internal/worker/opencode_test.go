@@ -2,10 +2,12 @@ package worker_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -269,5 +271,207 @@ func TestAnOutsidersHiddenCommentsAreGoneFromTheBriefAndAWritersStay(t *testing.
 				t.Errorf("%s: %s reached the brief, want the handover and prior state sanitised for every author", standing, h)
 			}
 		}
+	}
+}
+
+// serverStart is the config and the output ceiling the fake server was
+// started with, from the first line of its requests.jsonl in dir.
+func serverStart(t *testing.T, dir string) (cfg struct {
+	Agent map[string]struct {
+		Model   string         `json:"model"`
+		Options map[string]any `json:"options"`
+	} `json:"agent"`
+	Provider map[string]struct {
+		Models map[string]struct {
+			Limit struct {
+				Output int `json:"output"`
+			} `json:"limit"`
+		} `json:"models"`
+	} `json:"provider"`
+}, ceiling string) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "requests.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var start struct {
+		Config         string `json:"config"`
+		OutputTokenMax string `json:"output_token_max"`
+	}
+	if err := json.Unmarshal([]byte(strings.SplitN(string(b), "\n", 2)[0]), &start); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(start.Config), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	return cfg, start.OutputTokenMax
+}
+
+// A planner item step's profile bounds its model: the build agent sends
+// reasoning_effort low, and one response gets 16384 tokens of the
+// session budget's 65536. The prover's response gets 16384 at the
+// model's own depth. A coding session keeps the budget's limit and the
+// model's own depth. Either compacts on the small class when the
+// session names it, declared beside the session's model.
+func TestAStepsProfileBoundsItsModelAndTheSessionCompactsOnSmall(t *testing.T) {
+	for _, c := range []struct {
+		step, effort string
+		output       int
+	}{{"planner-cards", "low", 16384}, {"prover", "", 16384}, {"coding", "", 65536}} {
+		t.Run(c.step, func(t *testing.T) {
+			oc, dir := fakeOpencode(t, "")
+			oc.Budget, oc.Compaction = worker.LoopBudget, "factory/small"
+			p, err := oc.Text(harness.TaskBrief{Step: c.step, Objective: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			oc.Run(context.Background(), p, func(harness.Event) {})
+			cfg, ceiling := serverStart(t, dir)
+			if got := cfg.Agent["build"].Options["reasoningEffort"]; c.effort == "" && got != nil || c.effort != "" && got != c.effort {
+				t.Errorf("the build agent's reasoningEffort = %v, want %q", got, c.effort)
+			}
+			if got := cfg.Agent["compaction"].Model; got != "factory/small" {
+				t.Errorf("the compaction agent's model = %q, want factory/small", got)
+			}
+			models := cfg.Provider["factory"].Models
+			for _, id := range []string{"factory-main", "small"} {
+				if got := models[id].Limit.Output; got != c.output {
+					t.Errorf("%s's limit.output = %d, want %d", id, got, c.output)
+				}
+			}
+			if ceiling != strconv.Itoa(c.output) {
+				t.Errorf("the output ceiling = %s, want %d", ceiling, c.output)
+			}
+		})
+	}
+}
+
+// A planner step's response cut at its output limit tells the session
+// what was lost and the way on, as its next message, and the session
+// runs on past the idle the cut ended its turn on. A coding session ends
+// there, as opencode ends it.
+func TestACutResponseTellsAPlannerStepTheWayOn(t *testing.T) {
+	for _, c := range []struct {
+		step    string
+		prompts int
+		ends    bool
+	}{{"planner-cards", 2, true}, {"coding", 1, false}} {
+		t.Run(c.step, func(t *testing.T) {
+			oc, dir := fakeOpencode(t, "cut")
+			oc.Budget = worker.LoopBudget
+			p, err := oc.Text(harness.TaskBrief{Step: c.step, Objective: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var notes []any
+			res := oc.Run(context.Background(), p, func(ev harness.Event) {
+				if ev.Kind == harness.EventNote {
+					notes = append(notes, ev.Detail["cut_message"])
+				}
+			})
+			if res.Success != c.ends {
+				t.Fatalf("Run = %+v, want success %v", res, c.ends)
+			}
+			said := prompted(t, dir)
+			if len(said) != c.prompts {
+				t.Fatalf("%d prompts, want %d: %q", len(said), c.prompts, said)
+			}
+			if c.prompts == 1 {
+				return
+			}
+			const want = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."
+			if said[1] != want || len(notes) != 1 || notes[0] != want {
+				t.Fatalf("the cut's message %q, notes %v; want %q once", said[1], notes, want)
+			}
+		})
+	}
+}
+
+// prompted are the texts of the session's messages the fake server got
+// in dir, the first prompt first.
+func prompted(t *testing.T, dir string) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "requests.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		var r struct{ Path, Body string }
+		if json.Unmarshal([]byte(line), &r) != nil || !strings.HasSuffix(r.Path, "/prompt_async") {
+			continue
+		}
+		var body struct {
+			Parts []struct{ Text string } `json:"parts"`
+		}
+		_ = json.Unmarshal([]byte(r.Body), &body)
+		said = append(said, body.Parts[0].Text)
+	}
+	return said
+}
+
+// A cut gets the cut's message again only after the session stored work
+// since the last one: three cuts in a row get one message and the second
+// ends the turn, and an item stored, or for the prover a file written,
+// between two cuts earns the second its own. Each step's message names
+// its way on. A run whose last model step was cut is no success.
+func TestACutGetsTheMessageAgainOnlyAfterStoredWork(t *testing.T) {
+	const cards = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."
+	const prover = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Write the next test file now, and call file_proofs once each test is written."
+	for _, c := range []struct {
+		step, steps string
+		want        []string
+	}{
+		{"planner-cards", "cut,cut,cut", []string{cards}},
+		{"planner-cards", "cut,put,cut,cut", []string{cards, cards}},
+		{"prover", "cut,write,cut,cut", []string{prover, prover}},
+	} {
+		t.Run(c.step+" "+c.steps, func(t *testing.T) {
+			oc, dir := fakeOpencode(t, "cuts")
+			t.Setenv("FAKE_SERVE_STEPS", c.steps)
+			oc.Budget = worker.LoopBudget
+			p, err := oc.Text(harness.TaskBrief{Step: c.step, Objective: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			notes := 0
+			res := oc.Run(context.Background(), p, func(ev harness.Event) {
+				if ev.Kind == harness.EventNote && ev.Detail["cut_message"] != nil {
+					notes++
+				}
+			})
+			if res.Success {
+				t.Errorf("Run = %+v, want no success", res)
+			}
+			if said := prompted(t, dir)[1:]; !slices.Equal(said, c.want) || notes != len(c.want) {
+				t.Fatalf("messages after the brief %q and %d notes, want %q", said, notes, c.want)
+			}
+		})
+	}
+}
+
+// A planner step whose context opencode compacted is told, as its next
+// message, that its draft keeps what it stored and plan_list shows it; a
+// coding session is told nothing.
+func TestACompactionTellsAPlannerStepWhereItsDraftIs(t *testing.T) {
+	const compacted = "Your context was compacted into a summary. The draft keeps every item you stored: plan_list shows it and what the hand-in still lacks."
+	const cut = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."
+	for _, c := range []struct {
+		step, steps string
+		want        []string
+	}{{"planner-cards", "compact,cut,cut", []string{compacted, cut}}, {"coding", "compact,cut", nil}} {
+		t.Run(c.step, func(t *testing.T) {
+			oc, dir := fakeOpencode(t, "cuts")
+			t.Setenv("FAKE_SERVE_STEPS", c.steps)
+			oc.Budget = worker.LoopBudget
+			p, err := oc.Text(harness.TaskBrief{Step: c.step, Objective: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			oc.Run(context.Background(), p, func(harness.Event) {})
+			if said := prompted(t, dir)[1:]; !slices.Equal(said, c.want) {
+				t.Fatalf("messages after the brief %q, want %q", said, c.want)
+			}
+		})
 	}
 }

@@ -90,3 +90,39 @@ func TestAWakeTurnARestartCutWakesAgain(t *testing.T) {
 		t.Fatalf("the cursor %d stayed behind the climb %d", got, climbed)
 	}
 }
+
+// A wake row a stopped factoryd left queued is its wake, which the next
+// factoryd sends again from the same events: the row goes, so no turn reads
+// the wake twice. A human's queued words and a landed wake stay.
+func TestDropQueuedWakesLeavesTheHumansWordsAndLandedWakes(t *testing.T) {
+	s, ctx := newStore(t), context.Background()
+	add := func(m messenger.ChatMessage) int64 {
+		t.Helper()
+		m.Conversation = 2
+		id, err := s.AddChatMessage(ctx, "sf/wake", "sebastian", m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	orphan := add(messenger.ChatMessage{Role: "user", Content: "Wake: 1 case waits", Queued: true, BirthKind: "case_climbed"})
+	human := add(messenger.ChatMessage{Role: "user", Content: "and the board?", Queued: true})
+	landed := add(messenger.ChatMessage{Role: "user", Content: "Wake: 1 case waits", BirthKind: "case_climbed"})
+	poke := add(messenger.ChatMessage{Role: "assistant", Kind: messenger.MessagePoke, TaskID: "t-1", BirthKind: "question_asked", Queued: true})
+
+	n, err := s.DropQueuedWakes(ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("DropQueuedWakes = %d, %v; want 1", n, err)
+	}
+	rows, err := s.ChatMessages(ctx, "sf/wake", "sebastian", 2, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int64
+	for _, m := range rows {
+		got = append(got, m.ID)
+	}
+	if len(got) != 3 || got[0] != human || got[1] != landed || got[2] != poke {
+		t.Fatalf("rows left = %v; want [%d %d %d] (the orphan %d gone)", got, human, landed, poke, orphan)
+	}
+}

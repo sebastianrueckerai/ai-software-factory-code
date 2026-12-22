@@ -59,6 +59,7 @@ func TestEveryStopNamesItsKindAndFacts(t *testing.T) {
 		{"a model the floor cannot price", (activityio.Funding{Why: "the attempt's floor on big cannot be read: no price", Unread: true}).Stop(), casekinds.CaseOther, map[string]any{casekinds.FactFloorUnread: true}},
 		{"the provider's refusals", ProviderRefusedReason(6, 429, "budget exhausted"), casekinds.CaseProviderRefused, map[string]any{cases.FactInARow: 6}},
 		{"no model answer", NoAnswerReason(3, "the stream ended"), casekinds.CaseNoAnswer, map[string]any{cases.FactInARow: 3}},
+		{"a prover that left the proofs owed", ProverUnprovedReason(activityio.Unproved{Why: "no last message", Owed: 2}), casekinds.CaseOther, nil},
 		{"a pod that never started", PodNeverStartedReason(3, "0/3 nodes are available"), casekinds.CasePodNeverStarted, map[string]any{cases.FactInARow: 3}},
 		{"the platform's ends", PlatformEndedReason(deaths), casekinds.CasePlatformFault, map[string]any{cases.FactInARow: 3}},
 		{"an image with no pin", ImageWaitAsk(activityio.ImagePark{Target: "rg"}), casekinds.CaseImageWait, nil},

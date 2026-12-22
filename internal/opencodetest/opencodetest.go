@@ -4,7 +4,8 @@
 // requests.jsonl. The capture mode also makes the model call a harness makes;
 // FAKE_SERVE_DATE and FAKE_SERVE_SCRIPT (a scripted tool turn) shape it.
 // FAKE_SERVE_MODE picks its behaviour ("" replays; crash, oversize, stream,
-// wait, permission and capture alter it).
+// wait, cut, cuts, permission and capture alter it); FAKE_SERVE_STEPS
+// scripts the cuts mode's model steps.
 package opencodetest
 
 import (
@@ -18,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -90,6 +92,7 @@ func Serve(fixture string) int {
 		os.Getenv("OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX"))
 	prompted := make(chan struct{})
 	release := make(chan struct{})
+	var released sync.Once
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /event", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -131,6 +134,43 @@ func Serve(fixture string) int {
 			// the session runs until the test's message arrives
 			w.(http.Flusher).Flush()
 			<-release
+		case "cut":
+			// a model step cut at its output limit ends the turn, and the
+			// session goes on only on a second message
+			fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_cut_start\",\"sessionID\":%q,\"type\":\"step-start\"}}}\n\n", session)
+			fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_cut\",\"sessionID\":%q,\"type\":\"step-finish\",\"reason\":\"length\",\"tokens\":{\"output\":16384,\"reasoning\":16000}}}}\n\n", session)
+			fmt.Fprintf(w, "data: {\"type\":\"session.status\",\"properties\":{\"sessionID\":%q,\"status\":{\"type\":\"idle\"}}}\n\n", session)
+			w.(http.Flusher).Flush()
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		case "cuts":
+			// FAKE_SERVE_STEPS' model steps, comma-separated: a cut ends
+			// at its output limit and the turn with it, a put stores an
+			// item and a write a file, a compact is the end of a
+			// compaction; the session ends on the idle the worker does not
+			// hold
+			for i, step := range strings.Split(os.Getenv("FAKE_SERVE_STEPS"), ",") {
+				if step == "compact" {
+					fmt.Fprintf(w, "data: {\"type\":\"session.compacted\",\"properties\":{\"sessionID\":%q}}\n\n", session)
+					continue
+				}
+				fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_%d_start\",\"sessionID\":%q,\"type\":\"step-start\"}}}\n\n", i, session)
+				reason := "length"
+				if tool := map[string]string{"put": "factory-tools_put_card", "write": "write"}[step]; tool != "" {
+					reason = "tool-calls"
+					fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_%d_tool\",\"sessionID\":%q,\"type\":\"tool\",\"tool\":%q,\"callID\":\"call_%d\",\"state\":{\"status\":\"completed\",\"input\":{},\"output\":\"stored\"}}}}\n\n", i, session, tool, i)
+				}
+				fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_%d_finish\",\"sessionID\":%q,\"type\":\"step-finish\",\"reason\":%q,\"tokens\":{\"output\":16384}}}}\n\n", i, session, reason)
+				if step == "cut" {
+					fmt.Fprintf(w, "data: {\"type\":\"session.status\",\"properties\":{\"sessionID\":%q,\"status\":{\"type\":\"idle\"}}}\n\n", session)
+				}
+			}
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			return
 		case "permission":
 			// one permission ask, whose reply the server holds open
 			fmt.Fprintf(w, "data: {\"type\":\"permission.asked\",\"properties\":{\"id\":\"per_held\",\"sessionID\":\"%s\",\"permission\":\"bash\",\"patterns\":[\"ls\"]}}\n\n", session)
@@ -159,7 +199,7 @@ func Serve(fixture string) int {
 			w.WriteHeader(http.StatusNoContent)
 			select {
 			case <-prompted:
-				close(release)
+				released.Do(func() { close(release) })
 			default:
 				close(prompted)
 			}

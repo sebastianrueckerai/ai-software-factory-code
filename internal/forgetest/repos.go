@@ -118,6 +118,19 @@ func (f *Forgejo) Commit(full, branch, message string, files map[string]string) 
 	return sha
 }
 
+// CommitAt is Commit with the commit dated at (RFC 3339).
+func (f *Forgejo) CommitAt(full, branch, message string, files map[string]string, at string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.git.date = at
+	defer func() { f.git.date = "" }()
+	sha, err := f.commitLocked(f.repos[full], branch, message, files)
+	if err != nil {
+		f.fatalf("%v", err)
+	}
+	return sha
+}
+
 // Branch is the head of branch in full, "" when there is none.
 func (f *Forgejo) Branch(full, branch string) string {
 	f.mu.Lock()

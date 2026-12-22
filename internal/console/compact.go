@@ -18,7 +18,7 @@ import (
 // running summary of its rows before its kept tail. A turn's context is
 // the status, the summary and the rows after it, so the ceiling holds by
 // construction. Three triggers run the one step: the preset, before a
-// turn projected past 80 percent of the window; the forced, on the
+// turn projected past chat.compact_at; the forced, on the
 // provider's refusal of a prompt past its window, at most twice with the
 // second keeping half the tail; and /compact by hand.
 
@@ -44,19 +44,20 @@ func (t *turn) threadRef() string {
 	return t.p.Repository + ":" + t.owner + ":" + strconv.FormatInt(t.conv, 10)
 }
 
-// window is the context window of the alias the chat calls: the project's
-// chat.window pin, else the window the gateway serves for the alias. A
-// window the gateway cannot name answers 0, and the turn's check bounds
-// the rows alone.
-func (t *turn) window() int {
-	if t.cfg.Window > 0 {
-		return t.cfg.Window
+// compactAt is the context in tokens past which the thread compacts
+// before its turn: the project's chat.compact_at, else 80 percent of the
+// window the gateway serves for the alias the chat calls. A window the
+// gateway cannot name answers 0, and the turn's check bounds the rows
+// alone.
+func (t *turn) compactAt() int {
+	if t.cfg.CompactAt > 0 {
+		return t.cfg.CompactAt
 	}
 	w, err := t.c.cfg.Operator.Window(t.r.Context(), t.task, t.model())
 	if err != nil {
 		log.Printf("console: the window of %s: %v; the turn bounds its context by its rows alone", t.model(), err)
 	}
-	return w
+	return w * 8 / 10
 }
 
 // weight is the estimated tokens of summary and rows as the turn's
@@ -204,7 +205,7 @@ func (t *turn) compact(taskID string, keep int) (bool, error) {
 }
 
 // presetCompact compacts the thread before its turn when the turn is
-// projected past 80 percent of the window, or holds more rows after its
+// projected past compactAt, or holds more rows after its
 // summary than a context may: the projection is the thread's newest call
 // since its last compaction, its prompt and its answer as the ledger
 // booked them, plus the new message; a thread with no call since reads
@@ -235,10 +236,9 @@ func (t *turn) presetCompact(taskID string) {
 			projected = t.weight(th.Summary, rows)
 		}
 	}
-	// a window of 0 (no pin, none served) leaves the rows bound alone: it
-	// must not invert into compacting every turn
-	w := t.window()
-	if (w == 0 || projected*10 <= w*8) && len(rows) <= chatContextMax {
+	// a bound of 0 (no pin, no window served) leaves the rows bound alone:
+	// it must not invert into compacting every turn
+	if at := t.compactAt(); (at == 0 || projected <= at) && len(rows) <= chatContextMax {
 		return
 	}
 	if _, err := t.compact(taskID, keepTurns); err != nil {

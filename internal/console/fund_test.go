@@ -47,7 +47,7 @@ func TestTheMoneyStopOpensGiveMoreRoom(t *testing.T) {
 	}
 	got, posts := actedOnce(t, r)
 	want := roomOf(seated.ID, 1, true, "", 3, kernel.ViaButton)
-	maps.Copy(want.Res.Args, map[string]any{"shown_now": "0", "shown_starts": "0", "shown_agent_time_s": "0", "shown_eur": "0.10", "shown_limit": "0.00"})
+	maps.Copy(want.Res.Args, map[string]any{"shown_starts_left": "2", "shown_time_left_s": "6600", "shown_money_left": "0.20", "shown_ceiling": "10.00"})
 	equal(t, "the room", []any{got, posts}, []any{want, true})
 	if got, want := r.fg.comments["/api/v1/repos/sf/code/issues/13/comments"], "“Give more room”: 1 session's worth"; got != want {
 		t.Fatalf("the room posted %q on the issue, want the answer in its words %q", got, want)

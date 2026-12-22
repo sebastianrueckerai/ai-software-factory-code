@@ -6,8 +6,8 @@ package gateresults
 // and the proofs opened, for the builder; Card are the lines no session
 // can settle, a criterion the prover never proved and a plan without
 // criteria, for the human's card; Escalate is the start escalation of a
-// sandbox that could not start, or proofsNotStored, whose answer runs the
-// gate again.
+// sandbox that could not start, or the wait on the plan's prover
+// (proofsNotStored), whose answer runs the gate again.
 type CriteriaResult struct {
 	Skipped  string   `json:",omitempty"`
 	Findings []string `json:",omitempty"`

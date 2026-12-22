@@ -112,8 +112,8 @@ func TestTheSpecIsPutFieldByFieldAndHandedIn(t *testing.T) {
 	if res := w.handIn(roundsStepCrit, map[string]any{}); len(res.Findings) > 0 {
 		t.Fatalf("the criteria's hand-in: %+v", res)
 	}
-	for _, c := range []answers.Card{roundsFoundation(), roundsCard("links-api", "feature", "links_crud"), roundsCard("redirects", "feature", "redirect_302", "links-api"), roundsIntegration()} {
-		w.draft(policy.ToolPutCard, c)
+	for _, c := range []draftCard{roundsFoundation(), roundsCard("links-api", "feature", "links_crud"), roundsCard("redirects", "feature", "redirect_302", "links-api"), roundsIntegration()} {
+		w.putCard(c)
 	}
 	if res := w.handIn(roundsStepCards, map[string]any{}); len(res.Findings) > 0 || res.Revision != 1 {
 		t.Fatalf("the cards' hand-in: %+v", res)
@@ -327,10 +327,13 @@ func TestAReplanReplacesAndRetiresCriteria(t *testing.T) {
 		t.Fatalf("the replacement: %+v", res)
 	}
 	wantText(t, "the retirement", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "demo_ok", Reason: "The demo board is gone."}),
-		"dropped criterion demo_ok. Cards that cite it: integration.")
+		"dropped criterion demo_ok. Cards that cite it: integration. put_criterion with id demo_ok alone puts it back as revision 1 holds it.")
 	for id, how := range map[string]string{"export_png": "replaced by export_png_2x", "demo_ok": "retired"} {
 		wantRefused(t, "a drop of "+id, w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: id, Reason: "Gone."}), "plan_drop: criterion "+id+" is already "+how)
-		wantText(t, "a read of "+id, w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: id}), "criterion "+id+" leaves the plan's criteria with the hand-in: "+how+".\n")
+		if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: id}).Text; !strings.HasPrefix(got, "criterion "+id+" leaves the plan's criteria with the hand-in: "+how+
+			". put_criterion with its id alone puts it back as revision 1 holds it:\n```json\n{\n  \"id\": \""+id+"\",") {
+			t.Fatalf("a read of %s:\n%s", id, got)
+		}
 	}
 	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "criteria"}).Text; !strings.Contains(got, "\nLeaving the plan's criteria with the hand-in: export_png (replaced by export_png_2x), demo_ok (retired).\n") {
 		t.Fatalf("the list:\n%s", got)
@@ -364,4 +367,29 @@ func TestAReplanReplacesAndRetiresCriteria(t *testing.T) {
 	if want := []string{"board_crud>", "note_move>", "sticky_colors>", "undo_depth>", "live_sync>", "export_png_2x>export_png", "api_green>", "web_build>", "toolbar_feel>"}; !slices.Equal(ids, want) {
 		t.Fatalf("revision 2's criteria %q, want %q", ids, want)
 	}
+}
+
+// A test criterion's test is written by the card that cites it, in the
+// package whose code it checks: a suite in a proofs/ directory, where the
+// prover writes the hold-outs' tests, is a finding on the criterion, so no
+// card lists proofs/ to carry it. The whiteboard's board_crud moved there
+// is one; a package named proofs deeper down is none; back in
+// internal/board it passes.
+func TestACriterionsSuiteInAProofsDirectoryIsAFinding(t *testing.T) {
+	w := roundsStart(t, nil)
+	spec, criteria, _ := whiteboard()
+	if res, err := w.roundsFile(roundsStepSpec, spec); err != nil || len(res.Findings) > 0 {
+		t.Fatalf("spec: %+v, %v", res, err)
+	}
+	c := criteria.Criteria[0]
+	c.Suite = "./proofs/board_crud"
+	const found = `plan: criterion board_crud: suite "./proofs/board_crud" lies under proofs/, where the prover writes the hold-outs' tests, which no card may list: ` +
+		"name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there"
+	wantText(t, "board_crud in proofs/", w.draft(policy.ToolPutCriterion, c),
+		"stored criterion board_crud (new). 1 finding on this criterion:\n- "+found+"\nPut board_crud again with the fields that fix them.\nThe hand-in still lacks 1 thing: plan_list shows them.")
+	if got := w.draft(policy.ToolPutCriterion, map[string]any{"id": "board_crud", "suite": "./internal/proofs"}); !strings.HasPrefix(got.Text, "stored criterion board_crud (changed: suite). No findings on this criterion.\n") {
+		t.Fatalf("board_crud in internal/proofs: %q, refused %q; want no finding on the criterion", got.Text, got.Findings)
+	}
+	wantText(t, "board_crud in internal/board", w.draft(policy.ToolPutCriterion, map[string]any{"id": "board_crud", "suite": "internal/board"}),
+		"stored criterion board_crud (changed: suite). No findings on this criterion.\nThe hand-in would pass: hand it in with file_criteria.")
 }
