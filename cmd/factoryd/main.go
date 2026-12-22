@@ -377,7 +377,7 @@ func main() {
 	// moves and the copy of a head's build inputs; the rest of their
 	// wiring is set below, before the worker starts
 	jobs := &upkeep.Jobs{Store: store, Forgejo: forgejo, Timeline: runner.Timeline(), Policy: policyLoader.Current, Workflows: &workflows,
-		GitBaseURL: gitBase, Supervisor: supervisor, TaskImage: runner.TaskImage}
+		GitBaseURL: gitBase, Supervisor: supervisor, TaskImage: runner.TaskImage, ConfigRepo: configRepo}
 	upkeep.Register(taskWorker, jobs)
 
 	webhookIntake := &intake.Intake{

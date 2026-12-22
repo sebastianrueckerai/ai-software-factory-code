@@ -1302,6 +1302,14 @@ drawer or through the chat's `routine_run`. No clock, merge count or event start
 Its schedule reads "on demand", its Next row is empty, and it offers no Skip the next
 run. `missed` is refused, since it is a cron trigger's rule.
 
+## A run that fails
+
+A routine's run is tried five times, about two and a half minutes of backoff, then it
+ends failed with the error's words, and an error that cannot heal ends it at once. Its
+failure files one human card that names the error, on the project's repository, a
+routine of policy.yaml's on the configuration repository: "The routine <name> failed:
+fix its cause, then run it again?" While that card waits, a later failed run files none.
+
 ## The scan routine
 
 policy.yaml scans main of every project for known vulnerabilities with a report
