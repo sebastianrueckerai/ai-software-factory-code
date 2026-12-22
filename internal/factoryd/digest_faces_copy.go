@@ -597,7 +597,8 @@ var planConfirmFace = cardfaces.FaceSpec{
 	Story: func(f cases.Facts) cardfaces.Story {
 		if h, ok := cardfaces.HoldoutOnFacts(f); ok {
 			return cardfaces.Story{Planned: "An extra promise is one the plan's own list missed, and a test the agent never sees checks it.",
-				Happened: textutil.WordCut(strings.Join(strings.Fields("The extra promise: "+cases.EndSentence(h.Claim)), " "), cardfaces.StoryMax), Left: "Keeping it adds one more test, which the plan's last card must pass."}
+				Happened: textutil.WordCut(strings.Join(strings.Fields("The extra promise: "+cases.EndSentence(h.Claim)+" Its test's inputs: "+cases.EndSentence(h.Inputs)+" Expected: "+cases.EndSentence(h.Expected)), " "), cardfaces.StoryMax),
+				Left:     "Keeping it adds one more test, which the plan's last card must pass."}
 		}
 		p, _ := cardfaces.PlanOn(f)
 		s := cardfaces.Story{Planned: cardfaces.Line(cases.FirstSentence(strings.TrimSpace(p.Outcome)))}

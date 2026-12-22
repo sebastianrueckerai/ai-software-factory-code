@@ -63,10 +63,7 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64) (text string, e
 		if err != nil {
 			return "", err
 		}
-		open := slices.DeleteFunc(proofs, func(p gateresults.PlanProof) bool {
-			return p.Origin != gateresults.ProofOriginHoldout || p.Round != revision || p.State != gateresults.ProofProposed
-		})
-		text += r.scrub(planOffer(c, f.Autonomy, off, open)) + "\n"
+		text += r.scrub(planOffer(c, f.Autonomy, off, OpenHoldouts(proofs, revision))) + "\n"
 	}
 	return text, nil
 }
@@ -306,25 +303,25 @@ func (r *ladder) WaitOnProvider(ctx context.Context, cases []int64, detail strin
 
 // planOffer is the line of rung 2's statement on a plan case: what the
 // agent may do with the answer tool, as PlanAnswerRefusal allows it, and
-// on a confirmation whose extra promises open wait, each of them with its
-// claim, its inputs and what it expects where HoldoutRefusal lets the agent
-// keep or drop it.
+// where the revision's extra promises open wait and HoldoutRefusal lets
+// the agent keep or drop them, each of them with its claim, its inputs and
+// what it expects (HoldoutOffer).
 func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresults.PlanProof) string {
 	revision, _ := sessionfacts.ToInt(c.Facts["revision"])
 	index, _ := sessionfacts.ToInt(c.Facts["index"])
 	at := fmt.Sprintf("revision %d, question %d", revision, index)
+	var settle string
+	if len(open) > 0 && plans.HoldoutRefusal(2, autonomy) == "" {
+		settle = HoldoutOffer(revision, open) + "\n"
+	}
 	if c.Kind == casekinds.CasePlanQuestion {
 		if why := plans.PlanAnswerRefusal(2, autonomy, false, false); why != "" {
-			return why
+			return settle + why
 		}
-		return fmt.Sprintf("You may answer this question with the answer tool (%s).", at)
+		return settle + fmt.Sprintf("You may answer this question with the answer tool (%s).", at)
 	}
 	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain)
 	reviseWhy := plans.PlanAnswerRefusal(2, autonomy, false, false)
-	var settle string
-	if len(open) > 0 && plans.HoldoutRefusal(2, autonomy) == "" {
-		settle = holdoutOffer(revision, open)
-	}
 	switch {
 	case confirmWhy == "" && settle != "":
 		return settle + fmt.Sprintf("Once each is kept or dropped, you may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at)

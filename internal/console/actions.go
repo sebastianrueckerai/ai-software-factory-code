@@ -906,16 +906,16 @@ const maxCriterionReason = 2000
 // holdoutsWait is the refusal a confirmation meets while the revision's
 // extra promises are open: how many wait to be kept or dropped, or the plan
 // by name when the count cannot be read, and the act that settles them: a
-// human's Keep it or Drop it on their pages, the agent's answer tool where
-// it may keep or drop them.
+// human's Keep it or Drop it on their pages; for the agent where it may
+// keep or drop them, each with its facts (factoryd.HoldoutOffer).
 func (c *Console) holdoutsWait(ctx context.Context, a actor, t kernel.Task, revision int) error {
-	var open []string
-	if proofs, err := c.cfg.Tasks.PlanProofs(ctx, t.ID); err == nil {
-		for _, p := range proofs {
-			if p.Origin == gateresults.ProofOriginHoldout && p.Round == revision && p.State == gateresults.ProofProposed {
-				open = append(open, strconv.Itoa(p.Idx))
-			}
+	proofs, err := c.cfg.Tasks.PlanProofs(ctx, t.ID)
+	open := factoryd.OpenHoldouts(proofs, revision)
+	if a.decider == "agent" && plans.HoldoutRefusal(a.rung(), a.level) == "" {
+		if err != nil {
+			return refuseAgent(http.StatusConflict, fmt.Sprintf("The extra promises of plan #%d wait to be kept or dropped before the confirmation, and they could not be read: %s. Read the plan again in a moment.", t.IssueNumber, errText(err)))
 		}
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("Plan #%d is not confirmed: ", t.IssueNumber)+factoryd.HoldoutOffer(revision, open))
 	}
 	n := len(open)
 	subject, wait, pages := fmt.Sprintf("The extra promises of plan #%d", t.IssueNumber), "wait", "their pages"
@@ -924,14 +924,6 @@ func (c *Console) holdoutsWait(ctx context.Context, a actor, t kernel.Task, revi
 		subject, wait, pages = fmt.Sprintf("1 extra promise of plan #%d", t.IssueNumber), "waits", "its page"
 	case n > 1:
 		subject = fmt.Sprintf("%d extra promises of plan #%d", n, t.IssueNumber)
-	}
-	if a.decider == "agent" && plans.HoldoutRefusal(a.rung(), a.level) == "" {
-		it := "each"
-		if n == 1 {
-			it = "it"
-		}
-		return refuseAgent(http.StatusConflict, fmt.Sprintf("%s %s to be kept or dropped before the confirmation: keep or drop %s with the answer tool (`revision` %d, `holdout` %s, `decision` %s or %s, your reason as `text`).",
-			subject, wait, it, revision, cmp.Or(orWords(open...), "its number"), factoryd.DecisionKeep, factoryd.DecisionDrop))
 	}
 	return refuse(http.StatusConflict, fmt.Sprintf("%s %s for Keep it or Drop it on %s before the confirmation.", subject, wait, pages))
 }
@@ -1196,8 +1188,10 @@ func (c *Console) doDecideHoldout(ctx context.Context, a actor, id string, revis
 		return refuse(http.StatusConflict, stale.Error())
 	case errors.Is(err, factoryd.ErrAnswered):
 		return refuse(http.StatusConflict, fmt.Sprintf("The confirmation of plan #%d is answered already, and its extra promises are settled.", t.IssueNumber))
-	case errors.Is(err, factoryd.ErrHoldoutClick), errors.Is(err, factoryd.ErrNoHoldout):
-		return refuse(http.StatusConflict, err.Error())
+	case errors.Is(err, factoryd.ErrHoldoutClick):
+		return refuse(http.StatusConflict, fmt.Sprintf("Extra promise %d of plan #%d is not open in revision %d: it is kept or dropped already, or another revision proposed it. Reload the board for the ones still open.", idx, t.IssueNumber, revision))
+	case errors.Is(err, factoryd.ErrNoHoldout):
+		return refuse(http.StatusConflict, fmt.Sprintf("Revision %d of plan #%d has no extra promise %d. Reload the board: each open one stands on its own page with Keep it and Drop it.", revision, t.IssueNumber, idx))
 	case err != nil:
 		log.Printf("console: %s decides hold-out %d of revision %d of plan %s: %v", a.s.user, idx, revision, t.ID, err)
 		return refuse(http.StatusConflict, fmt.Sprintf("The decision could not be recorded: %s. Reload the board and press Keep it or Drop it again.", errText(err)))

@@ -345,7 +345,7 @@ func (r *Request) parts(c cases.Case) []cases.Case {
 	case casekinds.CasePlanConfirmation:
 		for _, h := range r.HoldoutRows {
 			if h.Decides {
-				out = append(out, OnHoldout(c, cardfaces.HoldoutFact{Idx: h.Idx, Claim: h.Claim}))
+				out = append(out, OnHoldout(c, cardfaces.HoldoutFactOf(h.PlanProof)))
 			}
 		}
 	}

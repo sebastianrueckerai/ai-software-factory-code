@@ -1019,11 +1019,22 @@ func RunOn(f cases.Facts) (RunFact, bool) {
 	return run, ok
 }
 
-// HoldoutFact is the extra promise one page of a plan's confirmation asks
-// about: its index among the round's and its claim.
+// HoldoutFact is the extra promise one ask to keep or drop it names: its
+// index among the round's, its claim, and its test's inputs and expected
+// values. HoldoutFactOf builds it for every asker.
 type HoldoutFact struct {
-	Idx   int
-	Claim string
+	Idx                     int
+	Claim, Inputs, Expected string
+}
+
+// HoldoutFactOf is hold-out p's fact.
+func HoldoutFactOf(p gateresults.PlanProof) HoldoutFact {
+	return HoldoutFact{Idx: p.Idx, Claim: p.Claim, Inputs: p.Inputs, Expected: p.Expected}
+}
+
+// Line is h as an agent's statement lists it, whole.
+func (h HoldoutFact) Line() string {
+	return fmt.Sprintf("- holdout %d: %s\n  inputs: %s\n  expected: %s", h.Idx, h.Claim, h.Inputs, h.Expected)
 }
 
 // PlanFacts are what a plan's question and confirmation name of the plan:

@@ -208,16 +208,21 @@ resources page, a period that recurs and no instant.
   revision's open questions. Each question and the confirmation opens a
   case at rung 0, which climbs to rung 2, rung 1 skipped. At full auto
   rung 2 answers a question, keeps or drops each extra promise (hold-out)
-  of the revision's round, whose claim, inputs and expected result its
-  wake's statement lists, and confirms a revision that takes nothing off
-  main once every one is decided; else it hands the case up with its
-  analysis and its recommended answer. It keeps or drops one with
-  `answer` (`revision`, `holdout`, `decision` keep or drop, its reason
-  as `text`) through the door a human's Keep it or Drop it uses, which
-  refuses it below full auto; the `holdout_decided` row records its
-  reason, and nothing is posted on the issue, which the building agents
-  read. Below full auto a human keeps or drops each on its page, whose
-  ask quotes the claim. The plan card
+  of the revision's round, whose claim, inputs and expected result the
+  wake's statement of each of the revision's cases lists, and confirms a
+  revision that takes nothing off main once every one is decided; else
+  it hands the case up with its analysis and its recommended answer. It
+  keeps or drops one with `answer` (`revision`, `holdout`, `decision`
+  keep or drop, its reason as `text`) through the door a human's Keep it
+  or Drop it uses, which refuses it below full auto. The chat refuses a
+  number no open extra promise has, and one whose claim, inputs and
+  expected values the thread past its summary does not hold, and its
+  refusal, like the refused confirmation's, lists each open one with
+  those facts. The `holdout_decided` row records its reason, and nothing
+  is posted on the issue, which the building agents read. Below full
+  auto a human keeps or drops each on its page, whose ask quotes the
+  claim and whose story names its test's inputs and expected values.
+  The plan card
   reaches Needs you and the card's drawer only once a case of its
   revision is at the human; until then the plan sits in In progress and
   the chat's answer to a climbing question refuses, naming the case and

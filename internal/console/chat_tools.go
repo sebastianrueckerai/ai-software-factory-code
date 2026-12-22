@@ -1002,6 +1002,9 @@ func (t *turn) decideHoldout(ctx context.Context, k kernel.Task, in toolInput) (
 	case verb == "":
 		return "", refuseAgent(http.StatusBadRequest, fmt.Sprintf("An extra promise is kept or dropped with `decision` %s or %s.", factoryd.DecisionKeep, factoryd.DecisionDrop))
 	}
+	if err := t.holdoutRead(ctx, k, in.Revision, in.Holdout); err != nil {
+		return "", err
+	}
 	if err := t.c.doDecideHoldout(ctx, a, in.TaskID, in.Revision, in.Holdout, verb, in.Text); err != nil {
 		return "", err
 	}
@@ -1010,6 +1013,40 @@ func (t *turn) decideHoldout(ctx context.Context, k kernel.Task, in toolInput) (
 		done = "Dropped"
 	}
 	return fmt.Sprintf("%s extra promise %d of plan #%d.", done, in.Holdout, k.IssueNumber), nil
+}
+
+// holdoutRead refuses a decision on extra promise idx of plan k's
+// revision while the thread the model holds lacks its facts, or while idx
+// is none of the revision's open ones, with each open one's facts; with
+// none open the door names the state.
+func (t *turn) holdoutRead(ctx context.Context, k kernel.Task, revision, idx int) error {
+	proofs, err := t.c.cfg.Tasks.PlanProofs(ctx, k.ID)
+	if err != nil {
+		return err
+	}
+	open := factoryd.OpenHoldouts(proofs, revision)
+	if len(open) == 0 {
+		return nil
+	}
+	i := slices.IndexFunc(open, func(p gateresults.PlanProof) bool { return p.Idx == idx })
+	if i < 0 {
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("Revision %d of plan #%d has no open extra promise %d. ", revision, k.IssueNumber, idx)+factoryd.HoldoutOffer(revision, open))
+	}
+	th, _, err := t.c.cfg.Chat.Conversation(ctx, t.p.Repository, t.owner, t.conv)
+	if err != nil {
+		return err
+	}
+	rows, err := t.c.cfg.Chat.ChatMessages(ctx, t.p.Repository, t.owner, t.conv, chatContextMax)
+	if err != nil {
+		return err
+	}
+	line := cardfaces.HoldoutFactOf(open[i]).Line()
+	for _, row := range append(liveRows(th, rows), messenger.ChatMessage{ToolCalls: t.calls}) {
+		if strings.Contains(row.Content, line) || slices.ContainsFunc(row.ToolCalls, func(c messenger.ChatToolCall) bool { return strings.Contains(c.Result, line) }) {
+			return nil
+		}
+	}
+	return refuseAgent(http.StatusConflict, fmt.Sprintf("Extra promise %d of plan #%d is decided on its claim, inputs and expected values, which this thread does not hold yet: read them here, then keep or drop it. ", idx, k.IssueNumber)+factoryd.HoldoutOffer(revision, open))
 }
 
 // fileForCase files the card of in as the file_card of the live case of card

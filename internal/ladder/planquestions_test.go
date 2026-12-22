@@ -1,12 +1,14 @@
 package ladder_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -79,5 +81,42 @@ func TestProposesByAutonomyState(t *testing.T) {
 		if factoryd.Proposes(state, cases.ActRouteApproval) {
 			t.Errorf("Proposes(%s, route_approval) = true, want a rung-only action to run", state)
 		}
+	}
+}
+
+// At full auto the wake of a plan's question names each extra promise open
+// of its revision with its claim, inputs and expected values, and how the
+// agent keeps or drops one; a kept one and another revision's stay out.
+func TestAPlanQuestionsWakeHoldsEachOpenExtraPromisesFacts(t *testing.T) {
+	w := newWorld(t)
+	atLevel(w, policy.AutonomyFullAuto)
+	w.card("t-plan", "waiting-human", func(k *kernel.Task) { k.Track = policy.TrackPlan })
+	w.planRevisions("t-plan", 1)
+	if _, err := w.pg.PutPlanProofs(w.t.Context(), "t-plan", 1, []gateresults.PlanProof{
+		{Idx: 1, Round: 1, ID: "one_write", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofProposed,
+			Claim: "Two writes with one revision keep the first", Inputs: "two PUTs of revision 3 at once", Expected: "one 200 and one 409"},
+		{Idx: 2, Round: 1, ID: "quoted", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofOkayed,
+			Claim: "A label keeps its quotes", Inputs: "a label with a quote", Expected: "the same label"},
+		{Idx: 3, Round: 1, ID: "edges", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofProposed,
+			Claim: "An edge a to b and b to a both draw", Inputs: "edges a-b and b-a", Expected: "two arrows"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.planAsk("t-plan", "Which database?", 1, 1, "")
+	open := w.openCases("t-plan")
+	if len(open) != 1 {
+		t.Fatalf("open cases %+v, want the question's", open)
+	}
+	got, err := w.r.RungTwoStatement(w.t.Context(), open[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "This revision's extra promises wait to be kept or dropped, and its confirmation waits for them: each is a claim the plan's criteria missed, which a test the building agents never see checks once it is kept. " +
+		"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text).\n" +
+		"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409\n" +
+		"- holdout 3: An edge a to b and b to a both draw\n  inputs: edges a-b and b-a\n  expected: two arrows\n" +
+		"You may answer this question with the answer tool (revision 1, question 1).\n"
+	if !strings.HasSuffix(got, want) {
+		t.Fatalf("the statement ends\n%s\nwant it to end\n%s", got[max(0, len(got)-len(want)-200):], want)
 	}
 }
