@@ -118,8 +118,12 @@ type fakeForgejo struct {
 	issueReads map[string]map[string]any
 	// merged are the merges of sf/code's pull requests, "path head", the
 	// head the merge pinned; a pinned head other than the pull request's
-	// own in issueReads is refused 409, as Forgejo refuses it
-	merged []string
+	// own in issueReads is refused 409, as Forgejo refuses it. A merge
+	// marks its pull request in issueReads merged. foreignHead answers a
+	// merge that asks for its head branch's deletion 403 after the merge,
+	// as Forgejo does for a branch on a fork the human may not write
+	merged      []string
+	foreignHead bool
 	// pullFiles are the changed files of pull requests other than the
 	// rig's own, by the files path, as one page's raw JSON
 	pullFiles map[string]string
@@ -405,7 +409,8 @@ func (f *fakeForgejo) serve(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"title": cmp.Or(body["title"], "Fix the cache"), "body": cmp.Or(body["body"], "It drops entries.")})
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/repos/") && strings.Contains(r.URL.Path, "/pulls/") && strings.HasSuffix(r.URL.Path, "/merge"):
 		var body struct {
-			Head string `json:"head_commit_id"`
+			Head         string `json:"head_commit_id"`
+			DeleteBranch bool   `json:"delete_branch_after_merge"`
 		}
 		json.NewDecoder(r.Body).Decode(&body)
 		pull := strings.TrimSuffix(r.URL.Path, "/merge")
@@ -414,6 +419,13 @@ func (f *fakeForgejo) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.merged = append(f.merged, pull+" "+body.Head)
+		if f.issueReads[pull] != nil {
+			f.issueReads[pull]["merged"] = true
+		}
+		if f.foreignHead && body.DeleteBranch {
+			http.Error(w, `{"message":"insufficient permission to delete head branch"}`, http.StatusForbidden)
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/api/v1/repos/") && strings.Contains(r.URL.Path, "/pulls/"):
 		var body map[string]string

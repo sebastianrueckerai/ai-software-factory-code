@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -394,6 +395,9 @@ func (s *CISpawner) poll(ctx context.Context) {
 			log.Printf("ci spawner: job %d (%s) stays queued: %d runners live, the cap", job.ID, kind.label, s.cfg.MaxConcurrent)
 			continue
 		}
+		if s.stale(ctx, rj.repo, job) {
+			continue
+		}
 		kind.handle, kind.job = job.Handle, job.Name
 		if kind.build {
 			if at, ok := s.tornDown[job.ID]; ok && s.now().Sub(at) < ciReclaimWindow {
@@ -464,6 +468,44 @@ func (s *CISpawner) unserved(ctx context.Context, job forge.CIJob, label string,
 		s.teardown(ctx, nss[0].Name, repos)
 		return false
 	}
+	return true
+}
+
+// stale reports whether waiting job, of a pull request's run, checks a
+// head that can no longer merge: its pull request is closed, or its head
+// moved on from the run's commit. Forgejo 17 cancels neither, so such a job
+// gets no runner and its run is cancelled, which takes it out of the
+// queue. A read that fails serves the job.
+func (s *CISpawner) stale(ctx context.Context, repo factoryd.CIRepo, job forge.CIJob) bool {
+	r := repo.Repo
+	run, err := s.forgejo.ActionRunByID(ctx, repo.Token, r.Owner, r.Name, job.RunID)
+	if err != nil {
+		log.Printf("ci spawner: job %d: read its run %d: %v", job.ID, job.RunID, err)
+		return false
+	}
+	n := run.PullNumber()
+	if n == 0 {
+		return false
+	}
+	pr, err := s.forgejo.PullRequestStateAs(ctx, repo.Token, r.Owner, r.Name, n)
+	if err != nil {
+		log.Printf("ci spawner: job %d: read pull request #%d of %s: %v", job.ID, n, r, err)
+		return false
+	}
+	var why string
+	switch {
+	case pr.State != "open":
+		why = fmt.Sprintf("pull request #%d of %s is closed", n, r)
+	case pr.HeadSHA != run.CommitSHA:
+		why = fmt.Sprintf("pull request #%d of %s moved on from %s to %s", n, r, textutil.ShortSHA(run.CommitSHA), textutil.ShortSHA(pr.HeadSHA))
+	default:
+		return false
+	}
+	if err := s.forgejo.CancelActionRun(ctx, repo.Token, r.Owner, r.Name, run.ID); err != nil {
+		log.Printf("ci spawner: job %d gets no runner: %s; cancelling its run %d failed: %v", job.ID, why, run.ID, err)
+		return true
+	}
+	log.Printf("ci spawner: job %d gets no runner: %s; its run %d is cancelled", job.ID, why, run.ID)
 	return true
 }
 

@@ -16,6 +16,7 @@ import (
 	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/testsuite"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
@@ -336,27 +337,66 @@ func (w *world) putTimeline(id, lines string) {
 	}
 }
 
-// filePart files part of step on task id as its session does: the cards
+// startRun starts a planning run on task id: its draft, a copy of the
+// newest revision, as RunPlan starts it before the run's first session.
+func (w *world) startRun(id string) {
+	w.t.Helper()
+	if err := w.runner.StartPlanDraft(context.Background(), id); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// filePart files part of step on task id as a run's session does, on the
+// draft the run started (StartPlanDraft): the cards
 // step puts each card of the part's cards with put_card, and then hands
-// the rest of the part in with file_cards. A refused put is the result.
+// the rest of the part in with file_cards; a replan whose part holds
+// cards first drops each card of the draft the part leaves out, then puts
+// each of the part's, and hands the rest in with file_replan. A refused
+// put or drop is the result.
 func (w *world) filePart(id, step string, part json.RawMessage) (plans.PlanResult, error) {
 	w.t.Helper()
-	if step != "planner-cards" {
-		return w.runner.FilePart(context.Background(), id, step, part)
-	}
+	ctx := context.Background()
+	w.startRun(id)
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(part, &fields); err != nil {
 		w.t.Fatal(err)
 	}
+	raw, ok := fields["cards"]
+	if step != "planner-cards" && (step != "planner-replan" || !ok) {
+		return w.runner.FilePart(ctx, id, step, part)
+	}
 	var cards []json.RawMessage
-	if raw, ok := fields["cards"]; ok {
+	if ok {
 		if err := json.Unmarshal(raw, &cards); err != nil {
 			w.t.Fatal(err)
 		}
 	}
 	delete(fields, "cards")
+	if step == "planner-replan" {
+		keys := map[string]bool{}
+		for _, c := range cards {
+			var k struct{ Key string }
+			if err := json.Unmarshal(c, &k); err != nil {
+				w.t.Fatal(err)
+			}
+			keys[k.Key] = true
+		}
+		d, _, err := w.pg.PlanDraft(ctx, id)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		for _, it := range d.Items {
+			if keys[it.ID] {
+				continue
+			}
+			drop, _ := json.Marshal(answers.PlanDrop{Of: "card", ID: it.ID, Reason: "The replan leaves it out."})
+			if res, err := w.runner.FileAnswer(ctx, id, policy.ToolPlanDrop, drop); err != nil || len(res.Findings) > 0 {
+				return plans.PlanResult{Findings: res.Findings}, err
+			}
+		}
+	}
 	for _, c := range cards {
-		res, err := w.runner.FileAnswer(context.Background(), id, policy.ToolPutCard, c)
+		res, err := w.runner.FileAnswer(ctx, id, policy.ToolPutCard, c)
 		if err != nil || len(res.Findings) > 0 {
 			return plans.PlanResult{Findings: res.Findings}, err
 		}
@@ -365,5 +405,5 @@ func (w *world) filePart(id, step string, part json.RawMessage) (plans.PlanResul
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return w.runner.FilePart(context.Background(), id, step, rest)
+	return w.runner.FilePart(ctx, id, step, rest)
 }

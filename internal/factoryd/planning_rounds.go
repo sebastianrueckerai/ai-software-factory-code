@@ -32,65 +32,6 @@ func filingRound(step plans.ReplanStep, prev *plans.Plan) int {
 	return 1
 }
 
-// settledCards are the entries of prev that a revision of round keeps as
-// they are: those of earlier rounds whose card in cards is done and still
-// on main, the integration card's aside, in prev's order.
-func settledCards(prev plans.Plan, cards []kernel.Task, round int) []plans.PlanCard {
-	done := map[string]bool{}
-	for _, k := range cards {
-		if k.PlanKey != "" && k.Status == "done" && k.RevertedAt == nil {
-			done[k.PlanKey] = true
-		}
-	}
-	var out []plans.PlanCard
-	for _, c := range prev.Cards {
-		if c.Round < round && c.Role != kernel.RoleIntegration && done[c.Key] {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-// settledFindings refuses an answer p that names a settled card: as a
-// card of its own, or in take_off_main.
-func settledFindings(p plans.Plan, settled []plans.PlanCard) []string {
-	round := map[string]int{}
-	for _, c := range settled {
-		round[c.Key] = c.Round
-	}
-	var out []string
-	for _, c := range p.Cards {
-		if n, ok := round[c.Key]; ok {
-			out = append(out, fmt.Sprintf("plan: card %s: the key of a merged card of round %d; the plan keeps that card as it is, so leave it out and give a new card a new key", c.Key, n))
-		}
-	}
-	for _, k := range p.TakeOffMain {
-		if n, ok := round[k]; ok {
-			out = append(out, fmt.Sprintf("plan: `take_off_main` names card %s, settled in round %d: it stays on main as it is. A human's off-main replan can take it off main", k, n))
-			delete(round, k)
-		}
-	}
-	return out
-}
-
-// planView is p as its planner reads it again: without the settled cards
-// and without factoryd's round stamps.
-func planView(p plans.Plan, settled []plans.PlanCard) plans.Plan {
-	keys := map[string]bool{}
-	for _, c := range settled {
-		keys[c.Key] = true
-	}
-	cards := []plans.PlanCard{}
-	for _, c := range p.Cards {
-		if !keys[c.Key] {
-			c.Round = 0
-			cards = append(cards, c)
-		}
-	}
-	p.Round, p.Cards = 0, cards
-	return p
-}
-
 // roundTasks are the tasks of cards that file a card of p's round.
 func roundTasks(p plans.Plan, cards []kernel.Task) []kernel.Task {
 	keys := map[string]bool{}

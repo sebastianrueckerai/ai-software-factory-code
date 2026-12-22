@@ -213,7 +213,7 @@ func (s *planningStore) EditPlanDraft(ctx context.Context, id string, base int, 
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE plan_drafts SET plan = $2::jsonb, findings = $3::jsonb, at = now() WHERE task_id = $1`, id, []byte(d.Plan), fb); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE plan_drafts SET base = $2, plan = $3::jsonb, findings = $4::jsonb, at = now() WHERE task_id = $1`, id, d.Base, []byte(d.Plan), fb); err != nil {
 		return err
 	}
 	for _, it := range d.Items {
@@ -273,7 +273,7 @@ func readDraft(ctx context.Context, db interface {
 }, id, lock string) (PlanDraft, bool, error) {
 	d := PlanDraft{TaskID: id}
 	var findings []byte
-	err := db.QueryRowContext(ctx, `SELECT plan, findings FROM plan_drafts WHERE task_id = $1`+lock, id).Scan(&d.Plan, &findings)
+	err := db.QueryRowContext(ctx, `SELECT base, plan, findings FROM plan_drafts WHERE task_id = $1`+lock, id).Scan(&d.Base, &d.Plan, &findings)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PlanDraft{}, false, nil
 	}

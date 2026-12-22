@@ -557,7 +557,11 @@ spawner first saw it) is torn down too, so its storage frees, and its job
 gets a new pod with a new copy of the pull secret; after 3 such pods the
 job gets one more pod every 15 minutes, and each poll between logs the
 pull's failure and when the next try comes. Idempotency is the Forgejo job id on the
-namespace label, so a restart or a second poll tick never spawns twice.
+namespace label, so a restart or a second poll tick never spawns twice. The job that
+has waited longest is served first. Before a job of a `pull_request` run gets a runner,
+the spawner reads its pull request: when it is closed, or its head moved on from the
+run's commit (a push or force-push), the job gets no runner and its run is cancelled,
+which takes it out of Forgejo's queue. Forgejo 17 cancels neither by itself.
 
 The runner image (`Dockerfile.runner`) ships forgejo-runner, git, bash,
 node, the Go toolchain, gosec, osv-scanner for the daily scan,

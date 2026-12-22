@@ -962,15 +962,17 @@ signals `dep_ended` to it.
 The planner (`internal/taskflow/plan.go`): a card on
 the plan track runs report-mode sessions of its class (the `planner`) on the
 stronger rung with the plan guide: the issue is the spec, and each step
-answers through its own tool. The spec, the criteria, a replan and a
-revert each file their part in one call (`file_spec`, `file_criteria`,
-`file_replan`, `file_revert`). The cards step works on a draft that
+answers through its own tool. The spec, the criteria and a revert each
+file their part in one call (`file_spec`, `file_criteria`,
+`file_revert`). The cards step and the replan step work on a draft that
 factoryd keeps in `plan_drafts` and `plan_draft_items`: `put_card` stores
 one card by key (the fields given replace the stored ones, the others
 stay) with the findings of the checks that read the card alone,
 `plan_read` and `plan_drop` (with a one-line reason) act on one card, and
 `plan_list` shows the draft's rows and what the hand-in would refuse, its
-checks run on the draft without storing anything. `file_cards` hands the
+checks run on the draft without storing anything; `plan_read` also gives
+the spec with its summary and outline, or the criteria, as the hand-in
+files them. `file_cards` hands the
 stored cards in with the outline and the questions: the hand-in judges
 the round as a whole (`min_cards` to `max_cards` cards, the foundation
 and the integration cards, the dependencies, the citations), and a
@@ -979,14 +981,50 @@ the door refuses on its own third put stores unchecked; a put that
 changes no field stores nothing and counts no try. The hand-in reads the
 draft and stores the revision under the draft's row, so a put beside it
 lands first and is judged with it, or comes after and is refused: the
-plan is handed in, and a change to it is a replan. The gateway checks
-`put_card`'s fields against its schema, as it checks every typed tool's.
+plan is handed in, and a change to it is a replan. A run on a stored
+revision (a replan, a revert, a round) starts its draft as a copy of the
+newest revision's cards (`plan_drafts.base` names it), and a draft that
+copied the newest is continued, so a session cut short loses nothing.
+Only a run's start makes that copy: a draft tool called on a revision no
+run started a draft for, as after its hand-in, is refused as handed in
+and starts none. The
+copy leaves out each card that ended closed or failed or was taken off
+main: a row of the record whose key is spent. Each card row shows its
+state: `done` (merged and on main, its entry stays; only the merged
+integration card may be dropped, which a revision that adds cards
+needs), `in work` (started: its entry stays as the revision it started
+against has it, and a drop stops it at the hand-in), `drafted`, or, for
+a card that ended after the copy, how it ended. A
+card leaves the plan only by `plan_drop` with its reason, never by
+omission, and `plan_drop` refuses a card a human holds. `put_card`
+refuses, storing nothing, a change of a done or in-work card, a spent
+key, a `from` that names no card of the record, a merged card, a card
+the draft holds or a card coming off main, and a `from` on a key that
+has a card row. `file_replan` hands the draft in with the fields it
+gives (`spec`, `summary`, `outline`, `criteria` whole, `questions`),
+each in place of the plan's; a field it leaves out keeps the plan's, and
+a refused hand-in keeps the fields it gave for the next one, unless they
+did not decode as `file_replan`'s, which the next hand-in replaces whole. Its
+hand-in refuses what reads the cards together: two cards that start
+from one old card, a merged integration card beside added cards, a card
+taken off main whose met criteria the revision still cites, and a cut
+whose branch holds work with no card that names it in `from`. It also
+judges each card against the record as it stands at the hand-in: a card
+that ended after the copy is refused until `plan_drop` takes it out, and
+a card that started after a put changed its entry is refused until its
+entry is the one it started against again. A revert
+that passes takes its cards out of the draft, and the rows show them
+coming off main. When a revision's cards file, `fileRevision` judges each
+card again against the record as it stands then: a key that ended or a
+card that started since the hand-in sends the plan back. The gateway
+checks `put_card`'s and `file_replan`'s fields against their schemas, as
+it checks every typed tool's, and hands factoryd the fields given alone.
 Each stored put and drop is an event row `plan_item`, a refused hand-in,
 or a stored revision whose cards cannot file, a row `plan_refused` with
 the step and the findings, and a stored spec or criteria part a row
 `plan_part`; the draw guard counts the items and the parts as what a
-planner's draw bought. The next
-cards session's brief carries the draft's rows, not its JSON. Each card
+planner's draw bought. The next cards, replan or revert session's brief
+carries the draft's rows, not its JSON, nor the last plan's. Each card
 files on the direct track. Each planner session (the repo map, the spec,
 the criteria, the cards) gets the plan track's own time,
 `tracks.plan.session_time`, and the card's agent time cuts none of them
@@ -1003,10 +1041,10 @@ one round of cards runs in rounds: the answer carries an `outline` of
 the parts its later rounds plan, one line each of any length, which the
 plan's drawer shortens to 100 characters, and the planner files
 the first round's cards. `Plan.Round` and each card's `round` are
-factoryd's stamps, the round the revision files. A later round's answer
-holds only its own cards: factoryd keeps the settled cards of the
-earlier rounds (done and still on main) in the stored revision, and the
-planner reads its last plan without them. The round rules: the first
+factoryd's stamps, the round the revision files, which a card of an
+earlier round keeps. A later round's draft copies the newest revision, so
+the merged cards of the earlier rounds are its done rows, and the planner
+puts the round's own cards beside them. The round rules: the first
 round files `min_cards` to `max_cards` cards, a later round 1 to
 `max_cards`; a later round holds at most one foundation card; the
 integration card comes only in the round that empties the outline, in
@@ -1124,10 +1162,9 @@ which the planner built the revision), with no planner session and no new
 revision; any other answer, or a question with no recommended choice,
 sends the planner back with the answers. An answered question is
 settled: every later planner session gets the answers of all revisions,
-newest first, its last plan without the answered questions, and a
-revision that asks one again is refused with the answer; a writer's comment (one
-made while a session ran included) sends it back with the comment and the
-last plan; an answer to a revision that is no longer the newest is
+newest first, and a revision that asks one again is refused with the
+answer; a writer's comment (one made while a session ran included) sends
+it back with the comment and the draft; an answer to a revision that is no longer the newest is
 refused (`the plan changed to revision <m>; reload`); a closed issue ends
 the task `closed`. A planner that stops to ask a human (its
 `escalate`, the gate supervisor) puts the question on the card,

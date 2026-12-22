@@ -853,18 +853,31 @@ func (c *Console) carryCheck(ctx context.Context, s *session, repo kernel.Repo, 
 // mergePull merges pull request number of repo as human s, its branch
 // deleted, at head when head is set: Forgejo refuses the merge of a head
 // that moved. Forgejo's 405 while it still checks the pull request's
-// mergeability is retried.
+// mergeability is retried. Forgejo deletes the branch after the merge and
+// answers 403 when the human may not, as on the bot's fork, whose card
+// branches the bot deletes itself: a pull request that reads merged after
+// a failed answer is a merge that worked.
 func (c *Console) mergePull(ctx context.Context, s *session, repo kernel.Repo, number int64, head string) error {
-	path := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), number)
+	pull := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), number)
 	body := map[string]any{"Do": "merge", "delete_branch_after_merge": true}
 	if head != "" {
 		body["head_commit_id"] = head
 	}
-	err := c.as(ctx, s, http.MethodPost, path, body, http.StatusOK, nil)
+	err := c.as(ctx, s, http.MethodPost, pull+"/merge", body, http.StatusOK, nil)
 	for attempts := 0; apiStatus(err) == http.StatusMethodNotAllowed && attempts < mergeRetryTries && ctx.Err() == nil; attempts++ {
 		log.Printf("console: Forgejo refused %s's merge of %s#%d with 405; retry %d/%d", s.user, repo, number, attempts+1, mergeRetryTries)
 		time.Sleep(time.Second)
-		err = c.as(ctx, s, http.MethodPost, path, body, http.StatusOK, nil)
+		err = c.as(ctx, s, http.MethodPost, pull+"/merge", body, http.StatusOK, nil)
+	}
+	if err == nil {
+		return nil
+	}
+	var pr struct {
+		Merged bool `json:"merged"`
+	}
+	if c.as(ctx, s, http.MethodGet, pull, nil, http.StatusOK, &pr) == nil && pr.Merged {
+		log.Printf("console: %s merged %s#%d; its head branch stays: %v", s.user, repo, number, err)
+		return nil
 	}
 	return err
 }
