@@ -113,6 +113,7 @@ func (w *world) plancReplan(revision int, comment string, extra map[string]any) 
 	if err := tl.Append(context.Background(), plancTask, "replan", detail); err != nil {
 		w.t.Fatal(err)
 	}
+	w.startRun(plancTask)
 }
 
 // plancFileReplan files p under the pending replan: a take-off first, through

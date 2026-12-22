@@ -58,6 +58,7 @@ func (w *world) roundsContinueFromUi(t *testing.T, dirs []string) kernel.Task {
 	t.Helper()
 	w.t.Helper()
 	w.withGateway()
+	w.startRun("t-plan")
 	// the closed ui card is no card of the draft; the merged integration
 	// card leaves it, and a new one checks the whole feature again
 	wantText(t, "the integration card's drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "integration", Reason: "A new integration card checks the whole feature again."}),

@@ -375,6 +375,7 @@ func whiteboardReplan(t *testing.T) *world {
 		map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "comment": "The export renders at twice the size.", "revision": 1}); err != nil {
 		t.Fatal(err)
 	}
+	w.startRun("t-plan")
 	return w
 }
 

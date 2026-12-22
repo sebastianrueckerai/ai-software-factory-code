@@ -1493,7 +1493,7 @@ type planRun struct {
 // RunPlan is one planning run under the pinned version, with findings and
 // the humans' answers to its questions. The run is the steps PlanStepsFor
 // names, in order: a session for each planner step. A run on a revision
-// works on the draft that copies it (copyDraft), and each session's brief
+// works on the draft that copies it (StartPlanDraft), and each session's brief
 // carries the draft's rows (indexBrief). A session
 // answers by the filing tool of its step, which checks its part while it
 // runs (FilePart); the last step's filing stores the revision, and RunPlan
@@ -1545,11 +1545,7 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 		for _, q := range answered {
 			answers = append(answers, q.Text+": "+q.Reply())
 		}
-		f, err := r.readPlanFiling(ctx, t, repo)
-		if err != nil {
-			return plans.PlanResult{}, err
-		}
-		if err := r.copyDraft(ctx, f); err != nil {
+		if err := r.StartPlanDraft(ctx, taskID); err != nil {
 			return plans.PlanResult{}, err
 		}
 	}

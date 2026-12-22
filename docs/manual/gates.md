@@ -984,7 +984,10 @@ lands first and is judged with it, or comes after and is refused: the
 plan is handed in, and a change to it is a replan. A run on a stored
 revision (a replan, a revert, a round) starts its draft as a copy of the
 newest revision's cards (`plan_drafts.base` names it), and a draft that
-copied the newest is continued, so a session cut short loses nothing. The
+copied the newest is continued, so a session cut short loses nothing.
+Only a run's start makes that copy: a draft tool called on a revision no
+run started a draft for, as after its hand-in, is refused as handed in
+and starts none. The
 copy leaves out each card that ended closed or failed or was taken off
 main: a row of the record whose key is spent. Each card row shows its
 state: `done` (merged and on main, its entry stays; only the merged

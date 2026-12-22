@@ -104,6 +104,10 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 	if err := w.runner.Timeline().Append(ctx, "t-plan", "replan", map[string]any{"origin": kernel.ReplanPerson, "by": "visitor", "comment": "Add a page.", "revision": 1}); err != nil {
 		t.Fatal(err)
 	}
+	// an earlier run of the replan started the draft, and its session put the page's card
+	if err := w.runner.StartPlanDraft(ctx, "t-plan"); err != nil {
+		t.Fatal(err)
+	}
 	ui := `{"key":"links-ui","role":"feature","title":"Links page","why":"So a human sees the links.","summary":"It lists the links. A test renders it.",` +
 		`"brief":"","acceptance":[{"criterion":"all_green","text":"go test ./... passes"}]}`
 	if res, err := w.runner.FileAnswer(ctx, "t-plan", policy.ToolPutCard, json.RawMessage(ui)); err != nil || len(res.Findings) > 0 {

@@ -77,6 +77,21 @@ func stoppedState(st replanState, k kernel.Task) string {
 	return ""
 }
 
+// StartPlanDraft is the start of a planning run on task taskID's plan:
+// the copy of its newest revision as the run's draft (copyDraft). A draft
+// tool reaches a plan with a revision only through the draft a run started.
+func (r *planning) StartPlanDraft(ctx context.Context, taskID string) error {
+	t, repo, err := r.Task(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	f, err := r.readPlanFiling(ctx, t, repo)
+	if err != nil {
+		return err
+	}
+	return r.copyDraft(ctx, f)
+}
+
 // copyDraft starts the draft of a run on plan f's newest revision as its
 // copy: the revision's cards in its order, but each whose card is a row of
 // the record (stoppedState), and an in-work card with the entry it runs

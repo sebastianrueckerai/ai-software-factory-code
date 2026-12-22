@@ -446,14 +446,20 @@ func handedIn(tool string, err error) ([]string, error) {
 	if !errors.As(err, &h) {
 		return nil, err
 	}
-	return []string{fmt.Sprintf("%s: the plan is handed in as revision %d, this session's answer: a change to it is a replan. End the session", tool, h.Revision)}, nil
+	return handedInFindings(tool, h.Revision), nil
+}
+
+// handedInFindings refuse a call of tool on a plan handed in as revision.
+func handedInFindings(tool string, revision int) []string {
+	return []string{fmt.Sprintf("%s: the plan is handed in as revision %d, this session's answer: a change to it is a replan. End the session", tool, revision)}
 }
 
 // planGate reads what a call of tool on task taskID's plan reads first:
 // the filing, and the step the run is at, one of steps, the steps the
 // tool serves. found refuses the call: the task is not running on the plan
-// track, the run's path holds none of steps, or the run is at another
-// step.
+// track, the run's path holds none of steps, the plan has a revision whose
+// draft no run started (StartPlanDraft), as after its hand-in, or the run
+// is at another step.
 func (r *planning) planGate(ctx context.Context, taskID, tool string, steps []string) (f planFiling, at string, found []string, err error) {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -468,15 +474,15 @@ func (r *planning) planGate(ctx context.Context, taskID, tool string, steps []st
 	if f, err = r.readPlanFiling(ctx, t, repo); err != nil {
 		return planFiling{}, "", nil, err
 	}
-	if err := r.copyDraft(ctx, f); err != nil {
-		return planFiling{}, "", nil, err
-	}
 	if !slices.ContainsFunc(f.path, func(s string) bool { return slices.Contains(steps, s) }) {
 		return planFiling{}, "", notOnPath(tool, f.path), nil
 	}
 	draft, err := r.planDraftState(ctx, taskID, f.path)
 	if err != nil {
 		return planFiling{}, "", nil, err
+	}
+	if f.st.newest != nil && draft.d.Base != f.st.revision {
+		return planFiling{}, "", handedInFindings(tool, f.st.revision), nil
 	}
 	if at = draft.at(f.path); !slices.Contains(steps, at) {
 		return planFiling{}, "", []string{fmt.Sprintf("%s: the run is at its %s step: file it with %s", tool, strings.TrimPrefix(at, "planner-"), plannerTools[at])}, nil

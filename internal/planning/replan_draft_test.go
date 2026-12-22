@@ -65,6 +65,40 @@ func TestAReplanKeepsWhatItLeavesUntouched(t *testing.T) {
 	}
 }
 
+// A draft tool called after the hand-in, before any run started a draft
+// of revision 1, is refused and starts no draft, so nothing it would put
+// reaches the next replan, whose run starts the draft as revision 1's copy.
+func TestADraftToolAfterTheHandInStartsNoDraft(t *testing.T) {
+	w := whiteboardWorld(t)
+	_, _, cards := whiteboard()
+	for _, c := range cards {
+		if res := w.draft(policy.ToolPutCard, c); len(res.Findings) > 0 {
+			t.Fatalf("put %s: %q", c.Key, res.Findings)
+		}
+	}
+	if res, err := w.roundsFile(roundsStepCards, answers.CardsAnswer{}); err != nil || res.Revision != 1 {
+		t.Fatalf("revision 1: %+v, %v", res, err)
+	}
+	wantRefused(t, "the list", w.draft(policy.ToolPlanList, answers.PlanList{}),
+		"plan_list: the plan is handed in as revision 1, this session's answer: a change to it is a replan. End the session")
+	wantRefused(t, "the put", w.draft(policy.ToolPutCard, map[string]any{"key": "export", "summary": exportSummary}),
+		"put_card: the plan is handed in as revision 1, this session's answer: a change to it is a replan. End the session")
+	if _, ok, err := w.pg.PlanDraft(context.Background(), "t-plan"); err != nil || ok {
+		t.Fatalf("a draft after the refused calls: %t, %v; want none", ok, err)
+	}
+	if err := w.runner.Timeline().Append(context.Background(), "t-plan", roundsReplanStep,
+		map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "comment": "Group the notes.", "revision": 1}); err != nil {
+		t.Fatal(err)
+	}
+	w.startRun("t-plan")
+	before, _ := w.roundsStored(1)
+	got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "card", ID: "export"}).Text
+	i := slices.IndexFunc(before.Cards, func(c plans.PlanCard) bool { return c.Key == "export" })
+	if !strings.HasPrefix(got, "card export: drafted, 0 findings.\n") || !strings.Contains(got, before.Cards[i].Summary) || strings.Contains(got, exportSummary) {
+		t.Fatalf("the replan's export card:\n%s\nwant revision 1's", got)
+	}
+}
+
 // replanRecordWorld is a world whose plan t-plan filed revision 1 as its
 // one round: foundation, links-api, redirects, ui, docs, stats and the
 // integration card, and whose cards stand so: foundation merged on main
@@ -107,6 +141,7 @@ func replanRecordWorld(t *testing.T) *world {
 // running card, which stops it.
 func TestAReplanRefusesAtThePutWhatItMayNotChange(t *testing.T) {
 	w := replanRecordWorld(t)
+	w.startRun("t-plan")
 	wantText(t, "the cards' list", w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}), "Cards: 4\n"+
 		`  foundation   foundation   done #10     depends on -  cites all_green                            0 findings  "Card foundation"`+"\n"+
 		`  links-api    feature      in work #11  depends on -  cites links_crud                           0 findings  "Card links-api"`+"\n"+
@@ -186,6 +221,7 @@ func TestAReplanRefusesAtThePutWhatItMayNotChange(t *testing.T) {
 // hold, and the card stays in the draft.
 func TestAReplanCannotDropAHeldCard(t *testing.T) {
 	w := replanRecordWorld(t)
+	w.startRun("t-plan")
 	if ok, err := w.pg.SetCardHold(context.Background(), "t-links-api", kernel.CardHold{At: time.Now(), By: "ana", Reason: "the api waits for the new schema"}); err != nil || !ok {
 		t.Fatalf("hold: %v, %v", ok, err)
 	}
@@ -298,6 +334,7 @@ func TestARoundsDraftHoldsTheEarlierRoundsDone(t *testing.T) {
 	w := roundsDoneWorld(t)
 	w.runner.CriteriaPass(context.Background())
 	w.setStatus("t-plan", "running")
+	w.startRun("t-plan")
 	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}).Text; !strings.HasPrefix(got, "Cards: 3\n"+
 		`  foundation  foundation  done #10  depends on -          cites all_green     0 findings  "Card foundation"`+"\n"+
 		`  links-api   feature     done #11  depends on -          cites links_crud    0 findings  "Card links-api"`+"\n"+
