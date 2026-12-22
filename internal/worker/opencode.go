@@ -274,7 +274,7 @@ func (o *Opencode) Run(ctx context.Context, p prompts.Prompt, emit func(harness.
 	var serveErr error
 	select {
 	case base := <-listening:
-		serveErr = o.serve(ctx, base, p, itemNotesOf(p.Step(), o.StepChange, outputLimit), parser, emit, exited)
+		serveErr = o.serve(ctx, base, p, stepNotesOf(p.Step(), o.StepChange, outputLimit), parser, emit, exited)
 	case <-exited:
 		serveErr = fmt.Errorf("exited before it listened: %v", waitErr)
 	case <-time.After(serveStartTimeout):
@@ -329,23 +329,34 @@ var runDenies = []map[string]string{
 	{"permission": "plan_exit", "action": "deny", "pattern": "*"},
 }
 
-// itemNotes are what a session of step, with the project's change to
-// it, is told by the worker when it has item writers, none for a step
-// that has none: cut when a model step ends at its output limit of
-// limit tokens, what was lost and the way on; compacted when opencode
-// compacted its context, where its stored draft is.
-type itemNotes struct{ cut, compacted string }
+// stepNotes are what a session of step, with the project's change to it,
+// is told by the worker: cut when a model step ends at its output limit
+// of limit tokens, what was lost and the way on, for a step that has one
+// (prompts.CutWay); compacted when opencode compacted the context of a
+// step with item writers, where its stored draft is.
+type stepNotes struct{ cut, compacted string }
 
-func itemNotesOf(step string, change policy.StepChange, limit int) itemNotes {
+func stepNotesOf(step string, change policy.StepChange, limit int) stepNotes {
 	p, _ := prompts.ProfileOf(step, change)
-	way := prompts.CutWay(p.Tools.Gateway)
-	if way == "" {
-		return itemNotes{}
+	var n stepNotes
+	if way := prompts.CutWay(p.Tools.Gateway); way != "" {
+		n.cut = fmt.Sprintf("Your last response reached its output limit of %d tokens and was cut, so what it was writing is lost. %s.", limit, textutil.Capitalize(way))
 	}
-	return itemNotes{
-		cut:       fmt.Sprintf("Your last response reached its output limit of %d tokens and was cut, so what it was writing is lost. %s.", limit, textutil.Capitalize(way)),
-		compacted: fmt.Sprintf("Your context was compacted into a summary. The draft keeps every item you stored: %s shows it and what the hand-in still lacks.", policy.ToolPlanList),
+	if slices.ContainsFunc(p.Tools.Gateway, prompts.ItemWriter) {
+		n.compacted = fmt.Sprintf("Your context was compacted into a summary. The draft keeps every item you stored: %s shows it and what the hand-in still lacks.", policy.ToolPlanList)
 	}
+	return n
+}
+
+// storesWork tells whether a completed call of tool, as opencode names
+// it, stored a step's work: a file written, an item of a plan or the
+// proofs' filing.
+func storesWork(tool string) bool {
+	switch tool {
+	case "write", "edit", "patch", "apply_patch", "factory-tools_" + policy.ToolFileProofs:
+		return true
+	}
+	return prompts.ItemWriter(strings.TrimPrefix(tool, "factory-tools_"))
 }
 
 // serve runs one session on the server at base, prompted with p's facts,
@@ -354,9 +365,9 @@ func itemNotesOf(step string, change policy.StepChange, limit int) itemNotes {
 // next message, and a compaction notes.compacted: the session runs on
 // past the idle the cut may end its turn on, until a model step starts
 // after the message. A cut gets the message again only after the session
-// stored an item of its plan since the last one; any other cut ends the
+// stored work since the last one (storesWork); any other cut ends the
 // turn as opencode ends it.
-func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt, notes itemNotes, p *opencodeParser, emit func(harness.Event), exited <-chan struct{}) error {
+func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt, notes stepNotes, p *opencodeParser, emit func(harness.Event), exited <-chan struct{}) error {
 	evCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	req, err := http.NewRequestWithContext(evCtx, http.MethodGet, base+"/event", nil)
@@ -399,7 +410,7 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 	m := &serveMapper{session: created.ID}
 	var replyErr error
 	// said: a message of the worker's is out, and no model step started
-	// since; cutSaid: the cut's message is out, and no item stored since
+	// since; cutSaid: the cut's message is out, and no work stored since
 	said, cutSaid := false, false
 	lines := &lineWriter{
 		line: func(b []byte) {
@@ -561,7 +572,7 @@ type served struct {
 	line       []byte
 	permission string
 	// step marks a model step's start, cut its finish at the output
-	// limit, stored a call of an item writer that stored its item and
+	// limit, stored a completed call that stored work (storesWork) and
 	// compacted the end of a compaction
 	step, cut, stored, compacted bool
 }
@@ -615,7 +626,7 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 		switch {
 		case part.Type == "tool" && (part.State.Status == "completed" || part.State.Status == "error"):
 			out := runLine("tool_use", "part", pr.Part)
-			out.stored = part.State.Status == "completed" && prompts.ItemWriter(strings.TrimPrefix(part.Tool, "factory-tools_"))
+			out.stored = part.State.Status == "completed" && storesWork(part.Tool)
 			return out
 		case part.Type == "tool" && part.State.Status == "pending":
 			return runLine("tool_input", "part", pr.Part)

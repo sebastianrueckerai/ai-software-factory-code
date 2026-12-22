@@ -149,8 +149,9 @@ func Serve(fixture string) int {
 		case "cuts":
 			// FAKE_SERVE_STEPS' model steps, comma-separated: a cut ends
 			// at its output limit and the turn with it, a put stores an
-			// item, a compact is the end of a compaction; the session ends
-			// on the idle the worker does not hold
+			// item and a write a file, a compact is the end of a
+			// compaction; the session ends on the idle the worker does not
+			// hold
 			for i, step := range strings.Split(os.Getenv("FAKE_SERVE_STEPS"), ",") {
 				if step == "compact" {
 					fmt.Fprintf(w, "data: {\"type\":\"session.compacted\",\"properties\":{\"sessionID\":%q}}\n\n", session)
@@ -158,9 +159,9 @@ func Serve(fixture string) int {
 				}
 				fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_%d_start\",\"sessionID\":%q,\"type\":\"step-start\"}}}\n\n", i, session)
 				reason := "length"
-				if step == "put" {
+				if tool := map[string]string{"put": "factory-tools_put_card", "write": "write"}[step]; tool != "" {
 					reason = "tool-calls"
-					fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_%d_put\",\"sessionID\":%q,\"type\":\"tool\",\"tool\":\"factory-tools_put_card\",\"callID\":\"call_%d\",\"state\":{\"status\":\"completed\",\"input\":{},\"output\":\"stored\"}}}}\n\n", i, session, i)
+					fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_%d_tool\",\"sessionID\":%q,\"type\":\"tool\",\"tool\":%q,\"callID\":\"call_%d\",\"state\":{\"status\":\"completed\",\"input\":{},\"output\":\"stored\"}}}}\n\n", i, session, tool, i)
 				}
 				fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_%d_finish\",\"sessionID\":%q,\"type\":\"step-finish\",\"reason\":%q,\"tokens\":{\"output\":16384}}}}\n\n", i, session, reason)
 				if step == "cut" {

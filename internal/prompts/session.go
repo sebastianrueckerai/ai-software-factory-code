@@ -107,11 +107,15 @@ func ItemWriter(tool string) bool { return slices.Contains(itemWriters, tool) }
 
 // CutWay is the way on for a step offered tools whose model step was cut
 // at its output limit, which loses what it was writing: one item a call
-// with the step's item writers; "" for a step that has none.
+// with the step's item writers, or the prover's next test file; "" for a
+// step that has neither.
 func CutWay(tools []string) string {
 	writers := slices.DeleteFunc(slices.Clone(tools), func(t string) bool { return !ItemWriter(t) })
-	if len(writers) == 0 {
-		return ""
+	switch {
+	case len(writers) > 0:
+		return "store one item per call with " + textutil.AndList(writers)
+	case slices.Contains(tools, policy.ToolFileProofs):
+		return "write the next test file now, and call " + policy.ToolFileProofs + " once each test is written"
 	}
-	return "store one item per call with " + textutil.AndList(writers)
+	return ""
 }

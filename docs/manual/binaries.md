@@ -112,16 +112,19 @@
   `reasoning_effort` each call of the build agent sends, and
   `output_tokens`, the output limit of one response under the session
   budget's (the planner's spec, criteria, cards and replan steps: `low`
-  and 16384); the session compacts on `COMPACTION_MODEL`, the class its
+  and 16384; the prover: 16384 at the model's own depth, since `medium`
+  thinks as long as `high` on `big`); the session compacts on `COMPACTION_MODEL`, the class its
   step's profile names in `compaction` (`small` for the planner's steps
   and the prover, whose state lives in the draft or in files) when the
   task's classes list it, which the gateway admits and books to the task
   like the session's own calls, and on its own model otherwise; a response of a step
-  with item writers cut at its output limit gets the way on as the
+  with a way on (item writers, or the prover's next test file and
+  `file_proofs`) cut at its output limit gets the way on as the
   session's next message, and the session runs on past the idle the cut
   ends its turn on; a later cut gets it again only after the session
-  stored an item since, and any other cut ends the turn as opencode ends
-  it; after opencode compacted the context of such a step, the session's
+  stored work since (a file written, an item or the proofs' filing), and
+  any other cut ends the turn as opencode ends it; after opencode
+  compacted the context of a step with item writers, the session's
   next message says the draft keeps every stored item and `plan_list`
   shows it; `buildOpencodeConfig`, its golden file and
   the fixture `TestRecordOpencodeFixture` records from the pinned binary

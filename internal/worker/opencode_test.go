@@ -309,14 +309,15 @@ func serverStart(t *testing.T, dir string) (cfg struct {
 
 // A planner item step's profile bounds its model: the build agent sends
 // reasoning_effort low, and one response gets 16384 tokens of the
-// session budget's 65536. A coding session keeps the budget's limit and
-// the model's own depth. Either compacts on the small class when the
+// session budget's 65536. The prover's response gets 16384 at the
+// model's own depth. A coding session keeps the budget's limit and the
+// model's own depth. Either compacts on the small class when the
 // session names it, declared beside the session's model.
 func TestAStepsProfileBoundsItsModelAndTheSessionCompactsOnSmall(t *testing.T) {
 	for _, c := range []struct {
 		step, effort string
 		output       int
-	}{{"planner-cards", "low", 16384}, {"coding", "", 65536}} {
+	}{{"planner-cards", "low", 16384}, {"prover", "", 16384}, {"coding", "", 65536}} {
 		t.Run(c.step, func(t *testing.T) {
 			oc, dir := fakeOpencode(t, "")
 			oc.Budget, oc.Compaction = worker.LoopBudget, "factory/small"
@@ -409,20 +410,27 @@ func prompted(t *testing.T, dir string) []string {
 	return said
 }
 
-// A cut gets the cut's message again only after the session stored an
-// item since the last one: three cuts in a row get one message and the
-// second ends the turn, and a stored item between two cuts earns the
-// second its own. A run whose last model step was cut is no success.
-func TestACutGetsTheMessageAgainOnlyAfterAStoredItem(t *testing.T) {
+// A cut gets the cut's message again only after the session stored work
+// since the last one: three cuts in a row get one message and the second
+// ends the turn, and an item stored, or for the prover a file written,
+// between two cuts earns the second its own. Each step's message names
+// its way on. A run whose last model step was cut is no success.
+func TestACutGetsTheMessageAgainOnlyAfterStoredWork(t *testing.T) {
+	const cards = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."
+	const prover = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Write the next test file now, and call file_proofs once each test is written."
 	for _, c := range []struct {
-		steps    string
-		messages int
-	}{{"cut,cut,cut", 1}, {"cut,put,cut,cut", 2}} {
-		t.Run(c.steps, func(t *testing.T) {
+		step, steps string
+		want        []string
+	}{
+		{"planner-cards", "cut,cut,cut", []string{cards}},
+		{"planner-cards", "cut,put,cut,cut", []string{cards, cards}},
+		{"prover", "cut,write,cut,cut", []string{prover, prover}},
+	} {
+		t.Run(c.step+" "+c.steps, func(t *testing.T) {
 			oc, dir := fakeOpencode(t, "cuts")
 			t.Setenv("FAKE_SERVE_STEPS", c.steps)
 			oc.Budget = worker.LoopBudget
-			p, err := oc.Text(harness.TaskBrief{Step: "planner-cards", Objective: "x"})
+			p, err := oc.Text(harness.TaskBrief{Step: c.step, Objective: "x"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -435,8 +443,8 @@ func TestACutGetsTheMessageAgainOnlyAfterAStoredItem(t *testing.T) {
 			if res.Success {
 				t.Errorf("Run = %+v, want no success", res)
 			}
-			if said := prompted(t, dir); len(said) != 1+c.messages || notes != c.messages {
-				t.Fatalf("prompts %q and %d notes, want the brief and %d cut messages", said, notes, c.messages)
+			if said := prompted(t, dir)[1:]; !slices.Equal(said, c.want) || notes != len(c.want) {
+				t.Fatalf("messages after the brief %q and %d notes, want %q", said, notes, c.want)
 			}
 		})
 	}
