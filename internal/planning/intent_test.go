@@ -250,6 +250,10 @@ func TestOnlyARevisionThatChangesTheSpecIsChecked(t *testing.T) {
 	spec.Criteria[1].ID, spec.Criteria[1].Replaces = "redirect_301", "redirect_302"
 	spec.Stages = []plans.Stage{{ID: "core", Title: "The links"}, {ID: "polish", Title: "The redirects"}, {ID: "sharing", Title: "Share a link"}}
 	w.mustRequest("t-plan", add(spec, "r3"))
+	qs := intentQuestions(t, w, 3)
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 3, []factoryd.PlanAnswer{{Idx: len(qs), Text: plans.IntentKeep}}, "alice"); err != nil {
+		t.Fatal(err)
+	}
 	stages := spec
 	stages.Stages = []plans.Stage{{ID: "polish", Title: "The redirects, faster"}, {ID: "core", Title: "The links"}, {ID: "ux", Title: "The page"}}
 	w.mustRequest("t-plan", add(stages, "r4"))
@@ -391,5 +395,55 @@ func TestAChatFilingKeepsTheHumansChatWordsAsItsRequest(t *testing.T) {
 				t.Fatalf("%d checks, want %d", checked, len(c.want))
 			}
 		})
+	}
+}
+
+func TestARefiledChangeAHumanUndidIsCheckedAgain(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	questRequest(w, testPlan())
+	w.intent.set(policy.IntentNarrows, 0.95, "")
+	narrowed := testPlan()
+	narrowed.Spec.Outcome = "A link shortener: links with slugs that redirect."
+	raw, _ := json.Marshal(narrowed)
+	add := func(sha string) int {
+		n, err := w.pg.AddPlanRevision(ctx, "t-plan", raw, sha)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	w.mustRequest("t-plan", add("r2"))
+	qs := intentQuestions(t, w, 2)
+	answers := []factoryd.PlanAnswer{{Idx: len(qs), Text: plans.IntentUndo}}
+	if qs[0].Kind == plans.QuestionConfirmation {
+		answers = append(answers, factoryd.PlanAnswer{Idx: 1, Decision: plans.DecisionConfirm})
+	}
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 2, answers, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	w.mustRequest("t-plan", add("r3"))
+	if got := intentChecks(t, w); !slices.Equal(got, []string{`[1,"inside","label","p 0.99"]`, `[2,"narrows","label","p 0.95"]`, `[3,"narrows","label","p 0.95"]`}) {
+		t.Fatalf("checks %q, want revision 3 checked against revision 1", got)
+	}
+	qs = intentQuestions(t, w, 3)
+	if i := slices.IndexFunc(qs, func(q plans.PlanQuestion) bool { return q.Kind == plans.QuestionIntent }); i < 0 || !slices.Equal(qs[i].Change, []string{"the outcome changed"}) {
+		t.Fatalf("revision 3's questions %+v, want the intent question on the outcome", qs)
+	}
+}
+
+func TestARevisionAskedBeforeTheCheckIsNotChecked(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	questTask(w)
+	if res, err := questFile(w, testPlan()); err != nil || res.Revision != 1 {
+		t.Fatalf("filing: %+v (%v)", res, err)
+	}
+	if _, _, err := w.pg.AppendPlanQuestion(ctx, "t-plan", 1, plans.PlanQuestion{Text: "Confirmation of revision 1", Kind: plans.QuestionConfirmation}); err != nil {
+		t.Fatal(err)
+	}
+	w.mustRequest("t-plan", 1)
+	if got := intentChecks(t, w); len(got) != 0 || intentLabels(w) != 0 {
+		t.Fatalf("checks %q, %d model calls; want none on a revision asked before", got, intentLabels(w))
 	}
 }

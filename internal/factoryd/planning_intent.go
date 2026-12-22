@@ -256,28 +256,27 @@ func (r *planning) intentChecked(ctx context.Context, id string, revision int) (
 	return IntentChecked{}, false, nil
 }
 
-// checkIntent is the intent check of revision n of plan t, p, when it is
-// the first or changes the spec (specDelta): due tells whether it is, and
-// change are its lines. It runs once a revision, its row read back on any
-// later call. The human's words the plan holds join the intent first
-// (gatherIntent); a plan with none has nothing to compare and is not
-// checked.
+// checkIntent is the intent check of revision n of plan t, p, when it
+// changes the spec of the revision before it that the check let stand
+// (intentBase), or is the first: due tells whether it is, and change are
+// its lines. It runs once a revision, when the revision is first
+// requested: its row read back on any later call, and a revision whose
+// questions were stored before it ran has none. The human's words the
+// plan holds join the intent first (gatherIntent); a plan with none has
+// nothing to compare and is not checked.
 func (r *planning) checkIntent(ctx context.Context, t kernel.Task, n int, p plans.Plan) (c IntentChecked, change []string, due bool, err error) {
-	var prev plans.Plan
-	if n > 1 {
-		before, _, err := r.planAt(ctx, t.ID, n-1)
-		if err != nil {
-			return IntentChecked{}, nil, false, err
-		}
-		if before != nil {
-			prev = *before
-		}
+	prev, err := r.intentBase(ctx, t.ID, n)
+	if err != nil {
+		return IntentChecked{}, nil, false, err
 	}
 	if change = specDelta(prev, p); len(change) == 0 {
 		return IntentChecked{}, nil, false, nil
 	}
 	if c, ok, err := r.intentChecked(ctx, t.ID, n); err != nil || ok {
 		return c, change, ok, err
+	}
+	if asked, err := r.store.PlanQuestions(ctx, t.ID, n); err != nil || len(asked) > 0 {
+		return IntentChecked{}, nil, false, err
 	}
 	intent, err := r.gatherIntent(ctx, t)
 	if err != nil || len(intent) == 0 {
@@ -295,6 +294,29 @@ func (r *planning) checkIntent(ctx context.Context, t kernel.Task, n int, p plan
 	err = r.timeline.RecordFactRow(ctx, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: kernel.EventIntentChecked,
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail, IdentityKey: kernel.IdentityKey(kernel.EventIntentChecked, t.ID, strconv.Itoa(n))})
 	return c, change, true, err
+}
+
+// intentBase is the newest revision of plan id before n that the intent
+// check let stand: one with no intent question, or whose intent question
+// a human answered Keep the change. A revision whose change a human undid,
+// answered in words or left open is passed over, so the next revision is
+// compared with the spec before that change. An empty plan when none is.
+func (r *planning) intentBase(ctx context.Context, id string, n int) (plans.Plan, error) {
+	for m := n - 1; m >= 1; m-- {
+		qs, err := r.store.PlanQuestions(ctx, id, m)
+		if err != nil {
+			return plans.Plan{}, err
+		}
+		if i := slices.IndexFunc(qs, func(q plans.PlanQuestion) bool { return q.Kind == plans.QuestionIntent }); i >= 0 && !qs[i].AsFiled() {
+			continue
+		}
+		p, _, err := r.planAt(ctx, id, m)
+		if err != nil || p == nil {
+			return plans.Plan{}, err
+		}
+		return *p, nil
+	}
+	return plans.Plan{}, nil
 }
 
 // gatherIntent is plan t's intent once its request has joined it: the
