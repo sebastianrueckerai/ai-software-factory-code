@@ -11,3 +11,7 @@ CREATE TABLE IF NOT EXISTS plan_draft_items (
 	at timestamptz NOT NULL DEFAULT now(),
 	PRIMARY KEY (task_id, kind, id)
 );
+-- A cards part filed whole holds the cards the step now puts one by one,
+-- and the findings are its hand-in's: the cards step starts from an empty
+-- draft on the parts before it.
+UPDATE plan_drafts SET plan = plan - 'planner-cards', findings = '[]' WHERE plan ? 'planner-cards';
