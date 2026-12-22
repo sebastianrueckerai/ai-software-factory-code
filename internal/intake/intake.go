@@ -1896,8 +1896,9 @@ func PlanAnswerComment(idx int, q plans.PlanQuestion) string {
 	return fmt.Sprintf("Answer %d: %s", idx, q.Reply())
 }
 
-// DonePlan tells whether card t is a plan whose rounds are over for now:
-// a person's close ends it closed, as a failed card's does, in any round.
+// DonePlan tells whether card t is a plan whose cards are filed and its
+// planner at rest: a person's close ends it closed, as a failed card's
+// does, in any stage.
 func DonePlan(t kernel.Task) bool {
 	return t.Track == policy.TrackPlan && t.Status == "done"
 }

@@ -51,7 +51,7 @@ type Track struct {
 	Plan *PlanShape `yaml:"plan,omitempty" json:"plan,omitempty"`
 }
 
-// PlanShape bounds each planning round of a plan.
+// PlanShape bounds each stage of a plan.
 type PlanShape struct {
 	// MinCards is the least cards a plan's first stage files, 1 to 20 and
 	// at most MaxCards; a later stage files at least one.

@@ -2670,8 +2670,8 @@ func RequestRow(a kernel.ApprovalRequest) (map[string]any, error) {
 }
 
 // planCardFailedReason is a plan's question when its card k failed and the
-// plan's close or its next round waits on it.
+// plan waits on it.
 func planCardFailedReason(k kernel.Task) string {
-	return fmt.Sprintf(plans.DepFailed+"%s, card %s, ended failed with no replacement, and this plan's close and its next round wait on it. Retry the card or close it.",
+	return fmt.Sprintf(plans.DepFailed+"%s, card %s, ended failed with no replacement, and this plan waits on it. Retry the card or close it.",
 		plans.DepName(plans.Dependency{Issue: k.IssueNumber, Key: k.PlanKey}), k.ID)
 }

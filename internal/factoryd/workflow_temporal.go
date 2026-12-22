@@ -406,7 +406,7 @@ func CardGone(ctx context.Context, store Store, c kernel.Task) (string, error) {
 // closed t strands, ends the run of a routine's card and wakes the cards
 // waiting on it (wf nil wakes none). When t is the last of a plan's cards
 // to turn done, a card cut into a successor done through it, and the
-// plan's newest revision leaves no part to a later round, the plan records
+// plan's newest revision leaves no stage ahead, the plan records
 // all_children_done and its issue says so.
 func TaskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *forge.Forgejo, wf Workflows, t kernel.Task, final, why string) {
 	detail := map[string]any{"state": final}
