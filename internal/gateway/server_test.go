@@ -1418,6 +1418,94 @@ func TestCanceledCallIsPricedFromTheSpendLog(t *testing.T) {
 	}
 }
 
+// An upstream that ends before its answer does (a LiteLLM pod that stops
+// mid-call) must not reach the client as a finished answer: the gateway
+// aborts the client's connection after the bytes it passed, so the client
+// reads an error, and books the call as cut at what LiteLLM logged for it
+// (or the cost the answer's header named), not at its hold.
+func TestCutUpstreamAbortsTheClientAndBooksWhatWasUsed(t *testing.T) {
+	const chunk = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}\n\n"
+	for name, tt := range map[string]struct {
+		stream     bool
+		upstream   func(w http.ResponseWriter)
+		spend      *fakeSpend
+		wantBody   string
+		wantReason string
+		wantSpent  float64
+	}{
+		"a stream whose connection drops": {
+			stream: true,
+			upstream: func(w http.ResponseWriter) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				io.WriteString(w, chunk)
+				w.(http.Flusher).Flush()
+				panic(http.ErrAbortHandler)
+			},
+			spend:      &fakeSpend{cost: 0.07, foundAt: 1},
+			wantBody:   chunk,
+			wantReason: "upstream stream cut: unexpected EOF; priced from LiteLLM's spend log: 0.07 EUR",
+			wantSpent:  2.07,
+		},
+		"a stream that ends before [DONE]": {
+			stream: true,
+			upstream: func(w http.ResponseWriter) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				io.WriteString(w, chunk)
+			},
+			spend:      &fakeSpend{},
+			wantBody:   chunk,
+			wantReason: "upstream stream cut before [DONE]; no spend record for the call: booked 0 EUR",
+			wantSpent:  2,
+		},
+		"an answer cut short of its length": {
+			upstream: func(w http.ResponseWriter) {
+				w.Header().Set("Content-Length", "100")
+				w.Header().Set("x-litellm-response-cost", "0.04")
+				io.WriteString(w, `{"choices":[`)
+			},
+			spend:      &fakeSpend{},
+			wantBody:   `{"choices":[`,
+			wantReason: "upstream stream cut: unexpected EOF",
+			wantSpent:  2.04,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				io.ReadAll(r.Body) // #nosec G104 -- the stub reads the call as LiteLLM does
+				tt.upstream(w)
+			}))
+			t.Cleanup(up.Close)
+			store := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
+			gw := httptest.NewServer(gateway.NewServer(gateway.ServerOptions{
+				Auth:  fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "sa"}},
+				Store: store, Minter: &fakeMinter{}, LiteLLMURL: up.URL, Prices: testPrices,
+				Spend: tt.spend, SettleWait: 50 * time.Millisecond, SettleEvery: time.Millisecond,
+			}).Routes("test"))
+			t.Cleanup(gw.Close)
+			body := chatBody("small")
+			if tt.stream {
+				body = strings.Replace(body, `"model"`, `"stream":true,"model"`, 1)
+			}
+			res, err := http.Post(gw.URL+"/v1/chat/completions", "application/json", strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(res.Body)
+			res.Body.Close()
+			if res.StatusCode != http.StatusOK || string(got) != tt.wantBody || !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Fatalf("client read %d %q, %v; want 200 %q, then unexpected EOF", res.StatusCode, got, err, tt.wantBody)
+			}
+			audits := store.auditRows()
+			if last := audits[len(audits)-1]; last.Decision != "upstream_stream_cut" || last.Reason != tt.wantReason {
+				t.Fatalf("audit = %q %q; want upstream_stream_cut %q", last.Decision, last.Reason, tt.wantReason)
+			}
+			if task, _, _ := store.Task(context.Background(), "42"); task.SpentEUR != tt.wantSpent || store.openHolds() != 0 {
+				t.Fatalf("spent %v, %d holds open; want %v, none", task.SpentEUR, store.openHolds(), tt.wantSpent)
+			}
+		})
+	}
+}
+
 // The existing "litellm unreachable refuses 502" case in TestChatCompletions
 // is the regression for this same site with the client still connected: a
 // real transport failure must keep answering 502 error_upstream.

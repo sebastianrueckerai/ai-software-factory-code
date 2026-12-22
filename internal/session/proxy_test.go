@@ -1,6 +1,7 @@
 package session_test
 
 import (
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -96,5 +97,31 @@ func TestTheIdentityProxyServesItsTaskAlone(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("a missing identity: %d, want 503", res.StatusCode)
+	}
+}
+
+// A gateway answer that breaks off mid-body reaches opencode broken too:
+// the proxy ends its own answer without its end, never as a finished one.
+func TestTheIdentityProxyPassesACutAnswerOnAsCut(t *testing.T) {
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "data: {}\n\n")
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}))
+	t.Cleanup(gw.Close)
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenFile, []byte("tok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	caller := httptest.NewServer(&worker.IdentityProxy{GatewayURL: gw.URL, TokenFile: tokenFile})
+	t.Cleanup(caller.Close)
+	res, err := http.Post(caller.URL+"/v1/chat/completions", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(res.Body)
+	res.Body.Close()
+	if string(got) != "data: {}\n\n" || !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("read %q, %v; want the passed chunk, then unexpected EOF", got, err)
 	}
 }
