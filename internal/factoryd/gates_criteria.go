@@ -52,14 +52,13 @@ import (
 const maxProofMessage = 4 << 10
 
 // proofsNotStored is the gate's ask while the plan's prover may still
-// store a criterion's proof: prover, the open one, runs or asks on its own
-// case (report), "" names none opened yet.
+// store a criterion's proof: prover is the open one, "" none opened yet.
 func proofsNotStored(prover string) string {
-	const again = " Answer to run the criteria gate again once it has stored its proofs or ended."
+	const again = " Answer once it has stored its proofs or ended."
 	if prover == "" {
-		return "The plan's prover has not opened yet: the criteria pass opens it once the plan's foundation card, when the plan names one, is done." + again
+		return "The plan's prover has not started, so no proof is stored.\nIt starts once the plan's foundation card, if the plan names one, is done." + again
 	}
-	return "The plan's prover " + prover + " stored no proof yet: it runs, or its own case asks whether it runs again or ends." + again
+	return "The plan's prover " + prover + " has stored no proof yet.\nIt is queued, running or waiting for an answer on its own card." + again
 }
 
 // The states of a gate run of a proof.

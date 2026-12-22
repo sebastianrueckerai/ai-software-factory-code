@@ -1,6 +1,7 @@
 package gates_test
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -113,5 +115,34 @@ func TestAnOpenedHoldoutThatPassesIsMetOnTheLineAndNotCounted(t *testing.T) {
 	}
 	if rows := r.verdicts("t1"); len(rows) != 1 || rows[0].Criterion != "size_bound" {
 		t.Errorf("verdict rows = %+v, want size_bound alone", rows)
+	}
+}
+
+// While the plan's prover may still store its proofs, the gate runs no
+// test, holds each criterion on its missing proof and asks: before the
+// prover opens, that it starts after the foundation card; once it is
+// open, which prover it waits on.
+func TestTheGateWaitsOnAProverThatMayStillStoreItsProofs(t *testing.T) {
+	r := newGateRigIn(t, true, gateRigCriteria(testCriterion("size_bound")))
+	const again = " Answer once it has stored its proofs or ended."
+	res, err := r.gate()
+	if want := "The plan's prover has not started, so no proof is stored.\nIt starts once the plan's foundation card, if the plan names one, is done." + again; err != nil || res.Escalate != want {
+		t.Fatalf("ask = %q, %v; want %q", res.Escalate, err, want)
+	}
+	if err := r.pg.CreateTask(context.Background(), kernel.Task{ID: "t-prover", Kind: "agent", Track: policy.TrackDirect, Status: "queued", Repository: repoFull,
+		Process: "maintenance", Parent: gateRigPlan, Source: kernel.SourceProver, RequiredCapabilities: []string{policy.ClassProver}, BudgetEUR: 5}); err != nil {
+		t.Fatal(err)
+	}
+	res, err = r.gate()
+	if want := "The plan's prover t-prover has stored no proof yet.\nIt is queued, running or waiting for an answer on its own card." + again; err != nil || res.Escalate != want {
+		t.Fatalf("ask = %q, %v; want %q", res.Escalate, err, want)
+	}
+	want := []gateresults.CriterionVerdict{{Criterion: "size_bound", Verdict: "unmet", Evidence: "criterion size_bound: no stored proof", Kind: plans.CriterionTest,
+		Source: factoryd.CriteriaSourceGate, DecidedBy: kernel.FactoryDecider}}
+	if got := r.verdicts("t1"); !slices.Equal(got, want) {
+		t.Errorf("verdict rows = %+v, want %+v", got, want)
+	}
+	if len(r.worker.lists) != 0 {
+		t.Errorf("posted lists = %q, want none", r.worker.lists)
 	}
 }
