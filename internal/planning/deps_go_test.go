@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -52,5 +54,29 @@ func TestGoFilesOneAgentCardAndOnlyOnce(t *testing.T) {
 	var no factoryd.ErrNoGo
 	if _, err := w.runner.Go(ctx, "t-human", "alice"); !errors.As(err, &no) || w.f.Issue(repo, n+1) != nil {
 		t.Fatalf("third go: %v, issue #%d filed %v; want refused, no second card", err, n+1, w.f.Issue(repo, n+1) != nil)
+	}
+}
+
+// A routine card that no run row names, the daily scan's card of a project,
+// goes to the agents once: the go files one agent card that carries the
+// routine label and who handed it over, and a second go is refused.
+func TestGoHandsOverAScanCardOnce(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	w.depsLabels()
+	is := w.f.AddIssue(repo, botUser, "Decide what linkshort does about 2 known vulnerabilities no update moves", "The daily scan finds them.", "human", "routine")
+	w.create(kernel.Task{ID: "t-scan", Kind: "human", Status: "waiting-human", Track: "direct", Process: "spec", Repository: repo, IssueNumber: is.Number,
+		Author: botUser, Source: kernel.SourceRoutine, Objective: "Decide what linkshort does about 2 known vulnerabilities no update moves\n\nThe daily scan finds them.", BudgetEUR: 2})
+	n, err := w.runner.Go(ctx, "t-scan", "alice")
+	if err != nil || n != is.Number+1 {
+		t.Fatalf("go = %d, %v; want issue #%d", n, err, is.Number+1)
+	}
+	got := w.f.Issue(repo, n)
+	if got == nil || !slices.Contains(got.Labels, "routine") || !strings.Contains(got.Body, "handed over by alice") {
+		t.Fatalf("agent issue %+v, want the routine label and \"handed over by alice\"", got)
+	}
+	var no factoryd.ErrNoGo
+	if _, err := w.runner.Go(ctx, "t-scan", "alice"); !errors.As(err, &no) || w.f.Issue(repo, n+1) != nil {
+		t.Fatalf("second go: %v, issue #%d filed %v; want refused, no second card", err, n+1, w.f.Issue(repo, n+1) != nil)
 	}
 }
