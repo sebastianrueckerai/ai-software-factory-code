@@ -39,8 +39,8 @@ func proverRig(t *testing.T, runs *[][]string, results ...activityio.ReportResul
 }
 
 // A prover run that leaves the plan's proofs owed asks on a case of its
-// own, naming how the run ended, the proofs owed and the answers, and the
-// task waits on it.
+// own, naming the proofs not stored, what that leaves the gate and how
+// the run ended, and the task waits on it.
 func TestAProverRunThatLeavesTheProofsOwedAsksOnACase(t *testing.T) {
 	var runs [][]string
 	h := proverRig(t, &runs, cutProver)
@@ -48,9 +48,8 @@ func TestAProverRunThatLeavesTheProofsOwedAsksOnACase(t *testing.T) {
 	if len(h.finals) != 0 {
 		t.Fatalf("Finish calls = %v, want none: the task waits on its case", h.finals)
 	}
-	const want = "The prover's run ended with no filing of the plan's proofs standing: the plan owes 5 proofs and holds 0 of them stored. " +
-		"Answer to run the prover again (`resume`, or `continue` with a note as its next run's guidance), or close it (`close`) to end it, " +
-		"and the criteria gate then holds each criterion without a stored proof unmet. " +
+	const want = "The prover's run ended with 5 of the plan's 5 proofs not stored.\n" +
+		"Once the prover ends, the criteria gate holds each criterion without a stored proof unmet.\n" +
 		"How the run ended: its last model step to end was cut at its output limit (finish reason length) after 65535 output tokens, 65535 of them reasoning; then no last message"
 	if len(h.asks) != 1 || h.asks[0] != want {
 		t.Fatalf("asks = %q, want one:\n%s", h.asks, want)
@@ -136,7 +135,7 @@ func TestAProversEscalationAsksWithItsQuestionAndChoices(t *testing.T) {
 	}
 	in := h.tripInputs[0]
 	const want = "The agent asks: Hold-out label_round_trip expects a label with a double quote to round-trip; main's Parse refuses one. Which holds?\n\n" +
-		"The plan owes 15 proofs and holds 0 of them stored. An answer runs the prover again, which reads it; a close (`close`) ends the prover."
+		"The prover's run ended with 15 of the plan's 15 proofs not stored."
 	if in.Reason != want || in.Kind != casekinds.CaseAgentEscalate || !reflect.DeepEqual(in.Choices, []string{"Prove it as written", "Drop the hold-out"}) ||
 		in.Asked == nil || in.Asked.Question != asked.Question || in.Asked.Recommendation != asked.Recommendation || in.Asked.Choice != 2 {
 		t.Fatalf("trip = %q %s %q %+v, want %q agent_escalate, the two choices and the asked facts", in.Reason, in.Kind, in.Choices, in.Asked, want)

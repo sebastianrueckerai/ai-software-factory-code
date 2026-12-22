@@ -1298,18 +1298,20 @@ the plan owes a proof it holds no stored row of (its last model step cut
 at its output limit, its time run out, its last message sent without a
 filing, or a retry of its activity with too little time left for a
 session) stores nothing and keeps no summary: the prover asks on a case
-of kind `other` at once, naming how the run ended and how many of the
-plan's proofs are owed and stored. `resume`, or `continue` with a note
+of kind `other` at once, naming how many of the plan's proofs are not
+stored and how the run ended. `resume`, or `continue` with a note
 that the next run reads as guidance, runs the prover again; `close`
 ends it closed, its reason naming the proofs it leaves unstored, and the
 criteria gate then holds each criterion without a stored proof unmet.
 A prover that finds a criterion or hold-out it cannot prove as written,
 one that contradicts the code on main or another criterion, calls
 `escalate`: its question, its facts and its choices ask on a case of
-kind `agent_escalate`, as a coding agent's do, with the plan's proofs
-owed and stored, and an answer or a close acts as above. The prover's
-budget bounds how often it runs. A hold-out is a claim with its inputs and
-expected numbers and no code, shown as `holdout-<idx>` outside the
+kind `agent_escalate`, as a coding agent's do, with how many of the
+plan's proofs are not stored, and an answer or a close acts as above.
+The prover's budget bounds how often it runs: once what it has left
+cannot fund a session's opening, every rung's `resume` and `continue`
+is refused, and `close` ends it. A hold-out is a claim with its inputs
+and expected numbers and no code, shown as `holdout-<idx>` outside the
 prover's brief.
 
 A run at main cannot tell whether the plan's cards can ever make a test

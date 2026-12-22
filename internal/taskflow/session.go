@@ -482,14 +482,11 @@ func NoAnswerReason(n int, last string) cases.Stop {
 // filing standing while its plan owes u's proofs: the prover's own
 // escalate's, as a coding agent's, when it asked.
 func ProverUnprovedReason(u activityio.Unproved) cases.Stop {
+	missing := fmt.Sprintf("The prover's run ended with %d of the plan's %s not stored.", u.Owed-u.Stored, textutil.Plural(u.Owed, "proof", "proofs"))
 	if u.Asked != nil {
-		return cases.Stop{Reason: fmt.Sprintf("%s\n\nThe plan owes %s and holds %d of them stored. An answer runs the prover again, which reads it; a close (`close`) ends the prover.",
-			u.Why, textutil.Plural(u.Owed, "proof", "proofs"), u.Stored), Kind: casekinds.CaseAgentEscalate}
+		return cases.Stop{Reason: u.Why + "\n\n" + missing, Kind: casekinds.CaseAgentEscalate}
 	}
-	return cases.Stop{Reason: fmt.Sprintf("The prover's run ended with no filing of the plan's proofs standing: the plan owes %s and holds %d of them stored. "+
-		"Answer to run the prover again (`resume`, or `continue` with a note as its next run's guidance), or close it (`close`) to end it, "+
-		"and the criteria gate then holds each criterion without a stored proof unmet. How the run ended: %s",
-		textutil.Plural(u.Owed, "proof", "proofs"), u.Stored, u.Why), Kind: casekinds.CaseOther}
+	return cases.Stop{Reason: missing + "\nOnce the prover ends, the criteria gate holds each criterion without a stored proof unmet.\nHow the run ended: " + u.Why, Kind: casekinds.CaseOther}
 }
 
 // ProverEndReason is the end of a prover whose wait on its
