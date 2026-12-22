@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -98,14 +99,16 @@ func proofCode(workspace, path string) string {
 	if rel, err := filepath.Rel(root, file); err != nil || !filepath.IsLocal(rel) {
 		return ""
 	}
-	f, err := os.Open(file) // #nosec G304 -- a regular file under the session's own workspace, checked above
+	if st, err := os.Stat(file); err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
+	// non-blocking, so a pipe put in the file's place after the check
+	// cannot hold the open
+	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NONBLOCK, 0) // #nosec G304 -- a regular file under the session's own workspace, checked above
 	if err != nil {
 		return ""
 	}
 	defer f.Close()
-	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
-		return ""
-	}
 	b, err := io.ReadAll(io.LimitReader(f, policy.MaxProofCode+1))
 	if err != nil {
 		return ""

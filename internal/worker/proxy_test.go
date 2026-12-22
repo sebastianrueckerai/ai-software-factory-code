@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -107,8 +108,8 @@ func TestTheProxyFillsEachProofFromTheFileAtItsPath(t *testing.T) {
 
 // A path the proxy may not or cannot read reaches factoryd with no code,
 // which its filing refuses by the path: one outside the workspace, by
-// .., as an absolute path or through a link, one that names no file or a
-// directory. A code the model wrote itself gives way to the file, and a
+// .., as an absolute path or through a link, one that names no file, a
+// directory or a named pipe, whose open would wait for a writer. A code the model wrote itself gives way to the file, and a
 // file past the bound arrives one byte past it, so the filing sees it too
 // big. A path with a .. that stays inside reads its file.
 func TestTheProxySendsNoCodeForAPathItMayNotRead(t *testing.T) {
@@ -121,9 +122,12 @@ func TestTheProxySendsNoCodeForAPathItMayNotRead(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(ws, "dir_test.go"), 0o750); err != nil {
 		t.Fatal(err)
 	}
+	if err := syscall.Mkfifo(filepath.Join(ws, "pipe_test.go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	srv, got := proxyTo(t, ws)
 	paths := []string{"proofs/a/a_test.go", "missing_test.go", "../" + filepath.Base(outside) + "/secret_test.go", filepath.Join(outside, "secret_test.go"),
-		"link_test.go", "dir_test.go", "big_test.go", "proofs/a/../a/a_test.go"}
+		"link_test.go", "dir_test.go", "pipe_test.go", "big_test.go", "proofs/a/../a/a_test.go"}
 	var proofs []map[string]string
 	for _, p := range paths {
 		proofs = append(proofs, map[string]string{"criterion": "c", "path": p, "suite": "./x", "name": "TestA", "code": "the model's own words"})
@@ -140,7 +144,7 @@ func TestTheProxySendsNoCodeForAPathItMayNotRead(t *testing.T) {
 	if err := json.Unmarshal(got.body, &sent); err != nil || len(sent.Params.Arguments.Proofs) != len(paths) {
 		t.Fatalf("the gateway got %s, %v", got.body, err)
 	}
-	for i, want := range []string{"package a\n", "", "", "", "", "", strings.Repeat("x", policy.MaxProofCode+1), "package a\n"} {
+	for i, want := range []string{"package a\n", "", "", "", "", "", "", strings.Repeat("x", policy.MaxProofCode+1), "package a\n"} {
 		if p := sent.Params.Arguments.Proofs[i]; p.Path != paths[i] || p.Code != want {
 			t.Errorf("proof %s: code of %d bytes, want %d", paths[i], len(p.Code), len(want))
 		}
