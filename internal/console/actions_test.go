@@ -135,6 +135,29 @@ func TestMergeItTakesTheHeadTheHumanRead(t *testing.T) {
 	}
 }
 
+// Merge it on a pull request whose head branch lies on a fork the human may not write: Forgejo
+// merges, then refuses the branch's deletion with 403. The press answers the merge that
+// happened, and the merge and the card's end each happen once.
+func TestMergeItOnAForeignHeadAnswersTheMerge(t *testing.T) {
+	const pull, head = "/api/v1/repos/sf/code/pulls/14", "abc1234aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	all := facefixtures.All()
+	i := slices.IndexFunc(all, func(fx facefixtures.Fixture) bool {
+		return fx.Group == facefixtures.GroupCard && fx.Kind == "factory pull request on a project without agents"
+	})
+	r := newRig(t)
+	ck, s := r.loggedIn(t)
+	r.seedScene(fixtureScene(all[i], all))
+	r.fg.setPullHead(pull, head)
+	r.fg.foreignHead = true
+	rec := r.do(post("/tasks/"+all[i].Task.ID+"/answer", url.Values{"csrf": {s.csrf}, "value": {cases.ActApproveMerge}, "head": {head}}), ck)
+	if rec.Code != http.StatusSeeOther || !slices.Equal(r.fg.merged, []string{pull + " " + head}) {
+		t.Fatalf("Merge it on a foreign head = %d %q, merged %v; want 303 and the one merge of %s", rec.Code, rec.Body, r.fg.merged, head)
+	}
+	if got, posts := actedOnce(t, r); got.Res.Action != cases.ActApproveMerge || !posts {
+		t.Errorf("Act took %+v, want the merge recorded", got)
+	}
+}
+
 // A merge's risk class may name its approvers. Only an approver the class lists may approve
 // its merge or press a factory pull request's Merge it, and the other is refused with the
 // class and its approvers. A class that names none lets both approve.
