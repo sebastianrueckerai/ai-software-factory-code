@@ -276,12 +276,14 @@ const scanMarker = " no update moves"
 // head no update moves; why is why no update moves a fixable one. The
 // first finding files the card, which waits for the project agent first; a
 // later scan writes the card's face, and its issue's body, again with the
-// current list; an empty list closes the card. A card a human or the agent
-// closed while findings remain is followed by a new one. It returns the
-// report's line, "" for a card that stays as it was.
+// current list; an empty list closes the card. The agent card a hand-over
+// of the card filed is the open card while it lives, and the scan leaves
+// it as it is. A card a human or the agent closed, or a hand-over's agent
+// card that ended, while findings remain is followed by a new one. It
+// returns the report's line, "" for a card that stays as it was.
 func (r *Jobs) scanCard(ctx context.Context, rt policy.Routine, n int, p kernel.Project, head string, left []Finding, why, note string) (string, error) {
 	card, open, err := r.Store.StandingQuestion(ctx, p.Repository, scanMarker)
-	if err != nil {
+	if err != nil || open && card.Kind != "human" {
 		return "", err
 	}
 	if len(left) == 0 {

@@ -372,7 +372,8 @@ type Store interface {
 	// stored card.
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	// StandingQuestion is the human card of repository whose objective
-	// holds marker and that still waits, false for none.
+	// holds marker and that still waits, else the live agent card its
+	// hand-over filed; false for none.
 	StandingQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error)
 	// AddAskLine adds line to the info of card taskID's newest ask from
 	// source, once.
