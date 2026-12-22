@@ -441,3 +441,29 @@ func TestACutGetsTheMessageAgainOnlyAfterAStoredItem(t *testing.T) {
 		})
 	}
 }
+
+// A planner step whose context opencode compacted is told, as its next
+// message, that its draft keeps what it stored and plan_list shows it; a
+// coding session is told nothing.
+func TestACompactionTellsAPlannerStepWhereItsDraftIs(t *testing.T) {
+	const compacted = "Your context was compacted into a summary. The draft keeps every item you stored: plan_list shows it and what the hand-in still lacks."
+	const cut = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."
+	for _, c := range []struct {
+		step, steps string
+		want        []string
+	}{{"planner-cards", "compact,cut,cut", []string{compacted, cut}}, {"coding", "compact,cut", nil}} {
+		t.Run(c.step, func(t *testing.T) {
+			oc, dir := fakeOpencode(t, "cuts")
+			t.Setenv("FAKE_SERVE_STEPS", c.steps)
+			oc.Budget = worker.LoopBudget
+			p, err := oc.Text(harness.TaskBrief{Step: c.step, Objective: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			oc.Run(context.Background(), p, func(harness.Event) {})
+			if said := prompted(t, dir)[1:]; !slices.Equal(said, c.want) {
+				t.Fatalf("messages after the brief %q, want %q", said, c.want)
+			}
+		})
+	}
+}

@@ -149,8 +149,13 @@ func Serve(fixture string) int {
 		case "cuts":
 			// FAKE_SERVE_STEPS' model steps, comma-separated: a cut ends
 			// at its output limit and the turn with it, a put stores an
-			// item; the session ends on the idle the worker does not hold
+			// item, a compact is the end of a compaction; the session ends
+			// on the idle the worker does not hold
 			for i, step := range strings.Split(os.Getenv("FAKE_SERVE_STEPS"), ",") {
+				if step == "compact" {
+					fmt.Fprintf(w, "data: {\"type\":\"session.compacted\",\"properties\":{\"sessionID\":%q}}\n\n", session)
+					continue
+				}
 				fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_%d_start\",\"sessionID\":%q,\"type\":\"step-start\"}}}\n\n", i, session)
 				reason := "length"
 				if step == "put" {

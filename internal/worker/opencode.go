@@ -274,7 +274,7 @@ func (o *Opencode) Run(ctx context.Context, p prompts.Prompt, emit func(harness.
 	var serveErr error
 	select {
 	case base := <-listening:
-		serveErr = o.serve(ctx, base, p, cutText(p.Step(), o.StepChange, outputLimit), parser, emit, exited)
+		serveErr = o.serve(ctx, base, p, itemNotesOf(p.Step(), o.StepChange, outputLimit), parser, emit, exited)
 	case <-exited:
 		serveErr = fmt.Errorf("exited before it listened: %v", waitErr)
 	case <-time.After(serveStartTimeout):
@@ -329,27 +329,34 @@ var runDenies = []map[string]string{
 	{"permission": "plan_exit", "action": "deny", "pattern": "*"},
 }
 
-// cutText is what a session of step, with the project's change to it,
-// is told when a model step of it ends at its output limit of limit
-// tokens: what was lost, and the way on its item writers give; "" for a
-// step that has none, which ends at such a step as opencode ends it.
-func cutText(step string, change policy.StepChange, limit int) string {
+// itemNotes are what a session of step, with the project's change to
+// it, is told by the worker when it has item writers, none for a step
+// that has none: cut when a model step ends at its output limit of
+// limit tokens, what was lost and the way on; compacted when opencode
+// compacted its context, where its stored draft is.
+type itemNotes struct{ cut, compacted string }
+
+func itemNotesOf(step string, change policy.StepChange, limit int) itemNotes {
 	p, _ := prompts.ProfileOf(step, change)
 	way := prompts.CutWay(p.Tools.Gateway)
 	if way == "" {
-		return ""
+		return itemNotes{}
 	}
-	return fmt.Sprintf("Your last response reached its output limit of %d tokens and was cut, so what it was writing is lost. %s.", limit, textutil.Capitalize(way))
+	return itemNotes{
+		cut:       fmt.Sprintf("Your last response reached its output limit of %d tokens and was cut, so what it was writing is lost. %s.", limit, textutil.Capitalize(way)),
+		compacted: fmt.Sprintf("Your context was compacted into a summary. The draft keeps every item you stored: %s shows it and what the hand-in still lacks.", policy.ToolPlanList),
+	}
 }
 
 // serve runs one session on the server at base, prompted with p's facts,
 // until it goes idle, ctx ends or the server exits. A model step cut at
-// its output limit gets cut, when it is not "", as the session's next
-// message: the session runs on past the idle the cut may end its turn
-// on, until a model step starts after it. A cut gets the message again
-// only after the session stored an item of its plan since the last one;
-// any other cut ends the turn as opencode ends it.
-func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt, cut string, p *opencodeParser, emit func(harness.Event), exited <-chan struct{}) error {
+// its output limit gets notes.cut, when it is not "", as the session's
+// next message, and a compaction notes.compacted: the session runs on
+// past the idle the cut may end its turn on, until a model step starts
+// after the message. A cut gets the message again only after the session
+// stored an item of its plan since the last one; any other cut ends the
+// turn as opencode ends it.
+func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt, notes itemNotes, p *opencodeParser, emit func(harness.Event), exited <-chan struct{}) error {
 	evCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	req, err := http.NewRequestWithContext(evCtx, http.MethodGet, base+"/event", nil)
@@ -409,12 +416,18 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 				said = false
 			case out.stored:
 				cutSaid = false
-			case out.cut && cut != "" && !cutSaid:
-				if err := o.say(ctx, cut); err != nil {
+			case out.cut && notes.cut != "" && !cutSaid:
+				if err := o.say(ctx, notes.cut); err != nil {
 					log.Printf("opencode: the cut's message: %v", err)
 				} else {
 					said, cutSaid = true, true
-					emit(harness.Event{Time: time.Now(), Kind: harness.EventNote, Detail: map[string]any{"cut_message": cut}})
+					emit(harness.Event{Time: time.Now(), Kind: harness.EventNote, Detail: map[string]any{"cut_message": notes.cut}})
+				}
+			case out.compacted && notes.compacted != "":
+				if err := o.say(ctx, notes.compacted); err != nil {
+					log.Printf("opencode: the compaction's message: %v", err)
+				} else {
+					said = true
 				}
 			}
 			m.idle = m.idle && !said
@@ -548,8 +561,9 @@ type served struct {
 	line       []byte
 	permission string
 	// step marks a model step's start, cut its finish at the output
-	// limit, stored a call of an item writer that stored its item
-	step, cut, stored bool
+	// limit, stored a call of an item writer that stored its item and
+	// compacted the end of a compaction
+	step, cut, stored, compacted bool
 }
 
 func (m *serveMapper) event(data []byte, at time.Time) served {
@@ -646,7 +660,9 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 		// the bus carries the session id alone: no token figures ride it
 		if pr.SessionID == m.session {
 			id, _ := json.Marshal(pr.SessionID)
-			return runLine("compacted", "session", id)
+			out := runLine("compacted", "session", id)
+			out.compacted = true
+			return out
 		}
 	case "session.status":
 		if pr.SessionID == m.session && pr.Status.Type == "idle" {
