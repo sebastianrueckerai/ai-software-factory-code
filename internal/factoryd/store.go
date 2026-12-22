@@ -756,10 +756,12 @@ type Store interface {
 	SetCaseFact(ctx context.Context, id int64, key, value string) error
 	// SetCaseFacts sets each of facts on live case id, whatever its type.
 	SetCaseFacts(ctx context.Context, id int64, facts map[string]any) error
-	// StartRung1Step appends rung 1's step st on a case of task taskID
-	// unless the task's cases hold limit steps of rung 1 already (atLimit),
-	// the count and the insert one write.
-	StartRung1Step(ctx context.Context, taskID string, limit int, st cases.CaseStep) (id int64, atLimit bool, err error)
+	// StartCardRung appends st, the in-progress step of rung 1 or 2 on a
+	// case of card taskID, as StartRungStep does, unless another live case
+	// of the card holds such a step (ErrCardRungHeld) or, with limit above
+	// 0, the card's cases hold limit steps of rung 1 (atLimit): the checks
+	// and the insert are one write under the card's row lock.
+	StartCardRung(ctx context.Context, taskID string, limit int, st cases.CaseStep) (id int64, atLimit bool, err error)
 	// SetCaseWake sets who owns the next move on case id, the events that
 	// end its wait, and when the case-wake pass wakes it if none does.
 	SetCaseWake(ctx context.Context, id int64, rung int, on []string, at *time.Time) error
@@ -3134,32 +3136,44 @@ func (s *storeBase) SetCaseFacts(ctx context.Context, id int64, facts map[string
 	return OneRow(res, err, fmt.Sprintf("live case %d", id))
 }
 
-func (s *storeBase) StartRung1Step(ctx context.Context, taskID string, limit int, st cases.CaseStep) (int64, bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, false, err
-	}
-	defer tx.Rollback()
-	var locked string
-	if err := tx.QueryRowContext(ctx, `SELECT id FROM tasks WHERE id = $1 FOR NO KEY UPDATE`, taskID).Scan(&locked); err != nil {
-		return 0, false, err
-	}
-	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM case_steps s JOIN cases c ON c.id = s.case_id WHERE c.task_id = $1 AND s.rung = 1`, taskID).Scan(&n); err != nil {
-		return 0, false, err
-	}
-	if n >= limit {
-		return 0, true, nil
-	}
-	res, err := tx.ExecContext(ctx, `UPDATE cases SET owner_rung = $2, wake_on = '{}', next_wake_at = $3 WHERE id = $1 AND `+cases.CaseLive, st.CaseID, st.Rung, st.DueAt)
-	if err := OneRow(res, err, fmt.Sprintf("live case %d", st.CaseID)); err != nil {
-		return 0, false, err
-	}
-	id, err := appendCaseStep(ctx, tx, st)
-	if err != nil {
-		return 0, false, err
-	}
-	return id, false, tx.Commit()
+func (s *storeBase) StartCardRung(ctx context.Context, taskID string, limit int, st cases.CaseStep) (int64, bool, error) {
+	var id int64
+	var atLimit bool
+	err := s.commitRows(ctx, func(tx *sql.Tx) ([]kernel.Event, error) {
+		var locked string
+		if err := tx.QueryRowContext(ctx, `SELECT id FROM tasks WHERE id = $1 FOR NO KEY UPDATE`, taskID).Scan(&locked); err != nil {
+			return nil, err
+		}
+		var held cases.CaseStep
+		err := tx.QueryRowContext(ctx, `SELECT id, case_id, rung FROM case_steps WHERE outcome = $1 AND rung IN (1, 2) AND case_id <> $2
+			AND case_id IN (SELECT id FROM cases WHERE task_id = $3 AND `+cases.CaseLive+`) ORDER BY id LIMIT 1`, cases.StepInProgress, st.CaseID, taskID).Scan(&held.ID, &held.CaseID, &held.Rung)
+		switch {
+		case err == nil:
+			return nil, ErrCardRungHeld{Step: held}
+		case !errors.Is(err, sql.ErrNoRows):
+			return nil, err
+		}
+		if limit > 0 {
+			var n int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM case_steps s JOIN cases c ON c.id = s.case_id WHERE c.task_id = $1 AND s.rung = 1`, taskID).Scan(&n); err != nil {
+				return nil, err
+			}
+			if atLimit = n >= limit; atLimit {
+				return nil, nil
+			}
+		}
+		id, err = startRungStep(ctx, tx, st)
+		return nil, err
+	})
+	return id, atLimit, err
+}
+
+// ErrCardRungHeld is StartCardRung's refusal while another live case of the
+// card holds Step, a step of rung 1 or 2 in progress.
+type ErrCardRungHeld struct{ Step cases.CaseStep }
+
+func (e ErrCardRungHeld) Error() string {
+	return fmt.Sprintf("case %d's rung %d works on this card", e.Step.CaseID, e.Step.Rung)
 }
 
 // StartRungStep appends st, the in-progress step of a rung that works on its
@@ -3171,16 +3185,21 @@ func (s *storeBase) StartRung1Step(ctx context.Context, taskID string, limit int
 func (s *storeBase) StartRungStep(ctx context.Context, st cases.CaseStep) (int64, error) {
 	var id int64
 	err := s.commitRows(ctx, func(tx *sql.Tx) ([]kernel.Event, error) {
-		res, err := tx.ExecContext(ctx, `UPDATE cases SET owner_rung = CASE WHEN status = $4 THEN $2 ELSE owner_rung END,
-			wake_on = CASE WHEN status = $4 THEN '{}' ELSE wake_on END, next_wake_at = CASE WHEN status = $4 THEN $3 ELSE next_wake_at END
-			WHERE id = $1 AND `+cases.CaseLive, st.CaseID, st.Rung, st.DueAt, cases.CaseOpen)
-		if err := OneRow(res, err, fmt.Sprintf("live case %d", st.CaseID)); err != nil {
-			return nil, err
-		}
-		id, err = appendCaseStep(ctx, tx, st)
+		var err error
+		id, err = startRungStep(ctx, tx, st)
 		return nil, err
 	})
 	return id, err
+}
+
+func startRungStep(ctx context.Context, tx *sql.Tx, st cases.CaseStep) (int64, error) {
+	res, err := tx.ExecContext(ctx, `UPDATE cases SET owner_rung = CASE WHEN status = $4 THEN $2 ELSE owner_rung END,
+		wake_on = CASE WHEN status = $4 THEN '{}' ELSE wake_on END, next_wake_at = CASE WHEN status = $4 THEN $3 ELSE next_wake_at END
+		WHERE id = $1 AND `+cases.CaseLive, st.CaseID, st.Rung, st.DueAt, cases.CaseOpen)
+	if err := OneRow(res, err, fmt.Sprintf("live case %d", st.CaseID)); err != nil {
+		return 0, err
+	}
+	return appendCaseStep(ctx, tx, st)
 }
 
 // PendingCaseSignals lists the case signals pending since before at, the

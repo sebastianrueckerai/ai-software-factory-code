@@ -732,7 +732,14 @@ conversations rung 1 runs: the next factoryd, once it holds the work lock,
 runs each again on its own step, which counts once in the card's
 `escalation.rung1_runs`, and its bound stays the step's. A wake turn of
 rung 2 that a stop cut wakes again at the next factoryd's first pass,
-since the wake's mark and cursor land only when its turn ends. A human card, a merge approval and a stop only a human
+since the wake's mark and cursor land only when its turn ends. A card gets
+one judgment at a time: while rung 1 or rung 2 works on one of its cases,
+the start of either on another case of the card is refused in the same
+write that would start it. A monitor flag's case then ends withdrawn, the
+flag riding on the case at work, whose judge reads it on the card's
+digest; any other case waits at rung 0, a step naming the case it waits
+on, and climbs again at its wake a minute later once that rung's step has
+ended. A human card, a merge approval and a stop only a human
 decides skip rung 1, and with `escalation.judgment: autonomous_and_above` it
 runs at autonomous and full auto only. When a session starts from a case, its
 note leads with the findings the rung kept, the first as its one job, and

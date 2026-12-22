@@ -726,14 +726,15 @@ func (r *ladder) ArchitectStop(ctx context.Context, t kernel.Task) (cases.Stop, 
 }
 
 // startArchitect starts the architect on case c as rung 1's step, once: a
-// case that holds a step of rung 1 starts none.
+// case that holds a step of rung 1 starts none, and neither does one whose
+// card's other case a rung works on (ErrCardRungHeld).
 func (r *ladder) startArchitect(ctx context.Context, t kernel.Task, c cases.Case) (bool, error) {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil || slices.ContainsFunc(steps, func(s cases.CaseStep) bool { return s.Rung == 1 }) {
 		return false, err
 	}
 	due := time.Now().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
-	id, err := r.store.StartRungStep(ctx, cases.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.ArchitectDecider, Outcome: cases.StepInProgress, DueAt: &due})
+	id, _, err := r.store.StartCardRung(ctx, t.ID, 0, cases.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.ArchitectDecider, Outcome: cases.StepInProgress, DueAt: &due})
 	if err != nil {
 		return false, err
 	}

@@ -455,7 +455,7 @@ func (r *ladder) Climb(ctx context.Context, t kernel.Task, c cases.Case, f cases
 		}
 		if c.Kind == casekinds.CaseArchitecture {
 			if started, err := r.startArchitect(ctx, t, c); err != nil || started {
-				return cases.TripOutcome{CaseID: c.ID, Rung: 1}, err
+				return cases.TripOutcome{CaseID: c.ID, Rung: 1}, r.cardHeld(ctx, c, err)
 			}
 		}
 		if r.rungOneJudges(t, c, f) {
@@ -467,7 +467,7 @@ func (r *ladder) Climb(ctx context.Context, t kernel.Task, c cases.Case, f cases
 				limit := r.cfg.Policy().EscalationOf(t.Repository).Rung1Runs
 				started, atLimit, err := r.startRung1(ctx, t, c, limit)
 				if err != nil {
-					return cases.TripOutcome{}, err
+					return cases.TripOutcome{CaseID: c.ID}, r.cardHeld(ctx, c, err)
 				}
 				if started {
 					return cases.TripOutcome{CaseID: c.ID, Rung: 1}, nil
@@ -501,7 +501,7 @@ func (r *ladder) Climb(ctx context.Context, t kernel.Task, c cases.Case, f cases
 	if from < 2 && (unjudged == nil || unjudged.Mark != markJudgmentSpent && unjudged.Mark != markCapRefused) {
 		started, spent, err := r.startRung2(ctx, t, live)
 		if err != nil || started {
-			return cases.TripOutcome{CaseID: c.ID, Rung: 2}, err
+			return cases.TripOutcome{CaseID: c.ID, Rung: 2}, r.cardHeld(ctx, live, err)
 		}
 		unjudged = cmp.Or(spent, unjudged)
 	}
@@ -544,6 +544,39 @@ func (r *ladder) Climb(ctx context.Context, t kernel.Task, c cases.Case, f cases
 		}()
 	}
 	return out, err
+}
+
+// cardHeld is the climb of case c that StartCardRung refused because a
+// rung works on another case of its card (err): the card gets one judgment
+// at a time. A monitor's flag rides on that case and ends, since its judge
+// reads the flag on the card's digest; any other case waits at rung 0, a
+// step saying on what, and climbs again at its wake once that rung's step
+// has ended. A case at the human stays as it is: the retake pass gives it
+// to rung 2 again. Any other err is answered as it is.
+func (r *ladder) cardHeld(ctx context.Context, c cases.Case, err error) error {
+	var held ErrCardRungHeld
+	if !errors.As(err, &held) {
+		return err
+	}
+	if c.Status != cases.CaseOpen {
+		return nil
+	}
+	on := fmt.Sprintf("case %d, which rung %d judges", held.Step.CaseID, held.Step.Rung)
+	if c.Kind == casekinds.CaseMonitorFlag {
+		return CaseEnded(r.store.WithdrawCase(ctx, c.ID, "the flag rides on "+on+": its judge reads the flag on the card's digest"))
+	}
+	steps, err := r.store.CaseSteps(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	found := "waits on " + on + ": the card gets one judgment at a time"
+	if !slices.ContainsFunc(steps, func(s cases.CaseStep) bool { return s.Rung == 0 && s.Found == found }) {
+		if _, err := r.store.AppendCaseStep(ctx, cases.CaseStep{CaseID: c.ID, Rung: 0, Actor: kernel.FactoryDecider, Found: found, Outcome: cases.StepHandedUp}); err != nil {
+			return err
+		}
+	}
+	until := time.Now().Add(askRecheck)
+	return CaseEnded(r.store.SetCaseWake(ctx, c.ID, 0, nil, &until))
 }
 
 // spentJudgment is the hand-up of a case that goes to the human with no
@@ -811,7 +844,8 @@ func rungTwoTakes(c cases.Case) bool {
 // rung's bound, the case's wake on rung 2 (StartRungStep), and a
 // case_climbed row the Waker wakes the factory agent on. It starts nothing,
 // started false, for a case rung 2 does not take or one it worked already
-// (rungTwoWorked); a judgment budget that is spent, or unreadable on a
+// (rungTwoWorked), nor one whose card's other case a rung works on
+// (ErrCardRungHeld); a judgment budget that is spent, or unreadable on a
 // repository that names no project, starts nothing either and answers the
 // case's unjudged hand-up (spent).
 func (r *ladder) startRung2(ctx context.Context, t kernel.Task, c cases.Case) (started bool, spent *HandUp, err error) {
@@ -836,7 +870,7 @@ func (r *ladder) startRung2(ctx context.Context, t kernel.Task, c cases.Case) (s
 		return false, spent, err
 	}
 	due := time.Now().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
-	if _, err := r.store.StartRungStep(ctx, cases.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress, DueAt: &due}); err != nil {
+	if _, _, err := r.store.StartCardRung(ctx, t.ID, 0, cases.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress, DueAt: &due}); err != nil {
 		return false, nil, err
 	}
 	r.timeline.RecordRow(ctx, t.ID, kernel.EventCaseClimbed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
@@ -911,7 +945,7 @@ func (r *ladder) JudgeAgain(ctx context.Context, c cases.Case) error {
 		return nil
 	}
 	_, _, err = r.startRung2(ctx, t, c)
-	return CaseEnded(err)
+	return CaseEnded(r.cardHeld(ctx, c, err))
 }
 
 // rungOneJudges reports whether rung 1 takes the case c, on facts f.

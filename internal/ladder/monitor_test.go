@@ -316,3 +316,70 @@ func TestTheOverdueFlagClimbsTheStuckCase(t *testing.T) {
 		t.Fatalf("the stuck case's steps = %+v, want its rung 1 step handed up and rung 2 at work", steps)
 	}
 }
+
+// One judgment runs on a card at a time. While rung 1 works on the card's session cap, a monitor's flag
+// on the card rides on it: its case ends withdrawn, since the judge reads the flag on the card's digest.
+// Another stop of the card waits at rung 0 with one step that says on what, its wake about a minute out,
+// and a wake while rung 1 still works writes no second such step. Once rung 1's step has ended, the
+// stop's next wake climbs it to a rung 1 of its own.
+func TestASecondCaseOfACardWaitsForTheJudgmentAtWork(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	m := w.monitor()
+	w.task("t-two", "running")
+	capped := w.openCase(casekinds.CaseSessionCap, "t-two", "the session cap")
+	due := time.Now().Add(time.Hour)
+	judging, _, err := w.pg.StartCardRung(ctx, "t-two", 6, cases.CaseStep{CaseID: capped.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: cases.StepInProgress, DueAt: &due})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out := w.trip(cases.TripInput{TaskID: "t-two", Reason: "Monitor flag: grant_bought_nothing (session 2)", Kind: casekinds.CaseMonitorFlag,
+		StateKey: "grant_bought_nothing|session 2", Extra: map[string]any{"flag": "grant_bought_nothing", "detail": "session 2"}})
+	flag := w.caseByID(out.CaseID)
+	rides := fmt.Sprintf("the flag rides on case %d, which rung 1 judges", capped.ID)
+	if flag.Status != cases.CaseWithdrawn || flag.Resolution == nil || !strings.HasPrefix(flag.Resolution.Reason, rides) {
+		t.Fatalf("the flag's case = %s %+v, want it withdrawn: %q", flag.Status, flag.Resolution, rides)
+	}
+
+	before := time.Now()
+	out = w.trip(cases.TripInput{TaskID: "t-two", Reason: "the gate stopped", Kind: casekinds.CaseOther, StateKey: "other"})
+	waits := fmt.Sprintf("waits on case %d, which rung 1 judges", capped.ID)
+	waitSteps := func() int {
+		n := 0
+		for _, s := range w.steps(out.CaseID) {
+			if s.Rung == 0 && strings.HasPrefix(s.Found, waits) {
+				n++
+			}
+			if s.Rung > 0 {
+				t.Fatalf("the waiting case holds a step of rung %d: %+v", s.Rung, s)
+			}
+		}
+		return n
+	}
+	other := w.caseByID(out.CaseID)
+	if other.Status != cases.CaseOpen || other.OwnerRung != 0 || other.NextWakeAt == nil ||
+		other.NextWakeAt.Before(before.Add(50*time.Second)) || other.NextWakeAt.After(time.Now().Add(time.Minute)) || waitSteps() != 1 {
+		t.Fatalf("the other stop's case = %+v with steps %+v; want it open at rung 0, its wake a minute out, one step %q", other, w.steps(out.CaseID), waits)
+	}
+	now := time.Now().Add(2 * time.Minute)
+	m.Now = func() time.Time { return now }
+	if err := m.WakeCases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := waitSteps(); n != 1 {
+		t.Fatalf("a wake while rung 1 works left %d steps %q, want 1", n, waits)
+	}
+
+	if err := w.pg.EndCaseStep(ctx, cases.CaseStep{ID: judging, Outcome: cases.StepHandedUp}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Minute)
+	if err := m.WakeCases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	steps := w.steps(out.CaseID)
+	if last := steps[len(steps)-1]; last.Rung != 1 || last.Outcome != cases.StepInProgress {
+		t.Fatalf("the other stop's steps after rung 1 ended = %+v, want its rung 1 at work", steps)
+	}
+}

@@ -740,8 +740,9 @@ func (r *ladder) rungWorks(ctx context.Context, c cases.Case) (int, error) {
 // startRung1 starts rung 1 on case c as a step in progress due after the
 // rung's bound, and a goroutine that runs its conversation, once: a case
 // that holds a step of rung 1 already starts none, and neither does a card
-// whose cases hold limit steps of rung 1 (atLimit): the count and the step
-// are one write in the store.
+// whose cases hold limit steps of rung 1 (atLimit), nor one whose other
+// case a rung works on (ErrCardRungHeld): the checks and the step are one
+// write in the store.
 func (r *ladder) startRung1(ctx context.Context, t kernel.Task, c cases.Case, limit int) (started, atLimit bool, err error) {
 	lock, _ := r.caseLocks.LoadOrStore(c.ID, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
@@ -751,7 +752,7 @@ func (r *ladder) startRung1(ctx context.Context, t kernel.Task, c cases.Case, li
 		return false, false, err
 	}
 	due := time.Now().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
-	id, atLimit, err := r.store.StartRung1Step(ctx, t.ID, limit, cases.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: cases.StepInProgress, DueAt: &due})
+	id, atLimit, err := r.store.StartCardRung(ctx, t.ID, limit, cases.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: cases.StepInProgress, DueAt: &due})
 	if err != nil || atLimit {
 		return false, atLimit, err
 	}
