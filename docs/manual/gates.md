@@ -971,7 +971,12 @@ the plan track runs report-mode sessions of its class (the `planner`) on the
 stronger rung with the plan guide: the issue is the spec, and each step
 answers through its own tool. The spec, the criteria and a revert each
 file their part in one call (`file_spec`, `file_criteria`,
-`file_revert`). The cards step and the replan step work on a draft that
+`file_revert`). A stored part or a handed-in plan is the session's
+answer, as are a screening's stored verdict and a prover's accepted
+filing: factoryd ends the session at once, before the tool's answer
+reaches the model (the worker's `POST /end`), so the model makes no
+closing call, and the session's summary is factoryd's line of what was
+stored, the part's own summary among it. The cards step and the replan step work on a draft that
 factoryd keeps in `plan_drafts` and `plan_draft_items`: `put_card` stores
 one card by key (the fields given replace the stored ones, the others
 stay) with the findings of the checks that read the card alone,
@@ -1205,7 +1210,8 @@ once its foundation card is done, or at once for a plan without one: a
 report task of source `prover` and class `prover` at main's head. Its
 session writes one test per criterion of kind test, judgement and human
 and per okayed hold-out on main and files the set through `file_proofs`,
-three filings at most, the last that passed standing. The call checks
+three filings at most, the last that passed standing; an accepted filing
+ends the session. The call checks
 the set's shape. A set of the right shape runs at main while the session
 runs: first factoryd deletes any runner pod left in the session's
 namespace and waits until it is gone, because the namespace's quota

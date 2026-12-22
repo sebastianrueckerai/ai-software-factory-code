@@ -43,6 +43,7 @@ type post struct {
 	Record   string         `json:"record"`
 	Handover string         `json:"handover"`
 	Name     string         `json:"name"`
+	Summary  string         `json:"summary"`
 	Args     map[string]any `json:"args"`
 }
 
@@ -93,7 +94,7 @@ func (s *Server) OnWip(answer func() (string, []byte)) {
 }
 
 // Posts is every request as "METHOD /path" with its token, session,
-// record, handover and name joined to the message's text.
+// record, handover, name and summary joined to the message's text.
 func (s *Server) Posts() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -134,7 +135,7 @@ func (s *Server) serve(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	s.mu.Lock()
-	s.posts = append(s.posts, req.Method+" "+req.URL.Path+" "+in.Text+in.Token+in.Session+in.Record+in.Handover+in.Name)
+	s.posts = append(s.posts, req.Method+" "+req.URL.Path+" "+in.Text+in.Token+in.Session+in.Record+in.Handover+in.Name+in.Summary)
 	switch req.URL.Path {
 	case "/brief":
 		s.briefs = append(s.briefs, string(b))

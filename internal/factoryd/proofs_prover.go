@@ -861,6 +861,8 @@ func filingDetail(prover string, filing int, due []proofDue, proofs []FiledProof
 }
 
 // ProofsFileHandler answers POST /internal/proofs {"task_id", "proofs"}: 200 with ProofsFiled, findings included.
+// An accepted filing is the prover's answer, and its session ends before
+// the tool's answer reaches it (endFiled).
 func ProofsFileHandler(r *Runner) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		var in struct {
@@ -876,6 +878,9 @@ func ProofsFileHandler(r *Runner) http.HandlerFunc {
 			return
 		}
 		res, err := r.FileProofs(req.Context(), in.TaskID, in.Proofs)
+		if err == nil && len(res.Findings) == 0 && !res.Running {
+			r.endFiled(req.Context(), in.TaskID, fmt.Sprintf("file_proofs filing %d stands with each test's run at main", res.Filing))
+		}
 		if err != nil {
 			status := http.StatusInternalServerError
 			if activityio.IsTerminal(err) {

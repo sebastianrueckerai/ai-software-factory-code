@@ -339,7 +339,7 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 	case end.report == "":
 		outcome = "no_report"
 	}
-	summary := textutil.Truncate(cmp.Or(end.report, end.why), 2000)
+	summary := textutil.Truncate(cmp.Or(end.report, end.why), maxEndSummary)
 	if extra.summary != nil {
 		summary = extra.summary()
 	}
@@ -465,18 +465,61 @@ func parseScreening(text string) activityio.ScreenResult {
 // report task's as its summary, which the report's reader parses, a
 // planner step's in the plan draft (FilePart, and FileDraft for the draft
 // tools), a coding session's reproduction on its task (fileRepro). The
-// findings are why a filing is refused, none when it is stored.
+// findings are why a filing is refused, none when it is stored. A stored
+// planner part or screening verdict is its session's answer, and the
+// session ends before the tool's answer reaches it (endFiled).
 func (r *session) FileAnswer(ctx context.Context, taskID, tool string, raw json.RawMessage) (AnswerFiled, error) {
 	if step, ok := plannerStepOf(tool); ok {
 		res, err := r.FilePart(ctx, taskID, step, raw)
+		if err == nil && len(res.Findings) == 0 {
+			r.endFiled(ctx, taskID, filedSummary(tool, res.Revision, raw))
+		}
 		return AnswerFiled{Findings: res.Findings}, err
 	}
 	if _, ok := draftSteps[tool]; ok {
 		return r.FileDraft(ctx, taskID, tool, raw)
 	}
 	found, err := r.fileAnswer(ctx, taskID, tool, raw)
+	if err == nil && len(found) == 0 && tool == policy.ToolFileScreening {
+		r.endFiled(ctx, taskID, filedSummary(tool, 0, raw))
+	}
 	return AnswerFiled{Findings: found}, err
 }
+
+// endFiled ends task taskID's running report session, whose answer is
+// stored: the worker stops the run before the model makes another call
+// and reports summary (its POST /end). A session that is gone, or a worker
+// that does not take the end, ends on its own as before.
+func (r *session) endFiled(ctx context.Context, taskID, summary string) {
+	r.liveMu.Lock()
+	ls, ok := r.live[taskID]
+	r.liveMu.Unlock()
+	if !ok || !ls.worker.report {
+		return
+	}
+	if err := r.postWorker(ctx, ls.worker.ns, ls.worker.pod, ls.worker.token, "/end", map[string]string{"summary": summary}); err != nil {
+		log.Printf("task %s: end session %s at its stored answer: %s", taskID, ls.worker.session, r.scrub(err.Error()))
+	}
+}
+
+// filedSummary is a stored filing's line on its session's end: the tool,
+// the plan revision it stored, and the summary it carries.
+func filedSummary(tool string, revision int, raw json.RawMessage) string {
+	line := tool + " stored"
+	if revision > 0 {
+		line += fmt.Sprintf(" the plan as revision %d", revision)
+	}
+	var part struct {
+		Summary string `json:"summary"`
+	}
+	if json.Unmarshal(raw, &part) == nil && strings.TrimSpace(part.Summary) != "" {
+		line += ": " + strings.TrimSpace(part.Summary)
+	}
+	return textutil.Truncate(line, maxEndSummary)
+}
+
+// maxEndSummary bounds a session_end line's summary.
+const maxEndSummary = 2000
 
 // fileAnswer is FileAnswer of a tool that files no plan.
 func (r *session) fileAnswer(ctx context.Context, taskID, tool string, raw json.RawMessage) ([]string, error) {

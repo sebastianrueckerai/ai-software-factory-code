@@ -1870,7 +1870,7 @@ func (s *Server) fileProofs(ctx context.Context, c *toolCaller, in ProofsIn) *mc
 	}
 	s.auditTool(c, tool, "proofs_filed", fmt.Sprintf("filing %d, %d proofs", res.Filing, len(in.Proofs)), &c.task.SpentEUR, nil)
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{
-		Text: replaced + fmt.Sprintf("filing %d stands with each test's run at main. Filings left: %d. You may end the session.", res.Filing, res.Left)}}}
+		Text: replaced + fmt.Sprintf("filing %d stands with each test's run at main. It is this session's answer: the session ends here.", res.Filing)}}}
 }
 
 // filingTool is the tool name files a T answer through: its schema is the
@@ -1939,7 +1939,7 @@ func (s *Server) fileAnswer(ctx context.Context, c *toolCaller, tool string, ans
 		return toolError(tool + " refused:\n- " + strings.Join(res.Findings, "\n- "))
 	}
 	s.auditTool(c, tool, "answer_stored", "", &c.task.SpentEUR, nil)
-	stored := "stored as this session's answer. You may end the session."
+	stored := "stored as this session's answer: the session ends here."
 	switch {
 	case res.Text != "":
 		stored = res.Text

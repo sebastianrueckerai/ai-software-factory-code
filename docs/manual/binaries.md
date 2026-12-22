@@ -98,7 +98,9 @@
   "once"; the fixture `TestRecordOpencodeServeFixture` records), serves
   factoryd's `POST /message {text}` on port 8091 (bearer per session, the
   pod holds only its hash in `MESSAGE_TOKEN_SHA256`; the text goes to the
-  session's next turn through `prompt_async`) (headless:
+  session's next turn through `prompt_async`), and in a report session
+  `POST /end {summary}` (same bearer), which stops the run at once and
+  ends the session with the summary factoryd sent (headless:
   every looping agent capped at `limits.steps`, the `question` tool
   hidden, `doom_loop` allowed, a rejected tool call an error the model
   sees and the loop goes on; `buildOpencodeConfig`, its golden file and

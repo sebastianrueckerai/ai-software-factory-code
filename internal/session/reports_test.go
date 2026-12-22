@@ -94,6 +94,38 @@ func TestAReportSessionHoldsTheReadTokenOnly(t *testing.T) {
 	}
 }
 
+// A screening session whose verdict is stored ends at once: factoryd posts the worker's /end with
+// its line of the filing, so the model makes no closing call, and the session's end carries that
+// line.
+func TestAReportSessionEndsWhenItsAnswerIsStored(t *testing.T) {
+	w := newWorld(t)
+	reportSeed(t, w)
+	verdict := `{"verdict":"clear","reasons":[]}`
+	mid := func(w *world) {
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			err := w.runner.EscalateSession(context.Background(), "t1", cases.AgentAsk{Kind: cases.AskTool, Tool: "ffmpeg", Need: "cut"})
+			if errors.Is(err, factoryd.ErrNoImageWait) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no live session: %v", err)
+			}
+		}
+		if res, err := w.runner.FileAnswer(context.Background(), "t1", policy.ToolFileScreening, json.RawMessage(verdict)); err != nil || len(res.Findings) != 0 {
+			t.Fatalf("file_screening = %v, %v", res.Findings, err)
+		}
+		if posts := w.worker.Posts(); !slices.Contains(posts, "POST /end file_screening stored") {
+			t.Fatalf("worker posts %q, want the end with the filing's line", posts)
+		}
+	}
+	if _, err := reportRun(w, "t1", "factory/small", 0, nil, "", resultLine(true, "file_screening stored")+"\n", mid); err != nil {
+		t.Fatalf("RunReport: %v", err)
+	}
+	if got, _, _ := w.pg.Task(context.Background(), "t1"); got.AgentSummary != verdict {
+		t.Fatalf("report kept = %q, want the stored verdict", got.AgentSummary)
+	}
+}
+
 // A report session whose agent time runs out before it reports ends with
 // that cause in words, the session's 10m of the rig's policy, and the way
 // on: the worker's own end says only that it was stopped.
