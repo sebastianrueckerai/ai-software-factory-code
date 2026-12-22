@@ -1231,6 +1231,31 @@ func (s *Store) OpenChatAsks(ctx context.Context, repository, login string) ([]C
 	return out, rows.Err()
 }
 
+// PendingProposals are the rows of login's threads on repository that
+// hold a proposal of login's no press took and that has not expired at
+// now, one per proposal, oldest first: each row with its id, time and
+// thread, and the proposed call's token alone in ToolCalls.
+func (s *Store) PendingProposals(ctx context.Context, repository, login string, now time.Time) ([]ChatMessage, error) {
+	rows, err := s.DB().QueryContext(ctx, `SELECT m.id, m.at, m.conversation, p.token FROM chat_proposals p
+		JOIN chat_messages m ON m.repository = p.repository AND m.login = p.login AND m.conversation = p.conversation
+			AND m.tool_calls @> jsonb_build_array(jsonb_build_object('proposal', p.token))
+		WHERE p.repository = $1 AND p.login = $2 AND p.kind = 'proposal' AND p.used_at IS NULL AND p.expires_at >= $3
+		ORDER BY m.id, p.created_at, p.token`, repository, login, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ChatMessage
+	for rows.Next() {
+		m := ChatMessage{Role: "assistant", ToolCalls: []ChatToolCall{{}}}
+		if err := rows.Scan(&m.ID, &m.At, &m.Conversation, &m.ToolCalls[0].Proposal); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // ChatAskByID is ask row id as ChatAsk.Settle reads it: the human's first
 // press or words after it (Pressed) and the next ask (Superseded), each in
 // its thread; false for no ask row id.

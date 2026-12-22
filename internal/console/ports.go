@@ -168,6 +168,9 @@ type Chat interface {
 	// OpenChatAsks are login's chat asks on repository that stand open
 	// (factoryd.AskOpen), every thread's, oldest first
 	OpenChatAsks(ctx context.Context, repository, login string) ([]messenger.ChatMessage, error)
+	// PendingProposals are the rows of login's threads on repository
+	// that hold a proposal of login's no press took and unexpired at now
+	PendingProposals(ctx context.Context, repository, login string, now time.Time) ([]messenger.ChatMessage, error)
 	// ChatRequestsBefore are the rows of login's thread conversation
 	// before row before that may still ask the human, oldest first
 	ChatRequestsBefore(ctx context.Context, repository, login string, conversation, before int64) ([]messenger.ChatMessage, error)

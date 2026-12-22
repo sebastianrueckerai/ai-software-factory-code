@@ -1128,8 +1128,9 @@ type statusLine struct {
 	Filter                    boardFilter
 	State                     string
 	Working, Waiting, NeedYou int
-	// AskThread is the thread of the viewer's newest open chat ask, 0 for
-	// none: the need-you cell then opens that thread, not the column.
+	// AskThread is the thread of the viewer's newest chat wait, an open
+	// ask or a proposal, 0 for none: the need-you cell then opens that
+	// thread, not the column.
 	AskThread int64
 	// Spend is the month's count against CapEUR, the month cap: since
 	// Spend.Reset, the newest reset of that cap this month, when one
@@ -2365,22 +2366,22 @@ func (c *Console) readFinished(ctx context.Context, d *boardData, f boardFilter,
 // LiteLLM leaves the panel its problem line, not the board waiting.
 const backstopWait = 2 * time.Second
 
-// statusLine completes the board's status line with the viewer's open
-// chat asks among the ones that need them, the project's state
+// statusLine completes the board's status line with the viewer's chat
+// waits (chatWaits) among the ones that need them, the project's state
 // word, its spend this UTC month (its chat's included) and its month cap:
 // its file's budget.month_eur, else the policy's; the spent state of its
 // chat's monthly budget.
 func (c *Console) statusLine(ctx context.Context, v *boardView, f boardFilter, p kernel.Project, d *boardData) {
 	s := &d.Status
 	s.Project, s.Filter = p.Name, f
-	asks, err := c.openAsks(ctx, p.Repository, v.user)
+	waits, err := c.chatWaits(ctx, p.Repository, v.user)
 	if err != nil {
-		log.Printf("console: the asks of %s on %s: %v", v.user, p.Repository, err)
-		d.Problems = append(d.Problems, "the chat's asks could not be read")
+		log.Printf("console: the asks and proposals of %s on %s: %v", v.user, p.Repository, err)
+		d.Problems = append(d.Problems, "the chat's asks and proposals could not be read")
 	}
-	if len(asks) > 0 {
-		s.NeedYou += len(asks)
-		s.AskThread = asks[len(asks)-1].Conversation
+	if len(waits) > 0 {
+		s.NeedYou += len(waits)
+		s.AskThread = waits[len(waits)-1].Conversation
 	}
 	switch {
 	case s.NeedYou > 0:
