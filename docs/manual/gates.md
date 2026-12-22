@@ -579,12 +579,19 @@ Detectors, thresholds with their env overrides: stall (no events for
 `no_progress` seconds, 300 by default, in the policy's `supervisor`
 section; a tool call the harness reported running holds it until the call
 is `open_call` seconds old, 900 by default, so a test run that works in
-silence does not stall and a hung tool still does; a model step the harness
-reported running holds it until the step's output limit would be written at
-big's slowest rate, 48 tokens a second, plus 19 s for the call's start
-(23 min 4 s for the loop's 65536 tokens), since a model reasons or writes a
-tool call's arguments for minutes and says nothing meanwhile; the trip names
-the open call; a continue buys another `no_progress` of silence), reading without writing
+silence does not stall and a hung tool still does; a model step is alive
+while its stream delivers: the worker sends a sign of life at most every
+5 s while the model's reasoning or text streams, which moves the stall
+alone and is never recorded, so a step that streams for half an hour does
+not stall and one whose stream delivers nothing for `no_progress` seconds
+does; a tool call's arguments stream with no sign, so their start holds the
+stall until the step's output limit would be written at 36 tokens a second,
+under big's slowest measured rate of 41, plus 19 s for the call's start
+(30 min 39 s for the loop's 65536 tokens); the trip names the open call and
+what it measured, such as since when the step's stream delivered nothing; a
+continue buys another `no_progress` of silence, and a stall the pod ends
+itself while its check-in runs, a line it sent since the trip, turns the
+check-in's verdict into a continue), reading without writing
 (`SUPERVISE_READING_WITHOUT_WRITING` tool calls and commands without a
 file change, 24), same failure (the same command failing with the same
 output signature `SUPERVISE_SAME_FAILURE` times, 3, each repeat after a

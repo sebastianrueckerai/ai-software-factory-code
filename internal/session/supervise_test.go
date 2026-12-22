@@ -2,7 +2,6 @@ package session_test
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -86,33 +85,68 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 		wantTrip(t, "silence", s.Tick(supAt(5)), sessionfacts.TripNoProgress)
 	})
 
-	t.Run("no progress: a model step in flight holds the stall up to its own bound", func(t *testing.T) {
+	t.Run("no progress: a model step is alive while its stream delivers", func(t *testing.T) {
 		bounds := func(c *factoryd.SupervisorConfig) {
 			c.NoProgressAfter, c.OpenCallBound, c.ModelCallBound = 5*time.Minute, 15*time.Minute, 20*time.Minute
 		}
 		modelRunning := harness.Event{Kind: harness.EventModelRunning}
+		wantDetail := func(trip *sessionfacts.Trip, want string) {
+			t.Helper()
+			if trip.Detail != want {
+				t.Fatalf("detail = %q, want %q", trip.Detail, want)
+			}
+		}
+
+		// the measured call: 24 minutes of reasoning, a delta at least every minute, holds the stall
+		// past the 23 minutes the old clock bound gave it, and its end is no stall
 		s := supervisor(t, bounds)
 		wantQuiet(t, "the step's start", s.Event(modelRunning, supStart))
-		wantQuiet(t, "a step reasoning for 5.9 minutes", s.Tick(supAt(5.9)))
-		wantQuiet(t, "a step past the tool bound", s.Tick(supAt(19.9)))
-		trip := s.Tick(supAt(20))
-		wantTrip(t, "the step open past its bound", trip, sessionfacts.TripNoProgress)
-		if want := "a model call open for 20m0s"; !strings.Contains(trip.Detail, want) {
-			t.Fatalf("detail = %q, want it to hold %q", trip.Detail, want)
+		for m := 1.0; m <= 24; m++ {
+			s.Alive(supAt(m), false)
+			wantQuiet(t, "a step that streams", s.Tick(supAt(m+0.5)))
 		}
+		wantQuiet(t, "the step's end at 24.2", s.Event(harness.Event{Kind: harness.EventModelCall}, supAt(24.2)))
 
 		s2 := supervisor(t, bounds)
 		wantQuiet(t, "the step's start", s2.Event(modelRunning, supStart))
-		wantQuiet(t, "the step's end at 6", s2.Event(harness.Event{Kind: harness.EventModelCall}, supAt(6)))
-		wantQuiet(t, "4.9 minutes of silence after the step", s2.Tick(supAt(10.9)))
-		wantTrip(t, "5 minutes of silence after the step", s2.Tick(supAt(11)), sessionfacts.TripNoProgress)
+		wantQuiet(t, "4.9 minutes with no delta", s2.Tick(supAt(4.9)))
+		trip := s2.Tick(supAt(5))
+		wantTrip(t, "5 minutes with no delta", trip, sessionfacts.TripNoProgress)
+		wantDetail(trip, "no harness events for 5m0s, a model call open for 5m0s that streamed nothing since it started")
 
-		// the loop budget's 8192 + 57344 tokens at 48 a second: 1365 s, and
-		// 19 s for the call's start
-		s3 := supervisor(t, func(c *factoryd.SupervisorConfig) { c.NoProgressAfter = 5 * time.Minute })
+		s3 := supervisor(t, bounds)
 		wantQuiet(t, "the step's start", s3.Event(modelRunning, supStart))
-		wantQuiet(t, "1380 s into the step", s3.Tick(supAt(23)))
-		wantTrip(t, "1386 s into the step", s3.Tick(supAt(23.1)), sessionfacts.TripNoProgress)
+		s3.Alive(supAt(4), false)
+		s3.Alive(supAt(8), false)
+		wantQuiet(t, "4.9 minutes after the last delta", s3.Tick(supAt(12.9)))
+		trip = s3.Tick(supAt(13))
+		wantTrip(t, "5 minutes after the last delta", trip, sessionfacts.TripNoProgress)
+		wantDetail(trip, "no harness events for 5m0s, a model call open for 13m0s whose stream's last delta came 5m0s ago")
+
+		// a tool call's arguments stream with no delta: their start holds the stall up to the bound
+		s4 := supervisor(t, bounds)
+		wantQuiet(t, "the step's start", s4.Event(modelRunning, supStart))
+		s4.Alive(supAt(1), true)
+		wantQuiet(t, "arguments for 19.9 minutes", s4.Tick(supAt(20.9)))
+		trip = s4.Tick(supAt(21))
+		wantTrip(t, "arguments for 20 minutes", trip, sessionfacts.TripNoProgress)
+		wantDetail(trip, "no harness events for 20m0s, a model call open for 21m0s whose tool call's arguments began 20m0s ago, past the 20m0s a whole answer takes")
+
+		// once the call runs, its own bound holds the stall, not the arguments'
+		s5 := supervisor(t, bounds)
+		wantQuiet(t, "the step's start", s5.Event(modelRunning, supStart))
+		s5.Alive(supAt(1), true)
+		wantQuiet(t, "the call's start at 2", s5.Event(harness.Event{Kind: harness.EventToolRunning, Detail: map[string]any{"call_id": "c1", "tool": "bash"}}, supAt(2)))
+		wantQuiet(t, "the call open for 14.9 minutes", s5.Tick(supAt(16.9)))
+		trip = s5.Tick(supAt(17))
+		wantTrip(t, "the call open for 15 minutes", trip, sessionfacts.TripNoProgress)
+		wantDetail(trip, "no harness events for 15m0s, a bash call open for 15m0s")
+
+		s6 := supervisor(t, bounds)
+		wantQuiet(t, "the step's start", s6.Event(modelRunning, supStart))
+		wantQuiet(t, "the step's end at 6", s6.Event(harness.Event{Kind: harness.EventModelCall}, supAt(6)))
+		wantQuiet(t, "4.9 minutes of silence after the step", s6.Tick(supAt(10.9)))
+		wantTrip(t, "5 minutes of silence after the step", s6.Tick(supAt(11)), sessionfacts.TripNoProgress)
 	})
 
 	t.Run("wall clock: the cap spans the task's sessions", func(t *testing.T) {
@@ -341,17 +375,20 @@ func TestTheScheduledCheckInWaitsForAStepInFlight(t *testing.T) {
 		wantTrip(t, "the call's end at 49", trip, sessionfacts.TripCheckIn)
 	})
 
-	t.Run("a model step that never returns: the stall at its bound, not the check-in", func(t *testing.T) {
-		s := supervisor(t, func(c *factoryd.SupervisorConfig) {
-			every45(c)
-			c.NoProgressAfter, c.ModelCallBound = 5*time.Minute, 20*time.Minute
-		})
+	t.Run("a model step that streams at the due time: the check-in comes at its end", func(t *testing.T) {
+		s := supervisor(t, func(c *factoryd.SupervisorConfig) { every45(c); c.NoProgressAfter = 5 * time.Minute })
 		wantQuiet(t, "the step's start at 40", s.Event(harness.Event{Kind: harness.EventModelRunning}, supAt(40)))
-		wantQuiet(t, "59.9 minutes in, the step open", s.Tick(supAt(59.9)))
-		trip := s.Tick(supAt(60))
-		wantTrip(t, "60 minutes in, the step past its bound", trip, sessionfacts.TripNoProgress)
-		if want := "a model call open for 20m0s"; !strings.Contains(trip.Detail, want) {
-			t.Fatalf("detail = %q, want it to hold %q", trip.Detail, want)
+		for m := 41.0; m <= 59; m++ {
+			s.Alive(supAt(m), false)
+			wantQuiet(t, "the step streams past the due time", s.Tick(supAt(m+0.5)))
 		}
+		wantTrip(t, "the step's end at 60", s.Event(harness.Event{Kind: harness.EventModelCall}, supAt(60)), sessionfacts.TripCheckIn)
+	})
+
+	t.Run("a model step that never streams: the stall at its window, not the check-in", func(t *testing.T) {
+		s := supervisor(t, func(c *factoryd.SupervisorConfig) { every45(c); c.NoProgressAfter = 5 * time.Minute })
+		wantQuiet(t, "the step's start at 42", s.Event(harness.Event{Kind: harness.EventModelRunning}, supAt(42)))
+		wantQuiet(t, "46.9 minutes in, the step quiet for 4.9", s.Tick(supAt(46.9)))
+		wantTrip(t, "47 minutes in, the step quiet for 5", s.Tick(supAt(47)), sessionfacts.TripNoProgress)
 	})
 }

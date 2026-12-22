@@ -5834,9 +5834,11 @@ type SupervisorConfig struct {
 	// OpenCallBound: a tool call the harness reported running holds the
 	// stall until it is this old; 0 = policy.DefaultDetectors.
 	OpenCallBound time.Duration
-	// ModelCallBound: a model step the harness reported running holds the
-	// stall until it is this old, the step's output limit at big's
-	// slowest rate; 0 = the loop budget's.
+	// ModelCallBound: a model step whose tool call's arguments began, which
+	// opencode streams with no sign of life, holds the stall until the
+	// arguments are this old, the step's output limit at big's slowest
+	// rate; 0 = the loop budget's. A model step that streams holds it while
+	// a delta arrives within NoProgressAfter.
 	ModelCallBound   time.Duration
 	WallClockCap     time.Duration // hard runtime cap for the whole task, across sessions
 	RepetitionEvents int           // tool calls without a file change before repetition trips

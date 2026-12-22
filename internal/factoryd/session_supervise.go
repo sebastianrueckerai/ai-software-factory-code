@@ -38,6 +38,11 @@ type Supervisor struct {
 	// open are the tool calls the harness reported running and not yet
 	// ended, by call id
 	open map[string]openCall
+	// step is the start of the model step in flight, zero for none;
+	// streamedAt its stream's last sign of life (Alive), zero for none, and
+	// arguments that the sign was a tool call's arguments beginning
+	step, streamedAt time.Time
+	arguments        bool
 
 	sinceChange int
 	traces      *traceDetectors
@@ -79,9 +84,6 @@ type openCall struct {
 	bound time.Duration
 }
 
-// modelStep is the open call a model step in flight holds: one at a time.
-const modelStep = "\x00model"
-
 // NewSupervisor starts watching a session at now; taskStarted anchors the
 // wall-clock cap (the agent time earlier sessions used lies before now),
 // so resumed sessions share the first session's cap and its check-in times.
@@ -110,8 +112,8 @@ func (s *Supervisor) scheduleCheckIn(t time.Time) {
 
 // checkIn trips the scheduled check-in once it is due and no step is in
 // flight: a model step or a tool call still running shows nothing of its
-// outcome yet, so the check-in waits for its end. A step past its bound no
-// longer holds it.
+// outcome yet, so the check-in waits for its end. A tool call past its
+// bound, or a model step whose stream went quiet, no longer holds it.
 func (s *Supervisor) checkIn(now time.Time) *sessionfacts.Trip {
 	if s.checkAt.IsZero() || now.Before(s.checkAt) || s.inFlight(now) {
 		return nil
@@ -127,19 +129,19 @@ func (s *Supervisor) Event(ev harness.Event, at time.Time) *sessionfacts.Trip {
 	}
 	s.lastSeen = at
 	// a call's start says the harness works, no more: no agent event, so
-	// it moves no detector but the stall. A model step reasons or writes a
-	// tool call's arguments for minutes and says nothing meanwhile.
+	// it moves no detector but the stall
 	switch ev.Kind {
 	case harness.EventToolRunning:
 		if id := detailString(ev, "call_id"); id != "" {
 			s.open[id] = openCall{at: at, tool: detailString(ev, "tool"), bound: s.cfg.OpenCallBound}
 		}
+		s.arguments = false
 		return s.limits(at)
 	case harness.EventModelRunning:
-		s.open[modelStep] = openCall{at: at, tool: "model", bound: s.cfg.ModelCallBound}
+		s.step, s.streamedAt, s.arguments = at, time.Time{}, false
 		return s.limits(at)
 	case harness.EventModelCall:
-		delete(s.open, modelStep)
+		s.step = time.Time{}
 	}
 	if id := detailString(ev, "call_id"); id != "" {
 		delete(s.open, id)
@@ -252,6 +254,16 @@ func commandDuration(ev harness.Event) time.Duration {
 	return time.Duration(ms) * time.Millisecond
 }
 
+// Alive takes a sign of life of the model step in flight at: its stream
+// delivered, or with arguments a tool call's arguments began. It moves the
+// stall detector alone: a model step is alive while its stream delivers.
+func (s *Supervisor) Alive(at time.Time, arguments bool) {
+	if s.tripped != nil {
+		return
+	}
+	s.lastSeen, s.streamedAt, s.arguments = at, at, arguments
+}
+
 // Tick is the heartbeat check between (or instead of) events: it catches a
 // harness that went silent, the wall-clock cap and the check-in, after the
 // stall, so a step that never returns trips no_progress, not the check-in.
@@ -267,27 +279,50 @@ func (s *Supervisor) Tick(now time.Time) *sessionfacts.Trip {
 	}
 	if silent := now.Sub(s.lastSeen); silent >= s.cfg.NoProgressAfter {
 		detail := fmt.Sprintf("no harness events for %s", silent.Round(time.Second))
-		// a test run or a model step is silent while it works; a call open
-		// past its bound is a hung tool, a hung stream or an end the
-		// harness lost
+		// a test run is silent while it works, and a tool call's arguments
+		// stream with no sign; a call open past its bound is a hung tool or
+		// an end the harness lost, a quiet model step a hung stream
 		if call, ok := s.overdueOpen(now); ok {
 			detail += fmt.Sprintf(", a %s call open for %s", call.tool, now.Sub(call.at).Round(time.Second))
-		} else if len(s.open) > 0 {
+		} else if s.held(now) {
 			return nil
+		} else if !s.step.IsZero() {
+			detail += s.quietStep(now)
 		}
 		return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripNoProgress, Detail: detail})
 	}
 	return s.checkIn(now)
 }
 
-// inFlight: an open call is still within its bound.
-func (s *Supervisor) inFlight(now time.Time) bool {
+// quietStep is what the stall measured of the model step in flight: how
+// long it is open and since when its stream delivered nothing.
+func (s *Supervisor) quietStep(now time.Time) string {
+	open := fmt.Sprintf(", a model call open for %s", now.Sub(s.step).Round(time.Second))
+	switch {
+	case s.arguments:
+		return open + fmt.Sprintf(" whose tool call's arguments began %s ago, past the %s a whole answer takes", now.Sub(s.streamedAt).Round(time.Second), s.cfg.ModelCallBound)
+	case s.streamedAt.IsZero():
+		return open + " that streamed nothing since it started"
+	}
+	return open + fmt.Sprintf(" whose stream's last delta came %s ago", now.Sub(s.streamedAt).Round(time.Second))
+}
+
+// held: a step holds the stall past its window: a tool call within its
+// bound, or a model step whose last sign was a tool call's arguments
+// beginning, within ModelCallBound of it.
+func (s *Supervisor) held(now time.Time) bool {
 	for _, c := range s.open {
 		if now.Sub(c.at) < c.bound {
 			return true
 		}
 	}
-	return false
+	return !s.step.IsZero() && s.arguments && now.Sub(s.streamedAt) < s.cfg.ModelCallBound
+}
+
+// inFlight: a step is in flight and alive: one that holds the stall, or
+// a model step that delivered within the stall's window.
+func (s *Supervisor) inFlight(now time.Time) bool {
+	return s.held(now) || !s.step.IsZero() && now.Sub(s.lastSeen) < s.cfg.NoProgressAfter
 }
 
 // overdueOpen is the open call past its bound that started first.

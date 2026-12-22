@@ -54,20 +54,21 @@ func TestTheOpencodeStreamBecomesTheSessionsFaceWithItsToolCallsPairedAndItsEndC
 	for _, ev := range events[:len(events)-1] {
 		kinds = append(kinds, ev.Kind)
 	}
+	// a tool call's arguments begin with its part pending: a streaming event each
 	want := []harness.EventKind{
-		harness.EventModelRunning, harness.EventToolRunning, harness.EventCommand, harness.EventModelCall,
-		harness.EventModelRunning, harness.EventToolRunning, harness.EventCommand, harness.EventModelCall,
+		harness.EventModelRunning, harness.EventStreaming, harness.EventToolRunning, harness.EventCommand, harness.EventModelCall,
+		harness.EventModelRunning, harness.EventStreaming, harness.EventToolRunning, harness.EventCommand, harness.EventModelCall,
 		harness.EventModelRunning, harness.EventModelCall,
 	}
 	if !reflect.DeepEqual(kinds, want) {
 		t.Fatalf("kinds = %v, want %v", kinds, want)
 	}
-	for _, i := range []int{1, 5} {
+	for _, i := range []int{2, 7} {
 		if got := events[i+1].Detail["call_id"]; got != events[i].Detail["call_id"] || got == nil {
 			t.Errorf("the end of call %d carries call_id %v, want %v", i, got, events[i].Detail["call_id"])
 		}
 	}
-	for i, cmd := range map[int]string{2: "echo one > one.txt", 6: "echo two > two.txt"} {
+	for i, cmd := range map[int]string{3: "echo one > one.txt", 8: "echo two > two.txt"} {
 		if events[i].Detail["command"] != cmd || events[i].Detail["exit"] != 0 {
 			t.Errorf("event %d = %v, want %q at exit 0", i, events[i].Detail, cmd)
 		}

@@ -52,8 +52,11 @@ var LoopBudget = TokenBudget{AnswerTokens: 8192, HeadroomTokens: 57344}
 // factory makes.
 var LoopCallTime = AnswerTime(LoopBudget.AnswerTokens + LoopBudget.HeadroomTokens)
 
-// slowestTokensPerSecond is the slowest rate big gave (2026-12-09).
-const slowestTokensPerSecond = 48
+// slowestTokensPerSecond is under the slowest rate big gave, 41.1 output
+// tokens a second over a whole call of 54096 (2026-12-22; the ledger's
+// output_tokens over created_at less held_at, calls past 20000 tokens
+// since 2026-12-08), by about an eighth.
+const slowestTokensPerSecond = 36
 
 // AnswerTime is how long an answer of tokens output tokens may take at
 // slowestTokensPerSecond, with room for the call's start: a model on big
@@ -539,6 +542,8 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 		switch {
 		case part.Type == "tool" && (part.State.Status == "completed" || part.State.Status == "error"):
 			return runLine("tool_use", "part", pr.Part)
+		case part.Type == "tool" && part.State.Status == "pending":
+			return runLine("tool_input", "part", pr.Part)
 		case part.Type == "tool" && part.State.Status == "running" && part.ID != "" && !m.started[part.ID]:
 			if m.started == nil {
 				m.started = map[string]bool{}
@@ -561,8 +566,12 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 			m.reasoning[part.ID] = true
 		}
 	case "message.part.delta":
-		if pr.SessionID == m.session && pr.Field == "text" && m.reasoning[pr.PartID] {
+		switch {
+		case pr.SessionID != m.session || pr.Field != "text":
+		case m.reasoning[pr.PartID]:
 			return runLine("reasoning_delta", "delta", pr.Delta)
+		default:
+			return runLine("text_delta", "delta", pr.Delta)
 		}
 	case "session.error":
 		if pr.SessionID == m.session && len(pr.Error) > 0 && string(pr.Error) != "null" {
@@ -1179,9 +1188,10 @@ type opencodeParser struct {
 	workDir     string // relative file paths resolve here for the content hash
 	pendingText string
 	// pendingReasoning is the model step's finished reasoning, thinking
-	// the part in flight and thoughtAt the time of its last thinking event
+	// the part in flight and thoughtAt the time of its last thinking event;
+	// streamedAt is the time of the last streaming event
 	pendingReasoning, thinking string
-	thoughtAt                  time.Time
+	thoughtAt, streamedAt      time.Time
 	lastText                   string
 	stopped                    bool
 	errMsg                     string
@@ -1260,6 +1270,10 @@ func (p *opencodeParser) line(b []byte, emit func(harness.Event)) {
 			emit(harness.Event{Time: at, Kind: harness.EventThinking, Detail: map[string]any{"text": textutil.Tail(so, maxThinking)}})
 			p.thoughtAt = at
 		}
+	case "text_delta":
+		p.streaming(at, false, emit)
+	case "tool_input":
+		p.streaming(at, true, emit)
 	case "step_finish":
 		p.stepFinish(raw.Part, at, emit)
 	case "error":
@@ -1276,6 +1290,17 @@ func (p *opencodeParser) line(b []byte, emit func(harness.Event)) {
 		}
 		p.errMsg = fmt.Sprintf("%s: %s (status %d)", e.Name, e.Data.Message, int(e.Data.StatusCode))
 	}
+}
+
+// streaming emits a model step's sign of life: at most one a thinkEvery
+// while its text streams, and one at once when a tool call's arguments
+// begin.
+func (p *opencodeParser) streaming(at time.Time, arguments bool, emit func(harness.Event)) {
+	if !arguments && !p.streamedAt.IsZero() && at.Sub(p.streamedAt) < thinkEvery {
+		return
+	}
+	p.streamedAt = at
+	emit(harness.Event{Time: at, Kind: harness.EventStreaming, Detail: map[string]any{"arguments": arguments}})
 }
 
 // toolRunning is a tool call's start: its part id, which the call's end
@@ -1441,7 +1466,7 @@ func (p *opencodeParser) fileChange(path, tool string, duration int64, at time.T
 }
 
 // thinkEvery is the least time between two thinking events of one
-// reasoning part, and maxThinking the bytes of the reasoning so far one
+// reasoning part, and between two streaming events, and maxThinking the bytes of the reasoning so far one
 // carries, its end.
 const (
 	thinkEvery  = 5 * time.Second

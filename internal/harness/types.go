@@ -194,6 +194,11 @@ const (
 	EventToolRunning  EventKind = "tool_running"  // a tool call started and has not ended
 	EventModelRunning EventKind = "model_running" // a model step started and has not ended
 	EventThinking     EventKind = "thinking"      // the reasoning so far of a model call in flight
+	// EventStreaming is a model call in flight that delivers: its text
+	// streams, or (detail arguments) a tool call's arguments begin, which
+	// opencode streams with no delta. The stall detector's sign of life
+	// alone: never recorded, never on the bus.
+	EventStreaming EventKind = "streaming"
 )
 
 // Event is one normalized stream item from a running harness. The git

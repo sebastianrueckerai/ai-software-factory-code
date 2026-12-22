@@ -442,6 +442,12 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 			log.Printf("task %s: dropped a supervisor event from the worker", t.ID)
 			return nil, false
 		}
+		// a model step's sign of life moves the stall alone, by factoryd's
+		// clock; the reasoning so far goes to the bus as well
+		if env.Event.Kind == harness.EventStreaming {
+			sup.Alive(time.Now(), detailBool(*env.Event, "arguments"))
+			return nil, false
+		}
 		// a step goes out, scrubbed, once the transcript holds it, which the
 		// tab then reads; the reasoning so far goes to the bus alone
 		kept, err := recorder.Record(ctx, *env.Event)
@@ -452,6 +458,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 				Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"session": s.id, "step": kept}})
 		}
 		if env.Event.Kind == harness.EventThinking {
+			sup.Alive(time.Now(), false)
 			return nil, false
 		}
 		switch env.Event.Kind {
@@ -687,6 +694,12 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 					held, esc = esc, nil
 				}
 			}
+		}
+		// a stall the pod ended itself while the check-in judged it is
+		// none: the verdict on its silence stands on nothing
+		if trip.Kind == sessionfacts.TripNoProgress && trip.Decided == nil && esc == nil && delivered(ctx, &lines) {
+			log.Printf("task %s: session %s delivered again during the check-in for its stall: it runs on", t.ID, s.id)
+			d, ck, ride = sessionfacts.Decision{Action: sessionfacts.ActionContinue, Reason: "the session delivered again during the check-in: its stall is over"}, nil, false
 		}
 		if esc != nil {
 			log.Printf("task %s: the agent escalated during the check-in for %s", t.ID, trip.Kind)
@@ -960,6 +973,36 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 			startCommitPush()
 		}
 	}
+}
+
+// delivered reports whether *lines holds a line of the pod's that is an
+// envelope, without waiting: a line it takes goes back to the head of
+// *lines.
+func delivered(ctx context.Context, lines *chan []byte) bool {
+	var line []byte
+	select {
+	case l, ok := <-*lines:
+		if !ok {
+			return false
+		}
+		line = l
+	default:
+		return false
+	}
+	rest, head := *lines, make(chan []byte)
+	go func() {
+		defer close(head)
+		for l, ok := line, true; ok; l, ok = <-rest {
+			select {
+			case head <- l:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	*lines = head
+	var env harness.WorkerEnvelope
+	return json.Unmarshal(line, &env) == nil && (env.Event != nil || env.Result != nil)
 }
 
 // judgedAsk: the agent's ask of kind goes to the session's check-in.
