@@ -96,7 +96,7 @@ var noPage = map[string]string{
 // captureSites are the map's own captures that call a model client
 // themselves: no step of the factory, so they need no page.
 var captureSites = []string{"agentdoc/capture.agentDocAudit", "agentdoc/capture.agentDocDelta", "console.AgentDocConsoleMoment",
-	"agentdoc/capture.agentDocGateSupervisor", "agentdoc/capture.agentDocJudgement", "agentdoc/capture.agentDocReview"}
+	"agentdoc/capture.agentDocGateSupervisor", "agentdoc/capture.agentDocJudgement", "agentdoc/capture.agentDocReview", "agentdoc/capture.agentDocFieldRepair"}
 
 // builderCaptures are the direct pages whose capture drives the step's
 // builders and its client instead of the function in its Calls, each with
@@ -108,6 +108,7 @@ var builderCaptures = map[string]string{
 	"gate-supervisor": "SuperviseGate runs in a workflow on a stalled gate's live state, and the capture makes its call on a fixture bundle",
 	"judgement":       "judgeArtifacts stores each artifact and records each verdict, and the capture makes its call through CallAll on the same JudgementCall",
 	"delta-planner":   "draftDelta reads the plan's verdicts and files the delta card, and the capture makes its call on a fixture plan",
+	"field-repair":    "repairField runs inside another step's answer ladder, after that step's call, and the capture makes its call through Chat on a fixture ask",
 }
 
 // sessionTransports are the walk's transports that start or message a

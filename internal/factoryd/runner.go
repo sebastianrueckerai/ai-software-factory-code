@@ -610,8 +610,11 @@ func Clause(sentence string) string {
 }
 
 // answerFaults is an answer type's check beside its schema: the faults of
-// the answer to input that the schema cannot say.
-type answerFaults interface{ Faults(input any) []string }
+// the answer to input that the schema cannot say; a fault of form in one
+// text names its Field.
+type answerFaults interface {
+	Faults(input any) []prompts.Fault
+}
 
 // check reads args, an answer to input, against tool's schema, cut at its
 // caps when cut, and as a want: one fault list of the schema's and want's
@@ -626,9 +629,7 @@ func check(tool prompts.Tool, want reflect.Type, input any, args []byte, cut boo
 		return fixed, faults, repairs
 	}
 	if own, ok := v.Elem().Interface().(answerFaults); ok {
-		for _, line := range own.Faults(input) {
-			faults = append(faults, prompts.Fault{Line: line})
-		}
+		faults = append(faults, own.Faults(input)...)
 	}
 	return fixed, faults, repairs
 }
@@ -721,15 +722,33 @@ func (r reply) long() bool {
 	return len(r.faults) > 0
 }
 
+// form: every fault of r is a fault of form in one text, which the field
+// repair alone takes.
+func (r reply) form() bool {
+	for _, f := range r.faults {
+		if f.Field == "" {
+			return false
+		}
+	}
+	return len(r.faults) > 0
+}
+
 // retry are the messages a rung puts after the input: none for a cut
 // answer, which holds nothing to fix, else r as the model said it, its
 // tool call or its text, none for an empty answer, and the refusal as the
-// call's result or the next user message.
+// call's result or the next user message, naming the faults of the answer
+// alone: a fault of form in one text is the field repair's.
 func (r reply) retry(tool string) []map[string]any {
 	if r.cut {
 		return nil
 	}
-	refusal := tool + ": your answer breaks the tool's schema: call " + tool + " again with each line below fixed and the rest as it was\n" + strings.Join(r.lines(), "\n")
+	var lines []string
+	for _, f := range r.faults {
+		if f.Field == "" {
+			lines = append(lines, f.Line)
+		}
+	}
+	refusal := tool + ": your answer breaks the tool's schema: call " + tool + " again with each line below fixed and the rest as it was\n" + strings.Join(lines, "\n")
 	if r.callID != "" {
 		return []map[string]any{
 			{"role": "assistant", "content": nil, "tool_calls": []any{map[string]any{"id": r.callID, "type": "function",

@@ -244,12 +244,13 @@ JWT, or factoryd's `gateway-factoryd` token with its `X-Factory-*`
 headers, which are read only behind that token), the task status (an
 agent's task running; factoryd's running or in review, or waiting on a
 person for a card's brief, a card before its session (queued, waiting on
-a human or on its poster) for its label steps and its looks at the issue's images, checked with the hold), the alias (an agent's must be in its classes' `models`, factoryd's
+a human or on its poster) for its label steps and its looks at the issue's images, a done card for its review,
+each with the field repair of its answers, checked with the hold), the alias (an agent's must be in its classes' `models`, factoryd's
 must be the class's alias for the purpose, or under a typed answer's
 purpose that climbs (`review`, `audit`, `gate-supervisor`, `brief`,
 `title`, `track`, `answer-screener`, `thin-issue`) a rung of its answer ladder: that
 alias, `big` above `small`, and `premium`; the digest's liveness probe
-stays on `small`; else 403 `refused_capability`),
+and the field repair (`field-repair`, [Gates](gates.md)) stay on `small`; else 403 `refused_capability`),
 the task headroom (else 402 `refused_budget`), the day headroom (else
 402 `refused_day_cap`), the month headroom (else 402
 `refused_month_cap`) and the project's month headroom (else 402

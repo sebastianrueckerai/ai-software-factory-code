@@ -68,7 +68,7 @@ func DirectIDs() []string {
 	return []string{"checkin", "model-review", "security-audit", "gate-supervisor",
 		"judgement", "delta-planner", "holdout-proposer", "proof-judgment",
 		"answer-screener", "track", "thin-issue", "asked-question", "several-asks", "card-editor",
-		"case-checkin", "architect", "plan-namer", "digest", "image-look", "follow-liveness"}
+		"case-checkin", "architect", "plan-namer", "field-repair", "digest", "image-look", "follow-liveness"}
 }
 
 // DirectAnswer is the answer the fake gateway scripts for direct
@@ -86,6 +86,8 @@ func DirectAnswer(id string) string {
 			`"record":{"title":"The board reads through its own part","situation":"The plan moved the board reader out of the engine.","decision":"The console imports internal/board and not the engine for the board."}}`
 	case "plan-namer":
 		return `{"name":"Count skipped rows"}`
+	case "field-repair":
+		return `{"text":"The card ends, and its issue closes."}`
 	case "holdout-proposer":
 		return `{"holdouts":[]}`
 	case "proof-judgment":
@@ -158,6 +160,8 @@ func Direct(ctx context.Context, id, gwURL string, v policy.Version, hc *http.Cl
 		return agentDocArchitectAudit(ctx, gwURL, v, hc)
 	case "plan-namer":
 		return agentDocNamer(ctx, gwURL, v, hc)
+	case "field-repair":
+		return agentDocFieldRepair(ctx, gwURL, v, hc)
 	case "digest":
 		return agentDocDigest(ctx, gwURL, v, hc)
 	case "image-look":
@@ -1076,6 +1080,28 @@ func agentDocNamer(ctx context.Context, gwURL string, v policy.Version, hc *http
 		agentDocStanding(system),
 		{Name: "the plan's facts", Symbol: "factoryd.NameFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: agentDocJSON(factoryd.NameFacts(title, p.Spec.Outcome, p.Summary, taken))},
+	})
+}
+
+// agentDocFieldRepair drives the field repair's call on an effect of the
+// card editor's answer that holds two sentences.
+func agentDocFieldRepair(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
+	m, alias, err := agentDocModel(gwURL, v, policy.PurposeFieldRepair, hc)
+	if err != nil {
+		return nil, err
+	}
+	system, err := prompts.Build("field-repair", "")
+	if err != nil {
+		return nil, err
+	}
+	ask := factoryd.FieldRepairAsk{Field: "effects[1].effect", Text: "The card ends. Its issue closes.",
+		Faults: []string{"`effects[1].effect` holds 2 sentences for the choice \"End the card\": write one"}, Facts: map[string]any{"choice": "End the card"}}
+	if _, _, err := m.Chat(ctx, agentDocTask, alias, v.Document.Limits.SupervisorTimeout, system, ask); err != nil {
+		return nil, err
+	}
+	return agentDocWithAnswer(system, []agentdoc.Span{
+		agentDocStanding(system),
+		{Name: "the field, its text and its faults", Symbol: "factoryd.FieldRepairAsk", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: marshalled(ask)},
 	})
 }
 

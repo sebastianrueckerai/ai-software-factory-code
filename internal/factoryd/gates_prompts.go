@@ -65,6 +65,7 @@ func init() {
 	prompts.RegisterStep("asked-question", []string{"factoryd.(*gates).textFact"}, "")
 	prompts.RegisterStep("several-asks", []string{"factoryd.(*gates).textFact"}, "")
 	prompts.RegisterStep("plan-namer", []string{"factoryd.(*Namer).Name"}, "")
+	prompts.RegisterStep("field-repair", []string{"factoryd.(*SupervisorModel).repairField"}, "")
 
 	coder := []string{policy.ToolEscalate, policy.ToolRequestInfo, policy.ToolDelegate}
 	prompts.RegisterStep("coding", []string{"factoryd.(*flow).RunSession"}, sessionFixture("coding", harness.TaskBrief{Tools: coder}))

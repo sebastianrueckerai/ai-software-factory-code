@@ -121,7 +121,7 @@ func TestTheCardEditorsEffectsNameTheChoicesOfTheRequest(t *testing.T) {
 	var in any
 	_ = json.Unmarshal([]byte(strings.ReplaceAll(facts, `\"`, `"`)), &in)
 	if faults := answer.Faults(in); len(faults) != 0 {
-		t.Errorf("the engine refuses the answer: %q", faults)
+		t.Errorf("the engine refuses the answer: %v", faults)
 	}
 }
 

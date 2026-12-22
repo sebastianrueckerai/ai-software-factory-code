@@ -47,9 +47,13 @@ func RegisterLimit(name string, n int) {
 }
 
 // RegisterAnswer names a struct type as a step's answer, as a profile's
-// answer field does. It panics on a duplicate name or a type AnswerTool
-// refuses.
+// answer field does. It panics on a duplicate name, a type AnswerTool
+// refuses, or a Faults method that is not func(any) []Fault, which the
+// answer's check would pass over.
 func RegisterAnswer[T any](name string) {
+	if m, ok := reflect.TypeFor[T]().MethodByName("Faults"); ok && m.Type != reflect.TypeFor[func(T, any) []Fault]() {
+		panic("prompts: answer " + name + " has Faults of type " + m.Type.String() + ", not func(any) []Fault")
+	}
 	tool := AnswerTool(reflect.TypeFor[T]())
 	registry.Lock()
 	defer registry.Unlock()
@@ -287,10 +291,15 @@ func clone(v any) any {
 func Slack(n int) int { return n + n/10 }
 
 // Fault is one refusal line of an answer; Long marks a text past its
-// cap, the one fault a cut fixes.
+// cap, the one fault a cut fixes. Field is the path of the one text a
+// fault of form lies in, which a narrow call rewrites alone, "" for a
+// fault of the answer; Facts are what that call needs, beside the text,
+// to keep its meaning.
 type Fault struct {
-	Line string
-	Long bool
+	Line  string
+	Long  bool
+	Field string
+	Facts map[string]any
 }
 
 // Check reads args, the arguments a model answered t with, against t's
@@ -395,7 +404,7 @@ func (c *checker) value(path string, s map[string]any, v any) any {
 					c.repairs = append(c.repairs, fmt.Sprintf("%s cut at %d characters", path, limit))
 					return cutWords(str, limit)
 				}
-				c.faults = append(c.faults, Fault{Line: fmt.Sprintf("%s: %d characters, at most %d", path, n, limit), Long: true})
+				c.faults = append(c.faults, Fault{Line: fmt.Sprintf("%s: %d characters, at most %d", path, n, limit), Long: true, Field: path})
 			}
 		}
 	case "array":
