@@ -454,7 +454,7 @@ func (t *turn) checkRoom(in *toolInput) error {
 	if why := factoryd.HumanRefusal(f, res); why != "" {
 		return refuseAgent(http.StatusConflict, why)
 	}
-	in.Shown = cases.RoomFor(f, in.Sessions, in.Money).Shown()
+	in.Shown = cases.RoomShown(f)
 	return nil
 }
 

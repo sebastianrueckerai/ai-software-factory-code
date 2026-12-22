@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // alwaysDenied are the built-in tools no step is offered: task runs a
@@ -15,8 +16,9 @@ import (
 var alwaysDenied = []string{"skill", "task", "webfetch"}
 
 // SessionConfig is the opencode config fragment for harness step, with a
-// project's change to it: agent.build.prompt (the step's Standing) and
-// permission, with a deny for every alwaysDenied tool, for every
+// project's change to it: agent.build.prompt (the step's Standing), the
+// profile's reasoning as agent.build.options.reasoningEffort, which the
+// harness sends as reasoning_effort on each call, and permission, with a deny for every alwaysDenied tool, for every
 // BuiltinTools entry the changed profile lacks and for every
 // factory-tools_<tool> over policy.PaidTools and policy.FreeTools the
 // profile lacks. A change CheckStepChange refuses is an error.
@@ -79,8 +81,12 @@ func (c *catalog) sessionConfig(step string, change policy.StepChange) (map[stri
 			permission["factory-tools_"+tool] = "deny"
 		}
 	}
+	build := map[string]any{"prompt": standing.Standing()}
+	if p.Reasoning != "" {
+		build["options"] = map[string]any{"reasoningEffort": p.Reasoning}
+	}
 	return map[string]any{
-		"agent":      map[string]any{"build": map[string]any{"prompt": standing.Standing()}},
+		"agent":      map[string]any{"build": build},
 		"permission": permission,
 	}, nil
 }
@@ -91,4 +97,25 @@ func (c *catalog) sessionEnv(step string) ([]string, error) {
 		return nil, err
 	}
 	return []string{"OPENCODE_DISABLE_PROJECT_CONFIG=1"}, nil
+}
+
+// itemWriters are the draft tools that store one item of a plan a call.
+var itemWriters = []string{policy.ToolPutSpec, policy.ToolPutCriterion, policy.ToolPutCard, policy.ToolWriteBrief, policy.ToolEditBrief}
+
+// ItemWriter tells whether tool stores one item of a plan a call.
+func ItemWriter(tool string) bool { return slices.Contains(itemWriters, tool) }
+
+// CutWay is the way on for a step offered tools whose model step was cut
+// at its output limit, which loses what it was writing: one item a call
+// with the step's item writers, or the prover's next test file; "" for a
+// step that has neither.
+func CutWay(tools []string) string {
+	writers := slices.DeleteFunc(slices.Clone(tools), func(t string) bool { return !ItemWriter(t) })
+	switch {
+	case len(writers) > 0:
+		return "store one item per call with " + textutil.AndList(writers)
+	case slices.Contains(tools, policy.ToolFileProofs):
+		return "write the next test file now, and call " + policy.ToolFileProofs + " once each test is written"
+	}
+	return ""
 }

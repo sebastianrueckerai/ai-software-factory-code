@@ -223,7 +223,7 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 			return "", 0, err
 		}
 		if !room.admits(holders, t) {
-			return reason(fmt.Sprintf("%d of %d on the nodes", len(holders), len(holders))), ahead, nil
+			return reason(fmt.Sprintf("%d of %d", len(holders), len(holders)) + kernel.NodesFull), ahead, nil
 		}
 	}
 	return "", ahead, nil

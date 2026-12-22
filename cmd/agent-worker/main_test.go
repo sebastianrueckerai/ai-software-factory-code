@@ -37,7 +37,7 @@ func setRequiredEnv(t *testing.T) {
 		// the worker's own sandbox exports every other variable a start
 		// reads, and a test that runs there inherits them: each is empty
 		// unless a test sets it. The seeded repos hold no REPO_SHA commit
-		"REPO_SHA": "", "SESSION_ID": "", "START_WIP": "", "STRONGER_MODEL": "",
+		"REPO_SHA": "", "SESSION_ID": "", "START_WIP": "", "STRONGER_MODEL": "", "COMPACTION_MODEL": "",
 		"AUTHOR": "", "AUTHOR_STANDING": "", "CARD_ROLE": "", "DOCS_DIR": "", "COMPANION_DIRS": "", "FACTS": "",
 		"MODE": "", "REPORT_GUIDE": "", "FINDINGS": "", "ANSWERS": "", "POSTER_INFO": "", "TOOLS": "",
 		"DIRECTORIES": "", "MIGRATION_GLOBS": "", "PIN_FILES": "", "LEFT_OUT": "", "IMAGE_MANIFEST": "", "OTEL_EXPORTER_OTLP_ENDPOINT": "",
@@ -1030,29 +1030,16 @@ func changedSession(t *testing.T) (dir string, e workerEnv, base, mainHead, fork
 }
 
 // A later session starts on the branch an earlier one pushed. The checkpoint's
-// diff is that session's work, and card_diff is the card's whole diff against the
-// merge base with main.
-func TestCheckpointCarriesTheCardDiffAcrossSessions(t *testing.T) {
+// diff is that session's own work against its start.
+func TestCheckpointDiffIsTheSessionsOwnWork(t *testing.T) {
 	for _, tc := range []struct {
-		name                 string
-		resume, write, merge bool
-		wantDiff             map[string]any
-		wantCard             map[string]any
+		name          string
+		resume, merge bool
+		wantDiff      map[string]any
 	}{
-		{"session 2", true, true, false,
-			map[string]any{"files": 1, "insertions": 2, "deletions": 0},
-			map[string]any{"files": 2, "insertions": 5, "deletions": 0}},
-		{"session 1", false, true, false,
-			map[string]any{"files": 1, "insertions": 2, "deletions": 0},
-			map[string]any{"files": 1, "insertions": 2, "deletions": 0}},
-		// the card's lines move the first tick of a session that changed
-		// nothing yet
-		{"session 2 before its first change", true, false, false,
-			map[string]any{"files": 0, "insertions": 0, "deletions": 0},
-			map[string]any{"files": 1, "insertions": 3, "deletions": 0}},
-		{"session 2 merged main", true, true, true,
-			map[string]any{"files": 2, "insertions": 6, "deletions": 0},
-			map[string]any{"files": 2, "insertions": 5, "deletions": 0}},
+		{"session 2", true, false, map[string]any{"files": 1, "insertions": 2, "deletions": 0}},
+		{"session 1", false, false, map[string]any{"files": 1, "insertions": 2, "deletions": 0}},
+		{"session 2 merged main", true, true, map[string]any{"files": 2, "insertions": 6, "deletions": 0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
@@ -1067,8 +1054,6 @@ func TestCheckpointCarriesTheCardDiffAcrossSessions(t *testing.T) {
 			run(append([]string{"-C", seed}, commit...)...)
 			c1 := run("-C", seed, "rev-parse", "HEAD")
 			run("-C", seed, "checkout", "-q", "main")
-			// main moves past the fork: the card's diff is against the
-			// merge base, so main's own lines are none of the card's
 			os.WriteFile(filepath.Join(seed, "m.txt"), []byte("1\n2\n3\n4\n"), 0o644)
 			run("-C", seed, "add", "m.txt")
 			run(append([]string{"-C", seed}, commit...)...)
@@ -1092,9 +1077,7 @@ func TestCheckpointCarriesTheCardDiffAcrossSessions(t *testing.T) {
 			if tc.merge {
 				run("-C", dir, "merge", "-q", "--no-edit", "origin/main")
 			}
-			if tc.write {
-				os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\nb\n"), 0o644)
-			}
+			os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\nb\n"), 0o644)
 			events := make(chan harness.Event, 10)
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan struct{})
@@ -1110,8 +1093,8 @@ func TestCheckpointCarriesTheCardDiffAcrossSessions(t *testing.T) {
 			}
 			cancel()
 			<-done
-			if !reflect.DeepEqual(ev.Detail["diff"], tc.wantDiff) || !reflect.DeepEqual(ev.Detail["card_diff"], tc.wantCard) {
-				t.Fatalf("diff = %v, card_diff = %v; want %v, %v", ev.Detail["diff"], ev.Detail["card_diff"], tc.wantDiff, tc.wantCard)
+			if !reflect.DeepEqual(ev.Detail["diff"], tc.wantDiff) {
+				t.Fatalf("diff = %v, want %v", ev.Detail["diff"], tc.wantDiff)
 			}
 		})
 	}

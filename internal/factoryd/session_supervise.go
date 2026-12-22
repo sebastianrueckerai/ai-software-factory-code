@@ -68,10 +68,6 @@ type Supervisor struct {
 	pushed  bool
 
 	spendTripped bool
-	// cardLines is the card's diff at the last checkpoint (the size trip),
-	// -1 before the first
-	cardLines   int
-	sizeTripped bool
 
 	work sessionWork
 }
@@ -121,7 +117,7 @@ func NewSupervisor(cfg SupervisorConfig, taskStarted, now time.Time) (*Superviso
 	}
 	cfg = cfg.withDefaults()
 	s := &Supervisor{cfg: cfg, deadline: taskStarted.Add(cfg.WallClockCap), anchor: taskStarted,
-		lastSeen: now, open: map[string]openCall{}, traces: newTraceDetectors(cfg), noWriteFrom: now, seen: map[string]bool{}, started: now, cardLines: -1}
+		lastSeen: now, open: map[string]openCall{}, traces: newTraceDetectors(cfg), noWriteFrom: now, seen: map[string]bool{}, started: now}
 	s.scheduleCheckIn(now.Add(checkInQuiet - 1))
 	return s, nil
 }
@@ -177,9 +173,6 @@ func (s *Supervisor) Event(ev harness.Event, at time.Time) *sessionfacts.Trip {
 	}
 	s.noteFinding(ev)
 	s.noteRead(ev)
-	if lines, ok := cardDiffSize(ev); ok {
-		s.cardLines = lines
-	}
 	// the session's own end push is the push that counts: an interim
 	// push of the work in progress (detail wip) leaves the cheap cap
 	// and the no-push spend line armed — the work is on the branch, but
@@ -236,26 +229,8 @@ func (s *Supervisor) Event(ev harness.Event, at time.Time) *sessionfacts.Trip {
 	if agent && !s.cfg.ReadOnly && at.Sub(s.noWriteFrom) >= s.cfg.NoWriteAfter {
 		return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripNoWrite, Detail: fmt.Sprintf("agent events for %s without a file write or edit", at.Sub(s.noWriteFrom).Round(time.Second))})
 	}
-	if trip := s.sizeTrip(); trip != nil {
-		return trip
-	}
 	return s.checkIn(at)
 }
-
-// sizeTrip trips once per session when the card's diff passes the line
-// bound its size plans.
-func (s *Supervisor) sizeTrip() *sessionfacts.Trip {
-	if s.sizeTripped || s.cfg.SizeLines <= 0 || s.cardLines <= s.cfg.SizeLines {
-		return nil
-	}
-	s.sizeTripped = true
-	return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripSize, Detail: fmt.Sprintf("the card's diff is %d changed lines (added plus deleted), over the %d of the direct track's line bound",
-		s.cardLines, s.cfg.SizeLines)})
-}
-
-// CardLines is the card's changed lines at the last checkpoint, -1 before
-// any checkpoint carried them.
-func (s *Supervisor) CardLines() int { return s.cardLines }
 
 // newContent: the write ev records content the session has not written
 // before: a file change by its sha256, a moved shell diff by
@@ -301,9 +276,6 @@ func (s *Supervisor) Tick(now time.Time) *sessionfacts.Trip {
 		return s.tripped
 	}
 	if trip := s.limits(now); trip != nil {
-		return trip
-	}
-	if trip := s.sizeTrip(); trip != nil {
 		return trip
 	}
 	if silent := now.Sub(s.lastSeen); silent >= s.cfg.NoProgressAfter {
@@ -539,7 +511,7 @@ func (s *Supervisor) messagedInTrip(now time.Time) {
 // Silence (no_progress: a long command) and the clock are no evidence.
 func (s *Supervisor) stuck(t *sessionfacts.Trip) bool {
 	switch t.Kind {
-	case sessionfacts.TripCheckIn, sessionfacts.TripWallClock, sessionfacts.TripNoProgress, sessionfacts.TripSpendNoPush, sessionfacts.TripSize, sessionfacts.TripAgentCut, sessionfacts.TripAgentClose:
+	case sessionfacts.TripCheckIn, sessionfacts.TripWallClock, sessionfacts.TripNoProgress, sessionfacts.TripSpendNoPush, sessionfacts.TripAgentCut, sessionfacts.TripAgentClose:
 		return false
 	case sessionfacts.TripFlipFlop, sessionfacts.TripChurn:
 		return s.messagedOnce
@@ -1047,10 +1019,6 @@ func normaliseOutput(out string) string {
 }
 
 func diffSize(ev harness.Event) (int, bool) { return changedLines(ev, "diff") }
-
-// cardDiffSize is the changed lines of the card's diff against main
-// (card_diff), beside the session's own diff.
-func cardDiffSize(ev harness.Event) (int, bool) { return changedLines(ev, "card_diff") }
 
 // changedLines is insertions plus deletions of the diff under key.
 func changedLines(ev harness.Event, key string) (int, bool) {

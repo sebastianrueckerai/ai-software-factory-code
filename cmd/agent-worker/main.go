@@ -271,6 +271,7 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 		TokenFile:  s.env.tokenFile,
 		Model:      s.env.model,
 		Stronger:   s.env.strongerModel,
+		Compaction: s.env.compactionModel,
 		Budget:     worker.TokenBudget{AnswerTokens: s.env.answerTokens, HeadroomTokens: s.env.headroomTokens},
 		Steps:      s.env.steps,
 		StepChange: s.env.stepChange,
@@ -604,11 +605,14 @@ type workerEnv struct {
 	repoURL, repoToken, pushURL, pushToken string
 	gatewayURL, tokenFile, model           string
 	strongerModel                          string
-	answerTokens, headroomTokens           int
-	steps                                  int
-	findings, answers, posterInfo, tools   []string
-	author, authorStanding                 string
-	home                                   string
+	// compactionModel (COMPACTION_MODEL) is the model opencode compacts
+	// the session on, "" for the session's own
+	compactionModel                      string
+	answerTokens, headroomTokens         int
+	steps                                int
+	findings, answers, posterInfo, tools []string
+	author, authorStanding               string
+	home                                 string
 	// messageHash is sha256 of the session's message bearer, which only
 	// factoryd holds
 	messageHash [32]byte
@@ -692,6 +696,7 @@ func loadEnv() (workerEnv, error) {
 	e.tokenFile = str("TOKEN_FILE")
 	e.model = str("MODEL")
 	e.strongerModel = str("STRONGER_MODEL")
+	e.compactionModel = str("COMPACTION_MODEL")
 	e.home = str("HOME")
 	e.author, e.authorStanding = str("AUTHOR"), str("AUTHOR_STANDING")
 	e.cardRole = str("CARD_ROLE")
@@ -1496,15 +1501,15 @@ type diffStat struct{ Files, Insertions, Deletions int }
 // could still write to a fresh repo while it exists; what it could plant
 // there runs with the rights it already has.
 type checkpointer struct {
-	e                             workerEnv
-	work, store, base, main, fork string
+	e                       workerEnv
+	work, store, base, main string
 	// stage runs the checkpoint's git commands but the capped reads of the
 	// patch and the names. It defaults to the worker's own runGitCtx; only a
 	// test replaces it, to make one staging step fail.
 	stage func(ctx context.Context, dir string, env []string, args ...string) (string, error)
 	// the last checkpoint emitted
-	last, lastCard diffStat
-	lastHead       string
+	last     diffStat
+	lastHead string
 }
 
 func newCheckpointer(agentRepo string, e workerEnv, base, mainHead string) (*checkpointer, error) {
@@ -1523,11 +1528,7 @@ func newCheckpointer(agentRepo string, e workerEnv, base, mainHead string) (*che
 	} else if got != base {
 		return nil, fmt.Errorf("checkpoint base = %s, want %s", got, base)
 	}
-	fork, err := e.git(store, "merge-base", "refs/heads/main", base)
-	if err != nil {
-		return nil, fmt.Errorf("checkpoint store: %w", err)
-	}
-	return &checkpointer{e: e, work: agentRepo, store: store, base: base, main: mainHead, fork: fork}, nil
+	return &checkpointer{e: e, work: agentRepo, store: store, base: base, main: mainHead}, nil
 }
 
 // maxPatch bounds the diff text a checkpoint carries, and maxCheckpointFiles
@@ -1537,26 +1538,26 @@ const (
 	maxCheckpointFiles = 40
 	// maxCheckpointName bounds each name in bytes, so the event's line,
 	// every byte of it escaped, stays far under the 1 MiB factoryd reads of
-	// one and its card_diff survives
+	// one survives
 	maxCheckpointName = 256
 )
 
 // diff's head is the agent's HEAD, "" when it could not be read.
-func (c *checkpointer) diff(ctx context.Context) (session, card diffStat, patch string, files []string, head string, err error) {
+func (c *checkpointer) diff(ctx context.Context) (session diffStat, patch string, files []string, head string, err error) {
 	tmp, err := os.MkdirTemp(filepath.Dir(c.work), ".ckpt-")
 	if err != nil {
-		return diffStat{}, diffStat{}, "", nil, "", err
+		return diffStat{}, "", nil, "", err
 	}
 	defer os.RemoveAll(tmp)
 	if _, err := c.e.runGitCtx(ctx, tmp, nil, "init", "-q"); err != nil {
-		return diffStat{}, diffStat{}, "", nil, "", err
+		return diffStat{}, "", nil, "", err
 	}
 	gitDir := filepath.Join(tmp, ".git")
 	if err := os.WriteFile(filepath.Join(gitDir, "objects", "info", "alternates"), []byte(filepath.Join(c.store, ".git", "objects")+"\n"), 0o600); err != nil {
-		return diffStat{}, diffStat{}, "", nil, "", err
+		return diffStat{}, "", nil, "", err
 	}
 	if err := os.WriteFile(filepath.Join(gitDir, "info", "exclude"), []byte("/brief.json\n"), 0o600); err != nil {
-		return diffStat{}, diffStat{}, "", nil, "", err
+		return diffStat{}, "", nil, "", err
 	}
 	env := []string{"GIT_DIR=" + gitDir, "GIT_WORK_TREE=" + c.work}
 	run := c.stage
@@ -1564,7 +1565,7 @@ func (c *checkpointer) diff(ctx context.Context) (session, card diffStat, patch 
 		run = c.e.runGitCtx
 	}
 	if _, err := run(ctx, tmp, env, "read-tree", c.base); err != nil {
-		return diffStat{}, diffStat{}, "", nil, "", err
+		return diffStat{}, "", nil, "", err
 	}
 	// A file the agent removes between read-tree and add makes git add -A
 	// exit 128 (fatal: unable to stat). Ignore it: the index reflects the
@@ -1574,20 +1575,12 @@ func (c *checkpointer) diff(ctx context.Context) (session, card diffStat, patch 
 	diff := []string{"diff", "--cached", "--no-ext-diff", "--no-textconv", "-M", "--no-color"}
 	short, err := run(ctx, tmp, env, append(diff, "--shortstat", c.base)...)
 	if err != nil {
-		return diffStat{}, diffStat{}, "", nil, "", err
+		return diffStat{}, "", nil, "", err
 	}
-	tree, err := run(ctx, tmp, env, "write-tree")
-	if err != nil {
-		return diffStat{}, diffStat{}, "", nil, "", err
-	}
-	from, to, head := c.cardTrees(ctx, run, tmp, tree)
-	cardShort, err := run(ctx, tmp, nil, "diff", "--no-ext-diff", "--no-textconv", "-M", "--no-color", "--shortstat", from, to)
-	if err != nil {
-		return diffStat{}, diffStat{}, "", nil, "", err
-	}
+	head = c.agentHead(ctx, run, tmp)
 	patch, cut, err := c.e.runGitCapped(ctx, tmp, env, maxPatch, append(diff, c.base)...)
 	if err != nil {
-		return diffStat{}, diffStat{}, "", nil, "", err
+		return diffStat{}, "", nil, "", err
 	}
 	if cut {
 		patch += "\n… (diff truncated)"
@@ -1595,7 +1588,7 @@ func (c *checkpointer) diff(ctx context.Context) (session, card diffStat, patch 
 	// --no-renames after -M lists both paths of a move
 	names, cut, err := c.e.runGitCapped(ctx, tmp, env, maxGitOutput, append(diff, "--name-only", "-z", "--no-renames", c.base)...)
 	if err != nil {
-		return diffStat{}, diffStat{}, "", nil, "", err
+		return diffStat{}, "", nil, "", err
 	}
 	files = strings.Split(strings.TrimSuffix(names, "\x00"), "\x00")
 	if cut {
@@ -1608,46 +1601,26 @@ func (c *checkpointer) diff(ctx context.Context) (session, card diffStat, patch 
 	for i, f := range files {
 		files[i] = textutil.Truncate(f, maxCheckpointName)
 	}
-	return parseShortstat(short), parseShortstat(cardShort), patch, files, head, nil
+	return parseShortstat(short), patch, files, head, nil
 }
 
-// cardTrees are the two sides of the card's diff as the push bills it: the
-// main commit the push stands on (the start's, or a newer one the agent
-// pulled, as sessionParents picks it) and the tree the push takes
-// (SyncOnMain), so an agent reset behind the start is not measured for
-// main's lines it lacks. Where the push refuses the tree until the agent
-// merges main, the agent's own lines since its fork are the card's; with
-// no fork or no HEAD to read, the work tree's against the start's main.
-// head is the agent's HEAD when it is a commit to keep (keptHead), else "".
-func (c *checkpointer) cardTrees(ctx context.Context, run func(context.Context, string, []string, ...string) (string, error), tmp, tree string) (from, to, head string) {
+// agentHead is the agent's HEAD when it is a commit to keep (keptHead),
+// else "".
+func (c *checkpointer) agentHead(ctx context.Context, run func(context.Context, string, []string, ...string) (string, error), tmp string) string {
 	// the fetch's haves, so only the agent's new objects transfer
 	for ref, id := range map[string]string{"refs/heads/base": c.base, "refs/heads/main": c.main} {
 		if _, err := run(ctx, tmp, nil, "update-ref", ref, id); err != nil {
-			return c.fork, tree, ""
+			return ""
 		}
 	}
 	if _, err := run(ctx, tmp, nil, "fetch", "-q", "--no-tags", uploadPack, c.work, "+HEAD:refs/heads/agent"); err != nil {
-		return c.fork, tree, ""
+		return ""
 	}
 	agent, err := run(ctx, tmp, nil, "rev-parse", "refs/heads/agent")
-	if err != nil {
-		return c.fork, tree, ""
+	if err != nil || !keptHead(func(args ...string) (string, error) { return run(ctx, tmp, nil, args...) }, c.work, c.e.branch, c.base, agent) {
+		return ""
 	}
-	if keptHead(func(args ...string) (string, error) { return run(ctx, tmp, nil, args...) }, c.work, c.e.branch, c.base, agent) {
-		head = agent
-	}
-	g := pushRulesGit{ctx, c.e}
-	bases := worker.ReadMainBases(g, tmp, c.base, c.main, agent)
-	if synced, err := worker.SyncOnMain(g, tmp, bases, c.base, agent, tree); err == nil {
-		if _, tip := pulledMain(g, tmp, bases); tip != "" {
-			return tip, synced, head
-		}
-		return c.fork, synced, head
-	}
-	if bases.ForkErr == nil {
-		return bases.Fork, tree, head
-	}
-	return c.fork, tree, head
+	return agent
 }
 
 // keptHead says whether head, the agent's HEAD fetched into git's own
@@ -1716,22 +1689,21 @@ func (c *checkpointer) loop(ctx context.Context, every time.Duration, emit func(
 func (c *checkpointer) checkpoint(ctx context.Context, emit func(harness.Event)) error {
 	measure, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	stat, card, patch, files, head, err := c.diff(measure)
+	stat, patch, files, head, err := c.diff(measure)
 	if err != nil {
 		return err
 	}
 	// a commit moves HEAD and leaves the diff as it was: it is a change too,
 	// which factoryd's interim push takes
-	if stat == c.last && card == c.lastCard && head == c.lastHead {
+	if stat == c.last && head == c.lastHead {
 		return nil
 	}
-	c.last, c.lastCard, c.lastHead = stat, card, head
+	c.last, c.lastHead = stat, head
 	emit(harness.Event{Time: time.Now(), Kind: harness.EventCheckpoint, Detail: map[string]any{
-		"diff":      map[string]any{"files": stat.Files, "insertions": stat.Insertions, "deletions": stat.Deletions},
-		"card_diff": map[string]any{"files": card.Files, "insertions": card.Insertions, "deletions": card.Deletions},
-		"patch":     patch,
-		"files":     files,
-		"head":      head,
+		"diff":  map[string]any{"files": stat.Files, "insertions": stat.Insertions, "deletions": stat.Deletions},
+		"patch": patch,
+		"files": files,
+		"head":  head,
 	}})
 	return nil
 }

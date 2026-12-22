@@ -771,10 +771,10 @@ func (r *proofs) proverSummary(ctx context.Context, t kernel.Task) (string, erro
 // proverSessionDue tells whether prover t runs a session in this attempt
 // of its activity: none for a plan that ended (planEnded), whose prover
 // ends in factoryd's words, nor on a retry the time no longer holds
-// (sessionDue).
-func (r *proofs) proverSessionDue(ctx context.Context, t kernel.Task) (bool, error) {
+// (sessionDue), why that retry runs none.
+func (r *proofs) proverSessionDue(ctx context.Context, t kernel.Task) (due bool, why string, err error) {
 	if ended, err := r.planEnded(ctx, t.Parent); err != nil || ended != "" {
-		return false, err
+		return false, "", err
 	}
 	info := activity.GetInfo(ctx)
 	return r.sessionDue(ctx, t, info.Attempt, info.Deadline)
@@ -782,22 +782,40 @@ func (r *proofs) proverSessionDue(ctx context.Context, t kernel.Task) (bool, err
 
 // sessionDue: a first attempt runs its session; a retry with under
 // minReportTime left before deadline once the grace is kept goes to the
-// store with a filing that stands, and with none is a terminal error that
-// names the times.
-func (r *proofs) sessionDue(ctx context.Context, t kernel.Task, attempt int32, deadline time.Time) (bool, error) {
+// store with a filing that stands, and with none runs no session either,
+// why naming the times.
+func (r *proofs) sessionDue(ctx context.Context, t kernel.Task, attempt int32, deadline time.Time) (due bool, why string, err error) {
 	left := time.Until(deadline) - activityio.SessionGrace
 	if attempt <= 1 || left >= minReportTime {
-		return true, nil
+		return true, "", nil
 	}
 	rows, err := r.store.PlanProofs(ctx, t.Parent)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	if slices.ContainsFunc(rows, func(pp gateresults.PlanProof) bool { return pp.State == gateresults.ProofFiled }) {
-		return false, nil
+		return false, "", nil
 	}
-	return false, activityio.TerminalError("the prover's run has %s left, under the %s a session needs, and no filing stands",
-		max(left, 0).Round(time.Second), minReportTime)
+	return false, fmt.Sprintf("a retry of the prover's activity had %s left, under the %s a session needs, so no session ran",
+		max(left, 0).Round(time.Second), minReportTime), nil
+}
+
+// proverLastMessage is why a prover's run ended whose session ended on a
+// last message of its own.
+const proverLastMessage = "the session ended on its last message"
+
+// proverOwes is how prover t's run ended short, why the reason its session
+// ended: nil while a filing of it stands, its plan ended or the plan owes
+// no proof its rows do not hold stored.
+func (r *proofs) proverOwes(ctx context.Context, t kernel.Task, why string) (*activityio.Unproved, error) {
+	if ended, err := r.planEnded(ctx, t.Parent); err != nil || ended != "" {
+		return nil, err
+	}
+	s, err := r.planProofState(ctx, t.Parent)
+	if err != nil || s.stored >= s.wanted || slices.ContainsFunc(s.rows, func(pp gateresults.PlanProof) bool { return pp.State == gateresults.ProofFiled }) {
+		return nil, err
+	}
+	return &activityio.Unproved{Why: textutil.Truncate(why, activityio.MaxCardLine), Owed: s.wanted, Stored: s.stored}, nil
 }
 
 // filedRows are an accepted filing's rows in due order: a criterion's
@@ -952,7 +970,8 @@ func (r *proofs) proverBrief(ctx context.Context, plan kernel.Task) (string, err
 // say whether the store ran: a plan with stored rows and none filed stores
 // nothing again, whether or not its event landed. Else a plan closed
 // meanwhile stores nothing, its line on the prover's timeline saying so,
-// and no row filed is a terminal error in factoryd's words.
+// and no row filed stores nothing: a plan that owes proofs ended the run
+// before (proverOwes).
 func (r *proofs) storeProofs(ctx context.Context, t kernel.Task, plan kernel.Task) error {
 	r.proofsMu.Lock()
 	defer r.proofsMu.Unlock()
@@ -980,7 +999,7 @@ func (r *proofs) storeProofs(ctx context.Context, t kernel.Task, plan kernel.Tas
 		return err
 	}
 	if len(filed) == 0 {
-		return activityio.TerminalError("the prover filed no proofs")
+		return nil
 	}
 	if err := r.store.StorePlanProofs(ctx, plan.ID); err != nil {
 		return err
@@ -1088,10 +1107,14 @@ func proverAgain(prover kernel.Task, s proofState) bool {
 }
 
 // proveAgain runs plan's prover task again for revision at main's head:
-// its counters go back to zero, as a replanned plan's own do, and its
-// revision records the round it runs for, so one replan opens one run.
+// its counters go back to zero, as a replanned plan's own do, its revision
+// records the round it runs for, so one replan opens one run, and the
+// earlier run's summary goes, which RunReport reads as a session that ran.
 func (r *proofs) proveAgain(ctx context.Context, plan, prover kernel.Task, revision int, head string) error {
 	if err := r.store.SetTaskPlanRevision(ctx, prover.ID, revision); err != nil {
+		return err
+	}
+	if err := r.store.SetAgentSummary(ctx, prover.ID, ""); err != nil {
 		return err
 	}
 	if err := r.store.TransitionTask(ctx, prover.ID, reopenFrom, "queued"); err != nil {

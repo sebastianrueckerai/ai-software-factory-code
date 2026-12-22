@@ -117,13 +117,6 @@ func CheckinStatement(ask *gateresults.CheckInAsk, tail []byte, callsLeft int, e
 				b.WriteString("- on this trip a handover ends the session, and the next session starts from your note.\n")
 			}
 		}
-		if ask.Trip.Detector == sessionfacts.TripSize {
-			b.WriteString("The size trip asks: will the rest of the card fit its bound, budget and time? Answer continue if it will, with guidance if the agent should wrap up.")
-			if ask.Replan {
-				b.WriteString(" Answer replan if it will not.")
-			}
-			b.WriteString("\n")
-		}
 		if ask.Trip.Detector == sessionfacts.TripAgentCut {
 			b.WriteString("The agent asks to cut the card. Answer replan if the cut holds. Answer continue, with its guidance, if the card should finish as one card.\n")
 		}
@@ -1203,7 +1196,7 @@ const checkinCallCapStop = "check-in call cap reached"
 // ask's facts name it. d is the action for the trip switch; ck the
 // conversation's outcome with its record (nil only under no alias); ride
 // says the outcome stops the session and rides SessionResult.CheckIn.
-func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, rec *SessionRecorder, trip *sessionfacts.Trip, messages []string, workerStop <-chan struct{}, deadline time.Time, lines int, started time.Time, wip wipOutcome) (d sessionfacts.Decision, ck *gateresults.CheckInOutcome, ride bool) {
+func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, rec *SessionRecorder, trip *sessionfacts.Trip, messages []string, workerStop <-chan struct{}, deadline time.Time, started time.Time, wip wipOutcome) (d sessionfacts.Decision, ck *gateresults.CheckInOutcome, ride bool) {
 	limits := s.policy.Limits
 	// a handover's next session runs on the stronger rung, or on the
 	// session_model of a plan or report class, which this session runs on
@@ -1242,7 +1235,7 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 	ask.PR = pr
 	tools := &runnerTools{r: r, taskID: t.ID, ns: ns, pod: pod, token: s.messageToken, head: cmp.Or(wip.head, s.startRef), ask: &ask, parent: tr}
 	out := r.judged(ctx, t, s, &ask, eurLeft, func(eurLeft float64) gateresults.CheckInOutcome {
-		ask.Pace, ask.CostState = r.pace(ctx, t, s, lines, started, deadline), r.costState(ctx, t, limits.GateReserve())
+		ask.Pace, ask.CostState = r.pace(ctx, t, s, started, deadline), r.costState(ctx, t, limits.GateReserve())
 		row, now := r.cardNow(ctx, t, s)
 		tools.facts = checkinFacts(row, now, wip)
 		return r.RunCheckin(ForCard(ctx, t), callTask, alias, &ask, CutTail(tr, limits.CheckinTailBytes()), r.Checkin, tools,

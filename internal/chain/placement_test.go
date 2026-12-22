@@ -124,6 +124,35 @@ func TestAJobNoNodeHasRoomForIsRaised(t *testing.T) {
 	})
 }
 
+// A job that waits for the room of a running runner pod is in a queue: no
+// cause is raised however long that pod runs, and the ten minutes count
+// from the poll after it ended.
+func TestAJobBehindARunningRunnerPodIsNotRaised(t *testing.T) {
+	r := newCIRig(t)
+	var x raises
+	x.hook(r)
+	r.node("n1", "80Gi", "8", "8Gi", "[]")
+	r.setRepos(codeCIRepo(0, codeSizes))
+	r.job(1, "test", "pr-untrusted")
+	r.run(func() {
+		r.setPod(1, `{"phase":"Running"}`)
+		r.job(2, "test", "pr-untrusted")
+		r.wait(30 * time.Minute)
+		if got := x.last(); len(got.holds) != 0 || !got.started {
+			t.Fatalf("behind a running pod for 30 minutes: %+v", got)
+		}
+		r.setPod(1, `{"phase":"Pending"}`)
+		r.wait(9 * time.Minute)
+		if h := x.last().holds; len(h) != 0 {
+			t.Fatalf("9 minutes after the pod stopped running: %+v", h)
+		}
+		r.wait(2 * time.Minute)
+		if h := x.last().holds; len(h) != 1 || h[0].Key != "no-room" {
+			t.Fatalf("11 minutes after the pod stopped running: %+v", h)
+		}
+	})
+}
+
 // Three heavy jobs wait, the oldest a build job, Forgejo lists them newest
 // first, and the one node has room for one: the job that has waited
 // longest gets it, whatever its label.

@@ -98,11 +98,33 @@ func (r Room) worthText() string {
 	return words
 }
 
-// Shown are r's room now and its raises by RoomGuard's names, as its
-// readout's press posts them.
-func (r Room) Shown() map[string]string {
-	return map[string]string{"shown_now": strconv.Itoa(r.Now), "shown_starts": strconv.Itoa(r.Starts),
-		"shown_agent_time_s": strconv.FormatInt(int64(r.AgentTime/time.Second), 10), "shown_eur": textutil.EUR(r.EUR), "shown_limit": textutil.EUR(r.Limit)}
+// GrantText says room r's worth and what it adds to the card's limits,
+// apart, so the raise does not read as a session's price: "3 sessions'
+// worth is about 3 hours and 3.57 EUR. With 59 min and 1.03 EUR left, it
+// adds 123 min and 2.54 EUR to the card's limits."
+func (r Room) GrantText() string {
+	left := []string{MinText(max(0, r.TimeLeft))}
+	if r.Money {
+		left = append(left, textutil.EUR(max(0, r.MoneyLeft))+" EUR")
+	}
+	var adds []string
+	if r.AgentTime > 0 {
+		adds = append(adds, MinText(r.AgentTime))
+	}
+	if kernel.Cents(r.EUR) > 0 {
+		adds = append(adds, textutil.EUR(r.EUR)+" EUR")
+	}
+	return fmt.Sprintf("%s is about %s. With %s left, it adds %s to the card's limits.", textutil.Capitalize(worthWords(r.N)), r.worthText(),
+		textutil.AndList(left), cmp.Or(textutil.AndList(adds), "nothing"))
+}
+
+// RoomShown is the room f leaves by RoomGuard's names, as a readout's
+// press posts it: the starts, the agent time and the money left, and the
+// spend limit. Every count's raises follow from them, so a press of any
+// count on a readout of f holds.
+func RoomShown(f CaseFacts) map[string]string {
+	return map[string]string{"shown_starts_left": strconv.Itoa(f.SessionCap - f.Attempts), "shown_time_left_s": strconv.FormatInt(int64(math.Round(f.AgentTimeCapS-f.AgentTimeS)), 10),
+		"shown_money_left": textutil.EUR(f.SessionLeft()), "shown_ceiling": textutil.EUR(f.CeilingEUR)}
 }
 
 // LimitLine says the spend limit's raise of room r on f, "" for none.
@@ -189,10 +211,11 @@ func RoomFor(f CaseFacts, n int, money bool) Room {
 }
 
 // RoomGuard are the args a human's press of a room posts beside its count
-// and its tick: the room the card had and the raises its readout showed
-// (Room.Shown), which Act works out again at the press. Any give changes
-// one of them, so a second press on one readout meets another room.
-var RoomGuard = []string{"shown_now", "shown_starts", "shown_agent_time_s", "shown_eur", "shown_limit"}
+// and its tick: the room the card left when its readout was read
+// (RoomShown), which Act reads again at the press. Any give or session
+// changes one of them, so a second press on one readout meets another
+// room, while a count changed after the readout does not.
+var RoomGuard = []string{"shown_starts_left", "shown_time_left_s", "shown_money_left", "shown_ceiling"}
 
 // roomFit is the largest of rooms that fits, false for none.
 func roomFit(rooms []Room, fits func(Room) bool) (Room, bool) {

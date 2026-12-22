@@ -156,12 +156,12 @@ func (r *proofs) runAt(ctx context.Context, t kernel.Task, repo kernel.Repo, ref
 	return runs, outcomes, err
 }
 
-// cardCriteria are the criterion ids card t's acceptance items cite, in the plan's order. A delta card's criteria come from its delta_card line.
+// cardCriteria are the ids of the criteria card t's acceptance items work on (plans.Plan.Cites), in the plan's order. A delta card's criteria come from its delta_card line, each as the plan reads it now.
 func (r *proofs) cardCriteria(ctx context.Context, t kernel.Task, p plans.Plan) ([]string, error) {
 	if i := slices.IndexFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == t.PlanKey }); i >= 0 {
 		var ids []string
 		for _, c := range p.Criteria {
-			if slices.ContainsFunc(p.Cards[i].Acceptance, func(it plans.PlanItem) bool { return it.Criterion == c.ID }) {
+			if p.Cites(p.Cards[i], c.ID) {
 				ids = append(ids, c.ID)
 			}
 		}
@@ -179,7 +179,13 @@ func (r *proofs) cardCriteria(ctx context.Context, t kernel.Task, p plans.Plan) 
 			Criteria []string `json:"criteria"`
 		}
 		if json.Unmarshal(lines[i], &m) == nil && m.Step == "delta_card" && m.Key == t.PlanKey {
-			return m.Criteria, nil
+			var ids []string
+			for _, id := range m.Criteria {
+				if current, _ := p.Current(id); current != "" && !slices.Contains(ids, current) {
+					ids = append(ids, current)
+				}
+			}
+			return ids, nil
 		}
 	}
 	return nil, nil

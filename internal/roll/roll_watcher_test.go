@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
+// The push of a roll is the time of its commit: it starts no CI run.
 // A commit that changed the control-plane image in both manifests rolls both
 // Deployments: each gets its row, its times and its metrics as soon as it is
 // live on the new image, the one still rolling is waited for. A watcher started

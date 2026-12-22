@@ -52,8 +52,14 @@ import (
 const maxProofMessage = 4 << 10
 
 // proofsNotStored is the gate's ask while the plan's prover may still
-// store a criterion's proof.
-const proofsNotStored = "The plan's prover stored no proof yet. Once it does, answer to run the criteria gate again."
+// store a criterion's proof: prover is the open one, "" none opened yet.
+func proofsNotStored(prover string) string {
+	const again = " Answer once it has stored its proofs or ended."
+	if prover == "" {
+		return "The plan's prover has not started, so no proof is stored.\nIt starts once the plan's foundation card, if the plan names one, is done." + again
+	}
+	return "The plan's prover " + prover + " has stored no proof yet.\nIt is queued, running or waiting for an answer on its own card." + again
+}
 
 // The states of a gate run of a proof.
 const (
@@ -148,7 +154,7 @@ func gateRuns(p plans.Plan, proofs []gateresults.PlanProof) []criterionRun {
 		case stored:
 			runs = append(runs, criterionRun{id: c.ID, kind: c.Kind, held: "Criterion " + c.ID + " has no stored proof: the prover filed before a later revision added it.", late: true})
 		default:
-			runs = append(runs, criterionRun{id: c.ID, kind: c.Kind, held: "criterion " + c.ID + ": no stored proof yet"})
+			runs = append(runs, criterionRun{id: c.ID, kind: c.Kind, held: "criterion " + c.ID + ": no stored proof"})
 		}
 	}
 	for _, pp := range proofs {
@@ -522,8 +528,8 @@ func (r *gates) proofAtHead(ctx context.Context, repo kernel.Repo, commit, path 
 // nor a delta card: not run, the timeline says why. A read of the proof
 // rows, or of an opened proof's file, that fails is the activity's error,
 // so it runs again. A plan that names no criteria names no proof: that is
-// a card line, for the human. While proofsPending, the gate runs nothing,
-// writes the held rows and asks proofsNotStored. The rows land on the
+// a card line, for the human. While proofsPending asks, the gate runs
+// nothing, writes the held rows and asks it. The rows land on the
 // plan's integration card; each proof the gate opens is a proof_opened
 // event on the card and on the plan, once per head, before its row turns
 // opened. The artifacts the run wrote are stored on the integration card,
@@ -571,7 +577,7 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 	// hold-out's file; a green one's verdict reaches the timeline line
 	// alone, by entry id
 	runs := gateRuns(p, rows)
-	if waits {
+	if waits != "" {
 		// no proof is stored: the held rows stand, and the answer runs the whole gate
 		var held []criterionRun
 		for _, c := range runs {
@@ -586,8 +592,8 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 		if err := r.store.PutGateVerdicts(ctx, writer, home.ID, CriteriaSourceJudgement, rep.noVerdict, nil); err != nil {
 			return gateresults.CriteriaResult{}, err
 		}
-		r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, map[string]any{"pr": pr, "commit": commit, "proofs": rep.proofs, "escalate": proofsNotStored}))
-		return gateresults.CriteriaResult{Escalate: proofsNotStored}, nil
+		r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, map[string]any{"pr": pr, "commit": commit, "proofs": rep.proofs, "escalate": waits}))
+		return gateresults.CriteriaResult{Escalate: waits}, nil
 	}
 	results := map[string]gateResult{}
 	var entries []harness.Proof
@@ -767,27 +773,31 @@ func (r *gates) openProof(ctx context.Context, t kernel.Task, head string, o ope
 	return err
 }
 
-// proofsPending tells whether card t's plan p owes a criterion's proof
-// (proofsDue) its prover may still store: no store happened, and the
-// prover is open and not final, or not opened yet under a policy that can
-// run one while the plan's foundation card, when it names one, has not
-// ended other than done (proverDue opens none then).
-func (r *gates) proofsPending(ctx context.Context, t kernel.Task, rows []gateresults.PlanProof, p plans.Plan) (bool, error) {
+// proofsPending is the gate's ask (proofsNotStored) while card t's plan p
+// owes a criterion's proof (proofsDue) its prover may still store, "" when
+// it can store none: no store happened, and the prover is open and not
+// final, or not opened yet under a policy that can run one while the
+// plan's foundation card, when it names one, has not ended other than done
+// (proverDue opens none then).
+func (r *gates) proofsPending(ctx context.Context, t kernel.Task, rows []gateresults.PlanProof, p plans.Plan) (string, error) {
 	if len(proofsDue(p, nil)) == 0 ||
 		slices.ContainsFunc(rows, func(pp gateresults.PlanProof) bool {
 			return pp.State == gateresults.ProofStored || pp.State == gateresults.ProofOpened
 		}) {
-		return false, nil
+		return "", nil
 	}
 	prover, ok, err := r.store.ReportOf(ctx, t.Parent, kernel.SourceProver)
-	if err != nil || ok {
-		return ok && !kernel.Final(prover.Status), err
+	switch {
+	case err != nil || ok && kernel.Final(prover.Status):
+		return "", err
+	case ok:
+		return proofsNotStored(prover.ID), nil
 	}
 	card, named, err := r.foundationCard(ctx, t.Parent, p)
-	if err != nil || (named && kernel.Final(card.Status) && card.Status != "done") {
-		return false, err
+	if err != nil || (named && kernel.Final(card.Status) && card.Status != "done") || proverUnfit(r.cfg.Policy()) != "" {
+		return "", err
 	}
-	return proverUnfit(r.cfg.Policy()) == "", nil
+	return proofsNotStored(""), nil
 }
 
 // criteriaComment is the gate's comment on the pull request: the head, how

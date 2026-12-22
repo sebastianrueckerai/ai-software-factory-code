@@ -72,6 +72,20 @@ func TestAnAnswerPastItsReadLimit(t *testing.T) {
 	}
 }
 
+// A plan's issue holds a comment of the whole plan for each revision:
+// six comments of 200 KiB pass the 1 MiB of any other answer and are read.
+func TestAnIssuesCommentsPastOneMebibyteAreRead(t *testing.T) {
+	f, c := newForge(t)
+	f.Handle("GET /api/v1/repos/sf/r/issues/12/comments", func(w http.ResponseWriter, _ *http.Request) {
+		one := `{"id":1,"body":"` + strings.Repeat("a", 200<<10) + `","user":{"login":"factory-agent"}}`
+		_, _ = w.Write([]byte("[" + strings.Join([]string{one, one, one, one, one, one}, ",") + "]"))
+	})
+	got, err := c.ListIssueComments(t.Context(), "sf", "r", 12)
+	if err != nil || len(got) != 6 || len(got[5].Body) != 200<<10 || got[5].Author != "factory-agent" {
+		t.Fatalf("ListIssueComments = %d comments, err %v", len(got), err)
+	}
+}
+
 // ChangedBetween asks Forgejo 17 for one commit of a path, which answers
 // 404 FileCommitsCount where an empty list would be expected, and only
 // that message makes the 404 the verdict "no commit touched it".

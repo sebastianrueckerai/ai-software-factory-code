@@ -21,8 +21,12 @@ import (
 )
 
 // RungTwoStatement is what the factory agent's wake receives for case id:
-// the case's statement for rung 2, built by code.
-func (r *ladder) RungTwoStatement(ctx context.Context, id int64) (text string, err error) {
+// the case's statement for rung 2, built by code, a plan case's with what
+// the round that wrote its revision cost, as rounds reads it (the
+// planning part's store, PlanRound).
+func (r *ladder) RungTwoStatement(ctx context.Context, id int64, rounds interface {
+	PlanRound(ctx context.Context, id string, revision int) (cardfaces.PlanRound, error)
+}) (text string, err error) {
 	defer func() { err = r.scrubbed(err) }()
 	c, err := r.store.CaseByID(ctx, id)
 	if err != nil {
@@ -63,10 +67,11 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64) (text string, e
 		if err != nil {
 			return "", err
 		}
-		open := slices.DeleteFunc(proofs, func(p gateresults.PlanProof) bool {
-			return p.Origin != gateresults.ProofOriginHoldout || p.Round != revision || p.State != gateresults.ProofProposed
-		})
-		text += r.scrub(planOffer(c, f.Autonomy, off, open)) + "\n"
+		round, err := rounds.PlanRound(ctx, t.ID, revision)
+		if err != nil {
+			return "", err
+		}
+		text += r.scrub(planOffer(c, f.Autonomy, off, OpenHoldouts(proofs, revision), round)) + "\n"
 	}
 	return text, nil
 }
@@ -306,32 +311,46 @@ func (r *ladder) WaitOnProvider(ctx context.Context, cases []int64, detail strin
 
 // planOffer is the line of rung 2's statement on a plan case: what the
 // agent may do with the answer tool, as PlanAnswerRefusal allows it, and
-// on a confirmation whose extra promises open wait, each of them with its
-// claim, its inputs and what it expects where HoldoutRefusal lets the agent
-// keep or drop it.
-func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresults.PlanProof) string {
+// where the revision's extra promises open wait and HoldoutRefusal lets
+// the agent keep or drop them, each of them with its claim, its inputs and
+// what it expects (HoldoutOffer). A question lists what each of its
+// choices does, a confirmation what a revise does, with the cost of the
+// round that wrote the revision.
+func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresults.PlanProof, round cardfaces.PlanRound) string {
 	revision, _ := sessionfacts.ToInt(c.Facts["revision"])
 	index, _ := sessionfacts.ToInt(c.Facts["index"])
 	at := fmt.Sprintf("revision %d, question %d", revision, index)
+	var settle string
+	if len(open) > 0 && plans.HoldoutRefusal(2, autonomy) == "" {
+		settle = HoldoutOffer(revision, open) + "\n"
+	}
+	revise := " A revise: " + cardfaces.AnotherRound(round, " with your words")
 	if c.Kind == casekinds.CasePlanQuestion {
-		if why := plans.PlanAnswerRefusal(2, autonomy, false, false); why != "" {
-			return why
+		choices, changes := cardfaces.FactStrings(c, "choices"), cardfaces.FactStrings(c, "changes")
+		recommended, _ := c.Facts["recommended"].(string)
+		effects := "What each answer does:\n"
+		for i, ch := range choices {
+			var change string
+			if i < len(changes) {
+				change = changes[i]
+			}
+			effects += fmt.Sprintf("- %s: %s\n", ch, cardfaces.ChoiceEffect(change, ch == recommended, round))
 		}
-		return fmt.Sprintf("You may answer this question with the answer tool (%s).", at)
+		effects += "- your own words: " + cardfaces.AnotherRound(round, " with your words") + "\n"
+		if why := plans.PlanAnswerRefusal(2, autonomy, false, false); why != "" {
+			return settle + effects + why
+		}
+		return settle + effects + fmt.Sprintf("You may answer this question with the answer tool (%s).", at)
 	}
 	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain)
 	reviseWhy := plans.PlanAnswerRefusal(2, autonomy, false, false)
-	var settle string
-	if len(open) > 0 && plans.HoldoutRefusal(2, autonomy) == "" {
-		settle = holdoutOffer(revision, open)
-	}
 	switch {
 	case confirmWhy == "" && settle != "":
-		return settle + fmt.Sprintf("Once each is kept or dropped, you may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at)
+		return settle + fmt.Sprintf("Once each is kept or dropped, you may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at) + revise
 	case confirmWhy == "":
-		return fmt.Sprintf("You may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at)
+		return fmt.Sprintf("You may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at) + revise
 	case reviseWhy == "":
-		return settle + confirmWhy + fmt.Sprintf(" You may request changes with the answer tool (%s, decision revise, with your words).", at)
+		return settle + confirmWhy + fmt.Sprintf(" You may request changes with the answer tool (%s, decision revise, with your words).", at) + revise
 	}
 	return confirmWhy
 }

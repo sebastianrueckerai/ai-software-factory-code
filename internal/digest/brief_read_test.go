@@ -94,7 +94,7 @@ func readSeed(t *testing.T, s *factoryd.PGStore) (plan kernel.Task, cards []kern
 			deps = []plans.Dependency{{Issue: 2100, Key: "k1"}}
 		}
 		card := kernel.Task{ID: "t-k" + c.Key[1:], Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code", IssueNumber: int64(2100 + i),
-			Source: kernel.SourcePlan, Parent: plan.ID, PlanKey: c.Key, Objective: c.Title + "\n\n" + factoryd.CardBody(c, p.Criteria, "plan #1947", i+1, 3, "controller", deps, ""),
+			Source: kernel.SourcePlan, Parent: plan.ID, PlanKey: c.Key, Objective: c.Title + "\n\n" + factoryd.CardBody(c, p, "plan #1947", i+1, 3, "controller", deps, ""),
 			Why: c.Why, Summary: c.Summary, Author: "controller", AuthorWriter: true, BudgetEUR: 2}
 		if i == 0 {
 			card.Status = "done"

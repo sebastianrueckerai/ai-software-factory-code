@@ -2,6 +2,7 @@ package console
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // seedTurns stores turns in sebastian's thread 1, each a human's line and
@@ -80,4 +82,34 @@ func TestChatCompactionHalvesAnEmptySummariser(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, "the saved summary", got.Thread.Summary, "both folded")
+}
+
+// A thread compacts before its turn once the turn is projected past the
+// chat's compact_at, its newest call's tokens as the audit booked them and
+// the new line: at 40000 a thread whose last call booked 39000 tokens
+// stays whole, one at 40500 folds its turns before the kept two.
+func TestAThreadCompactsPastItsCompactAt(t *testing.T) {
+	for _, c := range []struct {
+		booked int
+		want   []int
+	}{{39000, nil}, {40500, []int{4}}} {
+		t.Run(fmt.Sprint(c.booked), func(t *testing.T) { compactsPastItsCompactAt(t, c.booked, c.want) })
+	}
+}
+
+// compactsPastItsCompactAt runs a turn on a thread of the turns a, b and c
+// whose last call booked tokens, and wants the rows each compaction folded:
+// of a1 a2 b1 b2 c1 c2 and the new line, the four before c1.
+func compactsPastItsCompactAt(t *testing.T, booked int, want []int) {
+	r, chat, g := newChatRig(t)
+	r.ledger.chat = &policy.ChatConfig{CompactAt: 40000, Confirm: []string{}}
+	ck, s := r.loggedIn(t)
+	seedTurns(t, chat, "a", "b", "c")
+	if _, err := chat.DB().ExecContext(t.Context(), `INSERT INTO audit (task_id, decision, reason, kind, thread, prompt_tokens, output_tokens)
+		VALUES ('t-chat', 'allowed', 'x', $1, 'sf/code:sebastian:1', $2, 0)`, policy.PurposeOperator, booked); err != nil {
+		t.Fatal(err)
+	}
+	g.replies = [][]string{{say("Hi.")}}
+	code, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"hi"}})
+	equal(t, fmt.Sprintf("the turn after a call of %d tokens", booked), []any{code, compactedRows(t, events)}, []any{200, want})
 }

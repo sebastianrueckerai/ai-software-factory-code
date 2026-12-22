@@ -125,5 +125,5 @@ func answerSystem(f ScreenMarkers) (string, error) {
 // trackFacts is the track step's facts: the direct track's line bound,
 // lines, and the question that closes them.
 func trackFacts(lines int) (string, error) {
-	return fmt.Sprintf("The direct track's line bound: at most %d changed lines, added plus deleted. Which track fits the whole change the card in `state` needs?", lines), nil
+	return lineBoundFact(lines) + " Which track fits the whole change the card in `state` needs?", nil
 }

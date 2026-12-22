@@ -273,6 +273,11 @@ var ErrAnswerTooLong = errors.New("the answer is longer than its read limit")
 // MaxForgejoAnswer bounds a Forgejo answer factoryd reads.
 const MaxForgejoAnswer = 1 << 20
 
+// maxIssueComments bounds the read of one issue's comments. Forgejo
+// answers them all at once, by time and never by page, and a plan's issue
+// gains a comment of its whole plan, about 200 KiB, with each revision.
+const maxIssueComments = 64 << 20
+
 // forgejoTimeout bounds a Forgejo call but the diff read (diffReadTimeout).
 const forgejoTimeout = 15 * time.Second
 
@@ -1969,7 +1974,7 @@ func (f *Forgejo) CommentTimes(ctx context.Context, owner, repo string, number i
 // ListIssueComments lists every comment on issue or pull request number,
 // oldest first. Forgejo does not page this list: one request holds all.
 func (f *Forgejo) ListIssueComments(ctx context.Context, owner, repo string, number int64) ([]IssueComment, error) {
-	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/comments", owner, repo, number), nil, http.StatusOK)
+	body, err := f.doLimit(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/comments", owner, repo, number), nil, http.StatusOK, f.callAuth(), maxIssueComments, forgejoTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -2637,6 +2642,22 @@ func (f *Forgejo) CommitParents(ctx context.Context, owner, repo, sha string) ([
 		out = append(out, p.SHA)
 	}
 	return out, nil
+}
+
+// CommitTime is when sha was committed: for a merge made on the forge, the
+// moment of the push.
+func (f *Forgejo) CommitTime(ctx context.Context, owner, repo, sha string) (time.Time, error) {
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/git/commits/%s?stat=false&verification=false&files=false", owner, repo, url.PathEscape(sha)), nil, http.StatusOK)
+	if err != nil {
+		return time.Time{}, err
+	}
+	var res struct {
+		Created time.Time `json:"created"`
+	}
+	if err := json.Unmarshal(body, &res); err != nil {
+		return time.Time{}, fmt.Errorf("forgejo commit %s: %w", sha, err)
+	}
+	return res.Created, nil
 }
 
 // CommitCommitter is a commit's committer email and first parent ("" for a

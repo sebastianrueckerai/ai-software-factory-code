@@ -2393,14 +2393,18 @@ func (s *storeBase) changeStatus(ctx context.Context, set, where string, args ..
 // pool; store_intake.go's escalation close runs it in one. It answers the
 // events to record, the status move unless the update changed neither
 // status nor gate, and the end of a hold the move took with it, to a
-// final status or to the human lane; and whether where matched a row.
+// final status or to the human lane; and whether where matched a row. A
+// task that ends done or closed takes its plan draft with it; a failed
+// plan keeps it, since a failed plan is reopened to go on.
 func ChangeStatusOn(ctx context.Context, q rowQuerier, set, where string, args ...any) ([]kernel.Event, bool, error) {
 	e := kernel.Event{Kind: kernel.EventTaskStatus, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd}
 	var status, gate, wasStatus, wasGate, wasHold string
 	var holdEnded bool
-	err := q.QueryRowContext(ctx, `UPDATE tasks SET `+set+`
+	err := q.QueryRowContext(ctx, `WITH moved AS (UPDATE tasks SET `+set+`
 		FROM (SELECT status AS was_status, gate AS was_gate, hold_at IS NOT NULL AS was_held, hold_reason AS was_hold FROM tasks WHERE id = $1 FOR UPDATE) was
-		WHERE `+where+` RETURNING id, repository, issue_number, status, gate, was_status, was_gate, was_held AND hold_at IS NULL, was_hold`, args...).
+		WHERE `+where+` RETURNING id, repository, issue_number, status, gate, was_status, was_gate, was_held AND hold_at IS NULL AS hold_ended, was_hold),
+		ended AS (DELETE FROM plan_drafts WHERE task_id IN (SELECT id FROM moved WHERE status IN ('done', 'closed')))
+		SELECT id, repository, issue_number, status, gate, was_status, was_gate, hold_ended, was_hold FROM moved`, args...).
 		Scan(&e.TaskID, &e.Repository, &e.IssueNumber, &status, &gate, &wasStatus, &wasGate, &holdEnded, &wasHold)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
@@ -2756,7 +2760,7 @@ func (s *storeBase) SetTaskMergeCommit(ctx context.Context, id, commit string) e
 const supersededNote = "superseded by a newer request"
 
 // OpenApproval records approval request a and answers its id, in one
-// transaction that first denies the task's pending request of a merge or
+// transaction that first closes the task's pending request of a merge or
 // plan kind as superseded (a retry, a new head, a new revision), and
 // resolves a superseded merge request's case.
 // RequestApproval, RequestPlan and the verdict's gap question call it.
@@ -2768,13 +2772,13 @@ func (s *storeBase) OpenApproval(ctx context.Context, a kernel.ApprovalRequest) 
 	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
 	if a.Kind == kernel.ApprovalMerge || a.Kind == kernel.ApprovalPlan {
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE approval_requests SET status = 'denied', decided_by = $2, decided_at = now(), decision_note = $4
-			 WHERE task_id = $1 AND kind = $3 AND status = 'pending'`, a.TaskID, kernel.FactoryDecider, a.Kind, supersededNote); err != nil {
+			`UPDATE approval_requests SET status = $5, decided_by = $2, decided_at = now(), decision_note = $4
+			 WHERE task_id = $1 AND kind = $3 AND status = 'pending'`, a.TaskID, kernel.FactoryDecider, a.Kind, supersededNote, kernel.RequestSuperseded); err != nil {
 			return 0, err
 		}
 	}
 	if a.Kind == kernel.ApprovalMerge {
-		if err := endRequestCase(ctx, tx, a.TaskID, kernel.ApprovalMerge, "denied", kernel.FactoryDecider, supersededNote); err != nil {
+		if err := endRequestCase(ctx, tx, a.TaskID, kernel.ApprovalMerge, kernel.RequestSuperseded, kernel.FactoryDecider, supersededNote); err != nil {
 			return 0, err
 		}
 	}
@@ -2849,7 +2853,7 @@ func (s *storeBase) UndecideApproval(ctx context.Context, id int64, reason strin
 // ReopenApproval puts the task's newest request of kind, pending or
 // approved, back to pending with note — why the approval has not taken
 // effect (a refused or failed merge) — and a merge request's case with
-// it; a denied one stays denied. The gates' merge refusal note is its
+// it; a denied or superseded one stays so. The gates' merge refusal note is its
 // sole caller.
 func (s *storeBase) ReopenApproval(ctx context.Context, taskID, kind, note string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -2859,7 +2863,7 @@ func (s *storeBase) ReopenApproval(ctx context.Context, taskID, kind, note strin
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
 	var id int64
 	err = tx.QueryRowContext(ctx, `UPDATE approval_requests SET status = 'pending', decided_by = '', decided_at = NULL, decision_note = $3
-		WHERE id = (SELECT max(id) FROM approval_requests WHERE task_id = $1 AND kind = $2) AND status <> 'denied' RETURNING id`,
+		WHERE id = (SELECT max(id) FROM approval_requests WHERE task_id = $1 AND kind = $2) AND status NOT IN ('denied', 'superseded') RETURNING id`,
 		taskID, kind, note).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -5425,6 +5429,12 @@ func reopenMergeCase(ctx context.Context, q rowQuerier, id int64, reason string)
 	return err
 }
 
+// declined tells a status that closes a request without approving it: a
+// refusal or a supersession.
+func declined(status string) bool {
+	return status == "denied" || status == kernel.RequestSuperseded
+}
+
 // requestCaseKinds are the cases the decision of an approval request ends,
 // by the request's kind.
 var requestCaseKinds = map[string]casekinds.CaseKind{kernel.ApprovalMerge: casekinds.CaseMergeApproval, kernel.ApprovalCriteria: casekinds.CasePlanCriteria, kernel.ApprovalCriteriaRerun: casekinds.CasePlanCriteria}
@@ -5434,7 +5444,7 @@ var requestCaseKinds = map[string]casekinds.CaseKind{kernel.ApprovalMerge: casek
 // plan's request denied by its decider (request_changes) ends every live
 // case of the plan's questions with that decider's revise.
 func endRequestCase(ctx context.Context, q rowQuerier, taskID, kind, status, by, note string) error {
-	if kind == kernel.ApprovalPlan && status == "denied" {
+	if kind == kernel.ApprovalPlan && declined(status) {
 		return revisePlanCases(ctx, q, taskID, by, note)
 	}
 	ck, ok := requestCaseKinds[kind]
@@ -5506,7 +5516,7 @@ func revisePlanCases(ctx context.Context, q rowQuerier, taskID, by, note string)
 // answers how it ended. The factory's denial (a superseded head, an ended
 // card, a queue left) decides nothing: it withdraws the case with note.
 func decideRequestCase(ctx context.Context, q rowQuerier, id int64, kind casekinds.CaseKind, status, by, note string) (string, error) {
-	if by == kernel.FactoryDecider && status == "denied" {
+	if by == kernel.FactoryDecider && declined(status) {
 		return cases.CaseWithdrawn, withdrawCase(ctx, q, id, note)
 	}
 	action := cases.ActAnswerCriteria
@@ -5888,8 +5898,6 @@ type SupervisorConfig struct {
 	// the line weighs the session's own spend against what the card had
 	// left then.
 	SpentAtStart float64
-	// SizeLines is the card's line bound (EffectiveLineBound); 0 = off.
-	SizeLines int
 }
 
 func (c SupervisorConfig) validate() error {
@@ -5917,9 +5925,6 @@ func (c SupervisorConfig) validate() error {
 	}
 	if c.NoPushSpend < 0 || c.NoPushSpend >= 1 {
 		return fmt.Errorf("supervisor: NoPushSpend must be a share from 0 up to under 1, is %v", c.NoPushSpend)
-	}
-	if c.SizeLines < 0 {
-		return fmt.Errorf("supervisor: SizeLines must be positive (0 = off), is %d", c.SizeLines)
 	}
 	return nil
 }

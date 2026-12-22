@@ -354,7 +354,7 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 			return nil, "", err
 		}
 		var raw json.RawMessage
-		p, raw, sha, found, err = r.judgeFiling(ctx, f, p, itemsFound(d, draftSpec, draftCriterion, draftCard))
+		p, raw, sha, found, err = r.judgeFiling(ctx, f, p, draftFound(d))
 		return raw, sha, err
 	})
 	if err != nil {
@@ -421,7 +421,9 @@ func handStep(f planFiling, step string, d *PlanDraft, part json.RawMessage) ([]
 	case stepPlanRevert:
 		d.TakeOff = a.Cards
 		off := revertKeys(*d)
-		d.Items = slices.DeleteFunc(d.Items, func(it DraftItem) bool { return it.Kind == draftCard && slices.Contains(off, it.ID) })
+		d.Items = slices.DeleteFunc(d.Items, func(it DraftItem) bool {
+			return (it.Kind == draftCard || it.Kind == draftBrief) && slices.Contains(off, it.ID)
+		})
 	}
 	d.Handed = append(d.Handed, step)
 	return nil, nil

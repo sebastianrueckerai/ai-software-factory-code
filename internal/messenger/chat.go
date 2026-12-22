@@ -1012,6 +1012,17 @@ func (s *Store) StartQueued(ctx context.Context, repository, login string, id in
 	return landed, err
 }
 
+// ChatRowThread is the thread, its human and its number, that holds row id
+// of repository; false when no such row stands.
+func (s *Store) ChatRowThread(ctx context.Context, repository string, id int64) (login string, conversation int64, ok bool, err error) {
+	err = s.DB().QueryRowContext(ctx, `SELECT login, conversation FROM chat_messages WHERE repository = $1 AND id = $2`,
+		repository, id).Scan(&login, &conversation)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, false, nil
+	}
+	return login, conversation, err == nil, err
+}
+
 // RequeueChatMessage puts landed row id back to the queue a turn that
 // read it and failed left: the retry turn reads it first.
 func (s *Store) RequeueChatMessage(ctx context.Context, repository, login string, id int64) error {

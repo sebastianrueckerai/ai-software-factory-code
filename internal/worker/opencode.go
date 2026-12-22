@@ -89,8 +89,11 @@ type Opencode struct {
 	// running session can switch to it (SetModel, roadmap 222, item 5)
 	Stronger string
 	Budget   TokenBudget
-	Steps    int // the agent's step cap, policy limits.steps
-	HTTP     *http.Client
+	// Compaction is the model opencode compacts the session on, of the
+	// session's provider; "" compacts on the session's own model
+	Compaction string
+	Steps      int // the agent's step cap, policy limits.steps
+	HTTP       *http.Client
 	// StepChange is the project's change to the session's step, from
 	// STEP_CHANGE
 	StepChange policy.StepChange
@@ -175,6 +178,7 @@ func (o *Opencode) Run(ctx context.Context, p prompts.Prompt, emit func(harness.
 	if err != nil {
 		return o.finish(emit, false, err.Error())
 	}
+	outputLimit = prompts.SessionOutput(p.Step(), outputLimit)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -195,6 +199,13 @@ func (o *Opencode) Run(ctx context.Context, p prompts.Prompt, emit func(harness.
 	if p, id := splitModel(o.Stronger); o.Stronger != "" && p == provider && id != modelID {
 		more = append(more, id)
 	}
+	compaction := ""
+	if p, id := splitModel(o.Compaction); o.Compaction != "" && p == provider && id != modelID {
+		compaction = id
+		if !slices.Contains(more, id) {
+			more = append(more, id)
+		}
+	}
 	// every declared model's served window and named model, asked of the
 	// gateway before the server starts, all under one deadline: a gateway
 	// that answers nothing bounds the asks, not the session's start. A
@@ -213,7 +224,7 @@ func (o *Opencode) Run(ctx context.Context, p prompts.Prompt, emit func(harness.
 			windows[id] = sv
 		}
 	}
-	cfg, err := buildOpencodeConfig(p.Step(), o.StepChange, "http://"+ln.Addr().String(), provider, modelID, outputLimit, o.Steps, windows, more...)
+	cfg, err := buildOpencodeConfig(p.Step(), o.StepChange, "http://"+ln.Addr().String(), provider, modelID, compaction, outputLimit, o.Steps, windows, more...)
 	if err != nil {
 		return o.finish(emit, false, err.Error())
 	}
@@ -263,7 +274,7 @@ func (o *Opencode) Run(ctx context.Context, p prompts.Prompt, emit func(harness.
 	var serveErr error
 	select {
 	case base := <-listening:
-		serveErr = o.serve(ctx, base, p, parser, emit, exited)
+		serveErr = o.serve(ctx, base, p, stepNotesOf(p.Step(), o.StepChange, outputLimit), parser, emit, exited)
 	case <-exited:
 		serveErr = fmt.Errorf("exited before it listened: %v", waitErr)
 	case <-time.After(serveStartTimeout):
@@ -318,9 +329,45 @@ var runDenies = []map[string]string{
 	{"permission": "plan_exit", "action": "deny", "pattern": "*"},
 }
 
+// stepNotes are what a session of step, with the project's change to it,
+// is told by the worker: cut when a model step ends at its output limit
+// of limit tokens, what was lost and the way on, for a step that has one
+// (prompts.CutWay); compacted when opencode compacted the context of a
+// step with item writers, where its stored draft is.
+type stepNotes struct{ cut, compacted string }
+
+func stepNotesOf(step string, change policy.StepChange, limit int) stepNotes {
+	p, _ := prompts.ProfileOf(step, change)
+	var n stepNotes
+	if way := prompts.CutWay(p.Tools.Gateway); way != "" {
+		n.cut = fmt.Sprintf("Your last response reached its output limit of %d tokens and was cut, so what it was writing is lost. %s.", limit, textutil.Capitalize(way))
+	}
+	if slices.ContainsFunc(p.Tools.Gateway, prompts.ItemWriter) {
+		n.compacted = fmt.Sprintf("Your context was compacted into a summary. The draft keeps every item you stored: %s shows it and what the hand-in still lacks.", policy.ToolPlanList)
+	}
+	return n
+}
+
+// storesWork tells whether a completed call of tool, as opencode names
+// it, stored a step's work: a file written, an item of a plan or the
+// proofs' filing.
+func storesWork(tool string) bool {
+	switch tool {
+	case "write", "edit", "patch", "apply_patch", "factory-tools_" + policy.ToolFileProofs:
+		return true
+	}
+	return prompts.ItemWriter(strings.TrimPrefix(tool, "factory-tools_"))
+}
+
 // serve runs one session on the server at base, prompted with p's facts,
-// until it goes idle, ctx ends or the server exits.
-func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt, p *opencodeParser, emit func(harness.Event), exited <-chan struct{}) error {
+// until it goes idle, ctx ends or the server exits. A model step cut at
+// its output limit gets notes.cut, when it is not "", as the session's
+// next message, and a compaction notes.compacted: the session runs on
+// past the idle the cut may end its turn on, until a model step starts
+// after the message. A cut gets the message again only after the session
+// stored work since the last one (storesWork); any other cut ends the
+// turn as opencode ends it.
+func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt, notes stepNotes, p *opencodeParser, emit func(harness.Event), exited <-chan struct{}) error {
 	evCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	req, err := http.NewRequestWithContext(evCtx, http.MethodGet, base+"/event", nil)
@@ -362,6 +409,9 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 
 	m := &serveMapper{session: created.ID}
 	var replyErr error
+	// said: a message of the worker's is out, and no model step started
+	// since; cutSaid: the cut's message is out, and no work stored since
+	said, cutSaid := false, false
 	lines := &lineWriter{
 		line: func(b []byte) {
 			data, ok := bytes.CutPrefix(b, []byte("data:"))
@@ -372,6 +422,26 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 			if out.line != nil {
 				p.line(out.line, emit)
 			}
+			switch {
+			case out.step:
+				said = false
+			case out.stored:
+				cutSaid = false
+			case out.cut && notes.cut != "" && !cutSaid:
+				if err := o.say(ctx, notes.cut); err != nil {
+					log.Printf("opencode: the cut's message: %v", err)
+				} else {
+					said, cutSaid = true, true
+					emit(harness.Event{Time: time.Now(), Kind: harness.EventNote, Detail: map[string]any{"cut_message": notes.cut}})
+				}
+			case out.compacted && notes.compacted != "":
+				if err := o.say(ctx, notes.compacted); err != nil {
+					log.Printf("opencode: the compaction's message: %v", err)
+				} else {
+					said = true
+				}
+			}
+			m.idle = m.idle && !said
 			if out.permission != "" {
 				if err := serveCall(ctx, base+"/permission/"+url.PathEscape(out.permission)+"/reply", map[string]string{"reply": "once"}, nil); err != nil {
 					replyErr = fmt.Errorf("answer permission %s: %w", out.permission, err)
@@ -423,25 +493,33 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 // session reads p's step, its facts alone after that.
 func (o *Opencode) Message(ctx context.Context, p prompts.Prompt) error {
 	o.mu.Lock()
-	base, id, text := o.base, o.sessionID, p.Facts()
+	text := p.Facts()
 	if !o.read[p.Step()] {
 		text = p.Text()
 	}
 	o.mu.Unlock()
-	if id == "" {
-		return harness.ErrNotRunning
-	}
-	provider, modelID := o.model()
-	err := serveCall(ctx, base+"/session/"+url.PathEscape(id)+"/prompt_async", map[string]any{
-		"model": map[string]string{"providerID": provider, "modelID": modelID},
-		"parts": []map[string]string{{"type": "text", "text": text}},
-	}, nil)
+	err := o.say(ctx, text)
 	if err == nil {
 		o.mu.Lock()
 		o.read[p.Step()] = true
 		o.mu.Unlock()
 	}
 	return err
+}
+
+// say queues text as a user message for the running session's next turn.
+func (o *Opencode) say(ctx context.Context, text string) error {
+	o.mu.Lock()
+	base, id := o.base, o.sessionID
+	o.mu.Unlock()
+	if id == "" {
+		return harness.ErrNotRunning
+	}
+	provider, modelID := o.model()
+	return serveCall(ctx, base+"/session/"+url.PathEscape(id)+"/prompt_async", map[string]any{
+		"model": map[string]string{"providerID": provider, "modelID": modelID},
+		"parts": []map[string]string{{"type": "text", "text": text}},
+	}, nil)
 }
 
 // loopback talks to opencode's own server; the event stream has no end
@@ -493,6 +571,10 @@ type serveMapper struct {
 type served struct {
 	line       []byte
 	permission string
+	// step marks a model step's start, cut its finish at the output
+	// limit, stored a completed call that stored work (storesWork) and
+	// compacted the end of a compaction
+	step, cut, stored, compacted bool
 }
 
 func (m *serveMapper) event(data []byte, at time.Time) served {
@@ -526,6 +608,8 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 			ID        string `json:"id"`
 			SessionID string `json:"sessionID"`
 			Type      string `json:"type"`
+			Tool      string `json:"tool"`
+			Reason    string `json:"reason"`
 			State     struct {
 				Status string `json:"status"`
 			} `json:"state"`
@@ -541,7 +625,9 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 		}
 		switch {
 		case part.Type == "tool" && (part.State.Status == "completed" || part.State.Status == "error"):
-			return runLine("tool_use", "part", pr.Part)
+			out := runLine("tool_use", "part", pr.Part)
+			out.stored = part.State.Status == "completed" && storesWork(part.Tool)
+			return out
 		case part.Type == "tool" && part.State.Status == "pending":
 			return runLine("tool_input", "part", pr.Part)
 		case part.Type == "tool" && part.State.Status == "running" && part.ID != "" && !m.started[part.ID]:
@@ -551,9 +637,13 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 			m.started[part.ID] = true
 			return runLine("tool_running", "part", pr.Part)
 		case part.Type == "step-start":
-			return runLine("step_start", "part", pr.Part)
+			out := runLine("step_start", "part", pr.Part)
+			out.step = true
+			return out
 		case part.Type == "step-finish":
-			return runLine("step_finish", "part", pr.Part)
+			out := runLine("step_finish", "part", pr.Part)
+			out.cut = part.Reason == "length"
+			return out
 		case part.Type == "text" && part.Time.End != 0:
 			return runLine("text", "part", pr.Part)
 		case part.Type == "reasoning" && part.Time.End != 0:
@@ -581,7 +671,9 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 		// the bus carries the session id alone: no token figures ride it
 		if pr.SessionID == m.session {
 			id, _ := json.Marshal(pr.SessionID)
-			return runLine("compacted", "session", id)
+			out := runLine("compacted", "session", id)
+			out.compacted = true
+			return out
 		}
 	case "session.status":
 		if pr.SessionID == m.session && pr.Status.Type == "idle" {
@@ -1110,7 +1202,9 @@ func (o *Opencode) gatewayCall(ctx context.Context, method, path, body string) (
 // profile, with the project's change, gives the build agent's prompt,
 // which replaces the harness's own, and denies every tool the profile does
 // not name; the skill tool and the title call are off for every step.
-// more lists further model ids to declare.
+// more lists further model ids to declare; compaction, one of them or
+// "", is the model of opencode's compaction agent, which otherwise
+// compacts on the session's own model.
 // windows maps each declared model's served window and named model; a
 // model with a window runs under the smaller of it and the trust cap with
 // limit.input at 75 percent of that, and the session's own model having
@@ -1120,7 +1214,7 @@ func (o *Opencode) gatewayCall(ctx context.Context, method, path, body string) (
 // gateway serves behind the alias, the alias itself where the gateway
 // names none; the id stays the alias, which the wire refuses anything
 // else and opencode changes its tools on some of.
-func buildOpencodeConfig(step string, change policy.StepChange, proxyURL, provider, modelID string, outputLimit, steps int, windows map[string]servedModel, more ...string) ([]byte, error) {
+func buildOpencodeConfig(step string, change policy.StepChange, proxyURL, provider, modelID, compaction string, outputLimit, steps int, windows map[string]servedModel, more ...string) ([]byte, error) {
 	if steps <= 0 {
 		return nil, fmt.Errorf("opencode: step cap must be positive, is %d", steps)
 	}
@@ -1151,11 +1245,19 @@ func buildOpencodeConfig(step string, change policy.StepChange, proxyURL, provid
 			"limit": limit,
 		}
 	}
-	capped["prompt"] = session["agent"].(map[string]any)["build"].(map[string]any)["prompt"]
+	build := session["agent"].(map[string]any)["build"].(map[string]any)
+	capped["prompt"] = build["prompt"]
+	if options, ok := build["options"]; ok {
+		capped["options"] = options
+	}
 	permission := session["permission"].(map[string]any)
 	permission["question"], permission["doom_loop"] = "deny", "allow"
+	agents := map[string]any{"build": capped, "title": map[string]any{"disable": true}}
+	if compaction != "" {
+		agents["compaction"] = map[string]any{"model": provider + "/" + compaction}
+	}
 	cfg := map[string]any{
-		"agent":        map[string]any{"build": capped, "title": map[string]any{"disable": true}},
+		"agent":        agents,
 		"permission":   permission,
 		"experimental": map[string]any{"continue_loop_on_deny": true},
 		"mcp": map[string]any{

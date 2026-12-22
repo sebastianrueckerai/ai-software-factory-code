@@ -242,7 +242,9 @@ activities, each with a timeline step and a comment on the pull request:
    criterion's proof for its artifact. The hold-outs run last, so no
    criterion's run sees a hold-out's file. A criterion whose proof is not
    stored yet runs nothing: its row is unmet with why, and while the
-   plan's prover may still store it the gate asks the human to wait.
+   plan's prover may still store it the gate asks the human to wait: the
+   ask names the prover, which runs or asks on its own case, or says it
+   opens once the foundation card is done.
    The rows land in `criteria_verdicts` on the plan's integration card,
    source `gate`, one per test and invariant criterion: met for a passed
    run, unmet for any other, the run's line the evidence, opening
@@ -349,7 +351,8 @@ activities, each with a timeline step and a comment on the pull request:
    risk class, the migration flag and paths, the review's verdict and
    summary, the reproduction, the head, the agent's recommendation (its
    last message, `tasks.agent_summary`) and why no auto merge). A task
-   has one pending merge request; a new attempt denies it as `factoryd`,
+   has one pending merge request; a new attempt, a moved head or a
+   newer request marks it `superseded` (not `denied`: nobody refused it),
    and the task's end denies its pending requests of both kinds (a
    resource request survives a new attempt). The request's case opens at
    rung 0 and climbs as a stop's does, rung 1 skipped: on the merge rule
@@ -612,16 +615,15 @@ edit or patch tool call, or a checkpoint whose diff changed: a file
 written through the shell) or the session's start (the policy's
 `supervisor` section, read at each session start, 300 by default); a
 tick or the worker's checkpoint never trips it, silence is the stall's.
-The size trip (`size`) trips once per session, when a direct card's diff
-(`card_diff` in the worker's checkpoint: added plus deleted lines against
-main) passes the card's line bound: the direct track's
-`tracks.direct.line_bound` (600 by default) plus the lines of its opened
-proofs. It is the line bound's one check: the worker's push and the merge
-gate check no line bound. Its check-in asks one question: will the rest of
-the card fit its bound, its budget and its time? It answers continue, or
-replan where the process has a plan track. The session's brief states the
-bound in its facts line: "This card plans at most N changed lines, the
-direct track's line bound."
+No detector measures a card's size while it runs. The card's line bound,
+the direct track's `tracks.direct.line_bound` plus the lines of its
+opened proofs, is a planning figure: the track step and the planner cut
+by it, and the session's brief states it in its facts line: "This card
+plans at most N changed lines, the direct track's line bound." The size
+of a card's change is decided once, at the merge gate, on the final
+diff: over `risk.large_lines` it is class large and goes to the merge
+approval. The merge gate's `gate_head` reading records the final lines
+against the bound.
 The check-in trips at every `check_in` of the task's agent
 time (`policy.Time`), counted from the task's start, so it continues
 across sessions; a planner session's count starts with the session.
@@ -705,14 +707,12 @@ the statement. A handover on it is `retry_stronger` with the note: the
 session climbs in place when it can, else the next session starts on the
 stronger rung (the same model at the top) from the note. A check-in that
 cannot answer (a refused call, no model) gives `retry_stronger` on a
-stuck trip and `continue` on any other. The stall, the clock,
-`spend_no_push` and the size trip are never stuck.
+stuck trip and `continue` on any other. The stall, the clock and
+`spend_no_push` are never stuck.
 The statement of a coding session's check-in, at the session's start or
-while it runs, carries the pace line: "Pace of the card: N changed lines
-so far against its bound of M; X EUR spent, Y left; A minutes of agent
-time spent, B left; session I of J." Neither figure left goes below 0.
-Before a checkpoint has measured the card's diff, the line says the
-changed lines are not measured at this moment. A report or plan
+while it runs, carries the pace line: "Pace of the card: X EUR spent, Y
+left; A minutes of agent time spent, B left; session I of J." Neither
+figure left goes below 0. A report or plan
 session's statement carries no pace line. A conversation gets
 `limits.checkin_calls` (20) calls, the last without tools, and
 `limits.checkin_time` (90 s a call when absent, 30m at 20 calls, at most
@@ -972,28 +972,45 @@ stronger rung with the plan guide: the issue is the spec, and each step
 answers through its own tool. A revert files its cards in one call
 (`file_revert`). Every other step works on a draft that factoryd keeps
 in `plan_drafts` and `plan_draft_items`: `put_spec` stores the spec's
-fields and the summary, `put_criterion` one criterion by id and
-`put_card` one card by key (the fields given replace the stored ones,
-the others stay), each with the findings of the checks that read it
-alone: the spec's outcome and the rules it switches off, a criterion's
-fields of its kind, its suite, its test's name and its promise, a card's
-own fields and its brief. `plan_read` gives the spec with its summary
-and outline, one criterion or every one, or one card; `plan_drop` (with
-a one-line reason) takes one criterion or card out, of the kinds the step
-puts; and `plan_list` shows the draft's rows and what the hand-in would
-refuse, its checks run on the draft without storing anything.
+fields and the summary, `put_criterion` one criterion by id,
+`put_card` one card's row by key (every field of the card but its
+brief; the fields given replace the stored ones, the others stay),
+`write_brief` one card's whole brief and `edit_brief` one passage of a
+stored brief (`old` matches the brief exactly, once; a refusal says
+whether it matched twice, only with other spaces or nowhere), each with
+the findings of the checks that read it alone: the spec's outcome and
+the rules it switches off, a criterion's fields of its kind, its suite,
+its test's name and its promise, a row's own fields with its title, why
+line, summary and section, and a brief's text. `plan_read` gives the
+spec with its summary and outline, one criterion or every one, or one
+card's row and its brief; `plan_drop` (with a one-line reason) takes one
+criterion or card out, a card with its brief, of the kinds the step
+puts; and `plan_list` shows the draft's rows, each card's brief missing,
+stored or stored with findings, and what the hand-in would refuse, its
+checks run on the draft without storing anything. A card whose row is
+stored and whose brief is not is a draft the hand-in refuses by key.
 `put_criterion` refuses, storing nothing, an id a stored revision holds
 with another definition (a changed criterion goes under a new id that
 names the old one in `replaces`, and the put takes the old one out of
 the draft), a `replaces` that names no criterion of the newest revision,
-and an eleventh criterion. `file_spec` hands the spec in with the
+and an eleventh criterion. A draft goes back to the newest revision item
+by item with no field typed again: a put of an id or a key the draft no
+longer holds starts from the item as that revision holds it, a
+criterion put back so takes back the draft's replacement of it, and a
+card put back so comes with its filed brief. `plan_read` shows the filed
+item, the spec included, beside the draft's while they differ, and a
+drop names the put that undoes it. A hand-in of a draft that is the
+newest revision again stores no revision: its answer is the newest,
+whose filing keeps the plan's cards and ends the replan, and the plan's
+issue tells the human every card was kept. `file_spec` hands the spec in with the
 questions, and refuses a draft without a spec, a spec that names no
 `rules_off` and the findings the spec was stored with; `file_criteria`
 refuses a draft without criteria, criteria where the shape has no
 integration card and the findings each criterion was stored with. A
 passed hand-in of a step before the last names the step in
 `plan_drafts.handed`, and the run goes on at the next step; a session
-cut short loses only the call in flight. A passed hand-in (`file_spec`,
+cut short loses only the call in flight. A plan that ends done or closed
+takes its draft with it; a failed plan keeps it for its reopen. A passed hand-in (`file_spec`,
 `file_criteria`, `file_cards`, `file_replan`, `file_revert`) is the
 session's answer, as are a screening's stored verdict and a prover's
 accepted filing: factoryd ends the session at once, before the tool's
@@ -1004,9 +1021,10 @@ was stored. A put, a read, a list or a drop leaves the session running.
 stored cards in with the outline and the questions: the hand-in judges
 the round as a whole (`min_cards` to `max_cards` cards, the foundation
 and the integration cards, the dependencies, the citations), and a
-refusal names each card by key and keeps the draft. A card's brief that
-the door refuses on its own third put stores unchecked; a put that
-changes no field stores nothing and counts no try. The hand-in reads the
+refusal names each card by key and keeps the draft. A row's text or a
+brief that the door refuses on its third try stores unchecked, the row
+and the brief each counting their own tries; a put or a brief that
+changes nothing stores nothing and counts no try. The hand-in reads the
 draft and stores the revision under the draft's row, so a put beside it
 lands first and is judged with it, or comes after and is refused: the
 plan is handed in, and a change to it is a replan. A run on a stored
@@ -1026,14 +1044,26 @@ against has it, and a drop stops it at the hand-in), `drafted`, or, for
 a card that ended after the copy, how it ended. A
 card leaves the plan only by `plan_drop` with its reason, never by
 omission, and `plan_drop` refuses a card a human holds. `put_card`
-refuses, storing nothing, a change of a done or in-work card, a spent
+refuses, storing nothing, a change of a done or in-work card (and so do
+`write_brief` and `edit_brief` for its brief), a spent
 key, a `from` that names no card of the record, a merged card, a card
 the draft holds or a card coming off main, and a `from` on a key that
 has a card row. `file_replan` hands the draft in with its questions and
 the outline when it gives one, in place of the plan's; a refused
 hand-in leaves the draft as it is. A criterion of the newest revision
 the draft no longer holds leaves the plan's criteria with the hand-in,
-and the rows show it replaced or retired. Its
+and the rows show it replaced or retired. The revision stamps each id an
+earlier one held and it does not in `replaced`, with the id that
+replaced it or none, so a citation keeps reading: `plans.Plan.Current`
+follows it through every replacement, and every reader of which
+criterion a card's item works on (the citation checks, the plan comment
+and the card's issue, the card's brief, the proofs at main, the delta
+due) asks `plans.Plan.Cites`. A merged card keeps its entry, so its
+citation of a replaced or retired criterion is history and reads as the
+criterion that replaced it or as none; the criteria gate judges the
+criteria the revision holds. A card that is not done cites the criterion
+it works on: the hand-in names the item and the id to cite, and for an
+in-work card, whose entry stays, the drop that stops it. Its
 hand-in refuses what reads the cards together: two cards that start
 from one old card, a merged integration card beside added cards, a card
 taken off main whose met criteria the revision still cites, and a cut
@@ -1056,7 +1086,12 @@ and the parts as what a planner's draw bought. Every planner session's
 brief carries the draft's rows, not its JSON, nor the last plan's: the
 criteria and the cards steps read the spec and the criteria through
 `plan_read`. Each card
-files on the direct track. Each planner session (the repo map, the spec,
+an agent builds files on the direct track; a card whose directories all
+lie under a workflow directory files as a human's card. The cards and the
+replan sessions' facts line states the direct track's line bound: "The
+direct track's line bound: at most N changed lines, added plus deleted,
+tests included. Every card of the plan that an agent builds is a direct
+card." Each planner session (the repo map, the spec,
 the criteria, the cards) gets the plan track's own time,
 `tracks.plan.session_time`, and the card's agent time cuts none of them
 (change id `plan-session-time`). Each gets the planner class's
@@ -1203,7 +1238,8 @@ and the answer goes to the next session; a session without a plan passes
 its last message on with the findings. One without a last message passes
 what was measured: its last model step cut at its output limit, with its
 output and reasoning tokens and the way on (store one item per call with
-the step's put tools, else file earlier and smaller), then the
+the step's item writers, its put tools, `write_brief` and `edit_brief`,
+else file earlier and smaller), then the
 supervisor's stop with its kind, or its time running out; the files it
 read are listed with their bytes and tool time, and the advice to read
 less comes only when its tool calls took half its time or passed 256 KiB.
@@ -1227,8 +1263,14 @@ integration card's turns the spec's acceptance tests into Go tests under
 The criteria sweep opens one prover for an open plan that owes proofs,
 once its foundation card is done, or at once for a plan without one: a
 report task of source `prover` and class `prover` at main's head. Its
-session writes one test per criterion of kind test, judgement and human
-and per okayed hold-out on main, each in a file of its workspace, and
+session writes one test per criterion of kind judgement and human, per
+kind test criterion that names no suite or no test, and per okayed
+hold-out on main, each in a file of its workspace, a hold-out's under
+`proofs/` as the prover's step asks. A kind test criterion that names its suite and its test is
+the card's that cites it: the card lists the suite's directory and its
+builder writes the test, and a suite under the repository's top `proofs/` is a
+finding on the criterion, so no card lists the directory the hold-outs'
+tests land in. The prover's session
 files the set through `file_proofs`, three filings at most, the last
 that passed standing; an accepted filing ends the session. The call names each test by its path; the
 sandbox's identity proxy reads each file there and adds its code to the
@@ -1273,8 +1315,25 @@ nothing. After a factoryd restart, the next call starts a new run of its
 tests, and only a run that ends counts. Each row keeps its result
 (`result`) and the run's output (`output`, at most 4 KiB) in
 `plan_proofs`. After the session factoryd stores the last accepted
-filing's rows as they are. A hold-out is a claim with its inputs and
-expected numbers and no code, shown as `holdout-<idx>` outside the
+filing's rows as they are. A run that ends with no accepted filing while
+the plan owes a proof it holds no stored row of (its last model step cut
+at its output limit, its time run out, its last message sent without a
+filing, or a retry of its activity with too little time left for a
+session) stores nothing and keeps no summary: the prover asks on a case
+of kind `other` at once, naming how many of the plan's proofs are not
+stored and how the run ended. `resume`, or `continue` with a note
+that the next run reads as guidance, runs the prover again; `close`
+ends it closed, its reason naming the proofs it leaves unstored, and the
+criteria gate then holds each criterion without a stored proof unmet.
+A prover that finds a criterion or hold-out it cannot prove as written,
+one that contradicts the code on main or another criterion, calls
+`escalate`: its question, its facts and its choices ask on a case of
+kind `agent_escalate`, as a coding agent's do, with how many of the
+plan's proofs are not stored, and an answer or a close acts as above.
+The prover's budget bounds how often it runs: once what it has left
+cannot fund a session's opening, every rung's `resume` and `continue`
+is refused, and `close` ends it. A hold-out is a claim with its inputs
+and expected numbers and no code, shown as `holdout-<idx>` outside the
 prover's brief.
 
 A run at main cannot tell whether the plan's cards can ever make a test

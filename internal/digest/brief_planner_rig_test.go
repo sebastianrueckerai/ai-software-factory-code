@@ -125,9 +125,29 @@ func (p *briefPlanner) filePlanCard(b brief.Text) (string, kernel.Task) {
 			delete(fields, "cards")
 		}
 		for _, args := range puts {
-			put, err := p.r.FileAnswer(p.t.Context(), briefPlanID, tool, args)
-			if err != nil || len(put.Findings) > 0 {
-				p.t.Fatalf("%s: %+v, %v", tool, put, err)
+			calls := []struct {
+				tool string
+				args json.RawMessage
+			}{{tool, args}}
+			// a card's row and its brief are stored by their own calls
+			if tool == policy.ToolPutCard {
+				var row map[string]json.RawMessage
+				if err := json.Unmarshal(args, &row); err != nil {
+					p.t.Fatal(err)
+				}
+				text, _ := json.Marshal(map[string]json.RawMessage{"key": row["key"], "text": row["brief"]})
+				delete(row, "brief")
+				calls[0].args, _ = json.Marshal(row)
+				calls = append(calls, struct {
+					tool string
+					args json.RawMessage
+				}{policy.ToolWriteBrief, text})
+			}
+			for _, c := range calls {
+				put, err := p.r.FileAnswer(p.t.Context(), briefPlanID, c.tool, c.args)
+				if err != nil || len(put.Findings) > 0 {
+					p.t.Fatalf("%s: %+v, %v", c.tool, put, err)
+				}
 			}
 		}
 		part, _ = json.Marshal(fields)
