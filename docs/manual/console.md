@@ -673,7 +673,11 @@ resources page, a period that recurs and no instant.
   A project without a chat token gets no wake; the refusal names
   `tokens.chat`.
   `tell_card` reaches a running session on the supervisor's message path
-  (`Runner.MessageSession`). The project agent's profile
+  (`Runner.MessageSession`), as a human's message to it does. A session
+  reads a message at the start of its next model step; one it never read,
+  since no model step of it started after the delivery before it ended,
+  is a finding of the next session's brief, with its sender and its time.
+  The project agent's profile
   (`internal/prompts/profiles/project-agent.yaml`) splits its tools in
   three: the core tools stand in every request with their whole schema,
   the rare ones as one line each of `tool_schema`'s description until a

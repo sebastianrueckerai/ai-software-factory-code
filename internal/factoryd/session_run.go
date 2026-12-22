@@ -88,6 +88,15 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 	if wait <= 0 {
 		return out, &podPending{pod: podName, over: -wait}
 	}
+	// the brief's findings, the check-in and the working state read the
+	// parent's record once
+	parentRecord := sync.OnceValues(func() ([]byte, error) {
+		rec, err := r.objects.Get(ctx, "sessions/"+t.ID+"/"+s.parent+".jsonl")
+		if err != nil {
+			log.Printf("task %s: read session %s's record: %v", t.ID, s.parent, err)
+		}
+		return rec, err
+	})
 	if live != nil {
 		podName, s.messageToken, consumed = live.Pod, live.MessageToken, live.Lines
 		spentAtStart = live.SpentAtStart
@@ -100,6 +109,9 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 			spentAtStart = &spent
 		}
 		s.messageToken = rand.Text()
+		if s.parent != "" {
+			s.findings = append(s.findings, r.unreadMessages(ctx, t.ID, s.parent, parentRecord)...)
+		}
 		s.facts = SessionFacts{BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), ReserveEUR: s.policy.Limits.GateReserve(), TimeLeft: time.Until(sessionDeadline(time.Now(), left, s.latest)),
 			Attempt: s.attempt, Sessions: s.sessions, LineBound: EffectiveLineBound(s.policy, t.Usage), Carries: s.pull}.Line()
 		if err := r.kube.CreatePod(ctx, ns, podName, r.workerPodSpec(t, s)); err != nil {
@@ -203,14 +215,6 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 	// had its brief. A check-in that stops the session here stops it
 	// before anything of the conversation is spent.
 	if live == nil {
-		// the check-in and the working state read the parent's record once
-		parentRecord := sync.OnceValues(func() ([]byte, error) {
-			rec, err := r.objects.Get(ctx, "sessions/"+t.ID+"/"+s.parent+".jsonl")
-			if err != nil {
-				log.Printf("task %s: read session %s's record: %v", t.ID, s.parent, err)
-			}
-			return rec, err
-		})
 		if s.checkInAsk != nil {
 			var stop bool
 			done := r.startCheckin(t.ID)
