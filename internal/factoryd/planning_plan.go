@@ -1424,7 +1424,7 @@ func resolveAnswered(ctx context.Context, store Store, taskID string, revision i
 	default:
 		reason = fmt.Sprintf("superseded: revision %d is confirmed, its cards file", revision)
 	}
-	return store.ResolveApprovals(ctx, taskID, kernel.ApprovalPlan, "denied", kernel.FactoryDecider, reason)
+	return store.ResolveApprovals(ctx, taskID, kernel.ApprovalPlan, kernel.RequestSuperseded, kernel.FactoryDecider, reason)
 }
 
 // OpenPlanQuestions is how many of plan revision's questions have no

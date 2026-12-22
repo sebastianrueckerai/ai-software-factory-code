@@ -59,7 +59,7 @@ func TestAConfirmationFilesThroughItsDecision(t *testing.T) {
 		t.Fatalf("%d questions still open after the confirm", n)
 	}
 	a, ok, _ := w.pg.NewestApproval(ctx, "t-plan", kernel.ApprovalPlan)
-	if !ok || a.Status != "denied" || !strings.Contains(a.DecisionNote, "revision 1 is confirmed") {
+	if !ok || a.Status != kernel.RequestSuperseded || !strings.Contains(a.DecisionNote, "revision 1 is confirmed") {
 		t.Fatalf("the approval after the confirm: %+v %v", a, ok)
 	}
 }

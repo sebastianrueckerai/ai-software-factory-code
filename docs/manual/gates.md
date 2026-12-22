@@ -349,7 +349,8 @@ activities, each with a timeline step and a comment on the pull request:
    risk class, the migration flag and paths, the review's verdict and
    summary, the reproduction, the head, the agent's recommendation (its
    last message, `tasks.agent_summary`) and why no auto merge). A task
-   has one pending merge request; a new attempt denies it as `factoryd`,
+   has one pending merge request; a new attempt, a moved head or a
+   newer request marks it `superseded` (not `denied`: nobody refused it),
    and the task's end denies its pending requests of both kinds (a
    resource request survives a new attempt). The request's case opens at
    rung 0 and climbs as a stop's does, rung 1 skipped: on the merge rule
