@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // OperatorModel is the project agent's model (architecture 5.7): one
@@ -34,18 +35,8 @@ type OperatorModel struct {
 	HTTP       *http.Client // nil = http.DefaultClient
 }
 
-// slowestTokensPerSecond is the slowest rate big gave (2026-12-09).
-const slowestTokensPerSecond = 48
-
-// answerTime is how long an answer of tokens output tokens may take at
-// slowestTokensPerSecond, with room for the call's start: a model on big
-// reasons for minutes before its first word.
-func answerTime(tokens int) time.Duration {
-	return time.Duration(tokens/slowestTokensPerSecond+19) * time.Second
-}
-
 // OperatorTimeout bounds one call, its stream included.
-var OperatorTimeout = answerTime(OperatorTokens)
+var OperatorTimeout = worker.AnswerTime(OperatorTokens)
 
 // OperatorTokens is the answer's max_tokens, which the gateway may clamp
 // further to the task's headroom.

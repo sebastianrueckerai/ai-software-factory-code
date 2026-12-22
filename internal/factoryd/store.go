@@ -5863,7 +5863,7 @@ func (c SupervisorConfig) withDefaults() SupervisorConfig {
 		c.OpenCallBound = policy.Document{}.Detector(policy.DetectorOpenCall)
 	}
 	if c.ModelCallBound == 0 {
-		c.ModelCallBound = answerTime(worker.LoopBudget.AnswerTokens + worker.LoopBudget.HeadroomTokens)
+		c.ModelCallBound = worker.LoopCallTime
 	}
 	after, nudges := policy.Limits{NudgeAfter: c.NudgeAfter, Nudges: c.Nudges}.Nudge()
 	c.NudgeAfter, c.Nudges = after, nudges
