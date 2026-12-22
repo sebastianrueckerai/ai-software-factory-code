@@ -38,7 +38,7 @@ func TestAReplanOfOneCardIsOnePutAndOneHandIn(t *testing.T) {
 		wb, _ := json.Marshal(want)
 		t.Fatalf("revision 2:\n%s\nwant\n%s", gb, wb)
 	}
-	if got := w.stepItemRows(roundsStepReplan); !slices.Equal(got, []string{"put export 0"}) {
+	if got := w.kindRows(roundsStepReplan, "card"); !slices.Equal(got, []string{"put export 0"}) {
 		t.Fatalf("rows %q, want the one put", got)
 	}
 }
@@ -187,7 +187,7 @@ func TestAReplanRefusesAtThePutWhatItMayNotChange(t *testing.T) {
 	} {
 		wantRefused(t, c.name, w.draft(c.tool, c.args), c.want)
 	}
-	if rows := w.stepItemRows(roundsStepReplan); len(rows) != 0 {
+	if rows := w.kindRows(roundsStepReplan, ""); len(rows) != 0 {
 		t.Fatalf("rows %q: a refusal stores nothing", rows)
 	}
 	wantText(t, "a card that goes on from the closed one", w.draft(policy.ToolPutCard, fresh("redirects-2", "redirects")),
@@ -293,43 +293,50 @@ func TestAReplanCannotDropAHeldCard(t *testing.T) {
 	}
 }
 
-// A refused hand-in loses nothing: the cards put stay in the draft, and
-// the fields the hand-in gave stay its part, so a later hand-in that
-// gives only the fix files them all.
-func TestARefusedReplanKeepsItsDraftAndItsPart(t *testing.T) {
+// A refused hand-in loses nothing: the spec and the cards put stay in
+// the draft, and a later put that fixes the one finding and a bare
+// hand-in file them all.
+func TestARefusedReplanKeepsItsDraft(t *testing.T) {
 	w := whiteboardReplan(t)
 	const summary = "The board first, then the tools, then the acceptance tests."
-	if res := w.draft(policy.ToolPutCard, map[string]any{"key": "export", "summary": exportSummary}); len(res.Findings) > 0 {
-		t.Fatalf("the put: %q", res.Findings)
+	for _, put := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{policy.ToolPutCard, map[string]any{"key": "export", "summary": exportSummary}},
+		{policy.ToolPutSpec, map[string]any{"summary": summary}},
+		{policy.ToolPutCard, map[string]any{"key": "export", "brief": ""}},
+	} {
+		if res := w.draft(put.tool, put.args); len(res.Findings) > 0 {
+			t.Fatalf("%s: %q", put.tool, res.Findings)
+		}
 	}
-	_, criteria, _ := whiteboard()
-	bad := slices.Clone(criteria.Criteria)
-	bad[0].Name = ""
-	const noName = "plan: criterion board_crud: kind test names its claim, its inputs, its expected numbers, its suite and its test's name"
-	res, err := w.roundsFile(roundsStepReplan, map[string]any{"summary": summary, "criteria": bad})
-	if err != nil || !slices.Contains(res.Findings, noName) {
-		t.Fatalf("the hand-in: %+v, %v; want the missing name refused", res, err)
+	const empty = "plan: card export: brief empty"
+	res, err := w.roundsFile(roundsStepReplan, map[string]any{})
+	if err != nil || !slices.Equal(res.Findings, []string{empty}) {
+		t.Fatalf("the hand-in: %+v, %v; want the empty brief refused", res, err)
 	}
 	wantRefusedRow(t, w, roundsStepReplan, res.Findings)
-	if got := w.draft(policy.ToolPlanList, answers.PlanList{}).Text; !strings.Contains(got, "The hand-in would refuse:\n  - "+noName) {
+	if got := w.draft(policy.ToolPlanList, answers.PlanList{}).Text; !strings.HasSuffix(got, "The hand-in would refuse:\n  - "+empty) {
 		t.Fatalf("the list after the refusal:\n%s", got)
 	}
-	if res, err := w.roundsFile(roundsStepReplan, map[string]any{}); err != nil || !slices.Contains(res.Findings, noName) {
-		t.Fatalf("a hand-in of nothing: %+v, %v; want the held criteria refused again", res, err)
+	_, _, cards := whiteboard()
+	i := slices.IndexFunc(cards, func(c answers.Card) bool { return c.Key == "export" })
+	if res := w.draft(policy.ToolPutCard, map[string]any{"key": "export", "brief": cards[i].Brief}); len(res.Findings) > 0 {
+		t.Fatalf("the fix: %q", res.Findings)
 	}
-	if res, err := w.roundsFile(roundsStepReplan, map[string]any{"criteria": criteria.Criteria}); err != nil || len(res.Findings) > 0 || res.Revision != 2 {
+	if res, err := w.roundsFile(roundsStepReplan, map[string]any{}); err != nil || len(res.Findings) > 0 || res.Revision != 2 {
 		t.Fatalf("the fixed hand-in: %+v, %v; want revision 2", res, err)
 	}
 	got, _ := w.roundsStored(2)
-	i := slices.IndexFunc(got.Cards, func(c plans.PlanCard) bool { return c.Key == "export" })
-	if got.Summary != summary || got.Cards[i].Summary != exportSummary {
-		t.Fatalf("revision 2: summary %q, export %q; want both the refused session's", got.Summary, got.Cards[i].Summary)
+	j := slices.IndexFunc(got.Cards, func(c plans.PlanCard) bool { return c.Key == "export" })
+	if got.Summary != summary || got.Cards[j].Summary != exportSummary || got.Cards[j].Brief != cards[i].Brief {
+		t.Fatalf("revision 2: summary %q, export %+v; want both puts and the brief", got.Summary, got.Cards[j])
 	}
 }
 
 // A hand-in refused for a field file_replan does not take, as an old
-// gateway's cards, holds that field no further: the next hand-in replaces
-// the refused part whole and files.
+// gateway's cards, stores nothing: the next hand-in files.
 func TestARefusedFieldOfTheReplanDoesNotStick(t *testing.T) {
 	w := whiteboardReplan(t)
 	_, _, cards := whiteboard()

@@ -1323,7 +1323,7 @@ func replanFindings(st replanState, next plans.Plan) []string {
 		if refusal := takeOffRefusal(st, old, x); refusal != "" {
 			found = append(found, refusal)
 		} else if still := metStill(next, st.met[x]); len(still) > 0 {
-			found = append(found, fmt.Sprintf("the revision takes %s off main, and %s met %s that this revision's criteria still cite: its work leaves main, so the criteria lose their proof. File %s again in %s's criteria, each under a new id with replaces", x, x, strings.Join(still, ", "), strings.Join(still, ", "), policy.ToolFileReplan))
+			found = append(found, fmt.Sprintf("the revision takes %s off main, and %s met %s that this revision's criteria still cite: its work leaves main, so the criteria lose their proof. Put %s again with %s, each under a new id with replaces", x, x, strings.Join(still, ", "), strings.Join(still, ", "), policy.ToolPutCriterion))
 		}
 	}
 	for _, c := range next.Cards {

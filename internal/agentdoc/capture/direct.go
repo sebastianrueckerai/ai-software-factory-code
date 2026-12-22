@@ -1162,9 +1162,10 @@ func agentDocSessionTool(ctx context.Context, v policy.Version, door func(*facto
 	return nil
 }
 
-// agentDocDigestFile is the workspace file the fixture session digests.
-const agentDocDigestFile = "# The nightly job\n\nThe job counts the day's rows and writes the report at 02:00 UTC.\n" +
-	"A batch that fails is requeued once, and a second failure pages the human on call.\n"
+// agentDocDigestFile is the workspace file the fixture session digests,
+// past the size a digest answers whole, so it makes its model call.
+var agentDocDigestFile = "# The nightly job\n\n" + strings.Repeat("The job counts the day's rows and writes the report at 02:00 UTC.\n"+
+	"A batch that fails is requeued once, and a second failure pages the human on call.\n", 240)
 
 // agentDocDigest drives the session's digest tool at factoryd's door on a
 // workspace file, the ask left to the door's default.

@@ -987,7 +987,7 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 			Also: cases.ActDropPromise, Open: "How should the plan go on?", Story: cardfaces.JudgedStory, Suggest: cardfaces.JudgedView},
 		"prover_refused_thrice": {Fact: cases.Fixed("No test could be written for one of the plan's promises."),
 			Why: "The agent that writes the plan's tests refused this promise three times.", Fitting: cases.ActReplan, Question: replanQuestion},
-		"queued_over_bound": {Fact: cardfaces.PassedOverFact, Why: "The queue takes resumed cards first, then the oldest, and starts one whenever a place is free."},
+		"queued_over_bound": {Fact: cardfaces.PassedOverFact, Why: "The queue starts a card once its issue is filed."},
 		"review_refused_not_run": {Notice: true, Fact: cases.Fixed("This card cannot merge yet because the review did not run on its newest work."),
 			Why: "The review must run on a card's newest work before the card merges."},
 		"session_no_push": {Notice: true, Fact: cases.Fixed("This card's last sessions changed no code."),

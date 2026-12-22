@@ -68,3 +68,26 @@ func TestASessionQueuedForItsRoomWaitsItsTurnAndStartsAfterTheWait(t *testing.T)
 		t.Fatalf("card after the room = %s %q resumed %v, %v; want running, no wait left on it", row.Status, row.QueueReason, row.ResumedAt, err)
 	}
 }
+
+// A card an earlier factoryd left queued for its room, its wait lost with
+// that process, runs again once its session finds the room: the node has
+// 64Gi, the session takes its 4Gi at once, and the card passes the work
+// bound back to running before the session ends pushed.
+func TestACardAnEarlierFactorydLeftWaitingForItsRoomRunsAgainWithItsSession(t *testing.T) {
+	w := newWorld(t)
+	seed := w.fj.Commit(repo, "main", "seed the task's start", map[string]string{"notes/plan.md": "seed\n"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
+		Repository: repo, SHA: seed, Track: "direct"})
+	if parked, err := w.pg.SetResumeWait(context.Background(), "t1", sessionfacts.NodeWaitReason+"no node has 4Gi of memory free", time.Now()); err != nil || !parked {
+		t.Fatalf("park the card as the earlier factoryd did: %v %v", parked, err)
+	}
+	logs := pushAskLine("c0ffee", 1) + "\n" + pushedLine("t1", "c0ffee") + "\n" + resultLine(true, "pushed")
+	res, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, logs)
+	if err != nil || res.Outcome != activityio.OutcomePushed {
+		t.Fatalf("RunSession = %q, %v; want pushed", res.Outcome, err)
+	}
+	row, _, err := w.pg.Task(context.Background(), "t1")
+	if err != nil || row.Status != "running" || row.QueueReason != "" || row.ResumedAt != nil {
+		t.Fatalf("card after its session = %s %q resumed %v, %v; want running, no wait left on it", row.Status, row.QueueReason, row.ResumedAt, err)
+	}
+}

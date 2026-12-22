@@ -70,7 +70,7 @@ func seedWipSession(t *testing.T) (h http.Handler, wip *wipServe, dir string, e 
 	}
 	wip = newWipServe(e, dir, base, mainHead, nolog)
 	h = messageHandler(mustHash(t, testMessageHash), newPushGate(), func(context.Context, prompts.Prompt, string) error { return nil },
-		newCheckinServe(t.TempDir(), nolog), wip)
+		newCheckinServe(t.TempDir(), nolog), wip, nil)
 	return h, wip, dir, e, base, mainHead, pushURL, holder
 }
 

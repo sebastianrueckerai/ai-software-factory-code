@@ -152,9 +152,6 @@ type Store interface {
 	// image that resumes it starts a session only under the bounds
 	// (AdmitResume). A card waiting queued to resume holds none.
 	CountAdmitted(ctx context.Context, repository string) (int, error)
-	// PassedOver is the issue of a card of t's project that the queue
-	// started ahead of t while t waited for a slot since since, 0 for none.
-	PassedOver(ctx context.Context, t kernel.Task, since time.Time) (int64, error)
 	// SlotHolders lists the cards CountAdmitted counts, over every project.
 	SlotHolders(ctx context.Context) ([]kernel.Task, error)
 	// CountQueue counts repository's queued cards not yet admitted
@@ -176,16 +173,22 @@ type Store interface {
 	// spend, so they never hold up settlement.
 	RecentlyFinishedTasks(ctx context.Context, within time.Duration) ([]string, error)
 	// SettleSpend raises the task's booked model spend (its model and
-	// settlement rows) to at least reported, LiteLLM's model spend: it books
-	// the raise as a settlement row, sets spent_eur to the task's ledger sum
-	// and reports whether it booked one.
+	// settlement rows) to at least reported, LiteLLM's model spend on the
+	// task's keys, with the spend of its retired keys
+	// (workflowStore.RetireKeySpend): it books the raise as a settlement
+	// row, sets spent_eur to the task's ledger sum and reports whether it
+	// booked one.
 	SettleSpend(ctx context.Context, id string, reported float64) (bool, error)
 	// UnsettledTasks lists tasks that finished at least olderThan ago, on
 	// the store's clock, with no open model hold and no final settlement
 	// yet.
 	UnsettledTasks(ctx context.Context, olderThan time.Duration) ([]string, error)
+	// UnsettledOf lists the tasks of ids the store holds with no final
+	// settlement yet: the live ones and the finished ones before it.
+	UnsettledOf(ctx context.Context, ids []string) ([]string, error)
 	// SettleSpendFinal sets the task's booked model spend to reported,
-	// LiteLLM's final figure, down as well as up: it books the
+	// LiteLLM's final figure, with the spend of its retired keys, down as
+	// well as up: it books the
 	// difference as a settlement row, sets spent_eur to the task's ledger
 	// sum, marks the task settled and reports whether it booked a row; a
 	// settled task is never listed again.
@@ -612,7 +615,8 @@ type Store interface {
 	PlanDraft(ctx context.Context, id string) (PlanDraft, bool, error)
 	// EditPlanDraft runs edit on task id's draft, an empty one when it has
 	// none, inside one transaction that holds the draft's row, and stores
-	// what edit leaves: the parts, the findings and the items. edit
+	// what edit leaves: the steps handed in, the revert's cards, the
+	// findings and the items. edit
 	// answers false to store nothing. base is the newest revision the
 	// caller's run read: when a hand-in stored another since, edit does
 	// not run and the error is a *HandedIn.
@@ -2340,18 +2344,6 @@ func (s *storeBase) SetQueueReason(ctx context.Context, id, reason string, now t
 	return err
 }
 
-// PassedOver is the issue of the first slot card of card t's project
-// admitted after since, when its wait for a slot began, that the queue
-// puts after t: one filed later, or any when t is a resumed card, which
-// the queue serves first; 0 for none.
-func (s *storeBase) PassedOver(ctx context.Context, t kernel.Task, since time.Time) (int64, error) {
-	var issue int64
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT issue_number FROM tasks WHERE repository = $1 AND id <> $2 AND `+slotCards+` AND admitted_at > $3
-		AND ($4 OR (created_at, issue_number, id) > ($5, $6, $2)) ORDER BY admitted_at LIMIT 1), 0)`,
-		t.Repository, t.ID, since, t.ResumedAt != nil, t.CreatedAt, t.IssueNumber).Scan(&issue) // #nosec G202 -- slotCards is built from constants
-	return issue, err
-}
-
 // CountAdmitted counts repository's bound cards (repository "": every
 // project's) that hold a work slot:
 // running or closing, in review in any gate but the approval's, or
@@ -2380,7 +2372,7 @@ var holdsSlotSQL = slotCards + `
 // whole seconds, the number keeps a same-second burst's order), then id.
 // A card with no issue, half filed by a plan (its row first, its issue
 // last), waits for its issue: it holds no slot. PullQueued, the bound's
-// admission pass, is its sole caller.
+// admission pass, and olderWaiter read it.
 func (s *storeBase) ListQueuedByRepository(ctx context.Context, repository string) ([]kernel.Task, error) {
 	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+`
 		FROM tasks WHERE repository = $1 AND `+boundCards+` AND status = 'queued' AND issue_number > 0 AND resumed_at IS NULL
@@ -2504,13 +2496,15 @@ func (s *storeBase) SettleSpend(ctx context.Context, id string, reported float64
 		return false, err
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
-	err = tx.QueryRowContext(ctx, `SELECT 1 FROM tasks WHERE id = $1 FOR UPDATE`, id).Scan(new(int))
+	var retired float64
+	err = tx.QueryRowContext(ctx, `SELECT retired_spend_eur::float8 FROM tasks WHERE id = $1 FOR UPDATE`, id).Scan(&retired)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	if err != nil {
 		return false, err
 	}
+	reported += retired
 	var booked float64
 	if err := tx.QueryRowContext(ctx,
 		`SELECT COALESCE(sum(eur), 0)::float8 FROM ledger WHERE task_id = $1 AND kind IN ($2, $3)`,
@@ -2555,6 +2549,23 @@ func (s *storeBase) UnsettledTasks(ctx context.Context, olderThan time.Duration)
 	return ids, rows.Err()
 }
 
+func (s *storeBase) UnsettledOf(ctx context.Context, ids []string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM tasks WHERE id = ANY($1::text[]) AND settled_at IS NULL ORDER BY id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // SettleSpendFinal sets the task's booked model spend to reported, down
 // as well as up: under a row lock only an unsettled task
 // gets, the delta both ways is booked on the task's own finish day and
@@ -2566,13 +2577,15 @@ func (s *storeBase) SettleSpendFinal(ctx context.Context, id string, reported fl
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
 	var finished time.Time
-	err = tx.QueryRowContext(ctx, `SELECT finished_at FROM tasks WHERE id = $1 AND settled_at IS NULL FOR UPDATE`, id).Scan(&finished)
+	var retired float64
+	err = tx.QueryRowContext(ctx, `SELECT finished_at, retired_spend_eur::float8 FROM tasks WHERE id = $1 AND settled_at IS NULL FOR UPDATE`, id).Scan(&finished, &retired)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
 	}
 	if err != nil {
 		return false, err
 	}
+	reported += retired
 	var booked float64
 	if err := tx.QueryRowContext(ctx,
 		`SELECT COALESCE(sum(eur), 0)::float8 FROM ledger WHERE task_id = $1 AND kind IN ($2, $3)`,
@@ -5699,14 +5712,17 @@ const (
 	DecisionRevise = "revise"
 )
 
-// PlanDraft is the plan of a planner's refused filing and the findings it
-// was refused for, the items its draft tools stored one call each, and
-// Base, the revision whose cards the items started as (0: none). It is
-// never a revision: no gate reads it and it opens no card.
+// PlanDraft is a planner run's draft: the items its draft tools stored
+// one call each, Base, the revision they started as a copy of (0: none),
+// Handed, the steps of the run whose hand-in passed, TakeOff, the cards a
+// passed revert takes off main, and Findings, those its last refused
+// hand-in had. It is never a revision: no gate reads it and it opens no
+// card.
 type PlanDraft struct {
 	TaskID   string
 	Base     int
-	Plan     json.RawMessage
+	Handed   []string
+	TakeOff  []answers.Revert
 	Findings []string
 	Items    []DraftItem
 }
@@ -5720,8 +5736,9 @@ func (e *HandedIn) Error() string {
 	return fmt.Sprintf("the plan's revision %d is stored and its draft handed in", e.Revision)
 }
 
-// DraftItem is one item of a plan draft: its kind (a card), its id, its
-// place among the kind's items, its body (a plans.PlanCard) and the
+// DraftItem is one item of a plan draft: its kind (the spec, a criterion
+// or a card), its id, its place among the kind's items, its body (the
+// spec's fields, a plans.PlanCriterion or a plans.PlanCard) and the
 // findings of the checks that read it alone.
 type DraftItem struct {
 	Kind, ID string
@@ -5834,9 +5851,11 @@ type SupervisorConfig struct {
 	// OpenCallBound: a tool call the harness reported running holds the
 	// stall until it is this old; 0 = policy.DefaultDetectors.
 	OpenCallBound time.Duration
-	// ModelCallBound: a model step the harness reported running holds the
-	// stall until it is this old, the step's output limit at big's
-	// slowest rate; 0 = the loop budget's.
+	// ModelCallBound: a model step whose tool call's arguments began, which
+	// opencode streams with no sign of life, holds the stall until the
+	// arguments are this old, the step's output limit at big's slowest
+	// rate; 0 = the loop budget's. A model step that streams holds it while
+	// a delta arrives within NoProgressAfter.
 	ModelCallBound   time.Duration
 	WallClockCap     time.Duration // hard runtime cap for the whole task, across sessions
 	RepetitionEvents int           // tool calls without a file change before repetition trips

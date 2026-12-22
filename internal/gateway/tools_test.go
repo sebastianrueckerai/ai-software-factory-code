@@ -876,28 +876,80 @@ func TestPutCardHandsOverTheGivenFieldsAndAnswersFactorydsText(t *testing.T) {
 	}
 }
 
-// file_replan hands factoryd the fields the model gave, no more, since a
-// field left out keeps the plan's: an empty hand-in is {}, and an empty
-// outline stays an empty list. Its schema requires no field and still
-// refuses one past its bound.
+// file_replan hands factoryd the fields the model gave, no more, since an
+// outline left out keeps the plan's: an empty hand-in is {}, and an empty
+// outline stays an empty list. The criteria and the spec are the draft's,
+// so the schema refuses a hand-in that carries them.
 func TestFileReplanHandsOverTheGivenFieldsAlone(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	e.answers.res = gateway.AnswerFiled{}
-	for i, args := range []map[string]any{{}, {"outline": []string{}, "summary": "The links first."}} {
+	for i, args := range []map[string]any{{}, {"outline": []string{}}} {
 		if text, isErr := e.call(t, policy.ToolFileReplan, args); isErr {
 			t.Fatalf("hand-in %d: %q", i, text)
 		}
 	}
-	if want := []string{`{}`, `{"outline":[],"summary":"The links first."}`}; !slices.Equal(e.answers.in, want) || e.answers.tools[0] != policy.ToolFileReplan {
+	if want := []string{`{}`, `{"outline":[]}`}; !slices.Equal(e.answers.in, want) || e.answers.tools[0] != policy.ToolFileReplan {
 		t.Fatalf("factoryd got %s %q, want %q", e.answers.tools, e.answers.in, want)
 	}
-	criteria := make([]map[string]any, policy.MaxCardAcceptance+1)
-	for i := range criteria {
-		criteria[i] = map[string]any{"id": fmt.Sprintf("green_%d", i), "kind": "invariant", "promise": "The tests stay green.", "suite": "./..."}
+	for _, args := range []map[string]any{{"criteria": []any{}}, {"summary": "The links first."}} {
+		text, isErr := e.call(t, policy.ToolFileReplan, args)
+		if !isErr || !strings.HasPrefix(text, "file_replan refused:\n- the arguments break file_replan's schema: ") || !strings.HasSuffix(text, ". Give the replan's fields within the schema") || len(e.answers.in) != 2 {
+			t.Fatalf("%v: %q, %v, factoryd got %q; want the schema's refusal", args, text, isErr, e.answers.in)
+		}
 	}
-	text, isErr := e.call(t, policy.ToolFileReplan, map[string]any{"criteria": criteria})
-	if !isErr || !strings.HasPrefix(text, "file_replan refused:\n- the arguments break file_replan's schema: ") || !strings.HasSuffix(text, ". Give the replan's fields within the schema") || len(e.answers.in) != 2 {
-		t.Fatalf("eleven criteria: %q, %v, factoryd got %q; want the schema's refusal", text, isErr, e.answers.in)
+}
+
+// put_spec's schema requires no field, put_criterion's the id alone, and
+// each hands factoryd the fields the model gave: a field left out keeps
+// the stored one. A criterion off its kinds or a glossary that is no list
+// is refused in the gateway, and factoryd gets none.
+func TestPutSpecAndPutCriterionHandOverTheGivenFieldsAlone(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	list, err := e.session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for tool, want := range map[string][]string{policy.ToolPutSpec: nil, policy.ToolPutCriterion: {"id"}} {
+		i := slices.IndexFunc(list.Tools, func(t *mcp.Tool) bool { return t.Name == tool })
+		if i < 0 {
+			t.Fatalf("%s is not listed", tool)
+		}
+		b, _ := json.Marshal(list.Tools[i].InputSchema)
+		var schema struct {
+			Required   []string       `json:"required"`
+			Properties map[string]any `json:"properties"`
+		}
+		if err := json.Unmarshal(b, &schema); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(schema.Required, want) {
+			t.Fatalf("%s schema %s: want required %q", tool, b, want)
+		}
+	}
+	e.answers.res = gateway.AnswerFiled{Text: "stored spec (changed: outcome, summary). No findings on this spec."}
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		in   string
+	}{
+		{policy.ToolPutSpec, map[string]any{"outcome": "A link shortener.", "summary": "Links first."}, `{"outcome":"A link shortener.","summary":"Links first."}`},
+		{policy.ToolPutCriterion, map[string]any{"id": "all_green", "suite": "./..."}, `{"id":"all_green","suite":"./..."}`},
+	} {
+		if text, isErr := e.call(t, c.tool, c.args); isErr || text != e.answers.res.Text {
+			t.Fatalf("%s: %q, %v", c.tool, text, isErr)
+		}
+		if got := e.answers.in[len(e.answers.in)-1]; got != c.in {
+			t.Fatalf("%s: factoryd got %s, want %s", c.tool, got, c.in)
+		}
+	}
+	for tool, args := range map[string]map[string]any{
+		policy.ToolPutSpec:      {"glossary": "slug: the short key"},
+		policy.ToolPutCriterion: {"id": "all_green", "kind": "metric"},
+	} {
+		text, isErr := e.call(t, tool, args)
+		if !isErr || !strings.HasPrefix(text, tool+" refused:\n- the arguments break "+tool+"'s schema: ") || len(e.answers.in) != 2 {
+			t.Fatalf("%s %v: %q, %v; want the schema's refusal", tool, args, text, isErr)
+		}
 	}
 }
 
@@ -922,5 +974,54 @@ func TestPutCardRefusesArgumentsTheSchemaRefuses(t *testing.T) {
 	e.answers.res = gateway.AnswerFiled{Text: "stored card links-api (changed: summary). No findings on this card."}
 	if text, isErr := e.call(t, policy.ToolPutCard, map[string]any{"key": "links-api", "summary": strings.Repeat("a", answers.MaxCardSummary)}); isErr || text != e.answers.res.Text {
 		t.Fatalf("a summary at its bound: %q, %v", text, isErr)
+	}
+}
+
+// file_proofs shows the model each proof without its code, which the
+// sandbox's proxy adds from the file at the proof's path: the call hands
+// factoryd the code each proof carries, none where none came, and the
+// schema still refuses a field no proof has.
+func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	list, err := e.session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == policy.ToolFileProofs })
+	if i < 0 {
+		t.Fatal("file_proofs is not listed")
+	}
+	b, _ := json.Marshal(list.Tools[i].InputSchema)
+	var schema struct {
+		Properties struct {
+			Proofs struct {
+				Items struct {
+					Required   []string       `json:"required"`
+					Properties map[string]any `json:"properties"`
+				} `json:"items"`
+			} `json:"proofs"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(b, &schema); err != nil {
+		t.Fatal(err)
+	}
+	if proof := schema.Properties.Proofs.Items; proof.Properties["code"] != nil || proof.Properties["path"] == nil || !slices.Equal(proof.Required, []string{"criterion", "path", "suite", "name"}) {
+		t.Fatalf("schema %s: want each proof's fields but code, criterion, path, suite and name required", b)
+	}
+	e.proofs.res = gateway.ProofsFiled{Filing: 1, Left: 2}
+	text, isErr := e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{
+		{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA", "code": "package x\n"},
+		{"criterion": "c2", "path": "b_test.go", "suite": "./x", "name": "TestB"},
+	}})
+	if want := "filing 1 stands with each test's run at main. It is this session's answer: the session ends here."; isErr || text != want {
+		t.Fatalf("the filing: %q, %v; want %q", text, isErr, want)
+	}
+	want := []gateway.ProofIn{{Criterion: "c1", Path: "a_test.go", Suite: "./x", Name: "TestA", Code: "package x\n"}, {Criterion: "c2", Path: "b_test.go", Suite: "./x", Name: "TestB"}}
+	if len(e.proofs.in) != 1 || !slices.Equal(e.proofs.in[0], want) {
+		t.Fatalf("factoryd got %+v, want %+v", e.proofs.in, want)
+	}
+	text, isErr = e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA", "body": "x"}}})
+	if !isErr || !strings.HasPrefix(text, "file_proofs refused:\n- the arguments break file_proofs's schema: ") || len(e.proofs.in) != 1 {
+		t.Fatalf("an unknown field: %q, %v, factoryd got %d calls; want the schema's refusal", text, isErr, len(e.proofs.in))
 	}
 }

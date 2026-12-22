@@ -447,8 +447,7 @@ func (m *SupervisorModel) call(ctx context.Context, taskID, alias, purpose strin
 // CheckinGateway is the production checkinChat: the gateway's chat
 // completions under Purpose, checkin where it names none, unstreamed, the answer's first tool
 // call read beside its text, or of an answer cut at its limit the limit
-// alone. The cost is the response's own figure when the upstream echoes
-// one — the ledger books the true cost.
+// alone. The cost is the one the gateway books (gateway.HeaderCost).
 type CheckinGateway struct {
 	URL, Token, Purpose string
 	HTTP                *http.Client
@@ -475,10 +474,10 @@ func (g *CheckinGateway) Call(ctx context.Context, taskID, alias string, in Chec
 		return CheckinResponse{}, err
 	}
 	if out.cut() {
-		return CheckinResponse{UsageEUR: out.Usage.Cost, Cut: out.limit(0)}, nil
+		return CheckinResponse{UsageEUR: out.cost, Cut: out.limit(0)}, nil
 	}
 	msg := out.Choices[0].Message
-	resp := CheckinResponse{Text: msg.Content, UsageEUR: out.Usage.Cost}
+	resp := CheckinResponse{Text: msg.Content, UsageEUR: out.cost}
 	if len(msg.ToolCalls) > 0 {
 		resp.ToolName = msg.ToolCalls[0].Function.Name
 		if args := msg.ToolCalls[0].Function.Arguments; args != "" {

@@ -123,16 +123,31 @@ func (w *world) roundsFirstPath(edit func(step string, part map[string]any)) (st
 	return "", plans.PlanResult{}
 }
 
+// specPart is the spec step's whole part as one call filed it before
+// the draft: filePart puts its fields by put_spec and hands its
+// questions in.
+type specPart struct {
+	Spec      answers.SpecBody   `json:"spec"`
+	Summary   string             `json:"summary"`
+	Questions []answers.Question `json:"questions,omitempty"`
+}
+
+// criteriaPart is the criteria step's whole part: filePart puts each
+// criterion by put_criterion and hands them in.
+type criteriaPart struct {
+	Criteria []answers.Criterion `json:"criteria"`
+}
+
 // roundsSpec is the link shortener's spec part.
-func roundsSpec() answers.SpecAnswer {
-	return answers.SpecAnswer{Spec: answers.SpecBody{Outcome: "A link shortener: links with slugs that redirect and count clicks.", Glossary: []string{"slug: the short key a link gets", "click: one redirect served"}, RulesOff: []string{}},
+func roundsSpec() specPart {
+	return specPart{Spec: answers.SpecBody{Outcome: "A link shortener: links with slugs that redirect and count clicks.", Glossary: []string{"slug: the short key a link gets", "click: one redirect served"}, RulesOff: []string{}},
 		Summary: "The foundation first, then links and redirects, then the acceptance tests."}
 }
 
 // roundsCriteria is the link shortener's criteria part: two tests in
 // internal/links and the invariant over every package.
-func roundsCriteria() answers.CriteriaAnswer {
-	return answers.CriteriaAnswer{Criteria: []answers.Criterion{
+func roundsCriteria() criteriaPart {
+	return criteriaPart{Criteria: []answers.Criterion{
 		{ID: "links_crud", Kind: "test", Promise: "A link made through the API is kept.", Claim: "a link created through the API is stored", Inputs: "POST /api/links with a url", Expected: "201 and the row in the store", Suite: "internal/links", Name: "TestCreateLink"},
 		{ID: "redirect_302", Kind: "test", Promise: "A short link sends its visitor on.", Claim: "a slug redirects", Inputs: "GET /abc", Expected: "302", Suite: "internal/links", Name: "TestRedirect"},
 		{ID: "all_green", Kind: "invariant", Promise: "The existing tests stay green.", Suite: "./..."},

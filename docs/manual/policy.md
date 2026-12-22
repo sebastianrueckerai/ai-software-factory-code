@@ -195,7 +195,7 @@ tool-cap and envelope matrices one row per block.
 | limits.nudges | how many nudge messages one repetition gets, at least 1. The next run of the same call trips the supervisor | 0 and absent read DefaultNudges 1 | after its nudges the same call trips: "%s: the same call %d times in a row after %s" |
 | limits.same_call | how many identical tool calls in one session, in a row or not, trip the same_call detector, at least 2 and above nudge_after | 0 and absent read DefaultSameCall 4 | in a row: "%s: the same call %d times in a row after %s". Across the session: "tool %s called %d times with the same arguments %s after %s" |
 | limits.review_diff_kib | the most diff, in KiB, one model review call reads, and the part size when a bigger diff reads in parts | 0 and absent read DefaultReviewDiffKiB 48 | no line the agent reads: the review reads a bigger diff in parts of this size, as many as it needs |
-| limits.checkin_calls | how many model calls one check-in conversation gets. Its last call carries no tools and asks for the answer | 0 and absent read DefaultCheckinCalls 20 | "check-in call cap reached after %d calls", a failed check-in, the factory's own failure, opened as a checkin_failed case under the reason kind checkin_call_cap |
+| limits.checkin_calls | how many model calls one check-in conversation gets. Every call carries the same tools, so the provider's cache keeps the prefix; the last one forces the answer tool, and an evidence tool it asks for instead runs nothing and gets one more call | 0 and absent read DefaultCheckinCalls 20 | "check-in call cap reached after %d calls", a failed check-in, the factory's own failure, opened as a checkin_failed case under the reason kind checkin_call_cap |
 | limits.checkin_time | how long one check-in conversation may run before it fails, which is the factory's own failure and opens a checkin_failed case | 0 and absent read the per-call fallback: CheckinCallTime 90s for each of the call cap's calls, at most MaxCheckinTime 30m | "check-in time cap reached after %s" with the cap as a duration string, under the reason kind checkin_time_cap |
 | limits.checkin_tail_kib | the parent session record's tail cut into the check-in's statement | 0 and absent read DefaultCheckinTailKiB 24 | no trip: it shapes the statement the check-in reads |
 | limits.checkin_handover_chars | the cap of a note that starts a session, a check-in's handover or a rung's or a human's answer (code-written parts after the note stay whole), matching the session's last-message cut | 0 and absent read DefaultCheckinHandoverChars 2000 | no trip: the handover note is cut at the cap |
@@ -229,7 +229,7 @@ A project file (`projects/<project>.yaml`) bounds the live sandboxes with two ke
 
 | key | what it stops | 0 and absent read as | what it says when it trips |
 | --- | --- | --- | --- |
-| work_in_progress | in a project's file: how many of the project's cards hold a work slot at once (running, closing, in review in any gate but the approval's, queued and admitted). A never-started card starts only under it, and only while the nodes hold a session place for it (see the work bound in tasks.md) | 0 and absent read DefaultWorkInProgress 5. A negative one is refused: "project %s: work_in_progress %d: a count of cards" | the card waits queued and its face reads "waits for a slot, %d ahead (%d live)"; the reason is "work bound %d of %d", with ", %d resumed first" while a resumed card is ahead of it |
+| work_in_progress | in a project's file: how many of the project's cards hold a work slot at once (running, closing, in review in any gate but the approval's, queued and admitted). A never-started card starts only under it, and only while the nodes hold a session place for it (see the work bound in tasks.md) | 0 and absent read DefaultWorkInProgress 5. A negative one is refused: "project %s: work_in_progress %d: a count of cards" | the card waits queued and its face reads "waits for a slot, %d ahead (%d live)"; the reason is "work bound %d of %d", with ", %d resumed first" while a resumed card is ahead of it and ", #%d first" while an older card of the project waits for a slot |
 | ci | in a project's file: `ci: {jobs: {<job name>: {memory: <quantity>, cpu: <quantity>}}}`, what the CI runner pod of each named job requests, by the job's name as Forgejo lists it in `actions/runners/jobs`, the name the `factory.ci.job.queue` metric carries. Each runner is bound to its job, so its pod requests that job's size, and its pod carries the label `factory.ai/job` | absent, or a job or field it leaves out, reads 1Gi and 1 CPU. A value that is no Kubernetes quantity, is 0, or is above the runner pod's limit of 5Gi and 4 CPUs is refused: "project %s: ci job %s: memory %q: a Kubernetes quantity above 0 and at most the runner pod's limit 5Gi, or leave it out for 1Gi" | a job sized too small is killed at its node's pressure; one sized too large waits for room it does not use |
 | cache_gib | in a project's file: the cap of each of its two caches, its CI cache and its agents' cache, in GiB. The cache's claim requests it, infra's local-path setup prunes the directory to it, and every node keeps that much room for each cache before it places a CI pod | absent reads DefaultCacheGiB 10. Outside 1 to 10 it is refused: "project %s: cache_gib %d: set 1 to 10 GiB, or leave it out for 10" | a cache above its cap loses its oldest files at the next claim or sweep |
 
@@ -327,7 +327,9 @@ The caps hold on the call itself. Prices per alias come from LiteLLM's
 `GET /model/info` (the figures it bills with), read every 5 minutes: per
 alias the maximum over its deployments of every per-token input rate
 (base, long-context `*_above_*_tokens`, service tiers, cache writes,
-`tiered_pricing`), every output and reasoning rate, and `max_output_tokens`.
+`tiered_pricing`), every output and reasoning rate, every cache-read rate
+(an explicit cache's read too, `explicit_cache_read_input_token_cost`),
+and `max_output_tokens`.
 An OpenAI deployment's rates no gateway call reaches are left out: the service tiers (flex, priority,
 ultrafast) and the batch API's, the 12-hour cache's, web search's and, without `data_residency`, the
 regional uplift; the gateway forwards none of the options that reach them (`service_tier`,
@@ -393,7 +395,10 @@ deletes the hold and books the real cost onto `tasks.spent_eur` and the
 ledger; an unknown cost (no cost header, a finished stream without its
 usage chunk, a value that is not a finite non-negative number) books the
 hold, and a failed call books the cost LiteLLM reports for it, else
-nothing. A call with no cost whose caller left, or whose upstream answer
+nothing. The caller reads the booked cost from the answer: a stream's
+from its usage chunk, a JSON answer's from the gateway's `X-Gateway-Cost`
+header, so a case step's cost (a check-in's at rung 1, the project
+agent's turn at rung 2) is the ledger's. A call with no cost whose caller left, or whose upstream answer
 ended before its end (a stream before its `[DONE]` line, a JSON answer
 short of its body), is priced from LiteLLM's spend log by the hold id the
 gateway tags it with: the rows' sum, nothing when the log shows none
@@ -583,7 +588,10 @@ infra's classes put the platform above sessions and sessions above CI.
 The gateway serves the agent's tools over MCP at `/mcp` (streamable
 HTTP, stateless, `github.com/modelcontextprotocol/go-sdk`), behind the
 same task-JWT check and task lookup as the model path. The sandbox's
-identity proxy forwards `/mcp` with the pod JWT like the model calls;
+identity proxy forwards `/mcp` with the pod JWT like the model calls,
+and fills each proof of a `file_proofs` call with the file its path
+names in the session's workspace, one JSON-RPC request of at most 1 MiB
+at a time; every other request passes as it came;
 opencode's config names it the remote MCP server `factory-tools`
 (timeout 150 s, above the slowest connector; the pinned opencode cuts a
 tool call at this timeout), and the model sees the tools as
@@ -802,10 +810,14 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   factoryd asks the pod's worker for (`POST /size`, then `POST /file`,
   under the session's message bearer), through the same `os.Root` open as
   `POST /image`. The file must be UTF-8 text without a NUL byte, not
-  empty. One part is the window of `small` less a fiftieth of it, less the
-  ask and less the answer's 2,048 tokens (reserved on every call, the
-  window may count input and output together), at 3 bytes a token, the
-  densest text. A file of one part is one call; a longer one is read in
+  empty. A file of at most 32,768 bytes, the answer's cap of 8,192 tokens
+  at 4 bytes a token, is no longer than its digest may be: it comes back
+  whole, `path is N bytes, ... so here it is whole:` and the text, in no
+  call. One part is the window of `small` less a fiftieth of it, less the
+  ask and less 16,384 tokens, twice the answer's cap, for the digest so far
+  and the answer (reserved on every call, the window may count input and
+  output together), at 3 bytes a token, the densest text. A file of one
+  part is one call; a longer one is read in
   parts, cut after a newline in the part's second half, else at its byte
   bound, each call asking the same question over the digest so far and the
   next lines; the last digest is the answer. A part the model refuses as
@@ -1301,6 +1313,14 @@ A routine without `schedule` runs on demand: only Run now starts it, on its card
 drawer or through the chat's `routine_run`. No clock, merge count or event starts it.
 Its schedule reads "on demand", its Next row is empty, and it offers no Skip the next
 run. `missed` is refused, since it is a cron trigger's rule.
+
+## A run that fails
+
+A routine's run is tried five times, about two and a half minutes of backoff, then it
+ends failed with the error's words, and an error that cannot heal ends it at once. Its
+failure files one human card that names the error, on the project's repository, a
+routine of policy.yaml's on the configuration repository: "The routine <name> failed:
+fix its cause, then run it again?" While that card waits, a later failed run files none.
 
 ## The scan routine
 

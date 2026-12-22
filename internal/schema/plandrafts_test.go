@@ -8,18 +8,33 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// A draft that holds a cards part filed whole loses that part and its
-// hand-in's findings when the draft items arrive, and keeps the parts
-// before it; a draft without one stays as it is.
-func TestTheDraftItemsMigrationClearsAWholeCardsPart(t *testing.T) {
+// A draft that holds whole parts becomes the items they held when the
+// spec and criteria items arrive: each part a hand-in passed (the draft
+// holds no findings, or a later part) becomes the spec item or the
+// criterion items and names its step handed, and a passed revert its
+// cards to take off main. A draft on a revision gets that revision's
+// spec and criteria beside its cards. A refused part is left behind.
+func TestTheDraftSpecMigrationKeepsThePartsAHandInPassed(t *testing.T) {
 	ctx := context.Background()
 	_, db := schematest.Empty(t, "plandrafts")
+	const (
+		spec     = `{"spec": {"outcome": "o", "rules_off": []}, "summary": "s", "questions": [{"text": "q"}]}`
+		criteria = `{"criteria": [{"id": "a", "kind": "invariant", "suite": "./..."}, {"id": "b", "kind": "human", "claim": "c", "evidence": "e"}]}`
+	)
 	for _, q := range []string{
-		`INSERT INTO tasks (id, budget_eur, status, track) VALUES ('t-old', 1, 'running', 'plan'), ('t-spec', 1, 'running', 'plan')`,
-		`INSERT INTO plan_drafts (task_id, plan, findings) VALUES
-			('t-old', '{"planner-spec": {"summary": "s"}, "planner-cards": {"cards": [{"key": "a"}]}}', '["plan: card a: brief empty"]'),
-			('t-spec', '{"planner-spec": {"summary": "s"}}', '["plan: the spec: outcome empty"]')`,
-		`DELETE FROM schema_migrations WHERE name = 'factoryd/20261222120000_plan_draft_items.sql'`,
+		`ALTER TABLE plan_drafts ADD COLUMN IF NOT EXISTS plan jsonb NOT NULL DEFAULT '{}'`,
+		`INSERT INTO tasks (id, budget_eur, status, track) VALUES ('t-spec', 1, 'running', 'plan'), ('t-refused', 1, 'running', 'plan'),
+			('t-criteria', 1, 'running', 'plan'), ('t-cards', 1, 'running', 'plan'), ('t-replan', 1, 'running', 'plan')`,
+		`INSERT INTO plan_revisions (task_id, revision, plan, sha256) VALUES
+			('t-replan', 1, '{"spec": {"outcome": "r", "deploy": false, "rules_off": null}, "summary": "rs", "criteria": [{"id": "c", "kind": "invariant", "suite": "./..."}], "cards": []}', 'sha')`,
+		`INSERT INTO plan_drafts (task_id, base, plan, findings) VALUES
+			('t-spec', 0, '{"planner-spec": ` + spec + `}', '[]'),
+			('t-refused', 0, '{"planner-spec": ` + spec + `}', '["plan: the spec has no outcome"]'),
+			('t-criteria', 0, '{"planner-spec": ` + spec + `, "planner-criteria": ` + criteria + `}', '["plan: criterion a: kind invariant names its suite"]'),
+			('t-cards', 0, '{"planner-spec": ` + spec + `, "planner-criteria": ` + criteria + `, "planner-cards": {}}', '["plan: card x: brief empty"]'),
+			('t-replan', 1, '{"planner-revert": {"cards": [{"key": "k", "reason": "it breaks"}]}}', '[]')`,
+		`INSERT INTO plan_draft_items (task_id, kind, id, pos, body) VALUES ('t-cards', 'card', 'x', 1, '{"key": "x"}'), ('t-replan', 'card', 'y', 1, '{"key": "y"}')`,
+		`DELETE FROM schema_migrations WHERE name = 'factoryd/20261223090000_plan_draft_spec.sql'`,
 	} {
 		if _, err := db.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
@@ -28,13 +43,47 @@ func TestTheDraftItemsMigrationClearsAWholeCardsPart(t *testing.T) {
 	if err := schema.Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[string]string{
-		"t-old":  `{"planner-spec": {"summary": "s"}} []`,
-		"t-spec": `{"planner-spec": {"summary": "s"}} ["plan: the spec: outcome empty"]`,
+	specItem := `{"outcome": "o", "rules_off": [], "summary": "s", "questions": [{"text": "q"}]}`
+	type item struct{ kind, id, body string }
+	for id, want := range map[string]struct {
+		handed, takeOff string
+		items           []item
+	}{
+		"t-spec":     {"{planner-spec}", "[]", []item{{"spec", "spec", specItem}}},
+		"t-refused":  {"{}", "[]", nil},
+		"t-criteria": {"{planner-spec}", "[]", []item{{"spec", "spec", specItem}}},
+		"t-cards": {"{planner-spec,planner-criteria}", "[]", []item{{"card", "x", `{"key": "x"}`},
+			{"criterion", "a", `{"id": "a", "kind": "invariant", "suite": "./..."}`}, {"criterion", "b", `{"id": "b", "kind": "human", "claim": "c", "evidence": "e"}`},
+			{"spec", "spec", specItem}}},
+		"t-replan": {"{planner-revert}", `[{"key": "k", "reason": "it breaks"}]`, []item{{"card", "y", `{"key": "y"}`},
+			{"criterion", "c", `{"id": "c", "kind": "invariant", "suite": "./..."}`}, {"spec", "spec", `{"outcome": "r", "deploy": false, "rules_off": null, "summary": "rs"}`}}},
 	} {
-		var got string
-		if err := db.QueryRowContext(ctx, `SELECT plan::text || ' ' || findings::text FROM plan_drafts WHERE task_id = $1`, id).Scan(&got); err != nil || got != want {
-			t.Fatalf("%s: %q, %v; want %q", id, got, err, want)
+		var handed string
+		var takeOff bool
+		if err := db.QueryRowContext(ctx, `SELECT handed::text, take_off = $2::jsonb FROM plan_drafts WHERE task_id = $1`, id, want.takeOff).Scan(&handed, &takeOff); err != nil || handed != want.handed || !takeOff {
+			t.Fatalf("%s: handed %q, take_off as want %v, %v; want handed %q, take_off %s", id, handed, takeOff, err, want.handed, want.takeOff)
+		}
+		rows, err := db.QueryContext(ctx, `SELECT kind, id, body::text FROM plan_draft_items WHERE task_id = $1 ORDER BY kind, pos`, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []item
+		for rows.Next() {
+			var it item
+			if err := rows.Scan(&it.kind, &it.id, &it.body); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, it)
+		}
+		rows.Close()
+		if len(got) != len(want.items) {
+			t.Fatalf("%s: items %q, want %q", id, got, want.items)
+		}
+		for i, it := range got {
+			var same bool
+			if err := db.QueryRowContext(ctx, `SELECT $1::jsonb = $2::jsonb`, it.body, want.items[i].body).Scan(&same); err != nil || it.kind != want.items[i].kind || it.id != want.items[i].id || !same {
+				t.Fatalf("%s: item %d is %q, want %q", id, i, it, want.items[i])
+			}
 		}
 	}
 }

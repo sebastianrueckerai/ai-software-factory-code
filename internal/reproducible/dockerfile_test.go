@@ -768,3 +768,17 @@ func TestNoImageReadsATestFile(t *testing.T) {
 		}
 	}
 }
+
+// The database copy pod runs on the runner image and checks each OSV
+// download with unzip -t before it stores it: an image without unzip
+// stores no copy, and the daily scan finds none. The final stage installs
+// it.
+func TestTheRunnerImageInstallsTheUnzipOfTheDatabaseCopy(t *testing.T) {
+	stages := parseDockerfile(t, filepath.Join("..", "..", "Dockerfile.runner"))
+	for _, run := range stages[len(stages)-1].runs {
+		if strings.Contains(run, "apt-get install") && slices.Contains(strings.Fields(run), "unzip") {
+			return
+		}
+	}
+	t.Error("Dockerfile.runner's final stage installs no unzip, which the database copy's program calls")
+}

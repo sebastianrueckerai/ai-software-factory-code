@@ -50,8 +50,9 @@ func bearer(tokenSHA256 [32]byte, w http.ResponseWriter, r *http.Request) bool {
 // session's bearer: POST /message {step, text}, the prompt of step on
 // text handed to send, the harness's Message, with model when the session
 // continues on another model from then on (roadmap 222, item 5), and POST
-// /push {token, name}, which gate takes.
-func messageHandler(tokenSHA256 [32]byte, gate *pushGate, send func(ctx context.Context, p prompts.Prompt, model string) error, ck *checkinServe, wip *wipServe) http.Handler {
+// /push {token, name}, which gate takes, and for a report session POST
+// /end {summary}, which end takes.
+func messageHandler(tokenSHA256 [32]byte, gate *pushGate, send func(ctx context.Context, p prompts.Prompt, model string) error, ck *checkinServe, wip *wipServe, end *endGate) http.Handler {
 	mux := http.NewServeMux()
 	authorized := func(w http.ResponseWriter, r *http.Request) bool { return bearer(tokenSHA256, w, r) }
 	mux.HandleFunc("POST /message", func(w http.ResponseWriter, r *http.Request) {
@@ -107,7 +108,87 @@ func messageHandler(tokenSHA256 [32]byte, gate *pushGate, send func(ctx context.
 	if wip != nil {
 		wip.serve(mux, authorized)
 	}
+	if end != nil {
+		mux.HandleFunc("POST /end", func(w http.ResponseWriter, r *http.Request) {
+			if !authorized(w, r) {
+				return
+			}
+			var in struct {
+				Summary string `json:"summary"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil || strings.TrimSpace(in.Summary) == "" {
+				http.Error(w, "want {\"summary\": \"...\"}", http.StatusBadRequest)
+				return
+			}
+			end.take(in.Summary)
+			w.WriteHeader(http.StatusNoContent)
+		})
+	}
 	return mux
+}
+
+// endGate ends a report session whose answer factoryd stored: the run
+// stops before the model makes another call, and the session reports the
+// summary factoryd sent.
+type endGate struct {
+	mu      sync.Mutex
+	summary string
+	cancel  context.CancelFunc
+}
+
+// arm hands the gate the run's cancel; an end that came first cancels at
+// once.
+func (g *endGate) arm(cancel context.CancelFunc) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.cancel = cancel
+	if g.summary != "" {
+		cancel()
+	}
+}
+
+// take ends the run with summary; the first end stands.
+func (g *endGate) take(summary string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.summary != "" {
+		return
+	}
+	g.summary = summary
+	if g.cancel != nil {
+		g.cancel()
+	}
+}
+
+// ended is the summary of the end factoryd sent, "" for none.
+func (g *endGate) ended() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.summary
+}
+
+// result is res, a run's end, or of a run factoryd ended that no stop cut
+// (stopped), the summary factoryd sent as a success: the answer is stored,
+// and the cancel that ended the run failed nothing.
+func (g *endGate) result(res harness.Result, stopped bool) harness.Result {
+	if summary := g.ended(); summary != "" && !stopped {
+		return harness.Result{Success: true, Summary: summary}
+	}
+	return res
+}
+
+// finished is emit with the run's finished event read through result, so
+// the session's record ends as its result does.
+func (g *endGate) finished(emit func(harness.Event), stopped func() bool) func(harness.Event) {
+	return func(ev harness.Event) {
+		if ev.Kind == harness.EventFinished {
+			success, _ := ev.Detail["success"].(bool)
+			summary, _ := ev.Detail["summary"].(string)
+			r := g.result(harness.Result{Success: success, Summary: summary}, stopped())
+			ev.Detail = map[string]any{"success": r.Success, "summary": r.Summary}
+		}
+		emit(ev)
+	}
 }
 
 // pushCred is one push credential factoryd answered with: the token
@@ -193,8 +274,8 @@ func (g *pushGate) ask(commit string, wait time.Duration, w io.Writer) (pushCred
 }
 
 // serveMessages serves the session's messageHandler until the returned stop.
-func serveMessages(tokenSHA256 [32]byte, gate *pushGate, send func(ctx context.Context, p prompts.Prompt, model string) error, ck *checkinServe, wip *wipServe, log func(string, ...any)) (stop func(), err error) {
-	return servePort(messageHandler(tokenSHA256, gate, send, ck, wip), log)
+func serveMessages(tokenSHA256 [32]byte, gate *pushGate, send func(ctx context.Context, p prompts.Prompt, model string) error, ck *checkinServe, wip *wipServe, end *endGate, log func(string, ...any)) (stop func(), err error) {
+	return servePort(messageHandler(tokenSHA256, gate, send, ck, wip, end), log)
 }
 
 // listenPort opens the listener servePort serves on: harness.MessagePort

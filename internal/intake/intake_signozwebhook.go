@@ -154,6 +154,10 @@ type AlertBook interface {
 	factoryd.Store
 	MergeAlertDetail(ctx context.Context, id int64, detail map[string]any) error
 	NewestAlertRows(ctx context.Context, kind, namespace string) ([]alerts.Alert, error)
+	// CountFiring counts one more firing, at at, on the newest human card
+	// case of card taskID, whatever its status, and answers the firings
+	// counted, its first included; 0 for a card with no such case.
+	CountFiring(ctx context.Context, taskID, at string) (int, error)
 	CloseClearedCard(ctx context.Context, alertID int64, taskID, reason string) error
 	// SetAskFace writes card t's objective and why line, merges facts into
 	// its live case caseID and stores face on its ask row, in one
@@ -404,16 +408,8 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 	if !kernel.Final(t.Status) {
 		// the card first, as a resolve's, whatever the row says: a resolve
 		// whose comment failed wrote the card and not the row
-		if t.Kind == "human" {
-			if err := in.alertOnCard(ctx, t, p, AlertQuestion(a, p.Name, ns, AlertHumanWhy(p, a), ""), map[string]any{"resolved_at": ""}); err != nil {
-				return err
-			}
-		}
-		msg := "The alert fired again at " + at + ".\n\n" + gateresults.Fenced(sanitize.Outbound("value="+textutil.OneLine(a.Annotations["value"]), in.hostsFor(p)))
-		if t.IssueNumber != 0 {
-			if _, err := in.Forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, msg); err != nil {
-				return err
-			}
+		if err := in.repeat(ctx, a, p, ns, at, t); err != nil {
+			return err
 		}
 		return in.Store.MergeAlertDetail(ctx, row.ID, map[string]any{"starts_at": at})
 	}
@@ -830,6 +826,16 @@ func cronJobOf(job string) string {
 	return job[:i]
 }
 
+// rowLabels are row's labels as the firing carried them.
+func rowLabels(row alerts.Alert) map[string]string {
+	l, _ := row.Detail["labels"].(map[string]any)
+	out := make(map[string]string, len(l))
+	for k, v := range l {
+		out[k], _ = v.(string)
+	}
+	return out
+}
+
 // rowLabel is the alert label key on row: the labels ride the row's detail
 // as the firing carried them, read back from its JSON.
 func rowLabel(row alerts.Alert, key string) string {
@@ -1038,16 +1044,114 @@ func (in *AlertIntake) rolloutAt(ctx context.Context, at time.Time, name, ns str
 
 // file writes the alert's row, the dedupe key, with the id of the task it
 // files, then files that task; refiled when the same firing outlived the
-// task of the last one. A delivery that fails after the row is written is
-// accepted (ServeHTTP) and finished by the sweep, or a redelivery, under
-// the same task id (take).
+// task of the last one. A firing of a cause that has its card already
+// (standing) joins that card as a repeat instead: its row names the card,
+// and no new card, so no new judgment, follows. A delivery that fails after
+// the row is written is accepted (ServeHTTP) and finished by the sweep, or
+// a redelivery, under the same task id (take).
 func (in *AlertIntake) file(ctx context.Context, a SigNozAlert, p kernel.Project, ns, at string, refiled bool) error {
 	row := alertRow(a, p, ns, at, refiled)
+	if !refiled {
+		t, ok, err := in.standing(ctx, a, ns)
+		if err != nil {
+			return err
+		}
+		if ok {
+			row.TaskID = t.ID
+			row.Detail["issue"] = t.IssueNumber
+			if _, err := in.Store.InsertAlert(ctx, row); err != nil {
+				return err
+			}
+			return in.repeat(ctx, a, p, ns, at, t)
+		}
+	}
 	var err error
 	if row.ID, err = in.Store.InsertAlert(ctx, row); err != nil {
 		return err
 	}
 	return in.fileTask(ctx, a, p, ns, row)
+}
+
+// cause is alert name's labels as one cause: a failed Job's name read as
+// its CronJob's, so the runs of one CronJob fail as one cause.
+func cause(name string, labels map[string]string) map[string]string {
+	out := maps.Clone(labels)
+	if cron := cronJobOf(labels["k8s.object.name"]); name == jobFailedAlert && cron != "" {
+		out["k8s.object.name"] = cron
+	}
+	return out
+}
+
+// standing is the card of the newest alerts row of alert a's cause in
+// namespace ns (the same rule and the same labels, cause), when a's firing
+// joins that card: while the card is live, and for a human card of a rule
+// that clears, while a's start comes sooner after the clear than that
+// row's firing lasted, from its start to the clear, so a firing a day
+// later is a new card however long the rule flapped before. An event
+// joins a live card only: the card's end is the fact that changed. An
+// agent card that ended merged its fix or closed, so a firing after it is
+// new.
+func (in *AlertIntake) standing(ctx context.Context, a SigNozAlert, ns string) (kernel.Task, bool, error) {
+	name := textutil.OneLine(a.Labels["alertname"])
+	rows, err := in.Store.NewestAlertRows(ctx, alerts.AlertSigNoz, ns)
+	if err != nil {
+		return kernel.Task{}, false, err
+	}
+	want := cause(name, a.Labels)
+	var newest alerts.Alert
+	for _, row := range rows {
+		if row.Source == name && row.ID > newest.ID && maps.Equal(cause(name, rowLabels(row)), want) {
+			newest = row
+		}
+	}
+	if newest.ID == 0 {
+		return kernel.Task{}, false, nil
+	}
+	t, filed, err := in.Store.Task(ctx, newest.TaskID)
+	if err != nil || !filed {
+		return kernel.Task{}, false, err
+	}
+	if !kernel.Final(t.Status) {
+		return t, true, nil
+	}
+	if t.Kind != "human" || newest.Detail["event"] == true {
+		return kernel.Task{}, false, nil
+	}
+	resolved, _ := newest.Detail["resolved_at"].(string)
+	cleared, err1 := time.Parse(time.RFC3339, resolved)
+	started, _ := newest.Detail["starts_at"].(string)
+	fired, err2 := time.Parse(time.RFC3339, started)
+	if err1 != nil || err2 != nil || a.StartsAt.Before(cleared) || a.StartsAt.Sub(cleared) >= cleared.Sub(fired) {
+		return kernel.Task{}, false, nil
+	}
+	return t, true, nil
+}
+
+// repeat records alert a's firing at at on card t, which an earlier firing
+// of its cause filed: the count and the time of its firings on its human
+// card's case, and while the card lives, its face and a comment on its
+// issue that say it fired again.
+func (in *AlertIntake) repeat(ctx context.Context, a SigNozAlert, p kernel.Project, ns, at string, t kernel.Task) error {
+	n, err := in.Store.CountFiring(ctx, t.ID, at)
+	if err != nil || kernel.Final(t.Status) {
+		return err
+	}
+	if t.Kind == "human" {
+		q := AlertQuestion(a, p.Name, ns, AlertHumanWhy(p, a), "")
+		if n > 1 {
+			q.Happened = strings.TrimSpace(q.Happened + fmt.Sprintf(" It fired %d times, the last at %s.", n, at))
+		}
+		if err := in.alertOnCard(ctx, t, p, q, map[string]any{"resolved_at": ""}); err != nil {
+			return err
+		}
+	}
+	if t.IssueNumber == 0 {
+		return nil
+	}
+	repo := p.Repo()
+	msg := "The alert fired again at " + at + ".\n\n" + gateresults.Fenced(sanitize.Outbound("value="+textutil.OneLine(a.Annotations["value"]), in.hostsFor(p)))
+	_, err = in.Forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, msg)
+	return err
 }
 
 // AlertHumanWhy is why alert a on project p goes to a human card, "" when

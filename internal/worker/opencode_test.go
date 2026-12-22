@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,20 +55,21 @@ func TestTheOpencodeStreamBecomesTheSessionsFaceWithItsToolCallsPairedAndItsEndC
 	for _, ev := range events[:len(events)-1] {
 		kinds = append(kinds, ev.Kind)
 	}
+	// a tool call's arguments begin with its part pending: a streaming event each
 	want := []harness.EventKind{
-		harness.EventModelRunning, harness.EventToolRunning, harness.EventCommand, harness.EventModelCall,
-		harness.EventModelRunning, harness.EventToolRunning, harness.EventCommand, harness.EventModelCall,
+		harness.EventModelRunning, harness.EventStreaming, harness.EventToolRunning, harness.EventCommand, harness.EventModelCall,
+		harness.EventModelRunning, harness.EventStreaming, harness.EventToolRunning, harness.EventCommand, harness.EventModelCall,
 		harness.EventModelRunning, harness.EventModelCall,
 	}
 	if !reflect.DeepEqual(kinds, want) {
 		t.Fatalf("kinds = %v, want %v", kinds, want)
 	}
-	for _, i := range []int{1, 5} {
+	for _, i := range []int{2, 7} {
 		if got := events[i+1].Detail["call_id"]; got != events[i].Detail["call_id"] || got == nil {
 			t.Errorf("the end of call %d carries call_id %v, want %v", i, got, events[i].Detail["call_id"])
 		}
 	}
-	for i, cmd := range map[int]string{2: "echo one > one.txt", 6: "echo two > two.txt"} {
+	for i, cmd := range map[int]string{3: "echo one > one.txt", 8: "echo two > two.txt"} {
 		if events[i].Detail["command"] != cmd || events[i].Detail["exit"] != 0 {
 			t.Errorf("event %d = %v, want %q at exit 0", i, events[i].Detail, cmd)
 		}
@@ -157,6 +159,37 @@ func TestAStoppedOpencodeSessionEndsAtOnceWithTheCancelAlone(t *testing.T) {
 				t.Fatal("Run did not end on cancel")
 			}
 		})
+	}
+}
+
+// A model step's stream is the stall detector's sign of life, as opencode 1.19.6's server sends
+// it: a reasoning part's deltas are thinking events, a text part's deltas a streaming event at most
+// every 5 s, and a tool part going pending (its arguments begin, with no delta of theirs) a
+// streaming event at once. Deltas of another session say nothing.
+func TestAModelStepsStreamGoesOutAsThrottledSignsOfLife(t *testing.T) {
+	oc, _ := fakeOpencode(t, "stream")
+	var events []harness.Event
+	if res := oc.Run(context.Background(), ocPrompt(t, oc), func(ev harness.Event) { events = append(events, ev) }); !res.Success {
+		t.Fatalf("result = %+v", res)
+	}
+	want := []harness.Event{
+		{Kind: harness.EventThinking, Detail: map[string]any{"text": "think"}},
+		{Kind: harness.EventStreaming, Detail: map[string]any{"arguments": false}},
+		{Kind: harness.EventStreaming, Detail: map[string]any{"arguments": false}},
+		{Kind: harness.EventStreaming, Detail: map[string]any{"arguments": true}},
+	}
+	if len(events) < len(want) {
+		t.Fatalf("events = %+v, want the stream's four first", events)
+	}
+	got := slices.Clone(events[:len(want)])
+	for i := range got {
+		got[i].Time = time.Time{}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("events =\n%v\nwant\n%v", got, want)
+	}
+	if gap := events[2].Time.Sub(events[1].Time); gap < 5*time.Second {
+		t.Fatalf("the two text streaming events are %s apart, want 5s or more", gap)
 	}
 }
 

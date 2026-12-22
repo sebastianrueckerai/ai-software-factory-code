@@ -554,7 +554,7 @@ type ProofIn struct {
 	Path      string `json:"path" jsonschema:"the test file, relative to the repository's root"`
 	Suite     string `json:"suite" jsonschema:"the package bash check test runs, such as ./proofs/size_bound"`
 	Name      string `json:"name" jsonschema:"the test's name, such as TestSizeBound"`
-	Code      string `json:"code" jsonschema:"the test file's whole content"`
+	Code      string `json:"code,omitempty" jsonschema:"the test file's whole content, which the sandbox reads from path"`
 	Artifact  string `json:"artifact,omitempty" jsonschema:"for a judgement or human criterion: the file the test writes under CHECK_ARTIFACTS"`
 }
 
@@ -663,7 +663,15 @@ var (
 	escalateSchema = withAskLine(plainArrays[EscalateIn]())
 	cutSchema      = plainArrays[RequestCutIn]()
 	proofsSchema   = plainArrays[ProofsIn]()
+	proofsAsked    = withoutCode(plainArrays[ProofsIn]())
 )
+
+// withoutCode is s, the proofs' schema, as the model reads it: each proof
+// without its code, which the sandbox adds from the file at its path.
+func withoutCode(s *jsonschema.Schema) *jsonschema.Schema {
+	delete(s.Properties["proofs"].Items.Properties, "code")
+	return s
+}
 
 // maxQuestion bounds an escalation's question and reason and an
 // information request's fields; maxRecommendation the recommendation.
@@ -725,9 +733,22 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in DelegateIn) (*mcp.CallToolResult, any, error) {
 			return s.delegate(ctx, callerOf(ctx), in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolFileProofs, Description: "File one test per criterion and hold-out. The call runs each test at main, which takes minutes. A refusal names each finding: fix them and file again. The last passing filing stands.", InputSchema: proofsSchema},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in ProofsIn) (*mcp.CallToolResult, any, error) {
-			return s.fileProofs(ctx, callerOf(ctx), in), nil, nil
+	// raw, since the sandbox's proxy adds each proof's code to the call after the model named its path
+	proofs, err := proofsSchema.Resolve(nil)
+	if err != nil {
+		panic(err)
+	}
+	srv.AddTool(&mcp.Tool{Name: policy.ToolFileProofs, Description: "Name each test by criterion, path, suite and name; the sandbox sends each file as it is on disk. " +
+		"The call runs each test at main, which takes minutes. A refusal names each finding: fix them and file again. The last passing filing stands.", InputSchema: proofsAsked},
+		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			var in ProofsIn
+			if err := schemaRefusal(proofs, req.Params.Arguments); err != nil {
+				return toolError(fmt.Sprintf("%s refused:\n- the arguments break %s's schema: %v. Give each proof's fields within the schema", policy.ToolFileProofs, policy.ToolFileProofs, err)), nil
+			}
+			if err := json.Unmarshal(req.Params.Arguments, &in); err != nil {
+				return toolError(fmt.Sprintf("%s refused:\n- the arguments do not decode: %v", policy.ToolFileProofs, err)), nil
+			}
+			return s.fileProofs(ctx, callerOf(ctx), in), nil
 		})
 	mcp.AddTool(srv, filingTool[answers.ScreeningAnswer](policy.ToolFileScreening, "File your verdict on the issue. A refusal names what to fix: file again. A stored verdict is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ScreeningAnswer) (*mcp.CallToolResult, any, error) {
@@ -738,11 +759,11 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ReproAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileRepro, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.SpecAnswer](policy.ToolFileSpec, "File your spec, summary and questions. A refusal names what to fix: file again. A stored spec is your answer: end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.SpecAnswer](policy.ToolFileSpec, "Hand in the stored spec and your questions. A refusal names what to fix: fix it with put_spec and hand in again. A stored spec is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.SpecAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileSpec, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.CriteriaAnswer](policy.ToolFileCriteria, "File the criteria of the spec. A refusal names what to fix: file again. Stored criteria are your answer: end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.CriteriaAnswer](policy.ToolFileCriteria, "Hand in the stored criteria. A refusal names criteria by id: fix each with put_criterion and hand in again. Stored criteria are your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CriteriaAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCriteria, in), nil, nil
 		})
@@ -755,8 +776,10 @@ func (s *Server) toolServer() *mcp.Server {
 		tool *mcp.Tool
 		of   string
 	}{
-		{putSchema[answers.Card](policy.ToolPutCard, "key", "Store one card, new or changed. Give the key and the fields to set; the rest stay. Answers with that card's findings. Free."), "the card's"},
-		{filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "Hand in the replan: the draft's cards, and the fields you give, each in place of the plan's; a field you leave out keeps the plan's. A refusal names what to fix: fix it and hand in again. A stored plan is your answer: end the session. Free."), "the replan's"},
+		{putSchema[answers.SpecPut](policy.ToolPutSpec, "Store the spec's fields and the plan's summary, all or some. Give the fields to set; the rest stay. Answers with the spec's findings. Free."), "the spec's"},
+		{putSchema[answers.Criterion](policy.ToolPutCriterion, "Store one criterion, new or changed. Give the id and the fields to set; the rest stay. Answers with that criterion's findings. Free.", "id"), "the criterion's"},
+		{putSchema[answers.Card](policy.ToolPutCard, "Store one card, new or changed. Give the key and the fields to set; the rest stay. Answers with that card's findings. Free.", "key"), "the card's"},
+		{filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "Hand in the replan: the draft's spec, criteria and cards, and the outline when you give one, in place of the plan's. A refusal names what to fix: fix it and hand in again. A stored plan is your answer: end the session. Free."), "the replan's"},
 	} {
 		name := raw.tool.Name
 		args, err := raw.tool.InputSchema.(*jsonschema.Schema).Resolve(nil)
@@ -774,7 +797,7 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanList) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanList, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.PlanRead](policy.ToolPlanRead, "Read one card of the draft whole, with its state and findings, or the spec with its summary and outline, or the criteria, as the hand-in files them. Free."),
+	mcp.AddTool(srv, filingTool[answers.PlanRead](policy.ToolPlanRead, "Read the draft's spec with its summary and outline, one criterion or every one, or one card whole, with its state, each with its findings. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanRead) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanRead, in), nil, nil
 		})
@@ -1870,7 +1893,7 @@ func (s *Server) fileProofs(ctx context.Context, c *toolCaller, in ProofsIn) *mc
 	}
 	s.auditTool(c, tool, "proofs_filed", fmt.Sprintf("filing %d, %d proofs", res.Filing, len(in.Proofs)), &c.task.SpentEUR, nil)
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{
-		Text: replaced + fmt.Sprintf("filing %d stands with each test's run at main. Filings left: %d. You may end the session.", res.Filing, res.Left)}}}
+		Text: replaced + fmt.Sprintf("filing %d stands with each test's run at main. It is this session's answer: the session ends here.", res.Filing)}}}
 }
 
 // filingTool is the tool name files a T answer through: its schema is the
@@ -1889,10 +1912,10 @@ func filingTool[T any](name, description string) *mcp.Tool {
 
 // putSchema is the tool name stores one T through: the answer tool's
 // schema of T with address, the field that names the item, its one
-// required field.
-func putSchema[T any](name, address, description string) *mcp.Tool {
+// required field, none for the draft's one spec.
+func putSchema[T any](name, description string, address ...string) *mcp.Tool {
 	t := filingTool[T](name, description)
-	t.InputSchema.(*jsonschema.Schema).Required = []string{address}
+	t.InputSchema.(*jsonschema.Schema).Required = address
 	return t
 }
 
@@ -1939,7 +1962,7 @@ func (s *Server) fileAnswer(ctx context.Context, c *toolCaller, tool string, ans
 		return toolError(tool + " refused:\n- " + strings.Join(res.Findings, "\n- "))
 	}
 	s.auditTool(c, tool, "answer_stored", "", &c.task.SpentEUR, nil)
-	stored := "stored as this session's answer. You may end the session."
+	stored := "stored as this session's answer: the session ends here."
 	switch {
 	case res.Text != "":
 		stored = res.Text

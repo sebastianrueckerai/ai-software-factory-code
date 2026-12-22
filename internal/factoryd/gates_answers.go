@@ -156,7 +156,7 @@ func (a HoldoutAnswer) Faults(input any) []prompts.Fault {
 	seen := map[string]bool{}
 	for i, h := range a.Holdouts {
 		switch id := holdoutIDOf(h.ID); {
-		case !holdoutID.MatchString(id):
+		case !criterionID.MatchString(id):
 			out = append(out, prompts.Fault{Line: fmt.Sprintf("holdouts[%d].id: %s is not 2 to 32 lowercase letters, digits and underscores, a letter first", i, h.ID)})
 		case in.taken[id] || seen[id]:
 			out = append(out, prompts.Fault{Line: fmt.Sprintf("holdouts[%d].id: %s is taken: name it apart", i, id)})
@@ -195,8 +195,8 @@ type LivenessAnswer struct {
 	OK bool `json:"ok" desc:"true"`
 }
 
-// holdoutID admits a hold-out id: the criterion charset.
-var holdoutID = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
+// criterionID admits a criterion's id and a hold-out's, which shares its charset.
+var criterionID = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
 
 // maxJudgmentText bounds a judgment's reason and recommendation.
 const maxJudgmentText = 400

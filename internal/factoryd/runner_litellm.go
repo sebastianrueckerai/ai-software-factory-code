@@ -2,33 +2,48 @@ package factoryd
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 )
 
 // LiteLLMAdmin blocks a finished task's virtual keys so no spend can happen
 // after completion (Stage 4 gate item), and reports spend per task for
-// settlement. The gateway mints keys with metadata.task_id and a metadata
-// slot naming the agent's or factoryd's own key (internal/gateway); this
-// client finds them by that metadata under the master key.
+// settlement. The gateway mints keys with metadata.task_id, a metadata
+// slot naming the agent's or factoryd's own key and a key alias that starts
+// with the task id (internal/gateway); this client lists a task's keys by
+// that alias under the master key.
 //
 // Wire shapes verified against the live proxy (litellm 1.102.1,
 // 2026-09-26): /key/list?return_full_object=true returns key objects whose
 // token is the key hash, with metadata, spend and blocked, and explicit
 // pagination with 1-indexed pages (page=0 → 422); /key/block takes the hash.
-// Secrets are never returned by the list endpoint.
+// Secrets are never returned by the list endpoint. litellm 1.108.27's
+// /key/list filters by key_alias, exactly or, with substring_matching=true,
+// as a case-insensitive substring, and its /key/generate refuses an alias
+// another key holds (read off its source, 2026-12-22).
 type LiteLLMAdmin struct {
 	BaseURL   string // e.g. http://litellm.platform.svc:4000
 	MasterKey string
 	HTTP      *http.Client // nil = a call-sized timeout
 	PageSize  int          // key/list page size, default 100
+	// AliasesOnly is set once every key has its alias (Completion.NameKeys
+	// after a roll's overlap): until then a task's keys are the keys whose
+	// metadata names it, which a gateway of the release before minted
+	// without one.
+	AliasesOnly atomic.Bool
 
 	now         func() time.Time // nil = time.Now
 	mu          sync.Mutex       // guards the three below
@@ -97,12 +112,12 @@ func (l *LiteLLMAdmin) readBackstop(ctx context.Context) (Backstop, error) {
 // it is reused across reconciles, and blocking it would turn the next gate
 // supervisor call into a "Key is blocked" refusal.
 func (l *LiteLLMAdmin) BlockTaskKeys(ctx context.Context, taskID string) (int, error) {
-	keys, err := l.keysByTask(ctx)
+	keys, err := l.taskKeys(ctx, taskID)
 	if err != nil {
 		return 0, err
 	}
 	blocked := 0
-	for _, k := range keys[taskID] {
+	for _, k := range keys {
 		if k.Blocked {
 			continue
 		}
@@ -117,85 +132,108 @@ func (l *LiteLLMAdmin) BlockTaskKeys(ctx context.Context, taskID string) (int, e
 	return blocked, nil
 }
 
-// SpendByTask sums the spend LiteLLM has recorded on each task's keys.
-func (l *LiteLLMAdmin) SpendByTask(ctx context.Context) (map[string]float64, error) {
-	keys, err := l.keysByTask(ctx)
-	if err != nil {
-		return nil, err
-	}
-	spend := map[string]float64{}
-	for id, ks := range keys {
-		for _, k := range ks {
-			spend[id] += k.Spend
-		}
-	}
-	return spend, nil
+// TaskSpend sums the spend LiteLLM has recorded on task taskID's keys.
+func (l *LiteLLMAdmin) TaskSpend(ctx context.Context, taskID string) (float64, error) {
+	keys, err := l.taskKeys(ctx, taskID)
+	return spendOf(keys), err
 }
 
-// keysByTask lists every key once, walking all /key/list pages, and groups
-// them by metadata.task_id; keys without one are left out.
-func (l *LiteLLMAdmin) keysByTask(ctx context.Context) (map[string][]liteKey, error) {
-	size := l.PageSize
-	if size <= 0 {
-		size = 100
+// spendOf is the spend LiteLLM recorded on keys.
+func spendOf(keys []liteKey) float64 {
+	var spend float64
+	for _, k := range keys {
+		spend += k.Spend
 	}
-	keys := map[string][]liteKey{}
-	for page := 1; ; page++ {
-		body, err := l.call(ctx, http.MethodGet,
-			"/key/list?return_full_object=true&page="+strconv.Itoa(page)+"&size="+strconv.Itoa(size), nil)
-		if err != nil {
-			return nil, err
-		}
-		var list keyList
-		if err := json.Unmarshal(body, &list); err != nil {
-			return nil, fmt.Errorf("litellm key/list: %w", err)
-		}
-		for _, k := range list.Keys {
-			if id, _ := k.Metadata["task_id"].(string); id != "" {
-				keys[id] = append(keys[id], k)
-			}
-		}
-		if page >= list.TotalPages {
-			return keys, nil
-		}
-	}
+	return spend
 }
 
 // DeleteTaskKeys deletes every key of the task ids from LiteLLM and
 // returns how many (roadmap 272: a removed project's tasks' keys). A key
 // already gone is not an error: LiteLLM answers it among the deleted.
 func (l *LiteLLMAdmin) DeleteTaskKeys(ctx context.Context, taskIDs []string) (int, error) {
-	if len(taskIDs) == 0 {
-		return 0, nil
-	}
-	want := map[string]bool{}
-	for _, id := range taskIDs {
-		want[id] = true
-	}
-	keys, err := l.keysByTask(ctx)
-	if err != nil {
-		return 0, err
-	}
 	var hashes []string
-	for id, ks := range keys {
-		if !want[id] {
-			continue
+	for _, id := range taskIDs {
+		keys, err := l.taskKeys(ctx, id)
+		if err != nil {
+			return 0, err
 		}
-		for _, k := range ks {
+		for _, k := range keys {
 			hashes = append(hashes, k.Token)
 		}
 	}
+	return len(hashes), l.deleteKeys(ctx, hashes)
+}
+
+// taskKeys are task taskID's keys: one /key/list filtered by the alias
+// every key of the task starts with (gateway.TaskKeyAlias), of which the
+// keys whose metadata names the task, since the filter matches a
+// substring.
+func (l *LiteLLMAdmin) taskKeys(ctx context.Context, taskID string) ([]liteKey, error) {
+	filter := url.Values{}
+	if l.AliasesOnly.Load() {
+		filter = url.Values{"key_alias": {gateway.TaskKeyAlias(taskID)}, "substring_matching": {"true"}}
+	}
+	var keys []liteKey
+	err := l.walkKeys(ctx, filter, func(k liteKey) {
+		if id, _ := k.Metadata["task_id"].(string); id == taskID {
+			keys = append(keys, k)
+		}
+	})
+	return keys, err
+}
+
+// walkKeys hands each key of /key/list under filter to each, page by page.
+func (l *LiteLLMAdmin) walkKeys(ctx context.Context, filter url.Values, each func(liteKey)) error {
+	size := l.PageSize
+	if size <= 0 {
+		size = 100
+	}
+	q := maps.Clone(filter)
+	q.Set("return_full_object", "true")
+	q.Set("size", strconv.Itoa(size))
+	for page := 1; ; page++ {
+		q.Set("page", strconv.Itoa(page))
+		body, err := l.call(ctx, http.MethodGet, "/key/list?"+q.Encode(), nil)
+		if err != nil {
+			return err
+		}
+		var list keyList
+		if err := json.Unmarshal(body, &list); err != nil {
+			return fmt.Errorf("litellm key/list: %w", err)
+		}
+		for _, k := range list.Keys {
+			each(k)
+		}
+		if page >= list.TotalPages {
+			return nil
+		}
+	}
+}
+
+// deleteKeys deletes the keys of hashes, none for none.
+func (l *LiteLLMAdmin) deleteKeys(ctx context.Context, hashes []string) error {
 	if len(hashes) == 0 {
-		return 0, nil
+		return nil
 	}
 	payload, err := json.Marshal(map[string][]string{"keys": hashes})
 	if err != nil {
-		return 0, err
+		return err
 	}
-	if _, err := l.call(ctx, http.MethodPost, "/key/delete", payload); err != nil {
-		return 0, err
+	_, err = l.call(ctx, http.MethodPost, "/key/delete", payload)
+	return err
+}
+
+// nameKey gives key k of task taskID the alias the gateway mints with,
+// its random part the start of the key's hash.
+func (l *LiteLLMAdmin) nameKey(ctx context.Context, taskID string, k liteKey) error {
+	slot, _ := k.Metadata["slot"].(string)
+	payload, err := json.Marshal(map[string]string{"key": k.Token,
+		"key_alias": gateway.TaskKeyAlias(taskID) + cmp.Or(slot, "agent") + "/" + k.Token[:min(16, len(k.Token))]})
+	if err != nil {
+		return err
 	}
-	return len(hashes), nil
+	_, err = l.call(ctx, http.MethodPost, "/key/update", payload)
+	return err
 }
 
 func (l *LiteLLMAdmin) blockKey(ctx context.Context, hash string) error {

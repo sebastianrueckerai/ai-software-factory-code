@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -25,10 +26,17 @@ type LiteLLM struct {
 	HTTP      *http.Client // nil = a client with a mint-sized timeout
 }
 
+// TaskKeyAlias is the start of every key alias of task taskID's keys:
+// factoryd lists a task's keys by it (internal/factoryd LiteLLMAdmin).
+func TaskKeyAlias(taskID string) string { return taskID + "/" }
+
 // Mint mints a virtual key for the task's slot (the task id, or
 // <task>/factoryd) limited to models, with no budget of its own. Its
 // metadata names the task and the slot kind, so factoryd's reconcile can
-// tell the agent's keys from its own (internal/factoryd BlockTaskKeys).
+// tell the agent's keys from its own (internal/factoryd BlockTaskKeys);
+// its alias, unique as LiteLLM requires, is TaskKeyAlias, the slot kind
+// and a random part, so factoryd finds the task's keys by one filtered
+// list.
 // aliases maps each model to the model that serves it instead (the
 // project file's model_alias_target); nil sends none. The models list
 // carries those targets too: the proxy resolves the alias first and then
@@ -41,7 +49,12 @@ func (l *LiteLLM) Mint(ctx context.Context, slot string, taskID string, models [
 	if strings.HasSuffix(slot, "/"+factorydSA) {
 		metadata["slot"] = factorydSA
 	}
-	keyReq := map[string]any{"models": models, "metadata": metadata}
+	random := make([]byte, 8)
+	if _, err := rand.Read(random); err != nil {
+		return "", err
+	}
+	keyReq := map[string]any{"models": models, "metadata": metadata,
+		"key_alias": TaskKeyAlias(taskID) + metadata["slot"] + "/" + hex.EncodeToString(random)}
 	if len(aliases) > 0 {
 		keyReq["aliases"], keyReq["models"] = aliases, withTargets(models, aliases)
 	}

@@ -10,6 +10,9 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -174,7 +177,7 @@ func (s *planningStore) PlanDraft(ctx context.Context, id string) (PlanDraft, bo
 // when the task has none: a *HandedIn when the newest revision is not
 // base, or the draft went with a hand-in while tx waited for its row.
 func lockDraft(ctx context.Context, tx *sql.Tx, id string, base int) (PlanDraft, error) {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO plan_drafts (task_id, plan, findings) VALUES ($1, '{}', '[]') ON CONFLICT (task_id) DO NOTHING`, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO plan_drafts (task_id, findings) VALUES ($1, '[]') ON CONFLICT (task_id) DO NOTHING`, id); err != nil {
 		return PlanDraft{}, err
 	}
 	d, ok, err := readDraft(ctx, tx, id, " FOR UPDATE")
@@ -213,7 +216,12 @@ func (s *planningStore) EditPlanDraft(ctx context.Context, id string, base int, 
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE plan_drafts SET base = $2, plan = $3::jsonb, findings = $4::jsonb, at = now() WHERE task_id = $1`, id, d.Base, []byte(d.Plan), fb); err != nil {
+	tb, err := json.Marshal(append([]answers.Revert{}, d.TakeOff...))
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE plan_drafts SET base = $2, handed = $3::text[], take_off = $4::jsonb, findings = $5::jsonb, at = now() WHERE task_id = $1`,
+		id, d.Base, append([]string{}, d.Handed...), tb, fb); err != nil {
 		return err
 	}
 	for _, it := range d.Items {
@@ -272,8 +280,8 @@ func readDraft(ctx context.Context, db interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }, id, lock string) (PlanDraft, bool, error) {
 	d := PlanDraft{TaskID: id}
-	var findings []byte
-	err := db.QueryRowContext(ctx, `SELECT base, plan, findings FROM plan_drafts WHERE task_id = $1`+lock, id).Scan(&d.Base, &d.Plan, &findings)
+	var takeOff, findings []byte
+	err := db.QueryRowContext(ctx, `SELECT base, handed, take_off, findings FROM plan_drafts WHERE task_id = $1`+lock, id).Scan(&d.Base, pgtype.NewMap().SQLScanner(&d.Handed), &takeOff, &findings)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PlanDraft{}, false, nil
 	}
@@ -281,6 +289,9 @@ func readDraft(ctx context.Context, db interface {
 		return PlanDraft{}, false, err
 	}
 	if err := json.Unmarshal(findings, &d.Findings); err != nil {
+		return PlanDraft{}, false, err
+	}
+	if err := json.Unmarshal(takeOff, &d.TakeOff); err != nil {
 		return PlanDraft{}, false, err
 	}
 	rows, err := db.QueryContext(ctx, `SELECT kind, id, pos, body, findings FROM plan_draft_items WHERE task_id = $1 ORDER BY kind, pos`, id)

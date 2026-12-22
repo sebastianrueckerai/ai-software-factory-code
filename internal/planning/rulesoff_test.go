@@ -44,27 +44,28 @@ func architectBlock(w *world, file string) {
 	})
 }
 
-// The spec's filing refuses each fault of rules_off by name with the
-// action that fits, and stores a sound list. A rule it names is a rule of
-// the rule file on main, and a file that cannot be read names none.
+// The spec's put finds each fault of rules_off by name with the action
+// that fits, and its hand-in refuses it and a spec that names no list,
+// and stores a sound list. A rule it names is a rule of the rule file on
+// main, and a file that cannot be read names none.
 func TestTheSpecFilingRefusesEachFaultOfRulesOff(t *testing.T) {
-	spec := func(off []string, reason string) answers.SpecAnswer {
-		return answers.SpecAnswer{Spec: answers.SpecBody{Outcome: "A link shortener: links with slugs that redirect and count clicks.",
+	spec := func(off []string, reason string) specPart {
+		return specPart{Spec: answers.SpecBody{Outcome: "A link shortener: links with slugs that redirect and count clicks.",
 			RulesOff: off, RulesOffReason: reason}, Summary: "The foundation first, then links and redirects."}
 	}
 	const (
-		missing   = "file_spec: spec.rules_off is missing: give the structure rules this plan breaks on purpose, or all, or an empty list for a plan that changes no architecture"
-		noReason  = "file_spec: spec.rules_off_reason is missing: say in one sentence why the plan must break the rules"
-		allBeside = "file_spec: spec.rules_off holds all beside other rules: give all alone, or the rules alone"
-		noBlock   = "file_spec: spec.rules_off: this project's file has no architect block, so no plan switches structure rules off: give an empty list and plan the work within the rules"
-		noFile    = "file_spec: spec.rules_off: architecture/layers.json is not on main, so there is no rule to switch off: give an empty list and plan the work within the rules"
-		broken    = "file_spec: spec.rules_off: architecture/layers.json on main cannot be read (unexpected end of JSON input), so no rule can be named: give an empty list and plan the work within the rules"
-		noRules   = "file_spec: spec.rules_off: architecture/layers.json on main cannot be read (it holds no object rules), so no rule can be named: give an empty list and plan the work within the rules"
+		missing   = "file_spec: the spec names no rules_off: put_spec rules_off with the structure rules this plan breaks on purpose, or all, or an empty list for a plan that changes no architecture"
+		noReason  = "put_spec: rules_off_reason is missing: say in one sentence why the plan must break the rules"
+		allBeside = "put_spec: rules_off holds all beside other rules: give all alone, or the rules alone"
+		noBlock   = "put_spec: rules_off: this project's file has no architect block, so no plan switches structure rules off: give an empty list and plan the work within the rules"
+		noFile    = "put_spec: rules_off: architecture/layers.json is not on main, so there is no rule to switch off: give an empty list and plan the work within the rules"
+		broken    = "put_spec: rules_off: architecture/layers.json on main cannot be read (unexpected end of JSON input), so no rule can be named: give an empty list and plan the work within the rules"
+		noRules   = "put_spec: rules_off: architecture/layers.json on main cannot be read (it holds no object rules), so no rule can be named: give an empty list and plan the work within the rules"
 	)
 	for name, c := range map[string]struct {
 		architect string // the rule file; "-" for no architect block
 		onMain    string // the rule file on main instead of layersOnMain; "-" for none
-		part      answers.SpecAnswer
+		part      specPart
 		want      []string
 	}{
 		"no list":       {ruleFilePath, "", spec(nil, ""), []string{missing}},
@@ -72,17 +73,17 @@ func TestTheSpecFilingRefusesEachFaultOfRulesOff(t *testing.T) {
 		"a rule":        {ruleFilePath, "", spec([]string{engineRule}, rulesReason), nil},
 		"all":           {ruleFilePath, "", spec([]string{"all"}, rulesReason), nil},
 		"a name without its prefix": {ruleFilePath, "", spec([]string{"engine-importers"}, rulesReason),
-			[]string{`file_spec: spec.rules_off: "engine-importers" is no rule name: name a rule as structure/ and lower-case letters, digits and hyphens, as the check prints it, or give all`}},
+			[]string{`put_spec: rules_off: "engine-importers" is no rule name: name a rule as structure/ and lower-case letters, digits and hyphens, as the check prints it, or give all`}},
 		"a capital letter": {ruleFilePath, "", spec([]string{"structure/Engine"}, rulesReason),
-			[]string{`file_spec: spec.rules_off: "structure/Engine" is no rule name: name a rule as structure/ and lower-case letters, digits and hyphens, as the check prints it, or give all`}},
+			[]string{`put_spec: rules_off: "structure/Engine" is no rule name: name a rule as structure/ and lower-case letters, digits and hyphens, as the check prints it, or give all`}},
 		"all beside a rule":  {ruleFilePath, "", spec([]string{"all", engineRule}, rulesReason), []string{allBeside}},
 		"no reason":          {ruleFilePath, "", spec([]string{engineRule}, " "), []string{noReason}},
 		"no architect block": {"-", "", spec([]string{engineRule}, rulesReason), []string{noBlock}},
 		"a rule the file lacks": {ruleFilePath, "", spec([]string{"structure/pg-name"}, rulesReason),
-			[]string{`file_spec: spec.rules_off: "structure/pg-name" is no rule of architecture/layers.json on main: name one of structure/client-imports, structure/engine-importers, structure/kernel-imports, or all`}},
+			[]string{`put_spec: rules_off: "structure/pg-name" is no rule of architecture/layers.json on main: name one of structure/client-imports, structure/engine-importers, structure/kernel-imports, or all`}},
 		"two rules the file lacks": {ruleFilePath, "", spec([]string{"structure/pg-name", engineRule, "structure/new-names"}, rulesReason), []string{
-			`file_spec: spec.rules_off: "structure/pg-name" is no rule of architecture/layers.json on main: name one of structure/client-imports, structure/engine-importers, structure/kernel-imports, or all`,
-			`file_spec: spec.rules_off: "structure/new-names" is no rule of architecture/layers.json on main: name one of structure/client-imports, structure/engine-importers, structure/kernel-imports, or all`}},
+			`put_spec: rules_off: "structure/pg-name" is no rule of architecture/layers.json on main: name one of structure/client-imports, structure/engine-importers, structure/kernel-imports, or all`,
+			`put_spec: rules_off: "structure/new-names" is no rule of architecture/layers.json on main: name one of structure/client-imports, structure/engine-importers, structure/kernel-imports, or all`}},
 		"no rule file on main":             {ruleFilePath, "-", spec([]string{engineRule}, rulesReason), []string{noFile}},
 		"all with no rule file":            {ruleFilePath, "-", spec([]string{"all"}, rulesReason), nil},
 		"a broken rule file":               {ruleFilePath, "{", spec([]string{engineRule, "structure/client-imports"}, rulesReason), []string{broken}},
@@ -192,8 +193,8 @@ func TestAnArchitectsPlanSwitchesOffItsRule(t *testing.T) {
 		off  []string
 		want []string
 	}{
-		"none":     {[]string{}, []string{"file_spec: spec.rules_off lacks structure/engine-importers, which the architect switched off for this plan: add it"}},
-		"another":  {[]string{"structure/client-imports"}, []string{"file_spec: spec.rules_off lacks structure/engine-importers, which the architect switched off for this plan: add it"}},
+		"none":     {[]string{}, []string{"put_spec: rules_off lacks structure/engine-importers, which the architect switched off for this plan: add it"}},
+		"another":  {[]string{"structure/client-imports"}, []string{"put_spec: rules_off lacks structure/engine-importers, which the architect switched off for this plan: add it"}},
 		"the rule": {[]string{engineRule}, nil},
 		"all":      {[]string{"all"}, nil},
 	} {
@@ -203,7 +204,7 @@ func TestAnArchitectsPlanSwitchesOffItsRule(t *testing.T) {
 				w.exec(`UPDATE tasks SET source = 'architect', objective = $1 WHERE id = 't-plan'`,
 					"Architecture: The links leave the engine\n\nStructure rule this plan switches off: "+engineRule+".\n\nMove the links out of the engine.\n\nDecision record.")
 			})
-			res, err := w.roundsFile(roundsStepSpec, answers.SpecAnswer{Spec: answers.SpecBody{Outcome: "The links leave the engine.", RulesOff: c.off, RulesOffReason: rulesReason},
+			res, err := w.roundsFile(roundsStepSpec, specPart{Spec: answers.SpecBody{Outcome: "The links leave the engine.", RulesOff: c.off, RulesOffReason: rulesReason},
 				Summary: "One card moves the links."})
 			if err != nil {
 				t.Fatal(err)
@@ -412,16 +413,16 @@ func TestTheSpecFilingBoundsRulesOff(t *testing.T) {
 		want   []string
 	}{
 		"20 rules": {many[:20], rulesReason, nil},
-		"21 rules": {many, rulesReason, []string{"file_spec: spec.rules_off: 21 rules, at most 20: give all"}},
+		"21 rules": {many, rulesReason, []string{"put_spec: rules_off: 21 rules, at most 20: give all"}},
 		"60 words": {[]string{engineRule}, strings.TrimSpace(strings.Repeat("word ", 60)), nil},
-		"61 words": {[]string{engineRule}, words, []string{"file_spec: spec.rules_off_reason: 61 words, at most 60"}},
+		"61 words": {[]string{engineRule}, words, []string{"put_spec: rules_off_reason: 61 words, at most 60"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := roundsStart(t, func(w *world) {
 				architectBlock(w, ruleFilePath)
 				w.f.Commit("linkshort/linkshort", "main", "many rules", map[string]string{ruleFilePath: string(file)})
 			})
-			res, err := w.roundsFile(roundsStepSpec, answers.SpecAnswer{Spec: answers.SpecBody{Outcome: "A link shortener.", RulesOff: c.off, RulesOffReason: c.reason},
+			res, err := w.roundsFile(roundsStepSpec, specPart{Spec: answers.SpecBody{Outcome: "A link shortener.", RulesOff: c.off, RulesOffReason: c.reason},
 				Summary: "One card."})
 			if err != nil {
 				t.Fatal(err)
@@ -491,14 +492,14 @@ func TestTheConfirmationNamesTheDroppedRules(t *testing.T) {
 	}
 }
 
-// A replan names only rules of the rule file on main, as the spec's
-// filing does.
+// A replan's put_spec names only rules of the rule file on main, as the
+// spec step's does, and its hand-in refuses another.
 func TestTheReplanNamesOnlyRulesOfTheRuleFile(t *testing.T) {
 	w := newWorld(t)
 	withArchitect(w, ruleFilePath)
 	questRequest(w, rulesPlan(rulesReason, engineRule))
 	res, err := questFile(w, rulesPlan(rulesReason, engineRule, "structure/pg-name"))
-	want := []string{`file_replan: spec.rules_off: "structure/pg-name" is no rule of architecture/layers.json on main: name one of structure/client-imports, structure/engine-importers, structure/kernel-imports, or all`}
+	want := []string{`put_spec: rules_off: "structure/pg-name" is no rule of architecture/layers.json on main: name one of structure/client-imports, structure/engine-importers, structure/kernel-imports, or all`}
 	if err != nil || !slices.Equal(res.Findings, want) {
 		t.Fatalf("revision 2: %+v (%v), want the findings\n%q", res, err, want)
 	}

@@ -663,7 +663,13 @@ resources page, a period that recurs and no instant.
   run. In that wake the plan's
   `answer` and `request_changes` run as the agent at every level, and
   below full auto the plan's guard refuses them, naming `attach_analysis`.
-  A wake counts its cases. `watch_card` and `set_timer` refuse a card
+  A wake counts its cases. A watched card wakes its thread when it stops
+  on a human (`waiting-human`, `waiting-poster`, the merge approval) or
+  ends. Its other moves (a start, a session, a gate passed, a close under
+  way, a wait for a slot, a dependency, an image or the agent's judgment)
+  wake nobody: the factory carries them on by itself, and a stop there
+  that needs judgment opens a case, whose climb wakes the agent.
+  `watch_card` and `set_timer` refuse a card
   that has ended and name its status: an ended card moves no more, and
   its end takes the thread's watches and timers of it. A timer that names
   a card in `task_id` ends with the card, and a thread holds one timer per
@@ -705,16 +711,26 @@ resources page, a period that recurs and no instant.
   of the thread carries an attachment. A rare tool called before its
   fetch is refused with the call that fetches it. The conversation
   is `chat_messages`, per project and human, each assistant row with its
-  tool calls and their results; a turn's context is the project's status
-  line (for a project without a board, one factoryd does not work on,
-  that it has none and its spend this month against its month cap; a
-  project with no agents has a board of human-lane cards, whose line it
-  reads), a
-  line of its sandbox images (`Sandbox images:` the pins in force
-  with their tools, and what a card without an image runs; none for a
-  project without agents), the thread's
-  summary and its last 200 messages, the status and every tool text
-  through `sanitize.Inbound`.
+  tool calls and their results; a turn's context is the system prompt
+  with the thread's summary, the thread's last 200 messages, and the
+  project now at the tail of the last user message (the human's or a
+  wake's, after a `---` line; after a refused press's tool result a user
+  message of its own, so no two user messages stand in a row): the time
+  of the turn's start, the
+  project's status line (for a project without a board, one factoryd
+  does not work on, that it has none and its spend this month against
+  its month cap; a project with no agents has a board of human-lane
+  cards, whose line it reads), a line of its sandbox images (`Sandbox
+  images:` the pins in force with their tools, and what a card without
+  an image runs; none for a project without agents) and the thread's
+  open question when a reply passed it; the status and every tool text
+  pass through `sanitize.Inbound`. A replayed row carries the time it
+  was said or read, never its age, so the system prompt and the replay
+  are the same bytes from one turn of a thread to the next and the
+  provider's prompt cache serves them; a row that carried the project
+  now replays without it, a compaction's new summary
+  rewrites them once, and a read of the turn before is left out from
+  the next turn on.
   `GET /projects/{name}/chat` answers the last 100 as JSON. The `chat`
   block of `policy.yaml` or a project file (`model`, `monthly_eur`,
   `confirm`; defaults in `policy.DefaultChat`) sets the rest; a project
@@ -1251,7 +1267,18 @@ agent task at the default branch's head (source `alert`, standing
 agent brings its own); a firing still resent 30 minutes after its task
 ended is filed once more; a later firing comments `fired again at <time>`
 while that task runs and files a new issue once it ended; a resend of the
-same firing does nothing; a resolve comments `resolved at <time>` once,
+same firing does nothing. A firing of the same cause as an earlier card
+(the same rule and labels, a failed Job's name read as its CronJob's, so
+the runs of one CronJob are one cause) joins that card instead of filing
+one, and no new judgment starts: while the card is live, and, for a human
+card of a rule that clears, while the firing starts sooner after the clear
+than the last firing lasted, from its start to that clear, so a rule that
+flapped for hours files a new card when it fires again a day later. Its
+alerts row names the card, the card's case counts the firings (`firings`,
+`last_fired`) and a live card's story says "It fired N times, the last at
+<time>". An event joins a live card only, since the card's end is a fact
+that changed, and an agent card that ended merged its fix or closed, so a
+firing after it files anew; a resolve comments `resolved at <time>` once,
 and is recorded on the alerts row even when its filing failed, so a later
 firing files anew. Every minute, beside the heal pass, factoryd reads
 SigNoz's list of firing alerts (`GET /api/v1/alerts` on SigNoz v0.143.0,

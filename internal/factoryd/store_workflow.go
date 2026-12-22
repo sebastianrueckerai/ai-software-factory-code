@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -199,3 +201,24 @@ const imageParkColumns = `p.task, p.project, p.target, p.tool, p.need, p.tool_ta
 
 // openParks selects the parks that wait of cards that have not ended.
 const openParks = `JOIN tasks a ON a.id = p.task WHERE p.woken_at IS NULL AND a.status <> ALL($1) AND a.status <> 'merged' `
+
+// RetireKeySpend keeps spend, the spend of keys by task id, with each
+// task the store holds, and runs del, which deletes those keys, in the
+// same transaction: the spend counts once, on the keys or kept, and both
+// settlements read it.
+func (s *workflowStore) RetireKeySpend(ctx context.Context, spend map[string]float64, del func() error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
+	for _, id := range slices.Sorted(maps.Keys(spend)) {
+		if _, err := tx.ExecContext(ctx, `UPDATE tasks SET retired_spend_eur = retired_spend_eur + $2 WHERE id = $1`, id, spend[id]); err != nil {
+			return err
+		}
+	}
+	if err := del(); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

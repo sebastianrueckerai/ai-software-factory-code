@@ -72,6 +72,10 @@ type RevertPass struct {
 	Timeline  *factoryd.Timeline
 	Metrics   *telemetry.Metrics
 	Now       func() time.Time
+	// pastBound holds the merged pull requests, owner/name#number, whose
+	// diff is past revertDiffMax: a merged diff stays as it is, so a later
+	// pass neither reads nor logs it again.
+	pastBound map[string]bool
 }
 
 // Loop runs the pass now and every RevertEvery until ctx ends.
@@ -139,12 +143,20 @@ func (p *RevertPass) repository(ctx context.Context, repository string, tasks []
 		if d, ok := diffs[n]; ok {
 			return d, nil
 		}
+		key := fmt.Sprintf("%s#%d", repository, n)
+		if p.pastBound[key] {
+			return "", nil
+		}
 		d, err := p.Forgejo.PullRequestDiff(ctx, repo.Owner, repo.Name, n, revertDiffMax)
 		if err != nil {
 			return "", err
 		}
 		if len(d) > revertDiffMax {
 			log.Printf("revert pass: pull request #%d of %s/%s is past 1 MiB; the pass records no diff size for it", n, repo.Owner, repo.Name)
+			if p.pastBound == nil {
+				p.pastBound = map[string]bool{}
+			}
+			p.pastBound[key] = true
 			d = ""
 		}
 		diffs[n] = d

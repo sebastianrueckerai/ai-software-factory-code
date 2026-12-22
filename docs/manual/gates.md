@@ -579,12 +579,19 @@ Detectors, thresholds with their env overrides: stall (no events for
 `no_progress` seconds, 300 by default, in the policy's `supervisor`
 section; a tool call the harness reported running holds it until the call
 is `open_call` seconds old, 900 by default, so a test run that works in
-silence does not stall and a hung tool still does; a model step the harness
-reported running holds it until the step's output limit would be written at
-big's slowest rate, 48 tokens a second, plus 19 s for the call's start
-(23 min 4 s for the loop's 65536 tokens), since a model reasons or writes a
-tool call's arguments for minutes and says nothing meanwhile; the trip names
-the open call; a continue buys another `no_progress` of silence), reading without writing
+silence does not stall and a hung tool still does; a model step is alive
+while its stream delivers: the worker sends a sign of life at most every
+5 s while the model's reasoning or text streams, which moves the stall
+alone and is never recorded, so a step that streams for half an hour does
+not stall and one whose stream delivers nothing for `no_progress` seconds
+does; a tool call's arguments stream with no sign, so their start holds the
+stall until the step's output limit would be written at 36 tokens a second,
+under big's slowest measured rate of 41, plus 19 s for the call's start
+(30 min 39 s for the loop's 65536 tokens); the trip names the open call and
+what it measured, such as since when the step's stream delivered nothing; a
+continue buys another `no_progress` of silence, and a stall the pod ends
+itself while its check-in runs, a line it sent since the trip, turns the
+check-in's verdict into a continue), reading without writing
 (`SUPERVISE_READING_WITHOUT_WRITING` tool calls and commands without a
 file change, 24), same failure (the same command failing with the same
 output signature `SUPERVISE_SAME_FAILURE` times, 3, each repeat after a
@@ -962,17 +969,38 @@ signals `dep_ended` to it.
 The planner (`internal/taskflow/plan.go`): a card on
 the plan track runs report-mode sessions of its class (the `planner`) on the
 stronger rung with the plan guide: the issue is the spec, and each step
-answers through its own tool. The spec, the criteria and a revert each
-file their part in one call (`file_spec`, `file_criteria`,
-`file_revert`). The cards step and the replan step work on a draft that
-factoryd keeps in `plan_drafts` and `plan_draft_items`: `put_card` stores
-one card by key (the fields given replace the stored ones, the others
-stay) with the findings of the checks that read the card alone,
-`plan_read` and `plan_drop` (with a one-line reason) act on one card, and
-`plan_list` shows the draft's rows and what the hand-in would refuse, its
-checks run on the draft without storing anything; `plan_read` also gives
-the spec with its summary and outline, or the criteria, as the hand-in
-files them. `file_cards` hands the
+answers through its own tool. A revert files its cards in one call
+(`file_revert`). Every other step works on a draft that factoryd keeps
+in `plan_drafts` and `plan_draft_items`: `put_spec` stores the spec's
+fields and the summary, `put_criterion` one criterion by id and
+`put_card` one card by key (the fields given replace the stored ones,
+the others stay), each with the findings of the checks that read it
+alone: the spec's outcome and the rules it switches off, a criterion's
+fields of its kind, its suite, its test's name and its promise, a card's
+own fields and its brief. `plan_read` gives the spec with its summary
+and outline, one criterion or every one, or one card; `plan_drop` (with
+a one-line reason) takes one criterion or card out, of the kinds the step
+puts; and `plan_list` shows the draft's rows and what the hand-in would
+refuse, its checks run on the draft without storing anything.
+`put_criterion` refuses, storing nothing, an id a stored revision holds
+with another definition (a changed criterion goes under a new id that
+names the old one in `replaces`, and the put takes the old one out of
+the draft), a `replaces` that names no criterion of the newest revision,
+and an eleventh criterion. `file_spec` hands the spec in with the
+questions, and refuses a draft without a spec, a spec that names no
+`rules_off` and the findings the spec was stored with; `file_criteria`
+refuses a draft without criteria, criteria where the shape has no
+integration card and the findings each criterion was stored with. A
+passed hand-in of a step before the last names the step in
+`plan_drafts.handed`, and the run goes on at the next step; a session
+cut short loses only the call in flight. A passed hand-in (`file_spec`,
+`file_criteria`, `file_cards`, `file_replan`, `file_revert`) is the
+session's answer, as are a screening's stored verdict and a prover's
+accepted filing: factoryd ends the session at once, before the tool's
+answer reaches the model (the worker's `POST /end`), so the model makes
+no closing call, and the session's summary is factoryd's line of what
+was stored. A put, a read, a list or a drop leaves the session running.
+`file_cards` hands the
 stored cards in with the outline and the questions: the hand-in judges
 the round as a whole (`min_cards` to `max_cards` cards, the foundation
 and the integration cards, the dependencies, the citations), and a
@@ -983,7 +1011,8 @@ draft and stores the revision under the draft's row, so a put beside it
 lands first and is judged with it, or comes after and is refused: the
 plan is handed in, and a change to it is a replan. A run on a stored
 revision (a replan, a revert, a round) starts its draft as a copy of the
-newest revision's cards (`plan_drafts.base` names it), and a draft that
+newest revision's spec, criteria and cards (`plan_drafts.base` names
+it), and a draft that
 copied the newest is continued, so a session cut short loses nothing.
 Only a run's start makes that copy: a draft tool called on a revision no
 run started a draft for, as after its hand-in, is refused as handed in
@@ -1000,11 +1029,11 @@ omission, and `plan_drop` refuses a card a human holds. `put_card`
 refuses, storing nothing, a change of a done or in-work card, a spent
 key, a `from` that names no card of the record, a merged card, a card
 the draft holds or a card coming off main, and a `from` on a key that
-has a card row. `file_replan` hands the draft in with the fields it
-gives (`spec`, `summary`, `outline`, `criteria` whole, `questions`),
-each in place of the plan's; a field it leaves out keeps the plan's, and
-a refused hand-in keeps the fields it gave for the next one, unless they
-did not decode as `file_replan`'s, which the next hand-in replaces whole. Its
+has a card row. `file_replan` hands the draft in with its questions and
+the outline when it gives one, in place of the plan's; a refused
+hand-in leaves the draft as it is. A criterion of the newest revision
+the draft no longer holds leaves the plan's criteria with the hand-in,
+and the rows show it replaced or retired. Its
 hand-in refuses what reads the cards together: two cards that start
 from one old card, a merged integration card beside added cards, a card
 taken off main whose met criteria the revision still cites, and a cut
@@ -1017,14 +1046,16 @@ that passes takes its cards out of the draft, and the rows show them
 coming off main. When a revision's cards file, `fileRevision` judges each
 card again against the record as it stands then: a key that ended or a
 card that started since the hand-in sends the plan back. The gateway
-checks `put_card`'s and `file_replan`'s fields against their schemas, as
+checks the puts' and `file_replan`'s fields against their schemas, as
 it checks every typed tool's, and hands factoryd the fields given alone.
 Each stored put and drop is an event row `plan_item`, a refused hand-in,
 or a stored revision whose cards cannot file, a row `plan_refused` with
-the step and the findings, and a stored spec or criteria part a row
-`plan_part`; the draw guard counts the items and the parts as what a
-planner's draw bought. The next cards, replan or revert session's brief
-carries the draft's rows, not its JSON, nor the last plan's. Each card
+the step and the findings, and a passed hand-in of the spec, the
+criteria or a revert a row `plan_part`; the draw guard counts the items
+and the parts as what a planner's draw bought. Every planner session's
+brief carries the draft's rows, not its JSON, nor the last plan's: the
+criteria and the cards steps read the spec and the criteria through
+`plan_read`. Each card
 files on the direct track. Each planner session (the repo map, the spec,
 the criteria, the cards) gets the plan track's own time,
 `tracks.plan.session_time`, and the card's agent time cuts none of them
@@ -1169,7 +1200,14 @@ refused (`the plan changed to revision <m>; reload`); a closed issue ends
 the task `closed`. A planner that stops to ask a human (its
 `escalate`, the gate supervisor) puts the question on the card,
 and the answer goes to the next session; a session without a plan passes
-its last message on with the findings. Every session counts against
+its last message on with the findings. One without a last message passes
+what was measured: its last model step cut at its output limit, with its
+output and reasoning tokens and the way on (store one item per call with
+the step's put tools, else file earlier and smaller), then the
+supervisor's stop with its kind, or its time running out; the files it
+read are listed with their bytes and tool time, and the advice to read
+less comes only when its tool calls took half its time or passed 256 KiB.
+Every session counts against
 `limits.sessions`; at the cap the card waits with the findings and a
 writer's comment buys one more. A card's brief, which its session reads from the gateway's
 `GET /worker/brief` and its model review from the store, holds its place
@@ -1190,9 +1228,15 @@ The criteria sweep opens one prover for an open plan that owes proofs,
 once its foundation card is done, or at once for a plan without one: a
 report task of source `prover` and class `prover` at main's head. Its
 session writes one test per criterion of kind test, judgement and human
-and per okayed hold-out on main and files the set through `file_proofs`,
-three filings at most, the last that passed standing. The call checks
-the set's shape. A set of the right shape runs at main while the session
+and per okayed hold-out on main, each in a file of its workspace, and
+files the set through `file_proofs`, three filings at most, the last
+that passed standing; an accepted filing ends the session. The call names each test by its path; the
+sandbox's identity proxy reads each file there and adds its code to the
+call before it leaves the pod. A path outside the workspace, through a
+link out of it, or of no regular file arrives without code, which the
+call refuses by that path, and a file past 16 KiB arrives a byte past
+it, which the call refuses as too big. The call checks the set's
+shape. A set of the right shape runs at main while the session
 runs: first factoryd deletes any runner pod left in the session's
 namespace and waits until it is gone, because the namespace's quota
 holds the session's pod and one runner pod. Then one runner pod fetches

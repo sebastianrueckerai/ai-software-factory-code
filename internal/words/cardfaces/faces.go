@@ -597,11 +597,8 @@ func WaitedFact(f cases.Facts) string {
 	return "This card has waited " + over + " for " + what + "."
 }
 
-// PassedOverFact says how the queue passed over the card: it has no
-// issue, or another card started ahead of it.
-func PassedOverFact(f cases.Facts) string {
-	if f.Case.Facts["no_issue"] == true {
-		return "This card has no issue, so the queue never starts it."
-	}
-	return "Another card started ahead of this card while it waited for a free place to run."
+// PassedOverFact says how the queue passes over the card: it has no
+// issue.
+func PassedOverFact(cases.Facts) string {
+	return "This card has no issue, so the queue never starts it."
 }

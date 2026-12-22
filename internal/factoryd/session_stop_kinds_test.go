@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -132,5 +134,208 @@ func TestAScheduledCheckinStopsOnlyOnANamedFailure(t *testing.T) {
 				t.Fatalf("for %s the statement's question shows %v, the answer's failure %v and steps %v:\n%s", tc.detector, scheduledLine, failure, steps, chat.inputs[0])
 			}
 		})
+	}
+}
+
+// toolsChat records each call's tools and tool choice and answers from its script: a tool name
+// with no arguments is an evidence call.
+type toolsChat struct {
+	script  []string
+	tools   [][]string
+	choices []any
+	inputs  []string
+}
+
+func (c *toolsChat) Call(_ context.Context, _, _ string, in CheckinRequest) (CheckinResponse, error) {
+	var names []string
+	for _, t := range in.Tools {
+		names = append(names, t.Name)
+	}
+	c.tools, c.choices, c.inputs = append(c.tools, names), append(c.choices, in.ToolChoice), append(c.inputs, in.Input)
+	if name := c.script[len(c.inputs)-1]; name != CheckinAnswerTool {
+		return CheckinResponse{ToolName: name, ToolArgs: map[string]any{}}, nil
+	}
+	return CheckinResponse{ToolName: CheckinAnswerTool, ToolArgs: map[string]any{"decision": "continue"}}, nil
+}
+
+// A check-in of 3 calls posts the same tools on its last call as on the first, so the provider's
+// cache keeps the prefix, and forces the answer by the tool choice alone. A last call that asks for
+// an evidence tool anyway runs nothing and gets one more call, which answers; a second such call is
+// the call cap.
+func TestACheckinsLastCallKeepsTheToolsAndForcesTheAnswerByItsChoice(t *testing.T) {
+	record := []byte(`{"kind":"file_change","detail":{"path":"a.go"}}` + "\n")
+	ask := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: "s1",
+		Trip: &sessionfacts.TripReport{Detector: sessionfacts.TripRepetition, Detail: "the detail"}}
+	run := func(script ...string) (*toolsChat, gateresults.CheckInOutcome) {
+		chat := &toolsChat{script: script}
+		out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", ask, record, chat,
+			&runnerTools{parent: record}, 3, 5, 1, 2000, 10*time.Minute)
+		return chat, out
+	}
+	chat, out := run("transcript_read", "transcript_read", CheckinAnswerTool)
+	if out.Decision != cases.ActContinue || len(chat.tools) != 3 {
+		t.Fatalf("outcome %s after %d calls, want continue after 3", out.Decision, len(chat.tools))
+	}
+	if !slices.Equal(chat.tools[2], chat.tools[0]) || !slices.Contains(chat.tools[0], CheckinAnswerTool) || len(chat.tools[0]) < 2 {
+		t.Fatalf("tools: first call %v, last call %v; want the same evidence and answer tools", chat.tools[0], chat.tools[2])
+	}
+	if chat.choices[0] != nil || !reflect.DeepEqual(chat.choices[2], ForcedToolChoice(CheckinAnswerTool)) {
+		t.Fatalf("tool choices %v, want none, then the answer tool forced", chat.choices)
+	}
+
+	chat, out = run("transcript_read", "transcript_read", "transcript_read", CheckinAnswerTool)
+	if out.Decision != cases.ActContinue || len(chat.tools) != 4 || !strings.Contains(chat.inputs[3], "transcript_read was not run: this was your last call. Answer now through the answer tool.") {
+		t.Fatalf("outcome %s after %d calls, want continue after the repair call", out.Decision, len(chat.tools))
+	}
+	if _, out = run("transcript_read", "transcript_read", "transcript_read", "transcript_read"); out.ReasonKind != sessionfacts.CheckCallCap {
+		t.Fatalf("outcome %+v, want the call cap", out)
+	}
+}
+
+// A line the pod sent while a check-in judged its stall is a sign of life when it is an envelope,
+// and it stays the stream's next line, the rest after it; with no line waiting the stream is as it
+// was.
+func TestALineThatWaitsIsTakenAndPutBackAtTheStreamsHead(t *testing.T) {
+	ctx := context.Background()
+	quiet := make(chan []byte)
+	if lines := quiet; delivered(ctx, &lines) || lines != quiet {
+		t.Fatal("an empty stream delivered, or was replaced")
+	}
+	for _, c := range []struct {
+		first string
+		want  bool
+	}{
+		{`{"type":"event","event":{"kind":"model_call"}}`, true},
+		{`{"type":"result","result":{"success":true,"summary":"done"}}`, true},
+		{`worker: opencode serve started`, false},
+	} {
+		src := make(chan []byte)
+		go func() {
+			defer close(src)
+			src <- []byte(c.first)
+			src <- []byte("second")
+		}()
+		lines, life := src, false
+		for lines == src {
+			life = delivered(ctx, &lines)
+		}
+		if life != c.want {
+			t.Fatalf("%s: delivered = %v, want %v", c.first, life, c.want)
+		}
+		var got []string
+		for l := range lines {
+			got = append(got, string(l))
+		}
+		if len(got) != 2 || got[0] != c.first || got[1] != "second" {
+			t.Fatalf("%s: the stream reads %q, want the line, then the rest", c.first, got)
+		}
+	}
+}
+
+// measuredWork feeds a report session's supervisor n reads, the first n-1 of 7 ms and perRead
+// bytes each and the last with what is left of toolMs and toolBytes, then the model call that
+// ended its last step with finish, out and reasoning tokens, and returns what the work measured.
+func measuredWork(t *testing.T, n, toolMs, toolBytes, perRead int, finish string, out, reasoning float64, ran time.Duration) (sessionWork, []string) {
+	t.Helper()
+	s, err := NewSupervisor(SupervisorConfig{NoProgressAfter: time.Hour, WallClockCap: 10 * time.Hour, RepetitionEvents: 1000, ReadOnly: true}, time.Unix(0, 0), time.Unix(0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for i := 1; i <= n; i++ {
+		ms, bytes := 7, perRead
+		if i == n {
+			ms, bytes = toolMs-7*(n-1), toolBytes-perRead*(n-1)
+		}
+		p := fmt.Sprintf("/workspace/repo/f%d.go", i)
+		paths = append(paths, p)
+		s.Event(harness.Event{Kind: harness.EventToolCall, Detail: map[string]any{"tool": "read", "status": "completed",
+			"args": map[string]any{"filePath": p}, "duration_ms": float64(ms), "bytes": float64(bytes)}}, time.Unix(int64(i), 0))
+	}
+	s.Event(harness.Event{Kind: harness.EventModelCall, Detail: map[string]any{"reason": finish,
+		"tokens": map[string]any{"output": out, "reasoning": reasoning}}}, time.Unix(100, 0))
+	w := s.Work()
+	w.ran = ran
+	return w, paths
+}
+
+// The two criteria sessions of 2026-12-22 that filed nothing: each last model step was cut at
+// 65536 output tokens, then the supervisor stopped the session, and their reads took 304 ms and
+// 202 ms of 33 and 29 minutes and 55031 and 43638 bytes. The finding names the cut with its
+// numbers, the stop with its kind and the way on from the cut, and lists the reads as a fact with
+// no advice to read less.
+func TestAPlannerSessionThatFiledNothingIsToldItsMeasuredCause(t *testing.T) {
+	tools := []string{policy.ToolFileCriteria, policy.ToolManual, policy.ToolDigest}
+	for _, c := range []struct {
+		name                              string
+		reads, toolMs, toolBytes, perRead int
+		output, reasoning                 float64
+		ran                               time.Duration
+		trip, wantTokens, wantTool        string
+	}{
+		{"s-ef37a435acdc", 41, 304, 55031, 1342, 4391, 61145, 1969125 * time.Millisecond,
+			"no harness events for 23m9s, a model call open for 23m9s", "65536 output tokens, 61145 of them reasoning", "55031 bytes in 304ms"},
+		{"s-05b0725bcf05", 27, 202, 43638, 1600, 4008, 61528, 1748378 * time.Millisecond,
+			"no harness events for 23m13s, a model call open for 23m13s", "65536 output tokens, 61528 of them reasoning", "43638 bytes in 202ms"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			work, paths := measuredWork(t, c.reads, c.toolMs, c.toolBytes, c.perRead, "length", c.output, c.reasoning, c.ran)
+			out := sessionOutcome{trip: &sessionfacts.Trip{Kind: sessionfacts.TripNoProgress, Detail: c.trip},
+				result: &harness.Result{Summary: "opencode serve: context canceled"}, work: work}
+			got := noPlanFindings(stepPlanCriteria, policy.StepChange{}, "", out.endWhy(4*time.Hour), work, tools)
+			want := []string{
+				"plan: the session ended without filing through the file_criteria tool",
+				"plan: the session ended without a last message: its last model step to end was cut at its output limit (finish reason length) after " +
+					c.wantTokens + "; then the supervisor stopped the session on no_progress: " + c.trip,
+				"plan: a model step cut at its output limit loses the answer it was writing: file earlier and smaller",
+				fmt.Sprintf("the planner session read %d files before it ended, %s of tool calls: %s. Their text ended with it", c.reads, c.wantTool, strings.Join(paths, ", ")),
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("findings =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+			}
+		})
+	}
+}
+
+// A step with a put tool stores one item per call; reads that took half the session's time are
+// what the work measured, and the finding says how to read less; a session whose time ran out
+// says so after the cut; a session that went idle keeps the worker's words, which name the cut.
+func TestTheWayOnFollowsTheMeasuredCause(t *testing.T) {
+	work, _ := measuredWork(t, 2, 600, 100, 50, "length", 2000, 62000, time.Second)
+	got := noPlanFindings(stepPlanCards, policy.StepChange{}, "", "x", work, []string{policy.ToolPutCard, policy.ToolFileCards})
+	if want := "plan: a model step cut at its output limit loses the answer it was writing: store one item per call with put_card"; got[2] != want {
+		t.Fatalf("cut finding = %q, want %q", got[2], want)
+	}
+	replan := noPlanFindings(StepPlanReplan, policy.StepChange{}, "", "x", work, []string{policy.ToolPutSpec, policy.ToolPutCriterion, policy.ToolPutCard, policy.ToolPlanDrop, policy.ToolFileReplan})
+	if want := "plan: a model step cut at its output limit loses the answer it was writing: store one item per call with put_spec, put_criterion and put_card"; replan[2] != want {
+		t.Fatalf("replan's cut finding = %q, want %q", replan[2], want)
+	}
+	if want := "the planner session read 2 files before it ended, 100 bytes in 600ms of tool calls: /workspace/repo/f1.go, /workspace/repo/f2.go. Their text ended with it: outline the code files and read only the ranges the plan needs."; got[3] != want {
+		t.Fatalf("reads finding = %q, want %q", got[3], want)
+	}
+	wall := sessionOutcome{trip: &sessionfacts.Trip{Kind: sessionfacts.TripWallClock}, work: work}
+	if got, want := wall.endWhy(4*time.Hour), "its last model step to end was cut at its output limit (finish reason length) after 64000 output tokens, 62000 of them reasoning; then the session's 4h of agent time ran out before it reported: report early, and a large report in parts"; got != want {
+		t.Fatalf("why = %q, want %q", got, want)
+	}
+	idle := sessionOutcome{result: &harness.Result{Summary: "the agent's last model step finished on \"length\""}, work: work}
+	if got := idle.endWhy(4 * time.Hour); got != idle.result.Summary {
+		t.Fatalf("why = %q, want the worker's words", got)
+	}
+}
+
+// A stored filing's line names the tool and the revision a last step's hand-in stored.
+func TestAStoredFilingsLineNamesWhatWasStored(t *testing.T) {
+	for _, c := range []struct {
+		tool     string
+		revision int
+		want     string
+	}{
+		{policy.ToolFileSpec, 0, "file_spec stored"},
+		{policy.ToolFileCards, 3, "file_cards stored the plan as revision 3"},
+		{policy.ToolFileScreening, 0, "file_screening stored"},
+	} {
+		if got := filedSummary(c.tool, c.revision); got != c.want {
+			t.Errorf("%s = %q, want %q", c.tool, got, c.want)
+		}
 	}
 }

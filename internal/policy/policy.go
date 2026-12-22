@@ -436,8 +436,8 @@ type Limits struct {
 	// tokens a KiB. Absent: DefaultReviewDiffKiB.
 	ReviewDiffKiB int `yaml:"review_diff_kib,omitempty" json:"review_diff_kib"`
 	// CheckinCalls is how many model calls one check-in conversation gets;
-	// its last call carries no tools and asks for the answer. Absent:
-	// DefaultCheckinCalls.
+	// its last call carries the same tools and forces the answer tool.
+	// Absent: DefaultCheckinCalls.
 	CheckinCalls int `yaml:"checkin_calls,omitempty" json:"checkin_calls,omitempty"`
 	// CheckinTime is how long one check-in conversation may run before
 	// its ask goes to a human; 0 means CheckinCallTime for each of its
@@ -1129,6 +1129,11 @@ const MaxLookBytes = 8 << 20
 // MaxCardAcceptance is the most acceptance items a card carries.
 const MaxCardAcceptance = 10
 
+// MaxProofCode is the most bytes a prover's test file holds: the
+// sandbox reads one byte past it, so the filing still sees a file too
+// big.
+const MaxProofCode = 16 << 10
+
 // DigestBudget is the time one digest call has for all its parts, inside
 // the 600 s an MCP call gets (factoryd's mcpTimeoutMS), and DigestPartTime
 // the time one part is planned at: no more parts than fit the budget.
@@ -1396,12 +1401,15 @@ const (
 	ToolFileCards    = "file_cards"
 	ToolFileReplan   = "file_replan"
 	ToolFileRevert   = "file_revert"
-	// The planner's draft tools: one card stored, the draft's rows and
-	// what its hand-in would refuse, one item read and one dropped.
-	ToolPutCard  = "put_card"
-	ToolPlanList = "plan_list"
-	ToolPlanRead = "plan_read"
-	ToolPlanDrop = "plan_drop"
+	// The planner's draft tools: the spec's fields, one criterion or one
+	// card stored, the draft's rows and what its hand-in would refuse, one
+	// item read and one dropped.
+	ToolPutSpec      = "put_spec"
+	ToolPutCriterion = "put_criterion"
+	ToolPutCard      = "put_card"
+	ToolPlanList     = "plan_list"
+	ToolPlanRead     = "plan_read"
+	ToolPlanDrop     = "plan_drop"
 	// ToolTaskCosts answers the task's cost figures: its budget, spent
 	// and remaining EUR, the count of its model calls and their prompt,
 	// cached and output tokens. Without task_id they are the caller's
@@ -1484,7 +1492,7 @@ func CutAskRefusal(reason string, parts []string) string {
 const EscalateChoiceMissing = "escalate: choice is missing: name the one of your choices you recommend, by label or number"
 
 // FreeTools are the tools a class lists without caps.
-var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolPutCard, ToolPlanList, ToolPlanRead, ToolPlanDrop, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolCodeStats, ToolCILog}
+var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolPutSpec, ToolPutCriterion, ToolPutCard, ToolPlanList, ToolPlanRead, ToolPlanDrop, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolCodeStats, ToolCILog}
 
 // ToolPrices are the tool prices no provider API reports.
 type ToolPrices struct {

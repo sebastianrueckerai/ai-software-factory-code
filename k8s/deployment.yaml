@@ -14,10 +14,10 @@ spec:
       serviceAccountName: factory-gateway
       priorityClassName: factory-platform
       # a roll lets the model calls in flight finish (callDrain in
-      # cmd/factory-gateway: a loop session's longest call, 1384 s), settle
+      # cmd/factory-gateway: a loop session's longest call, 1839 s), settle
       # their holds (10 s) and flush the telemetry (5 s) before the pod goes;
       # a pod with no call in flight goes at once
-      terminationGracePeriodSeconds: 1440
+      terminationGracePeriodSeconds: 1860
       automountServiceAccountToken: true # the JWKS fetch authenticates with this token
       # every callee is named in full, so the first DNS query is the one the
       # egress policy admits; search-path expansions would be refused

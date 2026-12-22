@@ -3,8 +3,8 @@
 // first prompt and records every request in the working directory's
 // requests.jsonl. The capture mode also makes the model call a harness makes;
 // FAKE_SERVE_DATE and FAKE_SERVE_SCRIPT (a scripted tool turn) shape it.
-// FAKE_SERVE_MODE picks its behaviour ("" replays; crash, oversize, wait,
-// permission and capture alter it).
+// FAKE_SERVE_MODE picks its behaviour ("" replays; crash, oversize, stream,
+// wait, permission and capture alter it).
 package opencodetest
 
 import (
@@ -107,6 +107,26 @@ func Serve(fixture string) int {
 			fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_step\",\"sessionID\":\"%s\",\"type\":\"step-start\"}}}\n\n", session)
 			writeOversizeLine(w, session)
 			fmt.Fprint(w, "\n\n")
+		case "stream":
+			// a model step's stream: a reasoning delta, two text deltas at
+			// once, one of another session, one past the 5 s between two
+			// streaming events, then a tool call's arguments beginning
+			part := func(id, typ, extra string) {
+				fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":%q,\"sessionID\":%q,\"type\":%q%s}}}\n\n", id, session, typ, extra)
+			}
+			delta := func(sid, id, text string) {
+				fmt.Fprintf(w, "data: {\"type\":\"message.part.delta\",\"properties\":{\"sessionID\":%q,\"partID\":%q,\"field\":\"text\",\"delta\":%q}}\n\n", sid, id, text)
+			}
+			part("prt_r1", "reasoning", "")
+			delta(session, "prt_r1", "think")
+			part("prt_x1", "text", "")
+			delta(session, "prt_x1", "a")
+			delta(session, "prt_x1", "b")
+			delta("ses_other", "prt_x1", "d")
+			w.(http.Flusher).Flush()
+			time.Sleep(5100 * time.Millisecond)
+			delta(session, "prt_x1", "c")
+			part("prt_t1", "tool", `,"state":{"status":"pending"}`)
 		case "wait":
 			// the session runs until the test's message arrives
 			w.(http.Flusher).Flush()

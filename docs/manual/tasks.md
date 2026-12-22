@@ -144,7 +144,14 @@ press.
 
 A card that ends or parks on a person or its image frees its slot,
 and the oldest queued card of its project starts (the pull, in filing
-order); the heal pass re-derives the same admission every minute.
+order); the heal pass re-derives the same admission every minute. A
+never-started card waits while an older card of its project waits for a
+slot, so a card whose session the nodes can take (a planner step's 1Gi)
+never starts ahead of an older one they have no room for yet (a coding
+step's 4Gi). A card whose session pod no untainted node could hold even
+empty waits for nothing: it is admitted, takes no room as a holder, and
+its pod goes Pending, so after three sessions in a row that never started
+it asks a human (`pod_never_started`, naming what the pod waits on).
 
 A card back from a wait (a human's answer, an approval, a dependency, a
 room given after a cap) passes the same bound at its session start
@@ -165,7 +172,10 @@ scheduler binds it. The pods no node holds yet, and the room this
 factoryd has promised to a pod it has not created yet, then take their
 room as a new pod would, on the node with the most memory free. A node
 with a NoSchedule or NoExecute taint holds no work pod. A promise lasts
-until a read holds its pod, so every pod counts exactly once.
+until a read holds its pod, so every pod counts exactly once, and three
+minutes at most, so a promise whose pod never comes frees its room by
+itself. A pod has one promise: taking room again for it replaces the
+first.
 
 Every work pod requests what its kind was measured to use, and its limits
 and the size limits of its scratch folders stay the hard stop. A session
@@ -186,7 +196,7 @@ workflow waits in the step again. While it waits the card is queued, not in prog
 slot, stands first among the resumed cards, and shows "waits for a node:" and
 the resource no node has free. When the room is taken it passes the work bound
 as a card back from a wait does and is running again before the session
-starts. No clock of the card runs in the step: it spends no agent time, has no
+starts, also when the factoryd it waited under restarted since. No clock of the card runs in the step: it spends no agent time, has no
 gate bound, and no wait flag counts it.
 
 A card's admission keeps its need, the largest size of the steps its track
@@ -195,7 +205,8 @@ planner steps, and a card on no track needs the default
 size. A card may start only if, after the need of every card holding a
 slot that has no session pod running (each placed the same way, the
 largest first), some node still has room for its own need. Cards whose
-session pod runs are already in the nodes' requests. A card the room
+session pod runs are already in the nodes' requests, and a card whose
+own room is promised, the room its wait took, needs none beside it. A card the room
 leaves out waits queued with the reason "work bound N of N on the nodes",
 N the cards holding a slot; when the nodes cannot be read nothing new
 starts, the reason is "work bound nodes unreadable", and the next heal

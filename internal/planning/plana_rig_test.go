@@ -296,11 +296,11 @@ func whiteboardBrief(c whiteboardCard) string {
 	return b.String()
 }
 
-// whiteboard is a plan at the size of a live one: a spec of about 3 KB,
+// whiteboard is a plan at the size of a live one: a spec of about 12 KB,
 // 10 criteria of all four kinds and 8 cards of about 5 KB each, every
 // test carried by the card whose directories hold its suite and the
 // integration card citing each criterion once.
-func whiteboard() (answers.SpecAnswer, answers.CriteriaAnswer, []answers.Card) {
+func whiteboard() (specPart, criteriaPart, []answers.Card) {
 	var glossary []string
 	for _, c := range whiteboardCards {
 		glossary = append(glossary, c.key+": "+c.summary+" "+c.why)
@@ -308,14 +308,19 @@ func whiteboard() (answers.SpecAnswer, answers.CriteriaAnswer, []answers.Card) {
 	for _, term := range []string{"board", "note", "palette", "change", "client", "export"} {
 		glossary = append(glossary, term+": one "+term+" of the whiteboard, as the server stores it and every client shows it to the human who works on the board.")
 	}
-	spec := answers.SpecAnswer{Spec: answers.SpecBody{Outcome: "A shared whiteboard: a human opens a board in the browser, adds sticky notes in colors, moves them, " +
+	for _, c := range whiteboardCards {
+		for i, step := range whiteboardSteps[:7] {
+			glossary = append(glossary, fmt.Sprintf("%s rule %d: in %s, %s", c.key, i+1, c.dirs[i%len(c.dirs)], step))
+		}
+	}
+	spec := specPart{Spec: answers.SpecBody{Outcome: "A shared whiteboard: a human opens a board in the browser, adds sticky notes in colors, moves them, " +
 		"undoes a slip, sees the notes another human adds at once, and exports the board as an image. The server is one Go binary with its store; " +
 		"the client is a web page it serves. Boards and notes survive a reload and a restart of the server.", Glossary: glossary, RulesOff: []string{}},
 		Summary: "The foundation first, then the board API, the notes, the history, the sync, the export and the toolbar, then the acceptance tests."}
 	test := func(id, promise, claim, inputs, expected, suite, name string) answers.Criterion {
 		return answers.Criterion{ID: id, Kind: "test", Promise: promise, Claim: claim, Inputs: inputs, Expected: expected, Suite: suite, Name: name}
 	}
-	criteria := answers.CriteriaAnswer{Criteria: []answers.Criterion{
+	criteria := criteriaPart{Criteria: []answers.Criterion{
 		test("board_crud", "A board's notes survive a reload.", "a board and its notes are stored", "POST a board and three notes, then GET the board", "the three notes with their text", "internal/board", "TestBoardSurvivesReload"),
 		test("note_move", "A moved note stays where it was put.", "a move keeps the note's place", "move one of three notes twice", "the note at its last place, the others unmoved", "internal/board", "TestNoteMoveKeepsOrder"),
 		test("sticky_colors", "Every color of the palette is kept.", "a note keeps its color", "one note per palette color", "each note read back with its color", "internal/notes", "TestStickyColorRoundTrip"),

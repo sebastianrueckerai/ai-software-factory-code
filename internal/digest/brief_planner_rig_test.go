@@ -94,25 +94,43 @@ func (p *briefPlanner) filePlanCard(b brief.Text) (string, kernel.Task) {
 	var res plans.PlanResult
 	for _, step := range []string{"planner-spec", "planner-criteria", "planner-cards"} {
 		part := briefPart(p.t, step, plan)
-		if step == "planner-cards" {
-			// the cards step puts each card, then hands the rest in
-			var fields map[string]json.RawMessage
-			var cards []json.RawMessage
-			if err := json.Unmarshal(part, &fields); err != nil {
+		// each step puts its items, then hands the rest in
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(part, &fields); err != nil {
+			p.t.Fatal(err)
+		}
+		var puts []json.RawMessage
+		tool := policy.ToolPutCard
+		switch step {
+		case "planner-spec":
+			spec := map[string]json.RawMessage{}
+			if err := json.Unmarshal(fields["spec"], &spec); err != nil {
 				p.t.Fatal(err)
 			}
-			if err := json.Unmarshal(fields["cards"], &cards); err != nil {
+			spec["summary"] = fields["summary"]
+			args, _ := json.Marshal(spec)
+			puts, tool = []json.RawMessage{args}, policy.ToolPutSpec
+			delete(fields, "spec")
+			delete(fields, "summary")
+		case "planner-criteria":
+			if err := json.Unmarshal(fields["criteria"], &puts); err != nil {
 				p.t.Fatal(err)
 			}
-			for _, c := range cards {
-				put, err := p.r.FileAnswer(p.t.Context(), briefPlanID, policy.ToolPutCard, c)
-				if err != nil || len(put.Findings) > 0 {
-					p.t.Fatalf("put_card: %+v, %v", put, err)
-				}
+			tool = policy.ToolPutCriterion
+			delete(fields, "criteria")
+		default:
+			if err := json.Unmarshal(fields["cards"], &puts); err != nil {
+				p.t.Fatal(err)
 			}
 			delete(fields, "cards")
-			part, _ = json.Marshal(fields)
 		}
+		for _, args := range puts {
+			put, err := p.r.FileAnswer(p.t.Context(), briefPlanID, tool, args)
+			if err != nil || len(put.Findings) > 0 {
+				p.t.Fatalf("%s: %+v, %v", tool, put, err)
+			}
+		}
+		part, _ = json.Marshal(fields)
 		var err error
 		if res, err = p.r.FilePart(p.t.Context(), briefPlanID, step, part); err != nil {
 			p.t.Fatalf("%s: %v", step, err)

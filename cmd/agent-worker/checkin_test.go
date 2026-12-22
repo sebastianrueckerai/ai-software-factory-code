@@ -27,7 +27,7 @@ import (
 
 func checkinHandler(t *testing.T, ck *checkinServe) http.Handler {
 	t.Helper()
-	return messageHandler(mustHash(t, testMessageHash), newPushGate(), func(context.Context, prompts.Prompt, string) error { return nil }, ck, nil)
+	return messageHandler(mustHash(t, testMessageHash), newPushGate(), func(context.Context, prompts.Prompt, string) error { return nil }, ck, nil, nil)
 }
 
 func postTool(t *testing.T, h http.Handler, auth, body string) (int, string) {

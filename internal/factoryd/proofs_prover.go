@@ -42,10 +42,7 @@ import (
 // rows. The code lives in plan_proofs, the prover's sandbox and the
 // runner's memory alone.
 
-const (
-	maxProofCode = 16 << 10
-	maxFilings   = 3
-)
+const maxFilings = 3
 
 // proofFile is a test file name the project's tools run.
 var proofFile = regexp.MustCompile(`(_test\.go|\.(test|spec)\.(ts|tsx|js|mjs))$`)
@@ -233,10 +230,11 @@ func checkProofs(due []proofDue, proofs []FiledProof) []proofFinding {
 		}
 		switch {
 		case strings.TrimSpace(e.Code) == "":
-			refuse("code is empty", "code is empty")
-		case len(e.Code) > maxProofCode:
-			size := fmt.Sprintf("code is %d bytes, at most %d", len(e.Code), maxProofCode)
-			refuse(size, size)
+			refuse("path "+quote(e.Path)+" holds no readable file in your workspace: write the test there, then file again",
+				"path holds no readable file in the workspace: write the test there, then file again")
+		case len(e.Code) > policy.MaxProofCode:
+			size := fmt.Sprintf("the file is over %d bytes: split its test", policy.MaxProofCode)
+			refuse("path "+quote(e.Path)+": "+size, "path: "+size)
 		}
 		switch {
 		case d.kind == plans.CriterionTest && e.Artifact != "":
@@ -861,6 +859,8 @@ func filingDetail(prover string, filing int, due []proofDue, proofs []FiledProof
 }
 
 // ProofsFileHandler answers POST /internal/proofs {"task_id", "proofs"}: 200 with ProofsFiled, findings included.
+// An accepted filing is the prover's answer, and its session ends before
+// the tool's answer reaches it (endFiled).
 func ProofsFileHandler(r *Runner) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		var in struct {
@@ -876,6 +876,9 @@ func ProofsFileHandler(r *Runner) http.HandlerFunc {
 			return
 		}
 		res, err := r.FileProofs(req.Context(), in.TaskID, in.Proofs)
+		if err == nil && len(res.Findings) == 0 && !res.Running {
+			r.endFiled(req.Context(), in.TaskID, fmt.Sprintf("file_proofs filing %d stands with each test's run at main", res.Filing))
+		}
 		if err != nil {
 			status := http.StatusInternalServerError
 			if activityio.IsTerminal(err) {

@@ -34,7 +34,6 @@ func init() {
 	prompts.RegisterLimit("maxCardSummary", MaxCardSummary)
 	prompts.RegisterLimit("maxDropReason", MaxDropReason)
 	prompts.RegisterLimit("maxWhy", policy.WhyMax)
-	prompts.RegisterLimit("maxCriteria", policy.MaxCardAcceptance)
 	prompts.RegisterAnswer[ScreeningAnswer]("screening")
 	prompts.RegisterAnswer[TrackAnswer]("track")
 	prompts.RegisterAnswer[SpecAnswer]("spec")
@@ -66,12 +65,16 @@ type TrackAnswer struct {
 	Track string `json:"track" enum:"direct,plan"`
 }
 
-// SpecAnswer is the planner's first step: a session files it with
-// file_spec. The keys are the plan's.
+// SpecAnswer is the planner's first step: a session hands in the spec
+// it stored with put_spec by file_spec, with its questions.
 type SpecAnswer struct {
-	Spec      SpecBody   `json:"spec"`
-	Summary   string     `json:"summary" desc:"a paragraph: what gets built, in which order"`
 	Questions []Question `json:"questions,omitempty" desc:"open points the spec leaves to the human: only a choice with no clearly correct answer"`
+}
+
+// SpecPut is put_spec's ask: the spec's fields and the plan's summary.
+type SpecPut struct {
+	SpecBody
+	Summary string `json:"summary,omitempty" desc:"a paragraph: what gets built, in which order"`
 }
 
 // SpecBody is the spec: the outcome, the glossary, whether the work
@@ -84,11 +87,9 @@ type SpecBody struct {
 	RulesOffReason string   `json:"rules_off_reason,omitempty" desc:"One sentence: why the plan must break them."`
 }
 
-// CriteriaAnswer is the planner's second step: a session files it with
-// file_criteria.
-type CriteriaAnswer struct {
-	Criteria []Criterion `json:"criteria" max:"maxCriteria" desc:"the spec's proof, one object per criterion"`
-}
+// CriteriaAnswer is the planner's second step: a session hands in the
+// criteria it stored with put_criterion by file_criteria.
+type CriteriaAnswer struct{}
 
 // Criterion is one criterion of the spec. The kind names the fields it uses,
 // and the rest stay empty.
@@ -115,14 +116,12 @@ type CardsAnswer struct {
 }
 
 // ReplanAnswer is the replan step's hand-in, with a session's
-// file_replan: the cards are the draft's, which put_card and plan_drop
-// changed. A field given replaces the plan's, a field left out keeps it.
+// file_replan: the spec, the criteria and the cards are the draft's,
+// which the puts and plan_drop changed. An outline given replaces the
+// plan's, one left out keeps it.
 type ReplanAnswer struct {
-	Spec      SpecBody    `json:"spec,omitempty" desc:"the spec whole, when the replan changes it"`
-	Summary   string      `json:"summary,omitempty" desc:"a paragraph: what gets built, in which order"`
-	Outline   []string    `json:"outline,omitempty" desc:"the parts of the work a later round plans, one short line each, in order; [] when this round finishes the feature"`
-	Criteria  []Criterion `json:"criteria,omitempty" max:"maxCriteria" desc:"every criterion of the plan, when the replan changes one: the list replaces the plan's"`
-	Questions []Question  `json:"questions,omitempty" desc:"open points the plan leaves to the human: only a choice with no clearly correct answer"`
+	Outline   []string   `json:"outline,omitempty" desc:"the parts of the work a later round plans, one short line each, in order; [] when this round finishes the feature"`
+	Questions []Question `json:"questions,omitempty" desc:"open points the plan leaves to the human: only a choice with no clearly correct answer"`
 }
 
 // RevertAnswer is the revert step's answer: a session files it with
@@ -149,20 +148,20 @@ type Question struct {
 
 // PlanList is plan_list's ask: the whole draft, or one list of it.
 type PlanList struct {
-	Of string `json:"of,omitempty" enum:"cards" desc:"one list of the draft; omit it for the whole draft"`
+	Of string `json:"of,omitempty" enum:"criteria,cards" desc:"one list of the draft; omit it for the whole draft"`
 }
 
-// PlanRead is plan_read's ask: one card of the draft, the spec with its
-// summary and outline, or the criteria.
+// PlanRead is plan_read's ask: the spec of the draft with its summary and
+// outline, one criterion or every one, or one card.
 type PlanRead struct {
-	Of string `json:"of" enum:"card,spec,criteria"`
-	ID string `json:"id,omitempty" desc:"a card's key; none for the spec and the criteria"`
+	Of string `json:"of" enum:"spec,criterion,card"`
+	ID string `json:"id,omitempty" desc:"a criterion's id or a card's key; none for the spec, and none for every criterion"`
 }
 
 // PlanDrop is plan_drop's ask: one item out of the draft, and why.
 type PlanDrop struct {
-	Of     string `json:"of" enum:"card"`
-	ID     string `json:"id" desc:"the item's id: a card's key"`
+	Of     string `json:"of" enum:"criterion,card"`
+	ID     string `json:"id" desc:"the item's id: a criterion's id or a card's key"`
 	Reason string `json:"reason" max:"maxDropReason" desc:"one line: what makes the item needless"`
 }
 

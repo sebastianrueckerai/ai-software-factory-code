@@ -136,7 +136,8 @@ func (q *roomQueue) back(w *roomWaiter) {
 }
 
 // try takes room for w when it is first in line and a node has the room,
-// and leaves the line; else it says why w waits.
+// and leaves the line, as it does for a pod no node could ever hold
+// (Placer.Never); else it says why w waits.
 func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (release func(), why string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -146,6 +147,9 @@ func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (relea
 	_, release, why, err := room.Take(ctx, w.pod, w.need)
 	if err != nil {
 		return nil, "the nodes cannot be read"
+	}
+	if release == nil && room.Never(ctx, w.need) {
+		release = func() {}
 	}
 	if release != nil {
 		q.waiters = q.waiters[1:]
@@ -166,13 +170,17 @@ func (q *roomQueue) leave(w *roomWaiter) {
 // (parkForRoom), and it gave up its work slot: with the room taken it
 // passes the work bound again as a card back from a wait does, and when
 // another resumed card holds the slot it gave the room up and waits on. The
-// card is running again when waitRoom returns. The wait ends on ctx and on
+// card is running again when waitRoom returns. A card a wait of an earlier
+// factoryd left queued waits on from that wait. The wait ends on ctx and on
 // workerStop. what names the wait in the log. Nodes that cannot be read are
 // no room.
 func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need kube.PodNeed, what string, workerStop <-chan struct{}) (release func(), err error) {
 	w := r.rooms.enter(t.ID, pod, need)
 	defer r.rooms.leave(w)
 	var since time.Time
+	if t.Status == "queued" && t.ResumedAt != nil {
+		since = *t.ResumedAt
+	}
 	shown := ""
 	for {
 		release, why := r.rooms.try(ctx, w, r.Placer)

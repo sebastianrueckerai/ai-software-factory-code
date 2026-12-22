@@ -1,9 +1,12 @@
 package roll_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -216,5 +219,30 @@ func TestThePassMarksACardRevertedByALaterMergeWithinTheWindow(t *testing.T) {
 	}
 	if got, want := r.reader("factory.task.reverted"), map[string]float64{"project=demo": 1, "project=sf/other": 1}; fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("factory.task.reverted = %v, want %v after two runs", got, want)
+	}
+}
+
+// A card whose pull request's diff is past 1 MiB gets no diff size: two
+// runs read that diff once and log it once, since a merged diff stays as
+// it is.
+func TestThePassReadsADiffPastItsBoundOnce(t *testing.T) {
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	r := newGrPassRig(t, grRepo)
+	n := grMerge(t, r.f, r.c, grRepo, "a big change", map[string]string{"big.txt": "x\n"})
+	reads := 0
+	r.f.Handle(fmt.Sprintf("GET /api/v1/repos/%s/pulls/%d.diff", grRepo, n), func(w http.ResponseWriter, _ *http.Request) {
+		reads++
+		_, _ = w.Write(bytes.Repeat([]byte("+"), 1<<20))
+	})
+	r.card("t-big", grRepo, n, grDay(30, 0))
+
+	r.run()
+	r.run()
+
+	line := fmt.Sprintf("revert pass: pull request #%d of %s is past 1 MiB", n, grRepo)
+	if got := strings.Count(logs.String(), line); reads != 1 || got != 1 {
+		t.Fatalf("the diff read %d times and logged %d times over two runs, want once each:\n%s", reads, got, logs.String())
 	}
 }

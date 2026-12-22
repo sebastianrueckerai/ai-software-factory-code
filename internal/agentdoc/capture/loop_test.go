@@ -77,6 +77,8 @@ classes:
       file_spec: {}
       file_criteria: {}
       file_cards: {}
+      put_spec: {}
+      put_criterion: {}
       put_card: {}
       plan_list: {}
       plan_read: {}

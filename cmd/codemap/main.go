@@ -19,6 +19,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codemap"
@@ -100,13 +102,17 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, dir string) i
 		return 2
 	}
 	var out string
-	var err error
-	switch name {
-	case "outline":
-		out, err = x.Outline(sub.Arg(0), codemap.Detail(detail), from)
-	case "uses":
-		out, err = x.Uses(sub.Arg(0), depth, from)
-	case "numbers":
+	arg, err := sub.Arg(0), error(nil)
+	if !*tarIn && name != "numbers" {
+		arg, err = inTree(arg, dir)
+	}
+	switch {
+	case err != nil:
+	case name == "outline":
+		out, err = x.Outline(arg, codemap.Detail(detail), from)
+	case name == "uses":
+		out, err = x.Uses(arg, depth, from)
+	case name == "numbers":
 		var ns []codemap.Number
 		if ns, err = x.Numbers(long); err == nil {
 			err = json.NewEncoder(stdout).Encode(ns)
@@ -132,4 +138,21 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, dir string) i
 	}
 	fmt.Fprintln(stdout, out)
 	return 0
+}
+
+// inTree is arg with an absolute path under dir made relative to dir, the
+// form the index names files by. An absolute path outside dir is a refusal.
+func inTree(arg, dir string) (string, error) {
+	if !filepath.IsAbs(arg) {
+		return arg, nil
+	}
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(root, arg)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+		return "", &codemap.Refusal{Text: fmt.Sprintf("%q is outside the workspace %s: send a path under it, or one relative to it.", arg, root)}
+	}
+	return filepath.ToSlash(rel), nil
 }

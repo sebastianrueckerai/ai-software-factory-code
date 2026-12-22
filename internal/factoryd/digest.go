@@ -27,11 +27,17 @@ type Digester interface {
 	Window(ctx context.Context, taskID, alias string) (int, error)
 }
 
+// wholeDigest is the bytes of the longest answer a digest call may give,
+// its max_tokens at the codebase's bytes per token: a file no longer comes
+// back whole, with no model call.
+const wholeDigest = compactTokens * textutil.TokenBytes
+
 // DigestHandler is POST /internal/digest, the gateway's hand-over of a
 // session's digest: {task_id, path, ask} answers {"text", "calls"}, the
 // path and what the Small model answered over the file's text, read from
 // the task's running session's workspace (POST /file), and the number of
-// Small calls it took. A file the window holds is one call; a longer one is
+// Small calls it took. A file of at most wholeDigest bytes is the answer
+// itself, in no call. A file the window holds is one call; a longer one is
 // read in parts, each call asking the same question over the digest so far
 // and the next lines, each part sized for the densest text with room for
 // the digest so far and the answer. A part the model still refuses as past
@@ -160,6 +166,12 @@ func (r *digest) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 		return
 	case !utf8.ValidString(rest) || strings.IndexByte(rest, 0) >= 0:
 		http.Error(w, fmt.Sprintf("digest: %s is not UTF-8 text: name a text file", in.Path), http.StatusUnsupportedMediaType)
+		return
+	}
+	if len(rest) <= wholeDigest {
+		r.record(ctx, t.ID, cardfaces.StepDigest, map[string]any{"path": in.Path, "calls": 0})
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"text": fmt.Sprintf("%s is %d bytes, no longer than a digest's answer may be (%d bytes), so here it is whole:\n%s", in.Path, len(rest), wholeDigest, rest), "calls": 0}) // #nosec G104 -- best-effort response write
 		return
 	}
 	if parts = cardfaces.PartsOf(rest, partBytes); tooMany(parts) {

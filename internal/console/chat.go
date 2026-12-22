@@ -2411,12 +2411,17 @@ func (c *Console) chatUndo(w http.ResponseWriter, r *http.Request) {
 }
 
 // context is the turn's conversation for the model: the system prompt
-// with the project's status line read at this turn's start and the line
-// of its sandbox images, the thread's summary, then its rows after the
-// summary as the turn replays them; the thread's open question rides
-// after the summary when a reply passed it; the board and the events are
-// the tools'. The turn stamps every tool result it stores with the time
-// of this read.
+// with the thread's summary, its rows after the summary as the turn
+// replays them, and the project now (agentNow) at the tail of the last
+// message (nowMark): the time, the status line read at this turn's start,
+// the line of its sandbox images and the thread's open question when a
+// reply passed it. The system prompt and the
+// replay are the same bytes from turn to turn of a thread, a compaction's
+// new summary aside, so the provider's prompt cache serves them; what the
+// turn reads now rides the last message, whose stored row replays later
+// without it. The board and the events are the
+// tools'. The turn stamps every tool result it stores with the time of
+// this read.
 func (t *turn) context() ([]factoryd.OperatorMessage, error) {
 	status, err := t.snapshot()
 	if err != nil {
@@ -2439,25 +2444,41 @@ func (t *turn) context() ([]factoryd.OperatorMessage, error) {
 	if line := imagesFact(t.p); line != "" {
 		now += "\n" + line
 	}
-	f := t.agentFacts(sanitize.Inbound(now))
+	f := t.agentFacts()
 	f.Summary = th.Summary
 	t.carriedQuestion, t.carried = "", false
 	if q, passed, err := t.c.cfg.Chat.ChatOpenQuestion(t.r.Context(), t.p.Repository, t.owner, t.conv); err != nil {
 		log.Printf("console: the open question of %s on %s: %v", t.owner, t.p.Repository, err)
 	} else if q != "" && passed {
 		t.carriedQuestion, t.carried = q, true
-		f.Question = q
 	}
 	system, err := prompts.Build("project-agent", f)
 	if err != nil {
 		return nil, err
 	}
-	return append([]factoryd.OperatorMessage{factoryd.SystemMessage(system)}, t.replay(live)...), nil
+	msgs := append([]factoryd.OperatorMessage{factoryd.SystemMessage(system)}, t.replay(live)...)
+	return withNow(msgs, agentNow(t.freshRead, sanitize.Inbound(now), t.carriedQuestion)), nil
+}
+
+// nowMark parts a turn's last user message from the project now that
+// rides its tail.
+const nowMark = "\n\n---\n"
+
+// withNow is msgs with block, the project now, at the tail of their last
+// message when that is a user's, the human's or a wake's, under nowMark,
+// else as a user message of its own after a refused press's tool result:
+// no two user messages stand in a row.
+func withNow(msgs []factoryd.OperatorMessage, block string) []factoryd.OperatorMessage {
+	if last := &msgs[len(msgs)-1]; last.Role == "user" {
+		last.Content += nowMark + block
+		return msgs
+	}
+	return append(msgs, factoryd.OperatorMessage{Role: "user", Content: block})
 }
 
 // replay is rows as the turn's context holds them, each tool call
 // followed by its result. A row up to upto is an earlier turn's: its
-// assistant words carry when they were said and their age, and its read
+// assistant words carry when they were said, and its read
 // is left out for when it was read and the call that reads the present,
 // so neither stands as the project now; a write's result, the record of
 // an action, stays whole. A budget row, the factory's stop, and a stop
@@ -2472,7 +2493,7 @@ func (t *turn) replay(rows []messenger.ChatMessage) []factoryd.OperatorMessage {
 		earlier := m.ID <= t.upto
 		om := factoryd.OperatorMessage{Role: m.Role, Content: m.Content}
 		if earlier && m.Role == "assistant" && m.Content != "" {
-			om.Content = "[said at " + t.since(m.At) + "] " + m.Content
+			om.Content = "[said at " + saidAt(m.At) + "] " + m.Content
 		}
 		var lines []string
 		if len(m.Attachments) > 0 {
@@ -2512,9 +2533,9 @@ func (t *turn) replay(rows []messenger.ChatMessage) []factoryd.OperatorMessage {
 			}
 			if earlier && isRead(call.Name) && !isPriced(call.Name) && !asked(call.Arguments) {
 				if call.Name == "read_attachment" {
-					result = "[read at " + t.since(call.ReadAt) + ", in an earlier turn: its result is left out; the document is unchanged, call read_attachment again for the same words]"
+					result = "[read at " + saidAt(call.ReadAt) + ", in an earlier turn: its result is left out; the document is unchanged, call read_attachment again for the same words]"
 				} else {
-					result = "[read at " + t.since(call.ReadAt) + ", in an earlier turn: its result is left out, as the project may have changed since; call " +
+					result = "[read at " + saidAt(call.ReadAt) + ", in an earlier turn: its result is left out, as the project may have changed since; call " +
 						call.Name + " again for the present]"
 				}
 			}
@@ -2781,11 +2802,9 @@ func labelled(label, answer string, err error) (string, error) {
 	return label + ": " + answer, nil
 }
 
-// since is at as a replayed row shows it: its time and its age at the
-// turn's start.
-func (t *turn) since(at time.Time) string {
-	return fmt.Sprintf("%s, %d min ago", at.UTC().Format("2006-01-02 15:04 UTC"), int(t.freshRead.Sub(at).Round(time.Minute)/time.Minute))
-}
+// saidAt is at as a replayed row and the project now show it: a time and
+// no age, so a row's bytes stay the same from turn to turn.
+func saidAt(at time.Time) string { return at.UTC().Format("2006-01-02 15:04 UTC") }
 
 // begin starts the turn after any queue: its clock, and upto, the
 // thread's newest row.
@@ -2843,12 +2862,10 @@ func (u *unstamper) flush() {
 	}
 }
 
-// agentFacts are the project agent's facts at the turn's start, now the
-// project's status as the context reads it. The day is the console's
-// clock's, so a capture pins it.
-func (t *turn) agentFacts(now string) agentFacts {
-	return agentFacts{Project: t.p.Name, Human: t.a.s.user, Level: cmp.Or(t.a.level, policy.AutonomyManual),
-		Today: t.c.clock().UTC().Format("2006-01-02"), Now: now}
+// agentFacts are the project agent's facts of its system prompt: the
+// project, the human and the autonomy.
+func (t *turn) agentFacts() agentFacts {
+	return agentFacts{Project: t.p.Name, Human: t.a.s.user, Level: cmp.Or(t.a.level, policy.AutonomyManual)}
 }
 
 // imagesFact is the context's line on project p's sandbox images, pins in

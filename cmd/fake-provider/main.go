@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -97,6 +98,17 @@ func (req *request) has(name string) bool {
 	return slices.ContainsFunc(req.Tools, func(t tool) bool { return t.Function.Name == name })
 }
 
+// put is the first of the draft's put tools req offers: a planner step
+// that stores its items one call each.
+func (req *request) put() (string, bool) {
+	for _, t := range req.Tools {
+		if strings.HasPrefix(t.Function.Name, "factory-tools_put_") {
+			return t.Function.Name, true
+		}
+	}
+	return "", false
+}
+
 // forced is the function tool_choice names and its properties.
 func (req *request) forced() (string, map[string]json.RawMessage, bool) {
 	var choice struct {
@@ -185,19 +197,19 @@ func (s *server) decide(req *request, turn int, text string) (tool string, args 
 	}
 	if filing, step, ok := req.filing(); ok {
 		if args, err := s.canned("file_" + step); err == nil {
-			// the cards step stores its canned cards one put a turn, then hands them in
-			if put := "factory-tools_put_card"; req.has(put) {
-				var cards []json.RawMessage
-				raw, err := s.canned("put_card")
+			// a draft step stores its canned items one put a turn, then hands them in
+			if put, ok := req.put(); ok {
+				var items []json.RawMessage
+				raw, err := s.canned(strings.TrimPrefix(put, "factory-tools_"))
 				if err == nil {
-					err = json.Unmarshal(raw, &cards)
+					err = json.Unmarshal(raw, &items)
 				}
 				switch {
 				case err != nil:
 					return "", nil, "", err
-				case turn < len(cards):
-					return put, cards[turn], "", nil
-				case turn == len(cards):
+				case turn < len(items):
+					return put, items[turn], "", nil
+				case turn == len(items):
 					return filing, args, "", nil
 				}
 				return "", nil, "done", nil
@@ -206,7 +218,8 @@ func (s *server) decide(req *request, turn int, text string) (tool string, args 
 			if req.has("bash") {
 				fileAt = 1
 				if turn == 0 {
-					return "bash", map[string]string{"command": sleep}, "", nil
+					command, err := s.writes(step)
+					return "bash", map[string]string{"command": command}, "", err
 				}
 			}
 			if turn == fileAt {
@@ -219,6 +232,28 @@ func (s *server) decide(req *request, turn int, text string) (tool string, args 
 		return "bash", map[string]string{"command": sleep + "; date >> load.txt"}, "", nil
 	}
 	return "", nil, "done", nil
+}
+
+// writes is the shell command of a filing session's first turn: it keeps
+// the sandbox busy, then writes the canned files its step files by path,
+// the prover's tests (proof_files.json).
+func (s *server) writes(step string) (string, error) {
+	command := sleep
+	if step != "proofs" {
+		return command, nil
+	}
+	raw, err := s.canned("proof_files")
+	if err != nil {
+		return "", err
+	}
+	var files []struct{ Path, Code string }
+	if err := json.Unmarshal(raw, &files); err != nil {
+		return "", err
+	}
+	for _, f := range files {
+		command += fmt.Sprintf(" && mkdir -p %s && printf %%s %s | base64 -d > %s", filepath.Dir(f.Path), base64.StdEncoding.EncodeToString([]byte(f.Code)), f.Path)
+	}
+	return command, nil
 }
 
 // withChoices is the canned answer args with one effect sentence for each
