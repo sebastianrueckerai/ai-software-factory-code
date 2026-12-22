@@ -416,7 +416,7 @@ func supervisorConfig(cfg RunnerConfig, d policy.Document, agentTime, checkIn ti
 	c.NoWriteAfter = d.Detector(policy.DetectorNoWrite)
 	c.NoProgressAfter = d.Detector(policy.DetectorNoProgress)
 	c.OpenCallBound = d.Detector(policy.DetectorOpenCall)
-	c.ModelCallBound = answerTime(cfg.AnswerTokens + cfg.HeadroomTokens)
+	c.ModelCallBound = worker.AnswerTime(cfg.AnswerTokens + cfg.HeadroomTokens)
 	c.WallClockCap = agentTime
 	c.CheckIn = checkIn
 	c.NudgeAfter, c.Nudges = d.Limits.Nudge()
