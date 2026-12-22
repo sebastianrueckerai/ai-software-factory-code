@@ -581,7 +581,7 @@ func main() {
 	begin.Go(func() { chatBudgetCards.Loop(ctx, time.Minute) })
 	ciRuns := &chain.CIRuns{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Metrics: meters, Runs: store}
 	begin.Go(func() { ciRuns.Run(ctx) })
-	rolls := &roll.RollWatcher{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Branch: "main",
+	rolls := &roll.RollWatcher{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Branch: "main",
 		Namespace: kubeClient.Namespace(), Kube: kubeClient, Store: store, Metrics: meters, Poll: 15 * time.Second, Timeout: 30 * time.Minute}
 	begin.Go(func() { rolls.Run(ctx) })
 	// the roll as a factory task: main CI's images of a green

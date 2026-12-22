@@ -2639,6 +2639,22 @@ func (f *Forgejo) CommitParents(ctx context.Context, owner, repo, sha string) ([
 	return out, nil
 }
 
+// CommitTime is when sha was committed: for a merge made on the forge, the
+// moment of the push.
+func (f *Forgejo) CommitTime(ctx context.Context, owner, repo, sha string) (time.Time, error) {
+	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/git/commits/%s?stat=false&verification=false&files=false", owner, repo, url.PathEscape(sha)), nil, http.StatusOK)
+	if err != nil {
+		return time.Time{}, err
+	}
+	var res struct {
+		Created time.Time `json:"created"`
+	}
+	if err := json.Unmarshal(body, &res); err != nil {
+		return time.Time{}, fmt.Errorf("forgejo commit %s: %w", sha, err)
+	}
+	return res.Created, nil
+}
+
 // CommitCommitter is a commit's committer email and first parent ("" for a
 // root commit): one commit object, no files.
 func (f *Forgejo) CommitCommitter(ctx context.Context, owner, repo, sha string) (email, parent string, err error) {

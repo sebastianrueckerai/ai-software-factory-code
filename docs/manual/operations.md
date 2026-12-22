@@ -972,8 +972,8 @@ Metrics, the duration buckets 5, 10, 30, 60, 120, 300, 600, 900, 1200,
   records one `rolls` row per target (`sha`, `image`, `deployment`, push,
   apply and ready times), emits the three histograms once per Deployment
   and logs `roll <sha> <deployment> live (<targets>): push to apply <n> s,
-  apply to ready <n> s`. The push is the `created` time of the commit's
-  push run in `actions/runs`; without one nothing is recorded. A commit
+  apply to ready <n> s`. The push is the commit time of the merge: a roll's
+  merge touches `k8s/` alone and starts no CI run. A commit
   that changed no reference records nothing.
 - `factory.task.gate.duration{gate,outcome,model_alias}` from every
   timeline step that ends a gate (`factoryd.StepGates`) and carries
