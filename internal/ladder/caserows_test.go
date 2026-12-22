@@ -214,3 +214,30 @@ func TestACardHoldsOneRungStepAtATime(t *testing.T) {
 		t.Fatalf("rung 1 on case %d once the card's rungs ended = %d, %v, %v; want it written", waiting.ID, id, atLimit, err)
 	}
 }
+
+// A note of rung 2 is a step that stays in progress with no rung working: once rung 2's own step on a
+// case ended, the note it left there holds no other case of the card, and rung 1 starts on one.
+func TestARungTwoNoteHoldsNoOtherCaseOfItsCard(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	w.task("t-note", "running")
+	noted := w.openCase(casekinds.CaseSessionCap, "t-note", "the session cap")
+	other, _, err := w.pg.OpenCase(ctx, cases.Case{TaskID: "t-note", Repository: demoRepo, Kind: casekinds.CaseAgentTimeCap, StateKey: "agent time", Problem: "the agent time cap"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	due := time.Now().Add(time.Hour)
+	own, err := w.pg.StartRungStep(ctx, cases.CaseStep{CaseID: noted.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress, DueAt: &due})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pg.AppendCaseStep(ctx, cases.CaseStep{CaseID: noted.ID, Rung: 2, Actor: kernel.ChatUser, Decision: cases.ActNote, Outcome: cases.StepInProgress}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.pg.EndCaseStep(ctx, cases.CaseStep{ID: own, Outcome: cases.StepHandedUp}); err != nil {
+		t.Fatal(err)
+	}
+	if id, atLimit, err := w.pg.StartCardRung(ctx, "t-note", 6, cases.CaseStep{CaseID: other.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: cases.StepInProgress, DueAt: &due}); err != nil || atLimit || id == 0 {
+		t.Fatalf("rung 1 on case %d beside the note of case %d = %d, %v, %v; want it written", other.ID, noted.ID, id, atLimit, err)
+	}
+}

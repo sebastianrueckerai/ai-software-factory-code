@@ -757,8 +757,8 @@ type Store interface {
 	// SetCaseFacts sets each of facts on live case id, whatever its type.
 	SetCaseFacts(ctx context.Context, id int64, facts map[string]any) error
 	// StartCardRung appends st, the in-progress step of rung 1 or 2 on a
-	// case of card taskID, as StartRungStep does, unless another live case
-	// of the card holds such a step (ErrCardRungHeld) or, with limit above
+	// case of card taskID, as StartRungStep does, unless a rung works on
+	// another live case of the card, a running step (ErrCardRungHeld) or, with limit above
 	// 0, the card's cases hold limit steps of rung 1 (atLimit): the checks
 	// and the insert are one write under the card's row lock.
 	StartCardRung(ctx context.Context, taskID string, limit int, st cases.CaseStep) (id int64, atLimit bool, err error)
@@ -3145,8 +3145,10 @@ func (s *storeBase) StartCardRung(ctx context.Context, taskID string, limit int,
 		if err := tx.QueryRowContext(ctx, `SELECT id FROM tasks WHERE id = $1 FOR NO KEY UPDATE`, taskID).Scan(&locked); err != nil {
 			return nil, err
 		}
+		// a rung works while its step runs, which has no decision yet: a
+		// note's step stays in progress with one, and holds nothing
 		var held cases.CaseStep
-		err := tx.QueryRowContext(ctx, `SELECT id, case_id, rung FROM case_steps WHERE outcome = $1 AND rung IN (1, 2) AND case_id <> $2
+		err := tx.QueryRowContext(ctx, `SELECT id, case_id, rung FROM case_steps WHERE outcome = $1 AND decision = '' AND rung IN (1, 2) AND case_id <> $2
 			AND case_id IN (SELECT id FROM cases WHERE task_id = $3 AND `+cases.CaseLive+`) ORDER BY id LIMIT 1`, cases.StepInProgress, st.CaseID, taskID).Scan(&held.ID, &held.CaseID, &held.Rung)
 		switch {
 		case err == nil:
