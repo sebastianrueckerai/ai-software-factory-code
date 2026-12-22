@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -295,5 +296,67 @@ func TestAnIntentQuestionIsTheHumansAlone(t *testing.T) {
 	if opened := drawer(t, r, ck, "t-p", "overview"); !strings.Contains(opened, "<h4>Intent</h4>") ||
 		!strings.Contains(opened, "An answer by "+s.user+"</p>") || !strings.Contains(opened, "Undo the change") {
 		t.Fatalf("the drawer lists no intent:\n%s", opened)
+	}
+}
+
+// Every word a human addresses to the plan on its card joins its intent,
+// each with its kind: an answer to a plan question, a change request, a
+// replan's note, a message to its running planner session, an answer's
+// note on an ask of the plan card. The same doors through the chat carry the project
+// agent's writing, in a turn the human started too, and add none.
+func TestOnlyAHumansOwnWordsOnThePlanJoinItsIntent(t *testing.T) {
+	ctx := t.Context()
+	r, trn, _ := planGuardRig(t, false)
+	req := httptest.NewRequest(http.MethodPost, "/tasks/t-p/plan/answer", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, trn.a.s))
+	human, chat := button(req), trn.a
+	chat.decider = "member"
+	if _, err := r.c.doAnswerPlanQuestion(ctx, chat, "t-p", 1, 1, "", "30 seconds"); err != nil {
+		t.Fatalf("the chat's answer: %v", err)
+	}
+	if _, err := r.c.doAnswerPlanQuestion(ctx, human, "t-p", 1, 2, "", "30 days"); err != nil {
+		t.Fatalf("the human's answer: %v", err)
+	}
+	for _, a := range []actor{chat, human} {
+		if _, err := r.c.doRequestChanges(ctx, a, "t-p", "Split the API card via "+a.via+"."); err != nil {
+			t.Fatalf("the change request via %s: %v", a.via, err)
+		}
+	}
+	for _, a := range []actor{chat, human} {
+		if _, err := r.c.doReplan(ctx, a, "t-p", "Too wide, via "+a.via+".", false); err != nil {
+			t.Fatalf("the replan via %s: %v", a.via, err)
+		}
+	}
+	r.patch(t, "t-p", `status = 'running'`)
+	r.c.cfg.Steer = func(context.Context, string, string, string) error { return nil }
+	plan, _, err := r.pg.Task(ctx, "t-p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []actor{chat, human} {
+		if _, err := r.c.doSteer(ctx, a, "t-p", "Keep revision 3 as filed, via "+a.via+"."); err != nil {
+			t.Fatalf("the message via %s: %v", a.via, err)
+		}
+		if _, err := r.c.actOn(ctx, a, plan, 0, cases.Resolution{Action: cases.ActNote, Note: "The change request is withdrawn, via " + a.via + "."}, nil); err != nil {
+			t.Fatalf("the note via %s: %v", a.via, err)
+		}
+	}
+	got, err := r.pg.PlanIntent(ctx, "t-p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []string
+	for _, e := range got {
+		rows = append(rows, e.Kind+" by "+e.Author+": "+e.Text)
+	}
+	who := human.s.user
+	if want := []string{
+		"answer by " + who + ": How long are the results kept?: 30 days",
+		"comment by " + who + ": Split the API card via button.",
+		"comment by " + who + ": Too wide, via button.",
+		"message by " + who + ": Keep revision 3 as filed, via button.",
+		"answer by " + who + ": The change request is withdrawn, via button.",
+	}; !slices.Equal(rows, want) {
+		t.Fatalf("intent %q, want %q", rows, want)
 	}
 }

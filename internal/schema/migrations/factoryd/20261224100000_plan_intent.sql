@@ -1,11 +1,11 @@
 -- A plan's intent: a human's own words, as they were written. The plan's
--- request, a human's answers to its questions and a human's replan
--- comments, in their order. Rows are only added: the store has no update
+-- request, a human's answers, change requests, replan notes and messages
+-- to its planner, in their order. Rows are only added: the store has no update
 -- and no delete. ref names where the words came from, once per plan.
 CREATE TABLE IF NOT EXISTS plan_intent (
 	task_id text NOT NULL REFERENCES tasks(id),
 	seq int NOT NULL,
-	kind text NOT NULL CHECK (kind IN ('request', 'answer', 'comment')),
+	kind text NOT NULL CHECK (kind IN ('request', 'answer', 'comment', 'message')),
 	author text NOT NULL,
 	text text NOT NULL,
 	ref text NOT NULL DEFAULT '',

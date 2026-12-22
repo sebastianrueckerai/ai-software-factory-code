@@ -1245,8 +1245,7 @@ func AnswerPlanQuestions(ctx context.Context, store Store, wf Workflows, taskID 
 // hold-outs, and its answer drops those still undecided. The filing's own
 // answer to an identical re-file's confirmation (askConfirmation) stores
 // through here too, with no request to resolve and no wait to signal: the
-// filing is the step that reads it. A human's answers join the plan's
-// intent (addAnswerIntent).
+// filing is the step that reads it.
 func storePlanAnswers(ctx context.Context, store Store, taskID string, revision int, answers []PlanAnswer, by string) error {
 	newest, ok, err := store.PlanRevision(ctx, taskID, 0)
 	if err != nil {
@@ -1256,10 +1255,6 @@ func storePlanAnswers(ctx context.Context, store Store, taskID string, revision 
 		return ErrStalePlan{Newest: newest.Revision}
 	}
 	ci, hasConfirm, err := store.ConfirmationIndex(ctx, taskID, revision)
-	if err != nil {
-		return err
-	}
-	qs, err := store.PlanQuestions(ctx, taskID, revision)
 	if err != nil {
 		return err
 	}
@@ -1280,7 +1275,6 @@ func storePlanAnswers(ctx context.Context, store Store, taskID string, revision 
 	if err := store.AnswerPlanQuestions(ctx, taskID, revision, answers, by); err != nil {
 		return err
 	}
-	addAnswerIntent(ctx, store, taskID, revision, qs, answers, by)
 	if confirming {
 		return store.SweepPlanProofs(ctx, taskID)
 	}

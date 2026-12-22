@@ -170,14 +170,6 @@ func TestAChangePastWhatWasAskedWaitsForTheHumansAnswer(t *testing.T) {
 			if err := factoryd.AnswerPlanQuestions(ctx, w.pg, w.wf, "t-plan", 1, []factoryd.PlanAnswer{{Idx: 1, Decision: plans.DecisionConfirm}, {Idx: 2, Text: c.answer}}, "alice"); err != nil {
 				t.Fatal(err)
 			}
-			if got := intentOf(t, w, "t-plan"); !reflect.DeepEqual(got, []plans.IntentEntry{intentRequest,
-				{Seq: 2, Kind: plans.IntentAnswer, Author: "alice", Text: "Confirmation of revision 1: confirm", Ref: "r1q1"},
-				{Seq: 3, Kind: plans.IntentAnswer, Author: "alice", Text: "Plan \u201cLink shortener\u201d narrows what was asked. Keep the change?: " + c.answer, Ref: "r1q2"}}) {
-				t.Fatalf("intent %+v, want the request and both answers", got)
-			}
-			if added, _ := w.pg.TaskEventsOfKind(ctx, "t-plan", kernel.EventIntentAdded, 10); len(added) != 3 {
-				t.Fatalf("%d intent_added rows, want 3", len(added))
-			}
 			ref := w.mustRequest("t-plan", 1)
 			if filed := len(ref.Filed) == 4 && ref.Confirmed; filed != c.filed || ref.Answered == c.filed {
 				t.Fatalf("ref %+v; want filed %v", ref, c.filed)
@@ -295,24 +287,6 @@ func TestTheAgentAnswersNoIntentQuestion(t *testing.T) {
 	var refused factoryd.ErrActRefused
 	if !errors.As(err, &refused) || !strings.HasPrefix(err.Error(), "Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card with Keep the change or Undo the change.") {
 		t.Fatalf("Act = %v, want the intent question's refusal", err)
-	}
-}
-
-func TestOnlyAHumansAnswerJoinsTheIntent(t *testing.T) {
-	ctx := context.Background()
-	w := newWorld(t)
-	p := testPlan()
-	p.Questions = questQuestions()
-	questRequest(w, p)
-	if err := factoryd.AnswerPlanQuestions(ctx, w.pg, w.wf, "t-plan", 1, []factoryd.PlanAnswer{{Idx: 1, Text: "5 minutes"}}, kernel.ChatUser); err != nil {
-		t.Fatal(err)
-	}
-	if err := factoryd.AnswerPlan(ctx, w.pg, w.wf, "t-plan", 1, 2, "", "7 days", "alice"); err != nil {
-		t.Fatal(err)
-	}
-	if got := intentOf(t, w, "t-plan"); !reflect.DeepEqual(got, []plans.IntentEntry{intentRequest,
-		{Seq: 2, Kind: plans.IntentAnswer, Author: "alice", Text: "How long are the results kept?: 7 days", Ref: "r1q2"}}) {
-		t.Fatalf("intent %+v, want the request and alice's answer alone", got)
 	}
 }
 

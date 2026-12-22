@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,8 +24,16 @@ import (
 // question shows; the plan keeps it whole.
 const intentShown = 600
 
-// addIntent adds e to plan t's intent, and its row once it is added.
-func addIntent(ctx context.Context, store Store, t kernel.Task, e plans.IntentEntry) error {
+// IntentStore is the store an intent's writer adds to: the entry and its
+// row.
+type IntentStore interface {
+	AddPlanIntent(ctx context.Context, id string, e plans.IntentEntry) (seq int, added bool, err error)
+	Record(ctx context.Context, e kernel.Event) (int64, error)
+}
+
+// AddIntent adds e to plan t's intent, and its row once it is added. A
+// writer adds only a human's own words addressed to the plan.
+func AddIntent(ctx context.Context, store IntentStore, t kernel.Task, e plans.IntentEntry) error {
 	seq, added, err := store.AddPlanIntent(ctx, t.ID, e)
 	if err != nil || !added {
 		return err
@@ -37,36 +44,10 @@ func addIntent(ctx context.Context, store Store, t kernel.Task, e plans.IntentEn
 	return err
 }
 
-// addAnswerIntent adds a human's answers to questions qs of plan task
-// taskID's revision to its intent, each as its question and its reply.
-// Any other answerer adds none. A write that fails is logged: the answer
-// keeps its words.
-func addAnswerIntent(ctx context.Context, store Store, taskID string, revision int, qs []plans.PlanQuestion, answers []PlanAnswer, by string) {
-	if !gateresults.IsPerson(by) {
-		return
-	}
-	t, ok, err := store.Task(ctx, taskID)
-	if err != nil || !ok {
-		log.Printf("plan %s: the intent of its answers: the task: %v", taskID, err)
-		return
-	}
-	for _, a := range answers {
-		if a.Idx < 1 || a.Idx > len(qs) {
-			continue
-		}
-		q := qs[a.Idx-1]
-		q.Decision, q.Answer = a.Decision, a.Text
-		e := plans.IntentEntry{Kind: plans.IntentAnswer, Author: by, Text: answerIntent(revision, q), Ref: fmt.Sprintf("r%dq%d", revision, a.Idx)}
-		if err := addIntent(ctx, store, t, e); err != nil {
-			log.Printf("plan %s: the intent of the answer to question %d of revision %d: %v", taskID, a.Idx, revision, err)
-		}
-	}
-}
-
-// answerIntent is answer q to a question of revision as the intent holds
+// AnswerIntent is answer q to a question of revision as the intent holds
 // it: the question and the reply, a confirmation by its revision alone,
 // whose text is the plan's own.
-func answerIntent(revision int, q plans.PlanQuestion) string {
+func AnswerIntent(revision int, q plans.PlanQuestion) string {
 	if q.Kind == plans.QuestionConfirmation {
 		return fmt.Sprintf("Confirmation of revision %d: %s", revision, q.Reply())
 	}
@@ -358,7 +339,7 @@ func (r *planning) dropReasons(ctx context.Context, id string) (map[string]strin
 // plan the factory filed has no request.
 func (r *planning) gatherIntent(ctx context.Context, t kernel.Task) ([]plans.IntentEntry, error) {
 	if !t.ChatFiled && gateresults.IsPerson(t.Author) {
-		if err := addIntent(ctx, r.store, t, plans.IntentEntry{Kind: plans.IntentRequest, Author: t.Author, Text: t.Objective, Ref: "issue"}); err != nil {
+		if err := AddIntent(ctx, r.store, t, plans.IntentEntry{Kind: plans.IntentRequest, Author: t.Author, Text: t.Objective, Ref: "issue"}); err != nil {
 			return nil, err
 		}
 	}

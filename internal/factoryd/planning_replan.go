@@ -756,8 +756,7 @@ func ReplanRefusal(t kernel.Task) error {
 // the plan's started open cards as its stops, then completeReplan; it
 // revises the stage that runs. With off
 // main the step waits for the revert of the plan's merged cards still on
-// main (takeOffMain), and the revert's end completes it. A person's
-// comment joins the plan's intent.
+// main (takeOffMain), and the revert's end completes it.
 func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk) (string, error) {
 	p, _, err := r.Task(ctx, planID)
 	if err != nil {
@@ -855,12 +854,6 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 	}
 	if !wrote {
 		return "", beingReplanned(p)
-	}
-	if ask.Comment != "" && gateresults.IsPerson(ask.By) {
-		e := plans.IntentEntry{Kind: plans.IntentComment, Author: ask.By, Text: ask.Comment, Ref: "replan " + time.Now().UTC().Format(time.RFC3339Nano)}
-		if err := addIntent(ctx, r.store, p, e); err != nil {
-			log.Printf("plan %s: the intent of %s's replan comment: %v", p.ID, ask.By, err)
-		}
 	}
 	note := ""
 	if step.OffMain {

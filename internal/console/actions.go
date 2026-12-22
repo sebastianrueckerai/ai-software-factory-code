@@ -968,7 +968,11 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 		return "", err
 	}
 	var stale factoryd.ErrStalePlan
-	switch err := c.cfg.AnswerPlan(ctx, t.ID, revision, idx, decision, answer, a.approver()); {
+	err = c.cfg.AnswerPlan(ctx, t.ID, revision, idx, decision, answer, a.approver())
+	if err == nil || errors.Is(err, factoryd.ErrAnswerUnsignalled) {
+		c.answersIntent(ctx, a, t, revision, qs, []factoryd.PlanAnswer{{Idx: idx, Text: answer, Decision: decision}})
+	}
+	switch {
 	case errors.As(err, &stale):
 		return "", refuse(http.StatusConflict, stale.Error())
 	case errors.Is(err, factoryd.ErrAnswered):
@@ -1059,6 +1063,51 @@ func (c *Console) planAnswerGuard(ctx context.Context, a actor, t kernel.Task, r
 	return nil
 }
 
+// intentDoor is the store a's words on a plan join its intent through:
+// the entry on the tasks' store, its row on the events'.
+type intentDoor struct{ c *Console }
+
+func (d intentDoor) AddPlanIntent(ctx context.Context, id string, e plans.IntentEntry) (int, bool, error) {
+	return d.c.cfg.Tasks.AddPlanIntent(ctx, id, e)
+}
+
+func (d intentDoor) Record(ctx context.Context, e kernel.Event) (int64, error) {
+	return d.c.cfg.Events.Record(ctx, e)
+}
+
+// planIntent adds text, a's words addressed to plan t, to t's intent as
+// kind under ref (factoryd.AddIntent), when they are a human's own: a
+// person decided, and the words came through no chat, whose text is the
+// project agent's writing. A plan's card is no plan: a replan from it
+// names its plan. A write that fails is logged, and the action stands.
+func (c *Console) planIntent(ctx context.Context, a actor, t kernel.Task, kind, text, ref string) {
+	by, text := a.approver(), strings.TrimSpace(text)
+	if a.via == kernel.ViaChat || !gateresults.IsPerson(by) || t.Track != policy.TrackPlan || kernel.IsPlanCard(t) || text == "" {
+		return
+	}
+	if err := factoryd.AddIntent(context.WithoutCancel(ctx), intentDoor{c}, t, plans.IntentEntry{Kind: kind, Author: by, Text: text, Ref: ref}); err != nil {
+		log.Printf("console: the intent of %s's words on plan %s: %v", by, t.ID, err)
+	}
+}
+
+// doorRef is the ref of words that came through door now.
+func (c *Console) doorRef(door string) string {
+	return door + " " + c.clock().UTC().Format(time.RFC3339Nano)
+}
+
+// answersIntent adds a's answers to questions qs of plan t's revision to
+// its intent, each as its question and its reply (factoryd.AnswerIntent).
+func (c *Console) answersIntent(ctx context.Context, a actor, t kernel.Task, revision int, qs []plans.PlanQuestion, answers []factoryd.PlanAnswer) {
+	for _, ans := range answers {
+		if ans.Idx < 1 || ans.Idx > len(qs) {
+			continue
+		}
+		q := qs[ans.Idx-1]
+		q.Decision, q.Answer = ans.Decision, ans.Text
+		c.planIntent(ctx, a, t, plans.IntentAnswer, factoryd.AnswerIntent(revision, q), fmt.Sprintf("r%dq%d", revision, ans.Idx))
+	}
+}
+
 // intentAsked tells whether question idx (from 1) of qs is an intent
 // question.
 func intentAsked(qs []plans.PlanQuestion, idx int) bool {
@@ -1137,7 +1186,11 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 		batch = append(batch, factoryd.PlanAnswer{Idx: ans.Question, Text: text, Decision: ans.Decision})
 	}
 	var stale factoryd.ErrStalePlan
-	switch err := c.cfg.AnswerPlanQuestions(ctx, t.ID, revision, batch, a.approver()); {
+	err = c.cfg.AnswerPlanQuestions(ctx, t.ID, revision, batch, a.approver())
+	if err == nil || errors.Is(err, factoryd.ErrAnswerUnsignalled) {
+		c.answersIntent(ctx, a, t, revision, qs, batch)
+	}
+	switch {
 	case errors.As(err, &stale):
 		return "", refuse(http.StatusConflict, stale.Error())
 	case errors.Is(err, factoryd.ErrAnswered):
@@ -1276,6 +1329,7 @@ func (c *Console) doRequestChanges(ctx context.Context, a actor, id, text string
 	if err := c.comment(ctx, a, t, text, nil); err != nil {
 		return "", &forgejoRefusal{what: "post the change request", err: err}
 	}
+	c.planIntent(ctx, a, t, plans.IntentComment, text, c.doorRef("changes"))
 	pending, err := c.cfg.Approvals.ApprovalRequests(ctx, "pending")
 	for _, q := range pending {
 		if q.TaskID == t.ID && q.Kind == kernel.ApprovalPlan {
@@ -2194,10 +2248,31 @@ func (c *Console) callActWork(ctx context.Context, a actor, t kernel.Task, caseI
 	if err == nil && out.Proposed && a.proposed != nil {
 		*a.proposed = true
 	}
+	if err == nil && !out.Proposed {
+		c.actIntent(ctx, a, t, res)
+	}
 	if err == nil {
 		log.Printf("console: %s answered %s with %s on rung %d via %s", a.s.user, t.ID, res.Action, in.Rung, a.via)
 	}
 	return out, err
+}
+
+// actIntent adds the note of a's answer res on card t to the intent of
+// the plan it is addressed to: an answer on an ask of the plan's own
+// card, or a replan, which sends the plan of a plan's card back.
+func (c *Console) actIntent(ctx context.Context, a actor, t kernel.Task, res cases.Resolution) {
+	kind := plans.IntentAnswer
+	if res.Action == cases.ActReplan || res.Action == cases.ActHandBack {
+		kind = plans.IntentComment
+		if g := gateresults.GroupOf(t); g != t.ID {
+			var err error
+			if t, err = c.cardIn(ctx, a, g); err != nil {
+				log.Printf("console: the intent of %s's replan note: plan %s: %v", a.s.user, g, err)
+				return
+			}
+		}
+	}
+	c.planIntent(ctx, a, t, kind, res.Note, c.doorRef("case"))
 }
 
 // actErr is Act's failure of a's answer res on card t as the human reads
@@ -2736,6 +2811,9 @@ func (c *Console) doReplan(ctx context.Context, a actor, id, note string, offMai
 		if err := c.comment(ctx, poster, on, comment, nil); err != nil {
 			log.Printf("console: %s replanned %s, its note not posted on #%d: %v", a.s.user, t.ID, on.IssueNumber, err)
 		}
+	}
+	if err == nil {
+		c.planIntent(ctx, a, on, plans.IntentComment, comment, c.doorRef("replan"))
 	}
 	log.Printf("console: %s replanned %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardReplanned, map[string]any{"comment": comment})
@@ -3401,6 +3479,7 @@ func (c *Console) doSteer(ctx context.Context, a actor, id, text string) (string
 	}
 	log.Printf("console: %s steered %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardSteered, map[string]any{"text": text})
+	c.planIntent(ctx, a, t, plans.IntentMessage, text, c.doorRef("message"))
 	note := fmt.Sprintf("The session of #%d has your message.", t.IssueNumber)
 	if github || chat {
 		note += " I removed " + removedTokens(github, chat) + " from it; it was not stored or sent."

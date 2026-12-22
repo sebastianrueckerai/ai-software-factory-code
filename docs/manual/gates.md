@@ -1279,11 +1279,16 @@ agent's writing, so its request is the human's own rows of the chat
 thread up to the line the filing turn ran on, which the filing's
 `card_filed` row keeps (`asked`) and the card's marking stores; a
 filing in a turn the human did not start has none, and a plan the
-factory filed has no request. Then each answer a human gives to one of
-its questions, as the question and the reply; each replan comment of a
-human; and each comment a human posts on the plan's issue, but the
-console's copy of an answer. A model's words, the project agent's among
-them, never join it, and nothing changes or removes an entry.
+factory filed has no request. Then every word a human addresses to the
+plan at the console's doors, each with its kind: an answer to one of its
+questions, as the question and the reply, or the note of an answer on an
+ask of the plan's card (`answer`); a change request or a replan's note
+(`comment`); a message to its running planner session (`message`). Words
+that come through the chat are the project agent's writing, in a turn
+the human started too, and never join; nor does a comment typed on the
+plan's issue in Forgejo, which the console's posts as the human cannot
+be told apart from. A model's words never join it, and nothing changes
+or removes an entry.
 `RequestPlan` compares a revision with the intent in one label step,
 `intent-check`, when the revision is first requested and changes the
 spec of the newest revision before it that the check let stand (one
