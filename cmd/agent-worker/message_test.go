@@ -211,3 +211,32 @@ func TestAnEndStopsTheReportRunWithFactorydsSummary(t *testing.T) {
 		t.Fatalf("a coding session's end = %d, want 404", rec.Code)
 	}
 }
+
+// A run factoryd ended records the end it sent: the cancel's finished event,
+// "opencode serve: context canceled", reaches the record as a success with
+// factoryd's summary, other events pass as they are, and a run a stop cut,
+// or one no end reached, keeps its own finished event.
+func TestAnEndedRunRecordsFactorydsSummary(t *testing.T) {
+	cancelled := harness.Event{Kind: harness.EventFinished, Detail: map[string]any{"success": false, "summary": "opencode serve: context canceled"}}
+	run := func(end *endGate, stopped bool) []harness.Event {
+		var got []harness.Event
+		emit := end.finished(func(ev harness.Event) { got = append(got, ev) }, func() bool { return stopped })
+		emit(harness.Event{Kind: harness.EventToolCall, Detail: map[string]any{"tool": "file_spec"}})
+		emit(cancelled)
+		return got
+	}
+	ended := &endGate{}
+	ended.take("file_spec stored the plan as revision 2")
+	got := run(ended, false)
+	if len(got) != 2 || got[0].Detail["tool"] != "file_spec" || got[1].Detail["success"] != true || got[1].Detail["summary"] != "file_spec stored the plan as revision 2" {
+		t.Fatalf("the ended run's events = %+v", got)
+	}
+	if res := ended.result(harness.Result{Summary: "opencode serve: context canceled"}, false); !res.Success || res.Summary != "file_spec stored the plan as revision 2" {
+		t.Fatalf("the ended run's result = %+v", res)
+	}
+	for name, got := range map[string][]harness.Event{"stopped": run(ended, true), "not ended": run(&endGate{}, false)} {
+		if got[1].Detail["success"] != false || got[1].Detail["summary"] != "opencode serve: context canceled" {
+			t.Fatalf("%s: the finished event = %+v, want the run's own", name, got[1].Detail)
+		}
+	}
+}

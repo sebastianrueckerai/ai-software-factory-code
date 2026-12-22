@@ -388,10 +388,8 @@ func runReport(ctx context.Context, s *session, stdout io.Writer, log func(strin
 	defer cancel()
 	s.end.arm(cancel)
 	endRun := s.tel.phase("run")
-	res := s.oc.Run(runCtx, s.prompt, emit)
-	if summary := s.end.ended(); summary != "" && sigCtx.Err() == nil {
-		res = harness.Result{Success: true, Summary: summary}
-	}
+	stopped := func() bool { return sigCtx.Err() != nil }
+	res := s.end.result(s.oc.Run(runCtx, s.prompt, s.end.finished(emit, stopped)), stopped())
 	if err := killOthers(); err != nil {
 		res = harness.Result{Success: false, Summary: "stop agent processes: " + err.Error()}
 	}

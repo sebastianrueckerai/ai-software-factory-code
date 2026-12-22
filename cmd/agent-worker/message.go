@@ -167,6 +167,30 @@ func (g *endGate) ended() string {
 	return g.summary
 }
 
+// result is res, a run's end, or of a run factoryd ended that no stop cut
+// (stopped), the summary factoryd sent as a success: the answer is stored,
+// and the cancel that ended the run failed nothing.
+func (g *endGate) result(res harness.Result, stopped bool) harness.Result {
+	if summary := g.ended(); summary != "" && !stopped {
+		return harness.Result{Success: true, Summary: summary}
+	}
+	return res
+}
+
+// finished is emit with the run's finished event read through result, so
+// the session's record ends as its result does.
+func (g *endGate) finished(emit func(harness.Event), stopped func() bool) func(harness.Event) {
+	return func(ev harness.Event) {
+		if ev.Kind == harness.EventFinished {
+			success, _ := ev.Detail["success"].(bool)
+			summary, _ := ev.Detail["summary"].(string)
+			r := g.result(harness.Result{Success: success, Summary: summary}, stopped())
+			ev.Detail = map[string]any{"success": r.Success, "summary": r.Summary}
+		}
+		emit(ev)
+	}
+}
+
 // pushCred is one push credential factoryd answered with: the token
 // secret, and the name it was minted under, which a refused push names in
 // its event.
