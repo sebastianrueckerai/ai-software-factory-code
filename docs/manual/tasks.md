@@ -117,12 +117,12 @@ hold with it, and its `card_hold_ended` row names the move. "Release the
 hold" refuses a card that no hold holds.
 
 Every revision of a plan keeps the key of a held card, whoever asked for
-the replan, and the card takes the entry the revision gives that key. A
-revision that drops the key is refused at its filing, naming the hold
-and what fits: keep the key, and when the plan no longer needs the card,
-ask in a question of the revision that the human close it or press
-"Release the hold" on the opened card. Once the human closed it, the replan rules ask for
-its key to be left out. The planner's record of the plan's cards shows
+the replan, and the card takes the entry the revision gives that key. The
+planner's `plan_drop` of a held card is refused, naming the hold and
+what fits: when the plan no longer needs the card, ask in a question of
+the revision that the human close it or press "Release the hold" on the
+opened card. Once the human closed it, the next draft holds it no more:
+its key is spent. The planner's record of the plan's cards shows
 each held card's hold.
 
 A held card parked in Queued or `waiting-deps` owns no wait, so no queue
