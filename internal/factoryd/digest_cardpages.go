@@ -69,6 +69,7 @@ type Request struct {
 	TakeOffRefs, TakeOffWhys []string
 	PlanQuestions            []plans.PlanQuestion
 	HoldoutRows              []cardfaces.HoldoutRow
+	Round                    cardfaces.PlanRound
 }
 
 // RequestReads are the store's reads a request's rows come from.
@@ -78,6 +79,7 @@ type RequestReads interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error)
 	PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error)
+	PlanRound(ctx context.Context, id string, revision int) (cardfaces.PlanRound, error)
 	PlanDelivered(ctx context.Context, plan string) (bool, kernel.Task, error)
 	CriteriaVerdicts(ctx context.Context, taskID string) ([]gateresults.CriterionVerdict, error)
 	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
@@ -193,6 +195,9 @@ func (r *Request) planRows(ctx context.Context, s RequestReads) error {
 	if r.PlanQuestions, err = s.PlanQuestions(ctx, r.TaskID, r.PlanSpec.Revision); err != nil {
 		return fmt.Errorf("questions of revision %d of %s: %w", r.PlanSpec.Revision, r.TaskID, err)
 	}
+	if r.Round, err = s.PlanRound(ctx, r.TaskID, r.PlanSpec.Revision); err != nil {
+		return fmt.Errorf("the round of revision %d of %s: %w", r.PlanSpec.Revision, r.TaskID, err)
+	}
 	confirming := slices.ContainsFunc(r.PlanQuestions, func(q plans.PlanQuestion) bool { return q.Kind == plans.QuestionConfirmation && !q.Answered() })
 	proofs, err := s.PlanProofs(ctx, r.TaskID)
 	if err != nil {
@@ -267,7 +272,7 @@ func (r *Request) criteriaRows(ctx context.Context, s RequestReads) error {
 
 // planFacts are what plan request r names of its plan.
 func (r Request) planFacts() cardfaces.PlanFacts {
-	p := cardfaces.PlanFacts{OffMain: r.TakeOffRefs, OffMainWhys: r.TakeOffWhys}
+	p := cardfaces.PlanFacts{OffMain: r.TakeOffRefs, OffMainWhys: r.TakeOffWhys, Round: r.Round}
 	if r.Plan.Spec != nil {
 		p.Outcome = r.Plan.Spec.Outcome
 	}

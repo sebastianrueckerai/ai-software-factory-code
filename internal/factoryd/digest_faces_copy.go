@@ -48,6 +48,18 @@ var effectFills = map[string]func(cases.Facts) string{
 		}
 		return ""
 	},
+	cases.AnswerRevisePlan: func(f cases.Facts) string {
+		if p, ok := cardfaces.PlanOn(f); ok {
+			return cardfaces.AnotherRound(p.Round, " with your note")
+		}
+		return ""
+	},
+	cases.AnswerPlanChoice + "/" + cases.VariantOwnWords: func(f cases.Facts) string {
+		if p, ok := cardfaces.PlanOn(f); ok {
+			return cardfaces.AnotherRound(p.Round, " with your words")
+		}
+		return ""
+	},
 	cases.AnswerConfirmPlan: func(f cases.Facts) string {
 		switch p, _ := cardfaces.PlanOn(f); {
 		case p.Asks > 0:

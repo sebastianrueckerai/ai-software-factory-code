@@ -116,6 +116,9 @@ type Tasks interface {
 	// PlanProofs are plan task id's blind proofs, every round's, in idx
 	// order; a round's rows carry its number.
 	PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error)
+	// PlanRound is what the planner round that wrote revision of plan task
+	// id cost (factoryd's PlanRound).
+	PlanRound(ctx context.Context, id string, revision int) (cardfaces.PlanRound, error)
 	// PlanCards are the cards plan task plan filed.
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 	// PlanDelivered says whether every card plan filed is delivered —

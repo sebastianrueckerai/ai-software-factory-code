@@ -1048,6 +1048,45 @@ type PlanFacts struct {
 	Cards, Promises      []string
 	OffMain, OffMainWhys []string
 	HoldoutsOpen, Asks   int
+	Round                PlanRound
+}
+
+// PlanRound is the planner round that wrote a plan's revision, from the
+// plan's ledger: its sessions, their time and the plan's money in it.
+type PlanRound struct {
+	Revision, Sessions int
+	Time               time.Duration
+	EUR                float64
+}
+
+// AsFiledEffect is what an answer that keeps a plan's revision as filed
+// does.
+const AsFiledEffect = "The plan stays as filed: no planner round."
+
+// AnotherRound is what an answer that changes a plan's revision does: the
+// plan goes back to the planner, with the answer's words where it has
+// them, and what the round that wrote the revision cost.
+func AnotherRound(r PlanRound, with string) string {
+	back := "The plan goes back to the planner" + with + " for another round"
+	if r.Sessions == 0 {
+		return back + "."
+	}
+	return fmt.Sprintf("%s; the round that wrote revision %d took %s, %s and %s EUR.", back, r.Revision,
+		textutil.Plural(r.Sessions, "session", "sessions"), cases.MinutesWord(r.Time), textutil.EUR(r.EUR))
+}
+
+// ChoiceEffect is the effect of choice on a plan's question: the
+// planner's line of what it changes, then AsFiledEffect for the choice the
+// revision was planned on, AnotherRound for any other.
+func ChoiceEffect(change string, recommended bool, r PlanRound) string {
+	end := AnotherRound(r, "")
+	if recommended {
+		end = AsFiledEffect
+	}
+	if change = strings.TrimSpace(change); change == "" {
+		return end
+	}
+	return cases.EndSentence(change) + " " + end
 }
 
 func PromiseOnFacts(f cases.Facts) (PromiseFact, bool) { return PromiseOn(f.Case) }

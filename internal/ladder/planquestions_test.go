@@ -107,7 +107,7 @@ func TestAPlanQuestionsWakeHoldsEachOpenExtraPromisesFacts(t *testing.T) {
 	if len(open) != 1 {
 		t.Fatalf("open cases %+v, want the question's", open)
 	}
-	got, err := w.r.RungTwoStatement(w.t.Context(), open[0].ID)
+	got, err := w.r.RungTwoStatement(w.t.Context(), open[0].ID, w.pg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +115,45 @@ func TestAPlanQuestionsWakeHoldsEachOpenExtraPromisesFacts(t *testing.T) {
 		"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text).\n" +
 		"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409\n" +
 		"- holdout 3: An edge a to b and b to a both draw\n  inputs: edges a-b and b-a\n  expected: two arrows\n" +
+		"What each answer does:\n- your own words: The plan goes back to the planner with your words for another round.\n" +
+		"You may answer this question with the answer tool (revision 1, question 1).\n"
+	if !strings.HasSuffix(got, want) {
+		t.Fatalf("the statement ends\n%s\nwant it to end\n%s", got[max(0, len(got)-len(want)-200):], want)
+	}
+}
+
+// A plan question's statement says from code what each answer does: the
+// recommended choice keeps the plan as filed, any other choice and the
+// agent's own words send it back to the planner, with what the round that
+// wrote the revision cost by the plan's ledger: the sessions started
+// before the revision, each up to its last row, and the money in that span.
+func TestAPlanQuestionsStatementSaysWhatEachAnswerCosts(t *testing.T) {
+	w := newWorld(t)
+	atLevel(w, policy.AutonomyFullAuto)
+	w.card("t-plan", "waiting-human", func(k *kernel.Task) { k.Track = policy.TrackPlan })
+	w.planRevisions("t-plan", 1)
+	w.exec(`UPDATE plan_revisions SET created_at = '2026-12-22 18:06:08Z' WHERE task_id = 't-plan'`)
+	w.exec(`INSERT INTO sessions (id, task_id, created_at) VALUES ('s-a', 't-plan', '2026-12-22 16:00:00Z'), ('s-b', 't-plan', '2026-12-22 17:00:00Z'), ('s-c', 't-plan', '2026-12-22 18:09:00Z')`)
+	w.exec(`INSERT INTO ledger (task_id, kind, eur, created_at, session) VALUES
+		('t-plan', 'model', 0.30, '2026-12-22 16:10:00Z', 's-a'), ('t-plan', 'model', 0.50, '2026-12-22 16:40:00Z', 's-a'),
+		('t-plan', 'model', 0.70, '2026-12-22 17:20:00Z', 's-b'), ('t-plan', 'model', 0.04, '2026-12-22 17:30:00Z', ''),
+		('t-plan', 'model', 0.25, '2026-12-22 18:10:00Z', 's-c')`)
+	q := plans.PlanQuestion{Text: "Which store?", Choices: []string{"Postgres", "SQLite"}, Recommended: "Postgres", Grounds: "the factory runs one",
+		Changes: []string{"The store is Postgres.", "The store is SQLite"}}
+	w.ask("t-plan", factoryd.PlanQuestionRow(q, 1, 1))
+	open := w.openCases("t-plan")
+	if len(open) != 1 {
+		t.Fatalf("open cases %+v, want the question's", open)
+	}
+	got, err := w.r.RungTwoStatement(w.t.Context(), open[0].ID, w.pg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const back = " for another round; the round that wrote revision 1 took 2 sessions, 1 hour and 1.54 EUR.\n"
+	const want = "What each answer does:\n" +
+		"- Postgres: The store is Postgres. The plan stays as filed: no planner round.\n" +
+		"- SQLite: The store is SQLite. The plan goes back to the planner" + back +
+		"- your own words: The plan goes back to the planner with your words" + back +
 		"You may answer this question with the answer tool (revision 1, question 1).\n"
 	if !strings.HasSuffix(got, want) {
 		t.Fatalf("the statement ends\n%s\nwant it to end\n%s", got[max(0, len(got)-len(want)-200):], want)

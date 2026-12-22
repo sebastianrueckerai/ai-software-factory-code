@@ -881,7 +881,7 @@ func main() {
 	// pulls the roadmap
 	begin.Go(func() {
 		(&messenger.Waker{Store: messengerStore, Current: policyLoader.Current, Start: consoleHandler,
-			RoadmapHead: consoleHandler.RoadmapHead, Statement: runner.RungTwoStatement, Board: runner.BoardText}).Loop(ctx, 5*time.Second)
+			RoadmapHead: consoleHandler.RoadmapHead, Statement: func(ctx context.Context, id int64) (string, error) { return runner.RungTwoStatement(ctx, id, store) }, Board: runner.BoardText}).Loop(ctx, 5*time.Second)
 	})
 	// the text of each card that needs a human: one model call each, a pass
 	// after the card asks, so filing never waits on the editor

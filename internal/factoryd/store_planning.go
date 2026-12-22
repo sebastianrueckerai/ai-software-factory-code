@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -323,6 +325,26 @@ func (s *planningStore) PlanRevision(ctx context.Context, id string, n int) (pla
 	}
 	p.Plan = plan
 	return p, err == nil, err
+}
+
+// PlanRound is the round that wrote revision of plan id: the sessions the
+// plan started after the revision before it, their time to their last
+// ledger row, and the plan's ledger money in the same span; zero for a
+// revision not recorded.
+func (s *planningStore) PlanRound(ctx context.Context, id string, revision int) (cardfaces.PlanRound, error) {
+	r := cardfaces.PlanRound{Revision: revision}
+	var secs float64
+	err := s.db.QueryRowContext(ctx, `WITH w AS (
+			SELECT COALESCE((SELECT created_at FROM plan_revisions WHERE task_id = $1 AND revision = $2 - 1), '-infinity') AS since,
+				(SELECT created_at FROM plan_revisions WHERE task_id = $1 AND revision = $2) AS upto),
+		ran AS (SELECT s.id, s.created_at FROM sessions s, w WHERE s.task_id = $1 AND s.created_at > w.since AND s.created_at <= w.upto)
+		SELECT (SELECT count(*) FROM ran),
+			(SELECT COALESCE(sum(extract(epoch FROM l.last - ran.created_at)), 0)::float8 FROM ran
+				JOIN (SELECT session, max(created_at) AS last FROM ledger WHERE task_id = $1 GROUP BY session) l ON l.session = ran.id),
+			(SELECT COALESCE(sum(eur), 0)::float8 FROM ledger, w WHERE task_id = $1 AND created_at > w.since AND created_at <= w.upto)`,
+		id, revision).Scan(&r.Sessions, &secs, &r.EUR)
+	r.Time = time.Duration(secs * float64(time.Second))
+	return r, err
 }
 
 func (s *planningStore) PutPlanQuestions(ctx context.Context, id string, revision int, qs []plans.PlanQuestion) (bool, error) {
