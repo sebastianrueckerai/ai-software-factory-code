@@ -1,0 +1,102 @@
+package factoryd
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
+)
+
+// scriptedChat answers the check-in's calls in order through the answer
+// tool and keeps each call's input.
+type scriptedChat struct {
+	answers []map[string]any
+	inputs  []string
+}
+
+func (c *scriptedChat) Call(_ context.Context, _, _ string, in CheckinRequest) (CheckinResponse, error) {
+	c.inputs = append(c.inputs, in.Input)
+	return CheckinResponse{ToolName: CheckinAnswerTool, ToolArgs: c.answers[len(c.inputs)-1]}, nil
+}
+
+// A scheduled check-in, which no detector started, stops a session only on
+// a failure it names from the closed kinds and the lines of the session's
+// record that show it, each read at the call; continue needs neither, and
+// a conversation that gives no readable answer continues. A detector's
+// check-in keeps every answer without them.
+func TestAScheduledCheckinStopsOnlyOnANamedFailure(t *testing.T) {
+	record := []byte(`{"kind":"file_change","detail":{"path":"a.go"}}` + "\n" + `{"kind":"command","detail":{"command":"go test ./...","exit":0}}` + "\n")
+	ask := func(detector sessionfacts.TripKind) *gateresults.CheckInAsk {
+		return &gateresults.CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: "s1",
+			Trip: &sessionfacts.TripReport{Detector: detector, Detail: "the detail"}}
+	}
+	handover := func(extra ...any) map[string]any {
+		a := map[string]any{"decision": "handover", "handover": "start again from the issue"}
+		for i := 0; i < len(extra); i += 2 {
+			a[extra[i].(string)] = extra[i+1]
+		}
+		return a
+	}
+	const refusal = "Your last answer was unreadable: a scheduled check-in stops a session only on a failure it names: answer continue, or name the failure in `failure` and the lines of this session's record that show it in `steps`. Answer again"
+	for _, tc := range []struct {
+		name     string
+		detector sessionfacts.TripKind
+		answers  []map[string]any
+		decision string
+		failure  string
+		steps    []int
+		repair   string // what the second call's input holds; "" for one call
+	}{
+		{"a stop without its failure is refused, the repaired one stops", sessionfacts.TripCheckIn,
+			[]map[string]any{handover(), handover("failure", "off_goal", "steps", []any{2.0})},
+			sessionfacts.CheckHandover, "off_goal", []int{2}, refusal},
+		{"a failure without its steps is refused", sessionfacts.TripCheckIn,
+			[]map[string]any{handover("failure", "wrong_premise"), handover("failure", "wrong_premise", "steps", []any{1.0, 2.0})},
+			sessionfacts.CheckHandover, "wrong_premise", []int{1, 2}, refusal},
+		{"a line the record lacks is refused", sessionfacts.TripCheckIn,
+			[]map[string]any{handover("failure", "off_goal", "steps", []any{3.0}), handover("failure", "off_goal", "steps", []any{1.0})},
+			sessionfacts.CheckHandover, "off_goal", []int{1},
+			"`steps` names 3: the session's record holds 2 lines, not 3. Name lines of this session's record by the numbers transcript_read shows, or answer continue. Answer again"},
+		{"a measured failure is no kind of its own", sessionfacts.TripCheckIn,
+			[]map[string]any{handover("failure", "no_write", "steps", []any{1.0}), handover("failure", "needs_human", "steps", []any{1.0})},
+			sessionfacts.CheckHandover, "needs_human", []int{1},
+			`unknown failure "no_write"; allowed: off_goal, wrong_premise, goal_met, needs_human. Answer again`},
+		{"continue needs nothing", sessionfacts.TripCheckIn,
+			[]map[string]any{{"decision": "continue"}}, cases.ActContinue, "", nil, ""},
+		{"no readable answer continues", sessionfacts.TripCheckIn,
+			[]map[string]any{handover(), handover()}, cases.ActContinue, "", nil, refusal},
+		{"a detector's check-in stops without them", sessionfacts.TripRepetition,
+			[]map[string]any{handover()}, sessionfacts.CheckHandover, "", nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chat := &scriptedChat{answers: tc.answers}
+			out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", ask(tc.detector), record, chat,
+				&runnerTools{parent: record}, 20, 5, 1, 2000, 10*time.Minute)
+			if out.Decision != tc.decision || out.Record.Decision != tc.decision || out.Record.Failure != tc.failure || !slices.Equal(out.Record.Steps, tc.steps) {
+				t.Fatalf("outcome %s (%s: %s), record %+v; want %s on %q at %v", out.Decision, out.ReasonKind, out.Reason, out.Record, tc.decision, tc.failure, tc.steps)
+			}
+			if len(chat.inputs) != len(tc.answers) {
+				t.Fatalf("calls = %d, want %d", len(chat.inputs), len(tc.answers))
+			}
+			if tc.repair != "" && !strings.Contains(chat.inputs[1], tc.repair) {
+				t.Fatalf("the repair input lacks %q:\n%s", tc.repair, chat.inputs[1])
+			}
+			if tc.name == "no readable answer continues" && (out.ReasonKind != sessionfacts.CheckUnreadable || !strings.HasPrefix(out.Reason, "check-in answer unreadable: ")) {
+				t.Fatalf("outcome %+v, want the unreadable answer's kind and reason", out)
+			}
+			scheduledLine := strings.Contains(chat.inputs[0], "The scheduled check asks one question: is this session still working toward its card's goal?")
+			props := MomentAnswerTool(ask(tc.detector)).Parameters.(map[string]any)["properties"].(map[string]any)
+			failure, named := props["failure"].(map[string]any)
+			_, steps := props["steps"]
+			if want := tc.detector == sessionfacts.TripCheckIn; scheduledLine != want || named != want || steps != want ||
+				want && !slices.Equal(failure["enum"].([]string), []string{"off_goal", "wrong_premise", "goal_met", "needs_human"}) {
+				t.Fatalf("for %s the statement's question shows %v, the answer's failure %v and steps %v:\n%s", tc.detector, scheduledLine, failure, steps, chat.inputs[0])
+			}
+		})
+	}
+}

@@ -668,7 +668,7 @@ const MaxSupervisorTimeout = 15 * time.Minute
 const ReviewParts = 3
 
 // MaxAgentTime is the longest agent_time a policy, class, process or
-// project may set.
+// project may set, and the longest tracks.plan.session_time.
 const MaxAgentTime = 72 * time.Hour
 
 // MinCheckIn is the shortest check_in a policy, class, process or project
@@ -2013,8 +2013,8 @@ func (v TrackValues) validate() error {
 	if v.Direct.LineBound <= 0 {
 		return errors.New("policy: tracks.direct.line_bound must be positive")
 	}
-	if v.Plan.SessionTime <= 0 {
-		return errors.New("policy: tracks.plan.session_time must be positive")
+	if v.Plan.SessionTime < time.Minute || v.Plan.SessionTime > MaxAgentTime {
+		return fmt.Errorf("policy: tracks.plan.session_time must lie between 1m and %s, is %s", MaxAgentTime, v.Plan.SessionTime)
 	}
 	return nil
 }
