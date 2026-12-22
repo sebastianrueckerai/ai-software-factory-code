@@ -34,6 +34,38 @@ type Plan struct {
 	// Round is the planning round this revision files, factoryd's stamp: 1
 	// for a plan's first, 0 on a plan filed before rounds
 	Round int `json:"round,omitempty"`
+	// Replaced maps each criterion id an earlier revision held and this
+	// one does not to the id of the criterion that replaced it, "" for
+	// one retired: factoryd's stamp, so a merged card's citation of it
+	// still reads (Current)
+	Replaced map[string]string `json:"replaced,omitempty"`
+}
+
+// Current is the criterion of p a citation of id works on: id while p
+// holds it, else the criterion that replaced it, through every later
+// replacement. known is false for an id p never held; current is "" for
+// one p retired.
+func (p Plan) Current(id string) (current string, known bool) {
+	for range len(p.Replaced) + 1 {
+		if slices.ContainsFunc(p.Criteria, func(c PlanCriterion) bool { return c.ID == id }) {
+			return id, true
+		}
+		next, ok := p.Replaced[id]
+		if !ok || next == "" {
+			return "", ok
+		}
+		id = next
+	}
+	return "", false
+}
+
+// Cites tells whether an acceptance item of card c works on criterion
+// id of p (Current).
+func (p Plan) Cites(c PlanCard, id string) bool {
+	return id != "" && slices.ContainsFunc(c.Acceptance, func(it PlanItem) bool {
+		current, _ := p.Current(it.Criterion)
+		return current == id
+	})
 }
 
 // TakeOffReason is the reason the plan gives for taking key off main, ""

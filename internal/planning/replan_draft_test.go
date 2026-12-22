@@ -198,8 +198,8 @@ func TestAReplanRefusesAtThePutWhatItMayNotChange(t *testing.T) {
 	wantText(t, "its brief", w.draft(policy.ToolWriteBrief, answers.BriefWrite{Key: "redirects-2", Text: "Build redirects-2."}),
 		"stored the brief of card redirects-2 (new). No findings on this brief.\nThe hand-in would pass: hand it in with file_replan.")
 	wantText(t, "the running card's drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "redirects-2 takes its place."}),
-		"dropped card links-api. No card's depends_on names it. Its card stops when the plan is handed in.")
-	wantRefused(t, "the dropped key back", w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "title": "Card links-api"}),
+		"dropped card links-api. No card's depends_on names it. Its card stops when the plan is handed in. put_card with key links-api alone puts it back as revision 1 files it.")
+	wantRefused(t, "the dropped key back", w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "title": "Card links-api, again"}),
 		"put_card: card links-api started against revision 1, so its entry stays as revision 1 has it. Leave it, or plan_drop it to stop it")
 	before, _ := w.roundsStored(1)
 	res, err := w.roundsFile(roundsStepReplan, map[string]any{})

@@ -317,7 +317,7 @@ func TestCriteriaPutInParallelLoseNothing(t *testing.T) {
 func TestAReplanReplacesAndRetiresCriteria(t *testing.T) {
 	w := whiteboardReplan(t)
 	wantRefused(t, "a changed definition", w.draft(policy.ToolPutCriterion, map[string]any{"id": "export_png", "expected": "a PNG of 1600 by 1200"}),
-		`put_criterion: an id never changes its meaning: revision 1 holds export_png with another definition. Put it under a new id with "replaces": "export_png"`)
+		`put_criterion: an id never changes its meaning: revision 1 holds export_png with another definition. Put it under a new id with "replaces": "export_png", or put its id alone to put it back as revision 1 holds it (plan_read criterion export_png shows it)`)
 	wantRefused(t, "a replaces of no criterion", w.draft(policy.ToolPutCriterion, map[string]any{"id": "share_link", "replaces": "share_board"}),
 		"put_criterion: replaces share_board, which is no current criterion of the plan. Name the id of a criterion the plan's newest revision holds, or leave replaces out")
 	double := answers.Criterion{ID: "export_png_2x", Kind: "test", Promise: "A board exports at twice its size.", Claim: "the export renders the board twice as large",
@@ -327,10 +327,13 @@ func TestAReplanReplacesAndRetiresCriteria(t *testing.T) {
 		t.Fatalf("the replacement: %+v", res)
 	}
 	wantText(t, "the retirement", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "demo_ok", Reason: "The demo board is gone."}),
-		"dropped criterion demo_ok. Cards that cite it: integration.")
+		"dropped criterion demo_ok. Cards that cite it: integration. put_criterion with id demo_ok alone puts it back as revision 1 holds it.")
 	for id, how := range map[string]string{"export_png": "replaced by export_png_2x", "demo_ok": "retired"} {
 		wantRefused(t, "a drop of "+id, w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: id, Reason: "Gone."}), "plan_drop: criterion "+id+" is already "+how)
-		wantText(t, "a read of "+id, w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: id}), "criterion "+id+" leaves the plan's criteria with the hand-in: "+how+".\n")
+		if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: id}).Text; !strings.HasPrefix(got, "criterion "+id+" leaves the plan's criteria with the hand-in: "+how+
+			". Revision 1 holds it so, and put_criterion with its id alone puts it back:\n```json\n{\n  \"id\": \""+id+"\",") {
+			t.Fatalf("a read of %s:\n%s", id, got)
+		}
 	}
 	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "criteria"}).Text; !strings.Contains(got, "\nLeaving the plan's criteria with the hand-in: export_png (replaced by export_png_2x), demo_ok (retired).\n") {
 		t.Fatalf("the list:\n%s", got)

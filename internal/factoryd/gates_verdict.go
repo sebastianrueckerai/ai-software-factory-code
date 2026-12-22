@@ -971,12 +971,12 @@ func (r *gates) unjudgedCriteria(ctx context.Context, t kernel.Task) ([]plans.Pl
 	return neverJudged(cc.plan, rows), nil
 }
 
-// citing are the keys of the plan's cards with an acceptance item citing
-// id, in the plan's order.
+// citing are the keys of the plan's cards with an acceptance item that
+// works on criterion id (plans.Plan.Cites), in the plan's order.
 func citing(p plans.Plan, id string) []string {
 	var keys []string
 	for _, c := range p.Cards {
-		if slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion == id }) {
+		if p.Cites(c, id) {
 			keys = append(keys, c.Key)
 		}
 	}

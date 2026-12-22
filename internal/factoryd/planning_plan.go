@@ -447,13 +447,14 @@ func itemText(it plans.PlanItem) string {
 }
 
 // citations keys each criterion id of p to the keys of the cards whose
-// items cite it, in card order (the spec-intake concept, piece 2).
+// items work on it (plans.Plan.Cites), in card order (the spec-intake
+// concept, piece 2).
 func citations(p plans.Plan) map[string][]string {
 	out := map[string][]string{}
 	for _, c := range p.Cards {
-		for _, it := range c.Acceptance {
-			if it.Criterion != "" && !slices.Contains(out[it.Criterion], c.Key) {
-				out[it.Criterion] = append(out[it.Criterion], c.Key)
+		for _, k := range p.Criteria {
+			if p.Cites(c, k.ID) {
+				out[k.ID] = append(out[k.ID], c.Key)
 			}
 		}
 	}
@@ -491,7 +492,7 @@ func carried(p plans.Plan, k plans.PlanCriterion) bool {
 		if c.Role == kernel.RoleIntegration && len(rounds[c.Round]) > 1 {
 			continue
 		}
-		if !slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion == k.ID }) {
+		if !p.Cites(c, k.ID) {
 			continue
 		}
 		for _, d := range c.Directories {
@@ -620,10 +621,11 @@ func criterionFindings(c plans.PlanCriterion) []string {
 }
 
 // citationFindings are the findings on how the cards cite the criteria: every
-// citation names a criterion of the plan, every card of the round but the
-// foundation cites one, the integration card's items are the criteria, and
-// once no later round is left every criterion is cited and every test is
-// carried.
+// citation names a criterion the plan holds or held (plans.Plan.Current),
+// every card of the round but the foundation cites one, the integration
+// card's items are the criteria, and once no later round is left every
+// criterion is cited and every test is carried. Which card may still cite
+// a criterion the plan no longer holds is the record's (recordFindings).
 func citationFindings(p plans.Plan) []string {
 	var out []string
 	if len(p.Criteria) == 0 {
@@ -632,7 +634,7 @@ func citationFindings(p plans.Plan) []string {
 	round := roundCards(p)
 	for _, c := range round {
 		for i, it := range c.Acceptance {
-			if it.Criterion != "" && !slices.ContainsFunc(p.Criteria, func(k plans.PlanCriterion) bool { return k.ID == it.Criterion }) {
+			if _, known := p.Current(it.Criterion); it.Criterion != "" && !known {
 				out = append(out, fmt.Sprintf("plan: card %s: acceptance item %d cites %q, which is no criterion of the plan", c.Key, i+1, it.Criterion))
 			}
 		}
@@ -662,11 +664,12 @@ func citationFindings(p plans.Plan) []string {
 		}
 		counts := map[string]int{}
 		for i, it := range c.Acceptance {
+			current, _ := p.Current(it.Criterion)
 			switch {
 			case it.Criterion == "":
 				out = append(out, fmt.Sprintf("plan: card %s: acceptance item %d cites no criterion", c.Key, i+1))
-			default:
-				counts[it.Criterion]++
+			case current != "":
+				counts[current]++
 			}
 		}
 		for _, k := range p.Criteria {
@@ -1042,7 +1045,7 @@ func planComment(revision int, p plans.Plan, issues map[string]int64) string {
 		for _, f := range planFollowUps(p, c) {
 			leaves.WriteString(f.Line() + "\n")
 		}
-		fmt.Fprintf(&b, "\n<details><summary>%s: %s</summary>\n\n%s\n\n%s%s</details>\n", cell(c.Key), cell(c.Title), strings.TrimSpace(c.Brief), cardFacts(c, p.Criteria), leaves.String())
+		fmt.Fprintf(&b, "\n<details><summary>%s: %s</summary>\n\n%s\n\n%s%s</details>\n", cell(c.Key), cell(c.Title), strings.TrimSpace(c.Brief), cardFacts(c, p), leaves.String())
 	}
 	return b.String()
 }
@@ -1084,17 +1087,19 @@ func criterionNames(c plans.PlanCriterion) string {
 	return join(c.Claim, c.Inputs, c.Expected, c.Suite, c.Name, c.Prompt, c.Evidence)
 }
 
-// cardAcceptance are a card's acceptance tests and each criterion of
-// criteria its items cite, in full, as its issue lists them.
-func cardAcceptance(c plans.PlanCard, criteria []plans.PlanCriterion) string {
+// cardAcceptance are a card's acceptance tests, each citing the
+// criterion of plan p it works on (plans.Plan.Current), and each such
+// criterion in full, as its issue lists them.
+func cardAcceptance(c plans.PlanCard, p plans.Plan) string {
 	var b strings.Builder
 	b.WriteString("Acceptance:\n")
 	for _, it := range c.Acceptance {
+		it.Criterion, _ = p.Current(it.Criterion)
 		fmt.Fprintf(&b, "- %s\n", itemText(it))
 	}
 	head := "Criteria the items cite:\n"
-	for _, k := range criteria {
-		if slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion == k.ID }) {
+	for _, k := range p.Criteria {
+		if p.Cites(c, k.ID) {
 			fmt.Fprintf(&b, "%s- %s (%s): %s\n", head, k.ID, k.Kind, criterionNames(k))
 			head = ""
 		}
@@ -1103,13 +1108,13 @@ func cardAcceptance(c plans.PlanCard, criteria []plans.PlanCriterion) string {
 }
 
 // cardFacts are a card's directories, acceptance tests, each criterion
-// of criteria its items cite, in full, and rung, as the plan comment
-// lists them. Nothing reads them back: the card's issue carries its fields
-// in the card block (CardFields).
-func cardFacts(c plans.PlanCard, criteria []plans.PlanCriterion) string {
+// of plan p its items cite, in full, and rung, as the plan comment lists
+// them. Nothing reads them back: the card's issue carries its fields in
+// the card block (CardFields).
+func cardFacts(c plans.PlanCard, p plans.Plan) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Directories (guidance, not a boundary): %s\n", cmp.Or(strings.Join(c.Directories, ", "), "none"))
-	b.WriteString(cardAcceptance(c, criteria))
+	b.WriteString(cardAcceptance(c, p))
 	if c.Rung != "" {
 		fmt.Fprintf(&b, "Rung: %s, %s\n", c.Rung, cmp.Or(strings.TrimSpace(c.RungReason), "the planner's choice"))
 	}
@@ -1128,10 +1133,10 @@ func planCardFields(c plans.PlanCard) alerts.CardFields {
 // CardBody is card c's issue body before its marker: card i of n of of
 // (plan #n), filed for author, with the issues of the cards it depends on
 // (deps, their keys by issue; a card not filed yet by its key alone; a
-// met one with the successor that delivered it), the plan's criteria its items cite, and start, the line on the old card's
+// met one with the successor that delivered it), the criteria of plan p its items cite, and start, the line on the old card's
 // work it starts from, after the facts ("" for none). The plan's spec is
 // in every card's brief (CardBrief), not in its body.
-func CardBody(c plans.PlanCard, criteria []plans.PlanCriterion, of string, i, n int, author string, deps []plans.Dependency, start string) string {
+func CardBody(c plans.PlanCard, p plans.Plan, of string, i, n int, author string, deps []plans.Dependency, start string) string {
 	on := make([]string, 0, len(deps))
 	for _, d := range deps {
 		switch {
@@ -1144,7 +1149,7 @@ func CardBody(c plans.PlanCard, criteria []plans.PlanCriterion, of string, i, n 
 		}
 	}
 	body := fmt.Sprintf("Card %s of %s (%d of %d), filed for %s. Written by the planner.\n\n%s\n\nDepends on: %s\n%s",
-		c.Key, of, i, n, author, strings.TrimSpace(c.Brief), cmp.Or(strings.Join(on, ", "), "none"), strings.TrimSuffix(cardAcceptance(c, criteria), "\n"))
+		c.Key, of, i, n, author, strings.TrimSpace(c.Brief), cmp.Or(strings.Join(on, ", "), "none"), strings.TrimSuffix(cardAcceptance(c, p), "\n"))
 	if start != "" {
 		body += "\n" + start
 	}
@@ -1910,7 +1915,7 @@ func (r *planning) filed(ctx context.Context, f planFiling, p plans.Plan, n int,
 // keeps its round.
 func handInFindings(st replanState, shape policy.PlanShape, p plans.Plan, items []string) (plans.Plan, []string) {
 	round := filingRound(st.step, st.newest)
-	p.Round = round
+	p.Round, p.Replaced = round, replacedSince(st.newest, p)
 	p.Cards = slices.Clone(p.Cards)
 	for i := range p.Cards {
 		if p.Cards[i].Round == 0 {
@@ -1919,6 +1924,33 @@ func handInFindings(st replanState, shape policy.PlanShape, p plans.Plan, items 
 		p.Cards[i].Image = cardImage(p.Cards[i].Image)
 	}
 	return p, slices.Concat(items, followUpFindings(roundCards(p)), planSetFindings(p, shape, ""), questionBounds(p.Questions), recordFindings(st, p), replanFindings(st, p))
+}
+
+// replacedSince is the Replaced stamp of next, the revision after prev
+// (nil: none): prev's, and each criterion of prev that next does not
+// hold to the one of next that replaces it, "" for one next retires. An
+// id next holds is no former one.
+func replacedSince(prev *plans.Plan, next plans.Plan) map[string]string {
+	if prev == nil {
+		return nil
+	}
+	out := maps.Clone(prev.Replaced)
+	for _, c := range prev.Criteria {
+		if slices.ContainsFunc(next.Criteria, func(n plans.PlanCriterion) bool { return n.ID == c.ID }) {
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[c.ID] = ""
+		if i := slices.IndexFunc(next.Criteria, func(n plans.PlanCriterion) bool { return n.Replaces == c.ID }); i >= 0 {
+			out[c.ID] = next.Criteria[i].ID
+		}
+	}
+	for _, c := range next.Criteria {
+		delete(out, c.ID)
+	}
+	return out
 }
 
 // planBriefKey, escalateBriefKey and delegateBriefKey are task id's keys
@@ -2104,7 +2136,7 @@ func (r *planning) restartChildren(ctx context.Context, t kernel.Task, repo kern
 				start = workLine(from)
 			}
 		}
-		body := r.untrusted(t, CardBody(c, p.Criteria, of, place[c.Key], len(order), k.Author, deps, start))
+		body := r.untrusted(t, CardBody(c, p, of, place[c.Key], len(order), k.Author, deps, start))
 		if err := r.store.UpdatePlanCardBrief(ctx, k.ID, kernel.Task{Objective: r.untrusted(t, c.Title) + "\n\n" + body, Image: c.Image, Rung: c.Rung,
 			Why: r.untrusted(t, c.Why), Summary: r.untrusted(t, c.Summary), BriefUnchecked: c.Unchecked}); err != nil {
 			log.Printf("card %s: the plan's revision %d rebriefs it: %v", k.ID, revision, err)
@@ -2889,7 +2921,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 				base, start = from.SHA, workLine(from)
 			}
 		}
-		body := r.untrusted(t, CardBody(c, p.Criteria, of, i+1, len(order), approver, deps, start))
+		body := r.untrusted(t, CardBody(c, p, of, i+1, len(order), approver, deps, start))
 		row := kernel.Task{ID: kernel.NewTaskID(), Priority: t.Priority, RiskClass: "standard",
 			BudgetEUR: policy.CardBudget(v.Document.Budget, project.Budget, policy.TrackDirect, 0), Status: "queued",
 			Track: policy.TrackDirect, RequiredCapabilities: []string{direct.Class}, SHA: base, Process: process,

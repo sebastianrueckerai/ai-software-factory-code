@@ -994,7 +994,14 @@ stored and whose brief is not is a draft the hand-in refuses by key.
 with another definition (a changed criterion goes under a new id that
 names the old one in `replaces`, and the put takes the old one out of
 the draft), a `replaces` that names no criterion of the newest revision,
-and an eleventh criterion. `file_spec` hands the spec in with the
+and an eleventh criterion. A draft goes back to the newest revision item
+by item with no field typed again: a put of an id or a key the draft no
+longer holds starts from the item as that revision holds it, a
+criterion put back so takes back the draft's replacement of it, and a
+card put back so comes with its filed brief. `plan_read` shows the filed
+item beside the draft's while they differ, and a drop names the put that
+undoes it. A hand-in of a draft that is the newest revision again stores
+no revision: its answer is the newest, whose filing ends the replan. `file_spec` hands the spec in with the
 questions, and refuses a draft without a spec, a spec that names no
 `rules_off` and the findings the spec was stored with; `file_criteria`
 refuses a draft without criteria, criteria where the shape has no
@@ -1044,7 +1051,18 @@ has a card row. `file_replan` hands the draft in with its questions and
 the outline when it gives one, in place of the plan's; a refused
 hand-in leaves the draft as it is. A criterion of the newest revision
 the draft no longer holds leaves the plan's criteria with the hand-in,
-and the rows show it replaced or retired. Its
+and the rows show it replaced or retired. The revision stamps each id an
+earlier one held and it does not in `replaced`, with the id that
+replaced it or none, so a citation keeps reading: `plans.Plan.Current`
+follows it through every replacement, and every reader of which
+criterion a card's item works on (the citation checks, the plan comment
+and the card's issue, the card's brief, the proofs at main, the delta
+due) asks `plans.Plan.Cites`. A merged card keeps its entry, so its
+citation of a replaced or retired criterion is history and reads as the
+criterion that replaced it or as none; the criteria gate judges the
+criteria the revision holds. A card that is not done cites the criterion
+it works on: the hand-in names the item and the id to cite, and for an
+in-work card, whose entry stays, the drop that stops it. Its
 hand-in refuses what reads the cards together: two cards that start
 from one old card, a merged integration card beside added cards, a card
 taken off main whose met criteria the revision still cites, and a cut

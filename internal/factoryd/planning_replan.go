@@ -1346,12 +1346,14 @@ func replanFindings(st replanState, next plans.Plan) []string {
 // recordFindings judges the cards of revision next one by one against the
 // plan's record st as it stands at the hand-in and again when the
 // revision's cards file: a card may have ended or started since put_card
-// judged it.
+// judged it, and only a merged card keeps citing a criterion next no
+// longer holds (citedFindings).
 func recordFindings(st replanState, next plans.Plan) []string {
 	var found []string
 	for _, c := range next.Cards {
 		k, row := st.recordCard(c.Key)
 		ended := stoppedState(st, k)
+		found = append(found, citedFindings(st, next, c)...)
 		switch {
 		case !row || k.PlanKey == "":
 		case ended == "taken off main":
@@ -1364,6 +1366,37 @@ func recordFindings(st replanState, next plans.Plan) []string {
 		if entry, ok := st.started[c.Key]; ok && !sameEntry(c, entry) {
 			found = append(found, fmt.Sprintf("card %s started against revision %d, so its entry stays as revision %d has it: put it with that entry again, or %s it to stop it", c.Key, k.PlanRevision, k.PlanRevision, policy.ToolPlanDrop))
 		}
+	}
+	return found
+}
+
+// citedFindings are the findings on card c of revision next whose items
+// cite a criterion next no longer holds: a merged card's citation is
+// history and reads as the criterion that replaced it (plans.Plan.Current),
+// a card that ended has its own finding, and any other card cites the
+// criterion it works on.
+func citedFindings(st replanState, next plans.Plan, c plans.PlanCard) []string {
+	state := rowState(st, c.Key)
+	if state != rowDrafted && state != rowInWork {
+		return nil
+	}
+	var found []string
+	for i, it := range c.Acceptance {
+		current, known := next.Current(it.Criterion)
+		if !known || current == it.Criterion {
+			continue
+		}
+		left, cite := fmt.Sprintf("%s replaces it", current), current
+		if current == "" {
+			left, cite = "this revision retires it", "a criterion of the plan"
+		}
+		if state == rowInWork {
+			k, _ := st.recordCard(c.Key)
+			found = append(found, fmt.Sprintf("card %s: acceptance item %d cites %s, and %s. The card started against revision %d, so its entry stays: %s %s to stop it, and put its work under a new key citing %s",
+				c.Key, i+1, it.Criterion, left, k.PlanRevision, policy.ToolPlanDrop, c.Key, cite))
+			continue
+		}
+		found = append(found, fmt.Sprintf("card %s: acceptance item %d cites %s, and %s. Put card %s again with that item citing %s", c.Key, i+1, it.Criterion, left, c.Key, cite))
 	}
 	return found
 }
