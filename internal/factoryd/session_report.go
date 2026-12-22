@@ -314,6 +314,9 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 		}
 	case out.start != nil:
 		end.why, end.start = out.start.Error(), out.start
+	case out.trip != nil && out.trip.Kind == sessionfacts.TripWallClock:
+		// the worker's own end says only that it was stopped
+		end.why = "the session's " + textutil.DurationText(s.agentTime) + " of agent time ran out before it reported: report early, and a large report in parts"
 	case out.result != nil:
 		end.why = out.result.Summary
 	default:
