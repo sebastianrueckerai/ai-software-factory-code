@@ -259,14 +259,6 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 		wantQuiet(t, "spend after a push", s.Spent(4.9, 5))
 	})
 
-	t.Run("size: the card's diff past the line bound, once", func(t *testing.T) {
-		s := supervisor(t, func(c *factoryd.SupervisorConfig) { c.SizeLines = 600 })
-		wantQuiet(t, "600 lines", s.Event(supDiff("card_diff", 300, 300), supAt(1)))
-		wantTrip(t, "610 lines", s.Event(supDiff("card_diff", 450, 160), supAt(2)), sessionfacts.TripSize)
-		s.Resume(supAt(3))
-		wantQuiet(t, "past the bound again", s.Event(supDiff("card_diff", 600, 300), supAt(4)))
-	})
-
 	t.Run("cheap cap: a start-rung session without a push climbs at the cap", func(t *testing.T) {
 		s := supervisor(t, func(c *factoryd.SupervisorConfig) { c.CheapCap = 8 * time.Minute })
 		wantQuiet(t, "before the cap", s.Tick(supAt(7.9)))

@@ -613,16 +613,15 @@ edit or patch tool call, or a checkpoint whose diff changed: a file
 written through the shell) or the session's start (the policy's
 `supervisor` section, read at each session start, 300 by default); a
 tick or the worker's checkpoint never trips it, silence is the stall's.
-The size trip (`size`) trips once per session, when a direct card's diff
-(`card_diff` in the worker's checkpoint: added plus deleted lines against
-main) passes the card's line bound: the direct track's
-`tracks.direct.line_bound` (600 by default) plus the lines of its opened
-proofs. It is the line bound's one check: the worker's push and the merge
-gate check no line bound. Its check-in asks one question: will the rest of
-the card fit its bound, its budget and its time? It answers continue, or
-replan where the process has a plan track. The session's brief states the
-bound in its facts line: "This card plans at most N changed lines, the
-direct track's line bound."
+No detector measures a card's size while it runs. The card's line bound,
+the direct track's `tracks.direct.line_bound` plus the lines of its
+opened proofs, is a planning figure: the track step and the planner cut
+by it, and the session's brief states it in its facts line: "This card
+plans at most N changed lines, the direct track's line bound." The size
+of a card's change is decided once, at the merge gate, on the final
+diff: over `risk.large_lines` it is class large and goes to the merge
+approval. The merge gate's `gate_head` reading records the final lines
+against the bound.
 The check-in trips at every `check_in` of the task's agent
 time (`policy.Time`), counted from the task's start, so it continues
 across sessions; a planner session's count starts with the session.
@@ -706,14 +705,12 @@ the statement. A handover on it is `retry_stronger` with the note: the
 session climbs in place when it can, else the next session starts on the
 stronger rung (the same model at the top) from the note. A check-in that
 cannot answer (a refused call, no model) gives `retry_stronger` on a
-stuck trip and `continue` on any other. The stall, the clock,
-`spend_no_push` and the size trip are never stuck.
+stuck trip and `continue` on any other. The stall, the clock and
+`spend_no_push` are never stuck.
 The statement of a coding session's check-in, at the session's start or
-while it runs, carries the pace line: "Pace of the card: N changed lines
-so far against its bound of M; X EUR spent, Y left; A minutes of agent
-time spent, B left; session I of J." Neither figure left goes below 0.
-Before a checkpoint has measured the card's diff, the line says the
-changed lines are not measured at this moment. A report or plan
+while it runs, carries the pace line: "Pace of the card: X EUR spent, Y
+left; A minutes of agent time spent, B left; session I of J." Neither
+figure left goes below 0. A report or plan
 session's statement carries no pace line. A conversation gets
 `limits.checkin_calls` (20) calls, the last without tools, and
 `limits.checkin_time` (90 s a call when absent, 30m at 20 calls, at most
@@ -1067,7 +1064,12 @@ and the parts as what a planner's draw bought. Every planner session's
 brief carries the draft's rows, not its JSON, nor the last plan's: the
 criteria and the cards steps read the spec and the criteria through
 `plan_read`. Each card
-files on the direct track. Each planner session (the repo map, the spec,
+an agent builds files on the direct track; a card whose directories all
+lie under a workflow directory files as a human's card. The cards and the
+replan sessions' facts line states the direct track's line bound: "The
+direct track's line bound: at most N changed lines, added plus deleted,
+tests included. Every card of the plan that an agent builds is a direct
+card." Each planner session (the repo map, the spec,
 the criteria, the cards) gets the plan track's own time,
 `tracks.plan.session_time`, and the card's agent time cuts none of them
 (change id `plan-session-time`). Each gets the planner class's

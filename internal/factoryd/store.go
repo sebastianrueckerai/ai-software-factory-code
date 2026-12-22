@@ -5898,8 +5898,6 @@ type SupervisorConfig struct {
 	// the line weighs the session's own spend against what the card had
 	// left then.
 	SpentAtStart float64
-	// SizeLines is the card's line bound (EffectiveLineBound); 0 = off.
-	SizeLines int
 }
 
 func (c SupervisorConfig) validate() error {
@@ -5927,9 +5925,6 @@ func (c SupervisorConfig) validate() error {
 	}
 	if c.NoPushSpend < 0 || c.NoPushSpend >= 1 {
 		return fmt.Errorf("supervisor: NoPushSpend must be a share from 0 up to under 1, is %v", c.NoPushSpend)
-	}
-	if c.SizeLines < 0 {
-		return fmt.Errorf("supervisor: SizeLines must be positive (0 = off), is %d", c.SizeLines)
 	}
 	return nil
 }

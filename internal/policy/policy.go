@@ -2027,9 +2027,9 @@ type TrackValues struct {
 
 // DirectTrack is the direct track's values.
 type DirectTrack struct {
-	// LineBound is the changed lines, added plus deleted, a direct card
-	// plans at most: past it the supervisor's size trip asks the check-in
-	// whether the card goes on or is replanned.
+	// LineBound is the changed lines, added plus deleted, tests included,
+	// a direct card plans at most: the track step and the planner size
+	// cards by it, and the merge gate records the final diff against it.
 	LineBound int `yaml:"line_bound" json:"line_bound"`
 }
 

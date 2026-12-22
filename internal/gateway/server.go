@@ -488,7 +488,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	// factoryd's calls run in review too: the hold admits a running or
 	// in-review task
 	if purpose == "" && task.Status != "running" {
-		s.refuse(w, pid, id.TaskID, purpose, "refused_task_status", "task status is "+task.Status, chatReq.Model, http.StatusConflict, "invalid_request_error")
+		s.refuse(w, pid, id.TaskID, purpose, "refused_task_status", "task status is "+task.Status+", not running: the gateway answers a session's model calls only while its card runs, so this session cannot go on. Nothing the session does changes the card's status, and the refusal is no fault of its work",
+			chatReq.Model, http.StatusConflict, "invalid_request_error")
 		return
 	}
 

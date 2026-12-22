@@ -159,8 +159,7 @@ type EventKind string
 //     output length, a file change's size after the change (neither is
 //     bytes written); file_change names its tool (write, edit, patch)
 //   - checkpoint from the worker: diff {files, insertions, deletions}
-//     against the base commit (git diff --shortstat), card_diff, the same
-//     numbers against the merge base with main, patch, the diff text
+//     against the base commit (git diff --shortstat), patch, the diff text
 //     capped, and head, the agent's HEAD when it is a commit to keep (on
 //     the session's branch, past the start, no git operation under way),
 //     else "", which starts factoryd's interim push when it moves; the
