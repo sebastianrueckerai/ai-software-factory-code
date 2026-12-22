@@ -443,7 +443,7 @@ func (t *turn) planText(in toolInput) (string, error) {
 	if items := factoryd.StageItems(p, cards, false); len(items) > 0 {
 		b.WriteString("\nstages:")
 		for _, item := range items {
-			fmt.Fprintf(&b, "\n- %s, %s: %s %s, %d done.", cmp.Or(item.ID, "-"), item.State, item.Title, textutil.Plural(item.Cards, "card", "cards"), item.Done)
+			fmt.Fprintf(&b, "\n- %s, %s: %s (%s, %d done).", cmp.Or(item.ID, "-"), item.State, item.Title, textutil.Plural(item.Cards, "card", "cards"), item.Done)
 		}
 	}
 	if len(p.TakeOffMain) > 0 {
