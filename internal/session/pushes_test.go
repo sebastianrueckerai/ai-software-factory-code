@@ -22,7 +22,7 @@ import (
 func TestASessionPushesItsWorkInItsOwnSandbox(t *testing.T) {
 	w := newWorld(t)
 	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
-		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct", RequiredCapabilities: []string{"coder"}})
 	logs := envLine(harness.Event{Kind: harness.EventFileChange, Detail: map[string]any{"path": "README.md"}}) + "\n" +
 		pushAskLine("c0ffee", 1) + "\n" + pushedLine("t1", "c0ffee") + "\n" +
 		resultLine(true, "pushed branch factory/t1 at c0ffee")
@@ -45,6 +45,11 @@ func TestASessionPushesItsWorkInItsOwnSandbox(t *testing.T) {
 	env := w.podEnvs[0]
 	if env["REPO_SHA"] != "abc123" || env["MODEL"] != "factory/small" {
 		t.Fatalf("pod env = %v, want the base SHA and the cheap model", env)
+	}
+	// the coder class lists small, but the coding profile names no
+	// compaction class: the session compacts on its own model
+	if env["COMPACTION_MODEL"] != "" {
+		t.Fatalf("COMPACTION_MODEL %q, want none for a coding session", env["COMPACTION_MODEL"])
 	}
 	if env["PUSH_URL"] != gitBase+"/"+fork+".git" {
 		t.Fatalf("pod env = %v, want the push to the fork", env)

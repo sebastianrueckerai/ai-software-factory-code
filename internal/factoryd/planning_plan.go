@@ -162,8 +162,8 @@ func judgePlanWith(p plans.Plan, shape policy.PlanShape, limits policy.Limits, p
 	return p, slices.Concat(out, specFindings(p, shape), planSetFindings(p, shape, delta))
 }
 
-// cardsFindings are the findings on cards, one filing's, that read each
-// card alone: its key, then cardFindings.
+// cardsFindings are the findings on cards, one filing's whole, that read
+// each card alone: its key, then cardFindings and its brief's presence.
 func cardsFindings(cards []plans.PlanCard, limits policy.Limits, pins map[string]policy.ImagePin) []string {
 	var out []string
 	for i, c := range cards {
@@ -173,6 +173,9 @@ func cardsFindings(cards []plans.PlanCard, limits policy.Limits, pins map[string
 	}
 	for _, c := range cards {
 		out = append(out, cardFindings(c, limits, pins)...)
+		if utf8.RuneCountInString(c.Brief) == 0 {
+			out = append(out, "plan: card "+c.Key+": brief empty")
+		}
 	}
 	return out
 }
@@ -696,8 +699,8 @@ func WorkflowQuestion(title string) cases.HumanQuestion {
 	}
 }
 
-// cardFindings are one card's findings on its own fields: its role, its
-// dependencies on itself and of a foundation card, its rung, brief,
+// cardFindings are one card's findings on its row's own fields: its
+// role, its dependencies on itself and of a foundation card, its rung,
 // directories and acceptance items, and its image among the project's
 // pinned images (pins).
 func cardFindings(c plans.PlanCard, limits policy.Limits, pins map[string]policy.ImagePin) []string {
@@ -719,9 +722,6 @@ func cardFindings(c plans.PlanCard, limits policy.Limits, pins map[string]policy
 	}
 	if c.Rung != "" && c.Rung != alerts.RungCheap && c.Rung != alerts.RungFrontier {
 		add("rung %s: want cheap, frontier or none", c.Rung)
-	}
-	if utf8.RuneCountInString(c.Brief) == 0 {
-		add("brief empty")
 	}
 	if len(c.Directories) > maxCardDirs {
 		add("%d directories, want 0 to %d", len(c.Directories), maxCardDirs)
@@ -769,15 +769,24 @@ func planBriefs(cards []plans.PlanCard, refs brief.RefResolver, try int) ([]stri
 // (clampShellTimeouts).
 func cardBrief(c *plans.PlanCard, refs brief.RefResolver, try int) ([]string, error) {
 	c.Brief = clampShellTimeouts(c.Brief)
+	return cardDoor(c, brief.Admit, true, refs, try)
+}
+
+// cardDoor passes card c through admit, the filing door over the parts of
+// c it reads, on the planner's try: its refusals are findings on c, and
+// with section the refusal of c's section, and c is stamped unchecked
+// when the last try files it. A card's job is an ask when its
+// directories are workflow paths alone.
+func cardDoor(c *plans.PlanCard, admit func(brief.Text, brief.Job, brief.RefResolver, int) (bool, []string, error), section bool, refs brief.RefResolver, try int) ([]string, error) {
 	var found []string
-	if no := sectionRefusal(c.Section, refs); no != "" {
+	if no := sectionRefusal(c.Section, refs); section && no != "" {
 		found = append(found, no)
 	}
 	job := brief.Work
 	if WorkflowOnly(c.Directories) {
 		job = brief.Ask
 	}
-	unchecked, refused, err := brief.Admit(brief.Text{Title: c.Title, Why: c.Why, Summary: c.Summary, Body: c.Brief}, job, refs, try)
+	unchecked, refused, err := admit(brief.Text{Title: c.Title, Why: c.Why, Summary: c.Summary, Body: c.Brief}, job, refs, try)
 	c.Unchecked = unchecked
 	if err != nil {
 		return nil, err
@@ -1652,11 +1661,7 @@ func noPlanFindings(step string, change policy.StepChange, text, why string, wor
 		found = append(found, "the planner's last message: "+textutil.Truncate(strings.TrimSpace(text), maxPlanEcho))
 	}
 	if work.last.cut() != "" {
-		way := "file earlier and smaller"
-		if puts := slices.DeleteFunc(slices.Clone(tools), func(t string) bool { return !strings.HasPrefix(t, "put_") }); len(puts) > 0 {
-			way = "store one item per call with " + textutil.AndList(puts)
-		}
-		found = append(found, "plan: a model step cut at its output limit loses the answer it was writing: "+way)
+		found = append(found, "plan: a model step cut at its output limit loses the answer it was writing: "+cmp.Or(prompts.CutWay(tools), "file earlier and smaller"))
 	}
 	if len(work.reads) > 0 {
 		p, _ := prompts.ProfileOf(step, change)
@@ -1716,30 +1721,36 @@ func (r *planning) planDraftNote(ctx context.Context, taskID string, kind caseki
 		return "", err
 	}
 	if len(d.Items) > 0 {
-		var held []string
-		found := 0
-		for _, kind := range []string{draftSpec, draftCriterion, draftCard} {
-			n := 0
-			for _, it := range d.Items {
-				if it.Kind == kind {
-					n++
-					found += min(len(it.Findings), 1)
-				}
-			}
-			switch {
-			case n == 0:
-			case kind == draftSpec:
-				held = append(held, "a spec")
-			default:
-				held = append(held, textutil.Plural(n, kind, plural(kind)))
-			}
-		}
-		return fmt.Sprintf("The planner's draft holds %s, %d of them with findings.", textutil.AndList(held), found), nil
+		return draftHolds(d), nil
 	}
 	if len(d.Findings) == 0 {
 		return "", nil
 	}
 	return fmt.Sprintf("The planner's last hand-in was refused for %s.", textutil.Plural(len(d.Findings), "finding", "findings")), nil
+}
+
+// draftHolds is the sentence that counts draft d's items by kind, the
+// cards' rows and their briefs apart, and those stored with findings.
+func draftHolds(d PlanDraft) string {
+	var held []string
+	found := 0
+	for _, kind := range []string{draftSpec, draftCriterion, draftCard, draftBrief} {
+		n := 0
+		for _, it := range d.Items {
+			if it.Kind == kind {
+				n++
+				found += min(len(it.Findings), 1)
+			}
+		}
+		switch {
+		case n == 0:
+		case kind == draftSpec:
+			held = append(held, "a spec")
+		default:
+			held = append(held, textutil.Plural(n, kind, plural(kind)))
+		}
+	}
+	return fmt.Sprintf("The planner's draft holds %s, %d of them with findings.", textutil.AndList(held), found)
 }
 
 // planRecord is what plan t's planner session gets of the work before

@@ -9,8 +9,11 @@ facts: session
 answer: ""
 tools:
   builtin: [outline, uses, glob, grep, read]
-  gateway: [manual, put_card, plan_list, plan_read, plan_drop, file_cards, analyze_image, digest, code_stats, web_scrape, web_search]
+  gateway: [manual, put_card, write_brief, edit_brief, plan_list, plan_read, plan_drop, file_cards, analyze_image, digest, code_stats, web_scrape, web_search]
   chat: []
 agents_md: false
 budget_words: 494
 size: small
+reasoning: low
+output_tokens: 16384
+compaction: small

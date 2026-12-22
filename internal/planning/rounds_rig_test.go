@@ -20,19 +20,26 @@ const (
 	roundsReplanStep = "replan"
 )
 
+// draftCard is a card as the planner stores it: its row through put_card,
+// which is what it marshals to, and its brief through write_brief.
+type draftCard struct {
+	answers.Card
+	Brief string `json:"-"`
+}
+
 // roundsCard is an answer card that works on criterion and depends on deps.
-func roundsCard(key, role, criterion string, deps ...string) answers.Card {
+func roundsCard(key, role, criterion string, deps ...string) draftCard {
 	dir := "internal/" + key
 	if key == "links-api" || key == "redirects" {
 		dir = "internal/links"
 	}
-	return answers.Card{Key: key, Role: role, Title: "Card " + key, Why: "So the plan's feature gets built.",
-		Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "Build " + key + ".",
+	return draftCard{Card: answers.Card{Key: key, Role: role, Title: "Card " + key, Why: "So the plan's feature gets built.",
+		Summary:   "It builds the card's part of the plan. Its acceptance tests check it.",
 		DependsOn: deps, Directories: []string{dir},
-		Acceptance: []answers.Item{{Criterion: criterion, Text: "TestOf" + key + " in " + dir + ": it works"}}}
+		Acceptance: []answers.Item{{Criterion: criterion, Text: "TestOf" + key + " in " + dir + ": it works"}}}, Brief: "Build " + key + "."}
 }
 
-func roundsIntegration() answers.Card {
+func roundsIntegration() draftCard {
 	c := roundsCard("integration", "integration", "all_green")
 	c.Directories = []string{"acceptance/", "internal/links"}
 	c.Acceptance = []answers.Item{
@@ -44,7 +51,7 @@ func roundsIntegration() answers.Card {
 }
 
 // roundsFoundation is the first round's foundation card.
-func roundsFoundation() answers.Card {
+func roundsFoundation() draftCard {
 	c := roundsCard("foundation", "foundation", "all_green")
 	c.Directories = []string{"cmd/server", "internal/"}
 	return c
@@ -91,7 +98,8 @@ func roundsStart(t *testing.T, before func(*world)) *world {
 func (w *world) roundsFirstPath(edit func(step string, part map[string]any)) (string, plans.PlanResult) {
 	w.t.Helper()
 	t := w.t
-	cards := []answers.Card{roundsFoundation(), roundsCard("links-api", "feature", "links_crud"), roundsCard("redirects", "feature", "redirect_302", "links-api")}
+	cards := []map[string]any{roundsCardMap(t, roundsFoundation()), roundsCardMap(t, roundsCard("links-api", "feature", "links_crud")),
+		roundsCardMap(t, roundsCard("redirects", "feature", "redirect_302", "links-api"))}
 	for _, f := range []struct {
 		step string
 		part any
@@ -240,6 +248,9 @@ func roundsCardMap(t *testing.T, c any) map[string]any {
 	var m map[string]any
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
+	}
+	if d, ok := c.(draftCard); ok {
+		m["brief"] = d.Brief
 	}
 	return m
 }

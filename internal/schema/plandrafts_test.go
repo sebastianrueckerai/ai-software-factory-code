@@ -2,6 +2,7 @@ package schema_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
@@ -85,5 +86,86 @@ func TestTheDraftSpecMigrationKeepsThePartsAHandInPassed(t *testing.T) {
 				t.Fatalf("%s: item %d is %q, want %q", id, i, it, want.items[i])
 			}
 		}
+	}
+}
+
+// A card row that holds its brief gives it to the card's brief item, with
+// its unchecked stamp and its findings, and keeps the rest with none; a
+// row with an empty brief gets no brief item and keeps its findings but
+// "brief empty".
+func TestTheDraftBriefsMigrationMovesEachBriefOutOfItsRow(t *testing.T) {
+	ctx := context.Background()
+	_, db := schematest.Empty(t, "plandrafts")
+	for _, q := range []string{
+		`INSERT INTO tasks (id, budget_eur, status, track) VALUES ('t-cards', 1, 'running', 'plan')`,
+		`INSERT INTO plan_drafts (task_id, findings) VALUES ('t-cards', '[]')`,
+		`INSERT INTO plan_draft_items (task_id, kind, id, pos, body) VALUES
+			('t-cards', 'card', 'a', 1, '{"key": "a", "brief": "Build a."}'),
+			('t-cards', 'card', 'b', 2, '{"key": "b", "brief": "Build b.", "brief_unchecked": true}'),
+			('t-cards', 'card', 'c', 3, '{"key": "c", "brief": ""}')`,
+		`UPDATE plan_draft_items SET findings = '["plan: card a: rung x: want cheap, frontier or none", "plan: card a: The brief names #9."]' WHERE id = 'a'`,
+		`UPDATE plan_draft_items SET findings = '["plan: card c: brief empty", "plan: card c: depends on itself"]' WHERE id = 'c'`,
+		`DELETE FROM schema_migrations WHERE name = 'factoryd/20261223140000_plan_draft_briefs.sql'`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := schema.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`brief a {"text": "Build a."} ["plan: card a: rung x: want cheap, frontier or none", "plan: card a: The brief names #9."]`,
+		`brief b {"text": "Build b.", "unchecked": true} []`,
+		`card a {"key": "a"} []`,
+		`card b {"key": "b"} []`,
+		`card c {"key": "c"} ["plan: card c: depends on itself"]`,
+	}
+	rows, err := db.QueryContext(ctx, `SELECT kind || ' ' || id || ' ' || body::text || ' ' || findings::text FROM plan_draft_items WHERE task_id = 't-cards' ORDER BY kind, pos`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, line)
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("items\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// The drafts of tasks that already ended done or closed go, with their
+// items; a failed or a running task's draft stays.
+func TestTheEndedTasksDraftsMigrationDeletesThem(t *testing.T) {
+	ctx := context.Background()
+	_, db := schematest.Empty(t, "plandrafts")
+	for _, q := range []string{
+		`INSERT INTO tasks (id, budget_eur, status, track, finished_at) VALUES ('t-done', 1, 'done', 'plan', now()), ('t-closed', 1, 'closed', 'plan', now()),
+			('t-failed', 1, 'failed', 'plan', now()), ('t-run', 1, 'running', 'plan', NULL)`,
+		`INSERT INTO plan_drafts (task_id, findings) VALUES ('t-done', '[]'), ('t-closed', '[]'), ('t-failed', '[]'), ('t-run', '[]')`,
+		`INSERT INTO plan_draft_items (task_id, kind, id, pos, body) VALUES ('t-done', 'spec', 'spec', 1, '{}'), ('t-failed', 'spec', 'spec', 1, '{}')`,
+		`DELETE FROM schema_migrations WHERE name = 'factoryd/20261223150000_plan_drafts_of_ended_tasks.sql'`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := schema.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var drafts, items string
+	if err := db.QueryRowContext(ctx, `SELECT string_agg(task_id, ' ' ORDER BY task_id) FROM plan_drafts`).Scan(&drafts); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT string_agg(task_id, ' ' ORDER BY task_id) FROM plan_draft_items`).Scan(&items); err != nil {
+		t.Fatal(err)
+	}
+	if drafts != "t-failed t-run" || items != "t-failed" {
+		t.Fatalf("drafts %q, items %q; want t-failed t-run and t-failed", drafts, items)
 	}
 }

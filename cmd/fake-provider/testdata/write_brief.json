@@ -1,0 +1,14 @@
+[
+  {
+    "key": "load-file",
+    "text": "## What to build\n\nCreate load.txt at the root of the repository with one line, the output of the date command.\n\n## How to check\n\nThe file is at the root of the repository and holds exactly one line."
+  },
+  {
+    "key": "load-second-line",
+    "text": "## What to build\n\nAppend one line, the output of the date command, to load.txt at the root of the repository. Keep the first line as it is.\n\n## How to check\n\nThe file is at the root of the repository and holds exactly two lines."
+  },
+  {
+    "key": "load-check",
+    "text": "## What to build\n\nNothing new: read load.txt at the root of the repository on the merged main and run the criterion's prompt on it.\n\n## How to check\n\nThe criterion load_file_lines is read on the merged file and its verdict is recorded."
+  }
+]

@@ -112,8 +112,8 @@ func TestTheSpecIsPutFieldByFieldAndHandedIn(t *testing.T) {
 	if res := w.handIn(roundsStepCrit, map[string]any{}); len(res.Findings) > 0 {
 		t.Fatalf("the criteria's hand-in: %+v", res)
 	}
-	for _, c := range []answers.Card{roundsFoundation(), roundsCard("links-api", "feature", "links_crud"), roundsCard("redirects", "feature", "redirect_302", "links-api"), roundsIntegration()} {
-		w.draft(policy.ToolPutCard, c)
+	for _, c := range []draftCard{roundsFoundation(), roundsCard("links-api", "feature", "links_crud"), roundsCard("redirects", "feature", "redirect_302", "links-api"), roundsIntegration()} {
+		w.putCard(c)
 	}
 	if res := w.handIn(roundsStepCards, map[string]any{}); len(res.Findings) > 0 || res.Revision != 1 {
 		t.Fatalf("the cards' hand-in: %+v", res)

@@ -22,12 +22,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
-// The kinds of a plan draft's items: its one spec, its criteria and its
-// cards.
+// The kinds of a plan draft's items: its one spec, its criteria, its
+// cards' rows and their briefs, each brief by its card's key.
 const (
 	draftSpec      = "spec"
 	draftCriterion = "criterion"
 	draftCard      = "card"
+	draftBrief     = "brief"
 )
 
 // draftSteps are the planner steps each draft tool serves.
@@ -35,6 +36,8 @@ var draftSteps = map[string][]string{
 	policy.ToolPutSpec:      {StepPlanSpec, StepPlanReplan},
 	policy.ToolPutCriterion: {stepPlanCriteria, StepPlanReplan},
 	policy.ToolPutCard:      {stepPlanCards, StepPlanReplan},
+	policy.ToolWriteBrief:   {stepPlanCards, StepPlanReplan},
+	policy.ToolEditBrief:    {stepPlanCards, StepPlanReplan},
 	policy.ToolPlanList:     {StepPlanSpec, stepPlanCriteria, stepPlanCards, StepPlanReplan},
 	policy.ToolPlanRead:     {StepPlanSpec, stepPlanCriteria, stepPlanCards, StepPlanReplan},
 	policy.ToolPlanDrop:     {stepPlanCriteria, stepPlanCards, StepPlanReplan},
@@ -49,6 +52,13 @@ var putTools = map[string]string{draftSpec: policy.ToolPutSpec, draftCriterion: 
 type specItem struct {
 	answers.SpecPut
 	Questions []plans.PlanQuestion `json:"questions,omitempty"`
+}
+
+// briefItem is the body of a draft's brief item: a card's brief, and
+// whether it stored unchecked on its writer's last try.
+type briefItem struct {
+	Text      string `json:"text"`
+	Unchecked bool   `json:"unchecked,omitempty"`
 }
 
 // The states of a card row of the draft, from the plan's record: a
@@ -159,12 +169,20 @@ func (r *planning) copyDraft(ctx context.Context, f planFiling) error {
 				e.FollowUps = c.FollowUps
 				c = e
 			}
+			// the row's own door passed at the filing: a revision's
+			// unchecked stamp is its brief's
+			b := briefItem{Text: c.Brief, Unchecked: c.Unchecked}
+			c.Brief, c.Unchecked = "", false
 			body, err := json.Marshal(c)
 			if err != nil {
 				return false, err
 			}
+			text, err := json.Marshal(b)
+			if err != nil {
+				return false, err
+			}
 			pos++
-			d.Items = append(d.Items, DraftItem{Kind: draftCard, ID: c.Key, Pos: pos, Body: body})
+			d.Items = append(d.Items, DraftItem{Kind: draftCard, ID: c.Key, Pos: pos, Body: body}, DraftItem{Kind: draftBrief, ID: c.Key, Pos: pos, Body: text})
 		}
 		return true, nil
 	})
@@ -198,6 +216,8 @@ func (r *planning) FileDraft(ctx context.Context, taskID, tool string, raw json.
 		return r.putCriterion(ctx, f, step, raw)
 	case policy.ToolPutCard:
 		return r.putCard(ctx, f, step, raw)
+	case policy.ToolWriteBrief, policy.ToolEditBrief:
+		return r.putBrief(ctx, f, step, tool, raw)
 	case policy.ToolPlanDrop:
 		return r.dropItem(ctx, f, step, raw)
 	}
@@ -298,13 +318,15 @@ func setItem(d *PlanDraft, i int, kind, id string, v any, found []string) error 
 }
 
 // put is what a put stored, for its answer: the item's kind and id,
-// whether it is new or unchanged, the fields given and the item's
-// findings.
+// whether it is new or unchanged, the fields given or a brief's change,
+// and the item's findings.
 type put struct {
 	kind, id         string
 	isNew, unchanged bool
 	given            map[string]json.RawMessage
 	found            []string
+	// change names what a brief's put changed, which gives no fields
+	change string
 }
 
 // stored writes the row of the put p by step, unless it changed nothing,
@@ -320,28 +342,29 @@ func (r *planning) stored(ctx context.Context, f planFiling, step string, d Plan
 	if err != nil {
 		return AnswerFiled{}, err
 	}
-	name := p.kind + " " + p.id
-	if p.kind == draftSpec {
-		name = draftSpec
+	name, change, again := p.kind+" "+p.id, strings.Join(slices.Sorted(maps.Keys(p.given)), ", "), "Put "+p.id+" again with the fields that fix them."
+	switch p.kind {
+	case draftSpec:
+		name, again = draftSpec, "Put it again with the fields that fix them."
+	case draftBrief:
+		name, change, again = "the brief of card "+p.id, p.change, fmt.Sprintf("Replace the passages that fix them with %s, or write it again.", policy.ToolEditBrief)
 	}
 	var b strings.Builder
 	switch {
+	case p.unchanged && p.kind == draftBrief:
+		fmt.Fprintf(&b, "%s is unchanged: it holds that text. ", name)
 	case p.unchanged:
 		fmt.Fprintf(&b, "%s is unchanged: it holds every field given. ", name)
 	case p.isNew:
 		fmt.Fprintf(&b, "stored %s (new). ", name)
 	default:
-		fmt.Fprintf(&b, "stored %s (changed: %s). ", name, strings.Join(slices.Sorted(maps.Keys(p.given)), ", "))
+		fmt.Fprintf(&b, "stored %s (changed: %s). ", name, change)
 	}
 	b.WriteString(also)
 	if len(p.found) == 0 {
 		fmt.Fprintf(&b, "No findings on this %s.\n", p.kind)
 	} else {
-		again := p.id + " again"
-		if p.kind == draftSpec {
-			again = "it again"
-		}
-		fmt.Fprintf(&b, "%s on this %s:\n- %s\nPut %s with the fields that fix them.\n", textutil.Plural(len(p.found), "finding", "findings"), p.kind, strings.Join(p.found, "\n- "), again)
+		fmt.Fprintf(&b, "%s on this %s:\n- %s\n%s\n", textutil.Plural(len(p.found), "finding", "findings"), p.kind, strings.Join(p.found, "\n- "), again)
 	}
 	b.WriteString(handInLine(step, lacks))
 	return AnswerFiled{Text: b.String()}, nil
@@ -497,13 +520,14 @@ func criterionRefusal(revisions []plans.Plan, d PlanDraft, c plans.PlanCriterion
 	return ""
 }
 
-// putCard stores one card in the draft of plan f: the fields raw gives
-// replace the stored card's, the others stay, and the checks that read
-// the card alone run on the card that results. The card stores with its
-// findings; only arguments that do not decode, a key out of pattern, a
-// new card past the round's bound and what a replan may not change store
-// nothing. A put that changes no field stores nothing either: it writes
-// no row and counts no brief try.
+// putCard stores one card's row in the draft of plan f: the fields raw
+// gives replace the stored row's, the others stay, and the checks that
+// read the row alone run on the row that results, its title, why line and
+// summary through the filing door (brief.AdmitRow) on the row's own try.
+// The row stores with its findings; only arguments that do not decode, a
+// key out of pattern, a new card past the round's bound and what a replan
+// may not change store nothing. A put that changes no field stores
+// nothing either: it writes no row and counts no try.
 func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw json.RawMessage) (AnswerFiled, error) {
 	const tool = policy.ToolPutCard
 	var a answers.Card
@@ -540,27 +564,18 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 		}
 		var held *plans.PlanCard
 		if i >= 0 {
-			var was plans.PlanCard
-			if err := json.Unmarshal(draft.Items[i].Body, &was); err != nil {
-				return false, fmt.Errorf("draft card %s: %w", a.Key, err)
-			}
+			was, _ := draftCardOf(*draft, a.Key)
 			held = &was
 		}
 		_, from := given["from"]
-		if refused = putRefusal(f.st, *draft, c, held, from); refused != "" {
+		joined := c
+		joined.Brief, joined.Unchecked = withBrief(*draft, c)
+		if refused = putRefusal(tool, f.st, *draft, joined, held, from); refused != "" {
 			return false, nil
 		}
 		p.found = cardFindings(c, f.v.Document.Limits, pins)
 		c.Image = cardImage(c.Image)
-		key := cardBriefKey(f.t.ID, c.Key)
-		briefs, err := cardBrief(&c, refs, r.briefs.Try(key))
-		if err != nil {
-			briefs = []string{"plan: card " + c.Key + ": " + brief.UnreadRefs(err)}
-		}
-		if len(briefs) > 0 {
-			r.briefs.Refused(key)
-		}
-		p.found = append(p.found, briefs...)
+		p.found = append(p.found, r.passDoor(&c, brief.AdmitRow, true, refs, cardBriefKey(f.t.ID, c.Key))...)
 		if err := setItem(draft, i, draftCard, c.Key, c, p.found); err != nil {
 			return false, err
 		}
@@ -575,7 +590,125 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 		return AnswerFiled{Findings: []string{refused}}, nil
 	}
 	delete(p.given, "key")
+	also := ""
+	if itemIndex(d, draftBrief, a.Key) < 0 {
+		also = fmt.Sprintf("Its brief is missing: %s stores it. ", policy.ToolWriteBrief)
+	}
+	return r.stored(ctx, f, step, d, p, also)
+}
+
+// passDoor passes card c through admit (cardDoor) on the try of key in
+// the tally of refused briefs, and counts a refused try: a read of refs
+// that failed is the finding.
+func (r *planning) passDoor(c *plans.PlanCard, admit func(brief.Text, brief.Job, brief.RefResolver, int) (bool, []string, error), section bool, refs brief.RefResolver, key string) []string {
+	found, err := cardDoor(c, admit, section, refs, r.briefs.Try(key))
+	if err != nil {
+		found = []string{"plan: card " + c.Key + ": " + brief.UnreadRefs(err)}
+	}
+	if len(found) > 0 {
+		r.briefs.Refused(key)
+	}
+	return found
+}
+
+// putBrief stores the brief of one card of the draft of plan f: whole,
+// by write_brief, or with one passage replaced, by edit_brief, which
+// names a passage the stored brief holds exactly once. The brief passes
+// the filing door (brief.AdmitBody) on its own try and stores with its
+// findings; arguments that do not decode, a card the draft does not
+// hold, a passage that matches no place or several, and what a replan
+// may not change store nothing. A brief that changes nothing stores
+// nothing either.
+func (r *planning) putBrief(ctx context.Context, f planFiling, step, tool string, raw json.RawMessage) (AnswerFiled, error) {
+	var write answers.BriefWrite
+	var edit answers.BriefEdit
+	key := ""
+	if tool == policy.ToolWriteBrief {
+		if found := draftArgs(tool, raw, &write); found != nil {
+			return AnswerFiled{Findings: found}, nil
+		}
+		key = write.Key
+	} else {
+		if found := draftArgs(tool, raw, &edit); found != nil {
+			return AnswerFiled{Findings: found}, nil
+		}
+		key = edit.Key
+	}
+	refs, err := r.BotRefs(ctx, f.v.Tree, f.t)
+	if err != nil {
+		return AnswerFiled{}, err
+	}
+	p := put{kind: draftBrief, id: key, change: "the whole text"}
+	var refused string
+	var d PlanDraft
+	err = r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
+		d = *draft
+		c, ok := draftCardOf(*draft, key)
+		if !ok {
+			refused = fmt.Sprintf("%s: the draft holds no card %s. %s stores its row first, or %s names the cards it holds", tool, key, policy.ToolPutCard, policy.ToolPlanList)
+			return false, nil
+		}
+		i := itemIndex(*draft, draftBrief, key)
+		var was briefItem
+		if i >= 0 {
+			_ = json.Unmarshal(draft.Items[i].Body, &was)
+		}
+		text := write.Text
+		if tool == policy.ToolEditBrief {
+			if text, refused = editedBrief(key, was.Text, i >= 0, edit); refused != "" {
+				return false, nil
+			}
+			p.change = fmt.Sprintf("one passage, %d characters in place of %d", utf8.RuneCountInString(edit.New), utf8.RuneCountInString(edit.Old))
+		}
+		if text = clampShellTimeouts(text); strings.TrimSpace(text) == "" {
+			refused = fmt.Sprintf("%s: the brief of card %s would be empty. Give the card's whole brief", tool, key)
+			return false, nil
+		}
+		if p.isNew = i < 0; i >= 0 && text == was.Text {
+			p.unchanged, p.found = true, draft.Items[i].Findings
+			return false, nil
+		}
+		held := c
+		c.Brief = text
+		if refused = putRefusal(tool, f.st, *draft, c, &held, false); refused != "" {
+			return false, nil
+		}
+		p.found = r.passDoor(&c, brief.AdmitBody, false, refs, cardBriefKey(f.t.ID, key)+" brief")
+		if err := setItem(draft, i, draftBrief, key, briefItem{Text: text, Unchecked: c.Unchecked}, p.found); err != nil {
+			return false, err
+		}
+		d = *draft
+		return true, nil
+	})
+	switch {
+	case err != nil:
+		no, err := handedIn(tool, err)
+		return AnswerFiled{Findings: no}, err
+	case refused != "":
+		return AnswerFiled{Findings: []string{refused}}, nil
+	}
 	return r.stored(ctx, f, step, d, p, "")
+}
+
+// editedBrief is text, the stored brief of card key (stored tells whether
+// the draft holds one), with edit's passage replaced, or the refusal
+// that names why the passage matches no one place.
+func editedBrief(key, text string, stored bool, edit answers.BriefEdit) (string, string) {
+	const tool = policy.ToolEditBrief
+	read := fmt.Sprintf("%s card %s", policy.ToolPlanRead, key)
+	switch n := strings.Count(text, edit.Old); {
+	case !stored:
+		return "", fmt.Sprintf("%s: card %s has no brief yet. %s stores it whole", tool, key, policy.ToolWriteBrief)
+	case edit.Old == "":
+		return "", fmt.Sprintf("%s: old is empty. Give the passage to replace as %s shows it", tool, read)
+	case n > 1:
+		return "", fmt.Sprintf("%s: the brief of card %s holds old %d times. Give more of the text around it, so it matches once", tool, key, n)
+	case n == 0 && strings.Contains(strings.Join(strings.Fields(text), " "), strings.Join(strings.Fields(edit.Old), " ")):
+		return "", fmt.Sprintf("%s: the brief of card %s holds old with other spaces or line breaks. Copy the passage as %s shows it", tool, key, read)
+	case n == 0:
+		return "", fmt.Sprintf("%s: the brief of card %s holds no passage equal to old. Copy the passage as %s shows it", tool, key, read)
+	}
+	return strings.Replace(text, edit.Old, edit.New, 1), ""
 }
 
 // handInLine is what the hand-in of step's draft still lacks, in one line.
@@ -592,12 +725,11 @@ func roundOf(cards []plans.PlanCard, round int) []plans.PlanCard {
 	return slices.DeleteFunc(cards, func(c plans.PlanCard) bool { return c.Round != 0 && c.Round < round })
 }
 
-// putRefusal is the refusal of a put that makes card c in draft d of the
-// plan whose record is st, "" for none: what a replan may not change,
-// judged on the one card. held is the card d holds under c's key, nil for
-// none; from tells whether the put gives c's from.
-func putRefusal(st replanState, d PlanDraft, c plans.PlanCard, held *plans.PlanCard, from bool) string {
-	const tool = policy.ToolPutCard
+// putRefusal is the refusal of tool's put that makes card c in draft d
+// of the plan whose record is st, "" for none: what a replan may not
+// change, judged on the one card. held is the card d holds under c's key,
+// nil for none; from tells whether the put gives c's from.
+func putRefusal(tool string, st replanState, d PlanDraft, c plans.PlanCard, held *plans.PlanCard, from bool) string {
 	off := revertKeys(d)
 	k, row := st.recordCard(c.Key)
 	switch ended := stoppedState(st, k); {
@@ -683,20 +815,32 @@ func readItem(st replanState, d PlanDraft, p plans.Plan, raw json.RawMessage) An
 	}
 	it := d.Items[i]
 	var c answers.Card
-	var stamps plans.PlanCard
-	if json.Unmarshal(it.Body, &c) != nil || json.Unmarshal(it.Body, &stamps) != nil {
+	stamps, ok := draftCardOf(d, a.ID)
+	if json.Unmarshal(it.Body, &c) != nil || !ok {
 		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: card %s does not decode: put it again", tool, a.ID)}}
 	}
 	body, _ := json.MarshalIndent(c, "", "  ")
 	var b strings.Builder
 	fmt.Fprintf(&b, "card %s: %s", a.ID, rowCell(st, a.ID))
 	if stamps.Unchecked {
-		b.WriteString(", its brief filed unchecked")
+		b.WriteString(", filed unchecked")
 	}
-	fmt.Fprintf(&b, ", %s.\n```json\n%s\n```\n", textutil.Plural(len(it.Findings), "finding", "findings"), body)
+	fmt.Fprintf(&b, ", %s on its row.\n```json\n%s\n```\n", textutil.Plural(len(it.Findings), "finding", "findings"), body)
 	b.WriteString(findingsBlock(it.Findings))
+	j := itemIndex(d, draftBrief, a.ID)
+	if j < 0 {
+		fmt.Fprintf(&b, "Its brief: none. %s stores it.\n", policy.ToolWriteBrief)
+		return AnswerFiled{Text: b.String()}
+	}
+	fmt.Fprintf(&b, "Its brief, %d characters, %s, between the two marker lines:\n%s\n%s\n%s\n", utf8.RuneCountInString(stamps.Brief),
+		textutil.Plural(len(d.Items[j].Findings), "finding", "findings"), briefMarker, stamps.Brief, briefMarker)
+	b.WriteString(findingsBlock(d.Items[j].Findings))
 	return AnswerFiled{Text: b.String()}
 }
+
+// briefMarker opens and closes a brief plan_read shows: the text between
+// is the brief as edit_brief matches it.
+const briefMarker = "----- brief -----"
 
 // findingsBlock lists an item's findings under their head, "" for none.
 func findingsBlock(found []string) string {
@@ -838,6 +982,9 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 			}
 		}
 		draft.Items, dropped = slices.Delete(draft.Items, i, i+1), true
+		if j := itemIndex(*draft, draftBrief, a.ID); a.Of == draftCard && j >= 0 {
+			draft.Items = slices.Delete(draft.Items, j, j+1)
+		}
 		d = *draft
 		return true, nil
 	})
@@ -922,17 +1069,60 @@ func lastPos(d PlanDraft, kind string) int {
 	return n
 }
 
-// draftCards are the cards draft d holds, in their order; a body that
-// does not decode is left out.
+// draftCards are the cards draft d holds, in their order, each with its
+// brief (withBrief); a body that does not decode is left out.
 func draftCards(d PlanDraft) []plans.PlanCard {
 	var out []plans.PlanCard
 	for _, it := range d.Items {
 		var c plans.PlanCard
 		if it.Kind == draftCard && json.Unmarshal(it.Body, &c) == nil {
+			c.Brief, c.Unchecked = withBrief(d, c)
 			out = append(out, c)
 		}
 	}
 	return out
+}
+
+// draftCardOf is card key of draft d with its brief, and whether d holds
+// the card.
+func draftCardOf(d PlanDraft, key string) (plans.PlanCard, bool) {
+	var c plans.PlanCard
+	if i := itemIndex(d, draftCard, key); i < 0 || json.Unmarshal(d.Items[i].Body, &c) != nil {
+		return plans.PlanCard{}, false
+	}
+	c.Brief, c.Unchecked = withBrief(d, c)
+	return c, true
+}
+
+// withBrief is the brief draft d holds for card row c, "" for none, and
+// the card's unchecked stamp: a card files unchecked when its row or its
+// brief stored so on its writer's last try.
+func withBrief(d PlanDraft, c plans.PlanCard) (string, bool) {
+	var b briefItem
+	if i := itemIndex(d, draftBrief, c.Key); i >= 0 {
+		_ = json.Unmarshal(d.Items[i].Body, &b)
+	}
+	return b.Text, c.Unchecked || b.Unchecked
+}
+
+// draftFound are the findings draft d's items were stored with, the
+// spec's and the criteria's, then each card's row's and brief's in the
+// cards' order, and for a card with no brief the finding that names it.
+func draftFound(d PlanDraft) []string {
+	found := itemsFound(d, draftSpec, draftCriterion)
+	for _, it := range d.Items {
+		if it.Kind != draftCard {
+			continue
+		}
+		found = append(found, it.Findings...)
+		switch i := itemIndex(d, draftBrief, it.ID); {
+		case i < 0:
+			found = append(found, fmt.Sprintf("plan: card %s has no brief: %s stores it", it.ID, policy.ToolWriteBrief))
+		default:
+			found = append(found, d.Items[i].Findings...)
+		}
+	}
+	return found
 }
 
 // draftCriteria are the criteria draft d holds, in their order; a body
@@ -1018,7 +1208,7 @@ func stepFindings(f planFiling, step string, d PlanDraft, p plans.Plan, question
 	case stepPlanRevert:
 		return p, nil
 	}
-	return handInFindings(f.st, f.shape, p, itemsFound(d, draftSpec, draftCriterion, draftCard))
+	return handInFindings(f.st, f.shape, p, draftFound(d))
 }
 
 // draftRows are the rows of draft d of the plan whose record is st and
@@ -1144,11 +1334,8 @@ func cardRows(b *strings.Builder, st replanState, p plans.Plan, d PlanDraft, ste
 					cites = append(cites, item.Criterion)
 				}
 			}
-			state := textutil.Plural(len(it.Findings), "finding", "findings")
-			if c.Unchecked {
-				state += ", brief unchecked"
-			}
-			fmt.Fprintf(rows, "  %s\t%s\t%s\tdepends on %s\tcites %s\t%s\t%q\n", it.ID, c.Role, rowCell(st, it.ID), orNone(c.DependsOn), orNone(cites), state, c.Title)
+			fmt.Fprintf(rows, "  %s\t%s\t%s\tdepends on %s\tcites %s\t%s\t%s\t%q\n", it.ID, c.Role, rowCell(st, it.ID), orNone(c.DependsOn), orNone(cites),
+				textutil.Plural(len(it.Findings), "finding", "findings"), briefCell(d, it.ID), c.Title)
 		}
 		_ = rows.Flush()
 	}
@@ -1176,6 +1363,25 @@ func cardRows(b *strings.Builder, st replanState, p plans.Plan, d PlanDraft, ste
 		}
 		fmt.Fprintf(b, "Coming off main after the hand-in: %s.\n", strings.Join(off, ", "))
 	}
+}
+
+// briefCell is the state of the brief of draft d's card key as its row
+// shows it: missing, stored, or stored with its findings, and unchecked.
+func briefCell(d PlanDraft, key string) string {
+	i := itemIndex(d, draftBrief, key)
+	if i < 0 {
+		return "brief missing"
+	}
+	var b briefItem
+	_ = json.Unmarshal(d.Items[i].Body, &b)
+	cell := "brief stored"
+	if n := len(d.Items[i].Findings); n > 0 {
+		cell += " with " + textutil.Plural(n, "finding", "findings")
+	}
+	if b.Unchecked {
+		cell += ", unchecked"
+	}
+	return cell
 }
 
 // handInTail is what the hand-in of step would do with the draft, whose

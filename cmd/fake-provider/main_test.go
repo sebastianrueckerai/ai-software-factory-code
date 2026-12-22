@@ -141,6 +141,7 @@ func TestCanned(t *testing.T) {
 	holds[[]answers.SpecPut](t, "put_spec")
 	holds[[]answers.Criterion](t, "put_criterion")
 	holds[[]answers.Card](t, "put_card")
+	holds[[]answers.BriefWrite](t, "write_brief")
 	holds[gateway.ProofsIn](t, "file_proofs")
 }
 
@@ -167,30 +168,39 @@ func holds[T any](t *testing.T, name string) {
 }
 
 // A spec, a criteria and a cards session each store their canned items
-// one put a turn, then hand them in with the step's tool and end.
+// one call a turn, a cards session its rows and then their briefs, then
+// hand them in with the step's tool and end.
 func TestEachDraftSessionPutsItsItemsThenHandsIn(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
 	defer srv.Close()
 	for _, c := range []struct {
-		filing, put string
-		turns       [][]string
+		filing string
+		puts   []string
+		turns  [][]string
 	}{
-		{"file_spec", "put_spec", [][]string{
+		{"file_spec", []string{"put_spec"}, [][]string{
 			{`"name":"factory-tools_put_spec"`, `"arguments":"{\"outcome\":\"The repository gains a text file`},
 			{`"name":"factory-tools_file_spec"`, `"arguments":"{\"questions\":[]}"`},
 		}},
-		{"file_criteria", "put_criterion", [][]string{
+		{"file_criteria", []string{"put_criterion"}, [][]string{
 			{`"name":"factory-tools_put_criterion"`, `\"id\":\"load_file_lines\"`},
 			{`"name":"factory-tools_file_criteria"`, `"arguments":"{}"`},
 		}},
-		{"file_cards", "put_card", [][]string{
+		{"file_cards", []string{"put_card", "write_brief", "edit_brief"}, [][]string{
 			{`"name":"factory-tools_put_card"`, `"arguments":"{\"key\":\"load-file\",`},
 			{`"name":"factory-tools_put_card"`, `"arguments":"{\"key\":\"load-second-line\",`},
 			{`"name":"factory-tools_put_card"`, `"arguments":"{\"key\":\"load-check\",`},
+			{`"name":"factory-tools_write_brief"`, `"arguments":"{\"key\":\"load-file\",\"text\":\"## What to build`},
+			{`"name":"factory-tools_write_brief"`, `"arguments":"{\"key\":\"load-second-line\",`},
+			{`"name":"factory-tools_write_brief"`, `"arguments":"{\"key\":\"load-check\",`},
 			{`"name":"factory-tools_file_cards"`, `"arguments":"{}"`},
 		}},
 	} {
-		offered := tools(toolCall("factory-tools_"+c.filing, `{}`), toolCall("factory-tools_"+c.put, `{"key":{}}`))
+		calls := []string{toolCall("factory-tools_"+c.filing, `{}`)}
+		for _, put := range c.puts {
+			calls = append(calls, toolCall("factory-tools_"+put, `{"key":{}}`))
+		}
+		offered := tools(calls...)
 		for turn, want := range append(c.turns, []string{`"finish_reason":"stop"`}) {
 			messages := `{"role":"user","content":"plan it"}` + strings.Repeat(`,{"role":"assistant","content":"ok"}`, turn)
 			_, _, body := ask(t, srv.URL, `{"model":"scripted","messages":[`+messages+`],"tools":`+offered+`}`)

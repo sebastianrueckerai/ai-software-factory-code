@@ -63,23 +63,21 @@ func (w *world) roundsContinueFromUi(t *testing.T, dirs []string) kernel.Task {
 	// card leaves it, and a new one checks the whole feature again
 	wantText(t, "the integration card's drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "integration", Reason: "A new integration card checks the whole feature again."}),
 		"dropped card integration. No card's depends_on names it.")
-	for _, c := range []answers.Card{{
-		Key: "ui2", Role: "feature", Title: "UI again", Why: "So the ui gets finished.", Brief: "Finish the ui.",
+	for _, c := range []draftCard{{Card: answers.Card{
+		Key: "ui2", Role: "feature", Title: "UI again", Why: "So the ui gets finished.",
 		Summary: "It finishes the ui. A test renders the page.", Directories: dirs,
 		Acceptance: []answers.Item{{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links: 201"}},
 		From:       "ui",
-	}, {
+	}, Brief: "Finish the ui."}, {Card: answers.Card{
 		Key: "checks-again", Role: "integration", Title: "Checks again", Why: "So the plan's criteria hold end to end.",
-		Summary: "It turns the criteria into tests.", Brief: "Turn the criteria into tests.",
+		Summary:     "It turns the criteria into tests.",
 		Directories: []string{"acceptance/", "internal/links"}, Acceptance: []answers.Item{
 			{Criterion: "all_green", Text: "go test ./... passes"},
 			{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links: 201"},
 			{Criterion: "redirect_302", Text: "TestRedirect in internal/links: GET /abc: 302"},
 		},
-	}} {
-		if got := w.draft(policy.ToolPutCard, c); len(got.Findings) > 0 {
-			w.t.Fatalf("put %s: %q", c.Key, got.Findings)
-		}
+	}, Brief: "Turn the criteria into tests."}} {
+		w.putCard(c)
 	}
 	res, err := w.roundsFile(roundsStepReplan, map[string]any{})
 	if err != nil || res.Revision != 2 || len(res.Findings) != 0 {

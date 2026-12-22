@@ -45,6 +45,34 @@ type Profile struct {
 	// Size is what the step's session pod reserves of a node: SizeSmall
 	// for a step measured to use little, "" for the default size.
 	Size string `yaml:"size"`
+	// Reasoning is how deep a harness session's model thinks on each
+	// call, a reasoning_effort of Reasonings; "" leaves it to the model.
+	Reasoning string `yaml:"reasoning"`
+	// OutputTokens bounds one response of a harness session's model below
+	// the session budget's limit, reasoning included; 0 keeps the budget's.
+	OutputTokens int `yaml:"output_tokens"`
+	// Compaction is the class a harness session compacts its context on,
+	// policy.Small, when the task's classes list it: a step whose state
+	// lives in the factory's draft or in files. "" compacts on the
+	// session's own model.
+	Compaction string `yaml:"compaction"`
+}
+
+// Reasonings are the reasoning_effort values a profile names: "none"
+// turns thinking off, the others bound its depth.
+var Reasonings = []string{"none", "minimal", "low", "medium", "high"}
+
+// MinOutputTokens is the least output limit a profile names, the room of
+// one tool call with a brief of a few thousand words.
+const MinOutputTokens = 4096
+
+// SessionOutput is harness step's output limit of one response within
+// budget, the session budget's limit.
+func SessionOutput(step string, budget int) int {
+	if n := texts.profiles[step].OutputTokens; n > 0 {
+		return min(budget, n)
+	}
+	return budget
 }
 
 // SizeSmall is the size of a step measured to use little memory, disk
@@ -292,6 +320,18 @@ func (c *catalog) check(p Profile) error {
 	}
 	if p.Size != "" && len(p.Tools.Builtin) == 0 {
 		return bad("size needs tools.builtin: only a harness session has a pod")
+	}
+	if (p.Reasoning != "" || p.OutputTokens != 0 || p.Compaction != "") && len(p.Tools.Builtin) == 0 {
+		return bad("reasoning, output_tokens and compaction need tools.builtin: they bound a harness session's model")
+	}
+	if p.Compaction != "" && p.Compaction != policy.Small {
+		return bad("compaction %q, want %s or none", p.Compaction, policy.Small)
+	}
+	if p.Reasoning != "" && !slices.Contains(Reasonings, p.Reasoning) {
+		return bad("reasoning %q, want one of %v or none", p.Reasoning, Reasonings)
+	}
+	if p.OutputTokens != 0 && p.OutputTokens < MinOutputTokens {
+		return bad("output_tokens %d, want %d or more, or none for the session budget's", p.OutputTokens, MinOutputTokens)
 	}
 	if p.Purpose != PurposeSession && !slices.Contains(policy.Purposes, p.Purpose) {
 		return bad("purpose %q is neither a policy purpose nor %s", p.Purpose, PurposeSession)

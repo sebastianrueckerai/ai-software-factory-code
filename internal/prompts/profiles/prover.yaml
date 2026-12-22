@@ -12,3 +12,5 @@ tools:
   chat: []
 agents_md: false
 budget_words: 461
+output_tokens: 16384
+compaction: small
