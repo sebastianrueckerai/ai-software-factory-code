@@ -225,8 +225,8 @@ func main() {
 		Models:               ladder,
 		Bus:                  eventBus,
 		Health:               codehealth.NewStore(store.DB()),
-		AnswerTokens:         envInt("ANSWER_TOKENS", 8192),
-		HeadroomTokens:       envInt("HEADROOM_TOKENS", 16384),
+		AnswerTokens:         envInt("ANSWER_TOKENS", sandbox.LoopBudget.AnswerTokens),
+		HeadroomTokens:       envInt("HEADROOM_TOKENS", sandbox.LoopBudget.HeadroomTokens),
 		Supervisor: factoryd.SupervisorConfig{
 			RepetitionEvents: envInt("SUPERVISE_READING_WITHOUT_WRITING", 24),
 			SameFailure:      envInt("SUPERVISE_SAME_FAILURE", factoryd.DefaultSameFailure),
