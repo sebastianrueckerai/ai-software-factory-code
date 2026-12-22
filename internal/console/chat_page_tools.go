@@ -464,7 +464,7 @@ func (c *Console) doReleaseResource(ctx context.Context, a actor, id int64) (str
 // its event row; the access table has judged who may.
 func (c *Console) resourceChange(ctx context.Context, a actor, what string, id int64, change func(ctx context.Context, id int64, by string) error) error {
 	if err := change(ctx, id, a.approver()); err != nil {
-		log.Printf("console: %s %s resource %d: %v", a.s.user, what, id, err)
+		log.Printf("console: %s %s resource %d: %v", a.who(), what, id, err)
 		switch {
 		case errors.Is(err, cloudres.ErrLeaseEnded):
 			return refuse(http.StatusConflict, "cannot "+what+": its lease has ended or it was released, and the collector deletes it")
@@ -482,7 +482,7 @@ func (c *Console) resourceChange(ctx context.Context, a actor, what string, id i
 				". Press Release again, or open an issue on the project when it keeps failing.")
 		}
 	}
-	log.Printf("console: %s %sd the commission of resource %d via %s", a.s.user, what, id, a.via)
+	log.Printf("console: %s %sd the commission of resource %d via %s", a.who(), what, id, a.via)
 	kind := kernel.EventResourcePromoted
 	if what == "release" {
 		kind = kernel.EventResourceReleased

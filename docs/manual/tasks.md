@@ -139,8 +139,7 @@ offered with that reason, and a hold that could not be read refuses them
 the same way. Their other answers, a note or the retry of a
 failed dependency among them, go through. Act records a rung 2 answer as the project agent's
 (`factory-chat`), never as the human whose turn woke it. The chat sets
-and ends a hold only on a line the human typed in that turn, or on their
-press.
+and ends a hold only on the human's press.
 
 A card that ends or parks on a person or its image frees its slot,
 and the oldest queued card of its project starts (the pull, in filing

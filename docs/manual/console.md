@@ -593,11 +593,14 @@ resources page, a period that recurs and no instant.
   the post at the ask and at a proposal: the fields, the project, the
   image, the pull request `carry_pr` names, which must be open, the
   brief, the roadmap item, the intake and the ready check with its
-  acceptance tests and queue cap. A tool that waits on the human's word
-  (`hold_card`, `release_hold`, the close of a held card or a plan,
-  `replan`, `request_changes`, `answer_criteria`) passes its offer as
-  the human's press and is refused as the agent's own call in a turn on
-  no line the human typed. Where an outside system decides part of the
+  acceptance tests and queue cap. The agent's own call runs as the agent at
+  the project's autonomy level in every turn, a human's too, whatever
+  the human typed, and its rows name the agent as the actor and that
+  human as `turn_of`. Only a press is the human's word. `hold_card`,
+  `release_hold` and `answer_criteria` are proposed at every level,
+  and in a wake they become an ask whose Do it runs them; the close of a
+  held card or a plan, `replan` and `request_changes` pass the agent's
+  rules for its level at its call and the human's at their press. Where an outside system decides part of the
   call, the offer checks what the factory knows and its line names what
   only the press checks: `invite` (the Forgejo account), `github_export`
   (the token and the repository), `github_sync` (the export's branch)
@@ -818,8 +821,7 @@ resources page, a period that recurs and no instant.
   Close shows on every failed card; a done plan whose later stages are still ahead
   shows Close too, and its close ends it `closed`: no later stage starts, and a
   card's open case ends with the close as the human's answer; the close of a
-  held card or of a plan at rest acts as the human only on a line they typed
-  in that turn, and the close of a plan whose criteria stand open, which
+  held card or of a plan at rest acts as the human only on their press, and the close of a plan whose criteria stand open, which
   waives them, is a proposal at every autonomy level that only the human's
   press runs), `edit` its brief: its title or body, which make the task's objective, and its why
   line and summary, which the next session's brief reads; the brief passes
@@ -837,8 +839,8 @@ resources page, a period that recurs and no instant.
   hold with the other card as its release card. `hold_card` holds a
   queued or running card, with a reason and an optional release card of any
   plan of the project, not a plan itself and not one that waits on the
-  held card, and `release_hold` ends a hold; both run only on a
-  line the human typed in that turn, or on their press, and "Put on hold"
+  held card, and `release_hold` ends a hold; both run only on the
+  human's press, and "Put on hold"
   and "Release the hold", under the opened card's head and outside its
   folds, do the same. On a running card the press stops its session, which keeps its
   work: the answer is "#N stops its session, keeps its work and waits in

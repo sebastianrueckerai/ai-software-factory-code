@@ -219,7 +219,7 @@ func (t *turn) writeRoutine(in toolInput) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	log.Printf("console: %s wrote routine %s of %s via %s (%s#%d)", t.a.s.user, in.Name, t.p.Name, t.a.via, t.c.cfg.InfraRepo, pr)
+	log.Printf("console: %s wrote routine %s of %s via %s (%s#%d)", t.a.who(), in.Name, t.p.Name, t.a.via, t.c.cfg.InfraRepo, pr)
 	t.c.record(ctx, t.a, t.p.Repository, "", 0, kernel.EventRoutineWritten, map[string]any{"project": t.p.Name, "routine": in.Name, "created": created})
 	did := []string{"changed routine " + in.Name + " in " + policy.ProjectFile(t.p.Name)}
 	if created {
@@ -256,7 +256,7 @@ func (t *turn) deleteRoutine(in toolInput) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	log.Printf("console: %s deleted routine %s of %s via %s (%s#%d)", t.a.s.user, in.Name, t.p.Name, t.a.via, t.c.cfg.InfraRepo, pr)
+	log.Printf("console: %s deleted routine %s of %s via %s (%s#%d)", t.a.who(), in.Name, t.p.Name, t.a.via, t.c.cfg.InfraRepo, pr)
 	t.c.record(ctx, t.a, t.p.Repository, "", 0, kernel.EventRoutineDeleted, map[string]any{"project": t.p.Name, "routine": in.Name})
 	note := fmt.Sprintf("Pull request #%d deleted routine %s from %s", pr, in.Name, policy.ProjectFile(t.p.Name))
 	if _, ok := ch.extra[ch.old.Brief]; ok {

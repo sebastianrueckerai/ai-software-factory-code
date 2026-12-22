@@ -41,8 +41,8 @@ func TestChatNewCardRefusesFlaggedText(t *testing.T) {
 		t.Fatalf("issues %v, want the rewritten body filed alone", r.fg.issues)
 	}
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: kernel.EventCardFiled,
-			Detail: map[string]any{"track": "human", "reason": "a human checks it", "title": "Cache metrics", "thread": int64(1)}})
+		kernel.Event{Repository: "sf/code", IssueNumber: 41, Kind: kernel.EventCardFiled, Actor: kernel.ChatUser,
+			Detail: map[string]any{"track": "human", "reason": "a human checks it", "title": "Cache metrics", "thread": int64(1), kernel.TurnOf: "sebastian"}})
 }
 
 // A plan the chat files keeps the human's own rows of the thread in its

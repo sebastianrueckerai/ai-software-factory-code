@@ -87,11 +87,6 @@ func TestAWriteIsCheckedAtItsOffer(t *testing.T) {
 	hold := toolInput{TaskID: "t-a", Reason: "The API waits for the schema."}
 	desc, err := offer("hold_card", hold, true)
 	equal(t, "hold_card offered in a wake", []any{desc, err}, []any{`Hold a card, #21 t-a "Add the API.", reason The API waits for the schema.`, nil})
-	tool, _ := r.c.chatTool("hold_card")
-	_, _, err = runWriteOn(tool, checkTurn(t, r, "agent", true), hold)
-	code, msg = refusalOf(err)
-	equal(t, "hold_card run as the agent's own call in a wake", []any{code, msg}, []any{http.StatusConflict,
-		"This turn runs on no line the human typed, so it sets no hold: a hold is the human's own. Give them the choice with ask, its press bound to hold_card, or let them press “Put on hold” on the opened card."})
 
 	_, err = offer("release_hold", toolInput{TaskID: "t-a"}, true)
 	code, msg = refusalOf(err)

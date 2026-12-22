@@ -142,12 +142,11 @@ type turn struct {
 	upto int64
 	// line is the id of the human's row the turn was started for, set once
 	// the row holds its place in the thread: a turn with no row of its own
-	// (a wake, a retry, a resume) has none. absorbedWake says the turn landed
-	// a row a wake wrote. wakeCases are the cases of the wakes whose rows the
-	// turn reads: its own wake's, and those of the rows it landed.
-	line         int64
-	absorbedWake bool
-	wakeCases    []int64
+	// (a wake, a retry, a resume) has none. wakeCases are the cases of the
+	// wakes whose rows the turn reads: its own wake's, and those of the rows
+	// it landed.
+	line      int64
+	wakeCases []int64
 	// the wake reply case the turn reads and its read; nextRead is the case
 	// whose next read starts once the turn is done; readEnded ends the turn
 	readCase  int64
@@ -1700,7 +1699,6 @@ func (t *turn) landUnread() {
 	for _, m := range rows {
 		if m.Queued {
 			ids = append(ids, m.ID)
-			t.absorbedWake = t.absorbedWake || m.BirthKind != ""
 			t.wakeCases = append(t.wakeCases, t.c.books.noted(t.key(), m.ID)...)
 		}
 	}
@@ -1831,7 +1829,7 @@ func (t *turn) pressAsk(name string, raw json.RawMessage, desc string) (string, 
 		return "There is no tool ask.", "", 0
 	}
 	if t.ask != nil {
-		return "Refused: this turn asks the human already, and one ask ends it. Decide `" + name + "` yourself or leave it for the human's answer.", "", http.StatusConflict
+		return "Refused: this turn's ask stands already, and one ask ends a turn: offer `" + name + "` once the human has answered it.", "", http.StatusConflict
 	}
 	const doIt = "Do it"
 	args, _ := json.Marshal(map[string]any{"ask": strings.TrimSuffix(desc, ".") + ". Run it?", "choices": []string{doIt, "Leave it"},
@@ -2020,25 +2018,25 @@ func errSentence(a actor, err error) string {
 	case errors.As(err, &no):
 		return no.msg
 	case errors.Is(err, errLoggedOut):
-		log.Printf("console: %s via %s: %v", a.s.user, a.via, err)
+		log.Printf("console: %s via %s: %v", a.who(), a.via, err)
 		what := "do the step"
 		if errors.As(err, &fj) {
 			what = fj.what
 		}
 		return loginEnded(what)
 	case errors.As(err, &fj) && fj.say != "":
-		log.Printf("console: %s via %s: %v", a.s.user, a.via, err)
+		log.Printf("console: %s via %s: %v", a.who(), a.via, err)
 		return fmt.Sprintf(fj.say, forgejoCause(err))
 	case errors.As(err, &fj) && errors.As(fj.err, &api):
-		log.Printf("console: %s via %s: %v", a.s.user, a.via, err)
+		log.Printf("console: %s via %s: %v", a.who(), a.via, err)
 		return "Forgejo refused to " + fj.what + ": " + api.reason()
 	case errors.As(err, &fj):
-		log.Printf("console: %s via %s: %v", a.s.user, a.via, err)
+		log.Printf("console: %s via %s: %v", a.who(), a.via, err)
 		return "Forgejo refused to " + fj.what + ": " + errText(fj.err) + ". Try again in a moment."
 	case errors.As(err, &stale):
 		return stale.Error()
 	}
-	log.Printf("console: %s via %s: %v", a.s.user, a.via, err)
+	log.Printf("console: %s via %s: %v", a.who(), a.via, err)
 	return "The action failed: " + errText(err) + ". Try the call again, or read the board to see the factory's state."
 }
 

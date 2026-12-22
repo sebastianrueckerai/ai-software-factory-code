@@ -106,7 +106,7 @@ func (c *Console) doSetAutonomy(ctx context.Context, name, state string, queueCa
 	}
 	c.event(context.WithoutCancel(ctx), kernel.Event{Repository: repo, Kind: kernel.EventAutonomyChanged,
 		Actor: a.approver(), Via: cmp.Or(a.via, kernel.ViaChat), Detail: detail})
-	log.Printf("console: %s set %s to %s via %s (%s#%d) in %.1fs", a.s.user, name, state, a.via, c.cfg.InfraRepo, pr, time.Since(start).Seconds())
+	log.Printf("console: %s set %s to %s via %s (%s#%d) in %.1fs", a.who(), name, state, a.via, c.cfg.InfraRepo, pr, time.Since(start).Seconds())
 	return nil
 }
 
@@ -691,7 +691,7 @@ func (c *Console) doWriteDoc(ctx context.Context, a actor, docRepo, project, pat
 		return "", &forgejoRefusal{what: "commit the document", err: err}
 	}
 	c.docWritten(ctx, a, project, path, factoryd.ContentHash(next), committed.Commit.SHA)
-	log.Printf("console: %s wrote %s on %s via %s", a.s.user, path, docRepo, a.via)
+	log.Printf("console: %s wrote %s on %s via %s", a.who(), path, docRepo, a.via)
 	note := ""
 	if changed {
 		note = " The file had changed since it was read, and the passage old was still there once."

@@ -3651,7 +3651,8 @@ func (c *Console) cardThread(ctx context.Context, t kernel.Task, viewer string) 
 	var l *threadLink
 	for _, e := range events {
 		if n, ok := e.Detail["thread"].(float64); ok && e.Via == kernel.ViaChat && n > 0 {
-			l = &threadLink{Number: int64(n), Who: e.Actor, Own: e.Actor == viewer}
+			who := cmp.Or(textAt(e.Detail, kernel.TurnOf), e.Actor)
+			l = &threadLink{Number: int64(n), Who: who, Own: who == viewer}
 		}
 	}
 	if l != nil && l.Own && c.cfg.Chat != nil {

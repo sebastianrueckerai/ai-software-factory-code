@@ -174,7 +174,7 @@ func TestWakeApproveMergeRefusedOnMergeRuleHuman(t *testing.T) {
 		{name: "approve_merge",
 			result: "Asked the human. This turn ends. Pressing “Do it” runs Approve a merge, #5 t-m \"Fix the cache. It drops entries.\". If another press or a message in this thread answers the ask first, nothing runs."},
 		{name: "deny_merge", status: http.StatusConflict,
-			result: "Refused: this turn asks the human already, and one ask ends it. Decide `deny_merge` yourself or leave it for the human's answer."}})
+			result: "Refused: this turn's ask stands already, and one ask ends a turn: offer `deny_merge` once the human has answered it."}})
 	pending(t, r, chat, 1)
 
 	r, _, calls = mergeWake(t, policy.MergeAuto, true, nil,

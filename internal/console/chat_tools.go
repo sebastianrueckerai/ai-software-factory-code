@@ -240,7 +240,8 @@ type chatTool struct {
 	// memberOnly is a write the human alone decides: the turn proposes
 	// it whatever the chat's confirm list says — even at full auto, even
 	// when a custom list leaves it out — and only their Do it runs it.
-	// The pool's money is never an agent's decision.
+	// The pool's money, a hold and a plan's promises are never an agent's
+	// decision.
 	memberOnly bool
 	// check is a write's one check of the factory's state and the call
 	// (checkWrite): the offer runs it, a proposal's and an ask's bound
@@ -966,10 +967,7 @@ func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 	case len(in.Answers) > 0 && !open:
 		return "", wrongState(k, t.c.capFactsOf(ctx, k), "an open plan question")
 	case len(in.Answers) > 0 || open:
-		a, err := t.planActor()
-		if err != nil {
-			return "", err
-		}
+		a := t.planActor()
 		if in.Revision == 0 {
 			return "", refuse(http.StatusBadRequest, "A plan's question is answered with its revision (revision), from the plan tool.")
 		}
@@ -992,10 +990,7 @@ func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 // revision in.Revision through the door a human's press uses, in.Text the
 // reason the event records.
 func (t *turn) decideHoldout(ctx context.Context, k kernel.Task, in toolInput) (string, error) {
-	a, err := t.planActor()
-	if err != nil {
-		return "", err
-	}
+	a := t.planActor()
 	verb := map[string]string{factoryd.DecisionKeep: "okay", factoryd.DecisionDrop: "drop"}[in.Decision]
 	switch {
 	case in.Revision == 0:
@@ -1423,26 +1418,6 @@ func (t *turn) criteriaWordRefusal(in toolInput) string {
 	return strings.ToUpper(why[:1]) + why[1:] + "."
 }
 
-// humanAnswerLine is the line this turn answers, when the human typed it
-// themselves: the turn's own row (line), read from the thread by its id, in
-// a turn no wake started and that landed no row a wake wrote. It is the
-// word an answer to a criteria request or a plan is decided on. A line of
-// theirs from an earlier turn is not this turn's word.
-func (t *turn) humanAnswerLine() (string, bool, error) {
-	if t.a.wake || t.absorbedWake || t.line == 0 {
-		return "", false, nil
-	}
-	rows, err := t.c.cfg.Chat.ChatMessagesAfter(t.r.Context(), t.p.Repository, t.owner, t.conv, t.line-1, 1)
-	if err != nil {
-		log.Printf("console: the chat of %s on %s: %v", t.owner, t.p.Repository, err)
-		return "", false, refuse(http.StatusServiceUnavailable, "The thread could not be read, so nothing was decided. Try again.")
-	}
-	if len(rows) == 0 || rows[0].ID != t.line {
-		return "", false, nil
-	}
-	return rows[0].Content, true, nil
-}
-
 // askedWords are the human's own rows of this turn's thread, oldest
 // first, among the rows a turn reads, a row still queued behind the turn
 // left out: the words a plan the turn files keeps as its request, for the
@@ -1466,33 +1441,16 @@ func (t *turn) askedWords() (string, error) {
 	return strings.Join(said, "\n\n"), nil
 }
 
-// planActor is the actor of a plan answer this turn gives: the agent's,
-// unless the human typed the line this turn runs on (humanAnswerLine, the
-// word that decides criteria too) or pressed the proposal's Do it. A wake's
-// turn, and a human's turn that absorbed a wake's row, decide as the agent.
-func (t *turn) planActor() (actor, error) {
+// planActor is the actor of a plan answer this turn gives: the turn's own,
+// the agent's at its call and the human's at their press, so a call passes
+// the agent's rules for the project's level. The agent's names the
+// thread it acts in.
+func (t *turn) planActor() actor {
 	a := t.a
-	_, human, err := t.humanAnswerLine()
-	if human && a.decider == "agent" {
-		a.decider = "member"
-	}
 	if a.decider == "agent" {
 		a.thread = cmp.Or(a.thread, t.conv)
 	}
-	return a, err
-}
-
-// humanWord is planActor for a write on the human's word alone: a turn
-// on no line the human typed, a wake's among them, is refused, naming
-// what the tool would not do (refused) and how the human takes it: a
-// bound ask of tool, or button on the opened card.
-func (t *turn) humanWord(refused, tool, button string) (actor, error) {
-	a, err := t.planActor()
-	if err == nil && a.decider == "agent" {
-		err = refuse(http.StatusConflict, fmt.Sprintf("This turn runs on no line the human typed, so it %s. Give them the choice with ask, its press bound to %s, or let them press “%s” on the opened card.",
-			refused, tool, button))
-	}
-	return a, err
+	return a
 }
 
 func eventLines(events []kernel.Event) string {
@@ -2179,11 +2137,7 @@ func init() {
 			required: []string{"task_id", "text"},
 			about:    "Ask the planner for changes to a plan.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
-				a, err := t.planActor()
-				if err != nil {
-					return "", nil, err
-				}
-				note, err := t.c.doRequestChanges(t.r.Context(), a, in.TaskID, in.Text)
+				note, err := t.c.doRequestChanges(t.r.Context(), t.planActor(), in.TaskID, in.Text)
 				return note, nil, err
 			}},
 		{name: "approve_merge", title: "Approve a merge", write: true, check: (*turn).checkMerge, params: map[string]any{"task_id": taskParam}, required: []string{"task_id"},
@@ -2207,25 +2161,20 @@ func init() {
 				note, err := t.c.doRerun(t.r.Context(), t.a, in.Request)
 				return note, nil, err
 			}},
-		{name: "answer_criteria", title: "Answer a plan's criteria", write: true, check: (*turn).checkCriteria,
+		{name: "answer_criteria", title: "Answer a plan's criteria", write: true, memberOnly: true, check: (*turn).checkCriteria,
 			params: map[string]any{"task_id": taskParam,
 				"action":    enum("met or not_met on a human row, waive any row, confirm", "waive", "confirm", "met", "not_met"),
 				"criterion": str("criterion a waive, met or not_met names"),
-				"reason":    str("a waive's or not_met's reason, or a met's words")},
+				"reason":    str("a waive's or not_met's reason, a met's words, or a confirm's line that main meets the promises")},
 			required: []string{"task_id", "action"},
-			about:    "Decide a plan's criteria on the human's word: the plan's ask, or its integration card's merge.",
+			about:    "Decide a plan's criteria on the human's press: the plan's ask, or its integration card's merge.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
-				line, _, err := t.humanAnswerLine()
-				if err != nil {
-					return "", nil, err
-				}
-				t.a.decider = "member"
 				switch in.Action {
 				case "waive":
 					note, err := t.c.doDecide(t.r.Context(), t.a, in.Request, in.Criterion, "waived", in.Reason)
 					return note, nil, err
 				case "confirm":
-					note, err := t.c.doConfirmCriteria(t.r.Context(), t.a, in.Request, line)
+					note, err := t.c.doConfirmCriteria(t.r.Context(), t.a, in.Request, in.Reason)
 					return note, nil, err
 				}
 				note, err := t.c.doDecide(t.r.Context(), t.a, in.Request, in.Criterion, in.Action, in.Reason)
@@ -2273,11 +2222,7 @@ func init() {
 				if err != nil {
 					return "", nil, err
 				}
-				a, err := t.closeDecider(k)
-				if err != nil {
-					return "", nil, err
-				}
-				note, err := t.c.doClose(t.r.Context(), a, in.TaskID, in.Note)
+				note, err := t.c.doClose(t.r.Context(), t.closeDecider(k), in.TaskID, in.Note)
 				return note, nil, err
 			}},
 		{name: "edit", title: "Edit a card", write: true, check: (*turn).checkEdit,
@@ -2314,29 +2259,21 @@ func init() {
 				note, err := t.c.doSetDependency(t.r.Context(), t.a, in.TaskID, in.DependsOn, in.Remove)
 				return note, &inverse{"set_dependency", toolInput{TaskID: in.TaskID, DependsOn: in.DependsOn, Remove: !in.Remove}}, err
 			}},
-		{name: "hold_card", title: "Hold a card", write: true, check: (*turn).checkHold,
+		{name: "hold_card", title: "Hold a card", write: true, memberOnly: true, check: (*turn).checkHold,
 			params: map[string]any{"task_id": taskParam,
 				"release_card": str("card whose merge or done releases it, any plan"),
 				"reason":       str("why the card waits, one line the board shows")},
 			required: []string{"task_id", "reason"},
-			about:    "Hold a queued or running card on the human's word: a running one stops and keeps its work.",
+			about:    "Hold a queued or running card on the human's press: a running one stops and keeps its work.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
-				a, err := t.holdDecider()
-				if err != nil {
-					return "", nil, err
-				}
-				note, err := t.c.doHoldCard(t.r.Context(), a, in.TaskID, in.ReleaseCard, in.Reason)
+				note, err := t.c.doHoldCard(t.r.Context(), t.a, in.TaskID, in.ReleaseCard, in.Reason)
 				return note, nil, err
 			}},
-		{name: "release_hold", title: "Release a hold", write: true, check: (*turn).checkRelease,
+		{name: "release_hold", title: "Release a hold", write: true, memberOnly: true, check: (*turn).checkRelease,
 			params: map[string]any{"task_id": taskParam}, required: []string{"task_id"},
-			about: "End a card's hold on the human's word: it queues for a work slot again.",
+			about: "End a card's hold on the human's press: it queues for a work slot again.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
-				a, err := t.releaseDecider()
-				if err != nil {
-					return "", nil, err
-				}
-				note, err := t.c.doReleaseHold(t.r.Context(), a, in.TaskID)
+				note, err := t.c.doReleaseHold(t.r.Context(), t.a, in.TaskID)
 				return note, nil, err
 			}},
 		{name: "replan", title: "Replan a card", write: true, check: (*turn).checkReplan,
@@ -2344,11 +2281,7 @@ func init() {
 				"off_main": map[string]any{"type": "boolean", "description": "take the plan's merged cards off main first"}}, required: []string{"task_id", "note"},
 			about: "Send a card or its plan back to the planner, which plans on top of what was built.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
-				a, err := t.planActor()
-				if err != nil {
-					return "", nil, err
-				}
-				note, err := t.c.doReplan(t.r.Context(), a, in.TaskID, in.Note, in.OffMain)
+				note, err := t.c.doReplan(t.r.Context(), t.planActor(), in.TaskID, in.Note, in.OffMain)
 				return note, nil, err
 			}},
 		{name: "set_pool", title: "Set the pool", write: true, memberOnly: true, check: (*turn).checkPool,

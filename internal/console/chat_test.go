@@ -608,7 +608,7 @@ func chatRows(t *testing.T, ev rigEvents, before int, login string, wants ...ker
 		t.Fatalf("%d event rows, want %d: %+v", len(rows), len(wants), rows)
 	}
 	for i, w := range wants {
-		w.ID, w.At, w.Actor, w.Via = rows[i].ID, rows[i].At, login, kernel.ViaChat
+		w.ID, w.At, w.Actor, w.Via = rows[i].ID, rows[i].At, cmp.Or(w.Actor, login), kernel.ViaChat
 		if fmt.Sprintf("%+v", rows[i]) != fmt.Sprintf("%+v", w) {
 			t.Errorf("row %d = %+v\nwant     %+v", i, rows[i], w)
 		}

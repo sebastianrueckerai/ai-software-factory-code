@@ -25,6 +25,10 @@ type Event struct {
 	IdentityKey string
 }
 
+// TurnOf is the detail key of the project agent's act in a human's chat
+// turn: that human, beside the agent as the event's actor.
+const TurnOf = "turn_of"
+
 // IdentityKey is the events row's identity: the kind and the fields
 // that make its fact one fact.
 func IdentityKey(kind string, fields ...string) string {
