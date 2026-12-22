@@ -77,6 +77,9 @@ func (t *turn) unwatchCard(in toolInput) (string, error) {
 	return "Watch ended on " + name + ".", nil
 }
 
+// timerNoteMax is the most characters a timer's note holds.
+const timerNoteMax = 200
+
 // setTimer is the set_timer tool: one timer, its note the wake's first
 // line, waiting for what waits_for names. A timer that names a card in
 // task_id, one that has not ended, ends with it, and replaces this
@@ -89,8 +92,8 @@ func (t *turn) setTimer(in toolInput) (string, error) {
 	if in.Minutes < 1 || in.Minutes > 1440 {
 		return "", refuse(http.StatusBadRequest, "The timer is 1 to 1440 minutes from now.")
 	}
-	if n := len([]rune(in.Note)); n < 1 || n > 200 {
-		return "", refuse(http.StatusBadRequest, "The note is 1 to 200 characters.")
+	if n := len([]rune(in.Note)); n < 1 || n > timerNoteMax {
+		return "", refuse(http.StatusBadRequest, fmt.Sprintf("The note is %d characters; a note holds 1 to %d.", n, timerNoteMax))
 	}
 	if !slices.Contains(messenger.TimerWaits, in.WaitsFor) {
 		return "", refuse(http.StatusBadRequest, "`waits_for` is time or human. A timer that names a card in `task_id` ends with the card.")

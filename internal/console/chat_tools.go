@@ -2543,7 +2543,7 @@ func init() {
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.unwatchCard(in); return s, nil, err }},
 		{name: "set_timer", title: "Set a timer",
 			params: map[string]any{"minutes": map[string]any{"type": "integer", "description": "minutes from now", "minimum": 1, "maximum": 1440},
-				"note":      map[string]any{"type": "string", "minLength": 1, "maxLength": 200, "description": "note the wake carries"},
+				"note":      map[string]any{"type": "string", "minLength": 1, "maxLength": timerNoteMax, "description": "note the wake carries"},
 				"waits_for": enum("human needs an open ask of this thread", messenger.TimerWaits...),
 				"task_id":   str("card it ends with: task id, issue number or link")},
 			required: []string{"minutes", "note", "waits_for"},
