@@ -429,3 +429,44 @@ func TestAStageTurnThatDropsAStageAsksTheConfirmation(t *testing.T) {
 		})
 	}
 }
+
+// The integration card's items are factoryd's: one per criterion its stage
+// brings in. A started integration card whose items cite those criteria
+// keeps them as it started, though a planner wrote their texts before
+// factoryd did; a replan that brings in another criterion while it runs
+// is the finding that names its drop.
+func TestAStartedIntegrationCardKeepsItsItemsWhileItsCriteriaStay(t *testing.T) {
+	for _, add := range []bool{false, true} {
+		t.Run(fmt.Sprintf("add %v", add), func(t *testing.T) {
+			ctx := context.Background()
+			w := stagesWorld(t)
+			w.exec(`UPDATE plan_revisions SET plan = jsonb_set(plan, '{cards,3,acceptance}',
+				'[{"criterion":"links_crud","text":"go test ./acceptance passes"},{"criterion":"redirect_302","text":"a slug redirects"},{"criterion":"all_green","text":"bash check passes"}]')
+				WHERE task_id = 't-plan' AND revision = 1`)
+			w.stagesCardTask("integration", 13, "running", "")
+			if err := w.runner.Timeline().Append(ctx, "t-plan", stagesReplanStep,
+				map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "comment": "Say it plainly.", "revision": 1}); err != nil {
+				t.Fatal(err)
+			}
+			w.startRun("t-plan")
+			w.draft(policy.ToolPutSpec, map[string]any{"summary": "Links and redirects, said plainly."})
+			want := []string(nil)
+			if add {
+				w.draft(policy.ToolPutCriterion, answers.Criterion{ID: "links_list", Kind: "invariant", Promise: "The links list stays.", Suite: "internal/links"})
+				w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "acceptance": []answers.Item{
+					{Criterion: "links_crud", Text: "TestOflinks-api in internal/links: it works"}, {Criterion: "links_list", Text: "the list stays"}}})
+				want = []string{"plan: the criteria the plan's stage brings in changed, and its integration card integration started against revision 1: plan_drop integration to stop it, and put a new integration card"}
+			}
+			res, err := w.stagesFile(stagesStepReplan, map[string]any{})
+			if err != nil || !slices.Equal(res.Findings, want) {
+				t.Fatalf("the hand-in: %+v, %v; want findings %q", res, err, want)
+			}
+			if !add {
+				got, _ := w.stagesStored(2)
+				if items := got.Cards[3].Acceptance; len(items) != 3 || items[0].Text != "go test ./acceptance passes" {
+					t.Fatalf("revision 2's integration card holds %+v, want the items it started on", items)
+				}
+			}
+		})
+	}
+}

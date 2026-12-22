@@ -582,9 +582,11 @@ func citationFindings(p plans.Plan) []string {
 // integrationItems is p with the acceptance items of the integration card
 // of the stage p cuts written: one per criterion the stage brought in, its
 // text the criterion's names (criterionNames), as the gate maps a verdict
-// by its citation. A card that started against an earlier revision keeps
-// the entry it started on, st's record says, and items that would differ
-// are the finding that names the fitting action.
+// by its citation. Items that cite those criteria stay as they are, a
+// planner's texts of a revision filed before factoryd wrote them among
+// them. A card that started against an earlier revision keeps the entry
+// it started on, st's record says, and items that would cite other
+// criteria are the finding that names the fitting action.
 func integrationItems(st replanState, p plans.Plan) (plans.Plan, []string) {
 	items := []plans.PlanItem{}
 	for _, c := range p.Criteria {
@@ -592,9 +594,17 @@ func integrationItems(st replanState, p plans.Plan) (plans.Plan, []string) {
 			items = append(items, plans.PlanItem{Criterion: c.ID, Text: criterionNames(c)})
 		}
 	}
+	cites := func(items []plans.PlanItem) []string {
+		var ids []string
+		for _, it := range items {
+			ids = append(ids, it.Criterion)
+		}
+		slices.Sort(ids)
+		return ids
+	}
 	var found []string
 	for i, c := range p.Cards {
-		if c.Role != kernel.RoleIntegration || c.Stage != p.Stage || slices.Equal(c.Acceptance, items) {
+		if c.Role != kernel.RoleIntegration || c.Stage != p.Stage || slices.Equal(cites(c.Acceptance), cites(items)) {
 			continue
 		}
 		if _, ok := st.started[c.Key]; ok {
