@@ -947,7 +947,7 @@ func readItem(st replanState, d PlanDraft, p plans.Plan, raw json.RawMessage) An
 	fmt.Fprintf(&b, "Its brief, %d characters, %s, between the two marker lines:\n%s\n%s\n%s\n", utf8.RuneCountInString(stamps.Brief),
 		textutil.Plural(len(d.Items[j].Findings), "finding", "findings"), briefMarker, stamps.Brief, briefMarker)
 	b.WriteString(findingsBlock(d.Items[j].Findings))
-	b.WriteString(filedOtherwise(st, stamps, filed, filedBrief))
+	b.WriteString(filedOtherwise(st, a.ID, body, stamps.Brief, filed, filedBrief))
 	return AnswerFiled{Text: b.String()}
 }
 
@@ -959,31 +959,26 @@ func filedCardRow(body json.RawMessage) []byte {
 	return out
 }
 
-// filedOtherwise is what plan_read adds to draft card c whose row or
-// brief differs from the newest revision's in record st, filed and
-// filedBrief (filedItem): the filed row or brief and how to put it back;
-// "" when both are as filed or the revision holds no such card.
-func filedOtherwise(st replanState, c plans.PlanCard, filed, filedBrief json.RawMessage) string {
+// filedOtherwise is what plan_read adds to draft card key, its row as
+// put_card takes it and its brief, when either differs from the newest
+// revision's in record st, filed and filedBrief (filedItem): the filed
+// row or brief and how to put it back; "" when both are as filed or the
+// revision holds no such card.
+func filedOtherwise(st replanState, key string, row []byte, brief string, filed, filedBrief json.RawMessage) string {
 	if filed == nil {
 		return ""
 	}
-	var row plans.PlanCard
 	var fb briefItem
-	_ = json.Unmarshal(filed, &row)
 	_ = json.Unmarshal(filedBrief, &fb)
-	rowOnly := func(k plans.PlanCard) plans.PlanCard {
-		k.Brief, k.Unchecked = "", false
-		return k
-	}
 	var b strings.Builder
-	if !reflect.DeepEqual(rowOnly(row), rowOnly(c)) {
-		fmt.Fprintf(&b, "Revision %d files its row otherwise:\n```json\n%s\n```\n", st.revision, filedCardRow(filed))
+	if was := filedCardRow(filed); string(was) != string(row) {
+		fmt.Fprintf(&b, "Revision %d files its row otherwise:\n```json\n%s\n```\n", st.revision, was)
 	}
-	if fb.Text != c.Brief {
+	if fb.Text != brief {
 		fmt.Fprintf(&b, "Revision %d files another brief, %d characters, between the two marker lines:\n%s\n%s\n%s\n", st.revision, utf8.RuneCountInString(fb.Text), briefMarker, fb.Text, briefMarker)
 	}
 	if b.Len() > 0 {
-		fmt.Fprintf(&b, "To take the draft's change back, %s card %s, then %s with its key alone.\n", policy.ToolPlanDrop, c.Key, policy.ToolPutCard)
+		fmt.Fprintf(&b, "To take the draft's change back, %s card %s, then %s with its key alone.\n", policy.ToolPlanDrop, key, policy.ToolPutCard)
 	}
 	return b.String()
 }
