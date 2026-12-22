@@ -382,6 +382,27 @@ func TestPriceBook(t *testing.T) {
 	}
 }
 
+// The vision deployment as litellm 1.108.27's /model/info answers it, its
+// pinned rates beside the bundled map's three tiers, is priced at its worst
+// case: the input bound by the top tier's cache write, 7.5e-7, the cache
+// read by the top tier's 1.2e-7 above its explicit cache read, the output
+// by the top tier's 4.8e-6.
+func TestPriceBookPricesATierWithAnExplicitCacheRead(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"data":[{"model_name":"vision","litellm_params":{"model":"dashscope/qwen3-vl-plus"},"model_info":{
+			"input_cost_per_token":2e-7,"output_cost_per_token":1.6e-6,"max_input_tokens":260096,"max_output_tokens":32768,"tiered_pricing":[
+			{"cache_creation_input_token_cost":2.5e-7,"cache_read_input_token_cost":4e-8,"explicit_cache_read_input_token_cost":2e-8,"input_cost_per_token":2e-7,"output_cost_per_token":1.6e-6,"range":[0,32000.0]},
+			{"cache_creation_input_token_cost":3.75e-7,"cache_read_input_token_cost":6e-8,"explicit_cache_read_input_token_cost":3e-8,"input_cost_per_token":3e-7,"output_cost_per_token":2.4e-6,"range":[32000.0,128000.0]},
+			{"cache_creation_input_token_cost":7.5e-7,"cache_read_input_token_cost":1.2e-7,"explicit_cache_read_input_token_cost":6e-8,"input_cost_per_token":6e-7,"output_cost_per_token":4.8e-6,"range":[128000.0,256000.0]}]}}]}`)
+	}))
+	defer srv.Close()
+	p, err := (&policy.PriceBook{BaseURL: srv.URL, MasterKey: "mk"}).Price(context.Background(), "vision")
+	want := policy.Price{In: 7.5e-7, CacheRead: 1.2e-7, Out: 4.8e-6, MaxOutput: 32768, Window: 260096, Model: "dashscope/qwen3-vl-plus"}
+	if err != nil || !reflect.DeepEqual(p, want) {
+		t.Fatalf("Price(vision) = (%+v, %v), want %+v", p, err, want)
+	}
+}
+
 func TestAllowsModel(t *testing.T) {
 	d, err := Parse([]byte(valid))
 	if err != nil {

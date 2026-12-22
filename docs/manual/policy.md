@@ -327,7 +327,9 @@ The caps hold on the call itself. Prices per alias come from LiteLLM's
 `GET /model/info` (the figures it bills with), read every 5 minutes: per
 alias the maximum over its deployments of every per-token input rate
 (base, long-context `*_above_*_tokens`, service tiers, cache writes,
-`tiered_pricing`), every output and reasoning rate, and `max_output_tokens`.
+`tiered_pricing`), every output and reasoning rate, every cache-read rate
+(an explicit cache's read too, `explicit_cache_read_input_token_cost`),
+and `max_output_tokens`.
 An OpenAI deployment's rates no gateway call reaches are left out: the service tiers (flex, priority,
 ultrafast) and the batch API's, the 12-hour cache's, web search's and, without `data_residency`, the
 regional uplift; the gateway forwards none of the options that reach them (`service_tier`,
