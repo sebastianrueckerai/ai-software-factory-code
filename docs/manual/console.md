@@ -1297,23 +1297,32 @@ agent task at the default branch's head (source `alert`, standing
 agent brings its own); a firing still resent 30 minutes after its task
 ended is filed once more; a later firing comments `fired again at <time>`
 while that task runs and files a new issue once it ended; a resend of the
-same firing does nothing. A firing of the same cause as an earlier card
-(the same rule and labels, a failed Job's name read as its CronJob's, so
-the runs of one CronJob are one cause) joins that card instead of filing
-one, and no new judgment starts: while the card is live, and, for a human
-card of a rule that clears, while the firing starts sooner after the clear
-than the last firing lasted, from its start to that clear, so a rule that
-flapped for hours files a new card when it fires again a day later. Its
-alerts row names the card, the card's case counts the firings (`firings`,
-`last_fired`) and a live card's story says "It fired N times, the last at
-<time>". An event joins a live card only, since the card's end is a fact
-that changed, and an agent card that ended merged its fix or closed, so a
-firing after it files anew; a resolve comments `resolved at <time>` once,
-and is recorded on the alerts row even when its filing failed, so a later
-firing files anew. When the alert of a human card clears, a card no person
-touched (an intake row, an answer, a comment on its issue, the `noise`
-label) closes at that resolve, its line saying when the alert fired and
-when it cleared ("The alert fired from <start> until <clear>."), its rows
+same firing does nothing. A firing of the same rule in the same namespace
+as an earlier card joins that card instead of filing one, and no new
+judgment starts: every series of a rule that clears (one set of labels,
+one fingerprint, such as the chain poller of one repository) is one card,
+while an event joins only the card of its cause (the same rule and labels,
+a failed Job's name read as its CronJob's, so the runs of one CronJob are
+one cause), since each failure closes on its own later fact. It joins
+while the card is live, and, for a human card of a rule that clears, while
+the firing starts sooner after the clear than the last firing lasted, from
+its start to that clear, so a rule that flapped for hours files a new card
+when it fires again a day later. Its alerts row names the card. A firing of
+a series the card holds is counted on its case (`firings`, `last_fired`)
+and a live card's story says "It fired N times, the last at <time>"; a new
+series is not counted, its issue comment says the alert fires on one more
+series, and the story of a card with several names each by the labels
+that tell them apart ("It has fired since <time> on 3 of 4 series: ...;
+<series> cleared at <time>"), under the one headline. An event joins a
+live card only, since the card's end is a fact that changed, and an agent
+card that ended merged its fix or closed, so a firing after it files anew;
+a resolve comments `resolved at <time>` once (`for <series>` on a card
+with several), and is recorded on the alerts row even when its filing
+failed, so a later firing files anew. A human card stays while one of its
+series fires. When the last clears, a card no person touched (an intake
+row, an answer, a comment on its issue, the `noise` label) closes at that
+resolve, its line saying when the alert fired and when it cleared ("The
+alert fired on 4 series from <start> until <clear>."), every series' row
 judged `unjudged` by factoryd; a card a person touched stays, its face
 saying that the alert cleared. The same holds for factoryd's own alerts
 below. Every minute, beside the heal pass, factoryd reads
@@ -1325,8 +1334,9 @@ a minute (SigNoz's rules evaluate every minute); only the issue of a task
 still running hears of such a resolve, so stale rows of finished cards
 resolve quietly; a list whose active alerts carry no fingerprint
 resolves nothing. An alert card's pre-check
-before its first model call reads the card's alerts row: a resolve after
-its start closes the card. A rule labelled `event: "true"` (`Job failed`,
+before its first model call reads the alerts rows of the card's series:
+when none still fires, the card closes. A rule labelled `event: "true"`
+(`Job failed`,
 `Volume claim not provisioned`, `HelmRelease failed or went back`,
 `Premium served by another model`) marks a failure that happened: its
 resolve is recorded without a comment and closes no card, neither through

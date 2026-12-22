@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
@@ -150,6 +151,15 @@ func TestAFiringADayAfterAFlappingRuleFilesANewCard(t *testing.T) {
 	}
 }
 
+// alertsPoller is a firing or resolve of the rule "Chain poller stopped" in
+// demo-staging on the poller of repository, a series of its own.
+func alertsPoller(status, fingerprint, repository, startsAt, endsAt string) map[string]any {
+	a := sigAlert(status, fingerprint, "demo-staging", startsAt, endsAt)
+	l := a["labels"].(map[string]string)
+	l["alertname"], l["ruleId"], l["repository"] = "Chain poller stopped", "r-poll", repository
+	return a
+}
+
 // alertsCaseFacts are the facts of card id's newest case.
 func alertsCaseFacts(r *alertRig, id string) map[string]any {
 	r.t.Helper()
@@ -158,6 +168,66 @@ func alertsCaseFacts(r *alertRig, id string) map[string]any {
 		r.t.Fatalf("the cases of %s: %v", id, err)
 	}
 	return cs[len(cs)-1].Facts
+}
+
+// One stall, one card: the rule "Chain poller stopped" fires on four
+// series, the pollers of four repositories, each with its own fingerprint.
+// The first files a human card, the three others join it as series, not
+// as firings, and the card's story names all four under the one headline.
+// A fifth series that starts while the card is open joins it too. The card
+// stays while one series fires, its story saying which; once the last one
+// clears, the card closes itself with when the rule fired and when it
+// cleared, and every series' row is judged.
+func TestTheSeriesOfOneRuleAreOneCardThatClearsWithTheLast(t *testing.T) {
+	r := newAlertRig(t)
+	alertsHumanDemo(r)
+	repos := []string{"loadtest/loadtest", "sf/ai-software-factory-code", "sf/ai-software-factory-infra", "whiteboard/whiteboard"}
+	for i, repo := range repos {
+		alertsDeliver(r, alertsPoller("firing", fmt.Sprintf("fp-poll-%d", i), repo, "2026-12-22T21:08:46Z", alertsNeverEnds))
+	}
+	tasks := alertsTasks(r)
+	if len(tasks) != 1 || tasks[0].Kind != "human" {
+		t.Fatalf("%d cards %+v, want one human card", len(tasks), tasks)
+	}
+	card := tasks[0]
+	for _, row := range alertsRows(r) {
+		if row.TaskID != card.ID {
+			t.Fatalf("row %s names card %s, want %s", row.Fingerprint, row.TaskID, card.ID)
+		}
+	}
+	const ask = "SigNoz fires the alert \u201cChain poller stopped\u201d on demo-staging"
+	facts := alertsCaseFacts(r, card.ID)
+	if facts["ask"] != ask || facts["firings"] != nil || facts["happened"] != "It has fired since 22 December at 21:08 UTC on 4 series: repository=loadtest/loadtest, "+
+		"repository=sf/ai-software-factory-code, repository=sf/ai-software-factory-infra, repository=whiteboard/whiteboard." {
+		t.Fatalf("the card's case %+v, want the one headline, no firing counted and the four series named", facts)
+	}
+	alertsDeliver(r, alertsPoller("firing", "fp-poll-4", "demo-app/demo-app", "2026-12-22T21:10:00Z", alertsNeverEnds))
+	if n := len(alertsTasks(r)); n != 1 {
+		t.Fatalf("a fifth series: %d cards, want the one", n)
+	}
+	for i, repo := range repos {
+		alertsDeliver(r, alertsPoller("resolved", fmt.Sprintf("fp-poll-%d", i), repo, "2026-12-22T21:08:46Z", "2026-12-22T21:12:46Z"))
+	}
+	facts = alertsCaseFacts(r, card.ID)
+	if got := alertsTask(r, card.ID); kernel.Final(got.Status) || facts["ask"] != ask ||
+		facts["happened"] != "It has fired since 22 December at 21:10 UTC on 1 of 5 series: repository=demo-app/demo-app; "+
+			"repository=loadtest/loadtest cleared at 22 December at 21:12 UTC; repository=sf/ai-software-factory-code cleared at 22 December at 21:12 UTC; "+
+			"repository=sf/ai-software-factory-infra cleared at 22 December at 21:12 UTC; repository=whiteboard/whiteboard cleared at 22 December at 21:12 UTC." {
+		t.Fatalf("four of five series cleared: card %s, case %+v; want it open on the one series that fires", got.Status, facts)
+	}
+	alertsDeliver(r, alertsPoller("resolved", "fp-poll-4", "demo-app/demo-app", "2026-12-22T21:10:00Z", "2026-12-22T21:13:30Z"))
+	got := alertsTask(r, card.ID)
+	if got.Status != "closed" || got.ClosingReason != "The alert fired on 5 series from 2026-12-22T21:08:46Z until 2026-12-22T21:13:30Z." {
+		t.Fatalf("the last series cleared: card %s for %q, want closed with when it fired and cleared", got.Status, got.ClosingReason)
+	}
+	for _, row := range alertsRows(r) {
+		if row.Verdict != alerts.VerdictUnjudged {
+			t.Fatalf("row %s judged %q, want every series unjudged by factoryd", row.Fingerprint, row.Verdict)
+		}
+	}
+	if n := len(alertsTasks(r)); n != 1 {
+		t.Fatalf("%d cards after the clear, want the one", n)
+	}
 }
 
 // An alert that clears while its card waits untouched closes the card at

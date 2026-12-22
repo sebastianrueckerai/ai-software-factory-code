@@ -3309,15 +3309,15 @@ func (r *flow) PullRequestMerged(ctx context.Context, taskID string, number int6
 }
 
 // AlertPreCheck is an alert card's pre-check before its first model call
-// (roadmap 181, Stage 18 item 3.12): it reads the task's alert fingerprint
-// and its alerts row, the one record of whether the alert fires (kept true
-// by the resolve deliveries, FluxPass and SweepSigNoz), and reports whether
-// it still fires: no resolve after its start. An alert that no longer
-// fires was a transient burst: the card closes itself without spending on
-// a model call. An event (eventLabel) still fires: it happened, and its
-// resolve only says the rule's window moved on. No fingerprint, or no row
-// of this card, says it still fires: the check never stops a card on its
-// own absence.
+// (roadmap 181, Stage 18 item 3.12): it reads the alerts rows of the
+// card's series, the one record of whether the alert fires (kept true by
+// the resolve deliveries, FluxPass and SweepSigNoz), and reports whether
+// it still fires (AlertFires). An alert that no longer fires was a
+// transient burst: the card closes itself without spending on a model
+// call. An event (eventLabel) still fires: it happened, and its resolve
+// only says the rule's window moved on. No alert fingerprint on the card,
+// or no row of it, says it still fires: the check never stops a card on
+// its own absence.
 func (r *flow) AlertPreCheck(ctx context.Context, taskID string) (bool, error) {
 	t, ok, err := r.store.Task(ctx, taskID)
 	if err != nil {
@@ -3326,15 +3326,11 @@ func (r *flow) AlertPreCheck(ctx context.Context, taskID string) (bool, error) {
 	if !ok || t.AlertFingerprint == "" {
 		return true, nil
 	}
-	row, seen, err := r.store.AlertByFingerprint(ctx, alerts.AlertSigNoz, t.AlertFingerprint)
+	rows, err := r.store.CardAlerts(ctx, taskID)
 	if err != nil {
 		return false, err
 	}
-	if !seen || row.TaskID != taskID {
-		return true, nil
-	}
-	_, firing := FiringSince(row)
-	return firing || row.Detail["event"] == true, nil
+	return len(rows) == 0 || AlertFires(rows), nil
 }
 
 // Finish is the terminal step. A failed or closed task's open pull request
