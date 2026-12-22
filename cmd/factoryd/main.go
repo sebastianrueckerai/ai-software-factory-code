@@ -317,7 +317,7 @@ func main() {
 					grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 30 * time.Second, Timeout: 10 * time.Second, PermitWithoutStream: true}),
 				},
 			},
-			Logger: tlog.NewStructuredLogger(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))),
+			Logger: tlog.NewStructuredLogger(slog.New(cancelQuiet{slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})})),
 		})
 		return err
 	}, time.Sleep, time.Now, bootBy); err != nil {
@@ -1301,4 +1301,29 @@ func newChainPoller(forgejo *forge.Forgejo, store *factoryd.PGStore, current fun
 	timeline *factoryd.Timeline, own kernel.Repo, end func(ctx context.Context, taskID string, run int64) error) *chain.ChainPoller {
 	return &chain.ChainPoller{Forgejo: forgejo, Store: store, Projects: store, Policy: current,
 		Workflows: workflows, Timeline: timeline, Own: own, End: end, Now: time.Now, Poll: 15 * time.Second}
+}
+
+// cancelQuiet is the Temporal SDK's log handler: an activity a cancel
+// ended (a human ended its card, the worker stopped) did no wrong, so the
+// SDK's "Activity error." line of it logs at info as "Activity canceled.".
+type cancelQuiet struct{ slog.Handler }
+
+func (h cancelQuiet) Handle(ctx context.Context, r slog.Record) error {
+	if r.Level == slog.LevelError && r.Message == "Activity error." {
+		r.Attrs(func(a slog.Attr) bool {
+			if err, ok := a.Value.Any().(error); ok && a.Key == "Error" && errors.Is(err, context.Canceled) {
+				r.Level, r.Message = slog.LevelInfo, "Activity canceled."
+			}
+			return true
+		})
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+func (h cancelQuiet) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return cancelQuiet{h.Handler.WithAttrs(attrs)}
+}
+
+func (h cancelQuiet) WithGroup(name string) slog.Handler {
+	return cancelQuiet{h.Handler.WithGroup(name)}
 }

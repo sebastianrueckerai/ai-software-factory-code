@@ -41,7 +41,7 @@ func codeCIRepo(cache int, sizes *policy.CIConfig) factoryd.CIRepo {
 
 // Two heavy jobs wait and each node has room for one: the poll promises
 // what it places, so they go to two nodes, and a third stays queued while
-// both pods hold their room.
+// both pods hold their room, logged once over three polls.
 func TestAPollPlacesNoTwoHeavyJobsOnANodeWithRoomForOne(t *testing.T) {
 	r := newCIRig(t)
 	r.node("n1", "80Gi", "8", "8Gi", "[]")
@@ -55,11 +55,13 @@ func TestAPollPlacesNoTwoHeavyJobsOnANodeWithRoomForOne(t *testing.T) {
 		}
 		r.job(3, "test", "pr-untrusted")
 		r.poll()
+		r.poll()
+		r.poll()
 		if r.namespace(3) != nil {
 			t.Fatal("a third heavy job was placed beside the two")
 		}
-		if !strings.Contains(r.logs.String(), "ci spawner: job 3 (pr-untrusted, test) stays queued: no node has") {
-			t.Fatalf("log:\n%s", r.logs)
+		if n := strings.Count(r.logs.String(), "ci spawner: job 3 (pr-untrusted, test) stays queued: no node has"); n != 1 {
+			t.Fatalf("the line of job 3 stands %d times, want once:\n%s", n, r.logs)
 		}
 	})
 }

@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	tlog "go.temporal.io/sdk/log"
 )
 
 // A factoryd that waits for the previous one is ready and says its work
@@ -373,3 +377,19 @@ func TestLocalBuildMachinesAreTheAgentAtItsURL(t *testing.T) {
 		t.Errorf("sources %q, config %+v: want the nodes' bridge addresses and one VM of type and location local", sources, cfg)
 	}
 }
+
+// An activity a cancel ended logs at info, through a logger the SDK
+// derived with its tags; one that failed stays an error.
+func TestACanceledActivityLogsNoError(t *testing.T) {
+	var out bytes.Buffer
+	l := tlog.With(tlog.NewStructuredLogger(slog.New(cancelQuiet{slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelInfo})})), "ActivityType", "RunPlan")
+	l.Error("Activity error.", "Error", context.Canceled)
+	l.Error("Activity error.", "Error", errors.New("the forge refused"))
+	want := `level=INFO msg="Activity canceled." ActivityType=RunPlan Error="context canceled"` + "\n" +
+		`level=ERROR msg="Activity error." ActivityType=RunPlan Error="the forge refused"` + "\n"
+	if got := timeField.ReplaceAllString(out.String(), ""); got != want {
+		t.Fatalf("log =\n%s\nwant\n%s", got, want)
+	}
+}
+
+var timeField = regexp.MustCompile(`(?m)^time=\S+ `)

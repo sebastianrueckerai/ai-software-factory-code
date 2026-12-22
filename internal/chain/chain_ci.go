@@ -152,8 +152,9 @@ type CISpawner struct {
 	// ciReclaimWindow; the poll loop is the only user.
 	tornDown map[int64]time.Time
 	// roomless holds, for each waiting job no node has room for, the poll
-	// that first found none: a restart starts the wait anew.
-	roomless map[int64]time.Time
+	// that first found none and the shortfall last logged: a restart
+	// starts the wait anew.
+	roomless map[int64]roomWait
 	// vmTries counts the build VMs each live build job got: a job whose
 	// first VM never answered gets one more, its last try.
 	vmTries map[int64]int
@@ -272,20 +273,30 @@ func (s *CISpawner) hold(ctx context.Context, ns string, st *runnerStarts) {
 	st.add(key, words, at, line)
 }
 
+// roomWait is a waiting job no node has room for: since the poll that
+// first found none, why the shortfall the log last named.
+type roomWait struct {
+	since time.Time
+	why   string
+}
+
 // noRoom adds to st the cause of a waiting job that no node has had room
 // for since ciStartWait: it gets no pod, so no pod shows what it waits on.
-func (s *CISpawner) noRoom(job int64, label, why string, st *runnerStarts) {
+// It reports whether why is news for the job, the log's line to write.
+func (s *CISpawner) noRoom(job int64, label, why string, st *runnerStarts) (news bool) {
 	if s.roomless == nil {
-		s.roomless = map[int64]time.Time{}
+		s.roomless = map[int64]roomWait{}
 	}
-	since, ok := s.roomless[job]
+	w, ok := s.roomless[job]
 	if !ok {
-		since = s.now()
-		s.roomless[job] = since
+		w.since = s.now()
 	}
-	if s.now().Sub(since) >= ciStartWait {
-		st.add("no-room", "no node has room for them", since.Add(ciStartWait), fmt.Sprintf("job %d (%s) gets no runner pod: %s", job, label, why))
+	news, w.why = w.why != why, why
+	s.roomless[job] = w
+	if s.now().Sub(w.since) >= ciStartWait {
+		st.add("no-room", "no node has room for them", w.since.Add(ciStartWait), fmt.Sprintf("job %d (%s) gets no runner pod: %s", job, label, why))
 	}
+	return news
 }
 
 // ciReclaimWindow: a build job whose runner ran may still be listed waiting
@@ -520,8 +531,9 @@ func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID
 		log.Printf("ci spawner: job %d (%s) stays queued: the nodes cannot be read: %v", jobID, kind.label, err)
 		return false
 	case release == nil:
-		log.Printf("ci spawner: job %d (%s, %s) stays queued: %s", jobID, kind.label, kind.job, why)
-		s.noRoom(jobID, kind.label, why, starts)
+		if s.noRoom(jobID, kind.label, why, starts) {
+			log.Printf("ci spawner: job %d (%s, %s) stays queued: %s", jobID, kind.label, kind.job, why)
+		}
 		return false
 	}
 	kind.node = node
@@ -545,7 +557,7 @@ func (s *CISpawner) raiseStarts(ctx context.Context, starts *runnerStarts, waiti
 		return !waiting[id] && !unread[f.repo] && (f.repo != "" || len(unread) == 0)
 	})
 	if len(unread) == 0 {
-		maps.DeleteFunc(s.roomless, func(id int64, _ time.Time) bool { return !waiting[id] })
+		maps.DeleteFunc(s.roomless, func(id int64, _ roomWait) bool { return !waiting[id] })
 	}
 	for _, id := range slices.Sorted(maps.Keys(s.pullFails)) {
 		if f := s.pullFails[id]; f.tries >= ciPullTries {
