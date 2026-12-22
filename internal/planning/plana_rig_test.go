@@ -356,6 +356,28 @@ func whiteboardWorld(t *testing.T) *world {
 	return w
 }
 
+// whiteboardReplan is whiteboardWorld whose eight cards filed as revision
+// 1, with ana's replan of it pending: the run's path is the replan, and no
+// card of the plan has a task yet.
+func whiteboardReplan(t *testing.T) *world {
+	t.Helper()
+	w := whiteboardWorld(t)
+	_, _, cards := whiteboard()
+	for _, c := range cards {
+		if res := w.draft(policy.ToolPutCard, c); len(res.Findings) > 0 {
+			t.Fatalf("put %s: %q", c.Key, res.Findings)
+		}
+	}
+	if res, err := w.roundsFile(roundsStepCards, answers.CardsAnswer{}); err != nil || res.Revision != 1 {
+		t.Fatalf("revision 1: %+v, %v", res, err)
+	}
+	if err := w.runner.Timeline().Append(context.Background(), "t-plan", roundsReplanStep,
+		map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "comment": "The export renders at twice the size.", "revision": 1}); err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
 // draft calls the draft tool on t-plan with args, as the gateway hands
 // the call over.
 func (w *world) draft(tool string, args any) factoryd.AnswerFiled {

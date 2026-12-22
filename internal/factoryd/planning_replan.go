@@ -1286,35 +1286,20 @@ func fromRef(k kernel.Task) string {
 	return fmt.Sprintf("#%d", k.IssueNumber)
 }
 
-// replanFindings judges revision next against the plan's record st: a
-// card is kept by its key, changed by a new card whose from names it, and
-// dropped by leaving its key out. A merged card on main stays unless
-// take_off_main names it, which takes its work off main after the filing
-// and which the revision's criteria must not still
-// rely on: a criterion the card met is cited by none; one taken off main
-// lands again from salvage. An old key is a key with a card row. A from the
-// revision before held for the same key was judged at its filing.
+// replanFindings judges revision next against the plan's record st on
+// what reads its cards together: one old card's work goes on in one card,
+// a merged integration card leaves a revision that adds cards, the cards
+// taken off main leave no criterion without its proof, and the cut card's
+// work lands. What reads one card is put_card's (putRefusal).
 func replanFindings(st replanState, next plans.Plan) []string {
 	old := map[string]kernel.Task{}
 	for _, k := range st.old {
 		old[fromRef(k)] = k
 	}
-	prev := map[string]plans.PlanCard{}
-	if st.prev != nil {
-		for _, c := range st.prev.Cards {
-			prev[c.Key] = c
-		}
-	}
-	kept := map[string]plans.PlanCard{}
 	adds := false
 	for _, c := range next.Cards {
-		kept[c.Key] = c
 		_, row := old[c.Key]
 		adds = adds || !row
-	}
-	off := map[string]bool{}
-	for _, x := range next.TakeOffMain {
-		off[x] = true
 	}
 	var found []string
 	first := map[string]string{}
@@ -1323,30 +1308,10 @@ func replanFindings(st replanState, next plans.Plan) []string {
 			continue
 		}
 		if a, ok := first[c.From]; ok {
-			found = append(found, fmt.Sprintf("cards %s and %s: both start from %s. One card carries an old card's work: keep the from on %s and start %s from main",
+			found = append(found, fmt.Sprintf("cards %s and %s: both start from %s. One card carries an old card's work: keep the from on %s and put %s with \"from\": \"\" to start it from main",
 				a, c.Key, c.From, a, c.Key))
 		} else {
 			first[c.From] = c.Key
-		}
-		k, known := old[c.From]
-		// a kept card that ended or merged has its own finding
-		if _, keeps := kept[c.From]; known && keeps && !st.merged[k.ID] && k.Status != "closed" && k.Status != "failed" {
-			found = append(found, fmt.Sprintf("card %s: starts from %s, which this revision keeps. Drop %s's key or start %s from main", c.Key, c.From, c.From, c.Key))
-		}
-		if was, held := prev[c.Key]; held && was.From == c.From {
-			continue
-		}
-		if _, row := old[c.Key]; row {
-			found = append(found, fmt.Sprintf("card %s: keeps an old key and names from. Give %s a new key, since a card that starts from another card's work takes a new key", c.Key, c.Key))
-		}
-		switch {
-		case !known:
-			found = append(found, fmt.Sprintf("card %s: from %s names no card of this plan's record. Name an old card's key, or #<issue> of a card the findings list without a key", c.Key, c.From))
-		case off[c.From]:
-			found = append(found, fmt.Sprintf("card %s: from %s, which this revision takes off main: its work leaves main only after this filing, so no card can land it yet. "+
-				"Leave %s out of the cards to take off main and start %s from main to change it there, or leave from out", c.Key, c.From, c.From, c.Key))
-		case st.merged[k.ID] && !st.reverted[k.ID]:
-			found = append(found, fmt.Sprintf("card %s: from %s, which merged: its work is on main, so start from main and leave from out", c.Key, c.From))
 		}
 	}
 	named := map[string]bool{}
@@ -1355,47 +1320,50 @@ func replanFindings(st replanState, next plans.Plan) []string {
 			continue
 		}
 		named[x] = true
-		_, keeps := kept[x]
-		switch refusal := takeOffRefusal(st, old, x); {
-		case refusal != "":
+		if refusal := takeOffRefusal(st, old, x); refusal != "" {
 			found = append(found, refusal)
-		case keeps:
-			found = append(found, fmt.Sprintf("the revision keeps %s and takes it off main. Leave its key out of the revision's cards to take its work off main, or leave it out of the cards to take off main", x))
-		default:
-			if still := metStill(next, st.met[x]); len(still) > 0 {
-				found = append(found, fmt.Sprintf("the revision takes %s off main, and %s met %s that this revision's criteria still cite: its work leaves main, so the criteria lose their proof. Keep %s's key and leave it out of the cards to take off main, or file %s again, each under a new id with replaces", x, x, strings.Join(still, ", "), x, strings.Join(still, ", ")))
-			}
+		} else if still := metStill(next, st.met[x]); len(still) > 0 {
+			found = append(found, fmt.Sprintf("the revision takes %s off main, and %s met %s that this revision's criteria still cite: its work leaves main, so the criteria lose their proof. File %s again in %s's criteria, each under a new id with replaces", x, x, strings.Join(still, ", "), strings.Join(still, ", "), policy.ToolFileReplan))
 		}
 	}
-	for _, k := range st.old {
-		// a key is judged once, by its last card: a successor after the
-		// failed card it carried on
-		if k.PlanKey == "" || old[k.PlanKey].ID != k.ID {
-			continue
-		}
-		c, keeps := kept[k.PlanKey]
-		integration := st.prev != nil && gateresults.RoleOf(*st.prev, k.PlanKey) == kernel.RoleIntegration
-		switch {
-		case keeps && (k.Status == "closed" || k.Status == "failed") && k.PlanRevision == 0:
-			found = append(found, fmt.Sprintf("card %s ended %s before it started: leave its key out, and add its work under a new key", k.PlanKey, k.Status))
-		case keeps && (k.Status == "closed" || k.Status == "failed"):
-			found = append(found, fmt.Sprintf(`card %s ended %s: leave its key out, and add a card with "from": "%s" to go on from its work`, k.PlanKey, k.Status, k.PlanKey))
-		case keeps && st.reverted[k.ID]:
-			found = append(found, fmt.Sprintf(`card %s was taken off main: leave its key out, and add a card with "from": "%s" to land it again from salvage`, k.PlanKey, k.PlanKey))
-		case st.merged[k.ID] && integration && keeps && adds:
-			found = append(found, "card "+k.PlanKey+" is the integration card and merged: leave its key out. The revision's new integration card checks the whole feature again")
-		}
-		if entry, ok := st.started[k.PlanKey]; ok && keeps && !sameEntry(c, entry) {
-			found = append(found, fmt.Sprintf("card %s started against revision %d: keep its entry as revision %d has it, or leave its key out to stop it",
-				k.PlanKey, k.PlanRevision, k.PlanRevision))
+	for _, c := range next.Cards {
+		k, row := old[c.Key]
+		if row && st.merged[k.ID] && !st.reverted[k.ID] && adds && st.prev != nil && gateresults.RoleOf(*st.prev, c.Key) == kernel.RoleIntegration {
+			found = append(found, fmt.Sprintf("card %s is the integration card and merged: %s it. The revision's new integration card checks the whole feature again", c.Key, policy.ToolPlanDrop))
 		}
 	}
 	if st.cutWork {
 		if i := slices.IndexFunc(st.old, func(k kernel.Task) bool { return k.ID == st.cut }); i >= 0 {
 			ref := fromRef(st.old[i])
 			if !slices.ContainsFunc(next.Cards, func(c plans.PlanCard) bool { return c.From == ref }) {
-				found = append(found, fmt.Sprintf(`the cut card #%d holds work on its branch: name "%s" in the "from" of the card that lands it`, st.old[i].IssueNumber, ref))
+				found = append(found, fmt.Sprintf(`the cut card #%d holds work on its branch: put the card that lands it with "from": "%s"`, st.old[i].IssueNumber, ref))
 			}
+		}
+	}
+	return found
+}
+
+// recordFindings judges the cards of revision next one by one against the
+// plan's record st as it stands when the revision's cards file: a card
+// may have ended or started since put_card judged it. The next
+// draft copies the record (copyDraft), so it holds no ended card and an
+// in-work card's entry as the card runs it.
+func recordFindings(st replanState, next plans.Plan) []string {
+	var found []string
+	for _, c := range next.Cards {
+		k, row := st.recordCard(c.Key)
+		ended := stoppedState(st, k)
+		switch {
+		case !row || k.PlanKey == "":
+		case ended == "taken off main":
+			found = append(found, fmt.Sprintf(`card %s was taken off main, so its key is spent and the next draft holds it no more: put a new card under a new key with "from": "%s" to land it again from salvage`, c.Key, c.Key))
+		case ended != "" && k.PlanRevision == 0:
+			found = append(found, fmt.Sprintf("card %s ended %s before it started, so its key is spent and the next draft holds it no more: put its work under a new key", c.Key, ended))
+		case ended != "":
+			found = append(found, fmt.Sprintf(`card %s ended %s, so its key is spent and the next draft holds it no more: put a new card under a new key with "from": "%s" to go on from its work`, c.Key, ended, c.Key))
+		}
+		if entry, ok := st.started[c.Key]; ok && !sameEntry(c, entry) {
+			found = append(found, fmt.Sprintf("card %s started against revision %d, so the next draft holds its entry as revision %d has it: leave it, or %s it to stop it", c.Key, k.PlanRevision, k.PlanRevision, policy.ToolPlanDrop))
 		}
 	}
 	return found
@@ -1623,9 +1591,9 @@ const recordHead = "One file per card: its review findings, its criteria verdict
 // replanRecord is plan p's record for the planner session of its pending
 // replan, and whether one is pending, from its timeline ptl. A merged card
 // a group revert was to take off main, and that revert ended without
-// landing, says so: a person stopped that take-off. The merged cards of
-// earlier rounds that the revision keeps as they are (settledCards) have
-// no line, file or branch: the planner never sees them.
+// landing, says so: a person stopped that take-off. A card of an earlier
+// round that merged and is on main has no line, file or branch: the
+// draft's rows show it done.
 func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) (replanRecord, bool, error) {
 	step, pending, err := pendingIn(ptl, p.ID)
 	if err != nil || !pending {
@@ -1669,22 +1637,21 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 		}
 		rec.work = append(rec.work, fmt.Sprintf("This is the cut of #%d at session %d, %s EUR spent: %s", cards[i].IssueNumber, session, textutil.EUR(spent), sanitize.Inbound(step.Work)))
 	}
-	roles, settled := map[string]string{}, map[string]bool{}
+	roles, earlier := map[string]string{}, map[string]bool{}
 	var latest plans.Plan
 	if newest, _, err := r.planAt(ctx, p.ID, 0); err != nil {
 		return replanRecord{}, false, err
 	} else if newest != nil {
+		round := filingRound(step, newest)
 		for _, c := range newest.Cards {
 			roles[c.Key] = c.Role
-		}
-		for _, c := range settledCards(*newest, cards, filingRound(step, newest)) {
-			settled[c.Key] = true
+			earlier[c.Key] = c.Round < round
 		}
 		latest = *newest
 	}
 	revisions := map[int]*plans.Plan{}
 	for _, k := range cards {
-		if settled[k.PlanKey] {
+		if earlier[k.PlanKey] && k.MergeCommit != "" && k.RevertedAt == nil {
 			continue
 		}
 		var head string

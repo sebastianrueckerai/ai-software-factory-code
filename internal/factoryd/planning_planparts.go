@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -204,6 +205,10 @@ func (r *planning) partDoor(step string, part json.RawMessage, shape policy.Plan
 		if found := decodeFiling(tool, part, &a); found != nil {
 			return found
 		}
+		var given map[string]json.RawMessage
+		if json.Unmarshal(part, &given) != nil || given["spec"] == nil {
+			return nil
+		}
 		return rulesOffFindings(tool, a.Spec, door)
 	}
 	return []string{tool + " files no part"}
@@ -369,6 +374,12 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 	if err != nil || found != nil {
 		return plans.PlanResult{Findings: found}, err
 	}
+	if step == StepPlanReplan {
+		// a field the part leaves out keeps what the held part gave
+		if part, err = r.heldPart(ctx, taskID, step, part); err != nil {
+			return plans.PlanResult{}, err
+		}
+	}
 	refuse := func(found []string) (plans.PlanResult, error) {
 		r.planRefused(ctx, taskID, step, found)
 		if err := r.setPart(ctx, taskID, f.st.revision, step, part, found); err != nil {
@@ -406,15 +417,8 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 			return nil, "", err
 		}
 		p.Spec = withRules(p.Spec, f.architectRules)
-		// the draft's cards were checked one by one as each was put; a whole filing's are checked here
-		cards := cardsFound(d)
-		if step != stepPlanCards {
-			if cards, err = r.cardsDoor(ctx, f, p.Cards); err != nil {
-				return nil, "", err
-			}
-		}
 		var raw json.RawMessage
-		p, raw, sha, found, err = r.judgeFiling(ctx, f, p, cards)
+		p, raw, sha, found, err = r.judgeFiling(ctx, f, p, cardsFound(d))
 		return raw, sha, err
 	})
 	if err != nil {
@@ -464,6 +468,9 @@ func (r *planning) planGate(ctx context.Context, taskID, tool string, steps []st
 	if f, err = r.readPlanFiling(ctx, t, repo); err != nil {
 		return planFiling{}, "", nil, err
 	}
+	if err := r.copyDraft(ctx, f); err != nil {
+		return planFiling{}, "", nil, err
+	}
 	if !slices.ContainsFunc(f.path, func(s string) bool { return slices.Contains(steps, s) }) {
 		return planFiling{}, "", notOnPath(tool, f.path), nil
 	}
@@ -478,19 +485,20 @@ func (r *planning) planGate(ctx context.Context, taskID, tool string, steps []st
 }
 
 // assemblePlan is the plan the parts of a run's path make, as the planner
-// files it: a first path's spec, criteria and cards, a round's cards on the
-// spec and criteria of the newest revision, and a replan's plan with the
-// cards a revert names. cards are the cards the draft holds, which the
-// cards step hands in.
+// files it, with cards, the cards the draft holds: a first path's spec,
+// criteria and cards; a round's cards on the spec and criteria of newest,
+// the newest revision; and a replan of newest that changes what its part
+// gives, with the cards a revert names.
 func assemblePlan(path []string, newest *plans.Plan, parts map[string]json.RawMessage, cards []plans.PlanCard) (plans.Plan, error) {
 	var p plans.Plan
-	if slices.Contains(path, stepPlanCards) {
-		if newest != nil {
-			p = *newest
-			p.Outline, p.Questions, p.TakeOffMain, p.TakeOffReasons = nil, nil, nil, nil
+	if newest != nil {
+		p = *newest
+		p.Questions, p.TakeOffMain, p.TakeOffReasons = nil, nil, nil
+		if slices.Contains(path, stepPlanCards) {
+			p.Outline = nil
 		}
-		p.Cards = cards
 	}
+	p.Cards = cards
 	for _, step := range path {
 		raw, ok := parts[step]
 		if !ok {
@@ -515,11 +523,26 @@ func assemblePlan(path []string, newest *plans.Plan, parts map[string]json.RawMe
 			p.Questions = append(p.Questions, frag.Questions...)
 		case StepPlanReplan:
 			var a answers.ReplanAnswer
+			var given map[string]json.RawMessage
 			if err := json.Unmarshal(raw, &a); err != nil {
 				return plans.Plan{}, err
 			}
-			p.Spec, p.Summary = specBody(a.Spec), a.Summary
-			p.Outline, p.Criteria, p.Cards, p.Questions = frag.Outline, frag.Criteria, frag.Cards, frag.Questions
+			if err := json.Unmarshal(raw, &given); err != nil {
+				return plans.Plan{}, err
+			}
+			if given["spec"] != nil {
+				p.Spec = specBody(a.Spec)
+			}
+			if given["summary"] != nil {
+				p.Summary = a.Summary
+			}
+			if given["outline"] != nil {
+				p.Outline = frag.Outline
+			}
+			if given["criteria"] != nil {
+				p.Criteria = frag.Criteria
+			}
+			p.Questions = frag.Questions
 		case stepPlanRevert:
 			var a answers.RevertAnswer
 			if err := json.Unmarshal(raw, &a); err != nil {
@@ -561,7 +584,8 @@ func draftParts(d PlanDraft) (map[string]json.RawMessage, error) {
 
 // setPart keeps part as the draft's part of step, beside the parts it
 // holds, with findings: the ones the part was refused for, none
-// for a sound part.
+// for a sound part. A sound revert takes the cards it names off main, so
+// they leave the draft.
 func (r *planning) setPart(ctx context.Context, taskID string, base int, step string, part json.RawMessage, findings []string) error {
 	return r.store.EditPlanDraft(ctx, taskID, base, func(d *PlanDraft) (bool, error) {
 		parts, err := draftParts(*d)
@@ -571,8 +595,28 @@ func (r *planning) setPart(ctx context.Context, taskID string, base int, step st
 		parts[step] = part
 		d.Plan, err = json.Marshal(parts)
 		d.Findings = findings
+		if off := revertKeys(*d); step == stepPlanRevert && len(findings) == 0 {
+			d.Items = slices.DeleteFunc(d.Items, func(it DraftItem) bool { return it.Kind == draftCard && slices.Contains(off, it.ID) })
+		}
 		return true, err
 	})
+}
+
+// heldPart is part, step's filing, over the part task taskID's draft holds
+// of step: each key part gives replaces the held one, and the held keys it
+// leaves out stay. A part that is no object stays as it is, for the door
+// to refuse.
+func (r *planning) heldPart(ctx context.Context, taskID, step string, part json.RawMessage) (json.RawMessage, error) {
+	parts, err := r.heldParts(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	held, given := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	if raw, ok := parts[step]; !ok || json.Unmarshal(raw, &held) != nil || json.Unmarshal(part, &given) != nil {
+		return part, nil
+	}
+	maps.Copy(held, given)
+	return json.Marshal(held)
 }
 
 // planDraftState is what task taskID's draft tells a run over path: the

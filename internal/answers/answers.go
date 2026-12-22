@@ -114,14 +114,14 @@ type CardsAnswer struct {
 	Questions []Question `json:"questions,omitempty" desc:"open points the plan leaves to the human: only a choice with no clearly correct answer"`
 }
 
-// ReplanAnswer is the replan step's answer: the whole plan again, with a
-// session's file_replan. It holds what the step changes and keeps.
+// ReplanAnswer is the replan step's hand-in, with a session's
+// file_replan: the cards are the draft's, which put_card and plan_drop
+// changed. A field given replaces the plan's, a field left out keeps it.
 type ReplanAnswer struct {
-	Spec      SpecBody    `json:"spec"`
-	Summary   string      `json:"summary" desc:"a paragraph: what gets built, in which order"`
-	Outline   []string    `json:"outline,omitempty" desc:"the parts of the work a later round plans, one short line each, in order"`
-	Criteria  []Criterion `json:"criteria" max:"maxCriteria" desc:"the spec's proof, one object per criterion"`
-	Cards     []Card      `json:"cards" desc:"the revision's cards: a kept card by its key, a changed card as a new card naming the old one in from"`
+	Spec      SpecBody    `json:"spec,omitempty" desc:"the spec whole, when the replan changes it"`
+	Summary   string      `json:"summary,omitempty" desc:"a paragraph: what gets built, in which order"`
+	Outline   []string    `json:"outline,omitempty" desc:"the parts of the work a later round plans, one short line each, in order; [] when this round finishes the feature"`
+	Criteria  []Criterion `json:"criteria,omitempty" max:"maxCriteria" desc:"every criterion of the plan, when the replan changes one: the list replaces the plan's"`
 	Questions []Question  `json:"questions,omitempty" desc:"open points the plan leaves to the human: only a choice with no clearly correct answer"`
 }
 
@@ -152,10 +152,11 @@ type PlanList struct {
 	Of string `json:"of,omitempty" enum:"cards" desc:"one list of the draft; omit it for the whole draft"`
 }
 
-// PlanRead is plan_read's ask: one item of the draft.
+// PlanRead is plan_read's ask: one card of the draft, the spec with its
+// summary and outline, or the criteria.
 type PlanRead struct {
-	Of string `json:"of" enum:"card"`
-	ID string `json:"id" desc:"the item's id: a card's key"`
+	Of string `json:"of" enum:"card,spec,criteria"`
+	ID string `json:"id,omitempty" desc:"a card's key; none for the spec and the criteria"`
 }
 
 // PlanDrop is plan_drop's ask: one item out of the draft, and why.

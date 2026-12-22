@@ -28,7 +28,7 @@ import (
 // question (a refusal sends the planner back) and which otherwise waits for
 // its answers; the last answer files it when every answer keeps it as
 // filed (ConfirmedByAnswers), and any other answer or a writer's comment
-// sends the planner back with the last plan, a closed issue ends the task
+// sends the planner back to the plan's draft, a closed issue ends the task
 // closed. Every
 // session counts against the session cap, where the card waits for a
 // human; a person's answer to a revision buys the session it asks for.

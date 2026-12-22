@@ -1158,8 +1158,7 @@ func PlanGuide(step string, shape policy.PlanShape, pins map[string]policy.Image
 	var g string
 	switch step {
 	case stepPlanCards:
-		g = "Once every card of a round is done, you plan the next round from the outline, on top of what the round built. " +
-			"The merged cards of earlier rounds are not in your last plan. " + cardGuide(shape, pins)
+		g = "Once every card of a round is done, you plan the next round from the outline, on top of what the round built. " + cardGuide(shape, pins)
 	case StepPlanReplan:
 		g = cardGuide(shape, pins)
 	}
@@ -1491,10 +1490,11 @@ type planRun struct {
 	room, added, remaining time.Duration
 }
 
-// RunPlan is one planning run under the pinned version, with findings, the
-// last plan as its planner reads it again (planView) and the humans'
-// answers to its questions. The run is the steps PlanStepsFor names, in
-// order: a session for each planner step. A session
+// RunPlan is one planning run under the pinned version, with findings and
+// the humans' answers to its questions. The run is the steps PlanStepsFor
+// names, in order: a session for each planner step. A run on a revision
+// works on the draft that copies it (copyDraft), and each session's brief
+// carries the draft's rows (indexBrief). A session
 // answers by the filing tool of its step, which checks its part while it
 // runs (FilePart); the last step's filing stores the revision, and RunPlan
 // returns it. A session that ends without filing says so, with its last
@@ -1538,12 +1538,6 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 	}
 	var answers []string
 	if last != nil {
-		// the record the filing settles its keys by
-		cards, err := r.oldCardsOf(ctx, t, step, pending)
-		if err != nil {
-			return plans.PlanResult{}, err
-		}
-		settled := settledCards(*last, cards, filingRound(step, last))
 		answered, err := r.answeredQuestions(ctx, taskID, revision)
 		if err != nil {
 			return plans.PlanResult{}, err
@@ -1551,22 +1545,13 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 		for _, q := range answered {
 			answers = append(answers, q.Text+": "+q.Reply())
 		}
-		shown := planView(*last, settled)
-		shown.Questions = slices.DeleteFunc(slices.Clone(shown.Questions), func(q plans.PlanQuestion) bool { return r.answeredText(t, q, answered) != nil })
-		view, err := json.Marshal(shown)
+		f, err := r.readPlanFiling(ctx, t, repo)
 		if err != nil {
 			return plans.PlanResult{}, err
 		}
-		head := fmt.Sprintf("your last plan, revision %d: answer the whole plan again, changed as the findings ask:", revision)
-		if n := len(settled); n > 0 {
-			as := "they are"
-			if n == 1 {
-				as = "it is"
-			}
-			head = fmt.Sprintf("your last plan, revision %d, without the %s of its earlier rounds, which the plan keeps as %s: answer it again, changed as the findings ask:",
-				revision, textutil.Plural(n, "merged card", "merged cards"), as)
+		if err := r.copyDraft(ctx, f); err != nil {
+			return plans.PlanResult{}, err
 		}
-		findings = append(slices.Clone(findings), head+"\n```json\n"+string(view)+"\n```")
 	}
 	path := planPath(shape, last, step, pending)
 	r.record(ctx, taskID, "plan_run", map[string]any{"path": path})
@@ -1594,14 +1579,14 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 		}
 		told = true
 		switch {
-		case name == stepPlanCards:
-			index, err := r.cardsBrief(ctx, t, repo)
+		case name == stepPlanCards || last != nil:
+			index, err := r.indexBrief(ctx, t, repo, name)
 			if err != nil {
 				return plans.PlanResult{}, err
 			}
 			own = append(slices.Clone(own), index)
 		case name == draft.refused:
-			own = append(slices.Clone(own), r.draftBrief(draft.d, own))
+			own = append(slices.Clone(own), r.refusedBrief(draft.d, own))
 		}
 		res, filed, err := r.planStep(ctx, t, repo, v, shape, name, run, final, own, answers, extra)
 		if err != nil || !filed || final {
@@ -1689,14 +1674,15 @@ func noPlanFindings(step string, change policy.StepChange, text, why string, rea
 	return found
 }
 
-// maxDraftBrief bounds the draft plan a session's brief carries.
+// maxDraftBrief bounds the refused part a session's brief carries.
 const maxDraftBrief = 32 << 10
 
-// draftBrief is the starting point a planner session gets when its last
-// filing was refused: the plan, cut at maxDraftBrief bytes of its scrubbed
-// text, and the findings it was refused for that carried does not hold
-// already, matched without their "plan: " head.
-func (r *planning) draftBrief(d PlanDraft, carried []string) string {
+// refusedBrief is the starting point a spec or criteria session gets when
+// its last filing was refused: the parts the draft holds, cut at
+// maxDraftBrief bytes of their scrubbed text, and the findings the filing
+// was refused for that carried does not hold already, matched without
+// their "plan: " head.
+func (r *planning) refusedBrief(d PlanDraft, carried []string) string {
 	held := make(map[string]bool, len(carried))
 	for _, f := range carried {
 		held[draftFindingKey(f)] = true
@@ -1726,10 +1712,11 @@ func (r *planning) draftBrief(d PlanDraft, carried []string) string {
 	return b.String()
 }
 
-// cardsBrief is the cards step's brief of its draft as factoryd holds it
-// when the session starts: the draft's index (draftIndex), and the
-// findings its last refused hand-in had that the dry run does not show.
-func (r *planning) cardsBrief(ctx context.Context, t kernel.Task, repo kernel.Repo) (string, error) {
+// indexBrief is the brief of step's draft as factoryd holds it when the
+// session starts: the draft's rows (draftRows), for the cards and the
+// replan step what their hand-in would do with it, and the findings its
+// last refused filing had that the dry run does not show.
+func (r *planning) indexBrief(ctx context.Context, t kernel.Task, repo kernel.Repo, step string) (string, error) {
 	f, err := r.readPlanFiling(ctx, t, repo)
 	if err != nil {
 		return "", err
@@ -1742,17 +1729,26 @@ func (r *planning) cardsBrief(ctx context.Context, t kernel.Task, repo kernel.Re
 	if err != nil {
 		return "", err
 	}
-	text := draftIndex(p, d, found, false)
+	text := draftRows(f.st, p, d, false)
+	if step == stepPlanRevert {
+		found = nil
+	} else {
+		text += handInTail(step, found)
+	}
 	var also []string
 	for _, x := range d.Findings {
 		if !slices.Contains(found, x) {
 			also = append(also, x)
 		}
 	}
-	if len(also) > 0 {
+	switch {
+	case len(also) == 0:
+	case step == stepPlanRevert:
+		text += "Your last filing was refused for these:\n  - " + strings.Join(also, "\n  - ")
+	default:
 		text += "\nThe last hand-in was refused for these too:\n  - " + strings.Join(also, "\n  - ")
 	}
-	return r.Scrub.String(text), nil
+	return r.Scrub.String(strings.TrimSpace(text)), nil
 }
 
 func draftFindingKey(f string) string {
@@ -1802,7 +1798,7 @@ func (r *planning) planRecord(ctx context.Context, t kernel.Task, tl []byte, fin
 	var fenced []string
 	prior := harness.PriorState{Session: stepToPlan, Heading: "The work so far on this card, as factoryd copied it when this session started."}
 	if replan {
-		// one finding, so the fit drops it last and the last plan before it
+		// one finding: the fit drops it whole, before the draft's rows each step's brief adds last
 		findings = append(slices.Clone(findings), strings.Join(rec.findings, "\n"))
 		extra.branches = rec.branches
 		prior.Session = plans.StepReplan
@@ -1848,7 +1844,7 @@ func readsFinding(paths, tools []string) string {
 
 // judgeFiling judges plan p, the whole plan a run's last planner step
 // filed, under the version in force and the record f read: cards are the
-// findings p's cards were stored or filed with on their own (cardsDoor).
+// findings p's cards were stored with on their own.
 // The plan files the round filingRound names (handInFindings). found
 // refuses it; else raw and sha are the plan to store as the task's next
 // revision, the newest's stored row for a re-file of the newest by value.
@@ -1887,12 +1883,7 @@ func (r *planning) judgeFiling(ctx context.Context, f planFiling, p plans.Plan, 
 			}
 		}
 	}
-	held, err := r.heldFindings(ctx, st, p)
-	if err != nil {
-		return p, nil, "", nil, err
-	}
-	found = append(found, held...)
-	if found = append(found, replanFindings(st, p)...); len(found) > 0 {
+	if len(found) > 0 {
 		return p, nil, "", found, nil
 	}
 	raw, sha, err = planSHA(p)
@@ -1928,50 +1919,23 @@ func (r *planning) filed(ctx context.Context, f planFiling, p plans.Plan, n int,
 }
 
 // handInFindings are the findings the hand-in of plan p, a run's whole
-// plan, reads nothing for: cards, the findings p's cards were stored or
-// filed with on their own, then the settled cards', the follow-ups' and
-// the set's (planSetFindings), and p as the hand-in stores it. The plan
+// plan, reads nothing for: cards, the findings p's cards were stored with
+// on their own, then the follow-ups', the set's (planSetFindings) and the
+// record's (replanFindings), and p as the hand-in stores it. The plan
 // files the round filingRound names: factoryd stamps it on the plan and
-// its cards, overwriting the planner's, and puts the settled cards of
-// earlier rounds first, as the newest revision holds them.
+// on each card no revision stamped before, so a card of an earlier round
+// keeps its round.
 func handInFindings(st replanState, shape policy.PlanShape, p plans.Plan, cards []string) (plans.Plan, []string) {
 	round := filingRound(st.step, st.newest)
 	p.Round = round
 	p.Cards = slices.Clone(p.Cards)
 	for i := range p.Cards {
-		p.Cards[i].Round = round
-	}
-	found := slices.Clone(cards)
-	if st.newest != nil {
-		settled := settledCards(*st.newest, st.old, round)
-		found = append(found, settledFindings(p, settled)...)
-		p.Cards = append(settled, p.Cards...)
-	}
-	for i := range p.Cards {
+		if p.Cards[i].Round == 0 {
+			p.Cards[i].Round = round
+		}
 		p.Cards[i].Image = cardImage(p.Cards[i].Image)
 	}
-	return p, slices.Concat(found, followUpFindings(roundCards(p)), planSetFindings(p, shape, ""), PromiseBounds(p.Criteria), questionBounds(p.Questions))
-}
-
-// cardsDoor passes cards, a whole filing's, through the checks that read
-// each card alone (cardsFindings) and the brief door on the planner's try
-// of the filing: the findings, or the one finding of refs that could not
-// be read.
-func (r *planning) cardsDoor(ctx context.Context, f planFiling, cards []plans.PlanCard) ([]string, error) {
-	refs, err := r.BotRefs(ctx, f.v.Tree, f.t)
-	if err != nil {
-		return nil, err
-	}
-	key := planBriefKey(f.t.ID)
-	briefs, err := planBriefs(cards, refs, r.briefs.Try(key))
-	switch {
-	case err != nil:
-		r.briefs.Refused(key)
-		return []string{"plan: " + brief.UnreadRefs(err)}, nil
-	case len(briefs) > 0:
-		r.briefs.Refused(key)
-	}
-	return append(cardsFindings(cards, f.v.Document.Limits, ProjectPins(f.v, f.t.Repository)), briefs...), nil
+	return p, slices.Concat(cards, followUpFindings(roundCards(p)), planSetFindings(p, shape, ""), PromiseBounds(p.Criteria), questionBounds(p.Questions), replanFindings(st, p))
 }
 
 // planBriefKey, escalateBriefKey and delegateBriefKey are task id's keys
@@ -2778,7 +2742,7 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 		if err != nil {
 			return ChildrenResult{}, err
 		}
-		findings = append(findings, replanFindings(st, p)...)
+		findings = append(findings, slices.Concat(recordFindings(st, p), replanFindings(st, p))...)
 	}
 	if len(findings) > 0 {
 		note := fmt.Sprintf("revision %d files no cards. The planner was told:\n\n%s", revision, "- "+strings.Join(findings, "\n- "))

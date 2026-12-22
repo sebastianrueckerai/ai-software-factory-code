@@ -20,8 +20,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
-// itemRows are t-plan's plan_item rows, newest first, as "op id findings".
-func (w *world) itemRows() []string {
+// itemRows are t-plan's plan_item rows of the cards step, newest first,
+// as "op id findings".
+func (w *world) itemRows() []string { return w.stepItemRows(roundsStepCards) }
+
+// stepItemRows are t-plan's plan_item rows of step, newest first, as "op
+// id findings".
+func (w *world) stepItemRows(step string) []string {
 	w.t.Helper()
 	rows, err := w.pg.TaskEventsOfKind(context.Background(), "t-plan", kernel.EventPlanItem, 50)
 	if err != nil {
@@ -29,8 +34,11 @@ func (w *world) itemRows() []string {
 	}
 	var out []string
 	for _, e := range rows {
-		if e.Detail["step"] != roundsStepCards || e.Detail["kind"] != "card" {
-			w.t.Fatalf("row %v: want step %s and kind card", e.Detail, roundsStepCards)
+		if e.Detail["step"] != step {
+			continue
+		}
+		if e.Detail["kind"] != "card" {
+			w.t.Fatalf("row %v: want kind card", e.Detail)
 		}
 		out = append(out, fmt.Sprintf("%v %v %v", e.Detail["op"], e.Detail["id"], e.Detail["findings"]))
 	}
@@ -107,12 +115,12 @@ func TestADraftCardIsPutChangedReadListedAndDropped(t *testing.T) {
 		"stored card redirects (new). 2 findings on this card:\n- "+redirectsSelf+"\n- "+redirectsBare+
 			"\nPut redirects again with the fields that fix them.\nThe hand-in still lacks 3 things: plan_list shows them.")
 	cards := "Cards: 3\n" +
-		`  foundation  foundation  depends on -                     cites all_green     0 findings  "Card foundation"` + "\n" +
-		`  links-api   feature     depends on foundation            cites links_crud    0 findings  "Card links-api"` + "\n" +
-		`  redirects   feature     depends on links-api, redirects  cites redirect_302  2 findings  "Card redirects"` + "\n" +
+		`  foundation  foundation  drafted  depends on -                     cites all_green     0 findings  "Card foundation"` + "\n" +
+		`  links-api   feature     drafted  depends on foundation            cites links_crud    0 findings  "Card links-api"` + "\n" +
+		`  redirects   feature     drafted  depends on links-api, redirects  cites redirect_302  2 findings  "Card redirects"` + "\n" +
 		"The hand-in, filed with no outline, would refuse:\n  - " + redirectsSelf + "\n  - " + redirectsBare + "\n  - " + noIntegration
 	wantText(t, "the list", w.draft(policy.ToolPlanList, answers.PlanList{}),
-		"The plan draft.\nSpec: outcome set (66 characters), glossary 2, deploy no, rules off none.\nCriteria: 3\n"+
+		"The plan draft.\nSpec: outcome set (66 characters), glossary 2, deploy no, rules off none. plan_read spec shows it whole.\nCriteria: 3\n"+
 			`  links_crud    test       cited by links-api   "A link made through the API is kept."`+"\n"+
 			`  redirect_302  test       cited by redirects   "A short link sends its visitor on."`+"\n"+
 			`  all_green     invariant  cited by foundation  "The existing tests stay green."`+"\n"+cards)
@@ -156,7 +164,7 @@ func TestADraftToolRefusesWhatItCannotStore(t *testing.T) {
 		{"no key", policy.ToolPutCard, map[string]any{"title": "Links"},
 			`put_card: key "": lowercase letters, digits and dashes, 2 to 32. Choose another key`},
 		{"a read of a criterion", policy.ToolPlanRead, map[string]any{"of": "criterion", "id": "links_crud"},
-			`plan_read: of "criterion": this step's draft holds cards: give of card`},
+			`plan_read: of "criterion": give of card with a card's key, or of spec or criteria`},
 		{"a list of the criteria", policy.ToolPlanList, map[string]any{"of": "criteria"},
 			"plan_list: of names one list of the draft, cards, or none for the whole draft"},
 	} {

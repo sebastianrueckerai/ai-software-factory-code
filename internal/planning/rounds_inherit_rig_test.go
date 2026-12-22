@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // roundsContinuing is a world whose plan t-plan filed the foundation, the
@@ -56,42 +57,30 @@ func roundsContinuing(t *testing.T, ceiling float64) *world {
 func (w *world) roundsContinueFromUi(t *testing.T, dirs []string) kernel.Task {
 	t.Helper()
 	w.t.Helper()
-	rev, _ := w.roundsStored(0)
-	a := answers.ReplanAnswer{Spec: answers.SpecBody{Outcome: rev.Spec.Outcome, Glossary: rev.Spec.Glossary, RulesOff: []string{}}, Summary: rev.Summary}
-	for _, c := range rev.Criteria {
-		a.Criteria = append(a.Criteria, answers.Criterion{ID: c.ID, Kind: string(c.Kind), Promise: c.Promise, Claim: c.Claim, Inputs: c.Inputs, Expected: c.Expected, Suite: c.Suite, Name: c.Name})
-	}
-	for _, c := range rev.Cards {
-		if c.Key == "ui" || c.Role == kernel.RoleIntegration {
-			continue
-		}
-		var items []answers.Item
-		for _, it := range c.Acceptance {
-			items = append(items, answers.Item{Criterion: it.Criterion, Text: it.Text})
-		}
-		a.Cards = append(a.Cards, answers.Card{Key: c.Key, Role: string(c.Role), Title: c.Title, Why: c.Why, Summary: c.Summary, Brief: c.Brief,
-			Directories: c.Directories, DependsOn: c.DependsOn, Acceptance: items})
-	}
-	a.Cards = append(a.Cards,
-		answers.Card{
-			Key: "ui2", Role: "feature", Title: "UI again", Why: "So the ui gets finished.", Brief: "Finish the ui.",
-			Summary: "It finishes the ui. A test renders the page.", Directories: dirs,
-			Acceptance: []answers.Item{{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links: 201"}},
-			From:       "ui",
-		},
-		// the merged integration card is left out: a new one checks the
-		// whole feature again
-		answers.Card{
-			Key: "checks-again", Role: "integration", Title: "Checks again", Why: "So the plan's criteria hold end to end.",
-			Summary: "It turns the criteria into tests.", Brief: "Turn the criteria into tests.",
-			Directories: []string{"acceptance/", "internal/links"}, Acceptance: []answers.Item{
-				{Criterion: "all_green", Text: "go test ./... passes"},
-				{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links: 201"},
-				{Criterion: "redirect_302", Text: "TestRedirect in internal/links: GET /abc: 302"},
-			},
-		})
 	w.withGateway()
-	res, err := w.roundsFile(roundsStepReplan, a)
+	// the closed ui card is no card of the draft; the merged integration
+	// card leaves it, and a new one checks the whole feature again
+	wantText(t, "the integration card's drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "integration", Reason: "A new integration card checks the whole feature again."}),
+		"dropped card integration. No card's depends_on names it.")
+	for _, c := range []answers.Card{{
+		Key: "ui2", Role: "feature", Title: "UI again", Why: "So the ui gets finished.", Brief: "Finish the ui.",
+		Summary: "It finishes the ui. A test renders the page.", Directories: dirs,
+		Acceptance: []answers.Item{{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links: 201"}},
+		From:       "ui",
+	}, {
+		Key: "checks-again", Role: "integration", Title: "Checks again", Why: "So the plan's criteria hold end to end.",
+		Summary: "It turns the criteria into tests.", Brief: "Turn the criteria into tests.",
+		Directories: []string{"acceptance/", "internal/links"}, Acceptance: []answers.Item{
+			{Criterion: "all_green", Text: "go test ./... passes"},
+			{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links: 201"},
+			{Criterion: "redirect_302", Text: "TestRedirect in internal/links: GET /abc: 302"},
+		},
+	}} {
+		if got := w.draft(policy.ToolPutCard, c); len(got.Findings) > 0 {
+			w.t.Fatalf("put %s: %q", c.Key, got.Findings)
+		}
+	}
+	res, err := w.roundsFile(roundsStepReplan, map[string]any{})
 	if err != nil || res.Revision != 2 || len(res.Findings) != 0 {
 		w.t.Fatalf("the replan's filing: %+v, %v; want revision 2", res, err)
 	}

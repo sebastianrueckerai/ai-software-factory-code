@@ -750,33 +750,37 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CardsAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCards, in), nil, nil
 		})
-	// raw, since a put names only the fields it sets: a typed decode would hand factoryd every field
-	put := putSchema[answers.Card](policy.ToolPutCard, "key", "Store one card, new or changed. Give the key and the fields to set; the rest stay. Answers with that card's findings. Free.")
-	putArgs, err := put.InputSchema.(*jsonschema.Schema).Resolve(nil)
-	if err != nil {
-		panic(err)
-	}
-	srv.AddTool(put, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if err := schemaRefusal(putArgs, req.Params.Arguments); err != nil {
-			return toolError(fmt.Sprintf("%s refused:\n- the arguments break %s's schema: %v. Give the card's fields within the schema", policy.ToolPutCard, policy.ToolPutCard, err)), nil
+	// raw, since a put and a replan's hand-in name only the fields they set: a typed decode would hand factoryd every field
+	for _, raw := range []struct {
+		tool *mcp.Tool
+		of   string
+	}{
+		{putSchema[answers.Card](policy.ToolPutCard, "key", "Store one card, new or changed. Give the key and the fields to set; the rest stay. Answers with that card's findings. Free."), "the card's"},
+		{filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "Hand in the replan: the draft's cards, and the fields you give, each in place of the plan's; a field you leave out keeps the plan's. A refusal names what to fix: fix it and hand in again. A stored plan is your answer: end the session. Free."), "the replan's"},
+	} {
+		name := raw.tool.Name
+		args, err := raw.tool.InputSchema.(*jsonschema.Schema).Resolve(nil)
+		if err != nil {
+			panic(err)
 		}
-		return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPutCard, req.Params.Arguments), nil
-	})
+		srv.AddTool(raw.tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			if err := schemaRefusal(args, req.Params.Arguments); err != nil {
+				return toolError(fmt.Sprintf("%s refused:\n- the arguments break %s's schema: %v. Give %s fields within the schema", name, name, err, raw.of)), nil
+			}
+			return s.fileAnswer(ctx, callerOf(ctx), name, req.Params.Arguments), nil
+		})
+	}
 	mcp.AddTool(srv, filingTool[answers.PlanList](policy.ToolPlanList, "The draft's rows and what the hand-in would still refuse. Call it after a compaction. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanList) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanList, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.PlanRead](policy.ToolPlanRead, "Read one item of the draft whole, with its findings. Free."),
+	mcp.AddTool(srv, filingTool[answers.PlanRead](policy.ToolPlanRead, "Read one card of the draft whole, with its state and findings, or the spec with its summary and outline, or the criteria, as the hand-in files them. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanRead) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanRead, in), nil, nil
 		})
 	mcp.AddTool(srv, filingTool[answers.PlanDrop](policy.ToolPlanDrop, "Drop one item from the draft, with the reason it is needless. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanDrop) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanDrop, in), nil, nil
-		})
-	mcp.AddTool(srv, filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "File the plan again, changed. A refusal names what to fix: file again. A stored plan is your answer: end the session. Free."),
-		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ReplanAnswer) (*mcp.CallToolResult, any, error) {
-			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileReplan, in), nil, nil
 		})
 	mcp.AddTool(srv, filingTool[answers.RevertAnswer](policy.ToolFileRevert, "File the merged cards whose work comes off main. A refusal names what to fix: file again. A stored list is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.RevertAnswer) (*mcp.CallToolResult, any, error) {

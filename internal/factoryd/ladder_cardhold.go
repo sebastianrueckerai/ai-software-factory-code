@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"slices"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -145,27 +144,4 @@ func (r *ladder) ReleaseCardHold(ctx context.Context, id string) (bool, error) {
 	}
 	PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
 	return true, nil
-}
-
-// heldFindings refuses revision next of the plan st judges when it drops
-// the key of a card a human holds, whoever asked for the replan: the
-// revision's restart would close the card, and only a human closes a held
-// card, on the opened card. A kept key keeps the card, started or not, held,
-// and gives it the revision's entry for that key. Once the human closed it,
-// replanFindings asks for its key to be left out.
-func (r *ladder) heldFindings(ctx context.Context, st replanState, next plans.Plan) ([]string, error) {
-	var found []string
-	for _, k := range st.old {
-		if !k.Held() || k.PlanKey == "" || slices.ContainsFunc(next.Cards, func(c plans.PlanCard) bool { return c.Key == k.PlanKey }) {
-			continue
-		}
-		v, err := holdView(ctx, r.store, k)
-		if err != nil {
-			return nil, err
-		}
-		found = append(found, fmt.Sprintf("card %s (#%d) is %s. Only a human closes a held card, so keep its key: the card takes the entry this revision gives that key. "+
-			"If the plan no longer needs the card, keep its key and ask in a question of this revision that the human close it or press “Release the hold” on the opened card",
-			k.PlanKey, k.IssueNumber, v.Line))
-	}
-	return found, nil
 }

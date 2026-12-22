@@ -876,6 +876,31 @@ func TestPutCardHandsOverTheGivenFieldsAndAnswersFactorydsText(t *testing.T) {
 	}
 }
 
+// file_replan hands factoryd the fields the model gave, no more, since a
+// field left out keeps the plan's: an empty hand-in is {}, and an empty
+// outline stays an empty list. Its schema requires no field and still
+// refuses one past its bound.
+func TestFileReplanHandsOverTheGivenFieldsAlone(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	e.answers.res = gateway.AnswerFiled{}
+	for i, args := range []map[string]any{{}, {"outline": []string{}, "summary": "The links first."}} {
+		if text, isErr := e.call(t, policy.ToolFileReplan, args); isErr {
+			t.Fatalf("hand-in %d: %q", i, text)
+		}
+	}
+	if want := []string{`{}`, `{"outline":[],"summary":"The links first."}`}; !slices.Equal(e.answers.in, want) || e.answers.tools[0] != policy.ToolFileReplan {
+		t.Fatalf("factoryd got %s %q, want %q", e.answers.tools, e.answers.in, want)
+	}
+	criteria := make([]map[string]any, policy.MaxCardAcceptance+1)
+	for i := range criteria {
+		criteria[i] = map[string]any{"id": fmt.Sprintf("green_%d", i), "kind": "invariant", "promise": "The tests stay green.", "suite": "./..."}
+	}
+	text, isErr := e.call(t, policy.ToolFileReplan, map[string]any{"criteria": criteria})
+	if !isErr || !strings.HasPrefix(text, "file_replan refused:\n- the arguments break file_replan's schema: ") || !strings.HasSuffix(text, ". Give the replan's fields within the schema") || len(e.answers.in) != 2 {
+		t.Fatalf("eleven criteria: %q, %v, factoryd got %q; want the schema's refusal", text, isErr, e.answers.in)
+	}
+}
+
 // put_card's raw arguments pass its schema before factoryd reads them, as
 // a typed tool's do: a summary past its 600 characters, a role off the
 // enum or no key is refused in the gateway, and factoryd gets none.
