@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
@@ -169,7 +170,7 @@ func (t *turn) checkReadReply(in *toolInput) error {
 	id, _ := t.reader()
 	switch {
 	case id == 0 && !t.decides():
-		return refuse(http.StatusConflict, "This turn reads no wake's reply and no wake started it: a human reads your text, so answer in text.")
+		return refuse(http.StatusConflict, t.notDeciding())
 	case id != 0 && in.CaseID != id:
 		return refuse(http.StatusBadRequest, fmt.Sprintf("`case_id`: the case this turn reads is %d.", id))
 	case id == 0 && in.CaseID != 0:
@@ -186,6 +187,23 @@ func (t *turn) checkReadReply(in *toolInput) error {
 		return refuse(http.StatusBadRequest, fmt.Sprintf("`choices`: 2 to %d answers for an ask.", factoryd.MaxChoices))
 	}
 	return nil
+}
+
+// notDeciding is read_reply's refusal in a turn that neither decides a
+// wake nor reads a case: how this turn ends instead.
+func (t *turn) notDeciding() string {
+	const only = " `read_reply` ends only a watch's or a refill's wake, or the read of a wake's reply."
+	switch {
+	case t.a.caseWake():
+		ids := make([]string, len(t.wakeCases))
+		for i, id := range t.wakeCases {
+			ids[i] = strconv.FormatInt(id, 10)
+		}
+		return "This turn holds case " + textutil.AndList(ids) + ": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says." + only
+	case t.a.wake && t.a.birth == factoryd.WakeTimer:
+		return "A timer's wake ends in text, which opens no case." + only
+	}
+	return "This turn answers a human, who reads your text: answer in text." + only
 }
 
 func (t *turn) readReply(in toolInput) (string, *inverse, error) {
