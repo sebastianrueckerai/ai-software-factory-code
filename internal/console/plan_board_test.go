@@ -349,3 +349,63 @@ func TestAPlansAccountTotalIsTheSumOfItsLines(t *testing.T) {
 		}
 	}
 }
+
+// The board stands stagedPlan's stages as ghosts at the foot of their
+// columns, with no button: the done stage core under Done with its 2
+// cards (core-api done, core-ui done through its successor; old-x is no
+// card of the newest revision), the running polish under In progress with
+// 0 of its 2 cards done, the dot of running work, and sharing ahead under
+// Queued with its summary. Done's failed-only filter hides the done ghost.
+// Once a stage_started row names sharing, its turn is planned: core and
+// polish are done, sharing has no ghost and the plan's card names it.
+func TestTheBoardShowsAPlansStagesAsGhosts(t *testing.T) {
+	r := newRig(t)
+	stagedPlan(t, r)
+	ck, _ := r.loggedIn(t)
+	board := func(query string) string {
+		return r.do(httptest.NewRequest(http.MethodGet, "/?project="+labCodeProject.Name+query, nil), ck).Body.String()
+	}
+	chip := `<a class="ref-link" href="#card=ai-software-factory-code/30">A whiteboard</a>`
+	ghost := func(key, title, why string, foot ...string) string {
+		out := `<article class="card face ghost" data-stage="t-sp/` + key + `" data-place="stage t-sp/` + key + `">` + "\n" +
+			`<p class="para"><strong class="title">` + title + `</strong>.`
+		if why != "" {
+			out += ` <span class="why">` + why + `</span>`
+		}
+		out += "</p>\n" + `<p class="foot">`
+		for i, it := range foot {
+			if i > 0 {
+				out += " "
+			}
+			out += it
+		}
+		return out + "</p>\n</article>"
+	}
+	core := ghost("core", "Stage 1 of 3 · The board and its API", "", `<span class="it">done</span>`, `<span class="it">2 cards</span>`,
+		`<span class="it">the plan's promises settled</span>`, `<span class="it">`+chip+`</span>`)
+	polish := ghost("polish", "Stage 2 of 3 · Polish the toolbar", "", `<span class="it run"><i class="dot" aria-hidden="true"></i>building</span>`,
+		`<span class="it">0 of 2 cards done</span>`, `<span class="it">`+chip+`</span>`)
+	sharing := ghost("sharing", "Stage 3 of 3 · Share a board", "A link that opens a board read-only.", `<span class="it">not planned yet</span>`,
+		`<span class="it">`+chip+`</span>`)
+	body := board("")
+	for title, want := range map[string]string{"Done": core, "In progress": polish, "Queued": sharing} {
+		if got := col(t, body, title); !strings.Contains(got, want) {
+			t.Errorf("%s lacks\n%s\nin\n%s", title, want, got)
+		}
+	}
+	if got := col(t, board("&done-only=failed"), "Done"); strings.Contains(got, `data-stage=`) {
+		t.Errorf("Done under failed only holds a stage's ghost:\n%s", got)
+	}
+	r.sql(t, `INSERT INTO events (at, repository, task_id, issue_number, kind, actor, via, detail) VALUES ($1, 'sf/code', 't-sp', 30, $2, 'factory', 'factoryd', '{"stage":"sharing","revision":1}')`,
+		nil, stagedT0.Add(48*time.Hour), kernel.EventStageStarted)
+	body = board("")
+	if got := col(t, body, "Done"); !strings.Contains(got, `data-stage="t-sp/core"`) || !strings.Contains(got, `data-stage="t-sp/polish"`) {
+		t.Errorf("Done lacks the ghosts of core and polish:\n%s", got)
+	}
+	if strings.Contains(body, `data-stage="t-sp/sharing"`) {
+		t.Errorf("the board holds a ghost of sharing, whose turn is planned:\n%s", body)
+	}
+	if face := faceOf(t, body, "t-sp"); !strings.Contains(face, ` · stage 3 of 3 · Share a board · planning</span>`) {
+		t.Errorf("the plan's card does not name the stage planned:\n%s", face)
+	}
+}
