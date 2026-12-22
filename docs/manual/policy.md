@@ -241,6 +241,10 @@ LiteLLM's `aliases` map from every alias the key allows to that model. The
 call stays booked under its alias, at the alias's price, so the spend rails
 read as before. The value exists for the load test's project, whose cards
 the scripted provider answers; a file without it sends nothing on the wire.
+The scripted provider writes the card editor's text of each card from that
+card's own facts: the stop's problem as the headline, the card's why as
+the summary, and for each choice the effect line code wrote for it, else
+"The card goes on with this choice.".
 
 The gateway checks a model call in this order: the caller (a sandbox's
 JWT, or factoryd's `gateway-factoryd` token with its `X-Factory-*`

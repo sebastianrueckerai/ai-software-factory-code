@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -34,6 +35,13 @@ const retryAfter = 2 * time.Second
 
 // nameMax is the plan name's cap the namer tells the model.
 const nameMax = 24
+
+// The caps of the card editor's headline and summary (digest's
+// editHeadlineMax and editSummaryMax).
+const (
+	editHeadlineMax = 110
+	editSummaryMax  = 600
+)
 
 // loadtest is the script line a card's text carries: call, the seconds each
 // answer waits, and 429, the session's call that is refused.
@@ -186,14 +194,17 @@ func (s *server) decide(req *request, turn int, text string) (tool string, args 
 		file := forced
 		if forced == "answer" {
 			file = strings.Join(slices.Sorted(maps.Keys(props)), ",")
-			if file == "name" {
+			switch file {
+			case "name":
 				if title := issueTitle.FindStringSubmatch(text); title != nil {
 					return forced, map[string]string{"name": cut(title[1], nameMax)}, "", nil
 				}
+			case cardEditTool:
+				return forced, cardEdit(req), "", nil
 			}
 		}
 		args, err := s.canned(file)
-		return forced, withChoices(args, req), "", err
+		return forced, args, "", err
 	}
 	if filing, step, ok := req.filing(); ok {
 		if args, err := s.canned("file_" + step); err == nil {
@@ -262,38 +273,44 @@ func (s *server) writes(step string) (string, error) {
 	return command, nil
 }
 
-// withChoices is the canned answer args with one effect sentence for each
-// choice req's facts offer, when the answer holds effects: an effect names
-// its choice by the label, and the choices differ from card to card.
-func withChoices(args json.RawMessage, req *request) json.RawMessage {
-	var answer map[string]json.RawMessage
-	if json.Unmarshal(args, &answer) != nil || answer["effects"] == nil {
-		return args
-	}
+// cardEditTool are the properties of the card editor's answer, which the
+// fake writes from the card's own facts rather than from a canned file.
+const cardEditTool = "detail,effects,headline,summary"
+
+// cardEdit is the card editor's answer to req, written from the facts its
+// messages carry (digest.CardEditor.EditFacts), so each card's edit names
+// that card: the stop's problem as the headline, the card's why as the
+// summary, and for each choice the effect line code wrote, else one that
+// says the card goes on.
+func cardEdit(req *request) map[string]any {
 	type effect struct {
 		Choice string `json:"choice"`
 		Effect string `json:"effect"`
 	}
-	var effects []effect
+	answer := map[string]any{"headline": "", "summary": "", "effects": []effect{}, "detail": ""}
 	for _, m := range req.Messages {
 		var facts struct {
+			Card struct {
+				Why string `json:"why"`
+			} `json:"card"`
+			Stop struct {
+				Problem string `json:"problem"`
+			} `json:"stop"`
 			Choices []struct {
-				Label string `json:"label"`
+				Label  string `json:"label"`
+				Effect string `json:"effect"`
 			} `json:"choices"`
 		}
-		if json.Unmarshal([]byte(m.text()), &facts) != nil {
+		if json.Unmarshal([]byte(m.text()), &facts) != nil || facts.Stop.Problem == "" {
 			continue
 		}
+		effects := []effect{}
 		for _, c := range facts.Choices {
-			effects = append(effects, effect{c.Label, "The card goes on with this choice."})
+			effects = append(effects, effect{c.Label, cmp.Or(c.Effect, "The card goes on with this choice.")})
 		}
+		answer["headline"], answer["summary"], answer["effects"] = cut(facts.Stop.Problem, editHeadlineMax), cut(facts.Card.Why, editSummaryMax), effects
 	}
-	if effects == nil {
-		return args
-	}
-	answer["effects"], _ = json.Marshal(effects)
-	out, _ := json.Marshal(answer)
-	return out
+	return answer
 }
 
 // canned is the canned answer name names, its JSON checked.
