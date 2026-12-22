@@ -445,20 +445,29 @@ func parseScreening(text string) activityio.ScreenResult {
 // FileAnswer is the hand-over of the filing tools that store one answer
 // object: the running task it answers for, its object checked and kept, a
 // report task's as its summary, which the report's reader parses, a
-// planner step's in the plan draft (FilePart), a coding session's
-// reproduction on its task (fileRepro). The findings are
-// why a filing is refused, none when it is stored.
-func (r *session) FileAnswer(ctx context.Context, taskID, tool string, raw json.RawMessage) ([]string, error) {
+// planner step's in the plan draft (FilePart, and FileDraft for the draft
+// tools), a coding session's reproduction on its task (fileRepro). The
+// findings are why a filing is refused, none when it is stored.
+func (r *session) FileAnswer(ctx context.Context, taskID, tool string, raw json.RawMessage) (AnswerFiled, error) {
+	if step, ok := plannerStepOf(tool); ok {
+		res, err := r.FilePart(ctx, taskID, step, raw)
+		return AnswerFiled{Findings: res.Findings}, err
+	}
+	if _, ok := draftSteps[tool]; ok {
+		return r.FileDraft(ctx, taskID, tool, raw)
+	}
+	found, err := r.fileAnswer(ctx, taskID, tool, raw)
+	return AnswerFiled{Findings: found}, err
+}
+
+// fileAnswer is FileAnswer of a tool that files no plan.
+func (r *session) fileAnswer(ctx context.Context, taskID, tool string, raw json.RawMessage) ([]string, error) {
 	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return nil, err
 	}
 	var source string
 	var check func(json.RawMessage) (string, []string)
-	if step, ok := plannerStepOf(tool); ok {
-		res, err := r.FilePart(ctx, taskID, step, raw)
-		return res.Findings, err
-	}
 	switch tool {
 	case policy.ToolFileRepro:
 		return r.fileRepro(ctx, t, raw)
@@ -632,7 +641,8 @@ func checkScreeningFiling(raw json.RawMessage) (string, []string) {
 }
 
 // AnswerFileHandler answers POST /internal/answers {"task_id", "tool", "answer"}:
-// 200 with {"findings"}, empty when the answer is stored.
+// 200 with {"findings"}, empty when the answer is stored, and a draft
+// tool's {"text"}.
 func AnswerFileHandler(r *Runner) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		var in struct {
@@ -648,7 +658,7 @@ func AnswerFileHandler(r *Runner) http.HandlerFunc {
 			http.Error(w, "task_id and tool are required", http.StatusBadRequest)
 			return
 		}
-		found, err := r.FileAnswer(req.Context(), in.TaskID, in.Tool, in.Answer)
+		res, err := r.FileAnswer(req.Context(), in.TaskID, in.Tool, in.Answer)
 		if err != nil {
 			status := http.StatusInternalServerError
 			if activityio.IsTerminal(err) {
@@ -658,9 +668,7 @@ func AnswerFileHandler(r *Runner) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(struct {
-			Findings []string `json:"findings"`
-		}{found}) // #nosec G104 -- best-effort response write, client disconnect is the only failure mode
+		json.NewEncoder(w).Encode(res) // #nosec G104 -- best-effort response write, client disconnect is the only failure mode
 	}
 }
 

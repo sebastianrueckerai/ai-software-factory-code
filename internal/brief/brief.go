@@ -461,6 +461,17 @@ func (b *Tally) Reset(key string) {
 	delete(b.n, key)
 }
 
+// ResetPrefix forgets the tries of every key that starts with prefix.
+func (b *Tally) ResetPrefix(prefix string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for k := range b.n {
+		if strings.HasPrefix(k, prefix) {
+			delete(b.n, k)
+		}
+	}
+}
+
 // AdmitTask is the door of factoryd's filings: brief b of card t on its
 // writer's try. On a pass, or on the try that files anyway, t takes the
 // brief's why line, summary and unchecked mark, and AdmitTask answers nil;

@@ -1,12 +1,14 @@
 package factoryd
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -160,33 +162,103 @@ func (s *planningStore) AddPlanRevision(ctx context.Context, id string, plan jso
 	return n, err
 }
 
-func (s *planningStore) SetPlanDraft(ctx context.Context, id string, plan json.RawMessage, findings []string) error {
-	fb, err := json.Marshal(findings)
-	if err != nil {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO plan_drafts (task_id, plan, findings) VALUES ($1, $2::jsonb, $3::jsonb)
-		ON CONFLICT (task_id) DO UPDATE SET plan = EXCLUDED.plan, findings = EXCLUDED.findings, at = now()`, id, []byte(plan), fb)
-	return err
-}
-
 func (s *planningStore) DeletePlanDraft(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM plan_drafts WHERE task_id = $1`, id)
 	return err
 }
 
 func (s *planningStore) PlanDraft(ctx context.Context, id string) (PlanDraft, bool, error) {
+	return readDraft(ctx, s.db, id, "")
+}
+
+func (s *planningStore) EditPlanDraft(ctx context.Context, id string, edit func(d *PlanDraft) (bool, error)) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
+	if _, err := tx.ExecContext(ctx, `INSERT INTO plan_drafts (task_id, plan, findings) VALUES ($1, '{}', '[]') ON CONFLICT (task_id) DO NOTHING`, id); err != nil {
+		return err
+	}
+	// the draft's row orders the edits of one plan: each reads what the one before stored
+	d, _, err := readDraft(ctx, tx, id, " FOR UPDATE")
+	if err != nil {
+		return err
+	}
+	held := map[[2]string]DraftItem{}
+	for _, it := range d.Items {
+		held[[2]string{it.Kind, it.ID}] = it
+	}
+	if ok, err := edit(&d); err != nil || !ok {
+		return err
+	}
+	fb, err := json.Marshal(append([]string{}, d.Findings...))
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE plan_drafts SET plan = $2::jsonb, findings = $3::jsonb, at = now() WHERE task_id = $1`, id, []byte(d.Plan), fb); err != nil {
+		return err
+	}
+	for _, it := range d.Items {
+		k := [2]string{it.Kind, it.ID}
+		was, ok := held[k]
+		delete(held, k)
+		if ok && was.Pos == it.Pos && bytes.Equal(was.Body, it.Body) && slices.Equal(was.Findings, it.Findings) {
+			continue
+		}
+		ib, err := json.Marshal(append([]string{}, it.Findings...))
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO plan_draft_items (task_id, kind, id, pos, body, findings) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb)
+			ON CONFLICT (task_id, kind, id) DO UPDATE SET pos = EXCLUDED.pos, body = EXCLUDED.body, findings = EXCLUDED.findings, at = now()`,
+			id, it.Kind, it.ID, it.Pos, []byte(it.Body), ib); err != nil {
+			return err
+		}
+	}
+	for k := range held {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM plan_draft_items WHERE task_id = $1 AND kind = $2 AND id = $3`, id, k[0], k[1]); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// readDraft is task id's draft as db reads it, with lock after its row's
+// select.
+func readDraft(ctx context.Context, db interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}, id, lock string) (PlanDraft, bool, error) {
 	d := PlanDraft{TaskID: id}
-	var plan, findings []byte
-	err := s.db.QueryRowContext(ctx, `SELECT plan, findings FROM plan_drafts WHERE task_id = $1`, id).Scan(&plan, &findings)
+	var findings []byte
+	err := db.QueryRowContext(ctx, `SELECT plan, findings FROM plan_drafts WHERE task_id = $1`+lock, id).Scan(&d.Plan, &findings)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PlanDraft{}, false, nil
 	}
 	if err != nil {
 		return PlanDraft{}, false, err
 	}
-	d.Plan = plan
-	return d, true, json.Unmarshal(findings, &d.Findings)
+	if err := json.Unmarshal(findings, &d.Findings); err != nil {
+		return PlanDraft{}, false, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT kind, id, pos, body, findings FROM plan_draft_items WHERE task_id = $1 ORDER BY kind, pos`, id)
+	if err != nil {
+		return PlanDraft{}, false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var it DraftItem
+		var found []byte
+		if err := rows.Scan(&it.Kind, &it.ID, &it.Pos, &it.Body, &found); err != nil {
+			return PlanDraft{}, false, err
+		}
+		if err := json.Unmarshal(found, &it.Findings); err != nil {
+			return PlanDraft{}, false, err
+		}
+		d.Items = append(d.Items, it)
+	}
+	return d, true, rows.Err()
 }
 
 func (s *planningStore) PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error) {

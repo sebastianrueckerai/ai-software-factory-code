@@ -96,13 +96,8 @@ func (w *world) roundsFirstPath(edit func(step string, part map[string]any)) (st
 		step string
 		part any
 	}{
-		{roundsStepSpec, answers.SpecAnswer{Spec: answers.SpecBody{Outcome: "A link shortener: links with slugs that redirect and count clicks.", Glossary: []string{"slug: the short key a link gets", "click: one redirect served"}, RulesOff: []string{}},
-			Summary: "The foundation first, then links and redirects, then the acceptance tests."}},
-		{roundsStepCrit, answers.CriteriaAnswer{Criteria: []answers.Criterion{
-			{ID: "links_crud", Kind: "test", Promise: "A link made through the API is kept.", Claim: "a link created through the API is stored", Inputs: "POST /api/links with a url", Expected: "201 and the row in the store", Suite: "internal/links", Name: "TestCreateLink"},
-			{ID: "redirect_302", Kind: "test", Promise: "A short link sends its visitor on.", Claim: "a slug redirects", Inputs: "GET /abc", Expected: "302", Suite: "internal/links", Name: "TestRedirect"},
-			{ID: "all_green", Kind: "invariant", Promise: "The existing tests stay green.", Suite: "./..."},
-		}}},
+		{roundsStepSpec, roundsSpec()},
+		{roundsStepCrit, roundsCriteria()},
 		{roundsStepCards, answers.CardsAnswer{Outline: []string{"click stats", "the acceptance tests"}, Cards: cards}},
 	} {
 		raw, err := json.Marshal(f.part)
@@ -126,6 +121,22 @@ func (w *world) roundsFirstPath(edit func(step string, part map[string]any)) (st
 		}
 	}
 	return "", plans.PlanResult{}
+}
+
+// roundsSpec is the link shortener's spec part.
+func roundsSpec() answers.SpecAnswer {
+	return answers.SpecAnswer{Spec: answers.SpecBody{Outcome: "A link shortener: links with slugs that redirect and count clicks.", Glossary: []string{"slug: the short key a link gets", "click: one redirect served"}, RulesOff: []string{}},
+		Summary: "The foundation first, then links and redirects, then the acceptance tests."}
+}
+
+// roundsCriteria is the link shortener's criteria part: two tests in
+// internal/links and the invariant over every package.
+func roundsCriteria() answers.CriteriaAnswer {
+	return answers.CriteriaAnswer{Criteria: []answers.Criterion{
+		{ID: "links_crud", Kind: "test", Promise: "A link made through the API is kept.", Claim: "a link created through the API is stored", Inputs: "POST /api/links with a url", Expected: "201 and the row in the store", Suite: "internal/links", Name: "TestCreateLink"},
+		{ID: "redirect_302", Kind: "test", Promise: "A short link sends its visitor on.", Claim: "a slug redirects", Inputs: "GET /abc", Expected: "302", Suite: "internal/links", Name: "TestRedirect"},
+		{ID: "all_green", Kind: "invariant", Promise: "The existing tests stay green.", Suite: "./..."},
+	}}
 }
 
 // roundsFile files part of step on t-plan as its session does.
@@ -216,4 +227,21 @@ func roundsCardMap(t *testing.T, c any) map[string]any {
 		t.Fatal(err)
 	}
 	return m
+}
+
+// cardsStepWorld is a world whose running plan t-plan holds the link
+// shortener's spec and criteria, its run at the cards step, before run
+// once t-plan exists.
+func cardsStepWorld(t *testing.T, before func(*world)) *world {
+	t.Helper()
+	w := roundsStart(t, before)
+	for _, f := range []struct {
+		step string
+		part any
+	}{{roundsStepSpec, roundsSpec()}, {roundsStepCrit, roundsCriteria()}} {
+		if res, err := w.roundsFile(f.step, f.part); err != nil || len(res.Findings) > 0 {
+			t.Fatalf("%s: %+v, %v", f.step, res, err)
+		}
+	}
+	return w
 }

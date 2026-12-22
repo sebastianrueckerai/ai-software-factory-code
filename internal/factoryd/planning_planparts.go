@@ -198,35 +198,32 @@ func (r *planning) partDoor(step string, part json.RawMessage, shape policy.Plan
 		return revertFindings(st, a)
 	case stepPlanCards:
 		var a answers.CardsAnswer
-		if found := decodeFiling(tool, part, &a); found != nil {
-			return found
-		}
-		return followUpFindings(tool, a.Cards)
+		return decodeFiling(tool, part, &a)
 	case StepPlanReplan:
 		var a answers.ReplanAnswer
 		if found := decodeFiling(tool, part, &a); found != nil {
 			return found
 		}
-		return slices.Concat(rulesOffFindings(tool, a.Spec, door), followUpFindings(tool, a.Cards))
+		return rulesOffFindings(tool, a.Spec, door)
 	}
 	return []string{tool + " files no part"}
 }
 
 // followUpFindings are the findings on the follow-up work of cards, one
-// filing's: each names another card of the filing and what it does.
-func followUpFindings(tool string, cards []answers.Card) []string {
+// round's: each names another card of the round and what it does.
+func followUpFindings(cards []plans.PlanCard) []string {
 	var found []string
 	for _, c := range cards {
 		for _, f := range c.FollowUps {
 			switch {
 			case strings.TrimSpace(f.Card) == "":
-				found = append(found, fmt.Sprintf("%s: card %s names follow-up work for no card: name the other card of this filing that does it, or drop the line", tool, c.Key))
+				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for no card: name the other card of this round that does it, or drop the line", c.Key))
 			case f.Card == c.Key:
-				found = append(found, fmt.Sprintf("%s: card %s names follow-up work for itself: name the other card of this filing that does it, or drop the line", tool, c.Key))
-			case !slices.ContainsFunc(cards, func(o answers.Card) bool { return o.Key == f.Card }):
-				found = append(found, fmt.Sprintf("%s: card %s names follow-up work for card %s, which this filing lacks: add that card or drop the line", tool, c.Key, f.Card))
+				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for itself: name the other card of this round that does it, or drop the line", c.Key))
+			case !slices.ContainsFunc(cards, func(o plans.PlanCard) bool { return o.Key == f.Card }):
+				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for card %s, which this round lacks: add that card or drop the line", c.Key, f.Card))
 			case strings.TrimSpace(f.What) == "":
-				found = append(found, fmt.Sprintf("%s: card %s names follow-up work for card %s in no words: say what that card does, or drop the line", tool, c.Key, f.Card))
+				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for card %s in no words: say what that card does, or drop the line", c.Key, f.Card))
 			}
 		}
 	}
@@ -366,47 +363,28 @@ func withRules(s *plans.Spec, rules []string) *plans.Spec {
 // finding back into the session and keeps the part with them. A filing of
 // a step other than the one the run is at is refused and kept nowhere.
 func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.RawMessage) (plans.PlanResult, error) {
-	t, repo, err := r.Task(ctx, taskID)
-	if err != nil {
-		return plans.PlanResult{}, err
-	}
-	tool := plannerTools[step]
-	switch {
-	case t.Status != "running":
-		return plans.PlanResult{Findings: []string{"plan: the task is " + t.Status + ", not running"}}, nil
-	case t.Track != policy.TrackPlan:
-		return plans.PlanResult{Findings: []string{"plan: the task is not on the plan track"}}, nil
-	}
-	f, err := r.readPlanFiling(ctx, t, repo)
-	if err != nil {
-		return plans.PlanResult{}, err
-	}
-	if !slices.Contains(f.path, step) {
-		return plans.PlanResult{Findings: notOnPath(tool, f.path)}, nil
-	}
-	draft, err := r.planDraftState(ctx, taskID, f.path)
-	if err != nil {
-		return plans.PlanResult{}, err
-	}
-	if at := draft.at(f.path); step != at {
-		return plans.PlanResult{Findings: []string{fmt.Sprintf("%s: the run is at its %s step: file it with %s", tool, strings.TrimPrefix(at, "planner-"), plannerTools[at])}}, nil
+	f, _, found, err := r.planGate(ctx, taskID, plannerTools[step], []string{step})
+	if err != nil || found != nil {
+		return plans.PlanResult{Findings: found}, err
 	}
 	refuse := func(found []string) (plans.PlanResult, error) {
+		r.timeline.RecordRow(ctx, taskID, kernel.EventPlanRefused, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"step": step, "findings": len(found)})
 		return plans.PlanResult{Findings: found}, r.setPart(ctx, taskID, step, part, found)
 	}
 	door, err := r.rulesDoor(ctx, f, step)
 	if err != nil {
 		return plans.PlanResult{}, err
 	}
-	found := r.partDoor(step, part, f.shape, f.st, door)
-	if len(found) > 0 {
+	if found := r.partDoor(step, part, f.shape, f.st, door); len(found) > 0 {
 		return refuse(found)
 	}
 	if step != f.path[len(f.path)-1] {
 		if err := r.setPart(ctx, taskID, step, part, nil); err != nil {
 			return plans.PlanResult{}, err
 		}
-		r.record(ctx, taskID, kernel.EventPlanPart, map[string]any{"step": step})
+		detail := map[string]any{"step": step}
+		r.record(ctx, taskID, kernel.EventPlanPart, detail)
+		r.timeline.RecordRow(ctx, taskID, kernel.EventPlanPart, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
 		return plans.PlanResult{}, nil
 	}
 	parts, err := r.heldParts(ctx, taskID)
@@ -419,11 +397,47 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 		return plans.PlanResult{}, err
 	}
 	p.Spec = withRules(p.Spec, f.architectRules)
-	res, err := r.storePlan(ctx, f, p)
+	cards, err := r.cardsDoor(ctx, f, p.Cards)
+	if err != nil {
+		return plans.PlanResult{}, err
+	}
+	res, err := r.storePlan(ctx, f, p, cards)
 	if err == nil && len(res.Findings) > 0 {
-		err = r.setPart(ctx, taskID, step, part, res.Findings)
+		return refuse(res.Findings)
 	}
 	return res, err
+}
+
+// planGate reads what a call of tool on task taskID's plan reads first:
+// the filing, and the step the run is at, one of steps, the steps the
+// tool serves. found refuses the call: the task is not running on the plan
+// track, the run's path holds none of steps, or the run is at another
+// step.
+func (r *planning) planGate(ctx context.Context, taskID, tool string, steps []string) (f planFiling, at string, found []string, err error) {
+	t, repo, err := r.Task(ctx, taskID)
+	if err != nil {
+		return planFiling{}, "", nil, err
+	}
+	switch {
+	case t.Status != "running":
+		return planFiling{}, "", []string{"plan: the task is " + t.Status + ", not running"}, nil
+	case t.Track != policy.TrackPlan:
+		return planFiling{}, "", []string{"plan: the task is not on the plan track"}, nil
+	}
+	if f, err = r.readPlanFiling(ctx, t, repo); err != nil {
+		return planFiling{}, "", nil, err
+	}
+	if !slices.ContainsFunc(f.path, func(s string) bool { return slices.Contains(steps, s) }) {
+		return planFiling{}, "", notOnPath(tool, f.path), nil
+	}
+	draft, err := r.planDraftState(ctx, taskID, f.path)
+	if err != nil {
+		return planFiling{}, "", nil, err
+	}
+	if at = draft.at(f.path); !slices.Contains(steps, at) {
+		return planFiling{}, "", []string{fmt.Sprintf("%s: the run is at its %s step: file it with %s", tool, strings.TrimPrefix(at, "planner-"), plannerTools[at])}, nil
+	}
+	return f, at, nil, nil
 }
 
 // assemblePlan is the plan the parts of a run's path make, as the planner
@@ -485,10 +499,18 @@ func assemblePlan(path []string, newest *plans.Plan, parts map[string]json.RawMe
 // heldParts are the parts task taskID's plan draft holds, by step: the draft
 // object's keys.
 func (r *planning) heldParts(ctx context.Context, taskID string) (map[string]json.RawMessage, error) {
-	d, ok, err := r.store.PlanDraft(ctx, taskID)
+	d, _, err := r.store.PlanDraft(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	return draftParts(d)
+}
+
+// draftParts are the parts draft d holds, by step.
+func draftParts(d PlanDraft) (map[string]json.RawMessage, error) {
 	parts := map[string]json.RawMessage{}
-	if err != nil || !ok {
-		return parts, err
+	if len(d.Plan) == 0 {
+		return parts, nil
 	}
 	if err := json.Unmarshal(d.Plan, &parts); err != nil {
 		return nil, fmt.Errorf("the plan draft is no object: %w", err)
@@ -500,22 +522,16 @@ func (r *planning) heldParts(ctx context.Context, taskID string) (map[string]jso
 // holds, with findings: the ones the part was refused for, none
 // for a sound part.
 func (r *planning) setPart(ctx context.Context, taskID, step string, part json.RawMessage, findings []string) error {
-	d, _, err := r.store.PlanDraft(ctx, taskID)
-	if err != nil {
-		return err
-	}
-	all := map[string]json.RawMessage{}
-	if len(d.Plan) > 0 {
-		if err := json.Unmarshal(d.Plan, &all); err != nil {
-			return fmt.Errorf("the plan draft is no object: %w", err)
+	return r.store.EditPlanDraft(ctx, taskID, func(d *PlanDraft) (bool, error) {
+		parts, err := draftParts(*d)
+		if err != nil {
+			return false, err
 		}
-	}
-	all[step] = part
-	plan, err := json.Marshal(all)
-	if err != nil {
-		return err
-	}
-	return r.store.SetPlanDraft(ctx, taskID, plan, append([]string{}, findings...))
+		parts[step] = part
+		d.Plan, err = json.Marshal(parts)
+		d.Findings = findings
+		return true, err
+	})
 }
 
 // planDraftState is what task taskID's draft tells a run over path: the

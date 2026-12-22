@@ -969,9 +969,9 @@ the criteria, the cards) gets the plan track's own time,
 `tracks.plan.session_time`, and the card's agent time cuts none of them
 (change id `plan-session-time`). Each gets the planner class's
 scheduled check-in at every `check_in` of its time. A card's
-`follow_ups` name the work it leaves to another card of the same filing,
-each with that card's key: the filing door refuses a key the filing
-lacks, the card's own and an empty one. The plan's approval comment and
+`follow_ups` name the work it leaves to another card of the same round,
+each with that card's key: the hand-in refuses a key the round lacks,
+the card's own and an empty one. The plan's approval comment and
 its card on the console list each part under the card that leaves it,
 the leaving card's brief lists each part with the card that does it, so
 its session leaves that work alone, and the other card's brief names the

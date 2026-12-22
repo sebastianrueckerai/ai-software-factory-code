@@ -16,11 +16,12 @@ const (
 	MaxNotReproduced    = 1000
 )
 
-// The bounds of the planner's answers: a plan question's text and a card's
-// summary.
+// The bounds of the planner's answers: a plan question's text, a card's
+// summary and the reason of a drop from the draft.
 const (
 	MaxQuestion    = 300
 	MaxCardSummary = 600
+	MaxDropReason  = 300
 )
 
 func init() {
@@ -31,6 +32,7 @@ func init() {
 	prompts.RegisterLimit("maxQuestion", MaxQuestion)
 	prompts.RegisterLimit("maxChoice", writingguide.MaxChoice)
 	prompts.RegisterLimit("maxCardSummary", MaxCardSummary)
+	prompts.RegisterLimit("maxDropReason", MaxDropReason)
 	prompts.RegisterLimit("maxWhy", policy.WhyMax)
 	prompts.RegisterLimit("maxCriteria", policy.MaxCardAcceptance)
 	prompts.RegisterAnswer[ScreeningAnswer]("screening")
@@ -143,6 +145,24 @@ type Question struct {
 	Recommended string   `json:"recommended" desc:"one of the choices, verbatim: the plan you file is built on it; answered so, the plan files as it is, any other answer sends it back to you"`
 	Grounds     string   `json:"grounds" desc:"why, one sentence"`
 	Origin      string   `json:"origin,omitempty" enum:"self_attack" desc:"for a question your attack on your draft found"`
+}
+
+// PlanList is plan_list's ask: the whole draft, or one list of it.
+type PlanList struct {
+	Of string `json:"of,omitempty" enum:"cards" desc:"one list of the draft; omit it for the whole draft"`
+}
+
+// PlanRead is plan_read's ask: one item of the draft.
+type PlanRead struct {
+	Of string `json:"of" enum:"card"`
+	ID string `json:"id" desc:"the item's id: a card's key"`
+}
+
+// PlanDrop is plan_drop's ask: one item out of the draft, and why.
+type PlanDrop struct {
+	Of     string `json:"of" enum:"card"`
+	ID     string `json:"id" desc:"the item's id: a card's key"`
+	Reason string `json:"reason" max:"maxDropReason" desc:"one line: what makes the item needless"`
 }
 
 // Card is one card of a plan, as the planner writes it: one pull request,

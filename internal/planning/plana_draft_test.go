@@ -1,0 +1,288 @@
+package planning_test
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+)
+
+// itemRows are t-plan's plan_item rows, newest first, as "op id findings".
+func (w *world) itemRows() []string {
+	w.t.Helper()
+	rows, err := w.pg.TaskEventsOfKind(context.Background(), "t-plan", kernel.EventPlanItem, 50)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	var out []string
+	for _, e := range rows {
+		if e.Detail["step"] != roundsStepCards || e.Detail["kind"] != "card" {
+			w.t.Fatalf("row %v: want step %s and kind card", e.Detail, roundsStepCards)
+		}
+		out = append(out, fmt.Sprintf("%v %v %v", e.Detail["op"], e.Detail["id"], e.Detail["findings"]))
+	}
+	return out
+}
+
+func wantText(t *testing.T, what string, got factoryd.AnswerFiled, want string) {
+	t.Helper()
+	if len(got.Findings) > 0 || got.Text != want {
+		t.Fatalf("%s:\n%q, refused %q\nwant\n%q", what, got.Text, got.Findings, want)
+	}
+}
+
+func wantRefused(t *testing.T, what string, got factoryd.AnswerFiled, want string) {
+	t.Helper()
+	if !slices.Equal(got.Findings, []string{want}) || got.Text != "" {
+		t.Fatalf("%s: refused %q, text %q\nwant refused %q", what, got.Findings, got.Text, want)
+	}
+}
+
+const (
+	noIntegration = "plan: 0 cards with role integration; the process wants exactly one"
+	redirectsSelf = "plan: card redirects: depends on itself"
+	redirectsBare = "plan: card redirects: brief empty"
+)
+
+// A card is stored by its own call: a put with one field changes that
+// field and keeps the others, the read gives the card back as put takes
+// it, the list shows the rows and what the hand-in still lacks, and a
+// drop names the cards that depended on it. Each stored put and drop is
+// a row.
+func TestADraftCardIsPutChangedReadListedAndDropped(t *testing.T) {
+	w := cardsStepWorld(t, nil)
+	wantText(t, "the foundation", w.draft(policy.ToolPutCard, roundsFoundation()),
+		"stored card foundation (new). No findings on this card.\nThe hand-in still lacks 5 things: plan_list shows them.")
+	wantText(t, "links-api", w.draft(policy.ToolPutCard, roundsCard("links-api", "feature", "links_crud")),
+		"stored card links-api (new). No findings on this card.\nThe hand-in still lacks 3 things: plan_list shows them.")
+	wantText(t, "links-api's dependencies", w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "depends_on": []string{"foundation"}}),
+		"stored card links-api (changed: depends_on). No findings on this card.\nThe hand-in still lacks 3 things: plan_list shows them.")
+	wantText(t, "the read", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "card", ID: "links-api"}),
+		"card links-api: drafted, 0 findings.\n```json\n{\n"+
+			`  "key": "links-api",`+"\n"+
+			`  "role": "feature",`+"\n"+
+			`  "title": "Card links-api",`+"\n"+
+			`  "why": "So the plan's feature gets built.",`+"\n"+
+			`  "summary": "It builds the card's part of the plan. Its acceptance tests check it.",`+"\n"+
+			`  "brief": "Build links-api.",`+"\n"+
+			`  "directories": [`+"\n"+
+			`    "internal/links"`+"\n"+
+			`  ],`+"\n"+
+			`  "depends_on": [`+"\n"+
+			`    "foundation"`+"\n"+
+			`  ],`+"\n"+
+			`  "acceptance": [`+"\n"+
+			`    {`+"\n"+
+			`      "criterion": "links_crud",`+"\n"+
+			`      "text": "TestOflinks-api in internal/links: it works"`+"\n"+
+			`    }`+"\n"+
+			`  ]`+"\n"+
+			"}\n```\n")
+	redirects := roundsCard("redirects", "feature", "redirect_302", "links-api", "redirects")
+	redirects.Brief = ""
+	wantText(t, "redirects", w.draft(policy.ToolPutCard, redirects),
+		"stored card redirects (new). 2 findings on this card:\n- "+redirectsSelf+"\n- "+redirectsBare+
+			"\nPut redirects again with the fields that fix them.\nThe hand-in still lacks 3 things: plan_list shows them.")
+	cards := "Cards: 3\n" +
+		`  foundation  foundation  depends on -                     cites all_green     0 findings  "Card foundation"` + "\n" +
+		`  links-api   feature     depends on foundation            cites links_crud    0 findings  "Card links-api"` + "\n" +
+		`  redirects   feature     depends on links-api, redirects  cites redirect_302  2 findings  "Card redirects"` + "\n" +
+		"The hand-in, filed with no outline, would refuse:\n  - " + redirectsSelf + "\n  - " + redirectsBare + "\n  - " + noIntegration
+	wantText(t, "the list", w.draft(policy.ToolPlanList, answers.PlanList{}),
+		"The plan draft.\nSpec: outcome set (66 characters), glossary 2, deploy no, rules off none.\nCriteria: 3\n"+
+			`  links_crud    test       cited by links-api   "A link made through the API is kept."`+"\n"+
+			`  redirect_302  test       cited by redirects   "A short link sends its visitor on."`+"\n"+
+			`  all_green     invariant  cited by foundation  "The existing tests stay green."`+"\n"+cards)
+	wantText(t, "the cards' list", w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}), cards)
+	wantRefused(t, "a drop without a reason", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: " "}),
+		"plan_drop: give a reason, one line: what makes links-api needless")
+	wantRefused(t, "a drop of no card", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "nope", Reason: "Gone."}),
+		"plan_drop: the draft holds no card nope. plan_list names the cards it holds")
+	wantText(t, "the drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "Its work folds into redirects."}),
+		"dropped card links-api. Cards whose depends_on names it: redirects.")
+	wantRefused(t, "a read of the dropped card", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "card", ID: "links-api"}),
+		"plan_read: the draft holds no card links-api. plan_list names the cards it holds")
+	if got, want := w.itemRows(), []string{"drop links-api 0", "put redirects 2", "put links-api 0", "put links-api 0", "put foundation 0"}; !slices.Equal(got, want) {
+		t.Fatalf("rows %q, want %q", got, want)
+	}
+	drop, err := w.pg.TaskEventsOfKind(context.Background(), "t-plan", kernel.EventPlanItem, 1)
+	if err != nil || drop[0].Detail["reason"] != "Its work folds into redirects." {
+		t.Fatalf("the drop's row %v, %v: want its reason", drop, err)
+	}
+}
+
+// A call that cannot be addressed, or a new card past the round's bound,
+// stores nothing and says what to do; a draft tool off the run's step is
+// refused with the step's tool.
+func TestADraftToolRefusesWhatItCannotStore(t *testing.T) {
+	w := cardsStepWorld(t, func(w *world) {
+		w.shape(policy.PlanShape{MaxCards: 2, MinCards: 1, Foundation: true, Integration: true})
+	})
+	for _, c := range []struct {
+		name string
+		tool string
+		args any
+		want string
+	}{
+		{"an unknown field", policy.ToolPutCard, map[string]any{"key": "links-api", "cards": []string{}},
+			`put_card: the arguments do not decode: json: unknown field "cards". Give the fields by put_card's schema`},
+		{"a field of another type", policy.ToolPutCard, map[string]any{"key": "links-api", "directories": "internal/links"},
+			"put_card: the arguments do not decode: json: cannot unmarshal string into Go struct field Card.directories of type []string. Give the fields by put_card's schema"},
+		{"a capital in the key", policy.ToolPutCard, map[string]any{"key": "Links"},
+			`put_card: key "Links": lowercase letters, digits and dashes, 2 to 32. Choose another key`},
+		{"no key", policy.ToolPutCard, map[string]any{"title": "Links"},
+			`put_card: key "": lowercase letters, digits and dashes, 2 to 32. Choose another key`},
+		{"a read of a criterion", policy.ToolPlanRead, map[string]any{"of": "criterion", "id": "links_crud"},
+			`plan_read: of "criterion": this step's draft holds cards: give of card`},
+		{"a list of the criteria", policy.ToolPlanList, map[string]any{"of": "criteria"},
+			"plan_list: of names one list of the draft, cards, or none for the whole draft"},
+	} {
+		wantRefused(t, c.name, w.draft(c.tool, c.args), c.want)
+	}
+	w.draft(policy.ToolPutCard, roundsFoundation())
+	w.draft(policy.ToolPutCard, roundsCard("links-api", "feature", "links_crud"))
+	wantRefused(t, "a third card", w.draft(policy.ToolPutCard, roundsCard("redirects", "feature", "redirect_302")),
+		"put_card: the draft holds 2 cards, the bound of a round. Fold the work into a card it holds, or leave it to a later round")
+	if got := w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "title": "Links of the shortener"}); !strings.HasPrefix(got.Text, "stored card links-api (changed: title). ") {
+		t.Fatalf("a change at the bound: %+v", got)
+	}
+	if got, want := w.itemRows(), []string{"put links-api 0", "put links-api 0", "put foundation 0"}; !slices.Equal(got, want) {
+		t.Fatalf("rows %q, want %q: a refusal stores nothing", got, want)
+	}
+
+	at := roundsStart(t, nil)
+	wantRefused(t, "a put at the spec step", at.draft(policy.ToolPutCard, roundsFoundation()), "put_card: the run is at its spec step: file it with file_spec")
+}
+
+// A card whose brief the door refuses stores with the refusal on each of
+// its first two tries, and on the third it stores without it, stamped
+// unchecked, as a whole filing's last try does.
+func TestTheThirdRefusedBriefTryStoresTheCardUnchecked(t *testing.T) {
+	w := cardsStepWorld(t, nil)
+	c := roundsCard("links-api", "feature", "links_crud")
+	c.Title = "Links for fooBar"
+	const refusal = `plan: card links-api: The title names "fooBar". A title uses plain words. Move "fooBar" to the text.`
+	wantText(t, "the first try", w.draft(policy.ToolPutCard, c),
+		"stored card links-api (new). 1 finding on this card:\n- "+refusal+"\nPut links-api again with the fields that fix them.\nThe hand-in still lacks 5 things: plan_list shows them.")
+	wantText(t, "the second try", w.draft(policy.ToolPutCard, map[string]any{"key": "links-api"}),
+		"stored card links-api (unchanged). 1 finding on this card:\n- "+refusal+"\nPut links-api again with the fields that fix them.\nThe hand-in still lacks 5 things: plan_list shows them.")
+	wantText(t, "the third try", w.draft(policy.ToolPutCard, map[string]any{"key": "links-api"}),
+		"stored card links-api (unchanged). No findings on this card.\nThe hand-in still lacks 4 things: plan_list shows them.")
+	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "card", ID: "links-api"}); !strings.HasPrefix(got.Text, "card links-api: drafted, its brief filed unchecked, 0 findings.\n") {
+		t.Fatalf("the read: %+v", got)
+	}
+}
+
+// opencode runs tool calls in parallel: eight cards put at once are eight
+// cards, and two puts of one card at once keep both fields. The
+// whiteboard's eight cards make a plan the hand-in takes.
+func TestPutsInParallelLoseNothing(t *testing.T) {
+	w := whiteboardWorld(t)
+	_, _, cards := whiteboard()
+	var wg sync.WaitGroup
+	results := make([]factoryd.AnswerFiled, len(cards))
+	for i, c := range cards {
+		wg.Go(func() { results[i] = w.draft(policy.ToolPutCard, c) })
+	}
+	wg.Wait()
+	for i, res := range results {
+		if len(res.Findings) > 0 || !strings.HasPrefix(res.Text, "stored card "+cards[i].Key+" (new). No findings on this card.\n") {
+			t.Fatalf("card %s: %+v", cards[i].Key, res)
+		}
+	}
+	d, _, err := w.pg.PlanDraft(context.Background(), "t-plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var places []int
+	for _, it := range d.Items {
+		places = append(places, it.Pos)
+	}
+	if slices.Sort(places); !slices.Equal(places, []int{1, 2, 3, 4, 5, 6, 7, 8}) {
+		t.Fatalf("places %v, want one card each in 1 to 8", places)
+	}
+	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}); !strings.HasSuffix(got.Text, "\nThe hand-in, filed with no outline, would pass.") {
+		t.Fatalf("the list of the whiteboard:\n%s", got.Text)
+	}
+	wg.Go(func() {
+		w.draft(policy.ToolPutCard, map[string]any{"key": "export", "title": "Export of a board as a picture"})
+	})
+	wg.Go(func() {
+		w.draft(policy.ToolPutCard, map[string]any{"key": "export", "summary": "It renders a board to a PNG. A test checks its size."})
+	})
+	wg.Wait()
+	got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "card", ID: "export"}).Text
+	for _, want := range []string{`"title": "Export of a board as a picture"`, `"summary": "It renders a board to a PNG. A test checks its size."`, `"depends_on": [`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("export after two puts at once lacks %s:\n%s", want, got)
+		}
+	}
+	if n := len(w.itemRows()); n != 10 {
+		t.Fatalf("%d rows, want 10", n)
+	}
+}
+
+// The draw guard reads a planner's progress from the card's event rows, as
+// the ladder reads them: a stored part and a stored or dropped draft item
+// after the draw are what the draw bought, a refused hand-in is not.
+func TestTheDrawGuardReadsStoredPartsAndItemsFromTheRows(t *testing.T) {
+	w := roundsStart(t, nil)
+	ctx := context.Background()
+	facts := func() cases.CaseFacts {
+		events, err := w.pg.TaskEvents(ctx, "t-plan", carddigest.CardDigestEvents)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var f cases.CaseFacts
+		f.EventFacts(events)
+		if f.LastDrawAt == nil {
+			t.Fatal("no draw read")
+		}
+		return f
+	}
+	draw := func() {
+		if _, err := w.pg.Record(ctx, kernel.Event{Repository: repo, TaskID: "t-plan", IssueNumber: 1, Kind: kernel.EventCardExtended, Actor: "alice", Via: kernel.ViaFactoryd,
+			Detail: map[string]any{"pool": true, "sessions": 1, "head": "", "checks": "", "from_sessions": 0}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since := func(what string, revised bool, items int) {
+		t.Helper()
+		if f := facts(); f.RevisedSinceDraw != revised || f.ItemsSinceDraw != items {
+			t.Fatalf("%s: revised %v, items %d; want %v, %d", what, f.RevisedSinceDraw, f.ItemsSinceDraw, revised, items)
+		}
+	}
+	if res, err := w.roundsFile(roundsStepSpec, roundsSpec()); err != nil || len(res.Findings) > 0 {
+		t.Fatalf("spec: %+v, %v", res, err)
+	}
+	draw()
+	since("the spec stored before the draw", false, 0)
+	res, err := w.roundsFile(roundsStepCrit, answers.CriteriaAnswer{Criteria: []answers.Criterion{{ID: "links_crud", Kind: "test", Promise: "A link is kept."}}})
+	if err != nil || len(res.Findings) != 1 {
+		t.Fatalf("a criterion without its fields: %+v, %v; want one finding", res, err)
+	}
+	refused, err := w.pg.TaskEventsOfKind(ctx, "t-plan", kernel.EventPlanRefused, 5)
+	if err != nil || len(refused) != 1 || refused[0].Detail["step"] != roundsStepCrit || refused[0].Detail["findings"] != float64(1) {
+		t.Fatalf("plan_refused rows %+v, %v; want one of the criteria step with 1 finding", refused, err)
+	}
+	since("a refused hand-in", false, 0)
+	if res, err := w.roundsFile(roundsStepCrit, roundsCriteria()); err != nil || len(res.Findings) > 0 {
+		t.Fatalf("criteria: %+v, %v", res, err)
+	}
+	since("the criteria stored after the draw", true, 0)
+	draw()
+	since("a new draw", false, 0)
+	w.draft(policy.ToolPutCard, roundsFoundation())
+	w.draft(policy.ToolPutCard, roundsCard("links-api", "feature", "links_crud"))
+	w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "Not needed."})
+	since("two puts and a drop", true, 3)
+}
