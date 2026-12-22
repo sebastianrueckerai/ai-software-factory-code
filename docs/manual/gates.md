@@ -619,10 +619,9 @@ opened proofs, is a planning figure: the track step and the planner cut
 by it, and the session's brief states it in its facts line: "This card
 plans at most N changed lines, the direct track's line bound." The size
 of a card's change is decided once, at the merge gate, on the final
-diff: over `large_lines` it is class large and goes to the merge
-approval. The
-merge gate's `gate_head` reading records the final lines against the
-bound.
+diff: over `risk.large_lines` it is class large and goes to the merge
+approval. The merge gate's `gate_head` reading records the final lines
+against the bound.
 The check-in trips at every `check_in` of the task's agent
 time (`policy.Time`), counted from the task's start, so it continues
 across sessions; a planner session's count starts with the session.
@@ -1065,10 +1064,12 @@ and the parts as what a planner's draw bought. Every planner session's
 brief carries the draft's rows, not its JSON, nor the last plan's: the
 criteria and the cards steps read the spec and the criteria through
 `plan_read`. Each card
-files on the direct track. The cards and the replan sessions' facts line
-states the direct track's line bound: "The direct track's line bound: at
-most N changed lines, added plus deleted, tests included. Every card the
-plan files is a direct card." Each planner session (the repo map, the spec,
+an agent builds files on the direct track; a card whose directories all
+lie under a workflow directory files as a human's card. The cards and the
+replan sessions' facts line states the direct track's line bound: "The
+direct track's line bound: at most N changed lines, added plus deleted,
+tests included. Every card of the plan that an agent builds is a direct
+card." Each planner session (the repo map, the spec,
 the criteria, the cards) gets the plan track's own time,
 `tracks.plan.session_time`, and the card's agent time cuts none of them
 (change id `plan-session-time`). Each gets the planner class's

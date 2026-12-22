@@ -39,7 +39,7 @@ func (f SessionFacts) Line() string {
 	case f.Attempt == 0:
 		line += "."
 		if f.LineBound > 0 {
-			line += " " + lineBoundFact(f.LineBound) + " Every card the plan files is a direct card."
+			line += " " + lineBoundFact(f.LineBound) + " Every card of the plan that an agent builds is a direct card."
 		}
 	default:
 		line += fmt.Sprintf("; session %d of the %d the policy allows before a human is asked.", f.Attempt, f.Sessions)
