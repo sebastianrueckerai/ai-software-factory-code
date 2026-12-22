@@ -145,7 +145,7 @@ func TestAReplanRefusesAtThePutWhatItMayNotChange(t *testing.T) {
 		`  foundation   foundation   done #10     depends on -  cites all_green                            0 findings  brief stored  "Card foundation"`+"\n"+
 		`  links-api    feature      in work #11  depends on -  cites links_crud                           0 findings  brief stored  "Card links-api"`+"\n"+
 		`  stats        feature      drafted #14  depends on -  cites redirect_302                         0 findings  brief stored  "Card stats"`+"\n"+
-		`  integration  integration  drafted      depends on -  cites all_green, links_crud, redirect_302  0 findings  brief stored  "Card integration"`+"\n"+
+		`  integration  integration  drafted      depends on -  cites links_crud, redirect_302, all_green  0 findings  brief stored  "Card integration"`+"\n"+
 		"Ended, rows of the record and no cards of the draft: their keys are spent.\n"+
 		`  docs       #15  ended failed        "Card docs"`+"\n"+
 		`  redirects  #12  ended closed        "Card redirects"`+"\n"+

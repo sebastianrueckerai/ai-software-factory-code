@@ -1,19 +1,23 @@
 package factoryd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -190,8 +194,8 @@ func stamped(newest *plans.Plan, p plans.Plan, stage string) plans.Plan {
 
 // stageSetFindings are the findings of tool's hand-in on p's stages as a
 // set: a shape without an integration card holds none, each stage builds
-// on stages before it, a plan of more than one says why its first comes
-// first, and this factory runs one stage per plan.
+// on stages before it, and a plan of more than one says why its first
+// comes first.
 func stageSetFindings(tool string, p plans.Plan, shape policy.PlanShape) []string {
 	var out []string
 	if !shape.Integration && len(p.Stages) > 0 {
@@ -207,10 +211,151 @@ func stageSetFindings(tool string, p plans.Plan, shape policy.PlanShape) []strin
 	if len(p.Stages) > 1 && strings.TrimSpace(p.OrderWhy) == "" {
 		out = append(out, fmt.Sprintf("%s: the plan has %d stages and no order_why: %s order_why with one sentence on why stage %s comes first", tool, len(p.Stages), policy.ToolPutSpec, p.Stages[0].ID))
 	}
-	if len(p.Stages) > 1 {
-		out = append(out, tool+": this factory runs one stage per plan until stage turns are built: fold the stages into one")
-	}
 	return out
+}
+
+// nextStageOf is the stage after the one plan p cuts, false for none.
+func nextStageOf(p plans.Plan) (plans.Stage, bool) {
+	list := stageList(p)
+	if i := stageIndex(p, p.Stage) + 1; i > 0 && i < len(list) {
+		return list[i], true
+	}
+	return plans.Stage{}, false
+}
+
+// nextStage starts stage next of done plan t at revision, whose running
+// stage is done: the stage turn's replan step sends the plan back to its
+// planner, its open issue left as it is. A paused queue of the plan's own
+// waits; a close of the issue that counts (CloseCounts), by a person the
+// webhook missed, ends the plan instead (EndDonePlan); any other close
+// does not count, as on the webhook: the issue opens again and the stage
+// starts. A replan of another origin already pending is left as it is;
+// the turn of next already pending is requeued, since its requeue failed.
+func (r *planning) nextStage(ctx context.Context, t kernel.Task, repo kernel.Repo, revision int, next plans.Stage) error {
+	if pause, paused, err := r.store.QueuePause(ctx, t.Repository); err != nil || paused && pause.Plan == t.ID {
+		return err
+	}
+	counts, closer, closed, err := r.personClosedIssue(ctx, t, repo)
+	switch {
+	case err != nil:
+		return err
+	case counts:
+		return r.planHolder().EndDonePlan(ctx, t, closer)
+	}
+	step, pending, err := r.pendingReplan(ctx, t)
+	switch {
+	case err != nil:
+		return err
+	case pending && (step.Origin != kernel.ReplanStage || step.Stage != next.ID):
+		return nil
+	case !pending:
+		wrote, err := r.timeline.AppendUnlessPending(ctx, t.ID, plans.StepReplan,
+			map[string]any{"origin": kernel.ReplanStage, "revision": revision, "stage": next.ID}, replanClosers...)
+		if err != nil || !wrote {
+			return err
+		}
+		r.timeline.RecordRow(ctx, t.ID, kernel.EventStageStarted, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"stage": next.ID, "revision": revision})
+	}
+	return r.requeuePlan(ctx, t, closed)
+}
+
+// stageTurnFinding is the finding that opens the turn of stage id of plan
+// p, issue: the stage's place, title and summary, and the work of the
+// turn.
+func stageTurnFinding(p plans.Plan, id string, issue int64) string {
+	list := stageList(p)
+	i := slices.IndexFunc(list, func(s plans.Stage) bool { return s.ID == id })
+	if i < 0 {
+		return fmt.Sprintf("This is the turn of stage %s of plan #%d, which the plan no longer holds: end the session.", id, issue)
+	}
+	return fmt.Sprintf("This is stage %d of %d of plan #%d, %s: %s The stages before it are done. Add, replace or retire the plan's criteria as this stage's work needs, or keep them; then the cards step cuts the stage's cards on the code as it is now.",
+		i+1, len(list), issue, list[i].Title, cases.EndSentence(strings.TrimSpace(list[i].Summary)))
+}
+
+// recordStage is recordReplan of a stage turn's replan step: the cards of
+// next's stage in filing order and the stages ahead, on plan p's issue
+// once, then its filing row and the plan's replanned step, which ends the
+// turn.
+func (r *planning) recordStage(ctx context.Context, p kernel.Task, repo kernel.Repo, revision int, next plans.Plan, issues map[string]int64) error {
+	var cards []int64
+	var refs []string
+	for _, c := range plans.PlanOrder(next, plans.PlanEdges(next)) {
+		if c.Stage == next.Stage {
+			cards = append(cards, issues[c.Key])
+			refs = append(refs, fmt.Sprintf("#%d", issues[c.Key]))
+		}
+	}
+	list, at := stageList(next), stageIndex(next, next.Stage)
+	note := fmt.Sprintf("Stage %d of %d, %s, planned at revision %d: %s.", at+1, len(list), cmp.Or(list[at].Title, stageCell(next.Stage)), revision, strings.Join(refs, ", "))
+	var ahead []string
+	for _, s := range list[at+1:] {
+		ahead = append(ahead, s.ID)
+	}
+	if len(ahead) > 0 {
+		note += " Stages ahead: " + strings.Join(ahead, ", ") + "."
+	} else {
+		note += " It is the last stage."
+	}
+	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, p.IssueNumber, r.untrusted(p, note)); err != nil {
+		return fmt.Errorf("comment stage %s on #%d: %w", next.Stage, p.IssueNumber, err)
+	}
+	filing := metrics.PlanFilingFact{Plan: p.ID, Revision: revision, Origin: kernel.ReplanStage}
+	if err := r.timeline.RecordFactRow(ctx, filing.Event(p.Repository, p.IssueNumber, map[string]any{"stage": at + 1})); err != nil {
+		return fmt.Errorf("record the stage's row: %w", err)
+	}
+	if err := r.carryHumanVerdicts(ctx, p.ID, next); err != nil {
+		return fmt.Errorf("carry the human verdicts to stage %s: %w", next.Stage, err)
+	}
+	detail := map[string]any{"revision": revision, "origin": kernel.ReplanStage, "stage": next.Stage, "cards": cards}
+	if err := r.timeline.Append(ctx, p.ID, "replanned", detail); err != nil {
+		return fmt.Errorf("record replanned: %w", err)
+	}
+	return nil
+}
+
+// carryHumanVerdicts writes on the integration card of the stage plan id
+// cuts, by next, a human's met verdict of each human criterion that
+// stands on the integration card of the stage before and that no card of
+// next's stage cites: no gate judges a human criterion, and a stage whose
+// work leaves it alone shows the human nothing new. A criterion a card
+// of the stage cites is the human's to judge again.
+func (r *planning) carryHumanVerdicts(ctx context.Context, id string, next plans.Plan) error {
+	at := stageIndex(next, next.Stage)
+	if at < 1 {
+		return nil
+	}
+	before := next
+	before.Stage = stageList(next)[at-1].ID
+	cards, err := r.store.PlanCards(ctx, id)
+	if err != nil {
+		return err
+	}
+	from, ok := integrationCardOf(cards, before)
+	to, onto := integrationCardOf(cards, next)
+	if !ok || !onto {
+		return nil
+	}
+	rows, err := r.store.CriteriaVerdicts(ctx, from.ID)
+	if err != nil {
+		return err
+	}
+	stage := next
+	stage.Cards = stageCards(next)
+	cited := citations(stage)
+	by := map[string][]gateresults.CriterionVerdict{}
+	for _, c := range next.Criteria {
+		v, ok := StandingRow(rows, c)
+		if c.Kind != plans.CriterionHuman || !ok || v.Source != CriteriaSourceApprover || v.Verdict != "met" || len(cited[c.ID]) > 0 {
+			continue
+		}
+		by[v.DecidedBy] = append(by[v.DecidedBy], gateresults.CriterionVerdict{Criterion: c.ID, Verdict: v.Verdict, Evidence: v.Evidence, Kind: c.Kind})
+	}
+	for _, who := range slices.Sorted(maps.Keys(by)) {
+		if err := r.store.PutCriteriaVerdicts(ctx, to.ID, CriteriaSourceApprover, who, by[who]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // doneIssueCheck takes a close of done plan parent's issue: a close that

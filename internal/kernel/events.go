@@ -182,6 +182,11 @@ const EventPlanPart = "plan_part"
 // the count of the item's findings, and a drop's "reason".
 const EventPlanItem = "plan_item"
 
+// EventStageStarted is the row of a plan's next stage that factoryd
+// started: its running stage was done, every criterion met or waived:
+// detail {"stage", "revision"}.
+const EventStageStarted = "stage_started"
+
 // EventPlanRefused is the row of a plan factoryd refused: a planner
 // step's hand-in, or the filing of a stored revision's cards (step
 // "filing"): detail {"step", "findings"}.

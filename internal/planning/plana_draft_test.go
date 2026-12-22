@@ -190,7 +190,7 @@ func TestADraftToolRefusesWhatItCannotStore(t *testing.T) {
 	w.draft(policy.ToolPutCard, stagesFoundation())
 	w.draft(policy.ToolPutCard, stagesCard("links-api", "feature", "links_crud"))
 	wantRefused(t, "a third card", w.draft(policy.ToolPutCard, stagesCard("redirects", "feature", "redirect_302")),
-		"put_card: the draft holds 2 cards, the bound of a stage. Fold the work into a card it holds, or leave it to a later stage")
+		"put_card: the plan's stage holds 2 cards, its bound. Fold work into a card it holds, or move it to a later stage with put_stage")
 	if got := w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "title": "Links of the shortener"}); !strings.HasPrefix(got.Text, "stored card links-api (changed: title). ") {
 		t.Fatalf("a change at the bound: %+v", got)
 	}
@@ -377,9 +377,10 @@ func TestTheDrawGuardReadsStoredPartsAndItemsFromTheRows(t *testing.T) {
 }
 
 // The cards step's hand-in stores the revision a whole filing of the same
-// cards stored: the whiteboard's eight cards, put one by one, file as
-// round 1 of the plan with the spec and the criteria the earlier steps
-// filed.
+// cards stored: the whiteboard's eight cards, put one by one, file as the
+// plan's one stage with the spec and the criteria the earlier steps filed,
+// and the integration card holds the items factoryd writes, one per
+// criterion.
 func TestTheHandInStoresTheWholePlanOfTheStoredCards(t *testing.T) {
 	w := whiteboardWorld(t)
 	spec, criteria, cards := whiteboard()
@@ -401,6 +402,9 @@ func TestTheHandInStoresTheWholePlanOfTheStoredCards(t *testing.T) {
 	want.Spec = &plans.Spec{Outcome: spec.Spec.Outcome, Glossary: spec.Spec.Glossary, RulesOff: []string{}}
 	for i := range want.Cards {
 		want.Cards[i].Brief = cards[i].Brief
+		if want.Cards[i].Role == "integration" {
+			want.Cards[i].Acceptance = factorydItems(criteria.Criteria)
+		}
 	}
 	got, _ := w.stagesStored(0)
 	gb, _ := json.Marshal(got)
@@ -628,4 +632,31 @@ func TestADraftGoesWhenItsPlanEndsDoneOrClosed(t *testing.T) {
 			t.Fatal("the draft outlived its plan's end closed")
 		}
 	})
+}
+
+// factorydItems are the integration card's acceptance items factoryd
+// writes for criteria: one per criterion, its claim, inputs, expected
+// numbers, suite and test's name for a test, its suite for an invariant,
+// its claim for a judgement or a human criterion, joined by ": ".
+func factorydItems(criteria []answers.Criterion) []plans.PlanItem {
+	var out []plans.PlanItem
+	for _, c := range criteria {
+		var text string
+		switch c.Kind {
+		case "test":
+			var parts []string
+			for _, f := range []string{c.Claim, c.Inputs, c.Expected, c.Suite, c.Name} {
+				if f != "" {
+					parts = append(parts, f)
+				}
+			}
+			text = strings.Join(parts, ": ")
+		case "invariant":
+			text = c.Suite
+		default:
+			text = c.Claim
+		}
+		out = append(out, plans.PlanItem{Criterion: c.ID, Text: text})
+	}
+	return out
 }

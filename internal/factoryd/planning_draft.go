@@ -134,14 +134,22 @@ func (r *planning) StartPlanDraft(ctx context.Context, taskID string) error {
 // first, its stages, its criteria, and its cards
 // in its order, but each whose card is a row of the record (stoppedState),
 // and an in-work card with the entry it runs on, the one of the revision
-// it started against. A draft that copied the newest is continued, so a
-// session cut short loses nothing; a plan with no revision keeps its
-// draft as it is.
+// it started against. A stage turn's copy retires the criteria a human
+// waived at the end of the stage before. A draft that copied the newest
+// is continued, so a session cut short loses nothing; a plan with no
+// revision keeps its draft as it is.
 func (r *planning) copyDraft(ctx context.Context, f planFiling) error {
 	if f.st.newest == nil {
 		return nil
 	}
 	newest := *f.st.newest
+	var waived []string
+	if f.st.step.Origin == kernel.ReplanStage && f.st.step.Stage != newest.Stage {
+		var err error
+		if waived, err = r.waivedCriteria(ctx, f.t.ID, newest); err != nil {
+			return err
+		}
+	}
 	err := r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(d *PlanDraft) (bool, error) {
 		if d.Base == f.st.revision {
 			return false, nil
@@ -160,6 +168,9 @@ func (r *planning) copyDraft(ctx context.Context, f planFiling) error {
 			d.Items = append(d.Items, DraftItem{Kind: draftStage, ID: st.ID, Pos: i + 1, Body: body})
 		}
 		for i, c := range newest.Criteria {
+			if slices.Contains(waived, c.ID) {
+				continue
+			}
 			body, err := json.Marshal(c)
 			if err != nil {
 				return false, err
@@ -246,6 +257,30 @@ func placeAt(d PlanDraft, kind string, pos int) int {
 		return lastPos(d, kind) + 1
 	}
 	return pos
+}
+
+// waivedCriteria are the ids of the criteria of plan id's p whose standing
+// row on the integration card of the stage p cuts is a human's waiver.
+func (r *planning) waivedCriteria(ctx context.Context, id string, p plans.Plan) ([]string, error) {
+	cards, err := r.store.PlanCards(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	integration, ok := integrationCardOf(cards, p)
+	if !ok {
+		return nil, nil
+	}
+	rows, err := r.store.CriteriaVerdicts(ctx, integration.ID)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, c := range p.Criteria {
+		if v, ok := StandingRow(rows, c); ok && v.Verdict == "waived" {
+			out = append(out, c.ID)
+		}
+	}
+	return out, nil
 }
 
 // AnswerFiled is a filing tool's result: the findings that refused the
@@ -700,7 +735,7 @@ func (r *planning) putCriterion(ctx context.Context, f planFiling, step string, 
 				return it.Kind == draftCriterion && json.Unmarshal(it.Body, &e) == nil && e.Replaces == c.ID
 			})
 		}
-		if refused = criterionRefusal(revisions, *draft, c, i < 0 && j < 0); refused != "" {
+		if refused = criterionRefusal(f, revisions, *draft, c, i < 0); refused != "" {
 			return false, nil
 		}
 		p.found = append(criterionFindings(c), PromiseBounds([]plans.PlanCriterion{c})...)
@@ -749,10 +784,10 @@ func (r *planning) putCriterion(ctx context.Context, f planFiling, step string, 
 // criterionRefusal is the refusal of a put that makes criterion c in
 // draft d of a plan whose stored revisions are revisions, "" for none: an
 // id never changes its meaning, a replaces names a criterion of the
-// newest revision, and the draft holds at most policy.MaxCardAcceptance
-// criteria. adds tells that the put adds a criterion to d and takes none
-// out.
-func criterionRefusal(revisions []plans.Plan, d PlanDraft, c plans.PlanCriterion, adds bool) string {
+// newest revision, and the stage the run cuts on plan f adds or replaces
+// at most the shape's bound of criteria (stageCriteria). isNew tells that
+// d holds no criterion of c's id.
+func criterionRefusal(f planFiling, revisions []plans.Plan, d PlanDraft, c plans.PlanCriterion, isNew bool) string {
 	const tool = policy.ToolPutCriterion
 	known := false
 	for i := len(revisions) - 1; i >= 0; i-- {
@@ -776,11 +811,31 @@ func criterionRefusal(revisions []plans.Plan, d PlanDraft, c plans.PlanCriterion
 			return fmt.Sprintf("%s: replaces %s, which is no current criterion of the plan. Name the id of a criterion the plan's newest revision holds, or leave replaces out", tool, c.Replaces)
 		}
 	}
-	n := len(draftCriteria(d))
-	if adds && n >= policy.MaxCardAcceptance {
-		return fmt.Sprintf("%s: the draft holds %d criteria, the bound. %s one, or put this one with replaces in place of one", tool, n, policy.ToolPlanDrop)
+	// a criterion put back as filed takes the place of its replacement
+	others := slices.DeleteFunc(draftCriteria(d), func(o plans.PlanCriterion) bool { return o.ID == c.Replaces || o.Replaces == c.ID })
+	stage := cutStage(f, d)
+	if n := len(stageCriteria(f.st.newest, others, stage)); isNew && len(stageCriteria(f.st.newest, []plans.PlanCriterion{c}, stage)) > 0 && n >= f.shape.CriteriaBound() {
+		return fmt.Sprintf("%s: %s adds or replaces %d criteria, its bound. Leave this one to a later stage with %s, or %s one it adds or replaces", tool, stageWords(stage), n, policy.ToolPutStage, policy.ToolPlanDrop)
 	}
 	return ""
+}
+
+// stageCriteria are the criteria of criteria, a draft's or a plan's, that
+// stage adds or replaces on newest, the plan's newest revision (nil for
+// none): those stamped with it and those newest does not hold.
+func stageCriteria(newest *plans.Plan, criteria []plans.PlanCriterion, stage string) []plans.PlanCriterion {
+	return slices.DeleteFunc(slices.Clone(criteria), func(c plans.PlanCriterion) bool {
+		return c.Stage != stage && newest != nil && slices.ContainsFunc(newest.Criteria, func(o plans.PlanCriterion) bool { return o.ID == c.ID })
+	})
+}
+
+// stageWords names stage in a sentence: "stage <id>", or the plan's one
+// stage with no id.
+func stageWords(stage string) string {
+	if stage == "" {
+		return "the plan's stage"
+	}
+	return "stage " + stage
 }
 
 // putCard stores one card's row in the draft of plan f: the fields raw
@@ -812,7 +867,7 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 	err = r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
 		i := itemIndex(*draft, draftCard, a.Key)
 		if n := len(cutCards(f, *draft)); i < 0 && n >= f.shape.MaxCards {
-			refused = fmt.Sprintf("%s: the draft holds %d cards, the bound of a stage. Fold the work into a card it holds, or leave it to a later stage", tool, n)
+			refused = fmt.Sprintf("%s: %s holds %d cards, its bound. Fold work into a card it holds, or move it to a later stage with %s", tool, stageWords(cutStage(f, *draft)), n, policy.ToolPutStage)
 			return false, nil
 		}
 		var filed, filedBrief json.RawMessage
@@ -828,6 +883,10 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 		d, p.isNew, p.filed = *draft, i < 0 && filed == nil, filed != nil
 		if unchanged {
 			p.unchanged, p.found = true, draft.Items[i].Findings
+			return false, nil
+		}
+		if c.Role == kernel.RoleIntegration && len(a.Acceptance) > 0 {
+			refused = fmt.Sprintf("%s: factoryd writes the integration card's acceptance items, one per criterion %s adds or replaces. Leave acceptance out", tool, stageWords(cutStage(f, *draft)))
 			return false, nil
 		}
 		var held *plans.PlanCard
@@ -1372,6 +1431,7 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 	}
 	var d PlanDraft
 	var refused, replaced string
+	var was plans.Plan
 	dropped := false
 	err := r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
 		i := itemIndex(*draft, a.Of, a.ID)
@@ -1398,6 +1458,8 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 			var c plans.PlanCriterion
 			_ = json.Unmarshal(draft.Items[i].Body, &c)
 			replaced = c.Replaces
+			was.Criteria = draftCriteria(*draft)
+			was.Replaced = replacedSince(f.st.newest, was)
 		}
 		draft.Items, dropped = slices.Delete(draft.Items, i, i+1), true
 		if j := itemIndex(*draft, draftBrief, a.ID); a.Of == draftCard && j >= 0 {
@@ -1426,18 +1488,20 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 				on = append(on, st.ID)
 			}
 		}
-		if len(on) == 0 {
-			return AnswerFiled{Text: fmt.Sprintf("dropped stage %s. No stage builds on it.", a.ID)}, nil
+		text := fmt.Sprintf("dropped stage %s. No stage builds on it.", a.ID)
+		if len(on) > 0 {
+			text = fmt.Sprintf("dropped stage %s. Stages whose after names it: %s.", a.ID, strings.Join(on, ", "))
 		}
-		return AnswerFiled{Text: fmt.Sprintf("dropped stage %s. Stages whose after names it: %s.", a.ID, strings.Join(on, ", "))}, nil
+		return AnswerFiled{Text: text + putBack(f.st, a.Of, a.ID)}, nil
 	}
 	if a.Of == draftCriterion {
 		var cites, merged []string
 		for _, c := range draftCards(d) {
 			switch {
-			case !slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion == a.ID }):
+			case !was.Cites(c, a.ID):
 			case rowState(f.st, c.Key) == rowDone:
 				merged = append(merged, c.Key)
+			case c.Role == kernel.RoleIntegration:
 			default:
 				cites = append(cites, c.Key)
 			}
@@ -1482,8 +1546,11 @@ func putBack(st replanState, kind, id string) string {
 	if body, _, _ := filedItem(st, kind, id); body == nil {
 		return ""
 	}
-	if kind == draftCard {
+	switch kind {
+	case draftCard:
 		return fmt.Sprintf(" %s with key %s alone puts it back as revision %d files it.", policy.ToolPutCard, id, st.revision)
+	case draftStage:
+		return fmt.Sprintf(" %s with id %s alone puts it back as revision %d holds it.", policy.ToolPutStage, id, st.revision)
 	}
 	return fmt.Sprintf(" %s with id %s alone puts it back as revision %d holds it.", policy.ToolPutCriterion, id, st.revision)
 }
@@ -1788,7 +1855,11 @@ func draftRows(f planFiling, p plans.Plan, d PlanDraft, step, of string) string 
 				for _, it := range criteria {
 					var c plans.PlanCriterion
 					_ = json.Unmarshal(it.Body, &c)
-					fmt.Fprintf(rows, "  %s\t%s\tcited by %s\t%s\t%q\n", it.ID, c.Kind, orNone(cited[it.ID]), textutil.Plural(len(it.Findings), "finding", "findings"), PromiseLine(c))
+					fmt.Fprintf(rows, "  %s\t%s\tcited by %s\t%s\t%q", it.ID, c.Kind, orNone(cited[it.ID]), textutil.Plural(len(it.Findings), "finding", "findings"), PromiseLine(c))
+					if v := st.verdicts[it.ID]; v != "" {
+						fmt.Fprintf(rows, "\t%s", v)
+					}
+					fmt.Fprintln(rows)
 				}
 				_ = rows.Flush()
 			}

@@ -16,8 +16,11 @@ func TestRequestPlanRefusesAnUncarriedTestCriterion(t *testing.T) {
 	refusal := criterionNotCarried("redirect_302", "TestRedirect", "internal/links")
 	one := testPlan()
 	one.Cards = []plans.PlanCard{one.Cards[3]}
+	one.Cards[0].Acceptance = []plans.PlanItem{{Criterion: "links_crud", Text: "a link created through the API is stored"},
+		{Criterion: "redirect_302", Text: "a slug redirects"}, {Criterion: "all_green", Text: "./..."}}
 	leftOut := testPlan()
 	leftOut.Cards = append(leftOut.Cards[:2], leftOut.Cards[3])
+	leftOut.Cards[2].Acceptance = one.Cards[0].Acceptance
 	missed := testPlan()
 	missed.Cards[2].Directories = []string{"internal/stats"}
 	later := twoStages()

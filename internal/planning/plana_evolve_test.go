@@ -29,25 +29,6 @@ func exportAt(id, replaces, expected, name string) answers.Criterion {
 		Inputs: "a board of three notes, 800 by 600", Expected: expected, Suite: "internal/export", Name: name, Replaces: replaces}
 }
 
-// integrationCiting is the whiteboard's integration card with each item
-// citing from cite to.
-func integrationCiting(from, to string) draftCard {
-	_, _, cards := whiteboard()
-	c := cards[len(cards)-1]
-	var items []answers.Item
-	for _, it := range c.Acceptance {
-		if it.Criterion == from {
-			if to == "" {
-				continue
-			}
-			it.Criterion = to
-		}
-		items = append(items, it)
-	}
-	c.Acceptance, c.Brief = items, ""
-	return c
-}
-
 // handInRevision hands the replan in and wants revision n stored.
 func (w *world) handInRevision(n int) plans.Plan {
 	w.t.Helper()
@@ -80,15 +61,13 @@ func (w *world) wantCardAsFiled(p plans.Plan, key string) plans.PlanCard {
 
 // A replan replaces a criterion that a merged card cites: the merged
 // card's entry stays as filed, its citation is history and reads as the
-// replacement, and the card that is not done is told to cite it. The
-// revision files its cards.
+// replacement, and factoryd writes the integration card's items, so its
+// sixth cites the replacement. The revision files its cards.
 func TestAReplacedCriterionThatAMergedCardCitesFiles(t *testing.T) {
 	w := evolveReplan(t, "export")
 	if res := w.draft(policy.ToolPutCriterion, exportAt("export_png_2x", "export_png", "a PNG of 1600 by 1200", "TestExportPNGDouble")); len(res.Findings) > 0 {
 		t.Fatalf("the replacement: %q", res.Findings)
 	}
-	w.wantHandInRefused("card integration: acceptance item 6 cites export_png, and export_png_2x replaces it. Put card integration again with that item citing export_png_2x")
-	w.putCard(integrationCiting("export_png", "export_png_2x"))
 	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: "export_png_2x"}).Text; !strings.HasPrefix(got, "criterion export_png_2x: cited by export, integration, 0 findings.\n") {
 		t.Fatalf("the read of the replacement:\n%s", got)
 	}
@@ -100,6 +79,9 @@ func TestAReplacedCriterionThatAMergedCardCitesFiles(t *testing.T) {
 	if current, known := p.Current("export_png"); current != "export_png_2x" || !known || !p.Cites(export, "export_png_2x") || p.Cites(export, "export_png") {
 		t.Fatalf("export_png reads as %q, %t; want export_png_2x, which the export card works on", current, known)
 	}
+	if integration := p.Cards[len(p.Cards)-1]; integration.Key != "integration" || len(integration.Acceptance) != 10 || integration.Acceptance[5].Criterion != "export_png_2x" {
+		t.Fatalf("the integration card's items %+v; want 10, the sixth citing export_png_2x", integration.Acceptance)
+	}
 	if b, err := w.pg.CardBrief(context.Background(), "t-export"); err != nil || len(b.Criteria) != 1 || b.Criteria[0].ID != "export_png_2x" {
 		t.Fatalf("the export card's brief: criteria %+v, %v; want export_png_2x", b.Criteria, err)
 	}
@@ -110,26 +92,25 @@ func TestAReplacedCriterionThatAMergedCardCitesFiles(t *testing.T) {
 	}
 }
 
-// A card in work that cites a replaced criterion keeps its entry, so the
-// hand-in tells it to stop and go on under a new key.
+// A feature card in work that cites a replaced criterion keeps its entry,
+// so the hand-in tells it to stop and go on under a new key. The
+// integration card, not started, takes items factoryd writes.
 func TestACardInWorkThatCitesAReplacedCriterionIsToldToStop(t *testing.T) {
-	w := evolveReplan(t, "export")
-	w.stagesCardTask("integration", w.f.AddIssue(repo, "alice", "Card integration", "Build integration.").Number, "running", "")
+	w := whiteboardReplan(t)
+	w.stagesCardTask("export", w.f.AddIssue(repo, "alice", "Card export", "Build export.").Number, "running", "")
 	if res := w.draft(policy.ToolPutCriterion, exportAt("export_png_2x", "export_png", "a PNG of 1600 by 1200", "TestExportPNGDouble")); len(res.Findings) > 0 {
 		t.Fatalf("the replacement: %q", res.Findings)
 	}
-	w.wantHandInRefused("card integration: acceptance item 6 cites export_png, and export_png_2x replaces it. The card started against revision 1, so its entry stays: plan_drop integration to stop it, and put its work under a new key citing export_png_2x")
+	w.wantHandInRefused("card export: acceptance item 1 cites export_png, and export_png_2x replaces it. The card started against revision 1, so its entry stays: plan_drop export to stop it, and put its work under a new key citing export_png_2x")
 }
 
 // A replan retires a criterion that a merged card cites alone: the merged
 // card's entry stays, its citation is history that works on no criterion,
-// and the card that is not done is told to leave it.
+// and the integration card's items, which factoryd writes, leave it.
 func TestARetiredCriterionThatAMergedCardCitesFiles(t *testing.T) {
 	w := evolveReplan(t, "notes")
 	wantText(t, "the retirement", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "sticky_colors", Reason: "The palette is gone."}),
-		"dropped criterion sticky_colors. Cards that cite it: integration. Merged cards keep their citation as history: notes. put_criterion with id sticky_colors alone puts it back as revision 1 holds it.")
-	w.wantHandInRefused("card integration: acceptance item 3 cites sticky_colors, and this revision retires it. Put card integration again with that item citing a criterion of the plan")
-	w.putCard(integrationCiting("sticky_colors", ""))
+		"dropped criterion sticky_colors. Merged cards keep their citation as history: notes. put_criterion with id sticky_colors alone puts it back as revision 1 holds it.")
 	p := w.handInRevision(2)
 	notes := w.wantCardAsFiled(p, "notes")
 	if current, known := p.Current("sticky_colors"); current != "" || !known || !maps.Equal(p.Replaced, map[string]string{"sticky_colors": ""}) {
@@ -139,6 +120,9 @@ func TestARetiredCriterionThatAMergedCardCitesFiles(t *testing.T) {
 		if p.Cites(notes, c.ID) {
 			t.Fatalf("the notes card works on %s; want no criterion", c.ID)
 		}
+	}
+	if integration := p.Cards[len(p.Cards)-1]; len(integration.Acceptance) != 9 || slices.ContainsFunc(integration.Acceptance, func(it plans.PlanItem) bool { return it.Criterion == "sticky_colors" }) {
+		t.Fatalf("the integration card's items %+v; want 9, none citing sticky_colors", integration.Acceptance)
 	}
 	w.mustRequest("t-plan", 2)
 	w.stagesConfirm(2)
@@ -154,7 +138,6 @@ func TestACriterionReplacedTwiceReadsThroughTheChain(t *testing.T) {
 	if res := w.draft(policy.ToolPutCriterion, exportAt("export_png_2x", "export_png", "a PNG of 1600 by 1200", "TestExportPNGDouble")); len(res.Findings) > 0 {
 		t.Fatalf("the first replacement: %q", res.Findings)
 	}
-	w.putCard(integrationCiting("export_png", "export_png_2x"))
 	w.handInRevision(2)
 	if err := w.runner.Timeline().Append(context.Background(), "t-plan", stagesReplanStep,
 		map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "comment": "Three times the size.", "revision": 2}); err != nil {
@@ -164,8 +147,6 @@ func TestACriterionReplacedTwiceReadsThroughTheChain(t *testing.T) {
 	if res := w.draft(policy.ToolPutCriterion, exportAt("export_png_3x", "export_png_2x", "a PNG of 2400 by 1800", "TestExportPNGTriple")); len(res.Findings) > 0 {
 		t.Fatalf("the second replacement: %q", res.Findings)
 	}
-	w.wantHandInRefused("card integration: acceptance item 6 cites export_png_2x, and export_png_3x replaces it. Put card integration again with that item citing export_png_3x")
-	w.putCard(integrationCiting("export_png", "export_png_3x"))
 	p := w.handInRevision(3)
 	export := w.wantCardAsFiled(p, "export")
 	if want := map[string]string{"export_png": "export_png_2x", "export_png_2x": "export_png_3x"}; !maps.Equal(p.Replaced, want) {
@@ -255,15 +236,16 @@ func TestAnUnchangedReplanEndsOnTheFiledRevision(t *testing.T) {
 	}
 }
 
-// The drop of a replacement leaves the criterion it replaced retired, and
-// names the put that brings that one back.
+// The drop of a replacement leaves the criterion it replaced retired,
+// names the card whose citation of that one worked on the replacement,
+// and names the put that brings that one back.
 func TestTheDropOfAReplacementRetiresWhatItReplaced(t *testing.T) {
 	w := whiteboardReplan(t)
 	if res := w.draft(policy.ToolPutCriterion, exportAt("export_png_2x", "export_png", "a PNG of 1600 by 1200", "TestExportPNGDouble")); len(res.Findings) > 0 {
 		t.Fatalf("the replacement: %q", res.Findings)
 	}
 	wantText(t, "the drop of the replacement", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "export_png_2x", Reason: "The size stays."}),
-		"dropped criterion export_png_2x. No card cites it. Criterion export_png, which it replaced, is now retired. put_criterion with id export_png alone puts it back as revision 1 holds it.")
+		"dropped criterion export_png_2x. Cards that cite it: export. Criterion export_png, which it replaced, is now retired. put_criterion with id export_png alone puts it back as revision 1 holds it.")
 }
 
 // A replan's read of the spec shows the filed spec while the draft's

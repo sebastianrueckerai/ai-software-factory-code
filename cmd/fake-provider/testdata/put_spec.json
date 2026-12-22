@@ -6,6 +6,7 @@
     ],
     "deploy": false,
     "rules_off": [],
-    "summary": "Three cards, one after the other: the first adds the load file with one timestamp line, the second appends a second line, and the third judges the file on the merged result with the plan's one criterion."
+    "summary": "Two stages, one after the other: the first adds the load file with two timestamp lines and judges it with the plan's one criterion, the second appends a third line and judges the file again.",
+    "order_why": "The third line needs the load file the first stage adds."
   }
 ]

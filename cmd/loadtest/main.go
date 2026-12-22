@@ -53,13 +53,18 @@ type card struct {
 	refuse                   int
 }
 
-const planBody = `Build the load test's three cards, one after the other.
+const planBody = `Build the load test's file in two stages, one after the other.
 
 The repository gains a text file named load.txt at its root. Every session of the load test appends one timestamp line to it, in the output format of the date command. No code changes.
 
+Stage one:
 1. A foundation card adds the load file with its first timestamp line.
 2. A feature card appends a second timestamp line to the load file and depends on the first.
-3. An integration card judges the load file on the merged result with the plan's one criterion: load.txt holds one timestamp line per merged session, in the output format of the date command, and nothing else.`
+3. An integration card judges the load file on the merged result with the plan's one criterion: load.txt holds one timestamp line per merged session, in the output format of the date command, and nothing else.
+
+Stage two:
+4. A feature card appends a third timestamp line.
+5. An integration card judges the load file again with the same criterion.`
 
 const directBody = `Append one timestamp line, the output of the date command, to load.txt at the root of the repository. Keep the lines that are there. It changes no code.`
 
@@ -112,15 +117,19 @@ func kindOf(source, track string) string {
 
 // script is the sessions a card runs under the fake provider and the time
 // they take: each call waits the card's delay and a session with a shell
-// sleeps first. A plan card runs the map session (two calls, no shell) and
-// the spec, criteria and cards sessions (three calls each). A child's
+// sleeps first. A plan card runs the map session (two calls, no shell),
+// the spec session (its fields, two stages, the hand-in and the end: five
+// calls), the criteria session (three) and the cards session (three rows,
+// three briefs, the hand-in and the end: eight) of its first stage, then
+// the turn of its second: a criteria session that adds none (two calls)
+// and a cards session of two cards (six). A child's
 // sessions carry no script line, so its delay is zero. The prover's session
 // also waits on its run at main, which no script times: only a lower bound
 // holds for it.
 func script(kind string, delay time.Duration) (sessions int, want time.Duration) {
 	switch kind {
 	case "plan":
-		return 4, 11*delay + 3*sleep
+		return 6, 26 * delay
 	case "direct":
 		return 1, 2*delay + sleep
 	case "child":

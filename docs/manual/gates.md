@@ -988,7 +988,9 @@ title, why line, summary and section, and a brief's text. `plan_read`
 gives the spec with its summary, one stage or criterion or every one, or
 one card's row and its brief; `plan_drop` (with a one-line reason) takes
 one stage, criterion or card out, a card with its brief, of the kinds
-the step puts; and `plan_list` shows the draft's rows, each card's brief missing,
+the step puts; and `plan_list` shows the draft's rows, each criterion's
+verdict where one stands (met, not met or waived, at the stage of the
+integration card that holds it), each card's brief missing,
 stored or stored with findings, and what the hand-in would refuse, its
 checks run on the draft without storing anything. A card whose row is
 stored and whose brief is not is a draft the hand-in refuses by key.
@@ -996,16 +998,24 @@ stored and whose brief is not is a draft the hand-in refuses by key.
 with another definition (a changed criterion goes under a new id that
 names the old one in `replaces`, and the put takes the old one out of
 the draft), a `replaces` that names no criterion of the newest revision,
-and an eleventh criterion. A draft goes back to the newest revision item
-by item with no field typed again: a put of an id or a key the draft no
-longer holds starts from the item as that revision holds it, a
-criterion put back so takes back the draft's replacement of it, and a
-card put back so comes with its filed brief. `plan_read` shows the filed
-item, the spec included, beside the draft's while they differ, and a
-drop names the put that undoes it. A hand-in of a draft that is the
-newest revision again stores no revision: its answer is the newest,
-whose filing keeps the plan's cards and ends the replan, and the plan's
-issue tells the human every card was kept. `file_spec` hands the spec in with the
+and a criterion past the stage's bound: the stage the run cuts adds or
+replaces at most `max_criteria` criteria (10 for a process that names
+none), counting the criteria stamped with it and the new ones, and
+`put_card` refuses a new card past the `max_cards` cards of that stage.
+`put_card` refuses acceptance items on an integration card: factoryd
+writes them at the hand-in, one per criterion the stage brought in, its
+text the criterion's names, and a started integration card whose items
+would change is a finding that names `plan_drop` and a new integration
+card. A draft goes back to the newest revision item by item with no
+field typed again: a put of an id or a key the draft no longer holds
+starts from the item as that revision holds it, a criterion put back so
+takes back the draft's replacement of it, and a card put back so comes
+with its filed brief. `plan_read` shows the filed item, the spec and a
+stage included, beside the draft's while they differ, and a drop names
+the put that undoes it. A hand-in of a draft that is the newest
+revision again stores no revision: its answer is the newest, whose
+filing keeps the plan's cards and ends the replan, and the plan's issue
+tells the human every card was kept. `file_spec` hands the spec in with the
 questions, and refuses a draft without a spec, a spec that names no
 `rules_off`, the findings the spec and the stages were stored with, and
 the stages' set rules below; `file_criteria`
@@ -1119,12 +1129,32 @@ a revision, `put_stage` and `plan_drop` refuse a done or the running
 stage, and a `position` at or before the running one. A process whose
 shape has no integration card has no stages. The stage rules at the
 hand-in: each stage's `after` names stages before it, a plan of more
-than one stage gives `order_why`, and this factory runs one stage per
-plan until stage turns are built, so a second stage is refused. The
-first stage files `min_cards` to `max_cards` cards, a later stage 1 to
+than one stage gives `order_why`. The first stage files `min_cards` to `max_cards` cards, a later stage 1 to
 `max_cards`; a later stage holds at most one foundation card; a stage
 holds exactly one integration card; no dependency crosses a stage;
-every criterion the stage brought in is cited by a card of the stage.
+every criterion the stage brought in is cited by a card of the stage,
+and each feature card of the stage cites one. The integration card of
+the stage the plan cuts is the home of the plan's verdict rows
+(`integrationCardOf`), and its gate runs every current criterion of the
+plan, an earlier stage's too. `planCloseCheck` is the one place that
+finds a stage finished: once every criterion is met or waived on that
+card and every card is final, it starts the next stage (`nextStage`:
+the replan step of origin `stage` that names it, a `stage_started` row,
+and the plan card back to `queued`) or, with no stage ahead, closes the
+plan. A stage's turn runs the criteria step, which adds criteria,
+replaces some under a new id or retires some, then the cards step, on
+the code as it is then; the criteria step's brief names the stage, its
+place, title and summary. The turn's draft copies the newest revision
+but the criteria a human waived at the end of the stage before, which
+retire. Its revision files the stage's cards alone, and the stage's
+integration card takes a human's met verdict on each human criterion
+from the integration card before it, unless a card of the stage cites
+that criterion: no gate judges a human criterion, and only a stage that
+works on it asks the human again. The plan's issue hears
+`Stage <i> of <n>, <title>, planned at revision <r>: #a, #b.` with the
+stages ahead. The confirmation of a plan of more than one stage asks
+`Confirm stage <i> of <n> of plan “X”, with N cards and M promises?`,
+the cards those of the stage.
 The spec's `deploy` says whether the work changes the manifests under
 `deploy/`. When it is true, one card of the plan has `deploy/` in its
 `directories`. The plan's comment marks that card in a deploy column.
@@ -1204,7 +1234,8 @@ a cycle. An invalid
 plan goes back to the planner as its findings. A valid one is the task's
 next revision (`plan_revisions`, timeline `plan_revision`), and
 `RequestPlan` asks its questions (and the confirmation of its spec and
-criteria, once). A revision with no question files its cards in the same
+criteria, once, and again for a revision that changes the spec, its
+stages or a criterion). A revision with no question files its cards in the same
 step and no click (roadmap 225): `fileRevision` judges it again (a
 finding files nothing, comments `Revision <n> files no cards.` with the
 findings the planner was told, as a list, once
@@ -1265,7 +1296,8 @@ integration card's turns the spec's acceptance tests into Go tests under
 `acceptance/` and makes them pass.
 
 The criteria sweep opens one prover for an open plan that owes proofs,
-once its foundation card is done, or at once for a plan without one: a
+once the foundation card of the stage it cuts is done, or at once for a
+stage without one: a
 report task of source `prover` and class `prover` at main's head. Its
 session writes one test per criterion of kind judgement and human, per
 kind test criterion that names no suite or no test, and per okayed

@@ -487,10 +487,19 @@ func gateRows(proofs []gateresults.GateProof) []gateresults.CriterionVerdict {
 }
 
 // CriteriaCard says whether the card of key answers plan p's criteria:
-// p's integration card, or a delta card, whose key p does not hold.
+// the integration card of the stage p cuts, or a delta card, whose key p
+// does not hold.
 func CriteriaCard(p plans.Plan, key string) bool {
-	i := slices.IndexFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == key })
-	return i < 0 || p.Cards[i].Role == kernel.RoleIntegration
+	return !slices.ContainsFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == key }) || stageIntegration(p, key)
+}
+
+// stageIntegration tells whether key is the integration card of the stage
+// p cuts, the home of the plan's verdict rows; an earlier stage's keeps
+// its own.
+func stageIntegration(p plans.Plan, key string) bool {
+	return slices.ContainsFunc(p.Cards, func(c plans.PlanCard) bool {
+		return c.Key == key && c.Role == kernel.RoleIntegration && c.Stage == p.Stage
+	})
 }
 
 // openedProofs are the proofs in state opened of p, t's plan, when t is its integration card or a delta card; nil for any other task.

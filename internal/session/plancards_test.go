@@ -129,8 +129,8 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.specAndCriteria(t)
-	w.putCard(t, `{"key":"links-api","role":"integration","title":"Links API","why":"So a human can make short links.","summary":"It serves the links. A test makes one.",`+
-		`"acceptance":[{"criterion":"all_green","text":"go test ./... passes"}]}`, "Build the links API.")
+	w.putCard(t, `{"key":"links-api","role":"integration","title":"Links API","why":"So a human can make short links.","summary":"It serves the links. A test makes one."}`,
+		"Build the links API.")
 	if res, err := w.runner.FilePart(ctx, "t-plan", "planner-cards", json.RawMessage(`{}`)); err != nil || res.Revision != 1 {
 		t.Fatalf("file_cards: %+v, %v; want revision 1", res, err)
 	}

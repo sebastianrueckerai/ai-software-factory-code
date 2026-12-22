@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -60,7 +61,7 @@ type PlanShape struct {
 	// stages and its delta cards add more.
 	MaxCards int `yaml:"max_cards" json:"max_cards"`
 	// MaxCriteria is the most criteria one stage adds or replaces, 1 to 20,
-	// or 0 for the bound of a card's acceptance items.
+	// or 0 for the bound of a card's acceptance items (CriteriaBound).
 	MaxCriteria int `yaml:"max_criteria,omitempty" json:"max_criteria,omitempty"`
 	// Foundation: a plan's first stage holds exactly one card of role
 	// foundation, which every other card of the stage depends on; a later
@@ -70,6 +71,12 @@ type PlanShape struct {
 	// which depends on every other card of its stage and runs the plan's
 	// criteria. A shape without one has no criteria and no stages.
 	Integration bool `yaml:"integration" json:"integration"`
+}
+
+// CriteriaBound is the most criteria one stage of this shape adds or
+// replaces: MaxCriteria, or MaxCardAcceptance for a shape that names none.
+func (s PlanShape) CriteriaBound() int {
+	return cmp.Or(s.MaxCriteria, MaxCardAcceptance)
 }
 
 // DefaultMinCards is the plan minimum of a version stored before

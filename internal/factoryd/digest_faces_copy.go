@@ -591,11 +591,15 @@ var planConfirmFace = cardfaces.FaceSpec{
 		if len(p.Promises) > 0 {
 			what += " and " + textutil.Plural(len(p.Promises), "promise", "promises")
 		}
-		ask := fmt.Sprintf("Confirm %s with %s", askedPlan(f), what)
+		ask, this := fmt.Sprintf("Confirm %s with %s", askedPlan(f), what), "Confirm this plan with "+what+"?"
+		if p.Stages > 1 {
+			ask = fmt.Sprintf("Confirm stage %d of %d of %s, with %s", p.Stage, p.Stages, askedPlan(f), what)
+			this = fmt.Sprintf("Confirm stage %d of %d of this plan, with %s?", p.Stage, p.Stages, what)
+		}
 		if len(p.OffMain) > 0 {
 			ask += ", and take " + textutil.AndList(p.OffMain) + " off main"
 		}
-		return cardfaces.FirstAsk(ask+"?", "Confirm this plan with "+what+"?")
+		return cardfaces.FirstAsk(ask+"?", this)
 	},
 	Why: func(f cases.Facts) string {
 		if _, ok := cardfaces.HoldoutOnFacts(f); ok {

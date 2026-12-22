@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const proverClassYAML = `  prover:
@@ -150,5 +151,101 @@ func TestTheProverRunsAgainForTheCriterionThatReplacedAProvenOne(t *testing.T) {
 	r.runner.CriteriaPass(ctx)
 	if got := prover(); got.ID != first.ID || got.Status != "queued" || got.PlanRevision != 2 {
 		t.Fatalf("the prover after the replacement: %s %s for revision %d; want %s queued for revision 2", got.ID, got.Status, got.PlanRevision, first.ID)
+	}
+}
+
+// A stage's prover waits for the foundation card of that stage: at stage
+// two, stage one's foundation is long done and opens nothing, and stage
+// two's foundation card opens the prover once it is done.
+func TestTheProverOfAStageWaitsForThatStagesFoundation(t *testing.T) {
+	r, wf := newProverRig(t)
+	ctx := context.Background()
+	r.watch()
+	p := filingPlan()
+	p.OrderWhy, p.Stage = "The doors come after the sizes.", "doors"
+	p.Stages = []plans.Stage{{ID: "sizes", Title: "Sizes", Summary: "Sizes over the bound are refused."}, {ID: "doors", Title: "Doors", Summary: "Every key turn is logged."}}
+	for i := range p.Cards {
+		p.Cards[i].Stage = "sizes"
+	}
+	p.Cards = append(p.Cards, plans.PlanCard{Key: "base2", Role: kernel.RoleFoundation, Brief: "Lay out the door log.", Stage: "doors"},
+		plans.PlanCard{Key: "integ2", Role: kernel.RoleIntegration, Stage: "doors"})
+	r.seedPlan(p, "done")
+	for _, key := range []string{"base", "sizes", "integ"} {
+		r.cardOf("c-"+key+"-"+r.task, key, "done")
+	}
+	base2 := "c-base2-" + r.task
+	r.cardOf(base2, "base2", "running")
+	r.cardOf("c-integ2-"+r.task, "integ2", "queued")
+	r.runner.CriteriaPass(ctx)
+	if _, ok, err := r.pg.ReportOf(ctx, r.plan(), kernel.SourceProver); err != nil || ok || len(wf.starts()) != 0 {
+		t.Fatalf("a prover before stage two's foundation is done (%v); started %v", err, wf.starts())
+	}
+	if err := r.pg.TransitionTask(ctx, base2, []string{"running"}, "done"); err != nil {
+		t.Fatal(err)
+	}
+	r.runner.CriteriaPass(ctx)
+	if got, ok, err := r.pg.ReportOf(ctx, r.plan(), kernel.SourceProver); err != nil || !ok || !slices.Equal(wf.starts(), []string{got.ID}) {
+		t.Fatalf("prover %+v, %v (%v), started %v; want it opened once stage two's foundation is done", got, ok, err, wf.starts())
+	}
+}
+
+// A stage turn that adds a criterion owes it a proof, so the prover that
+// ran for stage one's revision runs again for stage two's, once stage
+// two's foundation card is done, and as a new session: its earlier run's
+// summary goes.
+func TestTheProverRunsAgainAtAStageTurnOnceThatStagesFoundationIsDone(t *testing.T) {
+	r, _ := newProverRig(t)
+	ctx := context.Background()
+	p := filingPlan()
+	p.OrderWhy, p.Stage = "The doors come after the sizes.", "sizes"
+	p.Stages = []plans.Stage{{ID: "sizes", Title: "Sizes", Summary: "Sizes over the bound are refused."}, {ID: "doors", Title: "Doors", Summary: "Every key turn is logged."}}
+	for i := range p.Cards {
+		p.Cards[i].Stage = "sizes"
+	}
+	var rows []gateresults.PlanProof
+	for i, c := range p.Criteria[:4] {
+		pp := stored(c.ID, "", "")
+		pp.Idx, pp.State = i+1, gateresults.ProofStored
+		rows = append(rows, pp)
+	}
+	r.seedPlan(p, "done", rows...)
+	for _, key := range []string{"base", "sizes", "integ"} {
+		r.cardOf("c-"+key+"-"+r.task, key, "done")
+	}
+	r.runner.CriteriaPass(ctx)
+	prover := func() kernel.Task {
+		got, ok, err := r.pg.ReportOf(ctx, r.plan(), kernel.SourceProver)
+		if err != nil || !ok {
+			t.Fatalf("the prover: %v, %v", ok, err)
+		}
+		return got
+	}
+	first := prover()
+	if err := r.pg.TransitionTask(ctx, first.ID, []string{"queued"}, "done"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.SetAgentSummary(ctx, first.ID, "every proof stored"); err != nil {
+		t.Fatal(err)
+	}
+	p.Stage = "doors"
+	p.Criteria = append(p.Criteria, plans.PlanCriterion{ID: "door_log", Kind: plans.CriterionTest, Claim: "claim of door_log", Inputs: "inputs of door_log", Expected: "expected of door_log", Stage: "doors"})
+	p.Cards = append(p.Cards, plans.PlanCard{Key: "base2", Role: kernel.RoleFoundation, Brief: "Lay out the door log.", Stage: "doors"},
+		plans.PlanCard{Key: "integ2", Role: kernel.RoleIntegration, Stage: "doors"})
+	if _, err := r.pg.AddPlanRevision(ctx, r.plan(), mustMarshal(p), "sha2"); err != nil {
+		t.Fatal(err)
+	}
+	base2 := "c-base2-" + r.task
+	r.cardOf(base2, "base2", "running")
+	r.cardOf("c-integ2-"+r.task, "integ2", "queued")
+	r.runner.CriteriaPass(ctx)
+	if got := prover(); got.Status != "done" || got.PlanRevision != 1 {
+		t.Fatalf("the prover while stage two's foundation runs: %s for revision %d; want done for revision 1", got.Status, got.PlanRevision)
+	}
+	if err := r.pg.TransitionTask(ctx, base2, []string{"running"}, "done"); err != nil {
+		t.Fatal(err)
+	}
+	r.runner.CriteriaPass(ctx)
+	if got := prover(); got.ID != first.ID || got.Status != "queued" || got.PlanRevision != 2 || got.AgentSummary != "" {
+		t.Fatalf("the prover once stage two's foundation is done: %s %s for revision %d, summary %q; want %s queued for revision 2 with none", got.ID, got.Status, got.PlanRevision, got.AgentSummary, first.ID)
 	}
 }

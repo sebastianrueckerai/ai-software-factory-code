@@ -227,9 +227,10 @@ func TestAKindChangeNamesEveryFieldOfTheOldKind(t *testing.T) {
 		"stored criterion links_crud (changed: name). No findings on this criterion.\nThe hand-in would pass: hand it in with file_criteria.")
 }
 
-// The draft holds at most 10 criteria: an eleventh is refused, a change
-// of one it holds is not, and one that replaces a criterion of the
-// newest revision takes that one's place. The criteria step's hand-in
+// A stage adds or replaces at most its shape's bound of criteria, 10 for
+// a shape that names none: an eleventh is refused, a change of one it
+// holds is not, and one that replaces a criterion of the stage takes that
+// one's place. The criteria step's hand-in
 // refuses a draft of none.
 func TestTheCriteriaStopAtTheirBound(t *testing.T) {
 	w := stagesStart(t, nil)
@@ -248,7 +249,7 @@ func TestTheCriteriaStopAtTheirBound(t *testing.T) {
 		}
 	}
 	wantRefused(t, "an eleventh", w.draft(policy.ToolPutCriterion, green(10)),
-		"put_criterion: the draft holds 10 criteria, the bound. plan_drop one, or put this one with replaces in place of one")
+		"put_criterion: the plan's stage adds or replaces 10 criteria, its bound. Leave this one to a later stage with put_stage, or plan_drop one it adds or replaces")
 	if res := w.draft(policy.ToolPutCriterion, map[string]any{"id": "green_3", "promise": "Every test stays green."}); !strings.HasPrefix(res.Text, "stored criterion green_3 (changed: promise). ") {
 		t.Fatalf("a change at the bound: %+v", res)
 	}
@@ -329,7 +330,7 @@ func TestAReplanReplacesAndRetiresCriteria(t *testing.T) {
 		t.Fatalf("the replacement: %+v", res)
 	}
 	wantText(t, "the retirement", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "demo_ok", Reason: "The demo board is gone."}),
-		"dropped criterion demo_ok. Cards that cite it: integration. put_criterion with id demo_ok alone puts it back as revision 1 holds it.")
+		"dropped criterion demo_ok. No card cites it. put_criterion with id demo_ok alone puts it back as revision 1 holds it.")
 	for id, how := range map[string]string{"export_png": "replaced by export_png_2x", "demo_ok": "retired"} {
 		wantRefused(t, "a drop of "+id, w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: id, Reason: "Gone."}), "plan_drop: criterion "+id+" is already "+how)
 		if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: id}).Text; !strings.HasPrefix(got, "criterion "+id+" leaves the plan's criteria with the hand-in: "+how+

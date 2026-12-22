@@ -53,9 +53,7 @@ func questRenamed(p plans.Plan, replaces string) plans.Plan {
 	p.Criteria = slices.Clone(p.Criteria)
 	p.Cards = slices.Clone(p.Cards)
 	p.Cards[1].Acceptance = slices.Clone(p.Cards[1].Acceptance)
-	p.Cards[3].Acceptance = slices.Clone(p.Cards[3].Acceptance)
 	p.Criteria[0].ID, p.Criteria[0].Replaces = "links_crud_v2", replaces
 	p.Cards[1].Acceptance[0].Criterion = "links_crud_v2"
-	p.Cards[3].Acceptance[1].Criterion = "links_crud_v2"
 	return p
 }

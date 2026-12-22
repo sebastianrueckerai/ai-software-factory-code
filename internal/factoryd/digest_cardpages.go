@@ -276,8 +276,17 @@ func (r Request) planFacts() cardfaces.PlanFacts {
 	if r.Plan.Spec != nil {
 		p.Outcome = r.Plan.Spec.Outcome
 	}
+	stage := map[string]bool{}
+	for _, c := range stageCards(r.Plan) {
+		stage[c.Key] = true
+	}
 	for _, row := range PlanRows(r.Plan) {
-		p.Cards = append(p.Cards, row.Title)
+		if stage[row.Key] {
+			p.Cards = append(p.Cards, row.Title)
+		}
+	}
+	if list := stageList(r.Plan); len(list) > 1 {
+		p.Stage, p.Stages = stageIndex(r.Plan, r.Plan.Stage)+1, len(list)
 	}
 	for _, c := range r.Plan.Criteria {
 		p.Promises = append(p.Promises, PromiseOf(c))
