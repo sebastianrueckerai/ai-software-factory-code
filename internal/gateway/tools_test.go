@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 
@@ -872,5 +873,29 @@ func TestPutCardHandsOverTheGivenFieldsAndAnswersFactorydsText(t *testing.T) {
 	text, isErr = e.call(t, policy.ToolPutCard, map[string]any{"key": "Links"})
 	if want := "put_card refused:\n- put_card: key \"Links\": lowercase letters, digits and dashes, 2 to 32. Choose another key"; !isErr || text != want {
 		t.Fatalf("refused = %q, %v, want %q", text, isErr, want)
+	}
+}
+
+// put_card's raw arguments pass its schema before factoryd reads them, as
+// a typed tool's do: a summary past its 600 characters, a role off the
+// enum or no key is refused in the gateway, and factoryd gets none.
+func TestPutCardRefusesArgumentsTheSchemaRefuses(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	for name, args := range map[string]map[string]any{
+		"a long summary":  {"key": "links-api", "summary": strings.Repeat("a", answers.MaxCardSummary+1)},
+		"an unknown role": {"key": "links-api", "role": "helper"},
+		"no key":          {"title": "Links"},
+	} {
+		text, isErr := e.call(t, policy.ToolPutCard, args)
+		if !isErr || !strings.HasPrefix(text, "put_card refused:\n- the arguments break put_card's schema: ") || !strings.HasSuffix(text, ". Give the card's fields within the schema") {
+			t.Fatalf("%s: %q, %v; want the schema's refusal", name, text, isErr)
+		}
+	}
+	if len(e.answers.in) != 0 {
+		t.Fatalf("factoryd got %q; want nothing", e.answers.in)
+	}
+	e.answers.res = gateway.AnswerFiled{Text: "stored card links-api (changed: summary). No findings on this card."}
+	if text, isErr := e.call(t, policy.ToolPutCard, map[string]any{"key": "links-api", "summary": strings.Repeat("a", answers.MaxCardSummary)}); isErr || text != e.answers.res.Text {
+		t.Fatalf("a summary at its bound: %q, %v", text, isErr)
 	}
 }

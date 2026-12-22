@@ -751,10 +751,17 @@ func (s *Server) toolServer() *mcp.Server {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCards, in), nil, nil
 		})
 	// raw, since a put names only the fields it sets: a typed decode would hand factoryd every field
-	srv.AddTool(putSchema[answers.Card](policy.ToolPutCard, "key", "Store one card, new or changed. Give the key and the fields to set; the rest stay. Answers with that card's findings. Free."),
-		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPutCard, req.Params.Arguments), nil
-		})
+	put := putSchema[answers.Card](policy.ToolPutCard, "key", "Store one card, new or changed. Give the key and the fields to set; the rest stay. Answers with that card's findings. Free.")
+	putArgs, err := put.InputSchema.(*jsonschema.Schema).Resolve(nil)
+	if err != nil {
+		panic(err)
+	}
+	srv.AddTool(put, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := schemaRefusal(putArgs, req.Params.Arguments); err != nil {
+			return toolError(fmt.Sprintf("%s refused:\n- the arguments break %s's schema: %v. Give the card's fields within the schema", policy.ToolPutCard, policy.ToolPutCard, err)), nil
+		}
+		return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPutCard, req.Params.Arguments), nil
+	})
 	mcp.AddTool(srv, filingTool[answers.PlanList](policy.ToolPlanList, "The draft's rows and what the hand-in would still refuse. Call it after a compaction. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanList) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanList, in), nil, nil
@@ -1883,6 +1890,18 @@ func putSchema[T any](name, address, description string) *mcp.Tool {
 	t := filingTool[T](name, description)
 	t.InputSchema.(*jsonschema.Schema).Required = []string{address}
 	return t
+}
+
+// schemaRefusal is why raw, a raw tool's arguments, breaks schema, the
+// check a typed tool's arguments pass in the SDK; nil when they fit.
+func schemaRefusal(schema *jsonschema.Resolved, raw json.RawMessage) error {
+	v := map[string]any{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+	}
+	return schema.Validate(v)
 }
 
 // fileAnswer hands a session's answer to factoryd, which checks it against
