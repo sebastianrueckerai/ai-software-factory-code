@@ -13,11 +13,11 @@ import (
 )
 
 const (
-	roundsStepSpec   = "planner-spec"
-	roundsStepCrit   = "planner-criteria"
-	roundsStepCards  = "planner-cards"
-	roundsStepReplan = "planner-replan"
-	roundsReplanStep = "replan"
+	stagesStepSpec   = "planner-spec"
+	stagesStepCrit   = "planner-criteria"
+	stagesStepCards  = "planner-cards"
+	stagesStepReplan = "planner-replan"
+	stagesReplanStep = "replan"
 )
 
 // draftCard is a card as the planner stores it: its row through put_card,
@@ -27,8 +27,8 @@ type draftCard struct {
 	Brief string `json:"-"`
 }
 
-// roundsCard is an answer card that works on criterion and depends on deps.
-func roundsCard(key, role, criterion string, deps ...string) draftCard {
+// stagesCard is an answer card that works on criterion and depends on deps.
+func stagesCard(key, role, criterion string, deps ...string) draftCard {
 	dir := "internal/" + key
 	if key == "links-api" || key == "redirects" {
 		dir = "internal/links"
@@ -39,8 +39,8 @@ func roundsCard(key, role, criterion string, deps ...string) draftCard {
 		Acceptance: []answers.Item{{Criterion: criterion, Text: "TestOf" + key + " in " + dir + ": it works"}}}, Brief: "Build " + key + "."}
 }
 
-func roundsIntegration() draftCard {
-	c := roundsCard("integration", "integration", "all_green")
+func stagesIntegration() draftCard {
+	c := stagesCard("integration", "integration", "all_green")
 	c.Directories = []string{"acceptance/", "internal/links"}
 	c.Acceptance = []answers.Item{
 		{Criterion: "all_green", Text: "go test ./... passes"},
@@ -50,32 +50,32 @@ func roundsIntegration() draftCard {
 	return c
 }
 
-// roundsFoundation is the first round's foundation card.
-func roundsFoundation() draftCard {
-	c := roundsCard("foundation", "foundation", "all_green")
+// stagesFoundation is the plan's foundation card.
+func stagesFoundation() draftCard {
+	c := stagesCard("foundation", "foundation", "all_green")
 	c.Directories = []string{"cmd/server", "internal/"}
 	return c
 }
 
-// roundsWorld is a world holding running plan t-plan (issue 1) whose
-// first round, the foundation, links-api and redirects, is filed as
-// revision 1 with the outline "click stats", "the acceptance tests".
-func roundsWorld(t *testing.T) *world { return roundsWorldWith(t, nil, nil) }
+// stagesWorld is a world holding running plan t-plan (issue 1), a plan of
+// one stage whose cards, the foundation, links-api, redirects and the
+// integration card, are filed as revision 1.
+func stagesWorld(t *testing.T) *world { return stagesWorldWith(t, nil, nil) }
 
-// roundsWorldWith is roundsWorld with before run once t-plan exists and
+// stagesWorldWith is stagesWorld with before run once t-plan exists and
 // edit changing each first-path part, as a JSON object, before it is filed.
-func roundsWorldWith(t *testing.T, before func(*world), edit func(step string, part map[string]any)) *world {
+func stagesWorldWith(t *testing.T, before func(*world), edit func(step string, part map[string]any)) *world {
 	t.Helper()
-	w := roundsStart(t, before)
-	if step, res := w.roundsFirstPath(edit); len(res.Findings) != 0 {
+	w := stagesStart(t, before)
+	if step, res := w.stagesFirstPath(edit); len(res.Findings) != 0 {
 		t.Fatalf("%s: %+v", step, res)
 	}
 	return w
 }
 
-// roundsStart is a world with running plan t-plan (issue 1) and its
+// stagesStart is a world with running plan t-plan (issue 1) and its
 // empty timeline, before run once the task exists.
-func roundsStart(t *testing.T, before func(*world)) *world {
+func stagesStart(t *testing.T, before func(*world)) *world {
 	t.Helper()
 	w := newWorld(t)
 	w.create(kernel.Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: repo,
@@ -92,21 +92,21 @@ func roundsStart(t *testing.T, before func(*world)) *world {
 	return w
 }
 
-// roundsFirstPath files the first path's three parts, edit changing each
+// stagesFirstPath files the first path's three parts, edit changing each
 // as a JSON object first. It stops at the first refusal: the step and its
 // result.
-func (w *world) roundsFirstPath(edit func(step string, part map[string]any)) (string, plans.PlanResult) {
+func (w *world) stagesFirstPath(edit func(step string, part map[string]any)) (string, plans.PlanResult) {
 	w.t.Helper()
 	t := w.t
-	cards := []map[string]any{roundsCardMap(t, roundsFoundation()), roundsCardMap(t, roundsCard("links-api", "feature", "links_crud")),
-		roundsCardMap(t, roundsCard("redirects", "feature", "redirect_302", "links-api"))}
+	cards := []map[string]any{stagesCardMap(t, stagesFoundation()), stagesCardMap(t, stagesCard("links-api", "feature", "links_crud")),
+		stagesCardMap(t, stagesCard("redirects", "feature", "redirect_302", "links-api")), stagesCardMap(t, stagesIntegration())}
 	for _, f := range []struct {
 		step string
 		part any
 	}{
-		{roundsStepSpec, roundsSpec()},
-		{roundsStepCrit, roundsCriteria()},
-		{roundsStepCards, map[string]any{"outline": []string{"click stats", "the acceptance tests"}, "cards": cards}},
+		{stagesStepSpec, stagesSpec()},
+		{stagesStepCrit, stagesCriteria()},
+		{stagesStepCards, map[string]any{"cards": cards}},
 	} {
 		raw, err := json.Marshal(f.part)
 		if err != nil {
@@ -120,7 +120,7 @@ func (w *world) roundsFirstPath(edit func(step string, part map[string]any)) (st
 			edit(f.step, m)
 			f.part = m
 		}
-		res, err := w.roundsFile(f.step, f.part)
+		res, err := w.stagesFile(f.step, f.part)
 		if err != nil {
 			t.Fatalf("%s: %v", f.step, err)
 		}
@@ -146,15 +146,15 @@ type criteriaPart struct {
 	Criteria []answers.Criterion `json:"criteria"`
 }
 
-// roundsSpec is the link shortener's spec part.
-func roundsSpec() specPart {
+// stagesSpec is the link shortener's spec part.
+func stagesSpec() specPart {
 	return specPart{Spec: answers.SpecBody{Outcome: "A link shortener: links with slugs that redirect and count clicks.", Glossary: []string{"slug: the short key a link gets", "click: one redirect served"}, RulesOff: []string{}},
 		Summary: "The foundation first, then links and redirects, then the acceptance tests."}
 }
 
-// roundsCriteria is the link shortener's criteria part: two tests in
+// stagesCriteria is the link shortener's criteria part: two tests in
 // internal/links and the invariant over every package.
-func roundsCriteria() criteriaPart {
+func stagesCriteria() criteriaPart {
 	return criteriaPart{Criteria: []answers.Criterion{
 		{ID: "links_crud", Kind: "test", Promise: "A link made through the API is kept.", Claim: "a link created through the API is stored", Inputs: "POST /api/links with a url", Expected: "201 and the row in the store", Suite: "internal/links", Name: "TestCreateLink"},
 		{ID: "redirect_302", Kind: "test", Promise: "A short link sends its visitor on.", Claim: "a slug redirects", Inputs: "GET /abc", Expected: "302", Suite: "internal/links", Name: "TestRedirect"},
@@ -162,8 +162,8 @@ func roundsCriteria() criteriaPart {
 	}}
 }
 
-// roundsFile files part of step on t-plan as its session does.
-func (w *world) roundsFile(step string, part any) (plans.PlanResult, error) {
+// stagesFile files part of step on t-plan as its session does.
+func (w *world) stagesFile(step string, part any) (plans.PlanResult, error) {
 	w.t.Helper()
 	raw, err := json.Marshal(part)
 	if err != nil {
@@ -172,8 +172,8 @@ func (w *world) roundsFile(step string, part any) (plans.PlanResult, error) {
 	return w.filePart("t-plan", step, raw)
 }
 
-// roundsStored is t-plan's revision n (0: the newest) decoded, with its number.
-func (w *world) roundsStored(n int) (plans.Plan, int) {
+// stagesStored is t-plan's revision n (0: the newest) decoded, with its number.
+func (w *world) stagesStored(n int) (plans.Plan, int) {
 	w.t.Helper()
 	rev, ok, err := w.pg.PlanRevision(context.Background(), "t-plan", n)
 	if err != nil || !ok {
@@ -186,9 +186,9 @@ func (w *world) roundsStored(n int) (plans.Plan, int) {
 	return p, rev.Revision
 }
 
-// roundsCardTask makes plan t-plan's card key a task of revision 1, in
+// stagesCardTask makes plan t-plan's card key a task of revision 1, in
 // status, merged as merge when merge is set, on issue n.
-func (w *world) roundsCardTask(key string, n int64, status, merge string) kernel.Task {
+func (w *world) stagesCardTask(key string, n int64, status, merge string) kernel.Task {
 	w.t.Helper()
 	task := w.create(kernel.Task{ID: "t-" + key, PlanKey: key, IssueNumber: n, Status: status, MergeCommit: merge, PlanRevision: 1, BudgetEUR: 2,
 		Objective: "Card " + key + "\n\nBuild " + key + ".", Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourcePlan, Parent: "t-plan",
@@ -202,16 +202,17 @@ func (w *world) roundsCardTask(key string, n int64, status, merge string) kernel
 	return task
 }
 
-// roundsMergeFirstRound makes the three cards of round 1 merged tasks.
-func (w *world) roundsMergeFirstRound() {
+// stagesMergeFirstStage makes the four cards of the first stage merged
+// tasks.
+func (w *world) stagesMergeFirstStage() {
 	w.t.Helper()
-	for i, k := range []string{"foundation", "links-api", "redirects"} {
-		w.roundsCardTask(k, int64(10+i), "done", "m-"+k)
+	for i, k := range []string{"foundation", "links-api", "redirects", "integration"} {
+		w.stagesCardTask(k, int64(10+i), "done", "m-"+k)
 	}
 }
 
-// roundsConfirm answers revision's confirmation as the writers' confirm.
-func (w *world) roundsConfirm(revision int) {
+// stagesConfirm answers revision's confirmation as the writers' confirm.
+func (w *world) stagesConfirm(revision int) {
 	w.t.Helper()
 	idx, ok, err := w.pg.ConfirmationIndex(context.Background(), "t-plan", revision)
 	if err != nil {
@@ -226,9 +227,9 @@ func (w *world) roundsConfirm(revision int) {
 	}
 }
 
-// roundsMergeByKeys marks the plan's cards of keys done and merged: the
+// stagesMergeByKeys marks the plan's cards of keys done and merged: the
 // filing names each card's task after its key's hash, not its key.
-func (w *world) roundsMergeByKeys(keys []string) {
+func (w *world) stagesMergeByKeys(keys []string) {
 	w.t.Helper()
 	for _, k := range keys {
 		if _, err := w.pg.DB().ExecContext(context.Background(),
@@ -238,8 +239,8 @@ func (w *world) roundsMergeByKeys(keys []string) {
 	}
 }
 
-// roundsCardMap is card as its answer carries it, without factoryd's stamps.
-func roundsCardMap(t *testing.T, c any) map[string]any {
+// stagesCardMap is card as its answer carries it, without factoryd's stamps.
+func stagesCardMap(t *testing.T, c any) map[string]any {
 	t.Helper()
 	b, err := json.Marshal(c)
 	if err != nil {
@@ -260,12 +261,12 @@ func roundsCardMap(t *testing.T, c any) map[string]any {
 // once t-plan exists.
 func cardsStepWorld(t *testing.T, before func(*world)) *world {
 	t.Helper()
-	w := roundsStart(t, before)
+	w := stagesStart(t, before)
 	for _, f := range []struct {
 		step string
 		part any
-	}{{roundsStepSpec, roundsSpec()}, {roundsStepCrit, roundsCriteria()}} {
-		if res, err := w.roundsFile(f.step, f.part); err != nil || len(res.Findings) > 0 {
+	}{{stagesStepSpec, stagesSpec()}, {stagesStepCrit, stagesCriteria()}} {
+		if res, err := w.stagesFile(f.step, f.part); err != nil || len(res.Findings) > 0 {
 			t.Fatalf("%s: %+v, %v", f.step, res, err)
 		}
 	}

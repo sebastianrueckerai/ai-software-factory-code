@@ -100,7 +100,7 @@ func (c *catalog) sessionEnv(step string) ([]string, error) {
 }
 
 // itemWriters are the draft tools that store one item of a plan a call.
-var itemWriters = []string{policy.ToolPutSpec, policy.ToolPutCriterion, policy.ToolPutCard, policy.ToolWriteBrief, policy.ToolEditBrief}
+var itemWriters = []string{policy.ToolPutSpec, policy.ToolPutStage, policy.ToolPutCriterion, policy.ToolPutCard, policy.ToolWriteBrief, policy.ToolEditBrief}
 
 // ItemWriter tells whether tool stores one item of a plan a call.
 func ItemWriter(tool string) bool { return slices.Contains(itemWriters, tool) }

@@ -35,7 +35,8 @@ func holdout(idx int, id, claim string) gateresults.PlanProof {
 // judgedPlan is the plan the judgment reads: its cards and their briefs.
 func judgedPlan() plans.Plan {
 	p := atMainPlan()
-	p.Spec, p.Outline = &plans.Spec{Outcome: "the spec of the plan"}, []string{"the outline of the plan"}
+	p.Spec = &plans.Spec{Outcome: "the spec of the plan"}
+	p.Stages = []plans.Stage{{ID: "doors", Title: "Doors that open", Summary: "A door opens for its key."}, {ID: "logs", Title: "The key log", Summary: "Each turn of a key is logged.", After: []string{"doors"}}}
 	p.Cards[0].Brief = "Lay out internal/server.New"
 	return p
 }

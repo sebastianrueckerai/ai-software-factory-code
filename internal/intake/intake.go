@@ -959,7 +959,7 @@ func (in *Intake) endByClose(ctx context.Context, t kernel.Task, closer string) 
 	}
 	if DonePlan(t) {
 		// factoryd's own close of a finished plan leaves it done
-		if later, err := factoryd.LeavesRounds(ctx, in.Store, t.ID); closer == in.BotUser && (err != nil || !later) {
+		if later, err := factoryd.LeavesStages(ctx, in.Store, t.ID); closer == in.BotUser && (err != nil || !later) {
 			return err
 		}
 		return factoryd.PlanHolder{Store: in.Store, Forgejo: in.Forgejo, Timeline: in.Timeline, Scrub: in.Scrub, Untrusted: func(t kernel.Task, s string) string {

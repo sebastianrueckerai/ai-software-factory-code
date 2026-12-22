@@ -573,7 +573,10 @@ func agentDocProofJudgment(ctx context.Context, gwURL string, v policy.Version, 
 		Result: gateresults.ProofFailed, Output: "want 1, got 0"}, {Idx: 2, Round: 1, ID: "h1", Origin: gateresults.ProofOriginHoldout, Claim: "the log names each skipped row",
 		State: gateresults.ProofStored, Path: "proofs/h1/h1_test.go", Suite: "./proofs/h1", Name: "TestH1", Code: "package h1",
 		Result: gateresults.ProofMissing, Output: "undefined: keys.Log", Flag: factoryd.ProofFlagUnrunnable}}
-	p.Outline = []string{"round 2: the log of skipped rows"}
+	p.Stage = "counter"
+	p.Stages = []plans.Stage{{ID: "counter", Title: "Count the skipped rows", Summary: "The counter counts every row the query returns, skipped ones included."},
+		{ID: "skip-log", Title: "Log the skipped rows", Summary: "The import writes one log line per skipped row.", After: []string{"counter"}}}
+	p.Cards[0].Stage, p.Criteria[0].Stage = "counter", "counter"
 	r, err := agentDocEngine(v, agentDocCardStore{}, nil, m, 1)
 	if err != nil {
 		return nil, err

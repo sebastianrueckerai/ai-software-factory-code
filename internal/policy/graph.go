@@ -130,7 +130,7 @@ func (b *builder) planPath(plan Track) {
 	if plan.Plan != nil {
 		bounds = *plan.Plan
 	}
-	shape := fmt.Sprintf("answers a plan of %d to %d cards a round", bounds.Minimum(), bounds.MaxCards)
+	shape := fmt.Sprintf("answers a plan of %d to %d cards a stage", bounds.Minimum(), bounds.MaxCards)
 	if bounds.Foundation {
 		shape += ", one foundation first"
 	}

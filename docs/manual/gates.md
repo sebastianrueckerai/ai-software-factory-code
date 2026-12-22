@@ -973,7 +973,9 @@ stronger rung with the plan guide: the issue is the spec, and each step
 answers through its own tool. A revert files its cards in one call
 (`file_revert`). Every other step works on a draft that factoryd keeps
 in `plan_drafts` and `plan_draft_items`: `put_spec` stores the spec's
-fields and the summary, `put_criterion` one criterion by id,
+fields, the summary and `order_why`, `put_stage` one stage by id (its
+title, summary and the stages it builds on, and with `position` its
+place in the build order), `put_criterion` one criterion by id,
 `put_card` one card's row by key (every field of the card but its
 brief; the fields given replace the stored ones, the others stay),
 `write_brief` one card's whole brief and `edit_brief` one passage of a
@@ -981,12 +983,13 @@ stored brief (`old` matches the brief exactly, once; a refusal says
 whether it matched twice, only with other spaces or nowhere), each with
 the findings of the checks that read it alone: the spec's outcome and
 the rules it switches off, a criterion's fields of its kind, its suite,
-its test's name and its promise, a row's own fields with its title, why
-line, summary and section, and a brief's text. `plan_read` gives the
-spec with its summary and outline, one criterion or every one, or one
-card's row and its brief; `plan_drop` (with a one-line reason) takes one
-criterion or card out, a card with its brief, of the kinds the step
-puts; and `plan_list` shows the draft's rows, each card's brief missing,
+its test's name and its promise, a stage's title (at most 70
+characters) and summary (at most 600), a row's own fields with its
+title, why line, summary and section, and a brief's text. `plan_read`
+gives the spec with its summary, one stage or criterion or every one, or
+one card's row and its brief; `plan_drop` (with a one-line reason) takes
+one stage, criterion or card out, a card with its brief, of the kinds
+the step puts; and `plan_list` shows the draft's rows, each card's brief missing,
 stored or stored with findings, and what the hand-in would refuse, its
 checks run on the draft without storing anything. A card whose row is
 stored and whose brief is not is a draft the hand-in refuses by key.
@@ -996,7 +999,8 @@ names the old one in `replaces`, and the put takes the old one out of
 the draft), a `replaces` that names no criterion of the newest revision,
 and an eleventh criterion. `file_spec` hands the spec in with the
 questions, and refuses a draft without a spec, a spec that names no
-`rules_off` and the findings the spec was stored with; `file_criteria`
+`rules_off`, the findings the spec and the stages were stored with, and
+the stages' set rules below; `file_criteria`
 refuses a draft without criteria, criteria where the shape has no
 integration card and the findings each criterion was stored with. A
 passed hand-in of a step before the last names the step in
@@ -1010,9 +1014,9 @@ answer reaches the model (the worker's `POST /end`), so the model makes
 no closing call, and the session's summary is factoryd's line of what
 was stored. A put, a read, a list or a drop leaves the session running.
 `file_cards` hands the
-stored cards in with the outline and the questions: the hand-in judges
-the round as a whole (`min_cards` to `max_cards` cards, the foundation
-and the integration cards, the dependencies, the citations), and a
+stored cards in with the questions: the hand-in judges the stage's
+cards as a whole (`min_cards` to `max_cards` cards, the foundation and
+the integration cards, the dependencies, the citations), and a
 refusal names each card by key and keeps the draft. A row's text or a
 brief that the door refuses on its third try stores unchecked, the row
 and the brief each counting their own tries; a put or a brief that
@@ -1020,8 +1024,8 @@ changes nothing stores nothing and counts no try. The hand-in reads the
 draft and stores the revision under the draft's row, so a put beside it
 lands first and is judged with it, or comes after and is refused: the
 plan is handed in, and a change to it is a replan. A run on a stored
-revision (a replan, a revert, a round) starts its draft as a copy of the
-newest revision's spec, criteria and cards (`plan_drafts.base` names
+revision (a replan, a revert) starts its draft as a copy of the newest
+revision's spec, stages, criteria and cards (`plan_drafts.base` names
 it), and a draft that
 copied the newest is continued, so a session cut short loses nothing.
 Only a run's start makes that copy: a draft tool called on a revision no
@@ -1040,9 +1044,8 @@ refuses, storing nothing, a change of a done or in-work card (and so do
 `write_brief` and `edit_brief` for its brief), a spent
 key, a `from` that names no card of the record, a merged card, a card
 the draft holds or a card coming off main, and a `from` on a key that
-has a card row. `file_replan` hands the draft in with its questions and
-the outline when it gives one, in place of the plan's; a refused
-hand-in leaves the draft as it is. A criterion of the newest revision
+has a card row. `file_replan` hands the draft in with its questions, in
+place of the plan's; a refused hand-in leaves the draft as it is. A criterion of the newest revision
 the draft no longer holds leaves the plan's criteria with the hand-in,
 and the rows show it replaced or retired. Its
 hand-in refuses what reads the cards together: two cards that start
@@ -1072,29 +1075,35 @@ the criteria, the cards) gets the plan track's own time,
 `tracks.plan.session_time`, and the card's agent time cuts none of them
 (change id `plan-session-time`). Each gets the planner class's
 scheduled check-in at every `check_in` of its time. A card's
-`follow_ups` name the work it leaves to another card of the same round,
-each with that card's key: the hand-in refuses a key the round lacks,
+`follow_ups` name the work it leaves to another card of the same stage,
+each with that card's key: the hand-in refuses a key the stage lacks,
 the card's own and an empty one. The plan's approval comment and
 its card on the console list each part under the card that leaves it,
 the leaving card's brief lists each part with the card that does it, so
 its session leaves that work alone, and the other card's brief names the
-work left to it and the card that leaves it. A plan bigger than
-one round of cards runs in rounds: the answer carries an `outline` of
-the parts its later rounds plan, one line each of any length, which the
-plan's drawer shortens to 100 characters, and the planner files
-the first round's cards. `Plan.Round` and each card's `round` are
-factoryd's stamps, the round the revision files, which a card of an
-earlier round keeps. A later round's draft copies the newest revision, so
-the merged cards of the earlier rounds are its done rows, and the planner
-puts the round's own cards beside them. The round rules: the first
-round files `min_cards` to `max_cards` cards, a later round 1 to
-`max_cards`; a later round holds at most one foundation card; the
-integration card comes only in the round that empties the outline, in
-its count, on its round's cards only; every criterion is cited by some
-card of some round, checked in the last round. The spec's `deploy` says
-whether the work changes the manifests under `deploy/`. When it is true,
-one card of some round has `deploy/` in its `directories`, checked in the
-last round. The plan's comment marks that card in a deploy column.
+work left to it and the card that leaves it. A plan holds its
+work in stages, blocks of work in build order (`Plan.Stages`), each with
+its own cards, its own integration card and its own gate; the criteria
+belong to the plan. A plan with no stage is one block with no id.
+`Plan.Stage`, each card's `stage` and each criterion's `stage` are
+factoryd's stamps: the stage the revision cuts (the first on the first
+path, else the newest revision's), stamped on the plan and on each card
+and criterion the newest revision does not hold, so what an earlier
+stage brought in keeps its stage. A stage before the one the plan cuts
+is done, that one runs, and those after it are ahead: once the plan has
+a revision, `put_stage` and `plan_drop` refuse a done or the running
+stage, and a `position` at or before the running one. A process whose
+shape has no integration card has no stages. The stage rules at the
+hand-in: each stage's `after` names stages before it, a plan of more
+than one stage gives `order_why`, and this factory runs one stage per
+plan until stage turns are built, so a second stage is refused. The
+first stage files `min_cards` to `max_cards` cards, a later stage 1 to
+`max_cards`; a later stage holds at most one foundation card; a stage
+holds exactly one integration card; no dependency crosses a stage;
+every criterion the stage brought in is cited by a card of the stage.
+The spec's `deploy` says whether the work changes the manifests under
+`deploy/`. When it is true, one card of the plan has `deploy/` in its
+`directories`. The plan's comment marks that card in a deploy column.
 The spec's `rules_off` names the structure rules the plan breaks on
 purpose, as in a re-engineering, or the one entry `all`, and is an empty
 list for a plan that changes no architecture. A list that is not empty
@@ -1112,7 +1121,7 @@ revision that changes either asks it again. When the confirmed plan files
 its cards, factoryd first opens its own pull request that adds the plan's
 root under each rule in the rule file's `off`, written from the file on
 main at that moment, with a card of the source `rules-switch`, and every
-card of the round depends on that card. It merges as a template update
+card of the stage depends on that card. It merges as a template update
 does: by the merge rule auto, else a human approves it. The human's inbox
 gets one line, for the architect's switch inside a plan too. A switch
 that ends failed is opened again from the new main, and the cards' waits
@@ -1166,7 +1175,7 @@ the check does not run it yet. An audit that never comes asks a human.
 `ValidatePlan` judges
 it (one line per finding); factoryd adds every card's edge to the
 foundation card and the integration card's to every other, within one
-round (the earlier rounds are merged before a round starts), and refuses
+stage (the earlier stages are merged before a stage starts), and refuses
 a cycle. An invalid
 plan goes back to the planner as its findings. A valid one is the task's
 next revision (`plan_revisions`, timeline `plan_revision`), and
@@ -1185,15 +1194,10 @@ issue dependencies and `task_deps`; then starts each card under the work
 bound, where it waits for its dependencies; the issues in the plan's
 comment under `<!-- factoryd plan <task> revision <n> -->` (sanitised:
 summary, a table of the cards, each brief in a details block); the plan
-task ends `done` (`plan revision <n> filed <k> cards`). A plan whose
-outline still holds parts stays `done` between rounds, its issue open:
-`roundCheck`, in the criteria pass, starts the next round once every
-card of the round is done or closed, one at least done, through the
-replan step of origin `round`, which sends the plan back to its
-planner. The plan closes, and `all_children_done` comes, only in the
-last round. A person's close of the plan card ends its round: the card
-ends `closed` and nothing starts, and the group closes once none of its
-cards is open (done, failed or closed). Plans do not
+task ends `done` (`plan revision <n> filed <k> cards`). A person's
+close of a done plan's issue that the webhook missed ends the plan card
+`closed` in the criteria pass (`doneIssueCheck`), and the group closes
+once none of its cards is open (done, failed or closed). Plans do not
 nest: a plan files direct cards only. A revision with open questions is
 posted with no cards, an approval request of kind `plan` (`{"revision",
 "sha256"}`) records what waits, and the task waits in `waiting-human`
@@ -1300,7 +1304,7 @@ pass: a test must fail there. So once the rows are stored, the review
 model judges them in one call (the step `proof-judgment`, the purpose
 `review` on the plan's class, `big` on the planner class, climbing to
 `premium` on a bad answer). Its input, built by factoryd, is the plan's
-spec, outline and cards (each card's title, summary, brief and
+spec, its stages and cards (each card's title, summary, brief and
 directories) and each stored proof's claim, test code, result at main,
 what that result means and the run's output. Its answer is typed for
 each proof: `can_pass`, `cannot_pass` with a `blocker`

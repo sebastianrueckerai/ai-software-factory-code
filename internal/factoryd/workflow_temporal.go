@@ -444,7 +444,7 @@ func TaskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *forge.Fo
 	if len(cards) == 0 || slices.ContainsFunc(cards, func(c kernel.Task) bool { return c.Status != "done" }) {
 		return
 	}
-	switch later, err := LeavesRounds(ctx, store, t.Parent); {
+	switch later, err := LeavesStages(ctx, store, t.Parent); {
 	case err != nil:
 		log.Printf("task %s: the newest revision of plan %s: %v", t.ID, t.Parent, err)
 		return

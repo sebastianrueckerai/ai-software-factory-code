@@ -73,13 +73,13 @@ func (a ProofJudgmentAnswer) Faults(input any) []prompts.Fault {
 	return out
 }
 
-// proofJudgmentInput is the judgment's input: the plan's spec, outline and
-// cards, and its stored proofs.
+// proofJudgmentInput is the judgment's input: the plan's spec, its stages
+// of a plan of more than one, its cards, and its stored proofs.
 type proofJudgmentInput struct {
-	Spec    *plans.Spec   `json:"spec"`
-	Outline []string      `json:"outline,omitempty"`
-	Cards   []judgedCard  `json:"cards"`
-	Proofs  []judgedProof `json:"proofs"`
+	Spec   *plans.Spec   `json:"spec"`
+	Stages []plans.Stage `json:"stages,omitempty"`
+	Cards  []judgedCard  `json:"cards"`
+	Proofs []judgedProof `json:"proofs"`
 }
 
 // judgedCard is what a card of the plan will change.
@@ -115,7 +115,7 @@ func proofEntry(pp gateresults.PlanProof) string { return storedProof(pp).ID }
 
 // JudgmentInput is plan p's judgment input over rows.
 func JudgmentInput(p plans.Plan, rows []gateresults.PlanProof) proofJudgmentInput {
-	in := proofJudgmentInput{Spec: p.Spec, Outline: p.Outline, Cards: []judgedCard{}, Proofs: []judgedProof{}}
+	in := proofJudgmentInput{Spec: p.Spec, Stages: p.Stages, Cards: []judgedCard{}, Proofs: []judgedProof{}}
 	for _, c := range p.Cards {
 		in.Cards = append(in.Cards, judgedCard{c.Key, c.Title, c.Summary, c.Brief, c.Directories})
 	}

@@ -41,7 +41,7 @@ plan card --> spec and criteria --> confirmation --> cards --> integration card 
 
 1. The planner reads the repository and writes the spec: the outcome, a glossary and the criteria. A criterion is one promise with an id. A test, a test suite, a model or a human settles it.
 2. A human confirms the spec and its criteria. Then they are fixed. A card that finds one wrong raises a question and rewrites nothing. A project on full auto confirms without a human.
-3. The planner files the cards in dependency order: foundation cards first, the integration card last. Every other card cites the criteria it works for. A large plan files one round of cards at a time.
+3. The planner files the cards in dependency order: foundation cards first, the integration card last. Every other card cites the criteria it works for. A plan holds its work in stages: each stage has its own cards and integration card, and its gate runs every criterion of the plan.
 4. The prover writes one test for each criterion. No card's sandbox holds these tests.
 5. Each card runs as every card does. A merged card is evidence for its criteria, not the verdict.
 6. On the integration card every test runs on the assembled feature. A green test meets its criterion. Any other test goes to the builder with its code and its output, and the builder fixes the work or the test.

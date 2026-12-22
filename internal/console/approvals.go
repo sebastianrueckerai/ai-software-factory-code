@@ -79,12 +79,13 @@ type approvalCard struct {
 	// a plan: the summary and the cards in filing order
 	PlanSummary string
 	PlanRows    []factoryd.PlanRow
-	// PlanOutcome and PlanGlossary are the spec's, PlanStill what its later
-	// rounds plan and Criteria its criteria as rows with no verdict: the
-	// drawer's layers under the decision, the fold holding the last three.
+	// PlanOutcome and PlanGlossary are the spec's, PlanStages its stages
+	// of a plan of more than one and Criteria its criteria as rows with no
+	// verdict: the drawer's layers under the decision, the fold holding the
+	// last three.
 	PlanOutcome  string
 	PlanGlossary []string
-	PlanStill    []string
+	PlanStages   []string
 	Questions    []planQuestion
 	Holdouts     []planHoldout
 	Open         string // "<n> questions open" while any waits for its answer
@@ -355,8 +356,8 @@ func (k *approvalCard) scrubLayers(hosts []string) {
 	for i, g := range k.PlanGlossary {
 		k.PlanGlossary[i] = sanitize.Outbound(scrubText(g), hosts)
 	}
-	for i, s := range k.PlanStill {
-		k.PlanStill[i] = sanitize.Outbound(scrubText(s), hosts)
+	for i, s := range k.PlanStages {
+		k.PlanStages[i] = sanitize.Outbound(scrubText(s), hosts)
 	}
 	for i, row := range k.Criteria {
 		row.Promise = sanitize.Outbound(scrubText(row.Promise), hosts)
@@ -378,10 +379,7 @@ func (k *approvalCard) scrubLayers(hosts []string) {
 // round's extra promises.
 func (k *approvalCard) planOf() {
 	p := k.Plan
-	k.PlanSummary, k.PlanRows = p.Summary, factoryd.PlanRows(p)
-	for _, part := range p.Outline {
-		k.PlanStill = append(k.PlanStill, factoryd.OutlineLine(part))
-	}
+	k.PlanSummary, k.PlanRows, k.PlanStages = p.Summary, factoryd.PlanRows(p), factoryd.StageNames(p)
 	if p.Spec != nil {
 		k.PlanOutcome, k.PlanGlossary = p.Spec.Outcome, p.Spec.Glossary
 	}

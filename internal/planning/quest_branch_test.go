@@ -27,8 +27,8 @@ func TestRequestPlanCarriesTheRaisesOfTheCardItContinues(t *testing.T) {
 		{"a card for a human", 9, []string{".forgejo/workflows/pr.yml"}, false, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w := roundsContinuing(t, tc.ceiling)
-			ui2 := w.roundsContinueFromUi(t, tc.dirs)
+			w := stagesContinuing(t, tc.ceiling)
+			ui2 := w.stagesContinueFromUi(t, tc.dirs)
 			if ui2.Usage.RaisedSessions != map[bool]int{true: 1, false: 0}[tc.inherit] ||
 				ui2.Usage.RaisedTime != map[bool]time.Duration{true: 30 * time.Minute, false: 0}[tc.inherit] ||
 				ui2.CeilingEUR != tc.ceiling_ {
