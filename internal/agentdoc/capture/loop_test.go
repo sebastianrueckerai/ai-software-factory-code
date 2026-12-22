@@ -292,6 +292,9 @@ func TestEveryModeRecordedOnThePinnedBinaryTilesAndOffersItsTool(t *testing.T) {
 			if !slices.Contains(names, want) {
 				t.Errorf("%s: the wire offers no %s: %v", id, want, names)
 			}
+			if id == "planner" && !slices.Contains(names, "factory-tools_put_card") {
+				t.Errorf("planner: the replan step's wire offers no put_card: %v", names)
+			}
 			if slices.Contains([]string{"coding", "planner"}, id) && !slices.Contains(names, "outline") {
 				t.Errorf("%s: the wire offers no outline: %v", id, names)
 			}
