@@ -2122,7 +2122,7 @@ func init() {
 			}},
 		{name: "tell_card", title: "Tell a card", write: true, check: (*turn).checkTell, params: map[string]any{"task_id": taskParam, "text": textParam},
 			required: []string{"task_id", "text"},
-			about:    "Tell a card one text, routed by its state to its session, merge request or question.",
+			about:    "Tell a card one text, routed by its state to its running or next session, merge request or question.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.runTellCard(in)
 				return note, nil, err

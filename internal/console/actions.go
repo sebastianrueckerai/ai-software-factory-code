@@ -3437,7 +3437,7 @@ func commentCheck(a actor, t kernel.Task, text string) error {
 	case t.IssueNumber == 0:
 		return refuse(http.StatusConflict, "The card has no issue yet.")
 	case t.Track == policy.TrackPlan && a.decider == "agent":
-		return refuseAgent(http.StatusConflict, fmt.Sprintf("A comment on plan #%d is a change request its planner reads: ask for one with `request_changes`, or send the plan back with `replan`.", t.IssueNumber))
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("A comment on plan #%d is a change request its planner reads: ask for one with `request_changes`, send the plan back with `replan`, or tell its running or next planner session with `tell_card`.", t.IssueNumber))
 	case waitsOnAnswer(t):
 		return answerFits(text)
 	}
@@ -3466,14 +3466,15 @@ func (c *Console) doDeleteComment(ctx context.Context, a actor, id string, poste
 
 // doSteer hands the human's text to card id's running session on the
 // supervisor's message path, marked as theirs, every GitHub token in it
-// scrubbed before it is sent or recorded.
+// scrubbed before it is sent or recorded. A running card between sessions
+// keeps the text for its next one (keepForNext).
 func (c *Console) doSteer(ctx context.Context, a actor, id, text string) (string, error) {
 	if c.cfg.Steer == nil {
 		return "", refuse(http.StatusNotImplemented, "This console cannot message a running session: it runs without the factory's steering.")
 	}
 	text, github, chat := scrubTokens(strings.TrimSpace(text))
-	if text == "" || len(text) > 8<<10 {
-		return "", refuse(http.StatusBadRequest, "a message of up to 8 KiB is required")
+	if text == "" || len(text) > steerMax {
+		return "", refuse(http.StatusBadRequest, "a message of up to 32 KiB is required")
 	}
 	t, err := c.cardIn(ctx, a, id)
 	if err != nil {
@@ -3483,28 +3484,60 @@ func (c *Console) doSteer(ctx context.Context, a actor, id, text string) (string
 		return "", wrongState(t, c.capFactsOf(ctx, t), "a running session")
 	}
 	var starting *factoryd.SessionStartingError
+	note := fmt.Sprintf("The session of #%d has your message.", t.IssueNumber)
 	switch err := c.cfg.Steer(ctx, t.ID, a.approver(), text); {
 	case errors.As(err, &starting):
-		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d is in its start check-in, which decides whether the agent starts; it began %s ago. Send it once the agent starts, or comment on the card.",
+		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d is in its start check-in, which decides whether the agent starts; it began %s ago, and the session it starts has read its brief. Send the message again once the session runs.",
 			t.IssueNumber, minutes(c.clock().Sub(starting.Since))))
-	case errors.Is(err, sessionfacts.ErrNoLiveSession):
-		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d is between sessions. Comment on the card, and the next session reads it.", t.IssueNumber))
-	case errors.Is(err, harness.ErrNotRunning):
-		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d's session just ended. Comment on the card, and the next session reads it.", t.IssueNumber))
+	case errors.Is(err, sessionfacts.ErrNoLiveSession), errors.Is(err, harness.ErrNotRunning):
+		if note, err = c.keepForNext(ctx, a, t, text); err != nil {
+			return "", err
+		}
 	case errors.Is(err, harness.ErrNotSupported):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("The harness of card #%d takes no messages.", t.IssueNumber))
 	case err != nil:
 		log.Printf("console: %s steers %s: %v", a.who(), t.ID, err)
 		return "", refuse(http.StatusBadGateway, "The message could not be delivered: "+errText(err)+". Try again in a moment.")
+	default:
+		log.Printf("console: %s steered %s (%s#%d) via %s", a.who(), t.ID, t.Repository, t.IssueNumber, a.via)
+		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardSteered, map[string]any{"text": text})
 	}
-	log.Printf("console: %s steered %s (%s#%d) via %s", a.who(), t.ID, t.Repository, t.IssueNumber, a.via)
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardSteered, map[string]any{"text": text})
 	c.planIntent(ctx, a, t, plans.IntentMessage, text, c.doorRef("message"))
-	note := fmt.Sprintf("The session of #%d has your message.", t.IssueNumber)
 	if github || chat {
 		note += " I removed " + removedTokens(github, chat) + " from it; it was not stored or sent."
 	}
 	return note, nil
+}
+
+// steerMax bounds a message to a card's session, what the worker's
+// message door takes with room to spare.
+const steerMax = 32 << 10
+
+// keepForNext keeps text for running card t's next session, as none runs
+// now: a plan's on its issue, which its next planner session reads as a
+// writer's finding, a work card's as a message its next session's brief
+// carries (factoryd's KeepMessage). A card that ran no session has no
+// next one to read it.
+func (c *Console) keepForNext(ctx context.Context, a actor, t kernel.Task, text string) (string, error) {
+	if t.Track == policy.TrackPlan {
+		var posted int64
+		if err := c.comment(ctx, a, t, text, &posted); err != nil {
+			return "", &forgejoRefusal{what: "post the message for the next planner session", err: err}
+		}
+		log.Printf("console: %s commented on %s (%s#%d) for its next session via %s", a.who(), t.ID, t.Repository, t.IssueNumber, a.via)
+		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardCommented, commentDetail(posted))
+		return fmt.Sprintf("No planner session of plan #%d runs now: its next one reads your message, posted on its issue.", t.IssueNumber), nil
+	}
+	switch err := c.cfg.KeepMessage(ctx, t.ID, a.approver(), text); {
+	case errors.Is(err, sessionfacts.ErrNoSessionYet):
+		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d has run no session yet, so no session reads a message: its first one starts from its brief, so change the brief instead.", t.IssueNumber))
+	case err != nil:
+		log.Printf("console: %s keeps a message for %s: %v", a.who(), t.ID, err)
+		return "", refuse(http.StatusBadGateway, "The message could not be kept for the next session: "+errText(err)+". Try again in a moment.")
+	}
+	log.Printf("console: %s kept a message for the next session of %s (%s#%d) via %s", a.who(), t.ID, t.Repository, t.IssueNumber, a.via)
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardSteered, map[string]any{"text": text, "next_session": true})
+	return fmt.Sprintf("No session of #%d runs now: its next one reads your message first.", t.IssueNumber), nil
 }
 
 // doSetAccent is a writer's colour label on card id, one of

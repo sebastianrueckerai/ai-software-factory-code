@@ -3,6 +3,7 @@ package session_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // A human's chat message reaches the session that is running: the worker
@@ -108,5 +110,38 @@ func TestAMessageTheSessionNeverReadReachesTheNextSession(t *testing.T) {
 				t.Fatalf("the next brief's findings = %q, want %q", findings, want)
 			}
 		})
+	}
+}
+
+// A message for a card between sessions is kept for its next one: the next session's brief
+// holds it among its findings with its sender and time, as a message its last session never
+// read. A card that ran no session keeps none.
+func TestAMessageBetweenSessionsReachesTheNextSession(t *testing.T) {
+	w := newWorld(t)
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
+		Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+	if err := w.runner.KeepMessage(context.Background(), "t1", kernel.ChatUser, "rebase on main first"); !errors.Is(err, sessionfacts.ErrNoSessionYet) {
+		t.Fatalf("KeepMessage before any session = %v, want ErrNoSessionYet", err)
+	}
+	res, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, resultLine(true, "done"))
+	if err != nil {
+		t.Fatalf("RunSession: %v", err)
+	}
+	sent := time.Now()
+	if err := w.runner.KeepMessage(context.Background(), "t1", kernel.ChatUser, "rebase on main first"); err != nil {
+		t.Fatalf("KeepMessage between sessions: %v", err)
+	}
+	if _, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 2, Model: "factory/small", Findings: res.Findings, ParentSessionID: res.SessionID},
+		resultLine(true, "done")); err != nil {
+		t.Fatalf("the next session: %v", err)
+	}
+	var findings []string
+	if err := json.Unmarshal([]byte(w.podEnvs[len(w.podEnvs)-1]["FINDINGS"]), &findings); err != nil {
+		t.Fatal(err)
+	}
+	want := append(slices.Clone(res.Findings), "the last session ended before it read this message, sent at "+sent.UTC().Format("15:04")+
+		" UTC: A message from the project agent: rebase on main first")
+	if !slices.Equal(findings, want) {
+		t.Fatalf("the next brief's findings = %q, want %q", findings, want)
 	}
 }

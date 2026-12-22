@@ -806,6 +806,7 @@ func main() {
 		Kustomization:  kubeClient.KustomizationState,
 		Metrics:        meters,
 		Steer:          runner.MessageSession,
+		KeepMessage:    runner.KeepMessage,
 		SessionBriefs:  store.SessionBriefs,
 		CardDigest:     runner.CardDigest,
 		CardStep:       runner.CardStep,

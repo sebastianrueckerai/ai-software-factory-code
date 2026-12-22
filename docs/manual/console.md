@@ -757,6 +757,13 @@ resources page, a period that recurs and no instant.
   reads a message at the start of its next model step; one it never read,
   since no model step of it started after the delivery before it ended,
   is a finding of the next session's brief, with its sender and its time.
+  A running card none of whose sessions runs keeps the message for its
+  next one: a work card's the same way, as a message its last session
+  never read (`Runner.KeepMessage`), a plan's as a comment on its issue,
+  which its next planner session reads as a writer's finding. A card that
+  ran no session refuses it, as its first session starts from its brief,
+  and so does one in its start check-in, whose session has read its brief
+  already. A message is up to 32 KiB.
   The project agent's profile
   (`internal/prompts/profiles/project-agent.yaml`) splits its tools in
   three: the core tools stand in every request with their whole schema,

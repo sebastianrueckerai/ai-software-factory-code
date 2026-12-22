@@ -432,6 +432,10 @@ type Config struct {
 	// (factoryd's Runner.MessageSession); nil offers the project agent no
 	// steer.
 	Steer func(ctx context.Context, taskID, user, text string) error
+	// KeepMessage keeps a writer's message for the next session of a task
+	// none of whose sessions runs (factoryd's Runner.KeepMessage); a
+	// console with Steer has it.
+	KeepMessage func(ctx context.Context, taskID, user, text string) error
 	// SessionBriefs are the texts each session of a card got (the task
 	// store's SessionBriefs); nil shows none.
 	SessionBriefs func(ctx context.Context, taskID string) ([]factoryd.SessionBrief, error)

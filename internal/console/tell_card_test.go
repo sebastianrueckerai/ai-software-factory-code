@@ -6,12 +6,14 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // tellRig is the chat's rig with a fourth card of the code project: #15
@@ -76,9 +78,47 @@ func TestTellCardRunning(t *testing.T) {
 		return nil
 	}
 	got := toldRun(t, r, toolInput{TaskID: "t-r", Text: "Rebase on main first."})
-	equal(t, "the answer", got, `Told #11 (its session reads the message): The session of #11 has your message.`)
+	equal(t, "the answer", got, `Told #11 (its running or next session reads the message): The session of #11 has your message.`)
 	equal(t, "steered", steered, []string{"t-r sebastian: Rebase on main first."})
 	chatRows(t, r.events, before, "sebastian",
 		kernel.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: kernel.EventCardSteered,
 			Detail: map[string]any{"text": "Rebase on main first."}})
+}
+
+// A tell at a running card none of whose sessions runs is kept for its next one: a work card's
+// as a message its next session's brief carries, a plan's on its issue, which its next planner
+// session reads. A card that ran no session refuses it, naming why. The bound is one message's,
+// past what an agent split into four parts.
+func TestTellCardBetweenSessions(t *testing.T) {
+	r, _, before := tellRig(t)
+	r.cards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-pr", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec",
+		Repository: "sf/code", IssueNumber: 40, Objective: "Plan the board."}})
+	r.c.cfg.Steer = func(context.Context, string, string, string) error { return sessionfacts.ErrNoLiveSession }
+	var kept []string
+	keep := error(nil)
+	r.c.cfg.KeepMessage = func(_ context.Context, taskID, user, text string) error {
+		if keep == nil {
+			kept = append(kept, taskID+" "+user+": "+text)
+		}
+		return keep
+	}
+	long := strings.Repeat("Restore the filed brief. ", 700)
+	got := toldRun(t, r, toolInput{TaskID: "t-r", Text: long})
+	equal(t, "the work card's answer", got, `Told #11 (its running or next session reads the message): No session of #11 runs now: its next one reads your message first.`)
+	equal(t, "kept", kept, []string{"t-r sebastian: " + strings.TrimSpace(long)})
+
+	got = toldRun(t, r, toolInput{TaskID: "t-pr", Text: "Revision 3's brief of #15 reads as follows."})
+	equal(t, "the plan's answer", got, `Told #40 (its running or next session reads the message): No planner session of plan #40 runs now: its next one reads your message, posted on its issue.`)
+	equal(t, "the plan's comment", r.fg.comments["/api/v1/repos/sf/code/issues/40/comments"], "Revision 3's brief of #15 reads as follows.")
+	chatRows(t, r.events, before, "sebastian",
+		kernel.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: kernel.EventCardSteered,
+			Detail: map[string]any{"text": strings.TrimSpace(long), "next_session": true}},
+		kernel.Event{Repository: "sf/code", TaskID: "t-pr", IssueNumber: 40, Kind: kernel.EventCardCommented,
+			Detail: map[string]any{"comment": float64(1)}})
+
+	keep = sessionfacts.ErrNoSessionYet
+	got = toldRun(t, r, toolInput{TaskID: "t-r", Text: "Rebase first."})
+	equal(t, "a card with no session yet", got, "Refused: Card #11 has run no session yet, so no session reads a message: its first one starts from its brief, so change the brief instead.")
+	got = toldRun(t, r, toolInput{TaskID: "t-r", Text: strings.Repeat("x", 32<<10+1)})
+	equal(t, "past the bound", got, "Refused: a message of up to 32 KiB is required")
 }

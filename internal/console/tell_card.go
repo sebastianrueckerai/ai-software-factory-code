@@ -69,7 +69,7 @@ var tellRoutes map[tellKey]tellBranch
 func init() {
 	tellRoutes = map[tellKey]tellBranch{
 		{status: "running"}: {
-			about: "its session reads the message",
+			about: "its running or next session reads the message",
 			event: kernel.EventCardSteered,
 			run: func(t *turn, in toolInput, _ kernel.Task, _ kernel.ApprovalRequest) (string, error) {
 				return t.c.doSteer(t.r.Context(), t.a, in.TaskID, in.Text)
