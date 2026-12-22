@@ -302,7 +302,8 @@ func TestAStageTurnReplacesOneCriterionRetiresOneAndCutsItsOwnCards(t *testing.T
 // while no card of that stage cites the criterion: no gate judges a human
 // criterion, and a stage that does not work on it shows the human nothing
 // new. A criterion a card of the stage cites is the human's to judge
-// again, and a test criterion is the gate's to run again.
+// again, and a test criterion is the gate's to run again. A criterion a
+// human waived at the end of the stage before retires.
 func TestAHumansMetVerdictStandsAtTheNextStageThatLeavesItsCriterionAlone(t *testing.T) {
 	ctx := context.Background()
 	w := stagesWorldWith(t, nil, func(step string, part map[string]any) {
@@ -330,6 +331,10 @@ func TestAHumansMetVerdictStandsAtTheNextStageThatLeavesItsCriterionAlone(t *tes
 	if err := w.pg.PutCriteriaVerdicts(ctx, "t-integration", factoryd.CriteriaSourceApprover, "ana", met); err != nil {
 		t.Fatal(err)
 	}
+	if err := w.pg.PutCriteriaVerdicts(ctx, "t-integration", factoryd.CriteriaSourceApprover, "bo",
+		[]gateresults.CriterionVerdict{{Criterion: "redirect_302", Verdict: "waived", Evidence: "the redirects move to the stats", Kind: "test"}}); err != nil {
+		t.Fatal(err)
+	}
 	if err := w.runner.Timeline().Append(ctx, "t-plan", stagesReplanStep,
 		map[string]any{"origin": kernel.ReplanStage, "revision": 1, "stage": "stats"}); err != nil {
 		t.Fatal(err)
@@ -347,6 +352,14 @@ func TestAHumansMetVerdictStandsAtTheNextStageThatLeavesItsCriterionAlone(t *tes
 	}
 	if res := w.handIn(stagesStepCards, map[string]any{}); len(res.Findings) > 0 || res.Revision != 2 {
 		t.Fatalf("the cards' hand-in: %+v", res)
+	}
+	got, _ := w.stagesStored(2)
+	var ids []string
+	for _, c := range got.Criteria {
+		ids = append(ids, c.ID)
+	}
+	if want := []string{"links_crud", "all_green", "looks_plain", "counts_shown"}; !slices.Equal(ids, want) {
+		t.Fatalf("revision 2's criteria %q, want %q: redirect_302, waived at the end of stage links, retired", ids, want)
 	}
 	w.confirmSpec("t-plan", 2)
 	if ref := w.mustRequest("t-plan", 2); len(ref.Filed) != 2 {
