@@ -95,7 +95,15 @@ type ArchitectScope struct{ InPlan, Audit bool }
 // Faults are the parts of a that its answer needs and lacks, or that break
 // a bound, one line each, for a card in the ArchitectScope input. On the
 // audit's work the answers are keep and ask alone.
-func (a ArchitectAnswer) Faults(input any) []string {
+func (a ArchitectAnswer) Faults(input any) []prompts.Fault {
+	var out []prompts.Fault
+	for _, line := range a.lines(input) {
+		out = append(out, prompts.Fault{Line: line})
+	}
+	return out
+}
+
+func (a ArchitectAnswer) lines(input any) []string {
 	scope, _ := input.(ArchitectScope)
 	inPlan := scope.InPlan
 	if scope.Audit && (a.Answer == ArchitectChange || a.Answer == ArchitectPropose) {

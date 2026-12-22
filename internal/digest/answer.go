@@ -55,19 +55,25 @@ const (
 // Faults are the faults of an edit of the facts input, which lists the
 // choices: a headline of more than one sentence, a summary of more than
 // three, an effect for each choice and one sentence each, no sum of money
-// below the headline, and no sentence in two levels.
-func (a CardEditAnswer) Faults(input any) []string {
-	var faults []string
+// below the headline, and no sentence in two levels. Each is a fault of
+// one text's form, naming its field, a sum the stop's money and an effect
+// its choice as the facts that keep its meaning, but an effect missing,
+// empty, named twice or naming no choice: writing that needs the case.
+func (a CardEditAnswer) Faults(input any) []prompts.Fault {
+	var faults []prompts.Fault
 	if n := len(sentencesOf(a.Headline)); n > 1 {
-		faults = append(faults, fmt.Sprintf("`headline` holds %d sentences: write one", n))
+		faults = append(faults, prompts.Fault{Line: fmt.Sprintf("`headline` holds %d sentences: write one", n), Field: "headline"})
 	}
 	if n := len(sentencesOf(a.Summary)); n > 3 {
-		faults = append(faults, fmt.Sprintf("`summary` holds %d sentences: write at most three", n))
+		faults = append(faults, prompts.Fault{Line: fmt.Sprintf("`summary` holds %d sentences: write at most three", n), Field: "summary"})
 	}
 	var in struct {
 		Choices []struct {
 			Label string `json:"label"`
 		} `json:"choices"`
+		Stop struct {
+			Money json.RawMessage `json:"money"`
+		} `json:"stop"`
 	}
 	if raw, err := json.Marshal(input); err == nil {
 		_ = json.Unmarshal(raw, &in)
@@ -76,21 +82,34 @@ func (a CardEditAnswer) Faults(input any) []string {
 	for _, c := range in.Choices {
 		labels = append(labels, c.Label)
 	}
+	sum := func(field, text string, facts map[string]any) {
+		if m := currencyAmount.FindString(text); m != "" {
+			if len(in.Stop.Money) > 0 && string(in.Stop.Money) != "null" {
+				facts["money"] = in.Stop.Money
+			}
+			faults = append(faults, prompts.Fault{Line: fmt.Sprintf("`%s` names the sum %q: the card shows the money next to your text. Write a count of sessions, or a session's worth, not a sum", field, m),
+				Field: field, Facts: facts})
+		}
+	}
+	type text struct{ level, field, text string }
+	texts := []text{{"headline", "headline", a.Headline}, {"summary", "summary", a.Summary}}
 	listed := map[string]int{}
-	var unknown, effectText []string
-	for _, e := range a.Effects {
+	var unknown []string
+	for i, e := range a.Effects {
 		listed[e.Choice]++
-		effectText = append(effectText, e.Effect)
+		field, choice := fmt.Sprintf("effects[%d].effect", i), map[string]any{"choice": e.Choice}
+		texts = append(texts, text{"effects", field, e.Effect})
 		switch n := len(sentencesOf(e.Effect)); {
 		case !slices.Contains(labels, e.Choice):
 			if !slices.Contains(unknown, e.Choice) {
 				unknown = append(unknown, e.Choice)
 			}
 		case n == 0:
-			faults = append(faults, fmt.Sprintf("`effects` holds no sentence for the choice %q: say what it causes", e.Choice))
+			faults = append(faults, prompts.Fault{Line: fmt.Sprintf("`effects` holds no sentence for the choice %q: say what it causes", e.Choice)})
 		case n > 1:
-			faults = append(faults, fmt.Sprintf("`effects` holds %d sentences for the choice %q: write one", n, e.Choice))
+			faults = append(faults, prompts.Fault{Line: fmt.Sprintf("`%s` holds %d sentences for the choice %q: write one", field, n, e.Choice), Field: field, Facts: choice})
 		}
+		sum(field, e.Effect, map[string]any{"choice": e.Choice})
 	}
 	var missing []string
 	for _, l := range labels {
@@ -99,30 +118,26 @@ func (a CardEditAnswer) Faults(input any) []string {
 			missing = append(missing, l)
 		case 1:
 		default:
-			faults = append(faults, fmt.Sprintf("`effects` names the choice %q %d times: keep one sentence for it", l, listed[l]))
+			faults = append(faults, prompts.Fault{Line: fmt.Sprintf("`effects` names the choice %q %d times: keep one sentence for it", l, listed[l])})
 		}
 	}
 	if len(missing) > 0 {
-		faults = append(faults, fmt.Sprintf("`effects` has no sentence for %s: add one for each, naming the choice by its label", quotedList(missing)))
+		faults = append(faults, prompts.Fault{Line: fmt.Sprintf("`effects` has no sentence for %s: add one for each, naming the choice by its label", quotedList(missing))})
 	}
 	if len(unknown) > 0 {
-		faults = append(faults, fmt.Sprintf("`effects` names %s, which no choice is called: the choices are %s, name each by its label", quotedList(unknown), quotedList(labels)))
+		faults = append(faults, prompts.Fault{Line: fmt.Sprintf("`effects` names %s, which no choice is called: the choices are %s, name each by its label", quotedList(unknown), quotedList(labels))})
 	}
-	levels := []struct{ name, text string }{{"headline", a.Headline}, {"summary", a.Summary}, {"effects", strings.Join(effectText, " ")}, {"detail", a.Detail}}
-	for _, l := range levels[1:] {
-		if m := currencyAmount.FindString(l.text); m != "" {
-			faults = append(faults, fmt.Sprintf("`%s` names the sum %q: the card shows the money next to your text. Write a count of sessions, or a session's worth, not a sum", l.name, m))
-		}
-	}
+	sum("summary", a.Summary, map[string]any{})
+	sum("detail", a.Detail, map[string]any{})
 	seen := map[string]string{}
-	for _, l := range levels {
-		for _, sentence := range sentencesOf(l.text) {
+	for _, t := range append(texts, text{"detail", "detail", a.Detail}) {
+		for _, sentence := range sentencesOf(t.text) {
 			key := strings.ToLower(strings.TrimRight(sentence, ".?!"))
-			if first, ok := seen[key]; ok && first != l.name {
-				faults = append(faults, fmt.Sprintf("`%s` repeats the sentence %q of `%s`: state each fact in one field", l.name, sentence, first))
+			if first, ok := seen[key]; ok && first != t.level {
+				faults = append(faults, prompts.Fault{Line: fmt.Sprintf("`%s` repeats the sentence %q of `%s`: state each fact in one field", t.field, sentence, first), Field: t.field})
 				continue
 			}
-			seen[key] = l.name
+			seen[key] = t.level
 		}
 	}
 	return faults

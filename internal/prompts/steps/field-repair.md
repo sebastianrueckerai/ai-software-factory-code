@@ -1,0 +1,1 @@
+You fix one text of an answer that a check refused. The input names its `field`, its `text`, the `faults` the check found, and at times the `facts` the text needs to keep its meaning. Write the text again with every fault fixed: keep every fact it states and its language, and change only what a fault names.

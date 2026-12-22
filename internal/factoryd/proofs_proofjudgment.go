@@ -45,29 +45,29 @@ type proofJudged struct {
 
 // Faults holds the answer to the input's proofs: each judged once, a
 // blocker and a recommendation with cannot_pass alone.
-func (a ProofJudgmentAnswer) Faults(input any) []string {
+func (a ProofJudgmentAnswer) Faults(input any) []prompts.Fault {
 	in, _ := input.(proofJudgmentInput)
-	var out []string
+	var out []prompts.Fault
 	seen := map[string]bool{}
 	for i, j := range a.Proofs {
 		switch {
 		case !slices.ContainsFunc(in.Proofs, func(p judgedProof) bool { return p.ID == j.Proof }):
-			out = append(out, fmt.Sprintf("proofs[%d].proof: %q is no proof of the input", i, j.Proof))
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("proofs[%d].proof: %q is no proof of the input", i, j.Proof)})
 		case seen[j.Proof]:
-			out = append(out, fmt.Sprintf("proofs[%d].proof: %s is judged twice", i, j.Proof))
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("proofs[%d].proof: %s is judged twice", i, j.Proof)})
 		}
 		seen[j.Proof] = true
 		cannot := j.Judgment == gateresults.JudgmentCannotPass
 		if cannot != (j.Blocker != "") {
-			out = append(out, fmt.Sprintf("proofs[%d].blocker: set with cannot_pass alone", i))
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("proofs[%d].blocker: set with cannot_pass alone", i)})
 		}
 		if cannot != (strings.TrimSpace(j.Recommendation) != "") {
-			out = append(out, fmt.Sprintf("proofs[%d].recommendation: set with cannot_pass alone", i))
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("proofs[%d].recommendation: set with cannot_pass alone", i)})
 		}
 	}
 	for _, p := range in.Proofs {
 		if !seen[p.ID] {
-			out = append(out, "proofs: no entry for "+p.ID)
+			out = append(out, prompts.Fault{Line: "proofs: no entry for " + p.ID})
 		}
 	}
 	return out

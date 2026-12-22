@@ -60,9 +60,10 @@
   supervisor, the gate supervisor, the model review, the audit) take the same route:
   the `gateway-factoryd` token (the gateway's `FACTORYD_TOKEN`) with the
   task in `X-Factory-Task` and the purpose (`supervisor`,
-  `gate-supervisor`, `review`, `audit`, `brief`) in `X-Factory-Purpose`. Such a call may use
+  `gate-supervisor`, `review`, `audit`, `brief`, `field-repair`) in `X-Factory-Purpose`. Such a call may use
   only the alias the task's class names for the purpose
-  (`supervisor_model`, `review_model`, `audit_model`), under a typed
+  (`supervisor_model`, `review_model`, `audit_model`; `small` for
+  `field-repair`, the rewrite of one text of a typed answer), under a typed
   answer's purpose that climbs (`review`, `audit`, `gate-supervisor`,
   `brief`, `title`) also the answer ladder's rungs above it (`big` above
   `small`, then `premium`; 403 `refused_capability` else),

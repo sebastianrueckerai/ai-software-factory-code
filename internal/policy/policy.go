@@ -1114,6 +1114,10 @@ const (
 	// PurposeArchitect is the architect's conversation on a case of a
 	// broken structure rule, on Premium, paid by the card.
 	PurposeArchitect = "architect"
+	// PurposeFieldRepair is the rewrite of one text of a typed answer that
+	// broke a rule of form, on Small, paid by the task the answer's call
+	// was.
+	PurposeFieldRepair = "field-repair"
 )
 
 // LookTypes are the image types a look takes, sniffed from its bytes.
@@ -1150,7 +1154,7 @@ func LookSizeRefusal(name string) string {
 }
 
 // Purposes are the factoryd purposes the gateway admits.
-var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks, PurposeArchitect}
+var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks, PurposeArchitect, PurposeFieldRepair}
 
 // The model classes every text call names (Sebastian, 2026-10-20). Big
 // and Small are LiteLLM aliases routed to their z.ai model. Premium is a pay-per-token
@@ -1822,11 +1826,11 @@ const ClassChat = "chat"
 // (operator) is the chat block's model, a human's own turn's
 // (PurposeModels has every turn's); the compaction's is Small, for a chat
 // task only; a chat task's look is the chat block's vision model, a
-// session's its class's. The text facts' (asked-question, several-asks) are
-// Small, on any task, and the architect's Premium.
+// session's its class's. The text facts' (asked-question, several-asks) and
+// the field repair's are Small, on any task, and the architect's Premium.
 func (d Document) FactoryModel(classes []string, purpose string) string {
 	chat := slices.Contains(classes, ClassChat)
-	if purpose == PurposeDigest || purpose == PurposeTitle || purpose == PurposeAskedQuestion || purpose == PurposeSeveralAsks {
+	if purpose == PurposeDigest || purpose == PurposeTitle || purpose == PurposeAskedQuestion || purpose == PurposeSeveralAsks || purpose == PurposeFieldRepair {
 		return Small
 	}
 	if purpose == PurposeArchitect {

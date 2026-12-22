@@ -100,11 +100,24 @@ activities, each with a timeline step and a comment on the pull request:
    the one missing key is renamed and an answer's JSON in its text is
    taken without a call; rung 1 asks the same model again, rung 2 the
    class's bigger one (`big` above `small`), rung 3 `premium`, each with
-   the model's own answer and the refusal lines after it ("left: 87
-   characters, at most 79", "answered in text, not through the answer
-   tool"), a rung on the model of the one
+   the model's own answer and the refusal lines after it ("answered in
+   text, not through the answer tool"), a rung on the model of the one
    before skipped; the follow move's liveness probe, under `digest`,
-   asks `small` on every rung. A rung after an answer that stopped at its limit
+   asks `small` on every rung. A fault of form in one text climbs no
+   rung: a text past its cap ("left: 87 characters, at most 79"), and
+   the answer type's own faults of one text (the card editor's sentence
+   counts, sums of money and repeated sentences). The field repair writes that text again, each
+   text in its own call on `small` under the purpose `field-repair`,
+   booked on the task the answer's call was: the call reads the field's
+   path, its text, its fault lines and the one or two facts the text needs
+   to keep its meaning (the stop's money for a sum, the choice's label for
+   an effect), and nothing more of the step's input. Its answer is
+   checked as that text in its place in the answer, by the same checks,
+   and asked again with its refusal up to three calls; every other text
+   stays as the model wrote it. A text no call fixed keeps its words, and
+   a rung's refusal names only the answer's other faults: when only
+   faults of form are left, the ladder goes to its end at once, where a
+   text past its cap is cut. A rung after an answer that stopped at its limit
    (`finish_reason` `length`: the model thought the limit away), or after a
    first call that `limits.supervisor_timeout` cut, thinks at
    low depth (`reasoning_effort` `low`) and gets the input alone, with no

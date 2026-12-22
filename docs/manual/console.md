@@ -103,7 +103,12 @@ resources page, a period that recurs and no instant.
   headline and each effect, at most three for the summary, one effect
   for each answer, each named by the label of its answer, none missing,
   none twice and none for an unknown label, no sum of money below the headline, and no sentence
-  in two levels. Until the editor has written the newest ask, or when its call failed
+  in two levels. Only an answer that does not parse and an effect missing, empty, named twice or
+  under an unknown label go back to the editor's model; any other fault lies in one text, and the
+  field repair ([Gates](gates.md)) writes that text again on `small` from the text, its faults and
+  at most the stop's money or the choice's label, while the other texts stay as the editor wrote
+  them. A headline the repair leaves too long is cut at 110 characters. Until the editor has
+  written the newest ask, or when its call failed
   (`edit_failed` in the event log), the card shows the text code
   composed for the case's kind. htmx
   polls `/board` every 10 s. Above the columns the board names the

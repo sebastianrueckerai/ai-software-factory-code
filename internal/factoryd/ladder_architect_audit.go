@@ -53,13 +53,13 @@ func init() {
 
 // Faults are the faults of a that its schema does not name: a record
 // title that gives no file name and more than five rework cards.
-func (a ArchitectAuditAnswer) Faults(any) []string {
-	var out []string
+func (a ArchitectAuditAnswer) Faults(any) []prompts.Fault {
+	var out []prompts.Fault
 	if t := strings.TrimSpace(a.Record.Title); t != "" && !decisionName.MatchString(path.Base(codehealth.DecisionPath(codehealth.Decision{Number: 1, Title: t}))) {
-		out = append(out, fmt.Sprintf("record.title: %q gives the record no file name: use Latin letters or digits", a.Record.Title))
+		out = append(out, prompts.Fault{Line: fmt.Sprintf("record.title: %q gives the record no file name: use Latin letters or digits", a.Record.Title)})
 	}
 	if n := len(a.Rework); n > auditMost {
-		out = append(out, fmt.Sprintf("rework: %d given, at most %d", n, auditMost))
+		out = append(out, prompts.Fault{Line: fmt.Sprintf("rework: %d given, at most %d", n, auditMost)})
 	}
 	return out
 }

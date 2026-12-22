@@ -707,7 +707,8 @@ var preSession = []string{"queued", "waiting-human", "waiting-poster"}
 // TakesHold reports whether a task of status takes r's hold: a running or
 // in-review task any; for factoryd (no session), a card before its
 // session the calls of its label steps (LabelPurposes) and its looks
-// (PurposeVision), and a done task its review.
+// (PurposeVision), and a done task its review, each with the field
+// repair of its answers.
 func TakesHold(status string, r HoldRequest) bool {
 	purpose, _, _ := strings.Cut(r.Ref, "/")
 	switch {
@@ -716,9 +717,9 @@ func TakesHold(status string, r HoldRequest) bool {
 	case r.Session != "" || !strings.Contains(r.Ref, "/"):
 		return false
 	case status == "done":
-		return purpose == PurposeReview
+		return purpose == PurposeReview || purpose == PurposeFieldRepair
 	}
-	return slices.Contains(preSession, status) && (slices.Contains(LabelPurposes, purpose) || purpose == PurposeVision)
+	return slices.Contains(preSession, status) && (slices.Contains(LabelPurposes, purpose) || purpose == PurposeVision || purpose == PurposeFieldRepair)
 }
 
 // FreeHeadroom reads r's task's, the UTC day's, the UTC calendar month's
