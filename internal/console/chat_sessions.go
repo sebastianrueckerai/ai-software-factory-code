@@ -226,9 +226,9 @@ func (t *turn) transcript(k kernel.Task, s sessionRef) ([]byte, error) {
 
 // eachStep calls f with each line of a transcript, numbered from 1; a
 // line too long to decode or no event is an unreadable step. A call's
-// start is no step: its end says what the call did. running is the start
-// of the newest call that has not ended, nil for none: a model call ends
-// the calls of its step.
+// start, or a model step's, is no step: its end says what it did. running
+// is the start of the newest that has not ended, nil for none: a model
+// call ends its step and the calls of its step.
 func eachStep(body []byte, f func(i int, ev harness.Event)) (running *harness.Event) {
 	i := 0
 	for line := range bytes.Lines(body) {
@@ -239,7 +239,7 @@ func eachStep(body []byte, f func(i int, ev harness.Event)) (running *harness.Ev
 		if len(line) > stepLineMax || json.Unmarshal(line, &ev) != nil {
 			ev = harness.Event{Kind: "unreadable"}
 		}
-		if ev.Kind == harness.EventToolRunning {
+		if ev.Kind == harness.EventToolRunning || ev.Kind == harness.EventModelRunning {
 			running = &ev
 			continue
 		}
@@ -860,6 +860,9 @@ func callInput(args map[string]any) string {
 // nowDoing is the now line of a call in flight from its start: a verb for
 // the tools whose work has one, and the call's input.
 func nowDoing(start harness.Event) string {
+	if start.Kind == harness.EventModelRunning {
+		return "thinking"
+	}
 	tool := textAt(start.Detail, "tool")
 	verb := map[string]string{"read": "reading", "grep": "searching", "glob": "searching", "list": "listing",
 		"edit": "editing", "write": "writing", "patch": "editing", "apply_patch": "editing", "bash": "running"}[tool]

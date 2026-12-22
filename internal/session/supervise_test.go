@@ -2,6 +2,7 @@ package session_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -83,6 +84,35 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 		wantQuiet(t, "a stall under an open call", s2.Tick(supAt(14)))
 		wantTrip(t, "the call open past its bound", s2.Tick(supAt(15)), sessionfacts.TripNoProgress)
 		wantTrip(t, "silence", s.Tick(supAt(5)), sessionfacts.TripNoProgress)
+	})
+
+	t.Run("no progress: a model step in flight holds the stall up to its own bound", func(t *testing.T) {
+		bounds := func(c *factoryd.SupervisorConfig) {
+			c.NoProgressAfter, c.OpenCallBound, c.ModelCallBound = 5*time.Minute, 15*time.Minute, 20*time.Minute
+		}
+		modelRunning := harness.Event{Kind: harness.EventModelRunning}
+		s := supervisor(t, bounds)
+		wantQuiet(t, "the step's start", s.Event(modelRunning, supStart))
+		wantQuiet(t, "a step reasoning for 5.9 minutes", s.Tick(supAt(5.9)))
+		wantQuiet(t, "a step past the tool bound", s.Tick(supAt(19.9)))
+		trip := s.Tick(supAt(20))
+		wantTrip(t, "the step open past its bound", trip, sessionfacts.TripNoProgress)
+		if want := "a model call open for 20m0s"; !strings.Contains(trip.Detail, want) {
+			t.Fatalf("detail = %q, want it to hold %q", trip.Detail, want)
+		}
+
+		s2 := supervisor(t, bounds)
+		wantQuiet(t, "the step's start", s2.Event(modelRunning, supStart))
+		wantQuiet(t, "the step's end at 6", s2.Event(harness.Event{Kind: harness.EventModelCall}, supAt(6)))
+		wantQuiet(t, "4.9 minutes of silence after the step", s2.Tick(supAt(10.9)))
+		wantTrip(t, "5 minutes of silence after the step", s2.Tick(supAt(11)), sessionfacts.TripNoProgress)
+
+		// the loop budget's 8192 + 57344 tokens at 48 a second: 1365 s, and
+		// 19 s for the call's start
+		s3 := supervisor(t, func(c *factoryd.SupervisorConfig) { c.NoProgressAfter = 5 * time.Minute })
+		wantQuiet(t, "the step's start", s3.Event(modelRunning, supStart))
+		wantQuiet(t, "1380 s into the step", s3.Tick(supAt(23)))
+		wantTrip(t, "1386 s into the step", s3.Tick(supAt(23.1)), sessionfacts.TripNoProgress)
 	})
 
 	t.Run("wall clock: the cap spans the task's sessions", func(t *testing.T) {

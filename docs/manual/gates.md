@@ -566,8 +566,12 @@ Detectors, thresholds with their env overrides: stall (no events for
 `no_progress` seconds, 300 by default, in the policy's `supervisor`
 section; a tool call the harness reported running holds it until the call
 is `open_call` seconds old, 900 by default, so a test run that works in
-silence does not stall and a hung tool still does; the trip names the open
-call; a continue buys another `no_progress` of silence), reading without writing
+silence does not stall and a hung tool still does; a model step the harness
+reported running holds it until the step's output limit would be written at
+big's slowest rate, 48 tokens a second, plus 19 s for the call's start
+(23 min 4 s for the loop's 65536 tokens), since a model reasons or writes a
+tool call's arguments for minutes and says nothing meanwhile; the trip names
+the open call; a continue buys another `no_progress` of silence), reading without writing
 (`SUPERVISE_READING_WITHOUT_WRITING` tool calls and commands without a
 file change, 24), same failure (the same command failing with the same
 output signature `SUPERVISE_SAME_FAILURE` times, 3, each repeat after a

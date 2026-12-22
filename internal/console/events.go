@@ -163,7 +163,7 @@ func liveStep(d map[string]any) map[string]any {
 	}
 	out := map[string]any{"session": d["session"], "kind": ev.Kind}
 	switch ev.Kind {
-	case harness.EventToolRunning:
+	case harness.EventToolRunning, harness.EventModelRunning:
 		out["now"] = nowDoing(ev)
 	case harness.EventThinking:
 		out["text"] = textAt(ev.Detail, "text")

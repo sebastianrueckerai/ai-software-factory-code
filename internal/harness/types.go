@@ -180,19 +180,20 @@ type EventKind string
 //     flight since the last thinking event; the call's model_call carries
 //     the whole reasoning
 const (
-	EventModelCall   EventKind = "model_call"
-	EventToolCall    EventKind = "tool_call"
-	EventFileChange  EventKind = "file_change"
-	EventCommand     EventKind = "command"
-	EventCheckpoint  EventKind = "checkpoint"
-	EventFinished    EventKind = "finished"
-	EventPushed      EventKind = "pushed"       // the worker pushed the task branch; detail carries branch and commit
-	EventPushFailed  EventKind = "push_failed"  // the worker's push failed or was refused; detail carries branch and error
-	EventSupervisor  EventKind = "supervisor"   // factoryd's supervisor decided after a trip; never from a worker
-	EventNote        EventKind = "note"         // an adapter's note on its own stream: a dropped too-long opencode event line
-	EventCompacted   EventKind = "compacted"    // the harness compacted the session's conversation; no detail rides the bus
-	EventToolRunning EventKind = "tool_running" // a tool call started and has not ended
-	EventThinking    EventKind = "thinking"     // the reasoning so far of a model call in flight
+	EventModelCall    EventKind = "model_call"
+	EventToolCall     EventKind = "tool_call"
+	EventFileChange   EventKind = "file_change"
+	EventCommand      EventKind = "command"
+	EventCheckpoint   EventKind = "checkpoint"
+	EventFinished     EventKind = "finished"
+	EventPushed       EventKind = "pushed"        // the worker pushed the task branch; detail carries branch and commit
+	EventPushFailed   EventKind = "push_failed"   // the worker's push failed or was refused; detail carries branch and error
+	EventSupervisor   EventKind = "supervisor"    // factoryd's supervisor decided after a trip; never from a worker
+	EventNote         EventKind = "note"          // an adapter's note on its own stream: a dropped too-long opencode event line
+	EventCompacted    EventKind = "compacted"     // the harness compacted the session's conversation; no detail rides the bus
+	EventToolRunning  EventKind = "tool_running"  // a tool call started and has not ended
+	EventModelRunning EventKind = "model_running" // a model step started and has not ended
+	EventThinking     EventKind = "thinking"      // the reasoning so far of a model call in flight
 )
 
 // Event is one normalized stream item from a running harness. The git

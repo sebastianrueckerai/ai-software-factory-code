@@ -34,14 +34,23 @@ type OperatorModel struct {
 	HTTP       *http.Client // nil = http.DefaultClient
 }
 
-// OperatorTimeout bounds one call, its stream included: OperatorTokens at
-// the slowest rate big gave, 48 tokens a second, take 341 s, and a turn
-// on big reasons for minutes before its first word. OperatorTokens is the
-// answer's max_tokens, which the gateway may clamp further to the task's
-// headroom.
+// slowestTokensPerSecond is the slowest rate big gave (2026-12-09).
+const slowestTokensPerSecond = 48
+
+// answerTime is how long an answer of tokens output tokens may take at
+// slowestTokensPerSecond, with room for the call's start: a model on big
+// reasons for minutes before its first word.
+func answerTime(tokens int) time.Duration {
+	return time.Duration(tokens/slowestTokensPerSecond+19) * time.Second
+}
+
+// OperatorTimeout bounds one call, its stream included.
+var OperatorTimeout = answerTime(OperatorTokens)
+
+// OperatorTokens is the answer's max_tokens, which the gateway may clamp
+// further to the task's headroom.
 const (
-	OperatorTimeout = 6 * time.Minute
-	OperatorTokens  = 16384
+	OperatorTokens = 16384
 	// windowTimeout bounds the window ask alone: a metadata GET, not a
 	// model call, so it waits none of OperatorTimeout's room.
 	windowTimeout = 10 * time.Second

@@ -839,7 +839,8 @@ const DetectorNoWrite = "no_write"
 // DetectorNoProgress is the stall detector: no harness event at all for
 // this long. DetectorOpenCall bounds an open tool call: a call the harness
 // reported running holds the stall until it is this old, since a test run
-// is silent while it works and a hung tool is not.
+// is silent while it works and a hung tool is not. A model step in flight
+// holds it by its own bound, its output limit's time (factoryd).
 const (
 	DetectorNoProgress = "no_progress"
 	DetectorOpenCall   = "open_call"

@@ -1213,7 +1213,7 @@ func (p *opencodeParser) line(b []byte, emit func(harness.Event)) {
 	}
 	switch raw.Type {
 	case "step_start":
-		emit(harness.Event{Time: at, Kind: harness.EventCheckpoint})
+		emit(harness.Event{Time: at, Kind: harness.EventModelRunning})
 	case "compacted":
 		emit(harness.Event{Time: at, Kind: harness.EventCompacted})
 	case "tool_use":

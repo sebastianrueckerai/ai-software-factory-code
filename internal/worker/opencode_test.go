@@ -55,9 +55,9 @@ func TestTheOpencodeStreamBecomesTheSessionsFaceWithItsToolCallsPairedAndItsEndC
 		kinds = append(kinds, ev.Kind)
 	}
 	want := []harness.EventKind{
-		harness.EventCheckpoint, harness.EventToolRunning, harness.EventCommand, harness.EventModelCall,
-		harness.EventCheckpoint, harness.EventToolRunning, harness.EventCommand, harness.EventModelCall,
-		harness.EventCheckpoint, harness.EventModelCall,
+		harness.EventModelRunning, harness.EventToolRunning, harness.EventCommand, harness.EventModelCall,
+		harness.EventModelRunning, harness.EventToolRunning, harness.EventCommand, harness.EventModelCall,
+		harness.EventModelRunning, harness.EventModelCall,
 	}
 	if !reflect.DeepEqual(kinds, want) {
 		t.Fatalf("kinds = %v, want %v", kinds, want)
@@ -165,14 +165,14 @@ func TestAnOversizeStreamLineDoesNotEndTheOpencodeRun(t *testing.T) {
 	if len(events) < 2 || events[1].Kind != harness.EventNote || events[1].Detail["part"] != "prt_2mib" {
 		t.Fatalf("events = %+v, want the dropped line named by a note", events)
 	}
-	var checkpoints int
+	var steps int
 	for _, ev := range events {
-		if ev.Kind == harness.EventCheckpoint {
-			checkpoints++
+		if ev.Kind == harness.EventModelRunning {
+			steps++
 		}
 	}
-	if checkpoints != 4 {
-		t.Fatalf("checkpoints = %d, want one before the dropped line and the fixture's three after", checkpoints)
+	if steps != 4 {
+		t.Fatalf("model steps started = %d, want one before the dropped line and the fixture's three after", steps)
 	}
 }
 

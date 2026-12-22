@@ -49,6 +49,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // AuthorStanding is the issue author's standing: telemetry for an
@@ -5774,7 +5775,11 @@ type SupervisorConfig struct {
 	NoProgressAfter time.Duration // no events for this long
 	// OpenCallBound: a tool call the harness reported running holds the
 	// stall until it is this old; 0 = policy.DefaultDetectors.
-	OpenCallBound    time.Duration
+	OpenCallBound time.Duration
+	// ModelCallBound: a model step the harness reported running holds the
+	// stall until it is this old, the step's output limit at big's
+	// slowest rate; 0 = the loop budget's.
+	ModelCallBound   time.Duration
 	WallClockCap     time.Duration // hard runtime cap for the whole task, across sessions
 	RepetitionEvents int           // tool calls without a file change before repetition trips
 	SameFailure      int           // 0 = DefaultSameFailure
@@ -5830,6 +5835,9 @@ func (c SupervisorConfig) validate() error {
 	if c.OpenCallBound < 0 {
 		return fmt.Errorf("supervisor: OpenCallBound must be positive (0 = default), is %s", c.OpenCallBound)
 	}
+	if c.ModelCallBound < 0 {
+		return fmt.Errorf("supervisor: ModelCallBound must be positive (0 = default), is %s", c.ModelCallBound)
+	}
 	if c.NoPushSpend < 0 || c.NoPushSpend >= 1 {
 		return fmt.Errorf("supervisor: NoPushSpend must be a share from 0 up to under 1, is %v", c.NoPushSpend)
 	}
@@ -5853,6 +5861,9 @@ func (c SupervisorConfig) withDefaults() SupervisorConfig {
 	}
 	if c.OpenCallBound == 0 {
 		c.OpenCallBound = policy.Document{}.Detector(policy.DetectorOpenCall)
+	}
+	if c.ModelCallBound == 0 {
+		c.ModelCallBound = answerTime(worker.LoopBudget.AnswerTokens + worker.LoopBudget.HeadroomTokens)
 	}
 	after, nudges := policy.Limits{NudgeAfter: c.NudgeAfter, Nudges: c.Nudges}.Nudge()
 	c.NudgeAfter, c.Nudges = after, nudges
