@@ -386,9 +386,18 @@ Fewer than 1024 output tokens (a floor any model needs room to fill,
 reasoning or answer) is refused unless the caller asked for fewer. After the
 call one transaction
 deletes the hold and books the real cost onto `tasks.spent_eur` and the
-ledger; an unknown cost (no cost header, a broken stream, a value that
-is not a finite non-negative number) books the hold, and a failed call
-books the cost LiteLLM reports for it, else nothing. A known cost above
+ledger; an unknown cost (no cost header, a finished stream without its
+usage chunk, a value that is not a finite non-negative number) books the
+hold, and a failed call books the cost LiteLLM reports for it, else
+nothing. A call with no cost whose caller left, or whose upstream answer
+ended before its end (a stream before its `[DONE]` line, a JSON answer
+short of its body), is priced from LiteLLM's spend log by the hold id the
+gateway tags it with: the rows' sum, nothing when the log shows none
+within 45 s, the hold when the log cannot be read. It is audited
+`client_canceled` or `upstream_stream_cut`. A cut answer reaches its
+caller cut: the gateway
+and the sandbox's identity proxy end their own answer without its end,
+which opencode reads as a reset connection and retries. A known cost above
 the hold (a stale price table, a wrong input bound) is booked in full and
 flagged by the booking itself (`policy.OverHold`), the one flag of every
 path: model, supervisor and review, tool and resource accrual log

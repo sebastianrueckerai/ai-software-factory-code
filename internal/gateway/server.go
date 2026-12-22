@@ -123,8 +123,9 @@ type ServerOptions struct {
 	// FactorydToken is the gateway-factoryd token: with it factoryd calls a
 	// model on a task's account for one of policy.Purposes.
 	FactorydToken string
-	// Spend prices a call whose caller left from LiteLLM's spend log; the
-	// read waits SettleWait (45s) at SettleEvery (5s) for a row.
+	// Spend prices a call whose caller left or whose upstream was cut from
+	// LiteLLM's spend log; the read waits SettleWait (45s) at SettleEvery
+	// (5s) for a row.
 	Spend       SpendLog
 	SettleWait  time.Duration
 	SettleEvery time.Duration
@@ -1333,11 +1334,15 @@ const (
 	defaultSettleEvery = 5 * time.Second
 )
 
-// settleCanceled books a call whose caller left, from LiteLLM's spend log:
-// the rows' sum when they appear within the wait, zero when the log is
+// upstreamCut is the decision of a call whose upstream answer ended before
+// its end: a stream before its [DONE] line, a JSON answer short of its body.
+const upstreamCut = "upstream_stream_cut"
+
+// settle books a call that ended without its cost, from LiteLLM's spend
+// log: the rows' sum when they appear within the wait, zero when the log is
 // readable and holds none, the full hold when it cannot be read. It audits
-// the call as client_canceled.
-func (s *Server) settleCanceled(c *modelCall) {
+// the call as decision, its note led by cause.
+func (s *Server) settle(c *modelCall, decision, cause string) {
 	var cost *float64
 	var readErr error
 	if s.opts.Spend == nil {
@@ -1352,7 +1357,7 @@ func (s *Server) settleCanceled(c *modelCall) {
 			readErr = err
 			if found {
 				cost = &v
-				c.addNote(fmt.Sprintf("caller left; priced from LiteLLM's spend log: %s EUR", textutil.EUR(v)))
+				c.addNote(fmt.Sprintf("%s; priced from LiteLLM's spend log: %s EUR", cause, textutil.EUR(v)))
 				break
 			}
 			if time.Now().After(deadline) {
@@ -1364,12 +1369,12 @@ func (s *Server) settleCanceled(c *modelCall) {
 	switch {
 	case cost != nil:
 	case readErr != nil:
-		c.addNote(fmt.Sprintf("caller left; spend log unreadable (%v)", readErr))
+		c.addNote(fmt.Sprintf("%s; spend log unreadable (%v)", cause, readErr))
 	default:
 		cost = zeroCost
-		c.addNote("caller left; no spend record for the call: booked 0 EUR")
+		c.addNote(cause + "; no spend record for the call: booked 0 EUR")
 	}
-	s.finish(c, cost, "client_canceled")
+	s.finish(c, cost, decision)
 }
 
 // readSpend prices this call alone: the hold id tags the call in LiteLLM's
@@ -1409,7 +1414,7 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 		res, err := s.http.Do(upReq) // #nosec G704 -- the URL is the server's configured LiteLLM address and the tainted body is the payload the proxy forwards; the probe's dispute, stood 2026-10-19
 		if err != nil {
 			if r.Context().Err() != nil {
-				s.settleCanceled(c)
+				s.settle(c, "client_canceled", "caller left")
 				w.Header().Set(HeaderDecision, "client_canceled")
 				writeError(w, statusClientCanceled, "client_canceled", err.Error())
 				return
@@ -1504,10 +1509,11 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 		// Each call's own cost is booked onto the task. x-litellm-key-spend is
 		// not: it is a cached read that lags, and a stream's headers leave before
 		// its cost exists. A stream's cost arrives in its final usage chunk; a
-		// stream the client broke off never shows it: the spend log prices it
-		// (settleCanceled). Any other answer is one JSON document with its usage.
+		// stream the client broke off or the upstream cut never shows it: the
+		// spend log prices it (settle). Any other answer is one JSON document
+		// with its usage.
 		scan := &usageScanner{doc: !stream}
-		s.stream(w, io.TeeReader(res.Body, scan))
+		copyErr := s.stream(w, io.TeeReader(res.Body, scan))
 		var cost *float64
 		if stream {
 			cost = scan.usage.Cost
@@ -1519,8 +1525,24 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 		}
 		c.usage.PromptTokens, c.usage.CachedTokens, c.usage.OutputTokens = scan.usage.Prompt, scan.usage.Details.Cached, scan.usage.Output
 		if cost == nil && r.Context().Err() != nil {
-			s.settleCanceled(c)
+			s.settle(c, "client_canceled", "caller left")
 			return
+		}
+		if r.Context().Err() == nil && (copyErr != nil || stream && !scan.done) {
+			up.status = "cut"
+			cause := "upstream stream cut before [DONE]"
+			if copyErr != nil {
+				cause = "upstream stream cut: " + copyErr.Error()
+			}
+			if cost != nil {
+				c.addNote(cause)
+				s.finish(c, cost, upstreamCut)
+			} else {
+				s.settle(c, upstreamCut, cause)
+			}
+			// the client's answer breaks off as the upstream's did: it
+			// must never read as a finished one
+			panic(http.ErrAbortHandler)
 		}
 		if c.held != "" {
 			s.endForgottenHold(ctx, c.task, c.held)
@@ -1641,13 +1663,15 @@ type usage struct {
 	} `json:"prompt_tokens_details"`
 }
 
-// usageScanner watches an SSE stream for the usage chunk, or with doc
-// keeps a JSON answer, up to maxSSELine, to parse once it ends.
+// usageScanner watches an SSE stream for the usage chunk and the [DONE]
+// line that ends it, or with doc keeps a JSON answer, up to maxSSELine, to
+// parse once it ends.
 type usageScanner struct {
 	doc      bool
 	pending  []byte
 	skipping bool // the current line outgrew maxSSELine
 	usage    usage
+	done     bool
 }
 
 func (u *usageScanner) Write(p []byte) (int, error) {
@@ -1682,6 +1706,7 @@ func (u *usageScanner) Write(p []byte) (int, error) {
 
 func (u *usageScanner) line(l []byte) {
 	if data, ok := bytes.CutPrefix(bytes.TrimSpace(l), []byte("data:")); ok {
+		u.done = u.done || string(bytes.TrimSpace(data)) == "[DONE]"
 		u.parse(data)
 	}
 }
@@ -1699,22 +1724,26 @@ func (u *usageScanner) parse(data []byte) {
 }
 
 // stream copies the upstream body with per-write flushes so SSE streaming
-// responses pass through unbuffered.
-func (s *Server) stream(w http.ResponseWriter, body io.Reader) {
+// responses pass through unbuffered. It returns the read or write error
+// that ended the copy, nil at the body's end.
+func (s *Server) stream(w http.ResponseWriter, body io.Reader) error {
 	flusher, _ := w.(http.Flusher)
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := body.Read(buf)
 		if n > 0 {
 			if _, werr := w.Write(buf[:n]); werr != nil {
-				return
+				return werr
 			}
 			if flusher != nil {
 				flusher.Flush()
 			}
 		}
+		if err == io.EOF {
+			return nil
+		}
 		if err != nil {
-			return
+			return err
 		}
 	}
 }
