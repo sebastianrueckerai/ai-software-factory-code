@@ -327,6 +327,26 @@ func TestARefusedReplanKeepsItsDraftAndItsPart(t *testing.T) {
 	}
 }
 
+// A hand-in refused for a field file_replan does not take, as an old
+// gateway's cards, holds that field no further: the next hand-in replaces
+// the refused part whole and files.
+func TestARefusedFieldOfTheReplanDoesNotStick(t *testing.T) {
+	w := whiteboardReplan(t)
+	_, _, cards := whiteboard()
+	raw, _ := json.Marshal(map[string]any{"summary": "The board first.", "cards": cards})
+	const unknown = `file_replan: the answer does not decode: json: unknown field "cards"`
+	if res, err := w.runner.FilePart(context.Background(), "t-plan", roundsStepReplan, raw); err != nil || !slices.Equal(res.Findings, []string{unknown}) {
+		t.Fatalf("the hand-in with cards: %+v, %v; want %q", res, err, unknown)
+	}
+	const summary = "The board first, then its notes and tools, then the acceptance tests."
+	if res, err := w.roundsFile(roundsStepReplan, map[string]any{"summary": summary}); err != nil || len(res.Findings) > 0 || res.Revision != 2 {
+		t.Fatalf("the next hand-in: %+v, %v; want revision 2", res, err)
+	}
+	if got, _ := w.roundsStored(2); got.Summary != summary {
+		t.Fatalf("revision 2's summary %q, want %q", got.Summary, summary)
+	}
+}
+
 // A cut of a card whose branch holds work needs the card that lands it:
 // the hand-in without one is refused, the list says so, and a put of
 // that card with the cut card in from, carrying the tests the ended cards

@@ -608,17 +608,19 @@ func (r *planning) setPart(ctx context.Context, taskID string, base int, step st
 	})
 }
 
-// heldPart is part, step's filing, over the part task taskID's draft holds
-// of step: each key part gives replaces the held one, and the held keys it
-// leaves out stay. A part that is no object stays as it is, for the door
-// to refuse.
+// heldPart is part, the replan step's filing, over the part task taskID's
+// draft holds of it: each key part gives replaces the held one, and the
+// held keys it leaves out stay. A held part that does not decode as the
+// step's answer is replaced whole, so a refused key never sticks; a part
+// that is no object stays as it is, for the door to refuse.
 func (r *planning) heldPart(ctx context.Context, taskID, step string, part json.RawMessage) (json.RawMessage, error) {
 	parts, err := r.heldParts(ctx, taskID)
 	if err != nil {
 		return nil, err
 	}
 	held, given := map[string]json.RawMessage{}, map[string]json.RawMessage{}
-	if raw, ok := parts[step]; !ok || json.Unmarshal(raw, &held) != nil || json.Unmarshal(part, &given) != nil {
+	raw, ok := parts[step]
+	if !ok || decodeFiling(plannerTools[step], raw, &answers.ReplanAnswer{}) != nil || json.Unmarshal(raw, &held) != nil || json.Unmarshal(part, &given) != nil {
 		return part, nil
 	}
 	maps.Copy(held, given)

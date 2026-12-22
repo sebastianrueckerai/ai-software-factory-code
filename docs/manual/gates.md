@@ -1003,7 +1003,8 @@ the draft holds or a card coming off main, and a `from` on a key that
 has a card row. `file_replan` hands the draft in with the fields it
 gives (`spec`, `summary`, `outline`, `criteria` whole, `questions`),
 each in place of the plan's; a field it leaves out keeps the plan's, and
-a refused hand-in keeps the fields it gave for the next one. Its
+a refused hand-in keeps the fields it gave for the next one, unless they
+did not decode as `file_replan`'s, which the next hand-in replaces whole. Its
 hand-in refuses what reads the cards together: two cards that start
 from one old card, a merged integration card beside added cards, a card
 taken off main whose met criteria the revision still cites, and a cut
