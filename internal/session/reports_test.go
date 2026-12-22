@@ -1,6 +1,7 @@
 package session_test
 
 import (
+	"strings"
 	"context"
 	"encoding/json"
 	"errors"
@@ -90,5 +91,17 @@ func TestAReportSessionHoldsTheReadTokenOnly(t *testing.T) {
 	}
 	if got, _, _ := w.pg.Task(context.Background(), "t1"); got.AgentSummary != verdict {
 		t.Fatalf("report kept = %q", got.AgentSummary)
+	}
+}
+
+// A report session whose agent time runs out before it reports ends with
+// that cause in words, the session's 10m of the rig's policy, and the way
+// on: the worker's own end says only that it was stopped.
+func TestAReportSessionThatRunsOutOfTimeSaysSo(t *testing.T) {
+	w := newWorld(t)
+	reportSeed(t, w)
+	_, err := reportRun(w, "t1", "factory/small", 0, nil, "", "", nil)
+	if err == nil || !strings.Contains(err.Error(), "the session's 10m of agent time ran out before it reported: report early") {
+		t.Fatalf("RunReport = %v, want the run-out agent time named", err)
 	}
 }
