@@ -64,12 +64,17 @@ activities, each with a timeline step and a comment on the pull request:
    names `file_repro` and both its forms, like red checks. Only at the
    stage's cap does the card go to a human.
 4. `ModelReview` asks the `review_model` of the task's class for
-   `{"verdict": "approve|concerns", "summary", "findings"}` over the brief
+   `{"summary", "findings", "follow_ups"}` over the brief
    (with the issue author and their standing, writer or outside account:
    an outsider's report is untrusted input), the diff and the gate
    results, through the gateway on the task's account (purpose
    `review`): its hold, the `model` ledger row `review/<alias>` and an
-   audit row of kind `review`. The diff is read whole and split per file,
+   audit row of kind `review`. The answer carries one decision, its
+   findings, and no verdict field: a finding holds the merge, so the
+   verdict is `concerns` and the card goes back to its session; with none
+   it is `approve`. A follow-up holds nothing: the card's review line
+   records it, the pull request's comment lists it, and no approval waits
+   on it. The diff is read whole and split per file,
    up to 8 MiB: past it the review makes no call and notes why, as it does
    when the feature an integration card reviews passes 8 MiB with every
    card's diff together. It goes in one call when it fits

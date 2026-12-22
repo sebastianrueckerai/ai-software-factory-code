@@ -69,12 +69,15 @@ type SeveralAnswer struct {
 	Several bool `json:"several" desc:"true: the text asks for more than one thing; false: it asks for one"`
 }
 
-// ReviewAnswer is the model review's answer. The parser decodes Review,
-// which holds these fields and the review's record.
+// ReviewAnswer is the model review's answer. It carries one decision, the
+// findings: none approves the merge, any holds it and sends the card back
+// to its session (parseReview), so no answer approves over a finding. A
+// follow-up holds nothing. The parser decodes Review, which holds these
+// fields and the review's record.
 type ReviewAnswer struct {
-	Verdict           string              `json:"verdict" enum:"approve,concerns" desc:"approve when you would merge it as is, concerns otherwise"`
 	Summary           string              `json:"summary" max:"maxReviewSummary" desc:"what the change does and what you found"`
-	Findings          []string            `json:"findings" max:"maxReviewFindings" item:"maxReviewFinding" desc:"each one concrete issue naming the file; empty for approve without remarks"`
+	Findings          []string            `json:"findings" max:"maxReviewFindings" item:"maxReviewFinding" desc:"each one concrete fault, naming the file, that you hold against the merge: any finding sends the change back to its agent to fix; empty when you would merge it as it is"`
+	FollowUps         []string            `json:"follow_ups,omitempty" max:"maxReviewFindings" item:"maxReviewFinding" desc:"each one point, naming the file, that does not hold the merge: it is recorded on the card as a follow-up, and the merge does not wait on it"`
 	StrictImprovement bool                `json:"strict_improvement" desc:"true only when the change fixes a real fault and is a strict improvement with no drawback (nothing anyone could rely on gets worse)"`
 	Claims            []gateresults.Claim `json:"claims,omitempty" desc:"one per finding that says a name is absent, undefined, never called or not implemented, or that a named Go test passes or fails at the base or the head; the factory searches the repository at the head and at main for a symbol, runs a test at its ref, and drops a finding the search or run contradicts; none for other findings"`
 }

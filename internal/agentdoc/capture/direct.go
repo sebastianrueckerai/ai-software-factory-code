@@ -95,7 +95,7 @@ func DirectAnswer(id string) string {
 	case "follow-liveness":
 		return `{"ok":true}`
 	case "model-review":
-		return `{"verdict":"approve","summary":"The change counts the skipped rows as briefed.","findings":[],"strict_improvement":false}`
+		return `{"summary":"The change counts the skipped rows as briefed.","findings":[],"strict_improvement":false}`
 	case "security-audit":
 		return `{"findings":[]}`
 	case "gate-supervisor":
