@@ -198,7 +198,7 @@ type sessionOutcome struct {
 	model    string                      // the model the session ended on
 	overHold *activityio.OverHoldCall    // the session's newest call booked beyond its hold
 	ran      time.Duration               // the session's agent time: from its pod running, past a start check-in, to its end
-	reads    []string                    // the paths a report session read
+	work     sessionWork                 // what the session's work measured
 	checkIn  *gateresults.CheckInOutcome // the check-in that ran at the session's start
 	death    *kube.DeathRecord           // how the pod ended: read when it ended without a result or on a stop factoryd did not send
 	// superseded: another attempt holds the session's row, so this one's

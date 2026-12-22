@@ -736,11 +736,12 @@ func priorIDs(priors []sessionfacts.PriorFinding) string {
 // the round runs as if no check-in existed. An answer the runner cannot
 // read gets one repair round and then fails the check-in
 // (checkin_unreadable). Every call posts the answer tool beside the
-// evidence tools; the last call posts only it and forces it with
-// tool_choice, so the answer arrives as its arguments against the moment's
-// schema. A call of the answer tool is the answer, parsed wherever it
-// comes; any other tool asked for on the last call is the call cap's stop
-// (checkin_call_cap).
+// evidence tools, the last call too, so every call's prefix is the same
+// for the provider's cache, and the last call forces it with tool_choice,
+// so the answer arrives as its arguments against the moment's schema. A
+// call of the answer tool is the answer, parsed wherever it comes; another
+// tool asked for on the last call runs nothing and gets the one repair
+// call, and once more it is the call cap's stop (checkin_call_cap).
 // The last call comes at the call cap or once an evidence call as long as
 // the longest so far would not end before the answer is due, whichever is
 // first, and an evidence call still running when the answer is due is
@@ -881,8 +882,9 @@ type convEnd struct {
 // repair round, then ends the conversation unreadable; a refusal on the
 // last call ends it at once unless RepairPastCap gives it one repair call
 // past the call cap. Every call posts the answer tool beside the evidence
-// tools; the last call posts only it and forces it with tool_choice. Any
-// other tool asked for on the last call is the call cap's end. The last
+// tools, the last call too, which forces it with tool_choice. Another tool
+// asked for on the last call runs nothing and gets the one repair call,
+// and once more it is the call cap's end. The last
 // call comes at the call cap or once an evidence call as long as the
 // longest so far would not end before the answer is due, whichever is
 // first, and an evidence call still running when the answer is due is cut.
@@ -922,13 +924,11 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 			told = true
 			conv += "\n\nThis is your last call: answer now through the answer tool."
 		}
-		req := CheckinRequest{System: c.System.Text(), Input: conv}
+		req := CheckinRequest{System: c.System.Text(), Input: conv, Tools: slices.Concat(c.Evidence, []CheckinTool{c.Answer})}
 		callCtx, cancelCall := ctx, context.CancelFunc(func() {})
 		if last {
-			req.Tools = []CheckinTool{c.Answer}
 			req.ToolChoice = ForcedToolChoice(c.Answer.Name)
 		} else {
-			req.Tools = slices.Concat(c.Evidence, []CheckinTool{c.Answer})
 			callCtx, cancelCall = context.WithDeadline(ctx, due())
 		}
 		calls++
@@ -951,6 +951,13 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 		answer := resp.Text
 		if resp.ToolName != "" && resp.Cut == 0 {
 			if resp.ToolName != c.Answer.Name {
+				// a provider may not honour the forced choice: an evidence
+				// call on the last call runs nothing and gets the one repair
+				if last && repairs == 0 {
+					repairs++
+					conv += fmt.Sprintf("\n\n%s was not run: this was your last call. Answer now through the answer tool.", c.Scrub(resp.ToolName))
+					continue
+				}
 				if last {
 					return finish(convCallCap, "")
 				}

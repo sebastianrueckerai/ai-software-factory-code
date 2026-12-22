@@ -76,12 +76,12 @@ func TestDrainWithNoCallInFlightEndsAtOnce(t *testing.T) {
 }
 
 // The pod's grace period covers the drain of a loop session's model call
-// (65536 output tokens at 48 a second and 19 s, 1384 s), the settling
+// (65536 output tokens at 36 a second and 19 s, 1839 s), the settling
 // (10 s) and the telemetry's flush (5 s), or the kubelet kills the gateway
 // while a call it lets run still streams.
 func TestTheGracePeriodCoversTheDrain(t *testing.T) {
-	if callDrain != 1384*time.Second {
-		t.Fatalf("callDrain is %s, want 1384 s", callDrain)
+	if callDrain != 1839*time.Second {
+		t.Fatalf("callDrain is %s, want 1839 s", callDrain)
 	}
 	data, err := os.ReadFile("../../k8s/deployment.yaml")
 	if err != nil {

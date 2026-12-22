@@ -579,12 +579,19 @@ Detectors, thresholds with their env overrides: stall (no events for
 `no_progress` seconds, 300 by default, in the policy's `supervisor`
 section; a tool call the harness reported running holds it until the call
 is `open_call` seconds old, 900 by default, so a test run that works in
-silence does not stall and a hung tool still does; a model step the harness
-reported running holds it until the step's output limit would be written at
-big's slowest rate, 48 tokens a second, plus 19 s for the call's start
-(23 min 4 s for the loop's 65536 tokens), since a model reasons or writes a
-tool call's arguments for minutes and says nothing meanwhile; the trip names
-the open call; a continue buys another `no_progress` of silence), reading without writing
+silence does not stall and a hung tool still does; a model step is alive
+while its stream delivers: the worker sends a sign of life at most every
+5 s while the model's reasoning or text streams, which moves the stall
+alone and is never recorded, so a step that streams for half an hour does
+not stall and one whose stream delivers nothing for `no_progress` seconds
+does; a tool call's arguments stream with no sign, so their start holds the
+stall until the step's output limit would be written at 36 tokens a second,
+under big's slowest measured rate of 41, plus 19 s for the call's start
+(30 min 39 s for the loop's 65536 tokens); the trip names the open call and
+what it measured, such as since when the step's stream delivered nothing; a
+continue buys another `no_progress` of silence, and a stall the pod ends
+itself while its check-in runs, a line it sent since the trip, turns the
+check-in's verdict into a continue), reading without writing
 (`SUPERVISE_READING_WITHOUT_WRITING` tool calls and commands without a
 file change, 24), same failure (the same command failing with the same
 output signature `SUPERVISE_SAME_FAILURE` times, 3, each repeat after a
@@ -986,7 +993,14 @@ refuses a draft without criteria, criteria where the shape has no
 integration card and the findings each criterion was stored with. A
 passed hand-in of a step before the last names the step in
 `plan_drafts.handed`, and the run goes on at the next step; a session
-cut short loses only the call in flight. `file_cards` hands the
+cut short loses only the call in flight. A passed hand-in (`file_spec`,
+`file_criteria`, `file_cards`, `file_replan`, `file_revert`) is the
+session's answer, as are a screening's stored verdict and a prover's
+accepted filing: factoryd ends the session at once, before the tool's
+answer reaches the model (the worker's `POST /end`), so the model makes
+no closing call, and the session's summary is factoryd's line of what
+was stored. A put, a read, a list or a drop leaves the session running.
+`file_cards` hands the
 stored cards in with the outline and the questions: the hand-in judges
 the round as a whole (`min_cards` to `max_cards` cards, the foundation
 and the integration cards, the dependencies, the citations), and a
@@ -1186,7 +1200,14 @@ refused (`the plan changed to revision <m>; reload`); a closed issue ends
 the task `closed`. A planner that stops to ask a human (its
 `escalate`, the gate supervisor) puts the question on the card,
 and the answer goes to the next session; a session without a plan passes
-its last message on with the findings. Every session counts against
+its last message on with the findings. One without a last message passes
+what was measured: its last model step cut at its output limit, with its
+output and reasoning tokens and the way on (store one item per call with
+the step's put tools, else file earlier and smaller), then the
+supervisor's stop with its kind, or its time running out; the files it
+read are listed with their bytes and tool time, and the advice to read
+less comes only when its tool calls took half its time or passed 256 KiB.
+Every session counts against
 `limits.sessions`; at the cap the card waits with the findings and a
 writer's comment buys one more. A card's brief, which its session reads from the gateway's
 `GET /worker/brief` and its model review from the store, holds its place
@@ -1209,7 +1230,7 @@ report task of source `prover` and class `prover` at main's head. Its
 session writes one test per criterion of kind test, judgement and human
 and per okayed hold-out on main, each in a file of its workspace, and
 files the set through `file_proofs`, three filings at most, the last
-that passed standing. The call names each test by its path; the
+that passed standing; an accepted filing ends the session. The call names each test by its path; the
 sandbox's identity proxy reads each file there and adds its code to the
 call before it leaves the pod. A path outside the workspace, through a
 link out of it, or of no regular file arrives without code, which the

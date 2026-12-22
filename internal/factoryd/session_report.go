@@ -173,16 +173,18 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 
 // reportEnd is how a report-mode session ended. report is the agent's
 // last message, or why a stop ended it; with none, why says why the
-// session ended without one, and capped is the gateway's refusal of its
+// session ended without one, from what was measured: its last model step
+// cut at its output limit, the supervisor's stop, its time running out,
+// else the worker's own words. capped is the gateway's refusal of its
 // model call at a cap. escalate is a stop for a human; start, a session
 // that could not start, and pending, one whose pod never left Pending,
-// leave no report.
+// leave no report. work is what the session's work measured.
 type reportEnd struct {
 	report, why, escalate string
 	start                 *sessionfacts.StartFailure
 	pending               *podPending
 	capped                *plans.CapRefusal
-	reads                 []string
+	work                  sessionWork
 }
 
 // reportExtra is what a session gets beyond a report session's: a
@@ -300,7 +302,8 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 			"summary": err.Error(), "started": began, ranKey: out.ran.Milliseconds()}))
 		return reportEnd{}, err
 	}
-	end.reads = out.reads
+	end.work = out.work
+	end.work.ran = out.ran
 	if out.death != nil {
 		r.putDeath(ctx, t.ID, s.id, *out.death)
 	}
@@ -314,13 +317,8 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 		}
 	case out.start != nil:
 		end.why, end.start = out.start.Error(), out.start
-	case out.trip != nil && out.trip.Kind == sessionfacts.TripWallClock:
-		// the worker's own end says only that it was stopped
-		end.why = "the session's " + textutil.DurationText(s.agentTime) + " of agent time ran out before it reported: report early, and a large report in parts"
-	case out.result != nil:
-		end.why = out.result.Summary
 	default:
-		end.why, end.pending = cmp.Or(out.noResult, "no last message"), out.pending
+		end.why, end.pending = out.endWhy(s.agentTime), out.pending
 	}
 	if end.report == "" && end.start == nil {
 		over, err := r.store.OverHoldCall(ctx, t.ID, startedAt)
@@ -341,13 +339,33 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 	case end.report == "":
 		outcome = "no_report"
 	}
-	summary := textutil.Truncate(cmp.Or(end.report, end.why), 2000)
+	summary := textutil.Truncate(cmp.Or(end.report, end.why), maxEndSummary)
 	if extra.summary != nil {
 		summary = extra.summary()
 	}
 	r.record(ctx, t.ID, "session_end", line(map[string]any{"session": s.id, "model": s.model, "mode": "report",
 		"outcome": outcome, "summary": summary, "started": began, ranKey: out.ran.Milliseconds()}))
 	return end, nil
+}
+
+// endWhy is why a session that left no report ended, from what was
+// measured: its last model step cut at its output limit, then the
+// supervisor's stop or its agentTime running out. A session that went idle
+// has the worker's words, which lead with how its last step finished.
+func (out sessionOutcome) endWhy(agentTime time.Duration) string {
+	cut := out.work.last.cut()
+	switch {
+	case out.trip != nil && out.trip.Kind == sessionfacts.TripWallClock:
+		// the worker's own end says only that it was stopped
+		return cut + "the session's " + textutil.DurationText(agentTime) + " of agent time ran out before it reported: report early, and a large report in parts"
+	case out.trip != nil:
+		return cut + "the supervisor stopped the session on " + string(out.trip.Kind) + ": " + out.trip.Detail
+	case out.result != nil:
+		return out.result.Summary
+	case out.pending != nil:
+		return cmp.Or(out.noResult, "no last message")
+	}
+	return cut + cmp.Or(out.noResult, "no last message")
 }
 
 // reportOf opens t's report task of source, an analyzer session at t's
@@ -447,18 +465,61 @@ func parseScreening(text string) activityio.ScreenResult {
 // report task's as its summary, which the report's reader parses, a
 // planner step's in the plan draft (FilePart, and FileDraft for the draft
 // tools), a coding session's reproduction on its task (fileRepro). The
-// findings are why a filing is refused, none when it is stored.
+// findings are why a filing is refused, none when it is stored. A stored
+// planner part or screening verdict is its session's answer, and the
+// session ends before the tool's answer reaches it (endFiled).
 func (r *session) FileAnswer(ctx context.Context, taskID, tool string, raw json.RawMessage) (AnswerFiled, error) {
 	if step, ok := plannerStepOf(tool); ok {
 		res, err := r.FilePart(ctx, taskID, step, raw)
+		if err == nil && len(res.Findings) == 0 {
+			r.endFiled(ctx, taskID, filedSummary(tool, res.Revision, raw))
+		}
 		return AnswerFiled{Findings: res.Findings}, err
 	}
 	if _, ok := draftSteps[tool]; ok {
 		return r.FileDraft(ctx, taskID, tool, raw)
 	}
 	found, err := r.fileAnswer(ctx, taskID, tool, raw)
+	if err == nil && len(found) == 0 && tool == policy.ToolFileScreening {
+		r.endFiled(ctx, taskID, filedSummary(tool, 0, raw))
+	}
 	return AnswerFiled{Findings: found}, err
 }
+
+// endFiled ends task taskID's running report session, whose answer is
+// stored: the worker stops the run before the model makes another call
+// and reports summary (its POST /end). A session that is gone, or a worker
+// that does not take the end, ends on its own as before.
+func (r *session) endFiled(ctx context.Context, taskID, summary string) {
+	r.liveMu.Lock()
+	ls, ok := r.live[taskID]
+	r.liveMu.Unlock()
+	if !ok || !ls.worker.report {
+		return
+	}
+	if err := r.postWorker(ctx, ls.worker.ns, ls.worker.pod, ls.worker.token, "/end", map[string]string{"summary": summary}); err != nil {
+		log.Printf("task %s: end session %s at its stored answer: %s", taskID, ls.worker.session, r.scrub(err.Error()))
+	}
+}
+
+// filedSummary is a stored filing's line on its session's end: the tool,
+// the plan revision it stored, and the summary it carries.
+func filedSummary(tool string, revision int, raw json.RawMessage) string {
+	line := tool + " stored"
+	if revision > 0 {
+		line += fmt.Sprintf(" the plan as revision %d", revision)
+	}
+	var part struct {
+		Summary string `json:"summary"`
+	}
+	if json.Unmarshal(raw, &part) == nil && strings.TrimSpace(part.Summary) != "" {
+		line += ": " + strings.TrimSpace(part.Summary)
+	}
+	return textutil.Truncate(line, maxEndSummary)
+}
+
+// maxEndSummary bounds a session_end line's summary.
+const maxEndSummary = 2000
 
 // fileAnswer is FileAnswer of a tool that files no plan.
 func (r *session) fileAnswer(ctx context.Context, taskID, tool string, raw json.RawMessage) ([]string, error) {

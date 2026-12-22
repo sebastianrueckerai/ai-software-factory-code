@@ -102,6 +102,7 @@ type session struct {
 	oc      *worker.Opencode
 	gate    *pushGate
 	wip     *wipServe
+	end     *endGate      // a report session's, nil for a coding session
 	ck      *checkpointer // nil for a report session
 	tel     *sessionTelemetry
 	outcome string // for the session's duration metric
@@ -316,12 +317,15 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	checkin := newCheckinServe(ws, log)
 	wip := newWipServe(s.env, s.repoDir, s.base, s.mainHead, log)
 	s.wip = wip
+	if s.env.report {
+		s.end = &endGate{}
+	}
 	stop, err := serveMessages(s.env.messageHash, s.gate, func(ctx context.Context, p prompts.Prompt, model string) error {
 		if model != "" {
 			s.oc.SetModel(model)
 		}
 		return s.oc.Message(ctx, p)
-	}, checkin, wip, log)
+	}, checkin, wip, s.end, log)
 	if err != nil {
 		return s, startError{"message endpoint", err}
 	}
@@ -373,13 +377,21 @@ func fitCard(card string, leftOut []string) (string, []string) {
 
 // runReport runs a report session: the agent writes, nothing is committed
 // or pushed, and its last message is the result's summary, which factoryd
-// posts on the issue. A stopped session reports what it has.
+// posts on the issue. A stopped session reports what it has. A session
+// factoryd ends once it stored the answer (POST /end) reports the summary
+// factoryd sent.
 func runReport(ctx context.Context, s *session, stdout io.Writer, log func(string, ...any)) int {
 	emit := s.emitter(stdout)
-	runCtx, stopRun := signal.NotifyContext(ctx, syscall.SIGTERM)
+	sigCtx, stopRun := signal.NotifyContext(ctx, syscall.SIGTERM)
 	defer stopRun()
+	runCtx, cancel := context.WithCancel(sigCtx)
+	defer cancel()
+	s.end.arm(cancel)
 	endRun := s.tel.phase("run")
 	res := s.oc.Run(runCtx, s.prompt, emit)
+	if summary := s.end.ended(); summary != "" && sigCtx.Err() == nil {
+		res = harness.Result{Success: true, Summary: summary}
+	}
 	if err := killOthers(); err != nil {
 		res = harness.Result{Success: false, Summary: "stop agent processes: " + err.Error()}
 	}

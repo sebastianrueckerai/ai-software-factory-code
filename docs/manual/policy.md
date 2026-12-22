@@ -195,7 +195,7 @@ tool-cap and envelope matrices one row per block.
 | limits.nudges | how many nudge messages one repetition gets, at least 1. The next run of the same call trips the supervisor | 0 and absent read DefaultNudges 1 | after its nudges the same call trips: "%s: the same call %d times in a row after %s" |
 | limits.same_call | how many identical tool calls in one session, in a row or not, trip the same_call detector, at least 2 and above nudge_after | 0 and absent read DefaultSameCall 4 | in a row: "%s: the same call %d times in a row after %s". Across the session: "tool %s called %d times with the same arguments %s after %s" |
 | limits.review_diff_kib | the most diff, in KiB, one model review call reads, and the part size when a bigger diff reads in parts | 0 and absent read DefaultReviewDiffKiB 48 | no line the agent reads: the review reads a bigger diff in parts of this size, as many as it needs |
-| limits.checkin_calls | how many model calls one check-in conversation gets. Its last call carries no tools and asks for the answer | 0 and absent read DefaultCheckinCalls 20 | "check-in call cap reached after %d calls", a failed check-in, the factory's own failure, opened as a checkin_failed case under the reason kind checkin_call_cap |
+| limits.checkin_calls | how many model calls one check-in conversation gets. Every call carries the same tools, so the provider's cache keeps the prefix; the last one forces the answer tool, and an evidence tool it asks for instead runs nothing and gets one more call | 0 and absent read DefaultCheckinCalls 20 | "check-in call cap reached after %d calls", a failed check-in, the factory's own failure, opened as a checkin_failed case under the reason kind checkin_call_cap |
 | limits.checkin_time | how long one check-in conversation may run before it fails, which is the factory's own failure and opens a checkin_failed case | 0 and absent read the per-call fallback: CheckinCallTime 90s for each of the call cap's calls, at most MaxCheckinTime 30m | "check-in time cap reached after %s" with the cap as a duration string, under the reason kind checkin_time_cap |
 | limits.checkin_tail_kib | the parent session record's tail cut into the check-in's statement | 0 and absent read DefaultCheckinTailKiB 24 | no trip: it shapes the statement the check-in reads |
 | limits.checkin_handover_chars | the cap of a note that starts a session, a check-in's handover or a rung's or a human's answer (code-written parts after the note stay whole), matching the session's last-message cut | 0 and absent read DefaultCheckinHandoverChars 2000 | no trip: the handover note is cut at the cap |
@@ -810,10 +810,14 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   factoryd asks the pod's worker for (`POST /size`, then `POST /file`,
   under the session's message bearer), through the same `os.Root` open as
   `POST /image`. The file must be UTF-8 text without a NUL byte, not
-  empty. One part is the window of `small` less a fiftieth of it, less the
-  ask and less the answer's 2,048 tokens (reserved on every call, the
-  window may count input and output together), at 3 bytes a token, the
-  densest text. A file of one part is one call; a longer one is read in
+  empty. A file of at most 32,768 bytes, the answer's cap of 8,192 tokens
+  at 4 bytes a token, is no longer than its digest may be: it comes back
+  whole, `path is N bytes, ... so here it is whole:` and the text, in no
+  call. One part is the window of `small` less a fiftieth of it, less the
+  ask and less 16,384 tokens, twice the answer's cap, for the digest so far
+  and the answer (reserved on every call, the window may count input and
+  output together), at 3 bytes a token, the densest text. A file of one
+  part is one call; a longer one is read in
   parts, cut after a newline in the part's second half, else at its byte
   bound, each call asking the same question over the digest so far and the
   next lines; the last digest is the answer. A part the model refuses as
