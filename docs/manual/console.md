@@ -283,7 +283,12 @@ resources page, a period that recurs and no instant.
   call, gives the money worked out at the press. “Add money to the
   chat” on the chat's budget card shows the money row alone, the amount
   in its adds column. On a card that
-  ended it is refused. A human's grant counts nothing against the
+  ended it is refused. After a grant that bought nothing (a session
+  ended since, with no push, or on a planner no plan revision or stored
+  part, and the head, the checks and the findings unchanged) the factory,
+  the check-in and the factory agent are refused another. A human may
+  give it: the answer's line says when the last grant was and that it
+  bought nothing. A human's grant counts nothing against the
   escalation pool. A human's money has one bound: what the project has left
   this month. At the month cap it waits for a raise of budget.month_eur or
   the month's turn. A card's line bound has no raise: it is the direct

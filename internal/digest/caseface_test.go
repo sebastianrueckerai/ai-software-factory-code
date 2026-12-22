@@ -3,7 +3,9 @@ package digest_test
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -58,5 +60,28 @@ func TestAMergeSuggestsWhatItsReviewApproved(t *testing.T) {
 		if face.Preselected != c.want || c.want != "" && (face.Source != "the model review" || face.Recommendation != "It approved the change with no finding.") {
 			t.Errorf("%s: suggests %q by %q on %q, want %q by the model review", name, face.Preselected, face.Source, face.Recommendation, c.want)
 		}
+	}
+}
+
+// A session cap after a grant that bought nothing still offers a human
+// more room, and its line says the last grant bought nothing, at the
+// moment the face keeps for the reader's zone.
+func TestACapAfterAGrantThatBoughtNothingOffersRoomWithTheFact(t *testing.T) {
+	at := time.Date(2026, 12, 22, 6, 40, 0, 0, time.UTC)
+	f := cases.CaseFacts{Kind: casekinds.CaseSessionCap, Attempts: 3, SessionCap: 3, AgentTimeS: 1800, AgentTimeCapS: 3600,
+		BudgetEUR: 10, SpentEUR: 3, LeftEUR: 7, CeilingEUR: 20, MonthLeftEUR: 50, Head: "abc1234", Checks: "red",
+		LastDrawAt: &at, DrawHead: "abc1234", DrawChecks: "red", DrawFromSessions: 2}
+	face := factoryd.FaceOf(cases.Case{Kind: casekinds.CaseSessionCap}, cases.Facts{CaseFacts: f, Card: kernel.Task{ID: "t1", Kind: "agent"}})
+	const want = "Gives the card more sessions' worth, and it goes on. " +
+		"The last grant at 06:40 UTC bought nothing, with no push since and the head, the checks and the findings unchanged."
+	i := slices.IndexFunc(slices.Concat(face.Answers, face.Over, face.More), func(a cases.Answer) bool { return a.Key() == cases.ActExtend })
+	if i < 0 {
+		t.Fatal("the face offers no extend")
+	}
+	if got := slices.Concat(face.Answers, face.Over, face.More)[i].Effect; got != want {
+		t.Errorf("the extend's line %q, want %q", got, want)
+	}
+	if !slices.ContainsFunc(face.Moments, func(m kernel.Moment) bool { return m.At.Equal(at) }) {
+		t.Errorf("the face keeps moments %v, want 06:40 among them", face.Moments)
 	}
 }

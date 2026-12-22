@@ -6,6 +6,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -116,15 +117,32 @@ func weighedDraw(f CaseFacts) (DrawFacts, bool) {
 // draw nothing.
 func boughtNothingText(f CaseFacts) string {
 	d, _ := weighedDraw(f)
-	what, since := "draw", "push"
+	return boughtNothingWords(f, "draw", kernel.Moment{At: d.At, Layout: kernel.LayoutClock}.Words()) + ": hand over, start a successor, replan or close"
+}
+
+// BoughtNothingLine is what an extend's answer on f tells the human, whom
+// the guard does not refuse: the last grant, at its time, bought nothing.
+// "" when boughtNothing does not hold.
+func BoughtNothingLine(f Facts) string {
+	if !boughtNothing(f.CaseFacts) {
+		return ""
+	}
+	d, _ := weighedDraw(f.CaseFacts)
+	return textutil.Capitalize(boughtNothingWords(f.CaseFacts, "grant", f.Say(d.At, kernel.LayoutClock))) + "."
+}
+
+// boughtNothingWords says the weighed draw on f, called what and said at
+// at, bought nothing, and what did not change since.
+func boughtNothingWords(f CaseFacts, what, at string) string {
+	since := "push"
 	if f.Kind == casekinds.CaseAgentTimeCap {
-		what = "agent-time draw"
+		what = "agent-time " + what
 	}
 	if f.Planner {
 		since = "plan revision or stored part"
 	}
-	return "the last " + what + " at " + (kernel.Moment{At: d.At, Layout: kernel.LayoutClock}).Words() + " bought nothing, with no " + since + " since and the head, " +
-		"the checks and the findings unchanged: hand over, start a successor, replan or close"
+	return "the last " + what + " at " + at + " bought nothing, with no " + since + " since and the head, " +
+		"the checks and the findings unchanged"
 }
 
 // DrawWithin is why room does not fit rung's bounds on f, "" when it fits:
