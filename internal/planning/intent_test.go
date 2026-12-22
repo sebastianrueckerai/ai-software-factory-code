@@ -249,11 +249,19 @@ func TestOnlyARevisionThatChangesTheSpecIsChecked(t *testing.T) {
 	spec.Criteria[0].Promise = "A link made through the API is kept for a year."
 	spec.Criteria[1].ID, spec.Criteria[1].Replaces = "redirect_301", "redirect_302"
 	spec.Stages = []plans.Stage{{ID: "core", Title: "The links"}, {ID: "polish", Title: "The redirects"}, {ID: "sharing", Title: "Share a link"}}
+	drop := func(kind, id, reason string) {
+		if _, err := w.pg.Record(ctx, kernel.Event{Repository: "linkshort/linkshort", TaskID: "t-plan", Kind: kernel.EventPlanItem, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
+			Detail: map[string]any{"step": "planner-replan", "kind": kind, "id": id, "op": "drop", "reason": reason}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drop("criterion", "all_green", "The gate runs every test itself.")
 	w.mustRequest("t-plan", add(spec, "r3"))
 	qs := intentQuestions(t, w, 3)
 	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 3, []factoryd.PlanAnswer{{Idx: len(qs), Text: plans.IntentKeep}}, "alice"); err != nil {
 		t.Fatal(err)
 	}
+	drop("stage", "sharing", "Sharing waits for the accounts.")
 	stages := spec
 	stages.Stages = []plans.Stage{{ID: "polish", Title: "The redirects, faster"}, {ID: "core", Title: "The links"}, {ID: "ux", Title: "The page"}}
 	w.mustRequest("t-plan", add(stages, "r4"))
@@ -268,10 +276,10 @@ func TestOnlyARevisionThatChangesTheSpecIsChecked(t *testing.T) {
 		return nil
 	}
 	if got := change(3); !slices.Equal(got, []string{"the outcome changed", "stage core added", "stage polish added", "stage sharing added",
-		"all_green removed", "links_crud changed", "redirect_301 replaces redirect_302"}) {
+		"all_green removed: The gate runs every test itself.", "links_crud changed", "redirect_301 replaces redirect_302"}) {
 		t.Fatalf("revision 3 changes %q of revision 2", got)
 	}
-	if got := change(4); !slices.Equal(got, []string{"stage polish changed", "stage ux added", "stage sharing dropped", "stages reordered: polish, core"}) {
+	if got := change(4); !slices.Equal(got, []string{"stage polish changed", "stage ux added", "stage sharing dropped: Sharing waits for the accounts.", "stages reordered: polish, core"}) {
 		t.Fatalf("revision 4 changes %q of revision 3", got)
 	}
 }

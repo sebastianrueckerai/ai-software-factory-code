@@ -2426,7 +2426,7 @@ func foldedPlan(p plans.Plan) (any, error) {
 // stages, or a criterion, compared by value, as revisions apart may hold
 // one id with two definitions (specDelta).
 func specChanged(prev, next plans.Plan) bool {
-	return len(specDelta(prev, next)) > 0
+	return len(specDelta(prev, next, nil)) > 0
 }
 
 // ConfirmationQuestion is the confirmation question's text: what an

@@ -87,8 +87,10 @@ func answerLine(q plans.PlanQuestion) string {
 // outcome, the glossary, the structure rules switched off with their
 // reason, the stages (stageDelta), then the criteria sorted
 // (criteriaDelta, and "<id> changed" for an id both hold with two
-// definitions). None when the spec is the same.
-func specDelta(prev, next plans.Plan) []string {
+// definitions). A dropped stage and a removed criterion carry the reason
+// why holds for it ("stage <id>", "criterion <id>"), when it holds one.
+// None when the spec is the same.
+func specDelta(prev, next plans.Plan, why map[string]string) []string {
 	a, b := cmp.Or(prev.Spec, &plans.Spec{}), cmp.Or(next.Spec, &plans.Spec{})
 	var lines []string
 	if a.Outcome != b.Outcome {
@@ -100,8 +102,13 @@ func specDelta(prev, next plans.Plan) []string {
 	if !slices.Equal(a.RulesOff, b.RulesOff) || a.RulesOffReason != b.RulesOffReason {
 		lines = append(lines, "the structure rules it switches off changed")
 	}
-	lines = append(lines, stageDelta(prev.Stages, next.Stages)...)
+	lines = append(lines, stageDelta(prev.Stages, next.Stages, why)...)
 	criteria := criteriaDelta(prev, next)
+	for i, line := range criteria {
+		if id, ok := strings.CutSuffix(line, " removed"); ok && why[draftCriterion+" "+id] != "" {
+			criteria[i] += ": " + why[draftCriterion+" "+id]
+		}
+	}
 	held := map[string]plans.PlanCriterion{}
 	for _, c := range prev.Criteria {
 		held[c.ID] = c
@@ -116,10 +123,10 @@ func specDelta(prev, next plans.Plan) []string {
 }
 
 // stageDelta is what next does to the stages prev holds, one line each:
-// "stage <id> added", "stage <id> dropped", "stage <id> changed" for a new
-// title, summary or after, and "stages reordered: <ids>" when the stages
-// both hold run in another order, in next's order.
-func stageDelta(prev, next []plans.Stage) []string {
+// "stage <id> added", "stage <id> dropped" with its reason in why, "stage
+// <id> changed" for a new title, summary or after, and "stages reordered:
+// <ids>" when the stages both hold run in another order, in next's order.
+func stageDelta(prev, next []plans.Stage, why map[string]string) []string {
 	held := map[string]plans.Stage{}
 	for _, s := range prev {
 		held[s.ID] = s
@@ -142,7 +149,11 @@ func stageDelta(prev, next []plans.Stage) []string {
 		if kept[s.ID] {
 			was = append(was, s.ID)
 		} else {
-			lines = append(lines, "stage "+s.ID+" dropped")
+			line := "stage " + s.ID + " dropped"
+			if r := why[draftStage+" "+s.ID]; r != "" {
+				line += ": " + r
+			}
+			lines = append(lines, line)
 		}
 	}
 	if !slices.Equal(order, was) {
@@ -269,7 +280,11 @@ func (r *planning) checkIntent(ctx context.Context, t kernel.Task, n int, p plan
 	if err != nil {
 		return IntentChecked{}, nil, false, err
 	}
-	if change = specDelta(prev, p); len(change) == 0 {
+	why, err := r.dropReasons(ctx, t.ID)
+	if err != nil {
+		return IntentChecked{}, nil, false, err
+	}
+	if change = specDelta(prev, p, why); len(change) == 0 {
 		return IntentChecked{}, nil, false, nil
 	}
 	if c, ok, err := r.intentChecked(ctx, t.ID, n); err != nil || ok {
@@ -317,6 +332,24 @@ func (r *planning) intentBase(ctx context.Context, id string, n int) (plans.Plan
 		return *p, nil
 	}
 	return plans.Plan{}, nil
+}
+
+// dropReasons are the reasons of plan id's newest drops of a stage or a
+// criterion (plan_item rows of op drop), by "<kind> <id>".
+func (r *planning) dropReasons(ctx context.Context, id string) (map[string]string, error) {
+	rows, err := r.store.TaskEventsOfKind(ctx, id, kernel.EventPlanItem, 1000)
+	if err != nil {
+		return nil, err
+	}
+	why := map[string]string{}
+	for _, e := range rows {
+		str := func(k string) string { s, _ := e.Detail[k].(string); return s }
+		key := str("kind") + " " + str("id")
+		if _, seen := why[key]; !seen && str("op") == "drop" && (str("kind") == draftStage || str("kind") == draftCriterion) {
+			why[key] = str("reason")
+		}
+	}
+	return why, nil
 }
 
 // gatherIntent is plan t's intent once its request has joined it: the
