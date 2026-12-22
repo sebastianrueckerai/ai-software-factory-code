@@ -73,7 +73,35 @@ type Supervisor struct {
 	cardLines   int
 	sizeTripped bool
 
-	reads []string // a report session's distinct read paths, in order
+	work sessionWork
+}
+
+// sessionWork is what a session's work measured, which the finding of a
+// report session that filed nothing reads: the distinct paths a report
+// session read, in order, the time and the result bytes of its tool calls,
+// how its last model step ended, and the session's agent time.
+type sessionWork struct {
+	reads     []string
+	toolTime  time.Duration
+	toolBytes int
+	last      stepEnd
+	ran       time.Duration
+}
+
+// stepEnd is how a model step ended: its finish reason, "length" for a
+// cut at its output limit, and its output tokens, the reasoning among them.
+type stepEnd struct {
+	finish            string
+	output, reasoning int
+}
+
+// cut is the cause a step cut at its output limit leads with, "" for
+// another end.
+func (e stepEnd) cut() string {
+	if e.finish != "length" {
+		return ""
+	}
+	return fmt.Sprintf("its last model step to end was cut at its output limit (finish reason length) after %d output tokens, %d of them reasoning; then ", e.output, e.reasoning)
 }
 
 // openCall is a tool call the harness reported running: since when, by
@@ -142,6 +170,7 @@ func (s *Supervisor) Event(ev harness.Event, at time.Time) *sessionfacts.Trip {
 		return s.limits(at)
 	case harness.EventModelCall:
 		s.step = time.Time{}
+		s.work.last = modelEnd(ev)
 	}
 	if id := detailString(ev, "call_id"); id != "" {
 		delete(s.open, id)
@@ -560,21 +589,43 @@ func (s *Supervisor) noteFinding(ev harness.Event) {
 // maxReads bounds the paths a report session keeps.
 const maxReads = 100
 
-// noteRead keeps the paths a report session read, for the next planner
-// session when this one ends without its plan.
+// noteRead counts a tool call's time and result bytes, and keeps the
+// paths a report session read, for the next planner session when this one
+// ends without its plan.
 func (s *Supervisor) noteRead(ev harness.Event) {
-	if !s.cfg.ReadOnly || ev.Kind != harness.EventToolCall || detailString(ev, "tool") != "read" || detailString(ev, "status") != "completed" {
+	if ev.Kind != harness.EventToolCall {
+		return
+	}
+	ms, _ := detailInt(ev, "duration_ms")
+	bytes, _ := detailInt(ev, "bytes")
+	s.work.toolTime += time.Duration(ms) * time.Millisecond
+	s.work.toolBytes += bytes
+	if !s.cfg.ReadOnly || detailString(ev, "tool") != "read" || detailString(ev, "status") != "completed" {
 		return
 	}
 	args, _ := ev.Detail["args"].(map[string]any)
 	path, _ := args["filePath"].(string)
-	if path == "" || slices.Contains(s.reads, path) || len(s.reads) >= maxReads {
+	if path == "" || slices.Contains(s.work.reads, path) || len(s.work.reads) >= maxReads {
 		return
 	}
-	s.reads = append(s.reads, path)
+	s.work.reads = append(s.work.reads, path)
 }
 
-func (s *Supervisor) Reads() []string { return slices.Clone(s.reads) }
+// Work is what the session's work measured so far.
+func (s *Supervisor) Work() sessionWork {
+	w := s.work
+	w.reads = slices.Clone(w.reads)
+	return w
+}
+
+// modelEnd is how the model step ev's model_call ended: opencode counts
+// the reasoning beside the output.
+func modelEnd(ev harness.Event) stepEnd {
+	tokens, _ := ev.Detail["tokens"].(map[string]any)
+	out, _ := sessionfacts.ToInt(tokens["output"])
+	reasoning, _ := sessionfacts.ToInt(tokens["reasoning"])
+	return stepEnd{finish: detailString(ev, "reason"), output: out + reasoning, reasoning: reasoning}
+}
 
 // outputRun is a command's current run of identical output.
 type outputRun struct {

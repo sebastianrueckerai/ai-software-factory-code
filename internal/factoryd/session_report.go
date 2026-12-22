@@ -173,16 +173,18 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 
 // reportEnd is how a report-mode session ended. report is the agent's
 // last message, or why a stop ended it; with none, why says why the
-// session ended without one, and capped is the gateway's refusal of its
+// session ended without one, from what was measured: its last model step
+// cut at its output limit, the supervisor's stop, its time running out,
+// else the worker's own words. capped is the gateway's refusal of its
 // model call at a cap. escalate is a stop for a human; start, a session
 // that could not start, and pending, one whose pod never left Pending,
-// leave no report.
+// leave no report. work is what the session's work measured.
 type reportEnd struct {
 	report, why, escalate string
 	start                 *sessionfacts.StartFailure
 	pending               *podPending
 	capped                *plans.CapRefusal
-	reads                 []string
+	work                  sessionWork
 }
 
 // reportExtra is what a session gets beyond a report session's: a
@@ -300,7 +302,8 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 			"summary": err.Error(), "started": began, ranKey: out.ran.Milliseconds()}))
 		return reportEnd{}, err
 	}
-	end.reads = out.reads
+	end.work = out.work
+	end.work.ran = out.ran
 	if out.death != nil {
 		r.putDeath(ctx, t.ID, s.id, *out.death)
 	}
@@ -314,13 +317,8 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 		}
 	case out.start != nil:
 		end.why, end.start = out.start.Error(), out.start
-	case out.trip != nil && out.trip.Kind == sessionfacts.TripWallClock:
-		// the worker's own end says only that it was stopped
-		end.why = "the session's " + textutil.DurationText(s.agentTime) + " of agent time ran out before it reported: report early, and a large report in parts"
-	case out.result != nil:
-		end.why = out.result.Summary
 	default:
-		end.why, end.pending = cmp.Or(out.noResult, "no last message"), out.pending
+		end.why, end.pending = out.endWhy(s.agentTime), out.pending
 	}
 	if end.report == "" && end.start == nil {
 		over, err := r.store.OverHoldCall(ctx, t.ID, startedAt)
@@ -348,6 +346,26 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 	r.record(ctx, t.ID, "session_end", line(map[string]any{"session": s.id, "model": s.model, "mode": "report",
 		"outcome": outcome, "summary": summary, "started": began, ranKey: out.ran.Milliseconds()}))
 	return end, nil
+}
+
+// endWhy is why a session that left no report ended, from what was
+// measured: its last model step cut at its output limit, then the
+// supervisor's stop or its agentTime running out. A session that went idle
+// has the worker's words, which lead with how its last step finished.
+func (out sessionOutcome) endWhy(agentTime time.Duration) string {
+	cut := out.work.last.cut()
+	switch {
+	case out.trip != nil && out.trip.Kind == sessionfacts.TripWallClock:
+		// the worker's own end says only that it was stopped
+		return cut + "the session's " + textutil.DurationText(agentTime) + " of agent time ran out before it reported: report early, and a large report in parts"
+	case out.trip != nil:
+		return cut + "the supervisor stopped the session on " + string(out.trip.Kind) + ": " + out.trip.Detail
+	case out.result != nil:
+		return out.result.Summary
+	case out.pending != nil:
+		return cmp.Or(out.noResult, "no last message")
+	}
+	return cut + cmp.Or(out.noResult, "no last message")
 }
 
 // reportOf opens t's report task of source, an analyzer session at t's

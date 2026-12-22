@@ -333,7 +333,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 			keepDeath(deathNow(true))
 		}
 	}()
-	defer func() { out.model, out.reads = s.model, sup.Reads() }()
+	defer func() { out.model, out.work = s.model, sup.Work() }()
 	// a commit push under way ends before the outcome is read, a detached
 	// session's too: one that has not taken the slot drops its work, and one
 	// landing lands within its bound, else its landing is cut. Nothing of a

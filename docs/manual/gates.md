@@ -1176,7 +1176,14 @@ refused (`the plan changed to revision <m>; reload`); a closed issue ends
 the task `closed`. A planner that stops to ask a human (its
 `escalate`, the gate supervisor) puts the question on the card,
 and the answer goes to the next session; a session without a plan passes
-its last message on with the findings. Every session counts against
+its last message on with the findings. One without a last message passes
+what was measured: its last model step cut at its output limit, with its
+output and reasoning tokens and the way on (store one item per call with
+the step's put tool, else file earlier and smaller), then the
+supervisor's stop with its kind, or its time running out; the files it
+read are listed with their bytes and tool time, and the advice to read
+less comes only when its tool calls took half its time or passed 256 KiB.
+Every session counts against
 `limits.sessions`; at the cap the card waits with the findings and a
 writer's comment buys one more. A card's brief, which its session reads from the gateway's
 `GET /worker/brief` and its model review from the store, holds its place

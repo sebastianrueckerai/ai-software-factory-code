@@ -1635,7 +1635,7 @@ func (r *planning) planStep(ctx context.Context, t kernel.Task, repo kernel.Repo
 	} else if _, held := parts[step]; ok && held && len(d.Findings) == 0 {
 		return plans.PlanResult{}, true, nil
 	}
-	found := noPlanFindings(step, change, text, why, end.reads, tools)
+	found := noPlanFindings(step, change, text, why, end.work, tools)
 	r.record(ctx, t.ID, "plan_invalid", map[string]any{"findings": found})
 	res = plans.PlanResult{Findings: found, Capped: end.capped}
 	if end.pending != nil {
@@ -1653,19 +1653,28 @@ func (r *planning) startEscalated(ctx context.Context, taskID string, start *ses
 }
 
 // noPlanFindings are the findings of a planner step that filed nothing: the
-// missing filing, the last message it answered or why it answered none, and
-// the files it read when it read any, the way on from the step's tools:
-// those offered and its built-in ones after the project's change.
-func noPlanFindings(step string, change policy.StepChange, text, why string, reads, tools []string) []string {
+// missing filing, the last message it answered or why it answered none,
+// the way on from a step cut at its output limit, and the files it read
+// when it read any, the way on from the step's tools when reading is what
+// the work measured: those offered and its built-in ones after the
+// project's change.
+func noPlanFindings(step string, change policy.StepChange, text, why string, work sessionWork, tools []string) []string {
 	found := []string{"plan: the session ended without filing through the " + plannerTools[step] + " tool"}
 	if text == "" {
 		found = append(found, "plan: the session ended without a last message: "+why)
 	} else {
 		found = append(found, "the planner's last message: "+textutil.Truncate(strings.TrimSpace(text), maxPlanEcho))
 	}
-	if len(reads) > 0 {
+	if work.last.cut() != "" {
+		way := "file earlier and smaller"
+		if i := slices.IndexFunc(tools, func(t string) bool { return strings.HasPrefix(t, "put_") }); i >= 0 {
+			way = "store one item per call with " + tools[i]
+		}
+		found = append(found, "plan: a model step cut at its output limit loses the answer it was writing: "+way)
+	}
+	if len(work.reads) > 0 {
 		p, _ := prompts.ProfileOf(step, change)
-		found = append(found, readsFinding(reads, slices.Concat(tools, p.Tools.Builtin)))
+		found = append(found, readsFinding(work, slices.Concat(tools, p.Tools.Builtin)))
 	}
 	return found
 }
@@ -1815,9 +1824,20 @@ func (r *planning) planRecord(ctx context.Context, t kernel.Task, tl []byte, fin
 // outlined are the endings of the files outline reads.
 var outlined = []string{".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py"}
 
+// readHeavy is the result bytes past which a session's reads crowd its
+// context: 64k tokens at 4 bytes a token.
+const readHeavy = 256 << 10
+
 // readsFinding tells the next planner session, of tools, what the last
-// one read; with outline, the code files go through it.
-func readsFinding(paths, tools []string) string {
+// one read, and when its tool calls took half its time or past readHeavy
+// bytes, the way to read less; with outline, the code files go through it.
+func readsFinding(work sessionWork, tools []string) string {
+	paths := work.reads
+	read := fmt.Sprintf("the planner session read %d files before it ended, %d bytes in %s of tool calls: %s. Their text ended with it",
+		len(paths), work.toolBytes, work.toolTime.Round(time.Millisecond), textutil.Truncate(strings.Join(paths, ", "), maxPlanEcho))
+	if work.toolTime*2 < work.ran && work.toolBytes < readHeavy {
+		return read
+	}
 	way := "grep the files for what the plan needs, and read only that part."
 	if slices.Contains(tools, policy.ToolDigest) {
 		way = "digest the files where the plan needs their detail, and read raw only the part a digest points at."
@@ -1834,8 +1854,7 @@ func readsFinding(paths, tools []string) string {
 			way = outline
 		}
 	}
-	return fmt.Sprintf("the planner session read %d files before it ended: %s. Their text ended with it: %s",
-		len(paths), textutil.Truncate(strings.Join(paths, ", "), maxPlanEcho), way)
+	return read + ": " + way
 }
 
 // judgeFiling judges plan p, the whole plan a run's last planner step
