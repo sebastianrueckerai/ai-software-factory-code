@@ -105,6 +105,11 @@ func TestAMessageReachesTheRunningOpencodeSessionAndNoOtherTime(t *testing.T) {
 	if n := strings.Count(string(b), "/prompt_async"); n != 2 {
 		t.Fatalf("%d prompts reached the server, want the task's and the message", n)
 	}
+	// the budget's 8000 + 2000 is opencode's own ceiling too, which is
+	// 32000 by default
+	if want := `"output_token_max":"10000"`; !strings.Contains(string(b), want) {
+		t.Fatalf("the server's start = %s, want %s", strings.SplitN(string(b), "\n", 2)[0], want)
+	}
 	if err := ocNote(t, oc); err != harness.ErrNotRunning {
 		t.Fatalf("Message after Run = %v, want ErrNotRunning", err)
 	}

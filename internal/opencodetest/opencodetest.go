@@ -86,7 +86,8 @@ func Serve(fixture string) int {
 	session := fixtureSession(events)
 	record, _ := os.OpenFile("requests.jsonl", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	pwd, _ := os.Getwd()
-	fmt.Fprintf(record, "{\"cwd\":%q,\"pwd\":%q,\"config\":%q}\n", pwd, os.Getenv("PWD"), os.Getenv("OPENCODE_CONFIG_CONTENT"))
+	fmt.Fprintf(record, "{\"cwd\":%q,\"pwd\":%q,\"config\":%q,\"output_token_max\":%q}\n", pwd, os.Getenv("PWD"), os.Getenv("OPENCODE_CONFIG_CONTENT"),
+		os.Getenv("OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX"))
 	prompted := make(chan struct{})
 	release := make(chan struct{})
 	mux := http.NewServeMux()

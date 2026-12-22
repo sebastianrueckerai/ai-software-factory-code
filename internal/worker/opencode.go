@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -221,7 +222,10 @@ func (o *Opencode) Run(ctx context.Context, p prompts.Prompt, emit func(harness.
 	// the server takes its directory from the process's cwd
 	// (server/routes/instance/httpapi/middleware/workspace-routing.ts:87);
 	// PWD keeps an inherited one from pointing the agent elsewhere
-	cmd.Env = append(append(os.Environ(), "PWD="+o.WorkDir, "OPENCODE_CONFIG_CONTENT="+string(cfg), "CHECK_COMMAND="+checkCommand(o.WorkDir)), stepEnv...)
+	// opencode asks a step for at most min(limit.output, its own ceiling,
+	// 32000 unless this names another): the ceiling is the budget's limit
+	cmd.Env = append(append(os.Environ(), "PWD="+o.WorkDir, "OPENCODE_CONFIG_CONTENT="+string(cfg), "CHECK_COMMAND="+checkCommand(o.WorkDir),
+		"OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX="+strconv.Itoa(outputLimit)), stepEnv...)
 	cmd.Stdout = stdout
 	stderr := &capWriter{max: 64 << 10}
 	cmd.Stderr = stderr
