@@ -485,11 +485,23 @@ func (r *Jobs) FollowModelAnswers(ctx context.Context, in factoryd.FollowMoveInp
 // run row keeps, a step on the pull request, and on a good move the
 // routine's next run at once, so the chain goes on while a part is behind.
 // A failed move starts none: a cluster that fails every judgment would
-// otherwise fail every part in turn.
+// otherwise fail every part in turn. Every move ends here, so here the
+// bot deletes the move's branch on its fork once the pull request is
+// merged or closed; Forgejo still finds the pull request by the branch's
+// name, which the next attempt's number counts on.
 func (r *Jobs) FollowEnd(ctx context.Context, in factoryd.FollowMoveInput, e FollowEnding) error {
 	repo, err := r.followRepo(ctx, in)
 	if err != nil {
 		return err
+	}
+	pr, err := r.Forgejo.PullRequestState(ctx, repo.Owner, repo.Name, in.PR)
+	if err != nil {
+		return err
+	}
+	if fork := r.Forgejo.Fork(repo); pr.State != "open" && pr.HeadRepo == fork.String() && strings.HasPrefix(pr.Head, "factory/follow-") {
+		if err := r.Forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, pr.Head); err != nil {
+			return err
+		}
 	}
 	note := fmt.Sprintf("part %s: %s", in.Part, e.Note)
 	r.followStep(ctx, repo, in, e.Outcome+": "+e.Note)

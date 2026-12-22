@@ -1267,7 +1267,10 @@ request and a `follow_step` event.
    namespaces may start in the 10 minutes after the merge. A firing that a rollout window holds counts.
 4. A good move ends the run as `done` and starts the routine's next run at once, so the
    chain goes on while a part is behind. A failed move starts none, so a cluster that fails
-   every judgment does not fail every part in turn: the next run is the schedule's.
+   every judgment does not fail every part in turn: the next run is the schedule's. Every
+   move's end, done, failed or closed, deletes its branch on the bot's fork once its pull
+   request is merged or closed; Forgejo still finds the pull request by the branch's name,
+   so the target keeps its attempt.
 
 The merge is pinned to the commit the pass pushed. The checks, the merge call
 (`head_commit_id`) and a human's Merge press name that head and no other: a push to
