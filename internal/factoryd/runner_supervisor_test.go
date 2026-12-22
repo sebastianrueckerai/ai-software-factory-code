@@ -1,4 +1,4 @@
-package factoryd
+package factoryd_test
 
 import (
 	"io"
@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 )
 
@@ -17,7 +18,7 @@ func TestACheckinCallCostsWhatTheGatewayBooked(t *testing.T) {
 		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"looked"}}],"usage":{"prompt_tokens":12163}}`)
 	}))
 	defer srv.Close()
-	resp, err := (&CheckinGateway{URL: srv.URL, Token: "t"}).Call(t.Context(), "t-chat", "big", CheckinRequest{System: "s", Input: "i"})
+	resp, err := (&factoryd.CheckinGateway{URL: srv.URL, Token: "t"}).Call(t.Context(), "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i"})
 	if err != nil {
 		t.Fatal(err)
 	}
