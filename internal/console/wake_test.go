@@ -409,3 +409,46 @@ func TestReadReplyOutsideAWakeItEndsNamesHowTheTurnEnds(t *testing.T) {
 		equal(t, "the refusal", refusal(t, g), "Refused: This turn holds case "+strconv.FormatInt(c.ID, 10)+": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says."+only)
 	})
 }
+
+// A human's message that joins a watch's wake on their own thread turns
+// its text into the human's answer: the text is not refused and opens no
+// case.
+func TestAWatchWakeAHumanJoinedAnswersInText(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	var opened []string
+	var mu sync.Mutex
+	r.c.cfg.OpenWakeReply = func(_ context.Context, _, key, text string) (int64, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		opened = append(opened, key+" "+text)
+		return 77, nil
+	}
+	r.c.cfg.ReadWakeReply = func(context.Context, int64, string, string, map[string]any) (bool, error) { return false, nil }
+	// the last reply stands for a refused text's second try
+	g.replies = [][]string{{say("Watching #5.")}, {call(1, "board", `{}`)}, {say("#5 merged; nothing waits on you.")}, {say("#5 merged.")}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"watch #5"}})
+	conv, err := chat.CurrentConversation(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.hold, g.arrived = make(chan struct{}), make(chan struct{}, 4)
+	done := make(chan error, 1)
+	go func() {
+		done <- r.c.StartWake(context.Background(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeCard, "The watched card #5 moved.", []string{"t-m"})
+	}()
+	<-g.arrived
+	_, events, _, err := postStream(r, ck, s, chatPath, url.Values{"message": {"did #5 merge?"}})
+	close(g.hold)
+	if err := <-done; err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	if err != nil || !slices.ContainsFunc(events, func(e string) bool { return strings.HasPrefix(e, "joined ") }) {
+		t.Fatalf("the human's message: %v, events %q; want it joined to the wake", err, events)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if n := len(g.calls()); n != 3 || len(opened) != 0 {
+		t.Fatalf("%d model calls, opened %q; want the human's turn, the wake's two calls and no case", n, opened)
+	}
+}

@@ -25,9 +25,10 @@ import (
 
 // decides reports whether the turn is a wake that decides its own end: one
 // the Waker started that is no case's own turn and no timer's, as a timer
-// that found nothing to do ends without a word.
+// that found nothing to do ends without a word, and that no human's
+// message joined, as the turn's text answers that human.
 func (t *turn) decides() bool {
-	return t.a.wake && !t.a.caseWake() && t.a.birth != factoryd.WakeTimer && t.c.cfg.OpenWakeReply != nil
+	return t.a.wake && !t.a.caseWake() && t.a.birth != factoryd.WakeTimer && !t.joined && t.c.cfg.OpenWakeReply != nil
 }
 
 // replyOpens reports whether a deciding wake's last reply, a plain row,

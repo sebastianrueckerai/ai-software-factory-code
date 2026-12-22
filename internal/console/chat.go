@@ -155,9 +155,11 @@ type turn struct {
 	nextRead  int64
 	readEnded bool
 	// wakeRow is the row of the turn's wake; wakeTextRefused says a
-	// deciding wake's text was refused once (wakeText)
+	// deciding wake's text was refused once (wakeText); joined says a
+	// human's message joined the turn, whose text now answers that human
 	wakeRow         int64
 	wakeTextRefused bool
+	joined          bool
 	// wakeCards are the task ids of the cards the turn's wake is about, as
 	// the Waker passed them (StartWake).
 	wakeCards []string
@@ -1501,6 +1503,7 @@ func (t *turn) run(id, notice string) {
 		}
 		ended := len(answer.ToolCalls) == 0 && refusal == "" || proposed || row.Kind == messenger.MessageAsk || t.readEnded
 		if ids := t.c.turns.heard(t.key(), ended); len(ids) > 0 {
+			t.joined = true
 			t.land(ids)
 			t.freshRead = time.Now()
 			t.send("heard", map[string][]int64{"ids": ids})
