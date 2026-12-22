@@ -257,7 +257,7 @@ func stageTurnFinding(p plans.Plan, id string, issue int64) string {
 	if i < 0 {
 		return fmt.Sprintf("This is the turn of stage %s of plan #%d, which the plan no longer holds: end the session.", id, issue)
 	}
-	return fmt.Sprintf("This is stage %d of %d of plan #%d, %s: %s The stages before it are done. Add or replace the plan's criteria for this stage, then the cards step cuts its cards on the code as it is now.",
+	return fmt.Sprintf("This is stage %d of %d of plan #%d, %s: %s The stages before it are done. Add, replace or retire the plan's criteria as this stage's work needs, or keep them; then the cards step cuts the stage's cards on the code as it is now.",
 		i+1, len(list), issue, list[i].Title, cases.EndSentence(strings.TrimSpace(list[i].Summary)))
 }
 

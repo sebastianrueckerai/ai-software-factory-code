@@ -244,7 +244,7 @@ func TestAStageTurnReplacesOneCriterionRetiresOneAndCutsItsOwnCards(t *testing.T
 		t.Fatalf("the stage's own criterion: %+v", got)
 	}
 	wantRefused(t, "a third criterion of the stage", w.draft(policy.ToolPutCriterion, answers.Criterion{ID: "stats_reset", Kind: "invariant", Promise: "Stats stay.", Suite: "internal/stats"}),
-		"put_criterion: stage stats adds or replaces 2 criteria, its bound. Leave this one to a later stage with put_stage, or plan_drop one of the stage's")
+		"put_criterion: stage stats adds or replaces 2 criteria, its bound. Leave this one to a later stage with put_stage, or plan_drop one it adds or replaces")
 	if res := w.handIn(stagesStepCrit, map[string]any{}); len(res.Findings) > 0 {
 		t.Fatalf("the criteria's hand-in: %+v", res)
 	}

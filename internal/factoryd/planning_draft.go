@@ -711,7 +711,7 @@ func criterionRefusal(f planFiling, revisions []plans.Plan, d PlanDraft, c plans
 	}
 	others := slices.DeleteFunc(draftCriteria(d), func(o plans.PlanCriterion) bool { return o.ID == c.Replaces })
 	if n := len(stageCriteria(f.st.newest, others, cutStage(f, d))); isNew && n >= f.shape.CriteriaBound() {
-		return fmt.Sprintf("%s: %s adds or replaces %d criteria, its bound. Leave this one to a later stage with %s, or %s one of the stage's", tool, stageWords(cutStage(f, d)), n, policy.ToolPutStage, policy.ToolPlanDrop)
+		return fmt.Sprintf("%s: %s adds or replaces %d criteria, its bound. Leave this one to a later stage with %s, or %s one it adds or replaces", tool, stageWords(cutStage(f, d)), n, policy.ToolPutStage, policy.ToolPlanDrop)
 	}
 	return ""
 }

@@ -249,7 +249,7 @@ func TestTheCriteriaStopAtTheirBound(t *testing.T) {
 		}
 	}
 	wantRefused(t, "an eleventh", w.draft(policy.ToolPutCriterion, green(10)),
-		"put_criterion: the plan's stage adds or replaces 10 criteria, its bound. Leave this one to a later stage with put_stage, or plan_drop one of the stage's")
+		"put_criterion: the plan's stage adds or replaces 10 criteria, its bound. Leave this one to a later stage with put_stage, or plan_drop one it adds or replaces")
 	if res := w.draft(policy.ToolPutCriterion, map[string]any{"id": "green_3", "promise": "Every test stays green."}); !strings.HasPrefix(res.Text, "stored criterion green_3 (changed: promise). ") {
 		t.Fatalf("a change at the bound: %+v", res)
 	}
