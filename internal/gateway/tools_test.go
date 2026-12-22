@@ -976,3 +976,52 @@ func TestPutCardRefusesArgumentsTheSchemaRefuses(t *testing.T) {
 		t.Fatalf("a summary at its bound: %q, %v", text, isErr)
 	}
 }
+
+// file_proofs shows the model each proof without its code, which the
+// sandbox's proxy adds from the file at the proof's path: the call hands
+// factoryd the code each proof carries, none where none came, and the
+// schema still refuses a field no proof has.
+func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	list, err := e.session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == policy.ToolFileProofs })
+	if i < 0 {
+		t.Fatal("file_proofs is not listed")
+	}
+	b, _ := json.Marshal(list.Tools[i].InputSchema)
+	var schema struct {
+		Properties struct {
+			Proofs struct {
+				Items struct {
+					Required   []string       `json:"required"`
+					Properties map[string]any `json:"properties"`
+				} `json:"items"`
+			} `json:"proofs"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(b, &schema); err != nil {
+		t.Fatal(err)
+	}
+	if proof := schema.Properties.Proofs.Items; proof.Properties["code"] != nil || proof.Properties["path"] == nil || !slices.Equal(proof.Required, []string{"criterion", "path", "suite", "name"}) {
+		t.Fatalf("schema %s: want each proof's fields but code, criterion, path, suite and name required", b)
+	}
+	e.proofs.res = gateway.ProofsFiled{Filing: 1, Left: 2}
+	text, isErr := e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{
+		{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA", "code": "package x\n"},
+		{"criterion": "c2", "path": "b_test.go", "suite": "./x", "name": "TestB"},
+	}})
+	if want := "filing 1 stands with each test's run at main. Filings left: 2. You may end the session."; isErr || text != want {
+		t.Fatalf("the filing: %q, %v; want %q", text, isErr, want)
+	}
+	want := []gateway.ProofIn{{Criterion: "c1", Path: "a_test.go", Suite: "./x", Name: "TestA", Code: "package x\n"}, {Criterion: "c2", Path: "b_test.go", Suite: "./x", Name: "TestB"}}
+	if len(e.proofs.in) != 1 || !slices.Equal(e.proofs.in[0], want) {
+		t.Fatalf("factoryd got %+v, want %+v", e.proofs.in, want)
+	}
+	text, isErr = e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA", "body": "x"}}})
+	if !isErr || !strings.HasPrefix(text, "file_proofs refused:\n- the arguments break file_proofs's schema: ") || len(e.proofs.in) != 1 {
+		t.Fatalf("an unknown field: %q, %v, factoryd got %d calls; want the schema's refusal", text, isErr, len(e.proofs.in))
+	}
+}

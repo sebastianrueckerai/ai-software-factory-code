@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -217,7 +218,8 @@ func (s *server) decide(req *request, turn int, text string) (tool string, args 
 			if req.has("bash") {
 				fileAt = 1
 				if turn == 0 {
-					return "bash", map[string]string{"command": sleep}, "", nil
+					command, err := s.writes(step)
+					return "bash", map[string]string{"command": command}, "", err
 				}
 			}
 			if turn == fileAt {
@@ -230,6 +232,28 @@ func (s *server) decide(req *request, turn int, text string) (tool string, args 
 		return "bash", map[string]string{"command": sleep + "; date >> load.txt"}, "", nil
 	}
 	return "", nil, "done", nil
+}
+
+// writes is the shell command of a filing session's first turn: it keeps
+// the sandbox busy, then writes the canned files its step files by path,
+// the prover's tests (proof_files.json).
+func (s *server) writes(step string) (string, error) {
+	command := sleep
+	if step != "proofs" {
+		return command, nil
+	}
+	raw, err := s.canned("proof_files")
+	if err != nil {
+		return "", err
+	}
+	var files []struct{ Path, Code string }
+	if err := json.Unmarshal(raw, &files); err != nil {
+		return "", err
+	}
+	for _, f := range files {
+		command += fmt.Sprintf(" && mkdir -p %s && printf %%s %s | base64 -d > %s", filepath.Dir(f.Path), base64.StdEncoding.EncodeToString([]byte(f.Code)), f.Path)
+	}
+	return command, nil
 }
 
 // withChoices is the canned answer args with one effect sentence for each
