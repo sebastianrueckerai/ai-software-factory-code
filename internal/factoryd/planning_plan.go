@@ -563,7 +563,7 @@ func criterionFindings(c plans.PlanCriterion) []string {
 	// unused names the fields kind c.Kind does not use that c sets, and
 	// what to do about them
 	unused := func(fields ...string) {
-		values := map[string]string{"claim": c.Claim, "inputs": c.Inputs, "expected": c.Expected, "suite": c.Suite, "prompt": c.Prompt, "evidence": c.Evidence}
+		values := map[string]string{"claim": c.Claim, "inputs": c.Inputs, "expected": c.Expected, "suite": c.Suite, "prompt": c.Prompt, "evidence": c.Evidence, "name": c.Name}
 		set := slices.DeleteFunc(fields, func(f string) bool { return values[f] == "" })
 		if len(set) == 0 {
 			return
@@ -594,17 +594,17 @@ func criterionFindings(c plans.PlanCriterion) []string {
 		for _, f := range suiteFindings(c.Suite) {
 			add("%s", f)
 		}
-		unused("claim", "inputs", "expected", "prompt", "evidence")
+		unused("claim", "inputs", "expected", "prompt", "evidence", "name")
 	case plans.CriterionJudgement:
 		if c.Claim == "" || c.Inputs == "" || c.Prompt == "" {
 			add("kind judgement names its claim, the inputs its artifact shows and its pinned prompt")
 		}
-		unused("expected", "suite", "evidence")
+		unused("expected", "suite", "evidence", "name")
 	case plans.CriterionHuman:
 		if c.Claim == "" || c.Evidence == "" {
 			add("kind human names its claim and the evidence the approver sees")
 		}
-		unused("inputs", "expected", "suite", "prompt")
+		unused("inputs", "expected", "suite", "prompt", "name")
 	}
 	return out
 }

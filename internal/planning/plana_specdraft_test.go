@@ -204,6 +204,27 @@ func TestACriterionIsPutChangedReadListedAndDropped(t *testing.T) {
 	}
 }
 
+// A put that changes a criterion's kind keeps the fields of its old kind,
+// and the put names each one the new kind does not use, a test's name
+// among them, until a put empties it.
+func TestAKindChangeNamesEveryFieldOfTheOldKind(t *testing.T) {
+	w := roundsStart(t, nil)
+	if res, err := w.roundsFile(roundsStepSpec, roundsSpec()); err != nil || len(res.Findings) > 0 {
+		t.Fatalf("spec: %+v, %v", res, err)
+	}
+	w.draft(policy.ToolPutCriterion, roundsCriteria().Criteria[0])
+	wantText(t, "test to human", w.draft(policy.ToolPutCriterion, map[string]any{"id": "links_crud", "kind": "human", "evidence": "the stored link on the list page"}),
+		"stored criterion links_crud (changed: evidence, kind). 1 finding on this criterion:\n"+
+			"- plan: criterion links_crud: kind human does not use inputs, expected, suite or name, which this criterion sets: empty them, or give the criterion the kind that uses them\n"+
+			"Put links_crud again with the fields that fix them.\nThe hand-in still lacks 1 thing: plan_list shows them.")
+	wantText(t, "the name left", w.draft(policy.ToolPutCriterion, map[string]any{"id": "links_crud", "inputs": "", "expected": "", "suite": ""}),
+		"stored criterion links_crud (changed: expected, inputs, suite). 1 finding on this criterion:\n"+
+			"- plan: criterion links_crud: kind human does not use name, which this criterion sets: empty it, or give the criterion the kind that uses it\n"+
+			"Put links_crud again with the fields that fix them.\nThe hand-in still lacks 1 thing: plan_list shows them.")
+	wantText(t, "the name emptied", w.draft(policy.ToolPutCriterion, map[string]any{"id": "links_crud", "name": ""}),
+		"stored criterion links_crud (changed: name). No findings on this criterion.\nThe hand-in would pass: hand it in with file_criteria.")
+}
+
 // The draft holds at most 10 criteria: an eleventh is refused, a change
 // of one it holds is not, and one that replaces a criterion of the
 // newest revision takes that one's place. The criteria step's hand-in
