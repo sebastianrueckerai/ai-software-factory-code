@@ -2679,10 +2679,10 @@ func (c *Console) placeStages(ctx context.Context, v *boardView, d *boardData, f
 }
 
 // boardStages are plan t's stages on the board (stagesOf), none for a
-// plan without a revision or of one stage.
+// plan without a revision or without stages.
 func (c *Console) boardStages(ctx context.Context, v *boardView, t kernel.Task) ([]factoryd.StageItem, error) {
 	p, ok, err := v.planOf(ctx, c, t.ID)
-	if err != nil || !ok || len(p.Stages) < 2 {
+	if err != nil || !ok || len(p.Stages) == 0 {
 		return nil, err
 	}
 	cards, err := factoryd.PlanWaits(ctx, c.cfg.Tasks, t.ID)

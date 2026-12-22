@@ -452,3 +452,32 @@ func TestAPlansStagesStandWithoutItsCard(t *testing.T) {
 		}
 	}
 }
+
+// A plan filed before stages that a replan gives one stage, sharing, is
+// a plan of two stages: its cards with no stage build as the first, and
+// sharing stands ahead under Queued. No stage_started row names a stage
+// of it.
+func TestAPlanWithCardsBeforeStagesShowsItsStageAhead(t *testing.T) {
+	r := newRig(t)
+	stagedPlan(t, r)
+	plan, err := json.Marshal(plans.Plan{Summary: "A whiteboard, then sharing.",
+		Stages: []plans.Stage{{ID: "sharing", Title: "Share a board", Summary: "A link that opens a board read-only."}},
+		Cards: []plans.PlanCard{
+			{Key: "polish-bar", Role: "feature", Title: "Toolbar"},
+			{Key: "polish-int", Role: "integration", Title: "Acceptance tests"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.plan(t, "t-sp", plan, "57a7")
+	r.sql(t, `DELETE FROM events WHERE task_id = 't-sp' AND kind = $1`, nil, kernel.EventStageStarted)
+	ck, _ := r.loggedIn(t)
+	body := r.do(httptest.NewRequest(http.MethodGet, "/?project="+labCodeProject.Name, nil), ck).Body.String()
+	for title, want := range map[string]string{
+		"In progress": `data-stage="t-sp/"`,
+		"Queued":      `<strong class="title">Stage 2 of 2 · Share a board</strong>`,
+	} {
+		if got := col(t, body, title); !strings.Contains(got, want) {
+			t.Errorf("%s lacks %s:\n%s", title, want, got)
+		}
+	}
+}
