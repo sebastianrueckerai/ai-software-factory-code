@@ -1251,8 +1251,14 @@ card's author as author) and a bot issue labelled `agent` and
 that marker on a retry), `card_created` per card; the edges as Forgejo
 issue dependencies and `task_deps`; then starts each card under the work
 bound, where it waits for its dependencies; the issues in the plan's
-comment under `<!-- factoryd plan <task> revision <n> -->` (sanitised:
-summary, a table of the cards, each brief in a details block); the plan
+comment, the revision's record for a human (sanitised: the summary up to
+2 KiB, what changed against the revision before by card key and criterion
+id, the stages of a plan of more than one, a table of the cards with their
+rungs and issues, and the criteria by their promises; each brief and the
+spec are on the card's issue, about 7 kB for a plan of ten cards), which
+factoryd edits by the comment id the plan's timeline records
+(`plan_comment`, by revision and kind, the questions' comment too) and
+never finds by listing the issue's comments; the plan
 task ends `done` (`plan revision <n> filed <k> cards`). A person's
 close of a done plan's issue that the webhook missed ends the plan card
 `closed` in the criteria pass (`doneIssueCheck`), and the group closes

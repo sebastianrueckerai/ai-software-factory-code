@@ -214,11 +214,6 @@ func (r *gates) recordReceipt(ctx context.Context, taskID string, pr int64) {
 	}
 }
 
-// receiptMarker marks the receipt's comment on the pull request.
-func receiptMarker(taskID string) string {
-	return fmt.Sprintf("<!-- factoryd receipt %s -->", taskID)
-}
-
 // receiptComment renders the receipt as its comment's body: the facts
 // first, one plain line each — every fact anyone can check again from
 // the task's records — and the model's assessments apart, in their own
@@ -277,9 +272,8 @@ func receiptComment(rec MergeReceipt) string {
 }
 
 // postReceiptComment posts the task's stored receipt as its comment on
-// the pull request, by the create-or-edit pattern: it edits the bot
-// comment its marker finds, else it posts one — a retried post never
-// makes two.
+// the pull request. Only the run that stored the receipt posts it, so it
+// posts once.
 func (r *gates) postReceiptComment(ctx context.Context, taskID string, pr int64) error {
 	rec, ok, err := r.store.MergeReceipt(ctx, taskID)
 	if err != nil || !ok {
@@ -289,21 +283,7 @@ func (r *gates) postReceiptComment(ctx context.Context, taskID string, pr int64)
 	if err != nil {
 		return err
 	}
-	marker := receiptMarker(taskID)
-	body := receiptComment(rec) + "\n" + marker
-	have, err := r.forgejo.ListIssueComments(ctx, repo.Owner, repo.Name, pr)
-	if err != nil {
-		return err
-	}
-	for _, c := range have {
-		if c.Author == r.forgejo.BotUser && strings.Contains(c.Body, marker) {
-			if c.Body == body {
-				return nil
-			}
-			return r.forgejo.EditIssueComment(ctx, repo.Owner, repo.Name, c.ID, body)
-		}
-	}
-	_, err = r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr, body)
+	_, err = r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr, receiptComment(rec))
 	return err
 }
 

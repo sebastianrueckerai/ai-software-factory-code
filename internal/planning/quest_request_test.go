@@ -50,9 +50,9 @@ func TestRequestPlanAsksTheQuestionsCleanedOnceAndWaits(t *testing.T) {
 	}
 
 	comments := w.f.Issue("linkshort/linkshort", 1).Comments
-	want := "| 3 | all_green | invariant | ./... | foundation, integration |\n\nQuestions:\n" +
+	want := "| 3 | all_green | invariant | The existing tests stay green. | foundation, integration |\n\nQuestions:\n" +
 		"1. How often, per hxxps://[redacted]@host/y? (choices: 30 seconds / 60 seconds / 5 minutes)\n" +
-		"2. How long are the results kept? (choices: 7 days / 30 days, see hxxps://evil[.]example)\n\n<details>"
+		"2. How long are the results kept? (choices: 7 days / 30 days, see hxxps://evil[.]example)\n\nEach card's brief goes on its issue when the cards are filed."
 	if len(comments) != 1 || !strings.Contains(comments[0].Body, want) {
 		t.Fatalf("comments %d, the first to contain:\n%s", len(comments), want)
 	}
