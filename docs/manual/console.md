@@ -344,7 +344,10 @@ resources page, a period that recurs and no instant.
   (the answer `rerun_checks` at the case's door, an empty commit on its head, and the card
   asks again once they settle), with “Reject and close it” beside either:
   the reason goes to its workflow as a change request,
-  which closes the card and its pull request and issue with it.
+  which closes the card and its pull request and issue with it. Its merge
+  asks Forgejo to delete the head branch; a branch on the bot's fork the
+  human may not delete stays, Forgejo's 403 after the merge is logged, and
+  the press answers the merge.
 - `/resources`: the agent project's commissions by project and task (open,
   or closed in the last 7 days) with type, IPv4, lease end, EUR/h, cost
   booked so far and state; promote and release per commission (a released
