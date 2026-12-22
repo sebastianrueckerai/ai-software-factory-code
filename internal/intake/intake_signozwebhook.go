@@ -158,7 +158,7 @@ type AlertBook interface {
 	// case of card taskID, whatever its status, and answers the firings
 	// counted, its first included; 0 for a card with no such case.
 	CountFiring(ctx context.Context, taskID, at string) (int, error)
-	CloseClearedCard(ctx context.Context, alertID int64, taskID, reason string) error
+	CloseClearedCard(ctx context.Context, taskID, reason string) error
 	// SetAskFace writes card t's objective and why line, merges facts into
 	// its live case caseID and stores face on its ask row, in one
 	// transaction.
@@ -222,7 +222,8 @@ type AlertIntake struct {
 	// Spans counts the error spans of an alert's service for its card;
 	// nil lists none.
 	Spans ErrorSpanReader
-	// Metrics counts the cards CloseCleared ends; nil counts none.
+	// Metrics counts the cards a clear or a gone event closes; nil counts
+	// none.
 	Metrics *telemetry.Metrics
 
 	// one notification at a time: two deliveries of a new fingerprint
@@ -351,12 +352,13 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 		}
 		// the card first: a failure here leaves the row unresolved, so the
 		// next delivery or the sweep walks the whole resolve again
+		closed := false
 		if filed && t.Kind == "human" && !kernel.Final(t.Status) && row.Detail["event"] != true {
-			if err := in.alertOnCard(ctx, t, p, clearedQuestion(row, a.EndsAt), map[string]any{"resolved_at": at}); err != nil {
+			if closed, err = in.cleared(ctx, row, t, p, a.EndsAt); err != nil {
 				return err
 			}
 		}
-		if filed && ok && t.IssueNumber != 0 && !(a.swept && kernel.Final(t.Status)) && row.Detail["event"] != true {
+		if filed && ok && t.IssueNumber != 0 && !closed && !(a.swept && kernel.Final(t.Status)) && row.Detail["event"] != true {
 			if _, err := in.Forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, "Resolved at "+at); err != nil {
 				return err
 			}
@@ -544,47 +546,25 @@ func (in *AlertIntake) SweepSigNoz(ctx context.Context, now time.Time) error {
 	return errors.Join(errs...)
 }
 
-// clearedQuestion is the face of the human card of alert row, which
-// cleared at until.
-func clearedQuestion(row alerts.Alert, until time.Time) cases.HumanQuestion {
-	labels := map[string]string{}
-	for _, k := range []string{"alertname", "service", "service.name", "k8s.deployment.name", "deployment"} {
-		labels[k] = rowLabel(row, k)
-	}
+// cleared takes the resolve at until of row on live human card t of
+// project p: the card closes itself with when its alert fired and when it
+// cleared, unless a person touched it: then its face says that the alert
+// cleared, for that person to answer. It reports whether the card closed.
+func (in *AlertIntake) cleared(ctx context.Context, row alerts.Alert, t kernel.Task, p kernel.Project, until time.Time) (bool, error) {
 	ns, _ := row.Detail["namespace"].(string)
-	starts, _ := row.Detail["starts_at"].(string)
-	from, _ := time.Parse(time.RFC3339, starts)
+	from, _ := time.Parse(time.RFC3339, fmt.Sprint(row.Detail["starts_at"]))
+	var said kernel.Moments
+	now := time.Now()
+	sentence := fmt.Sprintf("The alert fired from %s until %s.", said.Say(from, carddigest.ResetLayout(from, now)), said.Say(until, carddigest.ResetLayout(until, now)))
+	span := fmt.Sprintf("fired from %s until %s", alerts.Stamp(from), alerts.Stamp(until))
+	closed, err := in.closeQuiet(ctx, row, t, sentence, said, "the alert "+span, "The alert "+span+". Nobody touched the card, so it closes.")
+	if err != nil || closed {
+		return closed, err
+	}
+	labels := rowLabels(row)
 	_, _, source := alertParts(SigNozAlert{Fingerprint: row.Fingerprint})
-	return AlertClearedQuestion(source, cmp.Or(labels["alertname"], row.Source), cmp.Or(alertService(labels), ns), from, until)
-}
-
-// CloseCleared closes each human card of a cleared SigNoz alert that no
-// person touched: the row's verdict is unjudged, the task closed before
-// its issue, so the issue-closed webhook finds it final and judges
-// nothing. A card an agent works, a row still firing or judged, a card
-// that left waiting-human, and a card a person commented on, labelled
-// noise, answered or parked are left as they are, and so is an event's
-// card (eventLabel): no resolve clears it, a later fact does
-// (CloseGoneEvents). A touch is marked on the row, so a touched card is
-// never read again.
-func (in *AlertIntake) CloseCleared(ctx context.Context) error {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	rows, err := in.Store.NewestAlertRows(ctx, alerts.AlertSigNoz, "")
-	if err != nil {
-		return err
-	}
-	var errs []error
-	for _, row := range rows {
-		at, _ := row.Detail["resolved_at"].(string)
-		if _, firing := factoryd.FiringSince(row); row.Verdict != "" || at == "" || firing || row.Detail["touched"] == true || row.Detail["event"] == true {
-			continue
-		}
-		if err := in.closeCleared(ctx, row, at); err != nil {
-			errs = append(errs, fmt.Errorf("alert %s: %w", strconv.Quote(row.Fingerprint), err))
-		}
-	}
-	return errors.Join(errs...)
+	q := AlertClearedQuestion(source, cmp.Or(labels["alertname"], row.Source), cmp.Or(alertService(labels), ns), from, until)
+	return false, in.alertOnCard(ctx, t, p, q, map[string]any{"resolved_at": alerts.Stamp(until)})
 }
 
 // touched reports whether a person acted on human card t: an intake row, an
@@ -606,47 +586,33 @@ func (in *AlertIntake) touched(ctx context.Context, t kernel.Task, repo kernel.R
 	return slices.Contains(labels, factoryd.LabelNoise), err
 }
 
-func (in *AlertIntake) closeCleared(ctx context.Context, row alerts.Alert, at string) error {
-	t, ok, err := in.Store.Task(ctx, row.TaskID)
-	if err != nil || !ok || t.Kind != "human" || !slices.Contains(cases.HumanCardWaits, t.Status) {
-		return err
-	}
-	var said kernel.Moments
-	words := at
-	if cleared, err := time.Parse(time.RFC3339, at); err == nil {
-		words = said.Say(cleared, carddigest.ResetLayout(cleared, time.Now()))
-	}
-	return in.closeQuiet(ctx, row, t, "The alert cleared at "+words+".", said,
-		"the alert cleared at "+at, "The alert cleared at "+at+". Nobody touched the card, so it closes.")
-}
-
 // closeQuiet closes human card t of row unless a person touched it: a touch
 // is marked on the row, so a touched card is never read again. Its live
 // ask is withdrawn for sentence, which names the moments said, and its end
-// records reason and note (endCard).
-func (in *AlertIntake) closeQuiet(ctx context.Context, row alerts.Alert, t kernel.Task, sentence string, said kernel.Moments, reason, note string) error {
+// records reason and note (endCard). It reports whether it closed the card.
+func (in *AlertIntake) closeQuiet(ctx context.Context, row alerts.Alert, t kernel.Task, sentence string, said kernel.Moments, reason, note string) (bool, error) {
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
-		return err
+		return false, err
 	}
 	switch touched, err := in.touched(ctx, t, repo); {
 	case err != nil:
-		return err
+		return false, err
 	case touched:
-		return in.Store.MergeAlertDetail(ctx, row.ID, map[string]any{"touched": true})
+		return false, in.Store.MergeAlertDetail(ctx, row.ID, map[string]any{"touched": true})
 	}
 	if err := in.Timeline.WithdrawAsk(ctx, t, sentence, said); err != nil {
-		return err
+		return false, err
 	}
-	return in.endCard(ctx, row, t, reason, note)
+	return true, in.endCard(ctx, t, reason, note)
 }
 
-// endCard judges row unjudged by factoryd and closes its human card t,
-// recording why as the end's reason and the note as the issue's last
-// comment, the card storing the note's first sentence as why it closed. A
-// card that left waiting-human meanwhile stays as it is.
-func (in *AlertIntake) endCard(ctx context.Context, row alerts.Alert, t kernel.Task, reason, note string) error {
-	if err := in.Store.CloseClearedCard(ctx, row.ID, t.ID, cases.CloseBodyReason(note)); err != nil {
+// endCard judges the open rows of human card t unjudged by factoryd and
+// closes the card, recording why as the end's reason and the note as the
+// issue's last comment, the card storing the note's first sentence as why
+// it closed. A card that left its wait meanwhile stays as it is.
+func (in *AlertIntake) endCard(ctx context.Context, t kernel.Task, reason, note string) error {
+	if err := in.Store.CloseClearedCard(ctx, t.ID, cases.CloseBodyReason(note)); err != nil {
 		if errors.Is(err, kernel.ErrNotFound) {
 			return nil
 		}
@@ -762,7 +728,8 @@ func (in *AlertIntake) closeWhenGone(ctx context.Context, row alerts.Alert, gone
 	if err != nil || why == "" {
 		return err
 	}
-	return in.closeQuiet(ctx, row, t, why, nil, factoryd.Clause(why), why+" The card closes.")
+	_, err = in.closeQuiet(ctx, row, t, why, nil, factoryd.Clause(why), why+" The card closes.")
+	return err
 }
 
 func (in *AlertIntake) closeCompletedJob(ctx context.Context, row alerts.Alert, jobsOf func(string) ([]kube.JobState, error)) error {
@@ -812,7 +779,7 @@ func (in *AlertIntake) closeCompletedJob(ctx context.Context, row alerts.Alert, 
 	}
 	note := fmt.Sprintf("The CronJob %s ran again after the failed Job %s: Job %s completed at %s. The card closes.",
 		owner.Name, failedName, next.Name, alerts.Stamp(next.Completed))
-	return in.endCard(ctx, row, t, "the CronJob "+owner.Name+" completed Job "+next.Name, note)
+	return in.endCard(ctx, t, "the CronJob "+owner.Name+" completed Job "+next.Name, note)
 }
 
 // cronJobOf is the CronJob a Job's name says made it: the CronJob

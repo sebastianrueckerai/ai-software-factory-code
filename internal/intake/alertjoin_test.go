@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
@@ -145,5 +147,63 @@ func TestAFiringADayAfterAFlappingRuleFilesANewCard(t *testing.T) {
 	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-21T14:00:00Z", alertsNeverEnds))
 	if tasks := alertsTasks(r); len(tasks) != 2 || tasks[1].ID == card.ID {
 		t.Fatalf("the firing a day after a 10-minute firing: %d cards, want a new one", len(tasks))
+	}
+}
+
+// alertsCaseFacts are the facts of card id's newest case.
+func alertsCaseFacts(r *alertRig, id string) map[string]any {
+	r.t.Helper()
+	cs, err := r.pg.CasesOf(context.Background(), id)
+	if err != nil || len(cs) == 0 {
+		r.t.Fatalf("the cases of %s: %v", id, err)
+	}
+	return cs[len(cs)-1].Facts
+}
+
+// An alert that clears while its card waits untouched closes the card at
+// its resolve, whatever raised it: SigNoz's 5xx rule on demo-staging fires
+// at 14:00 and clears at 14:04, and factoryd's own runner alert fires at
+// 14:00 and clears at the poll of 14:05 that sees a runner pod run. Each
+// card closes with when its alert fired and when it cleared, so no card
+// asks a human about an alert that is gone. A card a person touched stays
+// open and says that its alert cleared.
+func TestAnAlertThatClearsClosesItsUntouchedCardWhateverRaisedIt(t *testing.T) {
+	r := newAlertRig(t)
+	ctx := context.Background()
+	alertsHumanDemo(r)
+	alertsDeliver(r, sigAlert("firing", "fp-quiet", "demo-staging", "2026-12-22T14:00:00Z", alertsNeverEnds),
+		sigAlert("firing", "fp-touched", "demo-prod", "2026-12-22T14:00:00Z", alertsNeverEnds))
+	hold := chain.RunnerHold{Key: "no-room", Words: "no node has room for them", At: alertsAt("2026-12-22T14:00:00Z"), Lines: []string{"job 7 gets no runner pod"}}
+	if err := r.alerts.RunnerPass(ctx, []chain.RunnerHold{hold}, false, alertsAt("2026-12-22T14:00:00Z")); err != nil {
+		t.Fatal(err)
+	}
+	cards := map[string]kernel.Task{}
+	for _, row := range alertsRows(r) {
+		cards[row.Fingerprint] = alertsTask(r, row.TaskID)
+	}
+	if len(cards) != 3 {
+		t.Fatalf("cards %+v, want one per alert", cards)
+	}
+	if _, err := r.pg.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: cards["fp-touched"].ID, Kind: "comment", Author: writer, Body: "Looking."}); err != nil {
+		t.Fatal(err)
+	}
+	alertsDeliver(r, sigAlert("resolved", "fp-quiet", "demo-staging", "2026-12-22T14:00:00Z", "2026-12-22T14:04:00Z"),
+		sigAlert("resolved", "fp-touched", "demo-prod", "2026-12-22T14:00:00Z", "2026-12-22T14:04:00Z"))
+	if err := r.alerts.RunnerPass(ctx, nil, true, alertsAt("2026-12-22T14:05:00Z")); err != nil {
+		t.Fatal(err)
+	}
+	for fp, want := range map[string]string{
+		"fp-quiet":   "The alert fired from 2026-12-22T14:00:00Z until 2026-12-22T14:04:00Z.",
+		"ci/no-room": "The alert fired from 2026-12-22T14:00:00Z until 2026-12-22T14:05:00Z.",
+	} {
+		if got := alertsTask(r, cards[fp].ID); got.Status != "closed" || got.ClosingReason != want {
+			t.Errorf("%s's untouched card %s for %q, want closed for %q", fp, got.Status, got.ClosingReason, want)
+		}
+	}
+	touched := alertsTask(r, cards["fp-touched"].ID)
+	facts := alertsCaseFacts(r, touched.ID)
+	if kernel.Final(touched.Status) || facts["ask"] != "SigNoz cleared the alert \u201c5xx rate above 5 %\u201d on demo-prod" ||
+		facts["happened"] != "It fired from 22 December at 14:00 UTC until 22 December at 14:04 UTC." {
+		t.Fatalf("the touched card %s, case %+v; want it open, saying its alert cleared", touched.Status, facts)
 	}
 }

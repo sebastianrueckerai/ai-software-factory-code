@@ -1310,7 +1310,13 @@ alerts row names the card, the card's case counts the firings (`firings`,
 that changed, and an agent card that ended merged its fix or closed, so a
 firing after it files anew; a resolve comments `resolved at <time>` once,
 and is recorded on the alerts row even when its filing failed, so a later
-firing files anew. Every minute, beside the heal pass, factoryd reads
+firing files anew. When the alert of a human card clears, a card no person
+touched (an intake row, an answer, a comment on its issue, the `noise`
+label) closes at that resolve, its line saying when the alert fired and
+when it cleared ("The alert fired from <start> until <clear>."), its rows
+judged `unjudged` by factoryd; a card a person touched stays, its face
+saying that the alert cleared. The same holds for factoryd's own alerts
+below. Every minute, beside the heal pass, factoryd reads
 SigNoz's list of firing alerts (`GET /api/v1/alerts` on SigNoz v0.143.0,
 logged in as a viewer-role user, secret `factory/signoz-factoryd`) and
 resolves the same way each row that still fires while SigNoz no longer

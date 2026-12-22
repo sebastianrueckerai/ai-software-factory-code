@@ -1,6 +1,7 @@
 package factoryd
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -140,13 +141,13 @@ func (s *intakeStore) ResolveAlert(ctx context.Context, id int64, kind, verdict,
 	return OneRow(res, err, "open "+kind+" alert")
 }
 
-// CloseClearedCard judges alert alertID unjudged by factoryd, closed as
-// cleared, and moves human card taskID from its wait to closed for reason,
-// as EndClosed does, both or neither: a row either update misses rolls
-// both back with ErrNotFound.
+// CloseClearedCard judges the open SigNoz alerts of human card taskID
+// unjudged by factoryd, closed as cleared, and moves the card from its
+// wait to closed for reason, as EndClosed does, both or neither: a card
+// with no open alert or no wait rolls both back with ErrNotFound.
 // The task's status event is recorded after the commit, as changeStatus
 // does, so a failed record never undoes the close.
-func (s *intakeStore) CloseClearedCard(ctx context.Context, alertID int64, taskID, reason string) error {
+func (s *intakeStore) CloseClearedCard(ctx context.Context, taskID, reason string) error {
 	b, err := json.Marshal(map[string]any{"closed": "cleared"})
 	if err != nil {
 		return err
@@ -156,9 +157,13 @@ func (s *intakeStore) CloseClearedCard(ctx context.Context, alertID int64, taskI
 		return err
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
-	res, err := tx.ExecContext(ctx, resolveAlertSQL, alertID, alerts.VerdictUnjudged, kernel.FactoryDecider, b, alerts.AlertSigNoz)
-	if err := OneRow(res, err, "open "+alerts.AlertSigNoz+" alert"); err != nil {
+	res, err := tx.ExecContext(ctx, `UPDATE alerts SET verdict = $2, resolved_by = $3, resolved_at = now(), detail = detail || $4::jsonb
+		WHERE task_id = $1 AND kind = $5 AND verdict IS NULL`, taskID, alerts.VerdictUnjudged, kernel.FactoryDecider, b, alerts.AlertSigNoz)
+	if err != nil {
 		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return cmp.Or(err, fmt.Errorf("task %s: no open %s alert: %w", taskID, alerts.AlertSigNoz, kernel.ErrNotFound))
 	}
 	events, changed, err := ChangeStatusOn(ctx, tx, TransitionSet+`, closing_reason = $4`, TransitionWhere, taskID, "closed", cases.HumanCardWaits, reason)
 	if err == nil && !changed {
