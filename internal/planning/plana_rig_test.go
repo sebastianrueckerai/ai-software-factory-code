@@ -42,11 +42,7 @@ func testPlan() plans.Plan {
 				DependsOn: []string{"links-api"}, Directories: []string{"internal/links"}, Acceptance: []plans.PlanItem{{Criterion: "redirect_302", Text: "GET /abc answers 302"}}},
 			{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration through acceptance tests", Why: "So the plan's criteria hold end to end.",
 				Summary: "It turns A1 to A9 into tests under acceptance/. They pass against the built service.", Brief: "Turn A1 to A9 into acceptance/ tests.",
-				Directories: []string{"acceptance/", "internal/links"}, Acceptance: []plans.PlanItem{
-					{Criterion: "all_green", Text: "go test ./... passes"},
-					{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links with a url: 201 and the row in the store"},
-					{Criterion: "redirect_302", Text: "TestRedirect in internal/links: GET /abc: 302"},
-				}},
+				Directories: []string{"acceptance/", "internal/links"}},
 		}}
 }
 
@@ -341,7 +337,9 @@ func whiteboard() (specPart, criteriaPart, []draftCard) {
 	for _, c := range whiteboardCards {
 		var items []answers.Item
 		for _, id := range c.cites {
-			items = append(items, answers.Item{Criterion: id, Text: "The " + id + " promise holds on the built " + c.key + " work, as its test or check shows."})
+			if c.role != "integration" {
+				items = append(items, answers.Item{Criterion: id, Text: "The " + id + " promise holds on the built " + c.key + " work, as its test or check shows."})
+			}
 		}
 		cards = append(cards, draftCard{Card: answers.Card{Key: c.key, Role: c.role, Title: c.title, Why: c.why, Summary: c.summary,
 			Directories: c.dirs, DependsOn: c.deps, Acceptance: items}, Brief: whiteboardBrief(c)})

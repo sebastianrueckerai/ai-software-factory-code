@@ -1322,7 +1322,7 @@ func replanFindings(st replanState, next plans.Plan) []string {
 	}
 	for _, c := range next.Cards {
 		k, row := old[c.Key]
-		if row && st.merged[k.ID] && !st.reverted[k.ID] && adds && st.prev != nil && gateresults.RoleOf(*st.prev, c.Key) == kernel.RoleIntegration {
+		if row && st.merged[k.ID] && !st.reverted[k.ID] && adds && st.prev != nil && c.Stage == next.Stage && gateresults.RoleOf(*st.prev, c.Key) == kernel.RoleIntegration {
 			found = append(found, fmt.Sprintf("card %s is the integration card and merged: %s it. The revision's new integration card checks the whole feature again", c.Key, policy.ToolPlanDrop))
 		}
 	}
@@ -1418,8 +1418,12 @@ func sameEntry(a, b plans.PlanCard) bool {
 // replan: a failure before it fails the filing, which runs again, and
 // writes the comments, the cut and each old card's step once. The cut's
 // own row (CutFact) and the replan's row (PlanFilingFact) land the same
-// way, their identities holding each to one row.
+// way, their identities holding each to one row. A stage turn records
+// its stage alone (recordStage).
 func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.Repo, revision int, next plans.Plan, step plans.ReplanStep, issues map[string]int64) error {
+	if step.Origin == kernel.ReplanStage {
+		return r.recordStage(ctx, p, repo, revision, next, issues)
+	}
 	cards, err := r.oldCardsOf(ctx, p, step, true)
 	if err != nil {
 		return err
@@ -1612,6 +1616,14 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 			opener += ": " + comment
 		}
 		rec.findings = append(rec.findings, opener)
+	case kernel.ReplanStage:
+		newest, _, err := r.planAt(ctx, p.ID, 0)
+		if err != nil {
+			return replanRecord{}, false, err
+		}
+		if newest != nil {
+			rec.findings = append(rec.findings, stageTurnFinding(*newest, step.Stage, p.IssueNumber))
+		}
 	}
 	if i := slices.IndexFunc(cards, func(k kernel.Task) bool { return k.ID == step.Card }); step.Origin == kernel.ReplanCut && i >= 0 {
 		session, spent, err := r.cutAt(ctx, p, cards[i])

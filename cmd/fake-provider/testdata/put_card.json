@@ -41,12 +41,6 @@
     "summary": "Runs the plan's one criterion on load.txt as it is on main after the two cards merged. It builds nothing. The criterion's reading on the merged file is the check.",
     "directories": [
       "."
-    ],
-    "acceptance": [
-      {
-        "criterion": "load_file_lines",
-        "text": "load.txt holds one timestamp line per merged session, in the output format of the date command, and nothing else."
-      }
     ]
   }
 ]

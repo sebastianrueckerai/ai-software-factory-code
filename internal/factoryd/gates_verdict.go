@@ -584,10 +584,15 @@ func IntegrationCard(ctx context.Context, store interface {
 	return integration, nil
 }
 
-// integrationCardOf is the integration card among a plan's cards.
+// integrationCardOf is the integration card of the stage p cuts among a
+// plan's cards: the home of the plan's verdict rows.
 func integrationCardOf(cards []kernel.Task, p plans.Plan) (kernel.Task, bool) {
+	stage := map[string]bool{}
+	for _, c := range stageCards(p) {
+		stage[c.Key] = true
+	}
 	i := slices.IndexFunc(cards, func(c kernel.Task) bool {
-		return c.Source == kernel.SourcePlan && gateresults.RoleOf(p, c.PlanKey) == kernel.RoleIntegration
+		return c.Source == kernel.SourcePlan && stage[c.PlanKey] && gateresults.RoleOf(p, c.PlanKey) == kernel.RoleIntegration
 	})
 	if i < 0 {
 		return kernel.Task{}, false
@@ -930,13 +935,13 @@ func neverJudged(p plans.Plan, rows []gateresults.CriterionVerdict) []plans.Plan
 }
 
 // verdictHome is the card whose verdict rows card t reads: for the
-// integration key's card of plan p (Task.PlanCard), the plan-filed
-// integration card (IntegrationCard), where every gate run and every
-// approver writes them; t itself for any other card.
+// integration key's card of the stage plan p cuts (Task.PlanCard), the
+// plan-filed integration card (IntegrationCard), where every gate run and
+// every approver writes them; t itself for any other card.
 func verdictHome(ctx context.Context, store interface {
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 }, t kernel.Task, p plans.Plan) (string, error) {
-	if !kernel.IsPlanCard(t) || gateresults.RoleOf(p, t.PlanKey) != kernel.RoleIntegration {
+	if !kernel.IsPlanCard(t) || !stageIntegration(p, t.PlanKey) {
 		return t.ID, nil
 	}
 	integration, err := IntegrationCard(ctx, store, t.Parent, p)
@@ -951,7 +956,7 @@ func verdictHome(ctx context.Context, store interface {
 // integration key's card; none for any other card.
 func (r *gates) unjudgedCriteria(ctx context.Context, t kernel.Task) ([]plans.PlanCriterion, error) {
 	cc := r.criteriaContext(ctx, t)
-	if cc == nil || gateresults.RoleOf(cc.plan, t.PlanKey) != kernel.RoleIntegration {
+	if cc == nil || !stageIntegration(cc.plan, t.PlanKey) {
 		return nil, nil
 	}
 	home, err := verdictHome(ctx, r.store, t, cc.plan)
@@ -987,7 +992,7 @@ func (r *gates) reviewCriteriaStep(ctx context.Context, t kernel.Task, p plans.P
 	for _, c := range p.Cards {
 		planned[c.Key] = true
 	}
-	if len(p.Criteria) == 0 || t.Parent == "" || (gateresults.RoleOf(p, t.PlanKey) != kernel.RoleIntegration && planned[t.PlanKey]) {
+	if len(p.Criteria) == 0 || t.Parent == "" || (!stageIntegration(p, t.PlanKey) && planned[t.PlanKey]) {
 		return
 	}
 	integration, err := IntegrationCard(ctx, r.store, t.Parent, p)
@@ -1337,8 +1342,11 @@ func (r *gates) planAtRest(ctx context.Context, t kernel.Task) bool {
 	return !pending
 }
 
-// planCloseCheck is the plan-close rule (piece 8): a plan closes when
-// every criterion is met or waived, a plan without
+// planCloseCheck is the plan-close rule (piece 8) and the one place that
+// finds a stage finished: once every criterion is met or waived on the
+// running stage's integration card and every card is final, the plan
+// starts its next stage (nextStage), or closes when no stage is ahead. A
+// plan closes when every criterion is met or waived, a plan without
 // criteria when every card is done or closed. When its cards are all
 // final and a criterion is still open, its gap is a criterion row,
 // visible and owned: a criteria approval asks the human to grant one more
@@ -1360,7 +1368,7 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 		log.Printf("plan %s: the close check: %v", parent, err)
 		return
 	}
-	p, _, err := planOfStore(ctx, r.store, parent, "")
+	p, revision, err := planOfStore(ctx, r.store, parent, "")
 	if err != nil {
 		log.Printf("plan %s: the close check: %v", parent, err)
 		return
@@ -1472,6 +1480,12 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 			if err := r.store.ResolveApprovals(ctx, parent, kind, "approved", by, "every criterion is met or waived"); err != nil {
 				log.Printf("plan %s: close the %s approval: %v", parent, kind, err)
 			}
+		}
+		if next, ok := nextStageOf(p); ok {
+			if err := r.nextStage(ctx, t, repo, revision, next); err != nil {
+				log.Printf("plan %s: the start of stage %s: %v", parent, next.ID, err)
+			}
+			return
 		}
 		r.closePlan(ctx, t, repo, len(p.Criteria), "Every criterion of this plan is met or waived, so the plan is closed.")
 		return

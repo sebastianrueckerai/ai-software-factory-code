@@ -438,9 +438,9 @@ func specFindings(p plans.Plan, shape policy.PlanShape) []string {
 // citations (the spec-intake concept, pieces 1 and 3, roadmap 285): a
 // spec plan wants the spec's criteria, at least one, and, when the plan
 // carries criteria, every citation of the stage's cards names a
-// criterion of the plan, every card of the stage but the foundation
-// cites one, and the integration card's items are the criteria, one item
-// per criterion by id. Every criterion the stage brought in is cited by
+// criterion of the plan and every feature card of the stage cites one;
+// factoryd writes the integration card's items (integrationItems). Every
+// criterion the stage brought in is cited by
 // a card of the stage, and every such kind test criterion is carried by a
 // card whose acceptance cites it and whose directories hold its suite,
 // the integration card only when its stage holds no other card. A plan without criteria passes the citation rules; a shape
@@ -540,9 +540,8 @@ func criterionFindings(c plans.PlanCriterion) []string {
 
 // citationFindings are the findings on how the cards of the stage p cuts
 // cite the criteria: every citation names a criterion of the plan, every
-// card of the stage but the foundation cites one, the integration card's
-// items are the criteria, and every criterion the stage brought in is
-// cited by a card of the stage, its test carried by one.
+// feature card of the stage cites one, and every criterion the stage
+// brought in is cited by a card of the stage, its test carried by one.
 func citationFindings(p plans.Plan) []string {
 	var out []string
 	if len(p.Criteria) == 0 {
@@ -570,36 +569,43 @@ func citationFindings(p plans.Plan) []string {
 		}
 	}
 	for _, c := range stage {
-		if c.Role == kernel.RoleFoundation {
+		if c.Role == kernel.RoleFoundation || c.Role == kernel.RoleIntegration {
 			continue
 		}
 		if !slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion != "" }) {
 			out = append(out, fmt.Sprintf("plan: card %s: no acceptance item cites a criterion", c.Key))
 		}
 	}
-	for _, c := range stage {
-		if c.Role != kernel.RoleIntegration {
-			continue
-		}
-		counts := map[string]int{}
-		for i, it := range c.Acceptance {
-			switch {
-			case it.Criterion == "":
-				out = append(out, fmt.Sprintf("plan: card %s: acceptance item %d cites no criterion", c.Key, i+1))
-			default:
-				counts[it.Criterion]++
-			}
-		}
-		for _, k := range p.Criteria {
-			switch n := counts[k.ID]; {
-			case n == 0:
-				out = append(out, fmt.Sprintf("plan: card %s: criterion %s is cited by no item", c.Key, k.ID))
-			case n > 1:
-				out = append(out, fmt.Sprintf("plan: card %s: criterion %s is cited by %d items, want one", c.Key, k.ID, n))
-			}
+	return out
+}
+
+// integrationItems is p with the acceptance items of the integration card
+// of the stage p cuts written: one per criterion the stage brought in, its
+// text the criterion's names (criterionNames), as the gate maps a verdict
+// by its citation. A card that started against an earlier revision keeps
+// the entry it started on, st's record says, and items that would differ
+// are the finding that names the fitting action.
+func integrationItems(st replanState, p plans.Plan) (plans.Plan, []string) {
+	items := []plans.PlanItem{}
+	for _, c := range p.Criteria {
+		if c.Stage == p.Stage {
+			items = append(items, plans.PlanItem{Criterion: c.ID, Text: criterionNames(c)})
 		}
 	}
-	return out
+	var found []string
+	for i, c := range p.Cards {
+		if c.Role != kernel.RoleIntegration || c.Stage != p.Stage || slices.Equal(c.Acceptance, items) {
+			continue
+		}
+		if _, ok := st.started[c.Key]; ok {
+			k, _ := st.recordCard(c.Key)
+			found = append(found, fmt.Sprintf("plan: the criteria of %s changed and its integration card %s started against revision %d: %s %s to stop it, and put a new integration card",
+				stageWords(p.Stage), c.Key, k.PlanRevision, policy.ToolPlanDrop, c.Key))
+			continue
+		}
+		p.Cards[i].Acceptance = items
+	}
+	return p, found
 }
 
 // workflowPath tells whether p, a path in the repository, sits under a
@@ -629,8 +635,9 @@ func WorkflowQuestion(title string) cases.HumanQuestion {
 
 // cardFindings are one card's findings on its row's own fields: its
 // role, its dependencies on itself and of a foundation card, its rung,
-// directories and acceptance items, and its image among the project's
-// pinned images (pins).
+// directories and acceptance items, but the integration card's, which
+// factoryd writes, and its image among the project's pinned images
+// (pins).
 func cardFindings(c plans.PlanCard, limits policy.Limits, pins map[string]policy.ImagePin) []string {
 	var out []string
 	add := func(format string, args ...any) {
@@ -662,6 +669,9 @@ func cardFindings(c plans.PlanCard, limits policy.Limits, pins map[string]policy
 	}
 	if slices.ContainsFunc(c.Directories, workflowPath) && !WorkflowOnly(c.Directories) {
 		add("directories mix workflow paths (%s) with others: put the workflow paths in a card of their own, which a human does", strings.Join(kernel.WorkflowDirs, ", "))
+	}
+	if c.Role == kernel.RoleIntegration {
+		return out
 	}
 	lines := make([]string, len(c.Acceptance))
 	for i, it := range c.Acceptance {
@@ -1121,13 +1131,12 @@ func cardGuide(shape policy.PlanShape, pins map[string]policy.ImagePin) string {
 		if shape.Foundation {
 			butFoundation = " but a foundation"
 		}
-		g += "The integration card turns the spec's acceptance tests into tests under acceptance/ and makes them pass, after every other card. " +
-			"Its acceptance items are the criteria, one item per criterion by id; a judgement or human criterion arrives as an item that names its claim. " +
-			"Every card but the foundation cites the criterion its acceptance item works on, and every criterion is cited by some card's item. " +
+		g += "The integration card turns the spec's acceptance tests into tests under acceptance/ and makes them pass, after every other card of its stage. " +
+			"Every card but the foundation and the integration card cites the criterion its acceptance item works on. " +
 			"When the criteria fall into two sets whose cards share nothing" + butFoundation + ", you may ask in a question whether they should be two plans. "
 	}
 	if shape.Minimum() == 1 {
-		g += "A change that fits one card answers one card, its own integration, citing every criterion. "
+		g += "A change that fits one card answers one card, its own integration. "
 	}
 	if shape.Foundation || shape.Integration {
 		g += "factoryd adds the foundation and integration edges itself: list in depends_on only the dependencies among feature cards. "
@@ -1493,15 +1502,16 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 	extra.room, extra.added, extra.remaining, extra.posterInfo, extra.answerComments = room, added, remaining, info, comments
 	r.takeFiled(taskID) // a filing an earlier run left is stale here
 	run := planRun{model, pin, room, added, remaining}
-	// a first path's findings belong to the step that failed: the first that runs
-	told := false
+	// the findings of a first path and of a stage turn belong to the step
+	// that failed, or opens the turn: the first that runs
+	told, once := false, last == nil || pending && step.Origin == kernel.ReplanStage
 	for i, name := range path {
 		if !draft.runs(path, i) {
 			continue
 		}
 		final := i == len(path)-1
 		own := findings
-		if last == nil && told {
+		if once && told {
 			own = nil
 		}
 		told = true
@@ -1828,10 +1838,11 @@ func (r *planning) filed(ctx context.Context, f planFiling, p plans.Plan, n int,
 // what an earlier stage brought in keeps its stage.
 func handInFindings(st replanState, shape policy.PlanShape, p plans.Plan, items []string) (plans.Plan, []string) {
 	p = stamped(st.newest, p, filingStage(st.step, st.newest, p.Stages))
+	p, started := integrationItems(st, p)
 	for i := range p.Cards {
 		p.Cards[i].Image = cardImage(p.Cards[i].Image)
 	}
-	return p, slices.Concat(items, followUpFindings(stageCards(p)), stageSetFindings("plan", p, shape), planSetFindings(p, shape, ""), questionBounds(p.Questions), recordFindings(st, p), replanFindings(st, p))
+	return p, slices.Concat(items, started, followUpFindings(stageCards(p)), stageSetFindings("plan", p, shape), planSetFindings(p, shape, ""), questionBounds(p.Questions), recordFindings(st, p), replanFindings(st, p))
 }
 
 // planBriefKey, escalateBriefKey and delegateBriefKey are task id's keys

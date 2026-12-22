@@ -1,0 +1,15 @@
+[
+  {
+    "id": "load-file",
+    "title": "The load file with two lines",
+    "summary": "A foundation card adds load.txt with its first timestamp line, a feature card appends the second, and the stage's integration card judges the file."
+  },
+  {
+    "id": "load-more",
+    "title": "A third line",
+    "summary": "A feature card appends a third timestamp line to load.txt, and the stage's integration card judges the file again.",
+    "after": [
+      "load-file"
+    ]
+  }
+]

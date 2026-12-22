@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const proverClassYAML = `  prover:
@@ -105,5 +106,40 @@ func TestThePassOpensTheProverOnceTheFoundationIsDone(t *testing.T) {
 	}
 	if !slices.Equal(wf.starts(), []string{got.ID}) {
 		t.Fatalf("started = %v, want the prover once", wf.starts())
+	}
+}
+
+// A stage's prover waits for the foundation card of that stage: at stage
+// two, stage one's foundation is long done and opens nothing, and stage
+// two's foundation card opens the prover once it is done.
+func TestTheProverOfAStageWaitsForThatStagesFoundation(t *testing.T) {
+	r, wf := newProverRig(t)
+	ctx := context.Background()
+	r.watch()
+	p := filingPlan()
+	p.OrderWhy, p.Stage = "The doors come after the sizes.", "doors"
+	p.Stages = []plans.Stage{{ID: "sizes", Title: "Sizes", Summary: "Sizes over the bound are refused."}, {ID: "doors", Title: "Doors", Summary: "Every key turn is logged."}}
+	for i := range p.Cards {
+		p.Cards[i].Stage = "sizes"
+	}
+	p.Cards = append(p.Cards, plans.PlanCard{Key: "base2", Role: kernel.RoleFoundation, Brief: "Lay out the door log.", Stage: "doors"},
+		plans.PlanCard{Key: "integ2", Role: kernel.RoleIntegration, Stage: "doors"})
+	r.seedPlan(p, "done")
+	for _, key := range []string{"base", "sizes", "integ"} {
+		r.cardOf("c-"+key+"-"+r.task, key, "done")
+	}
+	base2 := "c-base2-" + r.task
+	r.cardOf(base2, "base2", "running")
+	r.cardOf("c-integ2-"+r.task, "integ2", "queued")
+	r.runner.CriteriaPass(ctx)
+	if _, ok, err := r.pg.ReportOf(ctx, r.plan(), kernel.SourceProver); err != nil || ok || len(wf.starts()) != 0 {
+		t.Fatalf("a prover before stage two's foundation is done (%v); started %v", err, wf.starts())
+	}
+	if err := r.pg.TransitionTask(ctx, base2, []string{"running"}, "done"); err != nil {
+		t.Fatal(err)
+	}
+	r.runner.CriteriaPass(ctx)
+	if got, ok, err := r.pg.ReportOf(ctx, r.plan(), kernel.SourceProver); err != nil || !ok || !slices.Equal(wf.starts(), []string{got.ID}) {
+		t.Fatalf("prover %+v, %v (%v), started %v; want it opened once stage two's foundation is done", got, ok, err, wf.starts())
 	}
 }

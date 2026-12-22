@@ -39,14 +39,11 @@ func stagesCard(key, role, criterion string, deps ...string) draftCard {
 		Acceptance: []answers.Item{{Criterion: criterion, Text: "TestOf" + key + " in " + dir + ": it works"}}}, Brief: "Build " + key + "."}
 }
 
+// stagesIntegration is the integration card as the planner puts it: no
+// acceptance items, which factoryd writes.
 func stagesIntegration() draftCard {
 	c := stagesCard("integration", "integration", "all_green")
-	c.Directories = []string{"acceptance/", "internal/links"}
-	c.Acceptance = []answers.Item{
-		{Criterion: "all_green", Text: "go test ./... passes"},
-		{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links with a url: 201 and the row in the store"},
-		{Criterion: "redirect_302", Text: "TestRedirect in internal/links: GET /abc: 302"},
-	}
+	c.Directories, c.Acceptance = []string{"acceptance/", "internal/links"}, nil
 	return c
 }
 

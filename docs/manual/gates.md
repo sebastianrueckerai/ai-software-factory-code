@@ -997,7 +997,15 @@ stored and whose brief is not is a draft the hand-in refuses by key.
 with another definition (a changed criterion goes under a new id that
 names the old one in `replaces`, and the put takes the old one out of
 the draft), a `replaces` that names no criterion of the newest revision,
-and an eleventh criterion. `file_spec` hands the spec in with the
+and a criterion past the stage's bound: the stage the run cuts adds or
+replaces at most `max_criteria` criteria (10 for a process that names
+none), counting the criteria stamped with it and the new ones, and
+`put_card` refuses a new card past the `max_cards` cards of that stage.
+`put_card` refuses acceptance items on an integration card: factoryd
+writes them at the hand-in, one per criterion the stage brought in, its
+text the criterion's names, and a started integration card whose items
+would change is a finding that names `plan_drop` and a new integration
+card. `file_spec` hands the spec in with the
 questions, and refuses a draft without a spec, a spec that names no
 `rules_off`, the findings the spec and the stages were stored with, and
 the stages' set rules below; `file_criteria`
@@ -1095,12 +1103,28 @@ a revision, `put_stage` and `plan_drop` refuse a done or the running
 stage, and a `position` at or before the running one. A process whose
 shape has no integration card has no stages. The stage rules at the
 hand-in: each stage's `after` names stages before it, a plan of more
-than one stage gives `order_why`, and this factory runs one stage per
-plan until stage turns are built, so a second stage is refused. The
-first stage files `min_cards` to `max_cards` cards, a later stage 1 to
+than one stage gives `order_why`. The first stage files `min_cards` to `max_cards` cards, a later stage 1 to
 `max_cards`; a later stage holds at most one foundation card; a stage
 holds exactly one integration card; no dependency crosses a stage;
-every criterion the stage brought in is cited by a card of the stage.
+every criterion the stage brought in is cited by a card of the stage,
+and each feature card of the stage cites one. The integration card of
+the stage the plan cuts is the home of the plan's verdict rows
+(`integrationCardOf`), and its gate runs every current criterion of the
+plan, an earlier stage's too. `planCloseCheck` is the one place that
+finds a stage finished: once every criterion is met or waived on that
+card and every card is final, it starts the next stage (`nextStage`:
+the replan step of origin `stage` that names it, a `stage_started` row,
+and the plan card back to `queued`) or, with no stage ahead, closes the
+plan. A stage's turn runs the criteria step, which adds criteria,
+replaces some under a new id or retires some, then the cards step, on
+the code as it is then; the criteria step's brief names the stage, its
+place, title and summary. The turn's draft copies the newest revision
+but the criteria a human waived at the end of the stage before, which
+retire. Its revision files the stage's cards alone, and the plan's issue
+hears `Stage <i> of <n>, <title>, planned at revision <r>: #a, #b.` with
+the stages ahead. The confirmation of a plan of more than one stage asks
+`Confirm stage <i> of <n> of plan “X”, with N cards and M promises?`,
+the cards those of the stage.
 The spec's `deploy` says whether the work changes the manifests under
 `deploy/`. When it is true, one card of the plan has `deploy/` in its
 `directories`. The plan's comment marks that card in a deploy column.
@@ -1241,7 +1265,8 @@ integration card's turns the spec's acceptance tests into Go tests under
 `acceptance/` and makes them pass.
 
 The criteria sweep opens one prover for an open plan that owes proofs,
-once its foundation card is done, or at once for a plan without one: a
+once the foundation card of the stage it cuts is done, or at once for a
+stage without one: a
 report task of source `prover` and class `prover` at main's head. Its
 session writes one test per criterion of kind judgement and human, per
 kind test criterion that names no suite or no test, and per okayed

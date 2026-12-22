@@ -41,12 +41,15 @@ var plannerTools = map[string]string{
 // PlanStepsFor are the steps a planning run executes, in order, for the
 // plan's newest revision last (nil: none), the pending replan step and
 // whether one is pending: the first path files a spec, criteria and cards,
-// and a replan files the plan again; a replan that takes work off main
-// first names the cards that come off.
+// a stage turn adds the stage's criteria and cuts its cards, and a replan
+// files the plan again; a replan that takes work off main first names the
+// cards that come off.
 func PlanStepsFor(last *plans.Plan, step plans.ReplanStep, pending bool) []string {
 	switch {
 	case last == nil:
 		return []string{StepPlanSpec, stepPlanCriteria, stepPlanCards}
+	case pending && step.Origin == kernel.ReplanStage:
+		return []string{stepPlanCriteria, stepPlanCards}
 	case pending && step.OffMain:
 		return []string{stepPlanRevert, StepPlanReplan}
 	}

@@ -1121,11 +1121,11 @@ func (r *proofs) proverDue(ctx context.Context, plan kernel.Task) (bool, error) 
 	return !named || card.Status == "done", err
 }
 
-// foundationCard is the card of plan id's first foundation key by p
-// (PlanWaits); named tells whether p names one, and a card not filed yet
-// is the zero Task.
+// foundationCard is the card of plan id's foundation key of the stage p
+// cuts (PlanWaits); named tells whether the stage has one, and a card not
+// filed yet is the zero Task.
 func (r *proofs) foundationCard(ctx context.Context, id string, p plans.Plan) (card kernel.Task, named bool, err error) {
-	keys := plans.CardsOf(p.Cards, kernel.RoleFoundation)
+	keys := plans.CardsOf(stageCards(p), kernel.RoleFoundation)
 	if len(keys) == 0 {
 		return kernel.Task{}, false, nil
 	}

@@ -139,9 +139,13 @@ func TestCanned(t *testing.T) {
 	holds[answers.CriteriaAnswer](t, "file_criteria")
 	holds[answers.CardsAnswer](t, "file_cards")
 	holds[[]answers.SpecPut](t, "put_spec")
+	holds[[]answers.StagePut](t, "put_stage")
 	holds[[]answers.Criterion](t, "put_criterion")
 	holds[[]answers.Card](t, "put_card")
 	holds[[]answers.BriefWrite](t, "write_brief")
+	holds[[]answers.Criterion](t, "put_criterion_2")
+	holds[[]answers.Card](t, "put_card_2")
+	holds[[]answers.BriefWrite](t, "write_brief_2")
 	holds[gateway.ProofsIn](t, "file_proofs")
 }
 
@@ -168,25 +172,40 @@ func holds[T any](t *testing.T, name string) {
 }
 
 // A spec, a criteria and a cards session each store their canned items
-// one call a turn, a cards session its rows and then their briefs, then
-// hand them in with the step's tool and end.
+// one call a turn, the spec its stages after its fields, a cards session
+// its rows and then their briefs, then hand them in with the step's tool
+// and end. The turn of the plan's second stage, which its draft names,
+// adds no criterion and cuts the second stage's two cards.
 func TestEachDraftSessionPutsItsItemsThenHandsIn(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
 	defer srv.Close()
+	const second = "The plan draft, a copy of revision 1. This run cuts stage load-more, 2 of 2."
 	for _, c := range []struct {
-		filing string
-		puts   []string
-		turns  [][]string
+		filing, text string
+		puts         []string
+		turns        [][]string
 	}{
-		{"file_spec", []string{"put_spec"}, [][]string{
+		{"file_spec", "plan it", []string{"put_spec", "put_stage"}, [][]string{
 			{`"name":"factory-tools_put_spec"`, `"arguments":"{\"outcome\":\"The repository gains a text file`},
+			{`"name":"factory-tools_put_stage"`, `"arguments":"{\"id\":\"load-file\",`},
+			{`"name":"factory-tools_put_stage"`, `"arguments":"{\"id\":\"load-more\",`},
 			{`"name":"factory-tools_file_spec"`, `"arguments":"{\"questions\":[]}"`},
 		}},
-		{"file_criteria", []string{"put_criterion"}, [][]string{
+		{"file_criteria", second, []string{"put_criterion", "put_stage"}, [][]string{
+			{`"name":"factory-tools_file_criteria"`, `"arguments":"{}"`},
+		}},
+		{"file_cards", second, []string{"put_card", "write_brief", "edit_brief"}, [][]string{
+			{`"name":"factory-tools_put_card"`, `"arguments":"{\"key\":\"load-third-line\",`},
+			{`"name":"factory-tools_put_card"`, `"arguments":"{\"key\":\"load-check-more\",`},
+			{`"name":"factory-tools_write_brief"`, `"arguments":"{\"key\":\"load-third-line\",`},
+			{`"name":"factory-tools_write_brief"`, `"arguments":"{\"key\":\"load-check-more\",`},
+			{`"name":"factory-tools_file_cards"`, `"arguments":"{}"`},
+		}},
+		{"file_criteria", "plan it", []string{"put_criterion", "put_stage"}, [][]string{
 			{`"name":"factory-tools_put_criterion"`, `\"id\":\"load_file_lines\"`},
 			{`"name":"factory-tools_file_criteria"`, `"arguments":"{}"`},
 		}},
-		{"file_cards", []string{"put_card", "write_brief", "edit_brief"}, [][]string{
+		{"file_cards", "plan it", []string{"put_card", "write_brief", "edit_brief"}, [][]string{
 			{`"name":"factory-tools_put_card"`, `"arguments":"{\"key\":\"load-file\",`},
 			{`"name":"factory-tools_put_card"`, `"arguments":"{\"key\":\"load-second-line\",`},
 			{`"name":"factory-tools_put_card"`, `"arguments":"{\"key\":\"load-check\",`},
@@ -202,7 +221,7 @@ func TestEachDraftSessionPutsItsItemsThenHandsIn(t *testing.T) {
 		}
 		offered := tools(calls...)
 		for turn, want := range append(c.turns, []string{`"finish_reason":"stop"`}) {
-			messages := `{"role":"user","content":"plan it"}` + strings.Repeat(`,{"role":"assistant","content":"ok"}`, turn)
+			messages := `{"role":"user","content":"` + c.text + `"}` + strings.Repeat(`,{"role":"assistant","content":"ok"}`, turn)
 			_, _, body := ask(t, srv.URL, `{"model":"scripted","messages":[`+messages+`],"tools":`+offered+`}`)
 			for _, w := range want {
 				if !strings.Contains(body, w) {

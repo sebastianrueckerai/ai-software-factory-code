@@ -42,6 +42,10 @@ var loadtest = regexp.MustCompile(`loadtest: call=(\d+)s(?: 429=(\d+))?`)
 // issueTitle is the card's title as the namer's facts state it.
 var issueTitle = regexp.MustCompile(`Issue title: ([^\n"\\]+)`)
 
+// stageCut is the line of a planner's draft that names the stage its run
+// cuts and its place.
+var stageCut = regexp.MustCompile(`This run cuts stage [a-z0-9-]+, (\d+) of \d+\.`)
+
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8080", "listen address")
 	dir := flag.String("answers", "testdata", "directory of the canned answers")
@@ -99,14 +103,16 @@ func (req *request) has(name string) bool {
 }
 
 // itemWriters are the draft tools that store one item a call, in the
-// order a step stores them: the spec, the criteria, the cards' rows, then
-// their briefs.
-var itemWriters = []string{"factory-tools_put_spec", "factory-tools_put_criterion", "factory-tools_put_card", "factory-tools_write_brief"}
+// order a step stores them: the spec, its stages, the criteria, the cards'
+// rows, then their briefs.
+var itemWriters = []string{"factory-tools_put_spec", "factory-tools_put_stage", "factory-tools_put_criterion", "factory-tools_put_card", "factory-tools_write_brief"}
 
-// writers are the item writers req offers: a planner step that stores
-// its items one call each.
-func (req *request) writers() []string {
-	return slices.DeleteFunc(slices.Clone(itemWriters), func(name string) bool { return !req.has(name) })
+// writers are the item writers req offers to step: a planner step that
+// stores its items one call each. The spec step alone stores the stages.
+func (req *request) writers(step string) []string {
+	return slices.DeleteFunc(slices.Clone(itemWriters), func(name string) bool {
+		return !req.has(name) || name == "factory-tools_put_stage" && step != "spec"
+	})
 }
 
 // forced is the function tool_choice names and its properties.
@@ -199,11 +205,11 @@ func (s *server) decide(req *request, turn int, text string) (tool string, args 
 		if args, err := s.canned("file_" + step); err == nil {
 			// a draft step stores its canned items one call a turn, each
 			// writer's in turn, then hands them in
-			if writers := req.writers(); len(writers) > 0 {
+			if writers := req.writers(step); len(writers) > 0 {
 				at := turn
 				for _, writer := range writers {
 					var items []json.RawMessage
-					raw, err := s.canned(strings.TrimPrefix(writer, "factory-tools_"))
+					raw, err := s.cannedOf(strings.TrimPrefix(writer, "factory-tools_"), text)
 					if err == nil {
 						err = json.Unmarshal(raw, &items)
 					}
@@ -294,6 +300,16 @@ func withChoices(args json.RawMessage, req *request) json.RawMessage {
 	answer["effects"], _ = json.Marshal(effects)
 	out, _ := json.Marshal(answer)
 	return out
+}
+
+// cannedOf is the canned items of draft tool name for the stage the
+// request's draft cuts: <name>_<n> of a stage n past the first, name of
+// the first and of a plan of one stage.
+func (s *server) cannedOf(name, text string) (json.RawMessage, error) {
+	if m := stageCut.FindStringSubmatch(text); m != nil && m[1] != "1" {
+		return s.canned(name + "_" + m[1])
+	}
+	return s.canned(name)
 }
 
 // canned is the canned answer name names, its JSON checked.

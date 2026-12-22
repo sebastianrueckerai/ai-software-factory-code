@@ -134,8 +134,8 @@ func trackSteps(track string) []string {
 	case policy.TrackDirect:
 		return []string{"coding", "coding-card"}
 	case policy.TrackPlan:
-		round, offMain := plans.ReplanStep{Origin: kernel.ReplanStage}, plans.ReplanStep{OffMain: true}
-		return slices.Concat(PlanStepsFor(nil, plans.ReplanStep{}, false), PlanStepsFor(&plans.Plan{}, round, true),
+		turn, offMain := plans.ReplanStep{Origin: kernel.ReplanStage}, plans.ReplanStep{OffMain: true}
+		return slices.Concat(PlanStepsFor(nil, plans.ReplanStep{}, false), PlanStepsFor(&plans.Plan{}, turn, true),
 			PlanStepsFor(&plans.Plan{}, offMain, true), PlanStepsFor(&plans.Plan{}, plans.ReplanStep{}, false))
 	}
 	return nil

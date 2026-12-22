@@ -70,11 +70,7 @@ func (w *world) stagesContinueFromUi(t *testing.T, dirs []string) kernel.Task {
 	}, Brief: "Finish the ui."}, {Card: answers.Card{
 		Key: "checks-again", Role: "integration", Title: "Checks again", Why: "So the plan's criteria hold end to end.",
 		Summary:     "It turns the criteria into tests.",
-		Directories: []string{"acceptance/", "internal/links"}, Acceptance: []answers.Item{
-			{Criterion: "all_green", Text: "go test ./... passes"},
-			{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links: 201"},
-			{Criterion: "redirect_302", Text: "TestRedirect in internal/links: GET /abc: 302"},
-		},
+		Directories: []string{"acceptance/", "internal/links"},
 	}, Brief: "Turn the criteria into tests."}} {
 		w.putCard(c)
 	}

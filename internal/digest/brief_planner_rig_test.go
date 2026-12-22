@@ -41,7 +41,8 @@ func briefNewPlanner(t *testing.T) *briefPlanner {
 	return &briefPlanner{digestWorld: g}
 }
 
-// briefPart is the part of plan p that step's tool takes: the plan's keys the step holds, a card without the stamps the factory adds.
+// briefPart is the part of plan p that step's tool takes: the plan's keys the step holds, a card without the stamps the factory adds,
+// the integration card's acceptance items among them.
 func briefPart(t *testing.T, step string, p plans.Plan) json.RawMessage {
 	t.Helper()
 	b, err := json.Marshal(p)
@@ -56,7 +57,7 @@ func briefPart(t *testing.T, step string, p plans.Plan) json.RawMessage {
 	for _, k := range map[string][]string{
 		"planner-spec":     {"spec", "summary", "questions"},
 		"planner-criteria": {"criteria"},
-		"planner-cards":    {"outline", "cards", "questions"},
+		"planner-cards":    {"cards", "questions"},
 	}[step] {
 		raw, ok := all[k]
 		if !ok {
@@ -68,7 +69,10 @@ func briefPart(t *testing.T, step string, p plans.Plan) json.RawMessage {
 				t.Fatal(err)
 			}
 			for _, c := range cards {
-				delete(c, "round")
+				if string(c["role"]) == `"integration"` {
+					delete(c, "acceptance")
+				}
+				delete(c, "stage")
 				delete(c, "companions")
 				delete(c, "brief_unchecked")
 			}
