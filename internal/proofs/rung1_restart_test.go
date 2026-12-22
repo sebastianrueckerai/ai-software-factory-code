@@ -77,3 +77,51 @@ func TestARestartRunsAnInterruptedCheckinAgainOnItsStep(t *testing.T) {
 		t.Fatalf("rung 1's steps on the card = %d, the last step %+v; want the one step %d, resolved", n, steps[i], first.ID)
 	}
 }
+
+// A step the stopped factoryd left past its due is the expiry's: the next factoryd runs no conversation on
+// it, and the step stays in progress for the pass that hands it up.
+func TestARestartRunsNoCheckinPastItsDue(t *testing.T) {
+	ch := &chat{answers: []factoryd.CheckinResponse{verdictOn(confirmed)}}
+	g := newCheckinRig(t, ch)
+	held := heldChat{called: make(chan struct{}, 1), release: make(chan struct{})}
+	g.runner.Checkin = held
+	t.Cleanup(func() { close(held.release) })
+	ctx := context.Background()
+	in := cases.Stop{Reason: "the session cap", Kind: casekinds.CaseSessionCap}.Input()
+	in.TaskID, in.Head = g.id, g.head
+	val, err := g.activity(ctx, stepnames.ActivityOpenTrip, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out cases.TripOutcome
+	if err := val.Get(&out); err != nil {
+		t.Fatal(err)
+	}
+	<-held.called
+	steps, err := g.pg.CaseSteps(ctx, out.CaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, ok := factoryd.InProgress(steps, 1)
+	if !ok {
+		t.Fatalf("no step of rung 1 in progress while its call runs: %+v", steps)
+	}
+	if _, err := g.pg.DB().ExecContext(ctx, `UPDATE case_steps SET due_at = now() - interval '1 minute' WHERE id = $1`, first.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	g.build()
+	g.runner.Checkin = ch
+	g.runner.ResumeRungs(ctx, g.pg)
+	g.runner.WaitRungs()
+	if got := ch.inputs(); len(got) != 0 {
+		t.Fatalf("the model after the restart was asked %d times, want none", len(got))
+	}
+	steps, err = g.pg.CaseSteps(ctx, out.CaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, ok := factoryd.InProgress(steps, 1); !ok || again.ID != first.ID {
+		t.Fatalf("rung 1's step after the restart = %+v, %v; want step %d still in progress", again, ok, first.ID)
+	}
+}

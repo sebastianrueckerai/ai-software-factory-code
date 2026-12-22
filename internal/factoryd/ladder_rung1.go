@@ -765,7 +765,7 @@ func (r *ladder) startRung1(ctx context.Context, t kernel.Task, c cases.Case, li
 }
 
 // ResumeRungs runs again every rung 1 conversation, the check-in's or the
-// architect's, that a factoryd which stopped left in progress on an open
+// architect's, that a factoryd which stopped left in progress within its due on an open
 // case, as store reads them (the ladder's store, RungOneSteps), each on
 // its own step: the step is the count the card's limit of rung 1 runs
 // reads, so the run counts once. Main runs it once when the work starts,
