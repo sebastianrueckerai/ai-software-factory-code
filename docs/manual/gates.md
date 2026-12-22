@@ -1000,7 +1000,8 @@ refuses a draft without criteria, criteria where the shape has no
 integration card and the findings each criterion was stored with. A
 passed hand-in of a step before the last names the step in
 `plan_drafts.handed`, and the run goes on at the next step; a session
-cut short loses only the call in flight. A passed hand-in (`file_spec`,
+cut short loses only the call in flight. A plan that ends done or closed
+takes its draft with it; a failed plan keeps it for its reopen. A passed hand-in (`file_spec`,
 `file_criteria`, `file_cards`, `file_replan`, `file_revert`) is the
 session's answer, as are a screening's stored verdict and a prover's
 accepted filing: factoryd ends the session at once, before the tool's

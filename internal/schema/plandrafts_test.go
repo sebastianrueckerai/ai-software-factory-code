@@ -138,3 +138,34 @@ func TestTheDraftBriefsMigrationMovesEachBriefOutOfItsRow(t *testing.T) {
 		t.Fatalf("items\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// The drafts of tasks that already ended done or closed go, with their
+// items; a failed or a running task's draft stays.
+func TestTheEndedTasksDraftsMigrationDeletesThem(t *testing.T) {
+	ctx := context.Background()
+	_, db := schematest.Empty(t, "plandrafts")
+	for _, q := range []string{
+		`INSERT INTO tasks (id, budget_eur, status, track, finished_at) VALUES ('t-done', 1, 'done', 'plan', now()), ('t-closed', 1, 'closed', 'plan', now()),
+			('t-failed', 1, 'failed', 'plan', now()), ('t-run', 1, 'running', 'plan', NULL)`,
+		`INSERT INTO plan_drafts (task_id, findings) VALUES ('t-done', '[]'), ('t-closed', '[]'), ('t-failed', '[]'), ('t-run', '[]')`,
+		`INSERT INTO plan_draft_items (task_id, kind, id, pos, body) VALUES ('t-done', 'spec', 'spec', 1, '{}'), ('t-failed', 'spec', 'spec', 1, '{}')`,
+		`DELETE FROM schema_migrations WHERE name = 'factoryd/20261223150000_plan_drafts_of_ended_tasks.sql'`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := schema.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var drafts, items string
+	if err := db.QueryRowContext(ctx, `SELECT string_agg(task_id, ' ' ORDER BY task_id) FROM plan_drafts`).Scan(&drafts); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT string_agg(task_id, ' ' ORDER BY task_id) FROM plan_draft_items`).Scan(&items); err != nil {
+		t.Fatal(err)
+	}
+	if drafts != "t-failed t-run" || items != "t-failed" {
+		t.Fatalf("drafts %q, items %q; want t-failed t-run and t-failed", drafts, items)
+	}
+}

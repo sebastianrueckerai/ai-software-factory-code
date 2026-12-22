@@ -586,3 +586,45 @@ func TestAnEditReplacesOnePassageOfABriefAndNothingElse(t *testing.T) {
 		t.Fatalf("%d brief rows after the edit, want %d", n, rows+1)
 	}
 }
+
+// A plan's draft goes with its task's end: a plan that ends done or
+// closed takes it, the cascade its items; a failed plan, which is
+// reopened to go on, keeps it until it closes.
+func TestADraftGoesWhenItsPlanEndsDoneOrClosed(t *testing.T) {
+	ctx := context.Background()
+	held := func(w *world) bool {
+		t.Helper()
+		_, ok, err := w.pg.PlanDraft(ctx, "t-plan")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	t.Run("done", func(t *testing.T) {
+		w := cardsStepWorld(t, nil)
+		if !held(w) {
+			t.Fatal("no draft after the spec and the criteria")
+		}
+		if err := w.pg.TransitionTask(ctx, "t-plan", []string{"running"}, "done"); err != nil {
+			t.Fatal(err)
+		}
+		if held(w) {
+			t.Fatal("the draft outlived its plan's end done")
+		}
+	})
+	t.Run("failed, then closed", func(t *testing.T) {
+		w := cardsStepWorld(t, nil)
+		if err := w.pg.TransitionTask(ctx, "t-plan", []string{"running"}, "failed"); err != nil {
+			t.Fatal(err)
+		}
+		if !held(w) {
+			t.Fatal("a failed plan lost its draft")
+		}
+		if err := w.pg.EndClosed(ctx, "t-plan", []string{"failed"}, "a human closed it"); err != nil {
+			t.Fatal(err)
+		}
+		if held(w) {
+			t.Fatal("the draft outlived its plan's end closed")
+		}
+	})
+}

@@ -2390,14 +2390,18 @@ func (s *storeBase) changeStatus(ctx context.Context, set, where string, args ..
 // pool; store_intake.go's escalation close runs it in one. It answers the
 // events to record, the status move unless the update changed neither
 // status nor gate, and the end of a hold the move took with it, to a
-// final status or to the human lane; and whether where matched a row.
+// final status or to the human lane; and whether where matched a row. A
+// task that ends done or closed takes its plan draft with it; a failed
+// plan keeps it, since a failed plan is reopened to go on.
 func ChangeStatusOn(ctx context.Context, q rowQuerier, set, where string, args ...any) ([]kernel.Event, bool, error) {
 	e := kernel.Event{Kind: kernel.EventTaskStatus, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd}
 	var status, gate, wasStatus, wasGate, wasHold string
 	var holdEnded bool
-	err := q.QueryRowContext(ctx, `UPDATE tasks SET `+set+`
+	err := q.QueryRowContext(ctx, `WITH moved AS (UPDATE tasks SET `+set+`
 		FROM (SELECT status AS was_status, gate AS was_gate, hold_at IS NOT NULL AS was_held, hold_reason AS was_hold FROM tasks WHERE id = $1 FOR UPDATE) was
-		WHERE `+where+` RETURNING id, repository, issue_number, status, gate, was_status, was_gate, was_held AND hold_at IS NULL, was_hold`, args...).
+		WHERE `+where+` RETURNING id, repository, issue_number, status, gate, was_status, was_gate, was_held AND hold_at IS NULL AS hold_ended, was_hold),
+		ended AS (DELETE FROM plan_drafts WHERE task_id IN (SELECT id FROM moved WHERE status IN ('done', 'closed')))
+		SELECT id, repository, issue_number, status, gate, was_status, was_gate, hold_ended, was_hold FROM moved`, args...).
 		Scan(&e.TaskID, &e.Repository, &e.IssueNumber, &status, &gate, &wasStatus, &wasGate, &holdEnded, &wasHold)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
