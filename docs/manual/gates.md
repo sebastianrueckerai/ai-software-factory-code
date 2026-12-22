@@ -962,17 +962,31 @@ signals `dep_ended` to it.
 The planner (`internal/taskflow/plan.go`): a card on
 the plan track runs report-mode sessions of its class (the `planner`) on the
 stronger rung with the plan guide: the issue is the spec, and each step
-answers through its own tool. The spec, the criteria and a revert each
-file their part in one call (`file_spec`, `file_criteria`,
-`file_revert`). The cards step and the replan step work on a draft that
-factoryd keeps in `plan_drafts` and `plan_draft_items`: `put_card` stores
-one card by key (the fields given replace the stored ones, the others
-stay) with the findings of the checks that read the card alone,
-`plan_read` and `plan_drop` (with a one-line reason) act on one card, and
-`plan_list` shows the draft's rows and what the hand-in would refuse, its
-checks run on the draft without storing anything; `plan_read` also gives
-the spec with its summary and outline, or the criteria, as the hand-in
-files them. `file_cards` hands the
+answers through its own tool. A revert files its cards in one call
+(`file_revert`). Every other step works on a draft that factoryd keeps
+in `plan_drafts` and `plan_draft_items`: `put_spec` stores the spec's
+fields and the summary, `put_criterion` one criterion by id and
+`put_card` one card by key (the fields given replace the stored ones,
+the others stay), each with the findings of the checks that read it
+alone: the spec's outcome and the rules it switches off, a criterion's
+fields of its kind, its suite, its test's name and its promise, a card's
+own fields and its brief. `plan_read` gives the spec with its summary
+and outline, one criterion or every one, or one card; `plan_drop` (with
+a one-line reason) takes one criterion or card out, of the kinds the step
+puts; and `plan_list` shows the draft's rows and what the hand-in would
+refuse, its checks run on the draft without storing anything.
+`put_criterion` refuses, storing nothing, an id a stored revision holds
+with another definition (a changed criterion goes under a new id that
+names the old one in `replaces`, and the put takes the old one out of
+the draft), a `replaces` that names no criterion of the newest revision,
+and an eleventh criterion. `file_spec` hands the spec in with the
+questions, and refuses a draft without a spec, a spec that names no
+`rules_off` and the findings the spec was stored with; `file_criteria`
+refuses a draft without criteria, criteria where the shape has no
+integration card and the findings each criterion was stored with. A
+passed hand-in of a step before the last names the step in
+`plan_drafts.handed`, and the run goes on at the next step; a session
+cut short loses only the call in flight. `file_cards` hands the
 stored cards in with the outline and the questions: the hand-in judges
 the round as a whole (`min_cards` to `max_cards` cards, the foundation
 and the integration cards, the dependencies, the citations), and a
@@ -983,7 +997,8 @@ draft and stores the revision under the draft's row, so a put beside it
 lands first and is judged with it, or comes after and is refused: the
 plan is handed in, and a change to it is a replan. A run on a stored
 revision (a replan, a revert, a round) starts its draft as a copy of the
-newest revision's cards (`plan_drafts.base` names it), and a draft that
+newest revision's spec, criteria and cards (`plan_drafts.base` names
+it), and a draft that
 copied the newest is continued, so a session cut short loses nothing.
 Only a run's start makes that copy: a draft tool called on a revision no
 run started a draft for, as after its hand-in, is refused as handed in
@@ -1000,11 +1015,11 @@ omission, and `plan_drop` refuses a card a human holds. `put_card`
 refuses, storing nothing, a change of a done or in-work card, a spent
 key, a `from` that names no card of the record, a merged card, a card
 the draft holds or a card coming off main, and a `from` on a key that
-has a card row. `file_replan` hands the draft in with the fields it
-gives (`spec`, `summary`, `outline`, `criteria` whole, `questions`),
-each in place of the plan's; a field it leaves out keeps the plan's, and
-a refused hand-in keeps the fields it gave for the next one, unless they
-did not decode as `file_replan`'s, which the next hand-in replaces whole. Its
+has a card row. `file_replan` hands the draft in with its questions and
+the outline when it gives one, in place of the plan's; a refused
+hand-in leaves the draft as it is. A criterion of the newest revision
+the draft no longer holds leaves the plan's criteria with the hand-in,
+and the rows show it replaced or retired. Its
 hand-in refuses what reads the cards together: two cards that start
 from one old card, a merged integration card beside added cards, a card
 taken off main whose met criteria the revision still cites, and a cut
@@ -1017,14 +1032,16 @@ that passes takes its cards out of the draft, and the rows show them
 coming off main. When a revision's cards file, `fileRevision` judges each
 card again against the record as it stands then: a key that ended or a
 card that started since the hand-in sends the plan back. The gateway
-checks `put_card`'s and `file_replan`'s fields against their schemas, as
+checks the puts' and `file_replan`'s fields against their schemas, as
 it checks every typed tool's, and hands factoryd the fields given alone.
 Each stored put and drop is an event row `plan_item`, a refused hand-in,
 or a stored revision whose cards cannot file, a row `plan_refused` with
-the step and the findings, and a stored spec or criteria part a row
-`plan_part`; the draw guard counts the items and the parts as what a
-planner's draw bought. The next cards, replan or revert session's brief
-carries the draft's rows, not its JSON, nor the last plan's. Each card
+the step and the findings, and a passed hand-in of the spec, the
+criteria or a revert a row `plan_part`; the draw guard counts the items
+and the parts as what a planner's draw bought. Every planner session's
+brief carries the draft's rows, not its JSON, nor the last plan's: the
+criteria and the cards steps read the spec and the criteria through
+`plan_read`. Each card
 files on the direct track. Each planner session (the repo map, the spec,
 the criteria, the cards) gets the plan track's own time,
 `tracks.plan.session_time`, and the card's agent time cuts none of them
