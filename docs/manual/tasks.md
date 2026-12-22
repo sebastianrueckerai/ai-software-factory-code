@@ -489,7 +489,10 @@ delivered 11:14:11, the session's activity cancelled 9.4 s later, its
 pod gone 12.7 s after the close. They are
 drained before every attempt, before a PR is opened and after the
 checks; green checks wait for them at no cost. `human_comment` (a new
-comment on the task's issue) answers an escalation. On a plan at rest, its cards
+comment on the task's issue) answers an escalation, except one that only
+room ends (a cap of sessions, time or money): words give no room, so
+there the comment ends neither the wait nor its ask, and waits as an
+answer for the session the room starts. On a plan at rest, its cards
 filed, no planner reads its issue: an approver's comment there sends the
 plan back to the planner with its words as the note, and any other
 writer's gets a reply that names who may. The console's change request

@@ -65,3 +65,14 @@ const (
 	// after its corrections: the architect decides it
 	CaseArchitecture CaseKind = "architecture"
 )
+
+// RoomKind reports whether a stop of kind k ends only by room, more
+// sessions, time or money: words alone give none, so a reply waits for the
+// session the room starts and the ask stands.
+func RoomKind(k CaseKind) bool {
+	switch k {
+	case CaseSessionCap, CaseAgentTimeCap, CaseBudgetFloor, CaseDayCap, CaseMonthCap, CaseFactoryMonthCap, CaseProjectCap:
+		return true
+	}
+	return false
+}

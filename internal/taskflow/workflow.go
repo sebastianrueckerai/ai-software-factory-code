@@ -578,6 +578,12 @@ const (
 	// for the stops of one head. A run from before waits for the case's
 	// resolution once more at each further ask.
 	versionBesideCase workflow.Version = 1
+	// versionRoomWait (change id "room-wait", read where a wait on a stop
+	// that only room ends begins: a cap of sessions, time or money): a
+	// writer's comment there gives no room, so it ends neither the wait nor
+	// its ask; it waits as an answer for the session the room starts. A run
+	// from before takes the comment as the wait's end and asks again.
+	versionRoomWait workflow.Version = 1
 )
 
 type taskRun struct {
@@ -689,6 +695,10 @@ type taskRun struct {
 	// read while it knew no face comment (versionCaseHeld)
 	inCaseWait bool
 	kept       []activityio.TaskSignal
+	// roomWait: awaitAnswer waits on a stop only room ends, where a
+	// writer's comment is an answer for the next session and ends nothing
+	// (versionRoomWait)
+	roomWait bool
 	// changesBy is the writer of the newest drain's change requests, whose
 	// session a change request at the cap draws (versionCases): the newest
 	// person among them, else the newest writer (drainChanges)

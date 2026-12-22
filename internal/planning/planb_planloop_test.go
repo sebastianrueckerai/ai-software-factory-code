@@ -55,7 +55,8 @@ func planbCapAsks(finding string) string {
 
 // Every planner session counts against the session cap. At the cap the card waits for
 // a human with the findings, and a closed issue ends the task. A plain comment adds
-// no session, an extend runs one more, and a resolution and its comment are one answer.
+// no session and leaves the ask standing: it reaches the session an extend runs, and a
+// resolution and its comment are one answer.
 func TestPlanLoopAsksAtTheSessionCapAndTakesAnExtend(t *testing.T) {
 	const finding = "plan: card web: size huge: split it; a card is one package, one page or one set of endpoints"
 	keep := planbWriter("keep the web card small")
@@ -71,22 +72,22 @@ func TestPlanLoopAsksAtTheSessionCapAndTakesAnExtend(t *testing.T) {
 		asks   int      // the times the card asked
 		again  time.Duration
 	}{
-		{"a plain comment", keepAt, 2 * time.Hour, nil, 2, time.Hour + 30*time.Second},
-		{"a plain comment, then an extend", func(r *planbRun) {
+		{"a plain comment", keepAt, 2 * time.Hour, nil, 1, 0},
+		{"two plain comments, then an extend", func(r *planbRun) {
 			keepAt(r)
-			r.raiseAt(2*time.Hour, 1)
-			r.signalAfter(2*time.Hour, stepnames.SignalHumanComment, planbAsked(611, "one more go"))
-		}, 3 * time.Hour, []string{keep, goOn}, 3, time.Hour + 30*time.Second},
+			r.signalAfter(90*time.Minute, stepnames.SignalHumanComment, planbAsked(611, "one more go"))
+			r.resolveAt(2*time.Hour, "", 0, 0)
+		}, 3 * time.Hour, []string{keep, goOn}, 2, 0},
 		{"a plain comment, then an extend with its note, its comment's webhook copy after it", func(r *planbRun) {
 			keepAt(r)
 			r.resolveAt(2*time.Hour, "one more go", 611, 0)
 			r.signalAfter(2*time.Hour+time.Second, stepnames.SignalHumanComment, activityio.TaskSignal{Author: "sebastian", Body: "one more go", Comment: 611})
-		}, 3 * time.Hour, []string{keep, "writer sebastian asked for changes to the plan: one more go"}, 3, time.Hour + 30*time.Second},
+		}, 3 * time.Hour, []string{keep, "writer sebastian asked for changes to the plan: one more go"}, 2, 0},
 		{"a plain comment, then an extend with its note, its comment's webhook copy before it", func(r *planbRun) {
 			keepAt(r)
 			r.signalAfter(2*time.Hour, stepnames.SignalHumanComment, activityio.TaskSignal{Author: "sebastian", Body: "one more go", Comment: 611})
 			r.resolveAt(2*time.Hour+time.Second, "one more go", 611, 0)
-		}, 3 * time.Hour, []string{keep, "writer sebastian asked for changes to the plan: one more go"}, 3, time.Hour + 30*time.Second},
+		}, 3 * time.Hour, []string{keep, "writer sebastian asked for changes to the plan: one more go"}, 2, 0},
 		{"an extend by its case's resolution alone", func(r *planbRun) {
 			r.resolveAt(time.Hour, "", 0, 0)
 		}, 2 * time.Hour, []string{finding}, 2, 0},
