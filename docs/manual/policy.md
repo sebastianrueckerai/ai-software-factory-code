@@ -450,7 +450,11 @@ as free text. On the `small` alias the gateway sets `reasoning_effort`
 itself, over what the call sent: `high` for an agent session in a sandbox,
 which codes or explores, and `minimal` for factoryd's own calls, which
 summarise or extract. LiteLLM forwards it to z.ai, and a cut answer's
-`low` rung on `small` thinks at `minimal`. An
+`low` rung on `small` thinks at `minimal`. A session's compaction on
+`small` comes from the sandbox and thinks `high`. A session's call on
+`big` carries the `reasoning_effort` its step's profile names (the
+planner's item steps `low`); LiteLLM forwards a level to z.ai as given,
+and `none` as thinking off. An
 admitted call's answer names the output limit the call got in
 `X-Gateway-Output-Limit`. A reasoning model can think a whole limit
 away, so factoryd's typed calls read why the answer stopped: an answer

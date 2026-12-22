@@ -297,13 +297,13 @@ func TestAPlannerSessionThatFiledNothingIsToldItsMeasuredCause(t *testing.T) {
 	}
 }
 
-// A step with a put tool stores one item per call; reads that took half the session's time are
+// A step with item writers stores one item per call; reads that took half the session's time are
 // what the work measured, and the finding says how to read less; a session whose time ran out
 // says so after the cut; a session that went idle keeps the worker's words, which name the cut.
 func TestTheWayOnFollowsTheMeasuredCause(t *testing.T) {
 	work, _ := measuredWork(t, 2, 600, 100, 50, "length", 2000, 62000, time.Second)
-	got := noPlanFindings(stepPlanCards, policy.StepChange{}, "", "x", work, []string{policy.ToolPutCard, policy.ToolFileCards})
-	if want := "plan: a model step cut at its output limit loses the answer it was writing: store one item per call with put_card"; got[2] != want {
+	got := noPlanFindings(stepPlanCards, policy.StepChange{}, "", "x", work, []string{policy.ToolPutCard, policy.ToolWriteBrief, policy.ToolEditBrief, policy.ToolFileCards})
+	if want := "plan: a model step cut at its output limit loses the answer it was writing: store one item per call with put_card, write_brief and edit_brief"; got[2] != want {
 		t.Fatalf("cut finding = %q, want %q", got[2], want)
 	}
 	replan := noPlanFindings(StepPlanReplan, policy.StepChange{}, "", "x", work, []string{policy.ToolPutSpec, policy.ToolPutCriterion, policy.ToolPutCard, policy.ToolPlanDrop, policy.ToolFileReplan})

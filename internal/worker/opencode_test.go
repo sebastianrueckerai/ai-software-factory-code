@@ -2,10 +2,12 @@ package worker_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -269,5 +271,132 @@ func TestAnOutsidersHiddenCommentsAreGoneFromTheBriefAndAWritersStay(t *testing.
 				t.Errorf("%s: %s reached the brief, want the handover and prior state sanitised for every author", standing, h)
 			}
 		}
+	}
+}
+
+// serverStart is the config and the output ceiling the fake server was
+// started with, from the first line of its requests.jsonl in dir.
+func serverStart(t *testing.T, dir string) (cfg struct {
+	Agent map[string]struct {
+		Model   string         `json:"model"`
+		Options map[string]any `json:"options"`
+	} `json:"agent"`
+	Provider map[string]struct {
+		Models map[string]struct {
+			Limit struct {
+				Output int `json:"output"`
+			} `json:"limit"`
+		} `json:"models"`
+	} `json:"provider"`
+}, ceiling string) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "requests.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var start struct {
+		Config         string `json:"config"`
+		OutputTokenMax string `json:"output_token_max"`
+	}
+	if err := json.Unmarshal([]byte(strings.SplitN(string(b), "\n", 2)[0]), &start); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(start.Config), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	return cfg, start.OutputTokenMax
+}
+
+// A planner item step's profile bounds its model: the build agent sends
+// reasoning_effort low, and one response gets 16384 tokens of the
+// session budget's 65536. A coding session keeps the budget's limit and
+// the model's own depth. Either compacts on the small class when the
+// session names it, declared beside the session's model.
+func TestAStepsProfileBoundsItsModelAndTheSessionCompactsOnSmall(t *testing.T) {
+	for _, c := range []struct {
+		step, effort string
+		output       int
+	}{{"planner-cards", "low", 16384}, {"coding", "", 65536}} {
+		t.Run(c.step, func(t *testing.T) {
+			oc, dir := fakeOpencode(t, "")
+			oc.Budget, oc.Compaction = worker.LoopBudget, "factory/small"
+			p, err := oc.Text(harness.TaskBrief{Step: c.step, Objective: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			oc.Run(context.Background(), p, func(harness.Event) {})
+			cfg, ceiling := serverStart(t, dir)
+			if got := cfg.Agent["build"].Options["reasoningEffort"]; c.effort == "" && got != nil || c.effort != "" && got != c.effort {
+				t.Errorf("the build agent's reasoningEffort = %v, want %q", got, c.effort)
+			}
+			if got := cfg.Agent["compaction"].Model; got != "factory/small" {
+				t.Errorf("the compaction agent's model = %q, want factory/small", got)
+			}
+			models := cfg.Provider["factory"].Models
+			for _, id := range []string{"factory-main", "small"} {
+				if got := models[id].Limit.Output; got != c.output {
+					t.Errorf("%s's limit.output = %d, want %d", id, got, c.output)
+				}
+			}
+			if ceiling != strconv.Itoa(c.output) {
+				t.Errorf("the output ceiling = %s, want %d", ceiling, c.output)
+			}
+		})
+	}
+}
+
+// A planner step's response cut at its output limit tells the session
+// what was lost and the way on, as its next message, and the session
+// runs on past the idle the cut ended its turn on. A coding session ends
+// there, as opencode ends it.
+func TestACutResponseTellsAPlannerStepTheWayOn(t *testing.T) {
+	for _, c := range []struct {
+		step    string
+		prompts int
+		ends    bool
+	}{{"planner-cards", 2, true}, {"coding", 1, false}} {
+		t.Run(c.step, func(t *testing.T) {
+			oc, dir := fakeOpencode(t, "cut")
+			oc.Budget = worker.LoopBudget
+			p, err := oc.Text(harness.TaskBrief{Step: c.step, Objective: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var notes []any
+			res := oc.Run(context.Background(), p, func(ev harness.Event) {
+				if ev.Kind == harness.EventNote {
+					notes = append(notes, ev.Detail["cut_message"])
+				}
+			})
+			if res.Success != c.ends {
+				t.Fatalf("Run = %+v, want success %v", res, c.ends)
+			}
+			b, err := os.ReadFile(filepath.Join(dir, "requests.jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var said []string
+			for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+				var r struct{ Path, Body string }
+				if json.Unmarshal([]byte(line), &r) != nil || !strings.HasSuffix(r.Path, "/prompt_async") {
+					continue
+				}
+				var body struct {
+					Parts []struct{ Text string } `json:"parts"`
+				}
+				_ = json.Unmarshal([]byte(r.Body), &body)
+				said = append(said, body.Parts[0].Text)
+			}
+			if len(said) != c.prompts {
+				t.Fatalf("%d prompts, want %d: %q", len(said), c.prompts, said)
+			}
+			if c.prompts == 1 {
+				return
+			}
+			const want = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."
+			if said[1] != want || len(notes) != 1 || notes[0] != want {
+				t.Fatalf("the cut's message %q, notes %v; want %q once", said[1], notes, want)
+			}
+		})
 	}
 }

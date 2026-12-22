@@ -1402,11 +1402,14 @@ const (
 	ToolFileReplan   = "file_replan"
 	ToolFileRevert   = "file_revert"
 	// The planner's draft tools: the spec's fields, one criterion or one
-	// card stored, the draft's rows and what its hand-in would refuse, one
+	// card's row stored, one card's brief written whole or one passage of
+	// it replaced, the draft's rows and what its hand-in would refuse, one
 	// item read and one dropped.
 	ToolPutSpec      = "put_spec"
 	ToolPutCriterion = "put_criterion"
 	ToolPutCard      = "put_card"
+	ToolWriteBrief   = "write_brief"
+	ToolEditBrief    = "edit_brief"
 	ToolPlanList     = "plan_list"
 	ToolPlanRead     = "plan_read"
 	ToolPlanDrop     = "plan_drop"
@@ -1492,7 +1495,7 @@ func CutAskRefusal(reason string, parts []string) string {
 const EscalateChoiceMissing = "escalate: choice is missing: name the one of your choices you recommend, by label or number"
 
 // FreeTools are the tools a class lists without caps.
-var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolPutSpec, ToolPutCriterion, ToolPutCard, ToolPlanList, ToolPlanRead, ToolPlanDrop, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolCodeStats, ToolCILog}
+var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolPutSpec, ToolPutCriterion, ToolPutCard, ToolWriteBrief, ToolEditBrief, ToolPlanList, ToolPlanRead, ToolPlanDrop, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolCodeStats, ToolCILog}
 
 // ToolPrices are the tool prices no provider API reports.
 type ToolPrices struct {

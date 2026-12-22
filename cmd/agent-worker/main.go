@@ -271,6 +271,7 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 		TokenFile:  s.env.tokenFile,
 		Model:      s.env.model,
 		Stronger:   s.env.strongerModel,
+		Compaction: s.env.compactionModel,
 		Budget:     worker.TokenBudget{AnswerTokens: s.env.answerTokens, HeadroomTokens: s.env.headroomTokens},
 		Steps:      s.env.steps,
 		StepChange: s.env.stepChange,
@@ -606,11 +607,14 @@ type workerEnv struct {
 	repoURL, repoToken, pushURL, pushToken string
 	gatewayURL, tokenFile, model           string
 	strongerModel                          string
-	answerTokens, headroomTokens           int
-	steps                                  int
-	findings, answers, posterInfo, tools   []string
-	author, authorStanding                 string
-	home                                   string
+	// compactionModel (COMPACTION_MODEL) is the model opencode compacts
+	// the session on, "" for the session's own
+	compactionModel                      string
+	answerTokens, headroomTokens         int
+	steps                                int
+	findings, answers, posterInfo, tools []string
+	author, authorStanding               string
+	home                                 string
 	// messageHash is sha256 of the session's message bearer, which only
 	// factoryd holds
 	messageHash [32]byte
@@ -694,6 +698,7 @@ func loadEnv() (workerEnv, error) {
 	e.tokenFile = str("TOKEN_FILE")
 	e.model = str("MODEL")
 	e.strongerModel = str("STRONGER_MODEL")
+	e.compactionModel = str("COMPACTION_MODEL")
 	e.home = str("HOME")
 	e.author, e.authorStanding = str("AUTHOR"), str("AUTHOR_STANDING")
 	e.cardRole = str("CARD_ROLE")

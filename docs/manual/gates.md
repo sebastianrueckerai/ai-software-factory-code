@@ -972,16 +972,23 @@ stronger rung with the plan guide: the issue is the spec, and each step
 answers through its own tool. A revert files its cards in one call
 (`file_revert`). Every other step works on a draft that factoryd keeps
 in `plan_drafts` and `plan_draft_items`: `put_spec` stores the spec's
-fields and the summary, `put_criterion` one criterion by id and
-`put_card` one card by key (the fields given replace the stored ones,
-the others stay), each with the findings of the checks that read it
-alone: the spec's outcome and the rules it switches off, a criterion's
-fields of its kind, its suite, its test's name and its promise, a card's
-own fields and its brief. `plan_read` gives the spec with its summary
-and outline, one criterion or every one, or one card; `plan_drop` (with
-a one-line reason) takes one criterion or card out, of the kinds the step
-puts; and `plan_list` shows the draft's rows and what the hand-in would
-refuse, its checks run on the draft without storing anything.
+fields and the summary, `put_criterion` one criterion by id,
+`put_card` one card's row by key (every field of the card but its
+brief; the fields given replace the stored ones, the others stay),
+`write_brief` one card's whole brief and `edit_brief` one passage of a
+stored brief (`old` matches the brief exactly, once; a refusal says
+whether it matched twice, only with other spaces or nowhere), each with
+the findings of the checks that read it alone: the spec's outcome and
+the rules it switches off, a criterion's fields of its kind, its suite,
+its test's name and its promise, a row's own fields with its title, why
+line, summary and section, and a brief's text. `plan_read` gives the
+spec with its summary and outline, one criterion or every one, or one
+card's row and its brief; `plan_drop` (with a one-line reason) takes one
+criterion or card out, a card with its brief, of the kinds the step
+puts; and `plan_list` shows the draft's rows, each card's brief missing,
+stored or stored with findings, and what the hand-in would refuse, its
+checks run on the draft without storing anything. A card whose row is
+stored and whose brief is not is a draft the hand-in refuses by key.
 `put_criterion` refuses, storing nothing, an id a stored revision holds
 with another definition (a changed criterion goes under a new id that
 names the old one in `replaces`, and the put takes the old one out of
@@ -1004,9 +1011,10 @@ was stored. A put, a read, a list or a drop leaves the session running.
 stored cards in with the outline and the questions: the hand-in judges
 the round as a whole (`min_cards` to `max_cards` cards, the foundation
 and the integration cards, the dependencies, the citations), and a
-refusal names each card by key and keeps the draft. A card's brief that
-the door refuses on its own third put stores unchecked; a put that
-changes no field stores nothing and counts no try. The hand-in reads the
+refusal names each card by key and keeps the draft. A row's text or a
+brief that the door refuses on its third try stores unchecked, the row
+and the brief each counting their own tries; a put or a brief that
+changes nothing stores nothing and counts no try. The hand-in reads the
 draft and stores the revision under the draft's row, so a put beside it
 lands first and is judged with it, or comes after and is refused: the
 plan is handed in, and a change to it is a replan. A run on a stored
@@ -1026,7 +1034,8 @@ against has it, and a drop stops it at the hand-in), `drafted`, or, for
 a card that ended after the copy, how it ended. A
 card leaves the plan only by `plan_drop` with its reason, never by
 omission, and `plan_drop` refuses a card a human holds. `put_card`
-refuses, storing nothing, a change of a done or in-work card, a spent
+refuses, storing nothing, a change of a done or in-work card (and so do
+`write_brief` and `edit_brief` for its brief), a spent
 key, a `from` that names no card of the record, a merged card, a card
 the draft holds or a card coming off main, and a `from` on a key that
 has a card row. `file_replan` hands the draft in with its questions and
@@ -1203,7 +1212,8 @@ and the answer goes to the next session; a session without a plan passes
 its last message on with the findings. One without a last message passes
 what was measured: its last model step cut at its output limit, with its
 output and reasoning tokens and the way on (store one item per call with
-the step's put tools, else file earlier and smaller), then the
+the step's item writers, its put tools, `write_brief` and `edit_brief`,
+else file earlier and smaller), then the
 supervisor's stop with its kind, or its time running out; the files it
 read are listed with their bytes and tool time, and the advice to read
 less comes only when its tool calls took half its time or passed 256 KiB.

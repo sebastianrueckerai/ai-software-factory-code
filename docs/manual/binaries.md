@@ -108,7 +108,16 @@
   ends the session with the summary factoryd sent (headless:
   every looping agent capped at `limits.steps`, the `question` tool
   hidden, `doom_loop` allowed, a rejected tool call an error the model
-  sees and the loop goes on; `buildOpencodeConfig`, its golden file and
+  sees and the loop goes on; a step's profile may name `reasoning`, the
+  `reasoning_effort` each call of the build agent sends, and
+  `output_tokens`, the output limit of one response under the session
+  budget's (the planner's spec, criteria, cards and replan steps: `low`
+  and 16384); the session compacts on `COMPACTION_MODEL`, the `small`
+  class when the task's classes list it, which the gateway admits and
+  books to the task like the session's own calls; a response of a step
+  with item writers cut at its output limit gets the way on as the
+  session's next message, and the session runs on past the idle the cut
+  ends its turn on; `buildOpencodeConfig`, its golden file and
   the fixture `TestRecordOpencodeFixture` records from the pinned binary
   with `OPENCODE_RECORD_BIN` set, on every version bump), kills
   and reaps every other process when the agent is done, then fetches

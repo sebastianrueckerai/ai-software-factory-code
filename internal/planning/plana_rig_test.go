@@ -300,7 +300,7 @@ func whiteboardBrief(c whiteboardCard) string {
 // 10 criteria of all four kinds and 8 cards of about 5 KB each, every
 // test carried by the card whose directories hold its suite and the
 // integration card citing each criterion once.
-func whiteboard() (specPart, criteriaPart, []answers.Card) {
+func whiteboard() (specPart, criteriaPart, []draftCard) {
 	var glossary []string
 	for _, c := range whiteboardCards {
 		glossary = append(glossary, c.key+": "+c.summary+" "+c.why)
@@ -332,14 +332,14 @@ func whiteboard() (specPart, criteriaPart, []answers.Card) {
 		{ID: "toolbar_feel", Kind: "judgement", Promise: "The toolbar reads at a glance.", Claim: "every action has a labelled button", Inputs: "a screenshot of the toolbar", Prompt: "Does every button carry a label a human reads without a tooltip?"},
 		{ID: "demo_ok", Kind: "human", Promise: "A human runs the demo board.", Claim: "the demo board works end to end", Evidence: "a recording of a session on the demo board"},
 	}}
-	var cards []answers.Card
+	var cards []draftCard
 	for _, c := range whiteboardCards {
 		var items []answers.Item
 		for _, id := range c.cites {
 			items = append(items, answers.Item{Criterion: id, Text: "The " + id + " promise holds on the built " + c.key + " work, as its test or check shows."})
 		}
-		cards = append(cards, answers.Card{Key: c.key, Role: c.role, Title: c.title, Why: c.why, Summary: c.summary, Brief: whiteboardBrief(c),
-			Directories: c.dirs, DependsOn: c.deps, Acceptance: items})
+		cards = append(cards, draftCard{Card: answers.Card{Key: c.key, Role: c.role, Title: c.title, Why: c.why, Summary: c.summary,
+			Directories: c.dirs, DependsOn: c.deps, Acceptance: items}, Brief: whiteboardBrief(c)})
 	}
 	return spec, criteria, cards
 }
@@ -369,9 +369,7 @@ func whiteboardReplan(t *testing.T) *world {
 	w := whiteboardWorld(t)
 	_, _, cards := whiteboard()
 	for _, c := range cards {
-		if res := w.draft(policy.ToolPutCard, c); len(res.Findings) > 0 {
-			t.Fatalf("put %s: %q", c.Key, res.Findings)
-		}
+		w.putCard(c)
 	}
 	if res, err := w.roundsFile(roundsStepCards, answers.CardsAnswer{}); err != nil || res.Revision != 1 {
 		t.Fatalf("revision 1: %+v, %v", res, err)
@@ -382,6 +380,21 @@ func whiteboardReplan(t *testing.T) *world {
 	}
 	w.startRun("t-plan")
 	return w
+}
+
+// putCard stores card c of t-plan as the planner does: its row, then its
+// brief when it has one. A refusal of either fails the test.
+func (w *world) putCard(c draftCard) {
+	w.t.Helper()
+	if res := w.draft(policy.ToolPutCard, c); len(res.Findings) > 0 {
+		w.t.Fatalf("put %s: %q", c.Key, res.Findings)
+	}
+	if c.Brief == "" {
+		return
+	}
+	if res := w.draft(policy.ToolWriteBrief, answers.BriefWrite{Key: c.Key, Text: c.Brief}); len(res.Findings) > 0 {
+		w.t.Fatalf("the brief of %s: %q", c.Key, res.Findings)
+	}
 }
 
 // draft calls the draft tool on t-plan with args, as the gateway hands

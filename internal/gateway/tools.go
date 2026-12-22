@@ -767,7 +767,7 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CriteriaAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCriteria, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.CardsAnswer](policy.ToolFileCards, "Hand in the stored cards and your questions. A refusal names cards by key: fix each with put_card and hand in again. A stored round is your answer: end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.CardsAnswer](policy.ToolFileCards, "Hand in the stored cards and your questions. A refusal names cards by key: fix each with put_card, write_brief or edit_brief and hand in again. A stored round is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CardsAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCards, in), nil, nil
 		})
@@ -778,7 +778,7 @@ func (s *Server) toolServer() *mcp.Server {
 	}{
 		{putSchema[answers.SpecPut](policy.ToolPutSpec, "Store the spec's fields and the plan's summary, all or some. Give the fields to set; the rest stay. Answers with the spec's findings. Free."), "the spec's"},
 		{putSchema[answers.Criterion](policy.ToolPutCriterion, "Store one criterion, new or changed. Give the id and the fields to set; the rest stay. Answers with that criterion's findings. Free.", "id"), "the criterion's"},
-		{putSchema[answers.Card](policy.ToolPutCard, "Store one card, new or changed. Give the key and the fields to set; the rest stay. Answers with that card's findings. Free.", "key"), "the card's"},
+		{putSchema[answers.Card](policy.ToolPutCard, "Store one card's row, new or changed: every field but its brief, which write_brief stores. Give the key and the fields to set; the rest stay. Answers with the row's findings. Free.", "key"), "the card's"},
 		{filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "Hand in the replan: the draft's spec, criteria and cards, and the outline when you give one, in place of the plan's. A refusal names what to fix: fix it and hand in again. A stored plan is your answer: end the session. Free."), "the replan's"},
 	} {
 		name := raw.tool.Name
@@ -793,11 +793,19 @@ func (s *Server) toolServer() *mcp.Server {
 			return s.fileAnswer(ctx, callerOf(ctx), name, req.Params.Arguments), nil
 		})
 	}
-	mcp.AddTool(srv, filingTool[answers.PlanList](policy.ToolPlanList, "The draft's rows and what the hand-in would still refuse. Call it after a compaction. Free."),
+	mcp.AddTool(srv, filingTool[answers.BriefWrite](policy.ToolWriteBrief, "Store one card's whole brief, in place of the one stored. Its card's row is stored first, by put_card. Answers with the brief's findings. Free."),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.BriefWrite) (*mcp.CallToolResult, any, error) {
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolWriteBrief, in), nil, nil
+		})
+	mcp.AddTool(srv, filingTool[answers.BriefEdit](policy.ToolEditBrief, "Replace one passage of a card's stored brief: old matches the brief exactly, once, and the rest stays. Answers with the brief's findings. Free."),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.BriefEdit) (*mcp.CallToolResult, any, error) {
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolEditBrief, in), nil, nil
+		})
+	mcp.AddTool(srv, filingTool[answers.PlanList](policy.ToolPlanList, "The draft's rows, whether each card's brief is stored, and what the hand-in would still refuse. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanList) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanList, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.PlanRead](policy.ToolPlanRead, "Read the draft's spec with its summary and outline, one criterion or every one, or one card whole, with its state, each with its findings. Free."),
+	mcp.AddTool(srv, filingTool[answers.PlanRead](policy.ToolPlanRead, "Read the draft's spec with its summary and outline, one criterion or every one, or one card's row and brief, with its state, each with its findings. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanRead) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanRead, in), nil, nil
 		})

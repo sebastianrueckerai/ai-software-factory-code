@@ -35,6 +35,24 @@ func (w *world) specAndCriteria(t *testing.T) {
 	}
 }
 
+// putCard stores t-plan's card row, then its brief unless brief is "".
+func (w *world) putCard(t *testing.T, row, brief string) {
+	t.Helper()
+	ctx := context.Background()
+	if res, err := w.runner.FileAnswer(ctx, "t-plan", policy.ToolPutCard, json.RawMessage(row)); err != nil || len(res.Findings) > 0 {
+		t.Fatalf("put_card: %+v, %v", res, err)
+	}
+	if brief == "" {
+		return
+	}
+	var key struct{ Key string }
+	_ = json.Unmarshal([]byte(row), &key)
+	text, _ := json.Marshal(map[string]string{"key": key.Key, "text": brief})
+	if res, err := w.runner.FileAnswer(ctx, "t-plan", policy.ToolWriteBrief, text); err != nil || len(res.Findings) > 0 {
+		t.Fatalf("write_brief: %+v, %v", res, err)
+	}
+}
+
 // A cards session's brief carries the draft's index, its rows and what
 // the hand-in still lacks, and no JSON of the draft: not after a session
 // that stored a card and had its hand-in refused either.
@@ -49,11 +67,8 @@ func TestTheCardsSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.specAndCriteria(t)
-	card := `{"key":"links-api","role":"feature","title":"Links API","why":"So a human can make short links.","summary":"It serves the links. A test makes one.",` +
-		`"brief":"Build the links API.","acceptance":[{"criterion":"all_green","text":"go test ./... passes"}]}`
-	if res, err := w.runner.FileAnswer(ctx, "t-plan", policy.ToolPutCard, json.RawMessage(card)); err != nil || len(res.Findings) > 0 {
-		t.Fatalf("put_card: %+v, %v", res, err)
-	}
+	w.putCard(t, `{"key":"links-api","role":"feature","title":"Links API","why":"So a human can make short links.","summary":"It serves the links. A test makes one.",`+
+		`"acceptance":[{"criterion":"all_green","text":"go test ./... passes"}]}`, "Build the links API.")
 	if res, err := w.runner.FilePart(ctx, "t-plan", "planner-cards", json.RawMessage(`{}`)); err != nil || len(res.Findings) == 0 {
 		t.Fatalf("file_cards: %+v, %v; want the missing integration card refused", res, err)
 	}
@@ -71,6 +86,10 @@ func TestTheCardsSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 	})
 	if len(w.podEnvs) != 1 {
 		t.Fatalf("%d pods, want the cards session's", len(w.podEnvs))
+	}
+	// the planner class lists small, so the session compacts on it
+	if got := w.podEnvs[0]["COMPACTION_MODEL"]; got != "factory/small" {
+		t.Fatalf("COMPACTION_MODEL %q, want factory/small", got)
 	}
 	brief := w.podEnvs[0]["FINDINGS"]
 	for _, want := range []string{"The plan draft.", "Cards: 1", "links-api", "feature", "The hand-in, filed with no outline, would refuse:",
@@ -101,28 +120,22 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.specAndCriteria(t)
-	card := `{"key":"links-api","role":"integration","title":"Links API","why":"So a human can make short links.","summary":"It serves the links. A test makes one.",` +
-		`"brief":"Build the links API.","acceptance":[{"criterion":"all_green","text":"go test ./... passes"}]}`
-	if res, err := w.runner.FileAnswer(ctx, "t-plan", policy.ToolPutCard, json.RawMessage(card)); err != nil || len(res.Findings) > 0 {
-		t.Fatalf("put_card: %+v, %v", res, err)
-	}
+	w.putCard(t, `{"key":"links-api","role":"integration","title":"Links API","why":"So a human can make short links.","summary":"It serves the links. A test makes one.",`+
+		`"acceptance":[{"criterion":"all_green","text":"go test ./... passes"}]}`, "Build the links API.")
 	if res, err := w.runner.FilePart(ctx, "t-plan", "planner-cards", json.RawMessage(`{}`)); err != nil || res.Revision != 1 {
 		t.Fatalf("file_cards: %+v, %v; want revision 1", res, err)
 	}
 	if err := w.runner.Timeline().Append(ctx, "t-plan", "replan", map[string]any{"origin": kernel.ReplanPerson, "by": "visitor", "comment": "Add a page.", "revision": 1}); err != nil {
 		t.Fatal(err)
 	}
-	// an earlier run of the replan started the draft, and its session put the page's card
+	// an earlier run of the replan started the draft, and its session put the page's row
 	if err := w.runner.StartPlanDraft(ctx, "t-plan"); err != nil {
 		t.Fatal(err)
 	}
-	ui := `{"key":"links-ui","role":"feature","title":"Links page","why":"So a human sees the links.","summary":"It lists the links. A test renders it.",` +
-		`"brief":"","acceptance":[{"criterion":"all_green","text":"go test ./... passes"}]}`
-	if res, err := w.runner.FileAnswer(ctx, "t-plan", policy.ToolPutCard, json.RawMessage(ui)); err != nil || len(res.Findings) > 0 {
-		t.Fatalf("put_card: %+v, %v", res, err)
-	}
+	w.putCard(t, `{"key":"links-ui","role":"feature","title":"Links page","why":"So a human sees the links.","summary":"It lists the links. A test renders it.",`+
+		`"acceptance":[{"criterion":"all_green","text":"go test ./... passes"}]}`, "")
 	if res, err := w.runner.FilePart(ctx, "t-plan", "planner-replan", json.RawMessage(`{"summary":"Links, then their page."}`)); err != nil || len(res.Findings) == 0 {
-		t.Fatalf("file_replan: %+v, %v; want the empty brief refused", res, err)
+		t.Fatalf("file_replan: %+v, %v; want the missing brief refused", res, err)
 	}
 	ended := reportFinishedLine(true, "no filing") + "\n" + resultLine(true, "no filing") + "\n"
 	synctest.Test(t, func(t *testing.T) {
@@ -140,7 +153,7 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 		t.Fatalf("%d pods, want the replan session's", len(w.podEnvs))
 	}
 	brief := w.podEnvs[0]["FINDINGS"]
-	for _, want := range []string{"The plan draft, a copy of revision 1.", "Cards: 2", "links-api", "links-ui", "drafted", "The hand-in would refuse:", "plan: card links-ui: brief empty"} {
+	for _, want := range []string{"The plan draft, a copy of revision 1.", "Cards: 2", "links-api", "links-ui", "drafted", "brief missing", "The hand-in would refuse:", "plan: card links-ui has no brief: write_brief stores it"} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("the brief lacks %q:\n%s", want, brief)
 		}

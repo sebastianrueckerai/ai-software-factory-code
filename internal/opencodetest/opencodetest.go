@@ -4,7 +4,7 @@
 // requests.jsonl. The capture mode also makes the model call a harness makes;
 // FAKE_SERVE_DATE and FAKE_SERVE_SCRIPT (a scripted tool turn) shape it.
 // FAKE_SERVE_MODE picks its behaviour ("" replays; crash, oversize, stream,
-// wait, permission and capture alter it).
+// wait, cut, permission and capture alter it).
 package opencodetest
 
 import (
@@ -131,6 +131,18 @@ func Serve(fixture string) int {
 			// the session runs until the test's message arrives
 			w.(http.Flusher).Flush()
 			<-release
+		case "cut":
+			// a model step cut at its output limit ends the turn, and the
+			// session goes on only on a second message
+			fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_cut_start\",\"sessionID\":%q,\"type\":\"step-start\"}}}\n\n", session)
+			fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_cut\",\"sessionID\":%q,\"type\":\"step-finish\",\"reason\":\"length\",\"tokens\":{\"output\":16384,\"reasoning\":16000}}}}\n\n", session)
+			fmt.Fprintf(w, "data: {\"type\":\"session.status\",\"properties\":{\"sessionID\":%q,\"status\":{\"type\":\"idle\"}}}\n\n", session)
+			w.(http.Flusher).Flush()
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
 		case "permission":
 			// one permission ask, whose reply the server holds open
 			fmt.Fprintf(w, "data: {\"type\":\"permission.asked\",\"properties\":{\"id\":\"per_held\",\"sessionID\":\"%s\",\"permission\":\"bash\",\"patterns\":[\"ls\"]}}\n\n", session)

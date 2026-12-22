@@ -80,6 +80,8 @@ classes:
       put_spec: {}
       put_criterion: {}
       put_card: {}
+      write_brief: {}
+      edit_brief: {}
       plan_list: {}
       plan_read: {}
       plan_drop: {}
@@ -294,8 +296,10 @@ func TestEveryModeRecordedOnThePinnedBinaryTilesAndOffersItsTool(t *testing.T) {
 			if !slices.Contains(names, want) {
 				t.Errorf("%s: the wire offers no %s: %v", id, want, names)
 			}
-			if id == "planner" && !slices.Contains(names, "factory-tools_put_card") {
-				t.Errorf("planner: the replan step's wire offers no put_card: %v", names)
+			for _, tool := range []string{"factory-tools_put_card", "factory-tools_write_brief", "factory-tools_edit_brief"} {
+				if id == "planner" && !slices.Contains(names, tool) {
+					t.Errorf("planner: the replan step's wire offers no %s: %v", tool, names)
+				}
 			}
 			if slices.Contains([]string{"coding", "planner"}, id) && !slices.Contains(names, "outline") {
 				t.Errorf("%s: the wire offers no outline: %v", id, names)

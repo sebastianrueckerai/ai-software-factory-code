@@ -14,3 +14,5 @@ tools:
 agents_md: false
 budget_words: 402
 size: small
+reasoning: low
+output_tokens: 16384

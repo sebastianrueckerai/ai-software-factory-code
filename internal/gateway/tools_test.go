@@ -858,8 +858,21 @@ func TestPutCardHandsOverTheGivenFieldsAndAnswersFactorydsText(t *testing.T) {
 	if err := json.Unmarshal(b, &schema); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(schema.Required, []string{"key"}) || schema.Properties["depends_on"] == nil || schema.Properties["brief"] == nil {
-		t.Fatalf("schema %s: want key required alone beside the card's fields", b)
+	if !slices.Equal(schema.Required, []string{"key"}) || schema.Properties["depends_on"] == nil || schema.Properties["brief"] != nil {
+		t.Fatalf("schema %s: want key required alone beside the row's fields, and no brief", b)
+	}
+	for tool, want := range map[string][]string{policy.ToolWriteBrief: {"key", "text"}, policy.ToolEditBrief: {"key", "old", "new"}} {
+		i := slices.IndexFunc(list.Tools, func(t *mcp.Tool) bool { return t.Name == tool })
+		if i < 0 {
+			t.Fatalf("%s is not listed", tool)
+		}
+		b, _ := json.Marshal(list.Tools[i].InputSchema)
+		var brief struct {
+			Required []string `json:"required"`
+		}
+		if err := json.Unmarshal(b, &brief); err != nil || !slices.Equal(brief.Required, want) {
+			t.Fatalf("%s's schema %s: want %q required", tool, b, want)
+		}
 	}
 	e.answers.res = gateway.AnswerFiled{Text: "stored card links-api (changed: depends_on). No findings on this card."}
 	text, isErr := e.call(t, policy.ToolPutCard, map[string]any{"key": "links-api", "depends_on": []string{"foundation"}})

@@ -2,6 +2,7 @@ package schema_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
@@ -85,5 +86,52 @@ func TestTheDraftSpecMigrationKeepsThePartsAHandInPassed(t *testing.T) {
 				t.Fatalf("%s: item %d is %q, want %q", id, i, it, want.items[i])
 			}
 		}
+	}
+}
+
+// A card row that holds its brief gives it to the card's brief item, with
+// its unchecked stamp, and keeps the rest; a row with an empty brief gets
+// no brief item.
+func TestTheDraftBriefsMigrationMovesEachBriefOutOfItsRow(t *testing.T) {
+	ctx := context.Background()
+	_, db := schematest.Empty(t, "plandrafts")
+	for _, q := range []string{
+		`INSERT INTO tasks (id, budget_eur, status, track) VALUES ('t-cards', 1, 'running', 'plan')`,
+		`INSERT INTO plan_drafts (task_id, findings) VALUES ('t-cards', '[]')`,
+		`INSERT INTO plan_draft_items (task_id, kind, id, pos, body) VALUES
+			('t-cards', 'card', 'a', 1, '{"key": "a", "brief": "Build a."}'),
+			('t-cards', 'card', 'b', 2, '{"key": "b", "brief": "Build b.", "brief_unchecked": true}'),
+			('t-cards', 'card', 'c', 3, '{"key": "c", "brief": ""}')`,
+		`DELETE FROM schema_migrations WHERE name = 'factoryd/20261223140000_plan_draft_briefs.sql'`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := schema.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`brief a {"text": "Build a."}`,
+		`brief b {"text": "Build b.", "unchecked": true}`,
+		`card a {"key": "a"}`,
+		`card b {"key": "b"}`,
+		`card c {"key": "c"}`,
+	}
+	rows, err := db.QueryContext(ctx, `SELECT kind || ' ' || id || ' ' || body::text FROM plan_draft_items WHERE task_id = 't-cards' ORDER BY kind, pos`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, line)
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("items\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
