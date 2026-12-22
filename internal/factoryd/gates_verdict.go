@@ -212,11 +212,9 @@ func closeOpen(ctx context.Context, store PlanVerdictReader, id string, p plans.
 // waived on the rows that settle them (planGate), and the card that holds
 // the rows: the integration card. A plan
 // none of whose cards holds an unreverted merge (PlanMerged, the rule of
-// the production hold) holds nothing, and nothing is open. A plan between
-// rounds (its outline holds later rounds) has filed no integration card
-// yet and has no rows to waive: nothing is open. A plan in its last round
-// that has none keeps its rows on the plan card, and every criterion
-// without one is open.
+// the production hold) holds nothing, and nothing is open. A plan that
+// has no integration card keeps its rows on the plan card, and every
+// criterion without one is open.
 func planOpen(ctx context.Context, store PlanVerdictReader, id string, p plans.Plan) (open []plans.PlanCriterion, home string, err error) {
 	if len(p.Criteria) == 0 {
 		return nil, id, nil
@@ -232,8 +230,6 @@ func planOpen(ctx context.Context, store PlanVerdictReader, id string, p plans.P
 	integration, ok := integrationCardOf(cards, p)
 	if ok {
 		home = integration.ID
-	} else if len(p.Outline) > 0 {
-		return nil, id, nil
 	}
 	rows, err := store.CriteriaVerdicts(ctx, home)
 	if err != nil {
@@ -588,9 +584,7 @@ func IntegrationCard(ctx context.Context, store interface {
 	return integration, nil
 }
 
-// integrationCardOf is the integration card among a plan's cards; a plan
-// files it in a later round, so a plan in its first round of several has
-// none yet.
+// integrationCardOf is the integration card among a plan's cards.
 func integrationCardOf(cards []kernel.Task, p plans.Plan) (kernel.Task, bool) {
 	i := slices.IndexFunc(cards, func(c kernel.Task) bool {
 		return c.Source == kernel.SourcePlan && gateresults.RoleOf(p, c.PlanKey) == kernel.RoleIntegration
@@ -1261,11 +1255,11 @@ func (r deltaRefused) MarshalJSON() ([]byte, error) {
 
 // judgeDelta reads answer as the delta card of plan p and judges p with
 // it: the card, the plan it joins and "", or why the plan rules refuse it.
-// The card is a feature card of p's round whatever role it names, and its
+// The card is a feature card of p's stage whatever role it names, and its
 // key is key whatever key it names.
 func judgeDelta(p plans.Plan, key string, answer DeltaAnswer, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin) (plans.PlanCard, plans.Plan, string) {
 	c := answer.Card
-	card := plans.PlanCard{Key: key, Role: kernel.RoleFeature, Round: p.Round, Title: c.Title, Why: c.Why, Summary: c.Summary, Brief: c.Brief,
+	card := plans.PlanCard{Key: key, Role: kernel.RoleFeature, Stage: p.Stage, Title: c.Title, Why: c.Why, Summary: c.Summary, Brief: c.Brief,
 		Directories: c.Directories, DependsOn: c.DependsOn, Acceptance: c.Acceptance, Rung: c.Rung, RungReason: c.RungReason, Image: c.Image}
 	merged := p
 	merged.Cards = append(slices.Clone(p.Cards), card)
@@ -1343,15 +1337,15 @@ func (r *gates) planAtRest(ctx context.Context, t kernel.Task) bool {
 	return !pending
 }
 
-// planCloseCheck is the plan-close rule (piece 8): a plan in its last
-// round closes when every criterion is met or waived, a plan without
+// planCloseCheck is the plan-close rule (piece 8): a plan closes when
+// every criterion is met or waived, a plan without
 // criteria when every card is done or closed. When its cards are all
 // final and a criterion is still open, its gap is a criterion row,
 // visible and owned: a criteria approval asks the human to grant one more
 // bounded card or waive, and pokes them. A gap it asked about before, in
 // the same shape, asks again never: only a changed gap re-opens the
 // question. A plan whose card a person closed closes once none of its
-// cards is open, in any round, unless a criterion is open while a card of
+// cards is open, unless a criterion is open while a card of
 // the plan holds a merge: that plan keeps its hold until a Close on the
 // console, and the check says so once on its issue. A plan whose criteria
 // gate runs is left alone until the run ends: its rows are being written.
@@ -1418,9 +1412,9 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 		r.endUndelivered(ctx, t, repo, p)
 		return
 	}
-	if len(p.Outline) > 0 || len(p.Criteria) == 0 {
-		// a failed card blocks the plan's close and its next round alike;
-		// the timeline is read only once every card is final
+	if len(p.Criteria) == 0 {
+		// a failed card blocks the plan's close; the timeline is read only
+		// once every card is final
 		var failed kernel.Task
 		if !slices.ContainsFunc(cards, func(c kernel.Task) bool { return !kernel.Final(c.Status) }) {
 			if i := slices.IndexFunc(cards, func(c kernel.Task) bool { return c.Status == "failed" }); i >= 0 && !r.planClosed(ctx, parent) && r.planAtRest(ctx, t) {
@@ -1428,7 +1422,7 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 			}
 		}
 		r.ownFailedCard(ctx, t, failed)
-		if len(p.Outline) > 0 || slices.ContainsFunc(cards, func(c kernel.Task) bool { return c.Status != "done" && c.Status != "closed" }) ||
+		if slices.ContainsFunc(cards, func(c kernel.Task) bool { return c.Status != "done" && c.Status != "closed" }) ||
 			r.planClosed(ctx, parent) || !r.planAtRest(ctx, t) {
 			return
 		}
@@ -1674,7 +1668,7 @@ const criteriaGateBound = activityio.ReproActivityTimeout
 
 // gateRunsOf are the runs of the criteria gate on integration card task
 // of plan id on record in store, newest first: the events rows, which the
-// timeline's lines only mirror. A later round's integration card has runs
+// timeline's lines only mirror. A later stage's integration card has runs
 // of its own. The factory's own gate counts its runs alone (ownRuns); the
 // runs of the tests a human asked for count theirs (askedRuns).
 func gateRunsOf(ctx context.Context, store interface {
@@ -2448,12 +2442,12 @@ func (r *gates) promisesNow(ctx context.Context, t kernel.Task, q kernel.Approva
 
 // CriteriaPass is the criteria sweep, run beside the stale sweep, over the
 // plans with verdict rows, the plans of the open groups and the plans
-// between rounds, a person's closed ones too: it closes the plans whose
-// criteria are all met or waived and those without criteria whose cards
-// are all done, ends closed a plan every card of which closed without a
-// merge, opens the gap question of a plan every card of which
-// ended with a criterion still open, starts the next round of a plan whose round is
-// over. It makes no model call: the delta rounds run in DeltaPass. First
+// awaiting their criteria, a person's closed ones too: it closes the plans
+// whose criteria are all met or waived and those without criteria whose
+// cards are all done, ends closed a plan every card of which closed
+// without a merge, opens the gap question of a plan every card of which
+// ended with a criterion still open, and takes a person's close of a done
+// plan's issue (doneIssueCheck). It makes no model call: the delta rounds run in DeltaPass. First
 // it opens the provers due (proverPass).
 func (r *gates) CriteriaPass(ctx context.Context) {
 	r.proverPass(ctx)
@@ -2467,7 +2461,7 @@ func (r *gates) CriteriaPass(ctx context.Context) {
 	sorted := r.criteriaParents(ctx)
 	for _, parent := range sorted {
 		r.planCloseCheck(ctx, parent)
-		r.roundCheck(ctx, parent)
+		r.doneIssueCheck(ctx, parent)
 	}
 }
 
@@ -2511,14 +2505,12 @@ func (r *gates) deltaRoundBound() time.Duration {
 func (r *gates) DeltaPassBound() time.Duration { return r.deltaRoundBound() + time.Minute }
 
 // criteriaParents are the plans the criteria and delta passes visit, in id
-// order: the plans with verdict rows, those of the open groups, those
-// between rounds and every one in its last round with criteria, its
-// integration card filed and no plan_closed, whatever rows it holds, that
-// is done or failed, or closed after a run of the gate on main's head: a
-// run that withdrew its rows and was cut when a human closed the plan card
-// leaves it no row. A plan closed with no such run is visited only for its
-// verdict rows, its open group or its rounds still to plan: no run
-// withdrew its rows.
+// order: the plans with verdict rows, those of the open groups, and every
+// one awaiting its close (PlansAwaitingClose), whatever rows it holds: a
+// plan without criteria and without a merge too, whose failed card the
+// pass gives an owner, and one closed after a run of the gate on main's
+// head, a run that withdrew its rows and was cut when a human closed the
+// plan card, which leaves it no row.
 func (r *gates) criteriaParents(ctx context.Context) []string {
 	ids, err := r.store.CriteriaVerdictTasks(ctx)
 	if err != nil {
@@ -2545,16 +2537,9 @@ func (r *gates) criteriaParents(ctx context.Context) []string {
 			parents[g.Plan] = true
 		}
 	}
-	between, err := r.store.PlansBetweenRounds(ctx)
+	awaiting, err := r.store.PlansAwaitingClose(ctx)
 	if err != nil {
-		log.Printf("criteria pass: the plans between rounds: %v", err)
-	}
-	for _, id := range between {
-		parents[id] = true
-	}
-	awaiting, err := r.store.PlansAwaitingCriteria(ctx)
-	if err != nil {
-		log.Printf("criteria pass: the plans awaiting their criteria: %v", err)
+		log.Printf("criteria pass: the plans awaiting their close: %v", err)
 	}
 	for _, id := range awaiting {
 		parents[id] = true
@@ -2685,8 +2670,8 @@ func RequestRow(a kernel.ApprovalRequest) (map[string]any, error) {
 }
 
 // planCardFailedReason is a plan's question when its card k failed and the
-// plan's close or its next round waits on it.
+// plan waits on it.
 func planCardFailedReason(k kernel.Task) string {
-	return fmt.Sprintf(plans.DepFailed+"%s, card %s, ended failed with no replacement, and this plan's close and its next round wait on it. Retry the card or close it.",
+	return fmt.Sprintf(plans.DepFailed+"%s, card %s, ended failed with no replacement, and this plan waits on it. Retry the card or close it.",
 		plans.DepName(plans.Dependency{Issue: k.IssueNumber, Key: k.PlanKey}), k.ID)
 }

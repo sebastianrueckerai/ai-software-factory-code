@@ -45,7 +45,9 @@ func TestImpassePassSendsAFailedCardWithLiveDependentsToItsPlanner(t *testing.T)
 // A plan's failed leaf, whose work nobody waits on, is a case at the human
 // until retry or close: the impasse pass cuts nothing, the ask names the
 // card and the two fitting answers, and the plan ends once its cards are
-// done or closed.
+// done or closed: plan_closed stands and the card stays done, as every
+// close factoryd makes of a finished plan leaves it. Its other card merged,
+// so the plan holds production and the sweep reads it.
 func TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose(t *testing.T) {
 	ctx := context.Background()
 	for _, answer := range []string{"retry", "close"} {
@@ -59,7 +61,12 @@ func TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose(t *testing.T) {
 			w.create(kernel.Task{ID: "c", Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourcePlan, Parent: "p",
 				Repository: repo, PlanKey: "links-api", IssueNumber: 5, Status: "failed",
 				Objective: "Mind the links api\n\nIts card failed before it started."})
-			if _, err := w.pg.AddPlanRevision(ctx, "p", json.RawMessage(`{"outline":["the next part"],"cards":[{"key":"links-api","role":"feature"}]}`), "sha-1"); err != nil {
+			w.create(kernel.Task{ID: "d", Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourcePlan, Parent: "p",
+				Repository: repo, PlanKey: "redirects", IssueNumber: 6, Status: "done", Objective: "Redirects\n\nServe the redirects."})
+			if err := w.pg.SetTaskMergeCommit(ctx, "d", "m-d"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.pg.AddPlanRevision(ctx, "p", json.RawMessage(`{"cards":[{"key":"links-api","role":"feature"},{"key":"redirects","role":"feature"}]}`), "sha-1"); err != nil {
 				t.Fatal(err)
 			}
 			x.putTimeline("p", "")
@@ -89,22 +96,17 @@ func TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose(t *testing.T) {
 				}
 				x.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, plans.RetryID("c"))
 				x.runner.CriteriaPass(ctx)
-				// the round the failed card blocked is complete, so the
-				// sweep files the plan's next round instead of closing it
-				if status := x.world.task("p").Status; status != "queued" {
-					t.Fatalf("after the retry the plan is %s, want it requeued for its next round", status)
-				}
-				if got := x.steps("p"); len(got) != 1 || got[0].Origin != kernel.ReplanRound {
-					t.Fatalf("the plan's replan steps %+v, want its next round's", got)
+				if got := x.steps("p"); len(got) != 0 {
+					t.Fatalf("the plan's replan steps %+v, want none: no stage is ahead", got)
 				}
 			case "close":
 				if err := (&intake.Intake{Store: w.pg}).CloseCard(ctx, "c", "ana"); err != nil {
 					t.Fatal(err)
 				}
 				x.runner.CriteriaPass(ctx)
-				if status := x.world.task("p").Status; status != "closed" {
-					t.Fatalf("after the close the plan is %s, want it closed", status)
-				}
+			}
+			if _, closed, err := w.pg.PlanClosed(ctx, "p"); err != nil || !closed || x.world.task("p").Status != "done" {
+				t.Fatalf("after the %s the plan is %s, closed %v (%v); want plan_closed on a done card", answer, x.world.task("p").Status, closed, err)
 			}
 			var state string
 			if err := w.pg.DB().QueryRowContext(ctx, `SELECT status FROM cases WHERE task_id = 'p'`).Scan(&state); err != nil {
@@ -114,5 +116,34 @@ func TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose(t *testing.T) {
 				t.Fatalf("the case is %s, want it withdrawn", state)
 			}
 		})
+	}
+}
+
+// A plan without criteria whose one card failed and none merged is read by
+// the sweep all the same: its failed card is a case at the human.
+func TestAFailedCardOfAPlanWithoutCriteriaOrMergeIsACase(t *testing.T) {
+	ctx := context.Background()
+	x := replanBase(t)
+	w := x.world
+	w.f.Issue(repo, 1).Labels = append(w.f.Issue(repo, 1).Labels, "plan", "state/done")
+	w.f.Issue(repo, 5).Labels = append(w.f.Issue(repo, 5).Labels, "agent", "state/failed")
+	w.create(kernel.Task{ID: "p", Kind: "agent", Track: policy.TrackPlan, Source: "webhook", Repository: repo,
+		IssueNumber: 1, Status: "done", BudgetEUR: 5})
+	w.create(kernel.Task{ID: "c", Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourcePlan, Parent: "p",
+		Repository: repo, PlanKey: "links-api", IssueNumber: 5, Status: "failed",
+		Objective: "Mind the links api\n\nIts card failed before it started."})
+	if _, err := w.pg.AddPlanRevision(ctx, "p", json.RawMessage(`{"cards":[{"key":"links-api","role":"feature"}]}`), "sha-1"); err != nil {
+		t.Fatal(err)
+	}
+	x.putTimeline("p", "")
+	x.putTimeline("c", "")
+	x.runner.CriteriaPass(ctx)
+	open, err := w.pg.OpenCasesOf(ctx, "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open) != 1 || open[0].Kind != casekinds.CaseDependencyFailed || open[0].StateKey != "c" ||
+		open[0].Problem != "A card of this plan failed. Try it again, or end it so the plan goes on?" {
+		t.Fatalf("the plan's cases %+v, want the failed card's ask at the human", open)
 	}
 }

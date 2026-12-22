@@ -51,20 +51,24 @@ type Track struct {
 	Plan *PlanShape `yaml:"plan,omitempty" json:"plan,omitempty"`
 }
 
-// PlanShape bounds each planning round of a plan.
+// PlanShape bounds each stage of a plan.
 type PlanShape struct {
-	// MinCards is the least cards a plan's first planning round files, 1 to
-	// 20 and at most MaxCards; a later round files at least one.
+	// MinCards is the least cards a plan's first stage files, 1 to 20 and
+	// at most MaxCards; a later stage files at least one.
 	MinCards int `yaml:"min_cards" json:"min_cards"`
-	// MaxCards is the most cards one planning round files, 2 to 20. A plan's
-	// later rounds, its delta cards and its replans add more.
+	// MaxCards is the most cards one stage files, 2 to 20. A plan's later
+	// stages and its delta cards add more.
 	MaxCards int `yaml:"max_cards" json:"max_cards"`
-	// Foundation: the first planning round holds exactly one card of role
-	// foundation, which every other card of the round depends on; a later
-	// round holds at most one.
+	// MaxCriteria is the most criteria one stage adds or replaces, 1 to 20,
+	// or 0 for the bound of a card's acceptance items.
+	MaxCriteria int `yaml:"max_criteria,omitempty" json:"max_criteria,omitempty"`
+	// Foundation: a plan's first stage holds exactly one card of role
+	// foundation, which every other card of the stage depends on; a later
+	// stage holds at most one.
 	Foundation bool `yaml:"foundation" json:"foundation"`
-	// Integration: exactly one card of role integration, in the last
-	// planning round, which depends on every other card of its round.
+	// Integration: each stage holds exactly one card of role integration,
+	// which depends on every other card of its stage and runs the plan's
+	// criteria. A shape without one has no criteria and no stages.
 	Integration bool `yaml:"integration" json:"integration"`
 }
 
@@ -72,8 +76,7 @@ type PlanShape struct {
 // min_cards existed.
 const DefaultMinCards = 2
 
-// Minimum is the least cards a plan's first planning round of this shape
-// files: a MinCards of 0, from such a stored version, keeps the two-card
+// Minimum is the least cards a plan's first stage of this shape files: a MinCards of 0, from such a stored version, keeps the two-card
 // minimum.
 func (s PlanShape) Minimum() int {
 	if s.MinCards == 0 {
@@ -267,6 +270,8 @@ func (p Process) Validate() error {
 			bad("tracks.plan", "plan.min_cards %d: want 1 to 20", t.Plan.MinCards)
 		case t.Plan.MinCards > t.Plan.MaxCards:
 			bad("tracks.plan", "plan.min_cards %d: above plan.max_cards %d", t.Plan.MinCards, t.Plan.MaxCards)
+		case t.Plan.MaxCriteria < 0 || t.Plan.MaxCriteria > 20:
+			bad("tracks.plan", "plan.max_criteria %d: want 1 to 20", t.Plan.MaxCriteria)
 		}
 	}
 	switch plan, d := p.Tracks.Plan != nil, p.Dependencies; {

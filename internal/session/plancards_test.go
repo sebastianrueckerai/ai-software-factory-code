@@ -101,7 +101,7 @@ func TestTheCardsSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 		t.Fatalf("the facts lack the line bound %q:\n%s", cutBound, facts)
 	}
 	brief := w.podEnvs[0]["FINDINGS"]
-	for _, want := range []string{"The plan draft.", "Cards: 1", "links-api", "feature", "The hand-in, filed with no outline, would refuse:",
+	for _, want := range []string{"The plan draft.", "Cards: 1", "links-api", "feature", "The hand-in would refuse:",
 		"plan: 0 cards with role integration; the process wants exactly one"} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("the brief lacks %q:\n%s", want, brief)

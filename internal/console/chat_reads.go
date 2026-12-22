@@ -440,10 +440,10 @@ func (t *turn) planText(in toolInput) (string, error) {
 		issues[c.PlanKey] = c.IssueNumber
 	}
 	fmt.Fprintf(&b, "revision %d, sha256 %s\nsummary: %s", rev.Revision, rev.SHA256, p.Summary)
-	if items := factoryd.RoundItems(p, cards); len(items) > 0 {
-		b.WriteString("\nrounds:")
+	if items := factoryd.StageItems(p, cards, false); len(items) > 0 {
+		b.WriteString("\nstages:")
 		for _, item := range items {
-			b.WriteString("\n- " + item.Text)
+			fmt.Fprintf(&b, "\n- %s, %s: %s (%s, %d done).", cmp.Or(item.ID, "-"), item.State, item.Title, textutil.Plural(item.Cards, "card", "cards"), item.Done)
 		}
 	}
 	if len(p.TakeOffMain) > 0 {

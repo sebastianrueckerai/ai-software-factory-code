@@ -348,10 +348,10 @@ func (w *world) startRun(id string) {
 
 // filePart files part of step on task id as a run's session does, on the
 // draft the run started (StartPlanDraft), part a step's whole answer as
-// one call filed it before the draft: the spec's fields and the summary
-// go by put_spec; a criteria or a replan part's criteria first drop each
-// criterion of the draft the part leaves out, then put each of the
-// part's, and so do its cards, each card's row by put_card and its brief,
+// one call filed it before the draft: the spec's fields, the summary and
+// order_why go by put_spec; a part's stages first drop each stage of the
+// draft the part leaves out, then put each of the part's, and so do its
+// criteria and its cards, each card's row by put_card and its brief,
 // when it holds one, by write_brief; the rest of the part is handed in
 // with the step's tool. A refused put or drop is the result.
 func (w *world) filePart(id, step string, part json.RawMessage) (plans.PlanResult, error) {
@@ -376,11 +376,14 @@ func (w *world) filePart(id, step string, part json.RawMessage) (plans.PlanResul
 			w.t.Fatal(err)
 		}
 	}
-	if raw, ok := fields["summary"]; ok {
-		spec["summary"] = raw
+	for _, k := range []string{"summary", "order_why"} {
+		if raw, ok := fields[k]; ok {
+			spec[k] = raw
+		}
 	}
 	_, given := fields["spec"]
-	if _, ok := fields["summary"]; given || ok {
+	_, summary := fields["summary"]
+	if _, why := fields["order_why"]; given || summary || why {
 		args, _ := json.Marshal(spec)
 		if found := call(policy.ToolPutSpec, args); len(found) > 0 {
 			return plans.PlanResult{Findings: found}, nil
@@ -388,7 +391,8 @@ func (w *world) filePart(id, step string, part json.RawMessage) (plans.PlanResul
 	}
 	delete(fields, "spec")
 	delete(fields, "summary")
-	for _, list := range []struct{ key, kind, id, tool string }{{"criteria", "criterion", "id", policy.ToolPutCriterion}, {"cards", "card", "key", policy.ToolPutCard}} {
+	delete(fields, "order_why")
+	for _, list := range []struct{ key, kind, id, tool string }{{"stages", "stage", "id", policy.ToolPutStage}, {"criteria", "criterion", "id", policy.ToolPutCriterion}, {"cards", "card", "key", policy.ToolPutCard}} {
 		raw, ok := fields[list.key]
 		if !ok {
 			continue

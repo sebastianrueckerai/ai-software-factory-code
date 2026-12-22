@@ -131,7 +131,7 @@ func (r *planning) reopenPlan(ctx context.Context, p kernel.Task) error {
 }
 
 // requeuePlan is reopenPlan; without openIssue it leaves p's issue as it
-// is, as a round's start does: it never opens an issue a person closed.
+// is, as a stage's start does: it never opens an issue a person closed.
 func (r *planning) requeuePlan(ctx context.Context, p kernel.Task, openIssue bool) error {
 	if err := r.store.TransitionTask(ctx, p.ID, reopenFrom, "queued"); err != nil {
 		return err
@@ -196,7 +196,7 @@ func (r *planning) ReplanChild(ctx context.Context, childID, work string) (plans
 	}
 	work = sanitize.Inbound(work)
 	// a card the newest revision drops stops for that revision, whose
-	// plan may have ended since: it closes, and no second round follows
+	// plan may have ended since: it closes, and no second stage follows
 	if newest, n, err := r.planAt(ctx, p.ID, 0); err != nil {
 		return plans.ReplanChildResult{}, err
 	} else if newest != nil {
@@ -552,7 +552,7 @@ func Stoppable(k kernel.Task) bool {
 }
 
 // replanStoppable folds gateTrigger into Stoppable: origin names the ask
-// behind the stop, and a machine origin — a check-in's cut, a round, a
+// behind the stop, and a machine origin — a check-in's cut, a stage turn, a
 // plan-wide stop that names no card — never stops a card whose open pull
 // request is its plan's criteria-gate trigger, for its merge press runs
 // the gate on the card's work, which a stop drops. A person's ask (ReplanPerson, the person named this card)
@@ -753,8 +753,8 @@ func ReplanRefusal(t kernel.Task) error {
 }
 
 // replanPlan sends plan planID back to its planner: the replan step with
-// the plan's started open cards as its stops, and the next round when
-// the plan's round is complete (askRound), then completeReplan. With off
+// the plan's started open cards as its stops, then completeReplan; it
+// revises the stage that runs. With off
 // main the step waits for the revert of the plan's merged cards still on
 // main (takeOffMain), and the revert's end completes it.
 func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk) (string, error) {
@@ -807,7 +807,7 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 	case !replannable:
 		return "", plans.ErrNoReplan(plan + " is " + p.Status + ": it has not filed its cards yet. Comment on its issue to change the plan.")
 	}
-	newest, revision, err := r.planAt(ctx, p.ID, 0)
+	_, revision, err := r.planAt(ctx, p.ID, 0)
 	if err != nil {
 		return "", err
 	}
@@ -837,12 +837,6 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 		step.Stops = append(step.Stops, k.ID)
 	}
 	detail := map[string]any{"origin": step.Origin, "by": step.By, "comment": step.Comment, "stops": step.Stops, "revision": step.Revision}
-	if newest != nil {
-		step.Round = askRound(*newest, cards)
-	}
-	if step.Round > 0 {
-		detail["round"] = step.Round
-	}
 	var merged []kernel.Task
 	if step.OffMain {
 		if merged = onMain(cards); len(merged) == 0 {
@@ -1459,12 +1453,8 @@ func sameEntry(a, b plans.PlanCard) bool {
 // replan: a failure before it fails the filing, which runs again, and
 // writes the comments, the cut and each old card's step once. The cut's
 // own row (CutFact) and the replan's row (PlanFilingFact) land the same
-// way, their identities holding each to one row. A round's step records
-// its round alone (recordRound).
+// way, their identities holding each to one row.
 func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.Repo, revision int, next plans.Plan, step plans.ReplanStep, issues map[string]int64) error {
-	if step.Origin == kernel.ReplanRound {
-		return r.recordRound(ctx, p, repo, revision, next, issues)
-	}
 	cards, err := r.oldCardsOf(ctx, p, step, true)
 	if err != nil {
 		return err
@@ -1604,7 +1594,7 @@ const (
 )
 
 // replanRecord is a replan's record for its planner. findings are
-// factoryd's lines: a person's or a round's opener and one line per old
+// factoryd's lines: a person's opener and one line per old
 // card that is not settled; work are the agent's words, the cut's opener,
 // which stand in the brief's fence; branches are the fork's branches of
 // the old cards that hold work and did not merge, and the plan's salvage
@@ -1626,7 +1616,7 @@ const recordHead = "One file per card: its review findings, its criteria verdict
 // replan, and whether one is pending, from its timeline ptl. A merged card
 // a group revert was to take off main, and that revert ended without
 // landing, says so: a person stopped that take-off. A card of an earlier
-// round that merged and is on main has no line, file or branch: the
+// stage that merged and is on main has no line, file or branch: the
 // draft's rows show it done.
 func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) (replanRecord, bool, error) {
 	step, pending, err := pendingIn(ptl, p.ID)
@@ -1657,12 +1647,6 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 			opener += ": " + comment
 		}
 		rec.findings = append(rec.findings, opener)
-		if step.Round > 0 {
-			rec.findings = append(rec.findings, fmt.Sprintf("It files round %d: every card of round %d ended.", step.Round, step.Round-1))
-		}
-	case kernel.ReplanRound:
-		rec.findings = append(rec.findings, fmt.Sprintf("This is round %d of plan #%d: the cards of round %d are done. Plan round %d from your outline, on top of what the earlier rounds built.",
-			step.Round, p.IssueNumber, step.Round-1, step.Round))
 	}
 	if i := slices.IndexFunc(cards, func(k kernel.Task) bool { return k.ID == step.Card }); step.Origin == kernel.ReplanCut && i >= 0 {
 		session, spent, err := r.cutAt(ctx, p, cards[i])
@@ -1676,10 +1660,10 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 	if newest, _, err := r.planAt(ctx, p.ID, 0); err != nil {
 		return replanRecord{}, false, err
 	} else if newest != nil {
-		round := filingRound(step, newest)
+		cut := stageIndex(*newest, filingStage(step, newest, newest.Stages))
 		for _, c := range newest.Cards {
 			roles[c.Key] = c.Role
-			earlier[c.Key] = c.Round < round
+			earlier[c.Key] = stageIndex(*newest, c.Stage) < cut
 		}
 		latest = *newest
 	}

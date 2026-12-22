@@ -28,7 +28,7 @@ func TestTheJudgmentStoresEachJudgment(t *testing.T) {
 	if len(asked) != 1 {
 		t.Fatalf("%d model calls, want one", len(asked))
 	}
-	for _, w := range []string{"Lay out internal/server.New", `"outline":["the outline of the plan"]`, `"code":"package door"`, `"output":"Failed\nwant 400, got 404"`,
+	for _, w := range []string{"Lay out internal/server.New", `"stages":[{"id":"doors","title":"Doors that open","summary":"A door opens for its key."},{"id":"logs","title":"The key log","summary":"Each turn of a key is logged.","after":["doors"]}]`, `"code":"package door"`, `"output":"Failed\nwant 400, got 404"`,
 		`"result_means":"the test failed"`, `"id":"holdout-1"`, `"result_means":"the report holds no test of that name, as when the package does not build"`} {
 		if !strings.Contains(asked[0], w) {
 			t.Errorf("the judgment's input lacks %s: %s", w, asked[0])

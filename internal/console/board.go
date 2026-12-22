@@ -73,7 +73,7 @@ var funcs = template.FuncMap{
 	// the divide-and-conquer panels (roadmap 336): the deck's own
 	// formatters above and the section's lists and coverage notes
 	"mEur4": mEur4, "mEur4Move": mEur4Move, "mHours": mHours, "mHoursMove": mHoursMove,
-	"mNamed": mNamed, "mRoundName": mRoundName, "mRoundSpans": mRoundSpans, "mOriginSpans": mOriginSpans,
+	"mNamed": mNamed, "mStageName": mStageName, "mStageSpans": mStageSpans, "mOriginSpans": mOriginSpans,
 	"mGateCov": mGateCov, "mSessCov": mSessCov, "mEconCov": mEconCov,
 	"mGroupCov": mGroupCov, "mHoldCov": mHoldCov, "mReviewCov": mReviewCov,
 	"mPath": mPath, "mNumName": mNumName, "mNumValue": mNumValue, "mNumMove": mNumMove, "mNumSpark": mNumSpark, "mPair": mPair, "mInt": mInt,

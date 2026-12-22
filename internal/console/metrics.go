@@ -336,26 +336,26 @@ func mNamed(counts []metrics.NamedCount) string {
 	return strings.Join(parts, " · ")
 }
 
-// mRoundName words one round bucket: 1 round, 2 rounds; a name that is
+// mStageName words one stage bucket: 1 stage, 2 stages; a name that is
 // no number — the unknown bucket — its own words.
-func mRoundName(name string) string {
+func mStageName(name string) string {
 	if n, err := strconv.Atoi(name); err == nil {
 		if n == 1 {
-			return "1 round"
+			return "1 stage"
 		}
-		return fmt.Sprintf("%d rounds", n)
+		return fmt.Sprintf("%d stages", n)
 	}
 	return name
 }
 
-// mRoundSpans lists a named round comparison's window counts: 1
-// round:1 / 2 rounds:1, the unknown bucket last.
-func mRoundSpans(figs []metrics.NamedFigure) string {
-	return mNamedSpans(figs, mRoundName)
+// mStageSpans lists a named stage comparison's window counts: 1
+// stage:1 / 2 stages:1, the unknown bucket last.
+func mStageSpans(figs []metrics.NamedFigure) string {
+	return mNamedSpans(figs, mStageName)
 }
 
 // mOriginSpans lists the replans panel's origins: person:1 / cut:1 /
-// round:1, the unknown bucket last.
+// stage:1, the unknown bucket last.
 func mOriginSpans(figs []metrics.NamedFigure) string {
 	return mNamedSpans(figs, func(name string) string { return name })
 }

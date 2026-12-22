@@ -164,9 +164,10 @@ const EventFreezeIssueRefused = "freeze_issue_refused"
 // EventPlanReplanned is factoryd's record of a replan's revision filed on
 // its plan: detail {"revision", "kept", "changed", "dropped", "added",
 // "origin", "by", "comment"}, the old cards' fates and the new cards
-// without a from, and who asked: a person, or the cut of a card; a
-// round's: {"revision", "origin": "round", "round", "cards"}, the issues
-// of the round's cards in filing order.
+// without a from, and who asked: a person, or the cut of a card; a stage
+// turn's: {"revision", "origin": "stage", "stage"}. Each card a filing
+// files has its own row: {"revision", "origin", "card", "key", "stage"}.
+// stage is the place of the stage the filing cuts, 1 for the first.
 const EventPlanReplanned = "plan_replanned"
 
 // EventPlanRevision is the row of a planner session's filed revision.

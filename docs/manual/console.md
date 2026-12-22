@@ -250,11 +250,10 @@ resources page, a period that recurs and no instant.
   revision <m>; reload` on the card. Each question's page and the
   confirmation's page offer “Ask for changes”, which posts a comment as the human, which the
   planner revises the plan with, and ends the revision's cases with that
-  revise. A done plan lists its cards by issue and state. A done plan
-  with rounds shows `round <k>: <n> cards, <d> done.` and what is still
-  to plan in place of its rollup, on its card; its drawer and the chat's
-  plan read list the rounds, one line each, the current one marked, then
-  the parts still to plan. The card's forms keep the project filter; a
+  revise. A done plan lists its cards by issue and state. A plan of more
+  than one stage lists its stages in its drawer, the one it cuts marked
+  `(now)`, and the chat's plan read lists each stage with its state, its
+  title and its cards, how many done. The card's forms keep the project filter; a
   browser's form is answered with a redirect to the board, htmx with the
   board itself.
 - `/tasks/{id}/timeline`: a gates table above the raw steps, one row per
@@ -789,8 +788,8 @@ resources page, a period that recurs and no instant.
   retry with nothing kept is refused, but an `edit` or a `routine_write`
   runs as sent, as a field it leaves out keeps its value. `close` closes the card's issue as the human (the face's Close
   button too; a failed card's close ends it `closed`, with an issue or without, and
-  Close shows on every failed card; a done plan whose later rounds are still to plan
-  shows Close too, and its close ends it `closed`: no later round starts, and a
+  Close shows on every failed card; a done plan whose later stages are still ahead
+  shows Close too, and its close ends it `closed`: no later stage starts, and a
   card's open case ends with the close as the human's answer; the close of a
   held card or of a plan at rest acts as the human only on a line they typed
   in that turn, and the close of a plan whose criteria stand open, which

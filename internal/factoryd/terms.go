@@ -13,7 +13,6 @@ var Terms = map[string]string{
 	"replan":          "A replan sends a card or a plan back to the AI step that cuts work into cards, and that step cuts it again.",
 	"proof":           "A proof is the test of one thing a plan says its work will do, written by a separate AI agent and hidden from the builders until it fails.",
 	"prover":          "The prover is the AI agent that writes a hidden test for each thing a plan says its work will do.",
-	"plan round":      "A plan round is one batch of a plan's cards, and the next batch is planned once this one has merged.",
 	"merge approval":  "A merge approval is a human's yes to a checked pull request before it goes into main.",
 	"session cap":     "The session cap is how many times AI agents may run on a card, and more runs need a grant from the monthly pool or a human.",
 	"agent time":      "Agent time is how long AI agents may work on a card in total, not counting waits for checks or reviews.",
