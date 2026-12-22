@@ -398,7 +398,9 @@ hold, and a failed call books the cost LiteLLM reports for it, else
 nothing. The caller reads the booked cost from the answer: a stream's
 from its usage chunk, a JSON answer's from the gateway's `X-Gateway-Cost`
 header, so a case step's cost (a check-in's at rung 1, the project
-agent's turn at rung 2) is the ledger's. A call with no cost whose caller left, or whose upstream answer
+agent's turn at rung 2) is the ledger's. A turn's cost goes on the rung 2
+steps of the cases it served, its own wake's and those of the wake rows it
+read, shared evenly; a wake queued behind it books its own turn's. A call with no cost whose caller left, or whose upstream answer
 ended before its end (a stream before its `[DONE]` line, a JSON answer
 short of its body), is priced from LiteLLM's spend log by the hold id the
 gateway tags it with: the rows' sum, nothing when the log shows none

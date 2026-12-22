@@ -312,3 +312,31 @@ func TestAWatchWakeDecidesItsOwnEnd(t *testing.T) {
 		}
 	})
 }
+
+// A turn's cost goes on the cases it served, its own wake's: a wake queued
+// behind it keeps its case for its own turn, which books its own cost. A
+// failed turn's cost waits for its retry, which books both on the failed
+// turn's case.
+func TestATurnBooksItsCostOnTheCasesItServed(t *testing.T) {
+	var b wakeBooks
+	b.add("k", []int64{13275})
+	b.add("k", []int64{13273})
+	served, eur := b.spend("k", 0.18, true, []int64{13275})
+	if !slices.Equal(served, []int64{13275}) || eur != 0.18 {
+		t.Fatalf("the reader's turn booked %v EUR on %v, want 0.18 on 13275", eur, served)
+	}
+	served, eur = b.spend("k", 0.09, true, []int64{13273})
+	if !slices.Equal(served, []int64{13273}) || eur != 0.09 {
+		t.Fatalf("the queued wake's turn booked %v EUR on %v, want 0.09 on 13273", eur, served)
+	}
+	if served, eur = b.spend("k", 0.05, true, nil); served != nil || eur != 0 {
+		t.Fatalf("a turn on a settled thread booked %v EUR on %v, want nothing", eur, served)
+	}
+	b.add("k", []int64{7})
+	if served, _ = b.spend("k", 0.04, false, []int64{7}); served != nil {
+		t.Fatalf("a failed turn booked on %v, want nothing before its retry", served)
+	}
+	if served, eur = b.spend("k", 0.06, true, nil); !slices.Equal(served, []int64{7}) || eur != 0.1 {
+		t.Fatalf("the retry booked %v EUR on %v, want 0.10 on 7", eur, served)
+	}
+}
