@@ -74,7 +74,7 @@ var spendRailRows = []spendRow{
 		"0 and absent read DefaultReviewDiffKiB 48",
 		"no line the agent reads: the review reads a bigger diff in parts of this size, as many as it needs"},
 	{"limits.checkin_calls",
-		"how many model calls one check-in conversation gets. Its last call carries no tools and asks for the answer",
+		"how many model calls one check-in conversation gets. Every call carries the same tools, so the provider's cache keeps the prefix; the last one forces the answer tool, and an evidence tool it asks for instead runs nothing and gets one more call",
 		"0 and absent read DefaultCheckinCalls 20",
 		"\"check-in call cap reached after %d calls\", a failed check-in, the factory's own failure, opened as a checkin_failed case under the reason kind checkin_call_cap"},
 	{"limits.checkin_time",

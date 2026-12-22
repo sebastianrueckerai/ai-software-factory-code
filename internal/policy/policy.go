@@ -436,8 +436,8 @@ type Limits struct {
 	// tokens a KiB. Absent: DefaultReviewDiffKiB.
 	ReviewDiffKiB int `yaml:"review_diff_kib,omitempty" json:"review_diff_kib"`
 	// CheckinCalls is how many model calls one check-in conversation gets;
-	// its last call carries no tools and asks for the answer. Absent:
-	// DefaultCheckinCalls.
+	// its last call carries the same tools and forces the answer tool.
+	// Absent: DefaultCheckinCalls.
 	CheckinCalls int `yaml:"checkin_calls,omitempty" json:"checkin_calls,omitempty"`
 	// CheckinTime is how long one check-in conversation may run before
 	// its ask goes to a human; 0 means CheckinCallTime for each of its

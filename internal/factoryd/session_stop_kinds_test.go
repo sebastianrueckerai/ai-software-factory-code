@@ -134,3 +134,58 @@ func TestAScheduledCheckinStopsOnlyOnANamedFailure(t *testing.T) {
 		})
 	}
 }
+
+// toolsChat records each call's tools and tool choice and answers from its script: a tool name
+// with no arguments is an evidence call.
+type toolsChat struct {
+	script  []string
+	tools   [][]string
+	choices []any
+	inputs  []string
+}
+
+func (c *toolsChat) Call(_ context.Context, _, _ string, in CheckinRequest) (CheckinResponse, error) {
+	var names []string
+	for _, t := range in.Tools {
+		names = append(names, t.Name)
+	}
+	c.tools, c.choices, c.inputs = append(c.tools, names), append(c.choices, in.ToolChoice), append(c.inputs, in.Input)
+	if name := c.script[len(c.inputs)-1]; name != CheckinAnswerTool {
+		return CheckinResponse{ToolName: name, ToolArgs: map[string]any{}}, nil
+	}
+	return CheckinResponse{ToolName: CheckinAnswerTool, ToolArgs: map[string]any{"decision": "continue"}}, nil
+}
+
+// A check-in of 3 calls posts the same tools on its last call as on the first, so the provider's
+// cache keeps the prefix, and forces the answer by the tool choice alone. A last call that asks for
+// an evidence tool anyway runs nothing and gets one more call, which answers; a second such call is
+// the call cap.
+func TestACheckinsLastCallKeepsTheToolsAndForcesTheAnswerByItsChoice(t *testing.T) {
+	record := []byte(`{"kind":"file_change","detail":{"path":"a.go"}}` + "\n")
+	ask := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: "s1",
+		Trip: &sessionfacts.TripReport{Detector: sessionfacts.TripRepetition, Detail: "the detail"}}
+	run := func(script ...string) (*toolsChat, gateresults.CheckInOutcome) {
+		chat := &toolsChat{script: script}
+		out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", ask, record, chat,
+			&runnerTools{parent: record}, 3, 5, 1, 2000, 10*time.Minute)
+		return chat, out
+	}
+	chat, out := run("transcript_read", "transcript_read", CheckinAnswerTool)
+	if out.Decision != cases.ActContinue || len(chat.tools) != 3 {
+		t.Fatalf("outcome %s after %d calls, want continue after 3", out.Decision, len(chat.tools))
+	}
+	if !slices.Equal(chat.tools[2], chat.tools[0]) || !slices.Contains(chat.tools[0], CheckinAnswerTool) || len(chat.tools[0]) < 2 {
+		t.Fatalf("tools: first call %v, last call %v; want the same evidence and answer tools", chat.tools[0], chat.tools[2])
+	}
+	if chat.choices[0] != nil || !reflect.DeepEqual(chat.choices[2], ForcedToolChoice(CheckinAnswerTool)) {
+		t.Fatalf("tool choices %v, want none, then the answer tool forced", chat.choices)
+	}
+
+	chat, out = run("transcript_read", "transcript_read", "transcript_read", CheckinAnswerTool)
+	if out.Decision != cases.ActContinue || len(chat.tools) != 4 || !strings.Contains(chat.inputs[3], "transcript_read was not run: this was your last call. Answer now through the answer tool.") {
+		t.Fatalf("outcome %s after %d calls, want continue after the repair call", out.Decision, len(chat.tools))
+	}
+	if _, out = run("transcript_read", "transcript_read", "transcript_read", "transcript_read"); out.ReasonKind != sessionfacts.CheckCallCap {
+		t.Fatalf("outcome %+v, want the call cap", out)
+	}
+}

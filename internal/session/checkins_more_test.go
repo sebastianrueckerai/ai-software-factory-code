@@ -129,11 +129,12 @@ func TestTheStuckCheckinHandsTheWorkToTheStrongerModel(t *testing.T) {
 
 // TestACheckinStopsAtItsCallCap ends the conversation that would read past
 // its calls: the stop rides its own kind with the count, and the last
-// call's tool never runs.
+// call's tool and its repair call's never run.
 func TestACheckinStopsAtItsCallCap(t *testing.T) {
 	w := newWorld(t)
 	checkinTask(t, w)
-	answers := make([]checkinAnswer, 20)
+	// 19 evidence calls run, the 20th asks for one again and gets the repair call, the 21st too
+	answers := make([]checkinAnswer, 21)
 	for i := range answers {
 		answers[i] = answerTool("read_file", map[string]any{"path": "a.go"})
 	}
