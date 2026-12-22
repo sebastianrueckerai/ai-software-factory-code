@@ -759,9 +759,38 @@ func (r *ladder) startRung1(ctx context.Context, t kernel.Task, c cases.Case, li
 	r.rungs.Add(1)
 	go func() {
 		defer r.rungs.Done()
-		r.rung1(context.WithoutCancel(ctx), c.ID, id)
+		ctx, cancel := r.rungContext(ctx)
+		defer cancel()
+		r.rung1(ctx, c.ID, id)
 	}()
 	return true, false, nil
+}
+
+// rungContext is ctx for a rung 1 conversation off its caller's path: it
+// outlives ctx, and StopRungs ends it.
+func (r *ladder) rungContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	c, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(r.rungStop, cancel)
+	return c, func() { stop(); cancel() }
+}
+
+// StopRungs ends this factoryd's rung 1 conversations and waits up to wait
+// for them to return. A conversation ended so starts no write, and its
+// step stays in progress for the next factoryd, which runs it again once
+// it holds the work lock (ResumeRungs): the shutdown stops them before it
+// releases that lock, so no step has two runners.
+func (r *ladder) StopRungs(wait time.Duration) {
+	r.stopRungs()
+	done := make(chan struct{})
+	go func() {
+		r.rungs.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(wait):
+		log.Printf("stop rungs: rung work still runs after %s", wait)
+	}
 }
 
 // ResumeRungs runs again every rung 1 conversation, the check-in's or the
@@ -788,7 +817,9 @@ func (r *ladder) ResumeRungs(ctx context.Context, store interface {
 		r.rungs.Add(1)
 		go func() {
 			defer r.rungs.Done()
-			run(context.WithoutCancel(ctx), st.CaseID, st.ID)
+			ctx, cancel := r.rungContext(ctx)
+			defer cancel()
+			run(ctx, st.CaseID, st.ID)
 		}()
 	}
 }

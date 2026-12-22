@@ -267,6 +267,9 @@ type ladder struct {
 	caseLocks, cardLocks sync.Map
 	// rungs counts the rung 1 conversations running in the background
 	rungs sync.WaitGroup
+	// rungStop ends with StopRungs, and with it every rung 1 conversation
+	rungStop  context.Context
+	stopRungs context.CancelFunc
 }
 
 type planning struct {
@@ -332,6 +335,7 @@ func assemble(b *runnerBase) *Runner {
 	b.forgeRun = &forgeRun{b}
 	b.gates = &gates{runnerBase: b}
 	b.ladder = &ladder{runnerBase: b}
+	b.ladder.rungStop, b.ladder.stopRungs = context.WithCancel(context.Background())
 	b.metricsRun = &metricsRun{b}
 	b.planning = &planning{runnerBase: b}
 	b.proofs = &proofs{runnerBase: b}

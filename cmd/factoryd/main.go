@@ -935,7 +935,7 @@ func main() {
 	})
 	begin.Open()
 	log.Printf("factoryd %s holds the work lock and started its work", version)
-	runShutdown(ciRunCtx, ciRunCancel, spawnerDone, taskWorker, ciSweep, lock, consoleServer, server)
+	runShutdown(ciRunCtx, ciRunCancel, spawnerDone, taskWorker, ciSweep, runner, lock, consoleServer, server)
 }
 
 // workerStopper is the temporal worker's shutdown slice: what runShutdown
@@ -943,6 +943,15 @@ func main() {
 type workerStopper interface {
 	Stop()
 }
+
+// rungStopper is the rung conversations' shutdown slice; *factoryd.Runner.
+type rungStopper interface {
+	StopRungs(wait time.Duration)
+}
+
+// rungStopWait bounds the wait for the rung conversations to return once
+// ended: the work lock's release waits no longer.
+const rungStopWait = 5 * time.Second
 
 // workReleaser is the work lock's shutdown slice; *factoryd.WorkLock.
 type workReleaser interface {
@@ -986,11 +995,12 @@ var errShutdown = errors.New("factoryd is shutting down")
 // pushes its work in progress and Temporal retries it on the next
 // factoryd from its heartbeat); then the CI sweep deletes every machine
 // labelled factory=ci left in the CI project, with a fresh 30-second
-// context; then the work lock goes to the next factoryd, whose pod waits
-// for it, before the servers close and the process exits, so the backups
-// and the zero check find no CI machine.
+// context; then the rung 1 conversations end, so none writes once the
+// next factoryd runs their steps again; then the work lock goes to the
+// next factoryd, whose pod waits for it, before the servers close and the
+// process exits, so the backups and the zero check find no CI machine.
 func runShutdown(ciRunCtx context.Context, ciRunCancel context.CancelCauseFunc, spawnerDone <-chan struct{},
-	taskWorker workerStopper, ciProvider ciSweeper, lock workReleaser, consoleServer *http.Server, server *http.Server) {
+	taskWorker workerStopper, ciProvider ciSweeper, rungs rungStopper, lock workReleaser, consoleServer *http.Server, server *http.Server) {
 	<-ciRunCtx.Done()
 	log.Printf("factoryd: shutting down, stopping the ci spawner")
 	ciRunCancel(errShutdown)
@@ -1005,6 +1015,7 @@ func runShutdown(ciRunCtx context.Context, ciRunCancel context.CancelCauseFunc, 
 			log.Printf("factoryd: the ci sweep found no machine left")
 		}
 	}
+	rungs.StopRungs(rungStopWait)
 	if err := lock.Release(); err != nil {
 		log.Printf("factoryd: the work lock: %v; the next factoryd takes it when this connection ends", err)
 	}

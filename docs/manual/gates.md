@@ -764,7 +764,9 @@ the recommendation. A factoryd that stops (a deploy, a crash) cuts the
 conversations rung 1 runs: the next factoryd, once it holds the work lock,
 runs each again on its own step, which counts once in the card's
 `escalation.rung1_runs`, and its bound stays the step's; a step already
-past its bound runs no more, and the expiry hands it up. A wake turn of
+past its bound runs no more, and the expiry hands it up. A factoryd that
+shuts down ends its rung 1 conversations before it hands on the work lock,
+so a cut conversation writes nothing beside the one the next factoryd runs. A wake turn of
 rung 2 that a stop cut wakes again at the next factoryd's first pass,
 since the wake's mark and cursor land only when its turn ends. A card gets
 one judgment at a time: while rung 1 or rung 2 works on one of its cases,

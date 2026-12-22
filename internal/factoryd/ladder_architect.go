@@ -749,7 +749,9 @@ func (r *ladder) startArchitect(ctx context.Context, t kernel.Task, c cases.Case
 	r.rungs.Add(1)
 	go func() {
 		defer r.rungs.Done()
-		r.architect(context.WithoutCancel(ctx), c.ID, id)
+		ctx, cancel := r.rungContext(ctx)
+		defer cancel()
+		r.architect(ctx, c.ID, id)
 	}()
 	return true, nil
 }

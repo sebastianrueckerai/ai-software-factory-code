@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
@@ -12,16 +13,20 @@ import (
 )
 
 // heldChat is the check-in's model of a factoryd that stops mid-call: its call answers only once released,
-// and then with an error, as a call the process lost.
+// and then with an error, as a call the process lost, or with its context's end.
 type heldChat struct{ called, release chan struct{} }
 
-func (h heldChat) Call(context.Context, string, string, factoryd.CheckinRequest) (factoryd.CheckinResponse, error) {
+func (h heldChat) Call(ctx context.Context, _, _ string, _ factoryd.CheckinRequest) (factoryd.CheckinResponse, error) {
 	select {
 	case h.called <- struct{}{}:
 	default:
 	}
-	<-h.release
-	return factoryd.CheckinResponse{}, errors.New("the process is gone")
+	select {
+	case <-h.release:
+		return factoryd.CheckinResponse{}, errors.New("the process is gone")
+	case <-ctx.Done():
+		return factoryd.CheckinResponse{}, ctx.Err()
+	}
 }
 
 // A factoryd that stops while rung 1 talks leaves the step in progress. The next factoryd runs the
@@ -123,5 +128,56 @@ func TestARestartRunsNoCheckinPastItsDue(t *testing.T) {
 	}
 	if again, ok := factoryd.InProgress(steps, 1); !ok || again.ID != first.ID {
 		t.Fatalf("rung 1's step after the restart = %+v, %v; want step %d still in progress", again, ok, first.ID)
+	}
+}
+
+// A factoryd that shuts down ends its rung 1 conversations before it hands on the work lock: the cut
+// conversation writes nothing, so its step stays in progress and its case open for the next factoryd.
+func TestAShutdownEndsRung1BeforeTheNextFactorydRunsIt(t *testing.T) {
+	g := newCheckinRig(t, &chat{})
+	held := heldChat{called: make(chan struct{}, 1), release: make(chan struct{})}
+	g.runner.Checkin = held
+	t.Cleanup(func() { close(held.release) })
+	ctx := context.Background()
+	in := cases.Stop{Reason: "the session cap", Kind: casekinds.CaseSessionCap}.Input()
+	in.TaskID, in.Head = g.id, g.head
+	val, err := g.activity(ctx, stepnames.ActivityOpenTrip, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out cases.TripOutcome
+	if err := val.Get(&out); err != nil {
+		t.Fatal(err)
+	}
+	<-held.called
+	steps, err := g.pg.CaseSteps(ctx, out.CaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, ok := factoryd.InProgress(steps, 1)
+	if !ok {
+		t.Fatalf("no step of rung 1 in progress while its call runs: %+v", steps)
+	}
+
+	stopped := make(chan struct{})
+	go func() {
+		g.runner.StopRungs(time.Minute)
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("StopRungs waited past the conversation's end")
+	}
+	steps, err = g.pg.CaseSteps(ctx, out.CaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := g.pg.CaseByID(ctx, out.CaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, ok := factoryd.InProgress(steps, 1); !ok || again.ID != first.ID || c.Status != cases.CaseOpen {
+		t.Fatalf("after the stop: rung 1's step %+v (%v), case %s; want step %d in progress on the open case", again, ok, c.Status, first.ID)
 	}
 }
