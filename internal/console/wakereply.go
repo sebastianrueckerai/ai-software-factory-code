@@ -37,7 +37,7 @@ func (t *turn) replyOpens(row messenger.ChatMessage) bool {
 }
 
 // wakeTextRefusal is the refusal of a deciding wake's reply in text.
-const wakeTextRefusal = "No human reads a wake's text. End this turn with `read_reply`: outcome nothing or handled when no human needs to hear of it, tell or ask with `text` when one does."
+const wakeTextRefusal = "A wake's text reaches no human. End this turn with `read_reply`: outcome nothing or handled when no human needs to hear of it, tell or ask with `text` when one does."
 
 // wakeText is wakeTextRefusal for a deciding wake's reply that ends in text,
 // once a turn; "" for any other reply.
@@ -212,7 +212,7 @@ func (t *turn) readReply(in toolInput) (string, *inverse, error) {
 	if id == 0 {
 		t.readEnded = true
 		if in.Outcome != factoryd.ReplyAsk && in.Outcome != factoryd.ReplyTell {
-			return "This wake ended with " + in.Outcome + ": no human reads it. This turn ends.", nil, nil
+			return "This wake ended with " + in.Outcome + ": no human is told. This turn ends.", nil, nil
 		}
 		if err := t.handOn(strconv.FormatInt(t.wakeRow, 10), in.Outcome, in.Text, args); err != nil {
 			t.readEnded = false
