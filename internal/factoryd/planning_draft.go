@@ -142,13 +142,7 @@ func (r *planning) copyDraft(ctx context.Context, f planFiling) error {
 			return false, nil
 		}
 		*d = PlanDraft{TaskID: d.TaskID, Base: f.st.revision}
-		var spec specItem
-		if newest.Spec != nil {
-			s := newest.Spec
-			spec.SpecBody = answers.SpecBody{Outcome: s.Outcome, Glossary: s.Glossary, Deploy: s.Deploy, RulesOff: s.RulesOff, RulesOffReason: s.RulesOffReason}
-		}
-		spec.Summary = newest.Summary
-		body, err := json.Marshal(spec)
+		body, err := json.Marshal(filedSpec(newest))
 		if err != nil {
 			return false, err
 		}
@@ -172,6 +166,17 @@ func (r *planning) copyDraft(ctx context.Context, f planFiling) error {
 		return nil
 	}
 	return err
+}
+
+// filedSpec is the spec item of plan revision p, the way a run's draft
+// copies it.
+func filedSpec(p plans.Plan) specItem {
+	var spec specItem
+	if s := p.Spec; s != nil {
+		spec.SpecBody = answers.SpecBody{Outcome: s.Outcome, Glossary: s.Glossary, Deploy: s.Deploy, RulesOff: s.RulesOff, RulesOffReason: s.RulesOffReason}
+	}
+	spec.Summary = p.Summary
+	return spec
 }
 
 // filedItem is the body of the draft's item kind id as the plan's newest
@@ -904,7 +909,7 @@ func readItem(st replanState, d PlanDraft, p plans.Plan, raw json.RawMessage) An
 	}
 	switch a.Of {
 	case draftSpec:
-		return readSpec(d, p)
+		return readSpec(st, d, p)
 	case draftCriterion:
 		return readCriteria(st, d, p, a.ID)
 	case draftCard:
@@ -995,8 +1000,10 @@ func findingsBlock(found []string) string {
 	return "Findings:\n- " + strings.Join(found, "\n- ") + "\n"
 }
 
-// readSpec answers plan_read of the spec of draft d, which makes plan p.
-func readSpec(d PlanDraft, p plans.Plan) AnswerFiled {
+// readSpec answers plan_read of the spec of draft d of the plan whose
+// record is st and which makes plan p, with the spec of the newest
+// revision while the draft's differs.
+func readSpec(st replanState, d PlanDraft, p plans.Plan) AnswerFiled {
 	i := itemIndex(d, draftSpec, draftSpec)
 	if i < 0 {
 		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: the draft holds no spec. %s stores it", policy.ToolPlanRead, policy.ToolPutSpec)}}
@@ -1009,6 +1016,11 @@ func readSpec(d PlanDraft, p plans.Plan) AnswerFiled {
 	var b strings.Builder
 	fmt.Fprintf(&b, "The spec, as %s takes it, %s.\n```json\n%s\n```\n", policy.ToolPutSpec, textutil.Plural(len(d.Items[i].Findings), "finding", "findings"), body)
 	b.WriteString(findingsBlock(d.Items[i].Findings))
+	if st.newest != nil {
+		if was, _ := json.MarshalIndent(filedSpec(*st.newest).SpecPut, "", "  "); string(was) != string(body) {
+			fmt.Fprintf(&b, "Revision %d files it otherwise:\n```json\n%s\n```\n", st.revision, was)
+		}
+	}
 	if len(p.Outline) > 0 {
 		b.WriteString("The outline of the later rounds:\n- " + strings.Join(p.Outline, "\n- ") + "\n")
 	}

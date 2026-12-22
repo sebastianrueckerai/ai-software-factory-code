@@ -265,3 +265,24 @@ func TestTheDropOfAReplacementRetiresWhatItReplaced(t *testing.T) {
 	wantText(t, "the drop of the replacement", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "export_png_2x", Reason: "The size stays."}),
 		"dropped criterion export_png_2x. No card cites it. Criterion export_png, which it replaced, is now retired. put_criterion with id export_png alone puts it back as revision 1 holds it.")
 }
+
+// A replan's read of the spec shows the filed spec while the draft's
+// differs, so a change to it can be put back field by field.
+func TestTheReadOfAChangedSpecShowsTheFiledOne(t *testing.T) {
+	w := whiteboardReplan(t)
+	spec, _, _ := whiteboard()
+	if res := w.draft(policy.ToolPutSpec, map[string]any{"outcome": "A board."}); len(res.Findings) > 0 {
+		t.Fatalf("the change: %q", res.Findings)
+	}
+	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "spec"}).Text; !strings.Contains(got,
+		"Revision 1 files it otherwise:\n```json\n{\n  \"outcome\": \""+spec.Spec.Outcome+"\",") {
+		t.Fatalf("the read of the changed spec:\n%s", got)
+	}
+	if res := w.draft(policy.ToolPutSpec, map[string]any{"outcome": spec.Spec.Outcome}); len(res.Findings) > 0 {
+		t.Fatalf("the change back: %q", res.Findings)
+	}
+	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "spec"}).Text; strings.Contains(got, "Revision 1") {
+		t.Fatalf("the read of the spec as filed names the revision:\n%s", got)
+	}
+	w.handInRevision(1)
+}
