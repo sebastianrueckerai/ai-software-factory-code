@@ -184,6 +184,9 @@ type Store interface {
 	// the store's clock, with no open model hold and no final settlement
 	// yet.
 	UnsettledTasks(ctx context.Context, olderThan time.Duration) ([]string, error)
+	// UnsettledOf lists the tasks of ids the store holds with no final
+	// settlement yet: the live ones and the finished ones before it.
+	UnsettledOf(ctx context.Context, ids []string) ([]string, error)
 	// SettleSpendFinal sets the task's booked model spend to reported,
 	// LiteLLM's final figure, down as well as up: it books the
 	// difference as a settlement row, sets spent_eur to the task's ledger
@@ -2553,6 +2556,23 @@ func (s *storeBase) UnsettledTasks(ctx context.Context, olderThan time.Duration)
 		ids = append(ids, id)
 	}
 	return ids, rows.Err()
+}
+
+func (s *storeBase) UnsettledOf(ctx context.Context, ids []string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM tasks WHERE id = ANY($1::text[]) AND settled_at IS NULL ORDER BY id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }
 
 // SettleSpendFinal sets the task's booked model spend to reported, down

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -178,5 +179,76 @@ func TestSettleSpendRaisesNeverLowers(t *testing.T) {
 	}
 	if task.SpentEUR < 7.25 {
 		t.Fatalf("spent = %v after the gateway reported 3, want the 7.25 kept", task.SpentEUR)
+	}
+}
+
+// finishedCard is the card done three hours ago, past the settle window,
+// its spend unsettled, over keys: its completion over the world's store.
+func finishedCard(t *testing.T, keys *fakeKeys) *factoryd.Completion {
+	t.Helper()
+	g := newCardWorld(t, func(task *kernel.Task) { task.Status = "done" })
+	if _, err := g.pg.DB().ExecContext(t.Context(), `UPDATE tasks SET finished_at = now() - interval '3 hours' WHERE id = $1`, cardID); err != nil {
+		t.Fatal(err)
+	}
+	return &factoryd.Completion{Store: g.pg, LiteLLM: keys.admin(t)}
+}
+
+// The final settlement sets the card to its keys' 0.875 EUR and deletes
+// its two blocked keys, which nothing reads after; its live factoryd key
+// stays for the gateway that caches it.
+func TestTheFinalSettlementDeletesTheCardsBlockedKeys(t *testing.T) {
+	keys := cardKeys()
+	keys[1]["blocked"], keys[4]["blocked"] = true, true
+	f := &fakeKeys{keys: keys}
+	c := finishedCard(t, f)
+	if n, err := c.SettleSpend(t.Context()); err != nil || n != 1 {
+		t.Fatalf("SettleSpend = %d, %v; want the card settled", n, err)
+	}
+	task, _, err := c.Store.Task(t.Context(), cardID)
+	if err != nil || task.SpentEUR != 0.875 {
+		t.Fatalf("the card's spend = %v, %v; want its keys' 0.875", task.SpentEUR, err)
+	}
+	want := []string{cardKeyList, cardKeyList, "POST /key/delete"}
+	if got := f.seen(); !slices.Equal(got, want) {
+		t.Fatalf("requests = %q, want %q", got, want)
+	}
+	var left []string
+	for _, k := range f.keys {
+		left = append(left, k["token"].(string))
+	}
+	if want := []string{"o1", "o2", "o3", "o4", "k3", "o5", "o6"}; !slices.Equal(left, want) {
+		t.Fatalf("keys left = %v, want %v", left, want)
+	}
+}
+
+// A key minted without an alias is named while its task is unsettled, so
+// its spend counts at the final settlement, and deleted once blocked under
+// a settled task or a task the store does not hold; one with an alias, and
+// a live one of no unsettled task, stay as they are.
+func TestNameKeysNamesTheUnsettledAndDeletesTheSettledBlocked(t *testing.T) {
+	f := &fakeKeys{keys: []map[string]any{
+		liteKey("a1b2c3d4e5f60718293a", cardID, "agent", "", true, 0.5),
+		liteKey("f0e1d2c3b4a596870000", cardID, "factoryd", "", false, 0.25),
+		liteKey("gone1", "t-removed", "agent", "", true, 1),
+		liteKey("live1", "t-removed", "factoryd", "", false, 1),
+		liteKey("named", cardID, "agent", cardID+"/agent/b1", true, 0.125),
+	}}
+	c := finishedCard(t, f)
+	c.LiteLLM.PageSize = 2 // the walk reads three pages
+	named, deleted, err := c.NameKeys(t.Context())
+	if err != nil || named != 2 || deleted != 1 {
+		t.Fatalf("NameKeys = %d named, %d deleted, %v; want 2 and 1", named, deleted, err)
+	}
+	var aliases []string
+	for _, k := range f.keys {
+		aliases = append(aliases, k["token"].(string)+" "+k["key_alias"].(string))
+	}
+	want := []string{"a1b2c3d4e5f60718293a t1900/agent/a1b2c3d4e5f60718", "f0e1d2c3b4a596870000 t1900/factoryd/f0e1d2c3b4a59687",
+		"live1 ", "named t1900/agent/b1"}
+	if !slices.Equal(aliases, want) {
+		t.Fatalf("keys = %q, want %q", aliases, want)
+	}
+	if spend, err := c.LiteLLM.TaskSpend(t.Context(), cardID); err != nil || spend != 0.875 {
+		t.Fatalf("the card's spend after the naming = %v, %v; want all three keys' 0.875", spend, err)
 	}
 }

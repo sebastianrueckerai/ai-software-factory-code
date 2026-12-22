@@ -1242,6 +1242,7 @@ const backstopTTL = time.Minute
 
 type liteKey struct {
 	Token    string         `json:"token"`
+	Alias    string         `json:"key_alias"`
 	Blocked  bool           `json:"blocked"`
 	Spend    float64        `json:"spend"`
 	Metadata map[string]any `json:"metadata"`

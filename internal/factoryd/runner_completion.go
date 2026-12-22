@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
+	"net/url"
+	"slices"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -90,48 +93,111 @@ func (c *Completion) finished(ctx context.Context, taskID, state string) {
 // least the spend LiteLLM reports for its keys, so a call whose cost the
 // gateway could not book (an abandoned stream) still counts; a task past
 // the window is set to LiteLLM's figure once, down as well as up, since a
-// call the gate cut was booked at its hold. It lists LiteLLM's
-// keys once per pass and returns how many tasks' spend it changed.
+// call the gate cut was booked at its hold, and its blocked keys are
+// deleted, which nothing reads after. It reads each task's keys alone and
+// returns how many tasks' spend it changed.
 func (c *Completion) SettleSpend(ctx context.Context) (int, error) {
 	ids, err := c.Store.RecentlyFinishedTasks(ctx, SpendSettleWindow)
 	if err != nil {
 		return 0, err
 	}
 	final, err := c.Store.UnsettledTasks(ctx, SpendSettleWindow)
-	if err != nil || len(ids)+len(final) == 0 {
-		return 0, err
-	}
-	spend, err := c.LiteLLM.SpendByTask(ctx)
 	if err != nil {
 		return 0, err
 	}
 	changed, errs := 0, []error{}
 	for _, id := range ids {
-		if ok, err := c.Store.SettleSpend(ctx, id, spend[id]); err != nil {
+		spend, err := c.LiteLLM.TaskSpend(ctx, id)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("task %s: %w", id, err))
+			continue
+		}
+		if ok, err := c.Store.SettleSpend(ctx, id, spend); err != nil {
 			errs = append(errs, fmt.Errorf("task %s: %w", id, err))
 		} else if ok {
 			changed++
 		}
 	}
 	for _, id := range final {
-		if ok, err := c.Store.SettleSpendFinal(ctx, id, spend[id]); err != nil {
+		spend, err := c.LiteLLM.TaskSpend(ctx, id)
+		if err != nil {
 			errs = append(errs, fmt.Errorf("task %s: final: %w", id, err))
-		} else if ok {
+			continue
+		}
+		ok, err := c.Store.SettleSpendFinal(ctx, id, spend)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("task %s: final: %w", id, err))
+			continue
+		}
+		if ok {
 			changed++
+		}
+		if _, err := c.LiteLLM.DeleteBlockedKeys(ctx, id); err != nil {
+			errs = append(errs, fmt.Errorf("task %s: delete its blocked keys: %w", id, err))
 		}
 	}
 	return changed, errors.Join(errs...)
 }
 
-// SettleLoop runs a SettleSpend pass every interval until ctx ends. It has
-// its own goroutine, so a slow LiteLLM never delays task claims.
+// NameKeys walks LiteLLM's keys once for the keys with a task and no alias,
+// which taskKeys cannot find: one of a task not yet settled gets the
+// alias the gateway mints with, so its spend counts at settlement; a
+// blocked one of a settled task, or of a task the store does not hold, is
+// deleted. It returns how many keys it named and deleted.
+func (c *Completion) NameKeys(ctx context.Context) (named, deleted int, err error) {
+	byTask := map[string][]liteKey{}
+	if err := c.LiteLLM.walkKeys(ctx, url.Values{}, func(k liteKey) {
+		if id, _ := k.Metadata["task_id"].(string); id != "" && k.Alias == "" {
+			byTask[id] = append(byTask[id], k)
+		}
+	}); err != nil {
+		return 0, 0, err
+	}
+	if len(byTask) == 0 {
+		return 0, 0, nil
+	}
+	open, err := c.Store.UnsettledOf(ctx, slices.Sorted(maps.Keys(byTask)))
+	if err != nil {
+		return 0, 0, err
+	}
+	var gone []string
+	for _, id := range slices.Sorted(maps.Keys(byTask)) {
+		for _, k := range byTask[id] {
+			switch {
+			case slices.Contains(open, id):
+				if err := c.LiteLLM.nameKey(ctx, id, k); err != nil {
+					return named, deleted, err
+				}
+				named++
+			case k.Blocked:
+				gone = append(gone, k.Token)
+			}
+		}
+	}
+	for batch := range slices.Chunk(gone, 100) {
+		if err := c.LiteLLM.deleteKeys(ctx, batch); err != nil {
+			return named, deleted, err
+		}
+		deleted += len(batch)
+	}
+	return named, deleted, nil
+}
+
+// SettleLoop runs a SettleSpend pass every interval until ctx ends, and a
+// NameKeys walk at its start and every hour after. It has its own
+// goroutine, so a slow LiteLLM never delays task claims.
 func (c *Completion) SettleLoop(ctx context.Context, every time.Duration) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
+	c.nameKeys(ctx)
+	walk := time.NewTicker(time.Hour)
+	defer walk.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-walk.C:
+			c.nameKeys(ctx)
 		case <-tick.C:
 			n, err := c.SettleSpend(ctx)
 			if err != nil {
@@ -141,6 +207,17 @@ func (c *Completion) SettleLoop(ctx context.Context, every time.Duration) {
 				log.Printf("settle spend: pass changed the spend of %d tasks", n)
 			}
 		}
+	}
+}
+
+// nameKeys runs NameKeys and logs what it changed.
+func (c *Completion) nameKeys(ctx context.Context) {
+	named, deleted, err := c.NameKeys(ctx)
+	if err != nil {
+		log.Printf("name keys: %v", err)
+	}
+	if named+deleted > 0 {
+		log.Printf("name keys: named %d keys of unsettled tasks, deleted %d blocked keys of settled ones", named, deleted)
 	}
 }
 
