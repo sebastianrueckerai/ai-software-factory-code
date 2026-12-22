@@ -262,7 +262,10 @@ resources page, a period that recurs and no instant.
   The running stage is planned while a `stage_started` row names a stage
   after the revision's own, or while the plan's planner runs; it then has
   no ghost, and the plan card's place ends `· stage i of n · <title> ·
-  planning`. A plan closed or failed shows its done stages alone. The plan card's plan fold holds the
+  planning`. A plan closed or failed shows its done stages alone, and
+  only while its card is on the board; an open plan's stages stand even
+  when its card, done while its stage builds, has left Done. The plan
+  card's plan fold holds the
   plan's account (`PlanAccount`), a row per stage to the cent and the
   total, their sum, and the
   plan read holds the same as lines: the EUR, the sessions that made a

@@ -545,6 +545,8 @@ func (agentDocProjects) Projects(context.Context) ([]kernel.Project, error) {
 
 type agentDocTasks struct{ Tasks }
 
+func (agentDocTasks) OpenPlans(context.Context, string) ([]kernel.Task, error) { return nil, nil }
+
 func (agentDocTasks) Task(context.Context, string) (kernel.Task, bool, error) {
 	return kernel.Task{}, false, nil
 }

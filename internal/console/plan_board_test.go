@@ -432,3 +432,23 @@ func TestTheStreamComparesABoardWithStageGhosts(t *testing.T) {
 		t.Errorf("the faces hold a stage's ghost:\n%s", got)
 	}
 }
+
+// A plan's card is done while its stage builds, so it stands in Done, and
+// under Done's failed-only filter it is not on the board at all. Its open
+// stages stay: polish under In progress and sharing under Queued, both of
+// whose columns show all.
+func TestAPlansStagesStandWithoutItsCard(t *testing.T) {
+	r := newRig(t)
+	stagedPlan(t, r)
+	r.patch(t, "t-sp", `status = 'done', finished_at = $2`, stagedT0.Add(25*time.Hour))
+	ck, _ := r.loggedIn(t)
+	body := r.do(httptest.NewRequest(http.MethodGet, "/?project="+labCodeProject.Name+"&done-only=failed", nil), ck).Body.String()
+	if strings.Contains(body, `data-card="t-sp"`) {
+		t.Fatalf("the plan's done card is on the board under failed only:\n%s", body)
+	}
+	for title, key := range map[string]string{"In progress": "t-sp/polish", "Queued": "t-sp/sharing"} {
+		if got := col(t, body, title); !strings.Contains(got, `data-stage="`+key+`"`) {
+			t.Errorf("%s lacks the ghost of %s:\n%s", title, key, got)
+		}
+	}
+}

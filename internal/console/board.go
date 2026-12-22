@@ -2314,8 +2314,8 @@ func (c *Console) boardOf(r *http.Request, f boardFilter, act actor) (boardData,
 	d.whole = d.Columns
 	d.Columns = find(d.Columns, f.Q)
 	arrange(&d, f)
-	c.placeStages(ctx, v, &d, f)
 	if shown.Name != "" {
+		c.placeStages(ctx, v, &d, f, shown.Repository)
 		c.statusLine(ctx, v, f, shown, &d)
 		if c.cfg.Routines != nil {
 			c.placeGhosts(ctx, v, &d, shown.Repository)
@@ -2603,9 +2603,11 @@ func (c *Console) placeGhosts(ctx context.Context, v *boardView, d *boardData, r
 // Queued, the running stage under In progress while its cards build, and
 // a done stage under Done, each while its column shows all of its cards.
 // The running stage has no ghost while it is planned: the plan's own card
-// names it. A plan closed or failed shows its done stages alone. A ghost
-// holds no button: its answers are the plan card's.
-func (c *Console) placeStages(ctx context.Context, v *boardView, d *boardData, f boardFilter) {
+// names it. A plan closed or failed shows its done stages alone. An open
+// plan's stages stand whether its own card is on the board or not; a
+// plan's card is done while its stage builds, so it may have left Done.
+// A ghost holds no button: its answers are the plan card's.
+func (c *Console) placeStages(ctx context.Context, v *boardView, d *boardData, f boardFilter, repository string) {
 	var faces []*faceView
 	var planCards []card
 	for i := range d.Columns {
@@ -2620,18 +2622,31 @@ func (c *Console) placeStages(ctx context.Context, v *boardView, d *boardData, f
 			}
 		}
 	}
+	open, err := c.cfg.Tasks.OpenPlans(ctx, repository)
+	if err != nil {
+		log.Printf("console: the open plans of %s: %v", repository, err)
+		d.Problems = append(d.Problems, "the project's open plans could not be read")
+	}
+	for _, t := range open {
+		if !slices.ContainsFunc(planCards, func(k card) bool { return k.ID == t.ID }) {
+			faces, planCards = append(faces, nil), append(planCards, card{Task: t})
+		}
+	}
 	all := func(col int) bool {
 		m := colMenus[slices.IndexFunc(colMenus, func(m menuSpec) bool { return m.Col == col })]
 		return f.col(m.Name).Only == ""
 	}
 	for i, k := range planCards {
+		ended := k.Final() && !c.working(ctx, v, k)
+		if ended && faces[i] == nil {
+			continue
+		}
 		items, err := c.boardStages(ctx, v, k.Task)
 		if err != nil {
 			log.Printf("console: the stages of plan %s: %v", k.ID, err)
 			d.Problems = append(d.Problems, "the stages of plan #"+strconv.FormatInt(k.IssueNumber, 10)+" could not be read")
 			continue
 		}
-		ended := k.Final() && !c.working(ctx, v, k)
 		chip := c.placeOf(ctx, v, card{Task: kernel.Task{Parent: k.ID, Source: kernel.SourcePlan, Repository: k.Repository}}, false)
 		for n, it := range items {
 			at := fmt.Sprintf("Stage %d of %d · %s", n+1, len(items), cmp.Or(it.Title, "cards before stages"))
@@ -2647,6 +2662,9 @@ func (c *Console) placeStages(ctx context.Context, v *boardView, d *boardData, f
 				col, ghost.Why = colQueued, escaped(it.Summary)
 				ghost.Stage.Items = []template.HTML{"not planned yet", chip}
 			case it.Phase == "planning":
+				if faces[i] == nil {
+					continue
+				}
 				faces[i].Place += escaped(" · " + strings.ToLower(at[:1]) + at[1:] + " · planning")
 				continue
 			default:
