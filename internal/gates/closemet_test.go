@@ -130,3 +130,30 @@ func (w *reopens) Reopen(_ context.Context, id, _ string, _ activityio.TaskSigna
 	w.ids = append(w.ids, id)
 	return nil
 }
+
+// A stage turn whose step stands while its plan stayed done, its requeue
+// failed, is requeued by the next pass: no second turn is written, and
+// the plan goes back to its planner.
+func TestAStageTurnWhoseRequeueFailedIsRequeued(t *testing.T) {
+	g := g4New(t)
+	wf := &reopens{}
+	g.cfg.Workflows = wf
+	g.build()
+	g.filePlan(g4Staged("one"))
+	g.card("card-foundation", "foundation", "done", g4At(9, 0))
+	g.merged("card-foundation", "h1", g4At(9, 0))
+	g.integ("done", true)
+	g.checks("success")
+	g.settle(2)
+	// the requeue failed before the plan left done
+	exec(t, g.pg, `UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, g4Plan)
+	wf.ids = nil
+	g.settle(1)
+	if p, _, _ := g.pg.Task(t.Context(), g4Plan); p.Status != "queued" || !slices.Equal(wf.ids, []string{g4Plan}) {
+		t.Fatalf("the plan is %s, reopens %q; want it queued for its planner again, its workflow reopened once", p.Status, wf.ids)
+	}
+	tl, _ := g.objects.Get(t.Context(), "sessions/"+g4Plan+"/timeline.jsonl")
+	if n := strings.Count(string(tl), `"origin":"stage"`); n != 1 || g.count(kernel.EventStageStarted) != 1 {
+		t.Fatalf("the timeline holds %d stage turns and %d stage_started rows, want one of each:\n%s", n, g.count(kernel.EventStageStarted), tl)
+	}
+}

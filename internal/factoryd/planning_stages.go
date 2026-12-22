@@ -229,7 +229,8 @@ func nextStageOf(p plans.Plan) (plans.Stage, bool) {
 // waits; a close of the issue that counts (CloseCounts), by a person the
 // webhook missed, ends the plan instead (EndDonePlan); any other close
 // does not count, as on the webhook: the issue opens again and the stage
-// starts. A replan already pending is left as it is.
+// starts. A replan of another origin already pending is left as it is;
+// the turn of next already pending is requeued, since its requeue failed.
 func (r *planning) nextStage(ctx context.Context, t kernel.Task, repo kernel.Repo, revision int, next plans.Stage) error {
 	if pause, paused, err := r.store.QueuePause(ctx, t.Repository); err != nil || paused && pause.Plan == t.ID {
 		return err
@@ -241,12 +242,20 @@ func (r *planning) nextStage(ctx context.Context, t kernel.Task, repo kernel.Rep
 	case counts:
 		return r.planHolder().EndDonePlan(ctx, t, closer)
 	}
-	wrote, err := r.timeline.AppendUnlessPending(ctx, t.ID, plans.StepReplan,
-		map[string]any{"origin": kernel.ReplanStage, "revision": revision, "stage": next.ID}, replanClosers...)
-	if err != nil || !wrote {
+	step, pending, err := r.pendingReplan(ctx, t)
+	switch {
+	case err != nil:
 		return err
+	case pending && (step.Origin != kernel.ReplanStage || step.Stage != next.ID):
+		return nil
+	case !pending:
+		wrote, err := r.timeline.AppendUnlessPending(ctx, t.ID, plans.StepReplan,
+			map[string]any{"origin": kernel.ReplanStage, "revision": revision, "stage": next.ID}, replanClosers...)
+		if err != nil || !wrote {
+			return err
+		}
+		r.timeline.RecordRow(ctx, t.ID, kernel.EventStageStarted, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"stage": next.ID, "revision": revision})
 	}
-	r.timeline.RecordRow(ctx, t.ID, kernel.EventStageStarted, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"stage": next.ID, "revision": revision})
 	return r.requeuePlan(ctx, t, closed)
 }
 

@@ -1459,12 +1459,19 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 	rows = g.settling(rows)
 	cards = g.cards
 	if len(openCriteria(p, rows)) == 0 {
-		if r.planClosed(ctx, parent) || !r.planAtRest(ctx, t) {
-			return
-		}
 		// a card in status merged counts as settled, as the integration card does:
 		// a merged card can only move on to a final status, never back to work
-		if !closesItself(cards) {
+		if r.planClosed(ctx, parent) || !closesItself(cards) {
+			return
+		}
+		next, staged := nextStageOf(p)
+		if !r.planAtRest(ctx, t) {
+			// a done plan under its stage turn: the turn's requeue failed
+			if staged && t.Status == "done" {
+				if err := r.nextStage(ctx, t, repo, revision, next); err != nil {
+					log.Printf("plan %s: the start of stage %s: %v", parent, next.ID, err)
+				}
+			}
 			return
 		}
 		for _, kind := range criteriaKinds {
@@ -1481,7 +1488,7 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 				log.Printf("plan %s: close the %s approval: %v", parent, kind, err)
 			}
 		}
-		if next, ok := nextStageOf(p); ok {
+		if staged {
 			if err := r.nextStage(ctx, t, repo, revision, next); err != nil {
 				log.Printf("plan %s: the start of stage %s: %v", parent, next.ID, err)
 			}
