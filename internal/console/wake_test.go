@@ -280,7 +280,10 @@ func TestAWatchWakeDecidesItsOwnEnd(t *testing.T) {
 	})
 	t.Run("text twice", func(t *testing.T) {
 		r, g, w, conv := newWake(t, false)
-		g.replies = [][]string{{say("Nothing needs you.")}, {say("#5 waits for its review.")}}
+		// words that put a choice to the human are text as any other: the refusal names
+		// read_reply, and the refusal stays in the thread as the factory's row
+		said := "Nothing needs you. #25 has waited 41 minutes for your choice."
+		g.replies = [][]string{{say(said)}, {say("#5 waits for its review.")}}
 		wake(t, r, conv)
 		calls := g.calls()
 		if len(calls) != 2 {
@@ -293,6 +296,17 @@ func TestAWatchWakeDecidesItsOwnEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var kept []string
+		for _, m := range rows[1:] {
+			kept = append(kept, m.Role+" "+m.Kind+": "+m.Content)
+		}
+		equal(t, "the thread after the wake", kept, []string{"assistant : " + said, "assistant refusal: " + wakeTextRefusal, "assistant : #5 waits for its review."})
+		trn := &turn{upto: rows[len(rows)-1].ID}
+		var replayed []string
+		for _, m := range trn.replay(rows[1:3]) {
+			replayed = append(replayed, m.Role+": "+m.Content)
+		}
+		equal(t, "a later turn's replay of the refused reply", replayed, []string{"assistant: [said at " + saidAt(rows[1].At) + "] " + said, "user: " + wakeTextRefusal})
 		if len(opened) != 1 || opened[0] != strconv.FormatInt(rows[0].ID, 10)+" #5 waits for its review." || !slices.Equal(read, []string{"77 tell #5 waits for its review."}) {
 			t.Fatalf("opened %q, read %q; want the second text opened on the wake's row %d and read as a tell", opened, read, rows[0].ID)
 		}

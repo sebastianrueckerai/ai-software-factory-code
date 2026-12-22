@@ -43,12 +43,15 @@ const (
 	// call for money, the chat task's budget (birth kind
 	// EventChatBudgetSpent, which a fund resumes) or a factory cap;
 	// MessageStop the row a human's stop ends a turn on, which the next
-	// turn's context leaves out as the budget row's.
+	// turn's context leaves out as the budget row's; MessageRefusal the
+	// factory's refusal of a turn's reply, which the turn's context reads
+	// as the message after that reply.
 	MessagePoke       = "poke"
 	MessageEscalation = "escalation"
 	MessageAsk        = "ask"
 	MessageBudget     = "budget"
 	MessageStop       = "stop"
+	MessageRefusal    = "refusal"
 )
 
 // agentVerbs are the agent's own actions a poke tells, by event kind.

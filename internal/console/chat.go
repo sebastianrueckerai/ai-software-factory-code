@@ -174,9 +174,6 @@ type turn struct {
 	// ask is the ask row the tool's run left for the answer's own row,
 	// which the turn ends on; nil until an ask runs.
 	ask *messenger.ChatMessage
-	// asked: a tool that asks the human ran in this turn (asksHuman).
-	// choiceRefused: choiceText refused a reply of this turn.
-	asked, choiceRefused bool
 	// fetched are the rare tools the thread's schemas are fetched for, in
 	// ChatTools order, and attached says a row of the thread carries an
 	// attachment: both derive from the rows context reads.
@@ -1496,9 +1493,11 @@ func (t *turn) run(id, notice string) {
 			t.stopEnd("")
 			return
 		}
-		refusal := t.choiceText(answer)
-		if refusal == "" {
-			refusal = t.wakeText(answer)
+		refusal := t.wakeText(answer)
+		if refusal != "" {
+			if _, ok := t.save(messenger.ChatMessage{Role: "assistant", Kind: messenger.MessageRefusal, Content: refusal}); !ok {
+				return
+			}
 		}
 		ended := len(answer.ToolCalls) == 0 && refusal == "" || proposed || row.Kind == messenger.MessageAsk || t.readEnded
 		if ids := t.c.turns.heard(t.key(), ended); len(ids) > 0 {
@@ -1542,74 +1541,10 @@ func (t *turn) run(id, notice string) {
 	}
 }
 
-// choiceRefusal answers a reply of a wake's turn that puts a choice to the
-// human as text.
-const choiceRefusal = "Refused: No human started this turn, and this reply puts a choice to the human as text. " +
-	"Text opens no inbox row, sends no notification, and Clear hides it. Put the choice through `ask`, or decide it yourself and say what you decided."
-
-// choiceText is the refusal of answer, a reply that ends the turn as text,
-// when the Waker started the turn (its birth), it puts a choice to the
-// human (putsChoice), the turn ran no tool that asks them and no row of
-// the thread asks them open (openAsk): "" lets the reply end the turn. A
-// turn a human's message or press started is theirs to read, so a plain
-// question is its right reply. It refuses once a turn, so the reply that
-// follows ends it whatever it says, and a thread it cannot read lets the
-// reply through.
-func (t *turn) choiceText(answer factoryd.OperatorMessage) string {
-	if t.a.birth == "" || len(answer.ToolCalls) > 0 || t.asked || t.choiceRefused || !putsChoice(answer.Content) {
-		return ""
-	}
-	ctx := context.WithoutCancel(t.r.Context())
-	rows, err := t.c.cfg.Chat.ChatMessages(ctx, t.p.Repository, t.owner, t.conv, chatSearchRead)
-	if err != nil {
-		log.Printf("console: the chat of %s on %s: %v", t.owner, t.p.Repository, err)
-		return ""
-	}
-	t.settleRows(ctx, rows, t.owner, 0, chatStop{})
-	if slices.ContainsFunc(rows, openAsk) {
-		return ""
-	}
-	t.choiceRefused = true
-	return choiceRefusal
-}
-
-// asksHuman reports whether a run of tool name with in puts a question to
-// the human in a row they press, so the turn's text may refer to it.
-func asksHuman(name string, in toolInput) bool {
-	switch name {
-	case "ask", "escalate", "attach_analysis":
-		return true
-	case "new_card":
-		return in.Track == factoryd.LabelHuman
-	}
-	return false
-}
-
 // openAsk reports whether row m, settled by settleRows, asks the human and
 // stands open: the inbox lists it first, and Clear leaves it in view.
 func openAsk(m messenger.ChatMessage) bool {
 	return (messenger.AskFamily(m) != "" || choicePoke(m)) && !m.Settled
-}
-
-// choiceWords name a choice as the reader's, or one between options.
-var choiceWords = regexp.MustCompile(`(?i)\byour (?:choice|call|decision|pick)\b|\b(?:pick|choose|decide) (?:between|one)\b|\bup to you\b`)
-
-// questionEnd is a clause that ends a sentence in a question mark: not one
-// a quote closes, nor one inside a link's target.
-var questionEnd = regexp.MustCompile(`[^.!?:\n]*\?+(?:\s|\*|$)`)
-
-// addressed are the words that put a question to the reader or about the
-// writer: "Should I merge it?", not "It asks: use a replica?".
-var addressed = regexp.MustCompile(`(?i)\b(?:you|your|me|we|us|i)\b`)
-
-// putsChoice reports whether reply, outside its code, names a choice as
-// the reader's or asks them a question.
-func putsChoice(reply string) bool {
-	prose := brief.CodeSpan.ReplaceAllString(brief.FencedBlock.ReplaceAllString(reply, ""), " ")
-	if choiceWords.MatchString(prose) {
-		return true
-	}
-	return slices.ContainsFunc(questionEnd.FindAllString(prose, -1), addressed.MatchString)
 }
 
 // refusedRounds bounds a turn's rounds in a row whose every tool call was
@@ -1892,7 +1827,6 @@ func (t *turn) runTool(tool chatTool, args string, in toolInput) (string, int) {
 	out, inv, err := t.runWrite(tool, in)
 	err = keptRefusal(tool.name, in, err)
 	t.a.proposed = nil
-	t.asked = t.asked || err == nil && asksHuman(tool.name, in)
 	result := out
 	code := 0
 	if err != nil {
@@ -2488,7 +2422,8 @@ func withNow(msgs []factoryd.OperatorMessage, block string) []factoryd.OperatorM
 // so neither stands as the project now; a write's result, the record of
 // an action, stays whole. A budget row, the factory's stop, and a stop
 // row, a human's, are dropped: a resumed turn goes on from
-// the message, the cut answer or the tool results it stopped at.
+// the message, the cut answer or the tool results it stopped at. A
+// refusal row is the message the refused reply was answered with.
 func (t *turn) replay(rows []messenger.ChatMessage) []factoryd.OperatorMessage {
 	var msgs []factoryd.OperatorMessage
 	for _, m := range rows {
@@ -2497,7 +2432,10 @@ func (t *turn) replay(rows []messenger.ChatMessage) []factoryd.OperatorMessage {
 		}
 		earlier := m.ID <= t.upto
 		om := factoryd.OperatorMessage{Role: m.Role, Content: m.Content}
-		if earlier && m.Role == "assistant" && m.Content != "" {
+		if m.Kind == messenger.MessageRefusal {
+			om.Role = "user"
+		}
+		if earlier && om.Role == "assistant" && m.Content != "" {
 			om.Content = "[said at " + saidAt(m.At) + "] " + m.Content
 		}
 		var lines []string

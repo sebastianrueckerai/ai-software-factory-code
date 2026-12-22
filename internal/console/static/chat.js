@@ -230,7 +230,8 @@ var chatView = (function () {
   // factoryHTML is a row factoryd wrote itself (C14): a poke or an
   // escalation by "the factory", its choices as buttons, its decider line
   // when the agent acted alone; a summary turn after /compact; a budget
-  // row, where a turn stopped for money. fund, the stopped chat's fund
+  // row, where a turn stopped for money; a refusal of the agent's reply.
+  // fund, the stopped chat's fund
   // state on its newest open fund row, adds the fund control. A settled
   // row folds to one line — its reason, then the first words of what it
   // said — and opens on a click to the full quiet row (round 06's pick).
@@ -573,7 +574,8 @@ var chatView = (function () {
         m.kind === "escalation" ||
         m.kind === "summary" ||
         m.kind === "budget" ||
-        m.kind === "stop"
+        m.kind === "stop" ||
+        m.kind === "refusal"
       ) {
         close();
         out.push(factoryHTML(m, i === fundAt ? budget : null));

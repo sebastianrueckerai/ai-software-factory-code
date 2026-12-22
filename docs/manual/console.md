@@ -650,21 +650,9 @@ resources page, a period that recurs and no instant.
   ask, or another ask follows it. An ask that repeats the open ask it
   replaces, the same question with the same choices, sends no second
   copy: the first copy stands for it and settles with it.
-  A reply that ends a turn no human started, one the Waker started for
-  a timer, a watched card, a case, waiting asks or the queue's refill,
-  and puts a choice to the human as text is refused once when the turn
-  ran no tool that asks them (`ask`, `escalate`, `attach_analysis`,
-  `new_card` on track human) and no row of the thread asks them open: an
-  ask, an escalation or a poke with choices, as the inbox lists them
-  first. Text opens no inbox row, sends no notification and Clear hides
-  it. A turn a human's message or press started is never refused. The
-  human reads its reply, so a plain question such as “Which repository
-  do you mean?” is the right reply there. A retry and a fund's resume
-  are not refused either. The model reads the refusal after its reply and goes
-  on in the same turn. The check reads the reply outside its code: words
-  that name a choice as the human's (“your choice”, “pick between”), or
-  a question put to them (“Should I merge it?”, not “It asks: use a
-  replica?”). The reply after a refusal ends the turn whatever it says.
+  A reply the factory refuses stays in the thread with its refusal, a
+  row of kind `refusal` by the factory, which the model reads as the
+  message after its reply, then and in every later turn.
   A wake, the turn the Waker starts on a human's
   thread with no human behind it, makes every Forgejo call as
   `factory-chat` with the project's chat token (`Forgejo.Access`'s
