@@ -409,3 +409,26 @@ func TestTheBoardShowsAPlansStagesAsGhosts(t *testing.T) {
 		t.Errorf("the plan's card does not name the stage planned:\n%s", face)
 	}
 }
+
+// The stream compares the board's faces with stagedPlan's stage ghosts on
+// it: a stage ghost changes with the plan's events alone, so the faces
+// hold no line of it, as they hold the routines' ghosts.
+func TestTheStreamComparesABoardWithStageGhosts(t *testing.T) {
+	r := newRig(t)
+	stagedPlan(t, r)
+	_, s := r.loggedIn(t)
+	req := httptest.NewRequest(http.MethodGet, "/?project="+labCodeProject.Name, nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
+	f := urlFilter(req)
+	f.Project = labCodeProject.Name
+	d, err := r.c.boardOf(req, f, button(req))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(d.Columns[colQueued].Ghosts, func(g faceView) bool { return g.Stage != nil }) {
+		t.Fatalf("Queued holds no stage's ghost: %+v", d.Columns[colQueued].Ghosts)
+	}
+	if got := d.faces(); strings.Contains(got, "ghost") {
+		t.Errorf("the faces hold a stage's ghost:\n%s", got)
+	}
+}

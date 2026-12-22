@@ -1385,7 +1385,7 @@ func (c *Console) counts(d boardData) ([]string, error) {
 
 // faces is what of the board's cards changes with time alone, for the
 // stream to compare: each face's stale ring, wait on the provider, retry,
-// checks and minute ages.
+// checks and minute ages, and each routine ghost's next run.
 func (d boardData) faces() string {
 	var b strings.Builder
 	add := func(k card) {
@@ -1396,7 +1396,9 @@ func (d boardData) faces() string {
 			add(k)
 		}
 		for _, g := range col.Ghosts {
-			fmt.Fprintf(&b, "ghost %s %s\n", g.Routine.Key, g.Routine.Next)
+			if g.Routine != nil {
+				fmt.Fprintf(&b, "ghost %s %s\n", g.Routine.Key, g.Routine.Next)
+			}
 		}
 		for _, n := range col.Needs {
 			if n.Approval == nil {
