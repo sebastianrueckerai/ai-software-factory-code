@@ -30,7 +30,8 @@ import (
 // alias), each with the model's own answer as the assistant's message and
 // its refusal after it, naming no fault of form, so the model corrects
 // rather than thinks again; an answer whose faults are all of form climbs
-// no rung, and a rung on the model of the rung before it is skipped, and a rung after an
+// no rung, unless a repair call failed short of the deadline, which leaves
+// every fault to the rungs, and a rung on the model of the rung before it is skipped, and a rung after an
 // answer cut at its limit thinks at low depth with the input alone, and
 // every call thinksLow names thinks low. A first call its timeout cuts
 // counts as a cut answer. The first call that
@@ -116,10 +117,14 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 		calls++
 		last, from = read(c, tool, want, input), answered{Deployment: dep, Model: model, Low: low}
 		last, err = m.repair(ctx, taskID, timeout, tool, want, input, last)
+		if err != nil && ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
+			// with no repair the rungs take every fault, form included
+			step["repair_failed"], last, err = err.Error(), last.unrepaired(), nil
+		}
 		if len(last.repairs) > 0 {
 			step["repair"] = last.repairs
 		}
-		if rung > 0 || len(last.repairs) > 0 {
+		if rung > 0 || len(last.repairs) > 0 || step["repair_failed"] != nil {
 			m.rung(ctx, taskID, p, rung, step)
 		}
 		if err != nil {

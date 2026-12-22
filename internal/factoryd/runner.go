@@ -733,6 +733,18 @@ func (r reply) form() bool {
 	return len(r.faults) > 0
 }
 
+// unrepaired is r with each fault of form a fault of the answer, which
+// the rungs fix when the field repair could not run.
+func (r reply) unrepaired() reply {
+	faults := make([]prompts.Fault, len(r.faults))
+	for i, f := range r.faults {
+		f.Field, f.Facts = "", nil
+		faults[i] = f
+	}
+	r.faults = faults
+	return r
+}
+
 // retry are the messages a rung puts after the input: none for a cut
 // answer, which holds nothing to fix, else r as the model said it, its
 // tool call or its text, none for an empty answer, and the refusal as the

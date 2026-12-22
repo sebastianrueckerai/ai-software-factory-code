@@ -176,6 +176,36 @@ func TestAHeadlineTheFieldRepairCannotShortenIsCut(t *testing.T) {
 	}
 }
 
+// A field repair the gateway refuses, as a gateway that predates the
+// purpose does, leaves the long headline to the ladder: the edit is asked
+// again on its own model with the headline's fault, and its second answer
+// stands.
+func TestARefusedFieldRepairLeavesTheFaultToTheLadder(t *testing.T) {
+	short := "The card used its sessions."
+	got, calls := editAtHuman(t, nil, func(purpose string, n int) map[string]any {
+		switch {
+		case purpose == policy.PurposeFieldRepair:
+			return nil
+		case n == 0:
+			return sessionCapEdit(longHeadline, "The card was to count rows.")
+		}
+		return sessionCapEdit(short, "The card was to count rows.")
+	})
+	var purposes []string
+	for _, c := range calls {
+		purposes = append(purposes, c.purpose)
+	}
+	if want := []string{policy.PurposeBrief, policy.PurposeFieldRepair, policy.PurposeBrief}; !slices.Equal(purposes, want) || calls[2].model != calls[0].model {
+		t.Fatalf("calls %+v, want the edit, the refused repair, and the edit again on its model", calls)
+	}
+	if !strings.Contains(calls[2].last, "headline: 122 characters, at most 110") {
+		t.Errorf("the climb's refusal %q, want the headline's length", calls[2].last)
+	}
+	if got.Edit.Headline != short {
+		t.Errorf("headline %q, want %q", got.Edit.Headline, short)
+	}
+}
+
 // editCall is one call the editor's gateway took: its model, its purpose,
 // its user message and the content of its last message.
 type editCall struct{ model, purpose, user, last string }
@@ -225,7 +255,12 @@ func editAtHuman(t *testing.T, money *cases.CaseMoney, answer func(purpose strin
 		last, _ := body.Messages[len(body.Messages)-1].Content.(string)
 		calls = append(calls, editCall{body.Model, purpose, user, last})
 		mu.Unlock()
-		fakemodel.Answer(w, false, n+1, prompts.AnswerToolName, answer(purpose, n), "")
+		a := answer(purpose, n)
+		if a == nil {
+			http.Error(w, `{"error":{"message":"unknown purpose","type":"authentication_error"}}`, http.StatusUnauthorized)
+			return
+		}
+		fakemodel.Answer(w, false, n+1, prompts.AnswerToolName, a, "")
 	}))
 	t.Cleanup(gw.Close)
 	editor := &digest.CardEditor{Store: &digest.Store{PGStore: g.pg}, Current: func() policy.Version { return g.v },
