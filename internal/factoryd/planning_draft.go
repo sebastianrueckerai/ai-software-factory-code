@@ -1184,7 +1184,7 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 		}
 		back := a.ID
 		if replaced != "" && leaving(d, f.st.newest, replaced) == "retired" {
-			text += fmt.Sprintf(" Criterion %s, which it replaced, now leaves the plan's criteria with the hand-in.", replaced)
+			text += fmt.Sprintf(" Criterion %s, which it replaced, is now retired.", replaced)
 			back = replaced
 		}
 		return AnswerFiled{Text: text + putBack(f.st, a.Of, back)}, nil

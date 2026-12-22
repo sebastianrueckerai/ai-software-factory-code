@@ -254,3 +254,14 @@ func TestAnUnchangedReplanEndsOnTheFiledRevision(t *testing.T) {
 		t.Fatalf("the plan's comments %q; want %q", comments, want)
 	}
 }
+
+// The drop of a replacement leaves the criterion it replaced retired, and
+// names the put that brings that one back.
+func TestTheDropOfAReplacementRetiresWhatItReplaced(t *testing.T) {
+	w := whiteboardReplan(t)
+	if res := w.draft(policy.ToolPutCriterion, exportAt("export_png_2x", "export_png", "a PNG of 1600 by 1200", "TestExportPNGDouble")); len(res.Findings) > 0 {
+		t.Fatalf("the replacement: %q", res.Findings)
+	}
+	wantText(t, "the drop of the replacement", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "export_png_2x", Reason: "The size stays."}),
+		"dropped criterion export_png_2x. No card cites it. Criterion export_png, which it replaced, is now retired. put_criterion with id export_png alone puts it back as revision 1 holds it.")
+}
