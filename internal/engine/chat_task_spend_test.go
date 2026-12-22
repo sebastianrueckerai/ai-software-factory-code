@@ -194,3 +194,30 @@ func TestAProjectsMonthSpendCountsFromItsNewestReset(t *testing.T) {
 		t.Fatalf("b = %+v, %v, want 5 EUR whole and no reset", got, err)
 	}
 }
+
+// The field repair of a card brief that the chat task pays for is the factory's judgment, as the brief is:
+// of the chat's 0.5 + 0.125 + 0.03125 = 0.65625 EUR, the brief and its repair make 0.15625 EUR judgment.
+func TestTheFieldRepairOnTheChatTaskIsJudgment(t *testing.T) {
+	s, ctx := factorydtest.Store(t, "engine"), context.Background()
+	oct := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
+	chat, err := s.EnsureChatTask(ctx, "linkshort", "linkshort/linkshort", 5, oct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		ref string
+		eur float64
+	}{{"operator/big", 0.5}, {"brief/big", 0.125}, {"field-repair/small", 0.03125}} {
+		if _, err := s.DB().ExecContext(ctx, `INSERT INTO ledger (task_id, day, kind, ref, eur) VALUES ($1, '2026-10-05', 'model', $2, $3)`,
+			chat.ID, row.ref, row.eur); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.ProjectMonthSpend(ctx, "linkshort/linkshort", oct)
+	if err != nil || got.ChatEUR != 0.65625 || got.JudgmentEUR != 0.15625 {
+		t.Fatalf("spend = %+v, %v; want the chat's 0.65625 EUR, of it 0.15625 judgment", got, err)
+	}
+	if !policy.JudgmentRef("field-repair/small") || policy.JudgmentRef("operator/big") {
+		t.Errorf("JudgmentRef: field-repair/small %v, operator/big %v; want true, false", policy.JudgmentRef("field-repair/small"), policy.JudgmentRef("operator/big"))
+	}
+}

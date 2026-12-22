@@ -1158,8 +1158,9 @@ var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor,
 
 // JudgmentPurposes are the factoryd purposes whose calls the factory books
 // on a project's chat task beside the chat's own turns: the check-ins,
-// rung 1's and a session's, and the card editor's briefs.
-var JudgmentPurposes = []string{PurposeCheckin, PurposeBrief}
+// rung 1's and a session's, the card editor's briefs, and the field
+// repair of their answers.
+var JudgmentPurposes = []string{PurposeCheckin, PurposeBrief, PurposeFieldRepair}
 
 // JudgmentRef says ledger ref is a model call of a JudgmentPurposes
 // purpose, purpose/alias.

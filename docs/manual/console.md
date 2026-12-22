@@ -366,8 +366,8 @@ resources page, a period that recurs and no instant.
 - `/costs`: the ledger per day and kind and per task for 14 days, each
   task with its lines per kind and ref (a model review is its own line,
   `model review/<alias>`), a chat task's lines under its two shares with
-  their sums (the chat's own turns; the factory's judgment, `checkin/` and
-  `brief/`), today against the day cap, and the window's cap resets. The
+  their sums (the chat's own turns; the factory's judgment, `checkin/`,
+  `brief/` and the field repair of their answers, `field-repair/`), today against the day cap, and the window's cap resets. The
   project agent's costs tool by card and its month spend name the same two
   shares of the chat. `/policy`: the version in force, linked to its file
   in the infra repository for edits.
