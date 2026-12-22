@@ -114,9 +114,9 @@ func (t *turn) offered() []factoryd.OperatorTool {
 	var core, attached, fetched, index []chatTool
 	for _, tool := range t.c.chatTools() {
 		if tool.name == "read_reply" {
-			if id, _ := t.reader(); id != 0 || t.decides() {
-				core = append(core, tool)
-			}
+			// in every turn: the tools of a thread's turns are one list,
+			// which the provider's prompt cache serves
+			core = append(core, tool)
 			continue
 		}
 		if !t.offers(tool.name) || t.p.Agents == policy.AgentsNone && slices.Contains(agentTools, tool.name) {

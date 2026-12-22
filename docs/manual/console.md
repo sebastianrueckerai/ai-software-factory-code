@@ -437,7 +437,9 @@ resources page, a period that recurs and no instant.
   each step. A factoryd that starts drops the wake rows the stopped one
   left queued, which the Waker sends again from their events, and starts
   again each read the stopped one left in progress within its due, on
-  the thread of the wake. In
+  the thread of the wake. `read_reply` stands in every turn's tool list,
+  so the turns of a thread send one tool list; a turn that is neither a
+  deciding wake nor a read is refused. In
   a wake's turn a call that needs a human's press becomes an `ask` whose
   `Do it` choice runs the call, and a first read's `ask`, `escalate` and
   `attach_analysis` are refused: its question goes through `read_reply`.

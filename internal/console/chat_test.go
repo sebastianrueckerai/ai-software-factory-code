@@ -33,6 +33,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
@@ -710,7 +712,7 @@ func TestChatTextReply(t *testing.T) {
 	for _, tool := range calls[0]["tools"].([]any) {
 		tools = append(tools, tool.(map[string]any)["function"].(map[string]any)["name"].(string))
 	}
-	equal(t, "tools", tools, append(slices.Clone(coreTools), ToolSchemaName))
+	equal(t, "tools", tools, append(slices.Clone(coreTools), "read_reply", ToolSchemaName))
 	task, ok, _ := r.pg.Task(t.Context(), factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()))
 	if !ok || task.Kind != kernel.KindChat || task.Status != "running" || task.BudgetEUR != 10 || task.Repository != "sf/code" {
 		t.Fatalf("chat task = %v %+v, want kind chat, running, budget 10 on sf/code", ok, task)
@@ -759,6 +761,52 @@ func TestChatTurnsOfAThreadShareTheirPrefix(t *testing.T) {
 	}
 	if want := lm[n]["content"].(string) + nowMark + projectNow(t, earlier); em[n]["role"] != "user" || lm[n]["role"] != "user" || em[n]["content"] != want {
 		t.Errorf("the earlier turn's last message = %v, want the later turn's replay of it %v and the project now under nowMark", em[n], lm[n])
+	}
+}
+
+// A human's turn, a watched card's wake, which decides its own end, and a
+// case's wake after it run on one thread with the same tools, and each
+// sends the bytes of the one before it up to that turn's project now: the
+// turn's kind changes no byte of the prefix the provider caches.
+func TestTheTurnsOfAThreadOfEveryKindShareTheirPrefix(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	r.c.cfg.OpenWakeReply = func(context.Context, string, string, string) (int64, error) { return 0, nil }
+	g.replies = [][]string{{say("Two cards wait.")}, {call(1, "read_reply", `{"outcome":"nothing","text":"#5 moved into review."}`)}, {say("Approved.")}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what is open?"}})
+	conv, err := chat.CurrentConversation(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := r.pg.OpenCase(t.Context(), cases.Case{TaskID: "t-m", Repository: "sf/code", Kind: casekinds.CaseMergeApproval, StateKey: "1", Problem: "#5 waits for a merge approval."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeCard, "The watched card #5 moved.", []string{"t-m"}); err != nil {
+		t.Fatalf("the watch's wake: %v", err)
+	}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #5.", []string{"t-m"}, c.ID); err != nil {
+		t.Fatalf("the case's wake: %v", err)
+	}
+	calls := g.calls()
+	if len(calls) != 3 {
+		t.Fatalf("%d model calls, want 3", len(calls))
+	}
+	for k, name := range []string{"the watch's wake after the human's turn", "the case's wake after the watch's"} {
+		earlier, later := calls[k], calls[k+1]
+		equal(t, name+": the tools", later["tools"], earlier["tools"])
+		em, lm := messages(t, earlier), messages(t, later)
+		n := len(em) - 1
+		for i := range n {
+			a, _ := json.Marshal(em[i])
+			b, _ := json.Marshal(lm[i])
+			if string(a) != string(b) {
+				t.Errorf("%s: message %d moved:\n%s\nwant\n%s", name, i, b, a)
+			}
+		}
+		if !strings.HasPrefix(em[n]["content"].(string), lm[n]["content"].(string)+nowMark) {
+			t.Errorf("%s: the earlier turn's last message = %v, want the later turn's replay of it %v and the project now under nowMark", name, em[n], lm[n])
+		}
 	}
 }
 
