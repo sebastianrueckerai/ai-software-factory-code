@@ -329,3 +329,67 @@ func TestTheIntentIsOnlyAddedTo(t *testing.T) {
 		t.Fatalf("intent %+v, want the first request kept and the comment after it", got)
 	}
 }
+
+// intentLabels are the label door's calls and the review model's so far.
+func intentLabels(w *world) int {
+	labels, chats := w.intent.calls()
+	return labels + chats
+}
+
+func TestAPlanNoHumanWroteHoldsNoRequestAndIsNotChecked(t *testing.T) {
+	w := newWorld(t)
+	questTask(w)
+	w.exec(`UPDATE tasks SET author = '', source = $1 WHERE id = 't-plan'`, kernel.SourceAlert)
+	if res, err := questFile(w, testPlan()); err != nil || res.Revision != 1 {
+		t.Fatalf("filing: %+v (%v)", res, err)
+	}
+	w.mustRequest("t-plan", 1)
+	if got := intentOf(t, w, "t-plan"); len(got) != 0 {
+		t.Fatalf("intent %+v, want none: the factory's words are no human's", got)
+	}
+	if got := intentChecks(t, w); len(got) != 0 || intentLabels(w) != 0 {
+		t.Fatalf("checks %q, %d model calls; want none", got, intentLabels(w))
+	}
+	if qs := intentQuestions(t, w, 1); slices.ContainsFunc(qs, func(q plans.PlanQuestion) bool { return q.Kind == plans.QuestionIntent }) {
+		t.Fatalf("questions %+v, want no intent question", qs)
+	}
+}
+
+func TestAChatFilingKeepsTheHumansChatWordsAsItsRequest(t *testing.T) {
+	ctx := context.Background()
+	const asked = "I want short links for the newsletter.\n\nAnd count the clicks, please."
+	for _, c := range []struct {
+		name, asked string
+		want        []plans.IntentEntry
+	}{
+		{"the human's turn", asked, []plans.IntentEntry{{Seq: 1, Kind: plans.IntentRequest, Author: "alice", Text: asked, Ref: "chat"}}},
+		{"a wake's turn", "", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			questTask(w)
+			detail := map[string]any{"track": policy.TrackPlan, "title": "Link shortener"}
+			if c.asked != "" {
+				detail["asked"] = c.asked
+			}
+			if _, err := w.pg.Record(ctx, kernel.Event{Repository: "linkshort/linkshort", IssueNumber: 1, Kind: kernel.EventCardFiled, Actor: "alice", Via: kernel.ViaChat, Detail: detail}); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := w.pg.MarkChatFiled(ctx, "linkshort/linkshort", 1, "So links stay short."); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if res, err := questFile(w, testPlan()); err != nil || res.Revision != 1 {
+				t.Fatalf("filing: %+v (%v)", res, err)
+			}
+			w.mustRequest("t-plan", 1)
+			if got := intentOf(t, w, "t-plan"); !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("intent %+v, want %+v: the issue is the agent's writing", got, c.want)
+			}
+			if checked := len(intentChecks(t, w)); checked != len(c.want) {
+				t.Fatalf("%d checks, want %d", checked, len(c.want))
+			}
+		})
+	}
+}

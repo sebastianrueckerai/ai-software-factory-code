@@ -1443,6 +1443,29 @@ func (t *turn) humanAnswerLine() (string, bool, error) {
 	return rows[0].Content, true, nil
 }
 
+// askedWords are the human's own rows of this turn's thread, oldest
+// first, among the rows a turn reads, a row still queued behind the turn
+// left out: the words a plan the turn files keeps as its request, for the
+// card is the agent's writing. A wake's turn, which no human started, has
+// none.
+func (t *turn) askedWords() (string, error) {
+	if t.a.wake {
+		return "", nil
+	}
+	rows, err := t.c.cfg.Chat.ChatMessages(t.r.Context(), t.p.Repository, t.owner, t.conv, chatContextMax)
+	if err != nil {
+		log.Printf("console: the chat of %s on %s: %v", t.owner, t.p.Repository, err)
+		return "", refuse(http.StatusServiceUnavailable, "The thread could not be read, so nothing was filed. Try again.")
+	}
+	var said []string
+	for _, m := range rows {
+		if m.Role == "user" && m.Kind == "" && !m.Queued && strings.TrimSpace(m.Content) != "" {
+			said = append(said, strings.TrimSpace(m.Content))
+		}
+	}
+	return strings.Join(said, "\n\n"), nil
+}
+
 // planActor is the actor of a plan answer this turn gives: the agent's,
 // unless the human typed the line this turn runs on (humanAnswerLine, the
 // word that decides criteria too) or pressed the proposal's Do it. A wake's
@@ -2049,7 +2072,13 @@ func init() {
 					t.briefDone("new_card", err)
 					return out, inv, err
 				}
-				repo, issue, err := t.c.doFileCard(t.r.Context(), t.a, t.p.Name, brief.Text{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: body}, try,
+				a := t.a
+				if in.Track == policy.TrackPlan {
+					if a.asked, err = t.askedWords(); err != nil {
+						return "", nil, err
+					}
+				}
+				repo, issue, err := t.c.doFileCard(t.r.Context(), a, t.p.Name, brief.Text{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: body}, try,
 					in.Track, in.TrackReason, "", in.Rung, in.RungReason, in.Image, in.CarryPR, in.RoadmapItem, in.RefileOf)
 				t.briefDone("new_card", err)
 				if err != nil {

@@ -259,8 +259,9 @@ func (r *planning) intentChecked(ctx context.Context, id string, revision int) (
 // checkIntent is the intent check of revision n of plan t, p, when it is
 // the first or changes the spec (specDelta): due tells whether it is, and
 // change are its lines. It runs once a revision, its row read back on any
-// later call. The plan's request joins the intent before the first check:
-// t's objective, its issue's title and body.
+// later call. The human's words the plan holds join the intent first
+// (gatherIntent); a plan with none has nothing to compare and is not
+// checked.
 func (r *planning) checkIntent(ctx context.Context, t kernel.Task, n int, p plans.Plan) (c IntentChecked, change []string, due bool, err error) {
 	var prev plans.Plan
 	if n > 1 {
@@ -278,11 +279,8 @@ func (r *planning) checkIntent(ctx context.Context, t kernel.Task, n int, p plan
 	if c, ok, err := r.intentChecked(ctx, t.ID, n); err != nil || ok {
 		return c, change, ok, err
 	}
-	if err := addIntent(ctx, r.store, t, plans.IntentEntry{Kind: plans.IntentRequest, Author: t.Author, Text: t.Objective, Ref: "issue"}); err != nil {
-		return IntentChecked{}, nil, false, err
-	}
-	intent, err := r.store.PlanIntent(ctx, t.ID)
-	if err != nil {
+	intent, err := r.gatherIntent(ctx, t)
+	if err != nil || len(intent) == 0 {
 		return IntentChecked{}, nil, false, err
 	}
 	if c, err = r.IntentLabel(ctx, t, intentInput(intent, p, change)); err != nil {
@@ -297,6 +295,19 @@ func (r *planning) checkIntent(ctx context.Context, t kernel.Task, n int, p plan
 	err = r.timeline.RecordFactRow(ctx, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: kernel.EventIntentChecked,
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail, IdentityKey: kernel.IdentityKey(kernel.EventIntentChecked, t.ID, strconv.Itoa(n))})
 	return c, change, true, err
+}
+
+// gatherIntent is plan t's intent once its request has joined it: the
+// issue's title and body when a human wrote the issue. A chat's filing
+// joins its human's words when the card is marked (MarkChatFiled), and a
+// plan the factory filed has no request.
+func (r *planning) gatherIntent(ctx context.Context, t kernel.Task) ([]plans.IntentEntry, error) {
+	if !t.ChatFiled && gateresults.IsPerson(t.Author) {
+		if err := addIntent(ctx, r.store, t, plans.IntentEntry{Kind: plans.IntentRequest, Author: t.Author, Text: t.Objective, Ref: "issue"}); err != nil {
+			return nil, err
+		}
+	}
+	return r.store.PlanIntent(ctx, t.ID)
 }
 
 // intentQuestion is the intent question of plan t on check c: whether the

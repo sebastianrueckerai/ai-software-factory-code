@@ -65,6 +65,9 @@ type actor struct {
 	// proposed is set when Act ran nothing and left the action to the human
 	proposed *bool
 	thread   int64 // the chat thread the action came from, which its event names so the card shows the conversation behind it
+	// asked are the human's own words of the chat thread a plan's filing
+	// came from (turn.askedWords), which the plan keeps as its request
+	asked string
 }
 
 // attribution is who a's commit is for: the chat or the console, the
@@ -643,6 +646,9 @@ func (c *Console) fileCheck(ctx context.Context, a actor, project string, b brie
 	}
 	if reason = strings.TrimSpace(reason); reason != "" {
 		detail["reason"] = reason
+	}
+	if a.asked != "" && track == policy.TrackPlan {
+		detail["asked"] = a.asked
 	}
 	for k, v := range map[string]any{"rung": rung, "image": image, "carry": carry, "roadmap_item": roadmapItem, "refile_of": refileOf} {
 		if !reflect.ValueOf(v).IsZero() {
