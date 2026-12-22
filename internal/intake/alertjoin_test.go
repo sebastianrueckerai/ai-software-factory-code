@@ -1,0 +1,120 @@
+package intake_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+)
+
+// alertsHumanDemo makes demo-app a project that runs no agents, so its
+// alerts file human cards.
+func alertsHumanDemo(r *alertRig) {
+	r.t.Helper()
+	demo := r.tree.Projects["demo-app"]
+	demo.Agents = policy.AgentsNone
+	r.tree.Projects["demo-app"] = demo
+	r.setPolicy(r.tree)
+}
+
+// alertsFirings are the firings counted on card id's human card case and
+// the newest one's start.
+func alertsFirings(r *alertRig, id string) (float64, string) {
+	r.t.Helper()
+	cs, err := r.pg.CasesOf(context.Background(), id)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	for i := len(cs) - 1; i >= 0; i-- {
+		if cs[i].Kind == casekinds.CaseHumanCard {
+			n, _ := cs[i].Facts["firings"].(float64)
+			last, _ := cs[i].Facts["last_fired"].(string)
+			return n, last
+		}
+	}
+	r.t.Fatalf("card %s has no human card case", id)
+	return 0, ""
+}
+
+// alertsHappened is the story line of card id's human card case.
+func alertsHappened(r *alertRig, id string) string {
+	r.t.Helper()
+	cs, err := r.pg.CasesOf(context.Background(), id)
+	if err != nil || len(cs) == 0 {
+		r.t.Fatalf("the cases of %s: %v", id, err)
+	}
+	s, _ := cs[len(cs)-1].Facts["happened"].(string)
+	return s
+}
+
+// Four failed runs of one CronJob, ten minutes apart, each with its own
+// fingerprint, file one human card: the first files it, and the three
+// later ones join it, so its case counts 4 firings, the last at 14:52:33,
+// and the card's story says so. No second card opens, so no second
+// judgment; a failed run of another CronJob files its own.
+func TestTheFailedRunsOfOneCronJobJoinOneCard(t *testing.T) {
+	r := newAlertRig(t)
+	alertsHumanDemo(r)
+	starts := []string{"2026-12-22T14:22:33Z", "2026-12-22T14:32:33Z", "2026-12-22T14:42:33Z", "2026-12-22T14:52:33Z"}
+	for i, s := range starts {
+		a, _ := alertsFiring(fmt.Sprintf("fp-job-%d", i), "Job failed", "demo-staging", "demo-app", s,
+			"event", "true", "k8s.object.name", fmt.Sprintf("signoz-objects-299658%d0", i+1))
+		alertsDeliver(r, a)
+	}
+	tasks := alertsTasks(r)
+	if len(tasks) != 1 || tasks[0].Kind != "human" {
+		t.Fatalf("%d cards %+v, want one human card", len(tasks), tasks)
+	}
+	rows := alertsRows(r)
+	if len(rows) != 4 {
+		t.Fatalf("%d alerts rows, want 4", len(rows))
+	}
+	for _, row := range rows {
+		if row.TaskID != tasks[0].ID {
+			t.Fatalf("row %s names card %s, want %s", row.Fingerprint, row.TaskID, tasks[0].ID)
+		}
+	}
+	if n, last := alertsFirings(r, tasks[0].ID); n != 4 || last != starts[3] {
+		t.Fatalf("the case counts %v firings, the last %q; want 4 and %s", n, last, starts[3])
+	}
+	if happened := alertsHappened(r, tasks[0].ID); !strings.Contains(happened, "It fired 4 times, the last at "+starts[3]+".") {
+		t.Fatalf("the card's story %q, want it to count the 4 firings", happened)
+	}
+	other, _ := alertsFiring("fp-job-other", "Job failed", "demo-staging", "demo-app", starts[3],
+		"event", "true", "k8s.object.name", "sessions-bucket-29965840")
+	alertsDeliver(r, other)
+	if n := len(alertsTasks(r)); n != 2 {
+		t.Fatalf("another CronJob's failure: %d cards, want 2", n)
+	}
+}
+
+// A rule that clears joins the human card of its last firing while it comes
+// back sooner than its episode lasted. It fires from 14:00 to 14:30 and its
+// card closes; a firing at 14:40, ten minutes after the clear, joins that
+// card (2 firings) and files nothing. That firing clears at 14:50, so the
+// episode lasted 50 minutes, and a firing at 16:00, 70 minutes after, files
+// a new card.
+func TestAFiringSoonAfterItsClearJoinsTheClosedCard(t *testing.T) {
+	r := newAlertRig(t)
+	alertsHumanDemo(r)
+	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-22T14:00:00Z", alertsNeverEnds))
+	alertsDeliver(r, sigAlert("resolved", "fp-room", "demo-staging", "2026-12-22T14:00:00Z", "2026-12-22T14:30:00Z"))
+	card := alertsTasks(r)[0]
+	alertsEnd(r, card.ID, "closed", time.Now())
+	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-22T14:40:00Z", alertsNeverEnds))
+	if tasks := alertsTasks(r); len(tasks) != 1 {
+		t.Fatalf("the firing ten minutes after the clear: %d cards, want the one", len(tasks))
+	}
+	if n, last := alertsFirings(r, card.ID); n != 2 || last != "2026-12-22T14:40:00Z" {
+		t.Fatalf("the case counts %v firings, the last %q; want 2 and 14:40", n, last)
+	}
+	alertsDeliver(r, sigAlert("resolved", "fp-room", "demo-staging", "2026-12-22T14:40:00Z", "2026-12-22T14:50:00Z"))
+	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-22T16:00:00Z", alertsNeverEnds))
+	if tasks := alertsTasks(r); len(tasks) != 2 || tasks[1].ID == card.ID {
+		t.Fatalf("the firing 70 minutes after a 50-minute episode: %d cards, want a new one", len(tasks))
+	}
+}

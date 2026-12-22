@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -203,6 +204,16 @@ func (s *intakeStore) SetAskFace(ctx context.Context, t kernel.Task, caseID int6
 		return err
 	}
 	return tx.Commit()
+}
+
+func (s *intakeStore) CountFiring(ctx context.Context, taskID, at string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `UPDATE cases SET facts = facts || jsonb_build_object('firings', COALESCE((facts->>'firings')::int, 1) + 1, 'last_fired', $2::text)
+		WHERE id = (SELECT id FROM cases WHERE task_id = $1 AND kind = $3 ORDER BY id DESC LIMIT 1) RETURNING (facts->>'firings')::int`, taskID, at, casekinds.CaseHumanCard).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return n, err
 }
 
 // SetAlertTask links alert id to the task filed for it, detail merged in.
