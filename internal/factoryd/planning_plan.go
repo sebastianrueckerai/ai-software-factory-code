@@ -1721,30 +1721,36 @@ func (r *planning) planDraftNote(ctx context.Context, taskID string, kind caseki
 		return "", err
 	}
 	if len(d.Items) > 0 {
-		var held []string
-		found := 0
-		for _, kind := range []string{draftSpec, draftCriterion, draftCard} {
-			n := 0
-			for _, it := range d.Items {
-				if it.Kind == kind {
-					n++
-					found += min(len(it.Findings), 1)
-				}
-			}
-			switch {
-			case n == 0:
-			case kind == draftSpec:
-				held = append(held, "a spec")
-			default:
-				held = append(held, textutil.Plural(n, kind, plural(kind)))
-			}
-		}
-		return fmt.Sprintf("The planner's draft holds %s, %d of them with findings.", textutil.AndList(held), found), nil
+		return draftHolds(d), nil
 	}
 	if len(d.Findings) == 0 {
 		return "", nil
 	}
 	return fmt.Sprintf("The planner's last hand-in was refused for %s.", textutil.Plural(len(d.Findings), "finding", "findings")), nil
+}
+
+// draftHolds is the sentence that counts draft d's items by kind, the
+// cards' rows and their briefs apart, and those stored with findings.
+func draftHolds(d PlanDraft) string {
+	var held []string
+	found := 0
+	for _, kind := range []string{draftSpec, draftCriterion, draftCard, draftBrief} {
+		n := 0
+		for _, it := range d.Items {
+			if it.Kind == kind {
+				n++
+				found += min(len(it.Findings), 1)
+			}
+		}
+		switch {
+		case n == 0:
+		case kind == draftSpec:
+			held = append(held, "a spec")
+		default:
+			held = append(held, textutil.Plural(n, kind, plural(kind)))
+		}
+	}
+	return fmt.Sprintf("The planner's draft holds %s, %d of them with findings.", textutil.AndList(held), found)
 }
 
 // planRecord is what plan t's planner session gets of the work before

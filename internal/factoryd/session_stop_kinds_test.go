@@ -339,3 +339,21 @@ func TestAStoredFilingsLineNamesWhatWasStored(t *testing.T) {
 		}
 	}
 }
+
+// The agent time cap's note on a plan card counts the draft's cards' rows
+// and their briefs apart, and every item stored with findings, a brief's
+// too: a spec, two criteria (one with a finding), two rows and one brief
+// with a finding make two with findings.
+func TestTheDraftNoteCountsTheBriefsAndTheirFindings(t *testing.T) {
+	d := PlanDraft{Items: []DraftItem{
+		{Kind: draftSpec, ID: draftSpec},
+		{Kind: draftCriterion, ID: "a", Findings: []string{"x"}},
+		{Kind: draftCriterion, ID: "b"},
+		{Kind: draftCard, ID: "api"},
+		{Kind: draftCard, ID: "web"},
+		{Kind: draftBrief, ID: "api", Findings: []string{"y", "z"}},
+	}}
+	if got, want := draftHolds(d), "The planner's draft holds a spec, 2 criteria, 2 cards and 1 brief, 2 of them with findings."; got != want {
+		t.Fatalf("note = %q, want %q", got, want)
+	}
+}
