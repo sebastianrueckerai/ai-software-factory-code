@@ -22,6 +22,10 @@ type RunState struct {
 	Merged      bool                    // the task's pull request merged
 	PRClosed    bool                    // the task's pull request closed without merge
 	IssueClosed bool
+	// RetryRequest: a failed plan's retry whose last step, the request of
+	// its newest revision, failed (plans.StepPlanRetried): the run requests
+	// that revision first
+	RetryRequest bool
 	// Findings are the trusted change requests signalled after the last
 	// session began and never taken up: a run that died between the
 	// signal and its next session starts one with them.

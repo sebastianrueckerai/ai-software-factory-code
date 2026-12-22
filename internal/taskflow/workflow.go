@@ -556,6 +556,11 @@ const (
 	// the passed ones in every path. A run from before gives it what the
 	// run passed.
 	versionPlanAnswers workflow.Version = 1
+	// versionPlanRetry (change id "plan-retry-request"): a failed plan
+	// retried after its request of its newest revision failed requests that
+	// revision again first, as a healed run does, with no planner session.
+	// A run from before runs a planner session.
+	versionPlanRetry workflow.Version = 1
 	// versionFactoryPRUnbound (change id "factory-pr-unbound"): the card of
 	// every pull request factoryd opened, a follow move's and a bump's
 	// too, takes no person's replan in its waits. A run from before takes

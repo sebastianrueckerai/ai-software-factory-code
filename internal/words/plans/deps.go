@@ -32,6 +32,15 @@ type DepState struct {
 
 const DepFailed = "A dependency failed: "
 
+// FailedRequest opens the end reason of a plan whose request of its stored
+// revision failed: a retry of the plan requests that revision again.
+const FailedRequest = "request plan: "
+
+// StepPlanRetried is a failed plan's retry on its timeline: by whom, and
+// request when its last step was the request of its newest revision. A
+// final step after it closes it.
+const StepPlanRetried = "plan_retried"
+
 // DepName names dependency d by its issue and its plan key.
 func DepName(d Dependency) string {
 	name := fmt.Sprintf("#%d", d.Issue)

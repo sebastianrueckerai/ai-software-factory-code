@@ -2229,7 +2229,8 @@ func (r *gates) ownFailedCard(ctx context.Context, t kernel.Task, failed kernel.
 	asked := false
 	for _, c := range open {
 		switch {
-		case c.Kind != casekinds.CaseDependencyFailed:
+		case c.Kind != casekinds.CaseDependencyFailed, c.StateKey == t.ID:
+			// the plan's own failure is its own case (failedPlan)
 		case failed.ID != "" && c.StateKey == failed.ID:
 			asked = true
 		default:

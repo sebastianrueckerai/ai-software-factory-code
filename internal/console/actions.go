@@ -793,6 +793,10 @@ func (c *Console) doRetry(ctx context.Context, a actor, id string) (string, erro
 		return "", refuse(http.StatusInternalServerError, "The card could not be retried: "+errText(err)+". Press Retry again, or replan the card when it keeps failing.")
 	}
 	log.Printf("console: %s retried %s (%s#%d) as #%d via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, issue, a.via)
+	if t.Track == policy.TrackPlan {
+		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardRetried, map[string]any{})
+		return fmt.Sprintf("Plan #%d starts its last step again once a work slot is free.", t.IssueNumber), nil
+	}
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardRetried, map[string]any{"replacement": issue})
 	return fmt.Sprintf("Retried #%d as #%d; it starts once a work slot is free.", t.IssueNumber, issue), nil
 }
@@ -834,12 +838,16 @@ type waitingCase struct {
 }
 
 // waitsOnRetry are the cards that wait on failed card t at the human, each
-// with its live dependency_failed case about t.
+// with its live dependency_failed case about t: a failed plan's own case
+// about itself among them.
 func (c *Console) waitsOnRetry(ctx context.Context, t kernel.Task) ([]waitingCase, error) {
 	dependents, err := c.cfg.Tasks.Dependents(ctx, t.ID)
 	if err != nil {
 		log.Printf("console: the dependents of %s: %v", t.ID, err)
 		return nil, refuse(http.StatusInternalServerError, "The cards that wait on this one could not be read, so nothing was retried. Try again.")
+	}
+	if t.Track == policy.TrackPlan {
+		dependents = append([]plans.Dependency{{TaskID: t.ID}}, dependents...)
 	}
 	var out []waitingCase
 	for _, d := range dependents {

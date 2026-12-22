@@ -1265,7 +1265,16 @@ task ends `done` (`plan revision <n> filed <k> cards`). A person's
 close of a done plan's issue that the webhook missed ends the plan card
 `closed` in the criteria pass (`doneIssueCheck`), and the group closes
 once none of its cards is open (done, failed or closed). Plans do not
-nest: a plan files direct cards only. A revision with open questions is
+nest: a plan files direct cards only. A failed plan that cards wait on
+has no planner above it: the impasse pass opens one `dependency_failed`
+case on the plan, keyed by the plan, that names its run's end reason.
+Its Retry (rung 0's once, then rung 2's or a human's, or Retry on the
+plan's card) starts the plan's last step again in place: a run whose
+request of its newest revision failed requests that revision again with
+no planner session (`plan_retried`, change id `plan-retry-request`),
+any other runs as a fresh run does. Its Close ends the plan. The
+waiting cards read `waits on #N, the plan, which failed: its card asks`.
+A revision with open questions is
 posted with no cards, an approval request of kind `plan` (`{"revision",
 "sha256"}`) records what waits, and the task waits in `waiting-human`
 (Needs you), its work slot freed. The answer that leaves no question

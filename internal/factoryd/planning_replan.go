@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -360,7 +361,8 @@ const impasseWork = "the card failed and its dependents wait on it"
 
 // impasse sends failed card t to its plan's planner when a card still
 // live waits on it: a failed card is neither done nor closed, so its
-// dependents would wait forever. ReplanChild does the sending, once per
+// dependents would wait forever. A failed plan has no planner above it: it
+// opens its own case (failedPlan). ReplanChild does the sending, once per
 // card: the marker records the send whatever its outcome, so a refusal
 // comments on the card's issue once and no pass repeats it, while an
 // error that ended nothing leaves no marker and the next pass tries
@@ -386,6 +388,9 @@ func (r *planning) impasse(ctx context.Context, t kernel.Task) error {
 	if err != nil || len(live) == 0 {
 		return err
 	}
+	if k.Track == policy.TrackPlan {
+		return r.failedPlan(ctx, k, tl)
+	}
 	answer, cerr := r.ReplanChild(ctx, t.ID, impasseWork)
 	if cerr != nil && !activityio.IsTerminal(cerr) {
 		return cerr
@@ -397,6 +402,31 @@ func (r *planning) impasse(ctx context.Context, t kernel.Task) error {
 		return nil
 	}
 	return r.commentImpasse(ctx, t, answer, cerr)
+}
+
+// failedPlan gives the cards that wait on failed plan p one owner: one
+// dependency_failed case on the plan, keyed by the plan itself, as a
+// plan's wait on its failed card is (cases.PlanWaitCase). It names why the
+// plan failed in its run's own words (tl's final step), and its Retry
+// starts the plan's last step again (retryPlan), its Close ends the plan.
+// A case of it still open stands.
+func (r *planning) failedPlan(ctx context.Context, p kernel.Task, tl []byte) error {
+	open, err := r.store.OpenCasesOf(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(open, func(c cases.Case) bool { return cases.PlanWaitCase(c, p) && c.StateKey == p.ID }) {
+		return nil
+	}
+	reason, _ := alerts.LastStep(tl, "final")["reason"].(string)
+	_, err = r.OpenTrip(ctx, cases.TripInput{TaskID: p.ID, Reason: PlanFailedReason(p, reason), Kind: casekinds.CaseDependencyFailed, StateKey: p.ID}, TripAttempt{})
+	return err
+}
+
+// PlanFailedReason is the case of failed plan p, whose run ended on reason.
+func PlanFailedReason(p kernel.Task, reason string) string {
+	return fmt.Sprintf("Plan #%d failed: %s. The cards that wait on it start only once it is done. Retry starts its last step again; Close ends the plan.",
+		p.IssueNumber, cmp.Or(strings.TrimSuffix(strings.TrimSpace(reason), "."), "its run recorded no reason"))
 }
 
 // ImpassePass is the impasse sweep, run beside the criteria sweep, over

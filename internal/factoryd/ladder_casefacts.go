@@ -687,6 +687,13 @@ func (r *ladder) depFactOf(ctx context.Context, id string) (cases.DepFact, error
 		why, _ := events[i].Detail["reason"].(string)
 		fact.Why = r.Scrub.String(why)
 	}
+	if t.Track == policy.TrackPlan {
+		tl, err := r.timeline.Objects.Get(ctx, "sessions/"+id+"/timeline.jsonl")
+		if err != nil {
+			return cases.DepFact{}, fmt.Errorf("the timeline of %s: %w", id, err)
+		}
+		fact.Retried = alerts.LastStep(tl, plans.StepPlanRetried) != nil
+	}
 	if t.Status == "failed" {
 		if _, retried, err := r.store.Task(ctx, plans.RetryID(id)); err != nil {
 			return cases.DepFact{}, err

@@ -113,6 +113,24 @@ func TestTheWorkBoundHoldsAQueuedCardsStart(t *testing.T) {
 			t.Fatalf("starts = %v, want the card started with its closed dependency", got)
 		}
 	})
+	t.Run("on its own plan, which failed", func(t *testing.T) {
+		w := bench(t)
+		plan := card("t-plan", "failed", base, 2)
+		plan.Track = "plan"
+		w.task(plan)
+		q := card("t-q", "queued", base.Add(time.Minute), 3)
+		q.Parent, q.PlanKey, q.Source = "t-plan", "ui", kernel.SourcePlan
+		w.task(q)
+		if err := w.pg.AddTaskDeps(ctx, "t-q", []string{"t-plan"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := bounded(w.pg, 3, w.flows, nil, nil).Start(ctx, "t-q"); err != nil {
+			t.Fatal(err)
+		}
+		if got, _, _ := w.pg.Task(ctx, "t-q"); len(w.flows.started) != 0 || got.QueueReason != "waits on #2, the plan, which failed: its card asks" {
+			t.Fatalf("starts %v, reason %q; want none, waiting on the failed plan's case", w.flows.started, got.QueueReason)
+		}
+	})
 	t.Run("at the month cap", func(t *testing.T) {
 		budget := &policy.ProjectBudget{MonthEUR: 10}
 		w := bench(t)

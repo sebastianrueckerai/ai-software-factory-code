@@ -173,20 +173,29 @@ func init() {
 				return rungZeroMay(f, cases.Resolution{Action: cases.ActRetry, Args: map[string]any{"task_id": c.StateKey}})
 			}
 			d := caseDep(c, f)
-			if f.Plan != "" || d == nil || d.RetryOf != "" {
+			switch {
+			case d == nil:
+				return nil, nil
+			case planFailedCase(c, f, d) && d.Status != "failed":
+				return &cases.Resolution{Action: cases.ActWithdraw, Note: fmt.Sprintf("plan #%d runs again, so the case ended", d.Issue)}, nil
+			case planFailedCase(c, f, d) && !d.Retried:
+			case f.Plan != "" || d.RetryOf != "" || d.Retried:
 				return nil, nil
 			}
 			return rungZeroMay(f, cases.Resolution{Action: cases.ActRetry, Args: map[string]any{"task_id": d.TaskID}})
-		}, Took: func(c cases.Case, f cases.CaseFacts, _ cases.Resolution) string {
+		}, Took: func(c cases.Case, f cases.CaseFacts, res cases.Resolution) string {
 			if as, ok := cases.RetriedAs(f, c.StateKey); ok {
 				return "the failed dependency was filed again as " + as + ", so the card waits for that one"
+			}
+			if d := caseDep(c, f); planFailedCase(c, f, d) {
+				return cmp.Or(res.Note, fmt.Sprintf("plan #%d failed, so the factory started its last step again", d.Issue))
 			}
 			return fmt.Sprintf("dependency #%d failed, so the factory filed it again", caseDep(c, f).Issue)
 		}},
 		// inside a plan, the failed dependency's work goes to the plan's planner
 		{Name: "impasse", Needs: []string{"dependencies"}, Fire: func(_ context.Context, _ *ladder, c cases.Case, f cases.CaseFacts) (*cases.Resolution, error) {
 			d := caseDep(c, f)
-			if f.Plan == "" || d == nil {
+			if f.Plan == "" || d == nil || planFailedCase(c, f, d) {
 				return nil, nil
 			}
 			return rungZeroMay(f, cases.Resolution{Action: cases.ActReplan, Args: map[string]any{"task_id": d.TaskID}})
@@ -338,6 +347,12 @@ func caseDep(c cases.Case, f cases.CaseFacts) *cases.DepFact {
 		return nil
 	}
 	return &f.Dependencies[i]
+}
+
+// planFailedCase says case c, with its dependency d, is a failed plan's
+// case on itself (failedPlan): its dependency is the plan.
+func planFailedCase(c cases.Case, f cases.CaseFacts, d *cases.DepFact) bool {
+	return c.Kind == casekinds.CaseDependencyFailed && d != nil && d.TaskID == c.TaskID && d.TaskID == f.Plan
 }
 
 // OpenTrip is the one function every trip calls. It reads the card's
@@ -1659,8 +1674,8 @@ func TripCase(t kernel.Task, f cases.CaseFacts, in cases.TripInput, scrub func(s
 		facts["checkin_stop"] = in.CheckinStop
 	}
 	c := cases.Case{TaskID: t.ID, Repository: t.Repository, Kind: kind, Status: cases.CaseOpen, Facts: facts, Money: tripMoney(kind, f)}
-	c.Problem = ownAsk(c, t)
 	c.StateKey = cmp.Or(in.StateKey, tripKey(kind, in.Reason, in.Asked, f.Head, f))
+	c.Problem = ownAsk(c, t)
 	return c, nil
 }
 

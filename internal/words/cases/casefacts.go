@@ -461,6 +461,7 @@ type DepFact struct {
 	Why      string `json:"why,omitempty"`      // the end reason of an ended one
 	Replaced string `json:"replaced,omitempty"` // the replacement's task id, if retried
 	RetryOf  string `json:"retry_of,omitempty"` // the failed card an ended one replaced, if it is a retry
+	Retried  bool   `json:"retried,omitempty"`  // a plan started again in place before (plans.StepPlanRetried)
 	Plan     bool   `json:"plan,omitempty"`     // the dependency is a plan card
 	Title    string `json:"title,omitempty"`    // the card's title, read for a plan's wait
 	// Since is when an open dependency took its status, or asked its

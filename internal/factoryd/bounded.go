@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -61,11 +62,12 @@ type BoundedWorkflows struct {
 
 // The refusals admit records on a queued card beside the work bound's
 // (admissionWait): it has no issue yet, it waits on an open dependency
-// (QueueWaitsOn and the dependency's number), or its project spent its
-// month cap.
+// (QueueWaitsOn and the dependency's number, then QueuePlanFailed when it
+// is the card's own plan and failed), or its project spent its month cap.
 const (
-	QueueWaitsOn  = "waits on #"
-	QueueMonthCap = "project month cap"
+	QueueWaitsOn    = "waits on #"
+	QueuePlanFailed = ", the plan, which failed: its card asks"
+	QueueMonthCap   = "project month cap"
 )
 
 // admitMu holds the count-and-stamp of an admission together: with one
@@ -317,7 +319,8 @@ func wakeResumed(ctx context.Context, store Store, wf Workflows, repository stri
 // admissionWait is what keeps card t, one waitsForSlot names, from a
 // work slot before any count of slots, at now: "no issue", its hold's
 // line (cardHoldWait), "waits on #N" (the first of its open dependencies,
-// unless one ended closed, which its workflow takes to a person) or
+// unless one ended closed, which its workflow takes to a person; its own
+// plan when that failed, whose case asks) or
 // "project month cap"; "" when none does.
 // admit runs it and records its answer on the card, which the board digest
 // reads.
@@ -336,6 +339,10 @@ func admissionWait(ctx context.Context, store Store, tree policy.Tree, now time.
 		return "", err
 	}
 	if len(deps) > 0 && ended(deps) == nil {
+		// a failed plan holds its cards until its own case is answered
+		if i := slices.IndexFunc(deps, func(d plans.Dependency) bool { return d.TaskID == t.Parent && d.Status == "failed" }); i >= 0 {
+			return QueueWaitsOn + strconv.FormatInt(deps[i].Issue, 10) + QueuePlanFailed, nil
+		}
 		return QueueWaitsOn + strconv.FormatInt(deps[0].Issue, 10), nil
 	}
 	if _, cap := tree.ProjectCap(t.Repository); !math.IsInf(cap, 1) {
