@@ -226,7 +226,7 @@ func (w *world) laterRound(plan any) []string {
 }
 
 var criterionNotCarried = func(id, name, suite string) string {
-	return "plan: criterion " + id + ": its test " + name + " in " + suite + " is carried by no card: cite it in a card whose directories hold the suite, or file a card that writes its test"
+	return "plan: criterion " + id + ": its test " + name + " in " + suite + " is carried by no card: the builder of a card that cites it and lists a directory holding the suite writes the test, so cite it in such a card and have its brief say to write the test, or file a card that writes it"
 }
 
 // whiteboardCard is one card of the whiteboard plan, before its brief is

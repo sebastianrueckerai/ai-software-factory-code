@@ -1228,8 +1228,14 @@ integration card's turns the spec's acceptance tests into Go tests under
 The criteria sweep opens one prover for an open plan that owes proofs,
 once its foundation card is done, or at once for a plan without one: a
 report task of source `prover` and class `prover` at main's head. Its
-session writes one test per criterion of kind test, judgement and human
-and per okayed hold-out on main, each in a file of its workspace, and
+session writes one test per criterion of kind judgement and human, per
+kind test criterion that names no suite or no test, and per okayed
+hold-out on main, each in a file of its workspace, a hold-out's under
+`proofs/` as the prover's step asks. A kind test criterion that names its suite and its test is
+the card's that cites it: the card lists the suite's directory and its
+builder writes the test, and a suite in a `proofs/` directory is a
+finding on the criterion, so no card lists the directory the hold-outs'
+tests land in. The prover's session
 files the set through `file_proofs`, three filings at most, the last
 that passed standing; an accepted filing ends the session. The call names each test by its path; the
 sandbox's identity proxy reads each file there and adds its code to the
