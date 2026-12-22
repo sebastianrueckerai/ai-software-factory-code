@@ -393,7 +393,10 @@ deletes the hold and books the real cost onto `tasks.spent_eur` and the
 ledger; an unknown cost (no cost header, a finished stream without its
 usage chunk, a value that is not a finite non-negative number) books the
 hold, and a failed call books the cost LiteLLM reports for it, else
-nothing. A call with no cost whose caller left, or whose upstream answer
+nothing. The caller reads the booked cost from the answer: a stream's
+from its usage chunk, a JSON answer's from the gateway's `X-Gateway-Cost`
+header, so a case step's cost (a check-in's at rung 1, the project
+agent's turn at rung 2) is the ledger's. A call with no cost whose caller left, or whose upstream answer
 ended before its end (a stream before its `[DONE]` line, a JSON answer
 short of its body), is priced from LiteLLM's spend log by the hold id the
 gateway tags it with: the rows' sum, nothing when the log shows none

@@ -158,6 +158,10 @@ const (
 	// free headroom: the caller of an answer cut at its limit reads the
 	// limit it got.
 	HeaderOutputLimit = "X-Gateway-Output-Limit"
+	// HeaderCost names the cost the gateway books for an unstreamed
+	// answer, LiteLLM's figure: the caller reads the ledger's number from
+	// it, as a stream's caller reads it from the usage chunk.
+	HeaderCost = "X-Gateway-Cost"
 )
 
 // RefusedContext is the decision of a call the provider refused for a
@@ -1504,6 +1508,15 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 		if c.kind != "" && c.deployment != "" {
 			w.Header().Set(HeaderDeployment, c.deployment)
 		}
+		var cost *float64
+		if !stream {
+			if v, err := strconv.ParseFloat(res.Header.Get("x-litellm-response-cost"), 64); err == nil {
+				cost = policy.KnownCost(&v)
+			}
+			if cost != nil {
+				w.Header().Set(HeaderCost, strconv.FormatFloat(*cost, 'f', -1, 64))
+			}
+		}
 		w.WriteHeader(res.StatusCode)
 
 		// Each call's own cost is booked onto the task. x-litellm-key-spend is
@@ -1514,14 +1527,10 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 		// with its usage.
 		scan := &usageScanner{doc: !stream}
 		cutErr, leftErr := s.stream(w, io.TeeReader(res.Body, scan))
-		var cost *float64
 		if stream {
 			cost = scan.usage.Cost
 		} else {
 			scan.parse(scan.pending)
-			if v, err := strconv.ParseFloat(res.Header.Get("x-litellm-response-cost"), 64); err == nil {
-				cost = &v
-			}
 		}
 		c.usage.PromptTokens, c.usage.CachedTokens, c.usage.OutputTokens = scan.usage.Prompt, scan.usage.Details.Cached, scan.usage.Output
 		// a write that fails is a caller gone before the server saw it go
