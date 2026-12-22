@@ -13,6 +13,7 @@ graph LR
     prover["prover"]
     delta-planner["delta-planner"]
     plan-namer["plan-namer"]
+    intent-check["intent-check"]
   end
   subgraph the-session["the session"]
     coding["coding"]
@@ -54,6 +55,7 @@ graph LR
   signals -.-> answer-screener
   planner --> prover
   planner -.-> plan-namer
+  planner -.-> intent-check
   holdout-proposer -.-> prover
   prover --> proof-judgment
   proof-judgment -.-> planner

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -219,7 +220,7 @@ func (w *world) stagesConfirm(revision int) {
 	if !ok {
 		return
 	}
-	if err := w.pg.AnswerPlanQuestion(context.Background(), "t-plan", revision, idx, plans.DecisionConfirm, "", "alice"); err != nil {
+	if err := w.pg.AnswerPlanQuestions(context.Background(), "t-plan", revision, []factoryd.PlanAnswer{{Idx: idx, Decision: plans.DecisionConfirm}}, "alice"); err != nil {
 		w.t.Fatal(err)
 	}
 }

@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 type deployCall struct{ repository, by, via, decider string }
@@ -66,7 +68,8 @@ func holdAskRig(t *testing.T) (*rig, rigEvents, *[]deployCall, *[]replanCall) {
 
 // A change request on a plan at rest, its cards filed, is its replan with
 // the human's words as the note: no planner reads the issue any more. The
-// plan's own card offers the replan beside its close.
+// words join the plan's intent once, as the replan's comment. The plan's
+// own card offers the replan beside its close.
 func TestAChangeRequestOnAPlanAtRestReplansIt(t *testing.T) {
 	r, events, _, replans := holdAskRig(t)
 	_, s := r.loggedIn(t)
@@ -78,8 +81,15 @@ func TestAChangeRequestOnAPlanAtRestReplansIt(t *testing.T) {
 	}
 	equal(t, "the answer", said, "The planner replans on top of what is merged.")
 	equal(t, "the replans", *replans, []replanCall{{"t-pl", "sebastian", "Quote the labels in the layout criterion.", false}})
-	checkRows(t, events, before, wantRow{kind: kernel.EventCardReplanned, repo: "sf/code", taskID: "t-pl",
+	if rows := events.all()[before:]; len(rows) < 1 || rows[0].Kind != kernel.EventIntentAdded || fmt.Sprint(rows[0].Detail) != fmt.Sprint(map[string]any{"kind": "comment", "seq": 1}) {
+		t.Fatalf("the rows %+v; want intent_added of the comment first", rows)
+	}
+	checkRows(t, events, before+1, wantRow{kind: kernel.EventCardReplanned, repo: "sf/code", taskID: "t-pl",
 		detail: map[string]any{"comment": "Quote the labels in the layout criterion."}})
+	intent, err := r.pg.PlanIntent(t.Context(), "t-pl")
+	if err != nil || len(intent) != 1 || intent[0].Kind != plans.IntentComment || intent[0].Author != "sebastian" || intent[0].Text != "Quote the labels in the layout criterion." {
+		t.Fatalf("the intent %+v (%v); want the change request once, as sebastian's comment", intent, err)
+	}
 	var keys []string
 	for _, m := range factoryd.MoreOf(kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, IssueNumber: 12}, cases.Facts{}) {
 		keys = append(keys, m.Key())

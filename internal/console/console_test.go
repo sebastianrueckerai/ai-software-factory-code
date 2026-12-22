@@ -256,7 +256,7 @@ func (f *fakeForgejo) serve(w http.ResponseWriter, r *http.Request) {
 		pages := map[string][]forge.RepoLabel{
 			"1": {{ID: 1, Name: "agent"}, {ID: 2, Name: "human"}},
 			"2": {{ID: 7, Name: "priority/p1"}, {ID: 9, Name: "state/done"}},
-			"3": {{ID: 3, Name: "backlog"}},
+			"3": {{ID: 3, Name: "backlog"}, {ID: 4, Name: "plan"}},
 		}
 		json.NewEncoder(w).Encode(append([]forge.RepoLabel{}, pages[r.URL.Query().Get("page")]...))
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/linkshort/linkshort/labels":

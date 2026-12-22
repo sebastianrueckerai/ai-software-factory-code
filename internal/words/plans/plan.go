@@ -195,10 +195,16 @@ type PlanQuestion struct {
 	// A question stored before the line was asked holds none.
 	Changes []string `json:"changes,omitempty"`
 	// Kind marks the confirmation question (kind confirmation), whose
-	// answer fixes the spec and the criteria; every other question's kind
-	// is question.
+	// answer fixes the spec and the criteria, and the intent question (kind
+	// intent), which asks a human whether a change past what was asked
+	// stays; every other question's kind is question.
 	Kind   string `json:"kind,omitempty"`
 	Origin string `json:"origin,omitempty"`
+	// Intent is the intent check's label of the revision on its intent
+	// question, and inside on a confirmation whose revision it found
+	// inside; Change are the intent question's change lines.
+	Intent string   `json:"intent,omitempty"`
+	Change []string `json:"change,omitempty"`
 	// Decision is the confirmation's closed answer: confirm files the
 	// revision, revise sends the planner back with the words as findings.
 	// Every other question never holds one.
@@ -241,8 +247,12 @@ func (q PlanQuestion) Reply() string {
 	return q.Decision + " · " + q.Answer
 }
 
-// QuestionConfirmation is the confirmation question's kind.
-const QuestionConfirmation = "confirmation"
+// QuestionConfirmation is the confirmation question's kind, and
+// QuestionIntent the intent question's.
+const (
+	QuestionConfirmation = "confirmation"
+	QuestionIntent       = "intent"
+)
 
 const DecisionConfirm = "confirm"
 

@@ -351,7 +351,9 @@ func (noRefs) SeveralAsks(string) bool { return false }
 func (noRefs) Err() error { return nil }
 
 // PlanQuestionFace is a plan question's face: the planner's question, its
-// choices and an answer in the human's words.
+// choices and an answer in the human's words. The intent question shows
+// what was asked and what changed, and suggests no choice: it is the
+// human's alone.
 var PlanQuestionFace = FaceSpec{
 	Ask: func(f cases.Facts) string {
 		q := textutil.Capitalize(strings.TrimSpace(f.Case.Problem))
@@ -360,8 +362,17 @@ var PlanQuestionFace = FaceSpec{
 		}
 		return "The planner has a question about this plan. How should it go?"
 	},
-	Why: cases.Fixed("The planner needs your answer before it can finish the plan."),
+	Why: func(f cases.Facts) string {
+		if IntentCase(f.Case) {
+			return "Only a human keeps a change past what was asked."
+		}
+		return "The planner needs your answer before it can finish the plan."
+	},
 	Story: func(f cases.Facts) Story {
+		if IntentCase(f.Case) {
+			return Story{Planned: Line(textutil.WordCut("What was asked: "+strings.Join(FactStrings(f.Case, "intent"), " "), StoryMax)),
+				Happened: Line(textutil.WordCut("What changed: "+strings.Join(FactStrings(f.Case, "change"), "; ")+".", StoryMax))}
+		}
 		if p, ok := PlanOn(f); ok {
 			return Story{Planned: Line(cases.FirstSentence(p.Outcome))}
 		}
@@ -377,12 +388,15 @@ var PlanQuestionFace = FaceSpec{
 		return append(out, cases.AnswerPlanChoice+"/"+cases.VariantOwnWords, cases.AnswerRevisePlan)
 	},
 	Suggest: func(f cases.Facts) (string, string, string) {
-		if r := cases.FactString(f.Case, "recommended"); Offerable(r) {
+		if r := cases.FactString(f.Case, "recommended"); Offerable(r) && !IntentCase(f.Case) {
 			return cases.PlanPrefix + r, "the planner", cases.FactString(f.Case, "grounds")
 		}
 		return "", "", ""
 	},
 }
+
+// IntentCase tells whether case c asks a plan's intent question.
+func IntentCase(c cases.Case) bool { return cases.FactString(c, "kind") == plans.QuestionIntent }
 
 // PlanConfirmWhy is why a plan's confirmation asks: on its row, which the
 // inbox's message says, and on its face while no extra promise waits.

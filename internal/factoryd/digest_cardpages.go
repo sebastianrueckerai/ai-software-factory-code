@@ -70,6 +70,7 @@ type Request struct {
 	PlanQuestions            []plans.PlanQuestion
 	HoldoutRows              []cardfaces.HoldoutRow
 	Round                    cardfaces.PlanRound
+	Intent                   []plans.IntentEntry
 }
 
 // RequestReads are the store's reads a request's rows come from.
@@ -78,6 +79,7 @@ type RequestReads interface {
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error)
+	PlanIntent(ctx context.Context, id string) ([]plans.IntentEntry, error)
 	PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error)
 	PlanRound(ctx context.Context, id string, revision int) (cardfaces.PlanRound, error)
 	PlanDelivered(ctx context.Context, plan string) (bool, kernel.Task, error)
@@ -154,7 +156,7 @@ func MergeRows(ctx context.Context, s interface {
 }
 
 // planRows reads a plan request's revision, the cards it takes off main,
-// its questions and its round's extra promises.
+// its questions, its round's extra promises and the plan's intent.
 func (r *Request) planRows(ctx context.Context, s RequestReads) error {
 	if err := json.Unmarshal(r.Spec, &r.PlanSpec); err != nil {
 		return fmt.Errorf("%w: %v", cardfaces.ErrRequestSpec, err)
@@ -197,6 +199,9 @@ func (r *Request) planRows(ctx context.Context, s RequestReads) error {
 	}
 	if r.Round, err = s.PlanRound(ctx, r.TaskID, r.PlanSpec.Revision); err != nil {
 		return fmt.Errorf("the round of revision %d of %s: %w", r.PlanSpec.Revision, r.TaskID, err)
+	}
+	if r.Intent, err = s.PlanIntent(ctx, r.TaskID); err != nil {
+		return fmt.Errorf("the intent of %s: %w", r.TaskID, err)
 	}
 	confirming := slices.ContainsFunc(r.PlanQuestions, func(q plans.PlanQuestion) bool { return q.Kind == plans.QuestionConfirmation && !q.Answered() })
 	proofs, err := s.PlanProofs(ctx, r.TaskID)
@@ -300,6 +305,7 @@ func (r Request) planFacts() cardfaces.PlanFacts {
 		if q.Kind != plans.QuestionConfirmation && !q.AsFiled() {
 			p.Asks++
 		}
+		p.Inside = p.Inside || q.Kind == plans.QuestionConfirmation && q.Intent == policy.IntentInside
 	}
 	return p
 }

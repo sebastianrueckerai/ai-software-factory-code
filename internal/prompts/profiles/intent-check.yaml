@@ -1,0 +1,14 @@
+step: intent-check
+purpose: intent-check
+reader: code
+forms: []
+chunks: []
+paragraph: intent-check
+facts: text
+answer: intent
+tools:
+  builtin: []
+  gateway: []
+  chat: []
+agents_md: false
+budget_words: 45

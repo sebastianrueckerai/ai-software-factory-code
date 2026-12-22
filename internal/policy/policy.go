@@ -1110,6 +1110,10 @@ const (
 	PurposeThinIssue      = "thin-issue"
 	PurposeAskedQuestion  = "asked-question"
 	PurposeSeveralAsks    = "several-asks"
+	// PurposeIntentCheck is the comparison of a plan revision that changes
+	// the spec with the human's words of the plan (its intent): a label
+	// step on the label model, below its bound on the class's review model.
+	PurposeIntentCheck = "intent-check"
 	// PurposeArchitect is the architect's conversation on a case of a
 	// broken structure rule, on Premium, paid by the card.
 	PurposeArchitect = "architect"
@@ -1158,7 +1162,7 @@ func LookSizeRefusal(name string) string {
 }
 
 // Purposes are the factoryd purposes the gateway admits.
-var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks, PurposeArchitect, PurposeFieldRepair}
+var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks, PurposeIntentCheck, PurposeArchitect, PurposeFieldRepair}
 
 // JudgmentPurposes are the factoryd purposes whose calls the factory books
 // on a project's chat task beside the chat's own turns: the check-ins,
@@ -1211,7 +1215,7 @@ func AnswerLadder(purpose, alias string) []string {
 // AnswerPurposes are the purposes whose typed answers climb, each of whose
 // aliases the gateway admits with its AnswerLadder. The digest's typed
 // answer, the follow move's liveness probe, stays on its alias.
-var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks, PurposeArchitect}
+var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks, PurposeIntentCheck, PurposeArchitect}
 
 // Label is the label model's alias: Jev, TypeSafe AI's model, which
 // answers a yes or no or a choice with its probability and writes no text.
@@ -1222,14 +1226,27 @@ const Label = "label"
 // LabelPurposes are the purposes whose answer is a label alone, with no
 // text field anyone reads: the only ones the policy may name the label
 // model for (Document.Labels).
-var LabelPurposes = []string{PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}
+var LabelPurposes = []string{PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks, PurposeIntentCheck}
 
 // LabelChoices are the labels each label step answers, the keys its
 // label_bounds may name: the tracks, the screener's yes (true, a
 // genuine and safe answer) or no, and the thin-issue check's yes (true,
-// nothing to reproduce) or no, and the yes or no of each text fact.
+// nothing to reproduce) or no, the yes or no of each text fact, and the
+// intent check's IntentLabels.
 var LabelChoices = map[string][]string{PurposeTrack: TrackNames, PurposeAnswerScreener: {"true", "false"}, PurposeThinIssue: {"true", "false"},
-	PurposeAskedQuestion: {"true", "false"}, PurposeSeveralAsks: {"true", "false"}}
+	PurposeAskedQuestion: {"true", "false"}, PurposeSeveralAsks: {"true", "false"}, PurposeIntentCheck: IntentLabels}
+
+// The intent check's labels: a changed spec stays inside what the human
+// asked, or it narrows, widens or contradicts it.
+const (
+	IntentInside      = "inside"
+	IntentNarrows     = "narrows"
+	IntentWidens      = "widens"
+	IntentContradicts = "contradicts"
+)
+
+// IntentLabels are the intent check's labels, in the order it asks them.
+var IntentLabels = []string{IntentInside, IntentNarrows, IntentWidens, IntentContradicts}
 
 // DefaultLabelBound is the least probability a label stands at when its
 // step names no bound.
@@ -1889,7 +1906,7 @@ func (d Document) FactoryModel(classes []string, purpose string) string {
 		cl := d.Classes[c]
 		var alias string
 		switch purpose {
-		case PurposeReview, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue:
+		case PurposeReview, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeIntentCheck:
 			alias = cl.ReviewModel
 		case PurposeSupervisor, PurposeGateSupervisor, PurposeBrief:
 			alias = cl.SupervisorModel

@@ -105,6 +105,59 @@ type world struct {
 	version policy.Version
 	cfg     factoryd.RunnerConfig
 	runner  *factoryd.Runner
+	intent  *intentDoor
+}
+
+// intentDoor answers the intent check: the label door's label at p, and
+// the review model's label (chat) below the label's bound, the calls each
+// took counted.
+type intentDoor struct {
+	mu                  sync.Mutex
+	label, chat         string
+	p                   float64
+	labelCalls, chatted int
+}
+
+// labelDoor is a model client whose gateway answers the intent check alone.
+func (w *world) labelDoor() *factoryd.SupervisorModel {
+	door := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		if !w.intent.serve(rw, req, false, "") {
+			http.NotFound(rw, req)
+		}
+	}))
+	w.t.Cleanup(door.Close)
+	return &factoryd.SupervisorModel{GatewayURL: door.URL}
+}
+
+// set makes the door answer label at p, and chat below the bound.
+func (d *intentDoor) set(label string, p float64, chat string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.label, d.p, d.chat = label, p, chat
+}
+
+// calls are the label calls and the review model's calls so far.
+func (d *intentDoor) calls() (label, chat int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.labelCalls, d.chatted
+}
+
+// serve answers req when it is the intent check's, and says whether it was.
+func (d *intentDoor) serve(rw http.ResponseWriter, req *http.Request, stream bool, tool string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch {
+	case req.URL.Path == "/v1/tools/label":
+		d.labelCalls++
+		_ = json.NewEncoder(rw).Encode(map[string]any{"choice": d.label, "p": d.p})
+	case req.Header.Get("X-Factory-Purpose") == policy.PurposeIntentCheck:
+		d.chatted++
+		fakemodel.Answer(rw, stream, 1, tool, map[string]any{"label": d.chat}, "")
+	default:
+		return false
+	}
+	return true
 }
 
 // newWorld is a world with an empty store.
@@ -120,11 +173,12 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tree.Document.Labels = map[string]policy.LabelStep{policy.PurposeIntentCheck: {LabelBounds: map[string]float64{policy.IntentInside: 0.9}}}
 	v, _, err := pg.RecordPolicy(ctx, "planning", tree)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, pg: pg, version: v, wf: &workflows{}, f: forgetest.New(t)}
+	w := &world{t: t, pg: pg, version: v, wf: &workflows{}, f: forgetest.New(t), intent: &intentDoor{label: policy.IntentInside, p: 0.99}}
 	w.f.AddUser("factory-projects", "pw")
 	w.f.AddToken(projectToken, "factory-projects")
 	w.f.AddRepo(repo, map[string]string{"README.md": "hi\n", "main.go": "package main\n"})
@@ -152,7 +206,7 @@ func newWorld(t *testing.T) *world {
 // build makes the runner of the world's configuration.
 func (w *world) build() {
 	w.t.Helper()
-	r, err := factoryd.NewRunner(w.cfg, w.pg, w.kubeC, w.fj, nil, w.objects, &factoryd.SupervisorModel{})
+	r, err := factoryd.NewRunner(w.cfg, w.pg, w.kubeC, w.fj, nil, w.objects, w.labelDoor())
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -242,11 +296,11 @@ func (w *world) stepsOf(id string, names ...string) []map[string]any {
 func (w *world) confirmSpec(id string, n int) {
 	w.t.Helper()
 	ctx := context.Background()
-	idx, _, err := w.pg.PutPlanConfirmation(ctx, id, n, plans.PlanQuestion{Text: "Confirmation of the spec"})
+	idx, _, err := w.pg.AppendPlanQuestion(ctx, id, n, plans.PlanQuestion{Text: "Confirmation of the spec", Kind: plans.QuestionConfirmation})
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if err := w.pg.AnswerPlanQuestion(ctx, id, n, idx, plans.DecisionConfirm, "", "alice"); err != nil {
+	if err := w.pg.AnswerPlanQuestions(ctx, id, n, []factoryd.PlanAnswer{{Idx: idx, Decision: plans.DecisionConfirm}}, "alice"); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -263,7 +317,7 @@ func (w *world) ensureLabels(tracks policy.Tracks) {
 func (w *world) withCompletion() {
 	w.t.Helper()
 	c := &factoryd.Completion{Store: w.pg, Forgejo: w.fj, LiteLLM: litellmKeys(w.t)}
-	r, err := factoryd.NewRunner(w.cfg, w.pg, w.kubeC, w.fj, c, w.objects, &factoryd.SupervisorModel{})
+	r, err := factoryd.NewRunner(w.cfg, w.pg, w.kubeC, w.fj, c, w.objects, w.labelDoor())
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -303,7 +357,9 @@ func (w *world) withGateway() {
 		if len(body.Tools) > 0 {
 			tool = body.Tools[0].Function.Name
 		}
-		fakemodel.Answer(rw, body.Stream, 1, tool, map[string]any{"several": false}, "")
+		if !w.intent.serve(rw, req, body.Stream, tool) {
+			fakemodel.Answer(rw, body.Stream, 1, tool, map[string]any{"several": false}, "")
+		}
 	}))
 	w.t.Cleanup(gw.Close)
 	r, err := factoryd.NewRunner(w.cfg, w.pg, w.kubeC, w.fj, done, w.objects,

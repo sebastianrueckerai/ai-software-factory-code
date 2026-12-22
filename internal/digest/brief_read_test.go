@@ -79,13 +79,13 @@ func readSeed(t *testing.T, s *factoryd.PGStore) (plan kernel.Task, cards []kern
 	if _, err := s.PutPlanQuestions(ctx, plan.ID, rev, []plans.PlanQuestion{{Text: "Does a park expire after a day?", Choices: []string{"yes", "no"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AnswerPlanQuestion(ctx, plan.ID, rev, 1, "", "No, it stays settled until a human answers.", "sebastian"); err != nil {
+	if err := s.AnswerPlanQuestions(ctx, plan.ID, rev, []factoryd.PlanAnswer{{Idx: 1, Text: "No, it stays settled until a human answers."}}, "sebastian"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.PutPlanConfirmation(ctx, plan.ID, rev, plans.PlanQuestion{Text: "Confirm the plan?"}); err != nil {
+	if _, _, err := s.AppendPlanQuestion(ctx, plan.ID, rev, plans.PlanQuestion{Text: "Confirm the plan?", Kind: plans.QuestionConfirmation}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AnswerPlanQuestion(ctx, plan.ID, rev, 2, plans.DecisionConfirm, "", "sebastian"); err != nil {
+	if err := s.AnswerPlanQuestions(ctx, plan.ID, rev, []factoryd.PlanAnswer{{Idx: 2, Decision: plans.DecisionConfirm}}, "sebastian"); err != nil {
 		t.Fatal(err)
 	}
 	for i, c := range p.Cards {

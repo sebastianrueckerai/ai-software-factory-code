@@ -113,6 +113,10 @@ type Tasks interface {
 	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 	// PlanQuestions are revision's questions of plan task id, in order.
 	PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error)
+	// PlanIntent is plan task id's intent: a human's own words, in order.
+	PlanIntent(ctx context.Context, id string) ([]plans.IntentEntry, error)
+	// AddPlanIntent adds a human's words to plan task id's intent.
+	AddPlanIntent(ctx context.Context, id string, e plans.IntentEntry) (seq int, added bool, err error)
 	// PlanProofs are plan task id's blind proofs, every round's, in idx
 	// order; a round's rows carry its number.
 	PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error)

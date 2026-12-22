@@ -41,6 +41,7 @@ func init() {
 	prompts.RegisterLimit("maxWhy", policy.WhyMax)
 	prompts.RegisterAnswer[ScreeningAnswer]("screening")
 	prompts.RegisterAnswer[TrackAnswer]("track")
+	prompts.RegisterAnswer[IntentAnswer]("intent")
 	prompts.RegisterAnswer[SpecAnswer]("spec")
 	prompts.RegisterAnswer[CriteriaAnswer]("criteria")
 	prompts.RegisterAnswer[CardsAnswer]("cards")
@@ -68,6 +69,12 @@ type ReproAnswer struct {
 // model's or the review model's below its bound.
 type TrackAnswer struct {
 	Track string `json:"track" enum:"direct,plan"`
+}
+
+// IntentAnswer is the intent check's answer, its label alone: the label
+// model's or the review model's below its bound.
+type IntentAnswer struct {
+	Label string `json:"label" enum:"inside,narrows,widens,contradicts"`
 }
 
 // SpecAnswer is the planner's first step: a session hands in the spec

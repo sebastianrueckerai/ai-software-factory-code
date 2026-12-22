@@ -88,7 +88,9 @@
 {{end}}{{with .PlanRows}}<ul>{{range .}}<li>{{.Title}}{{with .FollowUps}}<ul>{{range .}}<li>{{.Line}}</li>{{end}}</ul>{{end}}</li>{{end}}</ul>
 {{end}}{{with .PlanStages}}<p>Stages: {{join . ", "}}.</p>
 {{end}}{{with .TakeOffWhys}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>
-{{end}}{{range .Questions}}{{if .Answered}}<p class="answered">{{if eq .Kind "confirmation"}}{{askline .Text}}{{else}}{{.Text}}{{end}}: {{.Reply}} ({{.AnsweredBy}})</p>
+{{end}}{{with .Intent}}<h4>Intent</h4><p class="meta">A human's own words. Each change of the plan's spec is checked against them.</p>
+{{range .}}<p class="meta">{{if eq .Kind "request"}}The request{{else if eq .Kind "answer"}}An answer{{else if eq .Kind "message"}}A message to its planner{{else}}A comment{{end}} by {{.Author}}</p><div class="info">{{markup .Text}}</div>
+{{end}}{{end}}{{range .Questions}}{{if .Answered}}<p class="answered">{{if eq .Kind "confirmation"}}{{askline .Text}}{{else}}{{.Text}}{{end}}: {{.Reply}} ({{.AnsweredBy}})</p>
 {{end}}{{end}}{{template "evidence-criteria" .}}{{with .Holdouts}}<h4>The extra promises</h4>{{range .}}<p class="claim">{{.Claim}} <span class="meta">{{.Blurb}}</span></p>
 <p class="meta">Inputs: {{.Inputs}}<br>Expected: {{.Expected}}</p>
 {{end}}{{end}}{{else}}{{range .GateLines}}<p class="meta gate-line">{{.Words}} met ({{.Word}}): {{.Evidence}}</p>

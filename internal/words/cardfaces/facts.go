@@ -1061,6 +1061,8 @@ type PlanFacts struct {
 	OffMain, OffMainWhys []string
 	HoldoutsOpen, Asks   int
 	Round                PlanRound
+	// Inside: the intent check found the revision inside what was asked.
+	Inside bool
 }
 
 // PlanRound is the planner round that wrote a plan's revision, from the
