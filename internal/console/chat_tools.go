@@ -192,8 +192,9 @@ type toolInput struct {
 	// arguments carry it
 	undo bool
 
-	// Shown is a give_room proposal's guard, the room its line named by
-	// factoryd.RoomGuard's names, which Act weighs at Do it.
+	// Shown is a give_room proposal's guard, the room the card left when
+	// its line was read, by cases.RoomGuard's names, which Act weighs at
+	// Do it.
 	Shown map[string]string `json:"shown,omitempty"`
 	// Seen is the state a write's offer judged (pinSeen), which its run
 	// compares.

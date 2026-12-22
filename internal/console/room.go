@@ -76,7 +76,7 @@ func readoutOf(f cases.CaseFacts, get func(field string) string, at string, name
 	// money the rule leaves clear is enough, not left out: the same raises
 	room := cases.RoomFor(f, n, money || !touched)
 	v.Readout = factoryd.ReadoutOf(f, room)
-	shown := room.Shown()
+	shown := cases.RoomShown(f)
 	for _, k := range cases.RoomGuard {
 		v.Guard = append(v.Guard, hidden{name(k), shown[k]})
 	}

@@ -296,12 +296,21 @@ resources page, a period that recurs and no instant.
   money would pass the card's spend limit, it raises the limit first. The
   opened card shows these figures before the press: five buttons set the
   count, and a table of what is left, what the press adds and what the
-  card then has shows the agent time and the money. The money's tick
+  card then has shows the agent time and the money. Beside the count a
+  line says what one session of the card costs, from its sessions so
+  far, and under the table one says apart what the count is worth and
+  what it adds to the card's limits (“2 sessions' worth is about 28
+  minutes and 2.40 EUR. With 18 min and 2.00 EUR left, it adds 24 min and
+  1.60 EUR to the card's limits.”). The money's tick
   follows the count, set when the card lacks money for it, until the human
   sets it; until then the press weighs the room with its money, as the
-  table does. A press whose money and spend limit moved by 0.10 EUR at most
-  since the table showed them, as a running card's do with each model
-  call, gives the money worked out at the press. “Add money to the
+  table does. The press posts the room the card left when the table was
+  read: its starts, agent time and money left and its spend limit. Every
+  count's raises follow from them, so a press of a count the table did
+  not show yet gives that count's raises, and a press after a give or a
+  session meets “The room changed”. Money left that moved by 0.10 EUR at
+  most and agent time left that moved by a minute at most, as a running
+  card's do, still hold, and the press gives what it works out then. “Add money to the
   chat” on the chat's budget card shows the money row alone, the amount
   in its adds column. On a card that
   ended it is refused. After a grant that bought nothing (a session
