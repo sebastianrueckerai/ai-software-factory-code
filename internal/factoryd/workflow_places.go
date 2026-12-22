@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -46,7 +47,8 @@ type CIRepo struct {
 // this factoryd promised to a pod it has not created yet, then take their
 // room as a new pod would. One lock orders the reads and the promises, and
 // a promise counts until a read holds its pod, so a read counts every pod
-// exactly once, as a promise or as a pod. A node with a NoSchedule or
+// exactly once, as a promise or as a pod. A pod has one promise, and a
+// promise ends by itself at promiseBound. A node with a NoSchedule or
 // NoExecute taint holds no work pod.
 type Placer struct {
 	Kube interface {
@@ -58,15 +60,29 @@ type Placer struct {
 	// both.
 	Need      func(track string) kube.PodNeed
 	Namespace func(taskID string) string
+	// Now is the clock of the promises; nil is time.Now.
+	Now func() time.Time
 
 	mu       sync.Mutex
-	promised map[*promise]bool
+	promised map[string]*promise // by pod, namespace/name
 }
 
 // promise is the room taken for a pod not created yet, or not yet read.
 type promise struct {
-	pod  string // namespace/name
 	need kube.PodNeed
+	at   time.Time
+}
+
+// promiseBound is how long a promise counts at most: a session's room is
+// held for roomHold before its activity claims it and creates its pod
+// within seconds, and a CI runner's pod is created within its poll.
+const promiseBound = roomHold + time.Minute
+
+func (r *Placer) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
 }
 
 // nodeRoom is one read of the room: what each untainted node has left and
@@ -135,13 +151,14 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 	for _, u := range unplaced {
 		held[u.Pod] = true
 	}
-	for p := range r.promised {
-		if held[p.pod] {
-			delete(r.promised, p)
+	now := r.now()
+	for pod, p := range r.promised {
+		if held[pod] || now.Sub(p.at) >= promiseBound {
+			delete(r.promised, pod)
 			continue
 		}
 		waiting = append(waiting, kube.UnplacedPod{Need: p.need})
-		if ns, _, _ := strings.Cut(p.pod, "/"); strings.HasPrefix(p.pod, ns+"/"+gateway.SessionPod) {
+		if ns, _, _ := strings.Cut(pod, "/"); strings.HasPrefix(pod, ns+"/"+gateway.SessionPod) {
 			room.running[ns] = true
 		}
 	}
@@ -166,11 +183,13 @@ func (r *Placer) Read(ctx context.Context) (*nodeRoom, error) {
 // Take reads the room and, when need fits a node, promises it there for
 // the pod factoryd is about to create (pod, namespace/name): the node, and
 // the release that ends the promise when the pod will not be created. A
-// promise ends by itself once a read holds its pod. When no node has the
-// room, why says what none has.
+// promise ends by itself once a read holds its pod, and at promiseBound;
+// a Take for a pod already promised replaces its promise. When no node
+// has the room, why says what none has.
 func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed) (node string, release func(), why string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	delete(r.promised, pod)
 	room, err := r.look(ctx)
 	if err != nil {
 		return "", nil, "", err
@@ -180,14 +199,16 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed) (node 
 		return "", nil, room.shortfall(need), nil
 	}
 	if r.promised == nil {
-		r.promised = map[*promise]bool{}
+		r.promised = map[string]*promise{}
 	}
-	p := &promise{pod, need}
-	r.promised[p] = true
+	p := &promise{need, r.now()}
+	r.promised[pod] = p
 	return room.names[i], func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		delete(r.promised, p)
+		if r.promised[pod] == p {
+			delete(r.promised, pod)
+		}
 	}, "", nil
 }
 
@@ -239,10 +260,11 @@ func largestFirst(needs []kube.PodNeed) []kube.PodNeed {
 // admits reports whether card t may take a slot beside holders, the cards
 // holding one now. Every holder without a session pod on a node or a
 // promise keeps the need of its track's session pods, the largest first;
-// t fits when a node has room left for its own need. A holder no node can
-// take now refuses every card: the nodes are already short of what the
-// admitted cards need. A need no node could ever hold (never) waits for
-// nothing: such a card is admitted, and as a holder it takes no room.
+// then t fits when a node has room left for its own need, or t's own pod
+// or promise, the room its wait took, already holds it. A holder no node
+// can take now refuses every card: the nodes are already short of what
+// the admitted cards need. A need no node could ever hold (never) waits
+// for nothing: such a card is admitted, and as a holder it takes no room.
 func (r *nodeRoom) admits(holders []kernel.Task, t kernel.Task) bool {
 	if !r.read {
 		return false
@@ -256,8 +278,12 @@ func (r *nodeRoom) admits(holders []kernel.Task, t kernel.Task) bool {
 			needs = append(needs, need)
 		}
 	}
+	needs = largestFirst(needs)
+	if !r.running[r.namespace(t.ID)] {
+		needs = append(needs, r.need(t.Track))
+	}
 	room := &nodeRoom{free: slices.Clone(r.free)}
-	for _, need := range append(largestFirst(needs), r.need(t.Track)) {
+	for _, need := range needs {
 		if !room.take(need) {
 			return false
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
@@ -118,16 +119,92 @@ func TestAPromiseHoldsItsRoomUntilItsPodIsRead(t *testing.T) {
 
 	p = placer(t, prodNodes(t))
 	var releases []func()
-	for range 3 {
-		_, r, _, _ := p.Take(context.Background(), "ns/coding", codingNeed)
+	for i := range 3 {
+		_, r, _, _ := p.Take(context.Background(), fmt.Sprintf("ns-%d/coding", i), codingNeed)
 		releases = append(releases, r)
 	}
-	if _, r, _, _ := p.Take(context.Background(), "ns/coding", codingNeed); r != nil {
+	if _, r, _, _ := p.Take(context.Background(), "ns-3/coding", codingNeed); r != nil {
 		t.Fatal("a fourth coding session placed")
 	}
 	releases[0]()
-	if _, r, _, _ := p.Take(context.Background(), "ns/coding", codingNeed); r == nil {
+	if _, r, _, _ := p.Take(context.Background(), "ns-3/coding", codingNeed); r == nil {
 		t.Fatal("a released promise left its room taken")
+	}
+}
+
+// clockedNode is a placer on one node with 6Gi of memory free, and the
+// clock of its promises.
+func clockedNode(t *testing.T) (*factoryd.Placer, *time.Time) {
+	api := kubetest.New(t)
+	putNode(api, "a", "89671164575", "7950m", "6Gi", "[]")
+	p := placer(t, api)
+	now := time.Date(2026, 12, 22, 18, 42, 0, 0, time.UTC)
+	p.Now = func() time.Time { return now }
+	return p, &now
+}
+
+// A pod has one promise, and a promise ends by itself 3 minutes after it
+// was made. On 6Gi a retried Take of a coding pod's 4Gi replaces its own
+// promise, so it is placed again; the 2Gi left refuse a second coding
+// pod, and the replaced promise's release ends nothing. The promise
+// refuses it 2m59s on and lets it in at 3m.
+func TestAPodHasOnePromiseThatEndsAtItsBound(t *testing.T) {
+	p, now := clockedNode(t)
+	ctx := context.Background()
+	_, first, _, _ := p.Take(ctx, "ns-x/worker-s-room-x", codingNeed)
+	if _, again, why, err := p.Take(ctx, "ns-x/worker-s-room-x", codingNeed); again == nil {
+		t.Fatalf("a retried Take of one pod refused beside its own promise: %s %v", why, err)
+	}
+	const why = "no node has 4Gi of memory free"
+	if _, r, got, _ := p.Take(ctx, "ns-y/worker-s-room-y", codingNeed); r != nil || got != why {
+		t.Fatalf("a second pod beside the promise: placed %v, why %q; want %q", r != nil, got, why)
+	}
+	first()
+	if _, r, _, _ := p.Take(ctx, "ns-y/worker-s-room-y", codingNeed); r != nil {
+		t.Fatal("the replaced promise's release ended the promise that replaced it")
+	}
+	*now = now.Add(2*time.Minute + 59*time.Second)
+	if _, r, _, _ := p.Take(ctx, "ns-y/worker-s-room-y", codingNeed); r != nil {
+		t.Fatal("a promise 2m59s old no longer counted")
+	}
+	*now = now.Add(time.Second)
+	if _, r, why, err := p.Take(ctx, "ns-y/worker-s-room-y", codingNeed); r == nil {
+		t.Fatalf("a promise whose pod never appeared still took its room at 3m: %s %v", why, err)
+	}
+}
+
+// A card's own promise is the room its wait took, not room another card
+// holds: on 6Gi with card c's 4Gi promised, c is admitted, and card d,
+// which has none, is refused in the 2Gi left.
+func TestACardsOwnPromiseIsItsRoom(t *testing.T) {
+	p, _ := clockedNode(t)
+	if _, r, why, err := p.Take(context.Background(), "ns-c/worker-s-room-c", codingNeed); r == nil {
+		t.Fatalf("c's room refused: %s %v", why, err)
+	}
+	s := factorydtest.Store(t, "workflow")
+	w, _ := bounded(s, p)
+	if admit(t, s, w, "direct", "c") != 1 {
+		t.Fatal("card c was refused beside its own promise")
+	}
+	if admit(t, s, w, "direct", "d") != 0 {
+		t.Fatal("card d was admitted with 2Gi left")
+	}
+}
+
+// A promise whose pod never appears holds a card's room for 3 minutes, no
+// longer: on 6Gi a leaked 4Gi promise refuses a coding card, which is
+// admitted on its next start 3 minutes on.
+func TestAWaitingCardIsAdmittedOnceALeakedPromiseEnded(t *testing.T) {
+	p, now := clockedNode(t)
+	p.Take(context.Background(), "ns-gone/worker-s-room-gone", codingNeed)
+	s := factorydtest.Store(t, "workflow")
+	w, rec := bounded(s, p)
+	if admit(t, s, w, "direct", "c") != 0 {
+		t.Fatal("the card was admitted beside the leaked promise, 2Gi left")
+	}
+	*now = now.Add(3 * time.Minute)
+	if err := w.Start(context.Background(), "c"); err != nil || fmt.Sprint(rec.ids) != "[c]" {
+		t.Fatalf("after the promise's bound the start let %v through, %v; want [c]", rec.ids, err)
 	}
 }
 
