@@ -55,7 +55,11 @@ func openReport(ctx context.Context, store Store, workflows Workflows, budget po
 	switch {
 	case t.Status == "closed" && strings.HasPrefix(t.ClosingReason, ReasonCardGone):
 		// the card's earlier end closed its report task (endOrphanReport);
-		// the card lives again and needs the report: a new run
+		// the card lives again and needs the report: a new run, which an
+		// earlier run's summary would end before its session
+		if err := store.SetAgentSummary(ctx, t.ID, ""); err != nil {
+			return kernel.Task{}, fmt.Errorf("open the %s task %s again: %w", source, t.ID, err)
+		}
 		if err := store.TransitionTask(ctx, t.ID, []string{"closed"}, "queued"); err != nil {
 			return kernel.Task{}, fmt.Errorf("open the %s task %s again: %w", source, t.ID, err)
 		}

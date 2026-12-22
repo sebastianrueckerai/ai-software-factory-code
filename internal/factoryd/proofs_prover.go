@@ -1107,10 +1107,14 @@ func proverAgain(prover kernel.Task, s proofState) bool {
 }
 
 // proveAgain runs plan's prover task again for revision at main's head:
-// its counters go back to zero, as a replanned plan's own do, and its
-// revision records the round it runs for, so one replan opens one run.
+// its counters go back to zero, as a replanned plan's own do, its revision
+// records the round it runs for, so one replan opens one run, and the
+// earlier run's summary goes, which RunReport reads as a session that ran.
 func (r *proofs) proveAgain(ctx context.Context, plan, prover kernel.Task, revision int, head string) error {
 	if err := r.store.SetTaskPlanRevision(ctx, prover.ID, revision); err != nil {
+		return err
+	}
+	if err := r.store.SetAgentSummary(ctx, prover.ID, ""); err != nil {
 		return err
 	}
 	if err := r.store.TransitionTask(ctx, prover.ID, reopenFrom, "queued"); err != nil {

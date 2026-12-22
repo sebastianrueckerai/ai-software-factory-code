@@ -117,3 +117,36 @@ func TestAProversEscalateEndsItsRunUnprovedWithItsAsk(t *testing.T) {
 		t.Fatalf("result = %+v, want the prover's ask with five proofs owed", u)
 	}
 }
+
+// A prover the pass opens again starts a new session: the summary its
+// earlier run kept, there "the prover filed no proofs", is that run's
+// answer, not the new run's.
+func TestAProverOpenedAgainStartsANewSession(t *testing.T) {
+	r, _ := newProverRig(t)
+	ctx := context.Background()
+	r.filingSeed()
+	r.cardOf("c-base-"+r.task, "base", "done")
+	r.cardOf("c-sizes-"+r.task, "sizes", "queued")
+	r.cardOf("c-integ-"+r.task, "integ", "queued")
+	if err := r.pg.SetAgentSummary(ctx, r.prover(), "the prover filed no proofs"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.TransitionTask(ctx, r.prover(), []string{"running"}, "failed"); err != nil {
+		t.Fatal(err)
+	}
+	// its run was for no revision of the plan, which owes revision 1's
+	if err := r.pg.SetTaskPlanRevision(ctx, r.prover(), 0); err != nil {
+		t.Fatal(err)
+	}
+	r.runner.CriteriaPass(ctx)
+	if tk, _, _ := r.pg.Task(ctx, r.prover()); tk.Status != "queued" || tk.AgentSummary != "" {
+		t.Fatalf("prover = %s with summary %q, want queued with none", tk.Status, tk.AgentSummary)
+	}
+	s := r.filingSession()
+	if err := s.end(); err != nil {
+		t.Fatalf("the session's activity: %v", err)
+	}
+	if n := len(r.cluster.created()); n != 1 {
+		t.Fatalf("pods = %d, want the new run's session", n)
+	}
+}
