@@ -549,8 +549,8 @@ func criteriaSetFindings(criteria []plans.PlanCriterion, shape policy.PlanShape)
 	return out
 }
 
-// proofsDir is the directory the prover writes the hold-outs' tests in,
-// which the building agents never see.
+// proofsDir is the repository's top directory the prover writes the
+// hold-outs' tests in, which the building agents never see.
 const proofsDir = "proofs"
 
 // criterionFindings are the findings on criterion c alone: well formed
@@ -586,8 +586,8 @@ func criterionFindings(c plans.PlanCriterion) []string {
 		for _, f := range suiteFindings(c.Suite) {
 			add("%s", f)
 		}
-		if slices.Contains(strings.Split(path.Clean(c.Suite), "/"), proofsDir) {
-			add("suite %q lies in a %s/ directory, where the prover writes the hold-outs' tests, which no card may list: name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there", c.Suite, proofsDir)
+		if strings.HasPrefix(path.Clean(c.Suite)+"/", proofsDir+"/") {
+			add("suite %q lies under %s/, where the prover writes the hold-outs' tests, which no card may list: name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there", c.Suite, proofsDir)
 		}
 		if c.Name != "" && !proofName.MatchString(c.Name) {
 			const name = "a test's name of letters, digits, _ and the / of a subtest, such as TestSizeBound or TestSizeBound/over"

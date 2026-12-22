@@ -1233,7 +1233,7 @@ kind test criterion that names no suite or no test, and per okayed
 hold-out on main, each in a file of its workspace, a hold-out's under
 `proofs/` as the prover's step asks. A kind test criterion that names its suite and its test is
 the card's that cites it: the card lists the suite's directory and its
-builder writes the test, and a suite in a `proofs/` directory is a
+builder writes the test, and a suite under the repository's top `proofs/` is a
 finding on the criterion, so no card lists the directory the hold-outs'
 tests land in. The prover's session
 files the set through `file_proofs`, three filings at most, the last
