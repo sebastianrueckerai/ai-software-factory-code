@@ -1272,7 +1272,8 @@ same firing does nothing. A firing of the same cause as an earlier card
 the runs of one CronJob are one cause) joins that card instead of filing
 one, and no new judgment starts: while the card is live, and, for a human
 card of a rule that clears, while the firing starts sooner after the clear
-than the episode lasted, from its first firing's start to that clear. Its
+than the last firing lasted, from its start to that clear, so a rule that
+flapped for hours files a new card when it fires again a day later. Its
 alerts row names the card, the card's case counts the firings (`firings`,
 `last_fired`) and a live card's story says "It fired N times, the last at
 <time>". An event joins a live card only, since the card's end is a fact

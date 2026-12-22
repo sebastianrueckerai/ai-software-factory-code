@@ -1052,13 +1052,13 @@ func (in *AlertIntake) rolloutAt(ctx context.Context, at time.Time, name, ns str
 func (in *AlertIntake) file(ctx context.Context, a SigNozAlert, p kernel.Project, ns, at string, refiled bool) error {
 	row := alertRow(a, p, ns, at, refiled)
 	if !refiled {
-		to, t, ok, err := in.standing(ctx, a, ns)
+		t, ok, err := in.standing(ctx, a, ns)
 		if err != nil {
 			return err
 		}
 		if ok {
 			row.TaskID = t.ID
-			row.Detail["issue"], row.Detail["episode_start"] = t.IssueNumber, episodeStart(to)
+			row.Detail["issue"] = t.IssueNumber
 			if _, err := in.Store.InsertAlert(ctx, row); err != nil {
 				return err
 			}
@@ -1082,26 +1082,20 @@ func cause(name string, labels map[string]string) map[string]string {
 	return out
 }
 
-// episodeStart is the start of the first firing of row's cause that row's
-// card took: a joined row carries it, a card's own row is its first.
-func episodeStart(row alerts.Alert) string {
-	s, _ := cmp.Or(row.Detail["episode_start"], row.Detail["starts_at"]).(string)
-	return s
-}
-
-// standing is the newest alerts row of alert a's cause in namespace ns
-// (the same rule and the same labels, cause) and its card, when a's firing
+// standing is the card of the newest alerts row of alert a's cause in
+// namespace ns (the same rule and the same labels, cause), when a's firing
 // joins that card: while the card is live, and for a human card of a rule
-// that clears, while a's start comes sooner after the clear than the
-// episode lasted, from its first firing's start to that clear. An event
+// that clears, while a's start comes sooner after the clear than that
+// row's firing lasted, from its start to the clear, so a firing a day
+// later is a new card however long the rule flapped before. An event
 // joins a live card only: the card's end is the fact that changed. An
 // agent card that ended merged its fix or closed, so a firing after it is
 // new.
-func (in *AlertIntake) standing(ctx context.Context, a SigNozAlert, ns string) (alerts.Alert, kernel.Task, bool, error) {
+func (in *AlertIntake) standing(ctx context.Context, a SigNozAlert, ns string) (kernel.Task, bool, error) {
 	name := textutil.OneLine(a.Labels["alertname"])
 	rows, err := in.Store.NewestAlertRows(ctx, alerts.AlertSigNoz, ns)
 	if err != nil {
-		return alerts.Alert{}, kernel.Task{}, false, err
+		return kernel.Task{}, false, err
 	}
 	want := cause(name, a.Labels)
 	var newest alerts.Alert
@@ -1111,25 +1105,26 @@ func (in *AlertIntake) standing(ctx context.Context, a SigNozAlert, ns string) (
 		}
 	}
 	if newest.ID == 0 {
-		return alerts.Alert{}, kernel.Task{}, false, nil
+		return kernel.Task{}, false, nil
 	}
 	t, filed, err := in.Store.Task(ctx, newest.TaskID)
 	if err != nil || !filed {
-		return alerts.Alert{}, kernel.Task{}, false, err
+		return kernel.Task{}, false, err
 	}
 	if !kernel.Final(t.Status) {
-		return newest, t, true, nil
+		return t, true, nil
 	}
 	if t.Kind != "human" || newest.Detail["event"] == true {
-		return alerts.Alert{}, kernel.Task{}, false, nil
+		return kernel.Task{}, false, nil
 	}
 	resolved, _ := newest.Detail["resolved_at"].(string)
 	cleared, err1 := time.Parse(time.RFC3339, resolved)
-	first, err2 := time.Parse(time.RFC3339, episodeStart(newest))
-	if err1 != nil || err2 != nil || a.StartsAt.Before(cleared) || a.StartsAt.Sub(cleared) >= cleared.Sub(first) {
-		return alerts.Alert{}, kernel.Task{}, false, nil
+	started, _ := newest.Detail["starts_at"].(string)
+	fired, err2 := time.Parse(time.RFC3339, started)
+	if err1 != nil || err2 != nil || a.StartsAt.Before(cleared) || a.StartsAt.Sub(cleared) >= cleared.Sub(fired) {
+		return kernel.Task{}, false, nil
 	}
-	return newest, t, true, nil
+	return t, true, nil
 }
 
 // repeat records alert a's firing at at on card t, which an earlier firing

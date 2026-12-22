@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
@@ -95,9 +96,9 @@ func TestTheFailedRunsOfOneCronJobJoinOneCard(t *testing.T) {
 // A rule that clears joins the human card of its last firing while it comes
 // back sooner than its episode lasted. It fires from 14:00 to 14:30 and its
 // card closes; a firing at 14:40, ten minutes after the clear, joins that
-// card (2 firings) and files nothing. That firing clears at 14:50, so the
-// episode lasted 50 minutes, and a firing at 16:00, 70 minutes after, files
-// a new card.
+// card (2 firings) and files nothing. That firing clears at 14:50, so it
+// lasted 10 minutes, and a firing at 16:00, 70 minutes after, files a new
+// card.
 func TestAFiringSoonAfterItsClearJoinsTheClosedCard(t *testing.T) {
 	r := newAlertRig(t)
 	alertsHumanDemo(r)
@@ -116,5 +117,33 @@ func TestAFiringSoonAfterItsClearJoinsTheClosedCard(t *testing.T) {
 	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-22T16:00:00Z", alertsNeverEnds))
 	if tasks := alertsTasks(r); len(tasks) != 2 || tasks[1].ID == card.ID {
 		t.Fatalf("the firing 70 minutes after a 50-minute episode: %d cards, want a new one", len(tasks))
+	}
+}
+
+// The window is the last firing's, not the flapping's whole: a rule fires
+// from 00:00 to 10:00 and its card closes; a firing at 19:00, 9 hours
+// after the clear, joins it, and the follow routine's judge still sees it
+// fire. It clears at 19:10, so it lasted 10 minutes, and a firing the next
+// day at 14:00 files a new card.
+func TestAFiringADayAfterAFlappingRuleFilesANewCard(t *testing.T) {
+	r := newAlertRig(t)
+	alertsHumanDemo(r)
+	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-20T00:00:00Z", alertsNeverEnds))
+	alertsDeliver(r, sigAlert("resolved", "fp-room", "demo-staging", "2026-12-20T00:00:00Z", "2026-12-20T10:00:00Z"))
+	card := alertsTasks(r)[0]
+	alertsEnd(r, card.ID, "closed", time.Now())
+	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-20T19:00:00Z", alertsNeverEnds))
+	if tasks := alertsTasks(r); len(tasks) != 1 {
+		t.Fatalf("the firing 9 hours after a 10-hour firing: %d cards, want the one", len(tasks))
+	}
+	since, _ := time.Parse(time.RFC3339, "2026-12-20T18:00:00Z")
+	fired, err := factoryd.PlatformAlertsSince(context.Background(), r.pg, []string{"demo-staging"}, since)
+	if err != nil || len(fired) != 1 || fired[0].Detail["starts_at"] != "2026-12-20T19:00:00Z" {
+		t.Fatalf("the judge's alerts since 18:00 = %+v, %v; want the joined 19:00 firing", fired, err)
+	}
+	alertsDeliver(r, sigAlert("resolved", "fp-room", "demo-staging", "2026-12-20T19:00:00Z", "2026-12-20T19:10:00Z"))
+	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-21T14:00:00Z", alertsNeverEnds))
+	if tasks := alertsTasks(r); len(tasks) != 2 || tasks[1].ID == card.ID {
+		t.Fatalf("the firing a day after a 10-minute firing: %d cards, want a new one", len(tasks))
 	}
 }
