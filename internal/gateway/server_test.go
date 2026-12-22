@@ -1506,6 +1506,48 @@ func TestCutUpstreamAbortsTheClientAndBooksWhatWasUsed(t *testing.T) {
 	}
 }
 
+// brokenClient is a client connection that breaks at its first byte while the request's context stands, as
+// a caller that went away looks before the server notices it.
+type brokenClient struct{ header http.Header }
+
+func (b *brokenClient) Header() http.Header       { return b.header }
+func (b *brokenClient) WriteHeader(int)           {}
+func (b *brokenClient) Write([]byte) (int, error) { return 0, errors.New("write: broken pipe") }
+
+// A caller whose connection breaks is a caller that left, not a cut upstream: the call is audited
+// client_canceled and booked at what LiteLLM logged, 2 + 0.07 = 2.07 EUR, and the handler ends without
+// aborting a connection that is gone.
+func TestABrokenClientIsACallerThatLeft(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.ReadAll(r.Body) // #nosec G104 -- the stub reads the call as LiteLLM does
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n")
+	}))
+	t.Cleanup(up.Close)
+	store := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
+	h := gateway.NewServer(gateway.ServerOptions{
+		Auth:  fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "sa"}},
+		Store: store, Minter: &fakeMinter{}, LiteLLMURL: up.URL, Prices: testPrices,
+		Spend: &fakeSpend{cost: 0.07, foundAt: 1}, SettleWait: 50 * time.Millisecond, SettleEvery: time.Millisecond,
+	}).Routes("test")
+	body := strings.Replace(chatBody("small"), `"model"`, `"stream":true,"model"`, 1)
+	func() {
+		defer func() {
+			if p := recover(); p != nil {
+				t.Errorf("the handler panicked with %v on a client that is gone", p)
+			}
+		}()
+		h.ServeHTTP(&brokenClient{header: http.Header{}}, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body)))
+	}()
+	audits := store.auditRows()
+	if last := audits[len(audits)-1]; last.Decision != "client_canceled" || last.Reason != "caller left; priced from LiteLLM's spend log: 0.07 EUR" {
+		t.Fatalf("audit = %q %q; want client_canceled, priced from the spend log", last.Decision, last.Reason)
+	}
+	if task, _, _ := store.Task(context.Background(), "42"); task.SpentEUR != 2.07 || store.openHolds() != 0 {
+		t.Fatalf("spent %v, %d holds open; want 2.07, none", task.SpentEUR, store.openHolds())
+	}
+}
+
 // The existing "litellm unreachable refuses 502" case in TestChatCompletions
 // is the regression for this same site with the client still connected: a
 // real transport failure must keep answering 502 error_upstream.

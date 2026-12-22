@@ -1513,7 +1513,7 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 		// spend log prices it (settle). Any other answer is one JSON document
 		// with its usage.
 		scan := &usageScanner{doc: !stream}
-		copyErr := s.stream(w, io.TeeReader(res.Body, scan))
+		cutErr, leftErr := s.stream(w, io.TeeReader(res.Body, scan))
 		var cost *float64
 		if stream {
 			cost = scan.usage.Cost
@@ -1524,15 +1524,17 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 			}
 		}
 		c.usage.PromptTokens, c.usage.CachedTokens, c.usage.OutputTokens = scan.usage.Prompt, scan.usage.Details.Cached, scan.usage.Output
-		if cost == nil && r.Context().Err() != nil {
+		// a write that fails is a caller gone before the server saw it go
+		left := r.Context().Err() != nil || leftErr != nil
+		if cost == nil && left {
 			s.settle(c, "client_canceled", "caller left")
 			return
 		}
-		if r.Context().Err() == nil && (copyErr != nil || stream && !scan.done) {
+		if !left && (cutErr != nil || stream && !scan.done) {
 			up.status = "cut"
 			cause := "upstream stream cut before [DONE]"
-			if copyErr != nil {
-				cause = "upstream stream cut: " + copyErr.Error()
+			if cutErr != nil {
+				cause = "upstream stream cut: " + cutErr.Error()
 			}
 			if cost != nil {
 				c.addNote(cause)
@@ -1724,26 +1726,27 @@ func (u *usageScanner) parse(data []byte) {
 }
 
 // stream copies the upstream body with per-write flushes so SSE streaming
-// responses pass through unbuffered. It returns the read or write error
-// that ended the copy, nil at the body's end.
-func (s *Server) stream(w http.ResponseWriter, body io.Reader) error {
+// responses pass through unbuffered. It returns the error that ended the
+// copy: cut, the upstream's read, or left, the write to the client; both
+// nil at the body's end.
+func (s *Server) stream(w http.ResponseWriter, body io.Reader) (cut, left error) {
 	flusher, _ := w.(http.Flusher)
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := body.Read(buf)
 		if n > 0 {
 			if _, werr := w.Write(buf[:n]); werr != nil {
-				return werr
+				return nil, werr
 			}
 			if flusher != nil {
 				flusher.Flush()
 			}
 		}
 		if err == io.EOF {
-			return nil
+			return nil, nil
 		}
 		if err != nil {
-			return err
+			return err, nil
 		}
 	}
 }
