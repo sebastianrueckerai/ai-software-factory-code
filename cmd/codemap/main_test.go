@@ -66,6 +66,10 @@ func tgz(t *testing.T) []byte {
 }
 
 func TestRun(t *testing.T) {
+	abs, err := filepath.Abs(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		name   string
 		args   []string
@@ -78,6 +82,10 @@ func TestRun(t *testing.T) {
 		{"tar", []string{"-tar", "outline", "a/a.go"}, tgz(t), 0, aGo + outlineEnd},
 		{"bad tar", []string{"-tar", "outline", "a/a.go"}, []byte("package x\n"), 2, ""},
 		{"no command", nil, nil, 2, ""},
+		{"absolute", []string{"outline", abs + "/a/a.go"}, nil, 0, aGo + outlineEnd},
+		{"absolute path:line", []string{"uses", abs + "/a/a.go:99"}, nil, 1, "a/a.go:99 is in no declaration. Nearest: a/a.go:27 func New.\n"},
+		{"outside", []string{"outline", "/etc/passwd"}, nil, 1, "\"/etc/passwd\" is outside the workspace " + abs + ": send a path under it, or one relative to it.\n"},
+		{"sibling", []string{"outline", abs + "x/a.go"}, nil, 1, "\"" + abs + "x/a.go\" is outside the workspace " + abs + ": send a path under it, or one relative to it.\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
