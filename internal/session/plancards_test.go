@@ -3,13 +3,17 @@ package session_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -202,4 +206,70 @@ func TestACutCriteriaSessionsNextBriefShowsWhatItStored(t *testing.T) {
 			t.Fatalf("the brief holds %q:\n%s", not, brief)
 		}
 	}
+}
+
+// A planner step's session runs on past a put and a list, and its passed hand-in ends it: factoryd
+// posts the worker's /end with the filing's line, a step before the last as well.
+func TestAPlannerSessionEndsAtItsHandInAndNotAtAPut(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-plan", Status: "running", Objective: "Link shortener\n\nBuild a link shortener.", Repository: repo, SHA: "abc123",
+		IssueNumber: 5, Author: "visitor", Process: "spec", Track: policy.TrackPlan, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.s3.Put(ctx, "sessions/t-plan/timeline.jsonl", nil); err != nil {
+		t.Fatal(err)
+	}
+	ends := func() []string {
+		var out []string
+		for _, p := range w.worker.Posts() {
+			if strings.HasPrefix(p, "POST /end") {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	synctest.Test(t, func(t *testing.T) {
+		bubble := make(chan struct{})
+		defer close(bubble)
+		done := make(chan struct{})
+		go w.runPod(t, bubble, "t-plan", []string{""})
+		go func() {
+			defer close(done)
+			env := w.actEnv()
+			env.SetTestTimeout(24 * time.Hour)
+			if _, err := env.ExecuteActivity(plans.ActivityRunPlan, "t-plan", "factory/small", int64(7), []string(nil), time.Duration(0), time.Duration(0),
+				[]string(nil), []int64(nil), time.Duration(0), false); err != nil {
+				t.Logf("RunPlan: %v", err)
+			}
+		}()
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			err := w.runner.EscalateSession(ctx, "t-plan", cases.AgentAsk{Kind: cases.AskTool, Tool: "ffmpeg", Need: "cut"})
+			if errors.Is(err, factoryd.ErrNoImageWait) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no live session: %v", err)
+			}
+		}
+		for _, f := range []struct{ tool, args string }{
+			{policy.ToolPutSpec, `{"outcome":"A link shortener.","rules_off":[],"summary":"Links first."}`},
+			{policy.ToolPlanList, `{}`},
+		} {
+			if res, err := w.runner.FileAnswer(ctx, "t-plan", f.tool, json.RawMessage(f.args)); err != nil || len(res.Findings) > 0 {
+				t.Fatalf("%s: %+v, %v", f.tool, res, err)
+			}
+			if got := ends(); len(got) != 0 {
+				t.Fatalf("after %s the worker got %q, want no end", f.tool, got)
+			}
+		}
+		if res, err := w.runner.FileAnswer(ctx, "t-plan", policy.ToolFileSpec, json.RawMessage(`{}`)); err != nil || len(res.Findings) > 0 {
+			t.Fatalf("file_spec: %+v, %v", res, err)
+		}
+		if got := ends(); !slices.Equal(got, []string{"POST /end file_spec stored"}) {
+			t.Fatalf("after file_spec the worker got %q, want the end with the filing's line", got)
+		}
+		w.moreLog("t-plan", reportFinishedLine(true, "file_spec stored")+"\n"+resultLine(true, "file_spec stored")+"\n")
+		<-done
+	})
 }
