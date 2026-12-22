@@ -106,17 +106,18 @@ type ProofsFiled struct {
 
 // AnswerFiler files a session's answer object (the file_screening,
 // file_repro and the planner's file_spec, file_criteria, file_cards,
-// file_replan and file_revert tools):
-// factoryd checks it and stores it as the session's answer. Implemented by
-// Factoryd; tests substitute a fake.
+// file_replan and file_revert tools, and the cards step's draft tools
+// put_card, plan_list, plan_read and plan_drop): factoryd checks it and
+// stores it. Implemented by Factoryd; tests substitute a fake.
 type AnswerFiler interface {
 	FileAnswer(ctx context.Context, taskID, tool string, answer json.RawMessage) (AnswerFiled, error)
 }
 
 // AnswerFiled is an answer filing's result: the findings that refused it,
-// none when it is stored.
+// none when it is stored, and the text a draft tool answers.
 type AnswerFiled struct {
 	Findings []string `json:"findings"`
+	Text     string   `json:"text,omitempty"`
 }
 
 // DeploymentReader reads a Deployment of the task's project as the cluster
@@ -745,9 +746,26 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CriteriaAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCriteria, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.CardsAnswer](policy.ToolFileCards, "File the cards of this round. A refusal names what to fix: file again. A stored round is your answer: end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.CardsAnswer](policy.ToolFileCards, "Hand in the stored cards and your questions. A refusal names cards by key: fix each with put_card and hand in again. A stored round is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CardsAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCards, in), nil, nil
+		})
+	// raw, since a put names only the fields it sets: a typed decode would hand factoryd every field
+	srv.AddTool(putSchema[answers.Card](policy.ToolPutCard, "key", "Store one card, new or changed. Give the key and the fields to set; the rest stay. Answers with that card's findings. Free."),
+		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPutCard, req.Params.Arguments), nil
+		})
+	mcp.AddTool(srv, filingTool[answers.PlanList](policy.ToolPlanList, "The draft's rows and what the hand-in would still refuse. Call it after a compaction. Free."),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanList) (*mcp.CallToolResult, any, error) {
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanList, in), nil, nil
+		})
+	mcp.AddTool(srv, filingTool[answers.PlanRead](policy.ToolPlanRead, "Read one item of the draft whole, with its findings. Free."),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanRead) (*mcp.CallToolResult, any, error) {
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanRead, in), nil, nil
+		})
+	mcp.AddTool(srv, filingTool[answers.PlanDrop](policy.ToolPlanDrop, "Drop one item from the draft, with the reason it is needless. Free."),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanDrop) (*mcp.CallToolResult, any, error) {
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanDrop, in), nil, nil
 		})
 	mcp.AddTool(srv, filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "File the plan again, changed. A refusal names what to fix: file again. A stored plan is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ReplanAnswer) (*mcp.CallToolResult, any, error) {
@@ -1858,11 +1876,20 @@ func filingTool[T any](name, description string) *mcp.Tool {
 	return &mcp.Tool{Name: name, Description: description, InputSchema: &schema}
 }
 
+// putSchema is the tool name stores one T through: the answer tool's
+// schema of T with address, the field that names the item, its one
+// required field.
+func putSchema[T any](name, address, description string) *mcp.Tool {
+	t := filingTool[T](name, description)
+	t.InputSchema.(*jsonschema.Schema).Required = []string{address}
+	return t
+}
+
 // fileAnswer hands a session's answer to factoryd, which checks it against
 // the task it answers for: a refusal carries every finding back into the
-// session, a stored answer is the session's answer, and a stored
-// reproduction leaves the session going. Free, for the classes that list
-// the tool.
+// session, a stored answer is the session's answer, a stored
+// reproduction leaves the session going, and a draft tool's text is its
+// answer. Free, for the classes that list the tool.
 func (s *Server) fileAnswer(ctx context.Context, c *toolCaller, tool string, answer any) *mcp.CallToolResult {
 	if c.task.Status != "running" {
 		return s.refuseTool(c, tool, "refused_task_status", "the task is "+c.task.Status)
@@ -1886,12 +1913,14 @@ func (s *Server) fileAnswer(ctx context.Context, c *toolCaller, tool string, ans
 	}
 	if len(res.Findings) > 0 {
 		s.auditTool(c, tool, "answer_refused", fmt.Sprintf("%d findings", len(res.Findings)), &c.task.SpentEUR, nil)
-		return toolError("the answer was refused:\n- " + strings.Join(res.Findings, "\n- ") + "\nfix it and file again in this session")
+		return toolError(tool + " refused:\n- " + strings.Join(res.Findings, "\n- "))
 	}
 	s.auditTool(c, tool, "answer_stored", "", &c.task.SpentEUR, nil)
 	stored := "stored as this session's answer. You may end the session."
-	switch tool {
-	case policy.ToolFileRepro:
+	switch {
+	case res.Text != "":
+		stored = res.Text
+	case tool == policy.ToolFileRepro:
 		stored = "Stored. The reproduction gate reads it after your session ends. A new filing replaces it. Carry on with the card."
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: stored}}}

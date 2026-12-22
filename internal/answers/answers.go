@@ -106,11 +106,11 @@ type Criterion struct {
 	Replaces string `json:"replaces,omitempty" desc:"the id of the criterion this one changes"`
 }
 
-// CardsAnswer is the planner's third step: a session files it with
-// file_cards. Its cards are the round's.
+// CardsAnswer is the planner's third step: a session hands in the cards
+// it stored with put_card by file_cards, with the outline and the
+// questions.
 type CardsAnswer struct {
 	Outline   []string   `json:"outline,omitempty" desc:"the parts of the work a later round plans, one short line each, in order; omit it when this round finishes the feature"`
-	Cards     []Card     `json:"cards" desc:"the cards of this round"`
 	Questions []Question `json:"questions,omitempty" desc:"open points the plan leaves to the human: only a choice with no clearly correct answer"`
 }
 
@@ -177,7 +177,7 @@ type Card struct {
 	Brief       string     `json:"brief" line:"brief"`
 	Directories []string   `json:"directories,omitempty" desc:"paths relative to the repository's root, guidance for the card's agent"`
 	DependsOn   []string   `json:"depends_on,omitempty" desc:"keys of the cards this card needs merged first"`
-	FollowUps   []FollowUp `json:"follow_ups,omitempty" desc:"work this card leaves to another card of this filing, one line each; omit it when it leaves none"`
+	FollowUps   []FollowUp `json:"follow_ups,omitempty" desc:"work this card leaves to another card of the round, one line each; omit it when it leaves none"`
 	Acceptance  []Item     `json:"acceptance"`
 	Rung        string     `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model the card starts on: cheap for routine, well-specified work, frontier for hard work; omit it for cheap"`
 	RungReason  string     `json:"rung_reason,omitempty" desc:"one line"`

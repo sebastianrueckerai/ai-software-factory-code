@@ -2,6 +2,7 @@ package planning_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // itemRows are t-plan's plan_item rows, newest first, as "op id findings".
@@ -285,4 +287,77 @@ func TestTheDrawGuardReadsStoredPartsAndItemsFromTheRows(t *testing.T) {
 	w.draft(policy.ToolPutCard, roundsCard("links-api", "feature", "links_crud"))
 	w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "Not needed."})
 	since("two puts and a drop", true, 3)
+}
+
+// The cards step's hand-in stores the revision a whole filing of the same
+// cards stored: the whiteboard's eight cards, put one by one, file as
+// round 1 of the plan with the spec and the criteria the earlier steps
+// filed.
+func TestTheHandInStoresTheWholePlanOfTheStoredCards(t *testing.T) {
+	w := whiteboardWorld(t)
+	spec, criteria, cards := whiteboard()
+	for _, c := range cards {
+		if res := w.draft(policy.ToolPutCard, c); len(res.Findings) > 0 {
+			t.Fatalf("put %s: %q", c.Key, res.Findings)
+		}
+	}
+	res, err := w.roundsFile(roundsStepCards, answers.CardsAnswer{})
+	if err != nil || len(res.Findings) > 0 || res.Revision != 1 {
+		t.Fatalf("hand-in: %+v, %v", res, err)
+	}
+	whole, err := json.Marshal(map[string]any{"summary": spec.Summary, "criteria": criteria.Criteria, "cards": cards})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want plans.Plan
+	if err := json.Unmarshal(whole, &want); err != nil {
+		t.Fatal(err)
+	}
+	want.Spec = &plans.Spec{Outcome: spec.Spec.Outcome, Glossary: spec.Spec.Glossary, RulesOff: []string{}}
+	want.Round = 1
+	for i := range want.Cards {
+		want.Cards[i].Round = 1
+	}
+	got, _ := w.roundsStored(0)
+	gb, _ := json.Marshal(got)
+	wb, _ := json.Marshal(want)
+	if string(gb) != string(wb) {
+		t.Fatalf("revision 1:\n%s\nwant\n%s", gb, wb)
+	}
+	if d, ok, err := w.pg.PlanDraft(context.Background(), "t-plan"); err != nil || ok {
+		t.Fatalf("the draft after the hand-in: %+v, %v, %v; want it gone", d, ok, err)
+	}
+}
+
+// A refused hand-in names the card by key, keeps the draft as it is and
+// is a row; a put that fixes the card lets the next hand-in through.
+func TestARefusedHandInNamesTheCardAndKeepsTheDraft(t *testing.T) {
+	w := whiteboardWorld(t)
+	_, _, cards := whiteboard()
+	for _, c := range cards {
+		if c.Key == "export" {
+			c.Brief = ""
+		}
+		w.draft(policy.ToolPutCard, c)
+	}
+	res, err := w.roundsFile(roundsStepCards, answers.CardsAnswer{})
+	if err != nil || !slices.Equal(res.Findings, []string{"plan: card export: brief empty"}) {
+		t.Fatalf("hand-in: %+v, %v; want the export card's empty brief", res, err)
+	}
+	refused, err := w.pg.TaskEventsOfKind(context.Background(), "t-plan", kernel.EventPlanRefused, 5)
+	if err != nil || len(refused) != 1 || refused[0].Detail["step"] != roundsStepCards || refused[0].Detail["findings"] != float64(1) {
+		t.Fatalf("plan_refused rows %+v, %v", refused, err)
+	}
+	if d, _, err := w.pg.PlanDraft(context.Background(), "t-plan"); err != nil || len(d.Items) != 8 {
+		t.Fatalf("the draft after the refusal: %d items, %v; want the 8 cards", len(d.Items), err)
+	}
+	_, _, fixed := whiteboard()
+	for _, c := range fixed {
+		if c.Key == "export" {
+			w.draft(policy.ToolPutCard, map[string]any{"key": "export", "brief": c.Brief})
+		}
+	}
+	if res, err := w.roundsFile(roundsStepCards, answers.CardsAnswer{}); err != nil || len(res.Findings) > 0 || res.Revision != 1 {
+		t.Fatalf("the hand-in after the fix: %+v, %v", res, err)
+	}
 }

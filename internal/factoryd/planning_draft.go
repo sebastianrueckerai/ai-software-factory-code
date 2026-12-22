@@ -326,20 +326,25 @@ func draftHandIn(f planFiling, d PlanDraft) (plans.Plan, []string, error) {
 		return plans.Plan{}, nil, err
 	}
 	delete(parts, stepPlanCards)
-	p, err := assemblePlan(f.path, f.st.newest, parts)
+	p, err := assemblePlan(f.path, f.st.newest, parts, draftCards(d))
 	if err != nil {
 		return plans.Plan{}, nil, err
 	}
 	p.Spec = withRules(p.Spec, f.architectRules)
-	p.Cards = draftCards(d)
+	p, found := handInFindings(f.st, f.shape, p, cardsFound(d))
+	return p, found, nil
+}
+
+// cardsFound are the findings draft d's cards were stored with, in their
+// order.
+func cardsFound(d PlanDraft) []string {
 	var found []string
 	for _, it := range d.Items {
 		if it.Kind == draftCard {
 			found = append(found, it.Findings...)
 		}
 	}
-	p, found = handInFindings(f.st, f.shape, p, found)
-	return p, found, nil
+	return found
 }
 
 // draftIndex is draft d as its rows, the plan p it makes and the hand-in's

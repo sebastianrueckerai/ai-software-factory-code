@@ -335,3 +335,35 @@ func (w *world) putTimeline(id, lines string) {
 		w.t.Fatal(err)
 	}
 }
+
+// filePart files part of step on task id as its session does: the cards
+// step puts each card of the part's cards with put_card, and then hands
+// the rest of the part in with file_cards. A refused put is the result.
+func (w *world) filePart(id, step string, part json.RawMessage) (plans.PlanResult, error) {
+	w.t.Helper()
+	if step != "planner-cards" {
+		return w.runner.FilePart(context.Background(), id, step, part)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(part, &fields); err != nil {
+		w.t.Fatal(err)
+	}
+	var cards []json.RawMessage
+	if raw, ok := fields["cards"]; ok {
+		if err := json.Unmarshal(raw, &cards); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+	delete(fields, "cards")
+	for _, c := range cards {
+		res, err := w.runner.FileAnswer(context.Background(), id, policy.ToolPutCard, c)
+		if err != nil || len(res.Findings) > 0 {
+			return plans.PlanResult{Findings: res.Findings}, err
+		}
+	}
+	rest, err := json.Marshal(fields)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return w.runner.FilePart(context.Background(), id, step, rest)
+}

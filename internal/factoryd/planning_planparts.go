@@ -387,19 +387,26 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 		r.timeline.RecordRow(ctx, taskID, kernel.EventPlanPart, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
 		return plans.PlanResult{}, nil
 	}
-	parts, err := r.heldParts(ctx, taskID)
+	d, _, err := r.store.PlanDraft(ctx, taskID)
+	if err != nil {
+		return plans.PlanResult{}, err
+	}
+	parts, err := draftParts(d)
 	if err != nil {
 		return plans.PlanResult{}, err
 	}
 	parts[step] = part
-	p, err := assemblePlan(f.path, f.st.newest, parts)
+	p, err := assemblePlan(f.path, f.st.newest, parts, draftCards(d))
 	if err != nil {
 		return plans.PlanResult{}, err
 	}
 	p.Spec = withRules(p.Spec, f.architectRules)
-	cards, err := r.cardsDoor(ctx, f, p.Cards)
-	if err != nil {
-		return plans.PlanResult{}, err
+	// the draft's cards were checked one by one as each was put; a whole filing's are checked here
+	cards := cardsFound(d)
+	if step != stepPlanCards {
+		if cards, err = r.cardsDoor(ctx, f, p.Cards); err != nil {
+			return plans.PlanResult{}, err
+		}
 	}
 	res, err := r.storePlan(ctx, f, p, cards)
 	if err == nil && len(res.Findings) > 0 {
@@ -443,12 +450,16 @@ func (r *planning) planGate(ctx context.Context, taskID, tool string, steps []st
 // assemblePlan is the plan the parts of a run's path make, as the planner
 // files it: a first path's spec, criteria and cards, a round's cards on the
 // spec and criteria of the newest revision, and a replan's plan with the
-// cards a revert names.
-func assemblePlan(path []string, newest *plans.Plan, parts map[string]json.RawMessage) (plans.Plan, error) {
+// cards a revert names. cards are the cards the draft holds, which the
+// cards step hands in.
+func assemblePlan(path []string, newest *plans.Plan, parts map[string]json.RawMessage, cards []plans.PlanCard) (plans.Plan, error) {
 	var p plans.Plan
-	if newest != nil && slices.Contains(path, stepPlanCards) {
-		p = *newest
-		p.Outline, p.Cards, p.Questions, p.TakeOffMain, p.TakeOffReasons = nil, nil, nil, nil, nil
+	if slices.Contains(path, stepPlanCards) {
+		if newest != nil {
+			p = *newest
+			p.Outline, p.Questions, p.TakeOffMain, p.TakeOffReasons = nil, nil, nil, nil
+		}
+		p.Cards = cards
 	}
 	for _, step := range path {
 		raw, ok := parts[step]
@@ -470,7 +481,7 @@ func assemblePlan(path []string, newest *plans.Plan, parts map[string]json.RawMe
 		case stepPlanCriteria:
 			p.Criteria = frag.Criteria
 		case stepPlanCards:
-			p.Outline, p.Cards = frag.Outline, frag.Cards
+			p.Outline = frag.Outline
 			p.Questions = append(p.Questions, frag.Questions...)
 		case StepPlanReplan:
 			var a answers.ReplanAnswer

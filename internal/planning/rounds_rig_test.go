@@ -98,7 +98,7 @@ func (w *world) roundsFirstPath(edit func(step string, part map[string]any)) (st
 	}{
 		{roundsStepSpec, roundsSpec()},
 		{roundsStepCrit, roundsCriteria()},
-		{roundsStepCards, answers.CardsAnswer{Outline: []string{"click stats", "the acceptance tests"}, Cards: cards}},
+		{roundsStepCards, map[string]any{"outline": []string{"click stats", "the acceptance tests"}, "cards": cards}},
 	} {
 		raw, err := json.Marshal(f.part)
 		if err != nil {
@@ -146,7 +146,7 @@ func (w *world) roundsFile(step string, part any) (plans.PlanResult, error) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return w.runner.FilePart(context.Background(), "t-plan", step, raw)
+	return w.filePart("t-plan", step, raw)
 }
 
 // roundsStored is t-plan's revision n (0: the newest) decoded, with its number.

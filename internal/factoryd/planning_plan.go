@@ -1593,7 +1593,14 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 			own = nil
 		}
 		told = true
-		if name == draft.refused {
+		switch {
+		case name == stepPlanCards:
+			index, err := r.cardsBrief(ctx, t, repo)
+			if err != nil {
+				return plans.PlanResult{}, err
+			}
+			own = append(slices.Clone(own), index)
+		case name == draft.refused:
 			own = append(slices.Clone(own), r.draftBrief(draft.d, own))
 		}
 		res, filed, err := r.planStep(ctx, t, repo, v, shape, name, run, final, own, answers, extra)
@@ -1719,12 +1726,42 @@ func (r *planning) draftBrief(d PlanDraft, carried []string) string {
 	return b.String()
 }
 
+// cardsBrief is the cards step's brief of its draft as factoryd holds it
+// when the session starts: the draft's index (draftIndex), and the
+// findings its last refused hand-in had that the dry run does not show.
+func (r *planning) cardsBrief(ctx context.Context, t kernel.Task, repo kernel.Repo) (string, error) {
+	f, err := r.readPlanFiling(ctx, t, repo)
+	if err != nil {
+		return "", err
+	}
+	d, _, err := r.store.PlanDraft(ctx, t.ID)
+	if err != nil {
+		return "", err
+	}
+	p, found, err := draftHandIn(f, d)
+	if err != nil {
+		return "", err
+	}
+	text := draftIndex(p, d, found, false)
+	var also []string
+	for _, x := range d.Findings {
+		if !slices.Contains(found, x) {
+			also = append(also, x)
+		}
+	}
+	if len(also) > 0 {
+		text += "\nThe last hand-in was refused for these too:\n  - " + strings.Join(also, "\n  - ")
+	}
+	return r.Scrub.String(text), nil
+}
+
 func draftFindingKey(f string) string {
 	return strings.TrimPrefix(strings.TrimSpace(f), "plan: ")
 }
 
-// planDraftNote is the sentence that names the draft a planner's refused
-// filing left, for a stop of the agent time cap's kind on a plan card:
+// planDraftNote is the sentence that names the draft of a plan card: the
+// cards its draft holds, or the filing a refusal left, for a stop of the
+// agent time cap's kind on a plan card:
 // empty for any other kind or with no draft. It is a fact of the ask's case
 // and a line of its face, never part of the reason that keys the case.
 func (r *planning) planDraftNote(ctx context.Context, taskID string, kind casekinds.CaseKind) (string, error) {
@@ -1732,8 +1769,20 @@ func (r *planning) planDraftNote(ctx context.Context, taskID string, kind caseki
 		return "", nil
 	}
 	d, ok, err := r.store.PlanDraft(ctx, taskID)
-	if err != nil || !ok || len(d.Findings) == 0 {
+	if err != nil || !ok {
 		return "", err
+	}
+	if len(d.Items) > 0 {
+		found := 0
+		for _, it := range d.Items {
+			if len(it.Findings) > 0 {
+				found++
+			}
+		}
+		return fmt.Sprintf("The planner's draft holds %s, %d of them with findings.", textutil.Plural(len(d.Items), "card", "cards"), found), nil
+	}
+	if len(d.Findings) == 0 {
+		return "", nil
 	}
 	return fmt.Sprintf("The planner's last refused filing is kept as a draft, refused for %s.", textutil.Plural(len(d.Findings), "finding", "findings")), nil
 }
