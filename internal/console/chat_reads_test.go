@@ -263,3 +263,20 @@ func TestInspectThroughTheFactorysGateNeedsAFactoryWriter(t *testing.T) {
 		}
 	}
 }
+
+// The plan read holds the plan's account as lines, a line per stage and
+// the total, with stagedPlan's sums as TestThePlanCardShowsItsAccountByStage
+// derives them; it says what the account does not count.
+func TestThePlanReadHoldsItsAccountByStage(t *testing.T) {
+	r, g := newReadsRig(t)
+	stagedPlan(t, r)
+	got := reads(t, r, g, "plan", `{"task_id":"t-sp"}`)[0]
+	const want = "\naccount (EUR holds what the steps of the plan's cases cost; check-in calls and your turns about a card outside a case name no card, so they are not counted):" +
+		"\n- core: 3.29 EUR, 7 sessions, 2 of 3 cards done, 0.09 EUR of it on cases." +
+		"\n- polish: 1.23 EUR, 3 sessions, 0 of 2 cards done, 0.06 EUR of it on cases." +
+		"\n- sharing: 0.00 EUR, 0 sessions, 0 of 0 cards done, 0.00 EUR of it on cases." +
+		"\n- total: 4.52 EUR, 10 sessions, 2 of 5 cards done, 0.15 EUR of it on cases.\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("the plan read lacks%s\nin\n%s", want, got)
+	}
+}

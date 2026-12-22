@@ -253,7 +253,19 @@ resources page, a period that recurs and no instant.
   revise. A done plan lists its cards by issue and state. A plan of more
   than one stage lists its stages in its drawer, the one it cuts marked
   `(now)`, and the chat's plan read lists each stage with its state, its
-  title and its cards, how many done. The card's forms keep the project filter; a
+  title and its cards, how many done. The plan card's plan fold holds the
+  plan's account (`PlanAccount`), a row per stage and the total, and the
+  plan read holds the same as lines: the EUR, the sessions that made a
+  call, the cards filed and done, and of the EUR the part the steps of
+  their cases cost (`case_steps.cost_eur`, which the project's chat pays).
+  It sums the ledger rows of the plan card, of each card it filed with its
+  successors, of its prover and of the helper tasks under them. A card's
+  rows count in the stage its key is stamped with in the newest revision,
+  every other row in the stage window it fell in: the first stage from the
+  plan's start, each later one from its `stage_started` row. Check-in calls
+  and the project agent's turns about a card outside a case are booked on
+  the chat task with no card in the row, so the account cannot see them.
+  No guard reads it. The card's forms keep the project filter; a
   browser's form is answered with a redirect to the board, htmx with the
   board itself.
 - `/tasks/{id}/timeline`: a gates table above the raw steps, one row per
@@ -463,8 +475,8 @@ resources page, a period that recurs and no instant.
   board in a few lines: the live cards with their flags, a card whose
   life cannot be read with why, the queue with what holds each card, the
   work slots, the open plans and the caps), `costs`, `diff`, `plan` (a
-  plan's newest revision: its rows with their issues and the filed cards'
-  states, and for a revision without questions the earlier revision's
+  plan's newest revision: its stages, its account, its rows with their
+  issues and the filed cards' states, and for a revision without questions the earlier revision's
   answers it was built from), `pr` (the newest checks' jobs, the model
   reviews, the audit, the files' diff stat, the diff on request),
   `file` (a file at a ref, read raw through the human's token, cut at 64
