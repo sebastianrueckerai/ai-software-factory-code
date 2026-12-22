@@ -266,17 +266,17 @@ func TestTheDrawGuardReadsStoredPartsAndItemsFromTheRows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	since := func(what string, revised bool, items int) {
+	since := func(what string, revised bool) {
 		t.Helper()
-		if f := facts(); f.RevisedSinceDraw != revised || f.ItemsSinceDraw != items {
-			t.Fatalf("%s: revised %v, items %d; want %v, %d", what, f.RevisedSinceDraw, f.ItemsSinceDraw, revised, items)
+		if f := facts(); f.RevisedSinceDraw != revised {
+			t.Fatalf("%s: revised %v; want %v", what, f.RevisedSinceDraw, revised)
 		}
 	}
 	if res, err := w.roundsFile(roundsStepSpec, roundsSpec()); err != nil || len(res.Findings) > 0 {
 		t.Fatalf("spec: %+v, %v", res, err)
 	}
 	draw()
-	since("the spec stored before the draw", false, 0)
+	since("the spec stored before the draw", false)
 	res, err := w.roundsFile(roundsStepCrit, answers.CriteriaAnswer{Criteria: []answers.Criterion{{ID: "links_crud", Kind: "test", Promise: "A link is kept."}}})
 	if err != nil || len(res.Findings) != 1 {
 		t.Fatalf("a criterion without its fields: %+v, %v; want one finding", res, err)
@@ -285,17 +285,17 @@ func TestTheDrawGuardReadsStoredPartsAndItemsFromTheRows(t *testing.T) {
 	if err != nil || len(refused) != 1 || refused[0].Detail["step"] != roundsStepCrit || refused[0].Detail["findings"] != float64(1) {
 		t.Fatalf("plan_refused rows %+v, %v; want one of the criteria step with 1 finding", refused, err)
 	}
-	since("a refused hand-in", false, 0)
+	since("a refused hand-in", false)
 	if res, err := w.roundsFile(roundsStepCrit, roundsCriteria()); err != nil || len(res.Findings) > 0 {
 		t.Fatalf("criteria: %+v, %v", res, err)
 	}
-	since("the criteria stored after the draw", true, 0)
+	since("the criteria stored after the draw", true)
 	draw()
-	since("a new draw", false, 0)
+	since("a new draw", false)
 	w.draft(policy.ToolPutCard, roundsFoundation())
 	w.draft(policy.ToolPutCard, roundsCard("links-api", "feature", "links_crud"))
 	w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "Not needed."})
-	since("two puts and a drop", true, 3)
+	since("two puts and a drop", true)
 }
 
 // The cards step's hand-in stores the revision a whole filing of the same

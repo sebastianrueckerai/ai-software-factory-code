@@ -112,9 +112,6 @@ type CaseFacts struct {
 	// step's part or a draft's item since the last draw: what a planner's
 	// draw buys, as a push does for an agent.
 	RevisedSinceDraw bool `json:"revised_since_draw,omitempty"`
-	// ItemsSinceDraw is the count of the items a planner's draft tools
-	// stored or dropped since the last draw.
-	ItemsSinceDraw int `json:"items_since_draw,omitempty"`
 	// TimeDraw is the newest draw that raised agent time, the one an agent
 	// time stop weighs: a fund or a sessions extend beside it raised
 	// nothing that stop names.
@@ -408,7 +405,7 @@ func (f *CaseFacts) EventFacts(events []kernel.Event) {
 	}
 	if d := drawFactsAt(events, drawn(false), pushed); d != nil {
 		f.LastDrawAt, f.DrawHead, f.DrawChecks, f.DrawFindings, f.DrawFromSessions = &d.At, d.Head, d.Checks, d.Findings, d.FromSessions
-		f.PushedSinceDraw, f.RevisedSinceDraw, f.ItemsSinceDraw = d.Pushed, d.Revised, d.Items
+		f.PushedSinceDraw, f.RevisedSinceDraw = d.Pushed, d.Revised
 	}
 	f.TimeDraw = drawFactsAt(events, drawn(true), pushed)
 }
@@ -428,9 +425,9 @@ type LastSessionFacts struct {
 }
 
 // DrawFacts is a draw as the bought-nothing guard weighs it: its time, the
-// head, the checks and the findings it recorded, whether a session pushed
-// or a planner filed a revision after it, and the draft items a planner
-// stored or dropped after it.
+// head, the checks and the findings it recorded, and whether a session
+// pushed or a planner filed a revision, a step's part or a draft's item
+// after it.
 type DrawFacts struct {
 	At           time.Time `json:"at"`
 	Head         string    `json:"head"`
@@ -439,7 +436,6 @@ type DrawFacts struct {
 	FromSessions int       `json:"from_sessions,omitempty"`
 	Pushed       bool      `json:"pushed,omitempty"`
 	Revised      bool      `json:"revised,omitempty"`
-	Items        int       `json:"items,omitempty"`
 }
 
 // CapWaitKinds are the case kinds of the cap waits, by the cap's decision.
@@ -509,16 +505,10 @@ func drawFactsAt(events []kernel.Event, i int, pushed func(kernel.Event) bool) *
 		return nil
 	}
 	from, _ := sessionfacts.ToInt(events[i].Detail["from_sessions"])
-	d := &DrawFacts{At: events[i].At, Head: head, Checks: checks, FromSessions: from, Pushed: slices.ContainsFunc(events[:i], pushed)}
-	for _, e := range events[:i] {
-		switch e.Kind {
-		case kernel.EventPlanItem:
-			d.Items++
-			d.Revised = true
-		case kernel.EventPlanRevision, kernel.EventPlanPart:
-			d.Revised = true
-		}
-	}
+	d := &DrawFacts{At: events[i].At, Head: head, Checks: checks, FromSessions: from, Pushed: slices.ContainsFunc(events[:i], pushed),
+		Revised: slices.ContainsFunc(events[:i], func(e kernel.Event) bool {
+			return e.Kind == kernel.EventPlanRevision || e.Kind == kernel.EventPlanPart || e.Kind == kernel.EventPlanItem
+		})}
 	switch ids := events[i].Detail["findings"].(type) {
 	case []string:
 		d.Findings = append([]string{}, ids...)

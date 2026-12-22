@@ -83,15 +83,14 @@ func TestAPlannersDraftItemsCountAsWhatItsDrawBought(t *testing.T) {
 		name    string
 		events  []kernel.Event
 		revised bool
-		items   int
 	}{
-		{"a put and a drop after the draw", []kernel.Event{item("drop", 3), item("put", 2), draw, item("put", -1)}, true, 2},
-		{"a put before the draw", []kernel.Event{draw, item("put", -1)}, false, 0},
+		{"a put and a drop after the draw", []kernel.Event{item("drop", 3), item("put", 2), draw, item("put", -1)}, true},
+		{"a put before the draw", []kernel.Event{draw, item("put", -1)}, false},
 	} {
 		var f cases.CaseFacts
 		f.EventFacts(c.events)
-		if f.RevisedSinceDraw != c.revised || f.ItemsSinceDraw != c.items || f.TimeDraw == nil || f.TimeDraw.Items != c.items {
-			t.Errorf("%s: revised %v, items %d, time draw %+v; want %v, %d", c.name, f.RevisedSinceDraw, f.ItemsSinceDraw, f.TimeDraw, c.revised, c.items)
+		if f.RevisedSinceDraw != c.revised || f.TimeDraw == nil || f.TimeDraw.Revised != c.revised {
+			t.Errorf("%s: revised %v, time draw %+v; want %v", c.name, f.RevisedSinceDraw, f.TimeDraw, c.revised)
 		}
 	}
 }
