@@ -46,15 +46,16 @@ const (
 )
 
 // agentDocClock is the console's clock as the captures wire it: the pinned
-// day, so Today and every stamp the replay writes stay the same bytes.
+// day, so the project now's time and every stamp the replay writes stay
+// the same bytes.
 func agentDocClock() time.Time {
 	at, _ := time.Parse("2006-01-02", agentDocDay)
 	return at
 }
 
 // agentDocThreadClock is the console's clock for a real card's thread: a
-// minute past its newest row, so Today and every "min ago" the replay
-// stamps name the thread's own times and stay the same bytes.
+// minute past its newest row, so the project now's time names the
+// thread's own and stays the same bytes.
 func agentDocThreadClock(rows []messenger.ChatMessage) func() time.Time {
 	var last time.Time
 	for _, r := range rows {
@@ -128,9 +129,7 @@ func agentDocChatAgent(ctx context.Context, op *factoryd.OperatorModel, v policy
 	if images != "" {
 		now += "\n" + images
 	}
-	// the same day the drive stamps into the prompt; a capture that
-	// crosses midnight fails its own location and is simply run again
-	f := pt.agentFacts(now)
+	f := pt.agentFacts()
 	system, err := prompts.Build("project-agent", f)
 	if err != nil {
 		return nil, err
@@ -147,14 +146,14 @@ func agentDocChatAgent(ctx context.Context, op *factoryd.OperatorModel, v policy
 		agentDocStanding(system),
 		{Name: "project, human and autonomy", Symbol: "agentIdentity", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true,
 			Text: agentIdentity(f)},
-		{Name: "the project now", Symbol: "agentText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true,
-			Text: "\n\nThe project now:\nToday is " + f.Today + " UTC.\n" + now},
-		{Name: "board status", Symbol: "(*turn).snapshot", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true, Text: status},
-		{Name: "sandbox images", Symbol: "imagesFact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: images},
 		{Name: "the human's message", Symbol: "(*Console).chatPost", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocAsk},
+		{Name: "the project now", Symbol: "agentNow", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: agentNow(c.clock(), now, "")},
+		{Name: "board status", Symbol: "(*turn).snapshot", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: status},
+		{Name: "sandbox images", Symbol: "imagesFact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: images},
 	}
 	if images == "" {
-		spans = append(spans[:4], spans[5:]...)
+		spans = spans[:len(spans)-1]
 	}
 	for _, d := range defs {
 		spans = append(spans, agentdoc.Span{Name: "tool " + d.Name, Symbol: "(*turn).offered",
@@ -659,11 +658,7 @@ func AgentDocConsoleMoment(ctx context.Context, id, moment string, v policy.Vers
 	if err != nil {
 		return nil, agentdoc.Recorded{}, err
 	}
-	now := status
-	if images := imagesFact(p); images != "" {
-		now += "\n" + images
-	}
-	f := pt.agentFacts(now)
+	f := pt.agentFacts()
 	system, err := prompts.Build("project-agent", f)
 	if err != nil {
 		return nil, agentdoc.Recorded{}, err
@@ -680,12 +675,12 @@ func AgentDocConsoleMoment(ctx context.Context, id, moment string, v policy.Vers
 		agentDocStanding(system),
 		{Name: "project, human and autonomy", Symbol: "agentIdentity", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true,
 			Text: agentIdentity(f)},
-		{Name: "the project now", Symbol: "agentText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true,
-			Text: "\n\nThe project now:\nToday is " + f.Today + " UTC.\n" + now},
-		{Name: "board status", Symbol: "(*turn).snapshot", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true, Text: status},
-		{Name: "sandbox images", Symbol: "imagesFact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: imagesFact(p)},
+		{Name: "the project now", Symbol: "agentNow", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: msgs[len(msgs)-1].Content},
+		{Name: "board status", Symbol: "(*turn).snapshot", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: status},
+		{Name: "sandbox images", Symbol: "imagesFact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: imagesFact(p)},
 	}
-	for _, om := range msgs[1:] {
+	for _, om := range msgs[1 : len(msgs)-1] {
 		text := om.Content + callsText(om.ToolCalls)
 		if text == "" {
 			continue

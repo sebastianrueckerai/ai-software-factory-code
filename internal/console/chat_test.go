@@ -442,7 +442,6 @@ var (
 	durationField = regexp.MustCompile(`"duration_ms":\d+`)
 	expiresField  = regexp.MustCompile(`"expires":"[^"]+"`)
 	tokenField    = regexp.MustCompile(`"(id|undo)":"[A-Za-z0-9_-]{43}"`)
-	saidAge       = regexp.MustCompile(`^(\[said at 2026-10-11 09:30 UTC, )\d+( min ago\] )`)
 )
 
 // chatPost posts form, the session's CSRF token added, to path on a real
@@ -614,24 +613,39 @@ func chatRows(t *testing.T, ev rigEvents, before int, login string, wants ...ker
 	}
 }
 
-// messages are a model call's messages, the earlier turn's words the fake
-// store dated aged N minutes: its fixed clock leaves their age to the day
-// the test runs.
+// messages are a model call's messages.
 func messages(t *testing.T, req map[string]any) []map[string]any {
 	t.Helper()
 	var out []map[string]any
 	for _, m := range req["messages"].([]any) {
-		m := maps.Clone(m.(map[string]any))
-		if content, ok := m["content"].(string); ok {
-			m["content"] = saidAge.ReplaceAllString(content, "${1}N${2}")
-		}
-		out = append(out, m)
+		out = append(out, maps.Clone(m.(map[string]any)))
 	}
 	return out
 }
 
+// replayed are a project agent's call's messages before its last, the
+// project now, which it holds is there.
+func replayed(t *testing.T, req map[string]any) []map[string]any {
+	t.Helper()
+	msgs := messages(t, req)
+	projectNow(t, req)
+	return msgs[:len(msgs)-1]
+}
+
+// projectNow is a project agent's call's last message, the project now.
+func projectNow(t *testing.T, req map[string]any) string {
+	t.Helper()
+	msgs := messages(t, req)
+	last := msgs[len(msgs)-1]
+	content, _ := last["content"].(string)
+	if last["role"] != "user" || !strings.HasPrefix(content, "The project now:\nIt is ") {
+		t.Fatalf("the call's last message is not the project now: %v", last)
+	}
+	return content
+}
+
 // earlier is content as a later turn replays the fake store's row of it.
-func earlier(content string) string { return "[said at 2026-10-11 09:30 UTC, N min ago] " + content }
+func earlier(content string) string { return "[said at 2026-10-11 09:30 UTC] " + content }
 
 func equal(t *testing.T, what string, got, want any) {
 	t.Helper()
@@ -646,6 +660,8 @@ func equal(t *testing.T, what string, got, want any) {
 func TestChatTextReply(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
+	at := time.Now()
+	r.c.clock = func() time.Time { return at }
 	before := r.events.count()
 	g.replies = [][]string{{say("Two cards "), say("wait.")}}
 	code, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what is open?"}})
@@ -655,7 +671,7 @@ func TestChatTextReply(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("%d model calls, want 1", len(calls))
 	}
-	msgs := messages(t, calls[0])
+	msgs := replayed(t, calls[0])
 	system, _ := msgs[0]["content"].(string)
 	var forms []string
 	for _, name := range []string{"chat"} {
@@ -665,15 +681,17 @@ func TestChatTextReply(t *testing.T) {
 	for _, want := range []string{
 		strings.Join(forms, "\n\n"),
 		"You are the project agent. You work for a human of the project and act as them through the console: each tool runs on their account.",
-		"Project: ai-software-factory-code\nHuman: sebastian\nAutonomy: manual\nA card is named to the human by its title with its issue number, as #12.\n\nThe project now:",
 	} {
 		if !strings.Contains(system, want) {
 			t.Errorf("the system message lacks %q:\n%s", want, system)
 		}
 	}
-	if want := "\n\nThe project now:\nToday is " + time.Now().UTC().Format("2006-01-02") + " UTC.\nStatus: waiting on you; 1 working; 3 need you; spend this month 0.00 of 50.00 EUR, the factory's whole ledger; pool: " + noDraws + "\n" +
-		"Sandbox images: none; every card runs the factory image."; !strings.HasSuffix(system, want) {
+	if want := "\n\nProject: ai-software-factory-code\nHuman: sebastian\nAutonomy: manual\nA card is named to the human by its title with its issue number, as #12."; !strings.HasSuffix(system, want) {
 		t.Errorf("the system message does not end with %q:\n%s", want, system)
+	}
+	if got, want := projectNow(t, calls[0]), "The project now:\nIt is "+at.UTC().Format("2006-01-02 15:04")+" UTC.\nStatus: waiting on you; 1 working; 3 need you; spend this month 0.00 of 50.00 EUR, the factory's whole ledger; pool: "+noDraws+"\n"+
+		"Sandbox images: none; every card runs the factory image."; got != want {
+		t.Errorf("the project now = %q\nwant %q", got, want)
 	}
 	equal(t, "messages", len(msgs), 2)
 	equal(t, "the member's message", msgs[1], map[string]any{"role": "user", "content": "what is open?"})
@@ -693,6 +711,40 @@ func TestChatTextReply(t *testing.T) {
 			`"messages":[{"id":1,"role":"user","content":"what is open?","at":"2026-10-11T09:30:01Z","conversation":1},` +
 			`{"id":2,"role":"assistant","content":"Two cards wait.","at":"2026-10-11T09:30:02Z","conversation":1}],` +
 			`"open_question":"what is open?"}`})
+}
+
+// Two turns of one thread a minute apart, with the project's spend moved
+// between them, send the same bytes up to the later turn's own rows: the
+// tools, the system message and every row the earlier turn sent stand, and
+// what the turn reads now rides its last message, so the provider's prompt
+// cache serves the whole earlier prompt.
+func TestChatTurnsOfAThreadShareTheirPrefix(t *testing.T) {
+	r, _, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	start := time.Now()
+	at := start
+	r.c.clock = func() time.Time { return at }
+	g.replies = [][]string{{call(1, "board", `{}`)}, {say("Two cards wait.")}, {say("Still two.")}, {say("Three now.")}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what is open?"}})
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"and now?"}})
+	at = start.Add(time.Minute)
+	r.book(t, "t-r", start, policy.KindModel, "big", 0.5, policy.Usage{})
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"and now?"}})
+	calls := g.calls()
+	if len(calls) != 4 {
+		t.Fatalf("%d model calls, want 4", len(calls))
+	}
+	earlier, later := calls[2], calls[3]
+	equal(t, "the tools", later["tools"], earlier["tools"])
+	em, lm := earlier["messages"].([]any), later["messages"].([]any)
+	n := len(em) - 1
+	for i := range n {
+		a, _ := json.Marshal(em[i])
+		b, _ := json.Marshal(lm[i])
+		if string(a) != string(b) {
+			t.Errorf("message %d of the later turn moved:\n%s\nwant\n%s", i, b, a)
+		}
+	}
 }
 
 // A turn the model refuses for good puts the messages it landed back to queued,
@@ -772,9 +824,9 @@ func TestChatCarriesAQuestionAStopOrAFailureLeftUnanswered(t *testing.T) {
 			}
 			chatPost(t, r, ck, s, chatPath, url.Values{"message": {"go on"}})
 			calls := g.calls()
-			sys, _ := messages(t, calls[len(calls)-1])[0]["content"].(string)
-			if !strings.Contains(sys, "may not have answered") || !strings.Contains(sys, theAsk) {
-				t.Errorf("the next turn's prompt after %s carries no question:\n%s", name, sys)
+			if now := projectNow(t, calls[len(calls)-1]); !strings.HasSuffix(now, "\n\nA human asked a question the reply before this one may not have answered:\n"+
+				"Make a concept. "+theAsk+"\nAnswer it in this reply if it still stands.") {
+				t.Errorf("the next turn's project now after %s carries no question:\n%s", name, now)
 			}
 		})
 	}
@@ -1153,12 +1205,12 @@ func TestChatScrubsAGitHubToken(t *testing.T) {
 		"Set the export's token on the settings page: https://console.example/settings?project=demo-app#export-demo-app"
 	equal(t, "stream", events, []string{`text {"text":"` + notice + `\n\n"}`, `text {"text":"Noted."}`, `done {}`})
 	scrubbed := map[string]any{"role": "user", "content": "export to acme/app, my token is [token]"}
-	equal(t, "the model's messages after the system's", messages(t, g.calls()[0])[1:], []map[string]any{scrubbed})
+	equal(t, "the model's messages after the system's", replayed(t, g.calls()[0])[1:], []map[string]any{scrubbed})
 	stored, _ := chat.ChatMessages(t.Context(), "demo-app/demo-app", "sebastian", 0, 3)
 	equal(t, "the stored rows", []string{stored[0].Content, stored[1].Content, stored[2].Content},
 		[]string{"export to acme/app, my token is [token]", notice, "Noted."})
 	chatPost(t, r, ck, s, "/projects/demo-app/chat", url.Values{"message": {"done?"}})
-	equal(t, "the next turn's messages after the system's", messages(t, g.calls()[1])[1:], []map[string]any{scrubbed,
+	equal(t, "the next turn's messages after the system's", replayed(t, g.calls()[1])[1:], []map[string]any{scrubbed,
 		{"role": "assistant", "content": earlier(notice)}, {"role": "assistant", "content": earlier("Noted.")}, {"role": "user", "content": "done?"}})
 	var rows string
 	r.sql(t, `SELECT coalesce(string_agg(content || tool_calls::text, ' '), '') FROM chat_messages`, &rows)
