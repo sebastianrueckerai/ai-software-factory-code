@@ -121,7 +121,7 @@ func boughtNothingText(f CaseFacts) string {
 		what = "agent-time draw"
 	}
 	if f.Planner {
-		since = "plan revision"
+		since = "plan revision or stored part"
 	}
 	return "the last " + what + " at " + (kernel.Moment{At: d.At, Layout: kernel.LayoutClock}).Words() + " bought nothing, with no " + since + " since and the head, " +
 		"the checks and the findings unchanged: hand over, start a successor, replan or close"

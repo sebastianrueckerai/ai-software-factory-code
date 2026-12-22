@@ -108,8 +108,9 @@ type CaseFacts struct {
 	// row that recorded none.
 	DrawFromSessions int  `json:"draw_from_sessions,omitempty"`
 	PushedSinceDraw  bool `json:"pushed_since_draw,omitempty"`
-	// RevisedSinceDraw is set when a planner filed a revision since the
-	// last draw: what a planner's draw buys, as a push does for an agent.
+	// RevisedSinceDraw is set when a planner filed a revision or stored a
+	// step's part since the last draw: what a planner's draw buys, as a
+	// push does for an agent.
 	RevisedSinceDraw bool `json:"revised_since_draw,omitempty"`
 	// TimeDraw is the newest draw that raised agent time, the one an agent
 	// time stop weighs: a fund or a sessions extend beside it raised
@@ -377,7 +378,7 @@ func (f *CaseFacts) AtCase(c Case) {
 // gate_head row unless f has one, the newest model_review of the head,
 // and the newest draw from the pool, when its row recorded the head and
 // the checks, with the findings it recorded and whether a session pushed
-// after it or a planner filed a revision. A row of no sessions, no agent
+// after it or a planner filed a revision or stored a part. A row of no sessions, no agent
 // time and no money drew nothing and is no draw. TimeDraw is the newest draw that raised
 // agent time, read the same way: the one an agent time stop weighs.
 func (f *CaseFacts) EventFacts(events []kernel.Event) {
@@ -504,7 +505,7 @@ func drawFactsAt(events []kernel.Event, i int, pushed func(kernel.Event) bool) *
 	}
 	from, _ := sessionfacts.ToInt(events[i].Detail["from_sessions"])
 	d := &DrawFacts{At: events[i].At, Head: head, Checks: checks, FromSessions: from, Pushed: slices.ContainsFunc(events[:i], pushed),
-		Revised: slices.ContainsFunc(events[:i], func(e kernel.Event) bool { return e.Kind == kernel.EventPlanRevision })}
+		Revised: slices.ContainsFunc(events[:i], func(e kernel.Event) bool { return e.Kind == kernel.EventPlanRevision || e.Kind == kernel.EventPlanPart })}
 	switch ids := events[i].Detail["findings"].(type) {
 	case []string:
 		d.Findings = append([]string{}, ids...)
