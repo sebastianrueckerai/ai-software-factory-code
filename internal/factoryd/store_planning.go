@@ -1,12 +1,14 @@
 package factoryd
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -149,44 +151,155 @@ func (s *planningStore) MoveDependents(ctx context.Context, from, to string) ([]
 	return moved, rows.Err()
 }
 
-func (s *planningStore) AddPlanRevision(ctx context.Context, id string, plan json.RawMessage, sha string) (int, error) {
-	var n int
-	err := s.db.QueryRowContext(ctx, `WITH newest AS (SELECT revision, sha256 FROM plan_revisions WHERE task_id = $1 ORDER BY revision DESC LIMIT 1),
+// addRevision is the statement of AddPlanRevision: plan as task $1's next
+// revision unless the newest has its sha $3, which it answers then.
+const addRevision = `WITH newest AS (SELECT revision, sha256 FROM plan_revisions WHERE task_id = $1 ORDER BY revision DESC LIMIT 1),
 		added AS (INSERT INTO plan_revisions (task_id, revision, plan, sha256)
 			SELECT $1, COALESCE((SELECT revision FROM newest), 0) + 1, $2::jsonb, $3
 			WHERE NOT EXISTS (SELECT 1 FROM newest WHERE sha256 = $3) RETURNING revision),
 		dropped AS (DELETE FROM plan_drafts WHERE task_id = $1 AND EXISTS (SELECT 1 FROM added))
-		SELECT revision FROM added UNION ALL SELECT revision FROM newest WHERE sha256 = $3`, id, []byte(plan), sha).Scan(&n)
+		SELECT revision FROM added UNION ALL SELECT revision FROM newest WHERE sha256 = $3`
+
+func (s *planningStore) AddPlanRevision(ctx context.Context, id string, plan json.RawMessage, sha string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, addRevision, id, []byte(plan), sha).Scan(&n)
 	return n, err
 }
 
-func (s *planningStore) SetPlanDraft(ctx context.Context, id string, plan json.RawMessage, findings []string) error {
-	fb, err := json.Marshal(findings)
+func (s *planningStore) PlanDraft(ctx context.Context, id string) (PlanDraft, bool, error) {
+	return readDraft(ctx, s.db, id, "")
+}
+
+// lockDraft is task id's draft read in tx under its row, which it makes
+// when the task has none: a *HandedIn when the newest revision is not
+// base, or the draft went with a hand-in while tx waited for its row.
+func lockDraft(ctx context.Context, tx *sql.Tx, id string, base int) (PlanDraft, error) {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO plan_drafts (task_id, plan, findings) VALUES ($1, '{}', '[]') ON CONFLICT (task_id) DO NOTHING`, id); err != nil {
+		return PlanDraft{}, err
+	}
+	d, ok, err := readDraft(ctx, tx, id, " FOR UPDATE")
+	if err != nil {
+		return PlanDraft{}, err
+	}
+	var newest int
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(max(revision), 0) FROM plan_revisions WHERE task_id = $1`, id).Scan(&newest); err != nil {
+		return PlanDraft{}, err
+	}
+	if !ok || newest != base {
+		return PlanDraft{}, &HandedIn{Revision: newest}
+	}
+	return d, nil
+}
+
+func (s *planningStore) EditPlanDraft(ctx context.Context, id string, base int, edit func(d *PlanDraft) (bool, error)) error {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO plan_drafts (task_id, plan, findings) VALUES ($1, $2::jsonb, $3::jsonb)
-		ON CONFLICT (task_id) DO UPDATE SET plan = EXCLUDED.plan, findings = EXCLUDED.findings, at = now()`, id, []byte(plan), fb)
-	return err
+	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
+	// the draft's row orders the edits of one plan: each reads what the one before stored
+	d, err := lockDraft(ctx, tx, id, base)
+	if err != nil {
+		return err
+	}
+	held := map[[2]string]DraftItem{}
+	for _, it := range d.Items {
+		held[[2]string{it.Kind, it.ID}] = it
+	}
+	if ok, err := edit(&d); err != nil || !ok {
+		return err
+	}
+	fb, err := json.Marshal(append([]string{}, d.Findings...))
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE plan_drafts SET plan = $2::jsonb, findings = $3::jsonb, at = now() WHERE task_id = $1`, id, []byte(d.Plan), fb); err != nil {
+		return err
+	}
+	for _, it := range d.Items {
+		k := [2]string{it.Kind, it.ID}
+		was, ok := held[k]
+		delete(held, k)
+		if ok && was.Pos == it.Pos && bytes.Equal(was.Body, it.Body) && slices.Equal(was.Findings, it.Findings) {
+			continue
+		}
+		ib, err := json.Marshal(append([]string{}, it.Findings...))
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO plan_draft_items (task_id, kind, id, pos, body, findings) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb)
+			ON CONFLICT (task_id, kind, id) DO UPDATE SET pos = EXCLUDED.pos, body = EXCLUDED.body, findings = EXCLUDED.findings, at = now()`,
+			id, it.Kind, it.ID, it.Pos, []byte(it.Body), ib); err != nil {
+			return err
+		}
+	}
+	for k := range held {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM plan_draft_items WHERE task_id = $1 AND kind = $2 AND id = $3`, id, k[0], k[1]); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
-func (s *planningStore) DeletePlanDraft(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM plan_drafts WHERE task_id = $1`, id)
-	return err
+func (s *planningStore) HandInPlanDraft(ctx context.Context, id string, base int, hand func(d PlanDraft) (json.RawMessage, string, error)) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
+	d, err := lockDraft(ctx, tx, id, base)
+	if err != nil {
+		return 0, err
+	}
+	plan, sha, err := hand(d)
+	if err != nil || plan == nil {
+		return 0, err
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, addRevision, id, []byte(plan), sha).Scan(&n); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM plan_drafts WHERE task_id = $1`, id); err != nil {
+		return 0, err
+	}
+	return n, tx.Commit()
 }
 
-func (s *planningStore) PlanDraft(ctx context.Context, id string) (PlanDraft, bool, error) {
+// readDraft is task id's draft as db reads it, with lock after its row's
+// select.
+func readDraft(ctx context.Context, db interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}, id, lock string) (PlanDraft, bool, error) {
 	d := PlanDraft{TaskID: id}
-	var plan, findings []byte
-	err := s.db.QueryRowContext(ctx, `SELECT plan, findings FROM plan_drafts WHERE task_id = $1`, id).Scan(&plan, &findings)
+	var findings []byte
+	err := db.QueryRowContext(ctx, `SELECT plan, findings FROM plan_drafts WHERE task_id = $1`+lock, id).Scan(&d.Plan, &findings)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PlanDraft{}, false, nil
 	}
 	if err != nil {
 		return PlanDraft{}, false, err
 	}
-	d.Plan = plan
-	return d, true, json.Unmarshal(findings, &d.Findings)
+	if err := json.Unmarshal(findings, &d.Findings); err != nil {
+		return PlanDraft{}, false, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT kind, id, pos, body, findings FROM plan_draft_items WHERE task_id = $1 ORDER BY kind, pos`, id)
+	if err != nil {
+		return PlanDraft{}, false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var it DraftItem
+		var found []byte
+		if err := rows.Scan(&it.Kind, &it.ID, &it.Pos, &it.Body, &found); err != nil {
+			return PlanDraft{}, false, err
+		}
+		if err := json.Unmarshal(found, &it.Findings); err != nil {
+			return PlanDraft{}, false, err
+		}
+		d.Items = append(d.Items, it)
+	}
+	return d, true, rows.Err()
 }
 
 func (s *planningStore) PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error) {

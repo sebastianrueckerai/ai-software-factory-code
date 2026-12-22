@@ -77,6 +77,10 @@ classes:
       file_spec: {}
       file_criteria: {}
       file_cards: {}
+      put_card: {}
+      plan_list: {}
+      plan_read: {}
+      plan_drop: {}
       file_replan: {}
       file_revert: {}
       manual: {}

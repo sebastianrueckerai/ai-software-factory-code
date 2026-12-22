@@ -68,3 +68,29 @@ func TestADrawThatBoughtNothingRefusesTheRungsButNotAHuman(t *testing.T) {
 		t.Errorf("the human's line after a push: %q, want none", got)
 	}
 }
+
+// A draft item a planner stored or dropped after the draw is progress
+// too, and the facts count them: the items before the draw are none of
+// its. The timeline is newest first.
+func TestAPlannersDraftItemsCountAsWhatItsDrawBought(t *testing.T) {
+	at := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	draw := kernel.Event{Kind: kernel.EventCardFunded, At: at, Detail: map[string]any{
+		"pool": true, "agent_time_s": float64(1800), "head": "", "checks": "", "from_sessions": float64(1)}}
+	item := func(op string, min int) kernel.Event {
+		return kernel.Event{Kind: kernel.EventPlanItem, At: at.Add(time.Duration(min) * time.Minute), Detail: map[string]any{"op": op, "kind": "card"}}
+	}
+	for _, c := range []struct {
+		name    string
+		events  []kernel.Event
+		revised bool
+	}{
+		{"a put and a drop after the draw", []kernel.Event{item("drop", 3), item("put", 2), draw, item("put", -1)}, true},
+		{"a put before the draw", []kernel.Event{draw, item("put", -1)}, false},
+	} {
+		var f cases.CaseFacts
+		f.EventFacts(c.events)
+		if f.RevisedSinceDraw != c.revised || f.TimeDraw == nil || f.TimeDraw.Revised != c.revised {
+			t.Errorf("%s: revised %v, time draw %+v; want %v", c.name, f.RevisedSinceDraw, f.TimeDraw, c.revised)
+		}
+	}
+}

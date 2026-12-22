@@ -8,7 +8,10 @@ import (
 	"maps"
 	"strconv"
 	"strings"
+	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
@@ -224,4 +227,146 @@ func (w *world) laterRound(plan any) []string {
 
 var criterionNotCarried = func(id, name, suite string) string {
 	return "plan: criterion " + id + ": its test " + name + " in " + suite + " is carried by no card: cite it in a card whose directories hold the suite, or file a card that writes its test"
+}
+
+// whiteboardCard is one card of the whiteboard plan, before its brief is
+// written out.
+type whiteboardCard struct {
+	key, role, title, why, summary, intro string
+	dirs, deps, cites                     []string
+}
+
+var whiteboardCards = []whiteboardCard{
+	{"foundation", "foundation", "Foundation of the board server and its client", "So every card builds on one server, one store and one client shell.",
+		"It lays out the server, the board store, the web client shell and one end-to-end test. The test loads an empty board.",
+		"Lay out the whiteboard: a Go server under cmd/whiteboard, the board store under internal/, and the web client shell under web/.",
+		[]string{"cmd/whiteboard", "internal/", "web/"}, nil, []string{"api_green"}},
+	{"board-api", "feature", "Board API with boards and notes", "So a human can create a board and keep its notes across reloads.",
+		"It serves boards and their notes through a JSON API backed by the store. Tests create a board, add notes and reload it.",
+		"Build the board API: create, read, rename and delete a board, and add, move and delete its notes.",
+		[]string{"internal/board"}, nil, []string{"board_crud", "note_move"}},
+	{"notes", "feature", "Sticky notes with colors and sizes", "So a human can tell notes apart at a glance.",
+		"It gives each note a color from a fixed palette and a size. A test stores every color and reads it back.",
+		"Build the sticky notes: a note has text, a color from the palette, a size and a position on the board.",
+		[]string{"internal/notes"}, []string{"board-api"}, []string{"sticky_colors"}},
+	{"history", "feature", "Undo and redo of board changes", "So a human can take back a slip without losing work.",
+		"It keeps the last fifty changes of a board and undoes or redoes them in order. A test undoes fifty moves.",
+		"Build the history: every change to a board is a command with its inverse, kept in a bounded stack per board.",
+		[]string{"internal/history"}, []string{"notes"}, []string{"undo_depth"}},
+	{"sync", "feature", "Live sync between two clients", "So two humans on one board see each other's notes at once.",
+		"It pushes every change of a board to the other clients over a websocket. A test runs two clients on one board.",
+		"Build the live sync: the server fans each stored change out to every client that has the board open.",
+		[]string{"internal/sync"}, []string{"board-api"}, []string{"live_sync"}},
+	{"export", "feature", "Export of a board as an image", "So a human can share a board with someone who has no account.",
+		"It renders a board to a PNG at its own size. A test exports a board of three notes and checks the image size.",
+		"Build the export: render the board's notes onto an image of the board's bounds and serve it as a download.",
+		[]string{"internal/export"}, []string{"board-api", "notes"}, []string{"export_png"}},
+	{"toolbar-ux", "feature", "Toolbar for notes, colors and undo", "So a human reaches every action of the board in one click.",
+		"It adds the toolbar to the web client: new note, color, undo, redo and export. The web build stays green.",
+		"Build the toolbar in the web client: one button per action, each with a label, a shortcut and a disabled state.",
+		[]string{"web/"}, []string{"history"}, []string{"web_build", "toolbar_feel"}},
+	{"integration", "integration", "Integration through acceptance tests", "So the plan's criteria hold end to end.",
+		"It turns the criteria into tests under acceptance/. They pass against the built server and client.",
+		"Turn every criterion of the plan into an acceptance test under acceptance/ that runs against the built server.",
+		[]string{"acceptance/", "internal/board"}, nil, []string{"board_crud", "note_move", "sticky_colors", "undo_depth", "live_sync", "export_png", "api_green", "web_build", "toolbar_feel", "demo_ok"}},
+}
+
+// whiteboardSteps are the work lines a whiteboard brief is written from.
+var whiteboardSteps = []string{
+	"keep the change small and readable: one type per concept, one file per type, and the tests beside the code they test.",
+	"store the state through the board store's interface only, so the tests can run on the store in memory and the server on the real one.",
+	"answer every request with JSON in the shape the client already reads, and return a clear error with its status for a request it refuses.",
+	"name each handler after what it does for the human, and log one line per request with the board's id and the time it took.",
+	"write the test first, watch it fail for the right reason, then write the code that makes it pass, and keep the test fast.",
+	"bound every list the client can grow: a board holds at most five hundred notes, and a note's text at most two thousand characters.",
+	"keep the client's state in one place and render from it, so an undo or a change from another client redraws the board the same way.",
+	"check the edge cases a human meets: an empty board, a note at the edge, two moves of the same note at once, and a reload in the middle of a change.",
+	"leave the parts of the board other cards own as they are, and say in the pull request which function the next card builds on.",
+	"run the whole test suite before the push and fix what breaks, since the invariant keeps every existing test green.",
+}
+
+// whiteboardBrief is card c's brief at the size a planner writes one: its
+// intro, then numbered work lines over its directories, about 5 KB.
+func whiteboardBrief(c whiteboardCard) string {
+	var b strings.Builder
+	b.WriteString(c.intro)
+	for i := 1; b.Len() < 5000; i++ {
+		fmt.Fprintf(&b, "\n\n%d. In %s, %s", i, c.dirs[i%len(c.dirs)], whiteboardSteps[i%len(whiteboardSteps)])
+	}
+	return b.String()
+}
+
+// whiteboard is a plan at the size of a live one: a spec of about 3 KB,
+// 10 criteria of all four kinds and 8 cards of about 5 KB each, every
+// test carried by the card whose directories hold its suite and the
+// integration card citing each criterion once.
+func whiteboard() (answers.SpecAnswer, answers.CriteriaAnswer, []answers.Card) {
+	var glossary []string
+	for _, c := range whiteboardCards {
+		glossary = append(glossary, c.key+": "+c.summary+" "+c.why)
+	}
+	for _, term := range []string{"board", "note", "palette", "change", "client", "export"} {
+		glossary = append(glossary, term+": one "+term+" of the whiteboard, as the server stores it and every client shows it to the human who works on the board.")
+	}
+	spec := answers.SpecAnswer{Spec: answers.SpecBody{Outcome: "A shared whiteboard: a human opens a board in the browser, adds sticky notes in colors, moves them, " +
+		"undoes a slip, sees the notes another human adds at once, and exports the board as an image. The server is one Go binary with its store; " +
+		"the client is a web page it serves. Boards and notes survive a reload and a restart of the server.", Glossary: glossary, RulesOff: []string{}},
+		Summary: "The foundation first, then the board API, the notes, the history, the sync, the export and the toolbar, then the acceptance tests."}
+	test := func(id, promise, claim, inputs, expected, suite, name string) answers.Criterion {
+		return answers.Criterion{ID: id, Kind: "test", Promise: promise, Claim: claim, Inputs: inputs, Expected: expected, Suite: suite, Name: name}
+	}
+	criteria := answers.CriteriaAnswer{Criteria: []answers.Criterion{
+		test("board_crud", "A board's notes survive a reload.", "a board and its notes are stored", "POST a board and three notes, then GET the board", "the three notes with their text", "internal/board", "TestBoardSurvivesReload"),
+		test("note_move", "A moved note stays where it was put.", "a move keeps the note's place", "move one of three notes twice", "the note at its last place, the others unmoved", "internal/board", "TestNoteMoveKeepsOrder"),
+		test("sticky_colors", "Every color of the palette is kept.", "a note keeps its color", "one note per palette color", "each note read back with its color", "internal/notes", "TestStickyColorRoundTrip"),
+		test("undo_depth", "Fifty changes can be taken back.", "undo walks back fifty changes", "fifty moves, then fifty undos", "the board as before the first move", "internal/history", "TestUndoFiftySteps"),
+		test("live_sync", "Two humans see one board.", "a change reaches the other client", "two clients on one board, one adds a note", "the other client holds the note within a second", "internal/sync", "TestTwoClientsSeeOneBoard"),
+		test("export_png", "A board exports as an image of its size.", "the export renders the board", "a board of three notes, 800 by 600", "a PNG of 800 by 600", "internal/export", "TestExportPNGSize"),
+		{ID: "api_green", Kind: "invariant", Promise: "The server's tests stay green.", Suite: "./..."},
+		{ID: "web_build", Kind: "invariant", Promise: "The web client still builds.", Suite: "web/..."},
+		{ID: "toolbar_feel", Kind: "judgement", Promise: "The toolbar reads at a glance.", Claim: "every action has a labelled button", Inputs: "a screenshot of the toolbar", Prompt: "Does every button carry a label a human reads without a tooltip?"},
+		{ID: "demo_ok", Kind: "human", Promise: "A human runs the demo board.", Claim: "the demo board works end to end", Evidence: "a recording of a session on the demo board"},
+	}}
+	var cards []answers.Card
+	for _, c := range whiteboardCards {
+		var items []answers.Item
+		for _, id := range c.cites {
+			items = append(items, answers.Item{Criterion: id, Text: "The " + id + " promise holds on the built " + c.key + " work, as its test or check shows."})
+		}
+		cards = append(cards, answers.Card{Key: c.key, Role: c.role, Title: c.title, Why: c.why, Summary: c.summary, Brief: whiteboardBrief(c),
+			Directories: c.dirs, DependsOn: c.deps, Acceptance: items})
+	}
+	return spec, criteria, cards
+}
+
+// whiteboardWorld is a world whose running plan t-plan holds the
+// whiteboard's spec and criteria, its run at the cards step.
+func whiteboardWorld(t *testing.T) *world {
+	t.Helper()
+	w := roundsStart(t, nil)
+	spec, criteria, _ := whiteboard()
+	for _, f := range []struct {
+		step string
+		part any
+	}{{roundsStepSpec, spec}, {roundsStepCrit, criteria}} {
+		if res, err := w.roundsFile(f.step, f.part); err != nil || len(res.Findings) > 0 {
+			t.Fatalf("%s: %+v, %v", f.step, res, err)
+		}
+	}
+	return w
+}
+
+// draft calls the draft tool on t-plan with args, as the gateway hands
+// the call over.
+func (w *world) draft(tool string, args any) factoryd.AnswerFiled {
+	w.t.Helper()
+	raw, err := json.Marshal(args)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	res, err := w.runner.FileAnswer(context.Background(), "t-plan", tool, raw)
+	if err != nil {
+		w.t.Fatalf("%s: %v", tool, err)
+	}
+	return res
 }

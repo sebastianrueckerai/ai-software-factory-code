@@ -176,6 +176,16 @@ const EventPlanRevision = "plan_revision"
 // plan files, the spec or the criteria: detail {"step"}.
 const EventPlanPart = "plan_part"
 
+// EventPlanItem is the row of an item a planner's draft tool stored or
+// dropped: detail {"step", "kind", "id", "op": put or drop, "findings"},
+// the count of the item's findings, and a drop's "reason".
+const EventPlanItem = "plan_item"
+
+// EventPlanRefused is the row of a plan factoryd refused: a planner
+// step's hand-in, or the filing of a stored revision's cards (step
+// "filing"): detail {"step", "findings"}.
+const EventPlanRefused = "plan_refused"
+
 // EventChatBudgetSpent is factoryd's record, on a project's chat task of
 // the month, of the judgment budget being spent: the gateway refusing a
 // chat call for that task's own budget (refused_budget), or a case that

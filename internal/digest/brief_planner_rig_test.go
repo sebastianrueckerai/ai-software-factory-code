@@ -93,8 +93,28 @@ func (p *briefPlanner) filePlanCard(b brief.Text) (string, kernel.Task) {
 	c.Title, c.Why, c.Summary = b.Title, b.Why, b.Summary
 	var res plans.PlanResult
 	for _, step := range []string{"planner-spec", "planner-criteria", "planner-cards"} {
+		part := briefPart(p.t, step, plan)
+		if step == "planner-cards" {
+			// the cards step puts each card, then hands the rest in
+			var fields map[string]json.RawMessage
+			var cards []json.RawMessage
+			if err := json.Unmarshal(part, &fields); err != nil {
+				p.t.Fatal(err)
+			}
+			if err := json.Unmarshal(fields["cards"], &cards); err != nil {
+				p.t.Fatal(err)
+			}
+			for _, c := range cards {
+				put, err := p.r.FileAnswer(p.t.Context(), briefPlanID, policy.ToolPutCard, c)
+				if err != nil || len(put.Findings) > 0 {
+					p.t.Fatalf("put_card: %+v, %v", put, err)
+				}
+			}
+			delete(fields, "cards")
+			part, _ = json.Marshal(fields)
+		}
 		var err error
-		if res, err = p.r.FilePart(p.t.Context(), briefPlanID, step, briefPart(p.t, step, plan)); err != nil {
+		if res, err = p.r.FilePart(p.t.Context(), briefPlanID, step, part); err != nil {
 			p.t.Fatalf("%s: %v", step, err)
 		}
 		if len(res.Findings) > 0 {

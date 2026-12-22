@@ -67,6 +67,12 @@ classes:
     tools: {}
     review_model: big
     supervisor_model: supervisor
+  planner:
+    session: plan
+    models: [small, big]
+    supervisor_model: supervisor
+    time: {agent_time: 30m, check_in: 0s}
+    tools: {file_spec: {}, file_criteria: {}, file_cards: {}, put_card: {}, plan_list: {}, plan_read: {}, plan_drop: {}}
 prices:
   max_output_tokens: {small: 32768, big: 32768, supervisor: 32768, operator: 32768, pulse: 32768}
 risk:
@@ -90,6 +96,18 @@ stages:
   - {name: checks, on_findings: agent, enabled: true}
   - {name: policy, on_findings: fail, enabled: true}
   - {name: review, on_findings: agent, enabled: true}
+  - {name: approval, on_findings: human, enabled: true}
+  - {name: merge, on_findings: human, enabled: true}
+`),
+		"processes/spec.yaml": []byte(policy.Header("processes/spec.yaml") + `
+tracks:
+  direct: {class: coder}
+  plan: {class: planner, plan: {max_cards: 12, min_cards: 1, foundation: true, integration: true}}
+dependencies: {wait_until: done, on_failed: human}
+merge: {queue: project}
+stages:
+  - {name: policy, on_findings: fail, enabled: true}
+  - {name: checks, on_findings: agent, enabled: true}
   - {name: approval, on_findings: human, enabled: true}
   - {name: merge, on_findings: human, enabled: true}
 `),

@@ -104,6 +104,10 @@ func sessionsOf(steps []map[string]any) []sessionRef {
 	return out
 }
 
+// plannerFindings is why a planner session started after factoryd refused
+// or found no plan.
+const plannerFindings = "factoryd's findings on the plan"
+
 // startedBecause is why session s of all started: the newest answer,
 // grant, finding sent to the agent, change request, merge conflict,
 // provider wait or retry between the previous session's end (the card's
@@ -142,8 +146,8 @@ func startedBecause(all []sessionRef, s sessionRef, steps []map[string]any, even
 			reason = "a merge conflict with main"
 		case cardfaces.StepProviderRefused:
 			reason = "the provider answered again"
-		case "plan_refused", "plan_invalid":
-			reason = "factoryd's findings on the plan"
+		case "plan_invalid":
+			reason = plannerFindings
 		case alerts.StepEvent:
 			if m["event"] == kernel.EventCardCreated && textAt(m, "replaces") != "" {
 				reason = "a retry"
@@ -160,6 +164,8 @@ func startedBecause(all []sessionRef, s sessionRef, steps []map[string]any, even
 			reason = "a granted session (" + e.Actor + ")"
 		case kernel.EventMergeDenied, kernel.EventPlanChangesRequested:
 			reason = "a change request"
+		case kernel.EventPlanRefused:
+			reason = plannerFindings
 		}
 		take(e.At, reason)
 	}

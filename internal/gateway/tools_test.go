@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 
@@ -833,4 +834,68 @@ func TestCILogDeclaration(t *testing.T) {
 		return
 	}
 	t.Fatal("ci_log is not listed")
+}
+
+// put_card's schema requires the key alone, and the call hands factoryd
+// the fields the model gave, no more: a field left out keeps the stored
+// one. A stored call answers factoryd's text, a refused one is an error
+// that lists the findings.
+func TestPutCardHandsOverTheGivenFieldsAndAnswersFactorydsText(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	list, err := e.session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == policy.ToolPutCard })
+	if i < 0 {
+		t.Fatal("put_card is not listed")
+	}
+	b, _ := json.Marshal(list.Tools[i].InputSchema)
+	var schema struct {
+		Required   []string       `json:"required"`
+		Properties map[string]any `json:"properties"`
+	}
+	if err := json.Unmarshal(b, &schema); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(schema.Required, []string{"key"}) || schema.Properties["depends_on"] == nil || schema.Properties["brief"] == nil {
+		t.Fatalf("schema %s: want key required alone beside the card's fields", b)
+	}
+	e.answers.res = gateway.AnswerFiled{Text: "stored card links-api (changed: depends_on). No findings on this card."}
+	text, isErr := e.call(t, policy.ToolPutCard, map[string]any{"key": "links-api", "depends_on": []string{"foundation"}})
+	if isErr || text != e.answers.res.Text {
+		t.Fatalf("stored = %q, %v", text, isErr)
+	}
+	if got := e.answers.in[0]; e.answers.tools[0] != policy.ToolPutCard || got != `{"depends_on":["foundation"],"key":"links-api"}` {
+		t.Fatalf("factoryd got %s %s, want the two given fields alone", e.answers.tools[0], got)
+	}
+	e.answers.res = gateway.AnswerFiled{Findings: []string{`put_card: key "Links": lowercase letters, digits and dashes, 2 to 32. Choose another key`}}
+	text, isErr = e.call(t, policy.ToolPutCard, map[string]any{"key": "Links"})
+	if want := "put_card refused:\n- put_card: key \"Links\": lowercase letters, digits and dashes, 2 to 32. Choose another key"; !isErr || text != want {
+		t.Fatalf("refused = %q, %v, want %q", text, isErr, want)
+	}
+}
+
+// put_card's raw arguments pass its schema before factoryd reads them, as
+// a typed tool's do: a summary past its 600 characters, a role off the
+// enum or no key is refused in the gateway, and factoryd gets none.
+func TestPutCardRefusesArgumentsTheSchemaRefuses(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	for name, args := range map[string]map[string]any{
+		"a long summary":  {"key": "links-api", "summary": strings.Repeat("a", answers.MaxCardSummary+1)},
+		"an unknown role": {"key": "links-api", "role": "helper"},
+		"no key":          {"title": "Links"},
+	} {
+		text, isErr := e.call(t, policy.ToolPutCard, args)
+		if !isErr || !strings.HasPrefix(text, "put_card refused:\n- the arguments break put_card's schema: ") || !strings.HasSuffix(text, ". Give the card's fields within the schema") {
+			t.Fatalf("%s: %q, %v; want the schema's refusal", name, text, isErr)
+		}
+	}
+	if len(e.answers.in) != 0 {
+		t.Fatalf("factoryd got %q; want nothing", e.answers.in)
+	}
+	e.answers.res = gateway.AnswerFiled{Text: "stored card links-api (changed: summary). No findings on this card."}
+	if text, isErr := e.call(t, policy.ToolPutCard, map[string]any{"key": "links-api", "summary": strings.Repeat("a", answers.MaxCardSummary)}); isErr || text != e.answers.res.Text {
+		t.Fatalf("a summary at its bound: %q, %v", text, isErr)
+	}
 }

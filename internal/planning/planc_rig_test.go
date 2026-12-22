@@ -81,7 +81,7 @@ func (w *world) plancFileSteps(p plans.Plan, steps ...string) (plans.PlanResult,
 	var res plans.PlanResult
 	for i, part := range plancParts(w.t, p, steps...) {
 		var err error
-		if res, err = w.runner.FilePart(context.Background(), plancTask, steps[i], part); err != nil || len(res.Findings) > 0 {
+		if res, err = w.filePart(plancTask, steps[i], part); err != nil || len(res.Findings) > 0 {
 			return res, err
 		}
 	}

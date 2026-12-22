@@ -185,6 +185,23 @@ func (s *server) decide(req *request, turn int, text string) (tool string, args 
 	}
 	if filing, step, ok := req.filing(); ok {
 		if args, err := s.canned("file_" + step); err == nil {
+			// the cards step stores its canned cards one put a turn, then hands them in
+			if put := "factory-tools_put_card"; req.has(put) {
+				var cards []json.RawMessage
+				raw, err := s.canned("put_card")
+				if err == nil {
+					err = json.Unmarshal(raw, &cards)
+				}
+				switch {
+				case err != nil:
+					return "", nil, "", err
+				case turn < len(cards):
+					return put, cards[turn], "", nil
+				case turn == len(cards):
+					return filing, args, "", nil
+				}
+				return "", nil, "done", nil
+			}
 			fileAt := 0
 			if req.has("bash") {
 				fileAt = 1

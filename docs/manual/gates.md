@@ -961,17 +961,40 @@ signals `dep_ended` to it.
 
 The planner (`internal/taskflow/plan.go`): a card on
 the plan track runs report-mode sessions of its class (the `planner`) on the
-stronger rung with the plan guide: the issue is the spec, the answer one
-fenced json block (a summary and `min_cards` to `max_cards` cards, each with key,
-role, title, brief, directories, depends_on and acceptance), each card
-filed on the direct track. Each planner session (the repo map, the spec,
+stronger rung with the plan guide: the issue is the spec, and each step
+answers through its own tool. The spec, the criteria, a replan and a
+revert each file their part in one call (`file_spec`, `file_criteria`,
+`file_replan`, `file_revert`). The cards step works on a draft that
+factoryd keeps in `plan_drafts` and `plan_draft_items`: `put_card` stores
+one card by key (the fields given replace the stored ones, the others
+stay) with the findings of the checks that read the card alone,
+`plan_read` and `plan_drop` (with a one-line reason) act on one card, and
+`plan_list` shows the draft's rows and what the hand-in would refuse, its
+checks run on the draft without storing anything. `file_cards` hands the
+stored cards in with the outline and the questions: the hand-in judges
+the round as a whole (`min_cards` to `max_cards` cards, the foundation
+and the integration cards, the dependencies, the citations), and a
+refusal names each card by key and keeps the draft. A card's brief that
+the door refuses on its own third put stores unchecked; a put that
+changes no field stores nothing and counts no try. The hand-in reads the
+draft and stores the revision under the draft's row, so a put beside it
+lands first and is judged with it, or comes after and is refused: the
+plan is handed in, and a change to it is a replan. The gateway checks
+`put_card`'s fields against its schema, as it checks every typed tool's.
+Each stored put and drop is an event row `plan_item`, a refused hand-in,
+or a stored revision whose cards cannot file, a row `plan_refused` with
+the step and the findings, and a stored spec or criteria part a row
+`plan_part`; the draw guard counts the items and the parts as what a
+planner's draw bought. The next
+cards session's brief carries the draft's rows, not its JSON. Each card
+files on the direct track. Each planner session (the repo map, the spec,
 the criteria, the cards) gets the plan track's own time,
 `tracks.plan.session_time`, and the card's agent time cuts none of them
 (change id `plan-session-time`). Each gets the planner class's
 scheduled check-in at every `check_in` of its time. A card's
-`follow_ups` name the work it leaves to another card of the same filing,
-each with that card's key: the filing door refuses a key the filing
-lacks, the card's own and an empty one. The plan's approval comment and
+`follow_ups` name the work it leaves to another card of the same round,
+each with that card's key: the hand-in refuses a key the round lacks,
+the card's own and an empty one. The plan's approval comment and
 its card on the console list each part under the card that leaves it,
 the leaving card's brief lists each part with the card that does it, so
 its session leaves that work alone, and the other card's brief names the

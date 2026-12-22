@@ -95,3 +95,23 @@ func TestChatSessionReadsRefuseAProver(t *testing.T) {
 		}
 	}
 }
+
+// A planner session that starts after factoryd refused a hand-in, a
+// plan_refused row between the sessions, started for factoryd's findings;
+// the same row before the previous session's end is not why.
+func TestAPlannerSessionAfterARefusedHandInStartedForTheFindings(t *testing.T) {
+	at := func(m int) time.Time { return time.Date(2026, 12, 22, 9, m, 0, 0, time.UTC) }
+	all := []sessionRef{{N: 1, Started: at(0), Ended: at(10), Outcome: "no_push"}, {N: 2, Started: at(20)}}
+	for _, c := range []struct {
+		refused time.Time
+		want    string
+	}{
+		{at(15), "factoryd's findings on the plan"},
+		{at(5), "the previous session ended without a push"},
+	} {
+		events := []kernel.Event{{Kind: kernel.EventPlanRefused, At: c.refused, Detail: map[string]any{"step": "planner-cards", "findings": []string{"plan: card export: brief empty"}}}}
+		if got := startedBecause(all, all[1], nil, events); got != c.want {
+			t.Errorf("refused at %s: %q, want %q", c.refused.Format("15:04"), got, c.want)
+		}
+	}
+}

@@ -3,9 +3,10 @@ package planning_test
 import (
 	"context"
 	"fmt"
-
 	"slices"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // A revision whose cards form a cycle files none. The refusal is commented once
@@ -33,9 +34,17 @@ func TestRequestPlanRefusesACycleAndTheNextSessionGetsItAsAFinding(t *testing.T)
 		if got := w.task(plan.ID); len(approvals) != 0 || got.Status != "running" {
 			t.Errorf("approvals %+v, plan task %s; want none, running", approvals, got.Status)
 		}
-		refusal := fmt.Sprintf("plan_refused [%s]", cycle)
-		if steps := w.planbPlanSteps(plan.ID); !slices.Equal(steps, []string{refusal, refusal}) {
-			t.Errorf("steps %v", steps)
+		if steps := w.planbPlanSteps(plan.ID); len(steps) != 0 {
+			t.Errorf("steps %v, want none", steps)
+		}
+		refused, err := w.pg.TaskEventsOfKind(context.Background(), plan.ID, kernel.EventPlanRefused, 5)
+		if err != nil || len(refused) != 2 {
+			t.Fatalf("plan_refused rows %+v, %v; want two, one a request", refused, err)
+		}
+		for _, e := range refused {
+			if e.Detail["step"] != "filing" || fmt.Sprint(e.Detail["findings"]) != fmt.Sprint([]string{cycle}) {
+				t.Errorf("plan_refused row %v, want the filing's step and the cycle", e.Detail)
+			}
 		}
 	})
 	t.Run("the workflow", func(t *testing.T) {

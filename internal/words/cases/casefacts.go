@@ -109,8 +109,8 @@ type CaseFacts struct {
 	DrawFromSessions int  `json:"draw_from_sessions,omitempty"`
 	PushedSinceDraw  bool `json:"pushed_since_draw,omitempty"`
 	// RevisedSinceDraw is set when a planner filed a revision or stored a
-	// step's part since the last draw: what a planner's draw buys, as a
-	// push does for an agent.
+	// step's part or a draft's item since the last draw: what a planner's
+	// draw buys, as a push does for an agent.
 	RevisedSinceDraw bool `json:"revised_since_draw,omitempty"`
 	// TimeDraw is the newest draw that raised agent time, the one an agent
 	// time stop weighs: a fund or a sessions extend beside it raised
@@ -426,7 +426,8 @@ type LastSessionFacts struct {
 
 // DrawFacts is a draw as the bought-nothing guard weighs it: its time, the
 // head, the checks and the findings it recorded, and whether a session
-// pushed or a planner filed a revision after it.
+// pushed or a planner filed a revision, a step's part or a draft's item
+// after it.
 type DrawFacts struct {
 	At           time.Time `json:"at"`
 	Head         string    `json:"head"`
@@ -505,7 +506,9 @@ func drawFactsAt(events []kernel.Event, i int, pushed func(kernel.Event) bool) *
 	}
 	from, _ := sessionfacts.ToInt(events[i].Detail["from_sessions"])
 	d := &DrawFacts{At: events[i].At, Head: head, Checks: checks, FromSessions: from, Pushed: slices.ContainsFunc(events[:i], pushed),
-		Revised: slices.ContainsFunc(events[:i], func(e kernel.Event) bool { return e.Kind == kernel.EventPlanRevision || e.Kind == kernel.EventPlanPart })}
+		Revised: slices.ContainsFunc(events[:i], func(e kernel.Event) bool {
+			return e.Kind == kernel.EventPlanRevision || e.Kind == kernel.EventPlanPart || e.Kind == kernel.EventPlanItem
+		})}
 	switch ids := events[i].Detail["findings"].(type) {
 	case []string:
 		d.Findings = append([]string{}, ids...)

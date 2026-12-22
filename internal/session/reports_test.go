@@ -48,9 +48,9 @@ func TestAReportSessionHoldsTheReadTokenOnly(t *testing.T) {
 	// the filing's own shape: file_screening stores the answer as filed
 	verdict := `{"verdict":"clear","reasons":[]}`
 	mid := func(w *world) {
-		found, err := w.runner.FileAnswer(context.Background(), "t1", policy.ToolFileScreening, json.RawMessage(verdict))
-		if err != nil || len(found) != 0 {
-			t.Fatalf("file_screening = %v, %v", found, err)
+		res, err := w.runner.FileAnswer(context.Background(), "t1", policy.ToolFileScreening, json.RawMessage(verdict))
+		if err != nil || len(res.Findings) != 0 {
+			t.Fatalf("file_screening = %v, %v", res.Findings, err)
 		}
 		// a report pushes nothing: a push ask from it gets no token, and its
 		// request_tool is refused while no image waits
