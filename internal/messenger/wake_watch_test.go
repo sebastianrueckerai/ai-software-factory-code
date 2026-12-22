@@ -114,3 +114,43 @@ func TestADueTimerFiresOnceOnItsThread(t *testing.T) {
 		t.Fatalf("the second wake = %+v, want %s on %d carrying the note", calls[1], factoryd.WakeTimer, conv)
 	}
 }
+
+// A watched card's moves that the factory carries on by itself wake
+// nobody: its intake's start, its first session, a gate passed, a close
+// under way, its merge and a wait for the agent, a slot, a dependency or
+// an image. Its stop at the merge approval wakes the thread, and so does
+// its end once the minute since that wake passed.
+func TestAWatchedCardsMoveOnItsOwnWakesNobody(t *testing.T) {
+	r := wakeNewRig(t, map[string]policy.ProjectConfig{
+		"wake-proj": {Repository: "sf/wake", Autonomy: policy.AutonomyAssisted, Notify: []string{"sebastian"}},
+	})
+	conv, err := r.s.NewConversation(t.Context(), "sf/wake", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.AddChatWatch(t.Context(), "sf/wake", "sebastian", conv, "t-1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range [][2]string{{"running", "intake"}, {"running", "session"}, {"in-review", "checks"}, {"in-review", "review"},
+		{"closing", "merge"}, {"merged", "merge"}, {"waiting-agent", ""}, {"queued", "session"}, {"waiting-deps", ""}, {"waiting-image", "session"}} {
+		id := wakeMoveTo(t, r.s, "sf/wake", "t-1", kernel.ViaFactoryd, m[0], m[1])
+		r.drain(t)
+		if calls := r.starter.recorded(); len(calls) != 0 {
+			t.Fatalf("the move to %s/%s woke %+v, want nobody", m[0], m[1], calls)
+		}
+		if got := wakeCursorOf(t, r.s, "sf/wake"); got < id {
+			t.Fatalf("the cursor %d stayed behind the move to %s/%s, %d", got, m[0], m[1], id)
+		}
+	}
+	wakeMoveTo(t, r.s, "sf/wake", "t-1", kernel.ViaFactoryd, "in-review", "approval")
+	r.drain(t)
+	if calls := r.starter.recorded(); len(calls) != 1 || calls[0].birth != factoryd.WakeCard {
+		t.Fatalf("the stop at the approval woke %+v, want one card wake", calls)
+	}
+	r.advance(61 * time.Second)
+	wakeMoveTo(t, r.s, "sf/wake", "t-1", kernel.ViaFactoryd, "done", "")
+	r.drain(t)
+	if calls := r.starter.recorded(); len(calls) != 2 {
+		t.Fatalf("the end woke %d turns in all, want 2: %+v", len(calls), calls)
+	}
+}

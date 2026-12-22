@@ -2501,7 +2501,7 @@ func init() {
 		{name: "watch_card", title: "Watch a card",
 			params:   map[string]any{"task_id": taskParam},
 			required: []string{"task_id"},
-			about:    "Watch a card: its moves wake this thread.",
+			about:    "Watch a card: its stop on a human (an answer, its poster, the merge approval) and its end wake this thread.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.watchCard(in); return s, nil, err }},
 		{name: "unwatch_card", title: "End a watch",
 			params:   map[string]any{"task_id": taskParam},

@@ -663,7 +663,13 @@ resources page, a period that recurs and no instant.
   run. In that wake the plan's
   `answer` and `request_changes` run as the agent at every level, and
   below full auto the plan's guard refuses them, naming `attach_analysis`.
-  A wake counts its cases. `watch_card` and `set_timer` refuse a card
+  A wake counts its cases. A watched card wakes its thread when it stops
+  on a human (`waiting-human`, `waiting-poster`, the merge approval) or
+  ends. Its other moves (a start, a session, a gate passed, a close under
+  way, a wait for a slot, a dependency, an image or the agent's judgment)
+  wake nobody: the factory carries them on by itself, and a stop there
+  that needs judgment opens a case, whose climb wakes the agent.
+  `watch_card` and `set_timer` refuse a card
   that has ended and name its status: an ended card moves no more, and
   its end takes the thread's watches and timers of it. A timer that names
   a card in `task_id` ends with the card, and a thread holds one timer per
