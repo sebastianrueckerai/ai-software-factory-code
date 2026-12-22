@@ -444,9 +444,13 @@ resources page, a period that recurs and no instant.
   approver Fund and go on under the row (`POST
   /projects/{name}/chat/budget`, `eur`): the budget rises and every
   stopped turn goes on. A factory cap's refusal names the cap and what
-  raises it. The resumed context leaves the `budget` rows out. A turn
-  whose every tool call was refused in 5 rounds in a row ends on a row
-  that says so, and the next message goes on. When a wake's turn ends
+  raises it. The resumed context leaves the `budget` rows out. A read
+  called again in a turn with the same arguments, whose result is the
+  same as before, answers one line instead: nothing moved since the
+  first such read, and `watch_card` or `set_timer` wakes the thread. A
+  turn whose every tool call was refused or read nothing new in 5 rounds
+  in a row ends on a row that says so, as does a turn at its bound of
+  500 tool calls, and the next message goes on. When a wake's turn ends
   this way, each ask the factory agent held goes to the human at once,
   and its card says that the factory agent did not answer. A wake's
   turn, other than a case's or a timer's, decides its own end with `read_reply`

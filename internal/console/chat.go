@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -164,6 +165,10 @@ type turn struct {
 	began        time.Time
 	cardReads    map[string]time.Time
 	staleRefused bool
+	// readSums are the turn's read results by call (readAgain), and
+	// toolCalls counts the turn's tool calls against turnToolCalls
+	readSums  map[string]readSum
+	toolCalls int
 	// wakeCards are the task ids of the cards the turn's wake is about, as
 	// the Waker passed them (StartWake).
 	wakeCards []string
@@ -1421,6 +1426,8 @@ func (t *turn) run(id, notice string) {
 					if done, cerr := t.compact(id, keepTurns/forced); cerr != nil {
 						log.Printf("console: compact %s on the provider's refusal: %v", t.threadRef(), cerr)
 					} else if done {
+						// the compacted context holds no earlier read whole
+						t.readSums = nil
 						if msgs, err = t.context(); err == nil {
 							continue
 						}
@@ -1532,9 +1539,13 @@ func (t *turn) run(id, notice string) {
 			t.startRead()
 			return
 		}
-		if refused == refusedRounds {
+		t.toolCalls += len(answer.ToolCalls)
+		if refused == refusedRounds || t.toolCalls >= turnToolCalls {
 			t.handUpStopped()
-			stopped := fmt.Sprintf("The turn stopped: every action of its last %d rounds was refused. Send a message to go on.", refusedRounds)
+			stopped := fmt.Sprintf("The turn stopped: in its last %d rounds every action was refused or read what it had read before. Send a message to go on.", refusedRounds)
+			if refused != refusedRounds {
+				stopped = fmt.Sprintf("The turn stopped at its bound of %d tool calls. Send a message to go on.", turnToolCalls)
+			}
 			if _, ok := t.save(messenger.ChatMessage{Role: "assistant", Content: stopped}); ok {
 				t.carryQuestion()
 				t.send("text", map[string]string{"text": stopped})
@@ -1603,10 +1614,44 @@ func (t *turn) staleAsk(answer factoryd.OperatorMessage) string {
 const staleCards = 10
 
 // refusedRounds bounds a turn's rounds in a row whose every tool call was
-// refused: an agent that corrects nothing in that many ends its turn, and
-// not the chat's budget. The cases of its wakes go to the human
-// (handUpStopped).
+// refused or read nothing new (readAgain): an agent that corrects nothing,
+// or watches by reading, in that many ends its turn, and not the chat's
+// budget. The cases of its wakes go to the human (handUpStopped).
 const refusedRounds = 5
+
+// turnToolCalls bounds a turn's tool calls: past every turn of the
+// factory's first months, whose longest research read 489.
+const turnToolCalls = 500
+
+// readSum is a read's result as a turn last saw it, and when it first
+// answered so.
+type readSum struct {
+	sum [sha256.Size]byte
+	at  time.Time
+}
+
+// readAgain says a read of tool name with args answers result as it did
+// earlier in this turn, and since when: nothing it reads has moved.
+func (t *turn) readAgain(name, args, result string) (time.Time, bool) {
+	var v any
+	_ = json.Unmarshal([]byte(cmp.Or(args, "{}")), &v)
+	key, _ := json.Marshal([]any{name, v})
+	sum := sha256.Sum256([]byte(result))
+	if was, ok := t.readSums[string(key)]; ok && was.sum == sum {
+		return was.at, true
+	}
+	if t.readSums == nil {
+		t.readSums = map[string]readSum{}
+	}
+	t.readSums[string(key)] = readSum{sum, time.Now()}
+	return time.Time{}, false
+}
+
+// unmoved is the result of a read that answers what it answered at at.
+func unmoved(at time.Time) string {
+	return "Nothing moved since " + kernel.Moment{At: at, Layout: "15:04:05"}.Words() + ": this read answers what it answered then, which you have above. " +
+		"`watch_card` wakes this thread when a card ends, `set_timer` at a time you set: set one and end the turn instead of reading again."
+}
 
 // questionTurn settles the thread's open question at the turn's end: the
 // reply after a carried question clears it — unless the turn ends on an
@@ -1889,6 +1934,9 @@ func (t *turn) runTool(tool chatTool, args string, in toolInput) (string, int) {
 	}
 	result = sanitize.Inbound(result)
 	if err == nil && !tool.write {
+		if at, same := t.readAgain(tool.name, args, result); same {
+			result, code = unmoved(at), http.StatusNotModified
+		}
 		t.noteRead(tool.name, args, len(result))
 		if in.TaskID != "" {
 			if t.cardReads == nil {

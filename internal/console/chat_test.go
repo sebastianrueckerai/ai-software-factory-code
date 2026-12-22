@@ -1427,3 +1427,40 @@ func TestAReplyOnAnAskAnsweredMeanwhileIsRefused(t *testing.T) {
 	read.cardReads = map[string]time.Time{"t-m": time.Now()}
 	equal(t, "a reply after a read of the card since", read.staleAsk(reply), "")
 }
+
+// A read called again with the same arguments while nothing it reads moved answers one line
+// that names since when and the tools that wake the thread, in any spelling of its arguments.
+// Five rounds in a row that read nothing new stop the turn on a row that says so, as refused
+// rounds do.
+func TestAReadThatAnswersTheSameAgainAnswersOneLine(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	g.replies = [][]string{{call(1, "history", `{"n":5}`)}, {call(2, "history", `{ "n": 5 }`)}, {call(3, "history", `{"n":5}`)},
+		{call(4, "history", `{"n":5}`)}, {call(5, "history", `{"n":5}`)}, {call(6, "history", `{"n":5}`)}, {say("never read")}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"watch #5"}})
+	if n := len(g.calls()); n != 6 {
+		t.Fatalf("%d model calls, want 6: one read, five that read nothing new", n)
+	}
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []string
+	var codes []int
+	for _, m := range rows {
+		for _, c := range m.ToolCalls {
+			results, codes = append(results, c.Result), append(codes, c.Status)
+		}
+	}
+	if len(results) != 6 || strings.HasPrefix(results[0], "Nothing moved") {
+		t.Fatalf("results %q, want the first read whole", results)
+	}
+	// the line names the second of the first read, which ended within its call's second or the next
+	line := results[1]
+	if first := rows[1].ToolCalls[0].At; line != unmoved(first) && line != unmoved(first.Add(time.Second)) {
+		t.Fatalf("the read again = %q, want the line naming %v", line, first)
+	}
+	equal(t, "the reads again", results[1:], []string{line, line, line, line, line})
+	equal(t, "their codes", codes, []int{0, http.StatusNotModified, http.StatusNotModified, http.StatusNotModified, http.StatusNotModified, http.StatusNotModified})
+	equal(t, "the stop row", rows[len(rows)-1].Content, "The turn stopped: in its last 5 rounds every action was refused or read what it had read before. Send a message to go on.")
+}
