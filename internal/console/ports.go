@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // The console's seams to the factory's data: approval requests, the agent
@@ -77,6 +78,9 @@ type Costs interface {
 	// modeled cost derived from them at read time (roadmap 206), one
 	// query, no stored aggregate.
 	CallTotals(ctx context.Context, tasks []string) (map[string]policy.CallTotals, error)
+	// PlanAccount is a plan's account by the stages of p, its newest
+	// revision: a display, which no guard reads.
+	PlanAccount(ctx context.Context, plan string, p plans.Plan) (factoryd.PlanAccount, error)
 }
 
 // Dependencies reads the factory's own dependency health: one latest row

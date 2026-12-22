@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // openedView is the opened card (C46), the drawer's first tab: the head,
@@ -164,6 +165,14 @@ type planFold struct {
 	Section       template.HTML
 	Whole         string
 	Hint          string
+	// Account is a plan card's account, a row per stage and the total.
+	Account []accountRow
+}
+
+// accountRow is a line of a plan's account as the plan card shows it.
+type accountRow struct {
+	Name string
+	factoryd.AccountLine
 }
 
 type planRow struct {
@@ -425,6 +434,9 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 			o.Plan = &planFold{Name: cmp.Or(bt.PlanName, brief.CardTitle(bt.Task)), Hint: "no revision stored"}
 		}
 		o.Plan.Whole = ""
+		if o.Plan.Account, err = c.accountOf(ctx, v, bt.ID); err != nil {
+			problem("plan's account", "Reload the board.", err)
+		}
 	}
 	o.Brief.Hint = briefHint(o.Brief)
 
@@ -1001,6 +1013,29 @@ func (c *Console) planFoldOf(ctx context.Context, v *boardView, k card, p *facto
 	}
 	f.Hint = fmt.Sprintf("%s, %d %s, %d ended", f.Name, len(p.Cards), plural(len(p.Cards), "card"), ended)
 	return f
+}
+
+// accountOf is plan's account as its card shows it: a row per stage of
+// its newest revision, named by its place and title, and the total; none
+// before its first revision.
+func (c *Console) accountOf(ctx context.Context, v *boardView, plan string) ([]accountRow, error) {
+	_, p, ok, err := c.planTable(ctx, plan, 0)
+	if err != nil || !ok {
+		return nil, err
+	}
+	a, err := c.cfg.Costs.PlanAccount(ctx, plan, p)
+	if err != nil {
+		return nil, err
+	}
+	var rows []accountRow
+	for i, l := range a.Stages {
+		name := "cards before stages"
+		if j := slices.IndexFunc(p.Stages, func(s plans.Stage) bool { return s.ID == l.Stage }); j >= 0 {
+			name = p.Stages[j].Title
+		}
+		rows = append(rows, accountRow{Name: fmt.Sprintf("%d. %s", i+1, sanitize.Outbound(scrubText(name), v.policy.Document.LinkHosts)), AccountLine: l})
+	}
+	return append(rows, accountRow{Name: "Total", AccountLine: a.Total}), nil
 }
 
 // requestHints are what the full brief holds of each kind of request.

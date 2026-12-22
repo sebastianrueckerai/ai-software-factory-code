@@ -32,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const (
@@ -592,6 +593,10 @@ func (agentDocCosts) TaskLines(context.Context, string) ([]policy.CostLine, erro
 
 func (agentDocCosts) CallTotals(context.Context, []string) (map[string]policy.CallTotals, error) {
 	return nil, nil
+}
+
+func (agentDocCosts) PlanAccount(context.Context, string, plans.Plan) (factoryd.PlanAccount, error) {
+	return factoryd.PlanAccount{}, nil
 }
 
 // agentDocMirrors: the fixture project keeps no GitHub export.

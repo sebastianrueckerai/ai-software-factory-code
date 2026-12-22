@@ -2536,6 +2536,10 @@ func (l *labLedger) CallTotals(context.Context, []string) (map[string]policy.Cal
 	return nil, nil
 }
 
+func (l *labLedger) PlanAccount(context.Context, string, plans.Plan) (factoryd.PlanAccount, error) {
+	return factoryd.PlanAccount{}, nil
+}
+
 // fakeMessengerStore is the lab's messenger store: the codes it handed
 // out, the human's links and levels, and the venues unlinked.
 type fakeMessengerStore struct {

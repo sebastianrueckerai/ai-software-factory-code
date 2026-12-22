@@ -2,9 +2,13 @@ package factoryd
 
 import (
 	"context"
+	"database/sql"
+	"math"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // policyStore holds the configuration versions, the holds and the cost
@@ -114,3 +118,102 @@ func (s *policyStore) CallTotals(ctx context.Context, tasks []string) (map[strin
 	}
 	return totals, rows.Err()
 }
+
+// AccountLine is one line of a plan's account: its stage ("" for the
+// total, or for the one stage of a plan filed without stages), the EUR
+// booked on its tasks and spent on their cases, the sessions that made a
+// call, the cards filed and done, and CaseEUR, the part of EUR the steps
+// of their cases spent, which the project's chat pays.
+type AccountLine struct {
+	Stage        string
+	EUR, CaseEUR float64
+	Sessions     int
+	Filed, Done  int
+}
+
+// PlanAccount is a plan's account: a line per stage in build order, each
+// to the cent, and the total, their sum. No guard reads it.
+type PlanAccount struct {
+	Stages []AccountLine
+	Total  AccountLine
+}
+
+// PlanAccount is plan's account by the stages of p, its newest revision,
+// in one query with no stored aggregate. It holds the ledger rows of the
+// plan's card, of each card it filed and its successors, of its prover and
+// of every helper task under them, and the cost of the case steps on
+// those tasks. A card's rows count in the stage its key is stamped with
+// in p; every other row in the stage window it fell in: the first stage
+// from the plan's start, each later one from its stage_started row; a
+// row of a stage p no longer holds opens no window. A key p no longer
+// holds counts in the window its card was filed in.
+func (s *policyStore) PlanAccount(ctx context.Context, plan string, p plans.Plan) (PlanAccount, error) {
+	list := stageList(p)
+	var ids, keys, stamps []string
+	for _, st := range list {
+		ids = append(ids, st.ID)
+	}
+	for _, c := range p.Cards {
+		keys, stamps = append(keys, c.Key), append(stamps, c.Stage)
+	}
+	rows, err := s.db.QueryContext(ctx, `WITH windows AS (
+			SELECT stage, at AS since, lead(at) OVER (ORDER BY at) AS till FROM (
+				SELECT $4::text AS stage, '-infinity'::timestamptz AS at
+				UNION ALL SELECT detail->>'stage', at FROM events WHERE task_id = $1 AND kind = $5 AND detail->>'stage' = ANY($6)) s),
+		stamps AS (SELECT * FROM unnest($2::text[], $3::text[]) AS m(key, stage)),
+		tree AS (
+			SELECT id, NULL::text AS key, NULL::timestamptz AS filed FROM tasks WHERE id = $1
+			UNION ALL SELECT id, plan_key, CASE WHEN plan_key IS NOT NULL THEN created_at END FROM tasks WHERE parent_task = $1
+			UNION ALL SELECT g.id, c.plan_key, CASE WHEN c.plan_key IS NOT NULL THEN c.created_at END
+				FROM tasks g JOIN tasks c ON c.id = g.parent_task WHERE c.parent_task = $1),
+		spent AS (
+			SELECT t.key, COALESCE(t.filed, l.created_at) AS at, l.eur, 0::numeric AS case_eur, l.session, 0 AS filed, 0 AS done
+				FROM ledger l JOIN tree t ON t.id = l.task_id
+			UNION ALL SELECT t.key, COALESCE(t.filed, st.started_at), st.cost_eur, st.cost_eur, '', 0, 0
+				FROM case_steps st JOIN cases c ON c.id = st.case_id JOIN tree t ON t.id = c.task_id
+			UNION ALL SELECT plan_key, min(created_at), 0, 0, '', 1, CASE WHEN bool_or(status = 'done') THEN 1 ELSE 0 END
+				FROM tasks WHERE parent_task = $1 AND plan_key IS NOT NULL GROUP BY plan_key)
+		SELECT COALESCE(m.stage, w.stage) AS stage, GROUPING(COALESCE(m.stage, w.stage)) = 1,
+			COALESCE(sum(x.eur), 0)::float8, COALESCE(sum(x.case_eur), 0)::float8,
+			count(DISTINCT x.session) FILTER (WHERE x.session <> ''), COALESCE(sum(x.filed), 0), COALESCE(sum(x.done), 0)
+		FROM spent x LEFT JOIN stamps m ON m.key = x.key
+			JOIN windows w ON x.at >= w.since AND (w.till IS NULL OR x.at < w.till)
+		GROUP BY ROLLUP(COALESCE(m.stage, w.stage))`,
+		plan, keys, stamps, list[0].ID, kernel.EventStageStarted, ids)
+	if err != nil {
+		return PlanAccount{}, err
+	}
+	defer rows.Close()
+	by := map[string]AccountLine{}
+	var a PlanAccount
+	for rows.Next() {
+		var l AccountLine
+		var stage sql.NullString
+		var total bool
+		if err := rows.Scan(&stage, &total, &l.EUR, &l.CaseEUR, &l.Sessions, &l.Filed, &l.Done); err != nil {
+			return PlanAccount{}, err
+		}
+		if total {
+			a.Total = l
+			continue
+		}
+		l.Stage = stage.String
+		by[l.Stage] = l
+	}
+	if err := rows.Err(); err != nil {
+		return PlanAccount{}, err
+	}
+	if len(list) > 1 {
+		a.Total.EUR, a.Total.CaseEUR = 0, 0
+		for _, st := range list {
+			l := by[st.ID]
+			l.Stage, l.EUR, l.CaseEUR = st.ID, cents(l.EUR), cents(l.CaseEUR)
+			a.Total.EUR, a.Total.CaseEUR = a.Total.EUR+l.EUR, a.Total.CaseEUR+l.CaseEUR
+			a.Stages = append(a.Stages, l)
+		}
+	}
+	return a, nil
+}
+
+// cents is eur to the cent, so the stage lines sum to the total they show.
+func cents(eur float64) float64 { return math.Round(eur*100) / 100 }
