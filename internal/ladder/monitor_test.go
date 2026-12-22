@@ -106,8 +106,10 @@ func (w *world) issueFor(id string) int64 {
 }
 
 // A queued card with no issue ages into one queued_over_bound case that a
-// human may close, and the close tells its run; a queued card with an issue
-// is offered no close.
+// human may close, and the close tells its run. A queued card with an issue
+// that waits for a slot opens none, even with a card filed after it
+// admitted: admission keeps the queue's order (slotWait), so no flag judges
+// it again.
 func TestAQueuedCardWithNoIssueIsOfferedTheCloseAndTheCloseTellsItsRun(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
@@ -148,8 +150,8 @@ func TestAQueuedCardWithNoIssueIsOfferedTheCloseAndTheCloseTellsItsRun(t *testin
 	if !slices.Contains(names, cases.ActClose) {
 		t.Fatalf("the card with no issue is offered %v, want close", names)
 	}
-	if names, _ := offered("t-has"); slices.Contains(names, cases.ActClose) {
-		t.Fatalf("a queued card with an issue is offered %v, want no close", names)
+	if c, ok := w.flags("t-has")[queuedFlag]; ok {
+		t.Fatalf("a queued card with an issue opened %+v, want no queued_over_bound case", c)
 	}
 	res, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-none", CaseID: c.ID, By: "sebastian", Rung: 3, Res: cases.Resolution{Action: cases.ActClose}})
 	if err != nil || len(res.Did) != 1 || res.Did[0].Result != "Card t-none was told to close." {

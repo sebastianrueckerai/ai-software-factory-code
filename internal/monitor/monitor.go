@@ -433,9 +433,6 @@ func flagCase(d carddigest.CardDigest, f carddigest.DigestFlag) (string, map[str
 		w, ok := d.OwnedWait()
 		since := w.Since.UTC().Format(time.RFC3339)
 		facts := map[string]any{"wait": w.Kind, "owner_rung": w.Rung, "since": since, "bound": textutil.DurationText(d.Waits.Bound(w.Kind))}
-		if f.Name == "queued_over_bound" && d.Head.QueueReason == kernel.QueueNoIssue {
-			facts["no_issue"] = true
-		}
 		return w.Kind + "|" + since, facts, ok && !(f.Name == "wait_over_bound" && w.Kind == "queued")
 	case f.Name == "proof_cannot_pass":
 		var named []gateresults.PlanProof

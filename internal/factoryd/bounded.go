@@ -177,8 +177,10 @@ func (w BoundedWorkflows) slotRoom(ctx context.Context, taskID string) (bool, er
 // ahead of it. A card waits while its project holds work_in_progress
 // slots, while the nodes have no room left for its session pod beside the
 // pods the slot holders of every project need (room nil: no node bound),
-// and while a resumed card that could take a slot is ahead of it. resumed is whether t is one back from
-// a wait. The caller holds admitMu.
+// while a resumed card that could take a slot is ahead of it, and, never
+// started, while an older card of its project waits for a slot
+// (olderWaiter). resumed is whether t is one back from a wait. The caller
+// holds admitMu.
 func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom, t kernel.Task, resumed bool) (why string, ahead int, err error) {
 	n, err := store.CountAdmitted(ctx, t.Repository)
 	if err != nil {
@@ -187,6 +189,12 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 	if ahead, err = resumedAhead(ctx, store, tree, t); err != nil {
 		return "", 0, err
 	}
+	var older int64
+	if !resumed {
+		if older, err = olderWaiter(ctx, store, t); err != nil {
+			return "", 0, err
+		}
+	}
 	reason := func(what string) string {
 		if resumed {
 			return fmt.Sprintf(cardfaces.ResumedWaitReason+"%s, %d ahead", what, ahead)
@@ -194,12 +202,15 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 		return kernel.WorkBoundReason + what
 	}
 	bound := tree.WorkInProgressOf(t.Repository)
-	if n >= bound || ahead > 0 {
+	if n >= bound || ahead > 0 || older > 0 {
 		what := fmt.Sprintf("%d of %d", n, bound)
-		if resumed {
+		switch {
+		case resumed:
 			what += " live"
-		} else if ahead > 0 {
+		case ahead > 0:
 			what += fmt.Sprintf(", %d resumed first", ahead)
+		case older > 0:
+			what += fmt.Sprintf(", #%d first", older)
 		}
 		return reason(what), ahead, nil
 	}
@@ -245,6 +256,26 @@ func resumedAhead(ctx context.Context, store Store, tree policy.Tree, t kernel.T
 		}
 	}
 	return ahead, nil
+}
+
+// olderWaiter is the issue of the oldest card of t's project, filed
+// before never-started card t, that waits for a work slot, 0 for none. The
+// queue starts the oldest first: a card whose session the nodes can take
+// never passes an older one they have no room for yet.
+func olderWaiter(ctx context.Context, store Store, t kernel.Task) (int64, error) {
+	queued, err := store.ListQueuedByRepository(ctx, t.Repository)
+	if err != nil {
+		return 0, err
+	}
+	for _, q := range queued {
+		if q.ID == t.ID {
+			break
+		}
+		if q.AdmittedAt == nil && !IsSlotFree(q) && cardfaces.SlotWaiter(q) {
+			return q.IssueNumber, nil
+		}
+	}
+	return 0, nil
 }
 
 // unheld is the cards of ts that no hold holds: a held card waits for a

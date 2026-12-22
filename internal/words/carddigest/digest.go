@@ -45,8 +45,7 @@ type CardDigest struct {
 	// card's provider-limit freezes (freezeSpans). Cases are the card's
 	// cases, IssueCloses whether Finish closes the issue of the card's end
 	// (finishClosesIssue), and IssueClosed whether its events hold its
-	// issue's close, which the webhook records on an ended card. PassedBy
-	// is the card the queue started ahead of it (cardRows.passedBy).
+	// issue's close, which the webhook records on an ended card.
 	LastStep       string
 	CaseSteps      []cases.CaseStep                 `json:"-"`
 	At             time.Time                        `json:"-"`
@@ -58,7 +57,6 @@ type CardDigest struct {
 	Cases          []cases.Case                     `json:"-"`
 	IssueCloses    bool                             `json:"-"`
 	IssueClosed    bool                             `json:"-"`
-	PassedBy       int64                            `json:"-"`
 	Judged         map[string]gateresults.PlanProof `json:"-"` // a plan's proofs judged cannot_pass, by id
 }
 
@@ -180,17 +178,14 @@ func (d CardDigest) NoneRan(from, to time.Time) bool {
 	return tried && !ran
 }
 
-// PassedOver names how the queue passed over a card queued since since:
-// a card with no issue, which admission always passes over, or a card the
-// queue puts after it that started while it waited for a work slot. It is
-// "" for a card that waits its turn, and for one that waits for its
-// dependency or the project's month cap.
+// PassedOver names how the queue passes over a card queued since since:
+// it has no issue, which admission always passes over. It is "" for a card
+// that waits its turn, since the queue starts the oldest first
+// (slotWait), and for one that waits for its dependency or the project's
+// month cap.
 func (d CardDigest) PassedOver(since time.Time) string {
-	switch {
-	case d.Head.QueueReason == kernel.QueueNoIssue:
+	if d.Head.QueueReason == kernel.QueueNoIssue {
 		return kernel.QueueNoIssue + " for " + textutil.DurationText(d.At.Sub(since).Truncate(time.Minute))
-	case d.PassedBy > 0:
-		return fmt.Sprintf("#%d started ahead of it", d.PassedBy)
 	}
 	return ""
 }

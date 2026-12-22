@@ -152,9 +152,6 @@ type Store interface {
 	// image that resumes it starts a session only under the bounds
 	// (AdmitResume). A card waiting queued to resume holds none.
 	CountAdmitted(ctx context.Context, repository string) (int, error)
-	// PassedOver is the issue of a card of t's project that the queue
-	// started ahead of t while t waited for a slot since since, 0 for none.
-	PassedOver(ctx context.Context, t kernel.Task, since time.Time) (int64, error)
 	// SlotHolders lists the cards CountAdmitted counts, over every project.
 	SlotHolders(ctx context.Context) ([]kernel.Task, error)
 	// CountQueue counts repository's queued cards not yet admitted
@@ -2340,18 +2337,6 @@ func (s *storeBase) SetQueueReason(ctx context.Context, id, reason string, now t
 	return err
 }
 
-// PassedOver is the issue of the first slot card of card t's project
-// admitted after since, when its wait for a slot began, that the queue
-// puts after t: one filed later, or any when t is a resumed card, which
-// the queue serves first; 0 for none.
-func (s *storeBase) PassedOver(ctx context.Context, t kernel.Task, since time.Time) (int64, error) {
-	var issue int64
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT issue_number FROM tasks WHERE repository = $1 AND id <> $2 AND `+slotCards+` AND admitted_at > $3
-		AND ($4 OR (created_at, issue_number, id) > ($5, $6, $2)) ORDER BY admitted_at LIMIT 1), 0)`,
-		t.Repository, t.ID, since, t.ResumedAt != nil, t.CreatedAt, t.IssueNumber).Scan(&issue) // #nosec G202 -- slotCards is built from constants
-	return issue, err
-}
-
 // CountAdmitted counts repository's bound cards (repository "": every
 // project's) that hold a work slot:
 // running or closing, in review in any gate but the approval's, or
@@ -2380,7 +2365,7 @@ var holdsSlotSQL = slotCards + `
 // whole seconds, the number keeps a same-second burst's order), then id.
 // A card with no issue, half filed by a plan (its row first, its issue
 // last), waits for its issue: it holds no slot. PullQueued, the bound's
-// admission pass, is its sole caller.
+// admission pass, and olderWaiter read it.
 func (s *storeBase) ListQueuedByRepository(ctx context.Context, repository string) ([]kernel.Task, error) {
 	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+`
 		FROM tasks WHERE repository = $1 AND `+boundCards+` AND status = 'queued' AND issue_number > 0 AND resumed_at IS NULL

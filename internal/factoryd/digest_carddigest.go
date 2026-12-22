@@ -47,11 +47,6 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardfaces.CardRow
 	if rows.Events, err = r.store.TaskEvents(ctx, taskID, carddigest.CardDigestEvents); err != nil {
 		return cardfaces.CardRows{}, err
 	}
-	if cardfaces.SlotWaiter(t) {
-		if rows.PassedBy, err = r.store.PassedOver(ctx, t, *t.QueueSince); err != nil {
-			return cardfaces.CardRows{}, err
-		}
-	}
 	slices.Reverse(rows.Events)
 	if rows.Deps, err = r.store.Dependencies(ctx, taskID); err != nil {
 		return cardfaces.CardRows{}, err
@@ -166,7 +161,7 @@ func (r *digest) cardDigest(ctx context.Context, rows cardfaces.CardRows) (cardd
 	for i := range steps {
 		steps[i].N, steps[i].Offset, steps[i].Count = i+1, steps[i].At.Sub(steps[0].At), 1
 	}
-	d := carddigest.CardDigest{Head: head, Steps: steps, Waits: r.cfg.Policy().WaitsOf(t.Repository), CaseSteps: rows.CaseSteps, At: time.Now(), Cases: rows.Cases, PassedBy: rows.PassedBy,
+	d := carddigest.CardDigest{Head: head, Steps: steps, Waits: r.cfg.Policy().WaitsOf(t.Repository), CaseSteps: rows.CaseSteps, At: time.Now(), Cases: rows.Cases,
 		IssueCloses: finishClosesIssue(t, t.Status, cardfaces.MergedBefore(rows.Events)),
 		IssueClosed: slices.ContainsFunc(rows.Events, func(e kernel.Event) bool { return e.Kind == kernel.EventIssueClosed }), Judged: rows.Judged}
 	newest := cardfaces.NewestLine(rows.Timeline, "")
