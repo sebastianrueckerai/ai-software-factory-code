@@ -155,7 +155,7 @@ func gateRuns(p plans.Plan, proofs []gateresults.PlanProof) []criterionRun {
 		case stored:
 			runs = append(runs, criterionRun{id: c.ID, kind: c.Kind, held: "Criterion " + c.ID + " has no stored proof: the prover filed before a later revision added it.", late: true})
 		default:
-			runs = append(runs, criterionRun{id: c.ID, kind: c.Kind, held: "criterion " + c.ID + ": no stored proof yet"})
+			runs = append(runs, criterionRun{id: c.ID, kind: c.Kind, held: "criterion " + c.ID + ": no stored proof"})
 		}
 	}
 	for _, pp := range proofs {
