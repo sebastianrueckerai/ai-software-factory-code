@@ -13,13 +13,16 @@ const PlanAgentStep = " Record your analysis and the option you recommend (`atta
 // passes; 2 the agent, which passes a plan answer (a question or Request
 // changes) only at full auto and a confirmation only at full auto on a
 // revision that takes nothing off main; any other rung never decides one.
+// An intent question (intent) is the human's alone, at every level.
 // It answers the refusal in words that name the state, the human's press
 // and the agent's next step, "" when the decider may. autonomy "" is a
 // level that could not be read. confirming is the decision confirm.
-func PlanAnswerRefusal(rung int, autonomy string, confirming, takesOffMain bool) string {
+func PlanAnswerRefusal(rung int, autonomy string, confirming, takesOffMain, intent bool) string {
 	switch {
 	case rung == 3:
 		return ""
+	case intent:
+		return "A change past what was asked is the human's, made on the plan's card with " + IntentKeep + " or " + IntentUndo + "." + PlanAgentStep
 	case rung != 2:
 		return textutil.Capitalize(casekinds.Who(rung)) + " decides no plan answer: it is the factory agent's at full auto, or the human's, made on the plan's card."
 	case autonomy == "":
@@ -38,7 +41,7 @@ func PlanAnswerRefusal(rung int, autonomy string, confirming, takesOffMain bool)
 // extra promise of a plan's round: the human always, the factory agent at
 // full auto, any other rung never. "" when the decider may.
 func HoldoutRefusal(rung int, autonomy string) string {
-	if PlanAnswerRefusal(rung, autonomy, false, false) == "" {
+	if PlanAnswerRefusal(rung, autonomy, false, false, false) == "" {
 		return ""
 	}
 	const press = "kept or dropped with Keep it or Drop it on its page of the plan's card."

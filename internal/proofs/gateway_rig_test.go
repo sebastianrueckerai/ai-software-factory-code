@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -41,6 +42,13 @@ func newGatewayFake(t *testing.T) *gatewayFake {
 				} `json:"messages"`
 			}
 			_ = json.Unmarshal(b, &body)
+			if r.Header.Get("X-Factory-Purpose") == policy.PurposeIntentCheck {
+				// the intent check finds every revision inside what was asked
+				out, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": "",
+					"tool_calls": []any{map[string]any{"type": "function", "function": map[string]any{"name": prompts.AnswerToolName, "arguments": `{"label":"inside"}`}}}}}}})
+				_, _ = w.Write(out)
+				return
+			}
 			g.mu.Lock()
 			defer g.mu.Unlock()
 			g.calls = append(g.calls, body.Messages[1].Content)

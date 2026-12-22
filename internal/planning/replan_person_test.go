@@ -3,6 +3,7 @@ package planning_test
 import (
 	"reflect"
 	"slices"
+	"strings"
 
 	"testing"
 
@@ -23,6 +24,9 @@ func TestReplanOfAPlanStopsItsStartedOpenCards(t *testing.T) {
 	want := []plans.ReplanStep{{Origin: kernel.ReplanPerson, By: "ana", Comment: "too wide", Stops: []string{"c", "w"}, Revision: 2}}
 	if got := x.steps("p"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the plan's replan steps %+v, want %+v", got, want)
+	}
+	if got := intentOf(t, x.world, "p"); len(got) != 1 || got[0].Kind != plans.IntentComment || got[0].Author != "ana" || got[0].Text != "too wide" || !strings.HasPrefix(got[0].Ref, "replan ") {
+		t.Fatalf("the plan's intent %+v, want ana's comment", got)
 	}
 	if p := x.task("p"); p.Status != "queued" || p.Usage != (kernel.TaskUsage{}) || p.FinishedAt != nil {
 		t.Fatalf("plan %s with usage %+v, finished %v; want queued with none", p.Status, p.Usage, p.FinishedAt)

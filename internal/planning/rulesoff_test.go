@@ -163,7 +163,7 @@ func TestTheConfirmationNamesTheRulesOffAndAsksAgainWhenTheyChange(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := w.pg.AnswerPlanQuestion(ctx, "t-plan", 1, idx, plans.DecisionConfirm, "", "alice"); err != nil {
+			if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 1, []factoryd.PlanAnswer{{Idx: idx, Decision: plans.DecisionConfirm}}, "alice"); err != nil {
 				t.Fatal(err)
 			}
 			next := c.next
@@ -252,7 +252,7 @@ func TestAPlanThatSwitchesRulesOffOpensTheSwitchBeforeItsCards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.pg.AnswerPlanQuestion(ctx, "t-plan", 1, idx, plans.DecisionConfirm, "", "alice"); err != nil {
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 1, []factoryd.PlanAnswer{{Idx: idx, Decision: plans.DecisionConfirm}}, "alice"); err != nil {
 		t.Fatal(err)
 	}
 	questRun(w)
@@ -324,7 +324,7 @@ func confirm(w *world, n int) {
 	if err != nil || !ok {
 		w.t.Fatalf("revision %d asks no confirmation (%v)", n, err)
 	}
-	if err := w.pg.AnswerPlanQuestion(ctx, "t-plan", n, idx, plans.DecisionConfirm, "", "alice"); err != nil {
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", n, []factoryd.PlanAnswer{{Idx: idx, Decision: plans.DecisionConfirm}}, "alice"); err != nil {
 		w.t.Fatal(err)
 	}
 	questRun(w)
@@ -477,7 +477,7 @@ func TestTheConfirmationNamesTheDroppedRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.pg.AnswerPlanQuestion(ctx, "t-plan", 1, idx, plans.DecisionConfirm, "", "alice"); err != nil {
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 1, []factoryd.PlanAnswer{{Idx: idx, Decision: plans.DecisionConfirm}}, "alice"); err != nil {
 		t.Fatal(err)
 	}
 	if res, err := questFile(w, rulesPlan(rulesReason, engineRule)); err != nil || len(res.Findings) > 0 || res.Revision != 2 {

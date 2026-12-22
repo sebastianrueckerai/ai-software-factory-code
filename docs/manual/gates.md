@@ -1271,6 +1271,37 @@ item on the inputs and numbers it gives and no probe tests, and the
 integration card's turns the spec's acceptance tests into Go tests under
 `acceptance/` and makes them pass.
 
+A plan's intent is a human's own words, kept with the plan as they were
+written (`plan_intent`, a row `intent_added` each): the plan's request,
+its card's objective as the issue's title and body, stored before the
+plan's first intent check; each answer a human gives to one of its
+questions, as the question and the reply; and each replan comment of a
+human. A model's words, the project agent's among them, never join it,
+and nothing changes or removes an entry. `RequestPlan` compares each
+revision that is the first or changes the spec (`specChanged`, the one
+predicate the confirmation reads too) with the intent in one label step,
+`intent-check`: the label model's label stands at its bound
+(`labels.intent-check`), and the class's review model answers below it,
+or alone while the policy names no bound. The step reads the intent, the
+spec as the revision holds it and the change lines (the outcome, the
+glossary, the structure rules switched off, each stage added, dropped or
+changed and their order, and each criterion added, replaced, removed or
+changed under its id), and answers `inside`,
+`narrows`, `widens` or `contradicts`. Its row `intent_checked` keeps the
+label, so the check runs once a revision. `inside` asks no one: the
+revision's comment and its confirmation's face say `Inside what was
+asked.` Any other label, and a check that gave no label, appends the
+intent question after the confirmation (kind `intent`): `Plan “X”
+narrows what was asked. Keep the change?`, its face showing what was
+asked and what changed. `Keep the change` keeps the revision as filed;
+`Undo the change` and an answer in the human's words send the planner
+back with the answer and the change lines. Only a human answers it, at
+full auto too: the agent and the check-in are refused with `A change
+past what was asked is the human's, made on the plan's card with Keep
+the change or Undo the change.` A revision whose question is open files
+no cards. The answer joins the intent, and the drawer's plan block lists
+the intent whole.
+
 The criteria sweep opens one prover for an open plan that owes proofs,
 once the foundation card of the stage it cuts is done, or at once for a
 stage without one: a

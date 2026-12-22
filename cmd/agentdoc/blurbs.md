@@ -25,6 +25,7 @@ changes.
 - answer-screener: Screens a late answer from the issue's author before it changes the card.
 - card-editor: Writes the text of a card that needs a human: a headline, a summary, one sentence for each choice that says what the choice causes, and the detail. It reads the case's facts and the text of each step before it.
 - field-repair: Writes one refused text of a typed answer again, such as a card's headline past its cap, from that text and its faults alone. One cheap call, asked again while the text does not hold.
+- intent-check: Reads a plan revision that changes the spec beside the human's own words and says whether the change stays inside what was asked. Any other answer asks the human.
 - plan-namer: Names a plan in a few words when its first revision files. One cheap call, asked again while the name does not hold.
 - title: Names a chat thread from its first message. One cheap call.
 - digest: Summarises one file a session names under the session's ask, for its digest tool. One cheap call, and no system prompt.

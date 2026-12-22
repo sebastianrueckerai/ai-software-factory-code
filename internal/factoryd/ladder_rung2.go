@@ -337,13 +337,13 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 			effects += fmt.Sprintf("- %s: %s\n", ch, cardfaces.ChoiceEffect(change, ch == recommended, round))
 		}
 		effects += "- your own words: " + cardfaces.AnotherRound(round, " with your words") + "\n"
-		if why := plans.PlanAnswerRefusal(2, autonomy, false, false); why != "" {
+		if why := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.IntentCase(c)); why != "" {
 			return settle + effects + why
 		}
 		return settle + effects + fmt.Sprintf("You may answer this question with the answer tool (%s).", at)
 	}
-	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain)
-	reviseWhy := plans.PlanAnswerRefusal(2, autonomy, false, false)
+	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain, false)
+	reviseWhy := plans.PlanAnswerRefusal(2, autonomy, false, false, false)
 	switch {
 	case confirmWhy == "" && settle != "":
 		return settle + fmt.Sprintf("Once each is kept or dropped, you may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at) + revise

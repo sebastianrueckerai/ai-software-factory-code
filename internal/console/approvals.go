@@ -349,7 +349,8 @@ func (c *Console) promiseRows(ctx context.Context, promises []factoryd.PromiseRo
 }
 
 // scrubLayers masks the model-written plan layers the drawer's copy holds
-// under the decision, as the case face masks its texts.
+// under the decision, and the plan's intent, as the case face masks its
+// texts.
 func (k *approvalCard) scrubLayers(hosts []string) {
 	k.PlanSummary = sanitize.Outbound(scrubText(k.PlanSummary), hosts)
 	k.PlanOutcome = sanitize.Outbound(scrubText(k.PlanOutcome), hosts)
@@ -371,6 +372,9 @@ func (k *approvalCard) scrubLayers(hosts []string) {
 	}
 	for i, w := range k.TakeOffWhys {
 		k.TakeOffWhys[i] = sanitize.Outbound(scrubText(w), hosts)
+	}
+	for i := range k.Intent {
+		k.Intent[i].Text = sanitize.Outbound(scrubText(k.Intent[i].Text), hosts)
 	}
 }
 

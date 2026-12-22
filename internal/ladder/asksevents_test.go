@@ -124,10 +124,10 @@ func TestAnIdenticalPlanRefileResolvesItsConfirmationCase(t *testing.T) {
 			t.Fatalf("AddPlanRevision %d: %d, %v", n+1, got, err)
 		}
 	}
-	if _, _, err := w.pg.PutPlanConfirmation(ctx, "t-refile", 1, plans.PlanQuestion{Text: "Confirmation of revision 1"}); err != nil {
+	if _, _, err := w.pg.AppendPlanQuestion(ctx, "t-refile", 1, plans.PlanQuestion{Text: "Confirmation of revision 1", Kind: plans.QuestionConfirmation}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.pg.AnswerPlanQuestion(ctx, "t-refile", 1, 1, plans.DecisionConfirm, "", "sebastian"); err != nil {
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-refile", 1, []factoryd.PlanAnswer{{Idx: 1, Decision: plans.DecisionConfirm}}, "sebastian"); err != nil {
 		t.Fatal(err)
 	}
 	task, _, err := w.pg.Task(ctx, "t-refile")

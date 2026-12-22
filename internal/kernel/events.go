@@ -400,3 +400,14 @@ const (
 // "longest": {"class", "ms", "command"}}, other's class without runs.
 // Identity: the session and the attempt, as the session's end.
 const EventSessionTime = "session_time"
+
+// EventIntentAdded is the row of an entry added to a plan's intent: detail
+// {"kind", "seq"}. EventIntentChecked is the intent check of a plan
+// revision that changes the spec: detail {"revision", "label", "by": the
+// alias or the label model that answered, "grounds": who answered and at
+// what probability}, or {"revision", "failed": why no label came}.
+// Identity: the plan and the revision, so the check runs once.
+const (
+	EventIntentAdded   = "intent_added"
+	EventIntentChecked = "intent_checked"
+)

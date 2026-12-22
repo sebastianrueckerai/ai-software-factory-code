@@ -362,16 +362,23 @@ func (s *planningStore) PutPlanQuestions(ctx context.Context, id string, revisio
 	return n > 0, err
 }
 
-// PutPlanConfirmation appends the confirmation question to revision's
-// questions, after the planner's: kind confirmation, the index after the
-// last question the revision holds, nothing when it has it already (an
-// activity retry).
-func (s *planningStore) PutPlanConfirmation(ctx context.Context, id string, revision int, q plans.PlanQuestion) (int, bool, error) {
+// AppendPlanQuestion appends factoryd's own question q to revision's
+// questions, after those it holds: of q's kind, confirmation or intent, the
+// index after the last question the revision holds, nothing when it has
+// one of that kind already (an activity retry).
+func (s *planningStore) AppendPlanQuestion(ctx context.Context, id string, revision int, q plans.PlanQuestion) (int, bool, error) {
+	b, err := json.Marshal(q)
+	if err != nil {
+		return 0, false, err
+	}
 	var idx int
-	err := s.db.QueryRowContext(ctx, `INSERT INTO plan_questions (task_id, revision, idx, text, choices, kind)
-		SELECT $1, $2, COALESCE(MAX(idx), 0) + 1, $3, '[]'::jsonb, 'confirmation' FROM plan_questions WHERE task_id = $1 AND revision = $2
-		HAVING NOT EXISTS (SELECT 1 FROM plan_questions WHERE task_id = $1 AND revision = $2 AND kind = 'confirmation')
-		RETURNING idx`, id, revision, q.Text).Scan(&idx)
+	err = s.db.QueryRowContext(ctx, `INSERT INTO plan_questions (task_id, revision, idx, text, choices, kind, recommended, grounds, changes, intent, change)
+		SELECT $1, $2, COALESCE(MAX(idx), 0) + 1, $3::jsonb->>'text', COALESCE(NULLIF($3::jsonb->'choices', 'null'::jsonb), '[]'::jsonb), $3::jsonb->>'kind',
+			COALESCE($3::jsonb->>'recommended', ''), COALESCE($3::jsonb->>'grounds', ''), COALESCE($3::jsonb->'changes', '[]'::jsonb),
+			COALESCE($3::jsonb->>'intent', ''), COALESCE($3::jsonb->'change', '[]'::jsonb)
+		FROM plan_questions WHERE task_id = $1 AND revision = $2
+		HAVING NOT EXISTS (SELECT 1 FROM plan_questions WHERE task_id = $1 AND revision = $2 AND kind = $3::jsonb->>'kind')
+		RETURNING idx`, id, revision, b).Scan(&idx)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil
 	}
@@ -428,7 +435,7 @@ func (s *planningStore) PutPlanCatches(ctx context.Context, id string, revision 
 }
 
 func (s *planningStore) PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT text, choices, changes, recommended, grounds, COALESCE(kind, 'question'), COALESCE(decision, ''), COALESCE(answer, ''), COALESCE(answered_by, ''), answered_at FROM plan_questions
+	rows, err := s.db.QueryContext(ctx, `SELECT text, choices, changes, recommended, grounds, COALESCE(kind, 'question'), intent, change, COALESCE(decision, ''), COALESCE(answer, ''), COALESCE(answered_by, ''), answered_at FROM plan_questions
 		WHERE task_id = $1 AND revision = $2 ORDER BY idx`, id, revision)
 	if err != nil {
 		return nil, err
@@ -437,9 +444,9 @@ func (s *planningStore) PlanQuestions(ctx context.Context, id string, revision i
 	var out []plans.PlanQuestion
 	for rows.Next() {
 		var q plans.PlanQuestion
-		var choices, changes []byte
+		var choices, changes, change []byte
 		var at sql.NullTime
-		if err := rows.Scan(&q.Text, &choices, &changes, &q.Recommended, &q.Grounds, &q.Kind, &q.Decision, &q.Answer, &q.AnsweredBy, &at); err != nil {
+		if err := rows.Scan(&q.Text, &choices, &changes, &q.Recommended, &q.Grounds, &q.Kind, &q.Intent, &change, &q.Decision, &q.Answer, &q.AnsweredBy, &at); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(choices, &q.Choices); err != nil {
@@ -448,29 +455,13 @@ func (s *planningStore) PlanQuestions(ctx context.Context, id string, revision i
 		if err := json.Unmarshal(changes, &q.Changes); err != nil {
 			return nil, err
 		}
+		if err := json.Unmarshal(change, &q.Change); err != nil {
+			return nil, err
+		}
 		q.AnsweredAt = at.Time
 		out = append(out, q)
 	}
 	return out, rows.Err()
-}
-
-// AnswerPlanQuestion records by's answer to question idx of revision: the
-// confirmation's decision and the findings (the words a revise carries),
-// a real question's answer. ErrAnswered for a second one — a
-// confirmation's is its decision, a real question's its answer.
-func (s *planningStore) AnswerPlanQuestion(ctx context.Context, id string, revision, idx int, decision, answer, by string) error {
-	var answered, asked bool
-	err := s.db.QueryRowContext(ctx, `WITH done AS (UPDATE plan_questions SET answer = NULLIF($4, ''), decision = NULLIF($5, ''), answered_by = $6, answered_at = now()
-			WHERE task_id = $1 AND revision = $2 AND idx = $3 AND answer IS NULL AND (COALESCE(kind, 'question') <> 'confirmation' OR decision IS NULL) RETURNING 1)
-		SELECT EXISTS (SELECT 1 FROM done), EXISTS (SELECT 1 FROM plan_questions WHERE task_id = $1 AND revision = $2 AND idx = $3)`,
-		id, revision, idx, answer, decision, by).Scan(&answered, &asked)
-	switch {
-	case err != nil || answered:
-		return err
-	case asked:
-		return ErrAnswered
-	}
-	return kernel.ErrNotFound
 }
 
 // AnswerPlanQuestions stores every answer in one statement: any bad entry
@@ -522,6 +513,34 @@ func (s *planningStore) AnswerPlanQuestions(ctx context.Context, id string, revi
 		return cmp.Or(err, ErrAnswered)
 	}
 	return tx.Commit()
+}
+
+func (s *planningStore) AddPlanIntent(ctx context.Context, id string, e plans.IntentEntry) (int, bool, error) {
+	var seq int
+	err := s.db.QueryRowContext(ctx, `INSERT INTO plan_intent (task_id, seq, kind, author, text, ref)
+		SELECT $1, COALESCE(max(seq), 0) + 1, $2, $3, $4, $5 FROM plan_intent WHERE task_id = $1
+		ON CONFLICT (task_id, ref) DO NOTHING RETURNING seq`, id, e.Kind, e.Author, e.Text, e.Ref).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return seq, err == nil, err
+}
+
+func (s *planningStore) PlanIntent(ctx context.Context, id string) ([]plans.IntentEntry, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT seq, kind, author, text, ref, at FROM plan_intent WHERE task_id = $1 ORDER BY seq`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []plans.IntentEntry
+	for rows.Next() {
+		var e plans.IntentEntry
+		if err := rows.Scan(&e.Seq, &e.Kind, &e.Author, &e.Text, &e.Ref, &e.At); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
 }
 
 // OpenPlanQuestions is how many of revision's questions wait: a

@@ -1,0 +1,31 @@
+package plans
+
+import "time"
+
+// IntentEntry is one entry of a plan's intent: a human's own words, as
+// they were written. Only a human adds to the intent, and nothing changes
+// or removes an entry. Ref names where the words came from: "issue",
+// "r<revision>q<index>" or "replan <time>".
+type IntentEntry struct {
+	Seq    int       `json:"seq"`
+	Kind   string    `json:"kind"`
+	Author string    `json:"author"`
+	Text   string    `json:"text"`
+	Ref    string    `json:"ref"`
+	At     time.Time `json:"at"`
+}
+
+// The kinds of an intent entry: the plan's request, a human's answer to
+// one of its questions, a human's replan comment.
+const (
+	IntentRequest = "request"
+	IntentAnswer  = "answer"
+	IntentComment = "comment"
+)
+
+// The intent question's choices: keep files the revision as it is, undo
+// sends the planner back to what was asked.
+const (
+	IntentKeep = "Keep the change"
+	IntentUndo = "Undo the change"
+)

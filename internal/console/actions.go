@@ -950,7 +950,11 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 	if err != nil {
 		return "", err
 	}
-	if err := c.planAnswerGuard(ctx, a, t, revision, decision == plans.DecisionConfirm); err != nil {
+	qs, err := c.cfg.Tasks.PlanQuestions(ctx, t.ID, revision)
+	if err != nil {
+		return "", err
+	}
+	if err := c.planAnswerGuard(ctx, a, t, revision, decision == plans.DecisionConfirm, intentAsked(qs, idx)); err != nil {
 		return "", err
 	}
 	poster, err := c.posterOf(ctx, a, t.Repository)
@@ -993,7 +997,10 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 		if err != nil {
 			log.Printf("console: questions of revision %d of plan %s: %v", revision, t.ID, err)
 		}
-		if len(qs) > 0 && !factoryd.ConfirmedByAnswers(qs) {
+		switch {
+		case slices.ContainsFunc(qs, func(q plans.PlanQuestion) bool { return !q.Answered() }):
+			return fmt.Sprintf("Confirmed plan #%d; it waits for the answers still open.", t.IssueNumber), nil
+		case len(qs) > 0 && !factoryd.ConfirmedByAnswers(qs):
 			return fmt.Sprintf("Confirmed plan #%d; answers other than the recommended choices go to the next planner round.", t.IssueNumber), nil
 		}
 		return fmt.Sprintf("Confirmed plan #%d; its cards file.", t.IssueNumber), nil
@@ -1029,8 +1036,9 @@ func (c *Console) posterOf(ctx context.Context, a actor, repository string) (act
 // planAnswerGuard asks the one rule for who answers a plan's questions and
 // confirms its revision (factoryd.PlanAnswerRefusal). The agent decides
 // unless the human pressed the button or typed this turn's line (see
-// turn.planActor).
-func (c *Console) planAnswerGuard(ctx context.Context, a actor, t kernel.Task, revision int, confirming bool) error {
+// turn.planActor). intent: the answer takes an intent question, which is
+// the human's alone.
+func (c *Console) planAnswerGuard(ctx context.Context, a actor, t kernel.Task, revision int, confirming, intent bool) error {
 	var off bool
 	if a.decider == "agent" && confirming {
 		var err error
@@ -1039,10 +1047,16 @@ func (c *Console) planAnswerGuard(ctx context.Context, a actor, t kernel.Task, r
 			return refuse(http.StatusServiceUnavailable, fmt.Sprintf("Revision %d of plan #%d could not be read, so nothing was answered. Try again.", revision, t.IssueNumber))
 		}
 	}
-	if why := plans.PlanAnswerRefusal(a.rung(), a.level, confirming, off); why != "" {
+	if why := plans.PlanAnswerRefusal(a.rung(), a.level, confirming, off, intent); why != "" {
 		return refuse(http.StatusConflict, why)
 	}
 	return nil
+}
+
+// intentAsked tells whether question idx (from 1) of qs is an intent
+// question.
+func intentAsked(qs []plans.PlanQuestion, idx int) bool {
+	return idx >= 1 && idx <= len(qs) && qs[idx-1].Kind == plans.QuestionIntent
 }
 
 // agentDetail adds to detail the wake and the thread that made an agent's
@@ -1086,7 +1100,8 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 		return "", err
 	}
 	confirming := slices.ContainsFunc(answers, func(ans PlanAnswerInput) bool { return ans.Decision == plans.DecisionConfirm })
-	if err := c.planAnswerGuard(ctx, a, t, revision, confirming); err != nil {
+	intent := slices.ContainsFunc(answers, func(ans PlanAnswerInput) bool { return intentAsked(qs, ans.Question) })
+	if err := c.planAnswerGuard(ctx, a, t, revision, confirming, intent); err != nil {
 		return "", err
 	}
 	poster, err := c.posterOf(ctx, a, t.Repository)
@@ -1239,7 +1254,7 @@ func (c *Console) requestChangesCheck(ctx context.Context, a actor, id, text str
 	if err != nil {
 		return t, err
 	}
-	return t, c.planAnswerGuard(ctx, a, t, 0, false)
+	return t, c.planAnswerGuard(ctx, a, t, 0, false, false)
 }
 
 // doRequestChanges posts a writer's change request on plan id's issue

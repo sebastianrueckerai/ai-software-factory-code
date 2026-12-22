@@ -1,0 +1,1 @@
+A human asked for work in their own words: the intent. A planner wrote a plan for it, and the change lists what the plan's newest revision changed. Read the plan as it is now against the intent. Which label fits?

@@ -1193,52 +1193,9 @@ func (e ErrStalePlan) Error() string {
 var ErrAnswerUnsignalled = errors.New("the answer is recorded, but the plan's workflow was not signalled")
 
 // AnswerPlan is the console's answer by a human to question idx of plan
-// revision revision, which must be the newest (ErrStalePlan): the decision
-// and the answer are stored (ErrAnswered for a second one), then the plan
-// task's workflow signalled, which goes on once none is open. The last
-// answer resolves the plan's request as superseded (resolveAnswered).
+// revision revision, which AnswerPlanQuestions takes as a batch of one.
 func AnswerPlan(ctx context.Context, store Store, wf Workflows, taskID string, revision, idx int, decision, answer, by string) error {
-	if _, err := pendingPlan(ctx, store, taskID); err != nil {
-		return err
-	}
-	newest, ok, err := store.PlanRevision(ctx, taskID, 0)
-	if err != nil {
-		return err
-	}
-	if !ok || newest.Revision != revision {
-		return ErrStalePlan{Newest: newest.Revision}
-	}
-	ci, hasConfirm, err := store.ConfirmationIndex(ctx, taskID, revision)
-	if err != nil {
-		return err
-	}
-	confirming := hasConfirm && idx == ci
-	if err := checkPlanDecision(confirming, decision, answer); err != nil {
-		return err
-	}
-	if confirming {
-		if open, err := store.UndecidedProofs(ctx, taskID, revision); err != nil || open > 0 {
-			if err == nil {
-				err = ErrHoldoutsOpen
-			}
-			return err
-		}
-	}
-	if err := store.AnswerPlanQuestion(ctx, taskID, revision, idx, decision, answer, by); err != nil {
-		return err
-	}
-	if confirming {
-		if err := store.SweepPlanProofs(ctx, taskID); err != nil {
-			return err
-		}
-	}
-	if err := wf.Signal(ctx, taskID, plans.SignalPlanAnswered, activityio.TaskSignal{Author: by, Revision: revision, Index: idx}); err != nil {
-		return fmt.Errorf("%w: %v", ErrAnswerUnsignalled, err)
-	}
-	if open, err := store.OpenPlanQuestions(ctx, taskID, revision); err != nil || open > 0 {
-		return err
-	}
-	return resolveAnswered(ctx, store, taskID, revision)
+	return AnswerPlanQuestions(ctx, store, wf, taskID, revision, []PlanAnswer{{Idx: idx, Text: answer, Decision: decision}}, by)
 }
 
 // checkPlanDecision holds the decision contract: a confirmation is
@@ -1288,7 +1245,8 @@ func AnswerPlanQuestions(ctx context.Context, store Store, wf Workflows, taskID 
 // hold-outs, and its answer drops those still undecided. The filing's own
 // answer to an identical re-file's confirmation (askConfirmation) stores
 // through here too, with no request to resolve and no wait to signal: the
-// filing is the step that reads it.
+// filing is the step that reads it. A human's answers join the plan's
+// intent (addAnswerIntent).
 func storePlanAnswers(ctx context.Context, store Store, taskID string, revision int, answers []PlanAnswer, by string) error {
 	newest, ok, err := store.PlanRevision(ctx, taskID, 0)
 	if err != nil {
@@ -1298,6 +1256,10 @@ func storePlanAnswers(ctx context.Context, store Store, taskID string, revision 
 		return ErrStalePlan{Newest: newest.Revision}
 	}
 	ci, hasConfirm, err := store.ConfirmationIndex(ctx, taskID, revision)
+	if err != nil {
+		return err
+	}
+	qs, err := store.PlanQuestions(ctx, taskID, revision)
 	if err != nil {
 		return err
 	}
@@ -1318,6 +1280,7 @@ func storePlanAnswers(ctx context.Context, store Store, taskID string, revision 
 	if err := store.AnswerPlanQuestions(ctx, taskID, revision, answers, by); err != nil {
 		return err
 	}
+	addAnswerIntent(ctx, store, taskID, revision, qs, answers, by)
 	if confirming {
 		return store.SweepPlanProofs(ctx, taskID)
 	}
@@ -1493,7 +1456,7 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 			return plans.PlanResult{}, err
 		}
 		for _, q := range answered {
-			answers = append(answers, q.Text+": "+q.Reply())
+			answers = append(answers, answerLine(q))
 		}
 		if err := r.StartPlanDraft(ctx, taskID); err != nil {
 			return plans.PlanResult{}, err
@@ -2094,11 +2057,20 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 			return plans.PlanRef{}, err
 		}
 	}
+	checked, change, due, err := r.checkIntent(ctx, t, rev.Revision, p)
+	if err != nil {
+		return plans.PlanRef{}, err
+	}
 	if err := r.AskQuestions(ctx, t, rev.Revision, p.Questions); err != nil {
 		return plans.PlanRef{}, err
 	}
 	if err := r.AskConfirmation(ctx, t, rev.Revision, p); err != nil {
 		return plans.PlanRef{}, err
+	}
+	if due {
+		if err := r.askIntent(ctx, t, rev.Revision, checked, change); err != nil {
+			return plans.PlanRef{}, err
+		}
 	}
 	ref := plans.PlanRef{Revision: rev.Revision, SHA256: rev.SHA256}
 	asked, err := r.store.PlanQuestions(ctx, taskID, rev.Revision)
@@ -2265,7 +2237,10 @@ func PlanQuestionRow(q plans.PlanQuestion, revision, index int) map[string]any {
 	if len(offers) > 0 {
 		row["offers"] = offers
 	}
-	if q.Recommended != "" && q.Grounds != "" {
+	switch {
+	case q.Kind == plans.QuestionIntent:
+		row["kind"], row["change"] = q.Kind, q.Change
+	case q.Recommended != "" && q.Grounds != "":
 		row["recommendation"], row["recommended_by"] = q.Recommended+": "+q.Grounds, "the planner"
 	}
 	return row
@@ -2314,7 +2289,12 @@ func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision 
 		return err
 	}
 	q := plans.PlanQuestion{Text: r.untrusted(t, ConfirmationQuestion(revision, p, dropped)), Kind: plans.QuestionConfirmation}
-	idx, inserted, err := r.store.PutPlanConfirmation(ctx, t.ID, revision, q)
+	if in, err := r.inside(ctx, t.ID, revision); err != nil {
+		return err
+	} else if in {
+		q.Intent = policy.IntentInside
+	}
+	idx, inserted, err := r.store.AppendPlanQuestion(ctx, t.ID, revision, q)
 	if err != nil {
 		return err
 	}
@@ -2441,28 +2421,12 @@ func foldedPlan(p plans.Plan) (any, error) {
 	return fold(v), nil
 }
 
-// specChanged tells whether next changes prev's spec, its outcome, its
-// glossary or the structure rules it switches off with their reason, its
-// stages, or a criterion, compared by value: revisions apart may hold one
-// id with two definitions.
+// specChanged tells whether next changes prev's spec: its outcome, its
+// glossary, the structure rules it switches off with their reason, its
+// stages, or a criterion, compared by value, as revisions apart may hold
+// one id with two definitions (specDelta).
 func specChanged(prev, next plans.Plan) bool {
-	a, b := cmp.Or(prev.Spec, &plans.Spec{}), cmp.Or(next.Spec, &plans.Spec{})
-	if a.Outcome != b.Outcome || !slices.Equal(a.Glossary, b.Glossary) || !slices.Equal(a.RulesOff, b.RulesOff) || a.RulesOffReason != b.RulesOffReason ||
-		!slices.EqualFunc(prev.Stages, next.Stages, func(x, y plans.Stage) bool {
-			return x.ID == y.ID && x.Title == y.Title && x.Summary == y.Summary && slices.Equal(x.After, y.After)
-		}) || len(prev.Criteria) != len(next.Criteria) {
-		return true
-	}
-	held := map[string]plans.PlanCriterion{}
-	for _, c := range prev.Criteria {
-		held[c.ID] = c
-	}
-	for _, c := range next.Criteria {
-		if was, ok := held[c.ID]; !ok || was != c {
-			return true
-		}
-	}
-	return false
+	return len(specDelta(prev, next)) > 0
 }
 
 // ConfirmationQuestion is the confirmation question's text: what an
@@ -2510,7 +2474,14 @@ func RulesOffConfirmation(s plans.Spec) string {
 // postPlan puts revision's comment on the plan's issue, sanitised, with
 // the cards' issues once filed (putMarked).
 func (r *planning) postPlan(ctx context.Context, t kernel.Task, repo kernel.Repo, revision int, p plans.Plan, issues map[string]int64) (int64, error) {
-	return r.putMarked(ctx, t, repo, planMarker(t.ID, revision), planComment(revision, p, issues))
+	text := planComment(revision, p, issues)
+	if in, err := r.inside(ctx, t.ID, revision); err != nil {
+		return 0, err
+	} else if in {
+		head, rest, _ := strings.Cut(text, "\n\n")
+		text = head + " " + insideLine + "\n\n" + rest
+	}
+	return r.putMarked(ctx, t, repo, planMarker(t.ID, revision), text)
 }
 
 // putMarked puts text on t's issue, sanitised, under marker: it edits the

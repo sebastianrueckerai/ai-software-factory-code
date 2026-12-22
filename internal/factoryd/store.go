@@ -604,9 +604,6 @@ type Store interface {
 	// DrawCard writes an answer's draw for card taskID when no case ends
 	// with it (PGStore.DrawCard), and answers whether it wrote a row.
 	DrawCard(ctx context.Context, taskID string, d CaseDraw) (bool, error)
-	// AddPlanRevision stores plan as task id's next revision and returns
-	// its number; a plan equal to the newest (sha) is that revision.
-	AddPlanRevision(ctx context.Context, id string, plan json.RawMessage, sha string) (int, error)
 	// PlanDraft is task id's draft with its items, by kind and in their
 	// order; HandInPlanDraft deletes it.
 	PlanDraft(ctx context.Context, id string) (PlanDraft, bool, error)
@@ -620,30 +617,26 @@ type Store interface {
 	EditPlanDraft(ctx context.Context, id string, base int, edit func(d *PlanDraft) (bool, error)) error
 	// HandInPlanDraft runs hand on task id's draft under the draft's row,
 	// on base as EditPlanDraft does. The plan and sha hand answers, none
-	// for a refusal, are stored as AddPlanRevision stores them, and the
-	// draft is deleted, in the same transaction. n is the revision, 0
-	// for none.
+	// for a refusal, are stored as task id's next revision, a plan equal to
+	// the newest (sha) being that revision, and the draft is deleted, in
+	// the same transaction. n is the revision, 0 for none.
 	HandInPlanDraft(ctx context.Context, id string, base int, hand func(d PlanDraft) (plan json.RawMessage, sha string, err error)) (n int, err error)
 	// PlanRevision is revision n of task id's plan, the newest for 0.
 	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 	// PutPlanQuestions stores revision's questions of plan task id, numbered
 	// from 1, unless it has them already, and reports whether it did.
 	PutPlanQuestions(ctx context.Context, id string, revision int, qs []plans.PlanQuestion) (bool, error)
-	// PutPlanConfirmation appends the confirmation question to revision's
-	// questions, after the planner's, kind confirmation, unless it has it
+	// AppendPlanQuestion appends factoryd's own question q, the
+	// confirmation or the intent question by its kind, to revision's
+	// questions after those it holds, unless it has one of its kind
 	// already, and returns its index and whether it stored it.
-	PutPlanConfirmation(ctx context.Context, id string, revision int, q plans.PlanQuestion) (int, bool, error)
+	AppendPlanQuestion(ctx context.Context, id string, revision int, q plans.PlanQuestion) (int, bool, error)
 	// PlanConfirmed is the newest of plan task id's revisions whose
 	// confirmation question is decided confirm, and whether there is one.
 	PlanConfirmed(ctx context.Context, id string) (revision int, ok bool, err error)
 	// PlanQuestions are revision's questions of plan task id in order,
 	// each with its answer once given.
 	PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error)
-	// AnswerPlanQuestion records by's answer to question idx of revision,
-	// the confirmation's decision with its findings, a real question's
-	// answer: ErrAnswered when it has one (a confirmation's is its
-	// decision), ErrNotFound when there is no such question.
-	AnswerPlanQuestion(ctx context.Context, id string, revision, idx int, decision, answer, by string) error
 	// AnswerPlanQuestions records by's answers to plan task id's revision
 	// in one statement: ErrAnswered when any question has an answer,
 	// ErrNotFound when there is no such question; none is stored then.
@@ -655,6 +648,12 @@ type Store interface {
 	// ConfirmationIndex is revision's confirmation question's index, and
 	// whether it has one.
 	ConfirmationIndex(ctx context.Context, id string, revision int) (int, bool, error)
+	// AddPlanIntent adds entry e to plan task id's intent as its next seq,
+	// unless the intent holds e's ref already, and returns the seq and
+	// whether it added it. Nothing changes or removes an entry.
+	AddPlanIntent(ctx context.Context, id string, e plans.IntentEntry) (seq int, added bool, err error)
+	// PlanIntent is plan task id's intent, in its order.
+	PlanIntent(ctx context.Context, id string) ([]plans.IntentEntry, error)
 	// PutPlanCatches stores revision's caught holes of one kind and finder,
 	// the recording rule's ledger, unless it has them already, and reports
 	// whether it did.
