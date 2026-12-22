@@ -151,6 +151,20 @@ func TestTheProxySendsNoCodeForAPathItMayNotRead(t *testing.T) {
 	}
 }
 
+// A null among the proofs stays null, for the filing to refuse, and the
+// proxy fills the proofs beside it.
+func TestTheProxyKeepsANullProofAndFillsTheOthers(t *testing.T) {
+	ws := t.TempDir()
+	write(t, ws, map[string]string{"a_test.go": "package x\n"})
+	srv, got := proxyTo(t, ws)
+	post(t, srv, "/mcp", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"file_proofs","arguments":{"proofs":[null,{"criterion":"c1","path":"a_test.go","suite":"./x","name":"TestA"}]}}}`)
+	want := `{"id":3,"jsonrpc":"2.0","method":"tools/call","params":{"arguments":{"proofs":[null,` +
+		`{"code":"package x\n","criterion":"c1","name":"TestA","path":"a_test.go","suite":"./x"}]},"name":"file_proofs"}}`
+	if string(got.body) != want {
+		t.Fatalf("the gateway got\n%s\nwant\n%s", got.body, want)
+	}
+}
+
 // Every other request passes byte for byte: another tool's call, a batch,
 // a model call, and a file_proofs call past the 1 MiB the proxy reads.
 func TestTheProxyPassesEveryOtherRequestAsItCame(t *testing.T) {

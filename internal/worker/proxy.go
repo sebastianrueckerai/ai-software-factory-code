@@ -59,6 +59,9 @@ func fillProofs(body []byte, workspace string) []byte {
 		return body
 	}
 	for _, proof := range call.Params.Arguments.Proofs {
+		if proof == nil {
+			continue
+		}
 		var path string
 		_ = json.Unmarshal(proof["path"], &path)
 		proof["code"], _ = json.Marshal(proofCode(workspace, path))
