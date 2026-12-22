@@ -653,6 +653,10 @@ resources page, a period that recurs and no instant.
   A reply the factory refuses stays in the thread with its refusal, a
   row of kind `refusal` by the factory, which the model reads as the
   message after its reply, then and in every later turn.
+  A reply that ends a turn in text and names a card (`#N`) one of whose
+  cases a human answered after the turn began, and after the turn's last
+  read of that card, is refused once, naming the case, who answered and
+  when: the reply would speak of an ask that stands no more.
   A wake, the turn the Waker starts on a human's
   thread with no human behind it, makes every Forgejo call as
   `factory-chat` with the project's chat token (`Forgejo.Access`'s

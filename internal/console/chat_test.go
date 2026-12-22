@@ -1397,3 +1397,33 @@ func TestEveryConsolePageIsAChatTool(t *testing.T) {
 		}
 	}
 }
+
+// A reply that names a card whose case a human answered after the turn began, and after the
+// turn's last read of that card, is refused once with who answered and when. A reply after a
+// read of the card since passes, and so does the reply after the refusal.
+func TestAReplyOnAnAskAnsweredMeanwhileIsRefused(t *testing.T) {
+	r, _, _ := newChatRig(t)
+	ctx := t.Context()
+	c, _, err := r.pg.OpenCase(ctx, cases.Case{TaskID: "t-m", Repository: "sf/code", Kind: casekinds.CaseSessionCap, StateKey: "cap", Problem: "#5 is at its session cap."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trn := checkTurn(t, r, "agent", true)
+	trn.began = time.Now().Add(-time.Minute)
+	if err := r.pg.ResolveCase(ctx, c.ID, cases.CaseResolution{By: "sebastian", Rung: 3, Action: cases.ActExtend}, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	k, err := r.pg.CaseByID(ctx, c.ID)
+	if err != nil || k.ResolvedAt == nil {
+		t.Fatalf("the case after its answer: %+v, %v", k, err)
+	}
+	reply := factoryd.OperatorMessage{Role: "assistant", Content: "#5 needs you: press Give more room."}
+	equal(t, "the reply on the answered ask", trn.staleAsk(reply), fmt.Sprintf("Refused: case %d of #5 was answered by sebastian at %s UTC, after this turn began, so this reply speaks of an ask that stands no more. Read #5 again, then reply on what holds now.",
+		c.ID, k.ResolvedAt.UTC().Format("15:04:05")))
+	equal(t, "the reply after the refusal", trn.staleAsk(reply), "")
+
+	read := checkTurn(t, r, "agent", true)
+	read.began = time.Now().Add(-time.Minute)
+	read.cardReads = map[string]time.Time{"t-m": time.Now()}
+	equal(t, "a reply after a read of the card since", read.staleAsk(reply), "")
+}

@@ -159,6 +159,11 @@ type turn struct {
 	wakeRow         int64
 	wakeTextRefused bool
 	joined          bool
+	// began is when the turn started running; cardReads when it last read
+	// each card, by task id; staleRefused says staleAsk refused a reply
+	began        time.Time
+	cardReads    map[string]time.Time
+	staleRefused bool
 	// wakeCards are the task ids of the cards the turn's wake is about, as
 	// the Waker passed them (StartWake).
 	wakeCards []string
@@ -1494,6 +1499,9 @@ func (t *turn) run(id, notice string) {
 			return
 		}
 		refusal := t.wakeText(answer)
+		if refusal == "" {
+			refusal = t.staleAsk(answer)
+		}
 		if refusal != "" {
 			if _, ok := t.save(messenger.ChatMessage{Role: "assistant", Kind: messenger.MessageRefusal, Content: refusal}); !ok {
 				return
@@ -1546,6 +1554,53 @@ func (t *turn) run(id, notice string) {
 func openAsk(m messenger.ChatMessage) bool {
 	return (messenger.AskFamily(m) != "" || choicePoke(m)) && !m.Settled
 }
+
+// cardMention is a card's issue number in a reply.
+var cardMention = regexp.MustCompile(`#(\d+)\b`)
+
+// staleAsk is the refusal of answer, a reply that ends the turn as text,
+// when it names a card whose case a human answered after the turn began
+// and after its last read of that card: the reply would speak of an ask
+// that stands no more. It refuses once a turn; "" lets the reply through.
+func (t *turn) staleAsk(answer factoryd.OperatorMessage) string {
+	if t.staleRefused || len(answer.ToolCalls) > 0 || t.c.cfg.CasesOf == nil {
+		return ""
+	}
+	ctx := context.WithoutCancel(t.r.Context())
+	prose := brief.CodeSpan.ReplaceAllString(brief.FencedBlock.ReplaceAllString(answer.Content, ""), " ")
+	seen := map[int64]bool{}
+	for _, m := range cardMention.FindAllStringSubmatch(prose, staleCards) {
+		n, err := strconv.ParseInt(m[1], 10, 64)
+		if err != nil || seen[n] {
+			continue
+		}
+		seen[n] = true
+		k, ok, err := t.c.cfg.Tasks.TaskByIssue(ctx, t.p.Repository, n)
+		if err != nil || !ok {
+			continue
+		}
+		all, err := t.c.cfg.CasesOf(ctx, k.ID)
+		if err != nil {
+			log.Printf("console: the cases of %s: %v", k.ID, err)
+			continue
+		}
+		since, after := t.began, "this turn began"
+		if at, ok := t.cardReads[k.ID]; ok {
+			since, after = at, fmt.Sprintf("this turn last read #%d", n)
+		}
+		for _, c := range slices.Backward(all) {
+			if c.Status == cases.CaseResolved && c.ResolvedAt != nil && c.ResolvedAt.After(since) && c.Resolution != nil && c.Resolution.Rung == 3 {
+				t.staleRefused = true
+				return fmt.Sprintf("Refused: case %d of #%d was answered by %s at %s, after %s, so this reply speaks of an ask that stands no more. Read #%d again, then reply on what holds now.",
+					c.ID, n, c.Resolution.By, kernel.Moment{At: *c.ResolvedAt, Layout: "15:04:05"}.Words(), after, n)
+			}
+		}
+	}
+	return ""
+}
+
+// staleCards bounds the card mentions staleAsk reads in one reply.
+const staleCards = 10
 
 // refusedRounds bounds a turn's rounds in a row whose every tool call was
 // refused: an agent that corrects nothing in that many ends its turn, and
@@ -1835,6 +1890,12 @@ func (t *turn) runTool(tool chatTool, args string, in toolInput) (string, int) {
 	result = sanitize.Inbound(result)
 	if err == nil && !tool.write {
 		t.noteRead(tool.name, args, len(result))
+		if in.TaskID != "" {
+			if t.cardReads == nil {
+				t.cardReads = map[string]time.Time{}
+			}
+			t.cardReads[in.TaskID] = time.Now()
+		}
 	}
 	t.block(tool.name, args, time.Since(start), result)
 	if t.viewEvent != nil {
@@ -2753,6 +2814,7 @@ func saidAt(at time.Time) string { return at.UTC().Format("2006-01-02 15:04 UTC"
 // thread's newest row.
 func (t *turn) begin() error {
 	t.freshRead = t.c.clock()
+	t.began = time.Now()
 	rows, err := t.c.cfg.Chat.ChatMessages(t.r.Context(), t.p.Repository, t.owner, t.conv, 1)
 	if err != nil {
 		return err

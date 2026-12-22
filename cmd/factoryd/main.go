@@ -811,6 +811,7 @@ func main() {
 		CardStep:       runner.CardStep,
 		BoardDigest:    runner.BoardDigest,
 		OpenCasesOf:    store.OpenCasesOf,
+		CasesOf:        store.CasesOf,
 		CaseDesk:       store.CaseDesk,
 		CaseSteps:      store.CaseSteps,
 		CaseByID:       store.CaseByID,
