@@ -33,7 +33,7 @@ ADD --checksum=sha256:11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6b
 ADD --checksum=sha256:a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244 --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/hadolint/v${HADOLINT_VERSION}/hadolint-linux-x86_64 /hadolint
 ADD --checksum=sha256:52aca7f94616f2fee276d6815ed96d34f307e74227166a20ff3f7318d56369ca --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/squawk/v${SQUAWK_VERSION}/squawk-linux-musl-x64 /squawk
 
-FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:18ca4da30c300da23df0aa5a8e4c2bd2d1bffdebdd157069347b9460a121273a AS build
+FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:f428f2b6fd3eba673d716c52be465c3881127a51c1b4ebe3d6e21dc19a27530d AS build
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # roadmap 232: this stage's only clock is the commit's; ci.yml passes
 # --build-arg SOURCE_DATE_EPOCH=<commit time> so a content-identical tree
@@ -73,7 +73,7 @@ RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/ .
 # image, whose gcc and glibc link it static, so it runs in any image the
 # harness copies it into. osusergo keeps archive/tar's os/user off glibc's
 # NSS. Offline on the store's go-modules tarball, as the build stage.
-FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:18ca4da30c300da23df0aa5a8e4c2bd2d1bffdebdd157069347b9460a121273a AS codemap
+FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:f428f2b6fd3eba673d716c52be465c3881127a51c1b4ebe3d6e21dc19a27530d AS codemap
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG SOURCE_DATE_EPOCH
 ENV SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH \
@@ -106,7 +106,7 @@ RUN CGO_ENABLED=1 go build -tags osusergo -trimpath -buildvcs=false -ldflags='-s
 # (2ef3c97c changed k8s pins only), the class of fault five bounded
 # tries of each store fetch rule out. wget -t 1 makes the loop the only
 # retry: GNU wget would try 20 times on its own.
-FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:18ca4da30c300da23df0aa5a8e4c2bd2d1bffdebdd157069347b9460a121273a AS npm-cache
+FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:f428f2b6fd3eba673d716c52be465c3881127a51c1b4ebe3d6e21dc19a27530d AS npm-cache
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 COPY opencode-plugin/package-lock.json /tmp/package-lock.json
 RUN sum=$(sha256sum /tmp/package-lock.json | awk '{print $1}') \
