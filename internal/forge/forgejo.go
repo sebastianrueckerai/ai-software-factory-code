@@ -2328,11 +2328,18 @@ func (f *Forgejo) SyncFork(ctx context.Context, fork kernel.Repo) error {
 	return err
 }
 
+// maxFileRead bounds the contents answer FileContent reads, which holds
+// the file in base64, four bytes for three: a file of up to 6 MiB, which
+// fits the largest file a routine edits (the CNPG operator's manifest of
+// 1.3 MB in the infra repository).
+const maxFileRead = 8 << 20
+
 // FileContent reads path at ref with its blob sha, which a change of the
 // file must name. Forgejo answers a directory, and any path of a repository
 // without a commit, with a list: no file there, ErrNotFound.
 func (f *Forgejo) FileContent(ctx context.Context, owner, repo, ref, path string) (content []byte, blob string, err error) {
-	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/contents/%s?ref=%s", owner, repo, path, url.QueryEscape(ref)), nil, http.StatusOK)
+	body, err := f.doLimit(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/contents/%s?ref=%s", owner, repo, path, url.QueryEscape(ref)), nil, http.StatusOK,
+		f.callAuth(), maxFileRead, forgejoTimeout)
 	if err != nil {
 		return nil, "", err
 	}

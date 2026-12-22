@@ -44,6 +44,19 @@ func TestFileContentOfNoFileIsNotFound(t *testing.T) {
 	}
 }
 
+// A file of the CNPG operator manifest's 1293413 bytes answers 1724552
+// bytes of base64 in its contents answer, past the usual 1 MiB, and reads
+// whole with its blob.
+func TestAFileOverAMebibyteReadsWhole(t *testing.T) {
+	f, c := newForge(t)
+	manifest := strings.Repeat("x", 1293413)
+	newRepo(t, f, "sf/infra", map[string]string{"k8s/platform/cnpg/operator/manifest.yaml": manifest})
+	got, blob, err := c.FileContent(t.Context(), "sf", "infra", "main", "k8s/platform/cnpg/operator/manifest.yaml")
+	if err != nil || string(got) != manifest || blob == "" {
+		t.Fatalf("read %d bytes, blob %q, %v; want the 1293413 bytes and a blob", len(got), blob, err)
+	}
+}
+
 // A commit's answer holds each file again, so its limit grows with the
 // request: 30 files of 39000 bytes answer over the usual 1 MiB.
 func TestABigCommitAnswersItsSHA(t *testing.T) {

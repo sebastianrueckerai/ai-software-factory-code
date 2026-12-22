@@ -229,7 +229,7 @@ A project file (`projects/<project>.yaml`) bounds the live sandboxes with two ke
 
 | key | what it stops | 0 and absent read as | what it says when it trips |
 | --- | --- | --- | --- |
-| work_in_progress | in a project's file: how many of the project's cards hold a work slot at once (running, closing, in review in any gate but the approval's, queued and admitted). A never-started card starts only under it, and only while the nodes hold a session place for it (see the work bound in tasks.md) | 0 and absent read DefaultWorkInProgress 5. A negative one is refused: "project %s: work_in_progress %d: a count of cards" | the card waits queued and its face reads "waits for a slot, %d ahead (%d live)"; the reason is "work bound %d of %d", with ", %d resumed first" while a resumed card is ahead of it |
+| work_in_progress | in a project's file: how many of the project's cards hold a work slot at once (running, closing, in review in any gate but the approval's, queued and admitted). A never-started card starts only under it, and only while the nodes hold a session place for it (see the work bound in tasks.md) | 0 and absent read DefaultWorkInProgress 5. A negative one is refused: "project %s: work_in_progress %d: a count of cards" | the card waits queued and its face reads "waits for a slot, %d ahead (%d live)"; the reason is "work bound %d of %d", with ", %d resumed first" while a resumed card is ahead of it and ", #%d first" while an older card of the project waits for a slot |
 | ci | in a project's file: `ci: {jobs: {<job name>: {memory: <quantity>, cpu: <quantity>}}}`, what the CI runner pod of each named job requests, by the job's name as Forgejo lists it in `actions/runners/jobs`, the name the `factory.ci.job.queue` metric carries. Each runner is bound to its job, so its pod requests that job's size, and its pod carries the label `factory.ai/job` | absent, or a job or field it leaves out, reads 1Gi and 1 CPU. A value that is no Kubernetes quantity, is 0, or is above the runner pod's limit of 5Gi and 4 CPUs is refused: "project %s: ci job %s: memory %q: a Kubernetes quantity above 0 and at most the runner pod's limit 5Gi, or leave it out for 1Gi" | a job sized too small is killed at its node's pressure; one sized too large waits for room it does not use |
 | cache_gib | in a project's file: the cap of each of its two caches, its CI cache and its agents' cache, in GiB. The cache's claim requests it, infra's local-path setup prunes the directory to it, and every node keeps that much room for each cache before it places a CI pod | absent reads DefaultCacheGiB 10. Outside 1 to 10 it is refused: "project %s: cache_gib %d: set 1 to 10 GiB, or leave it out for 10" | a cache above its cap loses its oldest files at the next claim or sweep |
 
@@ -1304,6 +1304,14 @@ A routine without `schedule` runs on demand: only Run now starts it, on its card
 drawer or through the chat's `routine_run`. No clock, merge count or event starts it.
 Its schedule reads "on demand", its Next row is empty, and it offers no Skip the next
 run. `missed` is refused, since it is a cron trigger's rule.
+
+## A run that fails
+
+A routine's run is tried five times, about two and a half minutes of backoff, then it
+ends failed with the error's words, and an error that cannot heal ends it at once. Its
+failure files one human card that names the error, on the project's repository, a
+routine of policy.yaml's on the configuration repository: "The routine <name> failed:
+fix its cause, then run it again?" While that card waits, a later failed run files none.
 
 ## The scan routine
 

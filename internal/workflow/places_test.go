@@ -222,3 +222,41 @@ func TestAHolderWithoutAPodReservesItsNeed(t *testing.T) {
 		}
 	}
 }
+
+// The queue starts the oldest card first: beside h1's running session and
+// h2, which reserves 4096Mi, 3713.95Mi are left, too little for an older
+// direct card's 4096Mi. A newer plan card's 1024Mi would fit, but it
+// waits for the older one, its reason naming it. Once h2 ends, the pull
+// starts the direct card, which reserves 4096Mi, and the plan card after
+// it in the 3713.95Mi left.
+func TestANewerSmallCardWaitsForAnOlderOneTheNodesCannotTakeYet(t *testing.T) {
+	ctx := context.Background()
+	api := kubetest.New(t)
+	putNode(api, "a", "89671164575", "7950m", "13240272Ki", "[]")
+	putPod(api, "ns-h1", "worker-s-h1", "a", "7Gi", "500m", "5120Mi")
+	s := factorydtest.Store(t, "workflow")
+	w, rec := bounded(s, placer(t, api))
+	if got := admit(t, s, w, "direct", "h1", "h2"); got != 2 {
+		t.Fatalf("holders admitted = %d", got)
+	}
+	if admit(t, s, w, "direct", "old") != 0 {
+		t.Fatal("the direct card was admitted with 3713.95Mi left")
+	}
+	if admit(t, s, w, "plan", "new") != 0 {
+		t.Fatal("the newer plan card started ahead of the older direct card")
+	}
+	old, _, _ := s.Task(ctx, "old")
+	newer, _, _ := s.Task(ctx, "new")
+	if want := fmt.Sprintf("work bound 2 of 100, #%d first", old.IssueNumber); newer.QueueReason != want {
+		t.Fatalf("the plan card's reason = %q, want %q", newer.QueueReason, want)
+	}
+	if _, err := s.DB().ExecContext(ctx, `UPDATE tasks SET status = CASE id WHEN 'h1' THEN 'running' ELSE 'done' END,
+		finished_at = CASE id WHEN 'h2' THEN now() END WHERE id IN ('h1', 'h2')`); err != nil {
+		t.Fatal(err)
+	}
+	rec.ids = nil
+	factoryd.PullQueued(ctx, s, w, "o/app")
+	if fmt.Sprint(rec.ids) != "[old new]" {
+		t.Fatalf("the pull started %v, want [old new]", rec.ids)
+	}
+}

@@ -26,12 +26,18 @@ type RoutineRunResult struct {
 	Bump                  *BumpRun `json:",omitempty"`
 }
 
+// routineRunTries is how often a run's activity is tried: an error that
+// outlasts five tries, some two and a half minutes of backoff, does not
+// heal on its own, and its run ends failed with a card that names it.
+const routineRunTries = 5
+
 // RoutineRunWorkflow is one run of a routine (roadmap 267): the schedule,
 // the merge pass or Run now starts it, its activity files the card and
 // writes the run, and the ID keyed on the due time makes a second start a
 // no-op. A bump's run goes on in its loop (bumpLoop), which ends the run.
-// An activity that fails after its retries, or for good, leaves the run's
-// row failed with the error's words, and the workflow fails. A history
+// An activity that fails after its routineRunTries, or for good, leaves
+// the run's row failed with the error's words and files its failure card
+// (RoutineRunFailed), and the workflow fails. A history
 // from before the loop holds no Bump in its result, so it replays as it
 // ran.
 func RoutineRunWorkflow(ctx workflow.Context, in activityio.RoutineRunInput) error {
@@ -50,7 +56,8 @@ func RoutineRunWorkflow(ctx workflow.Context, in activityio.RoutineRunInput) err
 		// a bump's run holds its pod and the copy's
 		StartToCloseTimeout:    routineRunBound(),
 		ScheduleToCloseTimeout: 24 * time.Hour,
-		RetryPolicy:            &temporal.RetryPolicy{InitialInterval: 10 * time.Second, BackoffCoefficient: 2, MaximumInterval: 10 * time.Minute, NonRetryableErrorTypes: []string{activityio.TerminalErrType}},
+		RetryPolicy: &temporal.RetryPolicy{InitialInterval: 10 * time.Second, BackoffCoefficient: 2, MaximumInterval: 10 * time.Minute,
+			MaximumAttempts: routineRunTries, NonRetryableErrorTypes: []string{activityio.TerminalErrType}},
 	})
 	var res RoutineRunResult
 	err := workflow.ExecuteActivity(ctx, ActivityRoutineRun, in).Get(ctx, &res)

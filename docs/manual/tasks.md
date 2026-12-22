@@ -144,7 +144,11 @@ press.
 
 A card that ends or parks on a person or its image frees its slot,
 and the oldest queued card of its project starts (the pull, in filing
-order); the heal pass re-derives the same admission every minute.
+order); the heal pass re-derives the same admission every minute. A
+never-started card waits while an older card of its project waits for a
+slot, so a card whose session the nodes can take (a planner step's 1Gi)
+never starts ahead of an older one they have no room for yet (a coding
+step's 4Gi).
 
 A card back from a wait (a human's answer, an approval, a dependency, a
 room given after a cap) passes the same bound at its session start

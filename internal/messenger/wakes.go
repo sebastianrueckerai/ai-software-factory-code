@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -270,7 +271,7 @@ func (w *Waker) passProject(ctx context.Context, v policy.Version, name string, 
 			pending = append(pending, pendingAsk{e, key})
 			continue
 		}
-		if e.Kind == kernel.EventTaskStatus && p.Autonomy != policy.AutonomyManual && !moved[e.TaskID] {
+		if e.Kind == kernel.EventTaskStatus && p.Autonomy != policy.AutonomyManual && watchWakes(e) && !moved[e.TaskID] {
 			moved[e.TaskID] = true // one wake judges a card per batch
 			watches, err := w.Store.ChatWatchesFor(ctx, p.Repository, e.TaskID)
 			if err != nil {
@@ -351,6 +352,19 @@ func (w *Waker) passProject(ctx context.Context, v policy.Version, name string, 
 		return w.Store.SetWakeCursor(ctx, p.Repository, newest)
 	})
 	return nil
+}
+
+// watchWakes reports whether watched card move e wakes its watcher: the
+// card now waits on a person (an answer, its poster's information, the merge
+// approval) or ended, where the agent may tell or ask the human. Every
+// other move the factory carries on by itself (a start, a session, a gate
+// passed, a wait for a slot, a dependency or an image, a close under way),
+// and a stop there that needs judgment opens a case, whose climb wakes the
+// agent on its own (case_climbed), waiting-agent among them.
+func watchWakes(e kernel.Event) bool {
+	status, _ := e.Detail["status"].(string)
+	gate, _ := e.Detail["gate"].(string)
+	return status == "waiting-human" || status == "waiting-poster" || status == "in-review" && gate == gateresults.GateApproval || kernel.Final(status)
 }
 
 // pendingCard is one watched card's move of a batch, with the watch its

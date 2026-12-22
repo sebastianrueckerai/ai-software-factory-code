@@ -3,6 +3,7 @@ package upkeep_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
@@ -58,16 +60,19 @@ func TestARunIsDueWhenTheScheduleSetIt(t *testing.T) {
 	}
 }
 
-// A run whose activity failed for good is recorded by the workflow's
-// failure activity with the error's words; a run that filed its card
-// stays open with it.
+// A run whose activity keeps failing is tried five times, then recorded
+// by the workflow's failure activity with the error's words, and files one
+// human card that names the error; a second failed run files none while
+// that card waits. A run that filed its card stays open with it.
 func TestAFailedRunIsRecordedByTheWorkflow(t *testing.T) {
 	w := newWorld(t, bumpAsHuman(t), nil)
+	tries := 0
 	run := func(in activityio.RoutineRunInput, failure error) error {
 		var ts testsuite.WorkflowTestSuite
 		env := ts.NewTestWorkflowEnvironment()
 		env.RegisterWorkflowWithOptions(upkeep.RoutineRunWorkflow, workflow.RegisterOptions{Name: "RoutineRunWorkflow"})
 		env.RegisterActivityWithOptions(func(context.Context, activityio.RoutineRunInput) (upkeep.RoutineRunResult, error) {
+			tries++
 			return upkeep.RoutineRunResult{}, failure
 		}, activity.RegisterOptions{Name: upkeep.ActivityRoutineRun})
 		env.RegisterActivityWithOptions(w.r.RoutineRunFailed, activity.RegisterOptions{Name: upkeep.ActivityRoutineRunFailed})
@@ -75,8 +80,11 @@ func TestAFailedRunIsRecordedByTheWorkflow(t *testing.T) {
 		return env.GetWorkflowError()
 	}
 	in := activityio.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: at}
-	if err := run(in, errors.New("routine weekly-bump: no project in the store")); err == nil {
+	if err := run(in, errors.New("the read is longer than its limit")); err == nil {
 		t.Fatal("the workflow did not fail")
+	}
+	if tries != 5 {
+		t.Fatalf("the activity ran %d times, want 5", tries)
 	}
 	runs := w.runs(codeProject, "weekly-bump")
 	if len(runs) != 1 || runs[0].Run != 1 || runs[0].Outcome != "failed" || runs[0].Ended.IsZero() {
@@ -85,17 +93,32 @@ func TestAFailedRunIsRecordedByTheWorkflow(t *testing.T) {
 	if ev := w.events(); len(ev) != 1 || ev[0]["outcome"] != "failed" || ev[0]["poke"] != nil {
 		t.Fatalf("the events %+v, want the one failed and no poke", ev)
 	}
+	failed := w.oneCard()
+	if failed.Kind != "human" || failed.Source != kernel.SourceRoutine ||
+		!strings.Contains(failed.Objective, "The routine weekly-bump failed: fix its cause, then run it again?") ||
+		!strings.Contains(failed.Objective, "The error: the read is longer than its limit") {
+		t.Fatalf("the failure card = %s %s %q, want a human routine card naming the error", failed.Kind, failed.Source, failed.Objective)
+	}
+	if err := run(activityio.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: at.Add(time.Hour)}, errors.New("the read is longer than its limit")); err == nil {
+		t.Fatal("the second workflow did not fail")
+	}
+	if again := w.oneCard(); again.ID != failed.ID {
+		t.Fatalf("the second failed run filed %s beside %s, want the one card", again.ID, failed.ID)
+	}
 
 	// a run that filed its card stays open: the card owns the end
 	if _, err := w.run(codeProject, "weekly-bump", "cron", at.Add(7*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	card := w.oneCard()
+	runs = w.runs(codeProject, "weekly-bump")
+	if len(runs) != 3 || runs[2].Outcome != "filed" || runs[2].TaskID == "" || runs[2].TaskID == failed.ID {
+		t.Fatalf("the run rows %+v, want run 3 filed with a card of its own", runs)
+	}
 	if err := w.r.RoutineRunFailed(t.Context(), activityio.RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: at.Add(7 * 24 * time.Hour)}, "the forge is down"); err != nil {
 		t.Fatal(err)
 	}
 	runs = w.runs(codeProject, "weekly-bump")
-	if len(runs) != 2 || runs[1].Outcome != "filed" || runs[1].TaskID != card.ID || !runs[1].Ended.IsZero() {
+	if len(runs) != 3 || runs[2].Outcome != "filed" || !runs[2].Ended.IsZero() {
 		t.Fatalf("the run rows %+v, want the filed run open with its card", runs)
 	}
 }

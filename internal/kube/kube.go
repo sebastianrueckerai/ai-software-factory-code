@@ -1253,15 +1253,23 @@ func (k *InClusterKube) CronJobs(ctx context.Context, namespace string) ([]CronJ
 }
 
 // CronJobUID is the uid of the CronJob namespace/name now; ErrNotFound when
-// it is gone.
+// it is gone. It lists, by the name, as factoryd's ClusterRole grants:
+// list alone on the cluster's CronJobs.
 func (k *InClusterKube) CronJobUID(ctx context.Context, namespace, name string) (string, error) {
-	var cj struct {
-		Metadata struct {
-			UID string `json:"uid"`
-		} `json:"metadata"`
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				UID string `json:"uid"`
+			} `json:"metadata"`
+		} `json:"items"`
 	}
-	err := k.getJSON(ctx, "/apis/batch/v1/namespaces/"+namespace+"/cronjobs/"+name, &cj)
-	return cj.Metadata.UID, err
+	if err := k.getJSON(ctx, "/apis/batch/v1/namespaces/"+namespace+"/cronjobs?fieldSelector="+url.QueryEscape("metadata.name="+name), &list); err != nil {
+		return "", err
+	}
+	if len(list.Items) == 0 {
+		return "", fmt.Errorf("the CronJob %s in %s: %w", name, namespace, kernel.ErrNotFound)
+	}
+	return list.Items[0].Metadata.UID, nil
 }
 
 // Jobs lists the Jobs of namespace with their CronJob owner, start and

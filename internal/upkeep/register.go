@@ -28,6 +28,9 @@ type Jobs struct {
 	Routines RoutineRunStore
 	Forgejo  *forge.Forgejo
 	Timeline *factoryd.Timeline
+	// ConfigRepo is the configuration repository, where the failure card
+	// of a routine of every project files (failureCard).
+	ConfigRepo kernel.Repo
 	// Policy is the configuration in force.
 	Policy    func() policy.Version
 	Workflows factoryd.Workflows

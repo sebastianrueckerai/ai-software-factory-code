@@ -133,9 +133,6 @@ type CardRows struct {
 	// Runnable are the promises of the plan of an integration card at its
 	// merge approval no verdict judged that a run of the factory checks
 	Runnable []string `json:"-"`
-	// PassedBy is the card the queue started ahead of a card that waits
-	// for a work slot (PassedOver)
-	PassedBy int64 `json:"-"`
 }
 
 // SlotWaiter reports whether queued card t waits for a work slot, a

@@ -407,10 +407,11 @@ func filesInForce(rt policy.Routine, st RoutineState) string {
 }
 
 // RoutineRunFailed records run in, whose activity or bump loop failed for
-// good, as failed with note, the error's words: the run begins first when
-// the failure came before it did, leaving a pending Skip once to the next
-// run. A run that ended, or filed a routine card, which ends it, stays as
-// it is; one that took its outcome when it began, a skip, ends with it.
+// good, as failed with note, the error's words, and files its failure card
+// (failureCard): the run begins first when the failure came before it did,
+// leaving a pending Skip once to the next run. A run that ended, or filed a
+// routine card, which ends it, stays as it is; one that took its outcome
+// when it began, a skip, ends with it and files no card.
 func (r *Jobs) RoutineRunFailed(ctx context.Context, in activityio.RoutineRunInput, note string) error {
 	run, _, err := r.Routines.BeginRoutineRun(ctx, kernel.RoutineRun{Project: in.Project, Routine: in.Routine, Due: in.Due, Trigger: in.Trigger}, false)
 	if err != nil {
@@ -430,18 +431,65 @@ func (r *Jobs) RoutineRunFailed(ctx context.Context, in activityio.RoutineRunInp
 	if run.Outcome != "" && run.TaskID == "" {
 		outcome, note = run.Outcome, run.Note
 	}
-	if err := r.Routines.EndRoutineRun(ctx, in.Project, in.Routine, run.Run, outcome, note, run.TaskID, run.Issue, 0); err != nil {
-		return err
-	}
-	var repository, words string
+	var repository string
 	if p, ok, err := r.Routines.Project(ctx, in.Project); err == nil && ok {
 		repository = p.Repository
 	}
-	if rt, ok := r.Policy().Routine(in.Project, in.Routine); ok {
-		words = rt.Words()
+	rt, ok := r.Policy().Routine(in.Project, in.Routine)
+	if !ok {
+		rt = policy.Routine{Name: in.Routine}
 	}
-	r.routineRan(ctx, repository, in, words, run.Run, outcome, note, run.TaskID, run.Issue, "")
+	// the card before the end: a retry after a failed end finds the card
+	// standing and files none
+	if outcome == "failed" {
+		if err := r.failureCard(ctx, in, rt, run.Run, repository, note); err != nil {
+			return err
+		}
+	}
+	if err := r.Routines.EndRoutineRun(ctx, in.Project, in.Routine, run.Run, outcome, note, run.TaskID, run.Issue, 0); err != nil {
+		return err
+	}
+	r.routineRan(ctx, repository, in, rt.Words(), run.Run, outcome, note, run.TaskID, run.Issue, "")
 	return nil
+}
+
+// failureCard files the human card of run n of routine rt, which failed
+// with note, on its project's repository, repository, and a routine of
+// every project's on the configuration repository; with neither it files
+// none. One card stands for the routine: a run that fails while it waits
+// files no second.
+func (r *Jobs) failureCard(ctx context.Context, in activityio.RoutineRunInput, rt policy.Routine, n int, repository, note string) error {
+	repo := r.ConfigRepo
+	if repository != "" {
+		var err error
+		if repo, err = kernel.SplitRepo(repository); err != nil {
+			return err
+		}
+	}
+	if repo == (kernel.Repo{}) {
+		return nil
+	}
+	q := RoutineFailedQuestion(rt, n, note)
+	if _, standing, err := r.Store.StandingQuestion(ctx, repo.String(), q.Ask); err != nil || standing {
+		return err
+	}
+	_, _, err := factoryd.FileHumanTask(ctx, r.Store, r.Forgejo, r.Timeline, repo, q, []string{"routine"}, kernel.Task{ID: kernel.NewTaskID(), Kind: "human",
+		RiskClass: "standard", Source: kernel.SourceRoutine, Author: r.Forgejo.BotUser}, messenger.RoutineDecider(in.Routine, n, rt.Words()))
+	return err
+}
+
+// RoutineFailedQuestion is the failure card of run n of routine rt, which
+// failed with note: its ask is the same for every run of the routine,
+// the card's marker.
+func RoutineFailedQuestion(rt policy.Routine, n int, note string) cases.HumanQuestion {
+	return cases.HumanQuestion{
+		Ask:      "The routine " + rt.Name + " failed: fix its cause, then run it again?",
+		Why:      "A run that fails is not tried again, so the routine does nothing until its cause is fixed or its next run comes.",
+		Info:     "The error: " + note + "\n\n" + RoutineProvenanceLine(rt.Name, n),
+		Happened: fmt.Sprintf("Run %d failed: %s.", n, strings.TrimSuffix(note, ".")),
+		Choices:  factoryd.HumanWorkChoices(false),
+		Source:   "the routine " + rt.Name,
+	}
 }
 
 // routineRan logs run n of in's routine reaching outcome and, for a
