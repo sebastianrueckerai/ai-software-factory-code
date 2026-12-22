@@ -356,7 +356,7 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 		}
 		var series []alerts.Alert
 		if filed {
-			if series, err = in.cardSeries(ctx, t.ID, row.ID, at); err != nil {
+			if series, err = in.cardSeries(ctx, t.ID, row.Fingerprint, map[string]any{"resolved_at": at}); err != nil {
 				return err
 			}
 		}
@@ -561,13 +561,14 @@ func (in *AlertIntake) SweepSigNoz(ctx context.Context, now time.Time) error {
 }
 
 // cardSeries are the series of card taskID's alert (CardAlerts), the
-// row of id among them read as resolved at at.
-func (in *AlertIntake) cardSeries(ctx context.Context, taskID string, id int64, at string) ([]alerts.Alert, error) {
+// series of fingerprint read with detail, the delivery the caller takes
+// before its row records it.
+func (in *AlertIntake) cardSeries(ctx context.Context, taskID, fingerprint string, detail map[string]any) ([]alerts.Alert, error) {
 	series, err := in.Store.CardAlerts(ctx, taskID)
 	for i, s := range series {
-		if s.ID == id {
+		if s.Fingerprint == fingerprint {
 			series[i].Detail = maps.Clone(s.Detail)
-			series[i].Detail["resolved_at"] = at
+			maps.Copy(series[i].Detail, detail)
 		}
 	}
 	return series, err
@@ -1233,7 +1234,7 @@ func (in *AlertIntake) repeat(ctx context.Context, a SigNozAlert, p kernel.Proje
 	if kernel.Final(t.Status) {
 		return nil
 	}
-	series, err := in.Store.CardAlerts(ctx, t.ID)
+	series, err := in.cardSeries(ctx, t.ID, a.Fingerprint, map[string]any{"starts_at": at})
 	if err != nil {
 		return err
 	}

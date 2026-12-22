@@ -277,3 +277,29 @@ func TestAnAlertThatClearsClosesItsUntouchedCardWhateverRaisedIt(t *testing.T) {
 		t.Fatalf("the touched card %s, case %+v; want it open, saying its alert cleared", touched.Status, facts)
 	}
 }
+
+// A series that cleared and fires again fires on the card's story: the
+// poller of loadtest stalls at 21:00, whiteboard's at 21:01, loadtest's
+// clears at 21:05 and stalls again at 21:10. The story then names both
+// series as firing since 21:01, the earliest start of a series that
+// fires, and counts loadtest's second firing.
+func TestASeriesThatFiresAgainFiresOnItsCardsStory(t *testing.T) {
+	r := newAlertRig(t)
+	alertsHumanDemo(r)
+	alertsDeliver(r, alertsPoller("firing", "fp-poll-0", "loadtest/loadtest", "2026-12-22T21:00:00Z", alertsNeverEnds))
+	alertsDeliver(r, alertsPoller("firing", "fp-poll-1", "whiteboard/whiteboard", "2026-12-22T21:01:00Z", alertsNeverEnds))
+	alertsDeliver(r, alertsPoller("resolved", "fp-poll-0", "loadtest/loadtest", "2026-12-22T21:00:00Z", "2026-12-22T21:05:00Z"))
+	card := alertsTasks(r)[0]
+	if got := alertsHappened(r, card.ID); got != "It has fired since 22 December at 21:01 UTC on 1 of 2 series: repository=whiteboard/whiteboard; "+
+		"repository=loadtest/loadtest cleared at 22 December at 21:05 UTC." {
+		t.Fatalf("one of two series cleared: the story %q", got)
+	}
+	alertsDeliver(r, alertsPoller("firing", "fp-poll-0", "loadtest/loadtest", "2026-12-22T21:10:00Z", alertsNeverEnds))
+	if n := len(alertsTasks(r)); n != 1 {
+		t.Fatalf("the series fired again: %d cards, want the one", n)
+	}
+	if got := alertsHappened(r, card.ID); got != "It has fired since 22 December at 21:01 UTC on 2 series: repository=loadtest/loadtest, repository=whiteboard/whiteboard. "+
+		"It fired 2 times, the last at 2026-12-22T21:10:00Z." {
+		t.Fatalf("the cleared series fired again: the story %q, want both series firing", got)
+	}
+}
