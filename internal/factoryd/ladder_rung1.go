@@ -763,6 +763,35 @@ func (r *ladder) startRung1(ctx context.Context, t kernel.Task, c cases.Case, li
 	return true, false, nil
 }
 
+// ResumeRungs runs again every rung 1 conversation, the check-in's or the
+// architect's, that a factoryd which stopped left in progress on an open
+// case, as store reads them (the ladder's store, RungOneSteps), each on
+// its own step: the step is the count the card's limit of rung 1 runs
+// reads, so the run counts once. Main runs it once when the work starts,
+// under the work lock that one factoryd holds at a time, so no runner of
+// this process or of another runs such a step yet.
+func (r *ladder) ResumeRungs(ctx context.Context, store interface {
+	RungOneSteps(ctx context.Context) ([]cases.CaseStep, error)
+}) {
+	steps, err := store.RungOneSteps(ctx)
+	if err != nil {
+		log.Printf("resume rung 1: %v", r.scrub(err.Error()))
+		return
+	}
+	for _, st := range steps {
+		run := r.rung1
+		if st.Actor == kernel.ArchitectDecider {
+			run = r.architect
+		}
+		log.Printf("case %d: rung 1's step %d runs again after a restart", st.CaseID, st.ID)
+		r.rungs.Add(1)
+		go func() {
+			defer r.rungs.Done()
+			run(context.WithoutCancel(ctx), st.CaseID, st.ID)
+		}()
+	}
+}
+
 // rung1 runs rung 1's conversation on case caseID, whose step stepID is in
 // progress, and carries out its answer through Act. Whatever does not
 // resolve the case ends the step handed up and climbs.

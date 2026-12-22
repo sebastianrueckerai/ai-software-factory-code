@@ -727,7 +727,12 @@ work, go through. A valid answer resolves the case through
 the one answer path, within the card's draw bound; a draw past the bound, a
 hand-up, two unreadable answers and a rung that does not answer within
 `waits.rung_answer` (35m by default) hand the case to the human, who sees
-the recommendation. A human card, a merge approval and a stop only a human
+the recommendation. A factoryd that stops (a deploy, a crash) cuts the
+conversations rung 1 runs: the next factoryd, once it holds the work lock,
+runs each again on its own step, which counts once in the card's
+`escalation.rung1_runs`, and its bound stays the step's. A wake turn of
+rung 2 that a stop cut wakes again at the next factoryd's first pass,
+since the wake's mark and cursor land only when its turn ends. A human card, a merge approval and a stop only a human
 decides skip rung 1, and with `escalation.judgment: autonomous_and_above` it
 runs at autonomous and full auto only. When a session starts from a case, its
 note leads with the findings the rung kept, the first as its one job, and
