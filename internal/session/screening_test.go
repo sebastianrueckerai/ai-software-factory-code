@@ -5,7 +5,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -94,5 +96,49 @@ func TestAScreeningAlertIsJudgedByAHuman(t *testing.T) {
 	b, ok, err := w.pg.AlertByTask(ctx, alerts.AlertInfoRequest, "t-parent")
 	if err != nil || !ok || b.Verdict != "" {
 		t.Fatalf("info-request alert = %+v, %v, %v; want it unjudged", b, ok, err)
+	}
+}
+
+// A screening whose report task the factory closed because its card was
+// gone opens that task again for the card that lives now: queued, the
+// earlier run's summary gone, so its run starts a session instead of
+// posting that summary, and the new run's answer is the verdict.
+func TestAScreeningOpensAgainTheReportTaskClosedForItsGoneCard(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	card := reportParent()
+	card.ID = "t1"
+	if err := w.pg.CreateTask(ctx, card); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-gone", Status: "queued", Objective: card.Objective, Repository: repo, SHA: "abc123", Process: "maintenance",
+		Parent: "t1", Source: kernel.SourceScreening, Track: policy.TrackDirect, Author: "visitor", RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.pg.SetAgentSummary(ctx, "t-gone", reportVerdict("suspect", "the earlier run's answer")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.pg.EndClosed(ctx, "t-gone", []string{"queued"}, factoryd.ReasonCardGone+"t1 ended closed"); err != nil {
+		t.Fatal(err)
+	}
+	var reopened kernel.Task
+	res, err := reportScreen(w, "t1", func(w *world) {
+		for i := 0; reopened.Status != "queued"; i++ {
+			if i > 10000 {
+				w.t.Fatal("the screening did not open t-gone again")
+			}
+			time.Sleep(time.Millisecond)
+			reopened, _, _ = w.pg.Task(ctx, "t-gone")
+		}
+		reportScreenTask(w, "t-gone", reportVerdict("clear"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.AgentSummary != "" {
+		t.Fatalf("the reopened task's summary = %q, want none", reopened.AgentSummary)
+	}
+	if res.Verdict != activityio.ScreenClear || res.Report != "t-gone" {
+		t.Fatalf("result = %+v, want t-gone's new verdict clear", res)
 	}
 }

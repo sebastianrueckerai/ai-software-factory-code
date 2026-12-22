@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"go.temporal.io/sdk/converter"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -104,6 +106,7 @@ type session struct {
 	r    *rig
 	done chan error
 	pod  string
+	val  converter.EncodedValue // the activity's result, once done sent
 }
 
 // filingSession runs the prover's session: a worker pod that stays up.
@@ -112,7 +115,8 @@ func (r *rig) filingSession() *session {
 	r.cluster.script(runs(""))
 	s := &session{r: r, done: make(chan error, 1)}
 	go func() {
-		_, err := r.activity(context.Background(), stepnames.ActivityRunReport, r.prover(), "factory/small")
+		val, err := r.activity(context.Background(), stepnames.ActivityRunReport, r.prover(), "factory/small")
+		s.val = val
 		s.done <- err
 	}()
 	r.t.Cleanup(func() { s.end() })

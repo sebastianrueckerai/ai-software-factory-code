@@ -242,7 +242,9 @@ activities, each with a timeline step and a comment on the pull request:
    criterion's proof for its artifact. The hold-outs run last, so no
    criterion's run sees a hold-out's file. A criterion whose proof is not
    stored yet runs nothing: its row is unmet with why, and while the
-   plan's prover may still store it the gate asks the human to wait.
+   plan's prover may still store it the gate asks the human to wait: the
+   ask names the prover, which runs or asks on its own case, or says it
+   opens once the foundation card is done.
    The rows land in `criteria_verdicts` on the plan's integration card,
    source `gate`, one per test and invariant criterion: met for a passed
    run, unmet for any other, the run's line the evidence, opening
@@ -1293,8 +1295,25 @@ nothing. After a factoryd restart, the next call starts a new run of its
 tests, and only a run that ends counts. Each row keeps its result
 (`result`) and the run's output (`output`, at most 4 KiB) in
 `plan_proofs`. After the session factoryd stores the last accepted
-filing's rows as they are. A hold-out is a claim with its inputs and
-expected numbers and no code, shown as `holdout-<idx>` outside the
+filing's rows as they are. A run that ends with no accepted filing while
+the plan owes a proof it holds no stored row of (its last model step cut
+at its output limit, its time run out, its last message sent without a
+filing, or a retry of its activity with too little time left for a
+session) stores nothing and keeps no summary: the prover asks on a case
+of kind `other` at once, naming how many of the plan's proofs are not
+stored and how the run ended. `resume`, or `continue` with a note
+that the next run reads as guidance, runs the prover again; `close`
+ends it closed, its reason naming the proofs it leaves unstored, and the
+criteria gate then holds each criterion without a stored proof unmet.
+A prover that finds a criterion or hold-out it cannot prove as written,
+one that contradicts the code on main or another criterion, calls
+`escalate`: its question, its facts and its choices ask on a case of
+kind `agent_escalate`, as a coding agent's do, with how many of the
+plan's proofs are not stored, and an answer or a close acts as above.
+The prover's budget bounds how often it runs: once what it has left
+cannot fund a session's opening, every rung's `resume` and `continue`
+is refused, and `close` ends it. A hold-out is a claim with its inputs
+and expected numbers and no code, shown as `holdout-<idx>` outside the
 prover's brief.
 
 A run at main cannot tell whether the plan's cards can ever make a test
