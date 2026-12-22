@@ -1,6 +1,7 @@
 package forgetest
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"slices"
@@ -154,6 +155,8 @@ func (f *Forgejo) routeActions() {
 				}
 			}
 		}
+		// Forgejo lists them by id, newest first, all on one page
+		slices.SortFunc(out, func(a, b *Job) int { return cmp.Compare(b.ID, a.ID) })
 		writeJSON(w, http.StatusOK, out)
 	})
 	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/actions/runners", func(w http.ResponseWriter, r *http.Request) {

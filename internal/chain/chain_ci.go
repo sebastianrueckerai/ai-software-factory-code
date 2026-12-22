@@ -368,40 +368,49 @@ func (s *CISpawner) poll(ctx context.Context) {
 		listed[rj.job.ID] = true
 	}
 	defer s.raiseStarts(ctx, &starts, waiting, unread)
+	type queued struct {
+		kind ciJobKind
+		repoJob
+	}
+	var queue []queued
 	for _, kind := range s.jobKinds() {
 		for _, rj := range s.jobs(ctx, repos, kind.label, unread) {
-			job := rj.job
-			listed[job.ID] = true
-			if job.Status != "waiting" {
+			listed[rj.job.ID] = true
+			if rj.job.Status == "waiting" {
+				waiting[rj.job.ID] = true
+				queue = append(queue, queued{kind, rj})
+			}
+		}
+	}
+	// the job that has waited longest gets the room first: Forgejo lists
+	// the newest first and job ids grow with their creation
+	slices.SortFunc(queue, func(a, b queued) int { return cmp.Compare(a.job.ID, b.job.ID) })
+	for _, q := range queue {
+		kind, rj, job := q.kind, q.repoJob, q.job
+		if s.pullHeld(job.ID, kind.label, rj.repo) || !s.unserved(ctx, job, kind.label, repos) {
+			continue
+		}
+		if slots <= 0 {
+			log.Printf("ci spawner: job %d (%s) stays queued: %d runners live, the cap", job.ID, kind.label, s.cfg.MaxConcurrent)
+			continue
+		}
+		kind.handle, kind.job = job.Handle, job.Name
+		if kind.build {
+			if at, ok := s.tornDown[job.ID]; ok && s.now().Sub(at) < ciReclaimWindow {
 				continue
 			}
-			waiting[job.ID] = true
-			if s.pullHeld(job.ID, kind.label, rj.repo) || !s.unserved(ctx, job, kind.label, repos) {
+			free, err := s.builds.FreeSlot(ctx)
+			if err != nil {
+				log.Printf("ci spawner: job %d stays queued: build vm slots: %v", job.ID, err)
 				continue
 			}
-			if slots <= 0 {
-				log.Printf("ci spawner: job %d (%s) stays queued: %d runners live, the cap", job.ID, kind.label, s.cfg.MaxConcurrent)
+			if !free {
+				log.Printf("ci spawner: job %d (%s) stays queued: no build VM slot (%d live at most, or backing off a provider failure)", job.ID, kind.label, s.builds.cfg.Max)
 				continue
 			}
-			kind := kind
-			kind.handle, kind.job = job.Handle, job.Name
-			if kind.build {
-				if at, ok := s.tornDown[job.ID]; ok && s.now().Sub(at) < ciReclaimWindow {
-					continue
-				}
-				free, err := s.builds.FreeSlot(ctx)
-				if err != nil {
-					log.Printf("ci spawner: job %d stays queued: build vm slots: %v", job.ID, err)
-					continue
-				}
-				if !free {
-					log.Printf("ci spawner: job %d (%s) stays queued: no build VM slot (%d live at most, or backing off a provider failure)", job.ID, kind.label, s.builds.cfg.Max)
-					continue
-				}
-			}
-			if s.spawnPlaced(ctx, rj.repo, job.ID, kind, &starts, &promised) {
-				slots--
-			}
+		}
+		if s.spawnPlaced(ctx, rj.repo, job.ID, kind, &starts, &promised) {
+			slots--
 		}
 	}
 	if len(unread) == 0 {
