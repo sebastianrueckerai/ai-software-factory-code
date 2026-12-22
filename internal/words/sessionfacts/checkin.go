@@ -80,7 +80,9 @@ type CheckVerdict struct {
 // CheckInRecord is one check-in's record for the timeline: the model under
 // its alias, the session and the parent session whose record it read, the
 // moment, the sizes of the statement and the tail, every call with its
-// result size, and the cost and duration of the whole conversation.
+// result size, a scheduled check-in's stop's failure and the lines of the
+// session's record it named, and the cost and duration of the whole
+// conversation.
 type CheckInRecord struct {
 	Model          string        `json:"model"`
 	Session        string        `json:"session"`
@@ -94,6 +96,8 @@ type CheckInRecord struct {
 	ReasonKind     string        `json:"reason_kind"`
 	Reason         string        `json:"reason"`
 	Guidance       string        `json:"guidance,omitempty"`
+	Failure        string        `json:"failure,omitempty"`
+	Steps          []int         `json:"steps,omitempty"`
 	CostEUR        float64       `json:"cost_eur"`
 	Duration       time.Duration `json:"duration"`
 }

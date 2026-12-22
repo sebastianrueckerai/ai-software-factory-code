@@ -105,7 +105,9 @@ intake, the approvers, the bounds of the other activities,
 `envelope_default` and `project_default`.
 
 `limits` in `policy.yaml`: `sessions` (the round cap, 3), `agent_time`
-(2h, the wall-clock cap across a task's sessions, at most 72h),
+(8h, the wall-clock cap across a task's sessions, at most 72h, as is
+`tracks.plan.session_time`, 4h), `check_in` (45m, the scheduled
+check-in's interval),
 `checkin_calls` (20, also when absent: the model calls of
 one check-in conversation, the last without tools), `checkin_time` (90 s
 for each of the `checkin_calls` when absent, so 30m at 20 calls, at most
@@ -115,8 +117,9 @@ factory's own failure, a checkin_failed case), and never past the session's own 
 one part of the diff a model review reads, one call each; the audit reads
 parts of 48 KiB),
 `stronger_after` (3, the session cap, so a stage's returns never
-climb a card) and `steps` (1500, 200 when
-absent: the model turns of one agent session, the worker's `STEPS`), `nudge_after` (3)
+climb a card) and `steps` (6000, 200 when
+absent: the model turns of one agent session, the worker's `STEPS`;
+6000 outlast the 8h agent time at 5 s a turn), `nudge_after` (3)
 and `nudges` (1), also when absent, `nudge_after` below `same_call` (4):
 that many identical tool calls in a row, or `same_call` of them scattered
 over the session (same tool, same input, from the session's event stream), get the
@@ -216,7 +219,7 @@ tool-cap and envelope matrices one row per block.
 | escalation.card_draw.agent_time | the agent time the code and the check-in may draw from the pool for one card over its whole life | 0 and absent read the same: the part takes policy.yaml's figure, there 1h | "the card's draw bound leaves room for %s" |
 | escalation.card_draw.eur | the money the code and the check-in may draw from the pool for one card over its whole life | 0 and absent read the same: the part takes policy.yaml's figure, there 4 EUR | "the card's draw bound leaves room for %s" |
 | tracks.direct.line_bound | the changed lines, added plus deleted, a direct card plans at most, plus the lines of its opened proofs | required; 0 is refused: "policy: tracks.direct.line_bound must be positive" | past it the supervisor's size trip asks the check-in once whether the card goes on or is replanned |
-| tracks.plan.session_time | the agent time of each planner session; a planning run holds at most 4 | required; 0 is refused: "policy: tracks.plan.session_time must be positive" | the session stops at its time, and the planning run asks a human for more room |
+| tracks.plan.session_time | the agent time of each planner session; a planning run holds at most 4 | required; 0 is refused: "policy: tracks.plan.session_time must lie between 1m and 72h0m0s, is %s" | the session stops at its time, and the planning run asks a human for more room |
 | chat.monthly_eur | the judgment budget: the project's chat task's budget each UTC month, which pays the chat, rung 1, rung 2, the check-in's judgment and the card editor | 0 and absent read the same: the policy's figure, which DefaultChat sets at 10 | a wake reads "the chat of %s stands at its judgment budget of %s EUR: the judgment budget is used up". The board shows "the judgment budget is spent: the chat stands until it is raised or the month turns". A chat call the budget cannot fit meets the gateway's refused_budget |
 | classes.<c>.tools | the gateway tools a task of the class may call: a paid tool with its per-task caps (max_requests, max_eur), a free tool as {} | a tool the class does not list is not allowed at all, which is not a cap of 0. A paid tool's caps are refused at load when not positive | the requests cap: "%s: %d of %d calls used on %s: go on without it", decision refused_tool_requests. The money cap: "%s: %s EUR used and a worst case of %s EUR exceed the cap of %s EUR on %s by %s EUR: go on without it", decision refused_tool_eur |
 | envelope_default | what a project's tasks may commission in the agent cloud without a human: EUR per calendar month (reservations and accrued cost together), the server types, how many servers at once, the longest lease, the largest volume. It is also the most any project file's envelope may set | monthly_eur 0 is refused at load: "envelope_default.monthly_eur must be positive". volume_max_gb 0 means no volumes | "pending human approval %d: the request is beyond the project's envelope (%s). Nothing was created or charged. Poll with resource_request_status (request_id %d); once approved, call commission_server again with the same arguments." with the violation, e.g. "the project already holds %d of its %d servers" or "the reservation of %s EUR on top of %s EUR this month exceeds the envelope's %s EUR a month by %s EUR" |

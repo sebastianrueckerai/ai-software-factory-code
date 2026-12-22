@@ -294,3 +294,64 @@ func TestAPersonsReplanAndHoldStopTheSessionDecidedAndTheAgentsCutGoesToTheCheck
 	s = supervisor(t, nil)
 	wantTrip(t, "the agent's cut", s.AgentAsk(cases.AgentAsk{Kind: cases.AskCut, Reason: "too big", Parts: []string{"one", "two"}}), sessionfacts.TripAgentCut)
 }
+
+// The scheduled check-in trips at each multiple of check_in counted from
+// the task's start, none in the first ten minutes, and waits while a step
+// is in flight: a model step or a tool call still running shows nothing of
+// its outcome yet. A step past its bound trips the stall instead.
+func TestTheScheduledCheckInWaitsForAStepInFlight(t *testing.T) {
+	every45 := func(c *factoryd.SupervisorConfig) { c.CheckIn = 45 * time.Minute }
+
+	t.Run("a coding session: at 45 and 90 minutes", func(t *testing.T) {
+		s := supervisor(t, every45)
+		wantQuiet(t, "44.9 minutes in", s.Tick(supAt(44.9)))
+		wantTrip(t, "45 minutes in", s.Tick(supAt(45)), sessionfacts.TripCheckIn)
+		s.Resume(supAt(46))
+		wantQuiet(t, "89.9 minutes in", s.Tick(supAt(89.9)))
+		wantTrip(t, "90 minutes in", s.Tick(supAt(90)), sessionfacts.TripCheckIn)
+	})
+
+	t.Run("a planner's report session: at 45 minutes, its reads no sign of trouble", func(t *testing.T) {
+		s := supervisor(t, func(c *factoryd.SupervisorConfig) {
+			every45(c)
+			c.ReadOnly, c.WallClockCap, c.NoWriteAfter = true, 4*time.Hour, 15*time.Minute
+		})
+		for m := 1.0; m < 45; m += 4 {
+			wantQuiet(t, fmt.Sprintf("a read at %.0f minutes", m), feed(s, supAt(m), supRead(fmt.Sprintf("docs/%.0f.md", m))))
+		}
+		wantTrip(t, "45 minutes in", s.Tick(supAt(45)), sessionfacts.TripCheckIn)
+	})
+
+	t.Run("a model step open at the due time: the check-in comes at its end", func(t *testing.T) {
+		s := supervisor(t, every45)
+		wantQuiet(t, "the step's start at 40", s.Event(harness.Event{Kind: harness.EventModelRunning}, supAt(40)))
+		wantQuiet(t, "45 minutes in, the step open", s.Tick(supAt(45)))
+		wantQuiet(t, "50 minutes in, the step open", s.Tick(supAt(50)))
+		wantTrip(t, "the step's end at 51", s.Event(harness.Event{Kind: harness.EventModelCall}, supAt(51)), sessionfacts.TripCheckIn)
+		s.Resume(supAt(52))
+		wantQuiet(t, "89.9 minutes in", s.Tick(supAt(89.9)))
+		wantTrip(t, "90 minutes in", s.Tick(supAt(90)), sessionfacts.TripCheckIn)
+	})
+
+	t.Run("a tool call open at the due time: the check-in comes at its end", func(t *testing.T) {
+		s := supervisor(t, func(c *factoryd.SupervisorConfig) { every45(c); c.OpenCallBound = 15 * time.Minute })
+		wantQuiet(t, "the call's start at 44", s.Event(harness.Event{Kind: harness.EventToolRunning, Detail: map[string]any{"call_id": "c1", "tool": "bash"}}, supAt(44)))
+		wantQuiet(t, "48 minutes in, the call open", s.Tick(supAt(48)))
+		trip := feed(s, supAt(49), harness.Event{Kind: harness.EventCommand, Detail: map[string]any{"call_id": "c1", "command": "go test ./...", "exit": float64(0)}})
+		wantTrip(t, "the call's end at 49", trip, sessionfacts.TripCheckIn)
+	})
+
+	t.Run("a model step that never returns: the stall at its bound, not the check-in", func(t *testing.T) {
+		s := supervisor(t, func(c *factoryd.SupervisorConfig) {
+			every45(c)
+			c.NoProgressAfter, c.ModelCallBound = 5*time.Minute, 20*time.Minute
+		})
+		wantQuiet(t, "the step's start at 40", s.Event(harness.Event{Kind: harness.EventModelRunning}, supAt(40)))
+		wantQuiet(t, "59.9 minutes in, the step open", s.Tick(supAt(59.9)))
+		trip := s.Tick(supAt(60))
+		wantTrip(t, "60 minutes in, the step past its bound", trip, sessionfacts.TripNoProgress)
+		if want := "a model call open for 20m0s"; !strings.Contains(trip.Detail, want) {
+			t.Fatalf("detail = %q, want it to hold %q", trip.Detail, want)
+		}
+	})
+}

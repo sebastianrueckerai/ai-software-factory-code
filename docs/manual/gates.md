@@ -604,8 +604,27 @@ bound in its facts line: "This card plans at most N changed lines, the
 direct track's line bound."
 The check-in trips at every `check_in` of the task's agent
 time (`policy.Time`), counted from the task's start, so it continues
-across sessions. Its detail is "scheduled check-in, no detector
-tripped", and none comes in a session's first 10 minutes. The wall
+across sessions; a planner session's count starts with the session.
+Its detail is "scheduled check-in, no detector
+tripped", and none comes in a session's first 10 minutes. A check-in
+that falls due while a step is in flight, a model step or a tool call
+within its bound, waits for the step's end, so it never judges a record
+that does not show the step's outcome yet; a step past its bound trips
+the stall first. The scheduled check-in asks one question: is this
+session still working toward its card's goal? It answers `continue`,
+with or without `guidance`, freely. Any other decision names the failure
+in `failure`, one of `off_goal`, `wrong_premise`, `goal_met` and
+`needs_human`, the failures no detector measures (code measures writes,
+pushes, repeats, silence and spend), and the lines of the
+session's record that show it in `steps`, by the numbers
+`transcript_read` shows. Code reads each line at the call and refuses
+a stop without them, "a scheduled check-in stops a session only on a
+failure it names: answer continue, or name the failure in `failure` and
+the lines of this session's record that show it in `steps`", and a line
+the record lacks. A scheduled check-in that gives no answer, at its call
+or time cap or after an unreadable repair, continues: its record names
+the cap or the unreadable answer, and no case opens. The check-in's
+record keeps a stop's failure and steps. The wall
 clock, the cheap cap, a loop (three nudges) and the agent's own asks
 decide in code. Every other trip asks the check-in, the class's
 `checkin_model` (purpose `checkin`) with read tools on the live
@@ -627,7 +646,7 @@ touches a path of a risk class the policy reserves for a human, and code
 checks it at the call: the card's change, read from the clone against
 main, must touch such a path, else the kind is refused and the other
 kinds are named. A refused or unreadable answer gets one repair round,
-then a human. On the card whose pull request is the plan's criteria-gate
+then a human, except at a scheduled check-in, which continues. On the card whose pull request is the plan's criteria-gate
 trigger, code puts that fact before a replan's reason, so the planner
 reads it from code: "The card's pull request #N is the plan's
 criteria-gate trigger: its merge press runs the plan's criteria gate on
@@ -678,7 +697,8 @@ session's statement carries no pace line. A conversation gets
 `limits.checkin_calls` (20) calls, the last without tools, and
 `limits.checkin_time` (90 s a call when absent, 30m at 20 calls, at most
 30m, and never past the session's end); past either, the check-in has
-failed, which is the factory's own failure, not the card's work: it opens
+failed, which is the factory's own failure, not the card's work: a
+scheduled check-in continues, any other opens
 a checkin_failed case, which a reply answers with a new attempt while a
 session fits the card; with a budget that no longer funds a session, at
 its session cap, or with less agent time left than a session needs, the
@@ -918,7 +938,8 @@ role, title, brief, directories, depends_on and acceptance), each card
 filed on the direct track. Each planner session (the repo map, the spec,
 the criteria, the cards) gets the plan track's own time,
 `tracks.plan.session_time`, and the card's agent time cuts none of them
-(change id `plan-session-time`). A card's
+(change id `plan-session-time`). Each gets the planner class's
+scheduled check-in at every `check_in` of its time. A card's
 `follow_ups` name the work it leaves to another card of the same filing,
 each with that card's key: the filing door refuses a key the filing
 lacks, the card's own and an empty one. The plan's approval comment and
