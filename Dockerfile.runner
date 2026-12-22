@@ -16,7 +16,7 @@ ARG KUBECTL_VERSION=1.36.4
 # store (a local one) passes UPSTREAM= and pulls the same digests from
 # their upstreams.
 ARG UPSTREAM=git.aisoftwarefactory.world/upstream/
-FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:18ca4da30c300da23df0aa5a8e4c2bd2d1bffdebdd157069347b9460a121273a AS go-toolchain
+FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:f428f2b6fd3eba673d716c52be465c3881127a51c1b4ebe3d6e21dc19a27530d AS go-toolchain
 
 # The store's npm cache of the opencode plugin lockfile, as Dockerfile.sandbox
 # fetches it, for the TypeScript that bash check runs: the golang image
