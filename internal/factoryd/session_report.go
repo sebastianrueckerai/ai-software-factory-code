@@ -339,7 +339,7 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 	case end.report == "":
 		outcome = "no_report"
 	}
-	summary := textutil.Truncate(cmp.Or(end.report, end.why), maxEndSummary)
+	summary := textutil.Truncate(cmp.Or(end.report, end.why), 2000)
 	if extra.summary != nil {
 		summary = extra.summary()
 	}
@@ -472,7 +472,7 @@ func (r *session) FileAnswer(ctx context.Context, taskID, tool string, raw json.
 	if step, ok := plannerStepOf(tool); ok {
 		res, err := r.FilePart(ctx, taskID, step, raw)
 		if err == nil && len(res.Findings) == 0 {
-			r.endFiled(ctx, taskID, filedSummary(tool, res.Revision, raw))
+			r.endFiled(ctx, taskID, filedSummary(tool, res.Revision))
 		}
 		return AnswerFiled{Findings: res.Findings}, err
 	}
@@ -481,7 +481,7 @@ func (r *session) FileAnswer(ctx context.Context, taskID, tool string, raw json.
 	}
 	found, err := r.fileAnswer(ctx, taskID, tool, raw)
 	if err == nil && len(found) == 0 && tool == policy.ToolFileScreening {
-		r.endFiled(ctx, taskID, filedSummary(tool, 0, raw))
+		r.endFiled(ctx, taskID, filedSummary(tool, 0))
 	}
 	return AnswerFiled{Findings: found}, err
 }
@@ -502,24 +502,14 @@ func (r *session) endFiled(ctx context.Context, taskID, summary string) {
 	}
 }
 
-// filedSummary is a stored filing's line on its session's end: the tool,
-// the plan revision it stored, and the summary it carries.
-func filedSummary(tool string, revision int, raw json.RawMessage) string {
-	line := tool + " stored"
+// filedSummary is a stored filing's line on its session's end: the tool
+// and the plan revision it stored.
+func filedSummary(tool string, revision int) string {
 	if revision > 0 {
-		line += fmt.Sprintf(" the plan as revision %d", revision)
+		return fmt.Sprintf("%s stored the plan as revision %d", tool, revision)
 	}
-	var part struct {
-		Summary string `json:"summary"`
-	}
-	if json.Unmarshal(raw, &part) == nil && strings.TrimSpace(part.Summary) != "" {
-		line += ": " + strings.TrimSpace(part.Summary)
-	}
-	return textutil.Truncate(line, maxEndSummary)
+	return tool + " stored"
 }
-
-// maxEndSummary bounds a session_end line's summary.
-const maxEndSummary = 2000
 
 // fileAnswer is FileAnswer of a tool that files no plan.
 func (r *session) fileAnswer(ctx context.Context, taskID, tool string, raw json.RawMessage) ([]string, error) {

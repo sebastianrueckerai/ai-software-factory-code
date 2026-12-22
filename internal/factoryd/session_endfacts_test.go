@@ -103,21 +103,19 @@ func TestTheWayOnFollowsTheMeasuredCause(t *testing.T) {
 	}
 }
 
-// A stored filing's line names the tool, the revision a hand-in stored and the part's own summary.
+// A stored filing's line names the tool and the revision a last step's hand-in stored.
 func TestAStoredFilingsLineNamesWhatWasStored(t *testing.T) {
 	for _, c := range []struct {
 		tool     string
 		revision int
-		raw      string
 		want     string
 	}{
-		{policy.ToolFileSpec, 0, `{"spec":{"outcome":"o"},"summary":" Board text first, then the API. "}`, "file_spec stored: Board text first, then the API."},
-		{policy.ToolFileCards, 3, `{"outline":[]}`, "file_cards stored the plan as revision 3"},
-		{policy.ToolFileScreening, 0, `{"verdict":"clear","reasons":[]}`, "file_screening stored"},
-		{policy.ToolFileSpec, 0, `{"summary":"` + strings.Repeat("x", 3000) + `"}`, "file_spec stored: " + strings.Repeat("x", 2000-len("file_spec stored: ")) + "…"},
+		{policy.ToolFileSpec, 0, "file_spec stored"},
+		{policy.ToolFileCards, 3, "file_cards stored the plan as revision 3"},
+		{policy.ToolFileScreening, 0, "file_screening stored"},
 	} {
-		if got := filedSummary(c.tool, c.revision, []byte(c.raw)); got != c.want {
-			t.Errorf("%s = %.80q, want %.80q", c.tool, got, c.want)
+		if got := filedSummary(c.tool, c.revision); got != c.want {
+			t.Errorf("%s = %q, want %q", c.tool, got, c.want)
 		}
 	}
 }
