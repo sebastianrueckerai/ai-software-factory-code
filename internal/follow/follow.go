@@ -2,9 +2,10 @@
 // code repository's upstream lists. A reference is found by its marker, a
 // comment line "# pin <key>" ("// pin <key>" in go.mod) directly above the
 // line that holds the value; the program rewrites that line by the shape
-// of the value and replaces the files that the lists pin as copies. Run is a pure function over the
-// tree's files: it reads the lists from the tree, calls the store through
-// Store for the two things the lists do not hold, and writes nothing.
+// of the value and replaces the files that the lists pin as copies. Run is
+// a pure function over the tree's files: it reads the lists from the tree,
+// calls the store through Store for the two things the lists do not hold,
+// and writes nothing.
 package follow
 
 import (

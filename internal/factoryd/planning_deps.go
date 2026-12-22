@@ -344,8 +344,8 @@ func (e ErrNoGo) Error() string { return string(e) }
 // the run's row that names the card moves to the new card, so the hold keeps
 // holding and the run ends with the card that ran the work. The hand-over is
 // claimed before the filing, the one decider of a second go: of two racing
-// goes only the first files; a
-// filing that fails releases the claim for the retry. The card itself is
+// goes only the first files; a filing that fails releases the claim for
+// the retry. The card itself is
 // left as it was: the close that follows records the hand-over. A plan's
 // card's agent card takes its place in the plan (handOver), and the issues
 // show the waits it took over. A card whose

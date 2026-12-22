@@ -1129,9 +1129,9 @@ func (in *AlertIntake) rolloutAt(ctx context.Context, at time.Time, name, ns str
 // files, then files that task; refiled when the same firing outlived the
 // task of the last one. A firing of a rule that has its card already
 // (standing) joins that card instead, as a new series or a repeat of one:
-// its row names the card, and no new card, so no new judgment, follows. A delivery that fails after
-// the row is written is accepted (ServeHTTP) and finished by the sweep, or
-// a redelivery, under the same task id (take).
+// its row names the card, and no new card, so no new judgment, follows. A
+// delivery that fails after the row is written is accepted (ServeHTTP) and
+// finished by the sweep, or a redelivery, under the same task id (take).
 func (in *AlertIntake) file(ctx context.Context, a SigNozAlert, p kernel.Project, ns, at string, refiled bool) error {
 	row := alertRow(a, p, ns, at, refiled)
 	if !refiled {
