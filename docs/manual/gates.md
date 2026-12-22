@@ -1071,12 +1071,16 @@ replaced it or none, so a citation keeps reading: `plans.Plan.Current`
 follows it through every replacement, and every reader of which
 criterion a card's item works on (the citation checks, the plan comment
 and the card's issue, the card's brief, the proofs at main, the delta
-due) asks `plans.Plan.Cites`. A merged card keeps its entry, so its
-citation of a replaced or retired criterion is history and reads as the
-criterion that replaced it or as none; the criteria gate judges the
-criteria the revision holds. A card that is not done cites the criterion
-it works on: the hand-in names the item and the id to cite, and for an
-in-work card, whose entry stays, the drop that stops it. Its
+due, the carry of a human's verdict to the next stage, the cards a
+criterion's drop names) asks `plans.Plan.Cites`. A merged card keeps
+its entry, so its citation of a replaced or retired criterion is
+history and reads as the criterion that replaced it or as none, an
+earlier stage's card as much as one of the stage that runs; the
+criteria gate judges the criteria the revision holds. A card that is
+not done cites the criterion it works on: the hand-in names the item
+and the id to cite, and for an in-work card, whose entry stays, the drop
+that stops it. The integration card is none of these: factoryd writes
+its items. Its
 hand-in refuses what reads the cards together: two cards that start
 from one old card, a merged integration card beside added cards, a card
 taken off main whose met criteria the revision still cites, and a cut
