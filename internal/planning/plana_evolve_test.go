@@ -221,3 +221,36 @@ func TestADraftGoesBackToTheFiledRevisionByIDsAlone(t *testing.T) {
 		t.Fatalf("the hand-in stored %+v; want revision 1 as filed", p)
 	}
 }
+
+// A replan whose draft is the filed revision again ends its round on that
+// revision: the hand-in stores none, its filing keeps the plan's three
+// cards and files no new one, which ends the plan card done, and the
+// plan's issue tells the human who asked that every card was kept.
+func TestAnUnchangedReplanEndsOnTheFiledRevision(t *testing.T) {
+	w := roundsWorld(t)
+	w.mustRequest("t-plan", 1)
+	w.roundsConfirm(1)
+	before := w.mustRequest("t-plan", 1)
+	if len(before.Filed) != 3 {
+		t.Fatalf("revision 1 filed %+v; want its 3 cards", before)
+	}
+	cards := w.cardsByKey()
+	w.setStatus("t-plan", "running")
+	if err := w.runner.Timeline().Append(context.Background(), "t-plan", roundsReplanStep,
+		map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "comment": "Keep it as it is.", "revision": 1}); err != nil {
+		t.Fatal(err)
+	}
+	w.startRun("t-plan")
+	w.handInRevision(1)
+	ref := w.mustRequest("t-plan", 1)
+	if len(ref.Refused) > 0 || !slices.Equal(ref.Filed, before.Filed) {
+		t.Fatalf("the filing after the replan: %+v; want revision 1's issues %v", ref, before.Filed)
+	}
+	if after := w.cardsByKey(); !maps.EqualFunc(after, cards, func(a, b kernel.Task) bool { return a.ID == b.ID }) {
+		t.Fatalf("the cards after the replan %v; want %v", keysOf(after), keysOf(cards))
+	}
+	comments := w.issueCommentsOn(1)
+	if want := "Replanned at revision 1: kept 3, changed 0, dropped 0, added 0.\nAsked by ana: Keep it as it is."; !slices.Contains(comments, want) {
+		t.Fatalf("the plan's comments %q; want %q", comments, want)
+	}
+}

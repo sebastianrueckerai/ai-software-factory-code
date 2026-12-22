@@ -3,6 +3,7 @@ package gates_test
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -38,5 +39,31 @@ func TestTheGateJudgesTheCriterionThatReplacedAMergedCardsCitation(t *testing.T)
 	}
 	if rows := r.verdicts("t1"); len(rows) != 1 || rows[0].Criterion != "door_open_twice" || rows[0].Verdict != "met" {
 		t.Fatalf("rows = %+v, want door_open_twice met alone", rows)
+	}
+}
+
+// A proof stored for door_open is no proof of door_open_twice, which
+// replaced it: the gate runs no test of door_open and holds
+// door_open_twice for the prover's new proof.
+func TestAProofOfAReplacedCriterionIsNoProofOfItsReplacement(t *testing.T) {
+	twice := testCriterion("door_open_twice")
+	twice.Replaces = "door_open"
+	p := gateRigCriteria(twice)
+	p.Replaced = map[string]string{"door_open": "door_open_twice"}
+	p.Cards[0].Acceptance = []plans.PlanItem{{Criterion: "door_open_twice", Text: "the door opens twice"}}
+	r := newGateRig(t, p, storedCriterion(1, "door_open"))
+	res, err := r.gate()
+	if err != nil || len(res.Findings) != 0 {
+		t.Fatalf("result = %+v, %v; want no finding", res, err)
+	}
+	held := "Criterion door_open_twice has no stored proof: the prover filed before a later revision added it."
+	if !slices.Equal(res.Card, []string{held}) {
+		t.Errorf("card lines = %q, want %q", res.Card, held)
+	}
+	if rows := r.verdicts("t1"); len(rows) != 1 || rows[0].Criterion != "door_open_twice" || rows[0].Verdict != "unmet" || rows[0].Evidence != held {
+		t.Errorf("rows = %+v, want door_open_twice unmet alone, held", rows)
+	}
+	if len(r.worker.lists) != 0 {
+		t.Errorf("posted lists = %q, want none", r.worker.lists)
 	}
 }
