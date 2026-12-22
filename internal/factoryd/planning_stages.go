@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -292,9 +294,55 @@ func (r *planning) recordStage(ctx context.Context, p kernel.Task, repo kernel.R
 	if err := r.timeline.RecordFactRow(ctx, filing.Event(p.Repository, p.IssueNumber, map[string]any{"stage": at + 1})); err != nil {
 		return fmt.Errorf("record the stage's row: %w", err)
 	}
+	if err := r.carryHumanVerdicts(ctx, p.ID, next); err != nil {
+		return fmt.Errorf("carry the human verdicts to stage %s: %w", next.Stage, err)
+	}
 	detail := map[string]any{"revision": revision, "origin": kernel.ReplanStage, "stage": next.Stage, "cards": cards}
 	if err := r.timeline.Append(ctx, p.ID, "replanned", detail); err != nil {
 		return fmt.Errorf("record replanned: %w", err)
+	}
+	return nil
+}
+
+// carryHumanVerdicts writes on the integration card of the stage plan id
+// cuts, by next, a human's met verdict of each human criterion that
+// stands on the integration card of the stage before and that no card of
+// next's stage cites: no gate judges a human criterion, and a stage whose
+// work leaves it alone shows the human nothing new. A criterion a card
+// of the stage cites is the human's to judge again.
+func (r *planning) carryHumanVerdicts(ctx context.Context, id string, next plans.Plan) error {
+	at := stageIndex(next, next.Stage)
+	if at < 1 {
+		return nil
+	}
+	before := next
+	before.Stage = stageList(next)[at-1].ID
+	cards, err := r.store.PlanCards(ctx, id)
+	if err != nil {
+		return err
+	}
+	from, ok := integrationCardOf(cards, before)
+	to, onto := integrationCardOf(cards, next)
+	if !ok || !onto {
+		return nil
+	}
+	rows, err := r.store.CriteriaVerdicts(ctx, from.ID)
+	if err != nil {
+		return err
+	}
+	cited := citations(plans.Plan{Cards: stageCards(next)})
+	by := map[string][]gateresults.CriterionVerdict{}
+	for _, c := range next.Criteria {
+		v, ok := StandingRow(rows, c)
+		if c.Kind != plans.CriterionHuman || !ok || v.Source != CriteriaSourceApprover || v.Verdict != "met" || len(cited[c.ID]) > 0 {
+			continue
+		}
+		by[v.DecidedBy] = append(by[v.DecidedBy], gateresults.CriterionVerdict{Criterion: c.ID, Verdict: v.Verdict, Evidence: v.Evidence, Kind: c.Kind})
+	}
+	for _, who := range slices.Sorted(maps.Keys(by)) {
+		if err := r.store.PutCriteriaVerdicts(ctx, to.ID, CriteriaSourceApprover, who, by[who]); err != nil {
+			return err
+		}
 	}
 	return nil
 }

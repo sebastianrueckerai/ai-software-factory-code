@@ -10,9 +10,11 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -293,5 +295,70 @@ func TestAStageTurnReplacesOneCriterionRetiresOneAndCutsItsOwnCards(t *testing.T
 	note := fmt.Sprintf("Stage 2 of 2, Click stats, planned at revision 2: #%d, #%d. It is the last stage.", ref.Filed[0], ref.Filed[1])
 	if !slices.ContainsFunc(w.f.Issue(repo, 1).Comments, func(c forgetest.Comment) bool { return c.Body == note }) {
 		t.Fatalf("the plan's issue lacks %q", note)
+	}
+}
+
+// A human's met verdict on a human criterion stands at the next stage
+// while no card of that stage cites the criterion: no gate judges a human
+// criterion, and a stage that does not work on it shows the human nothing
+// new. A criterion a card of the stage cites is the human's to judge
+// again, and a test criterion is the gate's to run again.
+func TestAHumansMetVerdictStandsAtTheNextStageThatLeavesItsCriterionAlone(t *testing.T) {
+	ctx := context.Background()
+	w := stagesWorldWith(t, nil, func(step string, part map[string]any) {
+		switch step {
+		case stagesStepSpec:
+			part["order_why"] = "The stats count the clicks the links serve."
+			part["stages"] = []answers.StagePut{{ID: "links", Title: "Links and redirects", Summary: "Short links that redirect."},
+				{ID: "stats", Title: "Click stats", Summary: "A link's clicks, counted.", After: []string{"links"}}}
+		case stagesStepCrit:
+			part["criteria"] = append(part["criteria"].([]any),
+				map[string]any{"id": "looks_plain", "kind": "human", "promise": "The links page reads plainly.", "claim": "the links page reads plainly", "evidence": "the links page"},
+				map[string]any{"id": "counts_shown", "kind": "human", "promise": "A link's page shows its count.", "claim": "a link's page shows its count", "evidence": "a link's page"})
+		case stagesStepCards:
+			api := part["cards"].([]any)[1].(map[string]any)
+			api["acceptance"] = append(api["acceptance"].([]any),
+				map[string]any{"criterion": "looks_plain", "text": "the links page reads plainly"},
+				map[string]any{"criterion": "counts_shown", "text": "a link's page shows its count"})
+		}
+	})
+	w.withCompletion()
+	w.stagesMergeFirstStage()
+	met := []gateresults.CriterionVerdict{{Criterion: "looks_plain", Verdict: "met", Evidence: "reads plainly", Kind: "human"},
+		{Criterion: "counts_shown", Verdict: "met", Evidence: "shows the count", Kind: "human"},
+		{Criterion: "links_crud", Verdict: "met", Evidence: "looked fine", Kind: "test"}}
+	if err := w.pg.PutCriteriaVerdicts(ctx, "t-integration", factoryd.CriteriaSourceApprover, "ana", met); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.runner.Timeline().Append(ctx, "t-plan", stagesReplanStep,
+		map[string]any{"origin": kernel.ReplanStage, "revision": 1, "stage": "stats"}); err != nil {
+		t.Fatal(err)
+	}
+	w.startRun("t-plan")
+	if res := w.handIn(stagesStepCrit, map[string]any{}); len(res.Findings) > 0 {
+		t.Fatalf("the criteria's hand-in: %+v", res)
+	}
+	page := stagesCard("stats", "feature", "counts_shown")
+	page.Directories = []string{"internal/stats"}
+	integration := stagesCard("integration-stats", "integration", "")
+	integration.Acceptance, integration.Directories = nil, []string{"acceptance/", "internal/stats"}
+	for _, c := range []draftCard{page, integration} {
+		w.putCard(c)
+	}
+	if res := w.handIn(stagesStepCards, map[string]any{}); len(res.Findings) > 0 || res.Revision != 2 {
+		t.Fatalf("the cards' hand-in: %+v", res)
+	}
+	w.confirmSpec("t-plan", 2)
+	if ref := w.mustRequest("t-plan", 2); len(ref.Filed) != 2 {
+		t.Fatalf("revision 2 filed %v, want the stage's two cards", ref.Filed)
+	}
+	var home string
+	if err := w.pg.DB().QueryRowContext(ctx, `SELECT id FROM tasks WHERE parent_task = 't-plan' AND plan_key = 'integration-stats'`).Scan(&home); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := w.pg.CriteriaVerdicts(ctx, home)
+	if err != nil || len(rows) != 1 || rows[0].Criterion != "looks_plain" || rows[0].Verdict != "met" || rows[0].Evidence != "reads plainly" ||
+		rows[0].Source != factoryd.CriteriaSourceApprover || rows[0].DecidedBy != "ana" {
+		t.Fatalf("stage stats' integration card holds %+v (%v); want looks_plain met by ana alone", rows, err)
 	}
 }

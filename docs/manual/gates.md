@@ -1120,9 +1120,13 @@ replaces some under a new id or retires some, then the cards step, on
 the code as it is then; the criteria step's brief names the stage, its
 place, title and summary. The turn's draft copies the newest revision
 but the criteria a human waived at the end of the stage before, which
-retire. Its revision files the stage's cards alone, and the plan's issue
-hears `Stage <i> of <n>, <title>, planned at revision <r>: #a, #b.` with
-the stages ahead. The confirmation of a plan of more than one stage asks
+retire. Its revision files the stage's cards alone, and the stage's
+integration card takes a human's met verdict on each human criterion
+from the integration card before it, unless a card of the stage cites
+that criterion: no gate judges a human criterion, and only a stage that
+works on it asks the human again. The plan's issue hears
+`Stage <i> of <n>, <title>, planned at revision <r>: #a, #b.` with the
+stages ahead. The confirmation of a plan of more than one stage asks
 `Confirm stage <i> of <n> of plan “X”, with N cards and M promises?`,
 the cards those of the stage.
 The spec's `deploy` says whether the work changes the manifests under
