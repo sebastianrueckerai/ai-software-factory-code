@@ -491,7 +491,12 @@ resources page, a period that recurs and no instant.
   `new_card`. Proposals and
   undo tokens are the human's on
   that project, used once, for 30 minutes (404 otherwise, 403 for
-  another human's). The `ask` tool questions the thread's human in
+  another human's). A proposal is the human's whose thread holds it,
+  also when another human's message raised it, and its tool's result
+  names that human. Until a press takes it or it expires it counts as
+  an open ask does: in its thread's needs-you side and the tab title's
+  count, and in that human's “need you” cell, which links to its
+  thread. The `ask` tool questions the thread's human in
   place: an ask row with its choices offered as presses, the turn
   ending on it, and a press, or outside the inbox their next message,
   the answer the next turn reads. An ask is open until a later row in

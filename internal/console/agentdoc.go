@@ -491,6 +491,10 @@ func (s *agentDocChat) OpenChatAsks(context.Context, string, string) ([]messenge
 	return nil, nil
 }
 
+func (s *agentDocChat) PendingProposals(context.Context, string, string, time.Time) ([]messenger.ChatMessage, error) {
+	return nil, nil
+}
+
 func (s *agentDocChat) DropHumanTimers(context.Context, string, string, int64) error {
 	return nil
 }

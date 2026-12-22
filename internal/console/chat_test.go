@@ -887,6 +887,126 @@ func TestChatProposalIsTheMembersOnce(t *testing.T) {
 		kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventCardClosed, Detail: map[string]any{"note": ""}})
 }
 
+// A proposal waits on its human until a press takes it or it expires: it
+// counts in that human's Needs you on the status line and in its thread's
+// needs-you and waits-you counts, and in no one else's. The rig needs
+// its humans three times without one: #13 waits on a human, and the
+// resource request 3 and the merge request 4 are pending. So the status
+// line says 3, and 4 with a proposal; sebastian's thread holds no ask, so
+// its counts go from 0 to 1 and back.
+func TestAProposalCountsInItsHumansNeedsYou(t *testing.T) {
+	r, _, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	ak, _ := r.as(t, "anna")
+	r.fg.mu.Lock()
+	r.fg.user = "sebastian"
+	r.fg.mu.Unlock()
+	needYou := func(ck *http.Cookie) string {
+		t.Helper()
+		body := r.do(httptest.NewRequest(http.MethodGet, "/?project=ai-software-factory-code", nil), ck).Body.String()
+		m := needYouCell.FindStringSubmatch(body)
+		if m == nil {
+			t.Fatal("the board has no need-you cell")
+		}
+		return m[1]
+	}
+	thread := func() string {
+		t.Helper()
+		rec := r.do(httptest.NewRequest(http.MethodGet, chatPath+"/conversations", nil), ck)
+		var list []messenger.ChatConversation
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+			t.Fatalf("the conversations = %d %q: %v", rec.Code, rec.Body, err)
+		}
+		var out []string
+		for _, th := range list {
+			if !th.Inbox {
+				out = append(out, fmt.Sprintf("%d: needs %d, waits %d", th.Number, th.NeedsYou, th.WaitsYou))
+			}
+		}
+		return strings.Join(out, "; ")
+	}
+	equal(t, "sebastian's status line before", needYou(ck), "3")
+	equal(t, "anna's status line before", needYou(ak), "3")
+	g.replies = [][]string{{call(1, "close", `{"task_id":"t-m"}`)}, {call(1, "close", `{"task_id":"t-m"}`)}}
+	_, _, first := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"close #5"}})
+	equal(t, "sebastian's status line with a proposal", needYou(ck), "4")
+	equal(t, "anna's status line", needYou(ak), "3")
+	equal(t, "sebastian's thread with a proposal", thread(), "1: needs 1, waits 1")
+	if code, _, _ := chatPost(t, r, ck, s, chatPath+"/proposals/"+first[0], nil); code != http.StatusOK {
+		t.Fatalf("the Do it = %d", code)
+	}
+	equal(t, "sebastian's status line once pressed", needYou(ck), "3")
+	equal(t, "sebastian's thread once pressed", thread(), "1: needs 0, waits 0")
+	_, _, second := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"close #5 again"}})
+	equal(t, "sebastian's status line with a second proposal", needYou(ck), "4")
+	r.sql(t, `UPDATE chat_proposals SET expires_at = now() - interval '1 second' WHERE token = $1`, nil, second[0])
+	equal(t, "sebastian's status line once it expired", needYou(ck), "3")
+	equal(t, "sebastian's thread once it expired", thread(), "1: needs 0, waits 0")
+}
+
+// A bound ask in sebastian's inbox is his: anna's press of its bound
+// choice hears that it is another human's, lands no row and leaves the
+// binding for his press.
+func TestAnotherHumansPressOfABoundAskIsRefusedInWords(t *testing.T) {
+	r, chat, _ := newChatRig(t)
+	ctx := t.Context()
+	inbox, err := chat.EnsureInbox(ctx, "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := chat.PutProposal(ctx, messenger.ChatProposal{Token: "bind-1", Kind: "ask", Repository: "sf/code", Login: "sebastian",
+		Tool: "close", Args: json.RawMessage(`{"task_id":"t-m"}`), Description: "Close #5", Conversation: inbox, Choice: "Do it"}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := chat.AddChatMessage(ctx, "sf/code", "sebastian", messenger.ChatMessage{Role: "assistant", Kind: messenger.MessageAsk,
+		Content: "Close #5. Run it?", Choices: []string{"Do it", "Leave it"}, Proposal: "bind-1", Conversation: inbox})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ak, as := r.as(t, "anna")
+	code, body, _ := chatPost(t, r, ak, as, chatPath+"/answer", url.Values{"conversation": {strconv.FormatInt(inbox, 10)}, "owner": {"sebastian"},
+		"message": {strconv.FormatInt(id, 10)}, "choice": {"Do it"}})
+	equal(t, "anna's press", []any{code, body}, []any{http.StatusForbidden, []string{"It is another human's."}})
+	rows, err := chat.ChatMessages(ctx, "sf/code", "sebastian", inbox, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "sebastian's inbox", len(rows), 1)
+	if binds, err := chat.LiveAskBinds(ctx, "sf/code", "sebastian", inbox, time.Now()); err != nil || len(binds) != 1 {
+		t.Fatalf("sebastian's bindings after anna's press: %v, %v; want bind-1", binds, err)
+	}
+}
+
+// A proposal in another human's thread is that thread's human's: anna's
+// message in sebastian's thread proposes to sebastian, the tool's result
+// says so, and anna's Do it hears that it is another human's.
+func TestAProposalInAnotherHumansThreadNamesItsHuman(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	g.replies = [][]string{{say("Hello.")}, {call(1, "close", `{"task_id":"t-m"}`)}, {say("Proposed.")}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"hi"}})
+	ak, as := r.as(t, "anna")
+	_, events, tokens := chatPost(t, r, ak, as, chatPath, url.Values{"message": {"close #5"}, "conversation": {"1"}, "owner": {"sebastian"}})
+	if len(tokens) != 1 {
+		t.Fatalf("anna's turn proposed %v, want one proposal: %q", tokens, events)
+	}
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []string
+	for _, m := range rows {
+		for _, c := range m.ToolCalls {
+			results = append(results, c.Result)
+		}
+	}
+	equal(t, "the tool's result", results, []string{`Proposed to sebastian: Close a card, #5 t-m "Fix the cache. It drops entries.". Nothing runs until they press Do it.`})
+	code, body, _ := chatPost(t, r, ak, as, chatPath+"/proposals/"+tokens[0], nil)
+	equal(t, "anna's Do it", []any{code, body}, []any{http.StatusForbidden, []string{"It is another human's."}})
+}
+
+var needYouCell = regexp.MustCompile(`<b class="n">(\d+)</b> need you`)
+
 const ()
 
 // png1x1 is a real 1×1 PNG: an image body small enough to ride every
