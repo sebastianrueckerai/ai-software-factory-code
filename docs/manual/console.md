@@ -103,7 +103,12 @@ resources page, a period that recurs and no instant.
   headline and each effect, at most three for the summary, one effect
   for each answer, each named by the label of its answer, none missing,
   none twice and none for an unknown label, no sum of money below the headline, and no sentence
-  in two levels. Until the editor has written the newest ask, or when its call failed
+  in two levels. Only an answer that does not parse and an effect missing, empty, named twice or
+  under an unknown label go back to the editor's model; any other fault lies in one text, and the
+  field repair ([Gates](gates.md)) writes that text again on `small` from the text, its faults and
+  at most the stop's money or the choice's label, while the other texts stay as the editor wrote
+  them. A headline the repair leaves too long is cut at 110 characters. Until the editor has
+  written the newest ask, or when its call failed
   (`edit_failed` in the event log), the card shows the text code
   composed for the case's kind. htmx
   polls `/board` every 10 s. Above the columns the board names the
@@ -140,7 +145,10 @@ resources page, a period that recurs and no instant.
   whose count a reset restarted (who, when, the count before and the
   period's whole), LiteLLM's backstop as its own row, the judgment
   budget's row (the month's chat task's spend against its budget, the
-  policy's `chat.monthly_eur` before the month's first turn) and the
+  policy's `chat.monthly_eur` before the month's first turn, and under it
+  the task's booked spend in two shares with their sums: the chat's own
+  turns, and the factory's judgment it pays for, the check-ins of rung 1
+  and of the sessions and the card editor's briefs) and the
   escalation pool's row: its money, a gauge of its fullest part and its
   words under it. Each row's label says when its count resets by itself,
   "(resets 1 December at 01:00 CET)": the day's and the month's at the
@@ -283,7 +291,12 @@ resources page, a period that recurs and no instant.
   call, gives the money worked out at the press. “Add money to the
   chat” on the chat's budget card shows the money row alone, the amount
   in its adds column. On a card that
-  ended it is refused. A human's grant counts nothing against the
+  ended it is refused. After a grant that bought nothing (a session
+  ended since, with no push, or on a planner no plan revision or stored
+  part, and the head, the checks and the findings unchanged) the factory,
+  the check-in and the factory agent are refused another. A human may
+  give it: the answer's line says when the last grant was and that it
+  bought nothing. A human's grant counts nothing against the
   escalation pool. A human's money has one bound: what the project has left
   this month. At the month cap it waits for a raise of budget.month_eur or
   the month's turn. A card's line bound has no raise: it is the direct
@@ -352,8 +365,11 @@ resources page, a period that recurs and no instant.
   factoryd's namespace (`Forgejo.Writers`).
 - `/costs`: the ledger per day and kind and per task for 14 days, each
   task with its lines per kind and ref (a model review is its own line,
-  `model review/<alias>`), today against the day cap, and the window's
-  cap resets. `/policy`: the version in force, linked to its file
+  `model review/<alias>`), a chat task's lines under its two shares with
+  their sums (the chat's own turns; the factory's judgment, `checkin/`,
+  `brief/` and the field repair of their answers, `field-repair/`), today against the day cap, and the window's cap resets. The
+  project agent's costs tool by card and its month spend name the same two
+  shares of the chat. `/policy`: the version in force, linked to its file
   in the infra repository for edits.
 - The project agent (stage 15 phase 4a, architecture 5.7): a writer of a
   project chats at `POST /projects/{name}/chat` (form field `message`;
@@ -486,7 +502,12 @@ resources page, a period that recurs and no instant.
   `new_card`. Proposals and
   undo tokens are the human's on
   that project, used once, for 30 minutes (404 otherwise, 403 for
-  another human's). The `ask` tool questions the thread's human in
+  another human's). A proposal is the human's whose thread holds it,
+  also when another human's message raised it, and its tool's result
+  names that human. Until a press takes it or it expires it counts as
+  an open ask does: in its thread's needs-you side and the tab title's
+  count, and in that human's “need you” cell, which links to its
+  thread. The `ask` tool questions the thread's human in
   place: an ask row with its choices offered as presses, the turn
   ending on it, and a press, or outside the inbox their next message,
   the answer the next turn reads. An ask is open until a later row in
@@ -668,7 +689,11 @@ resources page, a period that recurs and no instant.
   A project without a chat token gets no wake; the refusal names
   `tokens.chat`.
   `tell_card` reaches a running session on the supervisor's message path
-  (`Runner.MessageSession`). The project agent's profile
+  (`Runner.MessageSession`), as a human's message to it does. A session
+  reads a message at the start of its next model step; one it never read,
+  since no model step of it started after the delivery before it ended,
+  is a finding of the next session's brief, with its sender and its time.
+  The project agent's profile
   (`internal/prompts/profiles/project-agent.yaml`) splits its tools in
   three: the core tools stand in every request with their whole schema,
   the rare ones as one line each of `tool_schema`'s description until a

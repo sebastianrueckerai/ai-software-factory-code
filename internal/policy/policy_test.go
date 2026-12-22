@@ -148,6 +148,37 @@ envelope_default: {monthly_eur: 10, server_types: [cx23], max_count: 2, max_leas
 
 // Tools are the tools the classes may call together, sorted: coder's
 // two, researcher's one, and nothing for a class the policy lacks.
+// A session's hard cut lies far out: a card's eight hours of agent time
+// and a planner session's four load, each with the 45-minute check-in, and
+// a cut past MaxAgentTime is refused for either.
+func TestLongSessionCutsLoadAndAnOutOfRangeCutIsRefused(t *testing.T) {
+	long := strings.NewReplacer("agent_time: 20m, supervisor_timeout", "agent_time: 8h, check_in: 45m, supervisor_timeout",
+		"plan: {session_time: 20m}", "plan: {session_time: 4h}",
+		"    tools: {}\n", "    tools: {}\n  planner:\n    session: plan\n    models: [small, big]\n    tools: {}\n    time: {agent_time: 4h}\n").Replace(valid)
+	d, err := Parse([]byte(long))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Tracks.Plan.SessionTime != 4*time.Hour {
+		t.Fatalf("session_time = %s, want 4h", d.Tracks.Plan.SessionTime)
+	}
+	for class, want := range map[string][2]time.Duration{"coder": {8 * time.Hour, 45 * time.Minute}, "planner": {4 * time.Hour, 45 * time.Minute}} {
+		if agentTime, checkIn := d.TimeOf(class, policy.Process{}, policy.ProjectConfig{}); agentTime != want[0] || checkIn != want[1] {
+			t.Fatalf("%s: agent time %s, check-in %s; want %s and %s", class, agentTime, checkIn, want[0], want[1])
+		}
+	}
+	for name, tc := range map[string]struct{ old, new, want string }{
+		"agent_time past 72h":   {"agent_time: 8h,", "agent_time: 73h,", "policy: limits.agent_time must lie between 1m and 72h0m0s, is 73h0m0s"},
+		"session_time past 72h": {"session_time: 4h", "session_time: 73h", "policy: tracks.plan.session_time must lie between 1m and 72h0m0s, is 73h0m0s"},
+		"session_time under 1m": {"session_time: 4h", "session_time: 30s", "policy: tracks.plan.session_time must lie between 1m and 72h0m0s, is 30s"},
+		"check_in past the cut": {"check_in: 45m", "check_in: 9h", "policy: limits.check_in must be 0 or lie between 10m0s and agent_time (8h0m0s), is 9h0m0s"},
+	} {
+		if _, err := Parse([]byte(strings.Replace(long, tc.old, tc.new, 1))); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: Parse error = %v, want it to contain %q", name, err, tc.want)
+		}
+	}
+}
+
 func TestTools(t *testing.T) {
 	d, err := Parse([]byte(withTools))
 	if err != nil {

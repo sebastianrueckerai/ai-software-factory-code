@@ -193,7 +193,8 @@ func (a Action) HandoverDraw(f CaseFacts, rung int) (RoomAsk, bool) {
 // rungs, its Applies, and the room r gives. Money is drawn only on the
 // rungs of moneyRungs and the spend limit raised only on those of
 // limitRungs. A room is refused while the reads it is weighed on failed,
-// after a draw that bought nothing, past the project's money left this
+// below rung 3 after a draw that bought nothing (a human's answer says so,
+// BoughtNothingLine), past the project's money left this
 // month, and past the bounds of its rung (DrawWithin), each refusal with
 // the largest count that fits.
 func (a Action) Refusal(f CaseFacts, rung int, r Resolution) string {
@@ -324,7 +325,7 @@ func (a Action) Refusal(f CaseFacts, rung int, r Resolution) string {
 		return "only the factory agent or a human raises the spend limit: " + fitWords(f, room, "fits under it", func(o Room) bool { return o.Limit == 0 })
 	case unread >= 0:
 		return fmt.Sprintf("the card's %s could not be read, so a draw cannot be weighed against the last one: try again in a minute, or close the card", f.Partial[unread])
-	case boughtNothing(f):
+	case rung < 3 && boughtNothing(f):
 		return boughtNothingText(f)
 	}
 	if why := monthWithin(f, room); why != "" {

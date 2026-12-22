@@ -42,6 +42,7 @@ func init() {
 	prompts.RegisterAnswer[AskedAnswer]("asked-question")
 	prompts.RegisterAnswer[SeveralAnswer]("several-asks")
 	prompts.RegisterAnswer[ProofJudgmentAnswer]("proof-judgment")
+	prompts.RegisterAnswer[FieldRepairAnswer]("field-repair")
 }
 
 // ScreenedAnswer is the answer screener's answer, its label alone: the
@@ -93,11 +94,11 @@ type AuditAnswerFinding struct {
 
 // Faults are what the findings' schema cannot say: each item a checklist
 // number.
-func (a AuditAnswer) Faults(any) []string {
-	var out []string
+func (a AuditAnswer) Faults(any) []prompts.Fault {
+	var out []prompts.Fault
 	for i, f := range a.Findings {
 		if f.Item < 1 || f.Item > len(auditItems) {
-			out = append(out, fmt.Sprintf("findings[%d].item: %d is not a checklist number from 1 to %d", i, f.Item, len(auditItems)))
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("findings[%d].item: %d is not a checklist number from 1 to %d", i, f.Item, len(auditItems))})
 		}
 	}
 	return out
@@ -113,9 +114,9 @@ type GateDecisionAnswer struct {
 
 // Faults are what a's schema cannot say: escalate names its
 // recommendation.
-func (a GateDecisionAnswer) Faults(any) []string {
+func (a GateDecisionAnswer) Faults(any) []prompts.Fault {
 	if a.Action == string(sessionfacts.ActionEscalate) && strings.TrimSpace(a.Recommendation) == "" {
-		return []string{"recommendation: empty"}
+		return []prompts.Fault{{Line: "recommendation: empty"}}
 	}
 	return nil
 }
@@ -149,20 +150,20 @@ type HoldoutAnswer struct {
 // criterion, earlier hold-out or other proposal, and each claim one
 // statement, as a question is an ask and a second sentence a background
 // or a compound.
-func (a HoldoutAnswer) Faults(input any) []string {
+func (a HoldoutAnswer) Faults(input any) []prompts.Fault {
 	in, _ := input.(holdoutInput)
-	var out []string
+	var out []prompts.Fault
 	seen := map[string]bool{}
 	for i, h := range a.Holdouts {
 		switch id := holdoutIDOf(h.ID); {
 		case !holdoutID.MatchString(id):
-			out = append(out, fmt.Sprintf("holdouts[%d].id: %s is not 2 to 32 lowercase letters, digits and underscores, a letter first", i, h.ID))
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("holdouts[%d].id: %s is not 2 to 32 lowercase letters, digits and underscores, a letter first", i, h.ID)})
 		case in.taken[id] || seen[id]:
-			out = append(out, fmt.Sprintf("holdouts[%d].id: %s is taken: name it apart", i, id))
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("holdouts[%d].id: %s is taken: name it apart", i, id)})
 		}
 		seen[holdoutIDOf(h.ID)] = true
 		if claim := SingleSpaced(h.Claim); strings.ContainsRune(claim, '?') || len(brief.SentenceBreaks(claim)) > 0 {
-			out = append(out, fmt.Sprintf("holdouts[%d].claim: one statement, no question and no second sentence", i))
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("holdouts[%d].claim: one statement, no question and no second sentence", i)})
 		}
 	}
 	return out
@@ -181,10 +182,10 @@ type NameAnswer struct {
 
 // Faults are what a name's schema cannot say (planNameFault), input the
 // naming ask (namingAsk).
-func (a NameAnswer) Faults(input any) []string {
+func (a NameAnswer) Faults(input any) []prompts.Fault {
 	ask, _ := input.(namingAsk)
 	if f := planNameFault(a.Name, ask.taken); f != "" {
-		return []string{"name: " + f}
+		return []prompts.Fault{{Line: "name: " + f}}
 	}
 	return nil
 }

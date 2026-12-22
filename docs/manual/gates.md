@@ -100,11 +100,24 @@ activities, each with a timeline step and a comment on the pull request:
    the one missing key is renamed and an answer's JSON in its text is
    taken without a call; rung 1 asks the same model again, rung 2 the
    class's bigger one (`big` above `small`), rung 3 `premium`, each with
-   the model's own answer and the refusal lines after it ("left: 87
-   characters, at most 79", "answered in text, not through the answer
-   tool"), a rung on the model of the one
+   the model's own answer and the refusal lines after it ("answered in
+   text, not through the answer tool"), a rung on the model of the one
    before skipped; the follow move's liveness probe, under `digest`,
-   asks `small` on every rung. A rung after an answer that stopped at its limit
+   asks `small` on every rung. A fault of form in one text climbs no
+   rung: a text past its cap ("left: 87 characters, at most 79"), and
+   the answer type's own faults of one text (the card editor's sentence
+   counts, sums of money and repeated sentences). The field repair writes that text again, each
+   text in its own call on `small` under the purpose `field-repair`,
+   booked on the task the answer's call was: the call reads the field's
+   path, its text, its fault lines and the one or two facts the text needs
+   to keep its meaning (the stop's money for a sum, the choice's label for
+   an effect), and nothing more of the step's input. Its answer is
+   checked as that text in its place in the answer, by the same checks,
+   and asked again with its refusal up to three calls; every other text
+   stays as the model wrote it. A text no call fixed keeps its words, and
+   a rung's refusal names only the answer's other faults: when only
+   faults of form are left, the ladder goes to its end at once, where a
+   text past its cap is cut. A rung after an answer that stopped at its limit
    (`finish_reason` `length`: the model thought the limit away), or after a
    first call that `limits.supervisor_timeout` cut, thinks at
    low depth (`reasoning_effort` `low`) and gets the input alone, with no
@@ -604,8 +617,27 @@ bound in its facts line: "This card plans at most N changed lines, the
 direct track's line bound."
 The check-in trips at every `check_in` of the task's agent
 time (`policy.Time`), counted from the task's start, so it continues
-across sessions. Its detail is "scheduled check-in, no detector
-tripped", and none comes in a session's first 10 minutes. The wall
+across sessions; a planner session's count starts with the session.
+Its detail is "scheduled check-in, no detector
+tripped", and none comes in a session's first 10 minutes. A check-in
+that falls due while a step is in flight, a model step or a tool call
+within its bound, waits for the step's end, so it never judges a record
+that does not show the step's outcome yet; a step past its bound trips
+the stall first. The scheduled check-in asks one question: is this
+session still working toward its card's goal? It answers `continue`,
+with or without `guidance`, freely. Any other decision names the failure
+in `failure`, one of `off_goal`, `wrong_premise`, `goal_met` and
+`needs_human`, the failures no detector measures (code measures writes,
+pushes, repeats, silence and spend), and the lines of the
+session's record that show it in `steps`, by the numbers
+`transcript_read` shows. Code reads each line at the call and refuses
+a stop without them, "a scheduled check-in stops a session only on a
+failure it names: answer continue, or name the failure in `failure` and
+the lines of this session's record that show it in `steps`", and a line
+the record lacks. A scheduled check-in that gives no answer, at its call
+or time cap or after an unreadable repair, continues: its record names
+the cap or the unreadable answer, and no case opens. The check-in's
+record keeps a stop's failure and steps. The wall
 clock, the cheap cap, a loop (three nudges) and the agent's own asks
 decide in code. Every other trip asks the check-in, the class's
 `checkin_model` (purpose `checkin`) with read tools on the live
@@ -627,7 +659,7 @@ touches a path of a risk class the policy reserves for a human, and code
 checks it at the call: the card's change, read from the clone against
 main, must touch such a path, else the kind is refused and the other
 kinds are named. A refused or unreadable answer gets one repair round,
-then a human. On the card whose pull request is the plan's criteria-gate
+then a human, except at a scheduled check-in, which continues. On the card whose pull request is the plan's criteria-gate
 trigger, code puts that fact before a replan's reason, so the planner
 reads it from code: "The card's pull request #N is the plan's
 criteria-gate trigger: its merge press runs the plan's criteria gate on
@@ -678,7 +710,8 @@ session's statement carries no pace line. A conversation gets
 `limits.checkin_calls` (20) calls, the last without tools, and
 `limits.checkin_time` (90 s a call when absent, 30m at 20 calls, at most
 30m, and never past the session's end); past either, the check-in has
-failed, which is the factory's own failure, not the card's work: it opens
+failed, which is the factory's own failure, not the card's work: a
+scheduled check-in continues, any other opens
 a checkin_failed case, which a reply answers with a new attempt while a
 session fits the card; with a budget that no longer funds a session, at
 its session cap, or with less agent time left than a session needs, the
@@ -727,7 +760,23 @@ work, go through. A valid answer resolves the case through
 the one answer path, within the card's draw bound; a draw past the bound, a
 hand-up, two unreadable answers and a rung that does not answer within
 `waits.rung_answer` (35m by default) hand the case to the human, who sees
-the recommendation. A human card, a merge approval and a stop only a human
+the recommendation. A factoryd that stops (a deploy, a crash) cuts the
+conversations rung 1 runs: the next factoryd, once it holds the work lock,
+runs each again on its own step, which counts once in the card's
+`escalation.rung1_runs`, and its bound stays the step's; a step already
+past its bound runs no more, and the expiry hands it up. A factoryd that
+shuts down ends its rung 1 conversations before it hands on the work lock,
+so a cut conversation writes nothing beside the one the next factoryd runs. A wake turn of
+rung 2 that a stop cut wakes again at the next factoryd's first pass,
+since the wake's mark and cursor land only when its turn ends. A card gets
+one judgment at a time: while rung 1 or rung 2 works on one of its cases,
+the start of either on another case of the card is refused in the same
+write that would start it. A note that rung 2 leaves on a case is no work
+and holds nothing. A monitor flag's case then ends withdrawn, the
+flag riding on the case at work, whose judge reads it on the card's
+digest; any other case waits at rung 0, a step naming the case it waits
+on, and climbs again at its wake a minute later once that rung's step has
+ended. A human card, a merge approval and a stop only a human
 decides skip rung 1, and with `escalation.judgment: autonomous_and_above` it
 runs at autonomous and full auto only. When a session starts from a case, its
 note leads with the findings the rung kept, the first as its one job, and
@@ -918,7 +967,8 @@ role, title, brief, directories, depends_on and acceptance), each card
 filed on the direct track. Each planner session (the repo map, the spec,
 the criteria, the cards) gets the plan track's own time,
 `tracks.plan.session_time`, and the card's agent time cuts none of them
-(change id `plan-session-time`). A card's
+(change id `plan-session-time`). Each gets the planner class's
+scheduled check-in at every `check_in` of its time. A card's
 `follow_ups` name the work it leaves to another card of the same filing,
 each with that card's key: the filing door refuses a key the filing
 lacks, the card's own and an empty one. The plan's approval comment and

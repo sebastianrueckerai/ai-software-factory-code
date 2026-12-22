@@ -171,7 +171,7 @@ var spendRailRows = []spendRow{
 		"past it the supervisor's size trip asks the check-in once whether the card goes on or is replanned"},
 	{"tracks.plan.session_time",
 		"the agent time of each planner session; a planning run holds at most 4",
-		"required; 0 is refused: \"policy: tracks.plan.session_time must be positive\"",
+		"required; 0 is refused: \"policy: tracks.plan.session_time must lie between 1m and 72h0m0s, is %s\"",
 		"the session stops at its time, and the planning run asks a human for more room"},
 	{"chat.monthly_eur",
 		"the judgment budget: the project's chat task's budget each UTC month, which pays the chat, rung 1, rung 2, the check-in's judgment and the card editor",

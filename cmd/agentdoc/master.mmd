@@ -47,6 +47,7 @@ graph LR
   end
   deploy["merge and deploy"]
   follow-liveness["follow-liveness"]
+  field-repair["field-repair"]
   telemetry["telemetry"]
 
   signals --> screening --> thin-issue --> track --> planner --> coding
@@ -72,6 +73,7 @@ graph LR
   delta-planner -.-> coding
   gate-supervisor -->|approve| deploy
   gate-supervisor -->|escalate| card-editor --> human
+  card-editor -.-> field-repair
   deploy --> telemetry --> signals
   deploy -.-> follow-liveness
   project-agent -.-> research

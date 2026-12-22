@@ -32,6 +32,14 @@ func (s *ladderStore) WaitCaseStep(ctx context.Context, id int64, found string) 
 	return OneRow(res, err, fmt.Sprintf("in-progress step %d", id))
 }
 
+// RungOneSteps are the in-progress steps of rung 1 on open cases still
+// within their due, oldest first: the conversations a factoryd that
+// stopped left running. One past its due is the expiry's (ExpireSteps).
+func (s *ladderStore) RungOneSteps(ctx context.Context) ([]cases.CaseStep, error) {
+	return s.caseSteps(ctx, `SELECT `+caseStepColumns+` FROM case_steps WHERE rung = 1 AND outcome = $1 AND due_at > now()
+		AND case_id IN (SELECT id FROM cases WHERE status = $2) ORDER BY id`, cases.StepInProgress, cases.CaseOpen)
+}
+
 // PlatformCards lists the platform cards, every repository's in any
 // status, newest first.
 func (s *ladderStore) PlatformCards(ctx context.Context) ([]kernel.Task, error) {

@@ -415,6 +415,24 @@ func LedgerCosts(ctx context.Context, db *sql.DB, from, to time.Time) (Costs, er
 	return c, rows.Err()
 }
 
+// TaskLines are task taskID's spend by ledger kind and ref, ordered so.
+func TaskLines(ctx context.Context, db *sql.DB, taskID string) ([]CostLine, error) {
+	rows, err := db.QueryContext(ctx, `SELECT kind, ref, sum(eur)::float8 FROM ledger WHERE task_id = $1 GROUP BY kind, ref ORDER BY kind, ref`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CostLine
+	for rows.Next() {
+		var l CostLine
+		if err := rows.Scan(&l.Kind, &l.Ref, &l.EUR); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
 // ModelCall is one model call's ledger row: its ref (the alias, or a
 // factoryd purpose and its alias), when it was booked, its EUR and usage.
 type ModelCall struct {

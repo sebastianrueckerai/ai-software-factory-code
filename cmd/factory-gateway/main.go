@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/openbao"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 var version = "dev"
@@ -137,7 +138,7 @@ func main() {
 	}()
 	<-ctx.Done()
 	drainCalls(server, endCalls, callDrain, callSettle)
-	flush, cancelFlush := context.WithTimeout(context.Background(), 5*time.Second)
+	flush, cancelFlush := context.WithTimeout(context.Background(), telemetryFlush)
 	defer cancelFlush()
 	if err := otelProviders.Shutdown(flush); err != nil {
 		log.Printf("telemetry shutdown: %v", err)
@@ -145,12 +146,15 @@ func main() {
 }
 
 // callDrain is how long a roll lets the calls in flight run on: the
-// longest model call seen ran 200 s, and the pod's grace period
-// (k8s/deployment.yaml) leaves room past it. callSettle is how long a call
-// cut at the drain's end takes to book its hold and write its audit row.
+// longest model call the factory makes, so no call started before the roll
+// is cut. callSettle is how long a call cut at the drain's end takes to
+// book its hold and write its audit row. The pod's grace period
+// (k8s/deployment.yaml) covers the drain, the settling and the flush.
+var callDrain = worker.LoopCallTime
+
 const (
-	callDrain  = 270 * time.Second
-	callSettle = 10 * time.Second
+	callSettle     = 10 * time.Second
+	telemetryFlush = 5 * time.Second
 
 	// The store wait covers the longest fault the boot has survived: a
 	// node flap kept the database unreachable for about a minute, and a
@@ -186,8 +190,9 @@ func openStoreWait(ctx context.Context, url string, wait, retry time.Duration) (
 	}
 }
 
-// drainCalls ends server on a roll: new calls go to the next pod, the calls
-// in flight run on for up to drain, and any still running past it are
+// drainCalls ends server on a roll: the listener closes at once, so the
+// readiness probe fails and new calls go to the next pod, the calls in
+// flight run on for up to drain, and any still running past it are
 // cancelled (endCalls ends their request context), so each one's handler
 // books its hold and audits the call within settle instead of dying with
 // the process and leaving the hold for the sweep to book in full.

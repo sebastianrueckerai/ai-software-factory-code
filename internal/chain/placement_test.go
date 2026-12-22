@@ -2,6 +2,7 @@ package chain_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -117,6 +118,24 @@ func TestAJobNoNodeHasRoomForIsRaised(t *testing.T) {
 		r.poll()
 		if r.pod(1) == nil || len(x.last().holds) != 0 {
 			t.Fatalf("with room: pod %v, holds %+v", r.pod(1) != nil, x.last().holds)
+		}
+	})
+}
+
+// Three heavy jobs wait, the oldest a build job, Forgejo lists them newest
+// first, and the one node has room for one: the job that has waited
+// longest gets it, whatever its label.
+func TestTheOldestWaitingJobGetsTheRoom(t *testing.T) {
+	r := newCIRig(t)
+	r.noMachines = true
+	r.node("n1", "80Gi", "8", "8Gi", "[]")
+	r.setRepos(codeCIRepo(0, codeSizes))
+	r.job(1, "test", "pr-untrusted-build")
+	r.job(2, "test", "pr-untrusted")
+	r.job(3, "test", "pr-untrusted")
+	r.run(func() {
+		if got := r.namespaces(); !slices.Equal(got, []string{ns(1)}) {
+			t.Fatalf("namespaces %v, want only job 1's", got)
 		}
 	})
 }

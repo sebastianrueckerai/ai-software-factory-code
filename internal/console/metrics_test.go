@@ -278,3 +278,47 @@ func TestMetricsPageHidesTheNumbersTheProjectFileNames(t *testing.T) {
 		}
 	}
 }
+
+// The chat task's spend reads as the chat's own turns and the factory's judgment apart, each with its
+// sum: the project agent's operator and compact calls 2.20 + 0.01 = 2.21 EUR, the check-ins and the
+// card briefs the factory books on the chat task 3.00 + 0.04 = 3.04 EUR. The costs page lists each
+// share above its lines, the board's judgment budget row says both under its gauge, and the costs
+// tool by card says them beside the chat task's sum of 5.25 EUR.
+func TestTheChatsSpendShowsItsOwnTurnsApartFromTheJudgment(t *testing.T) {
+	r := newRig(t)
+	ck, _ := r.loggedIn(t)
+	now := time.Now().UTC()
+	chat, err := r.pg.EnsureChatTask(t.Context(), "ai-software-factory-code", "sf/code", 15, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []struct {
+		ref string
+		eur float64
+	}{{"operator/big", 2.2}, {"compact/small", 0.01}, {"checkin/big", 3}, {"brief/big", 0.04}} {
+		r.book(t, chat.ID, now, policy.KindModel, l.ref, l.eur, policy.Usage{})
+	}
+	get := func(path string) string {
+		t.Helper()
+		rec := r.do(httptest.NewRequest(http.MethodGet, path, nil), ck)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d: %s", path, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	costs := get("/costs")
+	own := strings.Index(costs, `<td><b>the chat&#39;s own turns</b></td><td class="num"><b>2.21</b></td>`)
+	judgment := strings.Index(costs, `<td><b>the factory&#39;s judgment: check-ins and card briefs</b></td><td class="num"><b>3.04</b></td>`)
+	operator, checkin := strings.Index(costs, `model operator/big`), strings.Index(costs, `model checkin/big`)
+	if own < 0 || judgment < 0 || !(own < operator && operator < judgment && judgment < checkin) {
+		t.Errorf("the costs page's chat task, want its own turns 2.21 above operator/big, then the judgment 3.04 above checkin/big:\n%s", costs)
+	}
+	shares := "booked: the chat&#39;s own turns 2.21 EUR; the factory&#39;s judgment: check-ins and card briefs 3.04 EUR"
+	if board := get("/"); !strings.Contains(board, `<p class="trace">`+shares+`</p>`) {
+		t.Errorf("the board's judgment budget row lacks %q", shares)
+	}
+	text, err := r.c.costsByText(t.Context(), actor{}, "card", "", "")
+	if want := "  " + chat.ID + " 5.25 (the chat's own turns 2.21 EUR; the factory's judgment: check-ins and card briefs 3.04 EUR)"; err != nil || !strings.Contains(text, want) {
+		t.Errorf("the costs tool by card = %q, %v; want the line %q", text, err, want)
+	}
+}

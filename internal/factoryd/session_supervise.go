@@ -108,8 +108,12 @@ func (s *Supervisor) scheduleCheckIn(t time.Time) {
 	s.checkAt = s.anchor.Add((t.Sub(s.anchor)/s.cfg.CheckIn + 1) * s.cfg.CheckIn)
 }
 
+// checkIn trips the scheduled check-in once it is due and no step is in
+// flight: a model step or a tool call still running shows nothing of its
+// outcome yet, so the check-in waits for its end. A step past its bound no
+// longer holds it.
 func (s *Supervisor) checkIn(now time.Time) *sessionfacts.Trip {
-	if s.checkAt.IsZero() || now.Before(s.checkAt) {
+	if s.checkAt.IsZero() || now.Before(s.checkAt) || s.inFlight(now) {
 		return nil
 	}
 	s.scheduleCheckIn(now)
@@ -249,7 +253,8 @@ func commandDuration(ev harness.Event) time.Duration {
 }
 
 // Tick is the heartbeat check between (or instead of) events: it catches a
-// harness that went silent, the check-in and the wall-clock cap.
+// harness that went silent, the wall-clock cap and the check-in, after the
+// stall, so a step that never returns trips no_progress, not the check-in.
 func (s *Supervisor) Tick(now time.Time) *sessionfacts.Trip {
 	if s.tripped != nil {
 		return s.tripped
@@ -258,9 +263,6 @@ func (s *Supervisor) Tick(now time.Time) *sessionfacts.Trip {
 		return trip
 	}
 	if trip := s.sizeTrip(); trip != nil {
-		return trip
-	}
-	if trip := s.checkIn(now); trip != nil {
 		return trip
 	}
 	if silent := now.Sub(s.lastSeen); silent >= s.cfg.NoProgressAfter {
@@ -275,7 +277,17 @@ func (s *Supervisor) Tick(now time.Time) *sessionfacts.Trip {
 		}
 		return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripNoProgress, Detail: detail})
 	}
-	return nil
+	return s.checkIn(now)
+}
+
+// inFlight: an open call is still within its bound.
+func (s *Supervisor) inFlight(now time.Time) bool {
+	for _, c := range s.open {
+		if now.Sub(c.at) < c.bound {
+			return true
+		}
+	}
+	return false
 }
 
 // overdueOpen is the open call past its bound that started first.

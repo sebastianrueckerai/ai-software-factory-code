@@ -54,7 +54,8 @@ func AskCap(kind casekinds.CaseKind) string {
 // whose task id it holds (waitOnAsk).
 const factWaitsOn = "waits_on"
 
-// askRecheck is how often rung 0 reads again the ask a held case waits on.
+// askRecheck is how often rung 0 reads again what a held case waits on: an
+// ask, a switch, or the rung that works on another case of its card.
 const askRecheck = time.Minute
 
 // waitOnAsk is rung 0's hold of case c, a stop on which its card would ask

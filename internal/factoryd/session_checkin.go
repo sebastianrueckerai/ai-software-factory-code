@@ -85,8 +85,9 @@ func CheckinStatement(ask *gateresults.CheckInAsk, tail []byte, callsLeft int, e
 	var b strings.Builder
 	switch ask.Moment {
 	case sessionfacts.CheckInSession:
-		if ask.Trip.Detector == sessionfacts.TripCheckIn {
+		if scheduled(ask) {
 			fmt.Fprintf(&b, "The factory paused session %s for a scheduled check. No detector found trouble.\n", ask.ParentSession)
+			b.WriteString("The scheduled check asks one question: is this session still working toward its card's goal? Code measures writes, pushes, repeats, silence and spend, and none of them tripped. `continue` needs nothing more. Any other decision needs the failure in `failure` and the lines of the session's record that show it in `steps`, by the numbers that transcript_read and transcript_search show.\n")
 		} else {
 			fmt.Fprintf(&b, "The factory paused session %s. The detector %s found: %s.\n", ask.ParentSession, ask.Trip.Detector, ask.Trip.Detail)
 		}
@@ -346,8 +347,9 @@ func enumCheck(kind, value string, of []string) error {
 // or a dead session's moment answers a sessionAnswer, a gate's the whole
 // checkinAnswer with its findings.
 var (
-	sessionAnswerTool = prompts.AnswerTool(reflect.TypeFor[sessionAnswer]())
-	gateAnswerTool    = prompts.AnswerTool(reflect.TypeFor[checkinAnswer]())
+	sessionAnswerTool   = prompts.AnswerTool(reflect.TypeFor[sessionAnswer]())
+	scheduledAnswerTool = prompts.AnswerTool(reflect.TypeFor[scheduledAnswer]())
+	gateAnswerTool      = prompts.AnswerTool(reflect.TypeFor[checkinAnswer]())
 )
 
 // momentAnswerSchema is the moments' answer schema on the moment's own
@@ -357,7 +359,10 @@ var (
 func momentAnswerSchema(ask *gateresults.CheckInAsk) map[string]any {
 	decisions := askDecisions(ask)
 	tool := gateAnswerTool
-	if ask.Moment == sessionfacts.CheckInSession || ask.Moment == sessionfacts.CheckInDead {
+	switch {
+	case scheduled(ask):
+		tool = scheduledAnswerTool.WithEnum("failure", failureKinds)
+	case ask.Moment == sessionfacts.CheckInSession || ask.Moment == sessionfacts.CheckInDead:
 		tool = sessionAnswerTool
 	}
 	tool = tool.WithEnum("decision", decisions).WithEnum("reason_kind", checkReasonKinds)
@@ -381,6 +386,13 @@ func momentAnswerSchema(ask *gateresults.CheckInAsk) map[string]any {
 		kinds = append(kinds, k+": "+reasonKindMeanings[k])
 	}
 	props["reason_kind"].(map[string]any)["description"] = strings.Join(kinds, " ")
+	if scheduled(ask) {
+		failures := []string{"Every decision but continue names one."}
+		for _, k := range failureKinds {
+			failures = append(failures, k+": "+failureMeanings[k])
+		}
+		props["failure"].(map[string]any)["description"] = strings.Join(failures, " ")
+	}
 	return tool.Parameters
 }
 
@@ -476,11 +488,59 @@ type sessionAnswer struct {
 	Handover   string `json:"handover,omitempty" desc:"the note the next session starts from. A handover needs it."`
 }
 
+// namedFailure is what a scheduled check-in's stop stands on: the failure
+// and the lines of the session's record that show it.
+type namedFailure struct {
+	Failure string `json:"failure,omitempty"`
+	Steps   []int  `json:"steps,omitempty" desc:"the lines of this session's record that show the failure, by the numbers transcript_read shows, from 1. Code reads each at the call."`
+}
+
+// scheduledAnswer is a scheduled check-in's final answer.
+type scheduledAnswer struct {
+	sessionAnswer
+	namedFailure
+}
+
 // checkinAnswer is the final answer's JSON shape: a gate's moment judges
-// the findings beside it.
+// the findings beside it. failure is what a scheduled check-in's stop
+// named, decoded on its own.
 type checkinAnswer struct {
 	sessionAnswer
 	Findings []checkinAnswerFinding `json:"findings,omitempty"`
+	failure  namedFailure
+}
+
+// failureKinds are the failures a scheduled check-in may stop a session
+// on: the ways a session stops working toward its card's goal that no
+// detector measures.
+var failureKinds = []string{"off_goal", "wrong_premise", "goal_met", "needs_human"}
+
+// failureMeanings say what each failure kind holds.
+var failureMeanings = map[string]string{
+	"off_goal":      "the session works on something the card's goal does not ask for.",
+	"wrong_premise": "the session builds on an assumption that the repository or the record contradicts.",
+	"goal_met":      "the card's goal holds already, so the card needs no change.",
+	"needs_human":   "the session cannot reach the goal without what only a human can give.",
+}
+
+// scheduled: ask is a scheduled check-in, which no detector started.
+func scheduled(ask *gateresults.CheckInAsk) bool {
+	return ask.Moment == sessionfacts.CheckInSession && ask.Trip != nil && ask.Trip.Detector == sessionfacts.TripCheckIn
+}
+
+// scheduledStopRefusal is the refusal of a scheduled check-in's stop that
+// names no failure.
+const scheduledStopRefusal = "a scheduled check-in stops a session only on a failure it names: answer continue, or name the failure in `failure` and the lines of this session's record that show it in `steps`"
+
+// citeSteps reads each step a scheduled check-in's stop names in the
+// session's record, refusing a line the record does not hold.
+func citeSteps(ctx context.Context, tools podTools, steps []int) error {
+	for _, n := range steps {
+		if _, _, err := tools.Tool(ctx, worker.EvidenceRecordTool, map[string]any{"record": float64(n)}); err != nil {
+			return fmt.Errorf("`steps` names %d: %v. Name lines of this session's record by the numbers transcript_read shows, or answer continue", n, err)
+		}
+	}
+	return nil
 }
 
 // findingKey is one finding's stable short id: its place in the ask, f1 on
@@ -566,6 +626,15 @@ func parseCheckinAnswer(text string, ask *gateresults.CheckInAsk) (checkinAnswer
 		}
 		if a.Decision == cases.ActClose && strings.TrimSpace(a.Reason) == "" {
 			return a, fmt.Errorf("a close needs its reason")
+		}
+	}
+	if scheduled(ask) && a.Decision != cases.ActContinue {
+		_ = json.Unmarshal([]byte(text), &a.failure)
+		if a.failure.Failure == "" || len(a.failure.Steps) == 0 {
+			return a, errors.New(scheduledStopRefusal)
+		}
+		if err := enumCheck("failure", a.failure.Failure, failureKinds); err != nil {
+			return a, err
 		}
 	}
 	byID := make(map[string]string, len(ask.Findings))
@@ -676,15 +745,22 @@ func priorIDs(priors []sessionfacts.PriorFinding) string {
 // the longest so far would not end before the answer is due, whichever is
 // first, and an evidence call still running when the answer is due is
 // cut. An answer call the cap cuts fails it at its time cap
-// (checkin_time_cap). Every call lands in the record.
+// (checkin_time_cap). A scheduled check-in that fails this way continues,
+// its reason kind kept. Every call lands in the record.
 func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gateresults.CheckInAsk, parent []byte, chat checkinChat, tools podTools, callsLeft int, eurLeft float64, sessions, handoverCap int, timeCap time.Duration) gateresults.CheckInOutcome {
 	start := time.Now()
 	rec := &sessionfacts.CheckInRecord{Model: alias, ParentSession: ask.ParentSession, Moment: ask.Moment, TailBytes: len(parent)}
 	defer func() { rec.Duration = time.Since(start) }()
 	var parsed checkinAnswer
 	stop := func(kind, reason string) gateresults.CheckInOutcome {
-		rec.Decision, rec.ReasonKind, rec.Reason = cases.RungHandUp, kind, reason
-		return gateresults.CheckInOutcome{Decision: cases.RungHandUp, ReasonKind: kind, Reason: reason, Record: rec}
+		decision := cases.RungHandUp
+		if scheduled(ask) {
+			// a scheduled check-in that gave no answer named no failure:
+			// the session runs on
+			decision = cases.ActContinue
+		}
+		rec.Decision, rec.ReasonKind, rec.Reason = decision, kind, reason
+		return gateresults.CheckInOutcome{Decision: decision, ReasonKind: kind, Reason: reason, Record: rec}
 	}
 	system, err := prompts.Build(CheckinPromptStep(ask.Moment), nil)
 	if err != nil {
@@ -702,6 +778,9 @@ func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gat
 					key := "finding " + findingKey(slices.IndexFunc(ask.Findings, func(f sessionfacts.CheckFinding) bool { return f.Text == a.Findings[i].Text }))
 					err = citeVerdict(ctx, tools, r.scrub, key, &a.Findings[i].verdictCitation)
 				}
+			}
+			if err == nil {
+				err = citeSteps(ctx, tools, a.failure.Steps)
 			}
 			if err == nil {
 				err = r.policyClassFault(ctx, tools, &a)
@@ -975,6 +1054,7 @@ func checkinOutcome(rec *sessionfacts.CheckInRecord, ask *gateresults.CheckInAsk
 		out.Handover = cutHandover(a.Handover, handoverCap)
 	}
 	rec.Decision, rec.ReasonKind, rec.Reason, rec.Guidance = out.Decision, out.ReasonKind, out.Reason, out.Guidance
+	rec.Failure, rec.Steps = a.failure.Failure, a.failure.Steps
 	if line := ask.PR.GateLine(); decision == CheckReplan && line != "" {
 		// the record keeps the check-in's words, and the planner reads the
 		// card's gate fact from code first

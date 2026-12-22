@@ -35,6 +35,12 @@ func (s *policyStore) Costs(ctx context.Context, from, to time.Time) (policy.Cos
 	return policy.LedgerCosts(ctx, s.db, from, to)
 }
 
+// TaskLines is task taskID's spend by ledger kind and ref
+// (policy.TaskLines).
+func (s *policyStore) TaskLines(ctx context.Context, taskID string) ([]policy.CostLine, error) {
+	return policy.TaskLines(ctx, s.db, taskID)
+}
+
 // Enforced is the spend the caps count at at, the board's figures
 // against the day, month and premium caps (policy.LedgerEnforced).
 func (s *policyStore) Enforced(ctx context.Context, at time.Time) (policy.Enforced, error) {

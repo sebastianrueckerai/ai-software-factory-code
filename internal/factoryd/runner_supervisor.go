@@ -1,6 +1,7 @@
 package factoryd
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,12 +23,15 @@ import (
 
 // The answer ladder: each answer is checked against its schema and its
 // type's own faults (check), so a fault shows at once. Rung 0 repairs without a call what needs no judgement
-// (prompts.Tool.Check, an answer's JSON in its text); rung 1 asks the same
+// (prompts.Tool.Check, an answer's JSON in its text), and each text a fault
+// of form lies in is written again on Small (repair); rung 1 asks the same
 // model again, rung 2 the class's bigger model, rung 3 premium
 // (policy.AnswerLadder; a purpose whose answers do not climb stays on its
 // alias), each with the model's own answer as the assistant's message and
-// its refusal after it, so the model corrects rather than thinks again; a
-// rung on the model of the rung before it is skipped, and a rung after an
+// its refusal after it, naming no fault of form, so the model corrects
+// rather than thinks again; an answer whose faults are all of form climbs
+// no rung, unless a repair call failed short of the deadline, which leaves
+// every fault to the rungs, and a rung on the model of the rung before it is skipped, and a rung after an
 // answer cut at its limit thinks at low depth with the input alone, and
 // every call thinksLow names thinks low. A first call its timeout cuts
 // counts as a cut answer. The first call that
@@ -111,18 +116,212 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 		}
 		calls++
 		last, from = read(c, tool, want, input), answered{Deployment: dep, Model: model, Low: low}
+		last, err = m.repair(ctx, taskID, timeout, tool, want, input, last)
+		if err != nil && ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
+			// with no repair the rungs take every fault, form included
+			step["repair_failed"], last, err = err.Error(), last.unrepaired(), nil
+		}
 		if len(last.repairs) > 0 {
 			step["repair"] = last.repairs
 		}
-		if rung > 0 || len(last.repairs) > 0 {
+		if rung > 0 || len(last.repairs) > 0 || step["repair_failed"] != nil {
 			m.rung(ctx, taskID, p, rung, step)
+		}
+		if err != nil {
+			return m.past(ctx, taskID, p, tool, want, input, last, from, "", err)
 		}
 		if len(last.faults) == 0 {
 			from.Content = string(last.args)
 			return from, nil
 		}
+		if last.form() {
+			break
+		}
 	}
 	return m.past(ctx, taskID, p, tool, want, input, last, from, fmt.Sprintf("after %d calls, the last on %s", calls, from.Model), nil)
+}
+
+// fieldTries bounds the field repair's calls on one text.
+const fieldTries = 3
+
+// repair is last with each text a fault of form lies in (prompts.Fault's
+// Field) rewritten by the field repair (repairField) and the whole
+// checked again; a text no call fixed keeps the model's words. The error
+// is a repair call's, with the texts fixed before it.
+func (m *SupervisorModel) repair(ctx context.Context, taskID string, timeout time.Duration, tool prompts.Tool, want reflect.Type, input any, last reply) (reply, error) {
+	var fields []string
+	asks := map[string]*FieldRepairAsk{}
+	for _, f := range last.faults {
+		if f.Field == "" {
+			continue
+		}
+		ask, ok := asks[f.Field]
+		if !ok {
+			ask = &FieldRepairAsk{Field: f.Field}
+			asks[f.Field], fields = ask, append(fields, f.Field)
+		}
+		ask.Faults = append(ask.Faults, f.Line)
+		for k, v := range f.Facts {
+			if ask.Facts == nil {
+				ask.Facts = map[string]any{}
+			}
+			ask.Facts[k] = v
+		}
+	}
+	if len(fields) == 0 {
+		return last, nil
+	}
+	p, err := prompts.Build("field-repair", "")
+	if err != nil {
+		return last, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(last.args))
+	dec.UseNumber()
+	var tree any
+	if dec.Decode(&tree) != nil {
+		return last, nil
+	}
+	var repairs []string
+	for _, field := range fields {
+		text, set, ok := textAt(tree, field)
+		if !ok {
+			continue
+		}
+		ask := asks[field]
+		ask.Text = text
+		ask.check = func(s string) []prompts.Fault {
+			set(s)
+			args, err := json.Marshal(tree)
+			set(text)
+			if err != nil {
+				return []prompts.Fault{{Line: err.Error()}}
+			}
+			_, faults, _ := check(tool, want, input, args, false)
+			var out []prompts.Fault
+			for _, f := range faults {
+				if f.Field == field {
+					out = append(out, prompts.Fault{Line: f.Line})
+				}
+			}
+			return out
+		}
+		var fixed string
+		var calls int
+		fixed, calls, ok, err = m.repairField(ctx, taskID, timeout, p, *ask)
+		if ok {
+			set(fixed)
+			repairs = append(repairs, fmt.Sprintf("%s rewritten on %s in %d calls", field, policy.Small, calls))
+		}
+		if err != nil {
+			break
+		}
+	}
+	if len(repairs) == 0 {
+		return last, err
+	}
+	args, merr := json.Marshal(tree)
+	if merr != nil {
+		return last, merr
+	}
+	last.args, last.faults, _ = check(tool, want, input, args, false)
+	last.said, last.repairs = string(last.args), append(last.repairs, repairs...)
+	return last, err
+}
+
+// repairField is ask's text written again on Small under p, the field
+// repair's prompt, and asked again with its refusal while the text fails
+// the check of its field's place (FieldRepairAnswer.Faults), up to
+// fieldTries calls: the text, the calls made, and false when none passed.
+func (m *SupervisorModel) repairField(ctx context.Context, taskID string, timeout time.Duration, p prompts.Prompt, ask FieldRepairAsk) (string, int, bool, error) {
+	tool, ok := p.Answer()
+	if !ok {
+		return "", 0, false, NoAnswerType(p)
+	}
+	limit, err := m.Budget.OutputLimit()
+	if err != nil {
+		return "", 0, false, err
+	}
+	user, err := json.Marshal(ask)
+	if err != nil {
+		return "", 0, false, err
+	}
+	want := reflect.TypeFor[FieldRepairAnswer]()
+	var more []map[string]any
+	for calls := 0; calls < fieldTries; {
+		wait := timeout
+		if d, ok := ctx.Deadline(); ok {
+			wait = callTimeout(time.Now(), d, timeout)
+		}
+		if wait <= 0 {
+			return "", calls, false, fmt.Errorf("step %s on card %s: no time for the field repair of %s: %w", p.Step(), cardOf(ctx, taskID), ask.Field, context.DeadlineExceeded)
+		}
+		oneMoreCall(ctx, wait)
+		c, _, err := m.call(ctx, taskID, policy.Small, p.Purpose(), wait, p.Text(), user, limit, false, tool, more...)
+		if err != nil {
+			return "", calls, false, err
+		}
+		calls++
+		r := read(c, tool, want, ask)
+		var a FieldRepairAnswer
+		if len(r.faults) == 0 && json.Unmarshal(r.args, &a) == nil {
+			return a.Text, calls, true, nil
+		}
+		more = r.retry(tool.Name)
+	}
+	return "", fieldTries, false, nil
+}
+
+// FieldRepairAnswer is the field repair's answer: the field's text again.
+type FieldRepairAnswer struct {
+	Text string `json:"text" desc:"the field's new text, every fault fixed"`
+}
+
+// Faults are the faults of the text in the place of the field the
+// FieldRepairAsk input names.
+func (a FieldRepairAnswer) Faults(input any) []prompts.Fault {
+	if ask, ok := input.(FieldRepairAsk); ok && ask.check != nil {
+		return ask.check(a.Text)
+	}
+	return nil
+}
+
+// FieldRepairAsk is the field repair's input: the path of the field, its
+// text, the lines of its faults and the facts that keep its meaning;
+// check is the faults of a text in the field's place, as the answer's own
+// check finds them.
+type FieldRepairAsk struct {
+	Field  string         `json:"field"`
+	Text   string         `json:"text"`
+	Faults []string       `json:"faults"`
+	Facts  map[string]any `json:"facts,omitempty"`
+	check  func(string) []prompts.Fault
+}
+
+// textAt is the text at path in v, a decoded answer, path as the check
+// names a field ("effects[1].effect"), and the set that puts another text
+// in its place; false when path leads to no text.
+func textAt(v any, path string) (string, func(string), bool) {
+	var set func(any)
+	for _, part := range strings.Split(path, ".") {
+		name, rest, _ := strings.Cut(part, "[")
+		obj, ok := v.(map[string]any)
+		if !ok {
+			return "", nil, false
+		}
+		v, set = obj[name], func(x any) { obj[name] = x }
+		for rest != "" {
+			n, after, _ := strings.Cut(rest, "]")
+			i, err := strconv.Atoi(n)
+			list, ok := v.([]any)
+			if err != nil || !ok || i < 0 || i >= len(list) {
+				return "", nil, false
+			}
+			v, set = list[i], func(x any) { list[i] = x }
+			rest = strings.TrimPrefix(after, "[")
+		}
+	}
+	s, ok := v.(string)
+	return s, func(t string) { set(t) }, ok
 }
 
 // past is p's answer once no rung fixed last, which from gave: last cut at

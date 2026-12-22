@@ -267,6 +267,9 @@ type ladder struct {
 	caseLocks, cardLocks sync.Map
 	// rungs counts the rung 1 conversations running in the background
 	rungs sync.WaitGroup
+	// rungStop ends with StopRungs, and with it every rung 1 conversation
+	rungStop  context.Context
+	stopRungs context.CancelFunc
 }
 
 type planning struct {
@@ -332,6 +335,7 @@ func assemble(b *runnerBase) *Runner {
 	b.forgeRun = &forgeRun{b}
 	b.gates = &gates{runnerBase: b}
 	b.ladder = &ladder{runnerBase: b}
+	b.ladder.rungStop, b.ladder.stopRungs = context.WithCancel(context.Background())
 	b.metricsRun = &metricsRun{b}
 	b.planning = &planning{runnerBase: b}
 	b.proofs = &proofs{runnerBase: b}
@@ -416,7 +420,7 @@ func supervisorConfig(cfg RunnerConfig, d policy.Document, agentTime, checkIn ti
 	c.NoWriteAfter = d.Detector(policy.DetectorNoWrite)
 	c.NoProgressAfter = d.Detector(policy.DetectorNoProgress)
 	c.OpenCallBound = d.Detector(policy.DetectorOpenCall)
-	c.ModelCallBound = answerTime(cfg.AnswerTokens + cfg.HeadroomTokens)
+	c.ModelCallBound = worker.AnswerTime(cfg.AnswerTokens + cfg.HeadroomTokens)
 	c.WallClockCap = agentTime
 	c.CheckIn = checkIn
 	c.NudgeAfter, c.Nudges = d.Limits.Nudge()
@@ -610,8 +614,11 @@ func Clause(sentence string) string {
 }
 
 // answerFaults is an answer type's check beside its schema: the faults of
-// the answer to input that the schema cannot say.
-type answerFaults interface{ Faults(input any) []string }
+// the answer to input that the schema cannot say; a fault of form in one
+// text names its Field.
+type answerFaults interface {
+	Faults(input any) []prompts.Fault
+}
 
 // check reads args, an answer to input, against tool's schema, cut at its
 // caps when cut, and as a want: one fault list of the schema's and want's
@@ -626,9 +633,7 @@ func check(tool prompts.Tool, want reflect.Type, input any, args []byte, cut boo
 		return fixed, faults, repairs
 	}
 	if own, ok := v.Elem().Interface().(answerFaults); ok {
-		for _, line := range own.Faults(input) {
-			faults = append(faults, prompts.Fault{Line: line})
-		}
+		faults = append(faults, own.Faults(input)...)
 	}
 	return fixed, faults, repairs
 }
@@ -721,15 +726,45 @@ func (r reply) long() bool {
 	return len(r.faults) > 0
 }
 
+// form: every fault of r is a fault of form in one text, which the field
+// repair alone takes.
+func (r reply) form() bool {
+	for _, f := range r.faults {
+		if f.Field == "" {
+			return false
+		}
+	}
+	return len(r.faults) > 0
+}
+
+// unrepaired is r with each fault of form a fault of the answer, which
+// the rungs fix when the field repair could not run.
+func (r reply) unrepaired() reply {
+	faults := make([]prompts.Fault, len(r.faults))
+	for i, f := range r.faults {
+		f.Field, f.Facts = "", nil
+		faults[i] = f
+	}
+	r.faults = faults
+	return r
+}
+
 // retry are the messages a rung puts after the input: none for a cut
 // answer, which holds nothing to fix, else r as the model said it, its
 // tool call or its text, none for an empty answer, and the refusal as the
-// call's result or the next user message.
+// call's result or the next user message, naming the faults of the answer
+// alone: a fault of form in one text is the field repair's.
 func (r reply) retry(tool string) []map[string]any {
 	if r.cut {
 		return nil
 	}
-	refusal := tool + ": your answer breaks the tool's schema: call " + tool + " again with each line below fixed and the rest as it was\n" + strings.Join(r.lines(), "\n")
+	var lines []string
+	for _, f := range r.faults {
+		if f.Field == "" {
+			lines = append(lines, f.Line)
+		}
+	}
+	refusal := tool + ": your answer breaks the tool's schema: call " + tool + " again with each line below fixed and the rest as it was\n" + strings.Join(lines, "\n")
 	if r.callID != "" {
 		return []map[string]any{
 			{"role": "assistant", "content": nil, "tool_calls": []any{map[string]any{"id": r.callID, "type": "function",

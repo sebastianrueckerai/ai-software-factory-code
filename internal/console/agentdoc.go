@@ -491,6 +491,10 @@ func (s *agentDocChat) OpenChatAsks(context.Context, string, string) ([]messenge
 	return nil, nil
 }
 
+func (s *agentDocChat) PendingProposals(context.Context, string, string, time.Time) ([]messenger.ChatMessage, error) {
+	return nil, nil
+}
+
 func (s *agentDocChat) DropHumanTimers(context.Context, string, string, int64) error {
 	return nil
 }
@@ -584,6 +588,8 @@ func (agentDocCosts) PremiumMonthSpend(context.Context, time.Time) (float64, err
 func (agentDocCosts) ModelCalls(context.Context, string) ([]policy.ModelCall, error) {
 	return nil, nil
 }
+
+func (agentDocCosts) TaskLines(context.Context, string) ([]policy.CostLine, error) { return nil, nil }
 
 func (agentDocCosts) CallTotals(context.Context, []string) (map[string]policy.CallTotals, error) {
 	return nil, nil

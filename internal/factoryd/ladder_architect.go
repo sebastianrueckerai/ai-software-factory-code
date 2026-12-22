@@ -95,7 +95,15 @@ type ArchitectScope struct{ InPlan, Audit bool }
 // Faults are the parts of a that its answer needs and lacks, or that break
 // a bound, one line each, for a card in the ArchitectScope input. On the
 // audit's work the answers are keep and ask alone.
-func (a ArchitectAnswer) Faults(input any) []string {
+func (a ArchitectAnswer) Faults(input any) []prompts.Fault {
+	var out []prompts.Fault
+	for _, line := range a.lines(input) {
+		out = append(out, prompts.Fault{Line: line})
+	}
+	return out
+}
+
+func (a ArchitectAnswer) lines(input any) []string {
 	scope, _ := input.(ArchitectScope)
 	inPlan := scope.InPlan
 	if scope.Audit && (a.Answer == ArchitectChange || a.Answer == ArchitectPropose) {
@@ -726,21 +734,24 @@ func (r *ladder) ArchitectStop(ctx context.Context, t kernel.Task) (cases.Stop, 
 }
 
 // startArchitect starts the architect on case c as rung 1's step, once: a
-// case that holds a step of rung 1 starts none.
+// case that holds a step of rung 1 starts none, and neither does one whose
+// card's other case a rung works on (ErrCardRungHeld).
 func (r *ladder) startArchitect(ctx context.Context, t kernel.Task, c cases.Case) (bool, error) {
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil || slices.ContainsFunc(steps, func(s cases.CaseStep) bool { return s.Rung == 1 }) {
 		return false, err
 	}
 	due := time.Now().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
-	id, err := r.store.StartRungStep(ctx, cases.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.ArchitectDecider, Outcome: cases.StepInProgress, DueAt: &due})
+	id, _, err := r.store.StartCardRung(ctx, t.ID, 0, cases.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.ArchitectDecider, Outcome: cases.StepInProgress, DueAt: &due})
 	if err != nil {
 		return false, err
 	}
 	r.rungs.Add(1)
 	go func() {
 		defer r.rungs.Done()
-		r.architect(context.WithoutCancel(ctx), c.ID, id)
+		ctx, cancel := r.rungContext(ctx)
+		defer cancel()
+		r.architect(ctx, c.ID, id)
 	}()
 	return true, nil
 }

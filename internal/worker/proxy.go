@@ -80,7 +80,8 @@ func (p *IdentityProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // flushCopy streams with per-write flushes so SSE model responses pass
-// through unbuffered.
+// through unbuffered. A body that breaks off ends the caller's answer
+// without its end too, so opencode reads a cut answer as cut.
 func flushCopy(w http.ResponseWriter, body io.Reader) {
 	flusher, _ := w.(http.Flusher)
 	buf := make([]byte, 32<<10)
@@ -94,8 +95,11 @@ func flushCopy(w http.ResponseWriter, body io.Reader) {
 				flusher.Flush()
 			}
 		}
-		if err != nil {
+		if err == io.EOF {
 			return
+		}
+		if err != nil {
+			panic(http.ErrAbortHandler)
 		}
 	}
 }

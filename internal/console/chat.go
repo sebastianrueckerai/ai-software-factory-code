@@ -758,11 +758,10 @@ func (c *Console) windowRows(ctx context.Context, repository, login string, conv
 
 // settleCounts splits each thread's unread turns for the switcher's badge
 // (the notification-settling concept): the escalations, the pokes with
-// choices and the chat's asks still open are its needs-you side, read or
+// choices and the chat's waits (chatWaits) are its needs-you side, read or
 // not, the unread rows past the seen marker that are neither its new
 // side, and the thread's distinct cards with an open escalation or poke
-// row and its open asks are its waits-you side, the tab title's count. An
-// ask stands open by the rule its thread shows (factoryd.AskOpen). A read
+// row and its waits are its waits-you side, the tab title's count. A read
 // that fails leaves the counts as they fall.
 func (c *Console) settleCounts(ctx context.Context, repository, login string, list []messenger.ChatConversation) {
 	asks, err := c.cfg.Chat.ChatAsks(ctx, repository, login)
@@ -770,15 +769,16 @@ func (c *Console) settleCounts(ctx context.Context, repository, login string, li
 		log.Printf("console: the asks of %s on %s: %v", login, repository, err)
 		return
 	}
-	open, err := c.cfg.Chat.OpenChatAsks(ctx, repository, login)
+	open, err := c.chatWaits(ctx, repository, login)
 	if err != nil {
-		log.Printf("console: the open asks of %s on %s: %v", login, repository, err)
+		log.Printf("console: the open asks and proposals of %s on %s: %v", login, repository, err)
 		return
 	}
 	for i := range list {
 		list[i].NewRows = list[i].Unread
 	}
 	waiting := make([]map[string]bool, len(list))
+	counted := map[int64]bool{}
 	need := func(m messenger.ChatMessage, key string) {
 		i := slices.IndexFunc(list, func(th messenger.ChatConversation) bool { return th.Login == login && th.Number == m.Conversation })
 		if i < 0 {
@@ -788,15 +788,20 @@ func (c *Console) settleCounts(ctx context.Context, repository, login string, li
 			waiting[i] = map[string]bool{}
 		}
 		waiting[i][key] = true
-		if m.Kind != messenger.MessageEscalation && m.Kind != messenger.MessageAsk && !choicePoke(m) {
+		if m.Kind != messenger.MessageEscalation && m.Kind != messenger.MessageAsk && !choicePoke(m) && len(m.ToolCalls) == 0 {
 			return
 		}
 		list[i].NeedsYou++
-		if m.ID > list[i].SeenUpto {
+		if m.ID > list[i].SeenUpto && !counted[m.ID] {
 			list[i].NewRows--
 		}
+		counted[m.ID] = true
 	}
 	for _, m := range open {
+		if len(m.ToolCalls) > 0 {
+			need(m, "proposal "+m.ToolCalls[0].Proposal)
+			continue
+		}
 		need(m, "ask "+strconv.FormatInt(m.ID, 10))
 	}
 	if len(asks) > 0 {
@@ -833,14 +838,26 @@ func (c *Console) settleCounts(ctx context.Context, repository, login string, li
 	}
 }
 
-// openAsks are login's chat asks on repository that stand open by the
-// rule their thread shows (factoryd.AskOpen), oldest first: each one needs
-// the human as a card in Needs you does. None without a chat.
-func (c *Console) openAsks(ctx context.Context, repository, login string) ([]messenger.ChatMessage, error) {
+// chatWaits are login's chat rows on repository that wait on the human,
+// oldest first: the asks that stand open by the rule their thread shows
+// (factoryd.AskOpen) and a row per proposal of login's that no press took
+// before it expired. Each needs the human as a card in Needs you does.
+// None without a chat.
+func (c *Console) chatWaits(ctx context.Context, repository, login string) ([]messenger.ChatMessage, error) {
 	if c.cfg.Chat == nil {
 		return nil, nil
 	}
-	return c.cfg.Chat.OpenChatAsks(ctx, repository, login)
+	asks, err := c.cfg.Chat.OpenChatAsks(ctx, repository, login)
+	if err != nil {
+		return nil, err
+	}
+	proposals, err := c.cfg.Chat.PendingProposals(ctx, repository, login, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	out := append(asks, proposals...)
+	slices.SortStableFunc(out, func(a, b messenger.ChatMessage) int { return cmp.Compare(a.ID, b.ID) })
+	return out, nil
 }
 
 // chatPost answers POST /projects/{name}/chat, the human's message, with
@@ -1792,7 +1809,7 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 			event["pool"] = preview
 		}
 		t.send("proposal", event)
-		return fmt.Sprintf("Proposed to %s: %s. Nothing runs until they press Do it.", t.a.s.user, strings.TrimSuffix(desc, ".")), p.Token, 0
+		return fmt.Sprintf("Proposed to %s: %s. Nothing runs until they press Do it.", t.owner, strings.TrimSuffix(desc, ".")), p.Token, 0
 	}
 	t.block(call.Name, args, 0, result)
 	return result, "", status

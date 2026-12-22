@@ -289,9 +289,11 @@ func (r *shutdownRecorder) Stop() { r.record("workerStop") }
 
 func (r *shutdownRecorder) Release() error { r.record("workLockReleased"); return nil }
 
+func (r *shutdownRecorder) StopRungs(time.Duration) { r.record("rungsStopped") }
+
 // On shutdown the CI spawner's context goes first, then the temporal worker stops, then
-// SweepCIMachines deletes every labelled machine on a fresh context, then the work lock goes to the
-// next factoryd, and only then do the servers shut down.
+// SweepCIMachines deletes every labelled machine on a fresh context, then the rung conversations end,
+// then the work lock goes to the next factoryd, and only then do the servers shut down.
 func TestShutdownSweepsCIMachinesBeforeExit(t *testing.T) {
 	rec := &shutdownRecorder{}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -319,7 +321,7 @@ func TestShutdownSweepsCIMachinesBeforeExit(t *testing.T) {
 	go func() { _ = server.Serve(srvLn) }()
 	shutdownDone := make(chan struct{})
 	go func() {
-		runShutdown(ciRunCtx, ciRunCancel, spawnerDone, rec, rec, rec, consoleServer, server)
+		runShutdown(ciRunCtx, ciRunCancel, spawnerDone, rec, rec, rec, rec, consoleServer, server)
 		close(shutdownDone)
 	}()
 	select {
@@ -334,7 +336,7 @@ func TestShutdownSweepsCIMachinesBeforeExit(t *testing.T) {
 		t.Fatal("runShutdown did not return")
 	}
 	want := []string{"ciSpawnerNoticed", "ciSpawnerStopped", "workerStop",
-		"ciSweepList:" + chain.CISweepLabelSelector, "ciSweepDelete:7", "workLockReleased"}
+		"ciSweepList:" + chain.CISweepLabelSelector, "ciSweepDelete:7", "rungsStopped", "workLockReleased"}
 	if got := rec.Ops(); !slices.Equal(got, want) {
 		t.Fatalf("ops = %v; want %v", got, want)
 	}

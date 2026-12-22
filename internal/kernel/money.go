@@ -9,12 +9,14 @@ import (
 // ProjectSpend is a project's ledger spend in one UTC month: EUR is the
 // project cap's count, from the project's newest reset in the month
 // (Reset, nil without one), ChatEUR the part of it its chat tasks
-// booked, and AllEUR the month's whole. Hit says the gateway refused a
-// call at the project's month cap since its count started.
+// booked, JudgmentEUR the part of that the factory's judgment booked
+// there (policy.JudgmentPurposes), and AllEUR the month's whole. Hit says
+// the gateway refused a call at the project's month cap since its count
+// started.
 type ProjectSpend struct {
-	EUR, ChatEUR, AllEUR float64
-	Hit                  bool
-	Reset                *policy.CapReset
+	EUR, ChatEUR, JudgmentEUR, AllEUR float64
+	Hit                               bool
+	Reset                             *policy.CapReset
 }
 
 // Cents is eur in whole cents — math.Round, half away from zero — the

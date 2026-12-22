@@ -48,6 +48,20 @@ type TokenBudget struct {
 // drafts a whole spec runs past 24k tokens before its first word.
 var LoopBudget = TokenBudget{AnswerTokens: 8192, HeadroomTokens: 57344}
 
+// LoopCallTime bounds a loop session's model call, the longest the
+// factory makes.
+var LoopCallTime = AnswerTime(LoopBudget.AnswerTokens + LoopBudget.HeadroomTokens)
+
+// slowestTokensPerSecond is the slowest rate big gave (2026-12-09).
+const slowestTokensPerSecond = 48
+
+// AnswerTime is how long an answer of tokens output tokens may take at
+// slowestTokensPerSecond, with room for the call's start: a model on big
+// reasons for minutes before its first word.
+func AnswerTime(tokens int) time.Duration {
+	return time.Duration(tokens/slowestTokensPerSecond+19) * time.Second
+}
+
 func (b TokenBudget) OutputLimit() (int, error) {
 	if b.AnswerTokens <= 0 {
 		return 0, fmt.Errorf("token budget: AnswerTokens must be positive, is %d", b.AnswerTokens)

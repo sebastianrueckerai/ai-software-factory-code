@@ -668,7 +668,7 @@ const MaxSupervisorTimeout = 15 * time.Minute
 const ReviewParts = 3
 
 // MaxAgentTime is the longest agent_time a policy, class, process or
-// project may set.
+// project may set, and the longest tracks.plan.session_time.
 const MaxAgentTime = 72 * time.Hour
 
 // MinCheckIn is the shortest check_in a policy, class, process or project
@@ -1114,6 +1114,10 @@ const (
 	// PurposeArchitect is the architect's conversation on a case of a
 	// broken structure rule, on Premium, paid by the card.
 	PurposeArchitect = "architect"
+	// PurposeFieldRepair is the rewrite of one text of a typed answer that
+	// broke a rule of form, on Small, paid by the task the answer's call
+	// was.
+	PurposeFieldRepair = "field-repair"
 )
 
 // LookTypes are the image types a look takes, sniffed from its bytes.
@@ -1150,7 +1154,25 @@ func LookSizeRefusal(name string) string {
 }
 
 // Purposes are the factoryd purposes the gateway admits.
-var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks, PurposeArchitect}
+var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks, PurposeArchitect, PurposeFieldRepair}
+
+// JudgmentPurposes are the factoryd purposes whose calls the factory books
+// on a project's chat task beside the chat's own turns: the check-ins,
+// rung 1's and a session's, the card editor's briefs, and the field
+// repair of their answers.
+var JudgmentPurposes = []string{PurposeCheckin, PurposeBrief, PurposeFieldRepair}
+
+// JudgmentRef says ledger ref is a model call of a JudgmentPurposes
+// purpose, purpose/alias.
+func JudgmentRef(ref string) bool {
+	purpose, _, ok := strings.Cut(ref, "/")
+	return ok && slices.Contains(JudgmentPurposes, purpose)
+}
+
+// JudgmentRefSQL is JudgmentRef on the SQL column ref.
+func JudgmentRefSQL(ref string) string {
+	return "strpos(" + ref + ", '/') > 0 AND split_part(" + ref + ", '/', 1) IN ('" + strings.Join(JudgmentPurposes, "', '") + "')"
+}
 
 // The model classes every text call names (Sebastian, 2026-10-20). Big
 // and Small are LiteLLM aliases routed to their z.ai model. Premium is a pay-per-token
@@ -1822,11 +1844,11 @@ const ClassChat = "chat"
 // (operator) is the chat block's model, a human's own turn's
 // (PurposeModels has every turn's); the compaction's is Small, for a chat
 // task only; a chat task's look is the chat block's vision model, a
-// session's its class's. The text facts' (asked-question, several-asks) are
-// Small, on any task, and the architect's Premium.
+// session's its class's. The text facts' (asked-question, several-asks) and
+// the field repair's are Small, on any task, and the architect's Premium.
 func (d Document) FactoryModel(classes []string, purpose string) string {
 	chat := slices.Contains(classes, ClassChat)
-	if purpose == PurposeDigest || purpose == PurposeTitle || purpose == PurposeAskedQuestion || purpose == PurposeSeveralAsks {
+	if purpose == PurposeDigest || purpose == PurposeTitle || purpose == PurposeAskedQuestion || purpose == PurposeSeveralAsks || purpose == PurposeFieldRepair {
 		return Small
 	}
 	if purpose == PurposeArchitect {
@@ -2013,8 +2035,8 @@ func (v TrackValues) validate() error {
 	if v.Direct.LineBound <= 0 {
 		return errors.New("policy: tracks.direct.line_bound must be positive")
 	}
-	if v.Plan.SessionTime <= 0 {
-		return errors.New("policy: tracks.plan.session_time must be positive")
+	if v.Plan.SessionTime < time.Minute || v.Plan.SessionTime > MaxAgentTime {
+		return fmt.Errorf("policy: tracks.plan.session_time must lie between 1m and %s, is %s", MaxAgentTime, v.Plan.SessionTime)
 	}
 	return nil
 }
