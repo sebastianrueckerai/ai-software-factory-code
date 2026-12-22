@@ -254,7 +254,8 @@ resources page, a period that recurs and no instant.
   than one stage lists its stages in its drawer, the one it cuts marked
   `(now)`, and the chat's plan read lists each stage with its state, its
   title and its cards, how many done. The plan card's plan fold holds the
-  plan's account (`PlanAccount`), a row per stage and the total, and the
+  plan's account (`PlanAccount`), a row per stage to the cent and the
+  total, their sum, and the
   plan read holds the same as lines: the EUR, the sessions that made a
   call, the cards filed and done, and of the EUR the part the steps of
   their cases cost (`case_steps.cost_eur`, which the project's chat pays).

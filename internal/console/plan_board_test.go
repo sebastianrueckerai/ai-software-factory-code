@@ -325,3 +325,24 @@ func TestAStageTheRevisionDroppedOpensNoWindow(t *testing.T) {
 		}
 	}
 }
+
+// The total is the sum of the stage lines as they show, each to the
+// cent: 0.004 more in core and in polish make 3.294 and 1.234, shown as
+// 3.29 and 1.23, so the total shows 4.52, not the 4.53 of 4.528.
+func TestAPlansAccountTotalIsTheSumOfItsLines(t *testing.T) {
+	r, g := newReadsRig(t)
+	stagedPlan(t, r)
+	for _, l := range []struct {
+		at      time.Duration
+		session string
+	}{{20 * time.Minute, "s-p1"}, {25*time.Hour + 40*time.Minute, "s-p2"}} {
+		r.sql(t, `INSERT INTO ledger (task_id, day, kind, ref, eur, created_at, session) VALUES ('t-sp', ($1::timestamptz AT TIME ZONE 'UTC')::date, 'model', 'big', 0.004, $1, $2)`,
+			nil, stagedT0.Add(l.at), l.session)
+	}
+	got := reads(t, r, g, "plan", `{"task_id":"t-sp"}`)[0]
+	for _, want := range []string{"\n- core: 3.29 EUR,", "\n- polish: 1.23 EUR,", "\n- total: 4.52 EUR, 10 sessions,"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the plan read lacks %q in\n%s", want, got)
+		}
+	}
+}

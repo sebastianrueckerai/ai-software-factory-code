@@ -3,6 +3,7 @@ package factoryd
 import (
 	"context"
 	"database/sql"
+	"math"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -130,8 +131,8 @@ type AccountLine struct {
 	Filed, Done  int
 }
 
-// PlanAccount is a plan's account: a line per stage in build order and
-// the total. No guard reads it.
+// PlanAccount is a plan's account: a line per stage in build order, each
+// to the cent, and the total, their sum. No guard reads it.
 type PlanAccount struct {
 	Stages []AccountLine
 	Total  AccountLine
@@ -203,11 +204,16 @@ func (s *policyStore) PlanAccount(ctx context.Context, plan string, p plans.Plan
 		return PlanAccount{}, err
 	}
 	if len(list) > 1 {
+		a.Total.EUR, a.Total.CaseEUR = 0, 0
 		for _, st := range list {
 			l := by[st.ID]
-			l.Stage = st.ID
+			l.Stage, l.EUR, l.CaseEUR = st.ID, cents(l.EUR), cents(l.CaseEUR)
+			a.Total.EUR, a.Total.CaseEUR = a.Total.EUR+l.EUR, a.Total.CaseEUR+l.CaseEUR
 			a.Stages = append(a.Stages, l)
 		}
 	}
 	return a, nil
 }
+
+// cents is eur to the cent, so the stage lines sum to the total they show.
+func cents(eur float64) float64 { return math.Round(eur*100) / 100 }
