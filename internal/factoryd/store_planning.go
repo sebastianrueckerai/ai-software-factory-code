@@ -151,37 +151,54 @@ func (s *planningStore) MoveDependents(ctx context.Context, from, to string) ([]
 	return moved, rows.Err()
 }
 
-func (s *planningStore) AddPlanRevision(ctx context.Context, id string, plan json.RawMessage, sha string) (int, error) {
-	var n int
-	err := s.db.QueryRowContext(ctx, `WITH newest AS (SELECT revision, sha256 FROM plan_revisions WHERE task_id = $1 ORDER BY revision DESC LIMIT 1),
+// addRevision is the statement of AddPlanRevision: plan as task $1's next
+// revision unless the newest has its sha $3, which it answers then.
+const addRevision = `WITH newest AS (SELECT revision, sha256 FROM plan_revisions WHERE task_id = $1 ORDER BY revision DESC LIMIT 1),
 		added AS (INSERT INTO plan_revisions (task_id, revision, plan, sha256)
 			SELECT $1, COALESCE((SELECT revision FROM newest), 0) + 1, $2::jsonb, $3
 			WHERE NOT EXISTS (SELECT 1 FROM newest WHERE sha256 = $3) RETURNING revision),
 		dropped AS (DELETE FROM plan_drafts WHERE task_id = $1 AND EXISTS (SELECT 1 FROM added))
-		SELECT revision FROM added UNION ALL SELECT revision FROM newest WHERE sha256 = $3`, id, []byte(plan), sha).Scan(&n)
-	return n, err
-}
+		SELECT revision FROM added UNION ALL SELECT revision FROM newest WHERE sha256 = $3`
 
-func (s *planningStore) DeletePlanDraft(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM plan_drafts WHERE task_id = $1`, id)
-	return err
+func (s *planningStore) AddPlanRevision(ctx context.Context, id string, plan json.RawMessage, sha string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, addRevision, id, []byte(plan), sha).Scan(&n)
+	return n, err
 }
 
 func (s *planningStore) PlanDraft(ctx context.Context, id string) (PlanDraft, bool, error) {
 	return readDraft(ctx, s.db, id, "")
 }
 
-func (s *planningStore) EditPlanDraft(ctx context.Context, id string, edit func(d *PlanDraft) (bool, error)) error {
+// lockDraft is task id's draft read in tx under its row, which it makes
+// when the task has none: a *HandedIn when the newest revision is not
+// base, or the draft went with a hand-in while tx waited for its row.
+func lockDraft(ctx context.Context, tx *sql.Tx, id string, base int) (PlanDraft, error) {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO plan_drafts (task_id, plan, findings) VALUES ($1, '{}', '[]') ON CONFLICT (task_id) DO NOTHING`, id); err != nil {
+		return PlanDraft{}, err
+	}
+	d, ok, err := readDraft(ctx, tx, id, " FOR UPDATE")
+	if err != nil {
+		return PlanDraft{}, err
+	}
+	var newest int
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(max(revision), 0) FROM plan_revisions WHERE task_id = $1`, id).Scan(&newest); err != nil {
+		return PlanDraft{}, err
+	}
+	if !ok || newest != base {
+		return PlanDraft{}, &HandedIn{Revision: newest}
+	}
+	return d, nil
+}
+
+func (s *planningStore) EditPlanDraft(ctx context.Context, id string, base int, edit func(d *PlanDraft) (bool, error)) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
-	if _, err := tx.ExecContext(ctx, `INSERT INTO plan_drafts (task_id, plan, findings) VALUES ($1, '{}', '[]') ON CONFLICT (task_id) DO NOTHING`, id); err != nil {
-		return err
-	}
 	// the draft's row orders the edits of one plan: each reads what the one before stored
-	d, _, err := readDraft(ctx, tx, id, " FOR UPDATE")
+	d, err := lockDraft(ctx, tx, id, base)
 	if err != nil {
 		return err
 	}
@@ -222,6 +239,30 @@ func (s *planningStore) EditPlanDraft(ctx context.Context, id string, edit func(
 		}
 	}
 	return tx.Commit()
+}
+
+func (s *planningStore) HandInPlanDraft(ctx context.Context, id string, base int, hand func(d PlanDraft) (json.RawMessage, string, error)) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
+	d, err := lockDraft(ctx, tx, id, base)
+	if err != nil {
+		return 0, err
+	}
+	plan, sha, err := hand(d)
+	if err != nil || plan == nil {
+		return 0, err
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, addRevision, id, []byte(plan), sha).Scan(&n); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM plan_drafts WHERE task_id = $1`, id); err != nil {
+		return 0, err
+	}
+	return n, tx.Commit()
 }
 
 // readDraft is task id's draft as db reads it, with lock after its row's

@@ -607,16 +607,22 @@ type Store interface {
 	// AddPlanRevision stores plan as task id's next revision and returns
 	// its number; a plan equal to the newest (sha) is that revision.
 	AddPlanRevision(ctx context.Context, id string, plan json.RawMessage, sha string) (int, error)
-	// DeletePlanDraft drops task id's draft: a filing was accepted.
-	DeletePlanDraft(ctx context.Context, id string) error
 	// PlanDraft is task id's draft with its items, by kind and in their
-	// order; AddPlanRevision deletes it.
+	// order; HandInPlanDraft deletes it.
 	PlanDraft(ctx context.Context, id string) (PlanDraft, bool, error)
 	// EditPlanDraft runs edit on task id's draft, an empty one when it has
 	// none, inside one transaction that holds the draft's row, and stores
 	// what edit leaves: the parts, the findings and the items. edit
-	// answers false to store nothing.
-	EditPlanDraft(ctx context.Context, id string, edit func(d *PlanDraft) (bool, error)) error
+	// answers false to store nothing. base is the newest revision the
+	// caller's run read: when a hand-in stored another since, edit does
+	// not run and the error is a *HandedIn.
+	EditPlanDraft(ctx context.Context, id string, base int, edit func(d *PlanDraft) (bool, error)) error
+	// HandInPlanDraft runs hand on task id's draft under the draft's row,
+	// on base as EditPlanDraft does. The plan and sha hand answers, none
+	// for a refusal, are stored as AddPlanRevision stores them, and the
+	// draft is deleted, in the same transaction. n is the revision, 0
+	// for none.
+	HandInPlanDraft(ctx context.Context, id string, base int, hand func(d PlanDraft) (plan json.RawMessage, sha string, err error)) (n int, err error)
 	// PlanRevision is revision n of task id's plan, the newest for 0.
 	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 	// PutPlanQuestions stores revision's questions of plan task id, numbered
@@ -5701,6 +5707,15 @@ type PlanDraft struct {
 	Plan     json.RawMessage
 	Findings []string
 	Items    []DraftItem
+}
+
+// HandedIn refuses an edit of a plan draft whose run read a revision
+// older than Revision, the newest: a hand-in stored it since, and the
+// draft went with it.
+type HandedIn struct{ Revision int }
+
+func (e *HandedIn) Error() string {
+	return fmt.Sprintf("the plan's revision %d is stored and its draft handed in", e.Revision)
 }
 
 // DraftItem is one item of a plan draft: its kind (a card), its id, its

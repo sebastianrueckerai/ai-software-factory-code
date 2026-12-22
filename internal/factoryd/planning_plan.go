@@ -1846,58 +1846,40 @@ func readsFinding(paths, tools []string) string {
 		len(paths), textutil.Truncate(strings.Join(paths, ", "), maxPlanEcho), way)
 }
 
-// storePlan judges plan p, the whole plan a run's last planner step filed,
-// under the version in force and the record f read, and stores it as the
-// task's next revision. cards are the findings p's cards were stored or
-// filed with on their own (cardsDoor). The plan files the round
-// filingRound names (handInFindings). A refusal is every finding; a valid
-// plan is stored and held as the session's answer, which RunPlan returns
-// when the session ends.
-func (r *planning) storePlan(ctx context.Context, f planFiling, p plans.Plan, cards []string) (plans.PlanResult, error) {
-	t, repo, v, shape, st, taskID := f.t, f.repo, f.v, f.shape, f.st, f.t.ID
-	refuse := func(found []string) (plans.PlanResult, error) {
-		return plans.PlanResult{Findings: found}, nil
-	}
-	pins, unread := r.companionPins(ctx, v, t.Repository)
+// judgeFiling judges plan p, the whole plan a run's last planner step
+// filed, under the version in force and the record f read: cards are the
+// findings p's cards were stored or filed with on their own (cardsDoor).
+// The plan files the round filingRound names (handInFindings). found
+// refuses it; else raw and sha are the plan to store as the task's next
+// revision, the newest's stored row for a re-file of the newest by value.
+func (r *planning) judgeFiling(ctx context.Context, f planFiling, p plans.Plan, cards []string) (_ plans.Plan, raw json.RawMessage, sha string, found []string, err error) {
+	t, shape, st, taskID := f.t, f.shape, f.st, f.t.ID
+	pins, unread := r.companionPins(ctx, f.v, t.Repository)
 	if len(unread) > 0 {
-		return refuse(unread)
+		return p, nil, "", unread, nil
 	}
 	for i := range p.Cards {
 		p.Cards[i].Companions = pins
 	}
-	key := planBriefKey(taskID)
-	p, found := handInFindings(st, shape, p, cards)
-	if len(found) > 0 {
-		return refuse(found)
+	if p, found = handInFindings(st, shape, p, cards); len(found) > 0 {
+		return p, nil, "", found, nil
 	}
 	// a re-file of the newest revision by value: already stored. By
 	// value, not by hash: the stored row's hash can drift (a settled
 	// card gains its issue number) while the plan is the same.
 	if st.newest != nil && reflect.DeepEqual(*st.newest, p) {
 		rev, _, err := r.store.PlanRevision(ctx, taskID, st.revision)
-		if err != nil {
-			return plans.PlanResult{}, err
-		}
-		gate, _, err := r.confirms(ctx, t, p)
-		if err != nil {
-			return plans.PlanResult{}, err
-		}
-		if err := r.store.DeletePlanDraft(ctx, taskID); err != nil {
-			return plans.PlanResult{}, err
-		}
-		r.noteFiled(taskID, plans.PlanResult{Revision: st.revision, SHA256: rev.SHA256, Gate: gate})
-		r.briefs.Reset(key)
-		return plans.PlanResult{Revision: st.revision, SHA256: rev.SHA256, Gate: gate}, nil
+		return p, rev.Plan, rev.SHA256, nil, err
 	}
 	if st.newest != nil {
 		revisions, err := r.planRevisions(ctx, taskID, st.revision, st.read)
 		if err != nil {
-			return plans.PlanResult{}, err
+			return p, nil, "", nil, err
 		}
 		found = revisionFindings(revisions, p)
 		answered, err := r.answeredQuestions(ctx, taskID, st.revision)
 		if err != nil {
-			return plans.PlanResult{}, err
+			return p, nil, "", nil, err
 		}
 		for i, q := range p.Questions {
 			if a := r.answeredText(t, q, answered); a != nil {
@@ -1907,31 +1889,30 @@ func (r *planning) storePlan(ctx context.Context, f planFiling, p plans.Plan, ca
 	}
 	held, err := r.heldFindings(ctx, st, p)
 	if err != nil {
-		return plans.PlanResult{}, err
+		return p, nil, "", nil, err
 	}
 	found = append(found, held...)
 	if found = append(found, replanFindings(st, p)...); len(found) > 0 {
-		return refuse(found)
+		return p, nil, "", found, nil
 	}
-	raw, sha, err := planSHA(p)
-	if err != nil {
-		return plans.PlanResult{}, err
-	}
-	n, err := r.store.AddPlanRevision(ctx, taskID, raw, sha)
-	if err != nil {
-		return plans.PlanResult{}, err
-	}
-	if err := r.store.DeletePlanDraft(ctx, taskID); err != nil {
-		return plans.PlanResult{}, err
-	}
-	if r.Namer != nil && t.PlanName == "" {
-		go r.namePlan(context.WithoutCancel(ctx), t, p)
-	}
-	if st.newest != nil && n > st.revision {
-		r.recordCriteria(ctx, taskID, n, *st.newest, p)
-		r.restartChildren(ctx, t, repo, n, p)
-	}
-	if st.newest == nil || n > st.revision {
+	raw, sha, err = planSHA(p)
+	return p, raw, sha, nil, err
+}
+
+// filed follows revision n of plan p, hash sha, which f's hand-in
+// stored: a new revision names the plan, carries its criteria and
+// restarts the cards it changes, and the stored revision is held as the
+// session's answer, which RunPlan returns when the session ends.
+func (r *planning) filed(ctx context.Context, f planFiling, p plans.Plan, n int, sha string) (plans.PlanResult, error) {
+	t, st, taskID := f.t, f.st, f.t.ID
+	if n > st.revision {
+		if r.Namer != nil && t.PlanName == "" {
+			go r.namePlan(context.WithoutCancel(ctx), t, p)
+		}
+		if st.newest != nil {
+			r.recordCriteria(ctx, taskID, n, *st.newest, p)
+			r.restartChildren(ctx, t, f.repo, n, p)
+		}
 		detail := map[string]any{"revision": n, "cards": len(p.Cards), "sha256": sha}
 		r.record(ctx, taskID, "plan_revision", detail)
 		r.timeline.RecordRow(ctx, taskID, kernel.EventPlanRevision, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
@@ -1940,15 +1921,16 @@ func (r *planning) storePlan(ctx context.Context, f planFiling, p plans.Plan, ca
 	if err != nil {
 		return plans.PlanResult{}, err
 	}
-	r.noteFiled(taskID, plans.PlanResult{Revision: n, SHA256: sha, Gate: gate})
-	r.briefs.Reset(key)
-	return plans.PlanResult{Revision: n, SHA256: sha, Gate: gate}, nil
+	res := plans.PlanResult{Revision: n, SHA256: sha, Gate: gate}
+	r.noteFiled(taskID, res)
+	r.briefs.Reset(planBriefKey(taskID))
+	return res, nil
 }
 
 // handInFindings are the findings the hand-in of plan p, a run's whole
 // plan, reads nothing for: cards, the findings p's cards were stored or
 // filed with on their own, then the settled cards', the follow-ups' and
-// the set's (planSetFindings), and p as storePlan stores it. The plan
+// the set's (planSetFindings), and p as the hand-in stores it. The plan
 // files the round filingRound names: factoryd stamps it on the plan and
 // its cards, overwriting the planner's, and puts the settled cards of
 // earlier rounds first, as the newest revision holds them.

@@ -111,7 +111,7 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 	var found []string
 	var d PlanDraft
 	isNew := false
-	err = r.store.EditPlanDraft(ctx, f.t.ID, func(draft *PlanDraft) (bool, error) {
+	err = r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
 		merged := map[string]json.RawMessage{}
 		i := slices.IndexFunc(draft.Items, func(it DraftItem) bool { return it.Kind == draftCard && it.ID == a.Key })
 		switch n := len(draftCards(*draft)); {
@@ -161,7 +161,8 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 	})
 	switch {
 	case err != nil:
-		return AnswerFiled{}, err
+		no, err := handedIn(tool, err)
+		return AnswerFiled{Findings: no}, err
 	case refused != "":
 		return AnswerFiled{Findings: []string{refused}}, nil
 	}
@@ -250,7 +251,7 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 	}
 	var d PlanDraft
 	dropped := false
-	err := r.store.EditPlanDraft(ctx, f.t.ID, func(draft *PlanDraft) (bool, error) {
+	err := r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
 		i := slices.IndexFunc(draft.Items, func(it DraftItem) bool { return it.Kind == draftCard && it.ID == a.ID })
 		if i < 0 {
 			return false, nil
@@ -261,7 +262,8 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 	})
 	switch {
 	case err != nil:
-		return AnswerFiled{}, err
+		no, err := handedIn(tool, err)
+		return AnswerFiled{Findings: no}, err
 	case !dropped:
 		return AnswerFiled{Findings: []string{noItem(tool, a.ID)}}, nil
 	}

@@ -358,8 +358,10 @@ func withRules(s *plans.Spec, rules []string) *plans.Spec {
 // FilePart is the hand-over of a planner step's filing tools: part, the
 // answer of step, checked at its own door and kept in the plan draft
 // between sessions. The last step of the run's path judges the whole plan
-// against the version in force and stores it as the task's next revision,
-// which the run takes as its answer (storePlan). A refusal carries every
+// against the version in force (judgeFiling) and stores it as the task's
+// next revision under the draft's row, which the run takes as its answer
+// (filed): a draft write that waited for the row sees the revision and is
+// refused (HandedIn). A refusal carries every
 // finding back into the session and keeps the part with them. A filing of
 // a step other than the one the run is at is refused and kept nowhere.
 func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.RawMessage) (plans.PlanResult, error) {
@@ -369,7 +371,11 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 	}
 	refuse := func(found []string) (plans.PlanResult, error) {
 		r.timeline.RecordRow(ctx, taskID, kernel.EventPlanRefused, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"step": step, "findings": len(found)})
-		return plans.PlanResult{Findings: found}, r.setPart(ctx, taskID, step, part, found)
+		if err := r.setPart(ctx, taskID, f.st.revision, step, part, found); err != nil {
+			no, err := handedIn(plannerTools[step], err)
+			return plans.PlanResult{Findings: no}, err
+		}
+		return plans.PlanResult{Findings: found}, nil
 	}
 	door, err := r.rulesDoor(ctx, f, step)
 	if err != nil {
@@ -379,40 +385,57 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 		return refuse(found)
 	}
 	if step != f.path[len(f.path)-1] {
-		if err := r.setPart(ctx, taskID, step, part, nil); err != nil {
-			return plans.PlanResult{}, err
+		if err := r.setPart(ctx, taskID, f.st.revision, step, part, nil); err != nil {
+			no, err := handedIn(plannerTools[step], err)
+			return plans.PlanResult{Findings: no}, err
 		}
 		detail := map[string]any{"step": step}
 		r.record(ctx, taskID, kernel.EventPlanPart, detail)
 		r.timeline.RecordRow(ctx, taskID, kernel.EventPlanPart, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
 		return plans.PlanResult{}, nil
 	}
-	d, _, err := r.store.PlanDraft(ctx, taskID)
-	if err != nil {
-		return plans.PlanResult{}, err
-	}
-	parts, err := draftParts(d)
-	if err != nil {
-		return plans.PlanResult{}, err
-	}
-	parts[step] = part
-	p, err := assemblePlan(f.path, f.st.newest, parts, draftCards(d))
-	if err != nil {
-		return plans.PlanResult{}, err
-	}
-	p.Spec = withRules(p.Spec, f.architectRules)
-	// the draft's cards were checked one by one as each was put; a whole filing's are checked here
-	cards := cardsFound(d)
-	if step != stepPlanCards {
-		if cards, err = r.cardsDoor(ctx, f, p.Cards); err != nil {
-			return plans.PlanResult{}, err
+	var p plans.Plan
+	var sha string
+	n, err := r.store.HandInPlanDraft(ctx, taskID, f.st.revision, func(d PlanDraft) (json.RawMessage, string, error) {
+		parts, err := draftParts(d)
+		if err != nil {
+			return nil, "", err
 		}
+		parts[step] = part
+		if p, err = assemblePlan(f.path, f.st.newest, parts, draftCards(d)); err != nil {
+			return nil, "", err
+		}
+		p.Spec = withRules(p.Spec, f.architectRules)
+		// the draft's cards were checked one by one as each was put; a whole filing's are checked here
+		cards := cardsFound(d)
+		if step != stepPlanCards {
+			if cards, err = r.cardsDoor(ctx, f, p.Cards); err != nil {
+				return nil, "", err
+			}
+		}
+		var raw json.RawMessage
+		p, raw, sha, found, err = r.judgeFiling(ctx, f, p, cards)
+		return raw, sha, err
+	})
+	if err != nil {
+		no, err := handedIn(plannerTools[step], err)
+		return plans.PlanResult{Findings: no}, err
 	}
-	res, err := r.storePlan(ctx, f, p, cards)
-	if err == nil && len(res.Findings) > 0 {
-		return refuse(res.Findings)
+	if len(found) > 0 {
+		return refuse(found)
 	}
-	return res, err
+	return r.filed(ctx, f, p, n, sha)
+}
+
+// handedIn is err of a draft write by a call of tool: the refusal a
+// *HandedIn names, a hand-in that stored the plan while the call waited
+// for the draft, or err itself.
+func handedIn(tool string, err error) ([]string, error) {
+	var h *HandedIn
+	if !errors.As(err, &h) {
+		return nil, err
+	}
+	return []string{fmt.Sprintf("%s: the plan is handed in as revision %d, this session's answer: a change to it is a replan. End the session", tool, h.Revision)}, nil
 }
 
 // planGate reads what a call of tool on task taskID's plan reads first:
@@ -532,8 +555,8 @@ func draftParts(d PlanDraft) (map[string]json.RawMessage, error) {
 // setPart keeps part as the draft's part of step, beside the parts it
 // holds, with findings: the ones the part was refused for, none
 // for a sound part.
-func (r *planning) setPart(ctx context.Context, taskID, step string, part json.RawMessage, findings []string) error {
-	return r.store.EditPlanDraft(ctx, taskID, func(d *PlanDraft) (bool, error) {
+func (r *planning) setPart(ctx context.Context, taskID string, base int, step string, part json.RawMessage, findings []string) error {
+	return r.store.EditPlanDraft(ctx, taskID, base, func(d *PlanDraft) (bool, error) {
 		parts, err := draftParts(*d)
 		if err != nil {
 			return false, err

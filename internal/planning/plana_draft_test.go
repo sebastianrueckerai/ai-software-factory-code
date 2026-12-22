@@ -3,11 +3,13 @@ package planning_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -359,5 +361,87 @@ func TestARefusedHandInNamesTheCardAndKeepsTheDraft(t *testing.T) {
 	}
 	if res, err := w.roundsFile(roundsStepCards, answers.CardsAnswer{}); err != nil || len(res.Findings) > 0 || res.Revision != 1 {
 		t.Fatalf("the hand-in after the fix: %+v, %v", res, err)
+	}
+}
+
+// The hand-in holds the draft's row from its read to the stored
+// revision: an edit that waits for the row runs on no draft once the
+// revision is stored, and neither it nor a later one makes a new draft.
+func TestADraftEditThatWaitsOnTheHandInIsRefusedAndMakesNoDraft(t *testing.T) {
+	w := roundsStart(t, nil)
+	ctx := context.Background()
+	reading, store, stored := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var n int
+	var handErr error
+	go func() {
+		defer close(stored)
+		n, handErr = w.pg.HandInPlanDraft(ctx, "t-plan", 0, func(factoryd.PlanDraft) (json.RawMessage, string, error) {
+			close(reading)
+			<-store
+			return json.RawMessage(`{"cards": []}`), "sha-1", nil
+		})
+	}()
+	<-reading
+	edit := func() error {
+		return w.pg.EditPlanDraft(ctx, "t-plan", 0, func(*factoryd.PlanDraft) (bool, error) {
+			t.Error("the edit ran on a handed-in draft")
+			return true, nil
+		})
+	}
+	waited := make(chan error, 1)
+	go func() { waited <- edit() }()
+	select {
+	case err := <-waited:
+		t.Fatalf("the edit ended while the hand-in held the draft: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(store)
+	<-stored
+	if handErr != nil || n != 1 {
+		t.Fatalf("the hand-in: revision %d, %v; want 1", n, handErr)
+	}
+	for what, err := range map[string]error{"the waiting edit": <-waited, "a later edit": edit()} {
+		var h *factoryd.HandedIn
+		if !errors.As(err, &h) || h.Revision != 1 {
+			t.Fatalf("%s: %v; want revision 1 handed in", what, err)
+		}
+	}
+	if d, ok, err := w.pg.PlanDraft(ctx, "t-plan"); err != nil || ok {
+		t.Fatalf("the draft after the hand-in: %+v, %v, %v; want none", d, ok, err)
+	}
+}
+
+// A put beside the hand-in either lands before the hand-in reads the
+// draft, and the revision holds it, or is refused as handed in, and the
+// revision holds the card as it was; no draft is left either way.
+func TestAPutBesideTheHandInIsInTheRevisionOrRefused(t *testing.T) {
+	const was, changed = "Export of a board as an image", "Export of a board as a PNG"
+	for range 10 {
+		w := whiteboardWorld(t)
+		_, _, cards := whiteboard()
+		for _, c := range cards {
+			w.draft(policy.ToolPutCard, c)
+		}
+		var wg sync.WaitGroup
+		var put factoryd.AnswerFiled
+		wg.Go(func() { put = w.draft(policy.ToolPutCard, map[string]any{"key": "export", "title": changed}) })
+		wg.Go(func() {
+			if res, err := w.roundsFile(roundsStepCards, answers.CardsAnswer{}); err != nil || res.Revision != 1 {
+				t.Errorf("hand-in: %+v, %v", res, err)
+			}
+		})
+		wg.Wait()
+		p, _ := w.roundsStored(0)
+		i := slices.IndexFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == "export" })
+		refused := []string{"put_card: the plan is handed in as revision 1, this session's answer: a change to it is a replan. End the session"}
+		switch {
+		case strings.HasPrefix(put.Text, "stored card export (changed: title). ") && p.Cards[i].Title == changed:
+		case slices.Equal(put.Findings, refused) && p.Cards[i].Title == was:
+		default:
+			t.Fatalf("put %+v beside a revision whose export is titled %q", put, p.Cards[i].Title)
+		}
+		if d, ok, err := w.pg.PlanDraft(context.Background(), "t-plan"); err != nil || ok {
+			t.Fatalf("the draft after the hand-in: %+v, %v, %v; want none", d, ok, err)
+		}
 	}
 }
