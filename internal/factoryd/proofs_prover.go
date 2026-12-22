@@ -818,6 +818,27 @@ func (r *proofs) proverOwes(ctx context.Context, t kernel.Task, why string) (*ac
 	return &activityio.Unproved{Why: textutil.Truncate(why, activityio.MaxCardLine), Owed: s.wanted, Stored: s.stored}, nil
 }
 
+// proverAsksStored is the Unproved of prover t that escalated while its
+// filing stood: the filing is stored and judged as the run's end stores
+// it, and the case its question opens says the plan's proofs it stored.
+// nil once the plan ended: its question no longer asks.
+func (r *proofs) proverAsksStored(ctx context.Context, t, plan kernel.Task) (*activityio.Unproved, error) {
+	if ended, err := r.planEnded(ctx, plan.ID); err != nil || ended != "" {
+		return nil, err
+	}
+	if err := r.storeProofs(ctx, t, plan); err != nil {
+		return nil, err
+	}
+	if err := r.judgeProofs(ctx, plan); err != nil {
+		return nil, err
+	}
+	s, err := r.planProofState(ctx, plan.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &activityio.Unproved{Owed: s.wanted, Stored: s.stored}, nil
+}
+
 // filedRows are an accepted filing's rows in due order: a criterion's
 // with its claim, inputs and expected numbers in revision, a hold-out's by
 // its idx; every path cleaned.

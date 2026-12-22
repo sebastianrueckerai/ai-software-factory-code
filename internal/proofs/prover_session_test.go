@@ -150,3 +150,41 @@ func TestAProverOpenedAgainStartsANewSession(t *testing.T) {
 		t.Fatalf("pods = %d, want the new run's session", n)
 	}
 }
+
+// A prover that escalates after its filing stood keeps its proofs stored,
+// and its question still reaches a case: the run ends Unproved with the
+// prover's ask, the plan's five proofs owed and five stored.
+func TestAProversEscalateAfterItsFilingStoodStillAsks(t *testing.T) {
+	r, _ := newProverRig(t)
+	ctx := context.Background()
+	r.filingSeed()
+	r.cardOf("c-base-"+r.task, "base", "done")
+	s := r.filingSession()
+	r.cluster.script(runs(proofLines(filingRed(t, "size_bound", "TestSizeBound"), filingRed(t, "door", "TestDoor"),
+		filingArtifact(t, "reads_calm", "TestReadsCalm", "reads_calm.html"), filingArtifact(t, "pages_ok", "TestPagesOk", "pages_ok"),
+		filingRed(t, "holdout-4", "TestKeyLog"))))
+	if got := r.file(filingValid()); len(got.Findings) != 0 {
+		t.Fatalf("filing = %+v, want it to stand", got)
+	}
+	const question = "Hold-out key_log expects three log rows; main's store logs one per key. Which holds?"
+	ask := cases.AgentAsk{Kind: cases.AskEscalation, Question: question, Reason: "the store on main logs one row per key", Recommendation: "drop the hold-out",
+		Choices: []string{"Prove it as written", "Drop the hold-out"}, Choice: 2}
+	await(t, "the escalation", func() bool { return r.runner.EscalateSession(ctx, r.prover(), ask) == nil })
+	if err := s.end(); err != nil {
+		t.Fatalf("the session's activity: %v", err)
+	}
+	var got activityio.ReportResult
+	if err := s.val.Get(&got); err != nil {
+		t.Fatal(err)
+	}
+	u := got.Unproved
+	if u == nil || u.Why != "The agent asks: "+question || u.Owed != 5 || u.Stored != 5 || !slices.Equal(u.Choices, ask.Choices) || u.Asked == nil || u.Asked.Question != question {
+		t.Fatalf("result = %+v, want the prover's ask with five proofs owed and five stored", u)
+	}
+	if events, err := r.pg.TaskEventsOfKind(ctx, r.plan(), kernel.EventProofsStored, 10); err != nil || len(events) != 1 {
+		t.Fatalf("proofs_stored events = %d, %v, want 1", len(events), err)
+	}
+	if tk, _, _ := r.pg.Task(ctx, r.prover()); tk.AgentSummary != "" {
+		t.Fatalf("AgentSummary = %q, want none, so the answer's run starts a session", tk.AgentSummary)
+	}
+}

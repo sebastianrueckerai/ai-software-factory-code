@@ -1329,7 +1329,10 @@ A prover that finds a criterion or hold-out it cannot prove as written,
 one that contradicts the code on main or another criterion, calls
 `escalate`: its question, its facts and its choices ask on a case of
 kind `agent_escalate`, as a coding agent's do, with how many of the
-plan's proofs are not stored, and an answer or a close acts as above.
+plan's proofs are not stored, and an answer or a close acts as above. An
+escalate after an accepted filing asks the same way: factoryd stores
+and judges the filing first, and the case says the plan's proofs are
+stored.
 The prover's budget bounds how often it runs: once what it has left
 cannot fund a session's opening, every rung's `resume` and `continue`
 is refused, and `close` ends it. A hold-out is a claim with its inputs
