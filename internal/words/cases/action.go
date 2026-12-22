@@ -515,6 +515,9 @@ func init() {
 			if f.Plan == "" && f.Running {
 				return "a session is running on this direct card: wait for it to end, then answer again"
 			}
+			if f.Planner && f.PlanStatus != "done" && f.PlanStatus != "failed" {
+				return "the plan has not filed its cards yet, so its planner has no plan to send back: give it another session (`" + ActExtend + "`)"
+			}
 			return ""
 		}},
 		{Name: ActClose, Rungs: rungs(2, 3), Applies: applyAlways},
