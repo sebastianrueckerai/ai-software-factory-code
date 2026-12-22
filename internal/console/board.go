@@ -490,7 +490,7 @@ type card struct {
 	// names (C38), "" for a word that names none.
 	Stage, StageAge, StageURL string
 	WaitingOn                 string // a card in waiting-deps: the issues it waits on
-	SlotWait                  string // a card queued for a work slot: "waits for its turn to start, N ahead (L running)"
+	SlotWait                  string // a card queued for a work slot: its turn or the nodes' room, "…, N ahead (L running)"
 	PlanIssue                 int64  // a plan's card: the plan's issue
 	PlanURL                   string // a plan's card: the plan's issue on the forge
 	PlanName                  string // a plan's card: the plan's name, on the face's plan chip
