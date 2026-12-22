@@ -66,6 +66,29 @@ func (r *session) WakeReplyRead(ctx context.Context, caseID int64) (int, error) 
 	return countRung(steps, 2), nil
 }
 
+// OpenWakeReads are the wake reply cases whose read is in progress within its
+// due, oldest first, as store reads the open cases: the reads a factoryd that
+// stopped left unfinished.
+func (r *session) OpenWakeReads(ctx context.Context, store interface {
+	OpenCasesOfKinds(ctx context.Context, kinds ...casekinds.CaseKind) ([]cases.Case, error)
+}) ([]cases.Case, error) {
+	open, err := store.OpenCasesOfKinds(ctx, casekinds.CaseWakeReply)
+	if err != nil {
+		return nil, err
+	}
+	var reads []cases.Case
+	for _, c := range open {
+		steps, err := r.store.CaseSteps(ctx, c.ID)
+		if err != nil {
+			return nil, err
+		}
+		if st, ok := InProgress(steps, 2); ok && st.DueAt != nil && st.DueAt.After(time.Now()) {
+			reads = append(reads, c)
+		}
+	}
+	return reads, nil
+}
+
 // WakeReplyFirstRead is what the first read of case id found, for the second.
 func (r *session) WakeReplyFirstRead(ctx context.Context, caseID int64) (cases.CaseStep, error) {
 	steps, err := r.store.CaseSteps(ctx, caseID)

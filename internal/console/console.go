@@ -494,6 +494,10 @@ type Config struct {
 	ReadWakeReply      func(ctx context.Context, caseID int64, outcome, found string, args map[string]any) (bool, error)
 	WakeReplyRead      func(ctx context.Context, caseID int64) (int, error)
 	WakeReplyFirstRead func(ctx context.Context, caseID int64) (cases.CaseStep, error)
+	// OpenWakeReads are the wake reply cases with a read in progress within
+	// its due (factoryd.Runner.OpenWakeReads), which ResumeReads starts again
+	// after a restart.
+	OpenWakeReads func(ctx context.Context) ([]cases.Case, error)
 	// HandUpRung2 ends rung 2's step on a case of card taskID (caseID, or
 	// with 0 the card's open case rung 2 holds) handed up with found, the
 	// recommendation and the turn's reads, and faces the human

@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
@@ -55,6 +56,49 @@ func (t *turn) startRead() {
 			log.Printf("console: the read of case %d on %s: %v", id, t.p.Name, err)
 		}
 	}()
+}
+
+// ResumeReads starts again each read of a wake's reply that a factoryd which
+// stopped left in progress, on the thread that held the reply, as startRead
+// starts it: the read's turn died with that factoryd, and no event wakes it.
+func (c *Console) ResumeReads(ctx context.Context) {
+	if c.cfg.OpenWakeReads == nil {
+		return
+	}
+	open, err := c.cfg.OpenWakeReads(ctx)
+	if err != nil {
+		log.Printf("console: the reads a restart left: %v", err)
+		return
+	}
+	for _, k := range open {
+		row, _ := strconv.ParseInt(k.StateKey, 10, 64)
+		p, ok, err := c.projectAt(ctx, k.Repository)
+		if err != nil || !ok {
+			log.Printf("console: read of case %d runs again: its project %s: %v", k.ID, k.Repository, err)
+			continue
+		}
+		login, conv, ok, err := c.cfg.Chat.ChatRowThread(ctx, k.Repository, row)
+		if err != nil || !ok {
+			log.Printf("console: read of case %d runs again: its reply row %d: %v", k.ID, row, err)
+			continue
+		}
+		v, _ := c.inForce(ctx)
+		level := policy.AutonomyManual
+		if pc, ok := v.Projects[p.Name]; ok {
+			level = pc.AutonomyState()
+		}
+		log.Printf("case %d: its read runs again after a restart", k.ID)
+		go func() {
+			ctx := context.WithoutCancel(ctx)
+			text, err := c.replyStatement(ctx, k.ID, level)
+			if err == nil {
+				err = c.StartWake(ctx, p.Name, login, conv, kernel.EventCaseClimbed, text, nil, k.ID)
+			}
+			if err != nil {
+				log.Printf("console: the read of case %d on %s: %v", k.ID, p.Name, err)
+			}
+		}()
+	}
 }
 
 // replyStatement is what the reader of case id receives.

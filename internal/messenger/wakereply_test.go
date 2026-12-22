@@ -66,10 +66,20 @@ func TestAWakeReplyIsReadOnceMoreOnlyWhenItWouldReachTheHuman(t *testing.T) {
 		t.Fatalf("the same reply opened again = %d, %v; want 0", again, err)
 	}
 	reads(asked, 1)
+	open := func(want ...int64) {
+		t.Helper()
+		got, err := r.OpenWakeReads(ctx, s)
+		if err != nil || len(got) != len(want) || (len(want) > 0 && got[0].ID != want[0]) {
+			t.Fatalf("OpenWakeReads = %+v, %v; want cases %v", got, err, want)
+		}
+	}
+	open(asked)
 	read(asked, factoryd.ReplyAsk, true)
+	open(asked)
 	reads(asked, 2)
 	read(asked, factoryd.ReplyAsk, false)
 	reads(asked, 0)
+	open()
 	resolved(asked)
 	if _, err := r.ReadWakeReply(ctx, asked, factoryd.ReplyAsk, "again", nil); err == nil {
 		t.Fatal("a read of a case with no read in progress was taken")
