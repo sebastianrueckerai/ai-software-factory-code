@@ -48,11 +48,12 @@ const CIRunnerPod = "ci-runner"
 // for room before it: only where it takes none of the room that pod waits
 // for (nodeRoom.takes). A node's room is its allocatable less the requests
 // of every pod on it, of every kind, and less, for ephemeral storage, the
-// caches' reserve (cacheReserve). The pods no node holds yet, and what
-// this factoryd promised to a pod it has not created yet, then take their
-// room as a new pod would. One lock orders the reads and the promises, and
-// a promise counts until a read holds its pod, so a read counts every pod
-// exactly once, as a promise or as a pod. A pod has one promise, and a
+// caches' reserve (cacheReserve), and less what this factoryd promised
+// there to a pod it has not created yet, which goes to that node. The pods
+// no node holds yet then take their room as a new pod would. One lock
+// orders the reads and the promises, and a promise counts until a read
+// holds its pod, so a read counts every pod exactly once, as a promise or
+// as a pod. A pod has one promise, and a
 // promise ends by itself at promiseBound. A node with a NoSchedule or
 // NoExecute taint holds no work pod.
 type Placer struct {
@@ -85,8 +86,10 @@ type RoomWait struct {
 	Since time.Time
 }
 
-// promise is the room taken for a pod not created yet, or not yet read.
+// promise is the room taken on node for a pod not created yet, or not
+// yet read.
 type promise struct {
+	node string
 	need kube.PodNeed
 	at   time.Time
 }
@@ -181,7 +184,6 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 		room.sessions = append(room.sessions, sessions)
 		room.whole = append(room.whole, kube.PodNeed{Storage: n.Allocatable - reserve, CPU: n.AllocatableCPU, Memory: n.AllocatableMemory})
 	}
-	waiting := unplaced
 	for _, u := range unplaced {
 		held[u.Pod] = true
 	}
@@ -191,15 +193,17 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 			delete(r.promised, pod)
 			continue
 		}
-		waiting = append(waiting, kube.PodRequest{Need: p.need})
+		if i := slices.Index(room.names, p.node); i >= 0 {
+			room.free[i] = minus(room.free[i], p.need)
+		}
 		if ns, _, _ := strings.Cut(pod, "/"); strings.HasPrefix(pod, ns+"/"+gateway.SessionPod) {
 			room.running[ns] = true
 		}
 	}
 	// a pod that fits no node takes no room: it is Pending
-	needs := make([]kube.PodNeed, len(waiting))
-	for i, w := range waiting {
-		needs[i] = w.Need
+	needs := make([]kube.PodNeed, len(unplaced))
+	for i, u := range unplaced {
+		needs[i] = u.Need
 	}
 	room.place(needs)
 	return room, nil
@@ -269,7 +273,7 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since 
 	if r.promised == nil {
 		r.promised = map[string]*promise{}
 	}
-	p := &promise{need, r.now()}
+	p := &promise{room.names[i], need, r.now()}
 	r.promised[pod] = p
 	return room.names[i], func() {
 		r.mu.Lock()

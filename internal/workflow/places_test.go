@@ -176,6 +176,25 @@ func TestAPodHasOnePromiseThatEndsAtItsBound(t *testing.T) {
 	}
 }
 
+// A promise holds room on the node its pod is pinned to. On a (6Gi) and b
+// (5Gi) a coding pod's 4Gi is promised on a, the node with the most memory
+// free. A platform pod of 1536Mi then lands on a, which has 512Mi left
+// beside the promise; b keeps its 5Gi, where a second coding pod goes.
+func TestAPromiseHoldsRoomOnItsOwnNode(t *testing.T) {
+	ctx := context.Background()
+	api := kubetest.New(t)
+	putNode(api, "a", "89671164575", "7950m", "6Gi", "[]")
+	putNode(api, "b", "89671164575", "7950m", "5Gi", "[]")
+	p := placer(t, api)
+	if node, r, why, _, err := p.Take(ctx, "ns-x/worker-s-room-x", codingNeed, time.Time{}); r == nil || node != "a" {
+		t.Fatalf("the first coding pod: node %q, %s %v; want a", node, why, err)
+	}
+	putPod(api, "platform", "db", "a", "", "", "1536Mi")
+	if node, r, why, _, err := p.Take(ctx, "ns-y/worker-s-room-y", codingNeed, time.Time{}); r == nil || node != "b" {
+		t.Fatalf("the second coding pod: node %q, %s %v; want b", node, why, err)
+	}
+}
+
 // A card's own promise is the room its wait took, not room another card
 // holds: on 6Gi with card c's 4Gi promised, c is admitted, and card d,
 // which has none, is refused in the 2Gi left.
