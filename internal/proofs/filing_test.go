@@ -471,7 +471,7 @@ func (n nodes) NodeStorage(context.Context) ([]kube.NodeStorage, []kube.PodReque
 // A filing's run takes its runner pod's room as a session's pod does:
 // with no node room for it the run creates no pod and fails as room lost,
 // so the workflow waits for room again and counts no run; with room it
-// runs.
+// runs on the node its room was taken on, n1.
 func TestAFilingsRunWithNoRoomCreatesNoPodAndLosesItsRoom(t *testing.T) {
 	r := newRig(t, false)
 	r.filingSeed()
@@ -491,6 +491,9 @@ func TestAFilingsRunWithNoRoomCreatesNoPodAndLosesItsRoom(t *testing.T) {
 		filingArtifact(t, "reads_calm", "TestReadsCalm", "reads_calm.html"), filingArtifact(t, "pages_ok", "TestPagesOk", "pages_ok"), filingRed(t, "holdout-4", "TestKeyLog"))))
 	if got := r.runFiled(); got != (activityio.FiledRun{}) || len(r.cluster.created()) != 1 {
 		t.Fatalf("the run with room = %+v with %d pods, want it to store on one pod", got, len(r.cluster.created()))
+	}
+	if aff, want := r.cluster.podSpec(r.cluster.created()[0])["affinity"], kube.PinnedTo("n1"); !reflect.DeepEqual(aff, want) {
+		t.Fatalf("the runner pod's affinity = %v, want it pinned to n1", aff)
 	}
 }
 

@@ -191,7 +191,7 @@ cache) in storage, since a cache's directory stays on a node up to 14 days
 after its last pod. A pod pinned to a node counts there before the
 scheduler binds it. The room this factoryd has promised to a pod it has
 not created yet counts on the node it was promised on, to which the pod is
-pinned: a CI runner's pod and a session's pod alike. The pods no node
+pinned: a CI runner's pod, a session's pod and a prover's runner pod at main alike. The pods no node
 holds yet then take their room as a new pod would, on the node with the
 most memory free. A node with a NoSchedule or NoExecute taint holds no
 work pod. A promise lasts until a read holds its pod, so every pod counts

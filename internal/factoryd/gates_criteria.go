@@ -655,7 +655,7 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 		if pr != 0 {
 			ref = pullRef(pr)
 		}
-		ran, outcomes, err := r.runProofs(ctx, t, repo, ref, commit, "", entries, proofsBudget)
+		ran, outcomes, err := r.runProofs(ctx, t, repo, ref, commit, "", "", entries, proofsBudget)
 		// a pod that ended early leaves the criteria it did not reach
 		// unmet; a hold-out it did not reach is no verdict, so the
 		// activity fails and runs again

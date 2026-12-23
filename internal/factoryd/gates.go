@@ -771,8 +771,8 @@ const proofsBudget = activityio.ReproActivityTimeout - 15*time.Minute
 // harness.MaxProofsList is a terminal error, before any pod; a sandbox
 // that cannot start is a *sessionfacts.StartFailure; a pod that does not take the list
 // is an error; a log that ends before the closing line keeps the runs
-// read, with errLogEnded.
-func (r *gates) proofRuns(ctx context.Context, t kernel.Task, repo kernel.Repo, ref, commit, at string, entries []harness.Proof, budget time.Duration) (runs map[string]harness.ProofRun, runErr string, err error) {
+// read, with errLogEnded. A node other than "" pins the pod to it.
+func (r *gates) proofRuns(ctx context.Context, t kernel.Task, repo kernel.Repo, ref, commit, at, node string, entries []harness.Proof, budget time.Duration) (runs map[string]harness.ProofRun, runErr string, err error) {
 	list, err := json.Marshal(entries)
 	if err != nil {
 		return nil, "", err
@@ -781,8 +781,12 @@ func (r *gates) proofRuns(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 		return nil, "", activityio.TerminalError("the proofs list is %d bytes, past the %d MiB the worker takes", len(list), harness.MaxProofsList>>20)
 	}
 	bearer := rand.Text()
+	spec := r.proofsPodSpec(t, repo, ref, commit, at, bearer, budget)
+	if node != "" {
+		spec["spec"].(map[string]any)["affinity"] = kube.PinnedTo(node)
+	}
 	var read []harness.ProofRun
-	err = r.runnerPod(ctx, t, r.proofsPodSpec(t, repo, ref, commit, at, bearer, budget), func(ns, podName string) error {
+	err = r.runnerPod(ctx, t, spec, func(ns, podName string) error {
 		if err := r.postWorkerUntil(ctx, nil, ns, podName, bearer, "/proofs", json.RawMessage(list), checkinBriefWait); err != nil {
 			return fmt.Errorf("hand the proofs pod its list: %w", err)
 		}
@@ -800,13 +804,14 @@ func (r *gates) proofRuns(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 	return runs, runErr, err
 }
 
-// runProofs runs entries through proofRuns within budget and answers the runs it read
+// runProofs runs entries through proofRuns within budget, on node when it
+// names one, and answers the runs it read
 // beside each entry's outcome, by its id. A pod that ended before it
 // reported every entry returns them with a *proofsEnded: the entries it
 // reached keep theirs, the rest are no report. A worker that ran no entry
 // and says why, as a fetch that failed for good, is a *sessionfacts.StartFailure.
-func (r *gates) runProofs(ctx context.Context, t kernel.Task, repo kernel.Repo, ref, commit, at string, entries []harness.Proof, budget time.Duration) (runs map[string]harness.ProofRun, outcomes map[string]proofOutcome, err error) {
-	runs, runErr, err := r.proofRuns(ctx, t, repo, ref, commit, at, entries, budget)
+func (r *gates) runProofs(ctx context.Context, t kernel.Task, repo kernel.Repo, ref, commit, at, node string, entries []harness.Proof, budget time.Duration) (runs map[string]harness.ProofRun, outcomes map[string]proofOutcome, err error) {
+	runs, runErr, err := r.proofRuns(ctx, t, repo, ref, commit, at, node, entries, budget)
 	ended := errors.Is(err, errLogEnded)
 	if err != nil && !ended {
 		return nil, nil, err
