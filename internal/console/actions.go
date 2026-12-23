@@ -2549,7 +2549,7 @@ func (c *Console) closePlan(ctx context.Context, a actor, t kernel.Task, note st
 func (c *Console) planCloseRefusal(ctx context.Context, a actor, t kernel.Task, err error) error {
 	switch {
 	case errors.Is(err, factoryd.ErrNotApprover) && a.decider == "agent":
-		return refuse(http.StatusConflict, fmt.Sprintf("This turn runs on no line the human typed, so it waives no criteria: plan #%d has open criteria, and its Close waives each of them. Give them the choice with ask, its press bound to close, or let them press Close on the plan's drawer.", t.IssueNumber))
+		return refuse(http.StatusConflict, fmt.Sprintf("The factory agent waives no criteria: plan #%d has open criteria, and its Close waives each of them. Give the human the choice with ask, its press bound to close, or let them press Close on the plan's drawer.", t.IssueNumber))
 	case errors.Is(err, factoryd.ErrNotApprover):
 		return refuse(http.StatusForbidden, fmt.Sprintf("Only the approvers of project %s may close plan #%d while it has open criteria, because Close waives each of them: ask an approver to close it.", c.projectName(ctx, t.Repository), t.IssueNumber))
 	case errors.Is(err, factoryd.ErrNoReason):
@@ -3346,8 +3346,7 @@ func (c *Console) doReleaseHold(ctx context.Context, a actor, id string) (string
 }
 
 // agentOnHeld refuses the agent's own action on card t, which a human
-// holds: only the human releases, starts or closes a held card, and a turn
-// on no line the human typed decides as the agent.
+// holds: only the human's press releases, starts or closes a held card.
 func (c *Console) agentOnHeld(ctx context.Context, a actor, t kernel.Task, action string) error {
 	if !t.Held() || a.decider != "agent" {
 		return nil
