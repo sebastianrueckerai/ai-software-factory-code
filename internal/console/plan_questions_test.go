@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -869,4 +870,63 @@ func TestACaseWakesDoorToAHumanIsHandUp(t *testing.T) {
 	result, _, status := r.chatTurnOf(t, s, &events).call(factoryd.OperatorCall{Name: "hand_up", Arguments: analysis})
 	equal(t, "hand_up in a human's turn", []any{result, status}, []any{"Refused: `hand_up` hands up the case a wake holds, and this turn holds none: " +
 		"record what you found beside a card's ask with `attach_analysis`.", http.StatusConflict})
+}
+
+// The measured confirmation call of 2026-12-23 on whiteboard3 named a
+// decision and no question, and its refusal said "Question 0 takes an
+// answer, not a decision". A plan question's wake offers answer with the
+// plan's parameters alone; a decision that names no question decides the
+// revision's confirmation, refused here with what still blocks it and how
+// to settle it; a decision on another question is refused naming the
+// confirmation's number; and once the extra promise is kept the decision
+// confirms.
+func TestAPlanConfirmationIsTheDecisionThatNamesNoQuestion(t *testing.T) {
+	r, g, conv, ids := planWakeRig(t, measuredQuestions()[0], plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: "Confirm revision 1 of the plan."})
+	if _, err := r.pg.DB().ExecContext(t.Context(), `UPDATE cases SET owner_rung = CASE WHEN id = $2 THEN 2 ELSE 0 END WHERE id IN ($1, $2)`, ids[0], ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pg.PutPlanProofs(t.Context(), "t-p", 1, []gateresults.PlanProof{{Idx: 1, Round: 1, ID: "one_write", Origin: gateresults.ProofOriginHoldout,
+		State: gateresults.ProofProposed, Claim: "Two writes with one revision keep the first", Inputs: "two PUTs of revision 3 at once", Expected: "one 200 and one 409"}}); err != nil {
+		t.Fatal(err)
+	}
+	g.replies = [][]string{
+		{call(1, "answer", `{"task_id":"t-p","revision":1,"question":1,"decision":"confirm"}`)},
+		{call(2, "answer", `{"action":"confirm_criteria","args":{"criterion":"","summary":"","task_id":"","title":"","verdict":"met","why":""},"decision":"confirm","revision":1,"task_id":"t-p"}`)},
+		{call(3, "answer", `{"task_id":"t-p","revision":1,"holdout":1,"decision":"keep","text":"It restates the spec's rule on stale writes."}`)},
+		{call(4, "answer", `{"task_id":"t-p","revision":1,"decision":"confirm","text":"Revision 1 states the issue's scope."}`)},
+		{say("Confirmed revision 1.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[1]); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	calls := g.calls()
+	if len(calls) != 5 {
+		t.Fatalf("%d model calls, want 5", len(calls))
+	}
+	var keys []string
+	for _, tool := range calls[0]["tools"].([]any) {
+		if f := tool.(map[string]any)["function"].(map[string]any); f["name"] == "answer" {
+			keys = slices.Sorted(maps.Keys(f["parameters"].(map[string]any)["properties"].(map[string]any)))
+		}
+	}
+	equal(t, "answer's parameters", keys, []string{"answers", "decision", "holdout", "question", "revision", "task_id", "text"})
+	rows, err := r.pg.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []string
+	for _, m := range rows {
+		for _, tc := range m.ToolCalls {
+			results = append(results, tc.Result)
+		}
+	}
+	equal(t, "the answers", results, []string{
+		"Refused: Question 1 of plan #20 takes an answer, not a decision: the confirmation of revision 1 is question 2.",
+		"Refused: Plan #20 is not confirmed: This revision's extra promises wait to be kept or dropped before its confirmation. " +
+			"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text). A kept one: The prover writes its hidden test, which no card's brief carries, and the gate on the stage's last card runs it. A red one opens to that card's builder.\n" +
+			"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409",
+		"Kept extra promise 1 of plan #20. It cannot be undone.",
+		"Confirmed plan #20; it waits for the answers still open. It cannot be undone."})
+	if k, err := r.pg.CaseByID(t.Context(), ids[1]); err != nil || k.Status != cases.CaseResolved || k.Resolution == nil || k.Resolution.Rung != 2 {
+		t.Fatalf("the confirmation's case %d = %+v, %v; want it resolved by the agent at rung 2", ids[1], k, err)
+	}
 }

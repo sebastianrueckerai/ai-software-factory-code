@@ -258,6 +258,9 @@ func (t *turn) def(tool chatTool) factoryd.OperatorTool {
 		return factoryd.OperatorTool{Name: m.Name, Description: m.Description, Parameters: m.Parameters}
 	}
 	d := tool.def(tool.memberOnly || slices.Contains(t.cfg.Confirm, tool.name))
+	if tool.name == "answer" && t.step() == planQuestionStep {
+		return planAnswerDef(d)
+	}
 	if tool.name != handUpTool {
 		return d
 	}
@@ -269,6 +272,25 @@ func (t *turn) def(tool chatTool) factoryd.OperatorTool {
 				"description": "a choice of the question you hold, as written; confirm or revise on a confirmation"}}}
 		params["properties"] = props
 	}
+	return d
+}
+
+// planAnswerKeys are the answer tool's parameters a plan question's wake
+// offers: the plan's own, no case's action.
+var planAnswerKeys = []string{"task_id", "revision", "answers", "question", "decision", "holdout", "text"}
+
+// planAnswerDef is answer's schema d in a plan question's wake:
+// planAnswerKeys alone, and the reasons of a decision in text.
+func planAnswerDef(d factoryd.OperatorTool) factoryd.OperatorTool {
+	params := maps.Clone(d.Parameters.(map[string]any))
+	props := maps.Clone(params["properties"].(map[string]any))
+	maps.DeleteFunc(props, func(k string, _ any) bool { return !slices.Contains(planAnswerKeys, k) })
+	props["decision"] = map[string]any{"type": "string", "enum": []string{plans.DecisionConfirm, factoryd.DecisionRevise, factoryd.DecisionKeep, factoryd.DecisionDrop},
+		"description": "confirm or revise the revision's confirmation, with no question; keep or drop the extra promise holdout names"}
+	props["text"] = str("your answer; with a decision, your reason")
+	params["properties"] = props
+	d.Parameters = params
+	d.Description = "Answer the open questions of a plan's revision, keep or drop its extra promises, or confirm it."
 	return d
 }
 

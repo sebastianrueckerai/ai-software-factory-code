@@ -483,7 +483,12 @@ resources page, a period that recurs and no instant.
   `history`, `card_step`, `plan`, `session`, `session_steps`,
   `session_step`, `session_search`), `answer` and `hand_up`; any
   other call, as `inspect` or `web_search`, is refused with the case and
-  how it ends. A wake's
+  how it ends. Its `answer` holds the plan's parameters alone (`task_id`,
+  `revision`, `answers`, `question`, `decision`, `holdout`, `text`, the
+  reasons of a decision in `text`). In any turn a plan answer whose
+  `decision` is confirm or revise and that names no `question` decides
+  the revision's confirmation, and a decision on another question is
+  refused naming the confirmation's number. A wake's
   turn, other than a case's or a timer's, decides its own end with `read_reply`
   and no `case_id`: `handled` or `nothing` end it with no case and no
   further turn; `tell` and `ask` open a case of kind `wake_reply` on the

@@ -1009,8 +1009,11 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d revision %d has no question %d.", t.IssueNumber, revision, idx))
 	case errors.Is(err, factoryd.ErrDecisionRequired):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d is its confirmation: Confirm accepts the spec and the criteria as this revision states them, and Ask for changes sends your words to the planner.", idx, t.IssueNumber))
+	case errors.Is(err, factoryd.ErrDecisionReserved) && confirmationOf(qs) == 0:
+		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d takes an answer, not a decision, and revision %d asks no confirmation.", idx, t.IssueNumber, revision))
 	case errors.Is(err, factoryd.ErrDecisionReserved):
-		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d takes an answer, not a decision.", idx, t.IssueNumber))
+		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d takes an answer, not a decision: the confirmation of revision %d is question %d.",
+			idx, t.IssueNumber, revision, confirmationOf(qs)))
 	case errors.Is(err, factoryd.ErrReviseWords):
 		return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the planner's next run.")
 	case errors.Is(err, factoryd.ErrHoldoutsOpen):
@@ -1224,6 +1227,8 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d revision %d has no such question.", t.IssueNumber, revision))
 	case errors.Is(err, factoryd.ErrDecisionRequired):
 		return "", refuse(http.StatusConflict, "One of those questions is its confirmation: Confirm accepts the spec and the criteria as this revision states them, and Ask for changes sends your words to the planner.")
+	case errors.Is(err, factoryd.ErrDecisionReserved) && confirmationOf(qs) > 0:
+		return "", refuse(http.StatusConflict, fmt.Sprintf("One of those questions takes an answer, not a decision: the confirmation of revision %d is question %d.", revision, confirmationOf(qs)))
 	case errors.Is(err, factoryd.ErrDecisionReserved):
 		return "", refuse(http.StatusConflict, "One of those questions takes an answer, not a decision.")
 	case errors.Is(err, factoryd.ErrReviseWords):

@@ -998,6 +998,10 @@ func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 		if len(in.Answers) > 0 {
 			return t.c.doAnswerPlanQuestions(ctx, a, in.TaskID, in.Revision, in.Answers)
 		}
+		if in.Question == 0 && (in.Decision == plans.DecisionConfirm || in.Decision == factoryd.DecisionRevise) {
+			// a decision that names no question decides the confirmation
+			in.Question = confirmationOf(qs)
+		}
 		return t.c.doAnswerPlanQuestion(ctx, a, in.TaskID, in.Revision, in.Question, in.Decision, in.Text)
 	case in.Question > 0 || in.Decision != "":
 		return "", wrongState(k, t.c.capFactsOf(ctx, k), "an open plan question")
@@ -1005,6 +1009,11 @@ func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 		return t.c.doAnswerAs(ctx, t.a, in.TaskID, in.Text, in.Action, in.Args)
 	}
 	return t.c.doAnswer(ctx, t.a, in.TaskID, in.Text)
+}
+
+// confirmationOf is the number of qs's confirmation question, 0 for none.
+func confirmationOf(qs []plans.PlanQuestion) int {
+	return slices.IndexFunc(qs, func(q plans.PlanQuestion) bool { return q.Kind == plans.QuestionConfirmation }) + 1
 }
 
 // decideHoldout keeps or drops the extra promise in.Holdout of plan k's
