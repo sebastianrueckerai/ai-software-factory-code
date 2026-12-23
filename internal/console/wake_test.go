@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -465,4 +466,33 @@ func TestAWatchWakeAHumanJoinedAnswersInText(t *testing.T) {
 	if n := len(g.calls()); n != 3 || len(opened) != 0 {
 		t.Fatalf("%d model calls, opened %q; want the human's turn, the wake's two calls and no case", n, opened)
 	}
+}
+
+// A case's wake whose case was withdrawn by another's hand makes no call after it: the turn ends
+// on a row that names the case, and the model is never called.
+func TestACaseWakeWhoseCaseWasWithdrawnMakesNoCall(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	c, _, err := r.pg.OpenCase(t.Context(), cases.Case{TaskID: "t-m", Repository: "sf/code", Kind: casekinds.CaseSessionCap, StateKey: "cap", Problem: "#5 is at its session cap."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.WithdrawCase(t.Context(), c.ID, "a writer's comment moved the card on"); err != nil {
+		t.Fatal(err)
+	}
+	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.replies = [][]string{{say("never said")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #5.", []string{"t-m"}, c.ID); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(g.calls()); n != 0 {
+		t.Fatalf("%d model calls, want none", n)
+	}
+	equal(t, "the turn's row", rows[len(rows)-1].Content, fmt.Sprintf("The turn stopped before its next call: case %d was withdrawn, so no case waits for it.", c.ID))
 }

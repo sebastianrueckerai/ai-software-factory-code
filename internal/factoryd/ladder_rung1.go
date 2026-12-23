@@ -868,6 +868,15 @@ func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 		return
 	}
 	var f cases.CaseFacts
+	read := ctx
+	// a case that ends while the rung runs ends its conversation before
+	// the next call, the call in flight let finish
+	ctx = WithCallStop(ctx, func() string {
+		if k, err := r.store.CaseByID(read, caseID); err == nil && k.Status != cases.CaseOpen {
+			return fmt.Sprintf("case %d is %s, so rung 1 made no call after it", caseID, k.Status)
+		}
+		return ""
+	})
 	out, err := func() (RungOutcome, error) {
 		head, _ := c.Facts["head"].(string)
 		model, _ := c.Facts["model"].(string)

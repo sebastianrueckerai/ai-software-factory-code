@@ -410,7 +410,10 @@ ended before its end (a stream before its `[DONE]` line, a JSON answer
 short of its body), is priced from LiteLLM's spend log by the hold id the
 gateway tags it with: the rows' sum, nothing when the log shows none
 within 45 s, the hold when the log cannot be read. It is audited
-`client_canceled` or `upstream_stream_cut`. A cut answer reaches its
+`client_canceled` or `upstream_stream_cut`. So the factory's own stops
+cut no call: a rung 1 check-in whose case ended while it ran, and a
+case's wake whose every case was withdrawn or answered by a human, let
+the call in flight end and make no call after it. A cut answer reaches its
 caller cut: the gateway
 and the sandbox's identity proxy end their own answer without its end,
 which opencode reads as a reset connection and retries. A known cost above
@@ -677,8 +680,9 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   (a session that stops or ends first answers 409, and the agent is told
   it did not arrive), then records an `agent_escalation` intake event.
   The session trips its supervision with an escalation, no check-in
-  (one arriving during a check-in cuts the conversation and wins over
-  its answer): the worker pushes its work in progress, the task
+  (one arriving during a check-in ends the conversation and wins over
+  its answer: the call in flight runs to its end, which a cut would bill
+  whole, and no call follows it; a human's hold alone cuts it at once): the worker pushes its work in progress, the task
   goes `waiting-human`, the question is commented on the issue, and a
   trusted answer resumes the task. The agent reads "escalated; this
   session will end".
@@ -951,7 +955,8 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
 
   A cut that arrives during a check-in on another trip does not cut that
   conversation. It waits for the answer and is judged next. A later cut
-  replaces it, an escalation still cuts the conversation and wins, and an
+  replaces it, an escalation still ends the conversation before its next
+  call and wins, and an
   answer that stops the session drops it. Only a coding session whose
   card the planner can cut may ask: a plan's child, or a direct card whose
   project's process has a plan track. Report and planner sessions cannot

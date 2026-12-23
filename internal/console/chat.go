@@ -1388,6 +1388,14 @@ func (t *turn) run(id, notice string) {
 			t.stopEnd("")
 			return
 		}
+		if gone := t.wakeCasesGone(); gone != "" {
+			// the case ended by another's hand: no call after it
+			if _, ok := t.save(messenger.ChatMessage{Role: "assistant", Content: gone}); ok {
+				t.send("text", map[string]string{"text": gone})
+				t.send("done", struct{}{})
+			}
+			return
+		}
 		// the thread's rows and this turn's fetches decide the tool list
 		defs := t.offered()
 		// the reasoning rides the bus only (the session_said rule): the
@@ -1564,6 +1572,31 @@ func (t *turn) run(id, notice string) {
 // stands open: the inbox lists it first, and Clear leaves it in view.
 func openAsk(m messenger.ChatMessage) bool {
 	return (messenger.AskFamily(m) != "" || choicePoke(m)) && !m.Settled
+}
+
+// wakeCasesGone is the stop of a case's wake whose every case ended by
+// another's hand since the wake: withdrawn, or answered by a human. ""
+// while one waits for the turn, or the turn answered it.
+func (t *turn) wakeCasesGone() string {
+	if !t.a.caseWake() || len(t.wakeCases) == 0 {
+		return ""
+	}
+	ctx := context.WithoutCancel(t.r.Context())
+	var gone []string
+	for _, id := range t.wakeCases {
+		k, err := t.c.cfg.CaseByID(ctx, id)
+		switch {
+		case err != nil:
+			return ""
+		case k.Status == cases.CaseWithdrawn:
+			gone = append(gone, fmt.Sprintf("case %d was withdrawn", id))
+		case k.Status == cases.CaseResolved && k.Resolution != nil && k.Resolution.Rung == 3:
+			gone = append(gone, fmt.Sprintf("case %d was answered by %s", id, k.Resolution.By))
+		default:
+			return ""
+		}
+	}
+	return "The turn stopped before its next call: " + textutil.AndList(gone) + ", so no case waits for it."
 }
 
 // cardMention is a card's issue number in a reply.
