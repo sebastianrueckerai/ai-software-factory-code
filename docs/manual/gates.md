@@ -863,7 +863,9 @@ action wakes it once. A batch that holds two rows of one case wakes it
 once. A card gets
 one judgment at a time: while rung 1 or rung 2 works on one of its cases,
 the start of either on another case of the card is refused in the same
-write that would start it. A note that rung 2 leaves on a case is no work
+write that would start it; the rung 2 turn on one question of a plan
+revision answers every open question of that revision, the ones that
+wait at rung 0 too. A note that rung 2 leaves on a case is no work
 and holds nothing. A monitor flag's case then ends withdrawn, the
 flag riding on the case at work, whose judge reads it on the card's
 digest; any other case waits at rung 0, a step naming the case it waits

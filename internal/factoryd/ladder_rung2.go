@@ -72,8 +72,38 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64, rounds interfac
 			return "", err
 		}
 		text += r.scrub(planOffer(c, f.Autonomy, off, OpenHoldouts(proofs, revision), round)) + "\n"
+		open, err := r.store.OpenCasesOf(ctx, t.ID)
+		if err != nil {
+			return "", err
+		}
+		text += r.scrub(otherQuestions(c, open, f.Autonomy, off))
 	}
 	return text, nil
+}
+
+// otherQuestions are the lines of rung 2's statement on plan case c for
+// the other questions of its revision that wait at the rungs among open,
+// the card's live cases, in their order, where the agent answers a plan:
+// each with its question and what its answers do (planOffer), since the
+// revision's questions are one judgment, which one answer call takes. One
+// the agent may not answer is handed up in its own wake.
+func otherQuestions(c cases.Case, open []cases.Case, autonomy string, takesOffMain bool) string {
+	revision := cardfaces.FactInt(c, "revision")
+	open = slices.DeleteFunc(slices.Clone(open), func(k cases.Case) bool {
+		return k.ID == c.ID || !planAsk(k) || k.Status != cases.CaseOpen || cardfaces.FactInt(k, "revision") != revision
+	})
+	if len(open) == 0 || plans.PlanAnswerRefusal(2, autonomy, false, false, false) != "" {
+		return ""
+	}
+	const later = " It climbs to its own wake once this turn ends, where `attach_analysis` hands it up."
+	slices.SortFunc(open, func(a, b cases.Case) int { return cardfaces.FactInt(a, "index") - cardfaces.FactInt(b, "index") })
+	text := fmt.Sprintf("Revision %d asks %s, one judgment with this one: answer every question you decide in one answer call, each in answers.\n",
+		revision, textutil.Plural(len(open), "more question", "more questions"))
+	for _, k := range open {
+		text += fmt.Sprintf("Question %d: %s\n", cardfaces.FactInt(k, "index"), k.Problem) +
+			strings.ReplaceAll(planOffer(k, autonomy, takesOffMain, nil, cardfaces.PlanRound{}), plans.PlanAgentStep, later) + "\n"
+	}
+	return text
 }
 
 // BoardText is the project's board digest as the factory agent's wake

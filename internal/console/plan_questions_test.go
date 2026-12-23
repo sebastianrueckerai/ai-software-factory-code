@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -496,5 +498,197 @@ func TestAHumansTurnLendsTheAgentNoneOfTheirRights(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// planWakeRig is plan t-p #20 waiting at revision 1 with qs open, each with
+// its case as the plan's ask opens it, at full auto: rung 2 holds the first
+// question's case, the others wait at rung 0, as on 2026-12-23. It answers
+// the wake's thread and the cases in qs's order, which r.questions keeps
+// when each confirmation and intent question comes after the others.
+func planWakeRig(t *testing.T, qs ...plans.PlanQuestion) (*rig, *chatGateway, int64, []int64) {
+	t.Helper()
+	r, g := newReadsRig(t)
+	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAutonomous, MergeRule: policy.MergeAuto}}
+	plan, _ := json.Marshal(plans.Plan{Summary: "A whiteboard."})
+	r.patch(t, "t-p", `status = 'waiting-human', repository = 'sf/code'`)
+	r.rewritePlan(t, "t-p", 1, plan)
+	r.questions(t, "t-p", 1, qs...)
+	r.request(t, kernel.ApprovalRequest{ID: 40, Kind: kernel.ApprovalPlan, TaskID: "t-p", Project: "sf/code", Status: "pending"})
+	k, _, err := r.pg.Task(t.Context(), "t-p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []int64
+	for i, q := range qs {
+		c, err := factoryd.CaseFromAsk(k, kernel.Event{TaskID: "t-p", Kind: kernel.EventQuestionAsked, Detail: factoryd.PlanAskRow(q, 1, i+1)}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c, _, err = r.pg.OpenCase(t.Context(), c); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, c.ID)
+	}
+	if _, err := r.pg.DB().ExecContext(t.Context(), `UPDATE cases SET owner_rung = 2 WHERE id = $1`, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	conv, err := r.pg.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, g, conv, ids
+}
+
+// measuredQuestions are the four questions of the measured revision, their
+// choices cut short.
+func measuredQuestions() []plans.PlanQuestion {
+	return []plans.PlanQuestion{
+		{Text: "Where does a write send the revision it builds on?", Choices: []string{"Revision in the JSON body", "If-Match header", "A hash of the text"}, Recommended: "Revision in the JSON body"},
+		{Text: "Should the staging smoke test write a real board?", Choices: []string{"Yes", "No"}, Recommended: "Yes"},
+		{Text: "How does a client ask for the board text?", Choices: []string{"Either", "Accept header only"}, Recommended: "Either"},
+		{Text: "Text A has an Images entry for n4 but no node line.", Choices: []string{"A gains the node line", "The parser makes the node"}, Recommended: "A gains the node line"},
+	}
+}
+
+// wakeResults are the results of the wake's tool calls on the thread, by
+// tool, the last of each.
+func wakeResults(t *testing.T, r *rig, conv int64) map[string]string {
+	t.Helper()
+	rows, err := r.pg.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := map[string]string{}
+	for _, m := range rows {
+		for _, tc := range m.ToolCalls {
+			results[tc.Name] = tc.Result
+		}
+	}
+	return results
+}
+
+// The measured call of 2026-12-23: the wake of question 1's case answers all
+// five of revision 1 at once, the three questions and the confirmation at
+// rung 0 too, and each case ends resolved by the agent at rung 2. The
+// hand-up's schema this turn shows takes a choice of the held question.
+func TestAPlanRevisionsAnswersAreOneJudgmentOfItsWake(t *testing.T) {
+	r, g, conv, ids := planWakeRig(t, append(measuredQuestions(), plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: "Confirm revision 1 of the plan."})...)
+	const answers = `{"task_id":"t-p","revision":1,"answers":[{"question":1,"text":"Revision in the JSON body"},{"question":2,"text":"Yes"},` +
+		`{"question":3,"text":"Either"},{"question":4,"text":"A gains the node line"},{"question":5,"decision":"confirm"}]}`
+	g.replies = [][]string{{call(1, "tool_schema", `{"name":"answer"}`, "tool_schema", `{"name":"attach_analysis"}`)}, {call(3, "answer", answers)}, {say("Answered revision 1.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	results := wakeResults(t, r, conv)
+	equal(t, "the answer", results["answer"],
+		"Answered question 1: Revision in the JSON body, question 2: Yes, question 3: Either, question 4: A gains the node line, question 5: confirm of plan #20. It cannot be undone.")
+	for _, id := range ids {
+		if k, err := r.pg.CaseByID(t.Context(), id); err != nil || k.Status != cases.CaseResolved || k.Resolution == nil || k.Resolution.By != kernel.ChatUser || k.Resolution.Rung != 2 {
+			t.Fatalf("case %d = %+v, %v; want it resolved by the agent at rung 2", id, k, err)
+		}
+	}
+	var schema struct {
+		Function struct {
+			Parameters struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"parameters"`
+		} `json:"function"`
+	}
+	if err := json.Unmarshal([]byte(results["tool_schema"]), &schema); err != nil {
+		t.Fatalf("attach_analysis's schema %q: %v", results["tool_schema"], err)
+	}
+	equal(t, "attach_analysis's recommended", schema.Function.Parameters.Properties["recommended"], map[string]any{"type": "object",
+		"description": "the plan answer the human is asked to take", "required": []any{"answer"},
+		"properties": map[string]any{"answer": map[string]any{"type": "string", "enum": []any{"Revision in the JSON body", "If-Match header", "A hash of the text"},
+			"description": "a choice of the question you hold, as written; confirm or revise on a confirmation"}}})
+}
+
+// An answer of the list refused for its own reason leaves the others
+// stored: the intent question is the human's at full auto, so the result
+// names it with why and its case stays open, while the other four resolve.
+// A hand-up of a case of another card names the case the turn holds and
+// how the turn ends it, and the hand-up of the intent question in this turn
+// is refused without calling it another judgment.
+func TestAPlanAnswerRefusedForItselfLeavesTheOthersStored(t *testing.T) {
+	qs := append(measuredQuestions()[:3],
+		plans.PlanQuestion{Kind: plans.QuestionIntent, Text: "The change narrows what was asked. Keep the change?", Choices: []string{plans.IntentKeep, plans.IntentUndo},
+			Recommended: plans.IntentKeep, Intent: policy.IntentNarrows, Change: []string{"the outcome changed"}},
+		plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: "Confirm revision 1 of the plan."})
+	r, g, conv, ids := planWakeRig(t, qs...)
+	other, _, err := r.pg.OpenCase(t.Context(), cases.Case{TaskID: "t-m", Repository: "sf/code", Kind: casekinds.CaseSessionCap, StateKey: "cap", Problem: "#5 is at its session cap."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answers := `{"task_id":"t-p","revision":1,"answers":[{"question":1,"text":"Revision in the JSON body"},{"question":2,"text":"Yes"},` +
+		`{"question":3,"text":"Either"},{"question":4,"text":"` + plans.IntentKeep + `"},{"question":5,"decision":"confirm"}]}`
+	sibling := fmt.Sprintf(`{"task_id":"t-p","case_id":%d,"found":"The change narrows the ask.","recommendation":"keep it"}`, ids[3])
+	elsewhere := fmt.Sprintf(`{"task_id":"t-m","case_id":%d,"found":"The card is at its cap.","recommendation":"give it room"}`, other.ID)
+	r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, kernel.Event) error { return nil }
+	g.replies = [][]string{{call(1, "tool_schema", `{"name":"answer"}`, "tool_schema", `{"name":"attach_analysis"}`)}, {call(3, "attach_analysis", elsewhere)},
+		{call(4, "answer", answers)}, {call(5, "attach_analysis", sibling)}, {say("Question 4 is the human's.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	rows, err := r.pg.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var analyses []string
+	results := map[string]string{}
+	for _, m := range rows {
+		for _, tc := range m.ToolCalls {
+			results[tc.Name] = tc.Result
+			if tc.Name == "attach_analysis" {
+				analyses = append(analyses, tc.Result)
+			}
+		}
+	}
+	equal(t, "the answer", results["answer"], "Answered question 1: Revision in the JSON body, question 2: Yes, question 3: Either, question 5: confirm of plan #20. "+
+		"Question 4 is not answered: Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card. Record your analysis and the option you recommend (`attach_analysis`). It cannot be undone.")
+	for i, id := range ids {
+		want := cases.CaseResolved
+		if i == 3 {
+			want = cases.CaseOpen
+		}
+		if k, err := r.pg.CaseByID(t.Context(), id); err != nil || k.Status != want {
+			t.Fatalf("case %d of question %d = %+v, %v; want it %s", id, i+1, k, err, want)
+		}
+	}
+	equal(t, "the hand-ups", analyses, []string{
+		fmt.Sprintf("Refused: Case %d of #5 is with its check-in at rung 0: leave it, and it wakes you as rung 2 if the check-in hands it up. "+
+			"This turn holds case %d: end it with `answer` or `attach_analysis` and its `case_id`, as the wake says.", other.ID, ids[0]),
+		fmt.Sprintf("Refused: Case %d is question 4 of revision 1 of plan #20, one judgment with case %d, which this turn holds: its answer goes in the same `answer` call as the others, "+
+			"with `revision` 1 and `answers`. A question this turn does not answer climbs to its own wake once the turn ends, where `attach_analysis` hands it up.", ids[3], ids[0])})
+}
+
+// The measured revision held open extra promises: the call's confirmation
+// waits for them and is refused for itself with each one's facts, while the
+// four questions' answers are stored and their cases resolve.
+func TestAPlanConfirmationTheExtraPromisesHoldLeavesTheAnswersStored(t *testing.T) {
+	r, g, conv, ids := planWakeRig(t, append(measuredQuestions(), plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: "Confirm revision 1 of the plan."})...)
+	if _, err := r.pg.PutPlanProofs(t.Context(), "t-p", 1, []gateresults.PlanProof{{Idx: 1, Round: 1, ID: "one_write", Origin: gateresults.ProofOriginHoldout,
+		State: gateresults.ProofProposed, Claim: "Two writes with one revision keep the first", Inputs: "two PUTs of revision 3 at once", Expected: "one 200 and one 409"}}); err != nil {
+		t.Fatal(err)
+	}
+	const answers = `{"task_id":"t-p","revision":1,"answers":[{"question":1,"text":"Revision in the JSON body"},{"question":2,"text":"Yes"},` +
+		`{"question":3,"text":"Either"},{"question":4,"text":"A gains the node line"},{"question":5,"decision":"confirm"}]}`
+	g.replies = [][]string{{call(1, "tool_schema", `{"name":"answer"}`)}, {call(2, "answer", answers)}, {say("The extra promise waits.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	equal(t, "the answer", wakeResults(t, r, conv)["answer"],
+		"Answered question 1: Revision in the JSON body, question 2: Yes, question 3: Either, question 4: A gains the node line of plan #20. "+
+			"Question 5 is not answered: Plan #20 is not confirmed: This revision's extra promises wait to be kept or dropped before its confirmation. "+
+			"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text).\n"+
+			"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409. It cannot be undone.")
+	for i, id := range ids {
+		want := cases.CaseResolved
+		if i == 4 {
+			want = cases.CaseOpen
+		}
+		if k, err := r.pg.CaseByID(t.Context(), id); err != nil || k.Status != want {
+			t.Fatalf("case %d of question %d = %+v, %v; want it %s", id, i+1, k, err, want)
+		}
 	}
 }

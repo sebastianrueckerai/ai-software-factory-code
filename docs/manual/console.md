@@ -496,8 +496,29 @@ resources page, a period that recurs and no instant.
   turn with the case's id, the door its own
   wake takes and when that wake comes: again once an action it lacks
   comes on offer, and by the due of its rung 2 step, when it goes to a
-  human; a timer the agent sets is no such wake. The ladder runs one
+  human; a timer the agent sets is no such wake. In a case's wake such a
+  refusal of another judgment's case adds the cases the turn holds and
+  how it ends them. The ladder runs one
   judgment of a card at a time and books its cost on that wake's step.
+  The open questions of one plan revision, its confirmation among them,
+  are one judgment: the wake of any of them lists the others that wait
+  at the rungs, each with what its answers do, and `answer` with the
+  revision's `answers` takes every one of them in that turn, whatever
+  rung holds its case, each case ending with its answer. An answer the
+  list holds that is refused for itself (a question the revision lacks
+  or the call names twice, a text or a decision out of shape, an intent
+  question, a confirmation the plan's guard keeps for the human, or one
+  that waits for the revision's extra promises) leaves the others
+  stored: the result names each refused question with why, and with
+  none stored the call is refused with them all. A decider the plan's
+  guard refuses for the whole plan, below full auto, is refused whole.
+  A hand-up of another question of that revision in the turn is refused
+  with that its answer goes in the same call, and a question the turn
+  leaves open climbs to its own wake. In a wake that holds only plan
+  questions with choices or confirmations, `attach_analysis`'s schema
+  takes the recommendation as `recommended.answer`, an enum of their
+  choices (confirm or revise on a confirmation); in any other turn
+  `recommended.answer` counts before `recommended.action`.
   Its tools (`policy.ChatTools`) are the reads `manual` (with no topic
   the list of topics; with the topic `factory` the factory's manual,
   rendered from the code at call time, whose states, gates and section on

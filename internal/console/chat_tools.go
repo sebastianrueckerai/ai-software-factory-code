@@ -1374,7 +1374,7 @@ func (t *turn) mergeOnRungs(k kernel.Task, q kernel.ApprovalRequest) error {
 		return refuse(http.StatusConflict, fmt.Sprintf("The merge request of #%d is case %d: decide it with `answer` and `case_id` %d, or hand it up with `attach_analysis`, `case_id` %d and the recommended action.",
 			k.IssueNumber, c.ID, c.ID, c.ID))
 	}
-	return caseHeld(k, c)
+	return t.caseHeld(k, c)
 }
 
 // ownCase says this turn read the wake of case id, its own or one it
@@ -1418,14 +1418,53 @@ func (t *turn) heldCase(k kernel.Task, id int64) error {
 	if err != nil || c.TaskID != k.ID || c.Status != cases.CaseOpen {
 		return nil
 	}
-	return caseHeld(k, c)
+	return t.caseHeld(k, c)
 }
 
-// planOnRungs refuses, outside the case's own wake, an answer to a
-// question of plan k whose case climbs its rungs (caseHeld): the question
-// reaches a human only through the case's face, once a rung hands it up.
-// The case is the one of the answer's revision and question.
+// caseHeld is the package's caseHeld in this turn: a case of the plan
+// revision whose case the turn holds is one judgment with it, which the
+// turn's answer takes; the refusal of any other case names the cases the
+// turn holds and how it ends them.
+func (t *turn) caseHeld(k kernel.Task, c cases.Case) error {
+	var held int64
+	revision := cardfaces.FactInt(c, "revision")
+	if cardfaces.PlanCase(c) {
+		held = t.heldRevision(k, revision)
+	}
+	if held != 0 {
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("Case %d is question %d of revision %d of plan #%d, one judgment with case %d, which this turn holds: "+
+			"its answer goes in the same `answer` call as the others, with `revision` %d and `answers`. A question this turn does not answer climbs to its own wake once the turn ends, where `attach_analysis` hands it up.",
+			c.ID, cardfaces.FactInt(c, "index"), revision, k.IssueNumber, held, revision))
+	}
+	err := caseHeld(k, c)
+	if t.a.caseWake() && len(t.wakeCases) > 0 {
+		return refuseAgent(http.StatusConflict, err.Error()+" "+t.wakeEnd())
+	}
+	return err
+}
+
+// heldRevision is the case of this turn's wakes that is a question of
+// revision of plan k, 0 for none: the turn holds the revision's one
+// judgment, every open question of it.
+func (t *turn) heldRevision(k kernel.Task, revision int) int64 {
+	for _, id := range t.wakeCases {
+		c, err := t.c.cfg.CaseByID(t.r.Context(), id)
+		if err == nil && c.TaskID == k.ID && cardfaces.PlanCase(c) && cardfaces.FactInt(c, "revision") == revision {
+			return id
+		}
+	}
+	return 0
+}
+
+// planOnRungs refuses, in a turn that holds no question of the answer's
+// revision, an answer to a question of plan k whose case climbs its rungs
+// (caseHeld): the question reaches a human only through the case's face,
+// once a rung hands it up. The open questions of one revision are one
+// judgment, which the turn holding any of them answers whole.
 func (t *turn) planOnRungs(k kernel.Task, in toolInput) error {
+	if t.heldRevision(k, in.Revision) != 0 {
+		return nil
+	}
 	open, err := t.c.cfg.OpenCasesOf(t.r.Context(), k.ID)
 	if err != nil {
 		log.Printf("console: the cases of %s: %v", k.ID, err)
@@ -1439,8 +1478,8 @@ func (t *turn) planOnRungs(k kernel.Task, in toolInput) error {
 		i := slices.IndexFunc(open, func(c cases.Case) bool {
 			return cardfaces.PlanCase(c) && c.Status == cases.CaseOpen && cardfaces.FactInt(c, "revision") == in.Revision && cardfaces.FactInt(c, "index") == q
 		})
-		if i >= 0 && !t.ownCase(open[i].ID) {
-			return caseHeld(k, open[i])
+		if i >= 0 {
+			return t.caseHeld(k, open[i])
 		}
 	}
 	return nil

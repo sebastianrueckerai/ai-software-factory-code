@@ -647,7 +647,7 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 		case factoryd.StatementOffers(statement, cases.ActExtend):
 			end = fmt.Sprintf("End case %d with give_room for more room, with answer and its case_id for its other actions, or with attach_analysis, its case_id and the recommended action.", id)
 		case kind == string(casekinds.CasePlanQuestion) || kind == string(casekinds.CasePlanConfirmation):
-			end = fmt.Sprintf("End case %d with answer on the plan's revision and question, with no case_id, or with attach_analysis, case_id %d and the recommended answer.", id, id)
+			end = fmt.Sprintf("End case %d with one answer call on the plan's revision, every question of it you decide in answers, with no case_id, or with attach_analysis, case_id %d and the recommended answer.", id, id)
 		case cases.ChoiceKind(casekinds.CaseKind(kind)):
 			end = fmt.Sprintf("End case %d with answer, its case_id and one of the card's choices as text, or with attach_analysis, case_id %d and a choice's value as the recommended answer.", id, id)
 		}

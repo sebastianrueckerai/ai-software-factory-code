@@ -63,7 +63,7 @@ func (t *turn) attachAnalysis(in toolInput) (string, error) {
 	if t.c.cfg.HandUpRung2 != nil {
 		rec := factoryd.RungTwoRecommendation{Grounds: recommendation}
 		if in.Recommended != nil {
-			rec.Action, rec.Args = cmp.Or(strings.TrimSpace(in.Recommended.Action), strings.TrimSpace(in.Recommended.Answer)), in.Recommended.Args
+			rec.Action, rec.Args = cmp.Or(strings.TrimSpace(in.Recommended.Answer), strings.TrimSpace(in.Recommended.Action)), in.Recommended.Args
 		}
 		handled, err := t.c.cfg.HandUpRung2(t.r.Context(), k.ID, in.CaseID, found, rec, t.readList())
 		var refused factoryd.ErrActRefused
