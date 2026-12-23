@@ -282,7 +282,7 @@ func TestAPlannerSessionThatFiledNothingIsToldItsMeasuredCause(t *testing.T) {
 			work, paths := measuredWork(t, c.reads, c.toolMs, c.toolBytes, c.perRead, "length", c.output, c.reasoning, c.ran)
 			out := sessionOutcome{trip: &sessionfacts.Trip{Kind: sessionfacts.TripNoProgress, Detail: c.trip},
 				result: &harness.Result{Summary: "opencode serve: context canceled"}, work: work}
-			got := noPlanFindings(stepPlanCriteria, policy.StepChange{}, "", out.endWhy(4*time.Hour), work, tools)
+			got := noPlanFindings(stepPlanCriteria, policy.StepChange{}, "", out.endWhy(4*time.Hour, tools), work, tools)
 			want := []string{
 				"plan: the session ended without filing through the file_criteria tool",
 				"plan: the session ended without a last message: its last model step to end was cut at its output limit (finish reason length) after " +
@@ -314,11 +314,14 @@ func TestTheWayOnFollowsTheMeasuredCause(t *testing.T) {
 		t.Fatalf("reads finding = %q, want %q", got[3], want)
 	}
 	wall := sessionOutcome{trip: &sessionfacts.Trip{Kind: sessionfacts.TripWallClock}, work: work}
-	if got, want := wall.endWhy(4*time.Hour), "its last model step to end was cut at its output limit (finish reason length) after 64000 output tokens, 62000 of them reasoning; then the session's 4h of agent time ran out before it reported: report early, and a large report in parts"; got != want {
+	if got, want := wall.endWhy(4*time.Hour, []string{policy.ToolPutCard, policy.ToolWriteBrief, policy.ToolEditBrief, policy.ToolFileCards}), "its last model step to end was cut at its output limit (finish reason length) after 64000 output tokens, 62000 of them reasoning; then the session's 4h of agent time ran out before it reported: store one item per call with put_card, write_brief and edit_brief"; got != want {
 		t.Fatalf("why = %q, want %q", got, want)
 	}
+	if got, want := wall.endWhy(4*time.Hour, []string{policy.ToolManual}), "its last model step to end was cut at its output limit (finish reason length) after 64000 output tokens, 62000 of them reasoning; then the session's 4h of agent time ran out before it reported: report early, and a large report in parts"; got != want {
+		t.Fatalf("why of a step with no item writer = %q, want %q", got, want)
+	}
 	idle := sessionOutcome{result: &harness.Result{Summary: "the agent's last model step finished on \"length\""}, work: work}
-	if got := idle.endWhy(4 * time.Hour); got != idle.result.Summary {
+	if got := idle.endWhy(4*time.Hour, nil); got != idle.result.Summary {
 		t.Fatalf("why = %q, want the worker's words", got)
 	}
 }

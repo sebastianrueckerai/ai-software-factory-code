@@ -358,7 +358,8 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 	case out.start != nil:
 		end.why, end.start = out.start.Error(), out.start
 	default:
-		end.why, end.pending = out.endWhy(s.agentTime), out.pending
+		p, _ := prompts.ProfileOf(s.step, s.change)
+		end.why, end.pending = out.endWhy(s.agentTime, p.Tools.Gateway), out.pending
 	}
 	if end.report == "" && end.start == nil {
 		over, err := r.store.OverHoldCall(ctx, t.ID, startedAt)
@@ -390,14 +391,15 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 
 // endWhy is why a session that left no report ended, from what was
 // measured: its last model step cut at its output limit, then the
-// supervisor's stop or its agentTime running out. A session that went idle
+// supervisor's stop or its agentTime running out, whose way on comes from
+// the session's gateway tools (prompts.CutWay). A session that went idle
 // has the worker's words, which lead with how its last step finished.
-func (out sessionOutcome) endWhy(agentTime time.Duration) string {
+func (out sessionOutcome) endWhy(agentTime time.Duration, tools []string) string {
 	cut := out.work.last.cut()
 	switch {
 	case out.trip != nil && out.trip.Kind == sessionfacts.TripWallClock:
 		// the worker's own end says only that it was stopped
-		return cut + "the session's " + textutil.DurationText(agentTime) + " of agent time ran out before it reported: report early, and a large report in parts"
+		return cut + "the session's " + textutil.DurationText(agentTime) + " of agent time ran out before it reported: " + cmp.Or(prompts.CutWay(tools), "report early, and a large report in parts")
 	case out.trip != nil:
 		return cut + "the supervisor stopped the session on " + string(out.trip.Kind) + ": " + out.trip.Detail
 	case out.result != nil:
