@@ -868,7 +868,43 @@ func ProverGuide(p plans.Plan, holdouts []gateresults.PlanProof, foundation *pla
 		fmt.Fprintf(&b, "\nThe foundation card %s is on main. Its brief named the contracts every card builds on; read them there:\n%s\n",
 			foundation.Key, strings.TrimSpace(foundation.Brief))
 	}
+	if reach := stageReach(p); reach != "" {
+		b.WriteString("\n" + reach)
+	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// stageReach is what the head of the running stage's gate holds, for a
+// plan of more than one stage: the cards cut so far with their directories
+// and summaries, and the stages ahead, whose work no test may reach. ""
+// for a plan of one stage.
+func stageReach(p plans.Plan) string {
+	list, i := stageList(p), stageIndex(p, p.Stage)
+	if len(list) < 2 || i < 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "The plan runs in stages, and this is stage %d of %d, %s. Every test runs at that stage's integration card's gate, on main with the work of the cards below, so it must pass there and reach only what main and these cards build:\n",
+		i+1, len(list), stageName(list[i]))
+	for _, c := range p.Cards {
+		fmt.Fprintf(&b, "- %s, in %s: %s\n", c.Key, strings.Join(c.Directories, ", "), textutil.Sentence(c.Summary))
+	}
+	if i+1 < len(list) {
+		b.WriteString("The stages ahead build only after that gate, so no test reaches their work:\n")
+		for _, s := range list[i+1:] {
+			fmt.Fprintf(&b, "- %s: %s\n", stageName(s), textutil.Sentence(s.Summary))
+		}
+	}
+	return b.String()
+}
+
+// stageName is stage s as a line names it: its id, and its title when it
+// has one.
+func stageName(s plans.Stage) string {
+	if s.Title == "" {
+		return stageCell(s.ID)
+	}
+	return stageCell(s.ID) + " (" + s.Title + ")"
 }
 
 // proverBrief is plan's prover guide: its filed plan, its okayed and filed

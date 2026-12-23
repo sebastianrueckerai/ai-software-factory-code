@@ -219,7 +219,9 @@ func init() {
 		casekinds.CaseCheckinHuman: work(cardfaces.FaceSpec{Ask: cases.Fixed("The session's check found a question only you can settle. How should the card go on?"),
 			Why:     cases.Fixed("A check during the session found a question that only a human can settle."),
 			Story:   reasonStory("The check"),
-			Answers: cardfaces.Keys(cases.ActContinue, cases.ActReplan, cases.ActClose, cases.ActNote)}),
+			Answers: func(f cases.Facts) []string {
+				return slices.Concat([]string{cases.ActContinue}, holding(f, cases.ActDropPromise), []string{cases.ActReplan, cases.ActClose, cases.ActNote})
+			}}),
 		casekinds.CasePolicyClass: work(cardfaces.FaceSpec{Ask: cases.Fixed("The change touches files only a human may approve. How should the card go on?"),
 			Why:     cases.Fixed("The factory's rules let only a human approve a change to these files."),
 			Story:   reasonStory("The check"),

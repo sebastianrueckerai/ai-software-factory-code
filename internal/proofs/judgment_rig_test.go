@@ -32,11 +32,15 @@ func holdout(idx int, id, claim string) gateresults.PlanProof {
 		State: gateresults.ProofOkayed, Path: "proofs/key_log/key_log_test.go", Suite: "./proofs/key_log", Name: "TestKeyLog", Code: "package key_log"}
 }
 
-// judgedPlan is the plan the judgment reads: its cards and their briefs.
+// judgedPlan is the plan the judgment reads: its cards and their briefs,
+// those of stage doors, with stage logs ahead.
 func judgedPlan() plans.Plan {
 	p := atMainPlan()
 	p.Spec = &plans.Spec{Outcome: "the spec of the plan"}
-	p.Stages = []plans.Stage{{ID: "doors", Title: "Doors that open", Summary: "A door opens for its key."}, {ID: "logs", Title: "The key log", Summary: "Each turn of a key is logged.", After: []string{"doors"}}}
+	p.Stage, p.Stages = "doors", []plans.Stage{{ID: "doors", Title: "Doors that open", Summary: "A door opens for its key."}, {ID: "logs", Title: "The key log", Summary: "Each turn of a key is logged.", After: []string{"doors"}}}
+	for i := range p.Cards {
+		p.Cards[i].Stage = "doors"
+	}
 	p.Cards[0].Brief = "Lay out internal/server.New"
 	return p
 }

@@ -1691,7 +1691,11 @@ The prover's budget bounds how often it runs: once what it has left
 cannot fund a session's opening, every rung's `resume` and `continue`
 is refused, and `close` ends it. A hold-out is a claim with its inputs
 and expected numbers and no code, shown as `holdout-<idx>` outside the
-prover's brief.
+prover's brief. The brief of a plan of more than one stage names the
+stage it runs in, each card cut so far with its directories and
+summary, and each stage ahead with its summary: every test runs at the
+running stage's gate, on main with those cards' work, so it may reach
+nothing of a stage ahead.
 
 A plan's criteria are asked for hold-outs once each. A confirmation
 round proposes them only for the criteria no earlier round asked for:
@@ -1724,9 +1728,12 @@ pass: a test must fail there. So once the rows are stored, the review
 model judges them in one call (the step `proof-judgment`, the purpose
 `review` on the plan's class, `big` on the planner class, climbing to
 `premium` on a bad answer). Its input, built by factoryd, is the plan's
-spec, its stages and cards (each card's title, summary, brief and
-directories) and each stored proof's claim, test code, result at main,
-what that result means and the run's output. Its answer is typed for
+spec, its stages up to the running one, its cards (each card's title,
+summary, brief and directories) and each stored proof's claim, test
+code, result at main, what that result means and the run's output. The
+stages ahead stay out: every proof runs at the running stage's gate,
+whose head holds none of their work, so a test that needs it is
+`cannot_pass` with `outside_the_plan`. Its answer is typed for
 each proof: `can_pass`, `cannot_pass` with a `blocker`
 (`outside_the_plan`, `contradicts_the_plan` or `broken_test`), or
 `unclear`, each with a reason, and with a recommendation for
@@ -1770,6 +1777,19 @@ settles. What follows:
   Rung 2 takes it at full auto alone, and hands the case up with
   `drop_promise` as its recommendation below that.
 - `unclear`: stored, and the proof goes on as before.
+
+A `can_pass` can still be wrong. A hold-out whose test opens red at the
+integration card stays the card's sessions' to fix; when they cannot and
+the check-in hands the card to a human, the ask (`checkin_human`) also
+offers "Drop what cannot pass" for each hold-out the card's gate opened
+and no gate found met (`open_holdouts` on the card's facts), under the
+same rungs and autonomy as above, unless the case is the human's by its
+kind. The drop records the reason "the stage's cards could not make its
+opened test pass", and the card goes on with a session whose note opens
+with the paths of the dropped tests the branch holds: the gate no longer
+runs them, but the checks run every test of the branch, so the session
+deletes those files. A hold-out moves to no later stage: the gate of
+every stage runs every stored and opened hold-out.
 
 The call runs once for each filing, in the run's activity after the
 store: a retry calls no model for rows judged already, and settles them
