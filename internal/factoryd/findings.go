@@ -223,7 +223,7 @@ func ReadFindingAnswer(ctx context.Context, tools podTools, scrub func(string) s
 		}
 		read, err := readEvidence(ctx, tools, scrub, e)
 		if err != nil {
-			refused = append(refused, fmt.Sprintf("%s: evidence %d %s", tool, i+1, err))
+			refused = append(refused, fmt.Sprintf("%s: evidence %d: %s", tool, i+1, err))
 			continue
 		}
 		step.Read = append(step.Read, read)

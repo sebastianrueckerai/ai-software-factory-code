@@ -793,7 +793,13 @@ line holds as a whole word (`text`, `ref`, and `path` for one file), as
 the `grep` tool searches. `record` is a line of the session's record by
 its number (`record`), as `transcript_read` numbers the lines: a
 command's line is kept with its command, its exit and the last 600 bytes
-of its output, any other line as its text. `step` is a step of the card
+of its output, any other line as its text; or by a text (`text`), the
+first line where a tool's result, a command's output or another fact
+factoryd recorded holds it, never the model's own words (a model call's
+text and reasoning, a call's arguments, a command's line), kept as the
+line's number, what put the text there, the field and the text with 200
+bytes on each side, so the review reads the text and where it came from.
+`step` is a step of the card
 by its number (`step`), as `card_step` shows it. `check` is a check's
 result at the head by its name (`check`), as a failed check's finding
 quotes it. A refused answer names the fault and the kinds of evidence and

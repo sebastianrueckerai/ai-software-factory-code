@@ -658,21 +658,24 @@ func TestACheckinCallCutAtItsOutputLimitAsksTheAnswerNext(t *testing.T) {
 // Card #3108's session 3 answers the review's finding as refuted, with two
 // lines of its own record as the evidence: the companion's project file it
 // read (model_alias_target: scripted) and the router's log line it fetched
-// (no canned answer proofs.json). Code reads both lines from the record and
-// keeps them; the answer names the finding by its id.
+// (no canned answer proofs.json). The session's own model call, which
+// names both texts first, is no evidence of them: code reads each text in
+// the first line where a tool or a command showed it, and keeps where it
+// stands with the text; the answer names the finding by its id.
 func TestAFindingIsRefutedWithTheLinesOfTheSessionsRecord(t *testing.T) {
 	finding := "The diff only adds a canned proof-judgment answer and a test in cmd/fake-provider/main.go and cmd/fake-provider/main_test.go. Nothing in it addresses the card: investigate the upstream 500s of model big and small."
 	id := carddigest.FindingID(finding)
 	open := map[string]string{id: finding}
-	record := []byte(`{"kind":"tool_call","detail":{"tool":"read","result":"repository: loadtest/loadtest\nmodel_alias_target: scripted\n"}}` + "\n" +
+	record := []byte(`{"kind":"model_call","detail":{"text":"I refute it: model_alias_target: scripted, and no canned answer proofs.json."}}` + "\n" +
+		`{"kind":"tool_call","detail":{"tool":"read","args":{"filePath":"model_alias_target: scripted"},"result":"model_alias_target: scripted"}}` + "\n" +
 		`{"kind":"command","detail":{"command":"kubectl -n platform logs deploy/litellm | grep 500","exit":0,"output":"litellm.InternalServerError: OpenAIException - no canned answer proofs.json"}}` + "\n")
 	tools := &runnerTools{parent: record}
 	refuted := answers.FindingAnswer{Finding: id, Answer: "refuted", Why: "The load test's models big and small go to the scripted provider, whose missing answer made the 500s; the change adds it.",
 		Evidence: []answers.CheckEvidence{{Kind: "record", Text: "model_alias_target: scripted"}, {Kind: "record", Text: "no canned answer proofs.json"}}}
 	step, refused := ReadFindingAnswer(context.Background(), tools, func(s string) string { return s }, "answer_finding", "your brief", open, refuted)
 	want := []string{
-		`record 1: {"kind":"tool_call","detail":{"tool":"read","result":"repository: loadtest/loadtest\nmodel_alias_target: scripted\n"}}`,
-		"record 2: $ kubectl -n platform logs deploy/litellm | grep 500\n(exit 0)\nlitellm.InternalServerError: OpenAIException - no canned answer proofs.json",
+		"record 2: the tool read, its result: model_alias_target: scripted",
+		"record 3: the command $ kubectl -n platform logs deploy/litellm | grep 500 (exit 0), its output: litellm.InternalServerError: OpenAIException - no canned answer proofs.json",
 	}
 	if len(refused) != 0 || step.Finding != id || step.Text != finding || step.Answer != "refuted" || !slices.Equal(step.Read, want) {
 		t.Fatalf("step %+v, refused %q; want the refutation with both lines read", step, refused)
@@ -686,11 +689,26 @@ func TestAFindingIsRefutedWithTheLinesOfTheSessionsRecord(t *testing.T) {
 		"a refutation without evidence": {answers.FindingAnswer{Finding: id, Answer: "refuted", Why: "wrong premise"},
 			"answer_finding: a refutation carries the evidence that shows the finding wrong, one to three items. " + evidenceKindsText},
 		"a line the record lacks": {answers.FindingAnswer{Finding: id, Answer: "refuted", Why: "wrong premise", Evidence: []answers.CheckEvidence{{Kind: "record", Text: "model: scripted"}}},
-			`answer_finding: evidence 1 ` + "`evidence`" + ` cites no line that the record holds (no line of the session's record holds "model: scripted" (the match is exact and case-sensitive)). Cite evidence that a tool showed you. ` + evidenceKindsText},
+			"answer_finding: evidence 1: `evidence` cites no line that the record holds (no line of the session's record shows \"model: scripted\" where a tool or a command put it (the match is exact and case-sensitive)). Cite evidence that a tool showed you. " + evidenceKindsText},
+		"a text only the model's own words hold": {answers.FindingAnswer{Finding: id, Answer: "refuted", Why: "wrong premise", Evidence: []answers.CheckEvidence{{Kind: "record", Text: "I refute it"}}},
+			"answer_finding: evidence 1: `evidence` cites no line that the record holds (no line of the session's record shows \"I refute it\" where a tool or a command put it (the match is exact and case-sensitive)). Cite evidence that a tool showed you. " + evidenceKindsText},
 	} {
 		if _, refused := ReadFindingAnswer(context.Background(), tools, func(s string) string { return s }, "answer_finding", "your brief", open, tc.a); len(refused) != 1 || refused[0] != tc.want {
 			t.Errorf("%s: refused %q, want %q", name, refused, tc.want)
 		}
+	}
+}
+
+// A text found in a long line is kept in its context: 200 bytes on each
+// side of it, where the line stands and the field it stands in, so the
+// review reads the text itself and where it came from.
+func TestARecordTextIsKeptInItsContext(t *testing.T) {
+	output := strings.Repeat("x", 300) + "no canned answer proofs.json" + strings.Repeat("y", 300)
+	record := []byte(`{"kind":"command","detail":{"command":"echo","exit":1,"output":"` + output + `"}}` + "\n")
+	got, err := recordRead(record, map[string]any{"text": "no canned answer proofs.json"})
+	want := "record 1: the command $ echo (exit 1), its output: …" + strings.Repeat("x", 200) + "no canned answer proofs.json" + strings.Repeat("y", 200) + "…"
+	if err != nil || got != want {
+		t.Fatalf("got %q, %v; want %q", got, err, want)
 	}
 }
 
@@ -749,6 +767,8 @@ const (
 	otherFinding  = "this card changes .forgejo/layers/go.mod"
 	scriptedLine  = "model_alias_target: scripted"
 	refutedRecord = `{"kind":"tool_call","detail":{"tool":"read","result":"repository: loadtest/loadtest\nmodel_alias_target: scripted\n"}}`
+	// refutedRead is refutedRecord as a refutation citing scriptedLine keeps it
+	refutedRead = "record 1: the tool read, its result: repository: loadtest/loadtest\nmodel_alias_target: scripted\n"
 )
 
 // storedAnswers are the finding_answer lines of a card's timeline.
@@ -805,7 +825,7 @@ func TestAStartCheckinRefutesAReviewFindingAndTheAnswerIsStoredForTheReview(t *t
 	}
 	step := got[0]
 	wantEvidence := []any{map[string]any{"kind": "record", "text": scriptedLine}}
-	wantRead := []any{"record 1: " + refutedRecord}
+	wantRead := []any{refutedRead}
 	if step["finding"] != id || step["text"] != refutedReview || step["answer"] != FindingRefuted || step["by"] != "checkin" || step["session"] != "s1" ||
 		step["why"] != "The load test's models go to the scripted provider." ||
 		!jsonEqual(step["evidence"], wantEvidence) || !jsonEqual(step["read"], wantRead) {
@@ -909,7 +929,7 @@ func TestRung1RefutesAReviewFindingWithEvidenceCodeReads(t *testing.T) {
 		t.Fatalf("end %s after %d calls, found %q; want the repaired answer after one refusal naming %q", out.End, len(chat.inputs), out.Found, want)
 	}
 	steps := out.Answer.refuted
-	if len(steps) != 1 || steps[0].Finding != id || steps[0].Text != refutedReview || steps[0].Answer != FindingRefuted || !slices.Equal(steps[0].Read, []string{"record 1: " + refutedRecord}) {
+	if len(steps) != 1 || steps[0].Finding != id || steps[0].Text != refutedReview || steps[0].Answer != FindingRefuted || !slices.Equal(steps[0].Read, []string{refutedRead}) {
 		t.Fatalf("refuted %+v, want %s refuted with the line code read", steps, id)
 	}
 	if _, ok := AnswerSchema(f, 1)["properties"].(map[string]any)["verdicts"]; ok {

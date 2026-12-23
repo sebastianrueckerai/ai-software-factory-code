@@ -21,7 +21,7 @@ const (
 	// EvidenceTextAbsent is a text that grep finds in no file at a ref.
 	EvidenceTextAbsent = "text_absent"
 	// EvidenceRecord is a line of the session's record by its number, or
-	// the first line that holds a text.
+	// the first line where a tool or a command showed a text.
 	EvidenceRecord = "record"
 	// EvidenceStep is a step of the card by its number.
 	EvidenceStep = "step"
@@ -45,11 +45,11 @@ var evidenceFields = map[string][]string{
 // CheckEvidence is what a verdict stands on, as the model cites it: one
 // kind, and the fields that kind reads.
 type CheckEvidence struct {
-	Kind   string `json:"kind" enum:"line,absent,text_absent,record,step,check" desc:"what the evidence is. line: a line of a file at a ref. absent: a path the ref lacks. text_absent: a text that no line holds at a ref. record: a line of the session's record, by its number or by a text it holds. step: a step of the card. check: a check's result at the head."`
+	Kind   string `json:"kind" enum:"line,absent,text_absent,record,step,check" desc:"what the evidence is. line: a line of a file at a ref. absent: a path the ref lacks. text_absent: a text that no line holds at a ref. record: a line of the session's record, by its number or by a text a tool or a command showed in it. step: a step of the card. check: a check's result at the head."`
 	Path   string `json:"path,omitempty" desc:"line and absent: the file's path in the repository. text_absent: the one file to search, or nothing for every file."`
 	Line   int    `json:"line,omitempty" desc:"line: the line's number in the file, from 1"`
 	Ref    string `json:"ref,omitempty" enum:"head,main" desc:"line, absent and text_absent: the commit read, head or main"`
-	Text   string `json:"text,omitempty" desc:"text_absent: the text, a fixed string as a whole word. record: a text the line holds, exactly, in place of its number"`
+	Text   string `json:"text,omitempty" desc:"text_absent: the text, a fixed string as a whole word. record: a text a tool or a command showed in the line, exactly, in place of its number"`
 	Record int    `json:"record,omitempty" desc:"record: the line's number in the session's record, as transcript_read shows it, from 1, or none with text"`
 	Step   int    `json:"step,omitempty" desc:"step: the step's number, as card_step shows it, from 1"`
 	Check  string `json:"check,omitempty" desc:"check: the check's name, as a failed check's finding quotes it"`

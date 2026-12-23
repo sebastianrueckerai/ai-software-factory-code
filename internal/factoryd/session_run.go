@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"log"
+	"maps"
 	"math"
 	"os"
 	"slices"
@@ -1355,22 +1356,66 @@ func recordLine(record []byte, n int) (string, error) {
 	return strings.TrimPrefix(shown[n-1], strconv.Itoa(n)+" "), nil
 }
 
-// recordLineOf is the line of a session's record an evidence read names:
-// by its number, or the first that holds its text.
-func recordLineOf(record []byte, args map[string]any) (int, string, error) {
-	text, _ := args["text"].(string)
-	if text == "" {
-		n := argInt(args["record"])
-		line, err := recordLine(record, n)
-		return n, line, err
+// recordRead is the line of a session's record an evidence read names, as
+// the evidence keeps it: by its number the line whole (recordEvidence), by
+// a text the first line that shows it (recordText).
+func recordRead(record []byte, args map[string]any) (string, error) {
+	if text, _ := args["text"].(string); text != "" {
+		return recordText(record, text)
 	}
-	for i, l := range recordLines(record) {
-		if _, line, _ := strings.Cut(l, " "); strings.Contains(line, text) {
-			return i + 1, line, nil
+	n := argInt(args["record"])
+	line, err := recordLine(record, n)
+	if err != nil {
+		return "", err
+	}
+	return recordEvidence(n, line), nil
+}
+
+// ownKinds and ownFields are where a line of a record holds the model's
+// own words: a model call's text and reasoning, a call's arguments, a
+// command's line. A text read never finds its text there, so a session
+// cannot cite what it wrote itself as what a tool showed it.
+var (
+	ownKinds  = []harness.EventKind{harness.EventModelCall, harness.EventModelRunning, harness.EventToolRunning, harness.EventStreaming, harness.EventThinking}
+	ownFields = []string{"args", "command"}
+)
+
+// recordText is the first line of a session's record that shows text
+// outside the model's own words (ownKinds, ownFields), as the evidence keeps it: the
+// line's number, what put the text there and in which field, and the text
+// with up to 200 bytes on each side, so its reader sees the text itself
+// and where it came from.
+func recordText(record []byte, text string) (string, error) {
+	for i, line := range strings.Split(strings.TrimSuffix(string(record), "\n"), "\n") {
+		var ev harness.Event
+		if json.Unmarshal([]byte(line), &ev) != nil || slices.Contains(ownKinds, ev.Kind) {
+			continue
+		}
+		for _, field := range slices.Sorted(maps.Keys(ev.Detail)) {
+			s, ok := ev.Detail[field].(string)
+			at := strings.Index(s, text)
+			if !ok || at < 0 || slices.Contains(ownFields, field) {
+				continue
+			}
+			source := "the " + string(ev.Kind)
+			switch ev.Kind {
+			case harness.EventCommand:
+				command, code := commandExit(ev)
+				source = fmt.Sprintf("the command $ %s (exit %s)", command, code)
+			case harness.EventToolCall:
+				tool, _ := ev.Detail["tool"].(string)
+				source = "the tool " + tool
+			}
+			return fmt.Sprintf("record %d: %s, its %s: %s%s", i+1, source, field, textutil.Tail(s[:at], recordTextContext),
+				textutil.Truncate(s[at:], len(text)+recordTextContext)), nil
 		}
 	}
-	return 0, "", fmt.Errorf("no line of the session's record holds %q (the match is exact and case-sensitive)", text)
+	return "", fmt.Errorf("no line of the session's record shows %q where a tool or a command put it (the match is exact and case-sensitive)", text)
 }
+
+// recordTextContext is how much of a field a text read keeps on each side
+// of the text, in bytes.
+const recordTextContext = 200
 
 // recordEvidence is line n of a session's record as a verdict keeps it: a
 // command's line with its command, its exit and the tail of its output,
@@ -1378,16 +1423,23 @@ func recordLineOf(record []byte, args map[string]any) (int, string, error) {
 func recordEvidence(n int, line string) string {
 	var ev harness.Event
 	if json.Unmarshal([]byte(line), &ev) == nil && ev.Kind == harness.EventCommand {
-		command, _ := ev.Detail["command"].(string)
-		exit, recorded := ev.Detail["exit"]
-		code := "not recorded"
-		if recorded {
-			code = fmt.Sprint(exit)
-		}
+		command, code := commandExit(ev)
 		output, _ := ev.Detail["output"].(string)
-		return fmt.Sprintf("record %d: $ %s\n(exit %s)\n%s", n, textutil.Truncate(command, evidenceOutputCap), code, textutil.Tail(strings.TrimSpace(output), evidenceOutputCap))
+		return fmt.Sprintf("record %d: $ %s\n(exit %s)\n%s", n, command, code, textutil.Tail(strings.TrimSpace(output), evidenceOutputCap))
 	}
 	return fmt.Sprintf("record %d: %s", n, line)
+}
+
+// commandExit are a command line's command, cut at evidenceOutputCap, and
+// its exit, "not recorded" when the line has none.
+func commandExit(ev harness.Event) (command, code string) {
+	command, _ = ev.Detail["command"].(string)
+	exit, recorded := ev.Detail["exit"]
+	code = "not recorded"
+	if recorded {
+		code = fmt.Sprint(exit)
+	}
+	return textutil.Truncate(command, evidenceOutputCap), code
 }
 
 // evidenceOutputCap bounds the tail of a command's output a verdict

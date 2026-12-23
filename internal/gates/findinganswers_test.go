@@ -25,8 +25,8 @@ const f3108 = "The diff only adds a canned proof-judgment answer and a test in c
 var refuted3108 = factoryd.FindingAnswerStep{Finding: carddigest.FindingID(f3108), Text: f3108, Answer: factoryd.FindingRefuted, By: "agent", Session: "s-781837d0eda7",
 	Why:      "The load test project's models big and small go to the scripted provider, whose missing answer made every 500; the change adds it.",
 	Evidence: []answers.CheckEvidence{{Kind: "record", Text: "model_alias_target: scripted"}, {Kind: "record", Text: "no canned answer proofs.json"}},
-	Read: []string{"record 41: repository: loadtest/loadtest model_alias_target: scripted",
-		"record 87: $ kubectl -n platform logs deploy/litellm\n(exit 0)\nlitellm.InternalServerError: OpenAIException - no canned answer proofs.json"}}
+	Read: []string{"record 41: the tool read, its result: model_alias_target: scripted",
+		"record 87: the command $ kubectl -n platform logs deploy/litellm (exit 0), its output: litellm.InternalServerError: OpenAIException - no canned answer proofs.json"}}
 
 // appendSteps adds steps to the card's timeline, as factoryd writes them.
 func appendSteps(r *rig, steps ...map[string]any) {

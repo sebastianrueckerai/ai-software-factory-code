@@ -1053,8 +1053,9 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   the card's newest review that gave a verdict, less the ones a human
   overruled since (`ReviewFindingsOf`). Each evidence is one kind whole,
   as a check-in cites it; a session names a line of its own record by a
-  text the line holds (`{"kind": "record", "text": "no canned answer
-  proofs.json"}`), since it sees no record numbers. factoryd reads each
+  text a tool or a command showed in it (`{"kind": "record", "text": "no
+  canned answer proofs.json"}`), since it sees no record numbers, and its
+  own words in the record are no such line. factoryd reads each
   evidence at the call, in the session's pod and record, and refuses an
   answer it cannot read with a line that names the fault and the kinds of
   evidence there are; it refuses an id that names no open review finding,

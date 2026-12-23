@@ -507,11 +507,7 @@ func (p *CaseTools) read(ctx context.Context, name string, args map[string]any) 
 		if err != nil {
 			return "", err
 		}
-		n, line, err := recordLineOf(rec, args)
-		if err != nil {
-			return "", err
-		}
-		return recordEvidence(n, line), nil
+		return recordRead(rec, args)
 	case answers.EvidenceStepTool:
 		return p.cardStep(ctx, argInt(args["step"]))
 	case answers.EvidenceCheckTool:

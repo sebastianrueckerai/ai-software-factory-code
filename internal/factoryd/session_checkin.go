@@ -991,7 +991,7 @@ func toolNames(tools []CheckinTool) []string {
 const evidenceKindsText = "The kinds of evidence: `line` is a line of a file at a ref, with `path`, `line` and `ref`. " +
 	"`absent` is a path the ref lacks, with `path` and `ref`. " +
 	"`text_absent` is a text that `grep` finds in no file at a ref, with `text`, `ref` and `path` for one file. " +
-	"`record` is a line of the session's record by the number `transcript_read` shows, with `record`, or the first line that holds a text, with `text`. " +
+	"`record` is a line of the session's record by the number `transcript_read` shows, with `record`, or by a text a tool or a command showed in it, with `text`. " +
 	"`step` is a step of the card by the number `card_step` shows, with `step`. " +
 	"`check` is a check's result at the head by the name a failed check's finding quotes, with `check`."
 
@@ -1233,11 +1233,8 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		out, cut := worker.CutToolOutput(string(b))
 		return out, cut, nil
 	case answers.EvidenceRecordTool:
-		n, line, err := recordLineOf(p.record(), args)
-		if err != nil {
-			return "", false, err
-		}
-		return recordEvidence(n, line), false, nil
+		out, err := recordRead(p.record(), args)
+		return out, false, err
 	case answers.EvidenceStepTool:
 		step, err := p.r.CardStep(ctx, p.taskID, argInt(args["step"]), "card_facts", func(session string, _ int) string {
 			if session != p.ask.ParentSession {
