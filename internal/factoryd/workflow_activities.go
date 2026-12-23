@@ -1151,7 +1151,7 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 		if s.cache, s.image, err = r.setupNamespace(ctx, &t, base); err != nil {
 			return activityio.SessionResult{}, named("namespace", err)
 		}
-		release, err := r.takeRoom(ctx, t, s, activity.GetWorkerStopChannel(ctx))
+		release, err := r.takeRoom(ctx, t, &s, activity.GetWorkerStopChannel(ctx))
 		if err != nil {
 			return activityio.SessionResult{}, err
 		}

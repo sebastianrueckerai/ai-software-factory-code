@@ -464,7 +464,7 @@ func TestAFilingOfAPlanClosedBeforeItsRunRunsNothing(t *testing.T) {
 // nodes is a cluster of one node with memory GiB free of its 16.
 type nodes struct{ memory int64 }
 
-func (n nodes) NodeStorage(context.Context) ([]kube.NodeStorage, []kube.UnplacedPod, error) {
+func (n nodes) NodeStorage(context.Context) ([]kube.NodeStorage, []kube.PodRequest, error) {
 	return []kube.NodeStorage{{Name: "n1", Allocatable: 100 << 30, AllocatableCPU: 8000, AllocatableMemory: 16 << 30, RequestedMemory: (16 - n.memory) << 30}}, nil, nil
 }
 

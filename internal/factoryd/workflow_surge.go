@@ -94,15 +94,21 @@ func (r *flow) parkHeld(ctx context.Context, t kernel.Task, line string, since t
 }
 
 func (r *flow) admitResume(ctx context.Context, t kernel.Task, since time.Time) (activityio.ResumeSlot, error) {
-	room := readPlaces(ctx, r.Places)
+	room := readPlaces(ctx, r.Placer)
 	admitMu.Lock()
 	defer admitMu.Unlock()
-	why, ahead, err := slotWait(ctx, r.store, r.cfg.Policy().Tree, room, t, true, time.Now())
+	why, ahead, err := slotWait(ctx, r.store, r.cfg.Policy().Tree, room, t, true)
 	if err != nil {
 		return activityio.ResumeSlot{}, err
 	}
 	if why == "" {
-		return activityio.ResumeSlot{Granted: true}, r.store.MarkStarted(ctx, t.ID)
+		if err := r.store.MarkStarted(ctx, t.ID); err != nil {
+			return activityio.ResumeSlot{}, err
+		}
+		if room != nil {
+			r.Placer.promiseAdmitted(ctx, t)
+		}
+		return activityio.ResumeSlot{Granted: true}, nil
 	}
 	if _, err := r.store.SetResumeWait(ctx, t.ID, why, since); err != nil {
 		return activityio.ResumeSlot{}, err

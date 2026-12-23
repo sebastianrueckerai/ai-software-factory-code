@@ -12,4 +12,9 @@ const WorkBoundReason = "work bound "
 // and the nodes had none for the card's session pod.
 const NodesFull = " on the nodes"
 
+// CIJobsFirst ends, after their count, the part of a card's queue reason
+// that says how many CI jobs that began to wait for room before the card
+// keep it from starting.
+const CIJobsFirst = " CI jobs first"
+
 const QueueNoIssue = "no issue"

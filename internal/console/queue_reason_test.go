@@ -65,6 +65,10 @@ func TestACardsRefusalKeepsItsFirstTime(t *testing.T) {
 	set("work bound 0 of 0 on the nodes", 3*time.Hour)
 	read("the nodes' reason is the count's kind", "work bound 0 of 0 on the nodes", at(2*time.Hour))
 	wait("the nodes hold the card", "waits for room on the nodes, 0 ahead (0 running)")
+	set("work bound 0 of 100, 2 CI jobs first", 3*time.Hour)
+	wait("CI jobs hold the card", "waits for 2 CI jobs to start first (0 running)")
+	set("work bound 0 of 100, 1 CI jobs first", 3*time.Hour)
+	wait("a CI job holds the card", "waits for 1 CI job to start first (0 running)")
 	set("no issue", 4*time.Hour)
 	read("a plain reason after the count's", "no issue", at(4*time.Hour))
 	if err := pg.SetAdmitted(ctx, "t-q"); err != nil {

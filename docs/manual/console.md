@@ -1425,9 +1425,10 @@ newest event (a provisioner's refusal), else on the scheduler's refusal or
 a waiting container, named with the pod's newest event; a job whose runner
 pods failed their pull three times is a cause of its own, and so is a job
 that waited 10 minutes with no node having room for it, unless a runner
-pod or a session pod runs (the job then waits in a queue behind the
-factory's own work, and its 10 minutes count again once none runs) or no
-node could hold it even empty. Each cause fires
+pod or a session pod runs, or a card that began to wait for room before
+the job would lose room to its pod (the job then waits in a queue behind
+the factory's own work, and its 10 minutes count again once none runs) or
+no node could hold it even empty. Each cause fires
 `CI runner pods do not start: <cause>` and files a human card: the
 factory's project runs agents, but the cause lies in the cluster. A cause
 the spawner no longer sees resolves once a runner pod runs or no job

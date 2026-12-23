@@ -346,9 +346,10 @@ func main() {
 	docsToken := secrets["FORGEJO_DOCS_TOKEN"]
 	scrub := redact.New(bootSecrets...)
 	runner.Scrub = scrub
-	placer := &factoryd.Placer{Kube: kubeClient, Repos: chain.CIReposOf(forgejo, store), Need: runner.TrackNeed, Namespace: runner.SessionNamespace}
+	placer := &factoryd.Placer{Kube: kubeClient, Repos: chain.CIReposOf(forgejo, store), Need: runner.TrackNeed, Namespace: runner.SessionNamespace,
+		Cards: store.RoomWaiters, Jobs: ciQueue.RoomWaits}
 	runner.Placer = placer
-	workflows.Places, runner.Places = placer.Read, placer.Read
+	workflows.Placer = placer
 	ciSpawner, err := chain.NewCISpawner(chain.CIConfig{
 		FactoryNamespace: kubeClient.Namespace(),
 		Repos:            chain.CIReposOf(forgejo, store),
@@ -363,6 +364,7 @@ func main() {
 		Kernel:           signoz,
 		Scrub:            scrub,
 		Placer:           placer,
+		Freed:            func(ctx context.Context) { factoryd.PullRoom(ctx, store, workflows, store.RoomWaiters) },
 		PriorityClass:    os.Getenv("CI_PRIORITY_CLASS"),
 	}, forgejo, kubeClient, buildVMs)
 	if err != nil {

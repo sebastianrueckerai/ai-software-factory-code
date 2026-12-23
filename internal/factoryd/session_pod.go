@@ -599,6 +599,9 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 	clone["env"] = cloneEnv
 	clone["volumeMounts"] = []any{map[string]any{"name": "workspace", "mountPath": "/workspace"}, harnessMount()}
 	spec["initContainers"] = append(spec["initContainers"].([]any), clone)
+	if s.node != "" {
+		spec["affinity"] = kube.PinnedTo(s.node)
+	}
 	return pod
 }
 

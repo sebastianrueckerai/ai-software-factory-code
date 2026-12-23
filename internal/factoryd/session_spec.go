@@ -40,6 +40,9 @@ type sessionSpec struct {
 	// placed ends the promise of room for the session's pod once the pod
 	// is scheduled; nil for a session that took none
 	placed func()
+	// node is the node the pod is pinned to, the one its room was taken
+	// on; "" leaves it to the scheduler
+	node string
 	// owner is the RunSession attempt that runs the session
 	// (LiveSession.Owner), activity the activity it is an attempt of
 	// (LiveSession.Activity)

@@ -1,8 +1,10 @@
 package chain_test
 
 import (
+	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -30,6 +32,28 @@ func TestAFinishedRunnerIsTornDownAndDeregistered(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A poll that tears down a runner whose pod ended wakes the cards that
+// wait for room once (Freed); a poll that tears down nothing wakes none.
+func TestARunnerPodThatEndedWakesTheCardsThatWaitForRoom(t *testing.T) {
+	r := newCIRig(t)
+	var freed atomic.Int32
+	r.cfg.Freed = func(context.Context) { freed.Add(1) }
+	j := r.job(5, "check", "pr-untrusted")
+	r.run(func() {
+		r.poll()
+		if n := freed.Load(); n != 0 {
+			t.Fatalf("a poll with its runner pod running woke the cards %d times", n)
+		}
+		r.setPod(5, `{"phase":"Succeeded"}`)
+		r.setJob(j, "success", 0)
+		r.poll()
+		r.poll()
+		if n := freed.Load(); n != 1 {
+			t.Fatalf("the ended runner pod woke the cards %d times, want once", n)
+		}
+	})
 }
 
 // An agent's namespace carries the same pod-security label but another

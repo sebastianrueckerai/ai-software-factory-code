@@ -224,9 +224,6 @@ type flow struct {
 	// for information and the minute pass ask it once between them (one
 	// factoryd replica)
 	requestLocks sync.Map
-	// Places reads the room the nodes have left (Placer.Read), set after
-	// NewRunner; nil bounds no resumed card but by its project.
-	Places func(ctx context.Context) (*nodeRoom, error)
 }
 
 type gates struct {

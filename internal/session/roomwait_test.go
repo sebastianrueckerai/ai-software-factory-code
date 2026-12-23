@@ -2,11 +2,17 @@ package session_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -50,13 +56,6 @@ func TestASessionQueuedForItsRoomWaitsItsTurnAndStartsAfterTheWait(t *testing.T)
 	if err != nil {
 		t.Fatalf("RunSession: %v", err)
 	}
-	t.Logf("MUTANT-PROBE outcome=%q err=%v started=%v", res.Outcome, err, res.Started)
-	if o, ok := w.kube.Object("/api/v1/nodes/sf-1"); ok {
-		st, _ := o["status"].(map[string]any)
-		t.Logf("MUTANT-PROBE node allocatable=%v", st["allocatable"])
-	} else {
-		t.Logf("MUTANT-PROBE node MISSING")
-	}
 	if res.Outcome != activityio.OutcomePushed {
 		t.Fatalf("outcome = %q, want the session started after the wait and pushed", res.Outcome)
 	}
@@ -89,5 +88,78 @@ func TestACardAnEarlierFactorydLeftWaitingForItsRoomRunsAgainWithItsSession(t *t
 	row, _, err := w.pg.Task(context.Background(), "t1")
 	if err != nil || row.Status != "running" || row.QueueReason != "" || row.ResumedAt != nil {
 		t.Fatalf("card after its session = %s %q resumed %v, %v; want running, no wait left on it", row.Status, row.QueueReason, row.ResumedAt, err)
+	}
+}
+
+// A session's pod runs on the node its room was taken on: the placer
+// takes it on sf-2, the node with the most memory free (128Gi against
+// sf-1's 64Gi), and the pod is pinned there, as a CI runner's pod is.
+func TestASessionsPodIsPinnedToTheNodeItsRoomWasTakenOn(t *testing.T) {
+	w := newWorld(t)
+	w.kube.Put("/api/v1/nodes/sf-2", strings.NewReplacer("sf-1", "sf-2", "64Gi", "128Gi").Replace(nodeJSON()))
+	seed := w.fj.Commit(repo, "main", "seed the task's start", map[string]string{"notes/plan.md": "seed\n"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
+		Repository: repo, SHA: seed, Track: "direct"})
+	logs := pushAskLine("c0ffee", 1) + "\n" + pushedLine("t1", "c0ffee") + "\n" + resultLine(true, "pushed")
+	if res, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, logs); err != nil || res.Outcome != activityio.OutcomePushed {
+		t.Fatalf("RunSession = %q, %v; want pushed", res.Outcome, err)
+	}
+	var created []string
+	for _, r := range w.kube.Requests() {
+		if r.Method == http.MethodPost && r.Path == "/api/v1/namespaces/factory-agents-t1/pods" {
+			var pod struct {
+				Spec struct {
+					Affinity json.RawMessage `json:"affinity"`
+				} `json:"spec"`
+			}
+			if err := json.Unmarshal(r.Body, &pod); err != nil {
+				t.Fatal(err)
+			}
+			created = append(created, string(pod.Spec.Affinity))
+		}
+	}
+	want := `{"nodeAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":{"nodeSelectorTerms":[{"matchFields":[{"key":"metadata.name","operator":"In","values":["sf-2"]}]}]}}}`
+	if len(created) != 1 || created[0] != want {
+		t.Fatalf("the pods were created with the affinities %q, want one pinned to sf-2", created)
+	}
+}
+
+// A card that waits for room stands in the line with the CI jobs by the
+// time its wait began, the queue_since every reader of the line sees. An
+// earlier factoryd parked the card an hour ago; a CI job has waited for
+// room for half an hour. The session's wait comes after the job's start,
+// yet the card waited first: it takes the node's room and the job is not
+// ahead of it, so the card never shows "1 ahead in line for a node".
+func TestACardsWaitForRoomKeepsItsPlaceBeforeALaterJob(t *testing.T) {
+	w := newWorld(t)
+	seed := w.fj.Commit(repo, "main", "seed the task's start", map[string]string{"notes/plan.md": "seed\n"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
+		Repository: repo, SHA: seed, Track: "direct"})
+	// the run's bubble starts its clock here
+	bubble := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	if parked, err := w.pg.SetResumeWait(context.Background(), "t1", sessionfacts.NodeWaitReason+"no node has 4Gi of memory free", bubble.Add(-time.Hour)); err != nil || !parked {
+		t.Fatalf("park the card as the earlier factoryd did: %v %v", parked, err)
+	}
+	var jobGone atomic.Bool
+	job := factoryd.RoomWait{Need: kube.PodNeed{Storage: 6 << 30, CPU: 1000, Memory: 4 << 30}, Since: bubble.Add(-30 * time.Minute)}
+	w.runner.Placer.Jobs = func() []factoryd.RoomWait {
+		if jobGone.Load() {
+			return nil
+		}
+		return []factoryd.RoomWait{job}
+	}
+	behind := sessionfacts.NodeWaitReason + "1 ahead in line for a node"
+	logs := pushAskLine("c0ffee", 1) + "\n" + pushedLine("t1", "c0ffee") + "\n" + resultLine(true, "pushed")
+	res, err := w.runWith(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, []string{logs}, nil, func(done <-chan struct{}) {
+		if pollFor(done, func() bool {
+			row, _, err := w.pg.Task(context.Background(), "t1")
+			return err == nil && row.QueueReason == behind
+		}) {
+			t.Errorf("the card waits behind the job that began to wait after it: %q", behind)
+			jobGone.Store(true)
+		}
+	})
+	if err != nil || res.Outcome != activityio.OutcomePushed {
+		t.Fatalf("RunSession = %q, %v; want pushed", res.Outcome, err)
 	}
 }

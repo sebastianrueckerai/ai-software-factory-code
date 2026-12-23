@@ -12,10 +12,21 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // workflowStore is the workflow part's store: its SQL on the base's pool.
 type workflowStore struct{ *storeBase }
+
+// RoomWaiters lists every project's cards waiting queued for room on the
+// nodes, the longest waiting first (queue_since, then id): the placer's
+// Cards.
+func (s *workflowStore) RoomWaiters(ctx context.Context) ([]kernel.Task, error) {
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+`
+		FROM tasks WHERE `+boundCards+` AND status = 'queued' AND hold_at IS NULL AND queue_since IS NOT NULL
+			AND (strpos(queue_reason, $1) > 0 OR starts_with(queue_reason, $2))
+		ORDER BY queue_since, id`, kernel.NodesFull, sessionfacts.NodeWaitReason) // #nosec G202 -- boundCards is built from constants
+}
 
 // EnterQueue puts taskID at the end of project's merge queue unless it is
 // in it, and answers its place.

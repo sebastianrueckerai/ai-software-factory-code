@@ -2,7 +2,6 @@ package factoryd
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"slices"
 	"sync"
@@ -25,8 +24,9 @@ const roomPoll = 10 * time.Second
 
 // roomQueue orders the sessions of one factoryd that wait for a node to
 // have room for their pod: a session of a resumed card first, then the
-// oldest wait. Only the first in line takes room (Placer.Take), which is
-// promised to it until a read holds its pod. The need of a card holding a
+// oldest wait. A session takes room (Placer.Take), promised to it until a
+// read holds its pod, ahead of those before it in line only where it
+// takes none of the room they wait for. The need of a card holding a
 // slot with no session yet is not reserved: that card waits here the same
 // way when its turn comes.
 type roomQueue struct {
@@ -40,16 +40,17 @@ type roomQueue struct {
 // card's session activity, which starts the moment the wait ends.
 const roomHold = 2 * time.Minute
 
-// heldRoom is the room a card's wait step took, until its session activity
-// claims it.
+// heldRoom is the room a card's wait step took on node, until its session
+// activity claims it.
 type heldRoom struct {
+	node    string
 	release func()
 	timer   *time.Timer
 }
 
-// hold keeps release for card id's session activity (claim) for d. A room
-// the card still held is released.
-func (q *roomQueue) hold(id string, release func(), d time.Duration) {
+// hold keeps the room on node and its release for card id's session
+// activity (claim) for d. A room the card still held is released.
+func (q *roomQueue) hold(id, node string, release func(), d time.Duration) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.held == nil {
@@ -59,7 +60,7 @@ func (q *roomQueue) hold(id string, release func(), d time.Duration) {
 		old.timer.Stop()
 		old.release()
 	}
-	h := &heldRoom{release: release}
+	h := &heldRoom{node: node, release: release}
 	h.timer = time.AfterFunc(d, func() {
 		q.mu.Lock()
 		defer q.mu.Unlock()
@@ -71,18 +72,19 @@ func (q *roomQueue) hold(id string, release func(), d time.Duration) {
 	q.held[id] = h
 }
 
-// claim takes the room held for card id: its release, nil when none is
-// held (the hold ran out, or factoryd restarted since the wait).
-func (q *roomQueue) claim(id string) func() {
+// claim takes the room held for card id: its node and release, a nil
+// release when none is held (the hold ran out, or factoryd restarted
+// since the wait).
+func (q *roomQueue) claim(id string) (string, func()) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	h := q.held[id]
 	if h == nil {
-		return nil
+		return "", nil
 	}
 	h.timer.Stop()
 	delete(q.held, id)
-	return h.release
+	return h.node, h.release
 }
 
 type roomWaiter struct {
@@ -103,10 +105,11 @@ func (q *roomQueue) markResumed(id string) {
 	q.resumed[id] = true
 }
 
-func (q *roomQueue) enter(id, pod string, need kube.PodNeed) *roomWaiter {
+// enter puts card id's pod in line, waiting for room since since.
+func (q *roomQueue) enter(id, pod string, need kube.PodNeed, since time.Time) *roomWaiter {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	w := &roomWaiter{resumed: q.resumed[id], since: time.Now(), pod: pod, need: need}
+	w := &roomWaiter{resumed: q.resumed[id], since: since, pod: pod, need: need}
 	delete(q.resumed, id)
 	q.waiters = append(q.waiters, w)
 	q.sortLocked()
@@ -135,26 +138,28 @@ func (q *roomQueue) back(w *roomWaiter) {
 	q.sortLocked()
 }
 
-// try takes room for w when it is first in line and a node has the room,
-// and leaves the line, as it does for a pod no node could ever hold
-// (Placer.Never); else it says why w waits.
-func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (release func(), why string) {
+// try takes room for w on a node when one has the room and the sessions
+// before it in line let it (Placer.Take), and leaves the line, as it does
+// for a pod no node could ever hold (Placer.Never), on no node; else it
+// says why w waits.
+func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (node string, release func(), why string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.waiters[0] != w {
-		return nil, fmt.Sprintf("%d sessions ahead in line for a node", slices.Index(q.waiters, w))
+	var ahead []kube.PodNeed
+	for _, o := range q.waiters[:slices.Index(q.waiters, w)] {
+		ahead = append(ahead, o.need)
 	}
-	_, release, why, _, err := room.Take(ctx, w.pod, w.need)
+	node, release, why, _, err := room.Take(ctx, w.pod, w.need, w.since, ahead...)
 	if err != nil {
-		return nil, "the nodes cannot be read"
+		return "", nil, "the nodes cannot be read"
 	}
 	if release == nil && room.Never(ctx, w.need) {
 		release = func() {}
 	}
 	if release != nil {
-		q.waiters = q.waiters[1:]
+		q.waiters = slices.DeleteFunc(q.waiters, func(o *roomWaiter) bool { return o == w })
 	}
-	return release, why
+	return node, release, why
 }
 
 // leave takes w out of the line; calling it again does nothing.
@@ -165,52 +170,52 @@ func (q *roomQueue) leave(w *roomWaiter) {
 }
 
 // waitRoom waits until a node has room for need, the pod's own, and the
-// card is first in line, then returns the release that ends the promise.
+// card's turn in line has come, then returns the node and the release
+// that ends the promise.
 // While it waits the card is queued, resumed first, with its reason on it
 // (parkForRoom), and it gave up its work slot: with the room taken it
 // passes the work bound again as a card back from a wait does, and when
 // another resumed card holds the slot it gave the room up and waits on. The
 // card is running again when waitRoom returns. A card a wait of an earlier
-// factoryd left queued waits on from that wait. The wait ends on ctx and on
+// factoryd left queued waits on from that wait, which began at its
+// ResumedAt: the line orders the card by that time, the queue_since that
+// the CI jobs' side of the line reads too. The wait ends on ctx and on
 // workerStop. what names the wait in the log. Nodes that cannot be read are
 // no room.
-func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need kube.PodNeed, what string, workerStop <-chan struct{}) (release func(), err error) {
-	w := r.rooms.enter(t.ID, pod, need)
-	defer r.rooms.leave(w)
+func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need kube.PodNeed, what string, workerStop <-chan struct{}) (node string, release func(), err error) {
 	var since time.Time
+	start := time.Now()
 	if t.Status == "queued" && t.ResumedAt != nil {
-		since = *t.ResumedAt
+		since, start = *t.ResumedAt, *t.ResumedAt
 	}
+	w := r.rooms.enter(t.ID, pod, need, start)
+	defer r.rooms.leave(w)
 	shown := ""
 	for {
-		release, why := r.rooms.try(ctx, w, r.Placer)
+		node, release, why := r.rooms.try(ctx, w, r.Placer)
 		if release != nil {
 			if since.IsZero() {
-				return release, nil
+				return node, release, nil
 			}
 			granted, err := r.leaveRoomWait(ctx, t, since)
 			if err != nil {
 				release()
-				return nil, err
+				return "", nil, err
 			}
 			if granted {
-				return release, nil
+				return node, release, nil
 			}
 			release()
 			r.rooms.back(w)
 			shown = ""
 		} else if line := sessionfacts.NodeWaitReason + why; line != shown {
-			at := time.Now()
-			if !since.IsZero() {
-				at = since
-			}
-			switch parked, err := r.store.SetResumeWait(ctx, t.ID, line, at); {
+			switch parked, err := r.store.SetResumeWait(ctx, t.ID, line, w.since); {
 			case err != nil:
 				log.Printf("task %s: show the node wait: %v", t.ID, err)
 			case parked:
 				if since.IsZero() {
 					log.Printf("task %s: %s %s", t.ID, what, line)
-					since = at
+					since = w.since
 					forge.MirrorTaskState(ctx, r.forgejo, t, "queued")
 				}
 				shown = line
@@ -218,9 +223,9 @@ func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need 
 		}
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return "", nil, ctx.Err()
 		case <-workerStop:
-			return nil, errWorkerStop
+			return "", nil, errWorkerStop
 		case <-time.After(roomPoll):
 		}
 	}
@@ -276,11 +281,11 @@ func (r *session) AwaitRoom(ctx context.Context, taskID string) error {
 			}
 		}
 	}()
-	release, err := r.waitRoom(ctx, t, r.agentNamespace(t.ID)+"/"+gateway.SessionPod+"room-"+t.ID, r.TrackNeed(t.Track), "waits for room", activity.GetWorkerStopChannel(ctx))
+	node, release, err := r.waitRoom(ctx, t, r.agentNamespace(t.ID)+"/"+gateway.SessionPod+"room-"+t.ID, r.TrackNeed(t.Track), "waits for room", activity.GetWorkerStopChannel(ctx))
 	if err != nil {
 		return err
 	}
-	r.rooms.hold(t.ID, release, roomHold)
+	r.rooms.hold(t.ID, node, release, roomHold)
 	return nil
 }
 
@@ -300,33 +305,35 @@ func PodNeedOf(pod map[string]any) kube.PodNeed {
 	return need
 }
 
-// takeRoom is the room for the session's pod, promised until the pod is
-// scheduled (runSession calls the release), as roomFor takes it.
-func (r *session) takeRoom(ctx context.Context, t kernel.Task, s sessionSpec, workerStop <-chan struct{}) (release func(), err error) {
+// takeRoom takes the room for session s's pod as roomFor takes it, and
+// pins the pod to its node (s.node); the room is promised until the pod is
+// scheduled (runSession calls the release).
+func (r *session) takeRoom(ctx context.Context, t kernel.Task, s *sessionSpec, workerStop <-chan struct{}) (release func(), err error) {
 	if r.Placer == nil {
 		return func() {}, nil
 	}
-	return r.roomFor(ctx, t, r.agentNamespace(t.ID)+"/"+gateway.SessionPod+s.id, PodNeedOf(r.workerPodSpec(t, s)), "session "+s.id, workerStop)
+	s.node, release, err = r.roomFor(ctx, t, r.agentNamespace(t.ID)+"/"+gateway.SessionPod+s.id, PodNeedOf(r.workerPodSpec(t, *s)), "session "+s.id, workerStop)
+	return release, err
 }
 
 // roomFor is the room for pod (namespace/name) of task t, which requests
-// need. An activity the workflow scheduled after its wait step (ctx from
+// need, and its node ("" for a pod no node could ever hold). An activity the workflow scheduled after its wait step (ctx from
 // roomWaited) claims the room that step held, or else takes room now and
 // fails with sessionfacts.ErrRoomLost when a node has none or a card is
 // ahead in line. An activity of a run from before the wait step waits
 // here itself, what naming it in the log. The caller has a Placer.
-func (r *session) roomFor(ctx context.Context, t kernel.Task, pod string, need kube.PodNeed, what string, workerStop <-chan struct{}) (release func(), err error) {
+func (r *session) roomFor(ctx context.Context, t kernel.Task, pod string, need kube.PodNeed, what string, workerStop <-chan struct{}) (node string, release func(), err error) {
 	if ctx.Value(roomWaitedKey{}) == nil {
 		return r.waitRoom(ctx, t, pod, need, what, workerStop)
 	}
-	if release := r.rooms.claim(t.ID); release != nil {
-		return release, nil
+	if node, release := r.rooms.claim(t.ID); release != nil {
+		return node, release, nil
 	}
-	w := r.rooms.enter(t.ID, pod, need)
+	w := r.rooms.enter(t.ID, pod, need, time.Now())
 	defer r.rooms.leave(w)
-	release, why := r.rooms.try(ctx, w, r.Placer)
+	node, release, why := r.rooms.try(ctx, w, r.Placer)
 	if release == nil {
-		return nil, temporal.NewNonRetryableApplicationError(sessionfacts.NodeWaitReason+why, sessionfacts.ErrRoomLost, nil)
+		return "", nil, temporal.NewNonRetryableApplicationError(sessionfacts.NodeWaitReason+why, sessionfacts.ErrRoomLost, nil)
 	}
-	return release, nil
+	return node, release, nil
 }
