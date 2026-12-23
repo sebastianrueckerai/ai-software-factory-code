@@ -1,0 +1,15 @@
+step: plan-question
+purpose: operator
+reader: human
+forms: [chat]
+chunks: [factory]
+paragraph: project-agent
+facts: plan-question
+answer: ""
+tools:
+  builtin: []
+  gateway: []
+  chat: [card, history, card_step, plan, session, session_steps, session_step, session_search, answer, attach_analysis]
+agents_md: false
+budget_words: 1254
+budget_tool_words: 750

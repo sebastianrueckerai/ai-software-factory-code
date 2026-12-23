@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // StartWake runs one turn the factory's Waker starts (the concept's
@@ -81,7 +82,7 @@ func (c *Console) StartWake(ctx context.Context, project, login string, conversa
 	}
 	booked = true // from here a turn of the thread settles the cases: this one, or the one that reads the note
 	c.books.note(t.key(), id, cases)
-	t.wakeCases, t.wakeCards, t.wakeRow = slices.Clone(cases), slices.Clone(cards), id
+	t.wakeCases, t.wakeCards, t.wakeRow, t.wakeStatement = slices.Clone(cases), slices.Clone(cards), id, text
 	t.detach()
 	t.quiet()
 	t.takeTurn(pos, wait)
@@ -179,11 +180,11 @@ func (b *wakeBooks) cases(key string) []int64 {
 	return nil
 }
 
-// handUpStopped hands each case of the turn's wakes (wakeCases) that rung 2
-// still holds to the human: the turn stopped on its refused rounds, and no
-// human reads a wake's stop row at once. A case of a wake queued behind the
+// handUp hands each case of the turn's wakes (wakeCases) that rung 2 still
+// holds to the human with found: the turn ended without an answer, and no
+// human reads a wake's last row at once. A case of a wake queued behind the
 // turn stays: that wake's own turn follows.
-func (t *turn) handUpStopped() {
+func (t *turn) handUp(found string) {
 	if t.c.cfg.HandUpRung2 == nil {
 		return
 	}
@@ -191,11 +192,84 @@ func (t *turn) handUpStopped() {
 	for _, id := range t.wakeCases {
 		k, err := t.c.cfg.CaseByID(ctx, id)
 		if err == nil {
-			_, err = t.c.cfg.HandUpRung2(ctx, k.TaskID, id, factoryd.RungTwoStopped, factoryd.RungTwoRecommendation{}, t.readList())
+			_, err = t.c.cfg.HandUpRung2(ctx, k.TaskID, id, found, factoryd.RungTwoRecommendation{}, t.readList())
 		}
 		if err != nil {
-			log.Printf("console: the hand-up of case %d at the stop of a turn on %s: %v", id, t.p.Repository, err)
+			log.Printf("console: the hand-up of case %d at the end of a turn on %s: %v", id, t.p.Repository, err)
 		}
+	}
+}
+
+// heldCases are the cases of the turn's wakes that rung 2 still holds open;
+// none outside a case's wake.
+func (t *turn) heldCases() []int64 {
+	if !t.a.caseWake() {
+		return nil
+	}
+	var held []int64
+	for _, id := range t.wakeCases {
+		if k, err := t.c.cfg.CaseByID(t.r.Context(), id); err == nil && k.Status == cases.CaseOpen && k.OwnerRung == 2 {
+			held = append(held, id)
+		}
+	}
+	return held
+}
+
+// endTrace bounds the trace a case wake's last call reads, in bytes, and
+// traceCut each line.
+const (
+	endTrace = 24 << 10
+	traceCut = 400
+)
+
+// traced keeps line, a tool call with its result or the agent's words, for a
+// case wake's last call, cut to its start.
+func (t *turn) traced(line string) {
+	if t.a.caseWake() {
+		t.trace = append(t.trace, "- "+textutil.Truncate(textutil.OneLine(line), traceCut))
+	}
+}
+
+// lastCall makes the turn's next call its last, for why, and answers its
+// messages: system, and one message with the wake's text, why the turn
+// ends, the turn's trace within endTrace and how the call ends the
+// case. The turn's own context stays out of it.
+func (t *turn) lastCall(system factoryd.OperatorMessage, why string) []factoryd.OperatorMessage {
+	t.ending, t.endWhy = true, why
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n\n---\nThis turn ends here, as %s: this is its last call.", t.wakeStatement, why)
+	if len(t.trace) > 0 {
+		b.WriteString("\nWhat this turn called, each result cut to its start:")
+		size := 0
+		for i, n := range t.trace {
+			if size += len(n); size > endTrace {
+				fmt.Fprintf(&b, "\n(%d later calls left out)", len(t.trace)-i)
+				break
+			}
+			b.WriteString("\n" + n)
+		}
+	}
+	fmt.Fprintf(&b, "\nEnd case %s now with what you found: `answer` as the wake says, or `attach_analysis` with its `case_id`, your findings and the recommended answer.",
+		textutil.AndList(int64Strings(t.heldCases())))
+	return []factoryd.OperatorMessage{system, {Role: "user", Content: b.String()}}
+}
+
+// endLast ends the turn after its last call, which went how: a case it left
+// open goes to a human at once, with why the turn came to that call and
+// how the call went.
+func (t *turn) endLast(how string) {
+	held := t.heldCases()
+	if len(held) == 0 {
+		t.send("done", struct{}{})
+		return
+	}
+	found := factoryd.RungTwoUnanswered(t.endWhy + ", and its last call " + how + ".")
+	t.handUp(found)
+	text := "Case " + textutil.AndList(int64Strings(held)) + " went to a human. " + found
+	if _, ok := t.save(messenger.ChatMessage{Role: "assistant", Content: text}); ok {
+		t.carryQuestion()
+		t.send("text", map[string]string{"text": text})
+		t.send("done", struct{}{})
 	}
 }
 
@@ -439,7 +513,7 @@ func (c *Console) wakeTurn(ctx context.Context, p kernel.Project, login string, 
 // no browser behind it: a wake's, a card answer's or a chat token's.
 func (c *Console) sessionTurn(ctx context.Context, p kernel.Project, s *session, conversation int64) *turn {
 	v, _ := c.inForce(ctx)
-	t := &turn{c: c, p: p, conv: conversation, owner: s.user, tree: v.Tree, cfg: v.Document.ChatOf(v.Projects[p.Name]),
+	t := &turn{c: c, p: p, conv: conversation, owner: s.user, tree: v.Tree, cfg: v.Document.ChatOf(v.Projects[p.Name]), caseTime: v.Document.Limits.CaseTurnTimeCap(),
 		a: actor{s: s, repository: p.Repository, via: kernel.ViaChat, chatTask: factoryd.ChatTaskID(p.Name, p.CreatedAt, time.Now()), thread: conversation}}
 	if pc, ok := v.Projects[p.Name]; ok {
 		t.a.level, t.a.mergeRule = pc.AutonomyState(), pc.MergeRule

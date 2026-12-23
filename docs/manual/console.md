@@ -464,7 +464,26 @@ resources page, a period that recurs and no instant.
   in a row ends on a row that says so, as does a turn at its bound of
   500 tool calls, and the next message goes on. When a wake's turn ends
   this way, each ask the factory agent held goes to the human at once,
-  and its card says that the factory agent did not answer. A wake's
+  and its card says that the factory agent did not answer. A case's wake
+  runs for `limits.case_turn_time` (10m when absent), which its first
+  line states ("This turn has 10m; past it, its last call may only end
+  the case."). Past it, and as well after a call cut at its output limit
+  before it wrote anything or a reply in text while a case it holds at
+  rung 2 stays open, the turn makes one last call: on the system prompt
+  and one message, the wake's text, why the turn ends and the start of
+  each tool result the turn read (400 characters each, the first 24 KiB),
+  not the turn's own context; it offers `answer` and `attach_analysis`
+  alone, with `tool_choice` required, and any other call is refused with
+  the case it ends. A case that call leaves open, cut, failed or ended by
+  no call, goes to the human at once, its card reading "The factory agent
+  did not answer:" with why the turn ended and how its last call went;
+  no row asks a human of a wake to send a message. A case's wake on a
+  plan's question or confirmation runs the profile `plan-question`: the
+  reads of the plan, its card and the planner's sessions (`card`,
+  `history`, `card_step`, `plan`, `session`, `session_steps`,
+  `session_step`, `session_search`), `answer` and `attach_analysis`; any
+  other call, as `inspect` or `web_search`, is refused with the case and
+  how it ends. A wake's
   turn, other than a case's or a timer's, decides its own end with `read_reply`
   and no `case_id`: `handled` or `nothing` end it with no case and no
   further turn; `tell` and `ask` open a case of kind `wake_reply` on the

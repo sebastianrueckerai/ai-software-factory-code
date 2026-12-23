@@ -553,9 +553,10 @@ func TestACaseAtRung2IsDecidedInItsOwnWakeAlone(t *testing.T) {
 	}
 	var handedUp []int64
 	r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, kernel.Event) error { return nil }
-	r.c.cfg.HandUpRung2 = func(_ context.Context, _ string, id int64, _ string, _ factoryd.RungTwoRecommendation, _ []cases.CaseRead) (int64, error) {
+	r.c.cfg.HandUpRung2 = func(ctx context.Context, _ string, id int64, _ string, _ factoryd.RungTwoRecommendation, _ []cases.CaseRead) (int64, error) {
 		handedUp = append(handedUp, id)
-		return id, nil
+		_, err := r.pg.DB().ExecContext(ctx, `UPDATE cases SET owner_rung = 3 WHERE id = $1`, id)
+		return id, err
 	}
 	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
 	if err != nil {
@@ -601,7 +602,8 @@ func TestACaseAtRung2IsDecidedInItsOwnWakeAlone(t *testing.T) {
 		t.Fatalf("the case after the second watch's turn = %+v, %v, handed up %v; want it open at rung 2", k, err, handedUp)
 	}
 
-	g.replies = [][]string{{call(1, "approve_merge", `{"task_id":"t-m"}`)}, {say("I decide it with answer.")}}
+	// the text leaves the case open, so the turn's last call hands it up
+	g.replies = [][]string{{call(1, "approve_merge", `{"task_id":"t-m"}`)}, {say("I decide it with answer.")}, {call(2, "attach_analysis", analysis)}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #5.", []string{"t-m"}, c.ID); err != nil {
 		t.Fatalf("the case's wake: %v", err)
 	}
@@ -618,6 +620,7 @@ func TestACaseAtRung2IsDecidedInItsOwnWakeAlone(t *testing.T) {
 		}
 	}
 	equal(t, "the case's own wake", last, fmt.Sprintf("Refused: The merge request of #5 is case %d: decide it with `answer` and `case_id` %d, or hand it up with `attach_analysis`, `case_id` %d and the recommended action.", c.ID, c.ID, c.ID))
+	equal(t, "the hand-up of its last call", handedUp, []int64{c.ID})
 }
 
 // The read on premium of a wake's tell holds read_reply and the reads that

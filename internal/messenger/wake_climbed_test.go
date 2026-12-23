@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
@@ -150,5 +151,29 @@ func TestACaseClimbedTwiceInOneBatchWakesAsOneAsk(t *testing.T) {
 	r.drain(t)
 	if n := len(r.starter.recorded()); n != 1 {
 		t.Fatalf("%d wakes after the batch read again, want 1", n)
+	}
+}
+
+// A case's wake states its turn's time on its first line: limits.case_turn_time,
+// 10m when the policy names none.
+func TestACaseWakeStatesItsTurnsTime(t *testing.T) {
+	for _, c := range []struct {
+		turn time.Duration
+		line string
+	}{{0, "This turn has 10m; past it, its last call may only end the case."}, {7 * time.Minute, "This turn has 7m; past it, its last call may only end the case."}} {
+		r := wakeNewRig(t, nil)
+		r.w.Current = func() policy.Version {
+			return policy.Version{Tree: policy.Tree{Projects: wakeProject(), Document: policy.Document{Limits: policy.Limits{CaseTurnTime: c.turn}}}}
+		}
+		wakeClimbCase(t, r.s, "sf/wake", "t-1", "Approve the merge?", casekinds.CaseMergeApproval)
+		r.drain(t)
+		calls := r.starter.recorded()
+		if len(calls) != 1 {
+			t.Fatalf("%d wakes, want 1", len(calls))
+		}
+		first, _, _ := strings.Cut(calls[0].text, "\n")
+		if !strings.HasPrefix(first, "Wake: 1 case waits for the factory agent: ") || !strings.HasSuffix(first, ". "+c.line) {
+			t.Errorf("the wake's first line = %q, want it to end on %q", first, c.line)
+		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
@@ -12,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -32,26 +34,77 @@ func chatTiers() prompts.Tools {
 // text, no tool that acts.
 const readStep = "tell-read"
 
+// planQuestionStep is the profile of a case's wake on a plan's question or
+// confirmation: the reads of the plan, its card and the planner's
+// sessions, and the two ends of the case.
+const planQuestionStep = "plan-question"
+
 // step is the profile the turn runs: the read of a wake's text in its
-// read on premium, else the project agent's.
+// read on premium, a plan question's wake, else the project agent's.
 func (t *turn) step() string {
 	if _, read := t.reader(); read == 2 {
 		return readStep
 	}
+	if t.planWake() {
+		return planQuestionStep
+	}
 	return "project-agent"
 }
 
-// readTools are the reads of readStep's profile.
-func readTools() []string {
-	p, _ := prompts.ProfileOf(readStep, policy.StepChange{})
+// planWake says the turn is a case's wake whose every case is a plan's
+// question or confirmation.
+func (t *turn) planWake() bool {
+	if !t.a.caseWake() || len(t.wakeCases) == 0 {
+		return false
+	}
+	for _, id := range t.wakeCases {
+		k, err := t.c.cfg.CaseByID(t.r.Context(), id)
+		if err != nil || k.Kind != casekinds.CasePlanQuestion && k.Kind != casekinds.CasePlanConfirmation {
+			return false
+		}
+	}
+	return true
+}
+
+// stepTools are the core tools of the turn's profile.
+func (t *turn) stepTools() []string {
+	p, _ := prompts.ProfileOf(t.step(), policy.StepChange{})
 	return p.Tools.Chat
 }
 
-// readRefusal refuses tool name in the read of case id, with how the read
-// ends.
-func readRefusal(name string, id int64) string {
-	return fmt.Sprintf("Refused: this read passes, rewrites or drops the text, and `%s` is none of its tools: end it with `read_reply` and `case_id` %d. "+
-		"A decision on a card or another case is made in that case's own turn.", name, id)
+// endTools are the tools of a case wake's last call: the case's two ends.
+var endTools = []string{"answer", "attach_analysis"}
+
+// stepRefusal refuses tool name in a turn whose profile or last call does
+// not hold it, with what ends the turn; "" lets the call on.
+func (t *turn) stepRefusal(name string) string {
+	switch {
+	case t.ending && !slices.Contains(endTools, name):
+		ids := textutil.AndList(int64Strings(t.heldCases()))
+		return fmt.Sprintf("Refused: this is the turn's last call, and it may only end case %s: `answer` as the wake says, or `attach_analysis` with its `case_id`, what you found and the recommended answer.", ids)
+	case t.ending || name == "read_reply" || slices.Contains(t.stepTools(), name):
+		return ""
+	}
+	switch t.step() {
+	case readStep:
+		id, _ := t.reader()
+		return fmt.Sprintf("Refused: this read passes, rewrites or drops the text, and `%s` is none of its tools: end it with `read_reply` and `case_id` %d. "+
+			"A decision on a card or another case is made in that case's own turn.", name, id)
+	case planQuestionStep:
+		ids := textutil.AndList(int64Strings(t.wakeCases))
+		return fmt.Sprintf("Refused: this turn decides case %s, a plan's question, and `%s` is none of its tools: it reads the plan, its card and the planner's sessions. "+
+			"End the case with `answer` on the plan's revision, or hand it up with `attach_analysis`, its `case_id` and the recommended answer.", ids, name)
+	}
+	return ""
+}
+
+// int64Strings are ids as decimal strings, in order.
+func int64Strings(ids []int64) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = strconv.FormatInt(id, 10)
+	}
+	return out
 }
 
 // chatTier is the tier of the project agent's tool name: tool_schema
@@ -143,9 +196,12 @@ func (t *turn) fetch(name string) {
 func (t *turn) offered() []factoryd.OperatorTool {
 	p, _ := prompts.ProfileOf(t.step(), policy.StepChange{})
 	tiers := p.Tools
+	if t.ending {
+		tiers = prompts.Tools{Chat: endTools}
+	}
 	var core, attached, fetched, index []chatTool
 	for _, tool := range t.c.chatTools() {
-		if tool.name == "read_reply" {
+		if tool.name == "read_reply" && !t.ending {
 			// in every turn: the tools of a thread's turns on one class are
 			// one list, which the provider's prompt cache serves
 			core = append(core, tool)
@@ -292,5 +348,5 @@ func (t *turn) rareOffered() []string {
 // unfetched is true for a rare tool the human may use whose schema the
 // thread has not fetched; one they may not use meets its own refusal.
 func (t *turn) unfetched(name string) bool {
-	return !slices.Contains(t.fetched, name) && slices.Contains(t.rareOffered(), name)
+	return !slices.Contains(t.stepTools(), name) && !slices.Contains(t.fetched, name) && slices.Contains(t.rareOffered(), name)
 }

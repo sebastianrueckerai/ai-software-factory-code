@@ -348,7 +348,7 @@ func (w *Waker) passProject(ctx context.Context, v policy.Version, name string, 
 	if err != nil {
 		return err
 	}
-	asks, text := pending, w.askText(ctx, onePerCase(pending), p.Repository)
+	asks, text := pending, w.askText(ctx, onePerCase(pending), p.Repository, v.Document.Limits.CaseTurnTimeCap())
 	w.goWake(ctx, p.Repository, func(ctx context.Context) error {
 		if err := w.Start.StartWake(ctx, name, logins[0], conv, kernel.EventCaseClimbed, text, askCards(pending), wakeCaseIDs(pending)...); err != nil {
 			log.Printf("wake %s: %v", name, err)
@@ -605,10 +605,11 @@ func askCards(asks []pendingAsk) []string {
 }
 
 // askText is the wake's text: its first line the cases handed to rung 2 of
-// the batch counted, with the refs of their cards (CardIssueOrID), then each
+// the batch counted, with the refs of their cards (CardIssueOrID), and the
+// turn's time, limits.case_turn_time, then each
 // with its card ref, its statement for rung 2 and the two ends of the turn,
 // then the project's board digest once.
-func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository string) string {
+func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository string, turn time.Duration) string {
 	verb := "wait"
 	if len(asks) == 1 {
 		verb = "waits"
@@ -622,7 +623,7 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Wake: %s %s for the factory agent: %s.", textutil.Plural(len(asks), "case", "cases"), verb, strings.Join(refs, ", "))
+	fmt.Fprintf(&b, "Wake: %s %s for the factory agent: %s. %s", textutil.Plural(len(asks), "case", "cases"), verb, strings.Join(refs, ", "), factoryd.CaseTurnLine(turn))
 	for i, a := range asks {
 		t := cards[i]
 		line, _ := a.e.Detail["problem"].(string)

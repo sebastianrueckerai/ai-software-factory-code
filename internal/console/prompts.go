@@ -20,8 +20,9 @@ func agentText(f agentFacts) (string, error) {
 	return withSummary(agentIdentity(f)+startLine(f), f.Summary), nil
 }
 
-// readText is the facts of the read of a wake's text: the agent's, less
-// the line on starting work, which the read does not.
+// readText is the facts of the read of a wake's text and of a plan
+// question's wake: the agent's, less the line on starting work, which
+// neither does.
 func readText(f agentFacts) (string, error) {
 	return withSummary(agentIdentity(f), f.Summary), nil
 }
@@ -67,6 +68,9 @@ func init() {
 	prompts.RegisterFacts(readStep, readText)
 	prompts.RegisterStep(readStep, []string{"console.(*turn).run"},
 		agentFacts{Project: "app", Human: "sebastian", Level: policy.AutonomyAssisted})
+	prompts.RegisterFacts(planQuestionStep, readText)
+	prompts.RegisterStep(planQuestionStep, []string{"console.(*turn).run"},
+		agentFacts{Project: "app", Human: "sebastian", Level: policy.AutonomyAutonomous})
 	prompts.RegisterStep("title", []string{"console.(*Console).nameThread"}, factoryd.TitlePrompt)
 	prompts.RegisterStep("compact", []string{"console.(*turn).compact"}, "")
 	prompts.RegisterStep("research", []string{"console.(*turn).research"}, "")

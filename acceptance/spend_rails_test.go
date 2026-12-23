@@ -3,7 +3,7 @@ package acceptance
 // The spend-rail acceptance card of plan #1548: the manual page's marked
 // section and the generated spend-rail table hold each other at the doc's
 // surface. TestAccManualHoldsAllCaps reads ../docs/manual/policy.md the
-// way an outsider does and holds its 36 rows against what
+// way an outsider does and holds its 37 rows against what
 // policy.SpendRailTable() generates. TestAccSchemaKeyDriftAllCaps fails on
 // copies of the page drift mutated each way - a cell hand-edited, a key
 // renamed, a row removed - while the committed page passes. The row-truth
@@ -78,7 +78,7 @@ func wantSpendRailKeys() []string {
 		"limits.sessions", "limits.agent_time", "limits.check_in",
 		"limits.supervisor_timeout", "limits.stronger_after", "limits.steps", "limits.nudge_after",
 		"limits.nudges", "limits.same_call", "limits.review_diff_kib", "limits.checkin_calls",
-		"limits.checkin_time", "limits.checkin_tail_kib", "limits.checkin_handover_chars",
+		"limits.checkin_time", "limits.checkin_tail_kib", "limits.checkin_handover_chars", "limits.case_turn_time",
 		"limits.warn_at", "limits.plan_warn_at", "limits.no_push_spend",
 		"limits.gate_reserve_eur",
 		"budget.task_default_eur", "budget.plan_eur", "budget.task_max_eur", "budget.day_eur", "budget.month_eur",
@@ -107,7 +107,7 @@ func TestAccManualHoldsAllCaps(t *testing.T) {
 		name  string
 		count int
 	}{
-		{"limits", 18}, {"budget", 8},
+		{"limits", 19}, {"budget", 8},
 		{"escalation.pool", 3}, {"escalation.card_draw", 3}, {"tracks", 2},
 		{"chat.monthly_eur", 1},
 	} {

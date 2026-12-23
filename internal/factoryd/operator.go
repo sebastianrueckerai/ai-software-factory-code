@@ -102,6 +102,13 @@ func (m *OperatorModel) Stream(ctx context.Context, taskID, alias, thread string
 	return m.stream(ctx, policy.PurposeOperator, OperatorTokens, taskID, alias, thread, messages, tools, text, think)
 }
 
+// StreamTool is Stream whose answer must call one of tools (tool_choice
+// required).
+func (m *OperatorModel) StreamTool(ctx context.Context, taskID, alias, thread string, messages []OperatorMessage, tools []OperatorTool, text, think func(string)) (OperatorMessage, error) {
+	return m.call(ctx, policy.PurposeOperator, taskID, thread, map[string]any{"model": alias, "messages": messages, "stream": true,
+		"max_tokens": OperatorTokens, "tools": tools, "tool_choice": "required"}, text, think)
+}
+
 // Window is the alias's served context window from the gateway's
 // /model/info poll, asked on task taskID's account with the operator
 // purpose; an alias the gateway cannot price is an error, and the caller

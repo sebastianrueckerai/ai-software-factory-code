@@ -449,6 +449,10 @@ type Limits struct {
 	// CheckinHandoverChars is the cap of a note that starts a session, a rung's or a human's, matching
 	// the session's last-message cut. Absent: DefaultCheckinHandoverChars.
 	CheckinHandoverChars int `yaml:"checkin_handover_chars,omitempty" json:"checkin_handover_chars,omitempty"`
+	// CaseTurnTime is how long the project agent's turn on a case at rung
+	// 2 runs before its last call, which may only end the case. Absent:
+	// DefaultCaseTurnTime.
+	CaseTurnTime time.Duration `yaml:"case_turn_time,omitempty" json:"case_turn_time,omitempty"`
 	// WarnAt is the percent of a card's budget, or of a session's agent
 	// time, spent when factoryd tells the running agent to wrap up and
 	// push, 1 to 99. Absent: DefaultWarnAt.
@@ -544,6 +548,16 @@ func (l Limits) CheckinHandoverCap() int {
 	return cmp.Or(l.CheckinHandoverChars, DefaultCheckinHandoverChars)
 }
 
+// The case turn's time of a policy without limits.case_turn_time, and the
+// most a policy may set: below the rung's own wait, waits.rung_answer.
+const (
+	DefaultCaseTurnTime = 10 * time.Minute
+	MaxCaseTurnTime     = 30 * time.Minute
+)
+
+// CaseTurnTimeCap is CaseTurnTime, DefaultCaseTurnTime where unset.
+func (l Limits) CaseTurnTimeCap() time.Duration { return cmp.Or(l.CaseTurnTime, DefaultCaseTurnTime) }
+
 // The loop nudge of a policy without the keys, and of a version pinned
 // before they existed (queue item C).
 const (
@@ -608,17 +622,22 @@ type limitsJSON struct {
 	NoPushSpend    int     `json:"no_push_spend,omitempty"`
 	GateReserveEUR float64 `json:"gate_reserve_eur,omitempty"`
 	CheckinTime    string  `json:"checkin_time,omitempty"`
+	// CaseTurnTime is limits.case_turn_time, left out when 0.
+	CaseTurnTime string `json:"case_turn_time,omitempty"`
 }
 
 // MarshalJSON is Limits as limitsJSON, its durations as strings, as in
 // the YAML.
 func (l Limits) MarshalJSON() ([]byte, error) {
-	checkinTime := ""
+	checkinTime, caseTurnTime := "", ""
 	if l.CheckinTime != 0 {
 		checkinTime = l.CheckinTime.String()
 	}
+	if l.CaseTurnTime != 0 {
+		caseTurnTime = l.CaseTurnTime.String()
+	}
 	return json.Marshal(limitsJSON{l.Sessions, l.AgentTime.String(), l.CheckIn.String(), l.SupervisorTimeout.String(), l.StrongerAfter, l.Steps, l.NudgeAfter, l.Nudges, l.SameCall, l.ReviewDiffKiB,
-		l.CheckinCalls, l.CheckinTailKiB, l.CheckinHandoverChars, l.WarnAt, l.PlanWarnAt, l.NoPushSpend, l.GateReserveEUR, checkinTime})
+		l.CheckinCalls, l.CheckinTailKiB, l.CheckinHandoverChars, l.WarnAt, l.PlanWarnAt, l.NoPushSpend, l.GateReserveEUR, checkinTime, caseTurnTime})
 }
 
 // UnmarshalJSON reads limitsJSON back into Limits, its duration strings
@@ -635,7 +654,7 @@ func (l *Limits) UnmarshalJSON(b []byte) error {
 	for _, d := range []struct {
 		s  string
 		to *time.Duration
-	}{{j.AgentTime, &out.AgentTime}, {j.CheckIn, &out.CheckIn}, {j.SupervisorTimeout, &out.SupervisorTimeout}, {j.CheckinTime, &out.CheckinTime}} {
+	}{{j.AgentTime, &out.AgentTime}, {j.CheckIn, &out.CheckIn}, {j.SupervisorTimeout, &out.SupervisorTimeout}, {j.CheckinTime, &out.CheckinTime}, {j.CaseTurnTime, &out.CaseTurnTime}} {
 		if d.s == "" {
 			continue
 		}
@@ -699,6 +718,8 @@ func (l Limits) validate() error {
 		return fmt.Errorf("policy: limits.checkin_calls must be 0 or lie between 1 and 48, is %d", l.CheckinCalls)
 	case l.CheckinTime != 0 && (l.CheckinTime < time.Minute || l.CheckinTime > MaxCheckinTime):
 		return fmt.Errorf("policy: limits.checkin_time must be 0 or lie between 1m and %.0fm, is %s", MaxCheckinTime.Minutes(), l.CheckinTime)
+	case l.CaseTurnTime != 0 && (l.CaseTurnTime < time.Minute || l.CaseTurnTime > MaxCaseTurnTime):
+		return fmt.Errorf("policy: limits.case_turn_time must be 0 or lie between 1m and %.0fm, is %s", MaxCaseTurnTime.Minutes(), l.CaseTurnTime)
 	case l.CheckinTailKiB != 0 && (l.CheckinTailKiB < 4 || l.CheckinTailKiB > 64):
 		return fmt.Errorf("policy: limits.checkin_tail_kib must be 0 or lie between 4 and 64, is %d", l.CheckinTailKiB)
 	case l.CheckinHandoverChars != 0 && (l.CheckinHandoverChars < 200 || l.CheckinHandoverChars > 8000):
