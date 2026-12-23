@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // A wake turn decides its own end with read_reply: nothing and handled end
@@ -196,11 +197,21 @@ func (t *turn) notDeciding() string {
 	const only = " `read_reply` ends only a watched card's wake, a queue refill's wake, or the read of a wake's reply."
 	switch {
 	case t.a.caseWake():
-		ids := make([]string, len(t.wakeCases))
-		for i, id := range t.wakeCases {
-			ids[i] = strconv.FormatInt(id, 10)
+		var held, gone []string
+		for _, id := range t.wakeCases {
+			if k, err := t.c.cfg.CaseByID(t.r.Context(), id); err == nil && k.Status != cases.CaseOpen {
+				gone = append(gone, strconv.FormatInt(id, 10))
+			} else {
+				held = append(held, strconv.FormatInt(id, 10))
+			}
 		}
-		return "This turn holds case " + textutil.AndList(ids) + ": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says." + only
+		switch {
+		case len(held) == 0:
+			return "No case waits for this turn: " + textutil.AndList(gone) + " is out of your hands. End this turn with a short text." + only
+		case len(gone) > 0:
+			return "This turn holds case " + textutil.AndList(held) + ": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says. Case " + textutil.AndList(gone) + " is out of your hands." + only
+		}
+		return "This turn holds case " + textutil.AndList(held) + ": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says." + only
 	case t.a.wake && t.a.birth == factoryd.WakeTimer:
 		return "A timer's wake ends in text, which opens no case." + only
 	}

@@ -253,6 +253,24 @@ func (r *Placer) Read(ctx context.Context) (*nodeRoom, error) {
 	return r.look(ctx)
 }
 
+// FreeLine says what each node has free by the placer's own read, the room
+// the promises and the caches' reserve leave: "sf-0 2.1Gi of memory, 1400m
+// of CPU and 9.0Gi of ephemeral storage free, ...". "" when the nodes cannot
+// be read.
+func (r *Placer) FreeLine(ctx context.Context) string {
+	room, err := r.Read(ctx)
+	if err != nil || !room.read {
+		return ""
+	}
+	parts := make([]string, len(room.names))
+	for i, name := range room.names {
+		f := room.free[i]
+		parts[i] = fmt.Sprintf("%s %.1fGi of memory, %dm of CPU and %.1fGi of ephemeral storage free", name,
+			float64(max(f.Memory, 0))/(1<<30), max(f.CPU, 0), float64(max(f.Storage, 0))/(1<<30))
+	}
+	return strings.Join(parts, ", ")
+}
+
 // Take reads the room and, when need fits a node, promises it there for
 // the pod factoryd is about to create (pod, namespace/name): the node, and
 // the release that ends the promise when the pod will not be created. A

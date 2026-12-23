@@ -265,3 +265,13 @@ func TestATurnThatLandsACasesWakeHoldsItsCase(t *testing.T) {
 		t.Fatalf("after the landing: %q, want the case this turn's", got)
 	}
 }
+
+// A refusal that points to other actions names them as its reader knows
+// them: the agent by tool, the human by the button.
+func TestRetryRefusalNamesActionsForItsReader(t *testing.T) {
+	plan := kernel.Task{Track: policy.TrackPlan, Status: "done", IssueNumber: 12}
+	_, got := refusalOf(retryCheck(plan, actor{via: kernel.ViaChat}))
+	equal(t, "agent", got, "Plan #12 did not fail: it is done. Ask for changes to it (`request_changes`), or replan it (`replan`).")
+	_, got = refusalOf(retryCheck(plan, actor{via: kernel.ViaButton}))
+	equal(t, "human", got, "Plan #12 did not fail: it is done. Ask for changes to it (“Ask for changes”), or replan it (“Send back to the planner”).")
+}

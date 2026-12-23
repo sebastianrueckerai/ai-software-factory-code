@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/robfig/cron/v3"
 	"io"
 	"log"
 	"maps"
@@ -141,6 +142,8 @@ type JobReader interface {
 	Jobs(ctx context.Context, namespace string) ([]kube.JobState, error)
 	// CronJobUID is ErrNotFound for a CronJob that is gone.
 	CronJobUID(ctx context.Context, namespace, name string) (string, error)
+	// CronJobs lists the CronJobs of a namespace with their schedules.
+	CronJobs(ctx context.Context, namespace string) ([]kube.CronJobState, error)
 }
 
 // ClaimReader lists the volume claims of a namespace (InClusterKube).
@@ -350,6 +353,13 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 		if !seen || row.Detail["resolved_at"] == at {
 			return nil
 		}
+		if !filed && held(row) && row.Detail["job_hold"] != nil {
+			// it ended before the CronJob's next run decided it: judged now
+			if err := in.judgeHeldJob(ctx, row, p, ns, a.EndsAt, false); err != nil {
+				return err
+			}
+			return in.Store.MergeAlertDetail(ctx, row.ID, map[string]any{"resolved_at": at})
+		}
 		if !filed && held(row) {
 			// it ended before a window let it file: the rollout's own
 			return in.Store.ResolveAlert(ctx, row.ID, alerts.AlertSigNoz, alerts.VerdictNoise, "factoryd", map[string]any{"resolved_at": at})
@@ -401,6 +411,9 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 		case row.Verdict != "":
 			// the exact same firing redelivered: nothing
 			return nil
+		case row.Detail["job_hold"] != nil:
+			// held for the CronJob's next run: filed once it does not complete
+			return in.judgeHeldJob(ctx, row, p, ns, now, true)
 		case held(row):
 			// held for a rollout: filed once no rollout's window holds now
 			if _, open, err := in.rolloutAt(ctx, now, name, ns); err != nil || open {
@@ -860,44 +873,141 @@ func (in *AlertIntake) closeCompletedJob(ctx context.Context, row alerts.Alert, 
 	if name == "" || ns == "" {
 		return nil
 	}
+	startsAt, _ := time.Parse(time.RFC3339, fmt.Sprint(row.Detail["starts_at"]))
+	owner, failedAt, err := in.failedRun(ctx, ns, name, startsAt, jobsOf)
+	if err != nil || owner.UID == "" || failedAt.IsZero() {
+		return err
+	}
 	jobs, err := jobsOf(ns)
 	if err != nil {
 		return err
 	}
-	// the failed Job's owner and start; when the CronJob's history limit
-	// deleted it, the CronJob the name says (its uid read now) and the
-	// alert's start stand for them
-	var owner kube.JobOwner
-	var failedAt time.Time
-	failedName := name
-	if i := slices.IndexFunc(jobs, func(j kube.JobState) bool { return j.Name == name }); i >= 0 {
-		owner, failedAt = jobs[i].Owner, jobs[i].Started
-	} else if cron := cronJobOf(name); cron != "" {
-		uid, err := in.Jobs.CronJobUID(ctx, ns, cron)
-		if errors.Is(err, kernel.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("the CronJob %s in %s: %w", cron, ns, err)
-		}
-		owner = kube.JobOwner{Name: cron, UID: uid}
-		failedAt, _ = time.Parse(time.RFC3339, fmt.Sprint(row.Detail["starts_at"]))
-	}
-	if owner.UID == "" || failedAt.IsZero() {
+	next := laterCompleted(jobs, owner, failedAt)
+	if next.Name == "" {
 		return nil
 	}
+	note := fmt.Sprintf("The CronJob %s ran again after the failed Job %s: Job %s completed at %s. The card closes.",
+		owner.Name, name, next.Name, alerts.Stamp(next.Completed))
+	return in.endCard(ctx, t, "the CronJob "+owner.Name+" completed Job "+next.Name, note)
+}
+
+// failedRun is the CronJob that owns the failed Job name of namespace ns
+// and when the Job started, the zero owner for a Job no CronJob owns. When
+// the CronJob's history limit deleted the Job, the CronJob the name says
+// (its uid read now) and the alert's start, startsAt, stand for them.
+func (in *AlertIntake) failedRun(ctx context.Context, ns, name string, startsAt time.Time, jobsOf func(string) ([]kube.JobState, error)) (kube.JobOwner, time.Time, error) {
+	jobs, err := jobsOf(ns)
+	if err != nil {
+		return kube.JobOwner{}, time.Time{}, err
+	}
+	if i := slices.IndexFunc(jobs, func(j kube.JobState) bool { return j.Name == name }); i >= 0 {
+		return jobs[i].Owner, jobs[i].Started, nil
+	}
+	cron := cronJobOf(name)
+	if cron == "" {
+		return kube.JobOwner{}, time.Time{}, nil
+	}
+	uid, err := in.Jobs.CronJobUID(ctx, ns, cron)
+	if errors.Is(err, kernel.ErrNotFound) {
+		return kube.JobOwner{}, time.Time{}, nil
+	}
+	if err != nil {
+		return kube.JobOwner{}, time.Time{}, fmt.Errorf("the CronJob %s in %s: %w", cron, ns, err)
+	}
+	return kube.JobOwner{Name: cron, UID: uid}, startsAt, nil
+}
+
+// laterCompleted is the earliest Job of owner that started after failedAt
+// and completed, the zero Job for none: the proof that the CronJob works
+// again, the one judgement of both the hold on a failed Job's card
+// (judgeJobFailure) and the close of a card already open.
+func laterCompleted(jobs []kube.JobState, owner kube.JobOwner, failedAt time.Time) kube.JobState {
 	var next kube.JobState
 	for _, j := range jobs {
 		if j.Owner == owner && j.Started.After(failedAt) && !j.Completed.IsZero() && (next.Name == "" || j.Completed.Before(next.Completed)) {
 			next = j
 		}
 	}
-	if next.Name == "" {
-		return nil
+	return next
+}
+
+type jobVerdict int
+
+const (
+	// jobStands: the failure stands, its card opens
+	jobStands jobVerdict = iota
+	// jobWaits: the CronJob's next run has not had its time
+	jobWaits
+	// jobGone: a later run completed, no card
+	jobGone
+)
+
+// jobHoldCap is the longest a failed Job's firing waits for its CronJob's
+// next run: a firing lives 15 minutes after the failure (the rule's
+// window), so a schedule whose period and margin outrun the cap opens its
+// card at once.
+const jobHoldCap = 12 * time.Minute
+
+// judgeJobFailure asks whether the failed Job of firing a stands: a Job no
+// CronJob owns does at once; one whose CronJob completed a later run is
+// gone; otherwise it waits for the CronJob's next run until the CronJob's
+// period and a fifth of it after the firing's start, and stands once that
+// time passed with no completed run, so a later run that failed too opens
+// the card. With wait false the time is taken as passed. until is the end
+// of the wait.
+func (in *AlertIntake) judgeJobFailure(ctx context.Context, a SigNozAlert, ns string, now time.Time, wait bool) (jobVerdict, time.Time, error) {
+	jobsOf := readOnce("Jobs", func(ns string) ([]kube.JobState, error) { return in.Jobs.Jobs(ctx, ns) })
+	owner, failedAt, err := in.failedRun(ctx, ns, a.Labels["k8s.object.name"], a.StartsAt, jobsOf)
+	if err != nil || owner.UID == "" || failedAt.IsZero() {
+		return jobStands, time.Time{}, err
 	}
-	note := fmt.Sprintf("The CronJob %s ran again after the failed Job %s: Job %s completed at %s. The card closes.",
-		owner.Name, failedName, next.Name, alerts.Stamp(next.Completed))
-	return in.endCard(ctx, t, "the CronJob "+owner.Name+" completed Job "+next.Name, note)
+	jobs, err := jobsOf(ns)
+	if err != nil {
+		return jobStands, time.Time{}, err
+	}
+	if laterCompleted(jobs, owner, failedAt).Name != "" {
+		return jobGone, time.Time{}, nil
+	}
+	crons, err := in.Jobs.CronJobs(ctx, ns)
+	if err != nil {
+		return jobStands, time.Time{}, fmt.Errorf("the CronJobs of %s: %w", ns, err)
+	}
+	i := slices.IndexFunc(crons, func(c kube.CronJobState) bool { return c.Name == owner.Name })
+	if i < 0 || crons[i].Suspended {
+		return jobStands, time.Time{}, nil
+	}
+	sched, err := cronSchedule.Parse(crons[i].Schedule)
+	if err != nil {
+		return jobStands, time.Time{}, nil
+	}
+	first := sched.Next(a.StartsAt)
+	period := sched.Next(first).Sub(first)
+	until := a.StartsAt.Add(period + period/5)
+	if until.Sub(a.StartsAt) > jobHoldCap || !wait || !now.Before(until) {
+		return jobStands, until, nil
+	}
+	return jobWaits, until, nil
+}
+
+var cronSchedule = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
+
+// judgeHeldJob judges a firing row held for its CronJob's next run again:
+// a later completed run drops it with no card, a wait that is over (or, with
+// wait false, a firing that ended) files its card, else it keeps waiting.
+func (in *AlertIntake) judgeHeldJob(ctx context.Context, row alerts.Alert, p kernel.Project, ns string, now time.Time, wait bool) error {
+	startsAt, _ := time.Parse(time.RFC3339, fmt.Sprint(row.Detail["starts_at"]))
+	summary, _ := row.Detail["summary"].(string)
+	a := SigNozAlert{Status: "firing", Labels: rowLabels(row), Annotations: map[string]string{"summary": summary}, StartsAt: startsAt, Fingerprint: row.Fingerprint}
+	verdict, _, err := in.judgeJobFailure(ctx, a, ns, now, wait)
+	switch {
+	case err != nil:
+		return err
+	case verdict == jobWaits:
+		return nil
+	case verdict == jobGone:
+		return in.Store.ResolveAlert(ctx, row.ID, alerts.AlertSigNoz, alerts.VerdictNoise, "factoryd", map[string]any{})
+	}
+	return in.fileTask(ctx, a, p, ns, row)
 }
 
 // cronJobOf is the CronJob a Job's name says made it: the CronJob
@@ -1048,10 +1158,10 @@ func (in *AlertIntake) RunnerPass(ctx context.Context, holds []chain.RunnerHold,
 	return errors.Join(errs...)
 }
 
-// held reports whether row is a firing a rollout's window held, not
-// filed and not judged yet.
+// held reports whether row is a firing a rollout's window or a CronJob's
+// next run held (judgeJobFailure), not filed and not judged yet.
 func held(row alerts.Alert) bool {
-	return row.Verdict == "" && row.Detail["roll_window"] != nil
+	return row.Verdict == "" && (row.Detail["roll_window"] != nil || row.Detail["job_hold"] != nil)
 }
 
 // fileUnlessHeld files a as a fresh issue and task, unless a rollout's
@@ -1063,7 +1173,29 @@ func held(row alerts.Alert) bool {
 // during a rollout still failed.
 func (in *AlertIntake) fileUnlessHeld(ctx context.Context, a SigNozAlert, p kernel.Project, ns, at, name string) error {
 	if a.Labels[eventLabel] == "true" {
-		return in.file(ctx, a, p, ns, at, false)
+		if name != jobFailedAlert || in.Jobs == nil {
+			return in.file(ctx, a, p, ns, at, false)
+		}
+		verdict, until, err := in.judgeJobFailure(ctx, a, ns, time.Now(), true)
+		if err != nil || verdict == jobStands {
+			if err != nil {
+				return err
+			}
+			return in.file(ctx, a, p, ns, at, false)
+		}
+		row := alertRow(a, p, ns, at, false)
+		if verdict == jobWaits {
+			row.Detail["job_hold"] = alerts.Stamp(until)
+		}
+		id, err := in.Store.InsertAlert(ctx, row)
+		if err != nil {
+			return err
+		}
+		if verdict == jobGone {
+			return in.Store.ResolveAlert(ctx, id, alerts.AlertSigNoz, alerts.VerdictNoise, "factoryd", map[string]any{})
+		}
+		log.Printf("signoz webhook: alert %s in %s: the CronJob's next run decides it, held until %s", strconv.Quote(name), ns, alerts.Stamp(until)) // #nosec G706 -- quoted, ns is a checked DNS label
+		return nil
 	}
 	r, hold, err := in.rolloutAt(ctx, a.StartsAt, name, ns)
 	if err != nil {

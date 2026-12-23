@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -411,12 +412,20 @@ func CloseCounts(ctx context.Context, store interface {
 
 // personClosedIssue reads plan t's issue: closed says it is closed, counts
 // that a close that counts (CloseCounts) closed it, as a webhook would
-// have told, closer who.
+// have told, closer who. The issue of a repository Forgejo no longer has
+// stands closed, by no one; a 404 on the issue alone may be a read the
+// token lost or a repository mid-migration, and stays an error.
 func (r *planning) personClosedIssue(ctx context.Context, t kernel.Task, repo kernel.Repo) (counts bool, closer string, closed bool, err error) {
 	if t.IssueNumber == 0 {
 		return false, "", false, nil
 	}
 	closer, _, err = r.forgejo.IssueClosedBy(ctx, repo.Owner, repo.Name, t.IssueNumber)
+	if errors.Is(err, kube.ErrForgejoNotFound) {
+		if _, rerr := r.forgejo.RepoDefaultBranch(ctx, repo.Owner, repo.Name); errors.Is(rerr, kube.ErrForgejoNotFound) {
+			log.Printf("plan %s: the repository %s is gone: the plan ends with it", t.ID, repo)
+			return true, "", true, nil
+		}
+	}
 	closed = closer != "" || errors.Is(err, forge.ErrNoCloser)
 	switch {
 	case errors.Is(err, forge.ErrNoCloser):
@@ -474,7 +483,8 @@ func (h PlanHolder) EndDonePlan(ctx context.Context, t kernel.Task, closer strin
 	if err != nil {
 		return err
 	}
-	if !closed {
+	// a close by no one is an issue Forgejo no longer has: nothing to hold
+	if !closed && closer != "" {
 		p, _, err := planOfStore(ctx, h.Store, t.ID, "")
 		if err != nil {
 			return err

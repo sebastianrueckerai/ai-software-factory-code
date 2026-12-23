@@ -13,8 +13,9 @@ quota, secrets, `budget: {month_eur}`, `model: stronger`, `model_alias_target` (
 load test's, below), `commands`: the
 classes the session-time metric sorts a session's commands into, each a
 name and RE2 patterns over the command text, the first match wins,
-`check` and `check_changed` the check share's; absent, the repository's
-`check` script is `check` and its changed mode `check_changed`; `ci`: what
+`check` and `check_changed` the check share's, which the cheap model's time cap leaves out of its time; absent, the repository's
+`check` script is `check` and its changed mode `check_changed`, matched only when the whole command is a run of the script (an optional `cd dir &&`
+and environment assignments before it, its arguments on the same line, `2>&1` and a `tail` or `head` after it), so `sleep 600; bash check` is no check; `ci`: what
 the runner pod of each CI job requests). The Go types in `internal/policy` are the
 schema: `factoryd schema --out <dir> --commit <sha>` writes one JSON Schema per file
 kind (draft-07; every enumerated field lists its values, every key its

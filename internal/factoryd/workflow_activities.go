@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"log"
-	"maps"
 	"math"
 	"net/http"
 	"regexp"
@@ -553,21 +552,14 @@ func (r *flow) SessionAnswered(ctx context.Context, in activityio.SessionAnswerI
 	return true, nil
 }
 
-// startFact writes the named start's fact row beside its timeline line
-// (roadmap 336): one row per card and session, whichever retry or
-// reattachment records it — the identity keeps the row single, so the
-// sessions panel's lifetime count stays stable. A failed write is the
-// activity's error, not a log line: its retry writes the row instead of
-// losing the start. The timeline line stays whatever the row does.
+// startFact writes the named start's fact row (roadmap 336), stamped with
+// the time the session began, which the timeline's session_start holds as
+// well: one row per card and session, whichever retry or reattachment
+// records it, because the identity keeps the row single, so the sessions
+// panel's lifetime count stays stable. A failed write is the activity's
+// error: its retry writes the row instead of losing the start.
 func (r *flow) startFact(ctx context.Context, in activityio.SessionAnswerInput) error {
 	fact := metrics.SessionStartFact{Task: in.TaskID, Session: in.SessionID, Model: in.Model, Attempt: in.Attempt}
-	if r.timeline != nil {
-		entry := map[string]any{"event": kernel.EventSessionStarted}
-		maps.Copy(entry, fact.Detail())
-		if err := r.timeline.Append(ctx, in.TaskID, alerts.StepEvent, entry); err != nil {
-			log.Printf("task %s: event %s: %v", in.TaskID, kernel.EventSessionStarted, err)
-		}
-	}
 	t, ok, err := r.store.Task(ctx, in.TaskID)
 	if err != nil {
 		return err
@@ -575,7 +567,7 @@ func (r *flow) startFact(ctx context.Context, in activityio.SessionAnswerInput) 
 	if !ok {
 		return fmt.Errorf("task %s: no such task", in.TaskID)
 	}
-	return r.timeline.RecordFactRow(ctx, fact.Event(in.TaskID, t.Repository, t.IssueNumber, time.Now()))
+	return r.timeline.RecordFactRow(ctx, fact.Event(in.TaskID, t.Repository, t.IssueNumber, in.Since))
 }
 
 // price is alias's price with its output limit (policy.Document.Limited).

@@ -1406,7 +1406,11 @@ when none still fires, the card closes. A rule labelled `event: "true"`
 resolve is recorded without a comment and closes no card, neither through
 the pre-check nor as a cleared alert. A later fact closes it instead,
 every minute: a Job failed card once the failed Job's CronJob completes a
-later run, a claim's card once the claim is bound or gone, a HelmRelease's
+later run (and a Job a CronJob owns opens no card at all while that run has
+not had its time: the firing waits for the CronJob's period and a fifth of it
+after its start, at most 12 minutes, and a later run that completed drops it
+with no card and no wake, while a later run that did not complete opens the
+card at that time; a Job no CronJob owns opens its card at once), a claim's card once the claim is bound or gone, a HelmRelease's
 once Flux reads it Ready for its generation or it is gone, the last two
 only while no human acted on the card. A premium card stays until a human
 closes it: only the model behind premium could tell that premium serves

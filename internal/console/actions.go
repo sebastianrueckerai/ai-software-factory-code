@@ -765,7 +765,7 @@ func (c *Console) doRetry(ctx context.Context, a actor, id string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	if err := retryCheck(t); err != nil {
+	if err := retryCheck(t, a); err != nil {
 		return "", err
 	}
 	waiting, err := c.waitsOnRetry(ctx, t)
@@ -809,11 +809,18 @@ func (c *Console) doRetry(ctx context.Context, a actor, id string) (string, erro
 	return fmt.Sprintf("Retried #%d as #%d; it starts once a work slot is free.", t.IssueNumber, issue), nil
 }
 
+// buttonNames is what a human reads on the button of a tool of the chat.
+var buttonNames = map[string]string{"request_changes": cases.LabelOf(cases.AnswerRevisePlan), "replan": cases.LabelOf(cases.ActReplan)}
+
 // retryCheck is the check of a retry of card t its row decides
 // (factoryd.RetryRefusal); the retry itself reads the rest under its lock.
-func retryCheck(t kernel.Task) error {
+func retryCheck(t kernel.Task, a actor) error {
 	var no factoryd.ErrNoRetry
-	if err := factoryd.RetryRefusal(t); errors.As(err, &no) {
+	name := factoryd.ToolRef
+	if !a.agent() {
+		name = func(tool string) string { return "“" + buttonNames[tool] + "”" }
+	}
+	if err := factoryd.RetryRefusal(t, name); errors.As(err, &no) {
 		return refuse(http.StatusConflict, no.Error())
 	}
 	return nil
