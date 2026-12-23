@@ -797,7 +797,9 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 	defer cancel()
 	var end convEnd
 	var longest time.Duration
-	due := func() time.Time { return start.Add(CheckinAnswerDue(c.TimeCap, longest)) }
+	// the answer is due once an evidence call twice as long as the longest
+	// so far would leave less than the answer's reserve for such a call
+	due := func() time.Time { return start.Add(CheckinAnswerDue(c.TimeCap, 2*longest) - 2*longest) }
 	dueLine := func() string {
 		if c.DueOwnLine {
 			return DueOwnLine(c.CallCap, time.Until(due()))
@@ -823,7 +825,7 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 		if why := callStopped(ctx); why != "" {
 			return finish(convStopped, why)
 		}
-		last := answerNext || calls >= c.CallCap-1 || time.Since(start)+2*longest >= CheckinAnswerDue(c.TimeCap, 2*longest)
+		last := answerNext || calls >= c.CallCap-1 || !time.Now().Before(due())
 		if last && !told {
 			told = true
 			conv += "\n\nThis is your last call: answer now through the answer tool."

@@ -558,6 +558,34 @@ func TestTheMeasuredStartCheckinsAnswerInsideTheirCap(t *testing.T) {
 	}
 }
 
+// dueChat's first call runs 20 s and asks for card_facts; its second
+// keeps its input and answers.
+type dueChat struct{ second string }
+
+func (c *dueChat) Call(_ context.Context, _, _ string, in CheckinRequest) (CheckinResponse, error) {
+	if c.second == "" && in.ToolChoice == nil && !strings.Contains(in.Input, "card_facts") {
+		time.Sleep(20 * time.Second)
+		return CheckinResponse{ToolName: "card_facts", ToolArgs: map[string]any{}}, nil
+	}
+	c.second = in.Input
+	return CheckinResponse{ToolName: CheckinAnswerTool, ToolArgs: map[string]any{"decision": "handover", "handover": "go on"}}, nil
+}
+
+// The due the conversation shows is when the answer is asked: after a
+// 20 s evidence call of a 10-minute check-in, the answer comes once a
+// call of 40 s would leave less than the 180 s reserve (twice 90 s, as
+// twice 40 s is less), at 6m20s, so the call's answer says 6m0s are left.
+func TestTheCheckinShowsTheDueItKeeps(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		chat := &dueChat{}
+		gate := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: "s1"}
+		(&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", gate, nil, chat, answeringTools{}, 20, 5, 2000, 10*time.Minute)
+		if !strings.Contains(chat.second, "your answer due within 6m0s") {
+			t.Fatalf("the second call's input lacks the due of 6m0s:\n%s", chat.second)
+		}
+	})
+}
+
 // stallChat answers nothing: each call runs until its context ends.
 type stallChat struct{ calls int }
 
