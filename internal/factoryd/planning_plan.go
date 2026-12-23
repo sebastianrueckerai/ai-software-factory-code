@@ -1614,9 +1614,9 @@ func (r *planning) startEscalated(ctx context.Context, taskID string, start *ses
 // noPlanFindings are the findings of a planner step that filed nothing: the
 // missing filing, the last message it answered or why it answered none,
 // the way on from a step cut at its output limit, and the files it read
-// when it read any, the way on from the step's tools when reading is what
-// the work measured: those offered and its built-in ones after the
-// project's change.
+// with the way on from the step's tools when reading is what the work
+// measured: those offered and its built-in ones after the project's
+// change.
 func noPlanFindings(step string, change policy.StepChange, text, why string, work sessionWork, tools []string) []string {
 	found := []string{"plan: the session ended without filing through the " + plannerTools[step] + " tool"}
 	if text == "" {
@@ -1627,9 +1627,9 @@ func noPlanFindings(step string, change policy.StepChange, text, why string, wor
 	if work.last.cut() != "" {
 		found = append(found, "plan: a model step cut at its output limit loses the answer it was writing: "+cmp.Or(prompts.CutWay(tools), "file earlier and smaller"))
 	}
-	if len(work.reads) > 0 {
-		p, _ := prompts.ProfileOf(step, change)
-		found = append(found, readsFinding(work, slices.Concat(tools, p.Tools.Builtin)))
+	p, _ := prompts.ProfileOf(step, change)
+	if read := readsFinding(work, slices.Concat(tools, p.Tools.Builtin)); read != "" {
+		found = append(found, read)
 	}
 	return found
 }
@@ -1758,15 +1758,16 @@ var outlined = []string{".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".p
 const readHeavy = 256 << 10
 
 // readsFinding tells the next planner session, of tools, what the last
-// one read, and when its tool calls took half its time or past readHeavy
-// bytes, the way to read less; with outline, the code files go through it.
+// one read and the way to read less, when its tool calls took half its
+// time or past readHeavy bytes, "" else: light reads change nothing the
+// next session does. With outline, the code files go through it.
 func readsFinding(work sessionWork, tools []string) string {
 	paths := work.reads
+	if len(paths) == 0 || work.toolTime*2 < work.ran && work.toolBytes < readHeavy {
+		return ""
+	}
 	read := fmt.Sprintf("the planner session read %d files before it ended, %d bytes in %s of tool calls: %s. Their text ended with it",
 		len(paths), work.toolBytes, work.toolTime.Round(time.Millisecond), textutil.Truncate(strings.Join(paths, ", "), maxPlanEcho))
-	if work.toolTime*2 < work.ran && work.toolBytes < readHeavy {
-		return read
-	}
 	way := "grep the files for what the plan needs, and read only that part."
 	if slices.Contains(tools, policy.ToolDigest) {
 		way = "digest the files where the plan needs their detail, and read raw only the part a digest points at."

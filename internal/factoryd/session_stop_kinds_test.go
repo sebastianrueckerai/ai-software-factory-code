@@ -264,8 +264,8 @@ func measuredWork(t *testing.T, n, toolMs, toolBytes, perRead int, finish string
 // The two criteria sessions of 2026-12-22 that filed nothing: each last model step was cut at
 // 65536 output tokens, then the supervisor stopped the session, and their reads took 304 ms and
 // 202 ms of 33 and 29 minutes and 55031 and 43638 bytes. The finding names the cut with its
-// numbers, the stop with its kind and the way on from the cut, and lists the reads as a fact with
-// no advice to read less.
+// numbers, the stop with its kind and the way on from the cut, and no reads: light reads change
+// nothing the next session does.
 func TestAPlannerSessionThatFiledNothingIsToldItsMeasuredCause(t *testing.T) {
 	tools := []string{policy.ToolFileCriteria, policy.ToolManual, policy.ToolDigest}
 	for _, c := range []struct {
@@ -273,15 +273,15 @@ func TestAPlannerSessionThatFiledNothingIsToldItsMeasuredCause(t *testing.T) {
 		reads, toolMs, toolBytes, perRead int
 		output, reasoning                 float64
 		ran                               time.Duration
-		trip, wantTokens, wantTool        string
+		trip, wantTokens                  string
 	}{
 		{"s-ef37a435acdc", 41, 304, 55031, 1342, 4391, 61145, 1969125 * time.Millisecond,
-			"no harness events for 23m9s, a model call open for 23m9s", "65536 output tokens, 61145 of them reasoning", "55031 bytes in 304ms"},
+			"no harness events for 23m9s, a model call open for 23m9s", "65536 output tokens, 61145 of them reasoning"},
 		{"s-05b0725bcf05", 27, 202, 43638, 1600, 4008, 61528, 1748378 * time.Millisecond,
-			"no harness events for 23m13s, a model call open for 23m13s", "65536 output tokens, 61528 of them reasoning", "43638 bytes in 202ms"},
+			"no harness events for 23m13s, a model call open for 23m13s", "65536 output tokens, 61528 of them reasoning"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			work, paths := measuredWork(t, c.reads, c.toolMs, c.toolBytes, c.perRead, "length", c.output, c.reasoning, c.ran)
+			work, _ := measuredWork(t, c.reads, c.toolMs, c.toolBytes, c.perRead, "length", c.output, c.reasoning, c.ran)
 			out := sessionOutcome{trip: &sessionfacts.Trip{Kind: sessionfacts.TripNoProgress, Detail: c.trip},
 				result: &harness.Result{Summary: "opencode serve: context canceled"}, work: work}
 			got := noPlanFindings(stepPlanCriteria, policy.StepChange{}, "", out.endWhy(4*time.Hour, tools), work, tools)
@@ -290,7 +290,6 @@ func TestAPlannerSessionThatFiledNothingIsToldItsMeasuredCause(t *testing.T) {
 				"plan: the session ended without a last message: its last model step to end was cut at its output limit (finish reason length) after " +
 					c.wantTokens + "; then the supervisor stopped the session on no_progress: " + c.trip,
 				"plan: a model step cut at its output limit loses the answer it was writing: file earlier and smaller",
-				fmt.Sprintf("the planner session read %d files before it ended, %s of tool calls: %s. Their text ended with it", c.reads, c.wantTool, strings.Join(paths, ", ")),
 			}
 			if !slices.Equal(got, want) {
 				t.Fatalf("findings =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
