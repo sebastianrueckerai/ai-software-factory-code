@@ -625,9 +625,11 @@ the direct track's `tracks.direct.line_bound` plus the lines of its
 opened proofs, is a planning figure: the track step and the planner cut
 by it, and the session's brief states it in its facts line: "This card's
 line bound: at most N changed lines, added plus deleted, tests
-included." The size
+included, lock files left out." The size
 of a card's change is decided once, at the merge gate, on the final
-diff: over `risk.large_lines` it is class large and goes to the merge
+diff, its lock files left out (`policy.LockFile`: `go.sum`,
+`package-lock.json`, `pnpm-lock.yaml` and the other package managers'
+lock files, whose paths still count for the risk class): over `risk.large_lines` it is class large and goes to the merge
 approval. The merge gate's `gate_head` reading records the final lines
 against the bound.
 The check-in trips at every `check_in` of the task's agent
@@ -1142,7 +1144,7 @@ an agent builds files on the direct track; a card whose directories all
 lie under a workflow directory files as a human's card. The cards and the
 replan sessions' facts line states the direct track's line bound: "The
 direct track's line bound: at most N changed lines, added plus deleted,
-tests included. Each card you file is held to this bound." Each planner
+tests included, lock files left out. Each card you file is held to this bound." Each planner
 session, a replan's and a later round's too, clones
 the repository at main's head, the merged cards of its plan included; the
 plan's base commit stays the one it was filed at. Each planner session

@@ -21,9 +21,10 @@ type PolicyGate struct {
 	PolicyVersion int64
 	MergeRule     string
 	// Files, Insertions and Deletions are the diff the gate read: the
-	// pull request's files and its added and deleted lines apart — the
-	// snapshot the merge decision's fact records. Lines is their sum;
-	// Changed counts paths, a rename's two names among them.
+	// pull request's files and its added and deleted lines apart, lock
+	// files left out (policy.LockFile) — the snapshot the merge
+	// decision's fact records. Lines is their sum; Changed counts paths,
+	// a rename's two names and lock files among them.
 	Files      int
 	Insertions int
 	Deletions  int

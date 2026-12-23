@@ -84,6 +84,25 @@ func TestAChangeOverLargeLinesIsClassLargeAndAHumanMergesIt(t *testing.T) {
 	}
 }
 
+// A lock file's lines count toward no size: one line of a manifest and 60
+// of its lock file is a change of 1 line under large_lines 50, while the
+// lock file's path still counts toward the class.
+func TestALockFilesLinesCountTowardNoSize(t *testing.T) {
+	r := newRig(t, g1Classes(50))
+	g1Pull(r, map[string]string{"web/package.json": g1Lines(1), "web/package-lock.json": g1Lines(60)})
+	g, err := g1Policy(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Class == policy.ClassLarge || g.Changed != 2 || g.Lines != 1 || g.Files != 1 || g.Insertions != 1 || g.Deletions != 0 ||
+		!slices.Equal(g.Paths, []string{"web/package-lock.json", "web/package.json"}) {
+		t.Fatalf("gate = %+v", g)
+	}
+	if c := g1PolicyComment(t, r); !strings.Contains(c, "this change of 2 paths and 1 lines") {
+		t.Fatalf("comment = %q", c)
+	}
+}
+
 func TestAnAgentsChangeToAForbiddenPathIsForbidden(t *testing.T) {
 	r := newRig(t, g1Classes(0))
 	g1Pull(r, map[string]string{".forgejo/workflows/ci.yml": "on: push\n", "deploy/smoke.sh": "true\n"})
