@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -118,5 +121,45 @@ func TestASessionsPodIsPinnedToTheNodeItsRoomWasTakenOn(t *testing.T) {
 	want := `{"nodeAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":{"nodeSelectorTerms":[{"matchFields":[{"key":"metadata.name","operator":"In","values":["sf-2"]}]}]}}}`
 	if len(created) != 1 || created[0] != want {
 		t.Fatalf("the pods were created with the affinities %q, want one pinned to sf-2", created)
+	}
+}
+
+// A card that waits for room stands in the line with the CI jobs by the
+// time its wait began, the queue_since every reader of the line sees. An
+// earlier factoryd parked the card an hour ago; a CI job has waited for
+// room for half an hour. The session's wait comes after the job's start,
+// yet the card waited first: it takes the node's room and the job is not
+// ahead of it, so the card never shows "1 ahead in line for a node".
+func TestACardsWaitForRoomKeepsItsPlaceBeforeALaterJob(t *testing.T) {
+	w := newWorld(t)
+	seed := w.fj.Commit(repo, "main", "seed the task's start", map[string]string{"notes/plan.md": "seed\n"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
+		Repository: repo, SHA: seed, Track: "direct"})
+	// the run's bubble starts its clock here
+	bubble := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	if parked, err := w.pg.SetResumeWait(context.Background(), "t1", sessionfacts.NodeWaitReason+"no node has 4Gi of memory free", bubble.Add(-time.Hour)); err != nil || !parked {
+		t.Fatalf("park the card as the earlier factoryd did: %v %v", parked, err)
+	}
+	var jobGone atomic.Bool
+	job := factoryd.RoomWait{Need: kube.PodNeed{Storage: 6 << 30, CPU: 1000, Memory: 4 << 30}, Since: bubble.Add(-30 * time.Minute)}
+	w.runner.Placer.Jobs = func() []factoryd.RoomWait {
+		if jobGone.Load() {
+			return nil
+		}
+		return []factoryd.RoomWait{job}
+	}
+	behind := sessionfacts.NodeWaitReason + "1 ahead in line for a node"
+	logs := pushAskLine("c0ffee", 1) + "\n" + pushedLine("t1", "c0ffee") + "\n" + resultLine(true, "pushed")
+	res, err := w.runWith(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, []string{logs}, nil, func(done <-chan struct{}) {
+		if pollFor(done, func() bool {
+			row, _, err := w.pg.Task(context.Background(), "t1")
+			return err == nil && row.QueueReason == behind
+		}) {
+			t.Errorf("the card waits behind the job that began to wait after it: %q", behind)
+			jobGone.Store(true)
+		}
+	})
+	if err != nil || res.Outcome != activityio.OutcomePushed {
+		t.Fatalf("RunSession = %q, %v; want pushed", res.Outcome, err)
 	}
 }

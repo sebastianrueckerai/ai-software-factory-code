@@ -105,10 +105,11 @@ func (q *roomQueue) markResumed(id string) {
 	q.resumed[id] = true
 }
 
-func (q *roomQueue) enter(id, pod string, need kube.PodNeed) *roomWaiter {
+// enter puts card id's pod in line, waiting for room since since.
+func (q *roomQueue) enter(id, pod string, need kube.PodNeed, since time.Time) *roomWaiter {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	w := &roomWaiter{resumed: q.resumed[id], since: time.Now(), pod: pod, need: need}
+	w := &roomWaiter{resumed: q.resumed[id], since: since, pod: pod, need: need}
 	delete(q.resumed, id)
 	q.waiters = append(q.waiters, w)
 	q.sortLocked()
@@ -176,16 +177,19 @@ func (q *roomQueue) leave(w *roomWaiter) {
 // passes the work bound again as a card back from a wait does, and when
 // another resumed card holds the slot it gave the room up and waits on. The
 // card is running again when waitRoom returns. A card a wait of an earlier
-// factoryd left queued waits on from that wait. The wait ends on ctx and on
+// factoryd left queued waits on from that wait, which began at its
+// ResumedAt: the line orders the card by that time, the queue_since that
+// the CI jobs' side of the line reads too. The wait ends on ctx and on
 // workerStop. what names the wait in the log. Nodes that cannot be read are
 // no room.
 func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need kube.PodNeed, what string, workerStop <-chan struct{}) (node string, release func(), err error) {
-	w := r.rooms.enter(t.ID, pod, need)
-	defer r.rooms.leave(w)
 	var since time.Time
+	start := time.Now()
 	if t.Status == "queued" && t.ResumedAt != nil {
-		since = *t.ResumedAt
+		since, start = *t.ResumedAt, *t.ResumedAt
 	}
+	w := r.rooms.enter(t.ID, pod, need, start)
+	defer r.rooms.leave(w)
 	shown := ""
 	for {
 		node, release, why := r.rooms.try(ctx, w, r.Placer)
@@ -205,17 +209,13 @@ func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need 
 			r.rooms.back(w)
 			shown = ""
 		} else if line := sessionfacts.NodeWaitReason + why; line != shown {
-			at := time.Now()
-			if !since.IsZero() {
-				at = since
-			}
-			switch parked, err := r.store.SetResumeWait(ctx, t.ID, line, at); {
+			switch parked, err := r.store.SetResumeWait(ctx, t.ID, line, w.since); {
 			case err != nil:
 				log.Printf("task %s: show the node wait: %v", t.ID, err)
 			case parked:
 				if since.IsZero() {
 					log.Printf("task %s: %s %s", t.ID, what, line)
-					since = at
+					since = w.since
 					forge.MirrorTaskState(ctx, r.forgejo, t, "queued")
 				}
 				shown = line
@@ -329,7 +329,7 @@ func (r *session) roomFor(ctx context.Context, t kernel.Task, pod string, need k
 	if node, release := r.rooms.claim(t.ID); release != nil {
 		return node, release, nil
 	}
-	w := r.rooms.enter(t.ID, pod, need)
+	w := r.rooms.enter(t.ID, pod, need, time.Now())
 	defer r.rooms.leave(w)
 	node, release, why := r.rooms.try(ctx, w, r.Placer)
 	if release == nil {
