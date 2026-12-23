@@ -991,8 +991,13 @@ one stage, criterion or card out, a card with its brief, of the kinds
 the step puts; and `plan_list` shows the draft's rows, each criterion's
 verdict where one stands (met, not met or waived, at the stage of the
 integration card that holds it), each card's brief missing,
-stored or stored with findings, and what the hand-in would refuse, its
-checks run on the draft without storing anything. A card whose row is
+stored or stored with findings, the plan's extra promises (hold-outs)
+with their states and claims, and what the hand-in would refuse, its
+checks run on the draft without storing anything. The extra promises
+are the human's and read-only: `plan_list` of `extra_promises` lists
+them and `plan_read` of `extra_promise` shows one with its claim, its
+inputs, what it expects and a drop's reason; no draft tool changes one,
+and their tests stay blind. A card whose row is
 stored and whose brief is not is a draft the hand-in refuses by key.
 `put_criterion` refuses, storing nothing, an id a stored revision holds
 with another definition (a changed criterion goes under a new id that
@@ -1065,7 +1070,10 @@ refuses, storing nothing, a change of a done or in-work card (and so do
 key, a `from` that names no card of the record, a merged card, a card
 the draft holds or a card coming off main, and a `from` on a key that
 has a card row. `file_replan` hands the draft in with its questions, in
-place of the plan's; a refused hand-in leaves the draft as it is. A criterion of the newest revision
+place of the plan's, and with `not_done`, which the schema asks for and
+may be empty: what of the ask the replan leaves undone, and why. The
+revision keeps it, and the plan's comment and its confirmation show it
+as "Left undone of the ask: ...". A refused hand-in leaves the draft as it is. A criterion of the newest revision
 the draft no longer holds leaves the plan's criteria with the hand-in,
 and the rows show it replaced or retired. The revision stamps each id an
 earlier one held and it does not in `replaced`, with the id that
@@ -1478,9 +1486,9 @@ settles. What follows:
   `replan_spent`, so one wrong judgment costs one planner round and no
   loop.
 - `cannot_pass` on a hold-out, and on a criterion of a plan that takes
-  no replan or whose planner round is spent: the planner never sees a
-  hold-out, and the review model that proposed it has judged it, so it
-  climbs the ladder. The event raises the monitor flag
+  no replan or whose planner round is spent: a hold-out is the human's,
+  which the planner reads but never changes, and the review model that
+  proposed it has judged it, so it climbs the ladder. The event raises the monitor flag
   `proof_cannot_pass` on the plan, one case for the whole plan with a
   line for each proof that climbs, also on a done plan. The case skips
   rung 1 and goes to the project agent, whose statement carries each

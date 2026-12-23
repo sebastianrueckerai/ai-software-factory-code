@@ -889,20 +889,21 @@ func TestPutCardHandsOverTheGivenFieldsAndAnswersFactorydsText(t *testing.T) {
 	}
 }
 
-// file_replan hands factoryd the fields the model gave, no more: an empty
-// hand-in is {}. The spec, the stages, the criteria and the cards are the
-// draft's, so the schema refuses a hand-in that carries them, and an
-// outline, which no plan holds.
+// file_replan hands factoryd the fields the model gave, no more: the
+// least hand-in names what it leaves undone, nothing. The spec, the
+// stages, the criteria and the cards are the draft's, so the schema
+// refuses a hand-in that carries them, an outline, which no plan holds,
+// and one that does not say what it leaves undone.
 func TestFileReplanHandsOverTheGivenFieldsAlone(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	e.answers.res = gateway.AnswerFiled{}
-	if text, isErr := e.call(t, policy.ToolFileReplan, map[string]any{}); isErr {
+	if text, isErr := e.call(t, policy.ToolFileReplan, map[string]any{"not_done": ""}); isErr {
 		t.Fatalf("hand-in: %q", text)
 	}
-	if want := []string{`{}`}; !slices.Equal(e.answers.in, want) || e.answers.tools[0] != policy.ToolFileReplan {
+	if want := []string{`{"not_done":""}`}; !slices.Equal(e.answers.in, want) || e.answers.tools[0] != policy.ToolFileReplan {
 		t.Fatalf("factoryd got %s %q, want %q", e.answers.tools, e.answers.in, want)
 	}
-	for _, args := range []map[string]any{{"criteria": []any{}}, {"summary": "The links first."}, {"outline": []string{}}} {
+	for _, args := range []map[string]any{{}, {"not_done": "", "criteria": []any{}}, {"not_done": "", "summary": "The links first."}, {"not_done": "", "outline": []string{}}} {
 		text, isErr := e.call(t, policy.ToolFileReplan, args)
 		if !isErr || !strings.HasPrefix(text, "file_replan refused:\n- the arguments break file_replan's schema: ") || !strings.HasSuffix(text, ". Give the replan's fields within the schema") || len(e.answers.in) != 1 {
 			t.Fatalf("%v: %q, %v, factoryd got %q; want the schema's refusal", args, text, isErr, e.answers.in)

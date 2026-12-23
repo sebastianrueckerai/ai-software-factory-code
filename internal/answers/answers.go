@@ -25,6 +25,7 @@ const (
 	MaxDropReason  = 300
 	MaxOrderWhy    = 300
 	MaxStageAfter  = 10
+	MaxNotDone     = 600
 )
 
 func init() {
@@ -38,6 +39,7 @@ func init() {
 	prompts.RegisterLimit("maxDropReason", MaxDropReason)
 	prompts.RegisterLimit("maxOrderWhy", MaxOrderWhy)
 	prompts.RegisterLimit("maxStageAfter", MaxStageAfter)
+	prompts.RegisterLimit("maxNotDone", MaxNotDone)
 	prompts.RegisterLimit("maxWhy", policy.WhyMax)
 	prompts.RegisterAnswer[ScreeningAnswer]("screening")
 	prompts.RegisterAnswer[TrackAnswer]("track")
@@ -139,9 +141,11 @@ type CardsAnswer struct {
 
 // ReplanAnswer is the replan step's hand-in, with a session's
 // file_replan: the spec, the stages, the criteria and the cards are the
-// draft's, which the puts and plan_drop changed.
+// draft's, which the puts and plan_drop changed, and what of the ask the
+// replan leaves undone.
 type ReplanAnswer struct {
 	Questions []Question `json:"questions,omitempty" desc:"open points the plan leaves to the human: only a choice with no clearly correct answer"`
+	NotDone   string     `json:"not_done" max:"maxNotDone" desc:"what of the ask this replan leaves undone, and why, for the human who asked; empty when it does all of it"`
 }
 
 // RevertAnswer is the revert step's answer: a session files it with
@@ -168,14 +172,15 @@ type Question struct {
 
 // PlanList is plan_list's ask: the whole draft, or one list of it.
 type PlanList struct {
-	Of string `json:"of,omitempty" enum:"stages,criteria,cards" desc:"one list of the draft; omit it for the whole draft"`
+	Of string `json:"of,omitempty" enum:"stages,criteria,cards,extra_promises" desc:"one list of the draft, or the plan's extra promises; omit it for the whole draft"`
 }
 
 // PlanRead is plan_read's ask: the spec of the draft with its summary,
-// one stage or every one, one criterion or every one, or one card.
+// one stage or every one, one criterion or every one, one card, or one of
+// the plan's extra promises or every one.
 type PlanRead struct {
-	Of string `json:"of" enum:"spec,stage,criterion,card"`
-	ID string `json:"id,omitempty" desc:"a stage's or a criterion's id or a card's key; none for the spec, and none for every stage or every criterion"`
+	Of string `json:"of" enum:"spec,stage,criterion,card,extra_promise"`
+	ID string `json:"id,omitempty" desc:"a stage's, a criterion's or an extra promise's id or a card's key; none for the spec, and none for every stage, criterion or extra promise"`
 }
 
 // PlanDrop is plan_drop's ask: one item out of the draft, and why.

@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -487,5 +489,56 @@ func TestAReplanJudgesWhatItLeavesUntouched(t *testing.T) {
 	}
 	if n := slices.Index(res.Findings, found); slices.Contains(res.Findings[n+1:], found) {
 		t.Fatalf("the hand-in names the finding twice: %q", res.Findings)
+	}
+}
+
+// A replan's planner reads the plan's extra promises and changes none:
+// plan_list lists each with its state and claim, plan_read shows one
+// whole, and a read of one as a criterion names where it is. The hand-in
+// carries what of the ask the replan leaves undone, which the revision
+// keeps and its comment and confirmation show the human.
+func TestAReplanReadsTheExtraPromisesAndSaysWhatItLeftUndone(t *testing.T) {
+	w := whiteboardReplan(t)
+	ctx := context.Background()
+	if _, err := w.pg.PutPlanProofs(ctx, "t-plan", 1, []gateresults.PlanProof{
+		{Idx: 1, Round: 1, ID: "label_round_trip", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofOkayed,
+			Claim: "A label holding a double quote is stored and read back as the same label", Inputs: `a note labelled a"b`, Expected: `the label a"b`},
+		{Idx: 2, Round: 1, ID: "edge_pair", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofProposed,
+			Claim: "An edge a to b and b to a both draw", Inputs: "edges a-b and b-a", Expected: "two arrows"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wantText(t, "the list of extra promises", w.draft(policy.ToolPlanList, answers.PlanList{Of: "extra_promises"}),
+		"Extra promises: 2, the human's: each is a claim the plan's criteria missed, kept or dropped on the plan's card, and no tool of yours changes one. plan_read of extra_promise shows one whole.\n"+
+			"  label_round_trip  kept"+strings.Repeat(" ", 17)+"\"A label holding a double quote is stored and read back as the same label\"\n"+
+			"  edge_pair"+strings.Repeat(" ", 9)+"waits for the human  \"An edge a to b and b to a both draw\"\n")
+	wantText(t, "one extra promise", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "extra_promise", ID: "label_round_trip"}),
+		"extra promise label_round_trip: kept, the human's: no tool of yours changes it.\n"+
+			"claim: A label holding a double quote is stored and read back as the same label\ninputs: a note labelled a\"b\nexpected: the label a\"b\n")
+	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: "label_round_trip"}); !slices.Equal(got.Findings,
+		[]string{"plan_read: label_round_trip is an extra promise of the plan, no criterion: plan_read of extra_promise shows it"}) {
+		t.Fatalf("a read of the extra promise as a criterion: %+v", got)
+	}
+	if res := w.draft(policy.ToolPutCard, map[string]any{"key": "export", "summary": exportSummary}); len(res.Findings) > 0 {
+		t.Fatalf("the put: %q", res.Findings)
+	}
+	const undone = "Extra promise label_round_trip is the human's to drop on the plan's card: I changed nothing of it."
+	res, err := w.stagesFile(stagesStepReplan, map[string]any{"not_done": undone})
+	if err != nil || len(res.Findings) > 0 || res.Revision != 2 {
+		t.Fatalf("the hand-in: %+v, %v; want revision 2", res, err)
+	}
+	p, _ := w.stagesStored(2)
+	if p.NotDone != undone {
+		t.Fatalf("revision 2 leaves undone %q, want %q", p.NotDone, undone)
+	}
+	if q := factoryd.ConfirmationQuestion(2, p, nil); !strings.Contains(q, "\nLeft undone of the ask: "+undone+"\n") {
+		t.Fatalf("the confirmation question lacks what is left undone:\n%s", q)
+	}
+	if _, err := w.requestPlan("t-plan", 2); err != nil {
+		t.Fatal(err)
+	}
+	comments := w.f.Issue(repo, 1).Comments
+	if len(comments) == 0 || !strings.Contains(comments[len(comments)-1].Body, "\n\nLeft undone of the ask: "+undone+"\n\n") {
+		t.Fatalf("the plan's comment lacks what is left undone: %+v", comments)
 	}
 }

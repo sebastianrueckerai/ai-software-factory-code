@@ -37,6 +37,9 @@ type Plan struct {
 	// TakeOffReasons say, by key, what breaks if the card's work stays on
 	// main; a revision as filed has one for every key of TakeOffMain
 	TakeOffReasons map[string]string `json:"take_off_reasons,omitempty"`
+	// NotDone is what of the ask the replan that wrote this revision
+	// leaves undone, and why, in the planner's words; "" for none
+	NotDone string `json:"not_done,omitempty"`
 	// Replaced maps each criterion id an earlier revision held and this
 	// one does not to the id of the criterion that replaced it, "" for
 	// one retired: factoryd's stamp, so a merged card's citation of it

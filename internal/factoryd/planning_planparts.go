@@ -497,7 +497,7 @@ func assemblePlan(path []string, newest *plans.Plan, d PlanDraft, part json.RawM
 	var p plans.Plan
 	if newest != nil {
 		p = *newest
-		p.Questions, p.TakeOffMain, p.TakeOffReasons = nil, nil, nil
+		p.Questions, p.TakeOffMain, p.TakeOffReasons, p.NotDone = nil, nil, nil, ""
 	}
 	if s, ok := draftSpecOf(d); ok {
 		p.Spec, p.Summary, p.OrderWhy = specBody(s.SpecBody), s.Summary, s.OrderWhy
@@ -516,11 +516,13 @@ func assemblePlan(path []string, newest *plans.Plan, d PlanDraft, part json.RawM
 	}
 	var a struct {
 		Questions []plans.PlanQuestion `json:"questions"`
+		NotDone   string               `json:"not_done"`
 	}
 	if err := json.Unmarshal(part, &a); err != nil {
 		return plans.Plan{}, fmt.Errorf("the %s part: %w", path[len(path)-1], err)
 	}
 	p.Questions = append(p.Questions, a.Questions...)
+	p.NotDone = SingleSpaced(a.NotDone)
 	return p, nil
 }
 

@@ -1063,6 +1063,8 @@ type PlanFacts struct {
 	Round                PlanRound
 	// Inside: the intent check found the revision inside what was asked.
 	Inside bool
+	// NotDone is what of the ask the replan left undone, the planner's words.
+	NotDone string
 }
 
 // PlanRound is the planner round that wrote a plan's revision, from the

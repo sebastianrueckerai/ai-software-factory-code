@@ -25,7 +25,7 @@ import (
 // the gate without a blind try, and a flagged test that only waits for a
 // card's code loses its flag. A criterion the cards cannot meet goes back
 // to the planner, its writer, as a replan with the judgment as its
-// finding; a hold-out, which the planner never sees, and a criterion whose
+// finding; a hold-out, the human's and no planner's to change, and a criterion whose
 // plan takes no replan climb the ladder as a monitor flag case on the plan.
 
 // ProofJudgmentAnswer is the review model's judgment of a plan's stored

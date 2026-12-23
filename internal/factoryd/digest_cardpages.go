@@ -286,7 +286,7 @@ func (r *Request) criteriaRows(ctx context.Context, s RequestReads) error {
 
 // planFacts are what plan request r names of its plan.
 func (r Request) planFacts() cardfaces.PlanFacts {
-	p := cardfaces.PlanFacts{OffMain: r.TakeOffRefs, OffMainWhys: r.TakeOffWhys, Round: r.Round}
+	p := cardfaces.PlanFacts{OffMain: r.TakeOffRefs, OffMainWhys: r.TakeOffWhys, Round: r.Round, NotDone: r.Plan.NotDone}
 	if r.Plan.Spec != nil {
 		p.Outcome = r.Plan.Spec.Outcome
 	}

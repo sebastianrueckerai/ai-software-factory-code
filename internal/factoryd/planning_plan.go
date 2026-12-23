@@ -915,6 +915,9 @@ func planComment(revision int, p plans.Plan, issues map[string]int64) string {
 		b.WriteString(" It asks no question, so its cards are filed: the table names their issues.")
 	}
 	fmt.Fprintf(&b, "\n\n%s\n\n", strings.TrimSpace(p.Summary))
+	if p.NotDone != "" {
+		fmt.Fprintf(&b, "%s%s\n\n", notDoneLead, p.NotDone)
+	}
 	if s := specBlock(p); s != "" {
 		b.WriteString(s + "\n\n")
 	}
@@ -2472,8 +2475,9 @@ func specChanged(prev, next plans.Plan) bool {
 }
 
 // ConfirmationQuestion is the confirmation question's text: what an
-// answer does, the spec inline with the structure rules it switches off
-// and those it dropped, the criteria by id and kind, the stages of a plan
+// answer does, the spec's outcome, what of the ask the replan left
+// undone, the rest of the spec inline with the structure rules it
+// switches off and those it dropped, the criteria by id and kind, the stages of a plan
 // of more than one, and where the whole plan reads.
 func ConfirmationQuestion(revision int, p plans.Plan, dropped []string) string {
 	var b strings.Builder
@@ -2483,6 +2487,11 @@ func ConfirmationQuestion(revision int, p plans.Plan, dropped []string) string {
 		if o := strings.TrimSpace(p.Spec.Outcome); o != "" {
 			fmt.Fprintf(&b, "\nOutcome: %s", o)
 		}
+	}
+	if p.NotDone != "" {
+		fmt.Fprintf(&b, "\n%s%s", notDoneLead, p.NotDone)
+	}
+	if p.Spec != nil {
 		if len(p.Spec.RulesOff) > 0 {
 			fmt.Fprintf(&b, "\n%s", RulesOffConfirmation(*p.Spec))
 		}
@@ -2506,6 +2515,10 @@ func ConfirmationQuestion(revision int, p plans.Plan, dropped []string) string {
 	b.WriteString("\nThe whole plan is in the plan's comment on this issue.")
 	return b.String()
 }
+
+// notDoneLead leads what of the ask a replan left undone, on the plan's
+// comment and its confirmation.
+const notDoneLead = "Left undone of the ask: "
 
 // RulesOffConfirmation is the confirmation question's line of a spec that
 // switches structure rules off.
