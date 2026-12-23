@@ -180,6 +180,31 @@ var factoryNames = func() *regexp.Regexp {
 // "" for none.
 func FactoryName(s string) string { return factoryNames.FindString(s) }
 
+// notHuman are the words no text a human reads calls a human, each with
+// its article: a human is a human, or named. The word counts as a word
+// alone, not inside a name or a path such as cnpg-operator or operator/big.
+var notHuman = []string{"an operator", "a member"}
+
+var notHumanWord = func() *regexp.Regexp {
+	nouns := make([]string, len(notHuman))
+	for i, phrase := range notHuman {
+		_, nouns[i], _ = strings.Cut(phrase, " ")
+	}
+	return regexp.MustCompile(`(?i)(?:^|[^\w./-])(` + strings.Join(nouns, "|") + `)s?(?:$|[^\w/-])`)
+}()
+
+// HumanWordFault is the fault of a text that calls a human by a word of
+// notHuman, with the fitting words instead; "" for none.
+func HumanWordFault(text string) string {
+	m := notHumanWord.FindStringSubmatch(text)
+	if m == nil {
+		return ""
+	}
+	noun := strings.ToLower(m[1])
+	i := slices.IndexFunc(notHuman, func(phrase string) bool { return strings.HasSuffix(phrase, " "+noun) })
+	return "The text calls a human " + notHuman[i] + ". Say who should act in plain words: a human, or the name."
+}
+
 // GroundsFaults are the faults of a suggestion's grounds: a name of the
 // factory's own machinery. Every door where a rung or a writer files
 // grounds refuses them with these lines, so the writer corrects itself.

@@ -1824,6 +1824,9 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 		args = tool.normalized(args)
 	}
 	switch {
+	case t.step() == readStep && call.Name != "read_reply" && !slices.Contains(readTools(), call.Name):
+		id, _ := t.reader()
+		result, status = readRefusal(call.Name, id), http.StatusConflict
 	case call.Name == ToolSchemaName:
 		result = t.toolSchema(cmp.Or(args, "{}"))
 	case !ok:
@@ -2535,7 +2538,7 @@ func (t *turn) context() ([]factoryd.OperatorMessage, error) {
 	} else if q != "" && passed {
 		t.carriedQuestion, t.carried = q, true
 	}
-	system, err := prompts.Build("project-agent", f)
+	system, err := prompts.Build(t.step(), f)
 	if err != nil {
 		return nil, err
 	}

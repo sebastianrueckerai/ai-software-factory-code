@@ -33,8 +33,9 @@ var (
 	quoteLine = regexp.MustCompile(`(?m)^>.*$`)
 )
 
-// TextFaults are the machine artefacts in text a human reads: a forbidden
-// name, a name of the factory's machinery and a code word. A code span is
+// TextFaults are the faults of text a human reads: a forbidden name, a
+// name of the factory's machinery, a code word, and a word that calls a
+// human an operator or a member. A code span is
 // no prose, and neither is a path or a URL. A writer's words quoted in
 // markup pass as written.
 func TextFaults(text string) []string {
@@ -53,6 +54,9 @@ func TextFaults(text string) []string {
 	}
 	if m := cases.FactoryName(words); m != "" {
 		faults = append(faults, fmt.Sprintf("The text names the machinery's %q.", m))
+	}
+	if f := cases.HumanWordFault(words); f != "" {
+		faults = append(faults, f)
 	}
 	if m := codeWord.FindString(words); m != "" {
 		faults = append(faults, fmt.Sprintf("The text names the code word %q.", m))

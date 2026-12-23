@@ -17,11 +17,20 @@ type agentFacts struct {
 }
 
 func agentText(f agentFacts) (string, error) {
-	text := agentIdentity(f)
-	if f.Summary != "" {
-		text += "\n\nThis thread before its recent turns, summarised:\n" + f.Summary
+	return withSummary(agentIdentity(f)+startLine(f), f.Summary), nil
+}
+
+// readText is the facts of the read of a wake's text: the agent's, less
+// the line on starting work, which the read does not.
+func readText(f agentFacts) (string, error) {
+	return withSummary(agentIdentity(f), f.Summary), nil
+}
+
+func withSummary(text, summary string) string {
+	if summary != "" {
+		text += "\n\nThis thread before its recent turns, summarised:\n" + summary
 	}
-	return text, nil
+	return text
 }
 
 // agentNow is a turn's last message: the time at the turn's start, now,
@@ -36,20 +45,28 @@ func agentNow(at time.Time, now, question string) string {
 }
 
 // agentIdentity is the project, the human, the autonomy and how a card is
-// named; the line on starting and filing work stands only above manual.
+// named.
 func agentIdentity(f agentFacts) string {
-	text := "Project: " + f.Project + "\nHuman: " + f.Human + "\nAutonomy: " + f.Level +
+	return "Project: " + f.Project + "\nHuman: " + f.Human + "\nAutonomy: " + f.Level +
 		"\nA card is named to the human by its title with its issue number, as #12."
-	if f.Level != policy.AutonomyManual {
-		text += "\nAt assisted and above you start and file ready work yourself."
+}
+
+// startLine is the line on starting and filing work, which stands only
+// above manual.
+func startLine(f agentFacts) string {
+	if f.Level == policy.AutonomyManual {
+		return ""
 	}
-	return text
+	return "\nAt assisted and above you start and file ready work yourself."
 }
 
 func init() {
 	prompts.RegisterFacts("project-agent", agentText)
 	prompts.RegisterStep("project-agent", []string{"console.(*turn).run"},
 		agentFacts{Project: "app", Human: "sebastian", Level: policy.AutonomyManual})
+	prompts.RegisterFacts(readStep, readText)
+	prompts.RegisterStep(readStep, []string{"console.(*turn).run"},
+		agentFacts{Project: "app", Human: "sebastian", Level: policy.AutonomyAssisted})
 	prompts.RegisterStep("title", []string{"console.(*Console).nameThread"}, factoryd.TitlePrompt)
 	prompts.RegisterStep("compact", []string{"console.(*turn).compact"}, "")
 	prompts.RegisterStep("research", []string{"console.(*turn).research"}, "")

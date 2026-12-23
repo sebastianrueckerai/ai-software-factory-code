@@ -1,0 +1,15 @@
+step: tell-read
+purpose: operator
+reader: human
+forms: [chat]
+chunks: [factory]
+paragraph: project-agent
+facts: tell-read
+answer: ""
+tools:
+  builtin: []
+  gateway: []
+  chat: [find_cards, card, history, board_digest, costs, pr, session, ci, alerts, inbox]
+agents_md: false
+budget_words: 1254
+budget_tool_words: 290
