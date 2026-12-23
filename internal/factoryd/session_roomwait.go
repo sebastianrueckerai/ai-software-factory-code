@@ -172,7 +172,7 @@ func (q *roomQueue) leave(w *roomWaiter) {
 // waitRoom waits until a node has room for need, the pod's own, and the
 // card's turn in line has come, then returns the node and the release
 // that ends the promise. A wait with park false, a runner pod's, leaves
-// the card as it is and logs its reason.
+// the card as it is, logs its reason and stands in line from from.
 // With park, while it waits the card is queued, resumed first, with its reason on it
 // (parkForRoom), and it gave up its work slot: with the room taken it
 // passes the work bound again as a card back from a wait does, and when
@@ -183,10 +183,13 @@ func (q *roomQueue) leave(w *roomWaiter) {
 // the CI jobs' side of the line reads too. The wait ends on ctx and on
 // workerStop. what names the wait in the log. Nodes that cannot be read are
 // no room.
-func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need kube.PodNeed, what string, workerStop <-chan struct{}, park bool) (node string, release func(), err error) {
+func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need kube.PodNeed, what string, workerStop <-chan struct{}, park bool, from time.Time) (node string, release func(), err error) {
 	var since time.Time
 	start := time.Now()
-	if park && t.Status == "queued" && t.ResumedAt != nil {
+	switch {
+	case !park:
+		start = from
+	case t.Status == "queued" && t.ResumedAt != nil:
 		since, start = *t.ResumedAt, *t.ResumedAt
 	}
 	w := r.rooms.enter(t.ID, pod, need, start)
@@ -285,7 +288,7 @@ func (r *session) AwaitRoom(ctx context.Context, taskID string) error {
 			}
 		}
 	}()
-	node, release, err := r.waitRoom(ctx, t, r.agentNamespace(t.ID)+"/"+gateway.SessionPod+"room-"+t.ID, r.TrackNeed(t.Track), "waits for room", activity.GetWorkerStopChannel(ctx), true)
+	node, release, err := r.waitRoom(ctx, t, r.agentNamespace(t.ID)+"/"+gateway.SessionPod+"room-"+t.ID, r.TrackNeed(t.Track), "waits for room", activity.GetWorkerStopChannel(ctx), true, time.Time{})
 	if err != nil {
 		return err
 	}
@@ -322,7 +325,7 @@ func (r *session) takeRoom(ctx context.Context, t kernel.Task, s *sessionSpec, w
 // here itself, what naming it in the log. The caller has a Placer.
 func (r *session) roomFor(ctx context.Context, t kernel.Task, pod string, need kube.PodNeed, what string, workerStop <-chan struct{}) (node string, release func(), err error) {
 	if ctx.Value(roomWaitedKey{}) == nil {
-		return r.waitRoom(ctx, t, pod, need, what, workerStop, true)
+		return r.waitRoom(ctx, t, pod, need, what, workerStop, true, time.Time{})
 	}
 	if node, release := r.rooms.claim(t.ID); release != nil {
 		return node, release, nil

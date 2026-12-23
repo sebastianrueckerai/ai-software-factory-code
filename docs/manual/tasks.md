@@ -218,8 +218,10 @@ pinned: a CI runner's pod, a session's pod, a prover's runner pod at main
 and a gate's runner pod (the reproduction, the claims' tests, the
 criteria's and the proofs' runs) alike. A gate's runner pod waits for its
 room in the line as a CI job does, behind the cards and the CI jobs that
-began to wait before it, and its wait for room counts in the 10 minutes
-its start may take. The pods no node
+began to wait before it. Its place in the line is the time its gate's
+activity was first scheduled, so a retry of the gate keeps it, and the 10
+minutes its start may take count from the room taken: a wait in line is
+no failed start. The wait counts in the gate activity's own bound. The pods no node
 holds yet then take their room as a new pod would, on the node with the
 most memory free. A node with a NoSchedule or NoExecute taint holds no
 work pod. A promise lasts until a read holds its pod, so every pod counts

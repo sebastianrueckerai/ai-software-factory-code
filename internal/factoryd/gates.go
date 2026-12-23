@@ -955,34 +955,32 @@ func (e *podRefused) Unwrap() error { return e.error }
 // runnerPod creates the runner pod of spec in the task's namespace, pinned
 // to node, awaits its start (podStartWait) and hands it to read. With no
 // node, a caller that took no room, and nodes bound (Placer), the pod first
-// takes room as a session's pod does, in the one line by when each began
-// to wait (waitRoom), promised and pinned to the node the placer picks;
-// the wait for room counts in podStartWait. A pod the cluster does
+// takes room as a session's pod does, in the one line (waitRoom), promised
+// and pinned to the node the placer picks. Its place in the line is the
+// time its activity was first scheduled, so a retry keeps it, and the
+// start's bound counts from the room taken: a wait in line is no failed
+// start. The wait counts in the activity's own bound. A pod the cluster does
 // not create is a *podRefused. A pod whose log ended before its report has
 // its death read and stored; a platform death wraps read's error in a
 // *platformEnd. A pod that did not start, or that ctx ends, is deleted, so
 // it holds no share of the namespace's quota.
 func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]any, node string, read func(ns, podName string) error) error {
 	ns, podName := r.agentNamespace(t.ID), runnerPodPrefix+strings.TrimPrefix(kernel.NewID("s-"), "s-")
-	created := time.Now()
 	need := PodNeedOf(spec)
 	if node == "" && r.Placer != nil {
 		var stop <-chan struct{}
+		from := time.Now()
 		if activity.IsActivity(ctx) {
-			stop = activity.GetWorkerStopChannel(ctx)
+			stop, from = activity.GetWorkerStopChannel(ctx), activity.GetInfo(ctx).ScheduledTime
 		}
-		room, cancel := context.WithTimeout(ctx, podStartWait)
-		at, release, err := r.waitRoom(room, t, ns+"/"+podName, need, "runner pod "+podName, stop, false)
-		cancel()
-		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			return &podPending{pod: podName, after: podStartWait, on: "room on a node"}
-		}
+		at, release, err := r.waitRoom(ctx, t, ns+"/"+podName, need, "runner pod "+podName, stop, false, from)
 		if err != nil {
 			return err
 		}
 		defer release()
 		node = at
 	}
+	created := time.Now()
 	if node != "" {
 		spec["spec"].(map[string]any)["affinity"] = kube.PinnedTo(node)
 	}
@@ -999,7 +997,7 @@ func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]an
 			log.Printf("task %s: delete runner pod %s: %v", t.ID, podName, err)
 		}
 	}()
-	pod, err := r.awaitPodStart(ctx, ns, podName, podStartWait-time.Since(created), node, need, nil)
+	pod, err := r.awaitPodStart(ctx, ns, podName, podStartWait, node, need, nil)
 	if err != nil {
 		return err
 	}
