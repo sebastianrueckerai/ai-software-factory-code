@@ -92,7 +92,7 @@ type FindingAnswer struct {
 // when the answer lands, and the next review judges the refutation by the
 // finding's id.
 type Refutation struct {
-	Finding  string          `json:"finding" desc:"the finding's id, in brackets before the finding in the statement"`
+	Finding  string          `json:"finding" desc:"the finding's id, named before a finding of the model review in the statement"`
 	Evidence []CheckEvidence `json:"evidence" max:"maxFindingEvidence" desc:"what shows the finding wrong, each item one kind whole: code reads each when you answer, and the review reads what code read"`
 	Why      string          `json:"why" max:"maxFindingWhy" desc:"one or two sentences: how the evidence shows the finding wrong"`
 }

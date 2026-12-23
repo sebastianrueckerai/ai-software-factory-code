@@ -811,8 +811,12 @@ the answers of the session and rung 1; the finding stays open until the
 review drops it. The gate's return offers the check-in `handover` and
 `hand_up`: no decision drops findings. Rung 1's refutations take the same
 evidence, read in its checkout of the head and main, and the same record,
-step and check, and land the same way. The project agent in the console
-chat files no refutation. A message the worker cannot take
+step and check, and land the same way. The project agent's `answer` on
+a case (`case_id`) takes `refutations` of the same shape, and so does a
+human's answer through Act: Act reads their evidence on rung 1's tools,
+refuses an answer it cannot read, and stores each as a `finding_answer`
+step by the answer's author; refutations with no `case_id` are refused.
+A message the worker cannot take
 (501, network) stops the session with the guidance as a finding
 (`redirect`). A delivered message starts every progress detector afresh
 (the diff's baseline and the nudges stay). The stuck rule: after a

@@ -713,7 +713,7 @@ func TestAFindingIsRefutedWithTheLinesOfTheSessionsRecord(t *testing.T) {
 		want string
 	}{
 		"an id no finding has": {answers.FindingAnswer{Finding: "0123456789ab", Answer: "fixed", Why: "done"},
-			`answer_finding: "0123456789ab" is the id of no open review finding of this card. The open ones are ` + id + `, each in brackets before its finding in your brief.`},
+			`answer_finding: "0123456789ab" is the id of no open review finding of this card. The open ones are ` + id + `, each named before its finding in your brief.`},
 		"a refutation without evidence": {answers.FindingAnswer{Finding: id, Answer: "refuted", Why: "wrong premise"},
 			"answer_finding: a refutation carries the evidence that shows the finding wrong, one to three items. " + evidenceKindsText},
 		"a line the record lacks": {answers.FindingAnswer{Finding: id, Answer: "refuted", Why: "wrong premise", Evidence: []answers.CheckEvidence{{Kind: "record", Text: "model: scripted"}}},
@@ -881,7 +881,7 @@ func TestARefutationOfNoOpenReviewFindingIsRefusedAndRepaired(t *testing.T) {
 	record := []byte(refutedRecord + "\n")
 	out := (&session{runnerBase: &runnerBase{timeline: &Timeline{Objects: obj}}}).RunCheckin(context.Background(), "t1", "big", gateAsk(map[string]string{id: refutedReview}), record, chat,
 		&runnerTools{parent: record}, 20, 5, 2000, 10*time.Minute)
-	want := `refutations: "` + other + `" is the id of no open review finding of this card. The open ones are ` + id + `, each in brackets before its finding in the statement.`
+	want := `refutations: "` + other + `" is the id of no open review finding of this card. The open ones are ` + id + `, each named before its finding in the statement.`
 	if len(chat.inputs) != 2 || !strings.Contains(chat.inputs[1], want) {
 		t.Fatalf("%d calls; the repair input lacks %q", len(chat.inputs), want)
 	}
@@ -952,7 +952,7 @@ func TestRung1RefutesAReviewFindingWithEvidenceCodeReads(t *testing.T) {
 	record := []byte(refutedRecord + "\n")
 	out := (&session{runnerBase: &runnerBase{}}).runRung(context.Background(), chat, "t1", "big", f, 1, system, "the statement", CaseEvidence(),
 		&runnerTools{parent: record}, 20, 10*time.Minute)
-	want := `refutations: "c0ffee000001" is the id of no open review finding of this card. The open ones are ` + id + `, each in brackets before its finding in the statement.`
+	want := `refutations: "c0ffee000001" is the id of no open review finding of this card. The open ones are ` + id + `, each named before its finding in the statement.`
 	if out.End != RungAnswered || len(chat.inputs) != 2 || !strings.Contains(chat.inputs[1], want) {
 		t.Fatalf("end %s after %d calls, found %q; want the repaired answer after one refusal naming %q", out.End, len(chat.inputs), out.Found, want)
 	}

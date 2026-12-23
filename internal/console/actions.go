@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -68,6 +69,8 @@ type actor struct {
 	// asked are the human's own words of the chat thread a plan's filing
 	// came from (turn.askedWords), which the plan keeps as its request
 	asked string
+	// refutations ride the answer on a case the actor gives
+	refutations []answers.Refutation
 }
 
 // attribution is who a's commit is for: the chat or the console, the
@@ -2308,7 +2311,7 @@ func (c *Console) callActWork(ctx context.Context, a actor, t kernel.Task, caseI
 			return factoryd.ActResult{}, err
 		}
 	}
-	in := factoryd.ActInput{TaskID: t.ID, CaseID: caseID, By: a.approver(), Via: a.via, Rung: a.rung(), Res: res, Post: post, Work: work,
+	in := factoryd.ActInput{TaskID: t.ID, CaseID: caseID, By: a.approver(), Via: a.via, Rung: a.rung(), Res: res, Post: post, Work: work, Refutations: a.refutations,
 		Detail: stamped(ctx, c.eventOf(a, t.Repository, t.ID, t.IssueNumber, kernel.EventQuestionAnswered, nil)).Detail}
 	if in.Rung == 2 && a.reads != nil {
 		in.Read = a.reads()

@@ -69,10 +69,11 @@ type ActInput struct {
 	// Detail are keys every row of the answer carries beside Act's own,
 	// which they never replace: the chat token behind a token's turn.
 	Detail map[string]any
-	// Refutations are rung 2's word that open review findings of the card
-	// are wrong, as rung 1's answer carries its own: Act reads each
-	// evidence on the case's tools, refuses an answer it cannot read, and
-	// stores each as a finding_answer step for the next review to judge.
+	// Refutations are the project agent's or a human's word that open
+	// review findings of the card are wrong, as rung 1's answer carries its
+	// own: Act reads each evidence on the case's tools, refuses an answer it
+	// cannot read, and stores each as a finding_answer step for the next
+	// review to judge.
 	Refutations []answers.Refutation
 }
 

@@ -173,7 +173,7 @@ func AnswerSchema(f cases.CaseFacts, rung int) map[string]any {
 		s["required"] = []string{"decision", "reason_kind", "note", "recommendation"}
 	}
 	if len(f.ReviewFindings) > 0 {
-		s["properties"].(map[string]any)["refutations"] = refutationsProperty
+		s["properties"].(map[string]any)["refutations"] = RefutationsProperty
 	}
 	return s
 }

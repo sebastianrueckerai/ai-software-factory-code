@@ -140,8 +140,9 @@ type refutationsField struct {
 	Refutations []answers.Refutation `json:"refutations,omitempty" desc:"your word that an open review finding is wrong, shown by evidence. The review rules on it"`
 }
 
-// refutationsProperty is the refutations property of the answer schemas.
-var refutationsProperty = prompts.AnswerTool(reflect.TypeFor[refutationsField]()).Parameters["properties"].(map[string]any)["refutations"]
+// RefutationsProperty is the refutations property of the answer schemas:
+// the check-in's, rung 1's and the project agent's answer on a case.
+var RefutationsProperty = prompts.AnswerTool(reflect.TypeFor[refutationsField]()).Parameters["properties"].(map[string]any)["refutations"]
 
 // storeRefutations puts the refutations a check-in or a rung answered on
 // the card's timeline, each a finding_answer step by by, in session when
@@ -166,14 +167,13 @@ func openReviewFindings(f cases.CaseFacts) map[string]string {
 	return open
 }
 
-// actRefutations reads the refutations of rung 2's answer in on case c of
-// card t on the case's tools, as rung 1's are read, and stores them by the
-// project agent: the actions they add to the answer's step, or the
-// refusal that names what a readable one holds. Only rung 2 answers with
-// them here: rung 1 files its own, and a human overrules the review.
+// actRefutations reads the refutations of the answer in on case c of card
+// t on the case's tools, as rung 1's are read, and stores them by the
+// answer's author: the actions they add to the answer's step, or the
+// refusal that names what a readable one holds. Rung 1 files its own.
 func (r *ladder) actRefutations(ctx context.Context, t kernel.Task, repo kernel.Repo, c cases.Case, f cases.CaseFacts, in ActInput) ([]cases.CaseAction, error) {
-	if in.Rung != 2 {
-		return nil, ErrActRefused("Only the project agent's answer carries refutations here: rung 1 files its own, and a human overrules the review.")
+	if in.Rung < 2 {
+		return nil, ErrActRefused("Refutations come with the project agent's or a human's answer: rung 1 files its own.")
 	}
 	tools := &CaseTools{r: r, t: t, c: c, f: f, repo: repo}
 	defer tools.close()
@@ -181,7 +181,7 @@ func (r *ladder) actRefutations(ctx context.Context, t kernel.Task, repo kernel.
 	if len(refused) > 0 {
 		return nil, agentRefused(strings.Join(refused, " "))
 	}
-	if err := storeRefutations(ctx, r.timeline, t.ID, kernel.ChatUser, "", steps); err != nil {
+	if err := storeRefutations(ctx, r.timeline, t.ID, in.By, "", steps); err != nil {
 		return nil, err
 	}
 	return r.refutationDid(steps), nil
@@ -212,7 +212,7 @@ func readRefutations(ctx context.Context, tools podTools, scrub func(string) str
 // and reads its evidence on tools, keeping what code read: the step to
 // store, or the refusals that name what a readable answer holds. tool
 // names the filing the refusals open with, and where the open findings
-// stand with their ids in brackets.
+// stand with their ids named before them.
 func ReadFindingAnswer(ctx context.Context, tools podTools, scrub func(string) string, tool, where string, open map[string]string, a answers.FindingAnswer) (FindingAnswerStep, []string) {
 	text, ok := open[a.Finding]
 	if !ok {
@@ -226,7 +226,7 @@ func ReadFindingAnswer(ctx context.Context, tools podTools, scrub func(string) s
 		if len(ids) == 0 {
 			return FindingAnswerStep{}, []string{tool + ": this card has no open review finding to answer. Carry on with the card."}
 		}
-		return FindingAnswerStep{}, []string{fmt.Sprintf("%s: %q is the id of no open review finding of this card. The open ones are %s, each in brackets before its finding in %s.", tool, a.Finding, textutil.AndList(ids), where)}
+		return FindingAnswerStep{}, []string{fmt.Sprintf("%s: %q is the id of no open review finding of this card. The open ones are %s, each named before its finding in %s.", tool, a.Finding, textutil.AndList(ids), where)}
 	}
 	var refused []string
 	switch {

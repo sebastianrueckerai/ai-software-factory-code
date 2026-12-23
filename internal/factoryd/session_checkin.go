@@ -327,7 +327,7 @@ func momentAnswerSchema(ask *gateresults.CheckInAsk) map[string]any {
 	}
 	props := tool.Parameters["properties"].(map[string]any)
 	if ask.Moment == sessionfacts.CheckInGate {
-		props["refutations"] = refutationsProperty
+		props["refutations"] = RefutationsProperty
 		if len(ask.Open) == 0 {
 			delete(props, "refutations")
 		}
