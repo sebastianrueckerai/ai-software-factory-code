@@ -23,32 +23,41 @@ func architectTree(t *policy.Tree) {
 	d.Classes = slices.Insert(d.Classes, 1, policy.RiskClass{Name: "architecture", Outcome: policy.OutcomeArchitect})
 	d.Rules = append(d.Rules, policy.RiskRule{Class: "architecture", Paths: []string{"architecture/**"}})
 	p := t.Projects["repo"]
-	p.Architect = &policy.Architect{Rules: []string{"structure/*"}, File: ruleFile}
+	a := layers
+	p.Architect = &a
 	t.Projects["repo"] = p
 }
 
+// layers is the architect of architectTree's project.
+var layers = policy.Architect{Rules: []string{"structure/*"}, File: ruleFile}
+
 // The finding names every refused path and the action that fits it: the
 // rule file's change is undone, as the architect decides a structure rule
-// that stands in the card's way; a change to another path the card needs
+// that stands in the card's way once it refused the card one time more
+// than the project's attempts; a change to another path the card needs
 // stays, and the session asks a human with escalate whether to land it.
 func TestTheArchitectFindingNamesThePathsAndTheWayOn(t *testing.T) {
 	const (
 		record = "architecture/decisions/0004-x.md"
 		module = ".forgejo/layers/go.mod"
 		state  = " which only the factory's switch and the architect's audit may change."
-		undo   = " Undo the change to architecture/layers.json: if a structure rule stands in the way of the card, leave the code as the card needs it, and the architect decides after the second refusal."
+		undo   = " Undo the change to architecture/layers.json: if a structure rule stands in the way of the card, leave the code as the card needs it, and the architect decides after 2 refusals."
 	)
+	twice := 2
 	for _, tc := range []struct {
 		paths []string
+		arch  policy.Architect
 		want  string
 	}{
-		{[]string{ruleFile}, "this card changes architecture/layers.json," + state + undo},
-		{[]string{module}, "this card changes .forgejo/layers/go.mod," + state +
+		{[]string{ruleFile}, policy.Architect{File: ruleFile, Attempts: &twice}, "this card changes architecture/layers.json," + state +
+			" Undo the change to architecture/layers.json: if a structure rule stands in the way of the card, leave the code as the card needs it, and the architect decides after 3 refusals."},
+		{[]string{ruleFile}, layers, "this card changes architecture/layers.json," + state + undo},
+		{[]string{module}, layers, "this card changes .forgejo/layers/go.mod," + state +
 			" If the card needs the change to .forgejo/layers/go.mod, keep it and build nothing around it: ask a human with `escalate` whether to land it, naming the path, what it changes and why; else undo it."},
-		{[]string{record, ruleFile}, "this card changes architecture/decisions/0004-x.md, architecture/layers.json," + state + undo +
+		{[]string{record, ruleFile}, layers, "this card changes architecture/decisions/0004-x.md, architecture/layers.json," + state + undo +
 			" If the card needs the change to architecture/decisions/0004-x.md, keep it and build nothing around it: ask a human with `escalate` whether to land it, naming the path, what it changes and why; else undo it."},
 	} {
-		if got := factoryd.ArchitectFinding(tc.paths, ruleFile); got != tc.want {
+		if got := factoryd.ArchitectFinding(tc.paths, &tc.arch); got != tc.want {
 			t.Errorf("finding on %v\n%s\nwant\n%s", tc.paths, got, tc.want)
 		}
 	}
@@ -114,7 +123,7 @@ func TestOnlyTheSwitchAndTheArchitectMayChangeArchitecture(t *testing.T) {
 			}
 			var want []string
 			if tc.want != nil {
-				want = []string{factoryd.ArchitectFinding(tc.want, ruleFile)}
+				want = []string{factoryd.ArchitectFinding(tc.want, &layers)}
 			}
 			if !slices.Equal(g.Cheats, want) {
 				t.Fatalf("findings %q, want %q", g.Cheats, want)
@@ -134,8 +143,8 @@ func TestTheRuleProgramIsTheArchitects(t *testing.T) {
 		parent string // the source of the card's parent, the plan's root; "" for none
 		want   []string
 	}{
-		"a card with no plan":           {kernel.SourceAPI, "", []string{factoryd.ArchitectFinding([]string{program}, ruleFile)}},
-		"a card of another plan":        {kernel.SourcePlan, kernel.SourceWebhook, []string{factoryd.ArchitectFinding([]string{program}, ruleFile)}},
+		"a card with no plan":           {kernel.SourceAPI, "", []string{factoryd.ArchitectFinding([]string{program}, &layers)}},
+		"a card of another plan":        {kernel.SourcePlan, kernel.SourceWebhook, []string{factoryd.ArchitectFinding([]string{program}, &layers)}},
 		"the architect's audit":         {kernel.SourceArchitect, kernel.SourceWebhook, nil},
 		"a card of an architect's plan": {kernel.SourcePlan, kernel.SourceArchitect, nil},
 	} {

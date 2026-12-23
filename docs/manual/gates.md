@@ -15,8 +15,9 @@ activities, each with a timeline step and a comment on the pull request:
    class goes on the task row (`risk_class`). A card that changes a path
    of the class `architect` it may not change gets a finding back that
    names the paths: its change to the rule file is undone, since the
-   architect decides a structure rule in the card's way after its second
-   refusal, and a change to another such path that the card needs stays,
+   architect decides a structure rule in the card's way once it refused
+   the card one time more than the project's `architect.attempts` (the
+   finding counts them: "after 2 refusals" at the default 1), and a change to another such path that the card needs stays,
    built around by nothing, while the session asks a human with
    `escalate` whether to land it. A pull request over the
    policy's `large_lines` (1000; 0 switches it off) is class large: a

@@ -223,13 +223,13 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	g.Cheats = cheats(diffFiles)
 	if arch := v.Document.Risk.ArchitectPaths(paths); len(arch) > 0 {
 		slices.Sort(arch)
-		file := RulesFileOf(v, t.Repository)
-		refused, err := r.architectRefused(ctx, t, arch, file)
+		refused, err := r.architectRefused(ctx, t, arch, RulesFileOf(v, t.Repository))
 		if err != nil {
 			return gateresults.PolicyGate{}, err
 		}
 		if len(refused) > 0 {
-			g.Cheats = append(g.Cheats, ArchitectFinding(refused, file))
+			_, p, _ := v.ProjectOf(t.Repository)
+			g.Cheats = append(g.Cheats, ArchitectFinding(refused, p.Architect))
 		}
 	}
 	if file := RulesFileOf(v, t.Repository); file != "" && slices.Contains(paths, file) {
@@ -282,14 +282,19 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 }
 
 // ArchitectFinding is the policy gate's finding on a card that changes
-// paths of the class architect it may not change, ruleFile the project's
-// structure rules: their change is undone, since the architect decides a
-// rule that stands in the card's way; a change to any other of them that
-// the card needs is a human's to land, which the session asks for.
-func ArchitectFinding(paths []string, ruleFile string) string {
+// paths of the class architect it may not change, a the project's
+// architect (nil for none): a change to its rule file is undone, since the
+// architect decides a rule that stands in the card's way once the rule
+// refused the card one time more than its attempts; a change to any other
+// of them that the card needs is a human's to land, which the session asks
+// for.
+func ArchitectFinding(paths []string, a *policy.Architect) string {
 	s := fmt.Sprintf("this card changes %s, which only the factory's switch and the architect's audit may change.", strings.Join(paths, ", "))
-	if slices.Contains(paths, ruleFile) {
-		s += fmt.Sprintf(" Undo the change to %s: if a structure rule stands in the way of the card, leave the code as the card needs it, and the architect decides after the second refusal.", ruleFile)
+	ruleFile := ""
+	if a != nil && a.File != "" && slices.Contains(paths, a.File) {
+		ruleFile = a.File
+		s += fmt.Sprintf(" Undo the change to %s: if a structure rule stands in the way of the card, leave the code as the card needs it, and the architect decides after %s.",
+			ruleFile, textutil.Plural(a.AttemptCount()+1, "refusal", "refusals"))
 	}
 	if rest := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return p == ruleFile }); len(rest) > 0 {
 		s += fmt.Sprintf(" If the card needs the change to %s, keep it and build nothing around it: ask a human with `%s` whether to land it, naming the path, what it changes and why; else undo it.",
