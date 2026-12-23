@@ -630,8 +630,7 @@ func requestPage(card cardfaces.BoardTask, r *Request) CardPage {
 }
 
 // PlanRows are p's cards in filing order, each with its dependencies, the
-// edges factoryd adds included, and the work it leaves to other cards, as
-// the plan comment lists them.
+// edges factoryd adds included, and the work it leaves to other cards.
 func PlanRows(p plans.Plan) []PlanRow {
 	edges := plans.PlanEdges(p)
 	order := plans.PlanOrder(p, edges)

@@ -95,7 +95,7 @@ func DirectAnswer(id string) string {
 	case "follow-liveness":
 		return `{"ok":true}`
 	case "model-review":
-		return `{"verdict":"approve","summary":"The change counts the skipped rows as briefed.","findings":[],"strict_improvement":false}`
+		return `{"summary":"The change counts the skipped rows as briefed.","findings":[],"strict_improvement":false}`
 	case "security-audit":
 		return `{"findings":[]}`
 	case "gate-supervisor":
@@ -104,7 +104,7 @@ func DirectAnswer(id string) string {
 		return `{"verdict":"met","reason":"The artifact shows the skipped rows counted."}`
 	case "delta-planner":
 		return `{"card":{"title":"Count the skipped rows","why":"The criterion is unmet.","summary":"Counts the rows the import skips.",` +
-			`"brief":"Count the skipped rows.","directories":[],"depends_on":[],"acceptance":[{"text":"A test counts 3 skipped rows."}]}}`
+			`"brief":"Count the skipped rows.","directories":[],"depends_on":[],"acceptance":[{"text":"A test counts 3 skipped rows."}],"rung":"cheap"}}`
 	case "answer-screener":
 		return `{"clear":true}`
 	case "track":

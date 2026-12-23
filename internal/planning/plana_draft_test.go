@@ -72,6 +72,23 @@ const (
 	redirectsBare = "plan: card redirects has no brief: write_brief stores it"
 )
 
+// A card put with no rung gets a finding at its put that names the two
+// rungs and the class each starts on; a put that names one clears it.
+func TestACardPutWithNoRungIsToldToNameOne(t *testing.T) {
+	w := cardsStepWorld(t, nil)
+	c := stagesFoundation()
+	c.Rung = ""
+	const want = "write_brief stores it. 1 finding on this card:\n- plan: card foundation: no rung. Name it with put_card: cheap starts the card on small, for routine, well-specified work; " +
+		"frontier starts it on big, for hard work. Give rung_reason, one line on why\nPut foundation again with the fields that fix them.\n"
+	if res := w.draft(policy.ToolPutCard, c); len(res.Findings) > 0 || !strings.Contains(res.Text, want) {
+		t.Fatalf("the put with no rung: %+v, want the text to hold %q", res, want)
+	}
+	res := w.draft(policy.ToolPutCard, map[string]any{"key": "foundation", "rung": "frontier", "rung_reason": "the contract every card builds on"})
+	if len(res.Findings) > 0 || !strings.Contains(res.Text, "No findings on this card.") {
+		t.Fatalf("the put that names the rung: %+v", res)
+	}
+}
+
 // A card's row and its brief are stored by their own calls: a row stores
 // with no brief and says it lacks one, a put with one field changes that
 // field and keeps the others, the read gives the row back as put takes
@@ -110,7 +127,8 @@ func TestADraftCardIsPutChangedReadListedAndDropped(t *testing.T) {
 			`      "criterion": "links_crud",`+"\n"+
 			`      "text": "TestOflinks-api in internal/links: it works"`+"\n"+
 			`    }`+"\n"+
-			`  ]`+"\n"+
+			`  ],`+"\n"+
+			`  "rung": "cheap"`+"\n"+
 			"}\n```\n"+
 			"Its brief, 16 characters, 0 findings, between the two marker lines:\n----- brief -----\nBuild links-api.\n----- brief -----\n")
 	wantText(t, "redirects' row", w.draft(policy.ToolPutCard, stagesCard("redirects", "feature", "redirect_302", "links-api", "redirects")),

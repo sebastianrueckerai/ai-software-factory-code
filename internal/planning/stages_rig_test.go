@@ -34,7 +34,7 @@ func stagesCard(key, role, criterion string, deps ...string) draftCard {
 	if key == "links-api" || key == "redirects" {
 		dir = "internal/links"
 	}
-	return draftCard{Card: answers.Card{Key: key, Role: role, Title: "Card " + key, Why: "So the plan's feature gets built.",
+	return draftCard{Card: answers.Card{Key: key, Role: role, Rung: "cheap", Title: "Card " + key, Why: "So the plan's feature gets built.",
 		Summary:   "It builds the card's part of the plan. Its acceptance tests check it.",
 		DependsOn: deps, Directories: []string{dir},
 		Acceptance: []answers.Item{{Criterion: criterion, Text: "TestOf" + key + " in " + dir + ": it works"}}}, Brief: "Build " + key + "."}

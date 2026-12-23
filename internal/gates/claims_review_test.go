@@ -23,7 +23,7 @@ func TestTheReviewDropsAFindingTheRepositoryContradictsAndTurnsTheVerdict(t *tes
 	// the grep's 200-hit cap and the declaration stays among the hits
 	head := r.fj.Commit(repoFull, "card", "define Sym", map[string]string{"sym.go": "package x\n\nfunc Sym() {}\n",
 		"zmany.go": "package x\n\n" + strings.Repeat("// Sym\n", 250)})
-	r.gateway.answer(`{"verdict":"concerns","summary":"Sym is missing","findings":["sym.go: Sym is never defined"],"claims":[{"finding":0,"kind":"undefined","symbol":"Sym"}],"strict_improvement":false}`)
+	r.gateway.answer(`{"summary":"Sym is missing","findings":["sym.go: Sym is never defined"],"claims":[{"finding":0,"kind":"undefined","symbol":"Sym"}],"strict_improvement":false}`)
 	rv, err := run[gateresults.Review](t, r, stepnames.ActivityModelReview, r.task, r.pull(), head, g8normal(), []gateresults.Review(nil), 1)
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func TestTheReviewDropsAFindingTheRepositoryContradictsAndTurnsTheVerdict(t *tes
 
 func TestARefutedTestClaimCannotHoldTheReview(t *testing.T) {
 	r, c := g8podRig(t, nil)
-	r.gateway.answer(`{"verdict":"concerns","summary":"the untouched tests still fail","findings":["internal/x: TestY, TestZ and TestW still fail at head","internal/x: TestV fails at the base"],"claims":[
+	r.gateway.answer(`{"summary":"the untouched tests still fail","findings":["internal/x: TestY, TestZ and TestW still fail at head","internal/x: TestV fails at the base"],"claims":[
 		{"finding":0,"kind":"test","symbol":"TestY","package":"internal/x","ref":"head","outcome":"fail"},
 		{"finding":0,"kind":"test","symbol":"TestZ","package":"internal/x","ref":"head","outcome":"fail"},
 		{"finding":0,"kind":"test","symbol":"TestW","package":"internal/x","ref":"head","outcome":"fail"},
@@ -116,7 +116,7 @@ func TestARefutedTestClaimCannotHoldTheReview(t *testing.T) {
 func TestAReviewKeepsItsFindingsWhenTheSandboxCannotStart(t *testing.T) {
 	r, c := g8podRig(t, nil)
 	r.fj.FailTimes("POST /api/v1/users/"+r.fj.BotUser+"/tokens", 1, 500, "down")
-	r.gateway.answer(`{"verdict":"concerns","summary":"s","findings":["internal/x: TestY fails at head"],"claims":[
+	r.gateway.answer(`{"summary":"s","findings":["internal/x: TestY fails at head"],"claims":[
 		{"finding":0,"kind":"test","symbol":"TestY","package":"internal/x","ref":"head","outcome":"fail"}],"strict_improvement":false}`)
 	rv, err := run[gateresults.Review](t, r, stepnames.ActivityModelReview, r.task, r.pull(), r.head, g8normal(), []gateresults.Review(nil), 1)
 	if err != nil {

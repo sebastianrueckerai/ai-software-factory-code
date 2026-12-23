@@ -199,8 +199,8 @@ type Card struct {
 	DependsOn   []string   `json:"depends_on,omitempty" desc:"keys of the cards this card needs merged first"`
 	FollowUps   []FollowUp `json:"follow_ups,omitempty" desc:"work this card leaves to another card of its stage, one line each; omit it when it leaves none"`
 	Acceptance  []Item     `json:"acceptance"`
-	Rung        string     `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model the card starts on: cheap for routine, well-specified work, frontier for hard work; omit it for cheap"`
-	RungReason  string     `json:"rung_reason,omitempty" desc:"one line"`
+	Rung        string     `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model the card starts on, which every card names: cheap starts it on small, for routine, well-specified work; frontier starts it on big, for hard work"`
+	RungReason  string     `json:"rung_reason,omitempty" desc:"one line on why this rung"`
 	Image       string     `json:"image,omitempty" desc:"the project's pinned image the card runs on; omit it for the default"`
 	From        string     `json:"from,omitempty" desc:"the key of the old card whose work this card starts from"`
 }

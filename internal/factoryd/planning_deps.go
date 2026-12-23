@@ -181,12 +181,14 @@ func retryMarker(id string) string {
 }
 
 // RetryRefusal is the refusal of a retry of card old that its row alone
-// decides: a plan, a report, the bump's card, no work card, or a card
-// that did not fail.
+// decides: a plan that did not fail, a report, the bump's card, no work
+// card, or a card that did not fail.
 func RetryRefusal(old kernel.Task) error {
 	switch {
+	case old.Track == policy.TrackPlan && old.Status != "failed":
+		return ErrNoRetry(fmt.Sprintf("Plan #%d did not fail: it is %s. Ask for changes to it, or replan it.", old.IssueNumber, old.Status))
 	case old.Track == policy.TrackPlan:
-		return ErrNoRetry(fmt.Sprintf("Card #%d is a plan: ask for changes to it, or replan it.", old.IssueNumber))
+		return nil
 	case kernel.IsReport(old):
 		return ErrNoRetry(fmt.Sprintf("Task %s is the %s report of task %s, not a work card: retry that card if it failed.", old.ID, old.Source, old.Parent))
 	case old.Source == kernel.SourceAdapt:
@@ -199,6 +201,23 @@ func RetryRefusal(old kernel.Task) error {
 		return ErrNoRetry(fmt.Sprintf("Card #%d did not fail: it is %s.", old.IssueNumber, old.Status))
 	}
 	return nil
+}
+
+// retryPlan starts failed plan p's last step again for by, in place: its
+// run is queued anew (requeuePlan), and plan_retried tells that run whether
+// that step was the request of its newest revision, which it then requests
+// first; any other step it runs again as a fresh run does, a planner
+// session with the pending replan's note.
+func (r *planning) retryPlan(ctx context.Context, p kernel.Task, by string) error {
+	tl, err := r.objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
+	if err != nil {
+		return fmt.Errorf("the timeline of %s: %w", p.ID, err)
+	}
+	reason, _ := alerts.LastStep(tl, "final")["reason"].(string)
+	if err := r.timeline.Append(ctx, p.ID, plans.StepPlanRetried, map[string]any{"by": by, "request": strings.HasPrefix(reason, plans.FailedRequest)}); err != nil {
+		return fmt.Errorf("record %s: %w", plans.StepPlanRetried, err)
+	}
+	return r.requeuePlan(context.WithoutCancel(ctx), p, true)
 }
 
 // RetryCard files failed work card taskID again for by (item 119): a
@@ -220,7 +239,8 @@ func RetryRefusal(old kernel.Task) error {
 // the replacement's issue and starts its workflow; the rest read its
 // retried step. The replacement is queued on
 // the direct track, where it starts under the work bound once its branch
-// is copied. It returns its issue.
+// is copied. It returns its issue. A failed plan is no work card: it starts
+// its last step again in place (retryPlan) and returns its own issue.
 func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, error) {
 	// one press at a time per card: a second that races the first waits
 	// here, then reads its retried step, so it files no second issue
@@ -234,6 +254,9 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 	retried := ErrNoRetry(fmt.Sprintf("Card #%d was already retried.", old.IssueNumber))
 	if err := RetryRefusal(old); err != nil {
 		return 0, err
+	}
+	if old.Track == policy.TrackPlan {
+		return old.IssueNumber, r.retryPlan(ctx, old, by)
 	}
 	// a card cut into a successor handed it its work and its dependents
 	switch succ, cut, err := r.store.Task(ctx, activityio.SuccessorID(old.ID)); {

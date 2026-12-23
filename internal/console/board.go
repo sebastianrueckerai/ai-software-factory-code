@@ -1920,10 +1920,11 @@ func (c *Console) boardCard(ctx context.Context, v *boardView, bt cardfaces.Boar
 		}
 	}
 	// a retry that stopped before its replacement got an issue is finished by the next
-	// a card cut into a successor is that card's to answer: RetryCard refuses it
+	// a card cut into a successor is that card's to answer: RetryCard refuses it;
+	// a failed plan starts its last step again
 	replacement, retried := v.byID[plans.RetryID(t.ID)]
 	_, cut := v.byID[activityio.SuccessorID(t.ID)]
-	if t.Status == "failed" && (kernel.IsPlanCard(t) && t.PlanKey != "" || retried && kernel.IsPlanCard(replacement) && replacement.IssueNumber == 0) &&
+	if t.Status == "failed" && (t.Track == policy.TrackPlan || kernel.IsPlanCard(t) && t.PlanKey != "" || retried && kernel.IsPlanCard(replacement) && replacement.IssueNumber == 0) &&
 		!cut && v.approves(t.Repository) {
 		k.MayRetry = true
 	}

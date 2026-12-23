@@ -227,8 +227,8 @@ resources page, a period that recurs and no instant.
   revision is at the human; until then the plan sits in In progress and
   the chat's answer to a climbing question refuses, naming the case and
   its rung. The plan's own comment on its issue is the revision's record;
-  the face posts one more comment per revision, edited at each later
-  face, naming the questions at the human with the answer each face
+  the face posts one more comment per revision, edited by its stored id
+  at each later face, naming the questions at the human with the answer each face
   suggests and that a reply asks the planner for a new revision. The card shows the
   spec's first lines, the summary, the cards (key, role, title,
   depends on, factoryd's edges included) and each open question with its

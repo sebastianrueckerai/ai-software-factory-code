@@ -5,8 +5,68 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
+
+// A revision's comment on the plan's issue is a record a human reads: the
+// spec's outcome, the cards with their rungs and issues and the criteria,
+// never a card's brief.
+// A run again edits it by the id the revision stored, and no step lists the
+// issue's comments to find it.
+func TestThePlanCommentListsTheCardsAndIsEditedByItsID(t *testing.T) {
+	w := newWorld(t)
+	p := w.newPlanTask("alice")
+	plan := testPlan()
+	plan.Cards[0].Rung = "frontier"
+	n := p.store(plan)
+	p.w.confirmSpec(p.id, n)
+	w.f.Fail("GET /api/v1/repos/{owner}/{repo}/issues/1/comments", 500, `{"message":"no listing"}`)
+	w.mustRequest(p.id, n)
+	w.mustRequest(p.id, n)
+	comments := w.f.Issue(repo, 1).Comments
+	if len(comments) != 1 {
+		t.Fatalf("%d comments on the plan's issue, want 1", len(comments))
+	}
+	body := comments[0].Body
+	for _, want := range []string{
+		"Plan revision 1, written by the planner. It asks no question, so its cards are filed: the table names their issues.\n\n" +
+			"Outcome: A link shortener: links with slugs that redirect and count clicks.\n\nThe foundation first, then links and redirects, then the acceptance tests.\n\n",
+		"| # | key | role | title | depends on | rung | issue |\n|---|---|---|---|---|---|---|\n| 1 | foundation | foundation | Foundation of layout, contract and schema |  | frontier | #2 |\n",
+		"| 3 | all_green | invariant | The existing tests stay green. | foundation |\n",
+		"\nEach card's brief is on its issue.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the plan's comment lacks %q:\n%s", want, body)
+		}
+	}
+	for _, brief := range []string{"Lay out cmd/server", "<details>"} {
+		if strings.Contains(body, brief) {
+			t.Errorf("the plan's comment holds %q", brief)
+		}
+	}
+	if got := w.stepsOf(p.id, "plan_comment"); len(got) != 1 || got[0]["comment"] != float64(comments[0].ID) || got[0]["kind"] != "plan" || got[0]["revision"] != float64(n) {
+		t.Fatalf("the plan's recorded comments %v, want one, comment %d of revision %d", got, comments[0].ID, n)
+	}
+}
+
+// A revision's comment says what changed against the revision before, by
+// card key and criterion id, and that nothing did when nothing did.
+func TestThePlanCommentSaysWhatChanged(t *testing.T) {
+	prev, next := testPlan(), testPlan()
+	if got := factoryd.PlanComment(2, next, &prev, nil); !strings.Contains(got, "\n\nAgainst revision 1: nothing changed.\n\n") {
+		t.Fatalf("an unchanged revision's comment:\n%s", got)
+	}
+	next.Cards[1].Title = "Links API with paging"
+	next.Cards = slices.Delete(next.Cards, 2, 3)
+	next.Cards = append(next.Cards, plans.PlanCard{Key: "stats", Role: kernel.RoleFeature, Title: "Click stats"})
+	next.Criteria[2].Suite = "./internal/..."
+	want := "\n\nAgainst revision 1: cards added stats, dropped redirects, changed links-api; criteria changed all_green.\n\n"
+	if got := factoryd.PlanComment(2, next, &prev, nil); !strings.Contains(got, want) {
+		t.Fatalf("the comment lacks %q:\n%s", want, got)
+	}
+}
 
 // A retry files nothing twice: a card whose issue was filed before a crash is found
 // by its marker, and a second run over filed cards adds no issue, row, dependency

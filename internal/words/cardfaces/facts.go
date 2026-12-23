@@ -734,6 +734,7 @@ type TimelineLine struct {
 	State       string                               `json:"state"`
 	Verdict     string                               `json:"verdict"`
 	Findings    json.RawMessage                      `json:"findings"`
+	FollowUps   []string                             `json:"follow_ups"`
 	Decision    string                               `json:"decision"`
 	Moment      string                               `json:"moment"`
 	Verdicts    map[string]sessionfacts.CheckVerdict `json:"verdicts"`

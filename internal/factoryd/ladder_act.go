@@ -1246,7 +1246,8 @@ func (r *ladder) endFreeze(ctx context.Context, card string, in ActInput) ([]cas
 // actOutside runs what in.Res does outside the run before the case ends:
 // a retry of a frozen case ends its freeze (endFreeze), any other files
 // the failed dependency again, or finishes a retry of it that stopped part
-// way, and names the replacement of one retried already;
+// way, and names the replacement of one retried already, or starts a
+// failed plan's last step again;
 // a replan sends the card to the planner, or a failed dependency's work to
 // its plan's planner, which the card then waits on. It answers what ran,
 // with its result.
@@ -1285,8 +1286,13 @@ func (r *ladder) actOutside(ctx context.Context, t kernel.Task, f cases.CaseFact
 		if as, ok := cases.RetriedAs(f, id); errors.As(err, &no) && ok {
 			return []cases.CaseAction{{Action: cases.ActRetry, Args: map[string]any{"task_id": id}, Result: fmt.Sprintf("%s was retried as %s already.", cases.ShownName(old), as)}}, nil
 		}
-		if err != nil {
+		switch {
+		case errors.As(err, &no) && old.Track == policy.TrackPlan:
+			return nil, ErrActRefused(string(no))
+		case err != nil:
 			return nil, err
+		case old.Track == policy.TrackPlan:
+			return []cases.CaseAction{{Action: cases.ActRetry, Args: map[string]any{"task_id": id}, Result: fmt.Sprintf("Plan #%d starts its last step again.", old.IssueNumber)}}, nil
 		}
 		return []cases.CaseAction{{Action: cases.ActRetry, Args: map[string]any{"task_id": id, "replacement": issue},
 			Result: fmt.Sprintf("Filed #%d in place of #%d.", issue, old.IssueNumber)}}, nil

@@ -1529,9 +1529,9 @@ const (
 )
 
 // parseReview is the model's verdict as the answer ladder checked it
-// (ReviewAnswer), its texts trimmed and the claims kept that index a
-// finding and hold a claim's shape (validClaim), at most
-// maxKeptTestClaims of kind test.
+// (ReviewAnswer): concerns when it holds a finding, else approve, its
+// texts trimmed and the claims kept that index a finding and hold a
+// claim's shape (validClaim), at most maxKeptTestClaims of kind test.
 func parseReview(content string) gateresults.Review {
 	var rv gateresults.Review
 	if err := json.Unmarshal([]byte(content), &rv); err != nil {
@@ -1541,6 +1541,13 @@ func parseReview(content string) gateresults.Review {
 	var findings []string
 	for _, f := range rv.Findings {
 		findings = append(findings, strings.TrimSpace(f))
+	}
+	for i, f := range rv.FollowUps {
+		rv.FollowUps[i] = strings.TrimSpace(f)
+	}
+	rv.Verdict = "approve"
+	if len(findings) > 0 {
+		rv.Verdict = "concerns"
 	}
 	var claims []gateresults.Claim
 	keptTests := 0
@@ -1608,6 +1615,7 @@ func combineReviews(parts []gateresults.Review) gateresults.Review {
 			rv.Claims = append(rv.Claims, c)
 		}
 		rv.Findings = append(rv.Findings, p.Findings...)
+		rv.FollowUps = append(rv.FollowUps, p.FollowUps...)
 		asked = asked || p.StrictImprovement != nil
 		strict = strict && p.StrictImprovement != nil && *p.StrictImprovement
 	}
@@ -1871,6 +1879,9 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 	}
 	detail := reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "model": by,
 		"verdict": rv.Verdict, "summary": rv.Summary, "findings": rv.Findings, "note": rv.Note, "round": round})
+	if len(rv.FollowUps) > 0 {
+		detail["follow_ups"] = rv.FollowUps
+	}
 	if len(rv.Dropped) > 0 {
 		detail["dropped"] = rv.Dropped
 	}
@@ -1925,6 +1936,9 @@ func reviewComment(model, commit string, rv gateresults.Review, read string) str
 	}
 	for _, f := range rv.Findings {
 		fmt.Fprintf(&b, "\n- %s", f)
+	}
+	for _, f := range rv.FollowUps {
+		fmt.Fprintf(&b, "\n- Follow-up, which does not hold the merge: %s", f)
 	}
 	for _, d := range rv.Dropped {
 		line, output, fence := strings.Cut(d.Evidence, "\n")

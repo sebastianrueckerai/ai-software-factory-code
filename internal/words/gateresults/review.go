@@ -8,7 +8,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
-// Review is the model review's verdict; Note says why there is none (no
+// Review is the model review's verdict, concerns when it holds a finding,
+// and the follow-ups that hold nothing; Note says why there is none (no
 // headroom, a failed call, an invalid answer). StrictImprovement answers,
 // for a fault fixed without exact reproduction, whether the change is a
 // strict improvement with no drawback. Adjudicated holds, by
@@ -24,6 +25,7 @@ type Review struct {
 	Verdict           string                  `json:"verdict"`
 	Summary           string                  `json:"summary"`
 	Findings          []string                `json:"findings"`
+	FollowUps         []string                `json:"follow_ups,omitempty"`
 	StrictImprovement *bool                   `json:"strict_improvement,omitempty"`
 	Note              string                  `json:"note,omitempty"`
 	Adjudicated       map[string]Adjudication `json:"adjudicated,omitempty"`

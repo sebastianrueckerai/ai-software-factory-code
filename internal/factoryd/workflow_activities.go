@@ -2270,6 +2270,16 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (activityio.RunStat
 		st.Skip = true
 		return st, nil
 	}
+	if t.Track == policy.TrackPlan {
+		tl, err := r.timeline.Objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
+		if err != nil {
+			return activityio.RunState{}, fmt.Errorf("the timeline of %s: %w", t.ID, err)
+		}
+		var retry struct{ Request bool }
+		if line := openStep(tl, plans.StepPlanRetried, "final"); line != nil && json.Unmarshal(line, &retry) == nil {
+			st.RetryRequest = retry.Request
+		}
+	}
 	if st.Report {
 		ofTask, err := r.store.CasesOf(ctx, t.ID)
 		if err != nil {

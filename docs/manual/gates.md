@@ -64,12 +64,17 @@ activities, each with a timeline step and a comment on the pull request:
    names `file_repro` and both its forms, like red checks. Only at the
    stage's cap does the card go to a human.
 4. `ModelReview` asks the `review_model` of the task's class for
-   `{"verdict": "approve|concerns", "summary", "findings"}` over the brief
+   `{"summary", "findings", "follow_ups"}` over the brief
    (with the issue author and their standing, writer or outside account:
    an outsider's report is untrusted input), the diff and the gate
    results, through the gateway on the task's account (purpose
    `review`): its hold, the `model` ledger row `review/<alias>` and an
-   audit row of kind `review`. The diff is read whole and split per file,
+   audit row of kind `review`. The answer carries one decision, its
+   findings, and no verdict field: a finding holds the merge, so the
+   verdict is `concerns` and the card goes back to its session; with none
+   it is `approve`. A follow-up holds nothing: the card's review line
+   records it, the pull request's comment lists it, and no approval waits
+   on it. The diff is read whole and split per file,
    up to 8 MiB: past it the review makes no call and notes why, as it does
    when the feature an integration card reviews passes 8 MiB with every
    card's diff together. It goes in one call when it fits
@@ -984,7 +989,9 @@ the findings of the checks that read it alone: the spec's outcome and
 the rules it switches off, a criterion's fields of its kind, its suite,
 its test's name and its promise, a stage's title (at most 70
 characters) and summary (at most 600), a row's own fields with its
-title, why line, summary and section, and a brief's text. `plan_read`
+title, why line, summary and section (a row with no `rung` is a finding
+that names both: `cheap` starts the card on small, `frontier` on big),
+and a brief's text. `plan_read`
 gives the spec with its summary, one stage or criterion or every one, or
 one card's row and its brief; `plan_drop` (with a one-line reason) takes
 one stage, criterion or card out, a card with its brief, of the kinds
@@ -1108,8 +1115,10 @@ lie under a workflow directory files as a human's card. The cards and the
 replan sessions' facts line states the direct track's line bound: "The
 direct track's line bound: at most N changed lines, added plus deleted,
 tests included. Every card of the plan that an agent builds is a direct
-card." Each planner session (the repo map, the spec,
-the criteria, the cards) gets the plan track's own time,
+card." Each planner session, a replan's and a later round's too, clones
+the repository at main's head, the merged cards of its plan included; the
+plan's base commit stays the one it was filed at. Each planner session
+(the repo map, the spec, the criteria, the cards) gets the plan track's own time,
 `tracks.plan.session_time`, and the card's agent time cuts none of them
 (change id `plan-session-time`). Each gets the planner class's
 scheduled check-in at every `check_in` of its time. A card's
@@ -1251,13 +1260,40 @@ card's author as author) and a bot issue labelled `agent` and
 that marker on a retry), `card_created` per card; the edges as Forgejo
 issue dependencies and `task_deps`; then starts each card under the work
 bound, where it waits for its dependencies; the issues in the plan's
-comment under `<!-- factoryd plan <task> revision <n> -->` (sanitised:
-summary, a table of the cards, each brief in a details block); the plan
+comment, the revision's record for a human (sanitised: the spec's
+outcome, the summary up to 2 KiB, what changed against the revision before by
+card key and criterion id, the stages of a plan of more than one, a table
+of the cards with their rungs and issues, and the criteria by their
+promises; each brief is on its card's issue, about 8 kB for a plan of
+ten cards), which
+factoryd edits by the comment id the plan's timeline records
+(`plan_comment`, by revision and kind, the questions' comment too) and
+never finds by listing the issue's comments; the plan
 task ends `done` (`plan revision <n> filed <k> cards`). A person's
 close of a done plan's issue that the webhook missed ends the plan card
 `closed` in the criteria pass (`doneIssueCheck`), and the group closes
 once none of its cards is open (done, failed or closed). Plans do not
-nest: a plan files direct cards only. A revision with open questions is
+nest: a plan files direct cards only. A replan pressed on a plan whose
+replan step is still pending adds nothing to it: the press is refused
+with who asked, when and the note's first line, and names the fitting
+action (message the planner's session, or wait for the revision; on a
+failed plan, Retry or Close on its card). A done plan's stalled reopen is healed first. A
+person's replan's filing comments what its revision did to the cards
+(kept, changed, dropped and added, or "changed nothing") and the
+instruction the planner last acted on, with who gave it and when: the
+newest message to its sessions or writer's comment its run took since
+the replan, else the replan's note; its `plan_replanned` row carries the
+same as `by` and `comment`. A
+failed plan that cards wait on
+has no planner above it: the impasse pass opens one `dependency_failed`
+case on the plan, keyed by the plan, that names its run's end reason.
+Its Retry (rung 0's once, then rung 2's or a human's, or Retry on the
+plan's card) starts the plan's last step again in place: a run whose
+request of its newest revision failed requests that revision again with
+no planner session (`plan_retried`, change id `plan-retry-request`),
+any other runs as a fresh run does. Its Close ends the plan. The
+waiting cards read `waits on #N, the plan, which failed: the plan's card asks`.
+A revision with open questions is
 posted with no cards, an approval request of kind `plan` (`{"revision",
 "sha256"}`) records what waits, and the task waits in `waiting-human`
 (Needs you), its work slot freed. The answer that leaves no question
@@ -1491,7 +1527,14 @@ refusal or to a refused answer runs again within a minute. A replan that
 adds a criterion re-opens the plan's ended prover once for each revision
 (`prover_again`), and that round files every proof of the plan again,
 which drops each row's judgment, so the review model judges them against
-the plan's new cards.
+the plan's new cards. While a plan owes proofs its prover runs or asks:
+the pass re-opens a prover that ended done or failed with no case of it
+open (`prover_again` with `owed`, its kept summary cleared), once for
+each revision, and the run's opening asks through the prover's case once
+its money cannot pay a session. A prover that ends so again for the same
+revision stays ended, and the plan's `proofs_missing` flag asks about
+it, so no pass re-opens it every minute. A prover with an open case
+waits for its answer, and a human's close stands.
 
 Each proof adds at most 16 KiB of code and 4 KiB of output, about 5,000
 input tokens, beside the plan's cards, and about 250 output tokens. A

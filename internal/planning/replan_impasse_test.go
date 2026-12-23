@@ -42,6 +42,48 @@ func TestImpassePassSendsAFailedCardWithLiveDependentsToItsPlanner(t *testing.T)
 	}
 }
 
+// A failed plan that cards wait on has no planner above it: the impasse
+// pass opens one case on the plan, keyed by the plan, and its rung 0
+// starts the plan's last step again, once. Failed again, the plan's case
+// waits for an answer: one case, however often the pass runs.
+func TestAFailedPlanOpensOneCaseThatStartsItsLastStepAgain(t *testing.T) {
+	ctx := context.Background()
+	x := replanWorld(t, "failed", 1)
+	x.setStatus("s", "queued")
+	if err := x.pg.AddTaskDeps(ctx, "s", []string{"p"}); err != nil {
+		t.Fatal(err)
+	}
+	fail := func() {
+		x.setStatus("p", "failed")
+		if err := x.tl.Append(ctx, "p", "final", map[string]any{"state": "failed", "reason": "request plan: forgejo GET: the answer is longer than its read limit"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fail()
+	x.runner.ImpassePass(ctx)
+	if got := x.wf.reopened(); len(got) != 1 || got[0].ID != "p" || x.world.task("p").Status != "queued" {
+		t.Fatalf("reopens %+v, plan %s; want the plan reopened, queued", got, x.world.task("p").Status)
+	}
+	if got := x.stepsOf("p", plans.StepPlanRetried); len(got) != 1 || got[0]["request"] != true {
+		t.Fatalf("the plan's retries %v, want one that requests its revision", got)
+	}
+	all, err := x.pg.CasesOf(ctx, "p")
+	if err != nil || len(all) != 1 || all[0].Kind != casekinds.CaseDependencyFailed || all[0].StateKey != "p" || all[0].Status != cases.CaseResolved {
+		t.Fatalf("the plan's cases %+v, %v; want its own case, resolved by the retry", all, err)
+	}
+	fail()
+	x.runner.ImpassePass(ctx)
+	x.runner.ImpassePass(ctx)
+	open, err := x.pg.OpenCasesOf(ctx, "p")
+	if err != nil || len(open) != 1 || open[0].StateKey != "p" ||
+		open[0].Problem != "This plan failed, and cards wait for it. Start its last step again, or end the plan?" {
+		t.Fatalf("the plan's open cases %+v, %v; want its one case asking", open, err)
+	}
+	if got := x.wf.reopened(); len(got) != 1 {
+		t.Fatalf("reopens %+v, want no second retry by rung 0", got)
+	}
+}
+
 // A plan's failed leaf, whose work nobody waits on, is a case at the human
 // until retry or close: the impasse pass cuts nothing, the ask names the
 // card and the two fitting answers, and the plan ends once its cards are

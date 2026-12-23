@@ -114,6 +114,10 @@ func LineSteps(scrub *redact.Scrubber, tl []byte) ([]carddigest.DigestStep, []*c
 		case "model_review":
 			step.Kind, step.Findings, step.State, step.Texts = "review", cardfaces.FindingIDs(l.Findings), l.Verdict, cardfaces.FindingList(l.Findings)
 			step.Outcome = cardfaces.WithFindings(cmp.Or(l.Verdict, "no verdict"), step.Findings)
+			// a follow-up holds nothing: the step counts them, its line holds them
+			if n := len(l.FollowUps); n > 0 {
+				step.Outcome += ", " + textutil.Plural(n, "follow-up", "follow-ups")
+			}
 		case "audit":
 			var found []gateresults.AuditFinding
 			_ = json.Unmarshal(l.Findings, &found)
