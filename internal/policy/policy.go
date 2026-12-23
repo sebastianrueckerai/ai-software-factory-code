@@ -872,7 +872,7 @@ const BoundDefault = "default"
 // follow the limits (Bound). WaitChecks follows the waits row
 // (waits.checks), not a bounds default.
 var DefaultBounds = map[string]int{
-	"GateReproduction": 900, "GateCriteria": 900, "ProofsAtMain": 900, "Merge": 90,
+	"GateReproduction": 900, "GateCriteria": 900, "ProofsAtMain": 900, "RunFiledProofs": 900, "Merge": 90,
 	"FollowChecks": 1450, "RevertRoll": 1450, "WatchRoll": 840, "FollowLand": 1450, "FollowJudge": 2940, "FollowReturn": 3550,
 	"RoutineRun": 5520, "BumpTrial": 5520, "BumpAdapt": 5520, BoundDefault: 120,
 }
@@ -884,7 +884,7 @@ var BoundActivities = []string{
 	"Finish", "Reconcile", "RecordUsage", "GatePolicy", "GateMigration", "GateReproduction", "GateCriteria",
 	"ModelReview", "RequestApproval", "Merge", "ReportMergeFailure", "ReportMergeRetriesExhausted", "SuperviseGate",
 	"AutoMergeNote", "RequestInfo", "CloseNotReproduced", "Screen", "JudgeScreening", "RunReport", "RollCommit", "RerunChecks", "GateAudit", "GateCompanion", "TaskConfig",
-	"ProofsAtMain",
+	"ProofsAtMain", "RunFiledProofs",
 }
 
 // Bound is how long one run of activity may take before it alerts: the
@@ -1144,11 +1144,6 @@ const (
 	DigestBudget   = 570 * time.Second
 	DigestPartTime = 30 * time.Second
 )
-
-// ProofsCallWait is how long one file_proofs call waits on its run at
-// main, inside the same 600 s: a run that takes longer goes on, and the
-// next call with the same tests waits on it again.
-const ProofsCallWait = 570 * time.Second
 
 // LookTypeRefusal is analyze_image's refusal of the file or image name
 // that is of type ct.

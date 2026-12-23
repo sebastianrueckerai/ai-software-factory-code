@@ -282,14 +282,7 @@ type planning struct {
 	Namer *Namer
 }
 
-type proofs struct {
-	*runnerBase
-	// proofsMu guards proving and orders a prover's filing, which stores
-	// while its session runs, against the store after the session
-	// (storeProofs)
-	proofsMu sync.Mutex
-	proving  map[string]*proofsRun // by prover task: its run at main in flight or not yet answered
-}
+type proofs struct{ *runnerBase }
 
 type roll struct {
 	*runnerBase

@@ -1,7 +1,7 @@
 # The behaviours of proofs that count
 
 The proofs part writes and keeps the proof of a plan's criteria: a prover session files a test
-for each criterion and hold-out, each filing runs at main, the rows are stored outside every
+for each criterion and hold-out, each filing runs at main after the session, the rows are stored outside every
 workspace, hold-outs stay secret from the builders, and a card closes only on a full pass at
 main. Its production files are `internal/factoryd/proofs*.go`. The damage column is the
 measure's: 1 what the factory does outside, 2 stored state, 3 no wake or no end, 4 a boundary,
@@ -10,11 +10,10 @@ measure's: 1 what the factory does outside, 2 stored state, 3 no wake or no end,
 | Entry point | Behaviour | Damage | Test |
 |---|---|---|---|
 | CriteriaPass | the prover opens once the foundation card is done, on main's head, with the prover capability, and starts once | 3 | prover_pass_test.go |
-| RunReport | the prover's session gets its guide (the criteria, the hold-outs, the foundation) and stores its filing's rows | 2 | prover_session_test.go |
-| FileProofs | each filing runs its tests at main: a test of kind test that passes there proves nothing and goes back to the prover, three filings are the most and the last stores its misfits flagged | 1 | filing_test.go |
-| FileProofs | a fourth filing is refused and names the filing that stands; a call with the tests of the run that goes on waits on that run, a call with other tests replaces it; a session that ends before a run at main could report files nothing and starts no pod | 1 | filing_test.go |
-| FileProofs | a run's JUnit report is read by the name of the test the filing asked for; a broken, cut-off or oversized report is no report | 1 | filing_test.go |
-| FileProofs | a filing is refused for its shape before any test runs: a path outside the repository or under the workflows, a shared path, a flag for a suite, a pattern for a name, a file that is no test, code past the size bound, a missing proof or artifact | 4 | filing_test.go |
+| RunReport | the prover's session gets its guide (the criteria, the hold-outs, the foundation); its filing is stored with no pod beside the session, and the run ends Filed; a run that did not fit opens the next session's guide with its findings and gives its clone the filed tests; an escalate beside a stored filing asks, and the answer's run runs the filing with no session; a filing that ran in its session before the move is stored with no run | 2 | prover_session_test.go |
+| RunFiledProofs | the filing runs at main after the session: a test of kind test that passes there proves nothing and goes back to the prover's next session, three runs a revision are the most and the last stores its misfits flagged; a runner pod the cluster refuses counts no run | 1 | filing_test.go |
+| RunFiledProofs | a run's JUnit report is read by the name of the test the filing asked for; a broken, cut-off or oversized report is no report | 1 | filing_test.go |
+| FileProofs | a filing is refused for its shape, and one of the right shape is stored with no result and no pod: a path outside the repository or under the workflows, a shared path, a flag for a suite, a pattern for a name, a file that is no test, code past the size bound, a missing proof or artifact | 4 | filing_test.go |
 | FileProofs | only a running prover of an open plan files; the refusals on the timeline name a hold-out by its entry alone, and an entry that shares only its suite or only its name with a hold-out is masked as well | 4 | filing_test.go |
 | hold-outs | the confirmation round proposes hold-out claims without code in one model call; the confirming answer waits until a person decided every proposal | 6 | holdout_test.go |
 | GateCriteria | a hold-out the gate does not open stays stored, its dry verdict named by entry; a pod that ends before the hold-outs fails the gate and lands nothing | 2,4 | holdoutgate_test.go |

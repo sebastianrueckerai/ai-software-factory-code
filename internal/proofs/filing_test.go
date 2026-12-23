@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -23,7 +25,6 @@ import (
 const (
 	proverSHA = "abcdef0123456789"
 	atSHA     = "abcdef0" // ShortSHA of proverSHA, as a finding names it
-	noSession = "file_proofs: the task has no session running in factoryd, so no test runs at main: end the session"
 	redText   = "Failed\nwant 400, got 404"
 )
 
@@ -113,6 +114,7 @@ type session struct {
 func (r *rig) filingSession() *session {
 	r.t.Helper()
 	r.cluster.script(runs(""))
+	before := len(r.cluster.created())
 	s := &session{r: r, done: make(chan error, 1)}
 	go func() {
 		val, err := r.activity(context.Background(), stepnames.ActivityRunReport, r.prover(), "factory/small")
@@ -120,8 +122,8 @@ func (r *rig) filingSession() *session {
 		s.done <- err
 	}()
 	r.t.Cleanup(func() { s.end() })
-	await(r.t, "the session's pod", func() bool { return len(r.cluster.created()) > 0 })
-	s.pod = r.cluster.created()[0]
+	await(r.t, "the session's pod", func() bool { return len(r.cluster.created()) > before })
+	s.pod = r.cluster.created()[before]
 	return s
 }
 
@@ -148,18 +150,28 @@ func (s *session) end() error {
 	}
 }
 
-// file is one FileProofs call once the session is live in factoryd: a call
-// before that is told the task has no session, and goes again.
+// file is one FileProofs call of the rig's prover.
 func (r *rig) file(proofs []factoryd.FiledProof) factoryd.ProofsFiled {
 	r.t.Helper()
-	var got factoryd.ProofsFiled
-	await(r.t, "the live session", func() bool {
-		var err error
-		if got, err = r.runner.FileProofs(context.Background(), r.prover(), proofs); err != nil {
-			r.t.Fatal(err)
-		}
-		return len(got.Findings) != 1 || got.Findings[0] != noSession
-	})
+	got, err := r.runner.FileProofs(context.Background(), r.prover(), proofs)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return got
+}
+
+// runFiled runs the prover's stored filing at main, as its workflow does
+// once the session has ended.
+func (r *rig) runFiled() activityio.FiledRun {
+	r.t.Helper()
+	val, err := r.activity(context.Background(), stepnames.ActivityRunFiledProofs, r.prover())
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var got activityio.FiledRun
+	if err := val.Get(&got); err != nil {
+		r.t.Fatal(err)
+	}
 	return got
 }
 
@@ -177,17 +189,29 @@ func (r *rig) filedRows() map[string]gateresults.PlanProof {
 	return out
 }
 
-// filings are the plan's proofs_filed events, the first filing first.
-func (r *rig) filings() []kernel.Event {
+// filings are the plan's proofs_filed events of file_proofs calls, the
+// first call first.
+func (r *rig) filings() []kernel.Event { return r.proofsFiled("filing", false) }
+
+// ranAtMain are the plan's proofs_filed events of runs at main, the first
+// run first.
+func (r *rig) ranAtMain() []kernel.Event { return r.proofsFiled("run", true) }
+
+// proofsFiled are the plan's proofs_filed events with a run (ran) or
+// without, in the order of their number key.
+func (r *rig) proofsFiled(key string, ran bool) []kernel.Event {
 	r.t.Helper()
 	events, err := r.pg.TaskEventsOfKind(context.Background(), r.plan(), kernel.EventProofsFiled, 100)
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	out := make([]kernel.Event, len(events))
+	var out []kernel.Event
 	for _, e := range events {
-		out[int(e.Detail["filing"].(float64))-1] = e
+		if _, run := e.Detail["run"]; run == ran {
+			out = append(out, e)
+		}
 	}
+	slices.SortFunc(out, func(a, b kernel.Event) int { return int(a.Detail[key].(float64) - b.Detail[key].(float64)) })
 	return out
 }
 
@@ -222,8 +246,6 @@ func outcomes(t *testing.T, e kernel.Event) map[string]string {
 func TestAFilingReadsEachReportByTheNameOfItsTest(t *testing.T) {
 	r := newRig(t, false)
 	r.filingSeed()
-	s := r.filingSession()
-	defer s.end()
 	buildFailure := reportRun(t, "holdout-4", junit(`<testcase name="TestMain"><failure message="Failed">FAIL&#x9;x/b [build failed]&#xA;</failure></testcase>`))
 	full := gz(t, junit(`<testcase name="TestKeyLog"></testcase>`))
 	type filing struct {
@@ -244,7 +266,8 @@ func TestAFilingReadsEachReportByTheNameOfItsTest(t *testing.T) {
 	for i, f := range all {
 		r.cluster.script(runs(proofLines(append(f.runs, passedRun(t, "reads_calm", "TestReadsCalm"), passedRun(t, "pages_ok", "TestPagesOk"))...)))
 		r.file(filingValid())
-		got := outcomes(t, r.filings()[i])
+		r.runFiled()
+		got := outcomes(t, r.ranAtMain()[i])
 		for id, want := range f.want {
 			if got[id] != want {
 				t.Errorf("filing %d: %s's outcome = %q, want %q", i+1, id, got[id], want)
@@ -272,11 +295,8 @@ func (r *rig) podEnv(name string) map[string]string {
 	return env
 }
 
-// runnerPods are the pods the runner created beside the session's, in order.
-func (r *rig) runnerPods() []string { return r.cluster.created()[1:] }
-
 const (
-	openMiss = "If the test is wrong, correct it and file again. If the test is right, file it again unchanged. The last filing stores it with this result and its output."
+	openMiss = "If the test is wrong, correct it. If it is right, file it unchanged."
 	buildOut = "# x/key_log [x/key_log.test]\nproofs/key_log/key_log_test.go:5:2: undefined: keys.Log\nFAIL\tx/key_log [build failed]\n"
 )
 
@@ -293,36 +313,49 @@ func brokenRuns(t *testing.T) string {
 	return proofLines(filingRed(t, "size_bound", "TestSizeBound"), door, calm, filingArtifact(t, "pages_ok", "TestPagesOk", "pages_ok"), build)
 }
 
-// The run at main decides each proof. A test of kind test that passes proves
-// nothing, and an unclear run goes back to the prover with its output. The
-// last filing refuses nothing: it stores every row, flagged when its run
-// does not fit its kind.
-func TestEachFilingRunsItsTestsAtMainAndTheLastStoresTheMisfitsFlagged(t *testing.T) {
+// brokenFindings are what the prover's next session reads of a run of
+// brokenRuns.
+var brokenFindings = []string{
+	"door: TestDoor passed at main abcdef0, so it proves nothing. A proof of kind test must fail at main, where the feature is not built yet. " +
+		"Change the test so that it fails until the feature is built.",
+	"reads_calm: the run of TestReadsCalm at main abcdef0 has the result \"no artifact\": the test wrote no artifact under CHECK_ARTIFACTS. " +
+		"A proof of kind judgement must run to a verdict at main and write its artifact reads_calm.html. Its output:\n```\nok  \t./proofs/reads_calm\t0.01s\n```\n" + openMiss,
+	"key_log: the run of TestKeyLog at main abcdef0 has the result \"missing\": the report holds no test of that name, as when the package does not build. " +
+		"A proof of kind test must fail at main. Its output:\n```\n" + strings.TrimSuffix(buildOut, "\n") + "\n```\n" + openMiss,
+}
+
+// The run at main after the session decides each proof. A test of kind
+// test that passes proves nothing, and an unclear run goes back to the
+// prover's next session with its output: the rows keep their results and
+// the prover's summary goes. The third run of a revision finds nothing: it
+// stores every row, flagged when its run does not fit its kind.
+func TestEachRunAtMainDecidesItsTestsAndTheThirdStoresTheMisfitsFlagged(t *testing.T) {
 	r := newRig(t, false)
+	ctx := context.Background()
 	r.filingSeed()
-	s := r.filingSession()
-	defer s.end()
-	want := []string{
-		"file_proofs: door: TestDoor passed at main abcdef0, so it proves nothing. A proof of kind test must fail at main, where the feature is not built yet. " +
-			"Change the test so that it fails until the feature is built.",
-		"file_proofs: reads_calm: the run of TestReadsCalm at main abcdef0 has the result \"no artifact\": the test wrote no artifact under CHECK_ARTIFACTS. " +
-			"A proof of kind judgement must run to a verdict at main and write its artifact reads_calm.html. Its output:\n```\nok  \t./proofs/reads_calm\t0.01s\n```\n" + openMiss,
-		"file_proofs: key_log: the run of TestKeyLog at main abcdef0 has the result \"missing\": the report holds no test of that name, as when the package does not build. " +
-			"A proof of kind test must fail at main. Its output:\n```\n" + strings.TrimSuffix(buildOut, "\n") + "\n```\n" + openMiss,
-	}
-	for filing := 1; filing <= 2; filing++ {
+	for run := 1; run <= 2; run++ {
+		if err := r.pg.SetAgentSummary(ctx, r.prover(), "filed 5 proofs, filing 1"); err != nil {
+			t.Fatal(err)
+		}
 		r.cluster.script(runs(brokenRuns(t)))
-		if got := r.file(filingValid()); !reflect.DeepEqual(got, factoryd.ProofsFiled{Filing: filing, Left: 3 - filing, Findings: want}) {
-			t.Fatalf("filing %d = %+v, want %q", filing, got, want)
+		if got := r.file(filingValid()); !reflect.DeepEqual(got, factoryd.ProofsFiled{Filing: run}) {
+			t.Fatalf("filing %d = %+v, want it stored", run, got)
 		}
-		if rows := r.filedRows(); len(rows) != 1 || rows["key_log"].State != gateresults.ProofOkayed {
-			t.Fatalf("rows after the refused filing %d = %+v, want the okayed hold-out alone", filing, rows)
+		if got := r.runFiled(); got != (activityio.FiledRun{Again: true}) {
+			t.Fatalf("run %d = %+v, want the next session", run, got)
+		}
+		rows := r.filedRows()
+		if pp := rows["door"]; pp.State != gateresults.ProofFiled || pp.Result != gateresults.ProofPassed || pp.Flag != "" || rows["key_log"].Result != gateresults.ProofMissing {
+			t.Fatalf("rows after run %d = %+v, want each filed with its result, none flagged", run, rows)
+		}
+		if tk, _, _ := r.pg.Task(ctx, r.prover()); tk.AgentSummary != "" {
+			t.Fatalf("summary after run %d = %q, want none, so the next run starts a session", run, tk.AgentSummary)
 		}
 	}
-	pod := r.runnerPods()[0]
+	pod := r.cluster.created()[0]
 	env := r.podEnv(pod)
-	if budget, err := strconv.Atoi(env["PROOFS_BUDGET"]); env["MODE"] != "proofs" || err != nil || budget <= 0 || budget > 2100 {
-		t.Errorf("the runner pod's MODE %q and PROOFS_BUDGET %q, want proofs and a budget of seconds within the worker's", env["MODE"], env["PROOFS_BUDGET"])
+	if budget, err := strconv.Atoi(env["PROOFS_BUDGET"]); env["MODE"] != "proofs" || err != nil || budget != 2100 {
+		t.Errorf("the runner pod's MODE %q and PROOFS_BUDGET %q, want proofs and the gate's 2100 seconds", env["MODE"], env["PROOFS_BUDGET"])
 	}
 	var list []harness.Proof
 	if len(r.worker.lists) != 2 || json.Unmarshal([]byte(r.worker.lists[0]), &list) != nil || len(list) != 5 || list[1].ID != "door" || list[4].ID != "holdout-4" {
@@ -330,29 +363,65 @@ func TestEachFilingRunsItsTestsAtMainAndTheLastStoresTheMisfitsFlagged(t *testin
 	}
 
 	r.cluster.script(runs(brokenRuns(t)))
-	if got := r.file(filingValid()); !reflect.DeepEqual(got, factoryd.ProofsFiled{Filing: 3, Left: 0}) {
-		t.Fatalf("the last filing = %+v, want it to stand", got)
+	if got := r.file(filingValid()); !reflect.DeepEqual(got, factoryd.ProofsFiled{Filing: 3}) {
+		t.Fatalf("the third filing = %+v, want it stored", got)
+	}
+	if got := r.runFiled(); got != (activityio.FiledRun{}) {
+		t.Fatalf("the third run = %+v, want it to store", got)
 	}
 	rows := r.filedRows()
 	for _, tc := range []struct{ id, result, flag string }{
 		{"size_bound", "failed", ""}, {"door", "passed", factoryd.ProofFlagUnrunnable}, {"reads_calm", "no artifact", factoryd.ProofFlagUnrunnable},
 		{"pages_ok", "passed", ""}, {"key_log", "missing", factoryd.ProofFlagUnrunnable}} {
-		if pp := rows[tc.id]; pp.State != gateresults.ProofFiled || pp.Result != tc.result || pp.Flag != tc.flag {
+		if pp := rows[tc.id]; pp.State != gateresults.ProofStored || pp.Result != tc.result || pp.Flag != tc.flag {
 			t.Errorf("%s stored as %s %q flagged %q, want %q flagged %q", tc.id, pp.State, pp.Result, pp.Flag, tc.result, tc.flag)
 		}
 	}
 	if got := rows["key_log"].Output; got != buildOut {
 		t.Errorf("key_log's output = %q, want the compiler's errors", got)
 	}
-	fourth, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	got, err := r.runner.FileProofs(fourth, r.prover(), filingValid())
-	if want := (factoryd.ProofsFiled{Filing: 3, Findings: []string{"file_proofs: the third filing was the last, and filing 3, the last that passed, stands: end the session"}}); err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("a fourth filing = %+v, %v, want %+v", got, err, want)
+	ran := r.ranAtMain()
+	if len(ran) != 3 {
+		t.Fatalf("runs at main on the timeline = %d, want 3", len(ran))
 	}
-	refusals := r.filings()[0].Detail["refusals"]
-	if got, want := filingJSON(t, refusals), `["file_proofs: door: passed at main abcdef0","file_proofs: reads_calm: no artifact at main abcdef0","file_proofs: holdout-4: missing at main abcdef0"]`; got != want {
-		t.Errorf("filing 1's refusals on the timeline = %s, want %s", got, want)
+	if got, want := filingJSON(t, ran[0].Detail["refusals"]), `["door: passed at main abcdef0","reads_calm: no artifact at main abcdef0","holdout-4: missing at main abcdef0"]`; got != want {
+		t.Errorf("run 1's findings on the timeline = %s, want %s", got, want)
+	}
+	if got := filingJSON(t, ran[2].Detail["refusals"]); got != "[]" || ran[2].Detail["filing"] != float64(3) || ran[2].Detail["revision"] != float64(1) {
+		t.Errorf("run 3 on the timeline = %s, want filing 3 of revision 1 with no finding", filingJSON(t, ran[2].Detail))
+	}
+	if events, err := r.pg.TaskEventsOfKind(ctx, r.plan(), kernel.EventProofsStored, 10); err != nil || len(events) != 1 {
+		t.Errorf("proofs_stored events = %d, %v, want 1", len(events), err)
+	}
+}
+
+// A run whose runner pod the cluster refuses runs no test: it answers
+// why, counts no run and leaves the filing waiting, and the next run that
+// starts is the filing's first.
+func TestARunWhosePodDoesNotStartCountsNothing(t *testing.T) {
+	r := newRig(t, false)
+	r.filingSeed()
+	r.file(filingValid())
+	r.cluster.script(podScript{refuse: "exceeded quota: sandbox, requested: pods=1, used: pods=2, limited: pods=2"})
+	if got, want := r.runFiled(), (activityio.FiledRun{NotStarted: "the cluster refused to create the runner pod (the namespace's quota or its permissions)"}); got != want {
+		t.Fatalf("the refused run = %+v, want %+v", got, want)
+	}
+	if n := len(r.ranAtMain()); n != 0 {
+		t.Fatalf("runs at main on the timeline = %d, want none", n)
+	}
+	if pp := r.filedRows()["door"]; pp.State != gateresults.ProofFiled || pp.Result != "" {
+		t.Fatalf("door = %s %q, want filed with no result", pp.State, pp.Result)
+	}
+	r.cluster.script(runs(proofLines(filingRed(t, "size_bound", "TestSizeBound"), filingRed(t, "door", "TestDoor"),
+		filingArtifact(t, "reads_calm", "TestReadsCalm", "reads_calm.html"), filingArtifact(t, "pages_ok", "TestPagesOk", "pages_ok"), filingRed(t, "holdout-4", "TestKeyLog"))))
+	if got := r.runFiled(); got != (activityio.FiledRun{}) {
+		t.Fatalf("the run that started = %+v, want it to store", got)
+	}
+	if ran := r.ranAtMain(); len(ran) != 1 || ran[0].Detail["run"] != float64(1) {
+		t.Fatalf("runs at main on the timeline = %d, want one, run 1", len(ran))
+	}
+	if pp := r.filedRows()["door"]; pp.State != gateresults.ProofStored || pp.Result != gateresults.ProofFailed {
+		t.Fatalf("door = %s %q, want stored failed", pp.State, pp.Result)
 	}
 }
 
@@ -365,10 +434,9 @@ func refuse(change func([]factoryd.FiledProof) []factoryd.FiledProof, want ...st
 	return shapeCase{change, want}
 }
 
-// A filing is refused for its shape before any test runs, and no session
-// is needed for that: a filing of the right shape meets the missing
-// session instead. Every refusal counts a filing, so each case files as
-// a prover of its own.
+// A filing is refused for its shape, and one of the right shape is stored
+// for its run at main with no result: no runner pod starts while the
+// session lives. Each case files as a prover of its own.
 func TestAFilingIsRefusedForItsShapeBeforeAnyTestRuns(t *testing.T) {
 	const path = `file_proofs: size_bound: path `
 	const noTest = "a test file the project's tools run, its name ending in _test.go, .test.ts or .spec.ts"
@@ -415,12 +483,18 @@ func TestAFilingIsRefusedForItsShapeBeforeAnyTestRuns(t *testing.T) {
 			r := newRig(t, false)
 			r.filingSeed()
 			got, err := r.runner.FileProofs(context.Background(), r.prover(), tc.change(filingValid()))
-			want := factoryd.ProofsFiled{Filing: 1, Left: 2, Findings: tc.want}
-			if len(tc.want) == 0 {
-				want = factoryd.ProofsFiled{Findings: []string{noSession}}
-			}
-			if err != nil || !reflect.DeepEqual(got, want) {
+			if want := (factoryd.ProofsFiled{Filing: 1, Findings: tc.want}); err != nil || !reflect.DeepEqual(got, want) {
 				t.Errorf("filed = %+v, %v, want %+v", got, err, want)
+			}
+			rows := r.filedRows()
+			if pp := rows["size_bound"]; len(tc.want) == 0 && (pp.State != gateresults.ProofFiled || pp.Result != "" || rows["key_log"].State != gateresults.ProofFiled) {
+				t.Errorf("rows = %+v, want each filed with no result", rows)
+			}
+			if _, ok := rows["size_bound"]; len(tc.want) > 0 && ok {
+				t.Errorf("rows = %+v, want none filed", rows)
+			}
+			if n := len(r.cluster.created()); n != 0 {
+				t.Errorf("pods = %d, want none", n)
 			}
 		})
 	}
@@ -443,7 +517,7 @@ func TestAFilingsRefusalsOnTheTimelineNameAHoldoutByItsEntryAlone(t *testing.T) 
 	mine.Path, mine.Suite = hold.Path, "-race"
 	f := []factoryd.FiledProof{hold, mine, v[1], v[2], v[3], filingEntry("ghost", "TestGhost")}
 	got, err := r.runner.FileProofs(context.Background(), r.prover(), f)
-	want := factoryd.ProofsFiled{Filing: 1, Left: 2, Findings: []string{
+	want := factoryd.ProofsFiled{Filing: 1, Findings: []string{
 		"file_proofs: key_log: name is empty",
 		`file_proofs: size_bound: path "proofs/key_log/key_log_test.go" is key_log's too`,
 		`file_proofs: size_bound: suite "-race": a package path such as ./proofs/size_bound`,
@@ -473,64 +547,6 @@ func TestAFilingsRefusalsOnTheTimelineNameAHoldoutByItsEntryAlone(t *testing.T) 
 	}
 }
 
-// A call with the tests of the run that goes on waits on that run; a call
-// with other tests ends it and starts its own.
-func TestAFilingCallWaitsOnTheRunOfTheSameTestsAndReplacesTheRunOfOtherTests(t *testing.T) {
-	r := newRig(t, false)
-	r.filingSeed()
-	s := r.filingSession()
-	defer s.end()
-	r.cluster.script(runs(""))
-	call := func(proofs []factoryd.FiledProof) factoryd.ProofsFiled {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		got, err := r.runner.FileProofs(ctx, r.prover(), proofs)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return got
-	}
-	first := filingValid()
-	var got factoryd.ProofsFiled
-	await(t, "the live session", func() bool { got = call(first); return len(got.Findings) != 1 || got.Findings[0] != noSession })
-	if want := (factoryd.ProofsFiled{Filing: 1, Left: 3, Running: true}); !reflect.DeepEqual(got, want) {
-		t.Fatalf("the first call = %+v, want %+v", got, want)
-	}
-	if got, want := call(first), (factoryd.ProofsFiled{Filing: 1, Left: 3, Running: true}); !reflect.DeepEqual(got, want) {
-		t.Errorf("the same tests again = %+v, want the same run %+v", got, want)
-	}
-	if n := len(r.runnerPods()); n != 1 {
-		t.Errorf("runner pods after the same tests again = %d, want 1", n)
-	}
-	other := filingValid()
-	other[0].Code += "\n"
-	r.cluster.script(runs(""))
-	if got, want := call(other), (factoryd.ProofsFiled{Filing: 1, Left: 3, Running: true, Replaced: true}); !reflect.DeepEqual(got, want) {
-		t.Errorf("other tests = %+v, want %+v", got, want)
-	}
-	if n := len(r.runnerPods()); n != 2 {
-		t.Errorf("runner pods after other tests = %d, want 2", n)
-	}
-}
-
-// A session with less than a run at main needs left cannot file: the call
-// is told when the session ends and no pod is made for the run.
-func TestAFilingIsRefusedWhenTheSessionEndsBeforeARunCouldStart(t *testing.T) {
-	r := newRigWithin(t, false, repoFull, 90*time.Second)
-	r.filingSeed()
-	s := r.filingSession()
-	defer s.end()
-	got := r.file(filingValid())
-	if len(got.Findings) != 1 || !strings.HasPrefix(got.Findings[0], "file_proofs: the session ends in ") ||
-		!strings.HasSuffix(got.Findings[0], ", before a run at main could start and report: end the session") || got.Running {
-		t.Fatalf("filed = %+v, want the session's end named, nothing running", got)
-	}
-	if n := len(r.runnerPods()); n != 0 {
-		t.Errorf("runner pods = %d, want 0", n)
-	}
-}
-
 // An entry that shares only a suite, or only a name, with a hold-out is
 // logged as masked as the hold-out is: its refusal names neither word.
 func TestAnEntryThatSharesASuiteOrANameWithAHoldoutIsLoggedMasked(t *testing.T) {
@@ -543,7 +559,7 @@ func TestAnEntryThatSharesASuiteOrANameWithAHoldoutIsLoggedMasked(t *testing.T) 
 	calm.Name = "Test.*"
 	const name = "a test's name of letters, digits, _ and the / of a subtest, such as TestSizeBound or TestSizeBound/over"
 	got, err := r.runner.FileProofs(context.Background(), r.prover(), []factoryd.FiledProof{hold, door, calm, v[0], v[3]})
-	want := factoryd.ProofsFiled{Filing: 1, Left: 2, Findings: []string{
+	want := factoryd.ProofsFiled{Filing: 1, Findings: []string{
 		`file_proofs: key_log: suite "-race": a package path such as ./proofs/key_log`,
 		`file_proofs: key_log: name "Test.*": ` + name,
 		`file_proofs: door: suite "-race": a package path such as ./proofs/door`,

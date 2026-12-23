@@ -511,6 +511,14 @@ func PodNeverStartedReason(n int, why string) cases.Stop {
 		Facts: map[string]any{cases.FactInARow: n}}
 }
 
+// FiledNotRunReason is the ask of a prover whose filing's run at main ran
+// no test n times in a row, the last why.
+func FiledNotRunReason(n int, why string) cases.Stop {
+	return cases.Stop{Reason: fmt.Sprintf("The run of the prover's filed tests at main ran no test %d times in a row. Free what its runner pod waits on (a node's cpu, "+
+		"memory or ephemeral storage, or the registry of its image), then answer to run the tests again. The last try: %s", n, why), Kind: casekinds.CasePodNeverStarted,
+		Facts: map[string]any{cases.FactInARow: n}}
+}
+
 // PlatformEndedReason is the ask of a card whose last sessions the platform
 // ended, deaths their records in order: when, on which node and how each
 // ended.

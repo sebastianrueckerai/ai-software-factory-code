@@ -1022,12 +1022,13 @@ func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) 
 	if proof := schema.Properties.Proofs.Items; proof.Properties["code"] != nil || proof.Properties["path"] == nil || !slices.Equal(proof.Required, []string{"criterion", "path", "suite", "name"}) {
 		t.Fatalf("schema %s: want each proof's fields but code, criterion, path, suite and name required", b)
 	}
-	e.proofs.res = gateway.ProofsFiled{Filing: 1, Left: 2}
+	e.proofs.res = gateway.ProofsFiled{Filing: 1}
 	text, isErr := e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{
 		{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA", "code": "package x\n"},
 		{"criterion": "c2", "path": "b_test.go", "suite": "./x", "name": "TestB"},
 	}})
-	if want := "filing 1 stands with each test's run at main. It is this session's answer: the session ends here."; isErr || text != want {
+	if want := "filing 1 is stored as this session's answer: the session ends here. The factory runs each test at main, " +
+		"and starts a new session with the findings only if a run does not fit."; isErr || text != want {
 		t.Fatalf("the filing: %q, %v; want %q", text, isErr, want)
 	}
 	want := []gateway.ProofIn{{Criterion: "c1", Path: "a_test.go", Suite: "./x", Name: "TestA", Code: "package x\n"}, {Criterion: "c2", Path: "b_test.go", Suite: "./x", Name: "TestB"}}
@@ -1037,5 +1038,10 @@ func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) 
 	text, isErr = e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA", "body": "x"}}})
 	if !isErr || !strings.HasPrefix(text, "file_proofs refused:\n- the arguments break file_proofs's schema: ") || len(e.proofs.in) != 1 {
 		t.Fatalf("an unknown field: %q, %v, factoryd got %d calls; want the schema's refusal", text, isErr, len(e.proofs.in))
+	}
+	e.proofs.res = gateway.ProofsFiled{Filing: 2, Findings: []string{"file_proofs: no proof for c3"}}
+	text, isErr = e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA"}}})
+	if want := "the filing was refused:\n- file_proofs: no proof for c3\nFix each finding and call `file_proofs` again."; !isErr || text != want {
+		t.Fatalf("a refused filing: %q, %v; want %q", text, isErr, want)
 	}
 }

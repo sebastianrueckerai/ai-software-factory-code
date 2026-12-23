@@ -165,3 +165,67 @@ func TestAProverThatAskedWithItsProofsStoredSaysSo(t *testing.T) {
 		t.Fatalf("Finish calls = %v, want %v", h.finals, end)
 	}
 }
+
+// filedRuns answers RunFiledProofs with results in order, the last
+// repeating, and counts its runs.
+func (h *rig) filedRuns(n *int, results ...activityio.FiledRun) {
+	h.env.OnActivity(stepnames.ActivityRunFiledProofs, mock.Anything, "t1").Return(func(context.Context, string) (activityio.FiledRun, error) {
+		*n++
+		return results[min(*n, len(results))-1], nil
+	})
+}
+
+// A prover's filing runs at main once its session has ended: a run that
+// does not fit runs the prover's next session, whose filing runs again,
+// and a run that fits ends the task done.
+func TestAProversFilingRunsAfterItsSessionAndAMisfitRunsTheNextSession(t *testing.T) {
+	var runs [][]string
+	ran := 0
+	h := proverRig(t, &runs, activityio.ReportResult{Filed: true})
+	h.filedRuns(&ran, activityio.FiledRun{Again: true}, activityio.FiledRun{})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q, want done", final)
+	}
+	if len(runs) != 2 || ran != 2 || len(h.asks) != 0 {
+		t.Fatalf("sessions %d, filing runs %d, asks %q; want 2, 2, none", len(runs), ran, h.asks)
+	}
+}
+
+// A filing's run that ran no test counts as a pod that never started: the
+// workflow runs it again at once, no session between, and the third in a
+// row asks a human, whose answer runs it again.
+func TestAFilingsRunThatRanNoTestRunsAgainAndAsksAtTheThird(t *testing.T) {
+	var runs [][]string
+	ran := 0
+	const why = "the runner pod waited 10m0s to start and did not start: Unschedulable: 0/2 nodes are available: 2 Insufficient memory."
+	h := proverRig(t, &runs, activityio.ReportResult{Filed: true})
+	h.filedRuns(&ran, activityio.FiledRun{NotStarted: why}, activityio.FiledRun{NotStarted: why}, activityio.FiledRun{NotStarted: why}, activityio.FiledRun{})
+	h.env.RegisterDelayedCallback(func() {
+		h.env.SignalWorkflow(stepnames.SignalCaseResolved, activityio.TaskSignal{Author: "sebastian", At: h.env.Now(),
+			Case: &activityio.CaseSignal{CaseID: 701, Rung: 3, By: "sebastian", Res: cases.Resolution{Action: cases.ActResume}}})
+	}, 30*time.Minute)
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q, want done", final)
+	}
+	const want = "The run of the prover's filed tests at main ran no test 3 times in a row. Free what its runner pod waits on (a node's cpu, " +
+		"memory or ephemeral storage, or the registry of its image), then answer to run the tests again. The last try: " + why
+	if len(h.asks) != 1 || h.asks[0] != want || h.tripInputs[0].Kind != casekinds.CasePodNeverStarted {
+		t.Fatalf("asks = %q, want one:\n%s", h.asks, want)
+	}
+	if len(runs) != 1 || ran != 4 {
+		t.Fatalf("sessions %d, filing runs %d; want 1 and 4", len(runs), ran)
+	}
+}
+
+// A run from before the run after the session, whose history holds no
+// marker of it, finishes done on a Filed report, as it did.
+func TestARunFromBeforeTheRunAfterTheSessionFinishesAsItDid(t *testing.T) {
+	var runs [][]string
+	ran := 0
+	h := proverRig(t, &runs, activityio.ReportResult{Filed: true})
+	h.filedRuns(&ran, activityio.FiledRun{})
+	h.env.OnGetVersion("prover-after-session", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
+	if final := h.run(); final != "done" || ran != 0 {
+		t.Fatalf("final = %q after %d filing runs, want done and none", final, ran)
+	}
+}

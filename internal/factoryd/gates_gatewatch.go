@@ -52,6 +52,7 @@ var activityGates = map[string]string{
 	stepnames.ActivityProviderWait:      gateresults.GateProvider,
 	stepnames.ActivityLimitResume:       gateresults.GateProvider,
 	stepnames.ActivityProofsAtMain:      gateresults.GateSession,
+	stepnames.ActivityRunFiledProofs:    gateresults.GateSession,
 }
 
 // unboundActivities are the activities that have no bound: a wait for a

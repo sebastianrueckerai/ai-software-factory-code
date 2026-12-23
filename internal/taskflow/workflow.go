@@ -433,6 +433,12 @@ const (
 	// when it asked, whose answer runs it again and whose close ends it. A
 	// run from before finishes done.
 	versionProverUnproved workflow.Version = 1
+	// versionProverAfterSession (change id "prover-after-session", read at a
+	// report run that left a prover's filing waiting for its run at main):
+	// the filing runs at main once the session has ended (RunFiledProofs),
+	// and a run whose tests did not fit runs the prover's next session. A
+	// run from before finishes done.
+	versionProverAfterSession workflow.Version = 1
 	// versionAutoMovedHead (change id "auto-moved-head"): a head that moved
 	// past its gates, whoever moved it (the merge gate's update, the merge
 	// queue's sync, a push), merges after its checks alone only when its
@@ -1892,6 +1898,35 @@ func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 		if final, why, _ := t.awaitHuman(ProverUnprovedReason(*res.Unproved), res.Unproved.Choices); final != "" {
 			return t.finish(final, ProverEndReason(*res.Unproved, why))
 		}
+		return t.report(stronger, refusals)
+	}
+	if res.Filed &&
+		workflow.GetVersion(t.ctx, "prover-after-session", workflow.DefaultVersion, versionProverAfterSession) >= versionProverAfterSession {
+		return t.runFiled(stronger, refusals)
+	}
+	return t.finish("done", "report kept on the task, no issue comment")
+}
+
+// runFiled runs a prover's filing at main after its session. A run that
+// ran no test counts as a pod that never started (notStarted) and runs
+// again, asking a human at the bound; a run whose tests did not fit their
+// kind runs the prover's next session, which reads the findings.
+func (t *taskRun) runFiled(stronger bool, refusals int) (string, error) {
+	var res activityio.FiledRun
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, reproOptions()), stepnames.ActivityRunFiledProofs, t.taskID).Get(t.ctx, &res); err != nil {
+		return t.finish("failed", "the run of the prover's filing at main: "+activityio.ErrMessage(err))
+	}
+	switch {
+	case res.NotStarted != "":
+		if t.notStarted(res.NotStarted).Reason != "" {
+			if final, why, _ := t.awaitHuman(FiledNotRunReason(podWaits, res.NotStarted), nil); final != "" {
+				return t.finish(final, why)
+			}
+		} else if final, why, ok := t.decided(); ok {
+			return t.finish(final, why)
+		}
+		return t.runFiled(stronger, refusals)
+	case res.Again:
 		return t.report(stronger, refusals)
 	}
 	return t.finish("done", "report kept on the task, no issue comment")
