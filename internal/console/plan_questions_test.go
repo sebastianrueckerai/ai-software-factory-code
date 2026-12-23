@@ -326,3 +326,66 @@ func TestOnlyAHumansOwnWordsOnThePlanJoinItsIntent(t *testing.T) {
 		t.Fatalf("intent %q, want %q", rows, want)
 	}
 }
+
+// A turn a human started lends the agent none of their rights, whatever the human typed: at
+// every autonomy state the agent's hold is a proposal, and its plan answers pass the agent's
+// own rules, a proposal where the confirm list names them, refused below full auto once it
+// names none, and at full auto the agent's act, in rows that name it as the actor and the
+// human as turn_of. No call writes a row as the human.
+func TestAHumansTurnLendsTheAgentNoneOfTheirRights(t *testing.T) {
+	const confirm = `{"task_id":"t-p","revision":1,"question":1,"decision":"confirm","text":"fine"}`
+	const changes = `{"task_id":"t-p","text":"split the API card"}`
+	const hold = `{"task_id":"t-c1","reason":"wait for the review"}`
+	const proposed = "Proposed to sebastian: "
+	for _, c := range []struct{ state, tool, args, want string }{
+		{policy.AutonomyManual, "answer", confirm, proposed},
+		{policy.AutonomyManual, "request_changes", changes, proposed},
+		{policy.AutonomyManual, "hold_card", hold, proposed},
+		{policy.AutonomyAssisted, "answer", confirm, proposed},
+		{policy.AutonomyAssisted, "request_changes", changes, proposed},
+		{policy.AutonomyAssisted, "hold_card", hold, proposed},
+		{policy.AutonomyAutonomous, "answer", confirm, refusedBelowC + agentStep},
+		{policy.AutonomyAutonomous, "request_changes", changes, refusedBelowA + agentStep},
+		{policy.AutonomyAutonomous, "hold_card", hold, proposed},
+		{policy.AutonomyFullAuto, "answer", confirm, "Confirmed plan #20"},
+		{policy.AutonomyFullAuto, "request_changes", changes, "Your change request is on plan #20"},
+		{policy.AutonomyFullAuto, "hold_card", hold, proposed},
+	} {
+		t.Run(c.state+" "+c.tool, func(t *testing.T) {
+			r, trn, _ := planGuardRig(t, true)
+			level, rule := c.state, policy.MergeHuman
+			if c.state == policy.AutonomyFullAuto {
+				level, rule = policy.AutonomyAutonomous, policy.MergeAuto
+			}
+			trn.a.level, trn.a.mergeRule = c.state, rule
+			trn.cfg.Confirm = policy.ConfirmFor(level, rule, policy.DefaultChat.Confirm)
+			trn.owner = "sebastian"
+			conv, err := r.pg.NewConversation(t.Context(), "sf/code", "sebastian")
+			if err != nil {
+				t.Fatal(err)
+			}
+			trn.conv = conv
+			if trn.line, err = r.pg.AddChatMessage(t.Context(), "sf/code", "sebastian", messenger.ChatMessage{Role: "user", Content: "do it, I agree", Conversation: conv}); err != nil {
+				t.Fatal(err)
+			}
+			if err := trn.begin(); err != nil {
+				t.Fatal(err)
+			}
+			fetchIn(t, trn, c.tool)
+			before := r.events.count()
+			res, _, _ := trn.call(factoryd.OperatorCall{Name: c.tool, Arguments: c.args})
+			if !strings.HasPrefix(res, c.want) || strings.HasPrefix(c.want, "Refused") && res != c.want {
+				t.Fatalf("result %q, want %q", res, c.want)
+			}
+			rows := r.events.all()[before:]
+			if ran := !strings.HasPrefix(c.want, proposed) && !strings.HasPrefix(c.want, "Refused"); ran != (len(rows) > 0) {
+				t.Fatalf("%d rows for %q", len(rows), res)
+			}
+			for _, e := range rows {
+				if e.Actor != kernel.ChatUser || e.Detail[kernel.TurnOf] != "sebastian" {
+					t.Errorf("row %s by %s, turn_of %v: want the agent's in sebastian's turn", e.Kind, e.Actor, e.Detail[kernel.TurnOf])
+				}
+			}
+		})
+	}
+}
