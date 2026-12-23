@@ -667,7 +667,9 @@ to change (its reason opens with "the check-in found nothing to
 change"), the cause lies outside the repository, so no second repair
 card follows: the poller re-runs each failed job of the head's red runs
 once, through the same job re-run as main's red run above, and judges
-the head again. Green ends every wait. Red again, a re-run Forgejo
+the head again. The repair card's brief states it as a fact: a cause
+outside the repository needs no change on it, and a close with nothing
+to change re-runs the failed jobs once. Green ends every wait. Red again, a re-run Forgejo
 refuses, or a red that is a required status alone files the human
 repair card instead, which names the run, each failed job at its
 attempt and the repair card's reason. It holds the head as any human

@@ -240,7 +240,7 @@ func TestTheHandInRefusesWorkThatConflictsWithMain(t *testing.T) {
 	want := "Your work does not merge into main: it conflicts with main in a.txt, notes/a b.txt, and the merge queue would send it back. " +
 		"Merge main into the branch with `git merge origin/main` (the clone's origin/main is main at this session's start), " +
 		"resolve every conflict keeping both main's changes and this task's, run the tests of the packages you touched, and end the session. " +
-		"Do not rebase, and leave .forgejo/ as the merge brings it from main."
+		"Leave .forgejo/ as the merge brings it from main."
 	if got := wip.handIn(ctx); got != want {
 		t.Errorf("work on a branch that conflicts with main: hand-in\n %q\nwant %q", got, want)
 	}

@@ -45,7 +45,7 @@ var ErrPushRefused = errors.New("refusing to push")
 // into main: the merge queue's send-back and the hand-in's refusal say it.
 const MergeMainAction = "Merge main into the branch with `git merge origin/main` (the clone's origin/main is main at this session's start), " +
 	"resolve every conflict keeping both main's changes and this task's, run the tests of the packages you touched, and end the session. " +
-	"Do not rebase, and leave .forgejo/ as the merge brings it from main."
+	"Leave .forgejo/ as the merge brings it from main."
 
 // SyncMerge is the shape of one push: a tree that already holds main's
 // content, the sync the session performed without main's ancestry, on a
