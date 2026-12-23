@@ -112,6 +112,34 @@ func TestRequestPlanFilesNothingTwice(t *testing.T) {
 	}
 }
 
+// A card's issue names, under each test criterion it cites, who writes the
+// test and where: links_crud is carried by links-api and redirects, which
+// both cite it and list internal/links; redirect_302 by redirects alone;
+// the integration card, which another card's citation keeps from both,
+// writes neither.
+func TestACardsIssueNamesTheTestItWrites(t *testing.T) {
+	p := testPlan()
+	p.Cards[2].Acceptance = append(p.Cards[2].Acceptance, plans.PlanItem{Criterion: "links_crud", Text: "a redirected link is kept"})
+	p.Cards[3].Acceptance = []plans.PlanItem{{Criterion: "links_crud", Text: "A1"}, {Criterion: "redirect_302", Text: "A2"}, {Criterion: "all_green", Text: "A3"}}
+	w := newWorld(t)
+	w.newPlanTask("alice").file(p)
+	const crud = "- links_crud (test): a link created through the API is stored: POST /api/links with a url: 201 and the row in the store. "
+	const redirect = "- redirect_302 (test): a slug redirects: GET /abc: 302. "
+	for issue, want := range map[int64]string{
+		3: "Criteria the items cite:\n" + crud + "This card writes its test TestCreateLink in ./internal/links with redirects: the first of them to work on it writes it, " +
+			"the others extend it, and the criteria gate runs it on the head of the last of them to merge.\n\n",
+		4: "Criteria the items cite:\n" + crud + "This card writes its test TestCreateLink in ./internal/links with links-api: the first of them to work on it writes it, " +
+			"the others extend it, and the criteria gate runs it on the head of the last of them to merge.\n" +
+			redirect + "This card writes its test TestRedirect in ./internal/links, and the criteria gate runs it on the card's head before the merge.\n\n",
+		5: "Criteria the items cite:\n" + crud + "Cards links-api and redirects write its test TestCreateLink in ./internal/links.\n" +
+			redirect + "Card redirects writes its test TestRedirect in ./internal/links.\n- all_green (invariant): ./...\n\n",
+	} {
+		if body := w.f.Issue(repo, issue).Body; !strings.Contains(body, want) {
+			t.Errorf("issue #%d's body =\n%s\nwant it to hold\n%s", issue, body, want)
+		}
+	}
+}
+
 // Every model-written part of a card's issue passes the outbound sanitiser: no
 // mention, no closing keyword, no foreign link, no hidden text. The marker stays,
 // and the spec on the integration card is sanitised the same.
@@ -132,7 +160,8 @@ func TestChildBodySanitised(t *testing.T) {
 	want := "Why: So ＠ops can create short links.\n\nSummary: It creates, lists and deletes links through the API. A test creates one.\n\n---\n\n" +
 		"Card links-api of plan #1 (2 of 4), filed for alice. Written by the planner.\n\nBuild it, (fixes) #1, see hxxps://evil[.]test/x \n\n" +
 		"Depends on: #2 (foundation)\nAcceptance:\n- ping ＠ops when POST /api/links answers 201 [links_crud]\n" +
-		"Criteria the items cite:\n- links_crud (test): a link created through the API is stored: POST /api/links with a url: 201 and the row in the store: internal/links: TestCreateLink\n\n```card\ndirectories: internal/links\n```\n\n" +
+		"Criteria the items cite:\n- links_crud (test): a link created through the API is stored: POST /api/links with a url: 201 and the row in the store. " +
+		"This card writes its test TestCreateLink in ./internal/links, and the criteria gate runs it on the card's head before the merge.\n\n```card\ndirectories: internal/links\n```\n\n" +
 		"<!-- factoryd plan t-plan card links-api -->"
 	if is.Body != want {
 		t.Fatalf("body =\n%q\nwant\n%q", is.Body, want)

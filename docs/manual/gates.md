@@ -1337,7 +1337,11 @@ outcome, the summary up to 2 KiB, what changed against the revision before by
 card key and criterion id, the stages of a plan of more than one, a table
 of the cards with their rungs and issues, and the criteria by their
 promises; each brief is on its card's issue, about 8 kB for a plan of
-ten cards), which
+ten cards, after the card's acceptance items and the criteria they cite:
+a kind test criterion that names its test with its claim, inputs and
+expected numbers and a sentence factoryd writes on who writes the test,
+by its name and its suite as the gate runs it: this card, this card with
+the other carriers named, or the cards that carry it), which
 factoryd edits by the comment id the plan's timeline records
 (`plan_comment`, by revision and kind, the questions' comment too) and
 never finds by listing the issue's comments; the plan

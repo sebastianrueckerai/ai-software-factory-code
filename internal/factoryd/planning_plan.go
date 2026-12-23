@@ -420,6 +420,26 @@ func citesItself(c plans.PlanCard, id string) bool {
 	return slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion == id })
 }
 
+// testWriters is the sentence on card c's issue that says who writes the
+// test of kind test criterion k of p (carries), by its name and its
+// suite as the gate runs it.
+func testWriters(p plans.Plan, c plans.PlanCard, k plans.PlanCriterion) string {
+	test := k.Name + " in " + goPackage(k.Suite)
+	others := slices.DeleteFunc(carriers(p, k), func(key string) bool { return key == c.Key })
+	switch {
+	case carries(p, c, k) && len(others) == 0:
+		return "This card writes its test " + test + ", and the criteria gate runs it on the card's head before the merge."
+	case carries(p, c, k):
+		return "This card writes its test " + test + " with " + textutil.AndList(others) + ": the first of them to work on it writes it, the others extend it, " +
+			"and the criteria gate runs it on the head of the last of them to merge."
+	case len(others) == 1:
+		return "Card " + others[0] + " writes its test " + test + "."
+	case len(others) > 1:
+		return "Cards " + textutil.AndList(others) + " write its test " + test + "."
+	}
+	return "No card carries its test " + test + "."
+}
+
 // carriers are the keys of the cards of p that carry k, in plan order.
 func carriers(p plans.Plan, k plans.PlanCriterion) []string {
 	var keys []string
@@ -1118,7 +1138,9 @@ func criterionNames(c plans.PlanCriterion) string {
 
 // cardAcceptance are a card's acceptance tests, each citing the
 // criterion of plan p it works on (plans.Plan.Current), and each such
-// criterion in full, as its issue lists them.
+// criterion in full, as its issue lists them: a kind test criterion that
+// names its test with its claim, inputs and expected numbers and the
+// sentence on who writes the test (testWriters).
 func cardAcceptance(c plans.PlanCard, p plans.Plan) string {
 	var b strings.Builder
 	b.WriteString("Acceptance:\n")
@@ -1128,10 +1150,15 @@ func cardAcceptance(c plans.PlanCard, p plans.Plan) string {
 	}
 	head := "Criteria the items cite:\n"
 	for _, k := range p.Criteria {
-		if p.Cites(c, k.ID) {
-			fmt.Fprintf(&b, "%s- %s (%s): %s\n", head, k.ID, k.Kind, criterionNames(k))
-			head = ""
+		if !p.Cites(c, k.ID) {
+			continue
 		}
+		names := criterionNames(k)
+		if k.Kind == plans.CriterionTest && k.Suite != "" && k.Name != "" {
+			names = strings.Join(slices.DeleteFunc([]string{k.Claim, k.Inputs, k.Expected}, func(f string) bool { return f == "" }), ": ") + ". " + testWriters(p, c, k)
+		}
+		fmt.Fprintf(&b, "%s- %s (%s): %s\n", head, k.ID, k.Kind, names)
+		head = ""
 	}
 	return b.String()
 }
