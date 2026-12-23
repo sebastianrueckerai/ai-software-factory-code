@@ -1358,22 +1358,52 @@ func (t *turn) mergeOnRungs(k kernel.Task, q kernel.ApprovalRequest) error {
 		return refuse(http.StatusServiceUnavailable, "The card's cases could not be read, so nothing was decided. Try again.")
 	case !climbs:
 		return nil
-	case t.a.caseWake():
-		return refuse(http.StatusConflict, fmt.Sprintf("The merge request of #%d is case %d, open at rung %d: end it with `answer` and `case_id` %d, or with `attach_analysis`, `case_id` %d and the recommended action.",
-			k.IssueNumber, c.ID, c.OwnerRung, c.ID, c.ID))
+	case t.ownCase(c.ID):
+		return refuse(http.StatusConflict, fmt.Sprintf("The merge request of #%d is case %d: decide it with `answer` and `case_id` %d, or hand it up with `attach_analysis`, `case_id` %d and the recommended action.",
+			k.IssueNumber, c.ID, c.ID, c.ID))
 	}
-	return refuse(http.StatusConflict, fmt.Sprintf("The merge request of #%d waits on its case %d, open at rung %d: rung 2 decides it or hands it up, and only then is it the human's, in Needs you.",
-		k.IssueNumber, c.ID, c.OwnerRung))
+	return caseHeld(k, c)
 }
 
-// planOnRungs refuses, outside rung 2's own turn on a case, an answer to
-// a question of plan k whose case climbs its rungs: the question reaches
-// a human only through the case's face, once a rung hands it up. The case
-// is the one of the answer's revision and question.
-func (t *turn) planOnRungs(k kernel.Task, in toolInput) error {
-	if t.a.caseWake() {
+// ownCase says this turn is the wake of case id: the one turn that acts on
+// it while it climbs, the ladder's one judgment of its card, whose cost
+// the case's step books.
+func (t *turn) ownCase(id int64) bool {
+	return t.a.caseWake() && slices.Contains(t.wakeCases, id)
+}
+
+// caseHeld refuses an act on card k's case c, which climbs its rungs, in a
+// turn that is not c's own wake: it decides c no more than it hands c up.
+func caseHeld(k kernel.Task, c cases.Case) error {
+	if c.OwnerRung < 2 {
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("Case %d of #%d is with its check-in at rung %d: leave it, and it wakes you as rung 2 if the check-in hands it up.", c.ID, k.IssueNumber, c.OwnerRung))
+	}
+	door := fmt.Sprintf("`answer` or `attach_analysis` and `case_id` %d", c.ID)
+	if cardfaces.PlanCase(c) {
+		door = fmt.Sprintf("`answer`, `revision` %d and `question` %d, or with `attach_analysis` and `case_id` %d", cardfaces.FactInt(c, "revision"), cardfaces.FactInt(c, "index"), c.ID)
+	}
+	return refuseAgent(http.StatusConflict, fmt.Sprintf("Case %d of #%d is decided in its own wake, not in this turn: leave it, and decide it there with %s.", c.ID, k.IssueNumber, door))
+}
+
+// heldCase refuses in.CaseID, a case of card k that climbs its rungs, in
+// a turn that is not its own wake (caseHeld); nil for no case, the turn's
+// own, or one at the human or ended, which the act's own door judges.
+func (t *turn) heldCase(k kernel.Task, id int64) error {
+	if id == 0 || t.ownCase(id) {
 		return nil
 	}
+	c, err := t.c.cfg.CaseByID(t.r.Context(), id)
+	if err != nil || c.TaskID != k.ID || c.Status != cases.CaseOpen {
+		return nil
+	}
+	return caseHeld(k, c)
+}
+
+// planOnRungs refuses, outside the case's own wake, an answer to a
+// question of plan k whose case climbs its rungs (caseHeld): the question
+// reaches a human only through the case's face, once a rung hands it up.
+// The case is the one of the answer's revision and question.
+func (t *turn) planOnRungs(k kernel.Task, in toolInput) error {
 	open, err := t.c.cfg.OpenCasesOf(t.r.Context(), k.ID)
 	if err != nil {
 		log.Printf("console: the cases of %s: %v", k.ID, err)
@@ -1387,9 +1417,8 @@ func (t *turn) planOnRungs(k kernel.Task, in toolInput) error {
 		i := slices.IndexFunc(open, func(c cases.Case) bool {
 			return cardfaces.PlanCase(c) && c.Status == cases.CaseOpen && cardfaces.FactInt(c, "revision") == in.Revision && cardfaces.FactInt(c, "index") == q
 		})
-		if i >= 0 {
-			return refuse(http.StatusConflict, fmt.Sprintf("Question %d of revision %d of plan #%d waits on its case %d, open at rung %d: rung 2 answers it or hands it up, and only then is it the human's, in Needs you.",
-				q, in.Revision, k.IssueNumber, open[i].ID, open[i].OwnerRung))
+		if i >= 0 && !t.ownCase(open[i].ID) {
+			return caseHeld(k, open[i])
 		}
 	}
 	return nil

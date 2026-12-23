@@ -144,6 +144,9 @@ func (t *turn) checkAnswer(in *toolInput) error {
 	if err != nil {
 		return err
 	}
+	if err := t.heldCase(k, in.CaseID); err != nil {
+		return err
+	}
 	if in.CaseID == 0 && in.Revision == 0 && in.Holdout == 0 && len(in.Answers) == 0 {
 		c, err := t.askCase(k)
 		if err != nil {

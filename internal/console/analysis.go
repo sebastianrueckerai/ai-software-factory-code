@@ -31,8 +31,11 @@ func (t *turn) checkAnalysis(in *toolInput) error {
 	if faults := cases.GroundsFaults(recommendation); len(faults) > 0 {
 		return refuse(http.StatusBadRequest, "recommendation: "+strings.Join(faults, " ")+" The answer you would pick goes in `recommended`, by its value or its label, and its reason here in plain words.")
 	}
-	_, err := t.card(*in)
-	return err
+	k, err := t.card(*in)
+	if err != nil {
+		return err
+	}
+	return t.heldCase(k, in.CaseID)
 }
 
 // attachAnalysis is the attach_analysis tool: what the agent found about

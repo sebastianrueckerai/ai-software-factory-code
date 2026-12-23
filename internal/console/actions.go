@@ -1495,8 +1495,7 @@ func (c *Console) heldOnRungs(ctx context.Context, a actor, t kernel.Task) error
 		return refuse(http.StatusConflict, fmt.Sprintf("Card %s waits for the factory agent's judgment and holds no live case to answer: it is the human's only once a case of it reaches Needs you.",
 			cardRef(a, t)))
 	}
-	return refuse(http.StatusConflict, fmt.Sprintf("Card %s waits on its case %d, open at rung %d: rung 2 decides it or hands it up, and only then is it the human's, in Needs you.",
-		cardRef(a, t), k.ID, k.OwnerRung))
+	return caseHeld(t, k)
 }
 
 // answerArgs are the keys of an action's args the answer tool's schema

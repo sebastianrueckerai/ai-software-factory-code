@@ -471,7 +471,12 @@ resources page, a period that recurs and no instant.
   so the turns of a thread send one tool list; a turn that is neither a
   deciding wake nor a read is refused, with how that turn ends. In
   a wake's turn a call that needs a human's press becomes an `ask` whose
-  `Do it` choice runs the call.
+  `Do it` choice runs the call. A case that climbs its rungs is acted on in
+  its own wake alone: a decision and a hand-up alike (`answer` or
+  `attach_analysis` with its `case_id`, a merge or a plan answer on it)
+  are refused in any other turn with the case's id and the door its own
+  wake takes, as the ladder runs one judgment of a card at a time and
+  books its cost on that wake's step.
   Its tools (`policy.ChatTools`) are the reads `manual` (with no topic
   the list of topics; with the topic `factory` the factory's manual,
   rendered from the code at call time, whose states, gates and section on
