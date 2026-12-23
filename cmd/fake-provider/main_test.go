@@ -18,6 +18,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // toolCall is one offered tool; tools is the list of them.
@@ -329,5 +331,22 @@ func TestTheProverWritesItsTestsThenFilesTheirPaths(t *testing.T) {
 				t.Fatalf("%s turn 1: proof %d %v, want the path %s and no code", c.files, i, filed.Proofs[i], f.Path)
 			}
 		}
+	}
+}
+
+// The prover's brief that factoryd writes for the kept extra promise of
+// holdouts.json is the brief the scripted prover proves it on.
+func TestTheProversBriefOfTheKeptPromiseTakesItsTest(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "holdouts.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var canned struct{ Holdouts []gateresults.PlanProof }
+	if err := json.Unmarshal(raw, &canned); err != nil || len(canned.Holdouts) != 1 {
+		t.Fatalf("holdouts.json: %v, %+v", err, canned)
+	}
+	brief := factoryd.ProverGuide(plans.Plan{}, canned.Holdouts, nil)
+	if got := proverFile("proof_files", brief); got != "proof_files_holdout" {
+		t.Fatalf("proverFile on the brief\n%s\n= %s, want proof_files_holdout", brief, got)
 	}
 }
