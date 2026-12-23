@@ -178,11 +178,11 @@ func RollRevertStop(said string) cases.Stop {
 	return cases.Stop{Reason: said, Kind: casekinds.CaseRollRevert}
 }
 
-// watchRollOptions bound the watch time: the longest a held firing's
-// judgment keeps it past its window (RolloutCap) and the slack, with a
-// heartbeat each poll.
+// watchRollOptions bound the watch time: its window, the longest a held
+// firing's judgment keeps it past the window (HeldJudged) and the slack,
+// with a heartbeat each poll.
 func watchRollOptions() workflow.ActivityOptions {
-	return FollowOptions(alerts.RolloutCap+rollWaitSlack, time.Minute)
+	return FollowOptions(alerts.RolloutSettle+alerts.HeldJudged+rollWaitSlack, time.Minute)
 }
 
 // rolloutWaitOptions bound a roll's rollout wait by the task's

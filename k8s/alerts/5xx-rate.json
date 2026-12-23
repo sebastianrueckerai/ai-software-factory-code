@@ -1,7 +1,7 @@
 {
   "alert": "5xx rate above 5 %",
   "alertType": "TRACES_BASED_ALERT",
-  "description": "More than 5 % of a service's requests answered 5xx, on average over the last 5 minutes (the server spans of factoryd, its console included, and of the gateway, by service; the probes are not traced). At least three requests must have failed in the window: one failure on a quiet service is a share above 5 %, but no storm.",
+  "description": "More than 5 % of a service's requests answered 5xx of its own, on average over the last 5 minutes (the server spans of factoryd, its console included, and of the gateway, by service; the probes are not traced). A gateway request whose 5xx is the model or tool provider's (upstream.failed) is the rule upstream-5xx-rate.json's. At least three requests must have failed in the window: one failure on a quiet service is a share above 5 %, but no storm.",
   "ruleType": "threshold_rule",
   "schemaVersion": "v2alpha1",
   "version": "v5",
@@ -16,7 +16,7 @@
         {"type": "builder_query", "spec": {"name": "A", "signal": "traces", "stepInterval": 60,
           "aggregations": [{"expression": "count()"}],
           "groupBy": [{"name": "service.name", "fieldContext": "resource", "fieldDataType": "string"}],
-          "filter": {"expression": "service.name IN ('factoryd', 'factory-gateway') AND kind_string = 'Server' AND http.response.status_code >= 500"}}},
+          "filter": {"expression": "service.name IN ('factoryd', 'factory-gateway') AND kind_string = 'Server' AND http.response.status_code >= 500 AND upstream.failed NOT EXISTS"}}},
         {"type": "builder_query", "spec": {"name": "B", "signal": "traces", "stepInterval": 60,
           "aggregations": [{"expression": "count()"}],
           "groupBy": [{"name": "service.name", "fieldContext": "resource", "fieldDataType": "string"}],

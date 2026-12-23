@@ -92,15 +92,19 @@ func rtAlert(ns string, raised, start time.Time, summary, verdict string) alerts
 // it at once. One raised before the rollout does not, though a repeat
 // firing moved its start after it (the rollout at 11:35 and the row raised
 // at 11:10 whose start a firing at 11:44 overwrote), nor one in another
-// namespace, one judged noise, or one raised after the window.
+// namespace, one judged noise, one raised after the window, or a warning
+// (the gateway's provider failures).
 func TestWatchRollCountsTheAlertsRaisedInItsWindow(t *testing.T) {
 	w := newRtWorld(t)
 	from := time.Now()
+	warning := rtAlert("factory", from, from, "the providers failed", "")
+	warning.Source, warning.Detail["labels"] = "Model and tool providers fail above 5 % of the gateway's requests", map[string]any{"severity": alerts.SeverityWarning}
 	quiet := &rtAlerts{rows: []alerts.Alert{
 		rtAlert("factory", from.Add(-25*time.Minute), from.Add(9*time.Minute), "raised before the rollout", ""),
 		rtAlert("elsewhere", from, from, "other namespace", ""),
 		rtAlert("factory", from, from, "noise", alerts.VerdictNoise),
 		rtAlert("factory", from.Add(time.Hour), from.Add(time.Hour), "after the window", ""),
+		warning,
 	}}
 	if got := rtWatch(t, w, w.rtRunnerOf("", nil, quiet), from); got.Why != "" {
 		t.Fatalf("watch found %q among alerts that do not count", got.Why)

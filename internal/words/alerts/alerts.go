@@ -88,6 +88,18 @@ func (a Alert) Held() bool {
 	return a.Verdict == "" && a.Detail["roll_window"] != nil && a.Detail["issue"] == nil
 }
 
+// SeverityWarning is the severity of a rule that tells and judges no
+// change, such as a model provider's failures: its alert never counts
+// against a roll or a follow move.
+const SeverityWarning = "warning"
+
+// Severity is a's severity label, as the firing carried it.
+func (a Alert) Severity() string {
+	l, _ := a.Detail["labels"].(map[string]any)
+	s, _ := l["severity"].(string)
+	return s
+}
+
 // TripVerdict is a supervisor decision as an alert verdict: a continue or
 // a gate's wait found the trip was noise, every other action acted on a
 // real problem.

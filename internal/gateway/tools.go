@@ -1025,6 +1025,7 @@ func (s *Server) runHeld(ctx context.Context, c *toolCaller, tool string, toolCa
 	defer up.end()
 	// a disconnecting agent must not cut a call the provider bills; the
 	// connectors' client timeouts bound it
+	up.asked = true
 	text, cost, callErr := p.run(context.WithoutCancel(ctx))
 	up.status = toolStatus(callErr)
 	decision, note := "allowed", ""

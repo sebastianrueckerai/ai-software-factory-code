@@ -171,3 +171,63 @@ type failingAudit struct{ *memStore }
 func (failingAudit) InsertAudit(context.Context, gateway.AuditRow) error {
 	return errors.New("database down")
 }
+
+// The server span of a call the upstream failed carries upstream.failed, so
+// the alert on the gateway's own 5xx can leave it out: an upstream's 500,
+// passed on as 500, and an upstream that does not answer, which the caller
+// gets as 502. A 500 of the gateway's own (its store failed) and an
+// upstream's 429 carry none, and neither does an answered call.
+func TestTheServerSpanSaysWhenTheUpstreamFailed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		resp       *stubResp
+		down       bool
+		storeFails bool
+		status     int
+		failed     bool
+	}{
+		"upstream 500":          {resp: &stubResp{status: 500, body: `{"error":{"message":"no scripted answer"}}`}, status: 500, failed: true},
+		"upstream unreachable":  {down: true, status: 502, failed: true},
+		"the gateway's own 500": {storeFails: true, status: 500},
+		"upstream 429":          {resp: &stubResp{status: 429, body: `{"error":{"message":"slow down"}}`}, status: 429},
+		"answered":              {resp: &stubResp{status: 200, body: `{"choices":[]}`, headers: map[string]string{"x-litellm-response-cost": "0.01"}}, status: 200},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newTelemetryRig(t)
+			stub := newStubUpstream(t)
+			if tc.resp != nil {
+				stub.setResp(*tc.resp)
+			}
+			url := stub.URL
+			if tc.down {
+				stub.Close()
+			}
+			store := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
+			if tc.storeFails {
+				store.refuse = func(policy.HoldRequest) error { return errors.New("the database is gone") }
+			}
+			s := gateway.NewServer(gateway.ServerOptions{Auth: fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "u"}}, Store: store, Minter: &fakeMinter{},
+				LiteLLMURL: url, Prices: testPrices, Telemetry: rig.tel})
+			if rr := doChat(t, s.Routes("test"), chatBody("small")); rr.Code != tc.status {
+				t.Fatalf("status = %d %s, want %d", rr.Code, rr.Body, tc.status)
+			}
+			var server sdktrace.ReadOnlySpan
+			for _, sp := range rig.spans.Ended() {
+				if sp.Name() == "POST /v1/chat/completions" {
+					server = sp
+				}
+			}
+			if server == nil {
+				t.Fatalf("no server span among %d", len(rig.spans.Ended()))
+			}
+			failed := false
+			for _, a := range server.Attributes() {
+				if a.Key == "upstream.failed" {
+					failed = a.Value.AsBool()
+				}
+			}
+			if failed != tc.failed {
+				t.Fatalf("upstream.failed = %v, want %v", failed, tc.failed)
+			}
+		})
+	}
+}
