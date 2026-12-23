@@ -379,3 +379,22 @@ func TestACheckinsStopEndsItBeforeItsNextCall(t *testing.T) {
 		t.Fatalf("%d calls, outcome %s %q; want one call, then the hand-up with the stop's words", len(chat.inputs), out.Decision, out.Reason)
 	}
 }
+
+// The line bound reads in one wording for each reader: the planner's facts
+// name the direct track's and hold each filed card to it, a coding
+// session's name its card's, which adds the card's opened proofs' lines,
+// and the track step's facts state the bound alone, as its paragraph asks
+// the question.
+func TestTheLineBoundReadsInOneWording(t *testing.T) {
+	planner := SessionFacts{BudgetEUR: 2, TimeLeft: 30 * time.Minute, LineBound: 600}.Line()
+	if want := " The direct track's line bound: at most 600 changed lines, added plus deleted, tests included. Each card you file is held to this bound."; !strings.HasSuffix(planner, want) {
+		t.Errorf("the planner's facts %q, want them to end %q", planner, want)
+	}
+	coding := SessionFacts{BudgetEUR: 2, TimeLeft: 30 * time.Minute, Attempt: 1, Sessions: 3, LineBound: 640}.Line()
+	if want := "; session 1 of the 3 the policy allows before a human is asked. This card's line bound: at most 640 changed lines, added plus deleted, tests included."; !strings.HasSuffix(coding, want) {
+		t.Errorf("the coding session's facts %q, want them to end %q", coding, want)
+	}
+	if got, _ := trackFacts(600); got != "The direct track's line bound: at most 600 changed lines, added plus deleted, tests included." {
+		t.Errorf("the track step's facts %q", got)
+	}
+}
