@@ -357,7 +357,7 @@ func TestACutResponseTellsAPlannerStepTheWayOn(t *testing.T) {
 		step, want string
 	}{
 		{"planner-cards", "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."},
-		{"coding", "Your answer was cut at its output limit of 16384 tokens, so nothing of it is kept. Write the next file or edit now, one per call."},
+		{"coding", "Your answer was cut at its output limit of 16384 tokens, so nothing of it is kept. A second cut before your next tool call ends the session."},
 	} {
 		t.Run(c.step, func(t *testing.T) {
 			oc, dir := fakeOpencode(t, "cut")
@@ -456,7 +456,7 @@ func TestACompactionTellsAPlannerStepWhereItsDraftIs(t *testing.T) {
 		step, steps string
 		want        []string
 	}{{"planner-cards", "compact,cut,cut", []string{compacted, cut}},
-		{"coding", "compact,cut,cut", []string{"Your answer was cut at its output limit of 16384 tokens, so nothing of it is kept. Write the next file or edit now, one per call."}}} {
+		{"coding", "compact,cut,cut", []string{"Your answer was cut at its output limit of 16384 tokens, so nothing of it is kept. A second cut before your next tool call ends the session."}}} {
 		t.Run(c.step, func(t *testing.T) {
 			oc, dir := fakeOpencode(t, "cuts")
 			t.Setenv("FAKE_SERVE_STEPS", c.steps)
@@ -479,7 +479,7 @@ func TestACompactionTellsAPlannerStepWhereItsDraftIs(t *testing.T) {
 // came before; a second cut with no tool call since ends it. The second
 // measured session's shape: a read, then a cut.
 func TestACutCodingStepIsSentOnUntilTwoCutsInARow(t *testing.T) {
-	const on = "Your answer was cut at its output limit of 24576 tokens, so nothing of it is kept. Write the next file or edit now, one per call."
+	const on = "Your answer was cut at its output limit of 24576 tokens, so nothing of it is kept. A second cut before your next tool call ends the session."
 	for _, c := range []struct {
 		steps string
 		want  []string

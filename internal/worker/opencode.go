@@ -351,12 +351,12 @@ func stepNotesOf(step string, change policy.StepChange) stepNotes {
 
 // cutMessage is the session's next message after a model step cut at its
 // output limit, limit the tokens the step ended on: what was lost, and the
-// way on of a step with one, else the next file or edit.
+// way on of a step with one, else what a second cut does.
 func (n stepNotes) cutMessage(limit int) string {
 	if n.way != "" {
 		return fmt.Sprintf("Your last response reached its output limit of %d tokens and was cut, so what it was writing is lost. %s.", limit, textutil.Capitalize(n.way))
 	}
-	return fmt.Sprintf("Your answer was cut at its output limit of %d tokens, so nothing of it is kept. Write the next file or edit now, one per call.", limit)
+	return fmt.Sprintf("Your answer was cut at its output limit of %d tokens, so nothing of it is kept. A second cut before your next tool call ends the session.", limit)
 }
 
 // storesWork tells whether a completed call of tool, as opencode names

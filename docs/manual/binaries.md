@@ -134,8 +134,8 @@
   stored work since (a file written, an item or the proofs' filing); a
   response of a step with no way on, a coding session's, cut at its
   output limit gets "Your answer was cut at its output limit of N tokens,
-  so nothing of it is kept. Write the next file or edit now, one per
-  call.", and again only after a tool call since, so two cuts with
+  so nothing of it is kept. A second cut before your next tool call ends
+  the session.", and again only after a tool call since, so two cuts with
   nothing done between end the session; each message's N is the output
   and reasoning tokens the cut step ended on, the limit the gateway gave
   the call; any other cut ends the turn as opencode ends it; after opencode
