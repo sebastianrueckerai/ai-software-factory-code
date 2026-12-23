@@ -10,6 +10,7 @@ import (
 	"log"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -686,7 +687,7 @@ func (r *planning) repointIssues(ctx context.Context, repo kernel.Repo, issues [
 				continue
 			}
 			if err := r.forgejo.SetIssueDependency(ctx, repo, n, dep.issue, dep.remove); err != nil {
-				log.Printf("%s: issue #%d on #%d (remove %t): %v", repo, n, dep.issue, dep.remove, err)
+				log.Printf("%s: issue #%s on #%s (remove %t): %v", repo, strconv.FormatInt(n, 10), strconv.FormatInt(dep.issue, 10), dep.remove, err)
 			}
 		}
 	}
