@@ -159,6 +159,9 @@ type CISpawner struct {
 	// that first found none and the shortfall last logged: a restart
 	// starts the wait anew.
 	roomless map[int64]roomWait
+	// placed holds, by namespace, the release of the room promised to its
+	// runner pod: a pod torn down before a read held it gives its room back
+	placed map[string]func()
 	// vmTries counts the build VMs each live build job got: a job whose
 	// first VM never answered gets one more, its last try.
 	vmTries map[int64]int
@@ -245,29 +248,35 @@ const ciStartWait = 10 * time.Minute
 // PodScheduled condition): a volume claim of the namespace that is not
 // bound, with the claim's newest event, else the scheduler's refusal or the
 // first container that waits, with the pod's newest event. The pod stays:
-// the scheduler and the provisioner retry it themselves.
-func (s *CISpawner) hold(ctx context.Context, ns string, st *runnerStarts) {
+// the scheduler and the provisioner retry it themselves. A pod the
+// scheduler refuses room on the node it is pinned to (factoryd.RoomRefused)
+// waits on nothing that comes: hold returns the refusal instead, and the
+// pod's namespace is torn down.
+func (s *CISpawner) hold(ctx context.Context, ns string, st *runnerStarts) (refused string) {
 	d, err := s.kube.PodDiagnosis(ctx, ns, ciPodName)
 	if err != nil {
 		log.Printf("ci spawner: %s: read the Pending runner pod: %v", ns, err)
 		st.unread = true
-		return
+		return ""
+	}
+	if factoryd.RoomRefused(d, s.now()) {
+		return factoryd.WaitsOn(d)
 	}
 	i := slices.IndexFunc(d.Conditions, func(c kube.PodCondition) bool { return c.Type == "PodScheduled" })
 	if i < 0 || s.now().Sub(d.Conditions[i].Since) < ciStartWait {
-		return
+		return ""
 	}
 	at := d.Conditions[i].Since.Add(ciStartWait)
 	claims, err := s.kube.VolumeClaims(ctx, ns)
 	if err != nil {
 		log.Printf("ci spawner: %s: read the volume claims of the Pending runner pod: %v", ns, err)
 		st.unread = true
-		return
+		return ""
 	}
 	for _, c := range claims {
 		if c.Phase != "Bound" {
 			st.add("claim", "a volume claim is not bound", at, fmt.Sprintf("the volume claim %s in %s is %s: %s", c.Name, ns, c.Phase, cmp.Or(c.Event, "no event")))
-			return
+			return ""
 		}
 	}
 	key, words := "pending", "they stay Pending"
@@ -281,6 +290,7 @@ func (s *CISpawner) hold(ctx context.Context, ns string, st *runnerStarts) {
 		line += "; its newest event: " + e
 	}
 	st.add(key, words, at, line)
+	return ""
 }
 
 // roomWait is a waiting job no node has room for: since the poll that
@@ -330,7 +340,7 @@ func NewCISpawner(cfg CIConfig, forgejo *forge.Forgejo, kube kube.Kube, builds *
 	if cfg.Placer == nil {
 		return nil, fmt.Errorf("ci spawner: the placer is required")
 	}
-	return &CISpawner{cfg: cfg, kube: kube, forgejo: forgejo, builds: builds, deaths: factoryd.DeathReader{Kube: kube, Cluster: cfg.Cluster, Kernel: cfg.Kernel, Margin: ciDeathMargin, Scrub: cfg.Scrub}, deathBound: ciDeathBound, now: time.Now, tornDown: map[int64]time.Time{}, vmTries: map[int64]int{}, pullFails: map[int64]pullFail{}, pullSeen: map[string]time.Time{}, smokeDone: map[int64]string{}, smokeMissed: map[int64]string{}}, nil
+	return &CISpawner{cfg: cfg, kube: kube, forgejo: forgejo, builds: builds, deaths: factoryd.DeathReader{Kube: kube, Cluster: cfg.Cluster, Kernel: cfg.Kernel, Margin: ciDeathMargin, Scrub: cfg.Scrub}, deathBound: ciDeathBound, now: time.Now, tornDown: map[int64]time.Time{}, placed: map[string]func(){}, vmTries: map[int64]int{}, pullFails: map[int64]pullFail{}, pullSeen: map[string]time.Time{}, smokeDone: map[int64]string{}, smokeMissed: map[int64]string{}}, nil
 }
 
 // Run polls until ctx ends. A poll failure logs and waits for the next
@@ -381,16 +391,8 @@ func (s *CISpawner) poll(ctx context.Context) {
 	var starts runnerStarts
 	slots := s.cfg.MaxConcurrent - s.reconcile(ctx, repos, &starts)
 	unread, waiting, listed := map[string]bool{}, map[int64]bool{}, map[int64]bool{}
-	// the room the pods this poll creates takes is promised until the poll
-	// ends: the next poll's read holds them
-	var promised []func()
-	defer func() {
-		for _, release := range promised {
-			release()
-		}
-		s.cfg.Queue.SetRoomless(starts.roomless)
-	}()
-	s.serveSmoke(ctx, repos, &slots, &starts, waiting, listed, unread, &promised)
+	defer func() { s.cfg.Queue.SetRoomless(starts.roomless) }()
+	s.serveSmoke(ctx, repos, &slots, &starts, waiting, listed, unread)
 	for _, rj := range s.jobs(ctx, repos, s.cfg.TrustedLabel, unread) {
 		listed[rj.job.ID] = true
 	}
@@ -439,7 +441,7 @@ func (s *CISpawner) poll(ctx context.Context) {
 				continue
 			}
 		}
-		if s.spawnPlaced(ctx, rj.repo, job.ID, kind, &starts, &promised) {
+		if s.spawnPlaced(ctx, rj.repo, job.ID, kind, &starts) {
 			slots--
 		}
 	}
@@ -537,9 +539,10 @@ func (s *CISpawner) stale(ctx context.Context, repo factoryd.CIRepo, job forge.C
 
 // spawnPlaced takes the room the runner pod of job needs and spawns it,
 // pinned to the node the room chose, and reports whether it did; the
-// promise lasts until the poll ends (promised). A job no node has room for
-// stays queued in Forgejo, and the log names the shortfall.
-func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID int64, kind ciJobKind, starts *runnerStarts, promised *[]func()) bool {
+// promise stands until the placer's read holds the pod, and a spawn that
+// failed or the namespace's teardown releases it. A job no node has room for stays queued in Forgejo,
+// and the log names the shortfall.
+func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID int64, kind ciJobKind, starts *runnerStarts) bool {
 	need := factoryd.PodNeedOf(s.runnerPodSpec(kind, repo, nil, false))
 	node, release, why, queued, err := s.cfg.Placer.Take(ctx, s.namespaceFor(jobID)+"/"+ciPodName, need, s.cfg.Queue.Since(jobID))
 	switch {
@@ -564,7 +567,7 @@ func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID
 		return false
 	}
 	delete(s.roomless, jobID)
-	*promised = append(*promised, release)
+	s.placed[s.namespaceFor(jobID)] = release
 	return true
 }
 
@@ -625,7 +628,7 @@ func smokeLabel(project string) string { return project + "-smoke" }
 // repository whose list failed in unread. Forgejo 15 lists a waiting job
 // without its run, so a smoke runner starts without staging; once it took
 // the job, admitSmoke reads the job's run.
-func (s *CISpawner) serveSmoke(ctx context.Context, repos []factoryd.CIRepo, slots *int, starts *runnerStarts, waiting, listed map[int64]bool, unread map[string]bool, promised *[]func()) {
+func (s *CISpawner) serveSmoke(ctx context.Context, repos []factoryd.CIRepo, slots *int, starts *runnerStarts, waiting, listed map[int64]bool, unread map[string]bool) {
 	for _, r := range repos {
 		if r.Staging == "" {
 			continue
@@ -650,7 +653,7 @@ func (s *CISpawner) serveSmoke(ctx context.Context, repos []factoryd.CIRepo, slo
 				case s.pullHeld(job.ID, label, r) || !s.unserved(ctx, job, label, repos):
 				case *slots <= 0:
 					log.Printf("ci spawner: job %d (%s) stays queued: %d runners live, the cap", job.ID, label, s.cfg.MaxConcurrent)
-				case s.spawnPlaced(ctx, r, job.ID, ciJobKind{label: label, smoke: true, handle: job.Handle, job: job.Name}, starts, promised):
+				case s.spawnPlaced(ctx, r, job.ID, ciJobKind{label: label, smoke: true, handle: job.Handle, job: job.Name}, starts):
 					*slots--
 				}
 			case job.TaskID != 0:
@@ -910,15 +913,16 @@ func (s *CISpawner) reconcile(ctx context.Context, repos []factoryd.CIRepo, st *
 			continue
 		}
 		pull := err == nil && s.pullFailed(ns.Name, wait)
-		if err == nil && phase != "Succeeded" && phase != "Failed" && !pull {
+		refused := ""
+		if err == nil && phase == "Pending" && !pull {
+			refused = s.hold(ctx, ns.Name, st)
+		}
+		if err == nil && phase != "Succeeded" && phase != "Failed" && !pull && refused == "" {
 			st.running = st.running || phase == "Running"
-			if phase == "Pending" {
-				s.hold(ctx, ns.Name, st)
-			}
 			live++
 			continue
 		}
-		if !pull {
+		if !pull && refused == "" {
 			s.recordDeath(ctx, ns.Name, phase, err != nil)
 		}
 		freed = freed || err == nil
@@ -938,6 +942,11 @@ func (s *CISpawner) reconcile(ctx context.Context, repos []factoryd.CIRepo, st *
 					} else {
 						log.Printf("ci spawner: %s: the runner pod of job %d cannot pull its image (%s): torn down after %d tries", ns.Name, id, f.why, f.tries)
 					}
+				} else if refused != "" {
+					// no runner ran and its VM served nothing: the job takes
+					// room again at once, its next pod no further try
+					delete(s.vmTries, id)
+					log.Printf("ci spawner: %s: the scheduler refuses the runner pod of job %d room on its node (%s): torn down, and the job takes room again", ns.Name, id, refused)
 				} else if _, ready, _ := s.kube.PodInitFinished(ctx, ns.Name, ciPodName); phase == "Failed" && !ready && s.vmTries[id] == 1 {
 					// its first VM never answered and the init container
 					// failed the pod before the runner took the job: the
@@ -1144,6 +1153,10 @@ func (s *CISpawner) teardown(ctx context.Context, ns string, repos []factoryd.CI
 		if err := s.builds.Release(ctx, jobID); err != nil {
 			log.Printf("ci spawner: release build vm of %s: %v", ns, err)
 		}
+	}
+	if release := s.placed[ns]; release != nil {
+		release()
+		delete(s.placed, ns)
 	}
 	if err := s.kube.DeleteNamespace(ctx, ns); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		log.Printf("ci spawner: delete namespace %s: %v", ns, err)

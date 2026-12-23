@@ -186,3 +186,44 @@ func TestAResumedCardsRoomIsPromisedUntilItsPodTakesIt(t *testing.T) {
 		t.Fatalf("starts %v, the second card's reason %q, %v; want none started and %q", w.flows.starts, row.QueueReason, err, "work bound 1 of 1"+kernel.NodesFull)
 	}
 }
+
+// A session's pod the scheduler refuses room on the node it is pinned to
+// never starts: at the first read of its start 30 seconds after the
+// refusal began, within 2 seconds more, the session ends not started,
+// naming the refusal, not at its start's wait of 10 minutes, and its pod
+// is deleted, so the workflow takes room for the next session's pod again.
+func TestASessionsPodRefusedRoomOnItsNodeEndsNotStarted(t *testing.T) {
+	w := newWorld(t)
+	seed := w.fj.Commit(repo, "main", "seed the task's start", map[string]string{"notes/plan.md": "seed\n"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
+		Repository: repo, SHA: seed, Track: "direct"})
+	// the rig starts the pod after this one: this one stays Pending
+	w.pods = []string{""}
+	var pod string
+	var refused, ended time.Time
+	res, err := w.runWith(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, nil, nil, func(done <-chan struct{}) {
+		if !pollFor(done, func() bool { return len(w.podsOf("factory-agents-t1")) == 1 }) {
+			return
+		}
+		pod, refused = w.podsOf("factory-agents-t1")[0], time.Now()
+		o, _ := w.kube.Object(pod)
+		o["status"] = map[string]any{"phase": "Pending", "conditions": []any{map[string]any{"type": "PodScheduled", "status": "False", "reason": "Unschedulable",
+			"message": "0/3 nodes are available: 1 Insufficient memory, 2 node(s) didn't satisfy plugin(s) [NodeAffinity].", "lastTransitionTime": refused.UTC().Format(time.RFC3339)}}}
+		b, _ := json.Marshal(o)
+		w.kube.Put(pod, string(b))
+		<-done
+		ended = time.Now()
+	})
+	if err != nil {
+		t.Fatalf("RunSession: %v", err)
+	}
+	if res.Outcome != activityio.OutcomeNotStarted || !strings.Contains(res.Summary, "Unschedulable: 0/3 nodes are available: 1 Insufficient memory") {
+		t.Fatalf("RunSession = %q %q, want not started on the refusal", res.Outcome, res.Summary)
+	}
+	if took := ended.Sub(refused); took > 32*time.Second {
+		t.Fatalf("the session ended %s after the refusal began, want within 32s", took)
+	}
+	if _, ok := w.kube.Object(pod); ok {
+		t.Fatalf("the refused pod %s is left", pod)
+	}
+}

@@ -174,7 +174,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		}
 	}()
 
-	pod, err := r.awaitPodStart(ctx, ns, podName, wait, workerStop)
+	pod, err := r.awaitPodStart(ctx, ns, podName, wait, s.node != "", workerStop)
 	if s.placed != nil {
 		s.placed()
 	}

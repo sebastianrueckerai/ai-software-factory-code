@@ -976,7 +976,8 @@ func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]an
 			log.Printf("task %s: delete runner pod %s: %v", t.ID, podName, err)
 		}
 	}()
-	pod, err := r.awaitPodStart(ctx, ns, podName, podStartWait, nil)
+	_, pinned := spec["spec"].(map[string]any)["affinity"]
+	pod, err := r.awaitPodStart(ctx, ns, podName, podStartWait, pinned, nil)
 	if err != nil {
 		return err
 	}

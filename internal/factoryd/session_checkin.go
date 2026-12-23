@@ -1607,9 +1607,12 @@ func (r *session) abandon(recorder *SessionRecorder, trip *sessionfacts.Trip) *s
 // same container has waited with it for configErrorGrace, since the kubelet's
 // view of a secret written just before the pod can lag. factoryd stopping
 // ends it with errWorkerStop (the retry creates the pod anew); a timeout is
-// a *podPending, which says what the pod waits on.
-func (r *session) awaitPodStart(ctx context.Context, ns, podName string, timeout time.Duration, workerStop <-chan struct{}) (kube.PodDiagnosis, error) {
-	deadline := time.Now().Add(timeout)
+// a *podPending, which says what the pod waits on, and so is a pinned pod
+// the scheduler refuses room on its node (RoomRefused), at once: the room
+// is taken again for the next pod, as for any pod that never started.
+func (r *session) awaitPodStart(ctx context.Context, ns, podName string, timeout time.Duration, pinned bool, workerStop <-chan struct{}) (kube.PodDiagnosis, error) {
+	start := time.Now()
+	deadline := start.Add(timeout)
 	// configSince is when each container's configuration error began
 	configSince := map[string]time.Time{}
 	var last kube.PodDiagnosis
@@ -1623,6 +1626,9 @@ func (r *session) awaitPodStart(ctx context.Context, ns, podName string, timeout
 		}
 		if err == nil {
 			last = d
+		}
+		if pinned && RoomRefused(d, now) {
+			return kube.PodDiagnosis{}, &podPending{pod: podName, after: now.Sub(start).Round(time.Second), on: WaitsOn(d)}
 		}
 		for _, c := range d.Containers {
 			step := startStep(c)

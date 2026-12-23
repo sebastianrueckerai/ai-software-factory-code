@@ -559,7 +559,10 @@ says so. A pod that cannot pull its image
 spawner first saw it) is torn down too, so its storage frees, and its job
 gets a new pod with a new copy of the pull secret; after 3 such pods the
 job gets one more pod every 15 minutes, and each poll between logs the
-pull's failure and when the next try comes. Idempotency is the Forgejo job id on the
+pull's failure and when the next try comes. A runner pod the scheduler
+refuses room on the node it is pinned to for 30 seconds is torn down as
+well, and its job takes room again at once, counted as no failed pull and
+raising no cause. Idempotency is the Forgejo job id on the
 namespace label, so a restart or a second poll tick never spawns twice. The job that
 has waited longest is served first. Before a job of a `pull_request` run gets a runner,
 the spawner reads its pull request: when it is closed, or its head moved on from the
