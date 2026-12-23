@@ -200,13 +200,20 @@ func TestTheHandInRefusesWorkThatConflictsWithMain(t *testing.T) {
 	}
 	seed := t.TempDir()
 	run("init", "-q", "-b", "main", seed)
-	write(seed, "a.txt", "a\n")
+	if err := os.Mkdir(filepath.Join(seed, "notes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	both := func(text string) {
+		write(seed, "a.txt", text)
+		write(seed, "notes/a b.txt", text)
+	}
+	both("a\n")
 	m0 := commit(seed, "m0")
 	run("-C", seed, "checkout", "-q", "-b", "factory/t")
-	write(seed, "a.txt", "task\n")
+	both("task\n")
 	branch := commit(seed, "the task")
 	run("-C", seed, "checkout", "-q", "main")
-	write(seed, "a.txt", "main\n")
+	both("main\n")
 	commit(seed, "m1")
 	remote, pushURL := filepath.Join(t.TempDir(), "remote.git"), filepath.Join(t.TempDir(), "push.git")
 	run("init", "-q", "--bare", pushURL)
@@ -228,7 +235,7 @@ func TestTheHandInRefusesWorkThatConflictsWithMain(t *testing.T) {
 		t.Errorf("no work: hand-in %q, want none", got)
 	}
 	write(dir, "b.txt", "more\n")
-	want := "Your work does not merge into main: it conflicts with main in a.txt, and the merge queue would send it back. " +
+	want := "Your work does not merge into main: it conflicts with main in a.txt, notes/a b.txt, and the merge queue would send it back. " +
 		"Merge main into the branch with `git merge origin/main` (the clone's origin/main is main at this session's start), " +
 		"resolve every conflict keeping both main's changes and this task's, run the tests of the packages you touched, and end the session. " +
 		"Do not rebase, and leave .forgejo/ as the merge brings it from main."
@@ -237,6 +244,7 @@ func TestTheHandInRefusesWorkThatConflictsWithMain(t *testing.T) {
 	}
 	_ = exec.Command("git", "-C", dir, "merge", "-q", "origin/main").Run()
 	write(dir, "a.txt", "task\nmain\n")
+	write(dir, "notes/a b.txt", "task\nmain\n")
 	commit(dir, "merge main")
 	if got := wip.handIn(ctx); got != "" {
 		t.Errorf("main merged in: hand-in %q, want none", got)

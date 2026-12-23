@@ -186,7 +186,7 @@ func (w *wipServe) handIn(ctx context.Context) string {
 		return ""
 	}
 	_, files, _ := strings.Cut(strings.TrimSpace(out), "\n")
-	return "Your work does not merge into main: it conflicts with main in " + strings.Join(strings.Fields(files), ", ") +
+	return "Your work does not merge into main: it conflicts with main in " + strings.Join(strings.Split(files, "\n"), ", ") +
 		", and the merge queue would send it back. " + worker.MergeMainAction
 }
 
