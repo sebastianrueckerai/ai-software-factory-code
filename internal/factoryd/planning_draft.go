@@ -326,7 +326,11 @@ func (r *planning) FileDraft(ctx context.Context, taskID, tool string, raw json.
 	if err != nil {
 		return AnswerFiled{}, err
 	}
-	holdouts := slices.DeleteFunc(rows, func(pp gateresults.PlanProof) bool { return pp.Origin != gateresults.ProofOriginHoldout })
+	// a proposal swept as dropped was never decided, so the planner reads
+	// it as the proposer does: not at all
+	holdouts := slices.DeleteFunc(rows, func(pp gateresults.PlanProof) bool {
+		return pp.Origin != gateresults.ProofOriginHoldout || pp.DropReason == sweptReason
+	})
 	if tool == policy.ToolPlanRead {
 		return readItem(f, d, p, holdouts, raw), nil
 	}
@@ -364,8 +368,8 @@ func holdoutRows(holdouts []gateresults.PlanProof) string {
 		return "Extra promises: none.\n"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Extra promises: %d, the human's: each is a claim the plan's criteria missed, kept or dropped on the plan's card, and no tool of yours changes one. %s of %s shows one whole.\n",
-		len(holdouts), policy.ToolPlanRead, draftHoldout)
+	fmt.Fprintf(&b, "Extra promises: %d, kept or dropped by the human on the plan's card. A kept one runs at the gate beside your criteria: cut cards that make it pass, and write no criterion that repeats it. "+
+		"No tool of yours changes one. %s of %s shows one whole.\n", len(holdouts), policy.ToolPlanRead, draftHoldout)
 	rows := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	for _, h := range holdouts {
 		fmt.Fprintf(rows, "  %s\t%s\t%q\n", holdoutEntry(h.Idx), holdoutStates[h.State], textutil.Truncate(h.Claim, maxHoldoutClaimEcho))

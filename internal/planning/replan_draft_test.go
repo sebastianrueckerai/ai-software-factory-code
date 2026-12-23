@@ -493,7 +493,8 @@ func TestAReplanJudgesWhatItLeavesUntouched(t *testing.T) {
 }
 
 // A replan's planner reads the plan's extra promises and changes none:
-// plan_list lists each with its state and claim, plan_read shows one
+// plan_list lists each with its state and claim but a proposal no
+// decision reached, which never was one, plan_read shows one
 // whole, and a read of one as a criterion names where it is. Each is
 // named holdout-<idx>, never by its own id, which may name its hidden
 // test, and a read by its own id finds none. The hand-in carries what of
@@ -507,11 +508,17 @@ func TestAReplanReadsTheExtraPromisesAndSaysWhatItLeftUndone(t *testing.T) {
 			Claim: "A label holding a double quote is stored and read back as the same label", Inputs: `a note labelled a"b`, Expected: `the label a"b`},
 		{Idx: 2, Round: 1, ID: "edge_pair", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofProposed,
 			Claim: "An edge a to b and b to a both draw", Inputs: "edges a-b and b-a", Expected: "two arrows"},
+		{Idx: 3, Round: 1, ID: "empty_board", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofProposed,
+			Claim: "An empty board saves", Inputs: "a board with no note", Expected: "200"},
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE plan_proofs SET state = 'dropped', drop_reason = 'no decision came before a newer revision' WHERE task_id = 't-plan' AND idx = 3`); err != nil {
+		t.Fatal(err)
+	}
 	wantText(t, "the list of extra promises", w.draft(policy.ToolPlanList, answers.PlanList{Of: "extra_promises"}),
-		"Extra promises: 2, the human's: each is a claim the plan's criteria missed, kept or dropped on the plan's card, and no tool of yours changes one. plan_read of extra_promise shows one whole.\n"+
+		"Extra promises: 2, kept or dropped by the human on the plan's card. A kept one runs at the gate beside your criteria: cut cards that make it pass, and write no criterion that repeats it. "+
+			"No tool of yours changes one. plan_read of extra_promise shows one whole.\n"+
 			"  holdout-1  kept"+strings.Repeat(" ", 17)+"\"A label holding a double quote is stored and read back as the same label\"\n"+
 			"  holdout-2  waits for the human  \"An edge a to b and b to a both draw\"\n")
 	wantText(t, "one extra promise", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "extra_promise", ID: "holdout-1"}),
