@@ -220,7 +220,7 @@ func TestAKeptChangeIsPartOfWhatWasAsked(t *testing.T) {
 	inside.Criteria[0].Promise = "A link made through the API is kept for good."
 	w.intent.set(policy.IntentInside, 0.99, "")
 	w.mustRequest("t-plan", add(inside, "r3"))
-	inputs, _ := w.intent.seen()
+	inputs, _, _ := w.intent.seen()
 	last := inputs[len(inputs)-1]
 	if !slices.Equal(last.Intent, []string{intentRequest.Text, kept}) || !slices.Equal(last.Change, []string{"links_crud changed"}) {
 		t.Fatalf("revision 3's check read intent %q and change %q; want the request and the kept entry, and revision 3's change alone", last.Intent, last.Change)
@@ -326,8 +326,13 @@ func TestBelowItsBoundTheInsideLabelGoesToTheReviewModel(t *testing.T) {
 			if asked != c.asked {
 				t.Fatalf("questions %+v, want the confirmation to carry %q", intentQuestions(t, w, 1), c.asked)
 			}
-			if _, means := w.intent.seen(); c.chats > 0 && !slices.Equal(means, []string{"inside: the change keeps the plan to what the human asked, no less and no more; " +
-				"narrows: the change leaves out something the human asked for; widens: the change adds work the human did not ask for; contradicts: the change goes against what the human asked"}) {
+			const meaning = "inside: the change keeps the plan to what the human asked, no less and no more; " +
+				"narrows: the change leaves out something the human asked for; widens: the change adds work the human did not ask for; contradicts: the change goes against what the human asked"
+			_, choices, means := w.intent.seen()
+			if !slices.Equal(choices, []string{meaning}) {
+				t.Fatalf("the label model read the labels as %q, want %q", choices, meaning)
+			}
+			if c.chats > 0 && !slices.Equal(means, []string{meaning}) {
 				t.Fatalf("the review model read the label as %q, want the label model's meanings", means)
 			}
 		})
