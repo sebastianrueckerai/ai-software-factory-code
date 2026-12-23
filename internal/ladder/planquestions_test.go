@@ -115,7 +115,7 @@ func TestAPlanQuestionsWakeHoldsEachOpenExtraPromisesFacts(t *testing.T) {
 		"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text).\n" +
 		"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409\n" +
 		"- holdout 3: An edge a to b and b to a both draw\n  inputs: edges a-b and b-a\n  expected: two arrows\n" +
-		"What each answer does:\n- your own words: The plan goes back to the planner with your words for another round.\n" +
+		"What each answer does:\n- your own words: The plan goes back to the planner with your words.\n" +
 		"You may answer this question with the answer tool (revision 1, question 1).\n"
 	if !strings.HasSuffix(got, want) {
 		t.Fatalf("the statement ends\n%s\nwant it to end\n%s", got[max(0, len(got)-len(want)-200):], want)
@@ -124,8 +124,8 @@ func TestAPlanQuestionsWakeHoldsEachOpenExtraPromisesFacts(t *testing.T) {
 
 // A plan question's statement says from code what each answer does: the
 // recommended choice keeps the plan as filed, any other choice and the
-// agent's own words send it back to the planner, with what the round that
-// wrote the revision cost by the plan's ledger: the sessions started
+// agent's own words send it back to the planner, and once after them what
+// the planner run that wrote the revision cost by the plan's ledger: the sessions started
 // before the revision, each up to its last row, and the money in that span.
 func TestAPlanQuestionsStatementSaysWhatEachAnswerCosts(t *testing.T) {
 	w := newWorld(t)
@@ -149,11 +149,11 @@ func TestAPlanQuestionsStatementSaysWhatEachAnswerCosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const back = " for another round; the round that wrote revision 1 took 2 sessions, 1 hour and 1.54 EUR.\n"
 	const want = "What each answer does:\n" +
-		"- Postgres: The store is Postgres. The plan stays as filed: no planner round.\n" +
-		"- SQLite: The store is SQLite. The plan goes back to the planner" + back +
-		"- your own words: The plan goes back to the planner with your words" + back +
+		"- Postgres: The store is Postgres. The plan stays as filed.\n" +
+		"- SQLite: The store is SQLite. The plan goes back to the planner.\n" +
+		"- your own words: The plan goes back to the planner with your words.\n" +
+		"The planner run that wrote revision 1 took 2 sessions, 1 hour and 1.54 EUR.\n" +
 		"You may answer this question with the answer tool (revision 1, question 1).\n"
 	if !strings.HasSuffix(got, want) {
 		t.Fatalf("the statement ends\n%s\nwant it to end\n%s", got[max(0, len(got)-len(want)-200):], want)
