@@ -1738,9 +1738,9 @@ func (t *turn) settleQuestion(answers bool) {
 }
 
 // land puts the messages that joined the turn, rows ids, after the rows
-// it stored so far, where the context reads them. A row another turn
-// already landed lands nowhere: its id comes back 0 and the turn did not
-// read it.
+// it stored so far, where the context reads them, and takes the cases of
+// the wakes among them (wakeCases). A row another turn already landed
+// lands nowhere: its id comes back 0 and the turn did not read it.
 func (t *turn) land(ids []int64) {
 	for _, id := range ids {
 		landed, err := t.c.cfg.Chat.StartQueued(context.WithoutCancel(t.r.Context()), t.p.Repository, t.owner, id)
@@ -1749,7 +1749,9 @@ func (t *turn) land(ids []int64) {
 			continue
 		}
 		if landed > 0 {
+			// a case wake's row it reads makes the case this turn's own
 			t.landed = append(t.landed, landed)
+			t.wakeCases = append(t.wakeCases, t.c.books.noted(t.key(), id)...)
 		}
 	}
 }
@@ -1767,7 +1769,6 @@ func (t *turn) landUnread() {
 	for _, m := range rows {
 		if m.Queued {
 			ids = append(ids, m.ID)
-			t.wakeCases = append(t.wakeCases, t.c.books.noted(t.key(), m.ID)...)
 		}
 	}
 	t.land(ids)

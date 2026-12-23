@@ -472,7 +472,8 @@ resources page, a period that recurs and no instant.
   deciding wake nor a read is refused, with how that turn ends. In
   a wake's turn a call that needs a human's press becomes an `ask` whose
   `Do it` choice runs the call. A case that climbs its rungs is acted on in
-  its own wake alone: a decision and a hand-up alike (`answer` or
+  its own wake alone, or in the turn that lands that wake's row queued
+  behind it, which then reads the wake in its place: a decision and a hand-up alike (`answer` or
   `attach_analysis` with its `case_id`, or with none, which acts on the
   card's case, a merge or a plan answer on it) are refused in any other
   turn with the case's id and the door its own

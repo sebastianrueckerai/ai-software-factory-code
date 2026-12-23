@@ -1377,11 +1377,11 @@ func (t *turn) mergeOnRungs(k kernel.Task, q kernel.ApprovalRequest) error {
 	return caseHeld(k, c)
 }
 
-// ownCase says this turn is the wake of case id: the one turn that acts on
-// it while it climbs, the ladder's one judgment of its card, whose cost
-// the case's step books.
+// ownCase says this turn read the wake of case id, its own or one it
+// landed: the one turn that acts on it while it climbs, the ladder's one
+// judgment of its card, whose cost the case's step books.
 func (t *turn) ownCase(id int64) bool {
-	return t.a.caseWake() && slices.Contains(t.wakeCases, id)
+	return slices.Contains(t.wakeCases, id)
 }
 
 // caseHeld refuses an act on card k's case c, which climbs its rungs, in a
