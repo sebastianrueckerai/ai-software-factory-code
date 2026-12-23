@@ -278,6 +278,8 @@ func TestAStageTurnReplacesOneCriterionRetiresOneAndCutsItsOwnCards(t *testing.T
 	}
 	wantRefused(t, "a third criterion of the stage", w.draft(policy.ToolPutCriterion, answers.Criterion{ID: "stats_reset", Kind: "invariant", Promise: "Stats stay.", Suite: "internal/stats"}),
 		"put_criterion: stage stats adds or replaces 2 criteria, its bound. Leave this one to a later stage with put_stage, or plan_drop one it adds or replaces")
+	wantRefused(t, "a change of the running stage at the criteria step", w.draft(policy.ToolPutStage, map[string]any{"id": "stats", "summary": "Clicks."}),
+		"put_stage: stage stats is running: its cards are cut now. Put a new stage after it")
 	if res := w.handIn(stagesStepCrit, map[string]any{}); len(res.Findings) > 0 {
 		t.Fatalf("the criteria's hand-in: %+v", res)
 	}
@@ -295,7 +297,7 @@ func TestAStageTurnReplacesOneCriterionRetiresOneAndCutsItsOwnCards(t *testing.T
 		w.putCard(c)
 	}
 	wantRefused(t, "a third card of the stage", w.draft(policy.ToolPutCard, stagesCard("docs", "feature", "stats_count")),
-		"put_card: stage stats holds 2 cards, its bound. Fold work into a card it holds, or move it to a later stage with put_stage")
+		"put_card: stage stats holds 2 cards, its bound. Fold work into a card it holds")
 	if res := w.handIn(stagesStepCards, map[string]any{}); len(res.Findings) > 0 || res.Revision != 2 {
 		t.Fatalf("the cards' hand-in: %+v", res)
 	}

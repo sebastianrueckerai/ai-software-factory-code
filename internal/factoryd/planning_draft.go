@@ -620,7 +620,7 @@ func (r *planning) putStage(ctx context.Context, f planFiling, step string, raw 
 		i := itemIndex(*draft, draftStage, a.ID)
 		order := draftStages(*draft)
 		at := slices.IndexFunc(order, func(st plans.Stage) bool { return st.ID == a.ID })
-		if refused = stageRefusal(tool, f, *draft, a.ID); refused != "" {
+		if refused = stageRefusal(tool, f, step, *draft, a.ID); refused != "" {
 			return false, nil
 		}
 		if run := runningAt(f, *draft); a.Position > 0 && a.Position <= run+1 {
@@ -672,10 +672,12 @@ func (r *planning) putStage(ctx context.Context, f planFiling, step string, raw 
 	return r.stored(ctx, f, step, d, p, "")
 }
 
-// stageRefusal is the refusal of tool's change to stage id of draft d of
-// plan f, "" for none: once the plan has a revision, a done stage and the
-// running one stay as they are.
-func stageRefusal(tool string, f planFiling, d PlanDraft, id string) string {
+// stageRefusal is the refusal of tool's change at step to stage id of
+// draft d of plan f, "" for none: once the plan has a revision, a done
+// stage and the running one stay as they are. Only the steps that put
+// stages reach it, and only one that also puts cards can change the
+// running stage's cards.
+func stageRefusal(tool string, f planFiling, step string, d PlanDraft, id string) string {
 	if f.st.newest == nil {
 		return ""
 	}
@@ -685,9 +687,24 @@ func stageRefusal(tool string, f planFiling, d PlanDraft, id string) string {
 	case at < run:
 		return fmt.Sprintf("%s: stage %s is done: its work is on the record. Put a new stage after the running one", tool, id)
 	case at == run:
-		return fmt.Sprintf("%s: stage %s is running: its cards are cut now. Change its cards, or put a new stage after it", tool, id)
+		way := "Put a new stage after it"
+		if stepHolds(step, policy.ToolPutCard) {
+			way = "Change its cards, or put a new stage after it"
+		}
+		return fmt.Sprintf("%s: stage %s is running: its cards are cut now. %s", tool, id, way)
 	}
 	return ""
+}
+
+// stepHolds tells that the planner's step holds the draft tool.
+func stepHolds(step, tool string) bool {
+	return slices.Contains(draftSteps[tool], step)
+}
+
+// laterStage tells that a planner at step on plan f can move work to a
+// later stage: the step holds put_stage and the plan has stages.
+func laterStage(f planFiling, step string) bool {
+	return f.shape.Integration && stepHolds(step, policy.ToolPutStage)
 }
 
 // runningAt is the place among draft d's stages of the stage that runs:
@@ -805,7 +822,7 @@ func (r *planning) putCriterion(ctx context.Context, f planFiling, step string, 
 				return it.Kind == draftCriterion && json.Unmarshal(it.Body, &e) == nil && e.Replaces == c.ID
 			})
 		}
-		if refused = criterionRefusal(f, revisions, *draft, c, i < 0); refused != "" {
+		if refused = criterionRefusal(f, step, revisions, *draft, c, i < 0); refused != "" {
 			return false, nil
 		}
 		p.found = append(criterionFindings(c), PromiseBounds([]plans.PlanCriterion{c})...)
@@ -851,13 +868,13 @@ func (r *planning) putCriterion(ctx context.Context, f planFiling, step string, 
 	return r.stored(ctx, f, step, d, p, also)
 }
 
-// criterionRefusal is the refusal of a put that makes criterion c in
-// draft d of a plan whose stored revisions are revisions, "" for none: an
+// criterionRefusal is the refusal of a put at step that makes criterion c
+// in draft d of a plan whose stored revisions are revisions, "" for none: an
 // id never changes its meaning, a replaces names a criterion of the
 // newest revision, and the stage the run cuts on plan f adds or replaces
 // at most the shape's bound of criteria (stageCriteria). isNew tells that
 // d holds no criterion of c's id.
-func criterionRefusal(f planFiling, revisions []plans.Plan, d PlanDraft, c plans.PlanCriterion, isNew bool) string {
+func criterionRefusal(f planFiling, step string, revisions []plans.Plan, d PlanDraft, c plans.PlanCriterion, isNew bool) string {
 	const tool = policy.ToolPutCriterion
 	known := false
 	for i := len(revisions) - 1; i >= 0; i-- {
@@ -885,7 +902,11 @@ func criterionRefusal(f planFiling, revisions []plans.Plan, d PlanDraft, c plans
 	others := slices.DeleteFunc(draftCriteria(d), func(o plans.PlanCriterion) bool { return o.ID == c.Replaces || o.Replaces == c.ID })
 	stage := cutStage(f, d)
 	if n := len(stageCriteria(f.st.newest, others, stage)); isNew && len(stageCriteria(f.st.newest, []plans.PlanCriterion{c}, stage)) > 0 && n >= f.shape.CriteriaBound() {
-		return fmt.Sprintf("%s: %s adds or replaces %d criteria, its bound. Leave this one to a later stage with %s, or %s one it adds or replaces", tool, stageWords(stage), n, policy.ToolPutStage, policy.ToolPlanDrop)
+		way := fmt.Sprintf("%s one it adds or replaces, or fold this one's claim into another", policy.ToolPlanDrop)
+		if laterStage(f, step) {
+			way = fmt.Sprintf("Leave this one to a later stage with %s, or %s one it adds or replaces", policy.ToolPutStage, policy.ToolPlanDrop)
+		}
+		return fmt.Sprintf("%s: %s adds or replaces %d criteria, its bound. %s", tool, stageWords(stage), n, way)
 	}
 	return ""
 }
@@ -937,7 +958,11 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 	err = r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
 		i := itemIndex(*draft, draftCard, a.Key)
 		if n := len(cutCards(f, *draft)); i < 0 && n >= f.shape.MaxCards {
-			refused = fmt.Sprintf("%s: %s holds %d cards, its bound. Fold work into a card it holds, or move it to a later stage with %s", tool, stageWords(cutStage(f, *draft)), n, policy.ToolPutStage)
+			way := "Fold work into a card it holds"
+			if laterStage(f, step) {
+				way += ", or move it to a later stage with " + policy.ToolPutStage
+			}
+			refused = fmt.Sprintf("%s: %s holds %d cards, its bound. %s", tool, stageWords(cutStage(f, *draft)), n, way)
 			return false, nil
 		}
 		var filed, filedBrief json.RawMessage
@@ -1518,7 +1543,7 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 			return false, nil
 		}
 		if a.Of == draftStage {
-			if refused = stageRefusal(tool, f, *draft, a.ID); refused != "" {
+			if refused = stageRefusal(tool, f, step, *draft, a.ID); refused != "" {
 				return false, nil
 			}
 		}
@@ -1638,7 +1663,7 @@ func putBack(st replanState, kind, id string) string {
 func dropsKind(step, of string) []string {
 	var own []string
 	for _, kind := range []string{draftStage, draftCriterion, draftCard} {
-		if slices.Contains(draftSteps[putTools[kind]], step) {
+		if stepHolds(step, putTools[kind]) {
 			own = append(own, "of "+kind)
 		}
 	}
@@ -1863,7 +1888,7 @@ func draftRows(f planFiling, p plans.Plan, d PlanDraft, step, of string) string 
 	// none is the line of an empty list: its put tool, for the step that
 	// puts it
 	none := func(head, kind string) {
-		if slices.Contains(draftSteps[putTools[kind]], step) {
+		if stepHolds(step, putTools[kind]) {
 			fmt.Fprintf(&b, "%s: none. %s stores it.\n", head, putTools[kind])
 			return
 		}
