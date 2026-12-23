@@ -77,6 +77,16 @@ func TestAStageIsPutMovedReadListedAndDropped(t *testing.T) {
 	if res, err := w.stagesFile(stagesStepCrit, stagesCriteria()); err != nil || len(res.Findings) > 0 {
 		t.Fatalf("the criteria: %+v, %v", res, err)
 	}
+	// the cards step cuts the first stage now
+	if got := w.draft(policy.ToolPlanList, answers.PlanList{}).Text; !strings.HasPrefix(got, "The plan draft. This run cuts stage links, 1 of 2.\n") ||
+		!strings.Contains(got, "Stages: 2, in build order\n"+
+			`  links  running  builds on -      0 findings  "Links and redirects"`+"\n"+
+			`  stats  ahead    builds on links  0 findings  "Click stats"`+"\n") {
+		t.Fatalf("the list at the cards step:\n%s", got)
+	}
+	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "stage", ID: "links"}).Text; !strings.HasPrefix(got, "stage links: running, 0 findings.\n") {
+		t.Fatalf("the read at the cards step:\n%s", got)
+	}
 	for _, c := range []draftCard{stagesFoundation(), stagesCard("links-api", "feature", "links_crud"), stagesCard("redirects", "feature", "redirect_302", "links-api"), stagesIntegration()} {
 		w.putCard(c)
 	}

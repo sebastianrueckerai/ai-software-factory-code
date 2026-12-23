@@ -335,7 +335,7 @@ func (r *planning) FileDraft(ctx context.Context, taskID, tool string, raw json.
 		return pp.Origin != gateresults.ProofOriginHoldout || pp.DropReason == sweptReason
 	})
 	if tool == policy.ToolPlanRead {
-		return readItem(f, d, p, holdouts, raw), nil
+		return readItem(f, d, p, step, holdouts, raw), nil
 	}
 	var a answers.PlanList
 	if found := draftArgs(tool, raw, &a); found != nil {
@@ -1248,7 +1248,7 @@ func revertKeys(d PlanDraft) []string {
 // takes them, or a card as put_card takes it with its state, each with
 // its findings; or one of the plan's hold-outs or every one, read-only.
 // The schema's enum admits no other of.
-func readItem(f planFiling, d PlanDraft, p plans.Plan, holdouts []gateresults.PlanProof, raw json.RawMessage) AnswerFiled {
+func readItem(f planFiling, d PlanDraft, p plans.Plan, step string, holdouts []gateresults.PlanProof, raw json.RawMessage) AnswerFiled {
 	st := f.st
 	const tool = policy.ToolPlanRead
 	var a answers.PlanRead
@@ -1259,7 +1259,7 @@ func readItem(f planFiling, d PlanDraft, p plans.Plan, holdouts []gateresults.Pl
 	case draftSpec:
 		return readSpec(st, d)
 	case draftStage:
-		return readStages(f, d, a.ID)
+		return readStages(f, d, step, a.ID)
 	case draftCriterion:
 		if read := readCriteria(st, d, p, a.ID); len(read.Findings) == 0 || !slices.ContainsFunc(holdouts, func(h gateresults.PlanProof) bool { return holdoutEntry(h.Idx) == a.ID }) {
 			return read
@@ -1376,10 +1376,10 @@ func readSpec(st replanState, d PlanDraft) AnswerFiled {
 	return AnswerFiled{Text: b.String()}
 }
 
-// readStages answers plan_read of stage id of draft d of plan f, or of
-// every stage for none: each as put_stage takes it, with its state and
-// the stage of the newest revision while the draft's differs.
-func readStages(f planFiling, d PlanDraft, id string) AnswerFiled {
+// readStages answers plan_read of stage id of draft d of plan f at step,
+// or of every stage for none: each as put_stage takes it, with its state
+// and the stage of the newest revision while the draft's differs.
+func readStages(f planFiling, d PlanDraft, step, id string) AnswerFiled {
 	var b strings.Builder
 	for _, it := range d.Items {
 		if it.Kind != draftStage || id != "" && it.ID != id {
@@ -1391,7 +1391,7 @@ func readStages(f planFiling, d PlanDraft, id string) AnswerFiled {
 			continue
 		}
 		body, _ := json.MarshalIndent(st, "", "  ")
-		fmt.Fprintf(&b, "stage %s: %s, %s.\n```json\n%s\n```\n", it.ID, draftStageState(f, d, it.ID), textutil.Plural(len(it.Findings), "finding", "findings"), body)
+		fmt.Fprintf(&b, "stage %s: %s, %s.\n```json\n%s\n```\n", it.ID, draftStageState(f, d, step, it.ID), textutil.Plural(len(it.Findings), "finding", "findings"), body)
 		b.WriteString(findingsBlock(it.Findings))
 		if filed, _, _ := filedItem(f.st, draftStage, it.ID); filed != nil {
 			if was := filedStage(filed); string(was) != string(body) {
@@ -1420,21 +1420,25 @@ func filedStage(body json.RawMessage) []byte {
 	return out
 }
 
-// draftStageState is the state of stage id of draft d of plan f: the
-// stage the run cuts runs, or comes next on a plan with no revision yet,
-// those before it are done, those after ahead.
-func draftStageState(f planFiling, d PlanDraft, id string) string {
+// draftStageState is the state of stage id of draft d of plan f at
+// step: the stage the run cuts runs, or comes next at the spec and the
+// criteria steps (cutsNext), those before it are done, those after ahead.
+func draftStageState(f planFiling, d PlanDraft, step, id string) string {
 	at := slices.IndexFunc(draftStages(d), func(st plans.Stage) bool { return st.ID == id })
 	switch run := cutAt(f, d); {
 	case at < run:
 		return stageDone
-	case at == run && f.st.newest == nil:
+	case at == run && cutsNext(step):
 		return stageNext
 	case at == run:
 		return stageRunning
 	}
 	return stageAhead
 }
+
+// cutsNext tells whether a run at step cuts its stage's cards at a later
+// step: the spec's and the criteria's, before the cards step.
+func cutsNext(step string) bool { return step == StepPlanSpec || step == stepPlanCriteria }
 
 // readCriteria answers plan_read of criterion id of draft d of the plan
 // whose record is st and which makes plan p, or of every criterion for
@@ -1884,7 +1888,7 @@ func draftRows(f planFiling, p plans.Plan, d PlanDraft, step, of string) string 
 		b.WriteString(".")
 		if at := cutAt(f, d); at >= 0 {
 			cuts := "This run"
-			if step == StepPlanSpec || step == stepPlanCriteria {
+			if cutsNext(step) {
 				cuts = "This run's cards step"
 			}
 			fmt.Fprintf(&b, " %s cuts stage %s, %d of %d.", cuts, stages[at].ID, at+1, len(stages))
@@ -1946,7 +1950,7 @@ func draftRows(f planFiling, p plans.Plan, d PlanDraft, step, of string) string 
 			rows := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 			for _, s := range stages {
 				it := d.Items[itemIndex(d, draftStage, s.ID)]
-				fmt.Fprintf(rows, "  %s\t%s\tbuilds on %s\t%s\t%q\n", s.ID, draftStageState(f, d, s.ID), orNone(s.After), textutil.Plural(len(it.Findings), "finding", "findings"), s.Title)
+				fmt.Fprintf(rows, "  %s\t%s\tbuilds on %s\t%s\t%q\n", s.ID, draftStageState(f, d, step, s.ID), orNone(s.After), textutil.Plural(len(it.Findings), "finding", "findings"), s.Title)
 			}
 			_ = rows.Flush()
 		case draftCriterion:
