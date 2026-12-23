@@ -316,12 +316,12 @@ func TestAConfirmationThatCarriesTheChangeIsTheHumansAlone(t *testing.T) {
 	}
 	req := httptest.NewRequest(http.MethodPost, "/tasks/t-p/plan/answer", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
-	if _, err := r.c.doAnswerPlanQuestion(t.Context(), button(req), "t-p", 1, 1, plans.DecisionConfirm, ""); err != nil {
+	if _, err := r.c.doAnswerPlanQuestion(t.Context(), button(req), "t-p", 1, 1, plans.DecisionConfirm, "Keep the export to one file."); err != nil {
 		t.Fatalf("the human's confirm: %v", err)
 	}
 	intent, err := r.pg.PlanIntent(t.Context(), "t-p")
-	if err != nil || len(intent) != 1 || intent[0].Author != s.user || intent[0].Text != "Kept the change of revision 1: stage export added; csv_export added; stage old dropped." {
-		t.Fatalf("intent %+v (%v), want the kept change without the planner's reason", intent, err)
+	if err != nil || len(intent) != 1 || intent[0].Author != s.user || intent[0].Text != "Kept the change of revision 1 (stage export added; csv_export added; stage old dropped): Keep the export to one file." {
+		t.Fatalf("intent %+v (%v), want the kept change without the planner's reason, and the human's words", intent, err)
 	}
 }
 

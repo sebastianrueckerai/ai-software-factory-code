@@ -1359,7 +1359,8 @@ factory filed has no request. Then every word a human addresses to the
 plan at the console's doors, each with its kind: an answer to one of its
 questions, as the question and the reply, a change the human kept or
 undid as the change's lines (`Kept the change of revision 2: stage export
-added; csv_export added.`, without the planner's reasons of a drop), or
+added; csv_export added.`, without the planner's reasons of a drop, and
+the human's words beside a confirm that keeps it), or
 the note of an answer on an ask of the plan's card (`answer`); a change request or a replan's note
 (`comment`); a message to its running planner session (`message`). Words
 that come through the chat are the project agent's writing, in a turn

@@ -47,12 +47,15 @@ func AddIntent(ctx context.Context, store IntentStore, t kernel.Task, e plans.In
 }
 
 // AnswerIntent is answer q to a question of revision as the intent holds
-// it: a change kept or undone by the change's lines (keptLines), a
-// confirmation by its revision alone, whose text is the plan's own, and
-// any other question by its words and the reply.
+// it: a change kept or undone by the change's lines (keptLines), with
+// the words a confirm that keeps it carries, a confirmation by its
+// revision alone, whose text is the plan's own, and any other question by
+// its words and the reply.
 func AnswerIntent(revision int, q plans.PlanQuestion) string {
 	change := keptLines(q.Change)
 	switch {
+	case q.AsksIntent() && q.AsFiled() && q.Kind == plans.QuestionConfirmation && q.Answer != "":
+		return fmt.Sprintf("Kept the change of revision %d (%s): %s", revision, change, q.Answer)
 	case q.AsksIntent() && q.AsFiled():
 		return fmt.Sprintf("Kept the change of revision %d: %s.", revision, change)
 	case q.Kind == plans.QuestionIntent && q.Answer == plans.IntentUndo:
