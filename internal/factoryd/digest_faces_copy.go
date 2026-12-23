@@ -645,7 +645,7 @@ var planConfirmFace = cardfaces.FaceSpec{
 				Left:     "Keeping it adds one more test, which the plan's last card must pass."}
 		}
 		p, _ := cardfaces.PlanOn(f)
-		s := cardfaces.Story{Planned: cardfaces.Line(cases.FirstSentence(strings.TrimSpace(p.Outcome)))}
+		s := cardfaces.Story{Planned: cardfaces.Line(textutil.FirstSentence(strings.TrimSpace(p.Outcome)))}
 		if len(p.Cards) > 0 {
 			s.Happened = cmp.Or(cardfaces.Line("Its cards: "+textutil.AndList(p.Cards)+"."), fmt.Sprintf("It files %s, listed in the full brief.", textutil.Plural(len(p.Cards), "card", "cards")))
 		}

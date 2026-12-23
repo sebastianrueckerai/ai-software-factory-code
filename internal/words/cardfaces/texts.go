@@ -680,7 +680,7 @@ func WhyOf(s string) string {
 		return ""
 	}
 	s = textutil.Capitalize(s)
-	if utf8.RuneCountInString(s) > brief.WhyMax || len(brief.SentenceBreaks(s)) > 0 || strings.ContainsAny(s, ";—") {
+	if utf8.RuneCountInString(s) > brief.WhyMax || len(textutil.SentenceBreaks(s)) > 0 || strings.ContainsAny(s, ";—") {
 		return ""
 	}
 	return s

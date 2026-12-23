@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -152,15 +151,6 @@ func quotedList(labels []string) string {
 	return strings.Join(q, ", ")
 }
 
-// FirstSentence is the first sentence of text by the rule the editor's
-// check counts sentences with, "" for none.
-func FirstSentence(text string) string {
-	if s := sentencesOf(text); len(s) > 0 {
-		return s[0]
-	}
-	return ""
-}
-
 // sentencesOf are text's sentences, each on one line, none empty.
 func sentencesOf(text string) []string {
 	text = textutil.OneLine(text)
@@ -169,7 +159,7 @@ func sentencesOf(text string) []string {
 	}
 	var out []string
 	start := 0
-	for _, b := range brief.SentenceBreaks(text) {
+	for _, b := range textutil.SentenceBreaks(text) {
 		out = append(out, text[start:b[2]+1])
 		start = b[3]
 	}

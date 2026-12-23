@@ -219,7 +219,7 @@ func CloseBodyReason(body string) string {
 // line.
 func LeadSentence(text string) string {
 	first, _, _ := strings.Cut(strings.TrimSpace(text), "\n\n")
-	return FirstSentence(textutil.OneLine(first))
+	return textutil.FirstSentence(textutil.OneLine(first))
 }
 
 // maxEscalationText bounds the question, the reason and an information

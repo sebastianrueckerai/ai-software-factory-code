@@ -136,7 +136,7 @@ func (a ArchitectAnswer) planChangeFaults() []string {
 	switch r := strings.TrimSpace(a.Reason); {
 	case r == "":
 		out = append(out, "reason: missing: say in one sentence why the plan must break the rule")
-	case len(brief.SentenceBreaks(r)) > 0:
+	case len(textutil.SentenceBreaks(r)) > 0:
 		out = append(out, "reason: more than one sentence, give one")
 	}
 	return out
@@ -149,7 +149,7 @@ func (a ArchitectAnswer) cardFaults(scope ArchitectScope) []string {
 		out = append(out, "question: missing: give the question to the human in one sentence")
 	case len(strings.Fields(q)) > architectQuestionWords:
 		out = append(out, fmt.Sprintf("question: %d words, at most %d", len(strings.Fields(q)), architectQuestionWords))
-	case len(brief.SentenceBreaks(q)) > 0:
+	case len(textutil.SentenceBreaks(q)) > 0:
 		out = append(out, "question: more than one sentence, give one")
 	}
 	if strings.TrimSpace(a.Situation) == "" {

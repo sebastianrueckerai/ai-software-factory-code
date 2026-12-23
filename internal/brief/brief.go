@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // Text is a card's brief: its title, the opening paragraph of its
@@ -150,9 +151,7 @@ var (
 	sectionLabel = regexp.MustCompile(`\b(?:(?i:fault|requirement|step|task)\s+\d+[a-z]?(?:\.\d+)*|(?i:phase)\s+(?:\d+[a-z]?(?:\.\d+)*|[A-HJ-Z]))\b`)
 	linkTarget   = regexp.MustCompile(`\]\([^)]*\)`)
 	linkScheme   = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
-	sentenceEnd  = regexp.MustCompile(`([.!?]+\s+)\p{Lu}`)
 	osName       = regexp.MustCompile(`^[a-z]+OS$`)
-	abbreviation = regexp.MustCompile(`(?i)\b(?:e\.g|i\.e)$`)
 )
 
 // Check is every refusal of b for a card of job, each naming the
@@ -335,26 +334,13 @@ func branches(text string) []string {
 	return out
 }
 
-// SentenceBreaks are the ends of text's sentences before its last, each
-// the punctuation and the space as a submatch: a full stop, a question
-// mark or an exclamation mark before a capital, never after e.g. or i.e.
-func SentenceBreaks(text string) [][]int {
-	var out [][]int
-	for _, m := range sentenceEnd.FindAllStringSubmatchIndex(text, -1) {
-		if !abbreviation.MatchString(text[:m[2]]) {
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
 // WhyLine is whether why is one sentence of 1 to 160 runes. A sentence
 // ends at a full stop, a question mark or an exclamation mark before a
 // capital, so "e.g. in" ends none.
 func WhyLine(why string) bool {
 	why = strings.TrimSpace(why)
 	n := utf8.RuneCountInString(why)
-	return n > 0 && n <= WhyMax && !strings.Contains(why, "\n") && len(SentenceBreaks(why)) == 0
+	return n > 0 && n <= WhyMax && !strings.Contains(why, "\n") && len(textutil.SentenceBreaks(why)) == 0
 }
 
 func resolves(refs RefResolver, n int) bool {
@@ -397,7 +383,7 @@ func OfHumanIssue(title, body string) Text {
 		return b
 	}
 	first = strings.Join(strings.Fields(first), " ")
-	if ends := SentenceBreaks(first); len(ends) > 0 {
+	if ends := textutil.SentenceBreaks(first); len(ends) > 0 {
 		first = strings.TrimSpace(first[:ends[0][3]])
 	}
 	if utf8.RuneCountInString(first) <= WhyMax {
