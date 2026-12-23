@@ -350,17 +350,13 @@ func stepNotesOf(step string, change policy.StepChange) stepNotes {
 }
 
 // cutMessage is the session's next message after a model step cut at its
-// output limit, limit the tokens the step ended on: what was lost and the
-// way on for a step with one; for a step without, what fits a cut that no
-// tool call of the session came before (called false). "" for neither.
-func (n stepNotes) cutMessage(limit int, called bool) string {
-	switch {
-	case n.way != "":
+// output limit, limit the tokens the step ended on: what was lost, and the
+// way on of a step with one, else the next file or edit.
+func (n stepNotes) cutMessage(limit int) string {
+	if n.way != "" {
 		return fmt.Sprintf("Your last response reached its output limit of %d tokens and was cut, so what it was writing is lost. %s.", limit, textutil.Capitalize(n.way))
-	case !called:
-		return fmt.Sprintf("Your answer was cut at its output limit of %d tokens before any tool call, so nothing of it is kept. Make your first tool call now, and write the work in steps: one file or one edit per call.", limit)
 	}
-	return ""
+	return fmt.Sprintf("Your answer was cut at its output limit of %d tokens, so nothing of it is kept. Write the next file or edit now, one per call.", limit)
 }
 
 // storesWork tells whether a completed call of tool, as opencode names
@@ -380,8 +376,9 @@ func storesWork(tool string) bool {
 // session's next message, and a compaction notes.compacted: the session
 // runs on past the idle the cut may end its turn on, until a model step
 // starts after the message. A cut gets the message again only after the
-// session stored work since the last one (storesWork), and a step with no
-// way on gets it once; any other cut ends the turn as opencode ends it.
+// session stored work since the last one (storesWork), for a step with no
+// way on after a tool call since: two cuts with nothing done between end
+// the turn as opencode ends it.
 func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt, notes stepNotes, p *opencodeParser, emit func(harness.Event), exited <-chan struct{}) error {
 	evCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -425,9 +422,10 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 	m := &serveMapper{session: created.ID}
 	var replyErr error
 	// said: a message of the worker's is out, and no model step started
-	// since; cutSaid: the cut's message is out, and no work stored since;
-	// called: the session made a tool call; handedIn: the hand-in was asked
-	said, cutSaid, called, handedIn := false, false, false, false
+	// since; cutSaid: the cut's message is out, and no work stored since
+	// (a step with no way on: no tool call since); handedIn: the hand-in
+	// was asked
+	said, cutSaid, handedIn := false, false, false
 	lines := &lineWriter{
 		line: func(b []byte) {
 			data, ok := bytes.CutPrefix(b, []byte("data:"))
@@ -438,17 +436,13 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 			if out.line != nil {
 				p.line(out.line, emit)
 			}
-			called = called || out.tool
 			switch {
 			case out.step:
 				said = false
-			case out.stored:
+			case out.stored, out.tool && notes.way == "":
 				cutSaid = false
 			case out.cut > 0 && !cutSaid:
-				text := notes.cutMessage(out.cut, called)
-				if text == "" {
-					break
-				}
+				text := notes.cutMessage(out.cut)
 				if err := o.say(ctx, text); err != nil {
 					log.Printf("opencode: the cut's message: %v", err)
 				} else {
@@ -603,7 +597,7 @@ type serveMapper struct {
 type served struct {
 	line       []byte
 	permission string
-	// step marks a model step's start, tool a tool call's part, stored a
+	// step marks a model step's start, tool a tool call that ran, stored a
 	// completed call that stored work (storesWork) and compacted the end
 	// of a compaction; cut is the output and reasoning tokens of a step
 	// that finished at its output limit, 0 for any other part
@@ -667,9 +661,7 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 			out.tool, out.stored = true, part.State.Status == "completed" && storesWork(part.Tool)
 			return out
 		case part.Type == "tool" && part.State.Status == "pending":
-			out := runLine("tool_input", "part", pr.Part)
-			out.tool = true
-			return out
+			return runLine("tool_input", "part", pr.Part)
 		case part.Type == "tool" && part.State.Status == "running" && part.ID != "" && !m.started[part.ID]:
 			if m.started == nil {
 				m.started = map[string]bool{}
