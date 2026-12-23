@@ -1605,7 +1605,6 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 			added++
 		}
 	}
-	note := fmt.Sprintf("replanned at revision %d: kept %d, changed %d, dropped %d, added %d.", revision, count["kept"], count["changed"], count["dropped"], added)
 	var off []string
 	for i, k := range cards {
 		// a key comes off main as its last card, whose merge the revert takes
@@ -1613,14 +1612,23 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 			off = append(off, next.TakeOffLine(fmt.Sprintf("#%d (%s)", k.IssueNumber, k.PlanKey), k.PlanKey))
 		}
 	}
+	note := fmt.Sprintf("replanned at revision %d: kept %d, changed %d, dropped %d, added %d.", revision, count["kept"], count["changed"], count["dropped"], added)
+	if count["changed"]+count["dropped"]+added+len(off) == 0 {
+		note = fmt.Sprintf("replanned at revision %d: changed nothing, kept %d.", revision, count["kept"])
+	}
 	if len(off) > 0 {
 		note += fmt.Sprintf(" It takes %s off main.", strings.Join(off, "; "))
 	}
+	by, said := step.By, step.Comment
 	i := slices.IndexFunc(cards, func(k kernel.Task) bool { return k.ID == step.Card })
 	switch {
 	case step.Origin == kernel.ReplanPerson:
-		comment := sanitize.Inbound(step.Comment)
-		note += fmt.Sprintf("\nAsked by %s: %s", cmp.Or(step.By, "a person"), comment)
+		var at time.Time
+		if by, said, at, err = r.lastAsk(ctx, p, step); err != nil {
+			return err
+		}
+		comment := sanitize.Inbound(said)
+		note += fmt.Sprintf("\nAsked by %s at %s UTC: %s", by, at.UTC().Format(kernel.LayoutStamp), comment)
 		if step.OffMain && slices.ContainsFunc(cards, func(k kernel.Task) bool { return k.RevertedAt != nil && !k.RevertedAt.Before(step.Time) }) {
 			if c := strings.TrimSpace(comment); c != "" && !strings.ContainsAny(c[len(c)-1:], ".!?") {
 				note += "."
@@ -1668,7 +1676,7 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 		}
 	}
 	detail := map[string]any{"revision": revision, "kept": count["kept"], "changed": count["changed"], "dropped": count["dropped"], "added": added,
-		"origin": step.Origin, "by": step.By, "comment": step.Comment}
+		"origin": step.Origin, "by": by, "comment": said}
 	if len(next.TakeOffMain) > 0 {
 		detail["take_off_main"] = next.TakeOffMain
 	}
@@ -1683,6 +1691,48 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 		return fmt.Errorf("record replanned: %w", err)
 	}
 	return nil
+}
+
+// lastAsk is the instruction plan p's planner last acted on under its
+// pending person's replan step: the newest of the writers' comments the
+// plan's run took since the step (its signal steps that ignore none) and
+// the messages sent to its sessions since (card_steered), else the step's
+// own note; who gave it, its words cut to MaxReplanComment, and when.
+func (r *planning) lastAsk(ctx context.Context, p kernel.Task, step plans.ReplanStep) (by, said string, at time.Time, err error) {
+	by, said, at = cmp.Or(step.By, "a person"), step.Comment, step.Time
+	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
+	if err != nil {
+		return "", "", time.Time{}, fmt.Errorf("the timeline of %s: %w", p.ID, err)
+	}
+	var taken []int64
+	if line := openStep(tl, plans.StepReplan, replanClosers...); line != nil {
+		for l := range bytes.SplitSeq(tl[bytes.LastIndex(tl, line)+len(line):], []byte("\n")) {
+			var s struct{ Step, Signal, Ignored string }
+			var c struct{ Comment int64 }
+			if json.Unmarshal(l, &s) == nil && json.Unmarshal(l, &c) == nil && s.Step == "signal" && s.Signal == stepnames.SignalHumanComment && s.Ignored == "" {
+				taken = append(taken, c.Comment)
+			}
+		}
+	}
+	comments, err := r.store.IntakeEvents(ctx, p.ID)
+	if err != nil {
+		return "", "", time.Time{}, err
+	}
+	for _, e := range comments {
+		if slices.Contains(taken, e.CommentID) && e.CreatedAt.After(at) {
+			by, said, at = e.Author, e.Body, e.CreatedAt
+		}
+	}
+	steers, err := r.store.TaskEventsOfKind(ctx, p.ID, kernel.EventCardSteered, 100)
+	if err != nil {
+		return "", "", time.Time{}, err
+	}
+	for _, e := range steers {
+		if text, _ := e.Detail["text"].(string); text != "" && e.At.After(at) {
+			by, said, at = e.Actor, text, e.At
+		}
+	}
+	return by, ReplanComment(said), at, nil
 }
 
 const (
