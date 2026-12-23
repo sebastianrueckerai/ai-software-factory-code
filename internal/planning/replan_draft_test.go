@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -448,5 +450,104 @@ func TestAReplanOfThreeLinesOfABriefIsOneEdit(t *testing.T) {
 	}
 	if got := w.kindRows(stagesStepReplan, ""); !slices.Equal(got, []string{"put export 0"}) {
 		t.Fatalf("rows %q, want the one edit", got)
+	}
+}
+
+// A revision stored before a rule came in can hold a criterion the rule
+// refuses: revision 1's board_crud moved under proofs/. A replan that
+// changes only the export card leaves board_crud as it is, and its
+// hand-in raises the finding the filing would, so a revision a human is
+// asked to confirm can be filed.
+func TestAReplanJudgesWhatItLeavesUntouched(t *testing.T) {
+	w := whiteboardWorld(t)
+	_, _, cards := whiteboard()
+	for _, c := range cards {
+		w.putCard(c)
+	}
+	if res, err := w.stagesFile(stagesStepCards, answers.CardsAnswer{}); err != nil || res.Revision != 1 {
+		t.Fatalf("revision 1: %+v, %v", res, err)
+	}
+	if _, err := w.pg.DB().ExecContext(context.Background(), `UPDATE plan_revisions SET plan = jsonb_set(plan, '{criteria}',
+			(SELECT jsonb_agg(CASE WHEN c->>'id' = 'board_crud' THEN jsonb_set(c, '{suite}', '"./proofs/board_crud"') ELSE c END ORDER BY o)
+				FROM jsonb_array_elements(plan->'criteria') WITH ORDINALITY e(c, o)))
+		WHERE task_id = 't-plan' AND revision = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.runner.Timeline().Append(context.Background(), "t-plan", stagesReplanStep,
+		map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "comment": "The export renders at twice the size.", "revision": 1}); err != nil {
+		t.Fatal(err)
+	}
+	w.startRun("t-plan")
+	if res := w.draft(policy.ToolPutCard, map[string]any{"key": "export", "summary": exportSummary}); len(res.Findings) > 0 {
+		t.Fatalf("the put: %q", res.Findings)
+	}
+	const found = `plan: criterion board_crud: suite "./proofs/board_crud" lies under proofs/, where the prover writes the hold-outs' tests, which no card may list: ` +
+		"name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there"
+	res, err := w.stagesFile(stagesStepReplan, map[string]any{})
+	if err != nil || !slices.Contains(res.Findings, found) || res.Revision != 0 {
+		t.Fatalf("the hand-in: %+v, %v; want refused with the finding on board_crud", res, err)
+	}
+	if n := slices.Index(res.Findings, found); slices.Contains(res.Findings[n+1:], found) {
+		t.Fatalf("the hand-in names the finding twice: %q", res.Findings)
+	}
+}
+
+// A replan's planner reads the plan's extra promises and changes none:
+// plan_list lists each with its state and claim, plan_read shows one
+// whole, and a read of one as a criterion names where it is. Each is
+// named holdout-<idx>, never by its own id, which may name its hidden
+// test, and a read by its own id finds none. The hand-in carries what of
+// the ask the replan leaves undone, which the revision keeps and its
+// comment and confirmation show the human.
+func TestAReplanReadsTheExtraPromisesAndSaysWhatItLeftUndone(t *testing.T) {
+	w := whiteboardReplan(t)
+	ctx := context.Background()
+	if _, err := w.pg.PutPlanProofs(ctx, "t-plan", 1, []gateresults.PlanProof{
+		{Idx: 1, Round: 1, ID: "label_round_trip", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofOkayed,
+			Claim: "A label holding a double quote is stored and read back as the same label", Inputs: `a note labelled a"b`, Expected: `the label a"b`},
+		{Idx: 2, Round: 1, ID: "edge_pair", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofProposed,
+			Claim: "An edge a to b and b to a both draw", Inputs: "edges a-b and b-a", Expected: "two arrows"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wantText(t, "the list of extra promises", w.draft(policy.ToolPlanList, answers.PlanList{Of: "extra_promises"}),
+		"Extra promises: 2, the human's: each is a claim the plan's criteria missed, kept or dropped on the plan's card, and no tool of yours changes one. plan_read of extra_promise shows one whole.\n"+
+			"  holdout-1  kept"+strings.Repeat(" ", 17)+"\"A label holding a double quote is stored and read back as the same label\"\n"+
+			"  holdout-2  waits for the human  \"An edge a to b and b to a both draw\"\n")
+	wantText(t, "one extra promise", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "extra_promise", ID: "holdout-1"}),
+		"extra promise holdout-1: kept, the human's: no tool of yours changes it.\n"+
+			"claim: A label holding a double quote is stored and read back as the same label\ninputs: a note labelled a\"b\nexpected: the label a\"b\n")
+	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: "holdout-1"}); !slices.Equal(got.Findings,
+		[]string{"plan_read: holdout-1 is an extra promise of the plan, no criterion: plan_read of extra_promise shows it"}) {
+		t.Fatalf("a read of the extra promise as a criterion: %+v", got)
+	}
+	wantRefused(t, "a read by its own id", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "extra_promise", ID: "label_round_trip"}),
+		"plan_read: the plan holds no extra promise label_round_trip. plan_list of extra_promises names them")
+	for _, got := range []factoryd.AnswerFiled{w.draft(policy.ToolPlanList, answers.PlanList{}), w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "extra_promise"})} {
+		if strings.Contains(got.Text, "label_round_trip") || strings.Contains(got.Text, "edge_pair") || !strings.Contains(got.Text, "holdout-2") {
+			t.Fatalf("a read names an extra promise by its own id, or not at all:\n%s", got.Text)
+		}
+	}
+	if res := w.draft(policy.ToolPutCard, map[string]any{"key": "export", "summary": exportSummary}); len(res.Findings) > 0 {
+		t.Fatalf("the put: %q", res.Findings)
+	}
+	const undone = "Extra promise holdout-1 is the human's to drop on the plan's card: I changed nothing of it."
+	res, err := w.stagesFile(stagesStepReplan, map[string]any{"not_done": undone})
+	if err != nil || len(res.Findings) > 0 || res.Revision != 2 {
+		t.Fatalf("the hand-in: %+v, %v; want revision 2", res, err)
+	}
+	p, _ := w.stagesStored(2)
+	if p.NotDone != undone {
+		t.Fatalf("revision 2 leaves undone %q, want %q", p.NotDone, undone)
+	}
+	if q := factoryd.ConfirmationQuestion(2, p, nil); !strings.Contains(q, "\nLeft undone of the ask: "+undone+"\n") {
+		t.Fatalf("the confirmation question lacks what is left undone:\n%s", q)
+	}
+	if _, err := w.requestPlan("t-plan", 2); err != nil {
+		t.Fatal(err)
+	}
+	comments := w.f.Issue(repo, 1).Comments
+	if len(comments) == 0 || !strings.Contains(comments[len(comments)-1].Body, "\n\nLeft undone of the ask: "+undone+"\n\n") {
+		t.Fatalf("the plan's comment lacks what is left undone: %+v", comments)
 	}
 }

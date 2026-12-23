@@ -171,7 +171,8 @@ type planHoldout struct {
 }
 
 // holdoutBlurbs are the hold-out states' words.
-var holdoutBlurbs = map[string]string{gateresults.ProofProposed: "waits for your answer", gateresults.ProofOkayed: "kept", gateresults.ProofDropped: "dropped"}
+var holdoutBlurbs = map[string]string{gateresults.ProofProposed: "waits for your answer", gateresults.ProofOkayed: "kept", gateresults.ProofDropped: "dropped",
+	gateresults.ProofFiled: "kept, its test written", gateresults.ProofStored: "kept, its test stored", gateresults.ProofOpened: "kept, its test opened at the gate"}
 
 func (c *Console) approvalCard(ctx context.Context, a kernel.ApprovalRequest, act actor, tasks map[string]kernel.Task, csrf string, approver, face bool) approvalCard {
 	t, ok := tasks[a.TaskID]

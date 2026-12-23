@@ -311,9 +311,10 @@ func (r *ladder) WaitOnProvider(ctx context.Context, cases []int64, detail strin
 
 // planOffer is the line of rung 2's statement on a plan case: what the
 // agent may do with the answer tool, as PlanAnswerRefusal allows it, and
-// where the revision's extra promises open wait and HoldoutRefusal lets
-// the agent keep or drop them, each of them with its claim, its inputs and
-// what it expects (HoldoutOffer). A question lists what each of its
+// where the revision's extra promises open wait, each of them with its
+// claim, its inputs and what it expects: how the agent keeps or drops
+// them where HoldoutRefusal lets it (HoldoutOffer), else that they wait
+// for the human (HoldoutsWait). A question lists what each of its
 // choices does, a confirmation what a revise does, with the cost of the
 // round that wrote the revision.
 func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresults.PlanProof, round cardfaces.PlanRound) string {
@@ -321,8 +322,11 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 	index, _ := sessionfacts.ToInt(c.Facts["index"])
 	at := fmt.Sprintf("revision %d, question %d", revision, index)
 	var settle string
-	if len(open) > 0 && plans.HoldoutRefusal(2, autonomy) == "" {
+	switch {
+	case len(open) > 0 && plans.HoldoutRefusal(2, autonomy) == "":
 		settle = HoldoutOffer(revision, open) + "\n"
+	case len(open) > 0:
+		settle = HoldoutsWait(revision, open) + "\n"
 	}
 	revise := " A revise: " + cardfaces.AnotherRound(round, " with your words")
 	if c.Kind == casekinds.CasePlanQuestion {
@@ -352,5 +356,5 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 	case reviseWhy == "":
 		return settle + confirmWhy + fmt.Sprintf(" You may request changes with the answer tool (%s, decision revise, with your words).", at) + revise
 	}
-	return confirmWhy
+	return settle + confirmWhy
 }

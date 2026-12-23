@@ -646,7 +646,10 @@ var planConfirmFace = cardfaces.FaceSpec{
 		if len(p.Promises) > 0 {
 			s.Left = cmp.Or(cardfaces.Line("It promises: "+strings.Join(p.Promises, " ")), fmt.Sprintf("It makes %s, listed in the full brief.", textutil.Plural(len(p.Promises), "promise", "promises")))
 		}
-		if len(p.OffMainWhys) > 0 {
+		switch {
+		case p.NotDone != "":
+			s.View = cmp.Or(cardfaces.Line("The planner left undone: "+p.NotDone), "The planner left part of the ask undone: the plan's comment on its issue says what.")
+		case len(p.OffMainWhys) > 0:
 			s.View = cmp.Or(cardfaces.Line("The planner's view: "+strings.Join(p.OffMainWhys, " ")), "The planner's view: each card it takes off main has its reason in the full brief.")
 		}
 		if p.Inside {

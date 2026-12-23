@@ -1250,13 +1250,14 @@ func batchLines(batch []factoryd.PlanAnswer) []string {
 	return lines
 }
 
-// doDecideHoldout runs a writer's okay or drop of hold-out idx of plan
-// id's newest revision as its decider, past the plan's guard
-// (factoryd.HoldoutRefusal): factoryd stores the decision. The agent gives
-// its reason, which the event records, and read, where the chat passes
-// it, refuses a decision its thread is not ready for. Nothing is posted on
-// the issue: the agent reads it, and the hold-outs stay hidden from the
-// agent by routing; the event feed carries the decision.
+// doDecideHoldout runs a writer's okay or drop of proposed hold-out idx
+// of plan id's newest revision as its decider, past the plan's guard
+// (factoryd.HoldoutRefusal), or a human's drop of a kept one at any time
+// before a criteria gate met it: factoryd stores the decision. The agent
+// gives its reason, as does a human who drops a kept one, which the row
+// and the event record, and read, where the chat passes it, refuses a
+// decision its thread is not ready for. Nothing is posted on the issue,
+// which the building agents read; the event feed carries the decision.
 func (c *Console) doDecideHoldout(ctx context.Context, a actor, id string, revision, idx int, verb, reason string, read func(kernel.Task) error) error {
 	if verb != "okay" && verb != "drop" {
 		return refuse(http.StatusBadRequest, "okay or drop is required")
@@ -1278,15 +1279,21 @@ func (c *Console) doDecideHoldout(ctx context.Context, a actor, id string, revis
 		}
 	}
 	var stale factoryd.ErrStalePlan
-	switch err := c.cfg.DecideHoldout(ctx, t.ID, revision, idx, verb, a.approver()); {
+	switch err := c.cfg.DecideHoldout(ctx, t.ID, revision, idx, verb, reason, a.decider != "agent"); {
 	case errors.As(err, &stale):
 		return refuse(http.StatusConflict, stale.Error())
 	case errors.Is(err, factoryd.ErrAnswered):
 		return refuse(http.StatusConflict, fmt.Sprintf("The confirmation of plan #%d is answered already, and its extra promises are settled.", t.IssueNumber))
+	case errors.Is(err, factoryd.ErrKeptHoldout):
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("Extra promise %d of plan #%d is kept, and a kept one is the human's to drop, with Drop it and a note on the plan's card. Tell the human why it should go, and leave the drop to the human.", idx, t.IssueNumber))
+	case errors.Is(err, factoryd.ErrDropReason):
+		return refuse(http.StatusBadRequest, fmt.Sprintf("Dropping a kept extra promise takes your reason in the note, 1 to %d characters.", maxPlanAnswer))
+	case errors.Is(err, factoryd.ErrHoldoutMet):
+		return refuse(http.StatusConflict, fmt.Sprintf("Extra promise %d of plan #%d passed a criteria gate already, so it stays on the plan.", idx, t.IssueNumber))
 	case a.via == kernel.ViaChat && (errors.Is(err, factoryd.ErrHoldoutClick) || errors.Is(err, factoryd.ErrNoHoldout)):
 		return refuseAgent(http.StatusConflict, fmt.Sprintf("Revision %d of plan #%d has no open extra promise %d. ", revision, t.IssueNumber, idx)+c.holdoutsOpen(ctx, t, revision))
 	case errors.Is(err, factoryd.ErrHoldoutClick):
-		return refuse(http.StatusConflict, fmt.Sprintf("Extra promise %d of plan #%d is not open in revision %d: it is kept or dropped already, or another revision proposed it. Reload the board for the ones still open.", idx, t.IssueNumber, revision))
+		return refuse(http.StatusConflict, fmt.Sprintf("Extra promise %d of plan #%d takes no %s now: a dropped one stays dropped, and a kept one takes only Drop it with a note, on the plan's card. Reload the board.", idx, t.IssueNumber, verb))
 	case errors.Is(err, factoryd.ErrNoHoldout):
 		return refuse(http.StatusConflict, fmt.Sprintf("Revision %d of plan #%d has no extra promise %d. Reload the board: each open one stands on its own page with Keep it and Drop it.", revision, t.IssueNumber, idx))
 	case err != nil:

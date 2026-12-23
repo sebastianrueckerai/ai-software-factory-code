@@ -150,13 +150,14 @@ type HoldoutAnswer struct {
 
 // Faults are what the proposals' schema cannot say, input the call's
 // (holdoutInput): each id in the criterion charset and taken by no
-// criterion, earlier hold-out or other proposal, and each claim one
+// criterion, earlier hold-out or other proposal, each claim one
 // statement, as a question is an ask and a second sentence a background
-// or a compound.
+// or a compound, and no claim the same as a standing hold-out's or
+// another proposal's once folded (foldedClaim).
 func (a HoldoutAnswer) Faults(input any) []prompts.Fault {
 	in, _ := input.(holdoutInput)
 	var out []prompts.Fault
-	seen := map[string]bool{}
+	seen, said := map[string]bool{}, map[string]bool{}
 	for i, h := range a.Holdouts {
 		switch id := holdoutIDOf(h.ID); {
 		case !criterionID.MatchString(id):
@@ -168,6 +169,14 @@ func (a HoldoutAnswer) Faults(input any) []prompts.Fault {
 		if claim := SingleSpaced(h.Claim); strings.ContainsRune(claim, '?') || len(brief.SentenceBreaks(claim)) > 0 {
 			out = append(out, prompts.Fault{Line: fmt.Sprintf("holdouts[%d].claim: one statement, no question and no second sentence", i)})
 		}
+		folded := foldedClaim(h.Claim)
+		switch s, ok := in.claims[folded]; {
+		case ok:
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("holdouts[%d].claim: repeats extra promise %s, %s already: propose another claim, or none", i, s.ID, s.State)})
+		case said[folded]:
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("holdouts[%d].claim: repeats another proposal of this answer: give each claim once", i)})
+		}
+		said[folded] = true
 	}
 	return out
 }

@@ -133,8 +133,8 @@ func proofsDue(p plans.Plan, rows []gateresults.PlanProof) []proofDue {
 }
 
 // briefID is hold-out h's id in the prover's brief and filing: its own,
-// or its entry id once a criterion of p holds the same, since the planner,
-// blind to the hold-outs, may give a later criterion that id.
+// or its entry id once a criterion of p holds the same, since the planner
+// may give a later criterion that id.
 func briefID(p plans.Plan, h gateresults.PlanProof) string {
 	if slices.ContainsFunc(p.Criteria, func(c plans.PlanCriterion) bool { return c.ID == h.ID }) {
 		return holdoutEntry(h.Idx)

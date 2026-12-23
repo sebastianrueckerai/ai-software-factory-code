@@ -97,7 +97,7 @@ func (r *flow) admitResume(ctx context.Context, t kernel.Task, since time.Time) 
 	room := readPlaces(ctx, r.Places)
 	admitMu.Lock()
 	defer admitMu.Unlock()
-	why, ahead, err := slotWait(ctx, r.store, r.cfg.Policy().Tree, room, t, true)
+	why, ahead, err := slotWait(ctx, r.store, r.cfg.Policy().Tree, room, t, true, time.Now())
 	if err != nil {
 		return activityio.ResumeSlot{}, err
 	}

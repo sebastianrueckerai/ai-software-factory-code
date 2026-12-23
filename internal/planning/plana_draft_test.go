@@ -69,7 +69,7 @@ func wantRefusedRow(t *testing.T, w *world, step string, findings []string) {
 const (
 	noIntegration = "plan: 0 cards with role integration; the process wants exactly one"
 	redirectsSelf = "plan: card redirects: depends on itself"
-	redirectsBare = "plan: card redirects has no brief: write_brief stores it"
+	redirectsBare = "plan: card redirects has no brief: write it"
 )
 
 // A card put with no rung gets a finding at its put that names the two
@@ -195,9 +195,9 @@ func TestADraftToolRefusesWhatItCannotStore(t *testing.T) {
 		{"a read of a stage", policy.ToolPlanRead, map[string]any{"of": "stage", "id": "core"},
 			"plan_read: the draft holds no stage core. plan_list names the stages it holds"},
 		{"a read of the outline", policy.ToolPlanRead, map[string]any{"of": "outline"},
-			`plan_read: of "outline": give of spec, of stage or of criterion with its id or none, or of card with a card's key`},
+			`plan_read: of "outline": give of spec, of stage, of criterion or of extra_promise with its id or none, or of card with a card's key`},
 		{"a list of the outline", policy.ToolPlanList, map[string]any{"of": "outline"},
-			"plan_list: of names one list of the draft, stages, criteria or cards, or none for the whole draft"},
+			"plan_list: of names one list of the draft, stages, criteria or cards, the plan's extra_promises, or none for the whole draft"},
 		{"a drop of a criterion", policy.ToolPlanDrop, map[string]any{"of": "criterion", "id": "links_crud", "reason": "Not needed."},
 			`plan_drop: of "criterion": the cards step drops no criteria. Give of card`},
 		{"a put of a criterion", policy.ToolPutCriterion, map[string]any{"id": "links_crud", "promise": "A link is kept."},
@@ -447,11 +447,11 @@ func TestARefusedHandInNamesTheCardAndKeepsTheDraft(t *testing.T) {
 		}
 		w.putCard(c)
 	}
-	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}); !strings.Contains(got.Text, "brief missing") || !strings.HasSuffix(got.Text, "would refuse:\n  - plan: card export has no brief: write_brief stores it") {
+	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}); !strings.Contains(got.Text, "brief missing") || !strings.HasSuffix(got.Text, "would refuse:\n  - plan: card export has no brief: write it") {
 		t.Fatalf("the list before the hand-in:\n%s", got.Text)
 	}
 	res, err := w.stagesFile(stagesStepCards, answers.CardsAnswer{})
-	if err != nil || !slices.Equal(res.Findings, []string{"plan: card export has no brief: write_brief stores it"}) {
+	if err != nil || !slices.Equal(res.Findings, []string{"plan: card export has no brief: write it"}) {
 		t.Fatalf("hand-in: %+v, %v; want the export card's missing brief", res, err)
 	}
 	wantRefusedRow(t, w, stagesStepCards, res.Findings)

@@ -541,15 +541,32 @@ func agentDocHoldout(ctx context.Context, gwURL string, v policy.Version, hc *ht
 	if err != nil {
 		return nil, err
 	}
-	if _, err := r.ProposeHoldouts(ctx, agentDocCard(), 1, p, alias, reverts); err != nil {
+	if _, err := r.ProposeHoldouts(ctx, agentDocCard(), 1, p, nil, alias, reverts); err != nil {
 		return nil, err
+	}
+	type card struct {
+		Key     string `json:"key"`
+		Title   string `json:"title"`
+		Summary string `json:"summary,omitempty"`
+	}
+	focus := struct {
+		Criteria []string `json:"criteria"`
+		Cards    []card   `json:"cards"`
+	}{Criteria: []string{}, Cards: []card{}}
+	for _, c := range p.Criteria {
+		focus.Criteria = append(focus.Criteria, c.ID)
+	}
+	for _, c := range p.Cards {
+		focus.Cards = append(focus.Cards, card{Key: c.Key, Title: c.Title, Summary: c.Summary})
 	}
 	input := struct {
 		Spec         *plans.Spec           `json:"spec"`
 		Criteria     []plans.PlanCriterion `json:"criteria"`
+		ProposeFor   any                   `json:"propose_for"`
+		Standing     []struct{}            `json:"standing_extra_promises"`
 		PastFailures []string              `json:"past_failures"`
 		Max          int                   `json:"max"`
-	}{Spec: p.Spec, Criteria: p.Criteria, PastFailures: reverts, Max: factoryd.MaxHoldouts}
+	}{Spec: p.Spec, Criteria: p.Criteria, ProposeFor: focus, Standing: []struct{}{}, PastFailures: reverts, Max: factoryd.MaxHoldouts}
 	system, err := prompts.Build("holdout-proposer", factoryd.HoldoutSystem)
 	if err != nil {
 		return nil, err

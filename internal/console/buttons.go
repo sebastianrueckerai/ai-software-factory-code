@@ -49,12 +49,12 @@ func (c *Console) planChoiceOf(ctx context.Context, a actor, id string, revision
 	return qs[idx-1].Choices[pick-1], nil
 }
 
-// planHoldout posts a writer's okay or drop of one hold-out of the plan
-// (doDecideHoldout).
+// planHoldout posts a writer's okay or drop of one hold-out of the plan,
+// with the note as its reason (doDecideHoldout).
 func (c *Console) planHoldout(w http.ResponseWriter, r *http.Request) {
 	revision, _ := strconv.Atoi(r.PostFormValue("revision"))
 	idx, _ := strconv.Atoi(r.PostFormValue("index"))
-	c.pressed(w, r, c.doDecideHoldout(r.Context(), button(r), r.PathValue("id"), revision, idx, r.PostFormValue("verb"), "", nil))
+	c.pressed(w, r, c.doDecideHoldout(r.Context(), button(r), r.PathValue("id"), revision, idx, r.PostFormValue("verb"), r.PostFormValue("note"), nil))
 }
 
 // planChanges posts a writer's change request on the plan

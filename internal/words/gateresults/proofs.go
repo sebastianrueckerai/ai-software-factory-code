@@ -12,7 +12,9 @@ import "github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil
 // ProofTimedOut or ProofNotRun, Output what that run showed (proofOutput),
 // Flag ProofFlagUnrunnable when the result does not fit the proof's kind.
 // Judgment, Blocker, JudgmentReason and Recommendation are the review
-// model's judgment of the filing (ProofJudgment), "" for none.
+// model's judgment of the filing (ProofJudgment), "" for none. DropReason
+// is why a dropped hold-out was dropped. Met: a criteria gate of the
+// plan's cards found the hold-out, not dropped, green; the store's read.
 type PlanProof struct {
 	Idx       int    `json:"idx"`
 	Round     int    `json:"round"`
@@ -36,6 +38,8 @@ type PlanProof struct {
 	Blocker        string `json:"blocker"`
 	JudgmentReason string `json:"judgment_reason"`
 	Recommendation string `json:"recommendation"`
+	DropReason     string `json:"drop_reason"`
+	Met            bool   `json:"-"`
 }
 
 // AtMain is pp's run at main when the prover filed it, as one sentence a
