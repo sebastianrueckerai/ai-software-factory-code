@@ -602,8 +602,8 @@ const (
 	versionRoomWait workflow.Version = 1
 	// versionAskAgain (change id "ask-again", read where the approval wait
 	// takes SignalAskAgain): a wait whose request was withdrawn asks again,
-	// on the branch's head when it moved past the wait's. A run from before
-	// leaves the signal unread.
+	// on the branch's head when it moved past the wait's. A signal an older
+	// worker took in is left unread: the replay finds no marker for it.
 	versionAskAgain workflow.Version = 1
 )
 
