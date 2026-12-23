@@ -1410,14 +1410,10 @@ const ciLogTimeout = 30 * time.Second
 // opencode's MCP timeout.
 const imageLookTimeout = 145 * time.Second
 
-// digestTimeout bounds a digest at factoryd: its parts' budget
-// (policy.DigestBudget), which factoryd keeps itself, and the file's read
-// and the hand-over.
-const digestTimeout = policy.DigestBudget + 20*time.Second
-
 // FactorydTimeout bounds every hand-over to factoryd (the gateway's
 // Factoryd client), so each answer reaches the harness inside
-// policy.ToolCallLimit; the longest is a digest (digestTimeout).
+// policy.ToolCallLimit; the longest is a digest, whose reads and parts
+// factoryd keeps within policy.DigestBudget.
 const FactorydTimeout = policy.ToolCallLimit - 10*time.Second
 
 // admitTool refuses a tool the task may not call, with why (refusal).
@@ -1833,8 +1829,7 @@ func (s *Server) digest(ctx context.Context, c *toolCaller, in DigestIn) *mcp.Ca
 	case utf8.RuneCountInString(in.Ask) > maxDigestAsk:
 		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("ask is longer than %d characters: ask for the one thing you need from the file", maxDigestAsk))
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), digestTimeout)
-	defer cancel()
+	ctx = context.WithoutCancel(ctx)
 	text, calls, err := s.opts.Digester.Digest(ctx, c.task.ID, in)
 	if err != nil {
 		s.auditTool(c, tool, "error_digest", textutil.Truncate(err.Error(), 500), &c.task.SpentEUR, nil)

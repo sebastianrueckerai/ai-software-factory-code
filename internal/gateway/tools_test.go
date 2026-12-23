@@ -1046,15 +1046,10 @@ func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) 
 	}
 }
 
-// Every tool's wait ends before the gateway's client gives up on factoryd,
-// and that client before the harness gives up on the tool's answer.
-func TestEveryToolsWaitEndsBeforeTheHarnessGivesUp(t *testing.T) {
-	for name, wait := range gateway.ToolWaits {
-		if wait >= gateway.FactorydTimeout {
-			t.Errorf("%s waits up to %s, not under the %s a hand-over to factoryd has", name, wait, gateway.FactorydTimeout)
-		}
-	}
-	if gateway.FactorydTimeout >= policy.ToolCallLimit {
-		t.Errorf("a hand-over to factoryd has %s, not under the harness's %s", gateway.FactorydTimeout, policy.ToolCallLimit)
+// A digest's budget ends before the gateway's one bound on a hand-over to
+// factoryd, and that bound before the harness gives up on a tool's answer.
+func TestEveryHandOverEndsBeforeTheHarnessGivesUp(t *testing.T) {
+	if policy.DigestBudget >= gateway.FactorydTimeout || gateway.FactorydTimeout >= policy.ToolCallLimit {
+		t.Errorf("digest budget %s, hand-over bound %s, harness limit %s: want each under the next", policy.DigestBudget, gateway.FactorydTimeout, policy.ToolCallLimit)
 	}
 }
