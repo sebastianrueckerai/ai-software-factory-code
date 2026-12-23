@@ -1140,15 +1140,15 @@ func TestStoreImagesAnswersTheMatchingLinesAndTheTemplatesLines(t *testing.T) {
 		"# pin docker.io/library/golang:*.*.*\n" +
 		"FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:" + hex64("a") + " AS build"
 	for _, c := range []struct{ name, want string }{
-		{" golang ", "The factory's image store holds the images of its list. Its lines that match \"golang\":\n" +
+		{" golang ", "The image store's lines that match \"golang\":\n" +
 			"docker.io/library/golang:1.26.12@sha256:" + hex64("a") + "\n" +
 			"docker.io/library/golang:1.26.11-alpine@sha256:" + hex64("b") + "\n" + golang},
-		{"${UPSTREAM}docker.io/library/node:24", "The factory's image store holds the images of its list. Its lines that match \"docker.io/library/node:24\":\n" +
+		{"${UPSTREAM}docker.io/library/node:24", "The image store's lines that match \"docker.io/library/node:24\":\n" +
 			"docker.io/library/node:24-bookworm-slim@sha256:" + hex64("c") + "\n" +
 			"Your project's template ts-go names docker.io/library/node in Dockerfile at line 2. Write it the same way:\n" +
 			"# pin docker.io/library/node:24-bookworm-slim\n" +
 			"FROM ${UPSTREAM}docker.io/library/node:24-bookworm-slim@sha256:" + hex64("c") + " AS web"},
-		{"pause", "The factory's image store holds the images of its list. Its lines that match \"pause\":\n" +
+		{"pause", "The image store's lines that match \"pause\":\n" +
 			"registry.k8s.io/pause:3.10.2@sha256:" + hex64("f")},
 	} {
 		text, isErr := e.call(t, policy.ToolStoreImages, map[string]any{"name": c.name})
@@ -1168,13 +1168,13 @@ func TestStoreImagesAnswersTheNearestLinesOfAReferenceItLacks(t *testing.T) {
 	e := newToolEnv(t, running("coder"), storePolicy())
 	for _, c := range []struct{ name, want string }{
 		{"git.aisoftwarefactory.world/upstream/docker.io/library/golang:1.26-bookworm@sha256:" + hex64("9"),
-			"The factory's image store holds the images of its list. No line matches \"docker.io/library/golang:1.26-bookworm@sha256:" + hex64("9") + "\". Its lines of the name golang:\n" +
+			"No line of the image store matches \"docker.io/library/golang:1.26-bookworm@sha256:" + hex64("9") + "\". Its lines of the name golang:\n" +
 				"docker.io/library/golang:1.26.12@sha256:" + hex64("a") + "\n" +
 				"docker.io/library/golang:1.26.11-alpine@sha256:" + hex64("b") + "\n" +
 				"Your project's template ts-go names docker.io/library/golang in Dockerfile at line 5. Write it the same way:\n" +
 				"# pin docker.io/library/golang:*.*.*\n" +
 				"FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:" + hex64("a") + " AS build"},
-		{"python:3.13", "The factory's image store holds the images of its list. No line matches \"python:3.13\", and none is of the name python. " +
+		{"python:3.13", "No line of the image store matches \"python:3.13\", and none is of the name python. " +
 			"Its images are of these names: debian, golang, node, pause."},
 	} {
 		text, isErr := e.call(t, policy.ToolStoreImages, map[string]any{"name": c.name})
@@ -1204,7 +1204,7 @@ func TestStoreImagesCutsALongAnswer(t *testing.T) {
 	storeList = keep
 	text, isErr := e.call(t, policy.ToolStoreImages, map[string]any{"name": "library/x"})
 	lines := strings.Split(text, "\n")
-	if isErr || len(lines) != 12 || lines[0] != "The factory's image store holds the images of its list. Its lines that match \"library/x\":" ||
+	if isErr || len(lines) != 12 || lines[0] != "The image store's lines that match \"library/x\":" ||
 		lines[10] != "docker.io/library/x09:1@sha256:"+hex64("a") || lines[11] != "And 2 more: name the image closer." {
 		t.Errorf("a long answer = %v\n%s", isErr, text)
 	}
@@ -1219,7 +1219,7 @@ func TestStoreImagesReadsOnlyTheTasksOwnProject(t *testing.T) {
 	pv.Projects["plain"] = policy.ProjectConfig{Repository: "sf/plain"}
 	e := newToolEnv(t, task, pv)
 	text, isErr := e.call(t, policy.ToolStoreImages, map[string]any{"name": "golang:1.26.12"})
-	want := "The factory's image store holds the images of its list. Its lines that match \"golang:1.26.12\":\n" +
+	want := "The image store's lines that match \"golang:1.26.12\":\n" +
 		"docker.io/library/golang:1.26.12@sha256:" + hex64("a")
 	if isErr || text != want {
 		t.Errorf("a project without a template = %v\n%s\nwant\n%s", isErr, text, want)

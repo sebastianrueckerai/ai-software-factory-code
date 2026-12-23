@@ -50,10 +50,9 @@ func (s *Server) storeImages(c *toolCaller, in StoreImagesIn) *mcp.CallToolResul
 		}
 	}
 	b := &strings.Builder{}
-	b.WriteString("The factory's image store holds the images of its list. ")
 	match := slices.DeleteFunc(slices.Clone(refs), func(ref string) bool { return !strings.Contains(ref, name) })
 	if len(match) > 0 {
-		fmt.Fprintf(b, "Its lines that match %q:", name)
+		fmt.Fprintf(b, "The image store's lines that match %q:", name)
 	} else {
 		base := path.Base(imageName(name))
 		match = slices.DeleteFunc(slices.Clone(refs), func(ref string) bool { return path.Base(imageName(ref)) != base })
@@ -62,11 +61,11 @@ func (s *Server) storeImages(c *toolCaller, in StoreImagesIn) *mcp.CallToolResul
 			for _, ref := range refs {
 				names[path.Base(imageName(ref))] = true
 			}
-			fmt.Fprintf(b, "No line matches %q, and none is of the name %s. Its images are of these names: %s.", name, base, strings.Join(slices.Sorted(maps.Keys(names)), ", "))
+			fmt.Fprintf(b, "No line of the image store matches %q, and none is of the name %s. Its images are of these names: %s.", name, base, strings.Join(slices.Sorted(maps.Keys(names)), ", "))
 			s.auditTool(c, tool, "store_images_read", name, &c.task.SpentEUR, nil)
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: b.String()}}}
 		}
-		fmt.Fprintf(b, "No line matches %q. Its lines of the name %s:", name, base)
+		fmt.Fprintf(b, "No line of the image store matches %q. Its lines of the name %s:", name, base)
 	}
 	for _, ref := range match[:min(len(match), maxStoreLines)] {
 		b.WriteString("\n" + ref)
