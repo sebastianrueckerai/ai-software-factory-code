@@ -307,7 +307,7 @@ func TestAWatchWakeDecidesItsOwnEnd(t *testing.T) {
 		for _, m := range trn.replay(rows[1:3]) {
 			replayed = append(replayed, m.Role+": "+m.Content)
 		}
-		equal(t, "a later turn's replay of the refused reply", replayed, []string{"assistant: [said at " + saidAt(rows[1].At) + "] " + said, "user: " + wakeTextRefusal})
+		equal(t, "a later turn's replay of the refused reply", replayed, []string{"assistant: [said at " + saidAt(rows[1].At) + "] " + said, "user: [the factory refused your reply] " + wakeTextRefusal})
 		if len(opened) != 1 || opened[0] != strconv.FormatInt(rows[0].ID, 10)+" #5 waits for its review." || !slices.Equal(read, []string{"77 tell #5 waits for its review."}) {
 			t.Fatalf("opened %q, read %q; want the second text opened on the wake's row %d and read as a tell", opened, read, rows[0].ID)
 		}
