@@ -272,25 +272,41 @@ func findingWords(f Finding) string {
 // question finds.
 const scanMarker = " no update moves"
 
-// scanCard keeps p's one scan card on left, the findings of p's main at
-// head no update moves; why is why no update moves a fixable one. The
-// first finding files the card, which waits for the project agent first; a
-// later scan writes the card's face, and its issue's body, again with the
-// current list; an empty list closes the card. The agent card a hand-over
-// of the card filed is the open card while it lives, and the scan leaves
-// it as it is. A card a human or the agent closed, or a hand-over's agent
-// card that ended, while findings remain is followed by a new one. It
-// returns the report's line, "" for a card that stays as it was.
+// scanCard keeps p's scan card on left, the findings of p's main at head
+// no update moves, less those another card that has not ended carries
+// (carried); why is why no update moves a fixable one. The first finding
+// no card carries files the card, which waits for the project agent
+// first; a later scan writes the card's face, and its issue's body, again
+// with the current list; a list left empty closes the card. A finding
+// stays carried while the card that carries it lives: the agent card a
+// hand-over of the scan card filed, whatever its text says since, and any
+// card whose text names it. Once that card ends with the finding still in
+// main, the next scan files it again. It returns the report's line, "" for
+// a card that stays as it was.
 func (r *Jobs) scanCard(ctx context.Context, rt policy.Routine, n int, p kernel.Project, head string, left []Finding, why, note string) (string, error) {
 	card, open, err := r.Store.StandingQuestion(ctx, p.Repository, scanMarker)
-	if err != nil || open && card.Kind != "human" {
+	if err != nil {
 		return "", err
 	}
+	open = open && card.Kind == "human"
+	except := ""
+	if open {
+		except = card.ID
+	}
+	texts, err := r.Routines.CarriedTexts(ctx, p.Repository, except)
+	if err != nil {
+		return "", err
+	}
+	found := len(left)
+	left = slices.DeleteFunc(slices.Clone(left), func(f Finding) bool { return carried(f, texts) })
 	if len(left) == 0 {
 		if !open {
 			return "", nil
 		}
 		msg := fmt.Sprintf("The daily scan of main %s finds no known vulnerability left that no update moves, so this card closes.", textutil.ShortSHA(head))
+		if found > 0 {
+			msg = fmt.Sprintf("The daily scan of main %s finds each known vulnerability that no update moves on another open card, so this card closes.", textutil.ShortSHA(head))
+		}
 		if err := r.Timeline.WithdrawAsk(ctx, card, msg, nil); err != nil {
 			return "", err
 		}
@@ -300,7 +316,7 @@ func (r *Jobs) scanCard(ctx context.Context, rt policy.Routine, n int, p kernel.
 		if err := r.Store.TransitionTask(ctx, card.ID, cases.HumanCardWaits, "done"); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("%s: no known vulnerability is left that no update moves. Closed card %s.", p.Name, cases.ShownName(card)), nil
+		return fmt.Sprintf("%s: no known vulnerability is left that no update moves and no open card carries. Closed card %s.", p.Name, cases.ShownName(card)), nil
 	}
 	q := scanQuestion(rt, n, p, head, left, why, note)
 	if open {
@@ -339,6 +355,33 @@ func scanQuestion(rt policy.Routine, n int, p kernel.Project, head string, left 
 		Happened: fmt.Sprintf("The scan of main %s against OSV's database found %s%s.", textutil.ShortSHA(head), count, scanMarker),
 		Choices:  factoryd.HumanWorkChoices(p.Agents != policy.AgentsNone),
 	}
+}
+
+// carried says a text of texts names finding f, by its id or an alias.
+func carried(f Finding, texts []string) bool {
+	return slices.ContainsFunc(texts, func(t string) bool {
+		return slices.ContainsFunc(append([]string{f.ID}, f.Aliases...), func(id string) bool { return namesID(t, id) })
+	})
+}
+
+// namesID says text holds id as a whole id, not as part of a longer one.
+func namesID(text, id string) bool {
+	part := func(i int) bool {
+		c := text[i]
+		return c == '-' || c == '_' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
+	}
+	for from := 0; id != ""; {
+		i := strings.Index(text[from:], id)
+		if i < 0 {
+			return false
+		}
+		i += from
+		if end := i + len(id); (i == 0 || !part(i-1)) && (end == len(text) || !part(end)) {
+			return true
+		}
+		from = i + 1
+	}
+	return false
 }
 
 // scanList is the scan card's list of findings, a line for each package

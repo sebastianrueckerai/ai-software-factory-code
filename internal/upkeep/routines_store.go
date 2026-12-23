@@ -334,6 +334,34 @@ type RoutineRunStore interface {
 	// LastQuestion is repository's newest human card whose objective holds
 	// marker, whatever its status, false for none.
 	LastQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error)
+	// CarriedTexts are the texts of repository's cards that have not
+	// ended, but except, each with the text of the human card it was
+	// handed over from.
+	CarriedTexts(ctx context.Context, repository, except string) ([]string, error)
+}
+
+// CarriedTexts are the texts of repository's cards that have not ended,
+// but except: each card's own, and the text of the human card a hand-over
+// filed it from (factoryd.IntakeHandover), whose work it carries whatever
+// its own text says since.
+func (s *Store) CarriedTexts(ctx context.Context, repository, except string) ([]string, error) {
+	rows, err := s.DB().QueryContext(ctx, `SELECT t.objective || COALESCE(E'\n\n' || h.objective, '') FROM tasks t
+		LEFT JOIN intake_events e ON e.kind = $4 AND e.body = t.id
+		LEFT JOIN tasks h ON h.id = e.task_id
+		WHERE t.repository = $1 AND t.id <> $2 AND t.status <> ALL($3) ORDER BY t.id`, repository, except, cases.FinalStatuses, factoryd.IntakeHandover)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var text string
+		if err := rows.Scan(&text); err != nil {
+			return nil, err
+		}
+		out = append(out, text)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) LastQuestion(ctx context.Context, repository, marker string) (kernel.Task, bool, error) {

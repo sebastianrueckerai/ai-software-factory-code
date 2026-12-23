@@ -509,12 +509,17 @@ database, and the scan carries the date.
   a fixable one. Each later scan writes the card's text, and its issue's
   title and body, again with the current list instead of commenting; a
   finding the scan no longer finds leaves the list. When the list is
-  empty, the scan closes the card with a comment saying so. A card
-  handed to the factory ("Have the factory do it") stands as its agent
-  card while that card lives: the scan files no second card and leaves
-  the agent card as it is. A card a human or the agent closed, or an
-  agent card that ended, while findings remain is followed by a new one
-  at the next scan.
+  empty, the scan closes the card with a comment saying so. The list
+  leaves out each finding another card of the project that has not ended
+  carries, decided by its advisory ID or an alias: a card whose text names
+  it, and the agent card a hand-over of a scan card ("Have the factory do
+  it") filed, which carries the scan card's findings whatever its own text
+  says since (the hand-over's claim names the agent card). So a finding
+  such a card carries files no second card, and the scan leaves that card
+  as it is; a finding no card carries gets the scan card, filed anew when
+  none is open. Once the carrying card ends, done, closed or failed, with
+  the finding still in main, the next scan lists it again. A scan card
+  whose findings other cards all carry closes, saying so.
 - **The report.** The run reports each act, each ecosystem the copy
   lacks, and each main it could not scan, with why, as one inbox row by
   the routine's `tell`. A run that found nothing ends `no change`.
