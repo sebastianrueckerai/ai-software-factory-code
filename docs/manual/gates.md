@@ -12,7 +12,13 @@ activities, each with a timeline step and a comment on the pull request:
    structure rules, the architect's cards and the cards below a card of the
    architect may change its paths, and a card of a plan that switches rules
    off not the rule file), `migration: true` for schema migrations). The
-   class goes on the task row (`risk_class`). A pull request over the
+   class goes on the task row (`risk_class`). A card that changes a path
+   of the class `architect` it may not change gets a finding back that
+   names the paths: its change to the rule file is undone, since the
+   architect decides a structure rule in the card's way after its second
+   refusal, and a change to another such path that the card needs stays,
+   built around by nothing, while the session asks a human with
+   `escalate` whether to land it. A pull request over the
    policy's `large_lines` (1000; 0 switches it off) is class large: a
    person approves it, or denies it (requesting changes sends it back to
    the agent). A forbidden class fails the
