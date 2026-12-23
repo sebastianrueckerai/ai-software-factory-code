@@ -40,7 +40,7 @@ func OpenHoldouts(proofs []gateresults.PlanProof, revision int) []gateresults.Pl
 // open of revision reads: each by its number with its claim, its inputs
 // and what it expects, and how it keeps or drops one.
 func HoldoutOffer(revision int, open []gateresults.PlanProof) string {
-	lines := []string{fmt.Sprintf("This revision's extra promises wait to be kept or dropped, and its confirmation waits for them: each is a claim the plan's criteria missed, which a test the building agents never see checks once it is kept. "+
+	lines := []string{fmt.Sprintf("This revision's extra promises wait to be kept or dropped before its confirmation. "+
 		"Keep or drop each with the answer tool (revision %d, holdout its number, decision %s or %s, your reason as text).", revision, DecisionKeep, DecisionDrop)}
 	for _, p := range open {
 		lines = append(lines, cardfaces.HoldoutFactOf(p).Line())

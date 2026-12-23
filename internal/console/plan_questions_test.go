@@ -201,7 +201,7 @@ func TestAnExtraPromiseIsKeptOnlyOnTheFactsTheThreadHolds(t *testing.T) {
 	if err := trn.begin(); err != nil {
 		t.Fatal(err)
 	}
-	const facts = "This revision's extra promises wait to be kept or dropped, and its confirmation waits for them: each is a claim the plan's criteria missed, which a test the building agents never see checks once it is kept. " +
+	const facts = "This revision's extra promises wait to be kept or dropped before its confirmation. " +
 		"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text).\n" +
 		"- holdout 4: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409"
 	keep := func(idx string) string {

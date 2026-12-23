@@ -111,7 +111,7 @@ func TestAPlanQuestionsWakeHoldsEachOpenExtraPromisesFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "This revision's extra promises wait to be kept or dropped, and its confirmation waits for them: each is a claim the plan's criteria missed, which a test the building agents never see checks once it is kept. " +
+	const want = "This revision's extra promises wait to be kept or dropped before its confirmation. " +
 		"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text).\n" +
 		"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409\n" +
 		"- holdout 3: An edge a to b and b to a both draw\n  inputs: edges a-b and b-a\n  expected: two arrows\n" +
