@@ -152,8 +152,10 @@ whatever its project: the room on the nodes goes to the card that waited
 longest. A card of a project whose slots are all held is ahead of no one,
 and waits for its own count, its reason naming no other project's card.
 The reason names the card ahead, "#N" of its own project and
-"owner/repo#N" of another, and the face of a card behind another
-project's card reads "waits for owner/repo#N to start first". An older card the nodes cannot take
+"owner/repo#N" of another, and the face of a card behind it reads
+"waits for #N to start first" or "waits for owner/repo#N to start first".
+The face counts no cards ahead: its place in the line is not how many
+start before it. An older card the nodes cannot take
 now (a coding step's 4Gi) is passed by a newer one they can (a planner
 step's 1Gi) only where the newer one takes none of the room the older one
 waits for. The newer card's pod goes to the node with the most memory free among those where it

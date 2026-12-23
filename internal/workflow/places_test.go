@@ -390,8 +390,12 @@ func TestASmallCardPassesAWaitingOneOnlyInRoomItDoesNotNeed(t *testing.T) {
 		if got, want := reason(t, s, "p2"), "work bound 1 of 100, "+ahead; got != want {
 			t.Errorf("resumed %v: the second plan card's reason = %q, want %q", resumed, got, want)
 		}
-		if got := cardfaces.SlotWaitWords(reason(t, s, "p2")); got != "waits for its turn to start" {
-			t.Errorf("resumed %v: the second plan card %s", resumed, got)
+		words := fmt.Sprintf("waits for #%d to start first", old.IssueNumber)
+		if resumed {
+			words = "waits for its turn to start"
+		}
+		if got := cardfaces.SlotWaitWords(reason(t, s, "p2")); got != words {
+			t.Errorf("resumed %v: the second plan card %s, want %s", resumed, got, words)
 		}
 		if !resumed {
 			if got, want := reason(t, s, "old"), "work bound 0 of 0 on the nodes"; got != want {
