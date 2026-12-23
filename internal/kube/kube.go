@@ -1897,6 +1897,14 @@ func (k *InClusterKube) NodeStorage(ctx context.Context) ([]NodeStorage, []PodRe
 	return nodes, unplaced, nil
 }
 
+// PinnedTo is the affinity that holds a pod to node, the form eachPod
+// reads as the node of a pod not scheduled yet.
+func PinnedTo(node string) map[string]any {
+	return map[string]any{"nodeAffinity": map[string]any{
+		"requiredDuringSchedulingIgnoredDuringExecution": map[string]any{"nodeSelectorTerms": []any{map[string]any{
+			"matchFields": []any{map[string]any{"key": "metadata.name", "operator": "In", "values": []any{node}}}}}}}}
+}
+
 // eachPod pages through the cluster's pods not yet ended and calls fn with
 // each one's namespace, name, its node (before it has one, the node a
 // required node affinity on the node's name pins it to, else "") and its requests of ephemeral

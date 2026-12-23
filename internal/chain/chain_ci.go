@@ -1446,9 +1446,7 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo factoryd.CIRepo, vm *Buil
 		spec["priorityClassName"] = s.cfg.PriorityClass
 	}
 	if kind.node != "" {
-		spec["affinity"] = map[string]any{"nodeAffinity": map[string]any{
-			"requiredDuringSchedulingIgnoredDuringExecution": map[string]any{"nodeSelectorTerms": []any{map[string]any{
-				"matchFields": []any{map[string]any{"key": "metadata.name", "operator": "In", "values": []any{kind.node}}}}}}}}
+		spec["affinity"] = kube.PinnedTo(kind.node)
 	}
 	return map[string]any{
 		"metadata": map[string]any{"labels": labels},

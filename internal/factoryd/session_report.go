@@ -305,7 +305,7 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 	if s.cache, s.image, err = r.setupNamespace(ctx, &t, base); err != nil {
 		return reportEnd{}, err
 	}
-	release, err := r.takeRoom(ctx, t, s, activity.GetWorkerStopChannel(ctx))
+	release, err := r.takeRoom(ctx, t, &s, activity.GetWorkerStopChannel(ctx))
 	if err != nil {
 		return reportEnd{}, err
 	}

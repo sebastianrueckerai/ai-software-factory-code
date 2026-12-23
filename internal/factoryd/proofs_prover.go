@@ -470,7 +470,7 @@ func (r *proofs) runAtMain(ctx context.Context, t kernel.Task, repo kernel.Repo,
 		entries[i] = storedProof(pp)
 	}
 	if r.Placer != nil {
-		release, err := r.roomFor(ctx, t, r.agentNamespace(t.ID)+"/"+runnerPodPrefix+"room-"+t.ID, PodNeedOf(r.runnerPodSpec(t, repo, "", head, t.SHA, nil)),
+		_, release, err := r.roomFor(ctx, t, r.agentNamespace(t.ID)+"/"+runnerPodPrefix+"room-"+t.ID, PodNeedOf(r.runnerPodSpec(t, repo, "", head, t.SHA, nil)),
 			"the filing's run at main", activity.GetWorkerStopChannel(ctx))
 		if err != nil {
 			return nil, "", err

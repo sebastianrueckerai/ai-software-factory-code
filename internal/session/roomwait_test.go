@@ -2,7 +2,10 @@ package session_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -82,5 +85,38 @@ func TestACardAnEarlierFactorydLeftWaitingForItsRoomRunsAgainWithItsSession(t *t
 	row, _, err := w.pg.Task(context.Background(), "t1")
 	if err != nil || row.Status != "running" || row.QueueReason != "" || row.ResumedAt != nil {
 		t.Fatalf("card after its session = %s %q resumed %v, %v; want running, no wait left on it", row.Status, row.QueueReason, row.ResumedAt, err)
+	}
+}
+
+// A session's pod runs on the node its room was taken on: the placer
+// takes it on sf-2, the node with the most memory free (128Gi against
+// sf-1's 64Gi), and the pod is pinned there, as a CI runner's pod is.
+func TestASessionsPodIsPinnedToTheNodeItsRoomWasTakenOn(t *testing.T) {
+	w := newWorld(t)
+	w.kube.Put("/api/v1/nodes/sf-2", strings.NewReplacer("sf-1", "sf-2", "64Gi", "128Gi").Replace(nodeJSON()))
+	seed := w.fj.Commit(repo, "main", "seed the task's start", map[string]string{"notes/plan.md": "seed\n"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
+		Repository: repo, SHA: seed, Track: "direct"})
+	logs := pushAskLine("c0ffee", 1) + "\n" + pushedLine("t1", "c0ffee") + "\n" + resultLine(true, "pushed")
+	if res, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, logs); err != nil || res.Outcome != activityio.OutcomePushed {
+		t.Fatalf("RunSession = %q, %v; want pushed", res.Outcome, err)
+	}
+	var created []string
+	for _, r := range w.kube.Requests() {
+		if r.Method == http.MethodPost && r.Path == "/api/v1/namespaces/factory-agents-t1/pods" {
+			var pod struct {
+				Spec struct {
+					Affinity json.RawMessage `json:"affinity"`
+				} `json:"spec"`
+			}
+			if err := json.Unmarshal(r.Body, &pod); err != nil {
+				t.Fatal(err)
+			}
+			created = append(created, string(pod.Spec.Affinity))
+		}
+	}
+	want := `{"nodeAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":{"nodeSelectorTerms":[{"matchFields":[{"key":"metadata.name","operator":"In","values":["sf-2"]}]}]}}}`
+	if len(created) != 1 || created[0] != want {
+		t.Fatalf("the pods were created with the affinities %q, want one pinned to sf-2", created)
 	}
 }
