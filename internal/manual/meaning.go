@@ -38,7 +38,7 @@ var Statuses = append([]string{"queued", "waiting-deps", "running", "closing", "
 func StatusMeaning(status string) string {
 	switch status {
 	case "queued":
-		return "waits for a free work slot, in filing order"
+		return "waits for a free work slot, in the queue's line"
 	case "waiting-deps":
 		return "waits for the cards it depends on"
 	case "running":

@@ -413,38 +413,18 @@ func largestFirst(needs []kube.PodNeed) []kube.PodNeed {
 	return needs
 }
 
-// admits reports whether card t may take a slot beside holders, the cards
-// holding one now. Every holder without a session pod on a node or a
-// promise keeps the need of its track's session pods, the largest first;
-// then t fits when a node has room left for its own need, or t's own pod
-// or promise, the room its wait took, already holds it. A holder no node
-// can take now refuses every card: the nodes are already short of what
-// the admitted cards need. A need no node could ever hold (never) waits
-// for nothing: such a card is admitted, and as a holder it takes no room.
-func (r *nodeRoom) admits(holders []kernel.Task, t kernel.Task) bool {
+// admits reports whether card t may take a slot on the room the nodes
+// have left. Room is held by a pod on a node and by a promise alone, so a
+// card that holds a work slot with neither, one that stands on a case or
+// waits for an answer, holds none: t fits when a node has room left for
+// its own need, or t's own pod or promise, the room its wait took,
+// already holds it. A need no node could ever hold (never) waits for
+// nothing: such a card is admitted.
+func (r *nodeRoom) admits(t kernel.Task) bool {
 	if !r.read {
 		return false
 	}
-	if r.never(r.need(t.Track)) {
-		return true
-	}
-	room, ok := r.beside(holders, t)
-	return ok && (r.running[r.namespace(t.ID)] || room.fit(r.need(t.Track)) >= 0)
-}
-
-// beside is the room left now once the holders but t without a session
-// pod on a node or a promise have taken their needs, and whether all of
-// them had the room.
-func (r *nodeRoom) beside(holders []kernel.Task, t kernel.Task) (*nodeRoom, bool) {
-	var needs []kube.PodNeed
-	for _, h := range holders {
-		if need := r.need(h.Track); h.ID != t.ID && !r.running[r.namespace(h.ID)] && !r.never(need) {
-			needs = append(needs, need)
-		}
-	}
-	room := *r
-	room.free = slices.Clone(r.free)
-	return &room, room.place(needs)
+	return r.never(r.need(t.Track)) || r.running[r.namespace(t.ID)] || r.fit(r.need(t.Track)) >= 0
 }
 
 // takes reports whether a pod of need, started on node i, takes room that

@@ -163,7 +163,7 @@ func TestTheWorkBoundHoldsAQueuedCardsStart(t *testing.T) {
 		if got := w.flows.started; len(got) != 0 {
 			t.Fatalf("starts = %v, want none for a card with no issue", got)
 		}
-		if listed, err := w.pg.ListQueuedByRepository(ctx, repo); err != nil || len(listed) != 0 {
+		if listed, err := w.pg.QueuedLine(ctx); err != nil || len(listed) != 0 {
 			t.Fatalf("queued of %s = %v (%v); want the half-made card unlisted", repo, listed, err)
 		}
 		q, _, _ := w.pg.Task(ctx, "t-half")

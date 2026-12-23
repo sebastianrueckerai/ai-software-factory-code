@@ -2402,7 +2402,7 @@ func (r *ladder) waitOnHuman(ctx context.Context, t kernel.Task) error {
 	if t.Kind != "human" {
 		// a parked card holds no slot: the next queued card takes it; a
 		// human card never held one
-		PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+		PullQueued(ctx, r.store, r.cfg.Workflows)
 	}
 	return nil
 }

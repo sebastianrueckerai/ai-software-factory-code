@@ -144,11 +144,15 @@ func SlotWaiter(t kernel.Task) bool {
 }
 
 // SlotWaitWords is what a card with queue reason r waits for: room on
-// the nodes when no node can take its session pod, the CI jobs that keep
-// it when the reason counts them, else its turn.
+// the nodes when no node can take its session pod, the card of another
+// project that keeps it when the reason names one (OtherFirst), the CI
+// jobs that keep it when the reason counts them, else its turn.
 func SlotWaitWords(r string) string {
 	if strings.Contains(r, kernel.NodesFull) {
 		return "waits for room on the nodes"
+	}
+	if ref := OtherFirst(r); ref != "" {
+		return "waits for " + ref + " to start first"
 	}
 	if i := strings.Index(r, kernel.CIJobsFirst); i >= 0 {
 		if n := r[strings.LastIndex(r[:i], " ")+1 : i]; n != "1" {
@@ -157,6 +161,20 @@ func SlotWaitWords(r string) string {
 		return "waits for 1 CI job to start first"
 	}
 	return "waits for its turn to start"
+}
+
+// OtherFirst is the card of another project, "owner/repo#N", that queue
+// reason r names as the one that starts first, "" when it names none.
+func OtherFirst(r string) string {
+	i := strings.LastIndex(r, ", ")
+	if i < 0 {
+		return ""
+	}
+	ref, ok := strings.CutSuffix(r[i+2:], " first")
+	if !ok || !strings.Contains(ref, "/") || !strings.Contains(ref, "#") {
+		return ""
+	}
+	return ref
 }
 
 // FiledStep is the card's filing: by its source, against its plan
