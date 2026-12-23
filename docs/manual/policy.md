@@ -849,7 +849,10 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   part is one call; a longer one is read in
   parts, cut after a newline in the part's second half, else at its byte
   bound, each call asking the same question over the digest so far and the
-  next lines; the last digest is the answer. A part the model refuses as
+  next lines; the last digest is the answer, handed on as `A small model's
+  answer to the ask about <path>, not its text:` and, when lines of its code
+  blocks are not in the file, a count of them as the model's own
+  (`cardfaces.DigestAnswer`, which the project agent's asked reads share). A part the model refuses as
   past its window is halved and tried again. All parts share
   `policy.DigestBudget`, 260 s inside the 300 s the harness waits for a
   tool's answer (`policy.ToolCallLimit`: opencode's runtime ends a request
