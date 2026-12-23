@@ -1467,11 +1467,17 @@ report task of source `prover` and class `prover` at main's head. Its
 session writes one test per criterion of kind judgement and human, per
 kind test criterion that names no suite or no test, and per okayed
 hold-out on main, each in a file of its workspace, a hold-out's under
-`proofs/` as the prover's step asks. A kind test criterion that names its suite and its test is
-the card's that cites it: the card lists the suite's directory and its
-builder writes the test, and a suite under the repository's top `proofs/` is a
-finding on the criterion, so no card lists the directory the hold-outs'
-tests land in. The prover's session
+`proofs/` as the prover's step asks. A kind test criterion that names its
+suite and its test is carried by a card, whose builder writes the test:
+the card cites the criterion by its id, not a criterion it replaced, and
+lists a directory holding the suite. The integration card of a stage of
+more cards carries a criterion only when no other card of its stage cites
+it, for a test only the assembled feature passes. A card's citation of a
+replaced criterion is history: a merged card wrote no test of the
+replacement, so the hand-in refuses a criterion that no card carries and
+says which card may carry it. A suite under the repository's top
+`proofs/` is a finding on the criterion, so no card lists the directory
+the hold-outs' tests land in. The prover's session
 files the set through `file_proofs`. The call names each test by its path; the
 sandbox's identity proxy reads each file there and adds its code to the
 call before it leaves the pod. A path outside the workspace, through a

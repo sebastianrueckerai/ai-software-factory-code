@@ -393,34 +393,50 @@ func suiteFindings(suite string) []string {
 	return nil
 }
 
-// carried tells whether a kind test criterion k of p is carried: a card
-// whose acceptance cites it and whose directories hold its suite, a
-// path.Clean prefix match like deployOwner's. The integration card
-// carries only when its stage holds no other card: a one-card stage's
-// own integration is the citing builder card, so it owns its tests; a
-// multi-card stage's integration merges others' work and never carries,
-// whatever its stage's other cards depend on - a proof card is filed
-// instead.
-func carried(p plans.Plan, k plans.PlanCriterion) bool {
-	stages := map[string][]plans.PlanCard{}
-	for _, c := range p.Cards {
-		stages[c.Stage] = append(stages[c.Stage], c)
+// carries tells whether card c of p writes the test of kind test
+// criterion k: an item of c cites k itself, not a criterion k replaced,
+// whose citation is history, and a directory of c holds k's suite, a
+// path.Clean prefix match like deployOwner's. The integration card of a
+// stage of more cards carries k only when no other card of its stage
+// cites k: a test only the assembled feature passes is its to write.
+func carries(p plans.Plan, c plans.PlanCard, k plans.PlanCriterion) bool {
+	if k.Kind != plans.CriterionTest || k.Suite == "" || k.Name == "" || !citesItself(c, k.ID) {
+		return false
 	}
 	suite := path.Clean("/" + k.Suite)
+	if !slices.ContainsFunc(c.Directories, func(d string) bool {
+		dir := path.Clean("/" + d)
+		return suite == dir || strings.HasPrefix(suite, dir+"/")
+	}) {
+		return false
+	}
+	return c.Role != kernel.RoleIntegration || !slices.ContainsFunc(p.Cards, func(o plans.PlanCard) bool {
+		return o.Key != c.Key && o.Stage == c.Stage && citesItself(o, k.ID)
+	})
+}
+
+// citesItself: an item of c cites criterion id by that id.
+func citesItself(c plans.PlanCard, id string) bool {
+	return slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion == id })
+}
+
+// carriers are the keys of the cards of p that carry k, in plan order.
+func carriers(p plans.Plan, k plans.PlanCriterion) []string {
+	var keys []string
 	for _, c := range p.Cards {
-		if c.Role == kernel.RoleIntegration && len(stages[c.Stage]) > 1 {
-			continue
-		}
-		if !p.Cites(c, k.ID) {
-			continue
-		}
-		for _, d := range c.Directories {
-			if dir := path.Clean("/" + d); suite == dir || strings.HasPrefix(suite, dir+"/") {
-				return true
-			}
+		if carries(p, c, k) {
+			keys = append(keys, c.Key)
 		}
 	}
-	return false
+	return keys
+}
+
+// notCarried is the refusal of kind test criterion k that no card of the
+// stage carries.
+func notCarried(k plans.PlanCriterion) string {
+	return fmt.Sprintf("plan: criterion %s: its test %s in %s is carried by no card: the card that writes it cites the criterion and lists a directory holding %s. "+
+		"Cite it on such a card of the stage, or, when only the assembled feature can pass it, cite it on no other card of the stage and list the directory on the integration card, which then writes it",
+		k.ID, k.Name, k.Suite, k.Suite)
 }
 
 // specFindings are the spec block's findings: a spec plan (a plan this
@@ -442,8 +458,7 @@ func specFindings(p plans.Plan, shape policy.PlanShape) []string {
 // factoryd writes the integration card's items (integrationItems). Every
 // criterion the stage brought in is cited by
 // a card of the stage, and every such kind test criterion is carried by a
-// card whose acceptance cites it and whose directories hold its suite,
-// the integration card only when its stage holds no other card. A plan without criteria passes the citation rules; a shape
+// card of the stage (carries). A plan without criteria passes the citation rules; a shape
 // without an integration card does not ask for criteria and refuses the
 // ones it holds: only the integration or a delta card runs the criteria
 // gate, and the plan has neither. Each criterion's own fields are
@@ -567,8 +582,8 @@ func citationFindings(p plans.Plan) []string {
 		if len(cited[k.ID]) == 0 {
 			out = append(out, fmt.Sprintf("plan: criterion %s is cited by no card", k.ID))
 		}
-		if k.Kind == plans.CriterionTest && k.Suite != "" && k.Name != "" && !carried(cutting, k) {
-			out = append(out, fmt.Sprintf("plan: criterion %s: its test %s in %s is carried by no card: the builder of a card that cites it and lists a directory holding the suite writes the test, so cite it in such a card and have its brief say to write the test, or file a card that writes it", k.ID, k.Name, k.Suite))
+		if k.Kind == plans.CriterionTest && k.Suite != "" && k.Name != "" && len(carriers(cutting, k)) == 0 {
+			out = append(out, notCarried(k))
 		}
 	}
 	for _, c := range stage {

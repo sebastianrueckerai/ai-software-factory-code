@@ -10,8 +10,8 @@ import (
 
 // A test criterion names its suite and its test, and a card of the stage that
 // brought it in must carry it: its acceptance cites it and its directories hold
-// the suite. A multi-card integration card does not carry it. The refusal names
-// the test.
+// the suite. A multi-card integration card carries it only when no other card
+// of its stage cites it. The refusal names the test.
 func TestRequestPlanRefusesAnUncarriedTestCriterion(t *testing.T) {
 	refusal := criterionNotCarried("redirect_302", "TestRedirect", "internal/links")
 	one := testPlan()
@@ -31,11 +31,11 @@ func TestRequestPlanRefusesAnUncarriedTestCriterion(t *testing.T) {
 		later bool
 		want  []string
 	}{
-		"a feature card carries the suite":               {policy.PlanShape{MaxCards: 12, Foundation: true, Integration: true}, testPlan(), false, nil},
-		"the plan's one card, its integration, carries":  {policy.PlanShape{MinCards: 1, MaxCards: 12, Foundation: true, Integration: true}, one, false, nil},
-		"the carrying card left out":                     {policy.PlanShape{MaxCards: 12, Foundation: true, Integration: true}, leftOut, false, []string{refusal}},
-		"the carrier's directories miss the suite":       {policy.PlanShape{MaxCards: 12, Foundation: true, Integration: true}, missed, false, []string{refusal}},
-		"a later integration card of a multi-card stage": {policy.PlanShape{MaxCards: 12, Foundation: true, Integration: true}, later, true, []string{criterionNotCarried("stats_count", "TestStats", "internal/stats")}},
+		"a feature card carries the suite":                                                 {policy.PlanShape{MaxCards: 12, Foundation: true, Integration: true}, testPlan(), false, nil},
+		"the plan's one card, its integration, carries":                                    {policy.PlanShape{MinCards: 1, MaxCards: 12, Foundation: true, Integration: true}, one, false, nil},
+		"the integration card carries what no other card cites":                            {policy.PlanShape{MaxCards: 12, Foundation: true, Integration: true}, leftOut, false, nil},
+		"a citing card whose directories miss the suite keeps it off the integration card": {policy.PlanShape{MaxCards: 12, Foundation: true, Integration: true}, missed, false, []string{refusal}},
+		"a later integration card of a multi-card stage":                                   {policy.PlanShape{MaxCards: 12, Foundation: true, Integration: true}, later, true, []string{criterionNotCarried("stats_count", "TestStats", "internal/stats")}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
