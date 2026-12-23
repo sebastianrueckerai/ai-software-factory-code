@@ -151,10 +151,10 @@ func mergeWake(t *testing.T, rule string, inbox bool, setup func(*rig), replies 
 }
 
 // The inbox decides no merge at merge rule human: a wake's approve_merge and deny_merge
-// there refuse naming attach_analysis before any proposal is stored. A wake-flagged turn on
+// there refuse naming hand_up, a case's wake's door, before any proposal is stored. A wake-flagged turn on
 // the human's own thread proposes them as before, and at merge rule auto the wake decides.
 func TestWakeApproveMergeRefusedOnMergeRuleHuman(t *testing.T) {
-	const refused = "Refused: A human approves merges on merge rule human: record what you found with `attach_analysis`."
+	const refused = "Refused: A human approves merges on merge rule human: hand the case up with `hand_up`, with what you found."
 	merges := []string{call(1, "approve_merge", `{"task_id":"t-m"}`, "deny_merge", `{"task_id":"t-m","action":"reject","note":"The column breaks the index."}`)}
 	pending := func(t *testing.T, r *rig, chat *messenger.Store, want int) {
 		t.Helper()
@@ -436,7 +436,7 @@ func TestReadReplyOutsideAWakeItEndsNamesHowTheTurnEnds(t *testing.T) {
 		if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #5.", []string{"t-m"}, c.ID); err != nil {
 			t.Fatal(err)
 		}
-		equal(t, "the refusal", refusal(t, g), "Refused: This turn holds case "+strconv.FormatInt(c.ID, 10)+": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says."+only)
+		equal(t, "the refusal", refusal(t, g), "Refused: This turn holds case "+strconv.FormatInt(c.ID, 10)+": end it with `answer` or `hand_up` and its `case_id`, as the wake says."+only)
 	})
 	t.Run("a case's wake after the hand-up", func(t *testing.T) {
 		r, chat, g := newChatRig(t)
@@ -538,7 +538,7 @@ func TestACaseWakeWhoseCaseWasWithdrawnMakesNoCall(t *testing.T) {
 // A merge case at rung 2 is decided in its own wake alone, through either door: a watch's wake
 // on its card is refused the approval and the hand-up alike, in one sentence that tells it what
 // to do and names the case, and the case stays at rung 2. The case's own wake is told to decide
-// it with answer or attach_analysis.
+// it with answer or hand_up.
 func TestACaseAtRung2IsDecidedInItsOwnWakeAlone(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAutonomous, MergeRule: policy.MergeAuto}}
@@ -568,7 +568,7 @@ func TestACaseAtRung2IsDecidedInItsOwnWakeAlone(t *testing.T) {
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeCard, "The watched card #5 moved.", []string{"t-m"}); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
-	held := fmt.Sprintf("Refused: Case %d of #5 is decided in its own wake, not in this turn: leave it, and decide it there with `answer` or `attach_analysis` and `case_id` %d. "+
+	held := fmt.Sprintf("Refused: Case %d of #5 is decided in its own wake, not in this turn: leave it, and decide it there with `answer` or `hand_up` and `case_id` %d. "+
 		"Its wake comes again when an action it lacks comes on offer, such as `approve_merge` on green checks; at 08:01 UTC it goes to a human.", c.ID, c.ID)
 	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 20)
 	if err != nil {
@@ -603,7 +603,7 @@ func TestACaseAtRung2IsDecidedInItsOwnWakeAlone(t *testing.T) {
 	}
 
 	// the text leaves the case open, so the turn's last call hands it up
-	g.replies = [][]string{{call(1, "approve_merge", `{"task_id":"t-m"}`)}, {say("I decide it with answer.")}, {call(2, "attach_analysis", analysis)}}
+	g.replies = [][]string{{call(1, "approve_merge", `{"task_id":"t-m"}`)}, {say("I decide it with answer.")}, {call(2, "hand_up", analysis)}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #5.", []string{"t-m"}, c.ID); err != nil {
 		t.Fatalf("the case's wake: %v", err)
 	}
@@ -619,7 +619,7 @@ func TestACaseAtRung2IsDecidedInItsOwnWakeAlone(t *testing.T) {
 			}
 		}
 	}
-	equal(t, "the case's own wake", last, fmt.Sprintf("Refused: The merge request of #5 is case %d: decide it with `answer` and `case_id` %d, or hand it up with `attach_analysis`, `case_id` %d and the recommended action.", c.ID, c.ID, c.ID))
+	equal(t, "the case's own wake", last, fmt.Sprintf("Refused: The merge request of #5 is case %d: decide it with `answer` and `case_id` %d, or hand it up with `hand_up`, `case_id` %d and the recommended action.", c.ID, c.ID, c.ID))
 	equal(t, "the hand-up of its last call", handedUp, []int64{c.ID})
 }
 

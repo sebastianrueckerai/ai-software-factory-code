@@ -72,8 +72,23 @@ func (t *turn) stepTools() []string {
 	return p.Tools.Chat
 }
 
+// handUpTool hands the case a wake holds to a human: it runs only in a turn
+// that holds one (holdsCase), where attach_analysis does not. Both stand in
+// the project agent's list, so a thread's turns send one tool list.
+const handUpTool = "hand_up"
+
 // endTools are the tools of a case wake's last call: the case's two ends.
-var endTools = []string{"answer", "attach_analysis"}
+var endTools = []string{"answer", handUpTool}
+
+// holdsCase says the turn is a case's wake (actor.caseWake): its door to a
+// human is hand_up, and attach_analysis is refused in it.
+func (t *turn) holdsCase() bool { return t.a.caseWake() }
+
+// wrongDoor says tool name is the other turn's door to a human: hand_up in
+// a turn that holds no case, attach_analysis in one that holds one.
+func (t *turn) wrongDoor(name string) bool {
+	return name == handUpTool && !t.holdsCase() || name == "attach_analysis" && t.holdsCase()
+}
 
 // stepRefusal refuses tool name in a turn whose profile or last call does
 // not hold it, with what ends the turn; "" lets the call on.
@@ -81,7 +96,12 @@ func (t *turn) stepRefusal(name string) string {
 	switch {
 	case t.ending && !slices.Contains(endTools, name):
 		ids := textutil.AndList(int64Strings(t.heldCases()))
-		return fmt.Sprintf("Refused: this is the turn's last call, and it may only end case %s: `answer` as the wake says, or `attach_analysis` with its `case_id`, what you found and the recommended answer.", ids)
+		return fmt.Sprintf("Refused: this is the turn's last call, and it may only end case %s: `answer` as the wake says, or `hand_up` with its `case_id`, what you found and the recommended answer.", ids)
+	case name == handUpTool && t.wrongDoor(name):
+		return "Refused: `hand_up` hands up the case a wake holds, and this turn holds none: record what you found beside a card's ask with `attach_analysis`."
+	case t.wrongDoor(name):
+		return fmt.Sprintf("Refused: this turn holds case %s, and `attach_analysis` moves no case: hand it to a human with `hand_up`, or decide it with `answer`, your reasons in its text.",
+			textutil.AndList(int64Strings(t.wakeCases)))
 	case t.ending || name == "read_reply" || slices.Contains(t.stepTools(), name):
 		return ""
 	}
@@ -93,7 +113,7 @@ func (t *turn) stepRefusal(name string) string {
 	case planQuestionStep:
 		ids := textutil.AndList(int64Strings(t.wakeCases))
 		return fmt.Sprintf("Refused: this turn decides case %s, a plan's question, and `%s` is none of its tools: it reads the plan, its card and the planner's sessions. "+
-			"End the case with `answer` on the plan's revision, or hand it up with `attach_analysis`, its `case_id` and the recommended answer.", ids, name)
+			"End the case with `answer` on the plan's revision, or hand it up with `hand_up`, its `case_id` and the recommended answer.", ids, name)
 	}
 	return ""
 }
@@ -238,7 +258,7 @@ func (t *turn) def(tool chatTool) factoryd.OperatorTool {
 		return factoryd.OperatorTool{Name: m.Name, Description: m.Description, Parameters: m.Parameters}
 	}
 	d := tool.def(tool.memberOnly || slices.Contains(t.cfg.Confirm, tool.name))
-	if tool.name != "attach_analysis" {
+	if tool.name != handUpTool {
 		return d
 	}
 	if choices := t.heldPlanChoices(); len(choices) > 0 {

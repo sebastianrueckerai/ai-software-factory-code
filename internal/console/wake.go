@@ -249,7 +249,7 @@ func (t *turn) lastCall(system factoryd.OperatorMessage, why string) []factoryd.
 			b.WriteString("\n" + n)
 		}
 	}
-	fmt.Fprintf(&b, "\nEnd case %s now with what you found: `answer` as the wake says, or `attach_analysis` with its `case_id`, your findings and the recommended answer.",
+	fmt.Fprintf(&b, "\nEnd case %s now with what you found: `answer` as the wake says, or `hand_up` with its `case_id`, your findings and the recommended answer.",
 		textutil.AndList(int64Strings(t.heldCases())))
 	return []factoryd.OperatorMessage{system, {Role: "user", Content: b.String()}}
 }

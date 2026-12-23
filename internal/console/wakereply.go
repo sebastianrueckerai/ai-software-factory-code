@@ -207,7 +207,7 @@ func (t *turn) notDeciding() string {
 }
 
 // wakeEnd is how a case's wake ends from here: the cases of its wakes it
-// still holds, by `answer` or `attach_analysis`, else a short text.
+// still holds, by `answer` or `hand_up`, else a short text.
 func (t *turn) wakeEnd() string {
 	var held, gone []string
 	for _, id := range t.wakeCases {
@@ -217,7 +217,7 @@ func (t *turn) wakeEnd() string {
 			held = append(held, strconv.FormatInt(id, 10))
 		}
 	}
-	line := "This turn holds case " + textutil.AndList(held) + ": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says."
+	line := "This turn holds case " + textutil.AndList(held) + ": end it with `answer` or `hand_up` and its `case_id`, as the wake says."
 	switch {
 	case len(held) == 0:
 		return "No case waits for this turn: " + textutil.AndList(gone) + " is out of your hands. End this turn with a short text."

@@ -222,7 +222,7 @@ func TestAnAnswerThatNamesNoCaseIsHeldForTheCasesWake(t *testing.T) {
 	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE cases SET status = 'open', owner_rung = 2, next_wake_at = '2026-12-23 08:01:22+00' WHERE id = $1`, c.ID); err != nil {
 		t.Fatal(err)
 	}
-	held := fmt.Sprintf("Case %d of #5 is decided in its own wake, not in this turn: leave it, and decide it there with `answer` or `attach_analysis` and `case_id` %d. "+
+	held := fmt.Sprintf("Case %d of #5 is decided in its own wake, not in this turn: leave it, and decide it there with `answer` or `hand_up` and `case_id` %d. "+
 		"Its wake comes again when an action it lacks comes on offer; at 08:01 UTC it goes to a human.", c.ID, c.ID)
 	for _, in := range []toolInput{{TaskID: "t-m", Action: cases.ActExtend}, {TaskID: "t-m", CaseID: c.ID, Action: cases.ActExtend}} {
 		trn := checkTurn(t, r, "agent", true)
@@ -230,7 +230,7 @@ func TestAnAnswerThatNamesNoCaseIsHeldForTheCasesWake(t *testing.T) {
 		trn.wakeCases = []int64{c.ID + 1}
 		_, got := refusalOf(trn.checkAnswer(&in))
 		equal(t, fmt.Sprintf("another case's wake, case_id %d", in.CaseID), got,
-			held+fmt.Sprintf(" This turn holds case %d: end it with `answer` or `attach_analysis` and its `case_id`, as the wake says.", c.ID+1))
+			held+fmt.Sprintf(" This turn holds case %d: end it with `answer` or `hand_up` and its `case_id`, as the wake says.", c.ID+1))
 	}
 }
 

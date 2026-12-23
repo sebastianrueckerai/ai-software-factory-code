@@ -210,7 +210,7 @@ var ChatTools = []string{ToolManual, "new_card", "edit", "escalate", "ask", "boa
 	"request_changes", "approve_merge", "deny_merge", "rerun_checks", "answer_criteria", "set_accent", "invite", "github_export",
 	"github_sync", "close", "give_room", "set_dependency", "hold_card", "release_hold", "replan", "set_pool",
 	"read_doc", "write_doc", "show_doc", "set_autonomy", "routines", "routine_write", "routine_delete", "routine_run", "routine_skip",
-	"notes_read", "notes_write", "attach_analysis", "active_threads", "chat_search", "inbox", "board_view", "board_view_reset",
+	"notes_read", "notes_write", "attach_analysis", "hand_up", "active_threads", "chat_search", "inbox", "board_view", "board_view_reset",
 	"watch_card", "unwatch_card", "set_timer", "analyze_image", "read_attachment", "summarize_attachment"}
 
 // ChatModels are the aliases a chat block may name.

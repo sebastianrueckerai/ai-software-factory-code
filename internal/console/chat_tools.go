@@ -147,10 +147,10 @@ type toolInput struct {
 	Tool  string `json:"tool,omitempty"`
 	Need  string `json:"need,omitempty"`
 	Image string `json:"image,omitempty"`
-	// Found is the analysis the attach_analysis tool records inside an
-	// ask.
+	// Found is the analysis attach_analysis records inside an
+	// ask, or hand_up with the case it hands up.
 	Found string `json:"found,omitempty"`
-	// Recommended is attach_analysis's typed recommendation: the action
+	// Recommended is hand_up's typed recommendation: the action
 	// rung 2 asks the human to take, with its arguments.
 	Recommended *recommended `json:"recommended,omitempty"`
 	Old         string       `json:"old,omitempty"`
@@ -1380,7 +1380,7 @@ func (t *turn) mergeOnRungs(k kernel.Task, q kernel.ApprovalRequest) error {
 	case !climbs:
 		return nil
 	case t.ownCase(c.ID):
-		return refuse(http.StatusConflict, fmt.Sprintf("The merge request of #%d is case %d: decide it with `answer` and `case_id` %d, or hand it up with `attach_analysis`, `case_id` %d and the recommended action.",
+		return refuse(http.StatusConflict, fmt.Sprintf("The merge request of #%d is case %d: decide it with `answer` and `case_id` %d, or hand it up with `hand_up`, `case_id` %d and the recommended action.",
 			k.IssueNumber, c.ID, c.ID, c.ID))
 	}
 	return t.caseHeld(k, c)
@@ -1402,9 +1402,9 @@ func caseHeld(k kernel.Task, c cases.Case) error {
 	if c.OwnerRung < 2 {
 		return refuseAgent(http.StatusConflict, fmt.Sprintf("Case %d of #%d is with its check-in at rung %d: leave it, and it wakes you as rung 2 if the check-in hands it up.", c.ID, k.IssueNumber, c.OwnerRung))
 	}
-	door := fmt.Sprintf("`answer` or `attach_analysis` and `case_id` %d", c.ID)
+	door := fmt.Sprintf("`answer` or `hand_up` and `case_id` %d", c.ID)
 	if cardfaces.PlanCase(c) {
-		door = fmt.Sprintf("`answer`, `revision` %d and `question` %d, or with `attach_analysis` and `case_id` %d", cardfaces.FactInt(c, "revision"), cardfaces.FactInt(c, "index"), c.ID)
+		door = fmt.Sprintf("`answer`, `revision` %d and `question` %d, or with `hand_up` and `case_id` %d", cardfaces.FactInt(c, "revision"), cardfaces.FactInt(c, "index"), c.ID)
 	}
 	when := "Its wake comes again when an action it lacks comes on offer"
 	if c.Kind == casekinds.CaseMergeApproval {
@@ -1442,7 +1442,7 @@ func (t *turn) caseHeld(k kernel.Task, c cases.Case) error {
 	}
 	if held != 0 {
 		return refuseAgent(http.StatusConflict, fmt.Sprintf("Case %d is question %d of revision %d of plan #%d, one judgment with case %d, which this turn holds: "+
-			"its answer goes in the same `answer` call as the others, with `revision` %d and `answers`. A question this turn does not answer climbs to its own wake once the turn ends, where `attach_analysis` hands it up.",
+			"its answer goes in the same `answer` call as the others, with `revision` %d and `answers`. A question this turn does not answer climbs to its own wake once the turn ends, where `hand_up` hands it up.",
 			c.ID, cardfaces.FactInt(c, "index"), revision, k.IssueNumber, held, revision))
 	}
 	err := caseHeld(k, c)
@@ -2560,9 +2560,19 @@ func init() {
 			}},
 		{name: "attach_analysis", title: "Attach an analysis to an ask", write: true, check: (*turn).checkAnalysis,
 			params: map[string]any{"task_id": taskParam,
-				"case_id": map[string]any{"type": "integer", "minimum": 1,
-					"description": "the case you hold: the analysis hands it up"},
 				"found":          str("what you learned about the ask, facts with their numbers"),
+				"recommendation": str("answer you would pick and where you read it")},
+			required: []string{"task_id", "found"},
+			about:    "Record what you found beside a card's open ask; it moves no case.",
+			run: func(t *turn, in toolInput) (string, *inverse, error) {
+				s, err := t.attachAnalysis(in)
+				return s, nil, err
+			}},
+		{name: handUpTool, title: "Hand a case to a human", write: true, check: (*turn).checkHandUp,
+			params: map[string]any{"task_id": taskParam,
+				"case_id": map[string]any{"type": "integer", "minimum": 1,
+					"description": "the case your wake holds"},
+				"found":          str("what you learned about the case, facts with their numbers"),
 				"recommendation": str("answer you would pick and where you read it"),
 				"recommended": map[string]any{"type": "object", "description": "what the human is asked to take: an action or a plan answer",
 					"properties": map[string]any{
@@ -2570,9 +2580,9 @@ func init() {
 						"args":   map[string]any{"type": "object", "description": "the action's arguments, as answer or give_room takes them"},
 						"answer": map[string]any{"type": "string", "description": "a plan question's choice, confirm or revise, or a human card's choice by its value"}}}},
 			required: []string{"task_id", "found"},
-			about:    "Record what you found on a card's ask, or hand your case up to the human.",
+			about:    "Hand the case your wake holds to a human, with what you found and recommend. It cannot be undone; `answer` decides it, your reasons in its text.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
-				s, err := t.attachAnalysis(in)
+				s, err := t.handUpCase(in)
 				return s, nil, err
 			}},
 		{name: "active_threads", title: "Read the project's threads",
@@ -2822,7 +2832,8 @@ var toolNotes = `  diff, pr, file and ci read Forgejo; alerts, resources, settin
   The scratchpad steers nothing: what becomes direction moves into the roadmap with write_doc.
   ask questions this conversation's human and ends the turn. The ask is open until the human presses a choice, a human writes in this thread, or a later ask replaces it.
   escalate asks the humans who are not in this conversation; a choice in their inbox or a reply in a thread of their own answers it.
-  attach_analysis records what you found inside a card's open ask; the humans read it with the question.
+  attach_analysis records what you found inside a card's open ask; the humans read it with the question, and no case moves.
+  hand_up, in a wake that holds a case, hands that case to a human; answer decides it, your reasons in its text.
   inbox reads the factory's thread: what woke the agent and what waits on a human. Its first page holds every open ask, and before pages the other rows.
   analyze_image looks at an image a human sent, once per question; cite what you saw, and look again rather than guess. A human's image is spend they approved; the judgment budget still bounds the looks.
   read_attachment reads the thread's documents in chunks, never the whole file: the head first, then from and to, or find.

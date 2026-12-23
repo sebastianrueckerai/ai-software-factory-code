@@ -642,15 +642,15 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 			fmt.Fprintf(&b, " %s\nThe statement of case %d could not be built: %s", line, id, err)
 			continue
 		}
-		end := fmt.Sprintf("End case %d with answer and its case_id, or with attach_analysis, its case_id and the recommended action.", id)
+		end := fmt.Sprintf("End case %d with answer and its case_id, or with hand_up, its case_id and the recommended action.", id)
 		kind, _ := a.e.Detail["kind"].(string)
 		switch {
 		case factoryd.StatementOffers(statement, cases.ActExtend):
-			end = fmt.Sprintf("End case %d with give_room for more room, with answer and its case_id for its other actions, or with attach_analysis, its case_id and the recommended action.", id)
+			end = fmt.Sprintf("End case %d with give_room for more room, with answer and its case_id for its other actions, or with hand_up, its case_id and the recommended action.", id)
 		case kind == string(casekinds.CasePlanQuestion) || kind == string(casekinds.CasePlanConfirmation):
-			end = fmt.Sprintf("End case %d with one answer call on the plan's revision, every question of it you decide in answers, with no case_id, or with attach_analysis, case_id %d and the recommended answer.", id, id)
+			end = fmt.Sprintf("End case %d with one answer call on the plan's revision, every question of it you decide in answers, with no case_id, or with hand_up, case_id %d and the recommended answer.", id, id)
 		case cases.ChoiceKind(casekinds.CaseKind(kind)):
-			end = fmt.Sprintf("End case %d with answer, its case_id and one of the card's choices as text, or with attach_analysis, case_id %d and a choice's value as the recommended answer.", id, id)
+			end = fmt.Sprintf("End case %d with answer, its case_id and one of the card's choices as text, or with hand_up, case_id %d and a choice's value as the recommended answer.", id, id)
 		}
 		fmt.Fprintf(&b, "\n%s\n%s", statement, end)
 	}

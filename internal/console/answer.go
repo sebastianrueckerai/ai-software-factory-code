@@ -245,7 +245,7 @@ func (c *Console) resolveChoice(ctx context.Context, a actor, id, choice string,
 
 // inboxAskRefusal answers an ask without choices in the inbox, where no
 // human types an answer.
-const inboxAskRefusal = "The inbox takes buttons only: give choices, or record what you found with `attach_analysis`."
+const inboxAskRefusal = "The inbox takes buttons only: give choices, or "
 
 // askMember is the ask tool: the question kept in this thread as an ask
 // row, its choices offered as presses. The row rides the answer's own
@@ -262,7 +262,7 @@ func (t *turn) askMember(in toolInput) (string, error) {
 			return "", refuse(http.StatusInternalServerError, "cannot read the conversation")
 		}
 		if th.Inbox {
-			return "", refuseAgent(http.StatusBadRequest, inboxAskRefusal)
+			return "", refuseAgent(http.StatusBadRequest, inboxAskRefusal+t.a.foundStep())
 		}
 	}
 	question := strings.TrimSpace(in.Ask)
@@ -378,7 +378,7 @@ func (t *turn) checkEscalate(in *toolInput) error {
 		for i, id := range cases {
 			ids[i] = strconv.FormatInt(id, 10)
 		}
-		return refuse(http.StatusConflict, fmt.Sprintf("You hold case %s: hand it up with `attach_analysis`, its `case_id` and your recommendation, and it reaches the human with your analysis; a second card would ask twice.",
+		return refuse(http.StatusConflict, fmt.Sprintf("You hold case %s: hand it up with `hand_up`, its `case_id` and your recommendation, and it reaches the human with your analysis; a second card would ask twice.",
 			textutil.AndList(ids)))
 	}
 	in.Ask, in.Why, in.Info, in.Act = strings.TrimSpace(in.Ask), strings.TrimSpace(in.Why), strings.TrimSpace(in.Info), strings.TrimSpace(in.Act)

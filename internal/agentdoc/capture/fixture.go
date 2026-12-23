@@ -222,7 +222,7 @@ type FixtureRung2Answer struct {
 	Answer   FixtureTool `json:"answer"`
 }
 
-// FixtureTool is a rung 2 tool call: answer or attach_analysis.
+// FixtureTool is a rung 2 tool call: answer or hand_up.
 type FixtureTool struct {
 	Tool string         `json:"tool"`
 	Args map[string]any `json:"args"`
@@ -287,8 +287,8 @@ func LoadFixture(path string) (Fixture, error) {
 		return Fixture{}, fmt.Errorf("fixture %s: more than one JSON document", path)
 	}
 	for _, a := range f.Script.Rung2 {
-		if a.Answer.Tool != "answer" && a.Answer.Tool != "attach_analysis" {
-			return Fixture{}, fmt.Errorf("fixture %s: rung2 tool %q is not answer or attach_analysis", path, a.Answer.Tool)
+		if a.Answer.Tool != "answer" && a.Answer.Tool != "hand_up" {
+			return Fixture{}, fmt.Errorf("fixture %s: rung2 tool %q is not answer or hand_up", path, a.Answer.Tool)
 		}
 	}
 	if x := f.Expect; x != nil {

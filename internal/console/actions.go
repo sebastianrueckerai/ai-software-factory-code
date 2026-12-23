@@ -2194,6 +2194,15 @@ const answerInChatNote = "The words are in the project chat; the agent answers t
 // case: a run from before the cases' heal.
 const noCase = "this card waits with no open ask: the factory opens one within a minute"
 
+// foundStep is how a's turn passes what it found to a human: a case's wake
+// hands its case up, any other turn records it beside the card's ask.
+func (a actor) foundStep() string {
+	if a.caseWake() {
+		return "hand the case up with `hand_up`, with what you found."
+	}
+	return "record what you found with `attach_analysis`."
+}
+
 // caseWake says a's turn is the Waker's wake on a case, rung 2's own turn:
 // not the human's thread, which a refill's resume and a retry also run as a
 // wake.
@@ -3755,7 +3764,7 @@ func (c *Console) approveMerge(ctx context.Context, a actor, q kernel.ApprovalRe
 	}
 	agent := a.approver() == kernel.ChatUser
 	if agent && t.Source == kernel.SourceGitHubSync {
-		return "", refuseAgent(http.StatusForbidden, factoryMergeRefusal)
+		return "", refuseAgent(http.StatusForbidden, factoryMergeRefusal+a.foundStep())
 	}
 	var spec factoryd.MergeSpec
 	if err := json.Unmarshal(q.Spec, &spec); err != nil || spec.HeadSHA == "" {
@@ -3860,7 +3869,7 @@ func unreviewedRefusal(err error, t kernel.Task, spec factoryd.MergeSpec) (error
 
 // factoryMergeRefusal answers the agent's approval of a GitHub sync's
 // pull request.
-const factoryMergeRefusal = "A human approves a factory pull request that carries GitHub commits: record what you found with `attach_analysis`."
+const factoryMergeRefusal = "A human approves a factory pull request that carries GitHub commits: "
 
 // revisionDrops tells whether plan card t's newest plan revision drops
 // its key, and that revision's number.

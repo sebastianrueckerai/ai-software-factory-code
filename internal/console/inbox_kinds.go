@@ -138,7 +138,7 @@ func outcome(reply []messenger.ChatMessage) string {
 			return "The agent asks you below."
 		}
 		for _, c := range m.ToolCalls {
-			if c.Status == 0 && (c.Name == "escalate" || c.Name == "attach_analysis" && strings.HasPrefix(c.Result, handedUp)) {
+			if c.Status == 0 && (c.Name == "escalate" || c.Name == handUpTool && strings.HasPrefix(c.Result, handedUp)) {
 				return "The agent asks you on a card."
 			}
 		}

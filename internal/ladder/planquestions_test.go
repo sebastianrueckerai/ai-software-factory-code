@@ -260,7 +260,7 @@ func TestAPlanQuestionsWakeListsEveryOpenQuestionOfItsRevision(t *testing.T) {
 		"Question 3: The change narrows what was asked. Keep the change?\n" +
 		"What each answer does:\n- Keep the change: The plan stays as filed.\n- Undo the change: The plan goes back to the planner.\n- your own words: The plan goes back to the planner with your words.\n" +
 		"Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card. " +
-		"It climbs to its own wake once this turn ends, where `attach_analysis` hands it up.\n" +
+		"It climbs to its own wake once this turn ends, where `hand_up` hands it up.\n" +
 		"Question 4: Confirmation of revision 2\n" +
 		"You may confirm this plan with the answer tool (revision 2, question 4, decision confirm), or request changes (decision revise, with your words). " +
 		"Requesting changes sends the plan back to the planner with your words, for its spec, its criteria and its cards.\n"
