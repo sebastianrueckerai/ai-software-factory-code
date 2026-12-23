@@ -332,19 +332,19 @@ func TestAPlansAccountCountsTheCheckinsOfItsCards(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, l := range []struct {
-		card, session, ref string
-		at                 time.Duration
-		eur                float64
-		caseID             int64
+		card, ref string
+		at        time.Duration
+		eur       float64
+		caseID    int64
 	}{
-		{"t-s1", "s-1", "checkin/big", 3*time.Hour + 30*time.Minute, 0.12, 0},
-		{"t-s3", "s-3", "checkin/big", 26*time.Hour + 10*time.Minute, 0.08, 0},
-		{"t-sp", "s-p2", "checkin/big", 25*time.Hour + 10*time.Minute, 0.05, 0},
-		{"t-s1", "", "checkin/big", 4 * time.Hour, 0.04, 7},
-		{"t-s3", "", "brief/big", 26 * time.Hour, 0.03, 0},
+		{"t-s1", "checkin/big", 3*time.Hour + 30*time.Minute, 0.12, 0},
+		{"t-s3", "checkin/big", 26*time.Hour + 10*time.Minute, 0.08, 0},
+		{"t-sp", "checkin/big", 25*time.Hour + 10*time.Minute, 0.05, 0},
+		{"t-s1", "checkin/big", 4 * time.Hour, 0.04, 7},
+		{"t-s3", "brief/big", 26 * time.Hour, 0.03, 0},
 	} {
-		r.sql(t, `INSERT INTO ledger (task_id, day, kind, ref, eur, created_at, card, card_session, case_id) VALUES ($1, ($2::timestamptz AT TIME ZONE 'UTC')::date, 'model', $3, $4, $2, $5, $6, $7)`,
-			nil, chat.ID, stagedT0.Add(l.at), l.ref, l.eur, l.card, l.session, l.caseID)
+		r.sql(t, `INSERT INTO ledger (task_id, day, kind, ref, eur, created_at, card, case_id) VALUES ($1, ($2::timestamptz AT TIME ZONE 'UTC')::date, 'model', $3, $4, $2, $5, $6)`,
+			nil, chat.ID, stagedT0.Add(l.at), l.ref, l.eur, l.card, l.caseID)
 	}
 	ck, _ := r.loggedIn(t)
 	body := drawer(t, r, ck, "t-sp", "overview")

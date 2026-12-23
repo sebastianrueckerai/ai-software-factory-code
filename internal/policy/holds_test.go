@@ -142,7 +142,7 @@ func TestAHoldBooksItsCaseOnTheLedger(t *testing.T) {
 }
 
 // A check-in's call on the chat's account books its ledger row under the
-// card and the session it judges, through a release and through the sweep;
+// card it judges, through a release and through the sweep;
 // the card's model calls then hold its own row and the two booked on the
 // chat for it, and another card's hold none of them.
 func TestAHoldBooksItsCardOnTheLedger(t *testing.T) {
@@ -154,7 +154,7 @@ func TestAHoldBooksItsCardOnTheLedger(t *testing.T) {
 	own := policy.HoldRequest{TaskID: "t-card", Kind: policy.KindModel, Ref: "big", Session: "s-1",
 		Bytes: 1000, Price: testPrice, DayEUR: 20, MonthEUR: 50, ProjectEUR: inf}
 	checkin := own
-	checkin.TaskID, checkin.Ref, checkin.Session, checkin.Card, checkin.CardSession = "chat", "checkin/big", "", "t-card", "s-1"
+	checkin.TaskID, checkin.Ref, checkin.Session, checkin.Card = "chat", "checkin/big", "", "t-card"
 	for _, c := range []struct {
 		req policy.HoldRequest
 		eur float64
@@ -167,7 +167,6 @@ func TestAHoldBooksItsCardOnTheLedger(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	checkin.CardSession = "s-2"
 	if _, err := policy.TakeHold(ctx, db, checkin, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -177,20 +176,20 @@ func TestAHoldBooksItsCardOnTheLedger(t *testing.T) {
 	if _, err := policy.SweepHolds(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := db.QueryContext(ctx, `SELECT task_id, card, card_session FROM ledger ORDER BY id`)
+	rows, err := db.QueryContext(ctx, `SELECT task_id, card FROM ledger ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
 	var got []string
 	for rows.Next() {
-		var task, card, session string
-		if err := rows.Scan(&task, &card, &session); err != nil {
+		var task, card string
+		if err := rows.Scan(&task, &card); err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, task+" "+card+" "+session)
+		got = append(got, task+" "+card)
 	}
-	if want := []string{"t-card  ", "chat t-card s-1", "chat t-card s-2"}; !slices.Equal(got, want) {
+	if want := []string{"t-card ", "chat t-card", "chat t-card"}; !slices.Equal(got, want) {
 		t.Fatalf("the ledger rows = %q, want %q", got, want)
 	}
 	calls, err := policy.ModelCalls(ctx, db, "t-card")

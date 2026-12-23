@@ -1292,7 +1292,7 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 		ask.Pace, ask.CostState = r.pace(ctx, t, s, started, deadline), r.costState(ctx, t, limits.GateReserve())
 		row, now := r.cardNow(ctx, t, s)
 		tools.facts = checkinFacts(row, now, wip)
-		return r.RunCheckin(ForSession(ForCard(ctx, t), s.id), callTask, alias, &ask, CutTail(tr, limits.CheckinTailBytes()), r.Checkin, tools,
+		return r.RunCheckin(ForCard(ctx, t), callTask, alias, &ask, CutTail(tr, limits.CheckinTailBytes()), r.Checkin, tools,
 			limits.CheckinCallCap(), eurLeft, limits.CheckinSessionCount(), limits.CheckinHandoverCap(), limits.CheckinTimeCap())
 	})
 	out.Record.Session = s.id

@@ -1851,9 +1851,9 @@ func TestProviderLimitHoldLocalRefusal(t *testing.T) {
 	}
 }
 
-// A factoryd call that names a case, a card and the card's session holds
-// under them, so its ledger row carries them; a sandbox's call that names
-// them holds under none, and a card the call's own task is no other card.
+// A factoryd call that names a case and a card holds under them, so its
+// ledger row carries them; a sandbox's call that names them holds under
+// none, and a card the call's own task is no other card.
 func TestAFactorydCallHoldsUnderTheCaseAndTheCardItNames(t *testing.T) {
 	stub := newStubUpstream(t)
 	stub.setResp(stubResp{status: 200, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.01"}})
@@ -1873,7 +1873,6 @@ func TestAFactorydCallHoldsUnderTheCaseAndTheCardItNames(t *testing.T) {
 		r.Header.Set(gateway.HeaderFactoryPurpose, purpose)
 		r.Header.Set(gateway.HeaderFactoryCase, "13310")
 		r.Header.Set(gateway.HeaderFactoryFor, card)
-		r.Header.Set(gateway.HeaderFactorySession, "s-7")
 		rr := httptest.NewRecorder()
 		h.ServeHTTP(rr, r)
 		if rr.Code != http.StatusOK {
@@ -1885,9 +1884,9 @@ func TestAFactorydCallHoldsUnderTheCaseAndTheCardItNames(t *testing.T) {
 	call(testFactorydToken, policy.PurposeCheckin, "big", "42")
 	var got []string
 	for _, r := range store.reqs {
-		got = append(got, fmt.Sprintf("%d %q %q", r.CaseID, r.Card, r.CardSession))
+		got = append(got, fmt.Sprintf("%d %q", r.CaseID, r.Card))
 	}
-	if want := []string{`13310 "t-card" "s-7"`, `0 "" ""`, `13310 "" ""`}; !slices.Equal(got, want) {
-		t.Fatalf("the holds = %q, want %q: the check-in's case, card and session, none of the sandbox's, no card of the call's own task", got, want)
+	if want := []string{`13310 "t-card"`, `0 ""`, `13310 ""`}; !slices.Equal(got, want) {
+		t.Fatalf("the holds = %q, want %q: the check-in's case and card, none of the sandbox's, no card of the call's own task", got, want)
 	}
 }

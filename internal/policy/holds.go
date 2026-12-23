@@ -50,10 +50,9 @@ type HoldRequest struct {
 	// carries; 0 for every other call.
 	CaseID int64
 	// Card is the card a factoryd call on another task's account runs
-	// for, a check-in's on the project's chat task, and CardSession the
-	// card's session it judges; its ledger row carries both, "" for
-	// every other call.
-	Card, CardSession string
+	// for, a check-in's on the project's chat task, which its ledger row
+	// carries; "" for every other call.
+	Card string
 	// ReserveEUR is the gate reserve (Limits.GateReserve) held out of
 	// the task headroom for this call: a session's call carries it, so
 	// the card's budget keeps the price of its model review and its
@@ -100,11 +99,10 @@ type Hold struct {
 	Ref     string
 	Session string
 	CaseID  int64
-	// Card and CardSession are HoldRequest's.
-	Card, CardSession string
-	EUR               float64
-	MaxOut            int
-	WantOut           int
+	Card    string
+	EUR     float64
+	MaxOut  int
+	WantOut int
 }
 
 // HeadroomBound is the smallest of the task's, the day's, the month's and
@@ -231,7 +229,7 @@ func Fit(f Free, r HoldRequest) (Hold, error) {
 			"free headroom %s EUR (%s) fits %d of the call's %d output tokens after a request of %d bytes (%s %.0f prompt tokens)",
 			textutil.EUR(free), f.figures(), maxOut, full, r.Bytes, measure, tokens))
 	}
-	return Hold{TaskID: r.TaskID, Kind: r.Kind, Ref: r.Ref, Session: r.Session, CaseID: r.CaseID, Card: r.Card, CardSession: r.CardSession, MaxOut: maxOut, WantOut: r.WantOut,
+	return Hold{TaskID: r.TaskID, Kind: r.Kind, Ref: r.Ref, Session: r.Session, CaseID: r.CaseID, Card: r.Card, MaxOut: maxOut, WantOut: r.WantOut,
 		EUR: inEUR + float64(maxOut)*r.Price.Out}, nil
 }
 
@@ -848,9 +846,9 @@ func readTaskFree(ctx context.Context, q rowQuerier, taskID string) (TaskFree, e
 func InsertHold(ctx context.Context, tx *sql.Tx, h Hold, ttl time.Duration) (int64, error) {
 	var id int64
 	err := tx.QueryRowContext(ctx,
-		`INSERT INTO holds (task_id, kind, ref, session, case_id, card, card_session, want_out, eur, expires_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(secs => $10))
-		 RETURNING id`, h.TaskID, h.Kind, h.Ref, h.Session, h.CaseID, h.Card, h.CardSession, h.WantOut, h.EUR, ttl.Seconds()).Scan(&id)
+		`INSERT INTO holds (task_id, kind, ref, session, case_id, card, want_out, eur, expires_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(secs => $9))
+		 RETURNING id`, h.TaskID, h.Kind, h.Ref, h.Session, h.CaseID, h.Card, h.WantOut, h.EUR, ttl.Seconds()).Scan(&id)
 	return id, err
 }
 
@@ -903,8 +901,8 @@ func ReleaseHold(ctx context.Context, db *sql.DB, h Hold, cost *float64, u Usage
 		return Booking{}, fmt.Errorf("release hold %d: task %s: %w", h.ID, h.TaskID, err)
 	}
 	if amount > 0 || found && h.Kind == KindTool {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO ledger (task_id, kind, ref, session, case_id, card, card_session, held_at, want_out, eur, prompt_tokens, cached_tokens, output_tokens, body_bytes)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`, h.TaskID, h.Kind, h.Ref, h.Session, h.CaseID, h.Card, h.CardSession, heldAt, h.WantOut, amount,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO ledger (task_id, kind, ref, session, case_id, card, held_at, want_out, eur, prompt_tokens, cached_tokens, output_tokens, body_bytes)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`, h.TaskID, h.Kind, h.Ref, h.Session, h.CaseID, h.Card, heldAt, h.WantOut, amount,
 			u.PromptTokens, u.CachedTokens, u.OutputTokens, u.BodyBytes); err != nil {
 			return Booking{}, err
 		}
@@ -958,11 +956,11 @@ func AuditAuthorSQL(taskID string) string {
 func SweepHolds(ctx context.Context, db *sql.DB) (int, error) {
 	var n int
 	err := db.QueryRowContext(ctx,
-		`WITH gone AS (DELETE FROM holds WHERE expires_at < now() AND kind <> 'resource' RETURNING id, task_id, kind, ref, session, case_id, card, card_session, want_out, created_at, eur),
+		`WITH gone AS (DELETE FROM holds WHERE expires_at < now() AND kind <> 'resource' RETURNING id, task_id, kind, ref, session, case_id, card, want_out, created_at, eur),
 		      t AS (UPDATE tasks SET spent_eur = spent_eur + g.eur
 		            FROM (SELECT task_id, sum(eur) AS eur FROM gone GROUP BY task_id) g WHERE tasks.id = g.task_id),
-		      l AS (INSERT INTO ledger (task_id, kind, ref, session, case_id, card, card_session, held_at, want_out, eur)
-		            SELECT task_id, kind, ref, session, case_id, card, card_session, created_at, want_out, eur FROM gone WHERE eur > 0),
+		      l AS (INSERT INTO ledger (task_id, kind, ref, session, case_id, card, held_at, want_out, eur)
+		            SELECT task_id, kind, ref, session, case_id, card, created_at, want_out, eur FROM gone WHERE eur > 0),
 		      a AS (INSERT INTO audit (task_id, decision, reason, kind, model_alias, tool, spend_eur, hold_eur, author)
 		            SELECT task_id, 'swept', 'hold ' || id || ' expired unreleased; booked at its full amount',
 		                   CASE WHEN kind = 'model' AND strpos(ref, '/') > 0 THEN split_part(ref, '/', 1) ELSE 'agent' END,

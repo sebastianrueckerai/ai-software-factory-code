@@ -126,16 +126,16 @@ DO $$ BEGIN
 END $$;
 
 -- the card a factoryd call on another task's account runs for (a
--- check-in's, booked on the project's chat task) and the card's session it
--- judges, which its hold books onto its ledger row; '' on every other row
+-- check-in's, booked on the project's chat task), which its hold books
+-- onto its ledger row; '' on every other row
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_name = 'holds' AND column_name = 'card_session' AND table_schema = current_schema()) THEN
-        ALTER TABLE holds ADD COLUMN IF NOT EXISTS card text NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS card_session text NOT NULL DEFAULT '';
+                   WHERE table_name = 'holds' AND column_name = 'card' AND table_schema = current_schema()) THEN
+        ALTER TABLE holds ADD COLUMN IF NOT EXISTS card text NOT NULL DEFAULT '';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_name = 'ledger' AND column_name = 'card_session' AND table_schema = current_schema()) THEN
-        ALTER TABLE ledger ADD COLUMN IF NOT EXISTS card text NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS card_session text NOT NULL DEFAULT '';
+                   WHERE table_name = 'ledger' AND column_name = 'card' AND table_schema = current_schema()) THEN
+        ALTER TABLE ledger ADD COLUMN IF NOT EXISTS card text NOT NULL DEFAULT '';
     END IF;
 END $$;
 -- the calls booked elsewhere for a card, which its record and its plan's

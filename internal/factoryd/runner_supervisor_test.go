@@ -16,9 +16,8 @@ import (
 // A check-in call streams at the project agent's output limit, so a call
 // its caller cuts stops at the provider; its cost is the one the gateway
 // booked, the stream's usage chunk, and the rung's step adds up what the
-// ledger holds. It names the case, the card and the card's session it
-// judges, each when its context carries one, so its ledger row carries
-// them. An answer cut at its limit names the limit the gateway gave.
+// ledger holds. It names the case and the card it judges, each when its
+// context carries one, so its ledger row carries them. An answer cut at its limit names the limit the gateway gave.
 func TestACheckinCallCostsWhatTheGatewayBooked(t *testing.T) {
 	var named []string
 	answer := `data: {"choices":[{"delta":{"content":"looked"}}]}` + "\n\n" + `data: {"choices":[],"usage":{"cost":0.0177}}` + "\n\n"
@@ -31,7 +30,7 @@ func TestACheckinCallCostsWhatTheGatewayBooked(t *testing.T) {
 		if err := json.Unmarshal(raw, &body); err != nil || !body.Stream || body.MaxTokens != factoryd.OperatorTokens {
 			t.Errorf("the request = %s, want a stream at max_tokens %d", raw, factoryd.OperatorTokens)
 		}
-		named = append(named, r.Header.Get(gateway.HeaderFactoryCase)+" "+r.Header.Get(gateway.HeaderFactoryFor)+" "+r.Header.Get(gateway.HeaderFactorySession))
+		named = append(named, r.Header.Get(gateway.HeaderFactoryCase)+" "+r.Header.Get(gateway.HeaderFactoryFor))
 		w.Header().Set(gateway.HeaderOutputLimit, "9000")
 		_, _ = io.WriteString(w, answer+"data: [DONE]\n\n")
 	}))
@@ -44,11 +43,11 @@ func TestACheckinCallCostsWhatTheGatewayBooked(t *testing.T) {
 	if resp.UsageEUR != 0.0177 || resp.Text != "looked" || resp.Cut != 0 {
 		t.Fatalf("the call = %+v, want the text looked at 0.0177 EUR", resp)
 	}
-	ctx := factoryd.ForSession(factoryd.ForCard(factoryd.ForCase(t.Context(), 13310), kernel.Task{ID: "t-card"}), "s-7")
+	ctx := factoryd.ForCard(factoryd.ForCase(t.Context(), 13310), kernel.Task{ID: "t-card"})
 	if _, err := g.Call(ctx, "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i"}); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"  ", "13310 t-card s-7"}; !slices.Equal(named, want) {
+	if want := []string{" ", "13310 t-card"}; !slices.Equal(named, want) {
 		t.Fatalf("the calls named %q, want %q", named, want)
 	}
 	answer = `data: {"choices":[{"delta":{"content":"lo"},"finish_reason":"length"}]}` + "\n\n" + `data: {"choices":[],"usage":{"cost":0.05}}` + "\n\n"
