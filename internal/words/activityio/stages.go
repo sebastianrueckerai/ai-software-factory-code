@@ -41,6 +41,19 @@ type ReportResult struct {
 	// Unproved: a prover's run ended with no filing standing while its
 	// plan owes proofs.
 	Unproved *Unproved `json:",omitempty"`
+	// Filed: a prover's filing waits for its run at main, which runs once
+	// its session has ended (FiledRun).
+	Filed bool `json:",omitempty"`
+}
+
+// FiledRun is the run at main of a prover's filing after its session.
+// NotStarted: no test ran, and why (the runner pod did not start, or the
+// platform ended it before it reported): the run counts nothing. Again:
+// a test's run did not fit its kind, and the prover's next session reads
+// the findings.
+type FiledRun struct {
+	NotStarted string `json:",omitempty"`
+	Again      bool   `json:",omitempty"`
 }
 
 // Unproved is how a prover's run ended without the proofs its plan owes:

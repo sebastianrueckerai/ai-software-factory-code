@@ -964,7 +964,7 @@ func BriefText(brief harness.TaskBrief, tag string) string {
 	popen, pclose := "<<<POSTER-"+tag, "POSTER-"+tag+">>>"
 	fmt.Fprint(&b, StandingLine(brief, open, closing, popen, pclose))
 	fmt.Fprintf(&b, "\n%s\n%s\n%s", open, brief.Objective, closing)
-	if len(brief.Proofs) > 0 {
+	if len(brief.Proofs) > 0 && !brief.ReportMode {
 		fmt.Fprintf(&b, "\n\nOpened proofs: your clone holds these tests at their paths: %s. Each proves one of the plan's criteria, ran once at the gate without passing, and is yours to see now. "+
 			"Keep each at its path and make it pass: fix the implementation, or the test where it is wrong, or raise the question on the card when the criterion cannot hold.", textutil.AndList(brief.Proofs))
 	}
@@ -1079,11 +1079,9 @@ func installLine(m *imagegen.Manifest, tools []string) string {
 }
 
 // mcpTimeoutMS is opencode's per-request timeout on the gateway's MCP
-// tools, which also cuts a tool call (5000 ms by default): the backstop
-// above the slowest tool, a digest's parts (policy.DigestBudget, 570 s).
-// Each connector keeps its own client timeout, fal's 120 s the longest
-// (Replicate: a 60 s wait, a cancel and a read within 75 s).
-const mcpTimeoutMS = 600000
+// tools, which also cuts a tool call (5000 ms by default): the harness's
+// own limit (policy.ToolCallLimit), which every tool's wait ends before.
+const mcpTimeoutMS = int64(policy.ToolCallLimit / time.Millisecond)
 
 // servedModel is what the gateway answers about one alias: its served
 // context window (0 = no deployment reports one) and the exact model its

@@ -840,9 +840,11 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   bound, each call asking the same question over the digest so far and the
   next lines; the last digest is the answer. A part the model refuses as
   past its window is halved and tried again. All parts share
-  `policy.DigestBudget`, 570 s inside the 600 s an MCP call gets, planned
+  `policy.DigestBudget`, 260 s inside the 300 s the harness waits for a
+  tool's answer (`policy.ToolCallLimit`: opencode's runtime ends a request
+  that reads no byte for 5 minutes), planned
   at `policy.DigestPartTime`, 30 s a part: from the file's size, before a
-  byte is read, a file that needs more parts than fit (19) is refused with
+  byte is read, a file that needs more parts than fit (8) is refused with
   the count and a grep. The audit row and the card's timeline step
   `digest` count the calls. A refusal is one sentence (400, 403 outside
   the workspace, 404 no such file, 408 past the budget, 409 a final task,

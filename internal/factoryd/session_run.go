@@ -477,7 +477,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		return env.Event, false
 	}
 	// the agent's escalate reaches the session here until it stops
-	escalations, unregister := r.liveSession(t.ID, sessionWorker{session: s.id, ns: ns, pod: podName, token: s.messageToken, report: s.report, cuttable: cuttable(t, s), closable: closeOffered(s), holdStop: s.holdStop, deadline: deadline})
+	escalations, unregister := r.liveSession(t.ID, sessionWorker{session: s.id, ns: ns, pod: podName, token: s.messageToken, report: s.report, cuttable: cuttable(t, s), closable: closeOffered(s), holdStop: s.holdStop})
 	defer unregister()
 	// halt is the stop without its wait: the stop written to the session's
 	// row, the trip abandoned and the pod deleted; false when the session

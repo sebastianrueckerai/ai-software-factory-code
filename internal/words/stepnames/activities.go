@@ -69,6 +69,7 @@ const (
 	ActivitySupersedeApproval           = "SupersedeApproval"
 	ActivityReplanStopped               = "ReplanStopped"
 	ActivityProofsAtMain                = "ProofsAtMain"
+	ActivityRunFiledProofs              = "RunFiledProofs"
 	ActivityEndCase                     = "EndCase"
 	ActivityCaseState                   = "CaseState"
 	ActivityRecordGrant                 = "RecordGrant"

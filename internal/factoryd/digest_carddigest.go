@@ -392,7 +392,8 @@ func helperResult(h kernel.Task) string {
 }
 
 // proofsEventStep is a proofs_filed or proofs_stored event's step: a
-// filing's results at main and its refusals, by the prover; the store's
+// filing's refusals, or that it is stored for its run, by the prover; a
+// run's results at main and its findings, by the prover; the store's
 // count and its flags, by factoryd, the flagged ids its state; a detail
 // that does not decode says so.
 func proofsEventStep(s carddigest.DigestStep, e kernel.Event) carddigest.DigestStep {
@@ -423,7 +424,10 @@ func proofsEventStep(s carddigest.DigestStep, e kernel.Event) carddigest.DigestS
 			counted(at[o], o+" at main")
 		}
 		counted(len(d.Refusals), "refused")
-		s.Actor, s.Outcome = "prover", fmt.Sprintf("filing %d: %s", d.Filing, cmp.Or(strings.Join(parts, ", "), "no entry"))
+		if d.Run > 0 {
+			parts = slices.Insert(parts, 0, fmt.Sprintf("run %d", d.Run))
+		}
+		s.Actor, s.Outcome = "prover", fmt.Sprintf("filing %d: %s", d.Filing, cmp.Or(strings.Join(parts, ", "), "stored for its run at main"))
 		return s
 	}
 	flags := map[string]int{}

@@ -872,7 +872,7 @@ const BoundDefault = "default"
 // follow the limits (Bound). WaitChecks follows the waits row
 // (waits.checks), not a bounds default.
 var DefaultBounds = map[string]int{
-	"GateReproduction": 900, "GateCriteria": 900, "ProofsAtMain": 900, "Merge": 90,
+	"GateReproduction": 900, "GateCriteria": 900, "ProofsAtMain": 900, "RunFiledProofs": 900, "Merge": 90,
 	"FollowChecks": 1450, "RevertRoll": 1450, "WatchRoll": 840, "FollowLand": 1450, "FollowJudge": 2940, "FollowReturn": 3550,
 	"RoutineRun": 5520, "BumpTrial": 5520, "BumpAdapt": 5520, BoundDefault: 120,
 }
@@ -884,7 +884,7 @@ var BoundActivities = []string{
 	"Finish", "Reconcile", "RecordUsage", "GatePolicy", "GateMigration", "GateReproduction", "GateCriteria",
 	"ModelReview", "RequestApproval", "Merge", "ReportMergeFailure", "ReportMergeRetriesExhausted", "SuperviseGate",
 	"AutoMergeNote", "RequestInfo", "CloseNotReproduced", "Screen", "JudgeScreening", "RunReport", "RollCommit", "RerunChecks", "GateAudit", "GateCompanion", "TaskConfig",
-	"ProofsAtMain",
+	"ProofsAtMain", "RunFiledProofs",
 }
 
 // Bound is how long one run of activity may take before it alerts: the
@@ -1137,18 +1137,20 @@ const MaxCardAcceptance = 10
 // big.
 const MaxProofCode = 16 << 10
 
+// ToolCallLimit is how long the harness waits for one tool call's answer:
+// opencode's runtime ends a request that reads no byte for 5 minutes, at
+// a check that runs once a minute, so a call may end from 300 s on (one
+// measured at 339 s). Every tool's wait ends before it.
+const ToolCallLimit = 300 * time.Second
+
 // DigestBudget is the time one digest call has for all its parts, inside
-// the 600 s an MCP call gets (factoryd's mcpTimeoutMS), and DigestPartTime
-// the time one part is planned at: no more parts than fit the budget.
+// ToolCallLimit with the file's read and the hand-over (the gateway's
+// digestTimeout), and DigestPartTime the time one part is planned at: no
+// more parts than fit the budget.
 const (
-	DigestBudget   = 570 * time.Second
+	DigestBudget   = ToolCallLimit - 40*time.Second
 	DigestPartTime = 30 * time.Second
 )
-
-// ProofsCallWait is how long one file_proofs call waits on its run at
-// main, inside the same 600 s: a run that takes longer goes on, and the
-// next call with the same tests waits on it again.
-const ProofsCallWait = 570 * time.Second
 
 // LookTypeRefusal is analyze_image's refusal of the file or image name
 // that is of type ct.

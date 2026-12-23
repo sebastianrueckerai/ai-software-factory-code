@@ -218,6 +218,7 @@ type proofsEvent struct {
 	Prover string `json:"prover"`
 	Commit string `json:"commit"`
 	Filing int    `json:"filing"`
+	Run    int    `json:"run"`
 	Proofs []struct {
 		Criterion string `json:"criterion"`
 		Path      string `json:"path"`

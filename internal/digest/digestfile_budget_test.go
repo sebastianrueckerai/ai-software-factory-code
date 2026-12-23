@@ -22,7 +22,7 @@ func (windowNeverAnswers) Digest(context.Context, string, string, string, string
 }
 
 // A digest whose window the gateway does not answer before the budget ends has read no byte and
-// says so. The clock of the bubble moves to the budget's end of 570 s when every goroutine waits.
+// says so. The clock of the bubble moves to the budget's end of 260 s when every goroutine waits.
 func TestADigestThatWaitsForTheWindowAnswersItsBudgetsEnd(t *testing.T) {
 	g := newDigest(t, 100, nil)
 	// a connection the bubble opens keeps a goroutine that never ends, so the request may reach Postgres,
@@ -38,7 +38,7 @@ func TestADigestThatWaitsForTheWindowAnswersItsBudgetsEnd(t *testing.T) {
 			strings.NewReader(`{"task_id":"`+cardID+`","path":"docs/plan.md"}`)))
 		code, body = rr.Code, strings.TrimSpace(rr.Body.String())
 	})
-	if want := "digest: docs/plan.md ran past its 570 s before it was read: ask about a part of it, found with grep"; code != http.StatusRequestTimeout || body != want {
+	if want := "digest: docs/plan.md ran past its 260 s before it was read: ask about a part of it, found with grep"; code != http.StatusRequestTimeout || body != want {
 		t.Errorf("a window that never answers: %d %q, want %d %q", code, body, http.StatusRequestTimeout, want)
 	}
 }

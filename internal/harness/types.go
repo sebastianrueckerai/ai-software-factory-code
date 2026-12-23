@@ -82,8 +82,9 @@ type TaskBrief struct {
 	// Prior is the previous session's working state, which factoryd copied
 	// from its record; nil for a first session.
 	Prior *PriorState `json:"prior,omitempty"`
-	// Proofs are the opened proofs the clone holds, by path: the ones the
-	// worker wrote and the ones whose path held a file already.
+	// Proofs are the proofs the clone holds, by path (a coding session's
+	// opened proofs, a prover's filed tests): the ones the worker wrote and
+	// the ones whose path held a file already.
 	Proofs []string `json:"proofs,omitempty"`
 	// Images are the images of the card's issue, which factoryd had the
 	// vision model describe; nil for none.
@@ -127,7 +128,7 @@ type BriefPush struct {
 	Digest   string       `json:"digest,omitempty"`
 	Prior    *PriorState  `json:"prior,omitempty"`
 	Files    []RecordFile `json:"files,omitempty"`
-	Proofs   []ProofFile  `json:"proofs,omitempty"`   // the plan's opened proofs, which the worker writes into the clone where the path holds no file
+	Proofs   []ProofFile  `json:"proofs,omitempty"`   // the plan's opened proofs, or a prover's filed tests, which the worker writes into the clone where the path holds no file
 	InClone  []string     `json:"in_clone,omitempty"` // set by the worker: the proofs' paths the clone holds, written now or there already
 	Images   []IssueImage `json:"images,omitempty"`   // the issue's images, as the vision model described them
 }

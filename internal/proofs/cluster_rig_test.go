@@ -164,14 +164,15 @@ func podObject(name, labels, status string) string {
 	return `{"metadata":{"name":"` + name + `","labels":` + labels + `},"status":` + status + `}`
 }
 
-// workerEndpoint is the proofs pod's worker: it takes POST /proofs and
-// records the bearer and the list.
+// workerEndpoint is the pods' worker: it takes POST /proofs and records
+// the bearer and the list, and records each POST /brief's body.
 type workerEndpoint struct {
 	mu     sync.Mutex
 	status int
 	proofs int // the status of POST /proofs when not 0
 	auth   []string
 	lists  []string
+	briefs []string
 }
 
 // newWorkerEndpoint serves the worker and points cfg's posts at it.
@@ -183,6 +184,9 @@ func newWorkerEndpoint(t *testing.T, cfg *factoryd.RunnerConfig) *workerEndpoint
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		status := w.status
+		if req.URL.Path == "/brief" {
+			w.briefs = append(w.briefs, string(bytes.TrimSpace(b)))
+		}
 		if req.URL.Path == "/proofs" {
 			w.auth = append(w.auth, req.Header.Get("Authorization"))
 			w.lists = append(w.lists, string(bytes.TrimSpace(b)))

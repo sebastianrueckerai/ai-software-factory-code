@@ -221,3 +221,89 @@ func registeredParams() paramRegistry {
 	upkeep.Register(p, &upkeep.Jobs{})
 	return p
 }
+
+// The live prover queued for its next session at the roll (its case
+// answered, its RunReport scheduled): the new worker's session stores a
+// filing and answers Filed, and the run reads the version marker of the
+// run after the session and waits for room for the filing's run first.
+func TestAProverQueuedAtTheRollRunsItsFilingAfterTheSessionOnRoom(t *testing.T) {
+	hist := liveHistory(t, "testdata/live/task-t-19b647493d2b-queued.json")
+	n := len(hist.Events)
+	last := hist.Events[n-1].GetActivityTaskScheduledEventAttributes()
+	if last.GetActivityType().GetName() != stepnames.ActivityRunReport {
+		t.Fatalf("the history ends on %s, want the RunReport the roll finds scheduled", hist.Events[n-1].EventType)
+	}
+	dc := converter.GetDefaultDataConverter()
+	payloads := func(v any) *commonpb.Payloads {
+		p, err := dc.ToPayloads(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// the last workflow task's three events and an activity's start, to copy
+	find := func(from int, kind enumspb.EventType) *historypb.HistoryEvent {
+		for i := from; i >= 0; i-- {
+			if hist.Events[i].EventType == kind {
+				return proto.Clone(hist.Events[i]).(*historypb.HistoryEvent)
+			}
+		}
+		t.Fatalf("no %s in the history", kind)
+		return nil
+	}
+	id := int64(n)
+	next := func(e *historypb.HistoryEvent) *historypb.HistoryEvent {
+		id++
+		e.EventId, e.EventTime = id, hist.Events[n-1].EventTime
+		return e
+	}
+	started := next(find(n-1, enumspb.EVENT_TYPE_ACTIVITY_TASK_STARTED))
+	started.GetActivityTaskStartedEventAttributes().ScheduledEventId = int64(n)
+	completed := next(&historypb.HistoryEvent{EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_COMPLETED,
+		Attributes: &historypb.HistoryEvent_ActivityTaskCompletedEventAttributes{ActivityTaskCompletedEventAttributes: &historypb.ActivityTaskCompletedEventAttributes{
+			Result: payloads(activityio.ReportResult{Filed: true}), ScheduledEventId: int64(n), StartedEventId: started.EventId,
+			Identity: started.GetActivityTaskStartedEventAttributes().Identity}}})
+	wftScheduled := next(find(n-1, enumspb.EVENT_TYPE_WORKFLOW_TASK_SCHEDULED))
+	wftStarted := next(find(n-1, enumspb.EVENT_TYPE_WORKFLOW_TASK_STARTED))
+	wftStarted.GetWorkflowTaskStartedEventAttributes().ScheduledEventId = wftScheduled.EventId
+	wftCompleted := next(find(n-1, enumspb.EVENT_TYPE_WORKFLOW_TASK_COMPLETED))
+	wftCompleted.GetWorkflowTaskCompletedEventAttributes().ScheduledEventId = wftScheduled.EventId
+	wftCompleted.GetWorkflowTaskCompletedEventAttributes().StartedEventId = wftStarted.EventId
+	marker := next(&historypb.HistoryEvent{EventType: enumspb.EVENT_TYPE_MARKER_RECORDED,
+		Attributes: &historypb.HistoryEvent_MarkerRecordedEventAttributes{MarkerRecordedEventAttributes: &historypb.MarkerRecordedEventAttributes{
+			MarkerName: "Version", WorkflowTaskCompletedEventId: wftCompleted.EventId,
+			Details: map[string]*commonpb.Payloads{"change-id": payloads("prover-after-session"), "version": payloads(1)}}}})
+	var sa *commonpb.SearchAttributes
+	for _, e := range hist.Events {
+		if u := e.GetUpsertWorkflowSearchAttributesEventAttributes(); u != nil {
+			sa = proto.Clone(u.GetSearchAttributes()).(*commonpb.SearchAttributes)
+		}
+	}
+	var versions []string
+	if err := json.Unmarshal(sa.GetIndexedFields()["TemporalChangeVersion"].GetData(), &versions); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(append(versions, "prover-after-session-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sa.IndexedFields["TemporalChangeVersion"].Data = data
+	upsert := next(&historypb.HistoryEvent{EventType: enumspb.EVENT_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES,
+		Attributes: &historypb.HistoryEvent_UpsertWorkflowSearchAttributesEventAttributes{UpsertWorkflowSearchAttributesEventAttributes: &historypb.UpsertWorkflowSearchAttributesEventAttributes{
+			WorkflowTaskCompletedEventId: wftCompleted.EventId, SearchAttributes: sa}}})
+	room := next(&historypb.HistoryEvent{EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED,
+		Attributes: &historypb.HistoryEvent_ActivityTaskScheduledEventAttributes{ActivityTaskScheduledEventAttributes: &historypb.ActivityTaskScheduledEventAttributes{
+			ActivityId: stepnames.ActivityAwaitRoom + "-4", ActivityType: &commonpb.ActivityType{Name: stepnames.ActivityAwaitRoom},
+			TaskQueue: last.GetTaskQueue(), WorkflowTaskCompletedEventId: wftCompleted.EventId}}})
+	hist.Events = append(hist.Events, started, completed, wftScheduled, wftStarted, wftCompleted, marker, upsert, room)
+	if err := replayLive(hist); err != nil {
+		t.Fatal(err)
+	}
+	// the same end with RunFiledProofs at once in place of the wait is
+	// another command: the wait for room comes first
+	room.GetActivityTaskScheduledEventAttributes().ActivityId = stepnames.ActivityRunFiledProofs + "-1"
+	room.GetActivityTaskScheduledEventAttributes().ActivityType.Name = stepnames.ActivityRunFiledProofs
+	if err := replayLive(hist); err == nil {
+		t.Fatal("a run at once replays, want the wait for room first")
+	}
+}

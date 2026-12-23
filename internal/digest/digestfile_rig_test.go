@@ -67,16 +67,22 @@ type stepModel struct {
 	answer string
 	reply  func(text string) string
 	err    error
+	// refuses, when set, says which calls err answers; nil is every call
+	refuses func(text string) bool
 }
 
 func (m *stepModel) Digest(_ context.Context, taskID, thread, ask, text string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.calls = append(m.calls, taskID+"|"+thread+"|"+ask+"|"+text)
-	if m.reply != nil {
-		return m.reply(text), m.err
+	err := m.err
+	if m.refuses != nil && !m.refuses(text) {
+		err = nil
 	}
-	return m.answer, m.err
+	if m.reply != nil {
+		return m.reply(text), err
+	}
+	return m.answer, err
 }
 
 // stepEnv is a runner whose kube is a fake API server holding the pod of card t1410's session, whose
