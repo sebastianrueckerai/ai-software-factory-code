@@ -1163,10 +1163,13 @@ func decisionDetail(a actor, revision, idx int, decision, answer string) map[str
 
 // doAnswerPlanQuestions answers every question of revision revision of
 // plan id that the call names at once, as doAnswerPlanQuestion answers
-// one: factoryd stores all answers under the decider's login and signals
+// one: factoryd stores the answers under the decider's login and signals
 // the plan's workflow, then each answer is posted on the issue with that
-// login's session (posterOf, intake.PlanAnswerComment). An entry without a number or of none, an empty or
-// long one, and a repeated number are refused before anything is stored.
+// login's session (posterOf, intake.PlanAnswerComment). A decider the
+// plan's guard refuses every answer is refused whole. An entry refused
+// for itself (planAnswerFault), and a confirmation the revision's open
+// extra promises hold, leave the others stored, and the result names each
+// refused one with why; with none left the call is refused with them.
 func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string, revision int, answers []PlanAnswerInput) (string, error) {
 	t, err := c.planIn(ctx, a, id)
 	if err != nil {
@@ -1176,9 +1179,7 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 	if err != nil {
 		return "", err
 	}
-	confirming := slices.ContainsFunc(answers, func(ans PlanAnswerInput) bool { return ans.Decision == plans.DecisionConfirm })
-	intent := slices.ContainsFunc(answers, func(ans PlanAnswerInput) bool { return intentAsked(qs, ans.Question) })
-	if err := c.planAnswerGuard(ctx, a, t, revision, confirming, intent); err != nil {
+	if err := c.planAnswerGuard(ctx, a, t, revision, false, false); err != nil {
 		return "", err
 	}
 	poster, err := c.posterOf(ctx, a, t.Repository)
@@ -1186,32 +1187,29 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 		return "", err
 	}
 	batch := make([]factoryd.PlanAnswer, 0, len(answers))
+	var refused []string
 	seen := map[int]bool{}
 	for _, ans := range answers {
-		if ans.Question < 1 || ans.Question > len(qs) {
-			return "", refuse(http.StatusBadRequest, fmt.Sprintf("Plan #%d revision %d has no question %d.", t.IssueNumber, revision, ans.Question))
-		}
-		if seen[ans.Question] {
-			return "", refuse(http.StatusBadRequest, fmt.Sprintf("question %d is answered twice", ans.Question))
-		}
-		seen[ans.Question] = true
 		text := strings.Join(strings.Fields(ans.Text), " ")
-		if ans.Decision != plans.DecisionConfirm && ans.Decision != factoryd.DecisionRevise && ans.Decision != "" {
-			return "", refuse(http.StatusBadRequest, "a confirmation is decided by confirm or revise.")
-		}
-		switch {
-		case text == "" && ans.Decision == factoryd.DecisionRevise:
-			return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the planner's next run.")
-		case text == "" && ans.Decision != plans.DecisionConfirm, utf8.RuneCountInString(text) > maxPlanAnswer:
-			return "", refuse(http.StatusBadRequest, fmt.Sprintf("an answer of 1 to %d characters is required", maxPlanAnswer))
+		if why := c.planAnswerFault(ctx, a, t, revision, qs, seen, ans.Question, ans.Decision, text); why != "" {
+			refused = append(refused, notAnswered(ans.Question, why))
+			continue
 		}
 		batch = append(batch, factoryd.PlanAnswer{Idx: ans.Question, Text: text, Decision: ans.Decision})
 	}
-	var stale factoryd.ErrStalePlan
+	if len(batch) == 0 {
+		return "", refuse(http.StatusConflict, strings.Join(refused, " "))
+	}
 	err = c.cfg.AnswerPlanQuestions(ctx, t.ID, revision, batch, a.approver())
+	if i := slices.IndexFunc(batch, func(ans factoryd.PlanAnswer) bool { return ans.Decision == plans.DecisionConfirm }); errors.Is(err, factoryd.ErrHoldoutsOpen) && i >= 0 && len(batch) > 1 {
+		refused = append(refused, notAnswered(batch[i].Idx, c.holdoutsWait(ctx, a, t, revision).Error()))
+		batch = slices.Delete(batch, i, i+1)
+		err = c.cfg.AnswerPlanQuestions(ctx, t.ID, revision, batch, a.approver())
+	}
 	if err == nil || errors.Is(err, factoryd.ErrAnswerUnsignalled) {
 		c.answersIntent(ctx, a, t, revision, qs, batch)
 	}
+	var stale factoryd.ErrStalePlan
 	switch {
 	case errors.As(err, &stale):
 		return "", refuse(http.StatusConflict, stale.Error())
@@ -1244,8 +1242,38 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 		}
 	}
 	log.Printf("console: %s answered %d questions of plan %s via %s", a.who(), len(batch), t.ID, a.via)
-	note := fmt.Sprintf("Answered %s of plan #%d.", strings.Join(batchLines(batch), ", "), t.IssueNumber)
-	return note, nil
+	return strings.Join(append([]string{fmt.Sprintf("Answered %s of plan #%d.", strings.Join(batchLines(batch), ", "), t.IssueNumber)}, refused...), " "), nil
+}
+
+// planAnswerFault is why the answer to question idx of qs, plan t's
+// revision revision, with decision and text, is refused for itself, ""
+// when it may be stored: a question the revision lacks or the call names
+// twice (seen), a decision or a text out of shape, or the plan's guard on
+// that question for a (planAnswerGuard).
+func (c *Console) planAnswerFault(ctx context.Context, a actor, t kernel.Task, revision int, qs []plans.PlanQuestion, seen map[int]bool, idx int, decision, text string) string {
+	twice := seen[idx]
+	seen[idx] = true
+	switch {
+	case idx < 1 || idx > len(qs):
+		return fmt.Sprintf("revision %d of plan #%d has no question %d", revision, t.IssueNumber, idx)
+	case twice:
+		return "the call answers it twice"
+	case decision != plans.DecisionConfirm && decision != factoryd.DecisionRevise && decision != "":
+		return "a confirmation is decided by confirm or revise"
+	case text == "" && decision == factoryd.DecisionRevise:
+		return "Ask for changes needs your words: they go to the planner's next run"
+	case text == "" && decision != plans.DecisionConfirm, utf8.RuneCountInString(text) > maxPlanAnswer:
+		return fmt.Sprintf("an answer of 1 to %d characters is required", maxPlanAnswer)
+	}
+	if err := c.planAnswerGuard(ctx, a, t, revision, decision == plans.DecisionConfirm, intentAsked(qs, idx)); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// notAnswered is the sentence of question idx's answer refused for why.
+func notAnswered(idx int, why string) string {
+	return fmt.Sprintf("Question %d is not answered: %s.", idx, strings.TrimSuffix(why, "."))
 }
 
 // batchLines is one answer's sentence part: "question 1: 60 seconds".

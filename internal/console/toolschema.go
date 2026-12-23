@@ -3,6 +3,7 @@ package console
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -11,6 +12,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // ToolSchemaName is the one tool that fetches a rare tool's schema.
@@ -177,7 +181,46 @@ func (t *turn) def(tool chatTool) factoryd.OperatorTool {
 	if m, ok := prompts.ManualTool("project-agent", t.change()); ok && tool.name == policy.ToolManual {
 		return factoryd.OperatorTool{Name: m.Name, Description: m.Description, Parameters: m.Parameters}
 	}
-	return tool.def(tool.memberOnly || slices.Contains(t.cfg.Confirm, tool.name))
+	d := tool.def(tool.memberOnly || slices.Contains(t.cfg.Confirm, tool.name))
+	if tool.name != "attach_analysis" {
+		return d
+	}
+	if choices := t.heldPlanChoices(); len(choices) > 0 {
+		params := d.Parameters.(map[string]any)
+		props := maps.Clone(params["properties"].(map[string]any))
+		props["recommended"] = map[string]any{"type": "object", "description": "the plan answer the human is asked to take", "required": []string{"answer"},
+			"properties": map[string]any{"answer": map[string]any{"type": "string", "enum": choices,
+				"description": "a choice of the question you hold, as written; confirm or revise on a confirmation"}}}
+		params["properties"] = props
+	}
+	return d
+}
+
+// heldPlanChoices are the answers rung 2 may recommend on the cases this
+// turn's wakes hold when each is a plan's question with choices or its
+// confirmation, each once; none when a case holds no such list.
+func (t *turn) heldPlanChoices() []string {
+	var choices []string
+	for _, id := range t.wakeCases {
+		c, err := t.c.cfg.CaseByID(t.r.Context(), id)
+		var add []string
+		switch {
+		case err != nil:
+		case c.Kind == casekinds.CasePlanConfirmation:
+			add = []string{plans.DecisionConfirm, factoryd.DecisionRevise}
+		case c.Kind == casekinds.CasePlanQuestion:
+			add = cardfaces.FactStrings(c, "choices")
+		}
+		if len(add) == 0 {
+			return nil
+		}
+		for _, a := range add {
+			if !slices.Contains(choices, a) {
+				choices = append(choices, a)
+			}
+		}
+	}
+	return choices
 }
 
 // toolSchemaDef is tool_schema with the index of the rare tools not yet

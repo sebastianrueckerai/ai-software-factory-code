@@ -210,7 +210,8 @@ func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
 }
 
 // An answer that names no case acts on the card's open ask, so an ask on its rungs is held for
-// its own wake as when the answer names it: another wake's answer is refused alike.
+// its own wake as when the answer names it: another wake's answer is refused alike, naming the
+// case that wake holds and how it ends.
 func TestAnAnswerThatNamesNoCaseIsHeldForTheCasesWake(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	ctx := t.Context()
@@ -228,7 +229,8 @@ func TestAnAnswerThatNamesNoCaseIsHeldForTheCasesWake(t *testing.T) {
 		trn.a.birth = kernel.EventCaseClimbed
 		trn.wakeCases = []int64{c.ID + 1}
 		_, got := refusalOf(trn.checkAnswer(&in))
-		equal(t, fmt.Sprintf("another case's wake, case_id %d", in.CaseID), got, held)
+		equal(t, fmt.Sprintf("another case's wake, case_id %d", in.CaseID), got,
+			held+fmt.Sprintf(" This turn holds case %d: end it with `answer` or `attach_analysis` and its `case_id`, as the wake says.", c.ID+1))
 	}
 }
 

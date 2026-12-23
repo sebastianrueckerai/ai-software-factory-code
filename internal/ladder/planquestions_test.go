@@ -227,3 +227,44 @@ func TestAPlanConfirmationSaysItsExtraPromisesWait(t *testing.T) {
 		t.Fatalf("the face %+v offers nothing, want a request for changes", face)
 	}
 }
+
+// A plan revision's questions are one judgment: rung 2's statement on its
+// first question lists the revision's other open questions in their order,
+// each with what its answers do, and says that one answer call takes them;
+// the intent question, the human's, climbs to its own wake for the agent's
+// analysis, and another revision's question stays out.
+func TestAPlanQuestionsWakeListsEveryOpenQuestionOfItsRevision(t *testing.T) {
+	w := newWorld(t)
+	atLevel(w, policy.AutonomyFullAuto)
+	w.card("t-plan", "waiting-human", func(k *kernel.Task) { k.Track = policy.TrackPlan })
+	w.planRevisions("t-plan", 2)
+	w.ask("t-plan", factoryd.PlanQuestionRow(plans.PlanQuestion{Text: "Where does a write send its revision?", Choices: []string{"JSON body", "If-Match header"}, Recommended: "JSON body"}, 2, 1))
+	w.ask("t-plan", factoryd.PlanQuestionRow(plans.PlanQuestion{Text: "Does the smoke test write a board?", Choices: []string{"Yes", "No"}, Recommended: "Yes"}, 2, 2))
+	w.ask("t-plan", factoryd.PlanQuestionRow(plans.PlanQuestion{Kind: plans.QuestionIntent, Text: "The change narrows what was asked. Keep the change?",
+		Choices: []string{plans.IntentKeep, plans.IntentUndo}, Recommended: plans.IntentKeep, Change: []string{"the outcome changed"}}, 2, 3))
+	w.planAsk("t-plan", "Confirmation of revision 2", 2, 4, plans.QuestionConfirmation)
+	w.ask("t-plan", factoryd.PlanQuestionRow(plans.PlanQuestion{Text: "Which store?", Choices: []string{"Postgres"}}, 1, 1))
+	open := w.openCases("t-plan")
+	if len(open) != 5 {
+		t.Fatalf("open cases %+v, want the five questions'", open)
+	}
+	got, err := w.r.RungTwoStatement(w.t.Context(), open[0].ID, w.pg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "You may answer this question with the answer tool (revision 2, question 1).\n" +
+		"Revision 2 asks 3 more questions, one judgment with this one: answer every question you decide in one answer call, each in answers.\n" +
+		"Question 2: Does the smoke test write a board?\n" +
+		"What each answer does:\n- Yes: The plan stays as filed.\n- No: The plan goes back to the planner.\n- your own words: The plan goes back to the planner with your words.\n" +
+		"You may answer this question with the answer tool (revision 2, question 2).\n" +
+		"Question 3: The change narrows what was asked. Keep the change?\n" +
+		"What each answer does:\n- Keep the change: The plan stays as filed.\n- Undo the change: The plan goes back to the planner.\n- your own words: The plan goes back to the planner with your words.\n" +
+		"Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card. " +
+		"It climbs to its own wake once this turn ends, where `attach_analysis` hands it up.\n" +
+		"Question 4: Confirmation of revision 2\n" +
+		"You may confirm this plan with the answer tool (revision 2, question 4, decision confirm), or request changes (decision revise, with your words). " +
+		"Requesting changes sends the plan back to the planner with your words.\n"
+	if !strings.HasSuffix(got, want) {
+		t.Fatalf("the statement ends\n%s\nwant it to end\n%s", got[max(0, len(got)-len(want)-200):], want)
+	}
+}

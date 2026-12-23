@@ -199,25 +199,32 @@ func (t *turn) notDeciding() string {
 	const only = " `read_reply` ends only a watched card's wake, a queue refill's wake, or the read of a wake's reply."
 	switch {
 	case t.a.caseWake():
-		var held, gone []string
-		for _, id := range t.wakeCases {
-			if k, err := t.c.cfg.CaseByID(t.r.Context(), id); err == nil && k.Status != cases.CaseOpen {
-				gone = append(gone, strconv.FormatInt(id, 10))
-			} else {
-				held = append(held, strconv.FormatInt(id, 10))
-			}
-		}
-		switch {
-		case len(held) == 0:
-			return "No case waits for this turn: " + textutil.AndList(gone) + " is out of your hands. End this turn with a short text." + only
-		case len(gone) > 0:
-			return "This turn holds case " + textutil.AndList(held) + ": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says. Case " + textutil.AndList(gone) + " is out of your hands." + only
-		}
-		return "This turn holds case " + textutil.AndList(held) + ": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says." + only
+		return t.wakeEnd() + only
 	case t.a.wake && t.a.birth == factoryd.WakeTimer:
 		return "A timer's wake ends in text, which opens no case." + only
 	}
 	return "This turn answers a human, who reads your text: answer in text." + only
+}
+
+// wakeEnd is how a case's wake ends from here: the cases of its wakes it
+// still holds, by `answer` or `attach_analysis`, else a short text.
+func (t *turn) wakeEnd() string {
+	var held, gone []string
+	for _, id := range t.wakeCases {
+		if k, err := t.c.cfg.CaseByID(t.r.Context(), id); err == nil && k.Status != cases.CaseOpen {
+			gone = append(gone, strconv.FormatInt(id, 10))
+		} else {
+			held = append(held, strconv.FormatInt(id, 10))
+		}
+	}
+	line := "This turn holds case " + textutil.AndList(held) + ": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says."
+	switch {
+	case len(held) == 0:
+		return "No case waits for this turn: " + textutil.AndList(gone) + " is out of your hands. End this turn with a short text."
+	case len(gone) > 0:
+		return line + " Case " + textutil.AndList(gone) + " is out of your hands."
+	}
+	return line
 }
 
 func (t *turn) readReply(in toolInput) (string, *inverse, error) {
