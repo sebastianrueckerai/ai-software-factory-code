@@ -735,25 +735,19 @@ func placeStage(d *PlanDraft, id string, position int) {
 	}
 }
 
-// stageFindings are the findings on stage st alone: a title of 1 to
-// maxStageTitle runes, a summary of 1 to maxStageSummary, and no after
-// that names the stage itself.
+// stageFindings are the findings on stage st alone: a title and a
+// summary, whose bounds put_stage's schema holds, and no after that names
+// the stage itself.
 func stageFindings(st plans.Stage) []string {
 	var out []string
 	add := func(format string, args ...any) {
 		out = append(out, fmt.Sprintf("plan: stage "+st.ID+": "+format, args...))
 	}
-	switch n := utf8.RuneCountInString(strings.TrimSpace(st.Title)); {
-	case n == 0:
-		add("title empty: say what the stage builds in at most %d characters", maxStageTitle)
-	case n > maxStageTitle:
-		add("title has %d characters, at most %d", n, maxStageTitle)
+	if strings.TrimSpace(st.Title) == "" {
+		add("title empty: say what the stage builds in at most %d characters", answers.MaxStageTitle)
 	}
-	switch n := utf8.RuneCountInString(strings.TrimSpace(st.Summary)); {
-	case n == 0:
+	if strings.TrimSpace(st.Summary) == "" {
 		add("summary empty: say in a few sentences what the stage builds")
-	case n > maxStageSummary:
-		add("summary has %d characters, at most %d", n, maxStageSummary)
 	}
 	if slices.Contains(st.After, st.ID) {
 		add("after names the stage itself: name the earlier stages it builds on")

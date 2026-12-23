@@ -771,10 +771,10 @@ func (s *Server) toolServer() *mcp.Server {
 		tool *mcp.Tool
 		of   string
 	}{
-		{putSchema[answers.SpecPut](policy.ToolPutSpec, "Store the spec's fields and the plan's summary, all or some. Give the fields to set; the rest stay. Answers with the spec's findings. Free."), "the spec's"},
-		{putSchema[answers.StagePut](policy.ToolPutStage, "Store one stage of the plan, new or changed: a block of work with its own cards and gate. Give the id and the fields to set; the rest stay. The id alone puts back a stage of the newest revision that the draft no longer holds. Answers with the stage's findings. Free.", "id"), "the stage's"},
-		{putSchema[answers.Criterion](policy.ToolPutCriterion, "Store one criterion, new or changed. Give the id and the fields to set; the rest stay. The id alone puts back a criterion of the newest revision that the draft no longer holds. Answers with that criterion's findings. Free.", "id"), "the criterion's"},
-		{putSchema[answers.Card](policy.ToolPutCard, "Store one card's row, new or changed: every field but its brief, which write_brief stores. Give the key and the fields to set; the rest stay. The key alone puts back a card of the newest revision that the draft no longer holds, with its brief. Answers with the row's findings. Free.", "key"), "the card's"},
+		{putSchema[answers.SpecPut](policy.ToolPutSpec, "Store the spec's fields and the plan's summary, all or some. Give the fields to set; the rest stay. Free."), "the spec's"},
+		{putSchema[answers.StagePut](policy.ToolPutStage, "Store one stage of the plan, new or changed: a block of work with its own cards and gate. Give the id and the fields to set; the rest stay. Free.", "id"), "the stage's"},
+		{putSchema[answers.Criterion](policy.ToolPutCriterion, "Store one criterion, new or changed. Give the id and the fields to set; the rest stay. Free.", "id"), "the criterion's"},
+		{putSchema[answers.Card](policy.ToolPutCard, "Store one card's row, new or changed: every field but its brief. Give the key and the fields to set; the rest stay. Free.", "key"), "the card's"},
 		{filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "File the replan: the draft's spec, stages, criteria and cards in place of the plan's, and your questions. A stored plan is your answer: end the session. Free."), "the replan's"},
 	} {
 		name := raw.tool.Name
@@ -789,11 +789,11 @@ func (s *Server) toolServer() *mcp.Server {
 			return s.fileAnswer(ctx, callerOf(ctx), name, req.Params.Arguments), nil
 		})
 	}
-	mcp.AddTool(srv, filingTool[answers.BriefWrite](policy.ToolWriteBrief, "Store one card's whole brief, in place of the one stored. Its card's row is stored first, by put_card. Answers with the brief's findings. Free."),
+	mcp.AddTool(srv, filingTool[answers.BriefWrite](policy.ToolWriteBrief, "Store one card's whole brief, in place of the one stored. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.BriefWrite) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolWriteBrief, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.BriefEdit](policy.ToolEditBrief, "Replace one passage of a card's stored brief: old matches the brief exactly, once, and the rest stays. Answers with the brief's findings. Free."),
+	mcp.AddTool(srv, filingTool[answers.BriefEdit](policy.ToolEditBrief, "Replace one passage of a card's stored brief. The rest stays. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.BriefEdit) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolEditBrief, in), nil, nil
 		})
@@ -801,7 +801,7 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanList) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanList, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.PlanRead](policy.ToolPlanRead, "Read the draft's spec with its summary, one stage or criterion or every one, or one card's row and brief, with its state, each with its findings. Free."),
+	mcp.AddTool(srv, filingTool[answers.PlanRead](policy.ToolPlanRead, "Read one item of the draft, or every one of a kind, with its state and findings. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanRead) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanRead, in), nil, nil
 		})

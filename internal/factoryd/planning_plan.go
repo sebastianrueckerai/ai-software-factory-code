@@ -49,14 +49,12 @@ const (
 	CatchCriterion  = "criterion"
 )
 
-// The plan's caps: a card's directories and acceptance items, the
-// questions, and a stage's title and summary.
+// The plan's caps: a card's directories and acceptance items, and the
+// questions.
 const (
 	maxCardDirs       = 10
 	MaxCardAcceptance = policy.MaxCardAcceptance
 	maxQuestions      = 5
-	maxStageTitle     = 70
-	maxStageSummary   = 600
 )
 
 // PlanApprovalReason is the reason of the plan approval of revision of
@@ -702,7 +700,7 @@ func cardFindings(c plans.PlanCard, limits policy.Limits, pins map[string]policy
 // the rung each card starts on, and the hand-in carries the finding until
 // it does.
 func noRung(key string) string {
-	return fmt.Sprintf("plan: card %s: no rung. Name it with put_card: cheap starts the card on small, for routine, well-specified work; frontier starts it on big, for hard work. Give rung_reason, one line on why", key)
+	return fmt.Sprintf("plan: card %s: no rung, %s. Name it with put_card, and give rung_reason, one line on why", key, writingguide.RungLine)
 }
 
 // planBriefs passes cards, a plan's new cards, through the filing door

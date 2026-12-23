@@ -18,14 +18,16 @@ const (
 
 // The bounds of the planner's answers: a plan question's text, a card's
 // summary, the reason of a drop from the draft, why the first stage comes
-// first, and the stages one stage builds on.
+// first, the stages one stage builds on, and a stage's title and summary.
 const (
-	MaxQuestion    = 300
-	MaxCardSummary = 600
-	MaxDropReason  = 300
-	MaxOrderWhy    = 300
-	MaxStageAfter  = 10
-	MaxNotDone     = 600
+	MaxQuestion     = 300
+	MaxCardSummary  = 600
+	MaxDropReason   = 300
+	MaxOrderWhy     = 300
+	MaxStageAfter   = 10
+	MaxStageTitle   = 70
+	MaxStageSummary = 600
+	MaxNotDone      = 600
 )
 
 func init() {
@@ -39,6 +41,8 @@ func init() {
 	prompts.RegisterLimit("maxDropReason", MaxDropReason)
 	prompts.RegisterLimit("maxOrderWhy", MaxOrderWhy)
 	prompts.RegisterLimit("maxStageAfter", MaxStageAfter)
+	prompts.RegisterLimit("maxStageTitle", MaxStageTitle)
+	prompts.RegisterLimit("maxStageSummary", MaxStageSummary)
 	prompts.RegisterLimit("maxNotDone", MaxNotDone)
 	prompts.RegisterLimit("maxWhy", policy.WhyMax)
 	prompts.RegisterAnswer[ScreeningAnswer]("screening")
@@ -97,8 +101,8 @@ type SpecPut struct {
 // with its own cards and gate, and its place among the stages ahead.
 type StagePut struct {
 	ID       string   `json:"id" desc:"lowercase letters, digits and dashes, 2 to 32; never reused for other work"`
-	Title    string   `json:"title,omitempty" desc:"what the stage builds, at most 70 characters"`
-	Summary  string   `json:"summary,omitempty" desc:"a few sentences: what the stage builds"`
+	Title    string   `json:"title,omitempty" max:"maxStageTitle" desc:"what the stage builds"`
+	Summary  string   `json:"summary,omitempty" max:"maxStageSummary" desc:"a few sentences: what the stage builds"`
 	After    []string `json:"after,omitempty" max:"maxStageAfter" desc:"the ids of the earlier stages it builds on"`
 	Position int      `json:"position,omitempty" desc:"its place in the build order, 1 for the first; omit it to keep its place, or to put a new stage last"`
 }
@@ -180,7 +184,7 @@ type PlanList struct {
 // the plan's extra promises or every one.
 type PlanRead struct {
 	Of string `json:"of" enum:"spec,stage,criterion,card,extra_promise"`
-	ID string `json:"id,omitempty" desc:"a stage's, a criterion's or an extra promise's id or a card's key; none for the spec, and none for every stage, criterion or extra promise"`
+	ID string `json:"id,omitempty" desc:"the item's id or a card's key; omit it for the spec, or for every item of the kind"`
 }
 
 // PlanDrop is plan_drop's ask: one item out of the draft, and why.
@@ -204,7 +208,7 @@ type Card struct {
 	DependsOn   []string   `json:"depends_on,omitempty" desc:"keys of the cards this card needs merged first"`
 	FollowUps   []FollowUp `json:"follow_ups,omitempty" desc:"work this card leaves to another card of its stage, one line each; omit it when it leaves none"`
 	Acceptance  []Item     `json:"acceptance"`
-	Rung        string     `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model the card starts on, which every card names: cheap starts it on small, for routine, well-specified work; frontier starts it on big, for hard work"`
+	Rung        string     `json:"rung,omitempty" enum:"cheap,frontier" line:"rung"`
 	RungReason  string     `json:"rung_reason,omitempty" desc:"one line on why this rung"`
 	Image       string     `json:"image,omitempty" desc:"the project's pinned image the card runs on; omit it for the default"`
 	From        string     `json:"from,omitempty" desc:"the key of the old card whose work this card starts from"`

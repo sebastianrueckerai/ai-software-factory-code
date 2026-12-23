@@ -78,8 +78,8 @@ func TestACardPutWithNoRungIsToldToNameOne(t *testing.T) {
 	w := cardsStepWorld(t, nil)
 	c := stagesFoundation()
 	c.Rung = ""
-	const want = "write_brief stores it. 1 finding on this card:\n- plan: card foundation: no rung. Name it with put_card: cheap starts the card on small, for routine, well-specified work; " +
-		"frontier starts it on big, for hard work. Give rung_reason, one line on why\nPut foundation again with the fields that fix them.\n"
+	const want = "write_brief stores it. 1 finding on this card:\n- plan: card foundation: no rung, the model the card starts on: cheap starts it on small, for routine, well-specified work; " +
+		"frontier starts it on big, for hard work. Name it with put_card, and give rung_reason, one line on why\nPut foundation again with the fields that fix them.\n"
 	if res := w.draft(policy.ToolPutCard, c); len(res.Findings) > 0 || !strings.Contains(res.Text, want) {
 		t.Fatalf("the put with no rung: %+v, want the text to hold %q", res, want)
 	}

@@ -17,6 +17,10 @@ const (
 // planner's and the delta planner's.
 const CardBriefLine = "markdown: what to build and how it is checked"
 
+// RungLine is the schema text of a planned card's rung, the planner's and
+// the delta planner's, and the planner's finding on a card without one.
+const RungLine = "the model the card starts on: cheap starts it on small, for routine, well-specified work; frontier starts it on big, for hard work"
+
 // EscalateReasonLine is the schema text of the session tool's escalate
 // reason, the story the escalate skill asks for.
 const EscalateReasonLine = "the story in three short lines: what was planned, what happened with its numbers and exact error text, and what is left"
