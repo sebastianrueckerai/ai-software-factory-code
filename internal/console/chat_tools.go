@@ -2169,7 +2169,7 @@ func init() {
 				return note, nil, err
 			}},
 		{name: "retry", title: "Retry a card", write: true, check: (*turn).checkRetry, params: map[string]any{"task_id": taskParam}, required: []string{"task_id"},
-			about: "File a failed work card again as its replacement, once, starting when a work slot is free.",
+			about: "Start a failed card again once a work slot is free: a work card files once as its replacement, and a failed plan runs its last step again.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.c.doRetry(t.r.Context(), t.a, in.TaskID)
 				return note, nil, err
