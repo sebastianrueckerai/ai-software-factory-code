@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/digest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
 )
 
@@ -299,9 +300,9 @@ const cardEditTool = "detail,effects,headline,summary"
 
 // cardEdit is the card editor's answer to req, written from the facts its
 // messages carry (digest.CardEditor.EditFacts), so each card's edit names
-// that card: the stop's problem as the headline, the card's why as the
-// summary, and for each choice the effect line code wrote, else one that
-// says the card goes on.
+// that card: the first sentence of the stop's problem as the headline, the
+// card's why as the summary, and for each choice the first sentence of the
+// effect line code wrote, else one that says the card goes on.
 func cardEdit(req *request) map[string]any {
 	type effect struct {
 		Choice string `json:"choice"`
@@ -326,9 +327,9 @@ func cardEdit(req *request) map[string]any {
 		}
 		effects := []effect{}
 		for _, c := range facts.Choices {
-			effects = append(effects, effect{c.Label, cmp.Or(c.Effect, "The card goes on with this choice.")})
+			effects = append(effects, effect{c.Label, cmp.Or(digest.FirstSentence(c.Effect), "The card goes on with this choice.")})
 		}
-		answer["headline"], answer["summary"], answer["effects"] = cut(facts.Stop.Problem, editHeadlineMax), cut(facts.Card.Why, editSummaryMax), effects
+		answer["headline"], answer["summary"], answer["effects"] = cut(digest.FirstSentence(facts.Stop.Problem), editHeadlineMax), cut(facts.Card.Why, editSummaryMax), effects
 	}
 	return answer
 }

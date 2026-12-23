@@ -350,3 +350,19 @@ func TestTheProversBriefOfTheKeptPromiseTakesItsTest(t *testing.T) {
 		t.Fatalf("proverFile on the brief\n%s\n= %s, want proof_files_holdout", brief, got)
 	}
 }
+
+// A stop whose problem holds two sentences and a choice whose effect line
+// code wrote holds two get an edit of one sentence each, which the engine's
+// own check accepts (editOf runs it): the first of each.
+func TestTheCardEditorsAnswerKeepsOneSentenceOfAStopAndOfAnEffect(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
+	defer srv.Close()
+	got := editOf(t, srv.URL, `{"card":{"title":"Plan #88","why":"The card used its sessions."},`+
+		`"stop":{"problem":"The card used all 3 sessions. How should it go on?"},`+
+		`"choices":[{"label":"End the card","effect":"Ends the card. Its branch stays."},{"label":"Go on"}]}`)
+	want := digest.CardEditAnswer{Headline: "The card used all 3 sessions.", Summary: "The card used its sessions.",
+		Effects: []digest.CardEffect{{Choice: "End the card", Effect: "Ends the card."}, {Choice: "Go on", Effect: "The card goes on with this choice."}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("edit %+v, want %+v", got, want)
+	}
+}
