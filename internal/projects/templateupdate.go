@@ -17,7 +17,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -211,15 +210,13 @@ func (r *Registrar) cardByPR(ctx context.Context, repo kernel.Repo, number int64
 
 // cardDue reports why the template update pull request number on repo is
 // due a card, "" when it is not. It is due one when it has none (it came
-// before roadmap 187), and one more when its newest card failed by
-// factoryd's own doing, no verdict on the pull request; failed is that
-// card. Either the policy gate refused it as forbidden to agents (the
-// final reason on its timeline), as it refused a factory pull request's
-// card before such a pull request was no agent's change, and the card
-// filed for it is never refused so. Or it is the pull request's one card
-// and failed before any gate judged it (finding 224): a second card that
-// fails leaves it be, so the pass files again once per pull request.
-// Without a card store no card is due.
+// before roadmap 187), and one more when its card failed: failed is the
+// card's recorded end, factoryd's own (a card a person ended, by closing
+// the pull request or the issue, ends closed), and its failure closed the
+// pull request, which is no person's verdict on it. A second card that
+// fails leaves the pull request be, so the pass files again once per pull
+// request; the failed card is the case a human reads. Without a card store
+// no card is due.
 func (r *Registrar) cardDue(ctx context.Context, repo kernel.Repo, number int64) (failed *kernel.Task, why string, err error) {
 	if r.Cards == nil {
 		return nil, "", nil
@@ -230,24 +227,10 @@ func (r *Registrar) cardDue(ctx context.Context, repo kernel.Repo, number int64)
 		return nil, "", err
 	case len(cards) == 0:
 		return nil, "it has no card", nil
-	case cards[0].Status != "failed":
+	case cards[0].Status != "failed" || len(cards) > 1:
 		return nil, "", nil
 	}
-	tl, err := r.Timeline.Objects.Get(ctx, "sessions/"+cards[0].ID+"/timeline.jsonl")
-	if err != nil {
-		return nil, "", err
-	}
-	if reason, _ := alerts.LastStep(tl, "final")["reason"].(string); strings.Contains(reason, cases.RefusedToAgents) {
-		return &cards[0], "was refused as forbidden to agents, which a factory pull request is not", nil
-	}
-	if len(cards) > 1 {
-		return nil, "", nil
-	}
-	judged, err := r.Cards.ReachedReview(ctx, cards[0].ID)
-	if err != nil || judged {
-		return nil, "", err
-	}
-	return &cards[0], "failed before any gate judged it", nil
+	return &cards[0], "failed", nil
 }
 
 // fileDueCard files the card pull request number is due (cardDue). The
