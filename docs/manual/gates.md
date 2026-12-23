@@ -659,8 +659,10 @@ verdicts, as a refused one does: the session runs on the findings as the
 gates raised them, its record names the cap or the unreadable answer, and
 no case opens. The check-in's
 record keeps a stop's failure and steps. The wall
-clock, the cheap cap, a loop (three nudges) and the agent's own asks
-decide in code. Every other trip asks the check-in, the class's
+clock, the cheap cap (a start-rung session's first attempt climbs in
+place when it has not pushed after 8 minutes, the time its commands of
+the project's check classes ran, ended or still running, left out), a
+loop (three nudges) and the agent's own asks decide in code. Every other trip asks the check-in, the class's
 `checkin_model` (purpose `checkin`) with read tools on the live
 workspace. It reads the trip, the guidance already delivered, the gates
 and the transcript's tail, and answers `continue` (the detector resets;
