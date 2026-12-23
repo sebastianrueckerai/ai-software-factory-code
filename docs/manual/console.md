@@ -1464,7 +1464,13 @@ the scheduler and the provisioner retry it themselves.
 
 The factory's own rules are `k8s/alerts/*.json`, ConfigMap `signoz-rules`
 in namespace `factory`: 5xx rate above 5 % per service (factoryd, its
-console and the gateway trace every request but the probes), factoryd and
+console and the gateway trace every request but the probes), counting
+only a service's own 5xx; the gateway's requests whose model or tool
+provider answered 5xx or did not answer (the server span's
+`upstream.failed`, which the gateway sets where the provider's answer
+comes back) have their own rule, Model and tool providers fail above 5 %
+of the gateway's requests, of severity `warning`, which no roll's watch
+and no follow move's judgment counts; factoryd and
 the gateway each started 3 times in 10 minutes (the kubelet's `Started`
 events: a crash restart and a replaced pod both count), the CI queue's p95
 above 5 minutes (`factory.ci.job.queue.bucket`: SigNoz stores a histogram

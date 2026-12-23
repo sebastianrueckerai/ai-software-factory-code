@@ -146,15 +146,20 @@ func (w *followWorkflows) Runs() []activityio.RoutineRunInput {
 	return slices.Clone(w.runs)
 }
 
-// followAlerts are the alert rows the judgment reads.
+// followAlerts are the alert rows the judgment reads: rows, and then from
+// the second read on when a test sets it.
 type followAlerts struct {
-	mu   sync.Mutex
-	rows []alerts.Alert
+	mu         sync.Mutex
+	rows, then []alerts.Alert
+	reads      int
 }
 
 func (a *followAlerts) NewestAlertRows(context.Context, string, string) ([]alerts.Alert, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.reads++; a.reads > 1 && a.then != nil {
+		return slices.Clone(a.then), nil
+	}
 	return slices.Clone(a.rows), nil
 }
 
