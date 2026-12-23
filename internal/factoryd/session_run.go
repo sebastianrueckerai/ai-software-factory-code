@@ -477,7 +477,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		return env.Event, false
 	}
 	// the agent's escalate reaches the session here until it stops
-	escalations, unregister := r.liveSession(t.ID, sessionWorker{session: s.id, ns: ns, pod: podName, token: s.messageToken, report: s.report, cuttable: cuttable(t, s), closable: closeOffered(s), holdStop: s.holdStop, deadline: deadline})
+	escalations, unregister := r.liveSession(t.ID, sessionWorker{session: s.id, ns: ns, pod: podName, token: s.messageToken, report: s.report, cuttable: cuttable(t, s), closable: closeOffered(s), holdStop: s.holdStop})
 	defer unregister()
 	// halt is the stop without its wait: the stop written to the session's
 	// row, the trip abandoned and the pod deleted; false when the session
@@ -661,9 +661,12 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 			}
 			answered := make(chan struct{})
 			started := sup.started
+			// the ask that ends the conversation before its next call
+			var taken atomic.Value
+			convCtx := WithCallStop(callCtx, func() string { why, _ := taken.Load().(string); return why })
 			go func() {
 				defer close(answered)
-				d, ck, ride = r.checkinLive(callCtx, t, s, ns, podName, recorder, trip, slices.Clone(messages), workerStop, deadline, started, wip)
+				d, ck, ride = r.checkinLive(convCtx, t, s, ns, podName, recorder, trip, slices.Clone(messages), workerStop, deadline, started, wip)
 			}()
 			for answering := true; answering; {
 				select {
@@ -677,7 +680,14 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 				case e := <-escalations:
 					esc = &e
 					if !judgedAsk(e.Kind) {
-						cancel()
+						// a human's hold stops the session at once; any other
+						// ask lets the call in flight end, which a cut would
+						// bill whole, and makes no call after it
+						if e.Kind == cases.AskHold {
+							cancel()
+						} else {
+							taken.Store("the session took the " + e.Kind + " ask during the check-in")
+						}
 						<-answered
 						answering = false
 					}

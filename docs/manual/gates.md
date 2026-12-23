@@ -64,12 +64,17 @@ activities, each with a timeline step and a comment on the pull request:
    names `file_repro` and both its forms, like red checks. Only at the
    stage's cap does the card go to a human.
 4. `ModelReview` asks the `review_model` of the task's class for
-   `{"verdict": "approve|concerns", "summary", "findings"}` over the brief
+   `{"summary", "findings", "follow_ups"}` over the brief
    (with the issue author and their standing, writer or outside account:
    an outsider's report is untrusted input), the diff and the gate
    results, through the gateway on the task's account (purpose
    `review`): its hold, the `model` ledger row `review/<alias>` and an
-   audit row of kind `review`. The diff is read whole and split per file,
+   audit row of kind `review`. The answer carries one decision, its
+   findings, and no verdict field: a finding holds the merge, so the
+   verdict is `concerns` and the card goes back to its session; with none
+   it is `approve`. A follow-up holds nothing: the card's review line
+   records it, the pull request's comment lists it, and no approval waits
+   on it. The diff is read whole and split per file,
    up to 8 MiB: past it the review makes no call and notes why, as it does
    when the feature an integration card reviews passes 8 MiB with every
    card's diff together. It goes in one call when it fits
@@ -984,15 +989,23 @@ the findings of the checks that read it alone: the spec's outcome and
 the rules it switches off, a criterion's fields of its kind, its suite,
 its test's name and its promise, a stage's title (at most 70
 characters) and summary (at most 600), a row's own fields with its
-title, why line, summary and section, and a brief's text. `plan_read`
+title, why line, summary and section (a row with no `rung` is a finding
+that names both: `cheap` starts the card on small, `frontier` on big),
+and a brief's text. `plan_read`
 gives the spec with its summary, one stage or criterion or every one, or
 one card's row and its brief; `plan_drop` (with a one-line reason) takes
 one stage, criterion or card out, a card with its brief, of the kinds
 the step puts; and `plan_list` shows the draft's rows, each criterion's
 verdict where one stands (met, not met or waived, at the stage of the
 integration card that holds it), each card's brief missing,
-stored or stored with findings, and what the hand-in would refuse, its
-checks run on the draft without storing anything. A card whose row is
+stored or stored with findings, the plan's extra promises (hold-outs)
+with their states and claims, and what the hand-in would refuse, its
+checks run on the draft without storing anything. The extra promises
+are the human's and read-only: `plan_list` of `extra_promises` lists
+them, each as `holdout-<idx>` and never by its own id, which may name
+its test, and `plan_read` of `extra_promise` shows one with its claim,
+its inputs, what it expects and a drop's reason; no draft tool changes
+one, and their tests stay blind. A card whose row is
 stored and whose brief is not is a draft the hand-in refuses by key.
 `put_criterion` refuses, storing nothing, an id a stored revision holds
 with another definition (a changed criterion goes under a new id that
@@ -1034,8 +1047,10 @@ was stored. A put, a read, a list or a drop leaves the session running.
 `file_cards` hands the
 stored cards in with the questions: the hand-in judges the stage's
 cards as a whole (`min_cards` to `max_cards` cards, the foundation and
-the integration cards, the dependencies, the citations), and a
-refusal names each card by key and keeps the draft. A row's text or a
+the integration cards, the dependencies, the citations), and it raises
+every finding the filing of the revision would raise, on the whole
+plan, so an item a replan's draft copied untouched meets the rules in
+force too; a refusal names each card by key and keeps the draft. A row's text or a
 brief that the door refuses on its third try stores unchecked, the row
 and the brief each counting their own tries; a put or a brief that
 changes nothing stores nothing and counts no try. The hand-in reads the
@@ -1063,7 +1078,10 @@ refuses, storing nothing, a change of a done or in-work card (and so do
 key, a `from` that names no card of the record, a merged card, a card
 the draft holds or a card coming off main, and a `from` on a key that
 has a card row. `file_replan` hands the draft in with its questions, in
-place of the plan's; a refused hand-in leaves the draft as it is. A criterion of the newest revision
+place of the plan's, and with `not_done`, which the schema asks for and
+may be empty: what of the ask the replan leaves undone, and why. The
+revision keeps it, and the plan's comment and its confirmation show it
+as "Left undone of the ask: ...". A refused hand-in leaves the draft as it is. A criterion of the newest revision
 the draft no longer holds leaves the plan's criteria with the hand-in,
 and the rows show it replaced or retired. The revision stamps each id an
 earlier one held and it does not in `replaced`, with the id that
@@ -1080,7 +1098,7 @@ criteria gate judges the criteria the revision holds. A card that is
 not done cites the criterion it works on: the hand-in names the item
 and the id to cite, and for an in-work card, whose entry stays, the drop
 that stops it. The integration card is none of these: factoryd writes
-its items. Its
+its items. The replan's
 hand-in refuses what reads the cards together: two cards that start
 from one old card, a merged integration card beside added cards, a card
 taken off main whose met criteria the revision still cites, and a cut
@@ -1108,8 +1126,10 @@ lie under a workflow directory files as a human's card. The cards and the
 replan sessions' facts line states the direct track's line bound: "The
 direct track's line bound: at most N changed lines, added plus deleted,
 tests included. Every card of the plan that an agent builds is a direct
-card." Each planner session (the repo map, the spec,
-the criteria, the cards) gets the plan track's own time,
+card." Each planner session, a replan's and a later round's too, clones
+the repository at main's head, the merged cards of its plan included; the
+plan's base commit stays the one it was filed at. Each planner session
+(the repo map, the spec, the criteria, the cards) gets the plan track's own time,
 `tracks.plan.session_time`, and the card's agent time cuts none of them
 (change id `plan-session-time`). Each gets the planner class's
 scheduled check-in at every `check_in` of its time. A card's
@@ -1251,13 +1271,40 @@ card's author as author) and a bot issue labelled `agent` and
 that marker on a retry), `card_created` per card; the edges as Forgejo
 issue dependencies and `task_deps`; then starts each card under the work
 bound, where it waits for its dependencies; the issues in the plan's
-comment under `<!-- factoryd plan <task> revision <n> -->` (sanitised:
-summary, a table of the cards, each brief in a details block); the plan
+comment, the revision's record for a human (sanitised: the spec's
+outcome, the summary up to 2 KiB, what changed against the revision before by
+card key and criterion id, the stages of a plan of more than one, a table
+of the cards with their rungs and issues, and the criteria by their
+promises; each brief is on its card's issue, about 8 kB for a plan of
+ten cards), which
+factoryd edits by the comment id the plan's timeline records
+(`plan_comment`, by revision and kind, the questions' comment too) and
+never finds by listing the issue's comments; the plan
 task ends `done` (`plan revision <n> filed <k> cards`). A person's
 close of a done plan's issue that the webhook missed ends the plan card
 `closed` in the criteria pass (`doneIssueCheck`), and the group closes
 once none of its cards is open (done, failed or closed). Plans do not
-nest: a plan files direct cards only. A revision with open questions is
+nest: a plan files direct cards only. A replan pressed on a plan whose
+replan step is still pending adds nothing to it: the press is refused
+with who asked, when and the note's first line, and names the fitting
+action (message the planner's session, or wait for the revision; on a
+failed plan, Retry or Close on its card). A done plan's stalled reopen is healed first. A
+person's replan's filing comments what its revision did to the cards
+(kept, changed, dropped and added, or "changed nothing") and the
+instruction the planner last acted on, with who gave it and when: the
+newest message to its sessions or writer's comment its run took since
+the replan, else the replan's note; its `plan_replanned` row carries the
+same as `by` and `comment`. A
+failed plan that cards wait on
+has no planner above it: the impasse pass opens one `dependency_failed`
+case on the plan, keyed by the plan, that names its run's end reason.
+Its Retry (rung 0's once, then rung 2's or a human's, or Retry on the
+plan's card) starts the plan's last step again in place: a run whose
+request of its newest revision failed requests that revision again with
+no planner session (`plan_retried`, change id `plan-retry-request`),
+any other runs as a fresh run does. Its Close ends the plan. The
+waiting cards read `waits on #N, the plan, which failed: the plan's card asks`.
+A revision with open questions is
 posted with no cards, an approval request of kind `plan` (`{"revision",
 "sha256"}`) records what waits, and the task waits in `waiting-human`
 (Needs you), its work slot freed. The answer that leaves no question
@@ -1359,58 +1406,62 @@ the card's that cites it: the card lists the suite's directory and its
 builder writes the test, and a suite under the repository's top `proofs/` is a
 finding on the criterion, so no card lists the directory the hold-outs'
 tests land in. The prover's session
-files the set through `file_proofs`, three filings at most, the last
-that passed standing; an accepted filing ends the session. The call names each test by its path; the
+files the set through `file_proofs`. The call names each test by its path; the
 sandbox's identity proxy reads each file there and adds its code to the
 call before it leaves the pod. A path outside the workspace, through a
 link out of it, or of no regular file arrives without code, which the
 call refuses by that path, and a file past 16 KiB arrives a byte past
-it, which the call refuses as too big. The call checks the set's
-shape. A set of the right shape runs at main while the session
-runs: first factoryd deletes any runner pod left in the session's
-namespace and waits until it is gone, because the namespace's quota
-holds the session's pod and one runner pod. Then one runner pod fetches
-main's head, checks out the commit the session read and runs every
-test. Its worker's budget is the gate's 35 minutes, cut to end 2 minutes
-before the session's deadline. The call waits on the run for at most 570
-seconds. A run that takes longer goes on, and the call says so. A call
-with the same tests waits on that run again. A call with other tests
-ends the run in flight, which counts no filing, and runs its own. Each
+it, which the call refuses as too big. The call checks the set's shape
+and answers in seconds: a refusal names each finding, and the session
+corrects the set and files again, which costs nothing but the call. A
+set of the right shape is stored as the plan's rows in state `filed`,
+each with its code and no result yet. It is the session's answer:
+factoryd ends the session at once (`endFiled`), and no session runs while
+a filing waits for its run.
+
+Once the session has ended, the prover's workflow runs the filing at
+main (`RunFiledProofs`, change id `prover-after-session`). First it waits
+in the line the sessions wait in until a node has room for the runner
+pod (`AwaitRoom`), as a session waits for its pod's, so a full cluster is
+a wait on the card, never a run. Then one runner pod in the prover's own
+sandbox, as the gate runs a card's proofs, fetches main's head, checks
+out the commit the session read and runs every test within the gate's 35
+minutes. No pod of the session holds room beside it. A run that runs no
+test (the cluster refuses the pod, it waits past its 10 minutes for a
+node or its image, its fetch fails, or the platform ends it before it
+reports every test) counts nothing: the workflow runs it again at once,
+and after 3 such runs in a row, with no run between that ran, asks a human on a case
+of kind `pod_never_started` ("Free what its runner pod waits on ...,
+then answer to run the tests again"), whose answer runs it again. Each
 test's result decides on it:
 
 - A test of kind test that fails, and a judgement's or a human's test
   that runs to a verdict and writes its artifact, stand.
-- A test of kind test that passes proves nothing: the call refuses it
-  and names the test.
+- A test of kind test that passes proves nothing: the run names it.
 - A test whose time ran out (its own timeout, or the run's budget before
   or during it) has the result `timed out`.
-- A runner pod that does not start (the cluster refuses it, as the
-  namespace's quota does, it waits past its 10 minutes for a node or its
-  image, or its fetch fails) runs no test: each test has the result `not run`, and
-  the call says why in one finding.
 - Any other result is unclear: the test did not build, the report names
   no test of that name, the test was skipped, the run wrote no report, or
-  a judgement's or a human's test wrote no artifact. The call refuses it
-  with the result and the run's output, so the prover corrects the test
-  or files it again unchanged.
+  a judgement's or a human's test wrote no artifact. The run names the
+  result and the run's output.
 
-Every such filing counts. The third filing refuses nothing: it stores
-every test with its result, and each test whose result does not fit its
-kind is flagged `unrunnable`, so it opens at the gate without a blind
-try. A run that does not finish (the runner pod ends before it reports
-every test) counts no filing, and a session that ends during a run files
-nothing. After a factoryd restart, the next call starts a new run of its
-tests, and only a run that ends counts. Each row keeps its result
-(`result`) and the run's output (`output`, at most 4 KiB) in
-`plan_proofs`. After the session factoryd stores the last accepted
-filing's rows as they are. A run that ends with no accepted filing while
-the plan owes a proof it holds no stored row of (its last model step cut
-at its output limit, its time run out, its last message sent without a
-filing, or a retry of its activity with too little time left for a
-session) stores nothing and keeps no summary: the prover asks on a case
-of kind `other` at once, naming how many of the plan's proofs are not
-stored and how the run ended. `resume`, or `continue` with a note
-that the next run reads as guidance, runs the prover again; `close`
+Each row keeps its result (`result`) and the run's output (`output`, at
+most 4 KiB) in `plan_proofs`, and each run is a `proofs_filed` event
+with its number (`run`) for the plan's revision. A run whose tests all
+stand stores the rows (`proofs_stored`). A run with a finding starts the
+prover's next session in the same workflow: its guide opens with the
+findings, its clone gets the filed tests back at their paths, and it
+files the whole set again. Three runs at most for each revision of the
+plan: the third finds nothing, it stores every test with its result, and
+each test whose result does not fit its kind is flagged `unrunnable`, so
+it opens at the gate without a blind try. A run that ends with no filing
+waiting while the plan owes a proof it holds no stored row of (its last
+model step cut at its output limit, its time run out, its last message
+sent without a filing, or a retry of its activity with too little time
+left for a session) stores nothing and keeps no summary: the prover asks
+on a case of kind `other` at once, naming how many of the plan's proofs
+are not stored and how the run ended. `resume`, or `continue` with a
+note that the next run reads as guidance, runs the prover again; `close`
 ends it closed, its reason naming the proofs it leaves unstored, and the
 criteria gate then holds each criterion without a stored proof unmet.
 A prover that finds a criterion or hold-out it cannot prove as written,
@@ -1418,14 +1469,33 @@ one that contradicts the code on main or another criterion, calls
 `escalate`: its question, its facts and its choices ask on a case of
 kind `agent_escalate`, as a coding agent's do, with how many of the
 plan's proofs are not stored, and an answer or a close acts as above. An
-escalate after an accepted filing asks the same way: factoryd stores
-and judges the filing first, and the case says the plan's proofs are
-stored.
+escalate beside a stored filing asks the same way, and the answer's run
+runs the filing at main.
 The prover's budget bounds how often it runs: once what it has left
 cannot fund a session's opening, every rung's `resume` and `continue`
 is refused, and `close` ends it. A hold-out is a claim with its inputs
 and expected numbers and no code, shown as `holdout-<idx>` outside the
 prover's brief.
+
+A confirmation round proposes hold-outs only for what its revision
+changes against the newest revision a human confirmed: the criteria it
+adds or whose promise it changes (a criterion moved to another package
+under a new id, its claim, inputs and expected values kept, changes
+none) and the cards it adds. A revision that changes neither, as one
+that only moves criteria or rewords the spec, calls no model. The
+proposer reads the plan's standing hold-outs, each kept or dropped with
+a drop's reason, and factoryd refuses a proposal whose id, or whose
+claim in lower case with its letters and digits alone, repeats one.
+
+A human drops a kept hold-out at any time before a criteria gate of the
+plan's cards found it green: the plan card's fold lists each hold-out a
+decision reached, one a gate found green as met and with no Drop it,
+and a kept one's Drop it takes the human's note as the reason,
+which the row keeps (`drop_reason`). The prover then owes it no test, a
+stored test of it does not run at the gate, and a filing of the prover
+that comes later leaves the drop standing. An agent may not drop a kept
+hold-out: the console tells it the drop is the human's, so it tells the
+human why the promise should go.
 
 A run at main cannot tell whether the plan's cards can ever make a test
 pass: a test must fail there. So once the rows are stored, the review
@@ -1457,9 +1527,9 @@ settles. What follows:
   `replan_spent`, so one wrong judgment costs one planner round and no
   loop.
 - `cannot_pass` on a hold-out, and on a criterion of a plan that takes
-  no replan or whose planner round is spent: the planner never sees a
-  hold-out, and the review model that proposed it has judged it, so it
-  climbs the ladder. The event raises the monitor flag
+  no replan or whose planner round is spent: a hold-out is the human's,
+  which the planner reads but never changes, and the review model that
+  proposed it has judged it, so it climbs the ladder. The event raises the monitor flag
   `proof_cannot_pass` on the plan, one case for the whole plan with a
   line for each proof that climbs, also on a done plan. The case skips
   rung 1 and goes to the project agent, whose statement carries each
@@ -1479,7 +1549,7 @@ settles. What follows:
   `drop_promise` as its recommendation below that.
 - `unclear`: stored, and the proof goes on as before.
 
-The call runs once for each filing, in the prover's activity after the
+The call runs once for each filing, in the run's activity after the
 store: a retry calls no model for rows judged already, and settles them
 when the `proofs_judged` event of the plan's revision is missing. A call
 that fails, or finds no time before its activity's deadline, leaves the
@@ -1491,7 +1561,14 @@ refusal or to a refused answer runs again within a minute. A replan that
 adds a criterion re-opens the plan's ended prover once for each revision
 (`prover_again`), and that round files every proof of the plan again,
 which drops each row's judgment, so the review model judges them against
-the plan's new cards.
+the plan's new cards. While a plan owes proofs its prover runs or asks:
+the pass re-opens a prover that ended done or failed with no case of it
+open (`prover_again` with `owed`, its kept summary cleared), once for
+each revision, and the run's opening asks through the prover's case once
+its money cannot pay a session. A prover that ends so again for the same
+revision stays ended, and the plan's `proofs_missing` flag asks about
+it, so no pass re-opens it every minute. A prover with an open case
+waits for its answer, and a human's close stands.
 
 Each proof adds at most 16 KiB of code and 4 KiB of output, about 5,000
 input tokens, beside the plan's cards, and about 250 output tokens. A

@@ -1,12 +1,15 @@
 package proofs_test
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -102,4 +105,49 @@ func strs(v any) []string {
 	b, _ := json.Marshal(v)
 	_ = json.Unmarshal(b, &out)
 	return out
+}
+
+// The drop on a proof_cannot_pass ask takes each extra promise it names
+// off the plan with the judgment's reason, but one a criteria gate of the
+// plan's cards found green stays, and the result says so: holdout-1 goes,
+// holdout-2, green at the sizes card's gate, stays stored.
+func TestTheDropOfAnAskKeepsAnExtraPromiseAGateFoundMet(t *testing.T) {
+	pin := holdout(1, "no_go_pin", "No Go file holds a Go version")
+	pin.Result = "failed"
+	log := holdout(2, "key_log", "Every key turn lands in the log")
+	log.Result = "missing"
+	r := judgedRig(t, "done", nil, pin, log)
+	r.gateway.answer(`{"proofs":[` +
+		`{"proof":"holdout-1","judgment":"cannot_pass","blocker":"outside_the_plan","reason":"No card changes the 8 files.","recommendation":"Add a card."},` +
+		`{"proof":"holdout-2","judgment":"cannot_pass","blocker":"contradicts_the_plan","reason":"The log card writes no row.","recommendation":"Write a row."}]}`)
+	r.pass()
+	found := r.flagCases(t, "proof_cannot_pass")
+	if len(found) != 1 {
+		t.Fatalf("cases = %+v, want one", found)
+	}
+	ctx := context.Background()
+	if _, err := r.pg.DB().ExecContext(ctx, `INSERT INTO events (repository, task_id, kind, actor, via, detail)
+		VALUES ($1, $2, 'gate_criteria', 'factoryd', 'factoryd', '{"holdouts": [{"id": "holdout-2", "verdict": "green"}]}')`, r.repo, "c-"+r.task); err != nil {
+		t.Fatal(err)
+	}
+	plan, _, err := r.pg.Task(ctx, r.plan())
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: "sebastian", Rung: 3, Res: cases.Resolution{Action: cases.ActDropPromise}})
+	want := fmt.Sprintf("Took 1 extra promise off plan #%d: no test of them runs at the gate. A criteria gate found holdout-2 met already, so the plan keeps it.", plan.IssueNumber)
+	if err != nil || len(res.Did) != 1 || res.Did[0].Result != want {
+		t.Fatalf("the drop = %+v, %v; want %q", res.Did, err, want)
+	}
+	rows, err := r.pg.PlanProofs(ctx, r.plan())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, pp := range rows {
+		got = append(got, pp.ID+" "+pp.State+" "+pp.DropReason)
+	}
+	if w := []string{"no_go_pin dropped the review model judged that the plan's cards cannot make its test pass", "key_log stored "}; !slices.Equal(got, w) {
+		t.Fatalf("rows %q, want %q", got, w)
+	}
 }

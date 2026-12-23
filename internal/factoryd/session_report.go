@@ -19,6 +19,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -79,13 +80,12 @@ func openReport(ctx context.Context, store Store, workflows Workflows, budget po
 // pinned (pin; 0 is the version in force) and posts its last message on
 // the parent's issue. answers are the human's answers to the card's stops,
 // which its session gets as a work card's does. A retry after the session posts the kept report. A
-// prover's session ends in the store of its last accepted filing's rows
-// (storeProofs), which a retry after the session runs
-// alone, as does a retry with too little time left for a session and a
-// filing that stands. A prover's run that ends with no filing standing
-// while its plan owes proofs keeps no summary and ends Unproved
-// (proverOwes), whose case runs it again or ends it. A prover's summary is
-// factoryd's, never the model's words.
+// prover's run that leaves a filing for the run at main (filingDue) ends
+// Filed, and the workflow runs the filing once the session has ended
+// (RunFiledProofs); while one is due no session runs. A prover's run that
+// ends with none due while its plan owes proofs keeps no summary and ends
+// Unproved (proverOwes), whose case runs it again or ends it. A prover's
+// summary is factoryd's, never the model's words.
 func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64, answers []string, roomWaited bool) (activityio.ReportResult, error) {
 	if roomWaited {
 		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
@@ -112,12 +112,13 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 			if session, ended, err = r.proverSessionDue(ctx, t); err != nil {
 				return activityio.ReportResult{}, err
 			}
+			var files []harness.ProofFile
 			if session {
-				if guide, err = r.proverBrief(ctx, parent); err != nil {
+				if guide, files, err = r.proverBrief(ctx, parent, t); err != nil {
 					return activityio.ReportResult{}, err
 				}
 			}
-			extra = reportExtra{role: "prover", summary: func() string {
+			extra = reportExtra{role: "prover", proofs: files, summary: func() string {
 				if summary, err := r.proverSummary(ctx, t); err == nil {
 					return summary
 				}
@@ -158,7 +159,7 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 		case kernel.SourceProver:
 			owed, err := r.proverOwes(ctx, t, cmp.Or(ended, proverLastMessage))
 			if err == nil && owed == nil && asked != nil {
-				owed, err = r.proverAsksStored(ctx, t, parent)
+				owed, err = r.proverAsks(ctx, t)
 			}
 			if owed != nil && asked != nil {
 				// the prover's own escalate asks as a coding session's does
@@ -183,10 +184,8 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 		}
 	}
 	if t.Source == kernel.SourceProver {
-		if err := r.storeProofs(ctx, t, parent); err != nil {
-			return activityio.ReportResult{}, err
-		}
-		return activityio.ReportResult{}, r.judgeProofs(ctx, parent)
+		due, err := r.filingDue(ctx, parent.ID)
+		return activityio.ReportResult{Filed: due}, err
 	}
 	// the verdict and its reasons go to the card and the timeline only
 	r.record(ctx, t.ID, "report", map[string]any{"parent": parent.ID})
@@ -214,16 +213,17 @@ type reportEnd struct {
 
 // reportExtra is what a session gets beyond a report session's: a
 // replan's planner the fork's branches its clone fetches and the record
-// its brief carries, the prover its role on its timeline lines and its
-// session_end summary in factoryd's words.
+// its brief carries, the prover its role on its timeline lines, its
+// session_end summary in factoryd's words and its filed tests.
 type reportExtra struct {
 	branches  []string
 	record    *sessionfacts.CarryState
-	role      string        // the session's role on its timeline lines; "" for none
-	room      time.Duration // the raise headroom the activity's window holds past the session's own time
-	added     time.Duration // with room, the agent time added to the card's cap when the session was scheduled
-	remaining time.Duration // the card's agent time when the activity was scheduled, which its sessions share; 0 for none passed
-	summary   func() string // the session_end summary in factoryd's words; nil keeps the agent's
+	role      string              // the session's role on its timeline lines; "" for none
+	room      time.Duration       // the raise headroom the activity's window holds past the session's own time
+	added     time.Duration       // with room, the agent time added to the card's cap when the session was scheduled
+	remaining time.Duration       // the card's agent time when the activity was scheduled, which its sessions share; 0 for none passed
+	summary   func() string       // the session_end summary in factoryd's words; nil keeps the agent's
+	proofs    []harness.ProofFile // the prover's filed tests its clone gets back
 	// posterInfo are the author's answers the workflow's screening passed
 	// and answerComments the comments they came in: the brief quotes the
 	// answers and carries the comments' images
@@ -241,10 +241,18 @@ func reportLatest(activityDeadline time.Time, room time.Duration) time.Time {
 // reportSession runs one worker in report mode as step, with guide,
 // findings, a human's answers and extra, in the task's own sandbox: the read token on
 // the repository and the project's document repository, and on the bot's
-// fork when extra has branches to fetch; no push token.
+// fork when extra has branches to fetch; no push token. A planner's
+// session starts at main's head, any other at the task's base.
 func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.Repo, model, standing, step string, pin int64, guide string, findings, answers []string, extra reportExtra) (end reportEnd, err error) {
 	s := sessionSpec{id: kernel.NewID("s-"), owner: r.ownerID(), model: model, repo: repo, startRef: t.SHA, step: step, report: true, guide: guide, standing: standing, findings: findings, answers: answers, planner: slices.Contains(plannerSteps, step),
-		branches: extra.branches, record: extra.record}
+		branches: extra.branches, record: extra.record, proofs: extra.proofs}
+	if s.planner {
+		// a planner plans on the code as it is now, the merged cards of its
+		// plan included; the plan's base stays the commit it was filed at
+		if s.startRef, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch); err != nil {
+			return reportEnd{}, fmt.Errorf("main head: %w", err)
+		}
+	}
 	v, err := r.pinnedVersion(ctx, pin)
 	if err != nil {
 		return reportEnd{}, err

@@ -341,7 +341,7 @@ func whiteboard() (specPart, criteriaPart, []draftCard) {
 				items = append(items, answers.Item{Criterion: id, Text: "The " + id + " promise holds on the built " + c.key + " work, as its test or check shows."})
 			}
 		}
-		cards = append(cards, draftCard{Card: answers.Card{Key: c.key, Role: c.role, Title: c.title, Why: c.why, Summary: c.summary,
+		cards = append(cards, draftCard{Card: answers.Card{Key: c.key, Role: c.role, Rung: "cheap", Title: c.title, Why: c.why, Summary: c.summary,
 			Directories: c.dirs, DependsOn: c.deps, Acceptance: items}, Brief: whiteboardBrief(c)})
 	}
 	return spec, criteria, cards

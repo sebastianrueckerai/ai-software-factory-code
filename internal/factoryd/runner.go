@@ -282,14 +282,7 @@ type planning struct {
 	Namer *Namer
 }
 
-type proofs struct {
-	*runnerBase
-	// proofsMu guards proving and orders a prover's filing, which stores
-	// while its session runs, against the store after the session
-	// (storeProofs)
-	proofsMu sync.Mutex
-	proving  map[string]*proofsRun // by prover task: its run at main in flight or not yet answered
-}
+type proofs struct{ *runnerBase }
 
 type roll struct {
 	*runnerBase
@@ -1196,11 +1189,24 @@ func cardHeader(ctx context.Context) string {
 	return strings.Join(t.RequiredCapabilities, ",")
 }
 
-// setCard names the card ctx carries on req, when it carries one.
+// setCard names the card and the case ctx carries on req, each when it
+// carries one.
 func setCard(ctx context.Context, req *http.Request) {
 	if h := cardHeader(ctx); h != "" {
 		req.Header.Set(gateway.HeaderFactoryCard, h)
 	}
+	if id, _ := ctx.Value(forCaseKey{}).(int64); id > 0 {
+		req.Header.Set(gateway.HeaderFactoryCase, strconv.FormatInt(id, 10))
+	}
+}
+
+// forCaseKey carries the case a call judges.
+type forCaseKey struct{}
+
+// ForCase is ctx for the calls that judge case id: the gateway books
+// their ledger rows under it.
+func ForCase(ctx context.Context, id int64) context.Context {
+	return context.WithValue(ctx, forCaseKey{}, id)
 }
 
 // TaskQueue is the Temporal task queue factoryd's worker polls.

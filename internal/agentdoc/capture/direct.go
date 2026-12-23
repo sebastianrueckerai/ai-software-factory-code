@@ -95,7 +95,7 @@ func DirectAnswer(id string) string {
 	case "follow-liveness":
 		return `{"ok":true}`
 	case "model-review":
-		return `{"verdict":"approve","summary":"The change counts the skipped rows as briefed.","findings":[],"strict_improvement":false}`
+		return `{"summary":"The change counts the skipped rows as briefed.","findings":[],"strict_improvement":false}`
 	case "security-audit":
 		return `{"findings":[]}`
 	case "gate-supervisor":
@@ -104,7 +104,7 @@ func DirectAnswer(id string) string {
 		return `{"verdict":"met","reason":"The artifact shows the skipped rows counted."}`
 	case "delta-planner":
 		return `{"card":{"title":"Count the skipped rows","why":"The criterion is unmet.","summary":"Counts the rows the import skips.",` +
-			`"brief":"Count the skipped rows.","directories":[],"depends_on":[],"acceptance":[{"text":"A test counts 3 skipped rows."}]}}`
+			`"brief":"Count the skipped rows.","directories":[],"depends_on":[],"acceptance":[{"text":"A test counts 3 skipped rows."}],"rung":"cheap"}}`
 	case "answer-screener":
 		return `{"clear":true}`
 	case "track":
@@ -541,15 +541,32 @@ func agentDocHoldout(ctx context.Context, gwURL string, v policy.Version, hc *ht
 	if err != nil {
 		return nil, err
 	}
-	if _, err := r.ProposeHoldouts(ctx, agentDocCard(), 1, p, alias, reverts); err != nil {
+	if _, err := r.ProposeHoldouts(ctx, agentDocCard(), 1, p, nil, alias, reverts); err != nil {
 		return nil, err
+	}
+	type card struct {
+		Key     string `json:"key"`
+		Title   string `json:"title"`
+		Summary string `json:"summary,omitempty"`
+	}
+	focus := struct {
+		Criteria []string `json:"criteria"`
+		Cards    []card   `json:"cards"`
+	}{Criteria: []string{}, Cards: []card{}}
+	for _, c := range p.Criteria {
+		focus.Criteria = append(focus.Criteria, c.ID)
+	}
+	for _, c := range p.Cards {
+		focus.Cards = append(focus.Cards, card{Key: c.Key, Title: c.Title, Summary: c.Summary})
 	}
 	input := struct {
 		Spec         *plans.Spec           `json:"spec"`
 		Criteria     []plans.PlanCriterion `json:"criteria"`
+		ProposeFor   any                   `json:"propose_for"`
+		Standing     []struct{}            `json:"standing_extra_promises"`
 		PastFailures []string              `json:"past_failures"`
 		Max          int                   `json:"max"`
-	}{Spec: p.Spec, Criteria: p.Criteria, PastFailures: reverts, Max: factoryd.MaxHoldouts}
+	}{Spec: p.Spec, Criteria: p.Criteria, ProposeFor: focus, Standing: []struct{}{}, PastFailures: reverts, Max: factoryd.MaxHoldouts}
 	system, err := prompts.Build("holdout-proposer", factoryd.HoldoutSystem)
 	if err != nil {
 		return nil, err

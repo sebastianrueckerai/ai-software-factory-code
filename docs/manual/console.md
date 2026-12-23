@@ -227,8 +227,8 @@ resources page, a period that recurs and no instant.
   revision is at the human; until then the plan sits in In progress and
   the chat's answer to a climbing question refuses, naming the case and
   its rung. The plan's own comment on its issue is the revision's record;
-  the face posts one more comment per revision, edited at each later
-  face, naming the questions at the human with the answer each face
+  the face posts one more comment per revision, edited by its stored id
+  at each later face, naming the questions at the human with the answer each face
   suggests and that a reply asks the planner for a new revision. The card shows the
   spec's first lines, the summary, the cards (key, role, title,
   depends on, factoryd's edges included) and each open question with its
@@ -294,7 +294,7 @@ resources page, a period that recurs and no instant.
   activity still running at its policy bound, written once per run by the
   `GateWatch` worker interceptor (the policy's `bounds` section, seconds
   per activity and `default`; without it RunSession 1260, WaitChecks 3000,
-  GateReproduction, GateCriteria and ProofsAtMain 900, ModelReview 180,
+  GateReproduction, GateCriteria, ProofsAtMain and RunFiledProofs 900, ModelReview 180,
   Merge 90, SuperviseGate 360, RoutineRun and the
   follow move's FollowChecks, FollowLand, FollowJudge and FollowReturn a
   minute under their timeouts, every other activity 120).
@@ -444,9 +444,13 @@ resources page, a period that recurs and no instant.
   approver Fund and go on under the row (`POST
   /projects/{name}/chat/budget`, `eur`): the budget rises and every
   stopped turn goes on. A factory cap's refusal names the cap and what
-  raises it. The resumed context leaves the `budget` rows out. A turn
-  whose every tool call was refused in 5 rounds in a row ends on a row
-  that says so, and the next message goes on. When a wake's turn ends
+  raises it. The resumed context leaves the `budget` rows out. A read
+  called again in a turn with the same arguments, whose result is the
+  same as before, answers one line instead: nothing moved since the
+  first such read, and `watch_card` or `set_timer` wakes the thread. A
+  turn whose every tool call was refused or read nothing new in 5 rounds
+  in a row ends on a row that says so, as does a turn at its bound of
+  500 tool calls, and the next message goes on. When a wake's turn ends
   this way, each ask the factory agent held goes to the human at once,
   and its card says that the factory agent did not answer. A wake's
   turn, other than a case's or a timer's, decides its own end with `read_reply`
@@ -467,7 +471,14 @@ resources page, a period that recurs and no instant.
   so the turns of a thread send one tool list; a turn that is neither a
   deciding wake nor a read is refused, with how that turn ends. In
   a wake's turn a call that needs a human's press becomes an `ask` whose
-  `Do it` choice runs the call.
+  `Do it` choice runs the call. A case that climbs its rungs is acted on in
+  its own wake alone, or in the turn that lands that wake's row queued
+  behind it, which then reads the wake in its place: a decision and a hand-up alike (`answer` or
+  `attach_analysis` with its `case_id`, or with none, which acts on the
+  card's case, a merge or a plan answer on it) are refused in any other
+  turn with the case's id and the door its own
+  wake takes, as the ladder runs one judgment of a card at a time and
+  books its cost on that wake's step.
   Its tools (`policy.ChatTools`) are the reads `manual` (with no topic
   the list of topics; with the topic `factory` the factory's manual,
   rendered from the code at call time, whose states, gates and section on
@@ -593,11 +604,17 @@ resources page, a period that recurs and no instant.
   the post at the ask and at a proposal: the fields, the project, the
   image, the pull request `carry_pr` names, which must be open, the
   brief, the roadmap item, the intake and the ready check with its
-  acceptance tests and queue cap. A tool that waits on the human's word
-  (`hold_card`, `release_hold`, the close of a held card or a plan,
-  `replan`, `request_changes`, `answer_criteria`) passes its offer as
-  the human's press and is refused as the agent's own call in a turn on
-  no line the human typed. Where an outside system decides part of the
+  acceptance tests and queue cap. The agent's own call runs as the agent at
+  the project's autonomy level in every turn, a human's too, whatever
+  the human typed, and its rows name the agent as the actor and that
+  human as `turn_of`, as a wake's rows name the human whose thread it
+  woke. Only a press is the human's word. `hold_card`,
+  `release_hold` and `answer_criteria` are proposed at every level,
+  and in a wake they become an ask whose Do it runs them. The offer of
+  an `answer_criteria` shows its words whole, as the press decides the
+  plan's promises on them as the human's; the close of a
+  held card or a plan, `replan` and `request_changes` pass the agent's
+  rules for its level at its call and the human's at their press. Where an outside system decides part of the
   call, the offer checks what the factory knows and its line names what
   only the press checks: `invite` (the Forgejo account), `github_export`
   (the token and the repository), `github_sync` (the export's branch)
@@ -616,7 +633,10 @@ resources page, a period that recurs and no instant.
   entry. A press after that state moved is refused and names the state
   of now. The binding is a proposal of
   kind `ask`, kept out of the pending Do it list, so only the ask row
-  offers it. The binding has no expiry: it lives as long as its ask is
+  offers it. The ask row ends with what the press runs in the code's
+  words, “Pressing “<choice>” runs <the call>.”, so the human never reads
+  the agent's words alone; a wake's ask for a call that needs a press
+  asks “This needs your press.” above it. The binding has no expiry: it lives as long as its ask is
   open, and an ask that closes takes its binding with it. Every press of
   an open ask lands as the human's row with its choice. The bound
   choice's press then runs the tool's check again on the state of now,
@@ -647,21 +667,13 @@ resources page, a period that recurs and no instant.
   ask, or another ask follows it. An ask that repeats the open ask it
   replaces, the same question with the same choices, sends no second
   copy: the first copy stands for it and settles with it.
-  A reply that ends a turn no human started, one the Waker started for
-  a timer, a watched card, a case, waiting asks or the queue's refill,
-  and puts a choice to the human as text is refused once when the turn
-  ran no tool that asks them (`ask`, `escalate`, `attach_analysis`,
-  `new_card` on track human) and no row of the thread asks them open: an
-  ask, an escalation or a poke with choices, as the inbox lists them
-  first. Text opens no inbox row, sends no notification and Clear hides
-  it. A turn a human's message or press started is never refused. The
-  human reads its reply, so a plain question such as “Which repository
-  do you mean?” is the right reply there. A retry and a fund's resume
-  are not refused either. The model reads the refusal after its reply and goes
-  on in the same turn. The check reads the reply outside its code: words
-  that name a choice as the human's (“your choice”, “pick between”), or
-  a question put to them (“Should I merge it?”, not “It asks: use a
-  replica?”). The reply after a refusal ends the turn whatever it says.
+  A reply the factory refuses stays in the thread with its refusal, a
+  row of kind `refusal` by the factory, which the model reads as the
+  message after its reply, then and in every later turn.
+  A reply that ends a turn in text and names a card (`#N`) one of whose
+  cases a human answered after the turn began, and after the turn's last
+  read of that card, is refused once, naming the case, who answered and
+  when: the reply would speak of an ask that stands no more.
   A wake, the turn the Waker starts on a human's
   thread with no human behind it, makes every Forgejo call as
   `factory-chat` with the project's chat token (`Forgejo.Access`'s
@@ -758,6 +770,16 @@ resources page, a period that recurs and no instant.
   reads a message at the start of its next model step; one it never read,
   since no model step of it started after the delivery before it ended,
   is a finding of the next session's brief, with its sender and its time.
+  A running card none of whose sessions runs keeps the message for its
+  next one: a work card's the same way, as a message its last session
+  never read (`Runner.KeepMessage`), a plan's as a comment on its issue,
+  which its next planner session reads as a writer's change request, so
+  the agent's passes the rule of a plan's answer: below full auto it is
+  the human's, and the agent asks them with `ask`, its press bound to
+  `tell_card`. A card that
+  ran no session refuses it, as its first session starts from its brief,
+  and so does one in its start check-in, whose session has read its brief
+  already. A message is up to 32 KiB.
   The project agent's profile
   (`internal/prompts/profiles/project-agent.yaml`) splits its tools in
   three: the core tools stand in every request with their whole schema,
@@ -818,8 +840,7 @@ resources page, a period that recurs and no instant.
   Close shows on every failed card; a done plan whose later stages are still ahead
   shows Close too, and its close ends it `closed`: no later stage starts, and a
   card's open case ends with the close as the human's answer; the close of a
-  held card or of a plan at rest acts as the human only on a line they typed
-  in that turn, and the close of a plan whose criteria stand open, which
+  held card or of a plan at rest acts as the human only on their press, and the close of a plan whose criteria stand open, which
   waives them, is a proposal at every autonomy level that only the human's
   press runs), `edit` its brief: its title or body, which make the task's objective, and its why
   line and summary, which the next session's brief reads; the brief passes
@@ -837,8 +858,8 @@ resources page, a period that recurs and no instant.
   hold with the other card as its release card. `hold_card` holds a
   queued or running card, with a reason and an optional release card of any
   plan of the project, not a plan itself and not one that waits on the
-  held card, and `release_hold` ends a hold; both run only on a
-  line the human typed in that turn, or on their press, and "Put on hold"
+  held card, and `release_hold` ends a hold; both run only on the
+  human's press, and "Put on hold"
   and "Release the hold", under the opened card's head and outside its
   folds, do the same. On a running card the press stops its session, which keeps its
   work: the answer is "#N stops its session, keeps its work and waits in
@@ -1402,7 +1423,11 @@ pod still Pending 10 minutes after its scheduling was decided waits on a
 volume claim of its namespace that is not bound, named with the claim's
 newest event (a provisioner's refusal), else on the scheduler's refusal or
 a waiting container, named with the pod's newest event; a job whose runner
-pods failed their pull three times is a cause of its own. Each cause fires
+pods failed their pull three times is a cause of its own, and so is a job
+that waited 10 minutes with no node having room for it, unless a runner
+pod or a session pod runs (the job then waits in a queue behind the
+factory's own work, and its 10 minutes count again once none runs) or no
+node could hold it even empty. Each cause fires
 `CI runner pods do not start: <cause>` and files a human card: the
 factory's project runs agents, but the cause lies in the cluster. A cause
 the spawner no longer sees resolves once a runner pod runs or no job

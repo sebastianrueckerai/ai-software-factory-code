@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -31,8 +32,23 @@ func (t *turn) checkAnalysis(in *toolInput) error {
 	if faults := cases.GroundsFaults(recommendation); len(faults) > 0 {
 		return refuse(http.StatusBadRequest, "recommendation: "+strings.Join(faults, " ")+" The answer you would pick goes in `recommended`, by its value or its label, and its reason here in plain words.")
 	}
-	_, err := t.card(*in)
-	return err
+	k, err := t.card(*in)
+	if err != nil {
+		return err
+	}
+	id := in.CaseID
+	if id == 0 {
+		// a hand-up that names no case takes the card's case on its rungs
+		open, err := t.c.cfg.OpenCasesOf(t.r.Context(), k.ID)
+		if err != nil {
+			log.Printf("console: the cases of %s: %v", k.ID, err)
+			return refuse(http.StatusServiceUnavailable, "The card's cases could not be read, so nothing was handed up. Try again.")
+		}
+		if i := slices.IndexFunc(open, func(c cases.Case) bool { return c.Status == cases.CaseOpen }); i >= 0 {
+			id = open[i].ID
+		}
+	}
+	return t.heldCase(k, id)
 }
 
 // attachAnalysis is the attach_analysis tool: what the agent found about
@@ -55,7 +71,7 @@ func (t *turn) attachAnalysis(in toolInput) (string, error) {
 		case errors.As(err, &refused):
 			return "", refuse(http.StatusConflict, refused.Error()+".")
 		case err != nil:
-			log.Printf("console: the hand-up of %s on %s: %v", t.a.s.user, t.p.Repository, err)
+			log.Printf("console: the hand-up by %s on %s: %v", t.a.who(), t.p.Repository, err)
 			return "", refuse(http.StatusBadGateway, fmt.Sprintf("The hand-up could not be recorded: %s. Attach the analysis again.", errText(err)))
 		case handled != 0:
 			return fmt.Sprintf(handedUp+"%d to the human with your analysis and recommendation; the card waits at its face.", k.IssueNumber), nil
@@ -78,7 +94,7 @@ func (t *turn) attachAnalysis(in toolInput) (string, error) {
 	case errors.Is(err, messenger.ErrNoAsk):
 		return "", refuse(http.StatusNotFound, fmt.Sprintf("Card #%d asks nothing in the chat. `escalate` files an ask when you need a human.", k.IssueNumber))
 	case err != nil:
-		log.Printf("console: the analysis of %s on %s: %v", t.a.s.user, t.p.Repository, err)
+		log.Printf("console: the analysis by %s on %s: %v", t.a.who(), t.p.Repository, err)
 		return "", refuse(http.StatusBadGateway, fmt.Sprintf("The analysis could not be recorded: %s. Attach the analysis again.", errText(err)))
 	}
 	return fmt.Sprintf("Recorded the analysis on the card #%d; the humans read it beside its ask there.", k.IssueNumber), nil

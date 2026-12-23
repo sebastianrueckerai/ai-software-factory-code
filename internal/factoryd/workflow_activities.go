@@ -494,7 +494,7 @@ func (r *flow) RecordUsage(ctx context.Context, taskID string, u kernel.TaskUsag
 
 // personAnswered is whether task id's newest answer, the one a grant of
 // agent time follows, is a person's decision: not the project agent's,
-// posted on its own account or decided by it in a person's turn, nor the
+// whose rows name it as their actor in a person's turn too, nor the
 // factory's own. A card with no answer row, or whose rows cannot be read,
 // has none.
 func (r *flow) personAnswered(ctx context.Context, id string) bool {
@@ -506,17 +506,7 @@ func (r *flow) personAnswered(ctx context.Context, id string) bool {
 	i := slices.IndexFunc(events, func(e kernel.Event) bool {
 		return e.Kind == kernel.EventQuestionAnswered || e.Kind == kernel.EventSessionGranted
 	})
-	return i >= 0 && gateresults.IsPerson(eventActor(events[i]))
-}
-
-// eventActor is who acted in row e: the console writes the project
-// agent's own decision in a human's turn or a wake under that human's
-// login with decider agent, and that row's actor is the chat user.
-func eventActor(e kernel.Event) string {
-	if e.Detail["decider"] == "agent" {
-		return kernel.ChatUser
-	}
-	return e.Actor
+	return i >= 0 && gateresults.IsPerson(events[i].Actor)
 }
 
 // capRefusals open the card of a task whose attempt the day's, the
@@ -2269,6 +2259,16 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (activityio.RunStat
 	if kernel.Final(t.Status) || t.Kind == "human" {
 		st.Skip = true
 		return st, nil
+	}
+	if t.Track == policy.TrackPlan {
+		tl, err := r.timeline.Objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
+		if err != nil {
+			return activityio.RunState{}, fmt.Errorf("the timeline of %s: %w", t.ID, err)
+		}
+		var retry struct{ Request bool }
+		if line := openStep(tl, plans.StepPlanRetried, "final"); line != nil && json.Unmarshal(line, &retry) == nil {
+			st.RetryRequest = retry.Request
+		}
 	}
 	if st.Report {
 		ofTask, err := r.store.CasesOf(ctx, t.ID)

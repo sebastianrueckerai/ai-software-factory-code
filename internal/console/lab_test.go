@@ -1424,7 +1424,7 @@ func busyChat(now time.Time, running, queued kernel.Task, title func(kernel.Task
 	proposals := []messenger.ChatProposal{
 		{Token: "labTell606xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", Kind: "proposal", Repository: "sf/code", Login: "sebastian", Tool: "tell_card",
 			Args: json.RawMessage(tellArgs), ExpiresAt: now.Add(30 * time.Minute),
-			Description: "Tell a card, " + ref(running) + ", text Keep the drawer's objective unclamped; clamp only the board's chips. → its session reads the message (" +
+			Description: "Tell a card, " + ref(running) + ", text Keep the drawer's objective unclamped; clamp only the board's chips. → its running or next session reads the message (" +
 				fmt.Sprintf("#%d", running.IssueNumber) + " running, event card_steered)"},
 		{Token: "labDepend617xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", Kind: "proposal", Repository: "sf/code", Login: "sebastian", Tool: "set_dependency",
 			Args: json.RawMessage(depArgs), ExpiresAt: now.Add(30 * time.Minute),

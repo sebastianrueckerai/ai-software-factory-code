@@ -218,6 +218,7 @@ type proofsEvent struct {
 	Prover string `json:"prover"`
 	Commit string `json:"commit"`
 	Filing int    `json:"filing"`
+	Run    int    `json:"run"`
 	Proofs []struct {
 		Criterion string `json:"criterion"`
 		Path      string `json:"path"`
@@ -734,6 +735,7 @@ type TimelineLine struct {
 	State       string                               `json:"state"`
 	Verdict     string                               `json:"verdict"`
 	Findings    json.RawMessage                      `json:"findings"`
+	FollowUps   []string                             `json:"follow_ups"`
 	Decision    string                               `json:"decision"`
 	Moment      string                               `json:"moment"`
 	Verdicts    map[string]sessionfacts.CheckVerdict `json:"verdicts"`
@@ -1063,6 +1065,8 @@ type PlanFacts struct {
 	Round                PlanRound
 	// Inside: the intent check found the revision inside what was asked.
 	Inside bool
+	// NotDone is what of the ask the replan left undone, the planner's words.
+	NotDone string
 }
 
 // PlanRound is the planner round that wrote a plan's revision, from the

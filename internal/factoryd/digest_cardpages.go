@@ -75,16 +75,21 @@ type Request struct {
 
 // RequestReads are the store's reads a request's rows come from.
 type RequestReads interface {
+	planReads
+	PlanRound(ctx context.Context, id string, revision int) (cardfaces.PlanRound, error)
+	PlanDelivered(ctx context.Context, plan string) (bool, kernel.Task, error)
+	CriteriaVerdicts(ctx context.Context, taskID string) ([]gateresults.CriterionVerdict, error)
+	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
+}
+
+// planReads are the store's reads a plan request's rows come from.
+type planReads interface {
 	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error)
 	PlanIntent(ctx context.Context, id string) ([]plans.IntentEntry, error)
 	PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error)
-	PlanRound(ctx context.Context, id string, revision int) (cardfaces.PlanRound, error)
-	PlanDelivered(ctx context.Context, plan string) (bool, kernel.Task, error)
-	CriteriaVerdicts(ctx context.Context, taskID string) ([]gateresults.CriterionVerdict, error)
-	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
 }
 
 // ChecksRead says whether the checks of commit sha of project are green
@@ -110,7 +115,14 @@ func ReadRequest(ctx context.Context, s RequestReads, a kernel.ApprovalRequest, 
 		r.Promises, r.Unsettled, r.Integration, err = MergeRows(ctx, s, t)
 		return r, err
 	case kernel.ApprovalPlan:
-		return r, r.planRows(ctx, s)
+		if err := r.planRows(ctx, s); err != nil {
+			return r, err
+		}
+		var err error
+		if r.Round, err = s.PlanRound(ctx, r.TaskID, r.PlanSpec.Revision); err != nil {
+			return r, fmt.Errorf("the round of revision %d of %s: %w", r.PlanSpec.Revision, r.TaskID, err)
+		}
+		return r, nil
 	case kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun:
 		return r, r.criteriaRows(ctx, s)
 	}
@@ -157,7 +169,7 @@ func MergeRows(ctx context.Context, s interface {
 
 // planRows reads a plan request's revision, the cards it takes off main,
 // its questions, its round's extra promises and the plan's intent.
-func (r *Request) planRows(ctx context.Context, s RequestReads) error {
+func (r *Request) planRows(ctx context.Context, s planReads) error {
 	if err := json.Unmarshal(r.Spec, &r.PlanSpec); err != nil {
 		return fmt.Errorf("%w: %v", cardfaces.ErrRequestSpec, err)
 	}
@@ -196,9 +208,6 @@ func (r *Request) planRows(ctx context.Context, s RequestReads) error {
 	}
 	if r.PlanQuestions, err = s.PlanQuestions(ctx, r.TaskID, r.PlanSpec.Revision); err != nil {
 		return fmt.Errorf("questions of revision %d of %s: %w", r.PlanSpec.Revision, r.TaskID, err)
-	}
-	if r.Round, err = s.PlanRound(ctx, r.TaskID, r.PlanSpec.Revision); err != nil {
-		return fmt.Errorf("the round of revision %d of %s: %w", r.PlanSpec.Revision, r.TaskID, err)
 	}
 	if r.Intent, err = s.PlanIntent(ctx, r.TaskID); err != nil {
 		return fmt.Errorf("the intent of %s: %w", r.TaskID, err)
@@ -277,7 +286,7 @@ func (r *Request) criteriaRows(ctx context.Context, s RequestReads) error {
 
 // planFacts are what plan request r names of its plan.
 func (r Request) planFacts() cardfaces.PlanFacts {
-	p := cardfaces.PlanFacts{OffMain: r.TakeOffRefs, OffMainWhys: r.TakeOffWhys, Round: r.Round}
+	p := cardfaces.PlanFacts{OffMain: r.TakeOffRefs, OffMainWhys: r.TakeOffWhys, Round: r.Round, NotDone: r.Plan.NotDone}
 	if r.Plan.Spec != nil {
 		p.Outcome = r.Plan.Spec.Outcome
 	}
@@ -587,6 +596,22 @@ func CardPages(card cardfaces.BoardTask, ofCard []cases.Case, asks map[int64]cas
 	return out
 }
 
+// planPage is plan case c with its plan's facts as the rows of its
+// revision's request read them now (OnPlan), but the cost of the round
+// that wrote it: the face its ask stores counts the extra promises that
+// wait, as the board's page does.
+func planPage(ctx context.Context, s planReads, c cases.Case) (cases.Case, error) {
+	spec, err := json.Marshal(plans.PlanSpec{Revision: cardfaces.FactInt(c, "revision")})
+	if err != nil {
+		return c, err
+	}
+	r := Request{ApprovalRequest: kernel.ApprovalRequest{TaskID: c.TaskID, Kind: kernel.ApprovalPlan, Spec: spec}}
+	if err := r.planRows(ctx, s); err != nil {
+		return c, err
+	}
+	return OnPlan(c, r.planFacts()), nil
+}
+
 // casePage is part (0 for the whole) c of a case of owner, which request r
 // answers, with the facts and the ask its face reads. A request's rows
 // write its case's face anew, so its page takes only the rungs' words of
@@ -630,8 +655,7 @@ func requestPage(card cardfaces.BoardTask, r *Request) CardPage {
 }
 
 // PlanRows are p's cards in filing order, each with its dependencies, the
-// edges factoryd adds included, and the work it leaves to other cards, as
-// the plan comment lists them.
+// edges factoryd adds included, and the work it leaves to other cards.
 func PlanRows(p plans.Plan) []PlanRow {
 	edges := plans.PlanEdges(p)
 	order := plans.PlanOrder(p, edges)

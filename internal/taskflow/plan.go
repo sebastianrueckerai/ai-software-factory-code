@@ -31,7 +31,9 @@ import (
 // sends the planner back to the plan's draft, a closed issue ends the task
 // closed. Every
 // session counts against the session cap, where the card waits for a
-// human; a person's answer to a revision buys the session it asks for.
+// human; a person's answer to a revision buys the session it asks for. A
+// healed run, and a retried one whose request of its newest revision
+// failed, requests that revision first.
 func (t *taskRun) planLoop() (string, error) {
 	// the plan loop reads no opening floor: its trips carry no model
 	t.floorModel = nil
@@ -67,12 +69,15 @@ func (t *taskRun) planLoop() (string, error) {
 		findings = answer
 	}
 	healed := st.Status == "waiting-human"
-	if healed {
+	// a failed plan's retry whose request of its newest revision failed
+	// requests it again, with no planner session
+	retried := st.RetryRequest && workflow.GetVersion(t.ctx, "plan-retry-request", workflow.DefaultVersion, versionPlanRetry) >= versionPlanRetry
+	if healed || retried {
 		if err := t.awaitFilingStops(); err != nil {
 			return t.finish("failed", "replan stops: "+activityio.ErrMessage(err))
 		}
 		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, requestPlanOptions()), plans.ActivityRequestPlan, t.taskID, 0, t.cfg.PolicyVersion).Get(t.ctx, &ref); err != nil {
-			return t.finish("failed", "request plan: "+activityio.ErrMessage(err))
+			return t.finish("failed", plans.FailedRequest+activityio.ErrMessage(err))
 		}
 		if final, why, next, stop := planRequested(&ref); stop {
 			if final != "" {
@@ -187,7 +192,7 @@ func (t *taskRun) planLoop() (string, error) {
 			words, refused := len(next) > 0, false
 			if answered && ref.Revision != 0 && len(findings) == 0 {
 				if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, requestPlanOptions()), plans.ActivityRequestPlan, t.taskID, ref.Revision, t.cfg.PolicyVersion).Get(t.ctx, &ref); err != nil {
-					return t.finish("failed", "request plan: "+activityio.ErrMessage(err))
+					return t.finish("failed", plans.FailedRequest+activityio.ErrMessage(err))
 				}
 				if final, why, next, stop := planRequested(&ref); stop {
 					if final != "" {
@@ -359,7 +364,7 @@ func (t *taskRun) planLoop() (string, error) {
 			continue
 		}
 		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, requestPlanOptions()), plans.ActivityRequestPlan, t.taskID, res.Revision, t.cfg.PolicyVersion).Get(t.ctx, &ref); err != nil {
-			return t.finish("failed", "request plan: "+activityio.ErrMessage(err))
+			return t.finish("failed", plans.FailedRequest+activityio.ErrMessage(err))
 		}
 		if final, why, next, stop := planRequested(&ref); stop {
 			if final != "" {

@@ -738,8 +738,8 @@ func main() {
 		AnswerPlanQuestions: func(ctx context.Context, taskID string, revision int, answers []factoryd.PlanAnswer, by string) error {
 			return factoryd.AnswerPlanQuestions(ctx, store, workflows, taskID, revision, answers, by)
 		},
-		DecideHoldout: func(ctx context.Context, taskID string, round, idx int, verb, by string) error {
-			return factoryd.DecideHoldout(ctx, store, taskID, round, idx, verb, by)
+		DecideHoldout: func(ctx context.Context, taskID string, round, idx int, verb, reason string, human bool) error {
+			return factoryd.DecideHoldout(ctx, store, taskID, round, idx, verb, reason, human)
 		},
 		GrantCriteria: func(ctx context.Context, id, by string, approval int64) (int, error) {
 			return factoryd.GrantCriteria(ctx, store, id, by, approval)
@@ -806,11 +806,13 @@ func main() {
 		Kustomization:  kubeClient.KustomizationState,
 		Metrics:        meters,
 		Steer:          runner.MessageSession,
+		KeepMessage:    runner.KeepMessage,
 		SessionBriefs:  store.SessionBriefs,
 		CardDigest:     runner.CardDigest,
 		CardStep:       runner.CardStep,
 		BoardDigest:    runner.BoardDigest,
 		OpenCasesOf:    store.OpenCasesOf,
+		CasesOf:        store.CasesOf,
 		CaseDesk:       store.CaseDesk,
 		CaseSteps:      store.CaseSteps,
 		CaseByID:       store.CaseByID,

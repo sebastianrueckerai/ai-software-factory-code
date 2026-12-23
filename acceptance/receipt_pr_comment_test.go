@@ -30,9 +30,9 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-// receiptMarker marks the receipt's comment on the pull request, as
-// factoryd's receiptMarker renders it.
-const receiptMarker = "<!-- factoryd receipt t-wip -->"
+// receiptHead opens the receipt's comment on the pull request, as
+// factoryd's receiptComment renders it.
+const receiptHead = "Merge receipt of task t-wip "
 
 // A merged card's receipt is posted exactly once as one comment on its pull
 // request, with every fact equal to the stored record and the assessments in
@@ -148,7 +148,7 @@ func TestReceiptCommentOnTheMergedPullRequest(t *testing.T) {
 	receiptBodies := func() []string {
 		var out []string
 		for _, c := range git.postedComments() {
-			if strings.Contains(c.body, receiptMarker) {
+			if strings.HasPrefix(c.body, receiptHead) {
 				out = append(out, c.body)
 			}
 		}

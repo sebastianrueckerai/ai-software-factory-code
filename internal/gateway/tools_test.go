@@ -889,20 +889,21 @@ func TestPutCardHandsOverTheGivenFieldsAndAnswersFactorydsText(t *testing.T) {
 	}
 }
 
-// file_replan hands factoryd the fields the model gave, no more: an empty
-// hand-in is {}. The spec, the stages, the criteria and the cards are the
-// draft's, so the schema refuses a hand-in that carries them, and an
-// outline, which no plan holds.
+// file_replan hands factoryd the fields the model gave, no more: the
+// least hand-in names what it leaves undone, nothing. The spec, the
+// stages, the criteria and the cards are the draft's, so the schema
+// refuses a hand-in that carries them, an outline, which no plan holds,
+// and one that does not say what it leaves undone.
 func TestFileReplanHandsOverTheGivenFieldsAlone(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	e.answers.res = gateway.AnswerFiled{}
-	if text, isErr := e.call(t, policy.ToolFileReplan, map[string]any{}); isErr {
+	if text, isErr := e.call(t, policy.ToolFileReplan, map[string]any{"not_done": ""}); isErr {
 		t.Fatalf("hand-in: %q", text)
 	}
-	if want := []string{`{}`}; !slices.Equal(e.answers.in, want) || e.answers.tools[0] != policy.ToolFileReplan {
+	if want := []string{`{"not_done":""}`}; !slices.Equal(e.answers.in, want) || e.answers.tools[0] != policy.ToolFileReplan {
 		t.Fatalf("factoryd got %s %q, want %q", e.answers.tools, e.answers.in, want)
 	}
-	for _, args := range []map[string]any{{"criteria": []any{}}, {"summary": "The links first."}, {"outline": []string{}}} {
+	for _, args := range []map[string]any{{}, {"not_done": "", "criteria": []any{}}, {"not_done": "", "summary": "The links first."}, {"not_done": "", "outline": []string{}}} {
 		text, isErr := e.call(t, policy.ToolFileReplan, args)
 		if !isErr || !strings.HasPrefix(text, "file_replan refused:\n- the arguments break file_replan's schema: ") || !strings.HasSuffix(text, ". Give the replan's fields within the schema") || len(e.answers.in) != 1 {
 			t.Fatalf("%v: %q, %v, factoryd got %q; want the schema's refusal", args, text, isErr, e.answers.in)
@@ -1022,12 +1023,13 @@ func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) 
 	if proof := schema.Properties.Proofs.Items; proof.Properties["code"] != nil || proof.Properties["path"] == nil || !slices.Equal(proof.Required, []string{"criterion", "path", "suite", "name"}) {
 		t.Fatalf("schema %s: want each proof's fields but code, criterion, path, suite and name required", b)
 	}
-	e.proofs.res = gateway.ProofsFiled{Filing: 1, Left: 2}
+	e.proofs.res = gateway.ProofsFiled{Filing: 1}
 	text, isErr := e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{
 		{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA", "code": "package x\n"},
 		{"criterion": "c2", "path": "b_test.go", "suite": "./x", "name": "TestB"},
 	}})
-	if want := "filing 1 stands with each test's run at main. It is this session's answer: the session ends here."; isErr || text != want {
+	if want := "filing 1 is stored as this session's answer: the session ends here. The factory runs each test at main, " +
+		"and starts a new session with the findings only if a run does not fit."; isErr || text != want {
 		t.Fatalf("the filing: %q, %v; want %q", text, isErr, want)
 	}
 	want := []gateway.ProofIn{{Criterion: "c1", Path: "a_test.go", Suite: "./x", Name: "TestA", Code: "package x\n"}, {Criterion: "c2", Path: "b_test.go", Suite: "./x", Name: "TestB"}}
@@ -1037,5 +1039,18 @@ func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) 
 	text, isErr = e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA", "body": "x"}}})
 	if !isErr || !strings.HasPrefix(text, "file_proofs refused:\n- the arguments break file_proofs's schema: ") || len(e.proofs.in) != 1 {
 		t.Fatalf("an unknown field: %q, %v, factoryd got %d calls; want the schema's refusal", text, isErr, len(e.proofs.in))
+	}
+	e.proofs.res = gateway.ProofsFiled{Filing: 2, Findings: []string{"file_proofs: no proof for c3"}}
+	text, isErr = e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA"}}})
+	if want := "the filing was refused:\n- file_proofs: no proof for c3\nFix each finding and call `file_proofs` again."; !isErr || text != want {
+		t.Fatalf("a refused filing: %q, %v; want %q", text, isErr, want)
+	}
+}
+
+// A digest's budget ends before the gateway's one bound on a hand-over to
+// factoryd, and that bound before the harness gives up on a tool's answer.
+func TestEveryHandOverEndsBeforeTheHarnessGivesUp(t *testing.T) {
+	if policy.DigestBudget >= gateway.FactorydTimeout || gateway.FactorydTimeout >= policy.ToolCallLimit {
+		t.Errorf("digest budget %s, hand-over bound %s, harness limit %s: want each under the next", policy.DigestBudget, gateway.FactorydTimeout, policy.ToolCallLimit)
 	}
 }

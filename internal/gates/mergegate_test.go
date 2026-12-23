@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -98,8 +97,7 @@ func TestTheMergeNamesTheApproverAndItsTrailers(t *testing.T) {
 	r.card(func(k *kernel.Task) { k.Author = "alice" })
 	g1Green(r)
 	g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head})
-	g1InGate(r, gateresults.GateMerge)
-	from := time.Now()
+	from := g1InGate(r, gateresults.GateMerge)
 	res, err := run[gateresults.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
 	if err != nil || !res.Merged {
 		t.Fatalf("result = %+v, %v", res, err)

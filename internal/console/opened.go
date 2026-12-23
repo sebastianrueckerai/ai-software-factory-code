@@ -26,6 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -167,6 +168,16 @@ type planFold struct {
 	Hint          string
 	// Account is a plan card's account, a row per stage and the total.
 	Account []accountRow
+	// Holdouts are a plan card's extra promises past their proposal.
+	Holdouts []holdoutRow
+}
+
+// holdoutRow is a decided extra promise as its plan's card shows it: its
+// claim, inputs and expected values, its state's words with a drop's
+// reason, and while it is kept, Drop it with the human's note.
+type holdoutRow struct {
+	Claim, Inputs, Expected, Words, DropReason string
+	Drop                                       *answerView
 }
 
 // accountRow is a line of a plan's account as the plan card shows it.
@@ -436,6 +447,9 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 		o.Plan.Whole = ""
 		if o.Plan.Account, err = c.accountOf(ctx, v, bt.ID); err != nil {
 			problem("plan's account", "Reload the board.", err)
+		}
+		if o.Plan.Holdouts, err = c.decidedHoldouts(ctx, v, k, facts); err != nil {
+			problem("plan's extra promises", "Reload the board.", err)
 		}
 	}
 	o.Brief.Hint = briefHint(o.Brief)
@@ -1013,6 +1027,38 @@ func (c *Console) planFoldOf(ctx context.Context, v *boardView, k card, p *facto
 	}
 	f.Hint = fmt.Sprintf("%s, %d %s, %d ended", f.Name, len(p.Cards), plural(len(p.Cards), "card"), ended)
 	return f
+}
+
+// decidedHoldouts are plan card k's extra promises a decision reached, in
+// their order: a dropped one with its reason, one a criteria gate found
+// met as met, and a kept one with Drop it, which a human gives with a
+// note (doDecideHoldout).
+func (c *Console) decidedHoldouts(ctx context.Context, v *boardView, k card, f cases.Facts) ([]holdoutRow, error) {
+	proofs, err := c.cfg.Tasks.PlanProofs(ctx, k.ID)
+	if err != nil {
+		return nil, err
+	}
+	clean := func(s string) string { return sanitize.Outbound(scrubText(s), v.policy.Document.LinkHosts) }
+	drop, _ := cases.AnswerOf(cases.AnswerDropHoldout + "/" + cases.VariantKept)
+	var rows []holdoutRow
+	for _, pp := range proofs {
+		if pp.Origin != gateresults.ProofOriginHoldout || pp.State == gateresults.ProofProposed {
+			continue
+		}
+		row := holdoutRow{Claim: clean(pp.Claim), Inputs: clean(pp.Inputs), Expected: clean(pp.Expected), Words: holdoutBlurbs[pp.State], DropReason: clean(pp.DropReason)}
+		switch {
+		case pp.Met:
+			row.Words = "kept, met at a criteria gate"
+		case pp.State != gateresults.ProofDropped:
+			view := c.answerOf(ctx, v, k, fmt.Sprintf("holdout-%d", pp.Idx), drop.Key(), drop, f, func(cases.Answer, string) (*pressForm, func(string) string) {
+				return &pressForm{CSRF: v.csrf, Filter: k.Filter, Post: "/tasks/" + k.ID + "/plan/holdout", Max: maxPlanAnswer,
+					Values: []hidden{{"revision", strconv.Itoa(pp.Round)}, {"index", strconv.Itoa(pp.Idx)}, {"verb", "drop"}}}, func(field string) string { return field }
+			}, nil, map[string]int{})
+			row.Drop = &view
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
 }
 
 // accountOf is plan's account as its card shows it: a row per stage of

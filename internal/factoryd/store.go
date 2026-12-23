@@ -681,19 +681,19 @@ type Store interface {
 	// hold-out proposals, every row, the undecided count of one round, the
 	// human's okay or drop, the sweep of a closing round, the prover's
 	// filing with each test's run at main and its store after the session, the review
-	// model's judgment of the stored filing, the drop of an extra promise
-	// the plan's cards cannot meet, the gate's opening
+	// model's judgment of the stored filing, the drop of a kept extra
+	// promise, the gate's opening
 	// of a stored proof, the open plans whose cards are filed,
 	// and the project's past reverts.
 	PutPlanProofs(ctx context.Context, id string, round int, proposals []gateresults.PlanProof) (bool, error)
 	PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error)
 	UndecidedProofs(ctx context.Context, id string, round int) (int, error)
-	DecidePlanProof(ctx context.Context, id string, round, idx int, state string) error
+	DecidePlanProof(ctx context.Context, id string, round, idx int, state, reason string) error
 	SweepPlanProofs(ctx context.Context, id string) error
 	FilePlanProofs(ctx context.Context, id string, filed []gateresults.PlanProof) error
 	StorePlanProofs(ctx context.Context, id string) error
 	JudgePlanProofs(ctx context.Context, id string, judged []gateresults.PlanProof) error
-	DropPlanProof(ctx context.Context, id string, idx int) (bool, error)
+	DropPlanProof(ctx context.Context, id string, idx int, reason string) (bool, error)
 	OpenPlanProof(ctx context.Context, id string, idx int) (bool, error)
 	PlansOwedProofs(ctx context.Context) ([]string, error)
 	PastReverts(ctx context.Context, repository string) ([]string, error)
@@ -3107,7 +3107,8 @@ func (s *storeBase) AppendCaseStep(ctx context.Context, st cases.CaseStep) (int6
 // EndCaseStep ends in-progress step st.ID with st.Outcome and what the
 // step found, did, decided and cost; a nil st.Read keeps the list the step
 // began with. ErrNotFound when no such step is in progress, as after its
-// case ended.
+// case ended: such a step still takes st.CostEUR, what its rung spent
+// while the case ended under it.
 func (s *storeBase) EndCaseStep(ctx context.Context, st cases.CaseStep) error {
 	if st.Outcome == cases.StepInProgress {
 		return errors.New("EndCaseStep ends a step as resolved, handed_up or withdrawn, not in_progress")
@@ -3126,7 +3127,13 @@ func (s *storeBase) EndCaseStep(ctx context.Context, st cases.CaseStep) error {
 		`UPDATE case_steps SET outcome = $2, found = $3, did = $4::jsonb, decision = $5, grounds = $6, cost_eur = $7, read = COALESCE($9::jsonb, read), ended_at = now()
 		 WHERE id = $1 AND outcome = $8`,
 		st.ID, st.Outcome, st.Found, did, st.Decision, st.Grounds, st.CostEUR, cases.StepInProgress, read)
-	return OneRow(res, err, fmt.Sprintf("case step %d in progress", st.ID))
+	err = OneRow(res, err, fmt.Sprintf("case step %d in progress", st.ID))
+	if errors.Is(err, kernel.ErrNotFound) && st.CostEUR > 0 {
+		if _, cerr := s.db.ExecContext(ctx, `UPDATE case_steps SET cost_eur = cost_eur + $2 WHERE id = $1`, st.ID, st.CostEUR); cerr != nil {
+			return cerr
+		}
+	}
+	return err
 }
 
 // AddRungCost adds eur to the cost of case caseID's newest step of rung, the

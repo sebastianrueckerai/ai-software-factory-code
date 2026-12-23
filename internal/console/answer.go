@@ -290,7 +290,10 @@ func (t *turn) askMember(in toolInput) (string, error) {
 	if token == "" {
 		return "Asked the human. This turn ends. " + askOpenRule, nil
 	}
-	return fmt.Sprintf("Asked the human. This turn ends. Pressing “%s” runs %s. If another press or a message in this thread answers the ask first, nothing runs.", in.Choice, strings.TrimSuffix(desc, ".")), nil
+	// the human reads what the press runs in the code's words, not the agent's alone
+	runs := fmt.Sprintf("Pressing “%s” runs %s.", in.Choice, strings.TrimSuffix(desc, "."))
+	t.ask.Content += "\n\n" + runs
+	return "Asked the human. This turn ends. " + runs + " If another press or a message in this thread answers the ask first, nothing runs.", nil
 }
 
 // askBinding validates and stores the ask's bound action, the tool a

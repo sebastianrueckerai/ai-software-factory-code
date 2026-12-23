@@ -357,3 +357,22 @@ func TestTheDraftNoteCountsTheBriefsAndTheirFindings(t *testing.T) {
 		t.Fatalf("note = %q, want %q", got, want)
 	}
 }
+
+// A check-in whose stop speaks after its first call lets that call end, its context never cut,
+// and makes no call after it: the outcome hands up with the stop's words.
+func TestACheckinsStopEndsItBeforeItsNextCall(t *testing.T) {
+	record := []byte(`{"kind":"file_change","detail":{"path":"a.go"}}` + "\n")
+	ask := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: "s1",
+		Trip: &sessionfacts.TripReport{Detector: sessionfacts.TripRepetition, Detail: "the detail"}}
+	chat := &toolsChat{script: []string{"transcript_read", "transcript_read", CheckinAnswerTool}}
+	ctx := WithCallStop(context.Background(), func() string {
+		if len(chat.inputs) > 0 {
+			return "the session took the replan ask during the check-in"
+		}
+		return ""
+	})
+	out := (&session{runnerBase: &runnerBase{}}).RunCheckin(ctx, "t1", "big", ask, record, chat, &runnerTools{parent: record}, 3, 5, 1, 2000, 10*time.Minute)
+	if len(chat.inputs) != 1 || out.Decision != cases.RungHandUp || out.Reason != "the session took the replan ask during the check-in" {
+		t.Fatalf("%d calls, outcome %s %q; want one call, then the hand-up with the stop's words", len(chat.inputs), out.Decision, out.Reason)
+	}
+}

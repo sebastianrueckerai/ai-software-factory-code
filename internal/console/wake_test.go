@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -174,7 +175,7 @@ func TestWakeApproveMergeRefusedOnMergeRuleHuman(t *testing.T) {
 		{name: "approve_merge",
 			result: "Asked the human. This turn ends. Pressing “Do it” runs Approve a merge, #5 t-m \"Fix the cache. It drops entries.\". If another press or a message in this thread answers the ask first, nothing runs."},
 		{name: "deny_merge", status: http.StatusConflict,
-			result: "Refused: this turn asks the human already, and one ask ends it. Decide `deny_merge` yourself or leave it for the human's answer."}})
+			result: "Refused: this turn's ask stands already, and one ask ends a turn: offer `deny_merge` once the human has answered it."}})
 	pending(t, r, chat, 1)
 
 	r, _, calls = mergeWake(t, policy.MergeAuto, true, nil,
@@ -280,7 +281,10 @@ func TestAWatchWakeDecidesItsOwnEnd(t *testing.T) {
 	})
 	t.Run("text twice", func(t *testing.T) {
 		r, g, w, conv := newWake(t, false)
-		g.replies = [][]string{{say("Nothing needs you.")}, {say("#5 waits for its review.")}}
+		// words that put a choice to the human are text as any other: the refusal names
+		// read_reply, and the refusal stays in the thread as the factory's row
+		said := "Nothing needs you. #25 has waited 41 minutes for your choice."
+		g.replies = [][]string{{say(said)}, {say("#5 waits for its review.")}}
 		wake(t, r, conv)
 		calls := g.calls()
 		if len(calls) != 2 {
@@ -293,6 +297,17 @@ func TestAWatchWakeDecidesItsOwnEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var kept []string
+		for _, m := range rows[1:] {
+			kept = append(kept, m.Role+" "+m.Kind+": "+m.Content)
+		}
+		equal(t, "the thread after the wake", kept, []string{"assistant : " + said, "assistant refusal: " + wakeTextRefusal, "assistant : #5 waits for its review."})
+		trn := &turn{upto: rows[len(rows)-1].ID}
+		var replayed []string
+		for _, m := range trn.replay(rows[1:3]) {
+			replayed = append(replayed, m.Role+": "+m.Content)
+		}
+		equal(t, "a later turn's replay of the refused reply", replayed, []string{"assistant: [said at " + saidAt(rows[1].At) + "] " + said, "user: " + wakeTextRefusal})
 		if len(opened) != 1 || opened[0] != strconv.FormatInt(rows[0].ID, 10)+" #5 waits for its review." || !slices.Equal(read, []string{"77 tell #5 waits for its review."}) {
 			t.Fatalf("opened %q, read %q; want the second text opened on the wake's row %d and read as a tell", opened, read, rows[0].ID)
 		}
@@ -451,4 +466,117 @@ func TestAWatchWakeAHumanJoinedAnswersInText(t *testing.T) {
 	if n := len(g.calls()); n != 3 || len(opened) != 0 {
 		t.Fatalf("%d model calls, opened %q; want the human's turn, the wake's two calls and no case", n, opened)
 	}
+}
+
+// A case's wake whose case was withdrawn by another's hand makes no call after it: the turn ends
+// on a row that names the case, and the model is never called.
+func TestACaseWakeWhoseCaseWasWithdrawnMakesNoCall(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	c, _, err := r.pg.OpenCase(t.Context(), cases.Case{TaskID: "t-m", Repository: "sf/code", Kind: casekinds.CaseSessionCap, StateKey: "cap", Problem: "#5 is at its session cap."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.WithdrawCase(t.Context(), c.ID, "a writer's comment moved the card on"); err != nil {
+		t.Fatal(err)
+	}
+	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.replies = [][]string{{say("never said")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #5.", []string{"t-m"}, c.ID); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(g.calls()); n != 0 {
+		t.Fatalf("%d model calls, want none", n)
+	}
+	equal(t, "the turn's row", rows[len(rows)-1].Content, fmt.Sprintf("The turn stopped before its next call: case %d was withdrawn, so no case waits for it.", c.ID))
+}
+
+// A merge case at rung 2 is decided in its own wake alone, through either door: a watch's wake
+// on its card is refused the approval and the hand-up alike, in one sentence that tells it what
+// to do and names the case, and the case stays at rung 2. The case's own wake is told to decide
+// it with answer or attach_analysis.
+func TestACaseAtRung2IsDecidedInItsOwnWakeAlone(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAutonomous, MergeRule: policy.MergeAuto}}
+	// the rig's merge case of request 4 stands at rung 2 instead of at the human
+	open, err := r.pg.OpenCasesOf(t.Context(), "t-m")
+	if err != nil || len(open) != 1 || open[0].Kind != casekinds.CaseMergeApproval {
+		t.Fatalf("the rig's cases of #5 = %+v, %v; want its merge case", open, err)
+	}
+	c := open[0]
+	if _, err := r.pg.DB().ExecContext(t.Context(), `UPDATE cases SET status = 'open', owner_rung = 2 WHERE id = $1`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	var handedUp []int64
+	r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, kernel.Event) error { return nil }
+	r.c.cfg.HandUpRung2 = func(_ context.Context, _ string, id int64, _ string, _ factoryd.RungTwoRecommendation, _ []cases.CaseRead) (int64, error) {
+		handedUp = append(handedUp, id)
+		return id, nil
+	}
+	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis := fmt.Sprintf(`{"task_id":"t-m","case_id":%d,"found":"The diff matches the card.","recommendation":"merge it"}`, c.ID)
+	g.replies = [][]string{{call(1, "approve_merge", `{"task_id":"t-m"}`, "tool_schema", `{"name":"attach_analysis"}`)}, {call(3, "attach_analysis", analysis)},
+		{say("I leave it to its wake.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeCard, "The watched card #5 moved.", []string{"t-m"}); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	held := fmt.Sprintf("Refused: Case %d of #5 is decided in its own wake, not in this turn: leave it, and decide it there with `answer` or `attach_analysis` and `case_id` %d.", c.ID, c.ID)
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := map[string]string{}
+	for _, m := range rows {
+		for _, tc := range m.ToolCalls {
+			results[tc.Name] = tc.Result
+		}
+	}
+	equal(t, "the watch's doors", []string{results["approve_merge"], results["attach_analysis"]}, []string{held, held})
+	if k, err := r.pg.CaseByID(t.Context(), c.ID); err != nil || k.Status != cases.CaseOpen || k.OwnerRung != 2 || len(handedUp) != 0 {
+		t.Fatalf("the case after the watch's turn = %+v, %v, handed up %v; want it open at rung 2", k, err, handedUp)
+	}
+	// a hand-up that names no case takes the card's case on its rungs, which is held alike
+	g.replies = [][]string{{call(2, "attach_analysis", `{"task_id":"t-m","found":"The diff matches the card.","recommendation":"merge it"}`)}, {say("I leave it to its wake.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeCard, "The watched card #5 moved again.", []string{"t-m"}); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	if rows, err = chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 30); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range rows {
+		for _, tc := range m.ToolCalls {
+			results[tc.Name] = tc.Result
+		}
+	}
+	equal(t, "the watch's hand-up with no case named", results["attach_analysis"], held)
+	if k, err := r.pg.CaseByID(t.Context(), c.ID); err != nil || k.Status != cases.CaseOpen || k.OwnerRung != 2 || len(handedUp) != 0 {
+		t.Fatalf("the case after the second watch's turn = %+v, %v, handed up %v; want it open at rung 2", k, err, handedUp)
+	}
+
+	g.replies = [][]string{{call(1, "approve_merge", `{"task_id":"t-m"}`)}, {say("I decide it with answer.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #5.", []string{"t-m"}, c.ID); err != nil {
+		t.Fatalf("the case's wake: %v", err)
+	}
+	rows, err = chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var last string
+	for _, m := range rows {
+		for _, tc := range m.ToolCalls {
+			if tc.Name == "approve_merge" {
+				last = tc.Result
+			}
+		}
+	}
+	equal(t, "the case's own wake", last, fmt.Sprintf("Refused: The merge request of #5 is case %d: decide it with `answer` and `case_id` %d, or hand it up with `attach_analysis`, `case_id` %d and the recommended action.", c.ID, c.ID, c.ID))
 }

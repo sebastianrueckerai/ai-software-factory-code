@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
@@ -35,11 +36,13 @@ func (s *proofsStore) PutPlanProofs(ctx context.Context, id string, round int, p
 	return n > 0, err
 }
 
-// PlanProofs are task id's proof rows in idx order, every round's.
+// PlanProofs are task id's proof rows in idx order, every round's, a
+// hold-out not dropped that a criteria gate found green Met.
 func (s *proofsStore) PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT idx, round, id, origin, criterion, claim, inputs, expected,
-		state, path, suite, name, code, artifact, result, output, flag, judgment, blocker, judgment_reason, recommendation FROM plan_proofs
-		WHERE task_id = $1 ORDER BY idx`, id)
+		state, path, suite, name, code, artifact, result, output, flag, judgment, blocker, judgment_reason, recommendation, drop_reason,
+		origin = 'hold-out' AND state <> 'dropped' AND `+holdoutMet+` FROM plan_proofs
+		WHERE task_id = $1 ORDER BY idx`, id) // #nosec G202 -- holdoutMet is a constant
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +52,7 @@ func (s *proofsStore) PlanProofs(ctx context.Context, id string) ([]gateresults.
 		var h gateresults.PlanProof
 		if err := rows.Scan(&h.Idx, &h.Round, &h.ID, &h.Origin, &h.Criterion, &h.Claim, &h.Inputs, &h.Expected,
 			&h.State, &h.Path, &h.Suite, &h.Name, &h.Code, &h.Artifact, &h.Result, &h.Output, &h.Flag,
-			&h.Judgment, &h.Blocker, &h.JudgmentReason, &h.Recommendation); err != nil {
+			&h.Judgment, &h.Blocker, &h.JudgmentReason, &h.Recommendation, &h.DropReason, &h.Met); err != nil {
 			return nil, err
 		}
 		out = append(out, h)
@@ -66,18 +69,19 @@ func (s *proofsStore) UndecidedProofs(ctx context.Context, id string, round int)
 	return n, err
 }
 
-// DecidePlanProof stores the human's click on hold-out idx of round as its
-// new state, okayed or dropped: a row decided already, or a click its
-// state takes not, is ErrHoldoutClick; a hold-out the task does not hold
-// is ErrNoHoldout.
-func (s *proofsStore) DecidePlanProof(ctx context.Context, id string, round, idx int, state string) error {
+// DecidePlanProof stores the click on proposed hold-out idx of round as
+// its new state, okayed or dropped, a drop with its reason: a row decided
+// already, or a click its state takes not, is ErrHoldoutClick; a hold-out
+// the task does not hold is ErrNoHoldout.
+func (s *proofsStore) DecidePlanProof(ctx context.Context, id string, round, idx int, state, reason string) error {
 	var decided, holds bool
-	err := s.db.QueryRowContext(ctx, `WITH done AS (UPDATE plan_proofs SET state = $4, decided_at = now()
+	err := s.db.QueryRowContext(ctx, `WITH done AS (UPDATE plan_proofs SET state = $4, decided_at = now(),
+				drop_reason = CASE WHEN $4 = 'dropped' THEN $5 ELSE '' END
 			WHERE task_id = $1 AND round = $2 AND idx = $3 AND origin = 'hold-out' AND state = 'proposed'
 				AND $4 IN ('okayed', 'dropped')
 			RETURNING 1)
 		SELECT EXISTS (SELECT 1 FROM done), EXISTS (SELECT 1 FROM plan_proofs WHERE task_id = $1 AND idx = $3 AND origin = 'hold-out')`,
-		id, round, idx, state).Scan(&decided, &holds)
+		id, round, idx, state, reason).Scan(&decided, &holds)
 	switch {
 	case err != nil:
 		return err
@@ -94,16 +98,20 @@ func (s *proofsStore) DecidePlanProof(ctx context.Context, id string, round, idx
 // closed (its confirmation answered, or a newer round asked), and a
 // proposal no click can reach is not a hold-out.
 func (s *proofsStore) SweepPlanProofs(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE plan_proofs SET state = 'dropped', decided_at = now()
-		WHERE task_id = $1 AND state = 'proposed'`, id)
+	_, err := s.db.ExecContext(ctx, `UPDATE plan_proofs SET state = 'dropped', decided_at = now(), drop_reason = $2
+		WHERE task_id = $1 AND state = 'proposed'`, id, sweptReason)
 	return err
 }
+
+// sweptReason is the reason of a proposal no decision reached.
+const sweptReason = "no decision came before a newer revision"
 
 // FilePlanProofs stores the prover's filing of plan id in one
 // transaction, every row it writes in state filed: a criterion's row in
 // place by its criterion, its round, claim, inputs and expected numbers
 // the filing's, or inserted with the next idx; a hold-out's, found by its
-// idx, takes the test's path, suite, name, code and artifact. Each takes
+// idx, takes the test's path, suite, name, code and artifact, unless a
+// human dropped it meanwhile, which stands. Each takes
 // its run's result, output and flag, and loses the judgment of an earlier
 // filing's run, which the new run at main is not.
 func (s *proofsStore) FilePlanProofs(ctx context.Context, id string, filed []gateresults.PlanProof) error {
@@ -114,11 +122,17 @@ func (s *proofsStore) FilePlanProofs(ctx context.Context, id string, filed []gat
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
 	for _, pp := range filed {
 		if pp.Origin == gateresults.ProofOriginHoldout {
-			res, err := tx.ExecContext(ctx, `UPDATE plan_proofs SET state = 'filed', path = $3, suite = $4, name = $5, code = $6, artifact = $7,
+			var filed, dropped bool
+			if err := tx.QueryRowContext(ctx, `WITH done AS (UPDATE plan_proofs SET state = 'filed', path = $3, suite = $4, name = $5, code = $6, artifact = $7,
 					result = $8, output = $9, flag = $10, judgment = '', blocker = '', judgment_reason = '', recommendation = ''
-				WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out'`, id, pp.Idx, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact, pp.Result, pp.Output, pp.Flag)
-			if err := OneRow(res, err, fmt.Sprintf("hold-out %d of %s", pp.Idx, id)); err != nil {
+				WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out' AND state <> 'dropped'
+				RETURNING 1)
+				SELECT EXISTS (SELECT 1 FROM done), EXISTS (SELECT 1 FROM plan_proofs WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out' AND state = 'dropped')`,
+				id, pp.Idx, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact, pp.Result, pp.Output, pp.Flag).Scan(&filed, &dropped); err != nil {
 				return err
+			}
+			if !filed && !dropped {
+				return fmt.Errorf("hold-out %d of %s: %w", pp.Idx, id, kernel.ErrNotFound)
 			}
 			continue
 		}
@@ -158,24 +172,29 @@ func (s *proofsStore) JudgePlanProofs(ctx context.Context, id string, judged []g
 	return tx.Commit()
 }
 
-// DropPlanProof takes hold-out idx of plan id off the plan, as the
-// human's drop of a proposal does: a kept row (okayed), one the prover
-// filed or one stored moves to dropped, so the prover writes no test for
-// it and the criteria gate neither runs it nor waits for it. It answers
-// false for a row no such state holds, as when a later press drops it
-// again, and ErrNoHoldout for a hold-out the plan does not hold.
-func (s *proofsStore) DropPlanProof(ctx context.Context, id string, idx int) (bool, error) {
-	var dropped, holds bool
-	err := s.db.QueryRowContext(ctx, `WITH done AS (UPDATE plan_proofs SET state = 'dropped', decided_at = now()
-			WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out' AND state IN ('okayed', 'filed', 'stored')
-			RETURNING 1)
-		SELECT EXISTS (SELECT 1 FROM done), EXISTS (SELECT 1 FROM plan_proofs WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out')`,
-		id, idx).Scan(&dropped, &holds)
+// DropPlanProof takes kept hold-out idx of plan id off the plan for
+// reason: a row okayed, filed, stored or opened moves to dropped, so the
+// prover writes no test for it and the criteria gate neither runs it nor
+// waits for it. It answers false for a row no such state holds, as when a
+// later press drops it again, ErrHoldoutMet for one a criteria gate of the
+// plan's cards found green, which stays, and ErrNoHoldout for a hold-out
+// the plan does not hold.
+func (s *proofsStore) DropPlanProof(ctx context.Context, id string, idx int, reason string) (bool, error) {
+	var dropped, holds, met bool
+	err := s.db.QueryRowContext(ctx, `WITH done AS (UPDATE plan_proofs SET state = 'dropped', drop_reason = $3, decided_at = now()
+				WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out' AND state IN ('okayed', 'filed', 'stored', 'opened')
+					AND NOT `+holdoutMet+`
+				RETURNING 1)
+		SELECT EXISTS (SELECT 1 FROM done), EXISTS (SELECT 1 FROM plan_proofs WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out'),
+			EXISTS (SELECT 1 FROM plan_proofs WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out' AND state <> 'dropped' AND `+holdoutMet+`)`,
+		id, idx, reason).Scan(&dropped, &holds, &met) // #nosec G202 -- holdoutMet is a constant
 	switch {
 	case err != nil:
 		return false, err
 	case !holds:
 		return false, ErrNoHoldout
+	case met:
+		return false, ErrHoldoutMet
 	}
 	return dropped, nil
 }
@@ -250,6 +269,18 @@ var ErrNoHoldout = errors.New("no such hold-out")
 // ErrHoldoutClick refuses a click the hold-out's state takes not: a row
 // decided already.
 var ErrHoldoutClick = errors.New("the hold-out takes no such click now")
+
+// holdoutMet says, of the plan_proofs row in its query, whether a
+// criteria gate of its plan's cards found it green: its gate_criteria
+// event names its entry id (holdoutEntry) green among the hold-outs, or
+// met among the opened proofs.
+const holdoutMet = `EXISTS (SELECT 1 FROM events e JOIN tasks c ON c.id = e.task_id
+	WHERE c.parent_task = plan_proofs.task_id AND e.kind = 'gate_criteria'
+		AND (e.detail->'holdouts' @> jsonb_build_array(jsonb_build_object('id', 'holdout-' || plan_proofs.idx, 'verdict', 'green'))
+			OR e.detail->'proofs' @> jsonb_build_array(jsonb_build_object('id', 'holdout-' || plan_proofs.idx, 'met', true))))`
+
+// ErrHoldoutMet refuses the drop of a hold-out a criteria gate found green.
+var ErrHoldoutMet = errors.New("a criteria gate found the hold-out met")
 
 // maxRevertLine bounds each past revert's line in the proposer's input.
 const maxRevertLine = 200

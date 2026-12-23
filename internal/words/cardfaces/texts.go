@@ -1033,7 +1033,7 @@ func WithoutAcceptance(brief string) string {
 }
 
 // CardAcceptance is a card body's acceptance section: the "- item" lines
-// under an "Acceptance:" heading, as cardFacts renders them; nil without
+// under an "Acceptance:" heading, as cardAcceptance renders them; nil without
 // one. A ready card carries acceptance criteria (roadmap 239).
 func CardAcceptance(body string) []string {
 	var out []string

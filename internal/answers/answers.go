@@ -25,6 +25,7 @@ const (
 	MaxDropReason  = 300
 	MaxOrderWhy    = 300
 	MaxStageAfter  = 10
+	MaxNotDone     = 600
 )
 
 func init() {
@@ -38,6 +39,7 @@ func init() {
 	prompts.RegisterLimit("maxDropReason", MaxDropReason)
 	prompts.RegisterLimit("maxOrderWhy", MaxOrderWhy)
 	prompts.RegisterLimit("maxStageAfter", MaxStageAfter)
+	prompts.RegisterLimit("maxNotDone", MaxNotDone)
 	prompts.RegisterLimit("maxWhy", policy.WhyMax)
 	prompts.RegisterAnswer[ScreeningAnswer]("screening")
 	prompts.RegisterAnswer[TrackAnswer]("track")
@@ -139,9 +141,11 @@ type CardsAnswer struct {
 
 // ReplanAnswer is the replan step's hand-in, with a session's
 // file_replan: the spec, the stages, the criteria and the cards are the
-// draft's, which the puts and plan_drop changed.
+// draft's, which the puts and plan_drop changed, and what of the ask the
+// replan leaves undone.
 type ReplanAnswer struct {
 	Questions []Question `json:"questions,omitempty" desc:"open points the plan leaves to the human: only a choice with no clearly correct answer"`
+	NotDone   string     `json:"not_done" max:"maxNotDone" desc:"what of the ask this replan leaves undone, and why, for the human who asked; empty when it does all of it"`
 }
 
 // RevertAnswer is the revert step's answer: a session files it with
@@ -168,14 +172,15 @@ type Question struct {
 
 // PlanList is plan_list's ask: the whole draft, or one list of it.
 type PlanList struct {
-	Of string `json:"of,omitempty" enum:"stages,criteria,cards" desc:"one list of the draft; omit it for the whole draft"`
+	Of string `json:"of,omitempty" enum:"stages,criteria,cards,extra_promises" desc:"one list of the draft, or the plan's extra promises; omit it for the whole draft"`
 }
 
 // PlanRead is plan_read's ask: the spec of the draft with its summary,
-// one stage or every one, one criterion or every one, or one card.
+// one stage or every one, one criterion or every one, one card, or one of
+// the plan's extra promises or every one.
 type PlanRead struct {
-	Of string `json:"of" enum:"spec,stage,criterion,card"`
-	ID string `json:"id,omitempty" desc:"a stage's or a criterion's id or a card's key; none for the spec, and none for every stage or every criterion"`
+	Of string `json:"of" enum:"spec,stage,criterion,card,extra_promise"`
+	ID string `json:"id,omitempty" desc:"a stage's, a criterion's or an extra promise's id or a card's key; none for the spec, and none for every stage, criterion or extra promise"`
 }
 
 // PlanDrop is plan_drop's ask: one item out of the draft, and why.
@@ -199,8 +204,8 @@ type Card struct {
 	DependsOn   []string   `json:"depends_on,omitempty" desc:"keys of the cards this card needs merged first"`
 	FollowUps   []FollowUp `json:"follow_ups,omitempty" desc:"work this card leaves to another card of its stage, one line each; omit it when it leaves none"`
 	Acceptance  []Item     `json:"acceptance"`
-	Rung        string     `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model the card starts on: cheap for routine, well-specified work, frontier for hard work; omit it for cheap"`
-	RungReason  string     `json:"rung_reason,omitempty" desc:"one line"`
+	Rung        string     `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model the card starts on, which every card names: cheap starts it on small, for routine, well-specified work; frontier starts it on big, for hard work"`
+	RungReason  string     `json:"rung_reason,omitempty" desc:"one line on why this rung"`
 	Image       string     `json:"image,omitempty" desc:"the project's pinned image the card runs on; omit it for the default"`
 	From        string     `json:"from,omitempty" desc:"the key of the old card whose work this card starts from"`
 }

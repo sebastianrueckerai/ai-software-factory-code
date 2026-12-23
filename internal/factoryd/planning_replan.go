@@ -10,6 +10,7 @@ import (
 	"log"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -360,7 +362,8 @@ const impasseWork = "the card failed and its dependents wait on it"
 
 // impasse sends failed card t to its plan's planner when a card still
 // live waits on it: a failed card is neither done nor closed, so its
-// dependents would wait forever. ReplanChild does the sending, once per
+// dependents would wait forever. A failed plan has no planner above it: it
+// opens its own case (failedPlan). ReplanChild does the sending, once per
 // card: the marker records the send whatever its outcome, so a refusal
 // comments on the card's issue once and no pass repeats it, while an
 // error that ended nothing leaves no marker and the next pass tries
@@ -386,6 +389,9 @@ func (r *planning) impasse(ctx context.Context, t kernel.Task) error {
 	if err != nil || len(live) == 0 {
 		return err
 	}
+	if k.Track == policy.TrackPlan {
+		return r.failedPlan(ctx, k, tl)
+	}
 	answer, cerr := r.ReplanChild(ctx, t.ID, impasseWork)
 	if cerr != nil && !activityio.IsTerminal(cerr) {
 		return cerr
@@ -397,6 +403,31 @@ func (r *planning) impasse(ctx context.Context, t kernel.Task) error {
 		return nil
 	}
 	return r.commentImpasse(ctx, t, answer, cerr)
+}
+
+// failedPlan gives the cards that wait on failed plan p one owner: one
+// dependency_failed case on the plan, keyed by the plan itself, as a
+// plan's wait on its failed card is (cases.PlanWaitCase). It names why the
+// plan failed in its run's own words (tl's final step), and its Retry
+// starts the plan's last step again (retryPlan), its Close ends the plan.
+// A case of it still open stands.
+func (r *planning) failedPlan(ctx context.Context, p kernel.Task, tl []byte) error {
+	open, err := r.store.OpenCasesOf(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(open, func(c cases.Case) bool { return cases.PlanWaitCase(c, p) && c.StateKey == p.ID }) {
+		return nil
+	}
+	reason, _ := alerts.LastStep(tl, "final")["reason"].(string)
+	_, err = r.OpenTrip(ctx, cases.TripInput{TaskID: p.ID, Reason: PlanFailedReason(p, reason), Kind: casekinds.CaseDependencyFailed, StateKey: p.ID}, TripAttempt{})
+	return err
+}
+
+// PlanFailedReason is the case of failed plan p, whose run ended on reason.
+func PlanFailedReason(p kernel.Task, reason string) string {
+	return fmt.Sprintf("Plan #%d failed: %s. The cards that wait on it start only once it is done. Retry starts its last step again; Close ends the plan.",
+		p.IssueNumber, cmp.Or(strings.TrimSuffix(strings.TrimSpace(reason), "."), "its run recorded no reason"))
 }
 
 // ImpassePass is the impasse sweep, run beside the criteria sweep, over
@@ -656,7 +687,7 @@ func (r *planning) repointIssues(ctx context.Context, repo kernel.Repo, issues [
 				continue
 			}
 			if err := r.forgejo.SetIssueDependency(ctx, repo, n, dep.issue, dep.remove); err != nil {
-				log.Printf("%s: issue #%d on #%d (remove %t): %v", repo, n, dep.issue, dep.remove, err)
+				log.Printf("%s: issue #%s on #%s (remove %t): %v", repo, strconv.FormatInt(n, 10), strconv.FormatInt(dep.issue, 10), dep.remove, err)
 			}
 		}
 	}
@@ -784,17 +815,19 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 		return r.awaitOffMain(ctx, p, step)
 	}
 	if pending {
-		if ask.Card != "" && !slices.Contains(step.Stops, ask.Card) {
-			// the pending replan carries none of this card's words; a reopen
-			// that stalled is healed first, so the revision the line names comes
-			if p.Status == "done" || p.Status == "failed" {
-				if _, err := r.completeReplan(ctx, p, step); err != nil {
+		// the press adds nothing to the pending replan: it is refused. A
+		// reopen of a done plan that stalled is healed first, so the
+		// revision the refusal names comes; a failed plan's last step is
+		// its Retry's to start again (retryPlan)
+		if p.Status == "done" {
+			if _, err := r.completeReplan(ctx, p, step); err != nil {
+				var no plans.ErrNoReplan
+				if !errors.As(err, &no) {
 					return "", err
 				}
 			}
-			return "", beingReplanned(p)
 		}
-		return r.completeReplan(ctx, p, step)
+		return "", beingReplanned(p, step)
 	}
 	replannable, closed, err := r.planReplannable(ctx, p)
 	switch {
@@ -855,7 +888,12 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 		return "", fmt.Errorf("record %s: %w", plans.StepReplan, err)
 	}
 	if !wrote {
-		return "", beingReplanned(p)
+		// another press wrote its step first
+		won, _, err := r.pendingReplan(ctx, p)
+		if err != nil {
+			return "", err
+		}
+		return "", beingReplanned(p, won)
 	}
 	note := ""
 	if step.OffMain {
@@ -951,16 +989,29 @@ func (r *planning) awaitOffMain(ctx context.Context, p kernel.Task, step plans.R
 	return r.completeReplan(ctx, p, step)
 }
 
-// beingReplanned refuses a press on plan p, whose replan is pending.
-func beingReplanned(p kernel.Task) plans.ErrNoReplan {
-	return plans.ErrNoReplan(fmt.Sprintf("Plan #%d is being replanned: wait for its revision.", p.IssueNumber))
+// beingReplanned refuses a press on plan p, whose replan step is pending:
+// who asked for it, when, and its note's first line, and what the presser
+// does instead: message the planner's session or wait for the revision,
+// or, for a failed plan, which has a case only while cards wait on it,
+// Retry or Close on the plan's card.
+func beingReplanned(p kernel.Task, step plans.ReplanStep) plans.ErrNoReplan {
+	asked := fmt.Sprintf("a replan asked by %s at %s UTC", cmp.Or(step.By, "the factory"), step.Time.UTC().Format(kernel.LayoutStamp))
+	if note := textutil.FirstLine(cmp.Or(step.Comment, step.Work)); note != "" {
+		asked += fmt.Sprintf(" (%q)", textutil.Truncate(note, 200))
+	}
+	if p.Status == "failed" {
+		return plans.ErrNoReplan(fmt.Sprintf("Plan #%d failed with %s still pending, so this press adds nothing to it. Retry on the plan's card starts its last step again; Close ends the plan.",
+			p.IssueNumber, asked))
+	}
+	return plans.ErrNoReplan(fmt.Sprintf("Plan #%d is being replanned for %s, so this press adds nothing to it. To change what the planner does, message its session (tell_card), or wait for its revision and replan then.",
+		p.IssueNumber, asked))
 }
 
-// completeReplan carries out plan p's pending replan step, for the press
-// that wrote it and for any later one, so a press heals one that failed
-// partway: the plan reopened, then each of the step's stops that still
-// runs stopped, so the waits they hand over land on an open plan. A press
-// that finds nothing left to do is refused: the plan is being replanned.
+// completeReplan carries out plan p's pending replan step for the press
+// that wrote it, and heals one that failed partway: the plan reopened,
+// then each of the step's stops that still runs stopped, so the waits
+// they hand over land on an open plan. With nothing left to do it is
+// refused: the plan is being replanned.
 func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans.ReplanStep) (string, error) {
 	acted := p.Status == "done" || p.Status == "failed"
 	var err error
@@ -1012,7 +1063,7 @@ func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans
 		acted = true
 	}
 	if !acted {
-		return "", beingReplanned(p)
+		return "", beingReplanned(p, step)
 	}
 	note := stopsNote(p, len(step.Stops)-len(spared), branchless)
 	for _, k := range spared {
@@ -1556,7 +1607,6 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 			added++
 		}
 	}
-	note := fmt.Sprintf("replanned at revision %d: kept %d, changed %d, dropped %d, added %d.", revision, count["kept"], count["changed"], count["dropped"], added)
 	var off []string
 	for i, k := range cards {
 		// a key comes off main as its last card, whose merge the revert takes
@@ -1564,14 +1614,23 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 			off = append(off, next.TakeOffLine(fmt.Sprintf("#%d (%s)", k.IssueNumber, k.PlanKey), k.PlanKey))
 		}
 	}
+	note := fmt.Sprintf("replanned at revision %d: kept %d, changed %d, dropped %d, added %d.", revision, count["kept"], count["changed"], count["dropped"], added)
+	if count["changed"]+count["dropped"]+added+len(off) == 0 {
+		note = fmt.Sprintf("replanned at revision %d: changed nothing, kept %d.", revision, count["kept"])
+	}
 	if len(off) > 0 {
 		note += fmt.Sprintf(" It takes %s off main.", strings.Join(off, "; "))
 	}
+	by, said := step.By, step.Comment
 	i := slices.IndexFunc(cards, func(k kernel.Task) bool { return k.ID == step.Card })
 	switch {
 	case step.Origin == kernel.ReplanPerson:
-		comment := sanitize.Inbound(step.Comment)
-		note += fmt.Sprintf("\nAsked by %s: %s", cmp.Or(step.By, "a person"), comment)
+		var at time.Time
+		if by, said, at, err = r.lastAsk(ctx, p, step); err != nil {
+			return err
+		}
+		comment := sanitize.Inbound(said)
+		note += fmt.Sprintf("\nAsked by %s at %s UTC: %s", by, at.UTC().Format(kernel.LayoutStamp), comment)
 		if step.OffMain && slices.ContainsFunc(cards, func(k kernel.Task) bool { return k.RevertedAt != nil && !k.RevertedAt.Before(step.Time) }) {
 			if c := strings.TrimSpace(comment); c != "" && !strings.ContainsAny(c[len(c)-1:], ".!?") {
 				note += "."
@@ -1619,7 +1678,7 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 		}
 	}
 	detail := map[string]any{"revision": revision, "kept": count["kept"], "changed": count["changed"], "dropped": count["dropped"], "added": added,
-		"origin": step.Origin, "by": step.By, "comment": step.Comment}
+		"origin": step.Origin, "by": by, "comment": said}
 	if len(next.TakeOffMain) > 0 {
 		detail["take_off_main"] = next.TakeOffMain
 	}
@@ -1634,6 +1693,48 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 		return fmt.Errorf("record replanned: %w", err)
 	}
 	return nil
+}
+
+// lastAsk is the instruction plan p's planner last acted on under its
+// pending person's replan step: the newest of the writers' comments the
+// plan's run took since the step (its signal steps that ignore none) and
+// the messages sent to its sessions since (card_steered), else the step's
+// own note; who gave it, its words cut to MaxReplanComment, and when.
+func (r *planning) lastAsk(ctx context.Context, p kernel.Task, step plans.ReplanStep) (by, said string, at time.Time, err error) {
+	by, said, at = cmp.Or(step.By, "a person"), step.Comment, step.Time
+	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
+	if err != nil {
+		return "", "", time.Time{}, fmt.Errorf("the timeline of %s: %w", p.ID, err)
+	}
+	var taken []int64
+	if line := openStep(tl, plans.StepReplan, replanClosers...); line != nil {
+		for l := range bytes.SplitSeq(tl[bytes.LastIndex(tl, line)+len(line):], []byte("\n")) {
+			var s struct{ Step, Signal, Ignored string }
+			var c struct{ Comment int64 }
+			if json.Unmarshal(l, &s) == nil && json.Unmarshal(l, &c) == nil && s.Step == "signal" && s.Signal == stepnames.SignalHumanComment && s.Ignored == "" {
+				taken = append(taken, c.Comment)
+			}
+		}
+	}
+	comments, err := r.store.IntakeEvents(ctx, p.ID)
+	if err != nil {
+		return "", "", time.Time{}, err
+	}
+	for _, e := range comments {
+		if slices.Contains(taken, e.CommentID) && e.CreatedAt.After(at) {
+			by, said, at = e.Author, e.Body, e.CreatedAt
+		}
+	}
+	steers, err := r.store.TaskEventsOfKind(ctx, p.ID, kernel.EventCardSteered, 100)
+	if err != nil {
+		return "", "", time.Time{}, err
+	}
+	for _, e := range steers {
+		if text, _ := e.Detail["text"].(string); text != "" && e.At.After(at) {
+			by, said, at = e.Actor, text, e.At
+		}
+	}
+	return by, ReplanComment(said), at, nil
 }
 
 const (

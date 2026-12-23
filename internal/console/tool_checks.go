@@ -51,21 +51,11 @@ func (t *turn) presser() actor {
 
 // planDecider is the actor a plan answer's check judges: at an offer the
 // human who presses it, at a run the turn's (planActor).
-func (t *turn) planDecider() (actor, error) {
+func (t *turn) planDecider() actor {
 	if t.offering {
-		return t.presser(), nil
+		return t.presser()
 	}
 	return t.planActor()
-}
-
-// wordDecider is the actor a write on the human's word alone is checked
-// as: at an offer the human who presses it, at a run the turn's
-// (humanWord), refused, naming the press that fits, on no human's word.
-func (t *turn) wordDecider(refused, tool, button string) (actor, error) {
-	if t.offering {
-		return t.presser(), nil
-	}
-	return t.humanWord(refused, tool, button)
 }
 
 // pinSeen holds the state a write's check judged in in.Seen, a non-empty
@@ -154,9 +144,15 @@ func (t *turn) checkAnswer(in *toolInput) error {
 	if err != nil {
 		return err
 	}
+	if err := t.heldCase(k, in.CaseID); err != nil {
+		return err
+	}
 	if in.CaseID == 0 && in.Revision == 0 && in.Holdout == 0 && len(in.Answers) == 0 {
 		c, err := t.askCase(k)
 		if err != nil {
+			return err
+		}
+		if err := t.heldCase(k, c.ID); err != nil {
 			return err
 		}
 		if err := pinSeen(in, strconv.FormatInt(c.ID, 10), askMoved(k, c)); err != nil {
@@ -265,11 +261,7 @@ func (t *turn) checkRequestChanges(in *toolInput) error {
 		return err
 	}
 	in.Request = id
-	a, err := t.planDecider()
-	if err != nil {
-		return err
-	}
-	_, err = t.c.requestChangesCheck(t.r.Context(), a, in.TaskID, in.Text)
+	_, err = t.c.requestChangesCheck(t.r.Context(), t.planDecider(), in.TaskID, in.Text)
 	return err
 }
 
@@ -286,24 +278,18 @@ func (t *turn) checkMerge(in *toolInput) error {
 // criteriaVerbs are answer_criteria's actions.
 var criteriaVerbs = []string{"waive", "confirm", "met", "not_met"}
 
-// checkCriteria is answer_criteria's check: the human's word, which a
-// press is, else the line the human typed this turn; and the request it
-// decides, the one the offer held: the plan's criteria request, or its
-// integration card's merge, off its rungs, for a row's verdict.
+// checkCriteria is answer_criteria's check: the human's press, which a
+// case's own wake never is, and the request it decides, the one the offer
+// held: the plan's criteria request, or its integration card's merge, off
+// its rungs, for a row's verdict; a confirm names its line.
 func (t *turn) checkCriteria(in *toolInput) error {
-	if !slices.Contains(criteriaVerbs, in.Action) {
+	switch {
+	case !slices.Contains(criteriaVerbs, in.Action):
 		return refuse(http.StatusBadRequest, "The action must be `waive`, `confirm`, `met` or `not_met`; a grant answers the plan's criteria case with `answer` and `grant_criteria`.")
-	}
-	if a := t.presser(); a.decider != "member" {
-		_, ok, err := t.humanAnswerLine()
-		switch {
-		case err != nil:
-			return err
-		case !ok && t.a.caseWake():
-			return refuse(http.StatusConflict, t.criteriaWordRefusal(*in))
-		case !ok:
-			return refuse(http.StatusConflict, "This turn runs on no line the human typed, so their word decides no promise: give them choices with `ask`, or let them answer on the board's card, and `answer_criteria` runs on their word.")
-		}
+	case t.a.caseWake():
+		return refuse(http.StatusConflict, t.criteriaWordRefusal(*in))
+	case in.Action == "confirm" && strings.TrimSpace(in.Reason) == "":
+		return refuse(http.StatusBadRequest, "`reason`: a confirm's line that shows main meets the promises, which the human's press confirms.")
 	}
 	q, err := t.criteriaPending(*in)
 	switch {
@@ -385,13 +371,13 @@ func (t *turn) checkSync(*toolInput) error {
 }
 
 // closeDecider is the actor of a close of card k: a held card's close and
-// a plan's, which waives its open criteria, are the human's, whose typed
-// line is their word (planDecider).
-func (t *turn) closeDecider(k kernel.Task) (actor, error) {
+// a plan's, which waives its open criteria, are a plan answer's
+// (planDecider).
+func (t *turn) closeDecider(k kernel.Task) actor {
 	if k.Held() || plans.ClosablePlan(k) {
 		return t.planDecider()
 	}
-	return t.presser(), nil
+	return t.presser()
 }
 
 // checkClose is close's check (closeCheck) as its decider.
@@ -400,11 +386,7 @@ func (t *turn) checkClose(in *toolInput) error {
 	if err != nil {
 		return err
 	}
-	a, err := t.closeDecider(k)
-	if err != nil {
-		return err
-	}
-	return t.c.closeCheck(t.r.Context(), a, k, in.Note)
+	return t.c.closeCheck(t.r.Context(), t.closeDecider(k), k, in.Note)
 }
 
 // checkEdit is edit's check (editCheck), over the brief its offer read
@@ -482,40 +464,22 @@ func holdMoved(k kernel.Task) string {
 	return fmt.Sprintf("Card #%d's hold changed since the offer: %s. Read the card, then offer the choice again.", k.IssueNumber, now)
 }
 
-// holdDecider is the actor of a hold, the human's own (wordDecider).
-func (t *turn) holdDecider() (actor, error) {
-	return t.wordDecider("sets no hold: a hold is the human's own", "hold_card", "Put on hold")
-}
-
-// releaseDecider is the actor of a hold's release, the human's own
-// (wordDecider).
-func (t *turn) releaseDecider() (actor, error) {
-	return t.wordDecider("releases no hold: only the human ends one", "release_hold", "Release the hold")
-}
-
-// checkHold is hold_card's check on the human's word (holdCheck), over
-// the hold its offer read.
+// checkHold is hold_card's check (holdCheck), over the hold its offer
+// read.
 func (t *turn) checkHold(in *toolInput) error {
-	a, err := t.holdDecider()
-	if err != nil {
-		return err
-	}
 	k, err := t.card(*in)
 	if err != nil {
 		return err
 	}
-	if _, err := t.c.holdCheck(t.r.Context(), a, k, in.ReleaseCard, in.Reason); err != nil {
+	if _, err := t.c.holdCheck(t.r.Context(), t.presser(), k, in.ReleaseCard, in.Reason); err != nil {
 		return err
 	}
 	return pinSeen(in, holdSeen(k), holdMoved(k))
 }
 
-// checkRelease is release_hold's check on the human's word
-// (releaseCheck), of the hold its offer read.
+// checkRelease is release_hold's check (releaseCheck), of the hold its
+// offer read.
 func (t *turn) checkRelease(in *toolInput) error {
-	if _, err := t.releaseDecider(); err != nil {
-		return err
-	}
 	k, err := t.card(*in)
 	if err != nil {
 		return err
@@ -532,11 +496,7 @@ func (t *turn) checkReplan(in *toolInput) error {
 	if err != nil {
 		return err
 	}
-	a, err := t.planDecider()
-	if err != nil {
-		return err
-	}
-	return t.c.replanCheck(t.r.Context(), a, k, in.Note, in.OffMain)
+	return t.c.replanCheck(t.r.Context(), t.planDecider(), k, in.Note, in.OffMain)
 }
 
 // checkPool is set_pool's check: an offer captures the change against the

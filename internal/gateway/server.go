@@ -144,6 +144,10 @@ const (
 	// HeaderFactoryThread names the chat thread a factoryd call serves
 	// (roadmap 239): its audit row carries it, the thread's token read.
 	HeaderFactoryThread = "X-Factory-Thread"
+	// HeaderFactoryCase names the case a factoryd call judges, rung 1's
+	// check-in's, whose ledger row then carries it: read behind factoryd's
+	// token alone.
+	HeaderFactoryCase = "X-Factory-Case"
 	// RefusedBrief is the HeaderDecision of factoryd's answer to an
 	// agent's filing its door refused: the gateway audits it as such and
 	// hands the lines to the agent to correct.
@@ -565,6 +569,10 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	if chatReq.Model == policy.Premium {
 		req.PremiumEUR = pv.Document.Budget.PremiumMonthEUR
+	}
+	if purpose != "" && purpose != auditFactoryd {
+		// read only behind factoryd's token: a sandbox names no case
+		req.CaseID, _ = strconv.ParseInt(r.Header.Get(HeaderFactoryCase), 10, 64)
 	}
 	if id.Session != "" {
 		// a session's call holds the card's gate reserve out of its

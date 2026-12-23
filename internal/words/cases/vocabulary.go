@@ -130,6 +130,8 @@ var Vocabulary = []Answer{
 	{Action: AnswerRunNow, Label: "Run it now", Effect: "Runs the routine now."},
 	{Action: AnswerKeepHoldout, Label: "Keep it", Effect: "The promise joins the plan."},
 	{Action: AnswerDropHoldout, Label: "Drop it", Effect: "The promise leaves the plan."},
+	{Action: AnswerDropHoldout, Variant: VariantKept, Label: "Drop it", Effect: "The kept promise leaves the plan: no test of it is written or run.",
+		Fields: []Field{RequiredNote("Why it goes", "What makes the promise wrong")}},
 	{Action: ActSettle, Variant: VariantKeepOpen, Label: "Keep the plan open", Effect: "The plan stays open and holds production deploys until an approver closes it."},
 	{Action: AnswerDropAndEnd, Label: "Drop them and close", Effect: "Drops the open promises with your reason and closes the plan, so production deploys go on.",
 		Fields: []Field{RequiredNote("Your reason", "Why the plan no longer needs them")}},

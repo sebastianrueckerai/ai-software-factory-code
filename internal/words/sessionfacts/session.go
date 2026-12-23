@@ -62,5 +62,8 @@ type LiveSession struct {
 // ErrNoLiveSession: the task has no session running in this factoryd.
 var ErrNoLiveSession = errors.New("the task has no running session")
 
+// ErrNoSessionYet: the task has run no session, so none follows one.
+var ErrNoSessionYet = errors.New("the task has run no session")
+
 // TaskBranch is task t's branch on the bot's fork.
 func TaskBranch(t kernel.Task) string { return "factory/" + t.ID }

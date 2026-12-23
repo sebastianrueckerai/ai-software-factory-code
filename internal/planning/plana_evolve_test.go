@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -206,7 +207,8 @@ func TestADraftGoesBackToTheFiledRevisionByIDsAlone(t *testing.T) {
 // A replan whose draft is the filed revision again ends on that
 // revision: the hand-in stores none, its filing keeps the plan's four
 // cards and files no new one, which ends the plan card done, and the
-// plan's issue tells the human who asked that every card was kept.
+// plan's issue and its replan row say it changed nothing, asked by the
+// human's later message to the planner, which replaced the replan's note.
 func TestAnUnchangedReplanEndsOnTheFiledRevision(t *testing.T) {
 	w := stagesWorld(t)
 	w.mustRequest("t-plan", 1)
@@ -222,6 +224,11 @@ func TestAnUnchangedReplanEndsOnTheFiledRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.startRun("t-plan")
+	steered := time.Date(2030, 1, 2, 3, 4, 0, 0, time.UTC)
+	if _, err := w.pg.Record(context.Background(), kernel.Event{Repository: repo, TaskID: "t-plan", IssueNumber: 1, Kind: kernel.EventCardSteered,
+		Actor: "sebastian", Via: kernel.ViaConsole, At: steered, Detail: map[string]any{"text": "I withdraw my change. Keep revision 1 as it was filed."}}); err != nil {
+		t.Fatal(err)
+	}
 	w.handInRevision(1)
 	ref := w.mustRequest("t-plan", 1)
 	if len(ref.Refused) > 0 || !slices.Equal(ref.Filed, before.Filed) {
@@ -231,8 +238,13 @@ func TestAnUnchangedReplanEndsOnTheFiledRevision(t *testing.T) {
 		t.Fatalf("the cards after the replan %v; want %v", keysOf(after), keysOf(cards))
 	}
 	comments := w.issueCommentsOn(1)
-	if want := "Replanned at revision 1: kept 4, changed 0, dropped 0, added 0.\nAsked by ana: Keep it as it is."; !slices.Contains(comments, want) {
+	if want := "Replanned at revision 1: changed nothing, kept 4.\nAsked by sebastian at 2030-01-02 03:04 UTC: I withdraw my change. Keep revision 1 as it was filed."; !slices.Contains(comments, want) {
 		t.Fatalf("the plan's comments %q; want %q", comments, want)
+	}
+	rows, err := w.pg.TaskEventsOfKind(context.Background(), "t-plan", kernel.EventPlanReplanned, 10)
+	rows = slices.DeleteFunc(rows, func(e kernel.Event) bool { return e.Detail["key"] != nil }) // a card's own row of the filing
+	if err != nil || len(rows) != 1 || rows[0].Detail["by"] != "sebastian" || rows[0].Detail["comment"] != "I withdraw my change. Keep revision 1 as it was filed." {
+		t.Fatalf("the replan's plan_replanned rows %+v, %v; want one naming sebastian's message as its cause", rows, err)
 	}
 }
 

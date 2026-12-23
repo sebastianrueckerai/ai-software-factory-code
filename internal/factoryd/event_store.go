@@ -119,10 +119,14 @@ func (s *storeBase) ProjectEvents(ctx context.Context, repository string, after 
 		repository, after, limit)
 }
 
+// filedFor is the human a card_filed row is for: the human whose turn the
+// project agent's filing ran in (turn_of), else the row's actor.
+const filedFor = `COALESCE(NULLIF(detail->>'` + kernel.TurnOf + `', ''), actor)`
+
 // FiledFor is the console's card_filed row of repository's issue.
 func (s *storeBase) FiledFor(ctx context.Context, repository string, issue int64) (Filing, bool, error) {
 	var f Filing
-	err := s.db.QueryRowContext(ctx, `SELECT actor, COALESCE((detail->>'brief_unchecked')::boolean, false), via = $4 FROM events
+	err := s.db.QueryRowContext(ctx, `SELECT `+filedFor+`, COALESCE((detail->>'brief_unchecked')::boolean, false), via = $4 FROM events
 		WHERE repository = $1 AND issue_number = $2 AND kind = $3 ORDER BY id LIMIT 1`,
 		repository, issue, kernel.EventCardFiled, kernel.ViaChat).Scan(&f.By, &f.Unchecked, &f.Chat)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -136,13 +140,13 @@ func (s *storeBase) FiledFor(ctx context.Context, repository string, issue int64
 // the project agent's, unchecked as the row says, and its why line the
 // filing's own, why, in place of the one a human's issue takes from its
 // text. A plan's filing row holds the human's words of the chat (asked),
-// which join the plan's intent as its request, the human's. The console
+// which join the plan's intent as its request, the human's (filedFor). The console
 // records its row after it posts the issue, so the intake may make the
 // card first; both call it once the card or the row is theirs, and
 // whichever comes second marks the card.
 func (s *storeBase) MarkChatFiled(ctx context.Context, repository string, issue int64, why string) error {
 	var id, author string
-	err := s.db.QueryRowContext(ctx, `WITH f AS (SELECT via, actor, COALESCE(detail->>'asked', '') AS asked, COALESCE((detail->>'brief_unchecked')::boolean, false) AS unchecked FROM events
+	err := s.db.QueryRowContext(ctx, `WITH f AS (SELECT via, `+filedFor+` AS actor, COALESCE(detail->>'asked', '') AS asked, COALESCE((detail->>'brief_unchecked')::boolean, false) AS unchecked FROM events
 			WHERE repository = $1 AND issue_number = $2 AND kind = $3 ORDER BY id LIMIT 1),
 		marked AS (UPDATE tasks SET chat_filed = true, brief_unchecked = f.unchecked, why = $5 FROM f
 			WHERE f.via = $4 AND tasks.repository = $1 AND tasks.issue_number = $2 AND NOT tasks.chat_filed)

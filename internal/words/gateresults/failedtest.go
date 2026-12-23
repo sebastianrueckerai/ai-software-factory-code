@@ -36,5 +36,4 @@ const (
 	ProofSkipped  = "skipped"
 	ProofNoReport = "no report"
 	ProofTimedOut = "timed out" // a filed proof whose run at main ran out of time: its own timeout, or the run's budget before or during it
-	ProofNotRun   = "not run"   // a filed proof whose runner pod did not start
 )

@@ -316,10 +316,12 @@ func (c *Console) fail(w http.ResponseWriter, r *http.Request, err error) {
 // card: a thread that files or steers a card (roadmap 239's card link).
 var threadKinds = []string{kernel.EventCardFiled, kernel.EventCardSteered}
 
-// record writes what a just did as one event row, their login the actor,
+// record writes what a just did as one event row, who acted the actor,
 // even once they left: the action took effect. A chat actor's row names
 // the autonomy state, the decider and the chat task behind it (roadmap
 // 239's recording), and a filing's or a steer's thread (its card link).
+// The project agent's act names the human whose thread its turn ran on
+// as turn_of, a wake's included.
 func (c *Console) record(ctx context.Context, a actor, repository, taskID string, issue int64, kind string, detail map[string]any) {
 	c.event(context.WithoutCancel(ctx), c.eventOf(a, repository, taskID, issue, kind, detail))
 }
@@ -347,8 +349,14 @@ func (c *Console) eventOf(a actor, repository, taskID string, issue int64, kind 
 		}
 		detail["thread"] = a.thread
 	}
+	if a.approver() != a.s.user {
+		if detail == nil {
+			detail = map[string]any{}
+		}
+		detail[kernel.TurnOf] = a.s.user
+	}
 	return kernel.Event{Repository: repository, TaskID: taskID, IssueNumber: issue, Kind: kind,
-		Actor: a.s.user, Via: a.via, Detail: detail}
+		Actor: a.approver(), Via: a.via, Detail: detail}
 }
 
 // cardIn is card id for a, id a task id or a console link's
@@ -396,7 +404,7 @@ func (c *Console) approves(ctx context.Context, a actor, repository, what string
 	if c.isApprover(ctx, a.s.user, repository) {
 		return nil
 	}
-	log.Printf("console: %s is no approver of %s: %s refused", a.s.user, repository, what)
+	log.Printf("console: %s is no approver of %s: %s refused", a.who(), repository, what)
 	return refuse(http.StatusForbidden, fmt.Sprintf("Only the approvers of project %s may %s.", c.projectName(ctx, repository), what))
 }
 
@@ -412,7 +420,7 @@ func (c *Console) approvesMerge(ctx context.Context, a actor, repository, class 
 	if len(only) == 0 {
 		return c.approves(ctx, a, repository, fmt.Sprintf("approve the merge of pull request #%d", number))
 	}
-	log.Printf("console: %s is no approver of risk class %s: the merge of %s#%d refused", a.s.user, class, repository, number)
+	log.Printf("console: %s is no approver of risk class %s: the merge of %s#%d refused", a.who(), class, repository, number)
 	return refuse(http.StatusForbidden, fmt.Sprintf("Pull request #%d is risk class %s, and only %s may approve its merge. Leave the card waiting for them.",
 		number, class, textutil.AndList(only)))
 }
@@ -552,7 +560,7 @@ func (c *Console) doFileCard(ctx context.Context, a actor, project string, b bri
 		http.StatusCreated, &issue); err != nil {
 		return repo, 0, &forgejoRefusal{what: "file the issue", err: err}
 	}
-	log.Printf("console: %s filed %s#%d (%s) via %s", a.s.user, repo, issue.Number, track, a.via)
+	log.Printf("console: %s filed %s#%d (%s) via %s", a.who(), repo, issue.Number, track, a.via)
 	e := c.eventOf(a, repo.String(), "", issue.Number, kernel.EventCardFiled, detail)
 	if !a.s.fixed {
 		c.event(context.WithoutCancel(ctx), e)
@@ -562,7 +570,7 @@ func (c *Console) doFileCard(ctx context.Context, a actor, project string, b bri
 	// the chat bot posted the issue: the intake takes the card's author from
 	// this row (intake.Intake.Filings), so without it the issue is no card
 	if _, err := c.cfg.Events.Record(context.WithoutCancel(ctx), e); err != nil {
-		log.Printf("console: %s's filing of %s#%d not recorded, the issue is closed: %v", a.s.user, repo, issue.Number, err)
+		log.Printf("console: the filing of %s#%d by %s not recorded, the issue is closed: %v", repo, issue.Number, a.who(), err)
 		filed := kernel.Task{Repository: repo.String(), IssueNumber: issue.Number}
 		if err := c.comment(ctx, a, filed, "factoryd could not record this filing, so it is no card: the project agent closed it.", nil); err != nil {
 			log.Printf("console: comment the unrecorded filing %s#%d: %v", repo, issue.Number, err)
@@ -789,10 +797,14 @@ func (c *Console) doRetry(ctx context.Context, a actor, id string) (string, erro
 	case errors.As(err, &no):
 		return "", refuse(http.StatusConflict, no.Error())
 	case err != nil:
-		log.Printf("console: %s retries %s: %v", a.s.user, t.ID, err)
+		log.Printf("console: %s retries %s: %v", a.who(), t.ID, err)
 		return "", refuse(http.StatusInternalServerError, "The card could not be retried: "+errText(err)+". Press Retry again, or replan the card when it keeps failing.")
 	}
-	log.Printf("console: %s retried %s (%s#%d) as #%d via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, issue, a.via)
+	log.Printf("console: %s retried %s (%s#%d) as #%d via %s", a.who(), t.ID, t.Repository, t.IssueNumber, issue, a.via)
+	if t.Track == policy.TrackPlan {
+		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardRetried, map[string]any{})
+		return fmt.Sprintf("Plan #%d starts its last step again once a work slot is free.", t.IssueNumber), nil
+	}
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardRetried, map[string]any{"replacement": issue})
 	return fmt.Sprintf("Retried #%d as #%d; it starts once a work slot is free.", t.IssueNumber, issue), nil
 }
@@ -834,12 +846,16 @@ type waitingCase struct {
 }
 
 // waitsOnRetry are the cards that wait on failed card t at the human, each
-// with its live dependency_failed case about t.
+// with its live dependency_failed case about t: a failed plan's own case
+// about itself among them.
 func (c *Console) waitsOnRetry(ctx context.Context, t kernel.Task) ([]waitingCase, error) {
 	dependents, err := c.cfg.Tasks.Dependents(ctx, t.ID)
 	if err != nil {
 		log.Printf("console: the dependents of %s: %v", t.ID, err)
 		return nil, refuse(http.StatusInternalServerError, "The cards that wait on this one could not be read, so nothing was retried. Try again.")
+	}
+	if t.Track == policy.TrackPlan {
+		dependents = append([]plans.Dependency{{TaskID: t.ID}}, dependents...)
 	}
 	var out []waitingCase
 	for _, d := range dependents {
@@ -883,14 +899,14 @@ func (c *Console) goWork(ctx context.Context, a actor, t kernel.Task) (string, i
 		}
 		return "", 0, refuse(http.StatusConflict, why)
 	case err != nil:
-		log.Printf("console: %s hands %s to the factory: %v", a.s.user, t.ID, err)
+		log.Printf("console: %s hands %s to the factory: %v", a.who(), t.ID, err)
 		return "", 0, refuse(http.StatusInternalServerError, "The card could not be handed to the factory: "+errText(err)+". Try again in a moment.")
 	}
 	_, posted, err := c.closeHumanCard(ctx, a, t, fmt.Sprintf("The factory runs it as #%d.", issue))
 	if err != nil {
 		return "", 0, err
 	}
-	log.Printf("console: %s hands %s (%s#%d) to the factory as #%d via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, issue, a.via)
+	log.Printf("console: %s hands %s (%s#%d) to the factory as #%d via %s", a.who(), t.ID, t.Repository, t.IssueNumber, issue, a.via)
 	return fmt.Sprintf("The factory runs it as #%d; card %s closes.", issue, cardRef(a, t)), posted, nil
 }
 
@@ -990,17 +1006,17 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 	case errors.Is(err, factoryd.ErrHoldoutsOpen):
 		return "", c.holdoutsWait(ctx, a, t, revision)
 	case errors.Is(err, factoryd.ErrAnswerUnsignalled):
-		log.Printf("console: %s answered question %d of revision %d of plan %s: %v", a.s.user, idx, revision, t.ID, err)
+		log.Printf("console: %s answered question %d of revision %d of plan %s: %v", a.who(), idx, revision, t.ID, err)
 		return "", refuse(http.StatusBadGateway, "The answer is recorded, but the factory could not pass it to the plan. “Ask for changes” sends the plan to the planner with the answers.")
 	case err != nil:
-		log.Printf("console: %s answers question %d of revision %d of plan %s: %v", a.s.user, idx, revision, t.ID, err)
+		log.Printf("console: %s answers question %d of revision %d of plan %s: %v", a.who(), idx, revision, t.ID, err)
 		return "", refuse(http.StatusConflict, fmt.Sprintf("The answer could not be recorded: %s. Read the plan again and answer the open questions of its newest revision.", errText(err)))
 	}
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventPlanQuestionAnswered, decisionDetail(a, revision, idx, decision, answer))
 	if err := c.comment(ctx, poster, t, intake.PlanAnswerComment(idx, plans.PlanQuestion{Decision: decision, Answer: answer}), nil); err != nil {
 		return "", &forgejoRefusal{what: "post the answer on the issue (the answer is recorded)", err: err}
 	}
-	log.Printf("console: %s answered question %d of plan %s via %s", a.s.user, idx, t.ID, a.via)
+	log.Printf("console: %s answered question %d of plan %s via %s", a.who(), idx, t.ID, a.via)
 	switch decision {
 	case plans.DecisionConfirm:
 		qs, err := c.cfg.Tasks.PlanQuestions(ctx, t.ID, revision)
@@ -1045,9 +1061,8 @@ func (c *Console) posterOf(ctx context.Context, a actor, repository string) (act
 
 // planAnswerGuard asks the one rule for who answers a plan's questions and
 // confirms its revision (factoryd.PlanAnswerRefusal). The agent decides
-// unless the human pressed the button or typed this turn's line (see
-// turn.planActor). intent: the answer takes an intent question, which is
-// the human's alone.
+// unless the human pressed the button (see turn.planActor). intent: the
+// answer takes an intent question, which is the human's alone.
 func (c *Console) planAnswerGuard(ctx context.Context, a actor, t kernel.Task, revision int, confirming, intent bool) error {
 	var off bool
 	if a.decider == "agent" && confirming {
@@ -1208,10 +1223,10 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 	case errors.Is(err, factoryd.ErrHoldoutsOpen):
 		return "", c.holdoutsWait(ctx, a, t, revision)
 	case errors.Is(err, factoryd.ErrAnswerUnsignalled):
-		log.Printf("console: %s answered %d questions of revision %d of plan %s: %v", a.s.user, len(batch), revision, t.ID, err)
+		log.Printf("console: %s answered %d questions of revision %d of plan %s: %v", a.who(), len(batch), revision, t.ID, err)
 		return "", refuse(http.StatusBadGateway, "The answers are recorded, but the factory could not pass them to the plan. “Ask for changes” sends the plan to the planner with the answers.")
 	case err != nil:
-		log.Printf("console: %s answers %d questions of revision %d of plan %s: %v", a.s.user, len(batch), revision, t.ID, err)
+		log.Printf("console: %s answers %d questions of revision %d of plan %s: %v", a.who(), len(batch), revision, t.ID, err)
 		return "", refuse(http.StatusConflict, fmt.Sprintf("The answers could not be recorded: %s. Read the plan again and answer the open questions of its newest revision.", errText(err)))
 	}
 	for _, ans := range batch {
@@ -1221,7 +1236,7 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 			return "", &forgejoRefusal{what: "post the answer on the issue (the answers are recorded)", err: err}
 		}
 	}
-	log.Printf("console: %s answered %d questions of plan %s via %s", a.s.user, len(batch), t.ID, a.via)
+	log.Printf("console: %s answered %d questions of plan %s via %s", a.who(), len(batch), t.ID, a.via)
 	note := fmt.Sprintf("Answered %s of plan #%d.", strings.Join(batchLines(batch), ", "), t.IssueNumber)
 	return note, nil
 }
@@ -1235,13 +1250,14 @@ func batchLines(batch []factoryd.PlanAnswer) []string {
 	return lines
 }
 
-// doDecideHoldout runs a writer's okay or drop of hold-out idx of plan
-// id's newest revision as its decider, past the plan's guard
-// (factoryd.HoldoutRefusal): factoryd stores the decision. The agent gives
-// its reason, which the event records, and read, where the chat passes
-// it, refuses a decision its thread is not ready for. Nothing is posted on
-// the issue: the agent reads it, and the hold-outs stay hidden from the
-// agent by routing; the event feed carries the decision.
+// doDecideHoldout runs a writer's okay or drop of proposed hold-out idx
+// of plan id's newest revision as its decider, past the plan's guard
+// (factoryd.HoldoutRefusal), or a human's drop of a kept one at any time
+// before a criteria gate met it: factoryd stores the decision. The agent
+// gives its reason, as does a human who drops a kept one, which the row
+// and the event record, and read, where the chat passes it, refuses a
+// decision its thread is not ready for. Nothing is posted on the issue,
+// which the building agents read; the event feed carries the decision.
 func (c *Console) doDecideHoldout(ctx context.Context, a actor, id string, revision, idx int, verb, reason string, read func(kernel.Task) error) error {
 	if verb != "okay" && verb != "drop" {
 		return refuse(http.StatusBadRequest, "okay or drop is required")
@@ -1263,19 +1279,25 @@ func (c *Console) doDecideHoldout(ctx context.Context, a actor, id string, revis
 		}
 	}
 	var stale factoryd.ErrStalePlan
-	switch err := c.cfg.DecideHoldout(ctx, t.ID, revision, idx, verb, a.approver()); {
+	switch err := c.cfg.DecideHoldout(ctx, t.ID, revision, idx, verb, reason, a.decider != "agent"); {
 	case errors.As(err, &stale):
 		return refuse(http.StatusConflict, stale.Error())
 	case errors.Is(err, factoryd.ErrAnswered):
 		return refuse(http.StatusConflict, fmt.Sprintf("The confirmation of plan #%d is answered already, and its extra promises are settled.", t.IssueNumber))
+	case errors.Is(err, factoryd.ErrKeptHoldout):
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("Extra promise %d of plan #%d is kept, and a kept one is the human's to drop, with Drop it and a note on the plan's card. Tell the human why it should go, and leave the drop to the human.", idx, t.IssueNumber))
+	case errors.Is(err, factoryd.ErrDropReason):
+		return refuse(http.StatusBadRequest, fmt.Sprintf("Dropping a kept extra promise takes your reason in the note, 1 to %d characters.", maxPlanAnswer))
+	case errors.Is(err, factoryd.ErrHoldoutMet):
+		return refuse(http.StatusConflict, fmt.Sprintf("Extra promise %d of plan #%d passed a criteria gate already, so it stays on the plan.", idx, t.IssueNumber))
 	case a.via == kernel.ViaChat && (errors.Is(err, factoryd.ErrHoldoutClick) || errors.Is(err, factoryd.ErrNoHoldout)):
 		return refuseAgent(http.StatusConflict, fmt.Sprintf("Revision %d of plan #%d has no open extra promise %d. ", revision, t.IssueNumber, idx)+c.holdoutsOpen(ctx, t, revision))
 	case errors.Is(err, factoryd.ErrHoldoutClick):
-		return refuse(http.StatusConflict, fmt.Sprintf("Extra promise %d of plan #%d is not open in revision %d: it is kept or dropped already, or another revision proposed it. Reload the board for the ones still open.", idx, t.IssueNumber, revision))
+		return refuse(http.StatusConflict, fmt.Sprintf("Extra promise %d of plan #%d takes no %s now: a dropped one stays dropped, and a kept one takes only Drop it with a note, on the plan's card. Reload the board.", idx, t.IssueNumber, verb))
 	case errors.Is(err, factoryd.ErrNoHoldout):
 		return refuse(http.StatusConflict, fmt.Sprintf("Revision %d of plan #%d has no extra promise %d. Reload the board: each open one stands on its own page with Keep it and Drop it.", revision, t.IssueNumber, idx))
 	case err != nil:
-		log.Printf("console: %s decides hold-out %d of revision %d of plan %s: %v", a.s.user, idx, revision, t.ID, err)
+		log.Printf("console: %s decides hold-out %d of revision %d of plan %s: %v", a.who(), idx, revision, t.ID, err)
 		return refuse(http.StatusConflict, fmt.Sprintf("The decision could not be recorded: %s. Reload the board and press Keep it or Drop it again.", errText(err)))
 	}
 	detail := agentDetail(a, map[string]any{"revision": revision, "index": idx, "verb": verb})
@@ -1283,7 +1305,7 @@ func (c *Console) doDecideHoldout(ctx context.Context, a actor, id string, revis
 		detail["reason"] = reason
 	}
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventHoldoutDecided, detail)
-	log.Printf("console: %s %s hold-out %d of revision %d of plan %s via %s", a.s.user, verb, idx, revision, t.ID, a.via)
+	log.Printf("console: %s %s hold-out %d of revision %d of plan %s via %s", a.who(), verb, idx, revision, t.ID, a.via)
 	return nil
 }
 
@@ -1352,7 +1374,7 @@ func (c *Console) doRequestChanges(ctx context.Context, a actor, id, text string
 	if err != nil {
 		log.Printf("console: deny the pending request of plan %s: %v", t.ID, err)
 	}
-	log.Printf("console: %s asked for changes to plan %s via %s", a.s.user, t.ID, a.via)
+	log.Printf("console: %s asked for changes to plan %s via %s", a.who(), t.ID, a.via)
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventPlanChangesRequested, agentDetail(a, map[string]any{}))
 	return fmt.Sprintf("Your change request is on plan #%d; the planner answers a new revision.", t.IssueNumber), nil
 }
@@ -1488,8 +1510,7 @@ func (c *Console) heldOnRungs(ctx context.Context, a actor, t kernel.Task) error
 		return refuse(http.StatusConflict, fmt.Sprintf("Card %s waits for the factory agent's judgment and holds no live case to answer: it is the human's only once a case of it reaches Needs you.",
 			cardRef(a, t)))
 	}
-	return refuse(http.StatusConflict, fmt.Sprintf("Card %s waits on its case %d, open at rung %d: rung 2 decides it or hands it up, and only then is it the human's, in Needs you.",
-		cardRef(a, t), k.ID, k.OwnerRung))
+	return caseHeld(t, k)
 }
 
 // answerArgs are the keys of an action's args the answer tool's schema
@@ -1931,16 +1952,16 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			case errors.As(err, &gone):
 				return 0, refuse(http.StatusConflict, fmt.Sprintf("Card %s: %s.", cardRef(a, t), gone))
 			case errors.Is(err, forge.ErrNoRerun):
-				log.Printf("console: %s re-runs the stall of %s: %v", a.s.user, t.Repository, err)
+				log.Printf("console: %s re-runs the stall of %s: %v", a.who(), t.Repository, err)
 				return 0, refuse(http.StatusConflict, "Forgejo re-runs no action run of "+t.Repository+
 					": it has no rerun API (that came with Forgejo 17), or the project's actions token lacks the right. Check again or dismiss.")
 			case errors.Is(err, chain.ErrNothingToRerun):
 				return 0, refuse(http.StatusConflict, "No run of the head can run again now. Forgejo runs a run again only once it has ended, and a skipped run or a pending required status never runs again. Look again, or end the card.")
 			case err != nil:
-				log.Printf("console: %s re-runs the stall of %s: %v", a.s.user, t.Repository, err)
+				log.Printf("console: %s re-runs the stall of %s: %v", a.who(), t.Repository, err)
 				return 0, refuse(http.StatusInternalServerError, "The re-run failed: "+errText(err)+". Try again in a moment.")
 			}
-			log.Printf("console: %s re-ran the stall of %s via %s", a.s.user, t.Repository, a.via)
+			log.Printf("console: %s re-ran the stall of %s via %s", a.who(), t.Repository, a.via)
 			note = fmt.Sprintf("Re-ran the pending run; %s stays open until the chain moves.", cardRef(a, t))
 			return 0, nil
 		}
@@ -1950,7 +1971,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			case errors.As(err, &gone):
 				return 0, refuse(http.StatusConflict, fmt.Sprintf("Card %s: %s.", cardRef(a, t), gone))
 			case err != nil:
-				log.Printf("console: %s dismisses the stall of %s: %v", a.s.user, t.Repository, err)
+				log.Printf("console: %s dismisses the stall of %s: %v", a.who(), t.Repository, err)
 				return 0, refuse(http.StatusInternalServerError, "The stall could not be dismissed: "+errText(err)+". Try again in a moment.")
 			}
 			return closing(ctx)
@@ -1958,7 +1979,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	case value == cases.AnswerRetryRoll:
 		work = func(ctx context.Context) (int64, error) {
 			if err := c.cfg.RetryRoll(ctx, t); err != nil {
-				log.Printf("console: %s retries the roll of %s: %v", a.s.user, t.Repository, scrubText(err.Error()))
+				log.Printf("console: %s retries the roll of %s: %v", a.who(), t.Repository, scrubText(err.Error()))
 				return 0, refuse(http.StatusInternalServerError, "The roll's retry failed: "+errText(err)+". Try again in a moment.")
 			}
 			return 0, nil
@@ -1967,7 +1988,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	case value == cases.AnswerRetryFollow:
 		work = func(ctx context.Context) (int64, error) {
 			if err := c.cfg.RetryFollow(ctx, t); err != nil {
-				log.Printf("console: %s retries the follow move of %s: %v", a.s.user, t.Repository, scrubText(err.Error()))
+				log.Printf("console: %s retries the follow move of %s: %v", a.who(), t.Repository, scrubText(err.Error()))
 				return 0, refuse(http.StatusInternalServerError, "The move's retry failed: "+errText(err)+". Try again in a moment.")
 			}
 			return 0, nil
@@ -2121,7 +2142,7 @@ func (c *Console) answerHoldReplan(ctx context.Context, a actor, t kernel.Task, 
 	}
 	_, posted, err := c.closeIssue(ctx, a, t, label)
 	if err != nil {
-		log.Printf("console: %s replanned %s on the ask %s, which stays open: %v", a.s.user, plan, t.ID, err)
+		log.Printf("console: %s replanned %s on the ask %s, which stays open: %v", a.who(), plan, t.ID, err)
 		closed = fmt.Sprintf("#%d could not be closed, close it by hand", t.IssueNumber)
 	}
 	return fmt.Sprintf("%s; %s. %s", what, closed, said), posted, nil
@@ -2265,7 +2286,7 @@ func (c *Console) callActWork(ctx context.Context, a actor, t kernel.Task, caseI
 		c.actIntent(ctx, a, t, res)
 	}
 	if err == nil {
-		log.Printf("console: %s answered %s with %s on rung %d via %s", a.s.user, t.ID, res.Action, in.Rung, a.via)
+		log.Printf("console: %s answered %s with %s on rung %d via %s", a.who(), t.ID, res.Action, in.Rung, a.via)
 	}
 	return out, err
 }
@@ -2280,7 +2301,7 @@ func (c *Console) actIntent(ctx context.Context, a actor, t kernel.Task, res cas
 		if g := gateresults.GroupOf(t); g != t.ID {
 			var err error
 			if t, err = c.cardIn(ctx, a, g); err != nil {
-				log.Printf("console: the intent of %s's replan note: plan %s: %v", a.s.user, g, err)
+				log.Printf("console: the intent of the replan note by %s: plan %s: %v", a.who(), g, err)
 				return
 			}
 		}
@@ -2319,12 +2340,12 @@ func (c *Console) actErr(ctx context.Context, a actor, t kernel.Task, res cases.
 		return refuse(http.StatusConflict, fmt.Sprintf("Card %s holds %s EUR now, more than when its room was worked out, so the room's money passes its spend limit. Give the room again: its raises follow the card as it is now.",
 			cardRef(a, t), textutil.EUR(capped.Budget)))
 	case errors.As(err, &part):
-		log.Printf("console: %s answers %s with %s: %v", a.s.user, t.ID, res.Action, err)
+		log.Printf("console: %s answers %s with %s: %v", a.who(), t.ID, res.Action, err)
 		return partialPress(part)
 	case errors.Is(err, kernel.ErrNotFound):
 		return refuse(http.StatusNotFound, "There is no card "+t.ID+" in this project.")
 	}
-	log.Printf("console: %s answers %s with %s: %v", a.s.user, t.ID, res.Action, err)
+	log.Printf("console: %s answers %s with %s: %v", a.who(), t.ID, res.Action, err)
 	if res.Action == cases.ActRetry && t.Source == kernel.SourceFreezeCard {
 		return refuse(http.StatusInternalServerError, "The freeze could not be ended: "+errText(err)+". Press Retry now again, or wait for the reset on the card.")
 	}
@@ -2370,7 +2391,7 @@ func (c *Console) doChatFund(ctx context.Context, a actor, name string, eur floa
 	t, ok, err := c.cfg.Tasks.Task(ctx, factoryd.ChatTaskID(p.Name, p.CreatedAt, time.Now()))
 	switch {
 	case err != nil:
-		log.Printf("console: %s funds the chat of %s: %v", a.s.user, p.Repository, err)
+		log.Printf("console: %s funds the chat of %s: %v", a.who(), p.Repository, err)
 		return 0, 0, refuse(http.StatusInternalServerError, "cannot read the chat task")
 	case !ok || t.Kind != kernel.KindChat || t.Status != "running":
 		return 0, 0, refuse(http.StatusConflict, "the project's chat has spent no budget: its task starts with the chat's first turn of the month")
@@ -2380,10 +2401,10 @@ func (c *Console) doChatFund(ctx context.Context, a actor, name string, eur floa
 	case errors.Is(err, kernel.ErrNotFound):
 		return 0, 0, refuse(http.StatusNotFound, "There is no project "+name+".")
 	case err != nil:
-		log.Printf("console: %s funds the chat of %s: %v", a.s.user, p.Repository, err)
+		log.Printf("console: %s funds the chat of %s: %v", a.who(), p.Repository, err)
 		return 0, 0, refuse(http.StatusInternalServerError, "The budget could not be raised: "+errText(err)+". Try again in a moment.")
 	}
-	log.Printf("console: %s raised the chat of %s's budget by %s EUR (%s to %s) via %s: %s", a.s.user, p.Repository, textutil.EUR(eur), textutil.EUR(from), textutil.EUR(to), a.via, note)
+	log.Printf("console: %s raised the chat of %s's budget by %s EUR (%s to %s) via %s: %s", a.who(), p.Repository, textutil.EUR(eur), textutil.EUR(from), textutil.EUR(to), a.via, note)
 	c.record(ctx, a, p.Repository, t.ID, 0, kernel.EventChatFunded,
 		map[string]any{"from_eur": from, "to_eur": to, "amount_eur": eur, "reason": note})
 	c.resumeStopped(context.WithoutCancel(ctx), p, skip)
@@ -2507,7 +2528,7 @@ func (c *Console) closePlan(ctx context.Context, a actor, t kernel.Task, note st
 		return "", c.planCloseRefusal(ctx, a, t, err)
 	}
 	if n > 0 {
-		log.Printf("console: %s waived %d criteria of %s via %s", a.s.user, n, t.ID, a.via)
+		log.Printf("console: %s waived %d criteria of %s via %s", a.who(), n, t.ID, a.via)
 		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCriterionDecided, map[string]any{"criteria": n, "verb": "waived", "reason": note})
 	}
 	if t.IssueNumber != 0 {
@@ -2543,7 +2564,7 @@ func (c *Console) closePlan(ctx context.Context, a actor, t kernel.Task, note st
 func (c *Console) planCloseRefusal(ctx context.Context, a actor, t kernel.Task, err error) error {
 	switch {
 	case errors.Is(err, factoryd.ErrNotApprover) && a.decider == "agent":
-		return refuse(http.StatusConflict, fmt.Sprintf("This turn runs on no line the human typed, so it waives no criteria: plan #%d has open criteria, and its Close waives each of them. Give them the choice with ask, its press bound to close, or let them press Close on the plan's drawer.", t.IssueNumber))
+		return refuse(http.StatusConflict, fmt.Sprintf("The factory agent waives no criteria: plan #%d has open criteria, and its Close waives each of them. Give the human the choice with ask, its press bound to close, or let them press Close on the plan's drawer.", t.IssueNumber))
 	case errors.Is(err, factoryd.ErrNotApprover):
 		return refuse(http.StatusForbidden, fmt.Sprintf("Only the approvers of project %s may close plan #%d while it has open criteria, because Close waives each of them: ask an approver to close it.", c.projectName(ctx, t.Repository), t.IssueNumber))
 	case errors.Is(err, factoryd.ErrNoReason):
@@ -2555,7 +2576,7 @@ func (c *Console) planCloseRefusal(ctx context.Context, a actor, t kernel.Task, 
 	case errors.Is(err, factoryd.ErrNotDonePlan):
 		return refuse(http.StatusConflict, fmt.Sprintf("Plan #%d is no longer at rest, so Close no longer fits: reload the board.", t.IssueNumber))
 	}
-	log.Printf("console: %s closes plan %s: %v", a.s.user, t.ID, err)
+	log.Printf("console: %s closes plan %s: %v", a.who(), t.ID, err)
 	text, _, _ := strings.Cut(errText(err), " (type: ")
 	return refuse(http.StatusInternalServerError, "The plan could not be closed: "+text+". Reload the board and press Close again, or ask an approver.")
 }
@@ -2590,7 +2611,7 @@ func (c *Console) closeIssueOrdered(ctx context.Context, a actor, t kernel.Task,
 		}
 		if t.IssueNumber != 0 && note != "" {
 			if err := c.comment(ctx, a, t, note, &posted); err != nil {
-				log.Printf("console: %s closed %s, and its note did not post: %v", a.s.user, t.ID, err)
+				log.Printf("console: %s closed %s, and its note did not post: %v", a.who(), t.ID, err)
 			}
 		}
 		return said, posted, nil
@@ -2635,7 +2656,7 @@ func (c *Console) commentOnce(ctx context.Context, a actor, t kernel.Task, text 
 func (c *Console) closeIssueNoted(ctx context.Context, a actor, t kernel.Task, note string) (_ string, err error) {
 	answer, err := c.cfg.RecordCloseAnswer(ctx, t.ID, a.approver(), note)
 	if err != nil {
-		log.Printf("console: %s closes %s: record the close answer: %v", a.s.user, t.ID, err)
+		log.Printf("console: %s closes %s: record the close answer: %v", a.who(), t.ID, err)
 		return "", refuse(http.StatusInternalServerError, "The card could not be closed: its close answer was not recorded: "+errText(err)+". Press the button again.")
 	}
 	defer func() {
@@ -2643,15 +2664,15 @@ func (c *Console) closeIssueNoted(ctx context.Context, a actor, t kernel.Task, n
 			return
 		}
 		if derr := c.cfg.DropCloseAnswer(context.WithoutCancel(ctx), answer); derr != nil {
-			log.Printf("console: %s closes %s: delete the close answer of the failed close: %v", a.s.user, t.ID, derr)
+			log.Printf("console: %s closes %s: delete the close answer of the failed close: %v", a.who(), t.ID, derr)
 		}
 	}()
 	if t.IssueNumber == 0 || t.Status == "merged" {
 		if err := c.cfg.CloseCard(ctx, t.ID, a.approver()); err != nil {
-			log.Printf("console: %s closes %s: %v", a.s.user, t.ID, err)
+			log.Printf("console: %s closes %s: %v", a.who(), t.ID, err)
 			return "", refuse(http.StatusConflict, "The card could not be closed: "+errText(err)+". Reload the board and press the button again.")
 		}
-		log.Printf("console: %s closed %s (%s, %s) via %s", a.s.user, t.ID, t.Repository, t.Status, a.via)
+		log.Printf("console: %s closed %s (%s, %s) via %s", a.who(), t.ID, t.Repository, t.Status, a.via)
 		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardClosed, map[string]any{"note": note})
 		if t.IssueNumber != 0 {
 			return fmt.Sprintf("Closed #%d.", t.IssueNumber), nil
@@ -2661,7 +2682,7 @@ func (c *Console) closeIssueNoted(ctx context.Context, a actor, t kernel.Task, n
 	if err := c.editIssue(ctx, a, t, map[string]string{"state": "closed"}, nil); err != nil {
 		return "", &forgejoRefusal{what: "close the issue", err: err}
 	}
-	log.Printf("console: %s closed %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
+	log.Printf("console: %s closed %s (%s#%d) via %s", a.who(), t.ID, t.Repository, t.IssueNumber, a.via)
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardClosed, map[string]any{"note": note})
 	return fmt.Sprintf("Closed #%d; factoryd ends the card.", t.IssueNumber), nil
 }
@@ -2806,7 +2827,7 @@ func (c *Console) doReplan(ctx context.Context, a actor, id, note string, offMai
 	case errors.As(err, &no):
 		return "", refuse(http.StatusConflict, no.Error())
 	case err != nil:
-		log.Printf("console: %s replans %s: %v", a.s.user, t.ID, err)
+		log.Printf("console: %s replans %s: %v", a.who(), t.ID, err)
 		card := "Card " + t.ID
 		if t.IssueNumber != 0 {
 			card = fmt.Sprintf("Card #%d", t.IssueNumber)
@@ -2817,18 +2838,18 @@ func (c *Console) doReplan(ctx context.Context, a actor, id, note string, offMai
 	on := t
 	if g := gateresults.GroupOf(t); g != t.ID {
 		if on, err = c.cardIn(ctx, a, g); err != nil {
-			log.Printf("console: %s replanned %s, its note not posted: plan %s: %v", a.s.user, t.ID, g, err)
+			log.Printf("console: %s replanned %s, its note not posted: plan %s: %v", a.who(), t.ID, g, err)
 		}
 	}
 	if err == nil && on.IssueNumber != 0 {
 		if err := c.comment(ctx, poster, on, comment, nil); err != nil {
-			log.Printf("console: %s replanned %s, its note not posted on #%d: %v", a.s.user, t.ID, on.IssueNumber, err)
+			log.Printf("console: %s replanned %s, its note not posted on #%d: %v", a.who(), t.ID, on.IssueNumber, err)
 		}
 	}
 	if err == nil {
 		c.planIntent(ctx, a, on, plans.IntentComment, comment, c.doorRef("replan"))
 	}
-	log.Printf("console: %s replanned %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
+	log.Printf("console: %s replanned %s (%s#%d) via %s", a.who(), t.ID, t.Repository, t.IssueNumber, a.via)
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardReplanned, map[string]any{"comment": comment})
 	return said, nil
 }
@@ -2984,7 +3005,7 @@ func (c *Console) doEdit(ctx context.Context, a actor, id string, edit brief.Tex
 		}
 		if _, _, text = brief.ParseIssueText(issue.Body); onIssue {
 			if err := c.cfg.Tasks.SetObjective(ctx, t.ID, alerts.IssueObjective(issue.Title, text)); err != nil {
-				log.Printf("console: %s edited %s, its objective: %v", a.s.user, t.ID, err)
+				log.Printf("console: %s edited %s, its objective: %v", a.who(), t.ID, err)
 				return "", refuse(http.StatusInternalServerError, "The issue is edited, but the card's objective could not be stored. Edit it again.")
 			}
 		}
@@ -2996,10 +3017,10 @@ func (c *Console) doEdit(ctx context.Context, a actor, id string, edit brief.Tex
 		detail["summary"] = edit.Summary
 	}
 	if err := c.cfg.Tasks.SetBrief(ctx, t.ID, b.Why, b.Summary, unchecked); err != nil {
-		log.Printf("console: %s edited %s, its why line and summary: %v", a.s.user, t.ID, err)
+		log.Printf("console: %s edited %s, its why line and summary: %v", a.who(), t.ID, err)
 		return "", refuse(http.StatusInternalServerError, "The issue is edited, but the card's why line and summary could not be stored. Edit them again.")
 	}
-	log.Printf("console: %s edited %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
+	log.Printf("console: %s edited %s (%s#%d) via %s", a.who(), t.ID, t.Repository, t.IssueNumber, a.via)
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardEdited, detail)
 	return "Edited " + ref + ". The card's next session reads the edit.", nil
 }
@@ -3111,7 +3132,7 @@ func (c *Console) setDependency(ctx context.Context, a actor, id, dependsOn stri
 		log.Printf("console: %s the dependency of %s on %s: %v", verb, t.ID, d.ID, err)
 		return "", refuse(http.StatusInternalServerError, "The issue's dependency is set, but the card's could not be stored. Set it again.")
 	}
-	log.Printf("console: %s set %s on %s (removed %t) via %s", a.s.user, t.ID, d.ID, remove, a.via)
+	log.Printf("console: %s set %s on %s (removed %t) via %s", a.who(), t.ID, d.ID, remove, a.via)
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventDependencySet, map[string]any{"depends_on": d.ID, "removed": remove})
 	if remove {
 		return fmt.Sprintf("#%d no longer depends on #%d.", t.IssueNumber, d.IssueNumber), nil
@@ -3170,7 +3191,7 @@ func (c *Console) doHoldCard(ctx context.Context, a actor, id, release, reason s
 	}
 	held, err := c.cfg.HoldCard(ctx, t.ID, rel.ID, reason, a.approver())
 	if err != nil {
-		log.Printf("console: %s holds %s: %v", a.s.user, t.ID, err)
+		log.Printf("console: %s holds %s: %v", a.who(), t.ID, err)
 		if !held.Held {
 			return "", refuse(http.StatusInternalServerError, "The hold could not be stored. Hold the card again.")
 		}
@@ -3200,7 +3221,7 @@ func (c *Console) doHoldCard(ctx context.Context, a actor, id, release, reason s
 	case t.Status == "running":
 		said = fmt.Sprintf("#%d waits in Queued before its next session %s", t.IssueNumber, until)
 	}
-	log.Printf("console: %s held %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
+	log.Printf("console: %s held %s (%s#%d) via %s", a.who(), t.ID, t.Repository, t.IssueNumber, a.via)
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardHeld, detail)
 	return said, nil
 }
@@ -3325,13 +3346,13 @@ func (c *Console) doReleaseHold(ctx context.Context, a actor, id string) (string
 	}
 	ok, err := c.cfg.ReleaseCardHold(ctx, t.ID)
 	if err != nil {
-		log.Printf("console: %s releases %s: %v", a.s.user, t.ID, err)
+		log.Printf("console: %s releases %s: %v", a.who(), t.ID, err)
 		return "", refuse(http.StatusInternalServerError, "The hold could not be released. Release it again.")
 	}
 	if !ok {
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d is not on hold any more: reload the board.", t.IssueNumber))
 	}
-	log.Printf("console: %s released %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
+	log.Printf("console: %s released %s (%s#%d) via %s", a.who(), t.ID, t.Repository, t.IssueNumber, a.via)
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardHoldEnded, map[string]any{"reason": t.Hold.Reason})
 	if t.Status == "waiting-deps" {
 		return fmt.Sprintf("#%d's hold is released: it waits on its dependencies alone.", t.IssueNumber), nil
@@ -3340,8 +3361,7 @@ func (c *Console) doReleaseHold(ctx context.Context, a actor, id string) (string
 }
 
 // agentOnHeld refuses the agent's own action on card t, which a human
-// holds: only the human releases, starts or closes a held card, and a turn
-// on no line the human typed decides as the agent.
+// holds: only the human's press releases, starts or closes a held card.
 func (c *Console) agentOnHeld(ctx context.Context, a actor, t kernel.Task, action string) error {
 	if !t.Held() || a.decider != "agent" {
 		return nil
@@ -3350,7 +3370,7 @@ func (c *Console) agentOnHeld(ctx context.Context, a actor, t kernel.Task, actio
 	if bt, ok, err := c.cfg.Tasks.BoardTask(ctx, t.ID); err == nil && ok && bt.HoldView.Line != "" {
 		line = bt.HoldView.Line
 	}
-	return refuse(http.StatusConflict, fmt.Sprintf("Card #%d is %s. Only the human releases, starts or closes a held card, and this turn runs on no line the human typed, so it takes no %s: ask the human with ask, or let them %s it on its card.",
+	return refuse(http.StatusConflict, fmt.Sprintf("Card #%d is %s. Only the human's press releases, starts or closes a held card: give them the %s with ask, its press bound to it, or let them %s it on its card.",
 		t.IssueNumber, line, action, action))
 }
 
@@ -3406,7 +3426,7 @@ func (c *Console) doComment(ctx context.Context, a actor, id, text string) (post
 	if err := c.comment(ctx, a, t, text, &posted); err != nil {
 		return 0, "", &forgejoRefusal{what: "post the comment", err: err}
 	}
-	log.Printf("console: %s commented on %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
+	log.Printf("console: %s commented on %s (%s#%d) via %s", a.who(), t.ID, t.Repository, t.IssueNumber, a.via)
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardCommented, commentDetail(posted))
 	return posted, fmt.Sprintf("Commented on #%d.", t.IssueNumber), nil
 }
@@ -3430,7 +3450,7 @@ func commentCheck(a actor, t kernel.Task, text string) error {
 	case t.IssueNumber == 0:
 		return refuse(http.StatusConflict, "The card has no issue yet.")
 	case t.Track == policy.TrackPlan && a.decider == "agent":
-		return refuseAgent(http.StatusConflict, fmt.Sprintf("A comment on plan #%d is a change request its planner reads: ask for one with `request_changes`, or send the plan back with `replan`.", t.IssueNumber))
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("A comment on plan #%d is a change request its planner reads: ask for one with `request_changes`, send the plan back with `replan`, or tell its running or next planner session with `tell_card`.", t.IssueNumber))
 	case waitsOnAnswer(t):
 		return answerFits(text)
 	}
@@ -3452,21 +3472,22 @@ func (c *Console) doDeleteComment(ctx context.Context, a actor, id string, poste
 	if err := c.as(ctx, a.s, http.MethodDelete, path, nil, http.StatusNoContent, nil); err != nil {
 		return "", &forgejoRefusal{what: "delete the comment", err: err}
 	}
-	log.Printf("console: %s deleted comment %d of %s via %s", a.s.user, posted, t.ID, a.via)
+	log.Printf("console: %s deleted comment %d of %s via %s", a.who(), posted, t.ID, a.via)
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCommentDeleted, commentDetail(posted))
 	return fmt.Sprintf("Deleted the comment on #%d.", t.IssueNumber), nil
 }
 
 // doSteer hands the human's text to card id's running session on the
 // supervisor's message path, marked as theirs, every GitHub token in it
-// scrubbed before it is sent or recorded.
+// scrubbed before it is sent or recorded. A running card between sessions
+// keeps the text for its next one (keepForNext).
 func (c *Console) doSteer(ctx context.Context, a actor, id, text string) (string, error) {
 	if c.cfg.Steer == nil {
 		return "", refuse(http.StatusNotImplemented, "This console cannot message a running session: it runs without the factory's steering.")
 	}
 	text, github, chat := scrubTokens(strings.TrimSpace(text))
-	if text == "" || len(text) > 8<<10 {
-		return "", refuse(http.StatusBadRequest, "a message of up to 8 KiB is required")
+	if text == "" || len(text) > steerMax {
+		return "", refuse(http.StatusBadRequest, "a message of up to 32 KiB is required")
 	}
 	t, err := c.cardIn(ctx, a, id)
 	if err != nil {
@@ -3476,28 +3497,64 @@ func (c *Console) doSteer(ctx context.Context, a actor, id, text string) (string
 		return "", wrongState(t, c.capFactsOf(ctx, t), "a running session")
 	}
 	var starting *factoryd.SessionStartingError
+	note := fmt.Sprintf("The session of #%d has your message.", t.IssueNumber)
 	switch err := c.cfg.Steer(ctx, t.ID, a.approver(), text); {
 	case errors.As(err, &starting):
-		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d is in its start check-in, which decides whether the agent starts; it began %s ago. Send it once the agent starts, or comment on the card.",
+		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d is in its start check-in, which decides whether the agent starts; it began %s ago, and the session it starts has read its brief. Send the message again once the session runs.",
 			t.IssueNumber, minutes(c.clock().Sub(starting.Since))))
-	case errors.Is(err, sessionfacts.ErrNoLiveSession):
-		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d is between sessions. Comment on the card, and the next session reads it.", t.IssueNumber))
-	case errors.Is(err, harness.ErrNotRunning):
-		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d's session just ended. Comment on the card, and the next session reads it.", t.IssueNumber))
+	case errors.Is(err, sessionfacts.ErrNoLiveSession), errors.Is(err, harness.ErrNotRunning):
+		if note, err = c.keepForNext(ctx, a, t, text); err != nil {
+			return "", err
+		}
 	case errors.Is(err, harness.ErrNotSupported):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("The harness of card #%d takes no messages.", t.IssueNumber))
 	case err != nil:
-		log.Printf("console: %s steers %s: %v", a.s.user, t.ID, err)
+		log.Printf("console: %s steers %s: %v", a.who(), t.ID, err)
 		return "", refuse(http.StatusBadGateway, "The message could not be delivered: "+errText(err)+". Try again in a moment.")
+	default:
+		log.Printf("console: %s steered %s (%s#%d) via %s", a.who(), t.ID, t.Repository, t.IssueNumber, a.via)
+		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardSteered, map[string]any{"text": text})
 	}
-	log.Printf("console: %s steered %s (%s#%d) via %s", a.s.user, t.ID, t.Repository, t.IssueNumber, a.via)
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardSteered, map[string]any{"text": text})
 	c.planIntent(ctx, a, t, plans.IntentMessage, text, c.doorRef("message"))
-	note := fmt.Sprintf("The session of #%d has your message.", t.IssueNumber)
 	if github || chat {
 		note += " I removed " + removedTokens(github, chat) + " from it; it was not stored or sent."
 	}
 	return note, nil
+}
+
+// steerMax bounds a message to a card's session, what the worker's
+// message door takes with room to spare.
+const steerMax = 32 << 10
+
+// keepForNext keeps text for running card t's next session, as none runs
+// now: a plan's on its issue, which its next planner session reads as a
+// writer's change request, so the agent's passes the rule of a plan's
+// answer (plans.PlanAnswerRefusal); a work card's as a message its next
+// session's brief carries (factoryd's KeepMessage). A card that ran no
+// session has no next one to read it.
+func (c *Console) keepForNext(ctx context.Context, a actor, t kernel.Task, text string) (string, error) {
+	if t.Track == policy.TrackPlan {
+		if plans.PlanAnswerRefusal(a.rung(), a.level, false, false, false) != "" {
+			return "", refuseAgent(http.StatusConflict, fmt.Sprintf("No planner session of plan #%d runs now, and a message between sessions reaches the next one as a change request, which below full auto is the human's: ask them with `ask`, its press bound to `tell_card`.", t.IssueNumber))
+		}
+		var posted int64
+		if err := c.comment(ctx, a, t, text, &posted); err != nil {
+			return "", &forgejoRefusal{what: "post the message for the next planner session", err: err}
+		}
+		log.Printf("console: %s commented on %s (%s#%d) for its next session via %s", a.who(), t.ID, t.Repository, t.IssueNumber, a.via)
+		c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardCommented, commentDetail(posted))
+		return fmt.Sprintf("No planner session of plan #%d runs now: its next one reads your message, posted on its issue.", t.IssueNumber), nil
+	}
+	switch err := c.cfg.KeepMessage(ctx, t.ID, a.approver(), text); {
+	case errors.Is(err, sessionfacts.ErrNoSessionYet):
+		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d has run no session yet, so no session reads a message: its first one starts from its brief, so change the brief instead.", t.IssueNumber))
+	case err != nil:
+		log.Printf("console: %s keeps a message for %s: %v", a.who(), t.ID, err)
+		return "", refuse(http.StatusBadGateway, "The message could not be kept for the next session: "+errText(err)+". Try again in a moment.")
+	}
+	log.Printf("console: %s kept a message for the next session of %s (%s#%d) via %s", a.who(), t.ID, t.Repository, t.IssueNumber, a.via)
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardSteered, map[string]any{"text": text, "next_session": true})
+	return fmt.Sprintf("No session of #%d runs now: its next one reads your message first.", t.IssueNumber), nil
 }
 
 // doSetAccent is a writer's colour label on card id, one of
@@ -3514,10 +3571,10 @@ func (c *Console) doSetAccent(ctx context.Context, a actor, id, accent string) (
 		if errors.Is(err, kernel.ErrNotFound) {
 			return t, refuse(http.StatusNotFound, "There is no card "+id+" in this project.")
 		}
-		log.Printf("console: %s accented %s: %v", a.s.user, t.ID, err)
+		log.Printf("console: %s accented %s: %v", a.who(), t.ID, err)
 		return t, refuse(http.StatusInternalServerError, "the accent could not be stored")
 	}
-	log.Printf("console: %s set the accent of %s (%q) via %s", a.s.user, t.ID, accent, a.via)
+	log.Printf("console: %s set the accent of %s (%q) via %s", a.who(), t.ID, accent, a.via)
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventAccentSet, map[string]any{"accent": accent})
 	return t, nil
 }
@@ -3561,6 +3618,15 @@ func (a actor) approver() string {
 	return a.s.user
 }
 
+// who names a's act in a log line: who acted, and the human whose turn
+// the project agent's act ran in.
+func (a actor) who() string {
+	if by := a.approver(); by != a.s.user {
+		return by + " on " + a.s.user + "'s turn"
+	}
+	return a.s.user
+}
+
 // decide records a's decision on q under a.approver(); a request the
 // factory decided meanwhile (a new attempt superseded it) is logged, not
 // an error: Forgejo already carries the human's action.
@@ -3568,14 +3634,14 @@ func (c *Console) decide(ctx context.Context, a actor, q kernel.ApprovalRequest,
 	err := c.cfg.Approvals.DecideApproval(ctx, q.ID, q.Kind, status, a.approver(), note)
 	switch {
 	case errors.Is(err, kernel.ErrNotFound) && q.Kind == kernel.ApprovalMerge:
-		log.Printf("console: approval request %d was decided by the factory before %s's %s was recorded", q.ID, a.s.user, status)
+		log.Printf("console: approval request %d was decided by the factory before the %s by %s was recorded", q.ID, status, a.who())
 	case errors.Is(err, factoryd.ErrNotPerson):
 		return refuse(http.StatusConflict, err.Error())
 	case err != nil:
 		log.Printf("console: decide approval request %d: %v", q.ID, err)
 		return refuse(http.StatusInternalServerError, "cannot record the decision: "+errText(err)+". Try again in a moment.")
 	}
-	log.Printf("console: %s %s %s request %d of %s via %s: %s", a.s.user, status, q.Kind, q.ID, q.TaskID, a.via, note)
+	log.Printf("console: %s %s %s request %d of %s via %s: %s", a.who(), status, q.Kind, q.ID, q.TaskID, a.via, note)
 	return nil
 }
 
@@ -3696,10 +3762,10 @@ func (c *Console) approveMerge(ctx context.Context, a actor, q kernel.ApprovalRe
 		if refusal, ok := unreviewedRefusal(err, t, spec); ok {
 			return "", refusal
 		}
-		log.Printf("console: %s approved PR #%d of %s, the signal failed: %v", a.s.user, q.PRNumber, q.TaskID, err)
+		log.Printf("console: %s approved PR #%d of %s, the signal failed: %v", a.who(), q.PRNumber, q.TaskID, err)
 		return "", refuse(http.StatusBadGateway, unsignalled)
 	}
-	log.Printf("console: %s approved PR #%d of %s at %s via %s", a.s.user, q.PRNumber, q.TaskID, spec.HeadSHA, a.via)
+	log.Printf("console: %s approved PR #%d of %s at %s via %s", a.who(), q.PRNumber, q.TaskID, spec.HeadSHA, a.via)
 	detail := map[string]any{"pr": q.PRNumber}
 	if note = strings.TrimSpace(note); note != "" {
 		detail["reason"] = note
@@ -3719,7 +3785,7 @@ func (c *Console) grantCriteria(ctx context.Context, a actor, q kernel.ApprovalR
 	case errors.Is(err, kernel.ErrNotFound):
 		return "", refuse(http.StatusNotFound, fmt.Sprintf("There is no plan %s.", q.TaskID))
 	case err != nil:
-		log.Printf("console: %s granted the gap of %s, the dues failed: %v", a.s.user, q.TaskID, err)
+		log.Printf("console: %s granted the gap of %s, the dues failed: %v", a.who(), q.TaskID, err)
 		return "", refuse(http.StatusInternalServerError, fmt.Sprintf("The grant could not be recorded: %s. Grant again, or give the card more room when the refusal names money.", errText(err)))
 	case n == 0:
 		return "", refuse(http.StatusConflict, "Cannot grant one more card: every criterion is met or waived already, and the request closes on the next sweep.")
@@ -3814,7 +3880,7 @@ func (c *Console) denyMerge(ctx context.Context, a actor, q kernel.ApprovalReque
 	}
 	if spec.Factory {
 		if err := c.cfg.CloseFactoryPR(ctx, q.TaskID, q.PRNumber, a.approver(), note); err != nil {
-			log.Printf("console: %s closed PR #%d of %s, the signal failed: %v", a.s.user, q.PRNumber, q.TaskID, err)
+			log.Printf("console: %s closed PR #%d of %s, the signal failed: %v", a.who(), q.PRNumber, q.TaskID, err)
 			return "", refuse(http.StatusBadGateway, "The card's run could not be told. End the card again.")
 		}
 		c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventMergeDenied, map[string]any{"pr": q.PRNumber, "action": "close"})
@@ -3973,11 +4039,11 @@ func (c *Console) criterionVerdict(ctx context.Context, a actor, q kernel.Approv
 		case errors.Is(err, kernel.ErrNotFound):
 			return "", refuse(http.StatusNotFound, fmt.Sprintf("There is no plan %s.", plan))
 		case err != nil:
-			log.Printf("console: %s decides %s of %s %s: %v", a.s.user, cid, plan, verb, err)
+			log.Printf("console: %s decides %s of %s %s: %v", a.who(), cid, plan, verb, err)
 			return "", refuse(http.StatusInternalServerError, "The decision could not be recorded: "+errText(err)+". Try again in a moment.")
 		}
 	}
-	log.Printf("console: %s decided criterion %s of %s %s via %s", a.s.user, cid, plan, verb, a.via)
+	log.Printf("console: %s decided criterion %s of %s %s via %s", a.who(), cid, plan, verb, a.via)
 	c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventCriterionDecided,
 		map[string]any{"approval": q.ID, "criterion": cid, "verb": verb, "reason": reason})
 	return fmt.Sprintf(map[string]string{
@@ -4017,10 +4083,10 @@ func (c *Console) confirmCriteria(ctx context.Context, a actor, q kernel.Approva
 	case errors.Is(err, kernel.ErrNotFound):
 		return "", refuse(http.StatusNotFound, fmt.Sprintf("There is no plan %s.", q.TaskID))
 	case err != nil:
-		log.Printf("console: %s confirmed the criteria of %s: %v", a.s.user, q.TaskID, err)
+		log.Printf("console: %s confirmed the criteria of %s: %v", a.who(), q.TaskID, err)
 		return "", refuse(http.StatusInternalServerError, "the confirmation could not be recorded: "+errText(err)+". Try again in a moment.")
 	}
-	log.Printf("console: %s confirmed the delivered cards of %s via %s", a.s.user, q.TaskID, a.via)
+	log.Printf("console: %s confirmed the delivered cards of %s via %s", a.who(), q.TaskID, a.via)
 	c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventCriterionDecided, map[string]any{"approval": q.ID, "criteria": n, "verb": "met"})
 	if n == 0 {
 		return "Every criterion of the plan is met or waived already; the request closes on the next sweep.", nil
@@ -4055,7 +4121,7 @@ func (c *Console) rerunChecks(ctx context.Context, a actor, q kernel.ApprovalReq
 		return "", refuse(http.StatusConflict, fmt.Sprintf("The factory did not open pull request #%d, so it runs no checks again. Its checks run again when its author pushes, and `approve_merge` or `deny_merge` decides it.", q.PRNumber))
 	}
 	if err := c.cfg.RerunChecks(ctx, q.TaskID, q.PRNumber, a.approver()); err != nil {
-		log.Printf("console: %s re-ran the checks of PR #%d of %s, the signal failed: %v", a.s.user, q.PRNumber, q.TaskID, err)
+		log.Printf("console: %s re-ran the checks of PR #%d of %s, the signal failed: %v", a.who(), q.PRNumber, q.TaskID, err)
 		return "", refuse(http.StatusBadGateway, "The card's run could not be told. Run the checks again once more.")
 	}
 	c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventMergeDenied, map[string]any{"pr": q.PRNumber, "action": "rerun_checks"})
@@ -4075,7 +4141,7 @@ func (c *Console) doInvite(ctx context.Context, a actor, login string) (string, 
 	if err := c.cfg.AddCollaborator(ctx, p.Repo(), login, "write"); err != nil {
 		return "", &forgejoRefusal{what: "add " + login + " as a collaborator", err: err}
 	}
-	log.Printf("console: %s invited %s to %s via %s", a.s.user, login, p.Repository, a.via)
+	log.Printf("console: %s invited %s to %s via %s", a.who(), login, p.Repository, a.via)
 	c.record(ctx, a, p.Repository, "", 0, kernel.EventMemberInvited, map[string]any{"login": login})
 	return login + " has write access; the console admits them within a minute.", nil
 }
@@ -4121,7 +4187,7 @@ func (c *Console) doDeployNow(ctx context.Context, a actor, name string) (string
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Main of %s at %s is red: Deploy now waits for a green run on main. Press it again once main is green.",
 			name, textutil.ShortSHA(red.Commit)))
 	case err != nil:
-		log.Printf("console: %s deploys %s now: %v", a.s.user, p.Repository, err)
+		log.Printf("console: %s deploys %s now: %v", a.who(), p.Repository, err)
 		return "", refuse(http.StatusInternalServerError, "Production of "+name+" could not be released: "+errText(err)+". Try again in a moment, then press Deploy now again.")
 	}
 	return fmt.Sprintf("Deploy now: main of %s at %s goes to production. A merge after it waits for the open plans again.", name, textutil.ShortSHA(commit)), nil

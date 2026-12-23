@@ -30,12 +30,10 @@ type liveSession struct {
 // message endpoint; report marks a report session, whose card restarts on
 // no image, cuttable a session whose card the planner can cut (cuttable),
 // closable one whose card its check-in may close (closeOffered), and holdStop
-// one whose run takes a held stop (SessionInput.HoldStop). deadline is the
-// session's deadline at its start: a raise only moves it later.
+// one whose run takes a held stop (SessionInput.HoldStop).
 type sessionWorker struct {
 	session, ns, pod, token              string
 	report, cuttable, closable, holdStop bool
-	deadline                             time.Time
 }
 
 // ErrSessionStarting: the task's session is in its start check-in, which
@@ -248,18 +246,6 @@ func (r *session) startCheckin(taskID string) (done func()) {
 			delete(r.starting, taskID)
 		}
 	}
-}
-
-// sessionEnd is task id's live session: the channel that closes when it
-// ends, and its worker; ok false when the task has none in this factoryd.
-func (r *session) sessionEnd(id string) (done <-chan struct{}, worker sessionWorker, ok bool) {
-	r.liveMu.Lock()
-	defer r.liveMu.Unlock()
-	ls, ok := r.live[id]
-	if !ok {
-		return nil, sessionWorker{}, false
-	}
-	return ls.done, ls.worker, true
 }
 
 func (r *session) sandboxPod(taskID string) (ns, name string, ok bool) {

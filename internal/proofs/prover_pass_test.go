@@ -11,8 +11,11 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 const proverClassYAML = `  prover:
@@ -107,6 +110,50 @@ func TestThePassOpensTheProverOnceTheFoundationIsDone(t *testing.T) {
 	}
 	if !slices.Equal(wf.starts(), []string{got.ID}) {
 		t.Fatalf("started = %v, want the prover once", wf.starts())
+	}
+}
+
+// A prover that ended done while its plan owes every proof, its first
+// run's summary kept, at the plan's own revision and with no case of it
+// open, as a run that crossed a roll left it, runs again on the pass:
+// nothing else would run it or ask. Ended again with a case open, it waits
+// for that case's answer.
+func TestAnEndedProverWithProofsOwedAndNoCaseRunsAgain(t *testing.T) {
+	r, _ := newProverRig(t)
+	ctx := context.Background()
+	r.seedPlan(filingPlan(), "done")
+	r.cardOf("c-base-"+r.task, "base", "done")
+	r.cardOf("c-integ-"+r.task, "integ", "queued")
+	r.runner.CriteriaPass(ctx)
+	prover := func() kernel.Task {
+		got, ok, err := r.pg.ReportOf(ctx, r.plan(), kernel.SourceProver)
+		if err != nil || !ok {
+			t.Fatalf("the prover: %v, %v", ok, err)
+		}
+		return got
+	}
+	first := prover()
+	end := func() {
+		if err := r.pg.TransitionTask(ctx, first.ID, []string{"queued"}, "done"); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.pg.SetAgentSummary(ctx, first.ID, "the prover filed no proofs"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	end()
+	r.runner.CriteriaPass(ctx)
+	if got := prover(); got.Status != "queued" || got.AgentSummary != "" || got.PlanRevision != first.PlanRevision {
+		t.Fatalf("the ended prover: %s, summary %q, revision %d; want it queued again, its summary gone, at revision %d",
+			got.Status, got.AgentSummary, got.PlanRevision, first.PlanRevision)
+	}
+	end()
+	if _, _, err := r.pg.OpenCase(ctx, cases.Case{TaskID: first.ID, Repository: repoFull, Kind: casekinds.CaseOther, StateKey: "unproved", Problem: "The prover stored no proof."}); err != nil {
+		t.Fatal(err)
+	}
+	r.runner.CriteriaPass(ctx)
+	if got := prover(); got.Status != "done" {
+		t.Fatalf("the prover with an open case: %s; want it done, waiting for the answer", got.Status)
 	}
 }
 
@@ -247,5 +294,103 @@ func TestTheProverRunsAgainAtAStageTurnOnceThatStagesFoundationIsDone(t *testing
 	r.runner.CriteriaPass(ctx)
 	if got := prover(); got.ID != first.ID || got.Status != "queued" || got.PlanRevision != 2 || got.AgentSummary != "" {
 		t.Fatalf("the prover once stage two's foundation is done: %s %s for revision %d, summary %q; want %s queued for revision 2 with none", got.ID, got.Status, got.PlanRevision, got.AgentSummary, first.ID)
+	}
+}
+
+// A prover that ended failed with proofs owed and no case runs again once
+// for its revision: ended failed again with no case, as a fault before its
+// ask leaves it, the pass leaves it to the plan's proofs_missing flag and
+// does not open it every minute.
+func TestAnEndedProverRunsAgainOncePerRevision(t *testing.T) {
+	r, _ := newProverRig(t)
+	ctx := context.Background()
+	r.seedPlan(filingPlan(), "done")
+	r.cardOf("c-base-"+r.task, "base", "done")
+	r.cardOf("c-integ-"+r.task, "integ", "queued")
+	r.runner.CriteriaPass(ctx)
+	prover, ok, err := r.pg.ReportOf(ctx, r.plan(), kernel.SourceProver)
+	if err != nil || !ok {
+		t.Fatalf("the prover: %v, %v", ok, err)
+	}
+	fail := func() {
+		if err := r.pg.TransitionTask(ctx, prover.ID, []string{"queued"}, "failed"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status := func() string {
+		got, _, err := r.pg.Task(ctx, prover.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Status
+	}
+	fail()
+	r.runner.CriteriaPass(ctx)
+	if got := status(); got != "queued" {
+		t.Fatalf("the failed prover after the pass: %s; want it queued again", got)
+	}
+	fail()
+	r.runner.CriteriaPass(ctx)
+	if got := status(); got != "failed" {
+		t.Fatalf("the prover failed again after the pass: %s; want it left failed", got)
+	}
+}
+
+// pricedAt prices every alias at one euro per token, so a session's
+// opening needs more than any card's spare money.
+type pricedAt struct{}
+
+func (pricedAt) Price(context.Context, string) (policy.Price, error) {
+	return policy.Price{In: 1, Out: 1}, nil
+}
+
+// A prover the pass runs again with proofs owed and no money left asks:
+// its run starts no session, and its answer is the run's Unproved, whose
+// wait opens the prover's case, the budget's floor its reason. While it
+// waits on that case the next pass opens nothing.
+func TestAnEndedProverWithNoMoneyRunsAgainAndAsks(t *testing.T) {
+	r, _ := newProverRig(t)
+	ctx := context.Background()
+	r.cfg.Prices = pricedAt{}
+	r.build()
+	r.filingSeed()
+	r.cardOf("c-base-"+r.task, "base", "done")
+	r.cardOf("c-integ-"+r.task, "integ", "queued")
+	if err := r.pg.SetAgentSummary(ctx, r.prover(), "the prover filed no proofs"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.SetTaskPlanRevision(ctx, r.prover(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.TransitionTask(ctx, r.prover(), []string{"running"}, "done"); err != nil {
+		t.Fatal(err)
+	}
+	r.runner.CriteriaPass(ctx)
+	if tk, _, _ := r.pg.Task(ctx, r.prover()); tk.Status != "queued" || tk.AgentSummary != "" {
+		t.Fatalf("prover = %s with summary %q, want queued with none", tk.Status, tk.AgentSummary)
+	}
+	val, err := r.activity(ctx, stepnames.ActivityRunReport, r.prover(), "factory/small")
+	if err != nil {
+		t.Fatalf("the run: %v", err)
+	}
+	var got activityio.ReportResult
+	if err := val.Get(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Unproved == nil || got.Unproved.Owed != 5 || got.Unproved.Stored != 0 || !strings.HasPrefix(got.Unproved.Why, "the remaining budget cannot fund a call") {
+		t.Fatalf("the run's answer %+v; want Unproved, five owed, the budget's floor its reason", got)
+	}
+	if n := len(r.cluster.created()); n != 0 {
+		t.Fatalf("pods = %d, want none: no money for a session", n)
+	}
+	if err := r.pg.TransitionTask(ctx, r.prover(), []string{"queued"}, "waiting-human"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.pg.OpenCase(ctx, cases.Case{TaskID: r.prover(), Repository: repoFull, Kind: casekinds.CaseOther, StateKey: "unproved", Problem: got.Unproved.Why}); err != nil {
+		t.Fatal(err)
+	}
+	r.runner.CriteriaPass(ctx)
+	if tk, _, _ := r.pg.Task(ctx, r.prover()); tk.Status != "waiting-human" {
+		t.Fatalf("prover = %s after the next pass, want it waiting on its case", tk.Status)
 	}
 }

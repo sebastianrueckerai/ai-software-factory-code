@@ -433,6 +433,17 @@ const (
 	// when it asked, whose answer runs it again and whose close ends it. A
 	// run from before finishes done.
 	versionProverUnproved workflow.Version = 1
+	// versionProverAfterSession (change id "prover-after-session", read at a
+	// report run that left a prover's filing waiting for its run at main):
+	// the filing runs at main once the session has ended (RunFiledProofs),
+	// and a run whose tests did not fit runs the prover's next session. A
+	// run from before finishes done.
+	versionProverAfterSession workflow.Version = 1
+	// versionReportPodsInARow (change id "report-pods-in-a-row", read when
+	// a report session started after one whose pod never did): a session
+	// that started ends the row of sessions whose pod never started. A run
+	// from before counts every such session of the run.
+	versionReportPodsInARow workflow.Version = 1
 	// versionAutoMovedHead (change id "auto-moved-head"): a head that moved
 	// past its gates, whoever moved it (the merge gate's update, the merge
 	// queue's sync, a push), merges after its checks alone only when its
@@ -556,6 +567,11 @@ const (
 	// the passed ones in every path. A run from before gives it what the
 	// run passed.
 	versionPlanAnswers workflow.Version = 1
+	// versionPlanRetry (change id "plan-retry-request"): a failed plan
+	// retried after its request of its newest revision failed requests that
+	// revision again first, as a healed run does, with no planner session.
+	// A run from before runs a planner session.
+	versionPlanRetry workflow.Version = 1
 	// versionFactoryPRUnbound (change id "factory-pr-unbound"): the card of
 	// every pull request factoryd opened, a follow move's and a bump's
 	// too, takes no person's replan in its waits. A run from before takes
@@ -634,6 +650,7 @@ type taskRun struct {
 	gateRuns          map[string]int      // the long gates' runs so far, by activity
 	agentTimeBase     time.Duration       // the class's agent time, which the size scales (sizeAgentTime)
 	pendingPods       int                 // sessions in a row whose pod never started
+	filedNotRun       int                 // runs in a row of a prover's filing that ran no test
 	unanswered        int                 // steps in a row whose session got no model answer
 	platformDeaths    []kube.DeathRecord  // the deaths of the sessions in a row the platform ended
 	pr                gateresults.PullRequest
@@ -1838,6 +1855,10 @@ func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 	}
 	t.dropRetryPresses()
 	v, decided, err := t.runSession(t.sessionOptions(t.cfg.WallClockCap), &res, stepnames.ActivityRunReport, args...)
+	if !decided && err == nil && res.NotStarted == "" && t.pendingPods > 0 &&
+		workflow.GetVersion(t.ctx, "report-pods-in-a-row", workflow.DefaultVersion, versionReportPodsInARow) >= versionReportPodsInARow {
+		t.pendingPods = 0
+	}
 	switch {
 	case decided && v.escalate.Reason != "" &&
 		workflow.GetVersion(t.ctx, "report-escalate", workflow.DefaultVersion, versionReportEscalate) < versionReportEscalate:
@@ -1887,6 +1908,50 @@ func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 		if final, why, _ := t.awaitHuman(ProverUnprovedReason(*res.Unproved), res.Unproved.Choices); final != "" {
 			return t.finish(final, ProverEndReason(*res.Unproved, why))
 		}
+		return t.report(stronger, refusals)
+	}
+	if res.Filed &&
+		workflow.GetVersion(t.ctx, "prover-after-session", workflow.DefaultVersion, versionProverAfterSession) >= versionProverAfterSession {
+		return t.runFiled(stronger, refusals)
+	}
+	return t.finish("done", "report kept on the task, no issue comment")
+}
+
+// runFiled runs a prover's filing at main after its session, once a node
+// has room for its runner pod (runSession's wait step). A run that ran no
+// test runs again, and the podWaits-th in a row asks a human; a run
+// whose tests did not fit their kind runs the prover's next session, which
+// reads the findings.
+func (t *taskRun) runFiled(stronger bool, refusals int) (string, error) {
+	var res activityio.FiledRun
+	v, decided, err := t.runSession(reproOptions(), &res, stepnames.ActivityRunFiledProofs, t.taskID, t.roomStep >= versionRoomStep)
+	switch {
+	case decided && v.escalate.Reason != "":
+		t.askFacts = v.escalate.Asked
+		if final, why, _ := t.awaitHuman(v.escalate, nil); final != "" {
+			return t.finish(final, why)
+		}
+		return t.runFiled(stronger, refusals)
+	case decided:
+		return t.finish(v.final, v.reason)
+	case err != nil:
+		return t.finish("failed", "the run of the prover's filing at main: "+activityio.ErrMessage(err))
+	}
+	if res.NotStarted == "" {
+		t.filedNotRun = 0
+	}
+	switch {
+	case res.NotStarted != "":
+		if t.filedNotRun++; t.filedNotRun == podWaits {
+			t.filedNotRun = 0
+			if final, why, _ := t.awaitHuman(FiledNotRunReason(podWaits, res.NotStarted), nil); final != "" {
+				return t.finish(final, why)
+			}
+		} else if final, why, ok := t.decided(); ok {
+			return t.finish(final, why)
+		}
+		return t.runFiled(stronger, refusals)
+	case res.Again:
 		return t.report(stronger, refusals)
 	}
 	return t.finish("done", "report kept on the task, no issue comment")

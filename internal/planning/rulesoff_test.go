@@ -460,7 +460,7 @@ func TestAPlanWithRulesOffAndNoCriteriaAsksItsConfirmation(t *testing.T) {
 				t.Fatalf("confirmation %q, want one %v", got, c.asks)
 			}
 			if c.asks && !strings.HasSuffix(got, "\nThis plan switches off structure rules: structure/engine-importers. "+rulesReason+
-				"\nGlossary: slug: the short key a link gets; click: one redirect served\nThe whole plan is in the plan's comment on this issue.") {
+				"\nGlossary: slug: the short key a link gets; click: one redirect served\nThe plan's comment on this issue lists its cards and criteria.") {
 				t.Errorf("confirmation\n%s", got)
 			}
 		})

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -87,11 +89,6 @@ func TestAWriteIsCheckedAtItsOffer(t *testing.T) {
 	hold := toolInput{TaskID: "t-a", Reason: "The API waits for the schema."}
 	desc, err := offer("hold_card", hold, true)
 	equal(t, "hold_card offered in a wake", []any{desc, err}, []any{`Hold a card, #21 t-a "Add the API.", reason The API waits for the schema.`, nil})
-	tool, _ := r.c.chatTool("hold_card")
-	_, _, err = runWriteOn(tool, checkTurn(t, r, "agent", true), hold)
-	code, msg = refusalOf(err)
-	equal(t, "hold_card run as the agent's own call in a wake", []any{code, msg}, []any{http.StatusConflict,
-		"This turn runs on no line the human typed, so it sets no hold: a hold is the human's own. Give them the choice with ask, its press bound to hold_card, or let them press “Put on hold” on the opened card."})
 
 	_, err = offer("release_hold", toolInput{TaskID: "t-a"}, true)
 	code, msg = refusalOf(err)
@@ -209,5 +206,61 @@ func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
 			code, msg := refusalOf(err)
 			equal(t, "the press after the move", []any{code, msg}, []any{http.StatusConflict, tc.want})
 		})
+	}
+}
+
+// An answer that names no case acts on the card's open ask, so an ask on its rungs is held for
+// its own wake as when the answer names it: another wake's answer is refused alike.
+func TestAnAnswerThatNamesNoCaseIsHeldForTheCasesWake(t *testing.T) {
+	r, _, _ := newChatRig(t)
+	ctx := t.Context()
+	c, _, err := r.pg.OpenCase(ctx, cases.Case{TaskID: "t-m", Repository: "sf/code", Kind: casekinds.CaseSessionCap, StateKey: "cap", Problem: "#5 is at its session cap."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE cases SET status = 'open', owner_rung = 2 WHERE id = $1`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	held := fmt.Sprintf("Case %d of #5 is decided in its own wake, not in this turn: leave it, and decide it there with `answer` or `attach_analysis` and `case_id` %d.", c.ID, c.ID)
+	for _, in := range []toolInput{{TaskID: "t-m", Action: cases.ActExtend}, {TaskID: "t-m", CaseID: c.ID, Action: cases.ActExtend}} {
+		trn := checkTurn(t, r, "agent", true)
+		trn.a.birth = kernel.EventCaseClimbed
+		trn.wakeCases = []int64{c.ID + 1}
+		_, got := refusalOf(trn.checkAnswer(&in))
+		equal(t, fmt.Sprintf("another case's wake, case_id %d", in.CaseID), got, held)
+	}
+}
+
+// The turn that lands a case's wake row, queued behind it, reads that wake and holds its case:
+// the case's own wake landed no turn of its own, so the case is this turn's to act on.
+func TestATurnThatLandsACasesWakeHoldsItsCase(t *testing.T) {
+	r, chat, _ := newChatRig(t)
+	ctx := t.Context()
+	c, _, err := r.pg.OpenCase(ctx, cases.Case{TaskID: "t-m", Repository: "sf/code", Kind: casekinds.CaseSessionCap, StateKey: "cap", Problem: "#5 is at its session cap."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE cases SET status = 'open', owner_rung = 2 WHERE id = $1`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	trn := checkTurn(t, r, "agent", false)
+	if trn.conv, err = chat.NewConversation(ctx, "sf/code", trn.a.s.user); err != nil {
+		t.Fatal(err)
+	}
+	trn.owner = trn.a.s.user
+	row, err := chat.AddChatMessage(ctx, "sf/code", trn.owner, messenger.ChatMessage{Role: "user", Content: "Wake: 1 case waits for the factory agent: #5.",
+		Conversation: trn.conv, Queued: true, BirthKind: kernel.EventCaseClimbed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.c.books.add(trn.key(), []int64{c.ID})
+	r.c.books.note(trn.key(), row, []int64{c.ID})
+	in := toolInput{TaskID: "t-m", CaseID: c.ID, Action: cases.ActExtend}
+	if _, got := refusalOf(trn.checkAnswer(&in)); !strings.Contains(got, "decided in its own wake") {
+		t.Fatalf("before the landing: %q, want the case held", got)
+	}
+	trn.land([]int64{row})
+	if _, got := refusalOf(trn.checkAnswer(&in)); strings.Contains(got, "decided in its own wake") {
+		t.Fatalf("after the landing: %q, want the case this turn's", got)
 	}
 }

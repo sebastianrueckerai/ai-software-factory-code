@@ -177,10 +177,10 @@ func TestTellCardAtRunningSession(t *testing.T) {
 		t.Fatalf("Do it = %d:\n%s", code, body)
 	}
 	landedPress(t, "the Do it", body, "tell_card", `{"task_id":"t-r","text":"Rebase on main first.","seen":"card_steered"}`,
-		"Told #11 (its session reads the message): The session of #11 has your message.")
+		"Told #11 (its running or next session reads the message): The session of #11 has your message.")
 	equal(t, "the text the session was handed", r.Steered(), []string{"t-r sebastian: Rebase on main first."})
 	equal(t, "the tell_card call's stored result", appliedResult(t, r),
-		"Told #11 (its session reads the message): The session of #11 has your message. It cannot be undone.")
+		"Told #11 (its running or next session reads the message): The session of #11 has your message. It cannot be undone.")
 	checkEvents(t, r, kernel.Event{Repository: repository, TaskID: "t-r", IssueNumber: 11, Kind: kernel.EventCardSteered,
 		Detail: map[string]any{"text": "Rebase on main first.", "autonomy": "manual", "decider": "member", "merge_rule": "human",
 			"chat_task": factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()), "thread": float64(1)}})
@@ -189,4 +189,4 @@ func TestTellCardAtRunningSession(t *testing.T) {
 // tellRunDescription is the line the human reads on the running card's
 // proposal: the tool, the card, the text, and where the state sends it.
 const tellRunDescription = `Tell a card, #11 t-r "Speed up the board.", text Rebase on main first.` +
-	` → its session reads the message (#11 running, event card_steered)`
+	` → its running or next session reads the message (#11 running, event card_steered)`

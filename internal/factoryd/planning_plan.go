@@ -1,6 +1,7 @@
 package factoryd
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -140,7 +141,7 @@ func cardsFindings(cards []plans.PlanCard, limits policy.Limits, pins map[string
 	for _, c := range cards {
 		out = append(out, cardFindings(c, limits, pins)...)
 		if utf8.RuneCountInString(c.Brief) == 0 {
-			out = append(out, "plan: card "+c.Key+": brief empty")
+			out = append(out, "plan: card "+c.Key+" has no brief: write it")
 		}
 	}
 	return out
@@ -341,8 +342,8 @@ func PromiseOf(c plans.PlanCriterion) string {
 func PromiseLine(c plans.PlanCriterion) string { return textutil.WordCut(PromiseOf(c), promiseShown) }
 
 // acceptanceFindings are a card's acceptance criteria's findings, the
-// plan card's and the ready check's alike, on the item lines as cardFacts
-// writes them and the body carries them back.
+// plan card's and the ready check's alike, on the item lines as
+// cardAcceptance writes them and the body carries them back.
 func acceptanceFindings(acceptance []string) []string {
 	var out []string
 	if n := len(acceptance); n < 1 || n > MaxCardAcceptance {
@@ -356,7 +357,7 @@ func acceptanceFindings(acceptance []string) []string {
 	return out
 }
 
-// itemText is acceptance item it as cardFacts writes its line and the
+// itemText is acceptance item it as cardAcceptance writes its line and the
 // ready check reads it back: the text alone, the criterion's id behind it
 // in brackets when the item cites one.
 func itemText(it plans.PlanItem) string {
@@ -697,6 +698,13 @@ func cardFindings(c plans.PlanCard, limits policy.Limits, pins map[string]policy
 	return out
 }
 
+// noRung is the finding on card key put with no rung: the planner names
+// the rung each card starts on, and the hand-in carries the finding until
+// it does.
+func noRung(key string) string {
+	return fmt.Sprintf("plan: card %s: no rung. Name it with put_card: cheap starts the card on small, for routine, well-specified work; frontier starts it on big, for hard work. Give rung_reason, one line on why", key)
+}
+
 // planBriefs passes cards, a plan's new cards, through the filing door
 // on the planner's try (cardBrief): err is a read of refs that failed a
 // try before the last.
@@ -834,11 +842,6 @@ func planSHA(p plans.Plan) (json.RawMessage, string, error) {
 	return b, hex.EncodeToString(sum[:]), nil
 }
 
-// planMarker marks a plan revision's comment on the plan's issue.
-func planMarker(taskID string, revision int) string {
-	return fmt.Sprintf("<!-- factoryd plan %s revision %d -->", taskID, revision)
-}
-
 // cardMarker marks a plan card's issue.
 func cardMarker(taskID, key string) string {
 	return fmt.Sprintf("<!-- factoryd plan %s card %s -->", taskID, key)
@@ -855,8 +858,7 @@ type PlanRow struct {
 // card by its key and title.
 type PlanFollowUp struct{ What, Key, Title string }
 
-// Line is f as the plan's comment and the console list it under the card
-// that leaves it.
+// Line is f as the console lists it under the card that leaves it.
 func (f PlanFollowUp) Line() string {
 	return fmt.Sprintf("Leaves %s to %s (%s).", strings.TrimSpace(f.What), f.Title, f.Key)
 }
@@ -880,9 +882,9 @@ func cell(s string) string {
 	return strings.ReplaceAll(strings.Join(strings.Fields(s), " "), "|", `\|`)
 }
 
-// specBlock is the plan's spec as the plan's comment and the integration
-// card's body carry it: the outcome, then the glossary line by line; ""
-// when the plan carries no spec.
+// specBlock is the plan's spec as the architect and the prover read it:
+// the outcome, then the glossary line by line; "" when the plan carries
+// no spec.
 func specBlock(p plans.Plan) string {
 	if p.Spec == nil {
 		return ""
@@ -898,15 +900,19 @@ func specBlock(p plans.Plan) string {
 	return b.String()
 }
 
-// planComment is revision's comment on its plan task's issue before its
-// marker, the revision's record, which asks for no answer (its face does,
-// planFaceComment): the summary, the spec, the stages of a plan of more
-// than one, and one row per card in filing order, with its issue once
-// filed (issues by key), its stage in a plan of more than one and, when
-// p's spec deploys, the deploy owner's mark; then the keys it takes off
-// main, the criteria, the questions, and the brief of each card of the
-// stage p cuts in a details block.
-func planComment(revision int, p plans.Plan, issues map[string]int64) string {
+// shownSummary bounds the plan's summary in its comment, in bytes.
+const shownSummary = 2 << 10
+
+// PlanComment is revision's comment on its plan task's issue, the
+// revision's record for a human, which asks for no answer (its face does,
+// planFaceComment): the spec's outcome, the summary up to shownSummary,
+// what changed against prev, the revision before (nil: none), the stages
+// of a plan of more than one, one row per card in filing order, with its
+// rung, its issue once filed (issues by key), its stage in a plan of more
+// than one and, when p's spec deploys, the deploy owner's mark; then the
+// keys it takes off main, the criteria by their promises and the
+// questions. A card's brief is on the card's issue, not here.
+func PlanComment(revision int, p plans.Plan, prev *plans.Plan, issues map[string]int64) string {
 	edges := plans.PlanEdges(p)
 	needed, owner := p.Spec != nil && p.Spec.Deploy, deployOwner(p)
 	var b strings.Builder
@@ -914,9 +920,16 @@ func planComment(revision int, p plans.Plan, issues map[string]int64) string {
 	if issues != nil {
 		b.WriteString(" It asks no question, so its cards are filed: the table names their issues.")
 	}
-	fmt.Fprintf(&b, "\n\n%s\n\n", strings.TrimSpace(p.Summary))
-	if s := specBlock(p); s != "" {
-		b.WriteString(s + "\n\n")
+	b.WriteString("\n\n")
+	if p.Spec != nil && strings.TrimSpace(p.Spec.Outcome) != "" {
+		fmt.Fprintf(&b, "Outcome: %s\n\n", strings.TrimSpace(p.Spec.Outcome))
+	}
+	fmt.Fprintf(&b, "%s\n\n", textutil.Truncate(strings.TrimSpace(p.Summary), shownSummary))
+	if p.NotDone != "" {
+		fmt.Fprintf(&b, "%s%s\n\n", notDoneLead, p.NotDone)
+	}
+	if prev != nil {
+		b.WriteString(revisionChanges(revision-1, *prev, p) + "\n\n")
 	}
 	staged := len(stageList(p)) > 1
 	if staged {
@@ -929,7 +942,7 @@ func planComment(revision int, p plans.Plan, issues map[string]int64) string {
 		}
 		b.WriteString("\n")
 	}
-	head, rule := "| # | key | role | title | depends on | issue |", "|---|---|---|---|---|---|"
+	head, rule := "| # | key | role | title | depends on | rung | issue |", "|---|---|---|---|---|---|---|"
 	if staged {
 		head, rule = head+" stage |", rule+"---|"
 	}
@@ -943,8 +956,8 @@ func planComment(revision int, p plans.Plan, issues map[string]int64) string {
 		if n := issues[c.Key]; n != 0 {
 			issue = fmt.Sprintf("#%d", n)
 		}
-		fmt.Fprintf(&b, "| %d | %s | %s | %s | %s | %s |", i+1, cell(c.Key), cell(c.Role), cell(c.Title),
-			cell(strings.Join(dependsOn(order, edges, c.Key), ", ")), issue)
+		fmt.Fprintf(&b, "| %d | %s | %s | %s | %s | %s | %s |", i+1, cell(c.Key), cell(c.Role), cell(c.Title),
+			cell(strings.Join(dependsOn(order, edges, c.Key), ", ")), cell(c.Rung), issue)
 		if staged {
 			fmt.Fprintf(&b, " %s |", cell(stageCell(c.Stage)))
 		}
@@ -965,13 +978,13 @@ func planComment(revision int, p plans.Plan, issues map[string]int64) string {
 	}
 	if len(p.Criteria) > 0 {
 		cited := citations(p)
-		b.WriteString("\n| # | id | kind | names | cited by |\n|---|---|---|---|---|\n")
+		b.WriteString("\n| # | id | kind | promise | cited by |\n|---|---|---|---|---|\n")
 		for i, k := range p.Criteria {
 			id := cell(k.ID)
 			if k.Replaces != "" {
 				id += " (replaces " + cell(k.Replaces) + ")"
 			}
-			fmt.Fprintf(&b, "| %d | %s | %s | %s | %s |\n", i+1, id, cell(k.Kind), cell(criterionNames(k)), cell(strings.Join(cited[k.ID], ", ")))
+			fmt.Fprintf(&b, "| %d | %s | %s | %s | %s |\n", i+1, id, cell(k.Kind), cell(cmp.Or(k.Promise, criterionNames(k))), cell(strings.Join(cited[k.ID], ", ")))
 		}
 	}
 	if len(p.Questions) > 0 {
@@ -980,17 +993,77 @@ func planComment(revision int, p plans.Plan, issues map[string]int64) string {
 			b.WriteString(QuestionLine(i+1, q) + "\n")
 		}
 	}
-	for _, c := range order {
-		if c.Stage != p.Stage {
-			continue
-		}
-		var leaves strings.Builder
-		for _, f := range planFollowUps(p, c) {
-			leaves.WriteString(f.Line() + "\n")
-		}
-		fmt.Fprintf(&b, "\n<details><summary>%s: %s</summary>\n\n%s\n\n%s%s</details>\n", cell(c.Key), cell(c.Title), strings.TrimSpace(c.Brief), cardFacts(c, p), leaves.String())
+	if issues != nil {
+		b.WriteString("\nEach card's brief is on its issue.\n")
+	} else {
+		b.WriteString("\nEach card's brief goes on its issue when the cards are filed.\n")
 	}
 	return b.String()
+}
+
+// revisionChanges is what next changes against prev, revision n: the
+// cards it adds, drops and changes by key, the criteria by id, and whether
+// its spec changed; "nothing changed" for none.
+func revisionChanges(n int, prev, next plans.Plan) string {
+	var parts []string
+	diff := func(what string, before, after map[string]string, order []string) {
+		var added, dropped, changed []string
+		for _, k := range order {
+			switch was, ok := before[k]; {
+			case !ok:
+				added = append(added, k)
+			case was != after[k]:
+				changed = append(changed, k)
+			}
+		}
+		for k := range before {
+			if _, ok := after[k]; !ok {
+				dropped = append(dropped, k)
+			}
+		}
+		slices.Sort(dropped)
+		var said []string
+		say := func(verb string, keys []string) {
+			if len(keys) > 0 {
+				said = append(said, verb+" "+strings.Join(keys, ", "))
+			}
+		}
+		say("added", added)
+		say("dropped", dropped)
+		say("changed", changed)
+		if len(said) > 0 {
+			parts = append(parts, what+" "+strings.Join(said, ", "))
+		}
+	}
+	cards := func(p plans.Plan) (map[string]string, []string) {
+		m, order := map[string]string{}, []string{}
+		for _, c := range p.Cards {
+			j, _ := json.Marshal(c)
+			m[c.Key], order = string(j), append(order, c.Key)
+		}
+		return m, order
+	}
+	criteria := func(p plans.Plan) (map[string]string, []string) {
+		m, order := map[string]string{}, []string{}
+		for _, c := range p.Criteria {
+			j, _ := json.Marshal(c)
+			m[c.ID], order = string(j), append(order, c.ID)
+		}
+		return m, order
+	}
+	before, _ := cards(prev)
+	after, order := cards(next)
+	diff("cards", before, after, order)
+	before, _ = criteria(prev)
+	after, order = criteria(next)
+	diff("criteria", before, after, order)
+	if specChanged(plans.Plan{Spec: prev.Spec}, plans.Plan{Spec: next.Spec}) {
+		parts = append(parts, "the spec changed")
+	}
+	if len(parts) == 0 {
+		parts = []string{"nothing changed"}
+	}
+	return fmt.Sprintf("Against revision %d: %s.", n, strings.Join(parts, "; "))
 }
 
 // QuestionLine is question n of a plan as its comment and the project
@@ -1046,20 +1119,6 @@ func cardAcceptance(c plans.PlanCard, p plans.Plan) string {
 			fmt.Fprintf(&b, "%s- %s (%s): %s\n", head, k.ID, k.Kind, criterionNames(k))
 			head = ""
 		}
-	}
-	return b.String()
-}
-
-// cardFacts are a card's directories, acceptance tests, each criterion
-// of plan p its items cite, in full, and rung, as the plan comment lists
-// them. Nothing reads them back: the card's issue carries its fields in
-// the card block (CardFields).
-func cardFacts(c plans.PlanCard, p plans.Plan) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Directories (guidance, not a boundary): %s\n", cmp.Or(strings.Join(c.Directories, ", "), "none"))
-	b.WriteString(cardAcceptance(c, p))
-	if c.Rung != "" {
-		fmt.Fprintf(&b, "Rung: %s, %s\n", c.Rung, cmp.Or(strings.TrimSpace(c.RungReason), "the planner's choice"))
 	}
 	return b.String()
 }
@@ -1737,7 +1796,7 @@ func readsFinding(work sessionWork, tools []string) string {
 // refuses it; else raw and sha are the plan to store as the task's next
 // revision, the newest's stored row for a re-file of the newest by value.
 func (r *planning) judgeFiling(ctx context.Context, f planFiling, p plans.Plan, cards []string) (_ plans.Plan, raw json.RawMessage, sha string, found []string, err error) {
-	t, shape, st, taskID := f.t, f.shape, f.st, f.t.ID
+	t, st, taskID := f.t, f.st, f.t.ID
 	pins, unread := r.companionPins(ctx, f.v, t.Repository)
 	if len(unread) > 0 {
 		return p, nil, "", unread, nil
@@ -1745,7 +1804,7 @@ func (r *planning) judgeFiling(ctx context.Context, f planFiling, p plans.Plan, 
 	for i := range p.Cards {
 		p.Cards[i].Companions = pins
 	}
-	if p, found = handInFindings(st, shape, p, cards); len(found) > 0 {
+	if p, found = handInFindings(f, p, cards); len(found) > 0 {
 		return p, nil, "", found, nil
 	}
 	// a re-file of the newest revision by value: already stored. By
@@ -1801,22 +1860,36 @@ func (r *planning) filed(ctx context.Context, f planFiling, p plans.Plan, n int,
 	return res, nil
 }
 
-// handInFindings are the findings the hand-in of plan p, a run's whole
-// plan, reads nothing for: items, the findings p's spec, stages, criteria
-// and cards were stored with on their own, then the follow-ups', the
-// stages' and the set's (planSetFindings) and the record's
-// (recordFindings, replanFindings), and p as the hand-in stores it. The
-// plan cuts the stage filingStage names: factoryd stamps it on the plan,
-// and on each card and criterion the newest revision does not hold, so
-// what an earlier stage brought in keeps its stage.
-func handInFindings(st replanState, shape policy.PlanShape, p plans.Plan, items []string) (plans.Plan, []string) {
+// handInFindings are the findings the hand-in of plan f's p, a run's
+// whole plan, refuses it for: items, the findings p's spec, stages,
+// criteria and cards were stored with on their own, then the follow-ups',
+// the stages' and the questions', and every finding its filing raises
+// (filingFindings) on the whole plan, the items a run's draft copied
+// untouched included, each finding once; and p as the hand-in stores it.
+// The plan cuts the stage filingStage names: factoryd stamps it on the
+// plan, and on each card and criterion the newest revision does not hold,
+// so what an earlier stage brought in keeps its stage.
+func handInFindings(f planFiling, p plans.Plan, items []string) (plans.Plan, []string) {
+	st := f.st
 	p = stamped(st.newest, p, filingStage(st.step, st.newest, p.Stages))
 	p.Replaced = replacedSince(st.newest, p)
 	p, started := integrationItems(st, p)
-	for i := range p.Cards {
-		p.Cards[i].Image = cardImage(p.Cards[i].Image)
-	}
-	return p, slices.Concat(items, started, followUpFindings(stageCards(p)), stageSetFindings("plan", p, shape), planSetFindings(p, shape, ""), questionBounds(p.Questions), recordFindings(st, p), replanFindings(st, p))
+	p, filing := filingFindings(st, p, f.shape, f.v.Document.Limits, ProjectPins(f.v, f.t.Repository))
+	found := slices.Concat(items, started, followUpFindings(stageCards(p)), stageSetFindings("plan", p, f.shape), questionBounds(p.Questions), filing)
+	seen := map[string]bool{}
+	return p, slices.DeleteFunc(found, func(line string) bool {
+		was := seen[line]
+		seen[line] = true
+		return was
+	})
+}
+
+// filingFindings are the findings the filing of plan p refuses it for
+// under record st: the plan's (judgePlan) and the record's
+// (recordFindings, replanFindings); and p with its images normalised.
+func filingFindings(st replanState, p plans.Plan, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin) (plans.Plan, []string) {
+	p, found := judgePlan(p, shape, limits, pins)
+	return p, slices.Concat(found, recordFindings(st, p), replanFindings(st, p))
 }
 
 // replacedSince is the Replaced stamp of next, the revision after prev
@@ -2458,9 +2531,11 @@ func specChanged(prev, next plans.Plan) bool {
 }
 
 // ConfirmationQuestion is the confirmation question's text: what an
-// answer does, the spec inline with the structure rules it switches off
-// and those it dropped, the criteria by id and kind, the stages of a plan
-// of more than one, and where the whole plan reads.
+// answer does, the spec's outcome, what of the ask the replan left
+// undone, the rest of the spec inline with the structure rules it
+// switches off and those it dropped, the criteria by id and kind, the
+// stages of a plan of more than one, and where its cards and criteria
+// read.
 func ConfirmationQuestion(revision int, p plans.Plan, dropped []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Confirmation of the spec and the criteria of plan revision %d: Confirm the plan fixes the spec and the criteria; Ask for changes sends your words to the next planner round. The criteria are fixed only when this is confirmed.",
@@ -2469,6 +2544,11 @@ func ConfirmationQuestion(revision int, p plans.Plan, dropped []string) string {
 		if o := strings.TrimSpace(p.Spec.Outcome); o != "" {
 			fmt.Fprintf(&b, "\nOutcome: %s", o)
 		}
+	}
+	if p.NotDone != "" {
+		fmt.Fprintf(&b, "\n%s%s", notDoneLead, p.NotDone)
+	}
+	if p.Spec != nil {
 		if len(p.Spec.RulesOff) > 0 {
 			fmt.Fprintf(&b, "\n%s", RulesOffConfirmation(*p.Spec))
 		}
@@ -2489,9 +2569,13 @@ func ConfirmationQuestion(revision int, p plans.Plan, dropped []string) string {
 	if names := StageNames(p); len(names) > 0 {
 		fmt.Fprintf(&b, "\nStages: %s.", strings.Join(names, ", "))
 	}
-	b.WriteString("\nThe whole plan is in the plan's comment on this issue.")
+	b.WriteString("\nThe plan's comment on this issue lists its cards and criteria.")
 	return b.String()
 }
+
+// notDoneLead leads what of the ask a replan left undone, on the plan's
+// comment and its confirmation.
+const notDoneLead = "Left undone of the ask: "
 
 // RulesOffConfirmation is the confirmation question's line of a spec that
 // switches structure rules off.
@@ -2499,40 +2583,85 @@ func RulesOffConfirmation(s plans.Spec) string {
 	return strings.TrimSpace(fmt.Sprintf("This plan switches off structure rules: %s. %s", s.RulesOffLine(), s.RulesOffReason))
 }
 
-// postPlan puts revision's comment on the plan's issue, sanitised, with
-// the cards' issues once filed (putMarked).
+// postPlan puts revision's comment on the plan's issue, with the cards'
+// issues once filed and what changed against the revision before
+// (putComment).
 func (r *planning) postPlan(ctx context.Context, t kernel.Task, repo kernel.Repo, revision int, p plans.Plan, issues map[string]int64) (int64, error) {
-	text := planComment(revision, p, issues)
+	var prev *plans.Plan
+	if revision > 1 {
+		rev, ok, err := r.store.PlanRevision(ctx, t.ID, revision-1)
+		if err != nil {
+			return 0, err
+		}
+		if ok {
+			prev = &plans.Plan{}
+			if err := json.Unmarshal(rev.Plan, prev); err != nil {
+				return 0, fmt.Errorf("plan %s revision %d: %w", t.ID, revision-1, err)
+			}
+		}
+	}
+	text := PlanComment(revision, p, prev, issues)
 	if in, err := r.inside(ctx, t.ID, revision); err != nil {
 		return 0, err
 	} else if in {
 		head, rest, _ := strings.Cut(text, "\n\n")
 		text = head + " " + insideLine + "\n\n" + rest
 	}
-	return r.putMarked(ctx, t, repo, planMarker(t.ID, revision), text)
+	return r.putComment(ctx, t, repo, revision, commentPlan, text)
 }
 
-// putMarked puts text on t's issue, sanitised, under marker: it edits the
-// bot's comment the marker finds, or posts it, and answers its id.
-func (r *planning) putMarked(ctx context.Context, t kernel.Task, repo kernel.Repo, marker, text string) (int64, error) {
-	body := r.Scrub.String(r.untrusted(t, text)) + "\n" + marker
-	have, err := r.forgejo.ListIssueComments(ctx, repo.Owner, repo.Name, t.IssueNumber)
+// The kinds of a revision's comments on its plan's issue.
+const (
+	commentPlan      = "plan"
+	commentQuestions = "questions"
+)
+
+// stepPlanComment records the id of a revision's comment of a kind on the
+// plan's issue, so the factory edits it by its id and never finds it by
+// listing the issue's comments.
+const stepPlanComment = "plan_comment"
+
+// putComment puts text on t's issue, sanitised, as revision's comment of
+// kind: it edits the comment whose id the plan's timeline records
+// (stepPlanComment), or posts one and records its id, also in place of a
+// recorded one Forgejo no longer has. It answers the comment's id.
+func (r *planning) putComment(ctx context.Context, t kernel.Task, repo kernel.Repo, revision int, kind, text string) (int64, error) {
+	body := r.Scrub.String(r.untrusted(t, text))
+	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
+	if err != nil {
+		return 0, fmt.Errorf("the timeline of %s: %w", t.ID, err)
+	}
+	if id := planCommentOf(tl, revision, kind); id != 0 {
+		if err := r.forgejo.EditIssueComment(ctx, repo.Owner, repo.Name, id, body); !errors.Is(err, kernel.ErrNotFound) {
+			return id, err
+		}
+	}
+	id, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, body)
 	if err != nil {
 		return 0, err
 	}
-	for _, c := range have {
-		if c.Author == r.forgejo.BotUser && strings.Contains(c.Body, marker) {
-			if c.Body == body {
-				return c.ID, nil
-			}
-			return c.ID, r.forgejo.EditIssueComment(ctx, repo.Owner, repo.Name, c.ID, body)
+	return id, r.timeline.Append(ctx, t.ID, stepPlanComment, map[string]any{"revision": revision, "kind": kind, "comment": id})
+}
+
+// planCommentOf is the id of revision's comment of kind that timeline tl
+// records last, 0 for none.
+func planCommentOf(tl []byte, revision int, kind string) int64 {
+	var id int64
+	for line := range bytes.SplitSeq(tl, []byte("\n")) {
+		var m struct {
+			Step, Kind string
+			Revision   int
+			Comment    int64
+		}
+		if json.Unmarshal(line, &m) == nil && m.Step == stepPlanComment && m.Revision == revision && m.Kind == kind {
+			id = m.Comment
 		}
 	}
-	return r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, body)
+	return id
 }
 
 // planFaceComment is the face of plan case c on the plan's issue: one
-// comment per revision, under its own marker, which names the revision's
+// comment per revision (putComment), which names the revision's
 // questions at the human and c's, each with the answer its face suggests
 // and the grounds (a faced one's as its face row holds it, c's as row
 // asks it), and ends with next. The revision's first face posts it, each
@@ -2582,7 +2711,7 @@ func (r *planning) planFaceComment(ctx context.Context, t kernel.Task, repo kern
 		fmt.Fprintf(&b, "%d. %s\n%s", index(k), textutil.FirstLine(cmp.Or(question, k.Problem)), recs[k.ID])
 	}
 	b.WriteString("\n" + next)
-	return r.putMarked(ctx, t, repo, fmt.Sprintf("<!-- factoryd questions of plan %s revision %d -->", t.ID, revision), b.String())
+	return r.putComment(ctx, t, repo, revision, commentQuestions, b.String())
 }
 
 // stepFiling marks the start of a revision's filing: its cards file from
@@ -2612,23 +2741,21 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 	if err != nil {
 		return ChildrenResult{}, err
 	}
-	p, findings := judgePlan(p, shape, v.Document.Limits, ProjectPins(r.cfg.Policy(), t.Repository))
 	// a card may have ended or merged since the revision was stored: it is
-	// judged again, as at its storing; once its filing started under this
+	// judged again, as at its hand-in; once its filing started under this
 	// replan, it passed every check, its own cards are in the record, and
 	// it goes on
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
 	if err != nil {
 		return ChildrenResult{}, fmt.Errorf("the timeline of %s: %w", t.ID, err)
 	}
-	if n, started := openRevision(tl, stepFiling, plans.StepReplan); started && n == revision {
-		findings = nil
-	} else {
+	var findings []string
+	if n, started := openRevision(tl, stepFiling, plans.StepReplan); !started || n != revision {
 		st, err := r.replanState(ctx, t, tl, revision)
 		if err != nil {
 			return ChildrenResult{}, err
 		}
-		findings = append(findings, slices.Concat(recordFindings(st, p), replanFindings(st, p))...)
+		p, findings = filingFindings(st, p, shape, v.Document.Limits, ProjectPins(r.cfg.Policy(), t.Repository))
 	}
 	if len(findings) > 0 {
 		note := fmt.Sprintf("revision %d files no cards. The planner was told:\n\n%s", revision, "- "+strings.Join(findings, "\n- "))

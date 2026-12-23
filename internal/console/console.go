@@ -280,9 +280,10 @@ type Config struct {
 	// AnswerPlanQuestions signals a plan task's workflow with every answer
 	// of one turn at once (factoryd.AnswerPlanQuestions).
 	AnswerPlanQuestions func(ctx context.Context, taskID string, revision int, answers []factoryd.PlanAnswer, by string) error
-	// DecideHoldout stores a writer's okay or drop of one hold-out of a
-	// plan's newest revision (factoryd.DecideHoldout).
-	DecideHoldout func(ctx context.Context, taskID string, round, idx int, verb, by string) error
+	// DecideHoldout stores a writer's okay or drop of one proposed
+	// hold-out of a plan's newest revision, or a human's drop of a kept
+	// one, with its reason (factoryd.DecideHoldout).
+	DecideHoldout func(ctx context.Context, taskID string, round, idx int, verb, reason string, human bool) error
 	// GrantCriteria records an approver's grant of one more bounded card
 	// for a plan's open criteria (factoryd.GrantCriteria). DecideCriterion
 	// records their met on one human criterion, or their waiver of any
@@ -432,6 +433,10 @@ type Config struct {
 	// (factoryd's Runner.MessageSession); nil offers the project agent no
 	// steer.
 	Steer func(ctx context.Context, taskID, user, text string) error
+	// KeepMessage keeps a writer's message for the next session of a task
+	// none of whose sessions runs (factoryd's Runner.KeepMessage); a
+	// console with Steer has it.
+	KeepMessage func(ctx context.Context, taskID, user, text string) error
 	// SessionBriefs are the texts each session of a card got (the task
 	// store's SessionBriefs); nil shows none.
 	SessionBriefs func(ctx context.Context, taskID string) ([]factoryd.SessionBrief, error)
@@ -449,6 +454,10 @@ type Config struct {
 	// refuses a Config without either.
 	OpenCasesOf func(ctx context.Context, taskID string) ([]cases.Case, error)
 	CaseSteps   func(ctx context.Context, caseID int64) ([]cases.CaseStep, error)
+	// CasesOf are every case of a card, oldest first (factoryd's PGStore):
+	// a reply that names a card is refused once when a human answered one
+	// of its cases after the turn last read it. Nil checks none.
+	CasesOf func(ctx context.Context, taskID string) ([]cases.Case, error)
 	// CaseDesk is a repository's live cases with their steps, newest asks
 	// and last answers (factoryd's PGStore): Needs you shows each card
 	// that holds a case at the human as one row. New refuses a Config

@@ -144,7 +144,7 @@ func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (relea
 	if q.waiters[0] != w {
 		return nil, fmt.Sprintf("%d sessions ahead in line for a node", slices.Index(q.waiters, w))
 	}
-	_, release, why, err := room.Take(ctx, w.pod, w.need)
+	_, release, why, _, err := room.Take(ctx, w.pod, w.need)
 	if err != nil {
 		return nil, "the nodes cannot be read"
 	}
@@ -301,19 +301,23 @@ func PodNeedOf(pod map[string]any) kube.PodNeed {
 }
 
 // takeRoom is the room for the session's pod, promised until the pod is
-// scheduled (runSession calls the release). An activity the workflow
-// scheduled after its wait step (ctx from roomWaited) claims the room that
-// step held, or else takes room now and fails with sessionfacts.ErrRoomLost when a node
-// has none or a card is ahead in line. An activity of a run from before the
-// wait step waits here itself. With no node bound (Placer nil) it waits for
-// nothing.
+// scheduled (runSession calls the release), as roomFor takes it.
 func (r *session) takeRoom(ctx context.Context, t kernel.Task, s sessionSpec, workerStop <-chan struct{}) (release func(), err error) {
 	if r.Placer == nil {
 		return func() {}, nil
 	}
-	pod, need := r.agentNamespace(t.ID)+"/"+gateway.SessionPod+s.id, PodNeedOf(r.workerPodSpec(t, s))
+	return r.roomFor(ctx, t, r.agentNamespace(t.ID)+"/"+gateway.SessionPod+s.id, PodNeedOf(r.workerPodSpec(t, s)), "session "+s.id, workerStop)
+}
+
+// roomFor is the room for pod (namespace/name) of task t, which requests
+// need. An activity the workflow scheduled after its wait step (ctx from
+// roomWaited) claims the room that step held, or else takes room now and
+// fails with sessionfacts.ErrRoomLost when a node has none or a card is
+// ahead in line. An activity of a run from before the wait step waits
+// here itself, what naming it in the log. The caller has a Placer.
+func (r *session) roomFor(ctx context.Context, t kernel.Task, pod string, need kube.PodNeed, what string, workerStop <-chan struct{}) (release func(), err error) {
 	if ctx.Value(roomWaitedKey{}) == nil {
-		return r.waitRoom(ctx, t, pod, need, "session "+s.id, workerStop)
+		return r.waitRoom(ctx, t, pod, need, what, workerStop)
 	}
 	if release := r.rooms.claim(t.ID); release != nil {
 		return release, nil

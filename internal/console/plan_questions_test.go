@@ -86,27 +86,21 @@ const (
 	agentStep      = " Record your analysis and the option you recommend (`attach_analysis`)."
 )
 
-// A human's own message that carries the confirmation decides it as the human at every level.
-// A turn that absorbed a timer's or a watch's row decides as the agent, so it cannot confirm a
-// revision that takes work off main at autonomous.
-func TestAPlanAnswerIsTheHumansOnlyOnTheLineTheyTyped(t *testing.T) {
+// The agent's plan answer in a human's turn is the agent's, whatever line the human typed: the
+// plan's guard refuses it below full auto, and at full auto on a revision that takes work off
+// main, with the agent's step. The human's press of the same call decides it as the human.
+func TestAPlanAnswerIsTheHumansOnlyOnTheirPress(t *testing.T) {
 	const confirm = `{"task_id":"t-p","revision":1,"question":1,"decision":"confirm","text":"fine"}`
 	const changes = `{"task_id":"t-p","text":"split the API card"}`
 	for _, c := range []struct {
-		name, level, birth, tool, args, want string
-		absorbed                             int // 0 none, 1 and 2 a wake's row queued before and after the human's line, 3 a human's row landed after it, 4 a wake turn with the line, 5 no line of its own, 6 a line whose row left the thread
+		name, level, tool, args, want string
+		pressed                       bool
 	}{
-		{"the human's line at autonomous", policy.AutonomyAutonomous, "", "answer", confirm, "Confirmed plan #20", 0},
-		{"the human's line at full auto, work off main", policy.AutonomyFullAuto, "", "answer", confirm, "Confirmed plan #20", 0},
-		{"the human's line, request_changes at autonomous", policy.AutonomyAutonomous, "", "request_changes", changes, "Your change request is on plan #20", 0},
-		{"a timer's row absorbed", policy.AutonomyAutonomous, "wake_timer", "answer", confirm, refusedBelowC + agentStep, 1},
-		{"a watch's row absorbed", policy.AutonomyAutonomous, "wake_card", "answer", confirm, refusedBelowC + agentStep, 2},
-		{"a timer's row absorbed at full auto, work off main", policy.AutonomyFullAuto, "wake_timer", "answer", confirm, refusedOffMain + agentStep, 1},
-		{"a watch's row absorbed, request_changes at autonomous", policy.AutonomyAutonomous, "wake_card", "request_changes", changes, refusedBelowA + agentStep, 2},
-		{"a queued human row landed after the turn's own row", policy.AutonomyAutonomous, "", "answer", confirm, "Confirmed plan #20", 3},
-		{"a wake turn, whatever rows it holds", policy.AutonomyAutonomous, "", "answer", confirm, refusedBelowC + agentStep, 4},
-		{"a turn with no row of its own that lands a human's", policy.AutonomyAutonomous, "", "answer", confirm, refusedBelowC + agentStep, 5},
-		{"a line whose row left the thread before a human's next", policy.AutonomyAutonomous, "", "answer", confirm, refusedBelowC + agentStep, 6},
+		{"the agent's confirm at autonomous", policy.AutonomyAutonomous, "answer", confirm, refusedBelowC + agentStep, false},
+		{"the agent's confirm at full auto, work off main", policy.AutonomyFullAuto, "answer", confirm, refusedOffMain + agentStep, false},
+		{"the agent's request_changes at autonomous", policy.AutonomyAutonomous, "request_changes", changes, refusedBelowA + agentStep, false},
+		{"the human's press of the confirm at autonomous", policy.AutonomyAutonomous, "answer", confirm, "Confirmed plan #20", true},
+		{"the human's press of request_changes at autonomous", policy.AutonomyAutonomous, "request_changes", changes, "Your change request is on plan #20", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, trn, _ := planGuardRig(t, true, "api")
@@ -118,54 +112,26 @@ func TestAPlanAnswerIsTheHumansOnlyOnTheLineTheyTyped(t *testing.T) {
 				t.Fatal(err)
 			}
 			trn.conv = conv
-			add := func(m messenger.ChatMessage) {
-				m.Conversation = conv
-				if _, err := r.pg.AddChatMessage(t.Context(), "sf/code", "sebastian", m); err != nil {
-					t.Fatal(err)
-				}
+			line, err := r.pg.AddChatMessage(t.Context(), "sf/code", "sebastian", messenger.ChatMessage{Role: "user", Content: "confirm it: the plan matches", Conversation: conv})
+			if err != nil {
+				t.Fatal(err)
 			}
-			add(messenger.ChatMessage{Role: "user", Content: "hello"})
-			add(messenger.ChatMessage{Role: "assistant", Content: "Hello."})
-			wake := messenger.ChatMessage{Role: "user", Content: "The timer you set on #20 is due.", Queued: true, BirthKind: c.birth}
-			human := messenger.ChatMessage{Role: "user", Content: "confirm it: the plan matches", Queued: c.absorbed == 1 || c.absorbed == 2}
-			switch c.absorbed {
-			case 0:
-				add(human)
-			case 1:
-				add(wake)
-				add(human)
-				trn.landUnread()
-			case 2:
-				add(human)
-				add(wake)
-				trn.landUnread()
-			case 3:
-				add(human)
-				add(messenger.ChatMessage{Role: "user", Content: "and what about #12?", Queued: true})
-				trn.landUnread()
-			case 4:
-				add(human)
-				trn.a.wake = true
-			case 5:
-				add(messenger.ChatMessage{Role: "user", Content: "yes, confirm", Queued: true})
-				trn.landUnread()
-			case 6:
-				add(human)
-				add(messenger.ChatMessage{Role: "user", Content: "yes, confirm"})
-			}
-			rows, _ := r.pg.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 50)
-			if i := slices.IndexFunc(rows, func(m messenger.ChatMessage) bool { return m.Content == human.Content }); i >= 0 {
-				trn.line = rows[i].ID
-			}
-			if c.absorbed == 6 {
-				if _, err := r.pg.AbandonChatMessage(t.Context(), "sf/code", "sebastian", conv, trn.line); err != nil {
-					t.Fatal(err)
-				}
-			}
+			trn.line = line
 			if err := trn.begin(); err != nil {
 				t.Fatal(err)
 			}
-			res, _, _ := trn.call(factoryd.OperatorCall{Name: c.tool, Arguments: c.args})
+			var res string
+			if c.pressed {
+				tool, _ := r.c.chatTool(c.tool)
+				var in toolInput
+				if err := json.Unmarshal([]byte(c.args), &in); err != nil {
+					t.Fatal(err)
+				}
+				trn.a.decider = "member"
+				res, _ = trn.runTool(tool, c.args, in)
+			} else {
+				res, _, _ = trn.call(factoryd.OperatorCall{Name: c.tool, Arguments: c.args})
+			}
 			if !strings.HasPrefix(res, c.want) || strings.HasPrefix(c.want, "Refused") && res != c.want {
 				t.Errorf("result %q, want %q", res, c.want)
 			}
@@ -257,6 +223,69 @@ func TestAnExtraPromiseIsKeptOnlyOnTheFactsTheThreadHolds(t *testing.T) {
 	trn.calls = []messenger.ChatToolCall{{Name: "answer", Result: got}}
 	if got, want := keep("4"), "Kept extra promise 4 of plan #20. It cannot be undone."; got != want {
 		t.Errorf("after the refusal carried the facts: %q, want %q", got, want)
+	}
+}
+
+// A human drops a kept extra promise on the plan's card: the plan's fold
+// lists the extra promises a decision reached, a kept one with Drop it and
+// a note, and one a criteria gate of the plan's cards found green as met,
+// with no Drop it. A press with no note is refused, the agent is told the
+// drop is the human's, and the human's drop with a note takes it off the
+// plan, the drawer then showing it dropped with the note.
+func TestAHumanDropsAKeptExtraPromiseOnThePlansCard(t *testing.T) {
+	r, _ := newReadsRig(t)
+	plan, _ := json.Marshal(plans.Plan{Summary: "An API."})
+	r.patch(t, "t-p", `status = 'running'`)
+	r.rewritePlan(t, "t-p", 1, plan)
+	const claim, green = "A label holding a double quote is stored and read back as the same label", "An edge a to b and b to a both draw"
+	if _, err := r.pg.PutPlanProofs(t.Context(), "t-p", 1, []gateresults.PlanProof{{Idx: 1, Round: 1, ID: "label_round_trip", Origin: gateresults.ProofOriginHoldout,
+		State: gateresults.ProofOkayed, Claim: claim, Inputs: "a label a\"b", Expected: "the label a\"b"},
+		{Idx: 2, Round: 1, ID: "edge_pair", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofOkayed, Claim: green, Inputs: "edges a-b and b-a", Expected: "two arrows"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-p-int", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/code",
+		Source: kernel.SourcePlan, Parent: "t-p", PlanKey: "int", Objective: "card"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pg.DB().ExecContext(t.Context(), `INSERT INTO events (repository, task_id, kind, actor, via, detail)
+		VALUES ('sf/code', 't-p-int', 'gate_criteria', 'factoryd', 'factoryd', '{"holdouts": [{"id": "holdout-2", "verdict": "green"}]}')`); err != nil {
+		t.Fatal(err)
+	}
+	ck, s := r.loggedIn(t)
+	opened := drawer(t, r, ck, "t-p", "overview")
+	for _, want := range []string{"<h4>The extra promises</h4>", "<b>" + claim + "</b> kept", "<b>" + green + "</b> kept, met at a criteria gate", `data-answer="drop_holdout/kept"`, "Why it goes", `name="verb" value="drop"`} {
+		if !strings.Contains(opened, want) {
+			t.Fatalf("the plan's drawer lacks %q:\n%s", want, opened)
+		}
+	}
+	if n := strings.Count(opened, `name="index" value=`); n != 1 {
+		t.Fatalf("the plan's drawer offers %d drops, want the unmet one's alone:\n%s", n, opened)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/tasks/t-p/plan/holdout", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
+	var no *refusal
+	const bare = "Dropping a kept extra promise takes your reason in the note, 1 to 1000 characters."
+	if err := r.c.doDecideHoldout(t.Context(), button(req), "t-p", 1, 1, "drop", " ", nil); !errors.As(err, &no) || no.status != http.StatusBadRequest || no.msg != bare {
+		t.Fatalf("a drop with no note = %v, want 400 %q", err, bare)
+	}
+	var events []string
+	agent := r.chatTurnOf(t, s, &events).a
+	agent.decider, agent.level = "agent", policy.AutonomyFullAuto
+	const human = "Extra promise 1 of plan #20 is kept, and a kept one is the human's to drop, with Drop it and a note on the plan's card. Tell the human why it should go, and leave the drop to the human."
+	if err := r.c.doDecideHoldout(t.Context(), agent, "t-p", 1, 1, "drop", "the merged parser refuses a double quote", nil); !errors.As(err, &no) || no.status != http.StatusConflict || no.msg != human {
+		t.Fatalf("the agent's drop = %v, want 409 %q", err, human)
+	}
+	const why = "The merged parser refuses a double quote in a label."
+	if err := r.c.doDecideHoldout(t.Context(), button(req), "t-p", 1, 1, "drop", why, nil); err != nil {
+		t.Fatalf("the human's drop: %v", err)
+	}
+	rows, err := r.pg.PlanProofs(t.Context(), "t-p")
+	if err != nil || len(rows) != 2 || rows[0].State != gateresults.ProofDropped || rows[0].DropReason != why {
+		t.Fatalf("rows %+v (%v), want the extra promise dropped with the note", rows, err)
+	}
+	opened = drawer(t, r, ck, "t-p", "overview")
+	if !strings.Contains(opened, "<b>"+claim+"</b> dropped") || !strings.Contains(opened, why) || strings.Contains(opened, `data-answer="drop_holdout/kept"`) {
+		t.Fatalf("the drawer after the drop:\n%s", opened)
 	}
 }
 
@@ -358,5 +387,78 @@ func TestOnlyAHumansOwnWordsOnThePlanJoinItsIntent(t *testing.T) {
 		"answer by " + who + ": The change request is withdrawn, via button.",
 	}; !slices.Equal(rows, want) {
 		t.Fatalf("intent %q, want %q", rows, want)
+	}
+}
+
+// A turn a human started lends the agent none of their rights, whatever the human typed: at
+// every autonomy state the agent's hold is a proposal, and its plan answers pass the agent's
+// own rules, a proposal where the confirm list names them, refused below full auto once it
+// names none, and at full auto the agent's act, in rows that name it as the actor and the
+// human as turn_of. No call writes a row as the human.
+func TestAHumansTurnLendsTheAgentNoneOfTheirRights(t *testing.T) {
+	const confirm = `{"task_id":"t-p","revision":1,"question":1,"decision":"confirm","text":"fine"}`
+	const changes = `{"task_id":"t-p","text":"split the API card"}`
+	const hold = `{"task_id":"t-c1","reason":"wait for the review"}`
+	line := strings.Repeat("main meets the promises: ", 8) + "the acceptance run is green"
+	criteria := `{"task_id":"t-p","action":"confirm","reason":"` + line + `"}`
+	const proposed = "Proposed to sebastian: "
+	for _, c := range []struct{ state, tool, args, want string }{
+		{policy.AutonomyManual, "answer", confirm, proposed},
+		{policy.AutonomyManual, "request_changes", changes, proposed},
+		{policy.AutonomyManual, "hold_card", hold, proposed},
+		{policy.AutonomyManual, "answer_criteria", criteria, proposed},
+		{policy.AutonomyAssisted, "answer", confirm, proposed},
+		{policy.AutonomyAssisted, "request_changes", changes, proposed},
+		{policy.AutonomyAssisted, "hold_card", hold, proposed},
+		{policy.AutonomyAssisted, "answer_criteria", criteria, proposed},
+		{policy.AutonomyAutonomous, "answer", confirm, refusedBelowC + agentStep},
+		{policy.AutonomyAutonomous, "request_changes", changes, refusedBelowA + agentStep},
+		{policy.AutonomyAutonomous, "hold_card", hold, proposed},
+		{policy.AutonomyAutonomous, "answer_criteria", criteria, proposed},
+		{policy.AutonomyFullAuto, "answer", confirm, "Confirmed plan #20"},
+		{policy.AutonomyFullAuto, "request_changes", changes, "Your change request is on plan #20"},
+		{policy.AutonomyFullAuto, "hold_card", hold, proposed},
+		{policy.AutonomyFullAuto, "answer_criteria", criteria, proposed},
+	} {
+		t.Run(c.state+" "+c.tool, func(t *testing.T) {
+			r, trn, _ := planGuardRig(t, true)
+			r.request(t, kernel.ApprovalRequest{ID: 41, Kind: kernel.ApprovalCriteria, TaskID: "t-p", Project: "sf/code", Status: "pending"})
+			level, rule := c.state, policy.MergeHuman
+			if c.state == policy.AutonomyFullAuto {
+				level, rule = policy.AutonomyAutonomous, policy.MergeAuto
+			}
+			trn.a.level, trn.a.mergeRule = c.state, rule
+			trn.cfg.Confirm = policy.ConfirmFor(level, rule, policy.DefaultChat.Confirm)
+			trn.owner = "sebastian"
+			conv, err := r.pg.NewConversation(t.Context(), "sf/code", "sebastian")
+			if err != nil {
+				t.Fatal(err)
+			}
+			trn.conv = conv
+			if trn.line, err = r.pg.AddChatMessage(t.Context(), "sf/code", "sebastian", messenger.ChatMessage{Role: "user", Content: "do it, I agree", Conversation: conv}); err != nil {
+				t.Fatal(err)
+			}
+			if err := trn.begin(); err != nil {
+				t.Fatal(err)
+			}
+			fetchIn(t, trn, c.tool)
+			before := r.events.count()
+			res, _, _ := trn.call(factoryd.OperatorCall{Name: c.tool, Arguments: c.args})
+			if !strings.HasPrefix(res, c.want) || strings.HasPrefix(c.want, "Refused") && res != c.want {
+				t.Fatalf("result %q, want %q", res, c.want)
+			}
+			if c.tool == "answer_criteria" && !strings.Contains(res, "reason "+line) {
+				t.Errorf("the proposal %q shows no whole line its press confirms", res)
+			}
+			rows := r.events.all()[before:]
+			if ran := !strings.HasPrefix(c.want, proposed) && !strings.HasPrefix(c.want, "Refused"); ran != (len(rows) > 0) {
+				t.Fatalf("%d rows for %q", len(rows), res)
+			}
+			for _, e := range rows {
+				if e.Actor != kernel.ChatUser || e.Detail[kernel.TurnOf] != "sebastian" {
+					t.Errorf("row %s by %s, turn_of %v: want the agent's in sebastian's turn", e.Kind, e.Actor, e.Detail[kernel.TurnOf])
+				}
+			}
+		})
 	}
 }

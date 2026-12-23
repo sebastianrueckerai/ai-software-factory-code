@@ -211,6 +211,24 @@ func (r *session) MessageSession(ctx context.Context, taskID, user, text string)
 	return err
 }
 
+// KeepMessage keeps text from user for task taskID's next session while
+// none runs: a message step under its newest session, which the next
+// session's brief carries as one that session never read
+// (unreadMessages). A task that ran no session answers ErrNoSessionYet.
+func (r *session) KeepMessage(ctx context.Context, taskID, user, text string) error {
+	last, err := r.store.RecentSessions(ctx, taskID, time.Now(), 1)
+	if err != nil {
+		return err
+	}
+	if len(last) == 0 {
+		return sessionfacts.ErrNoSessionYet
+	}
+	if r.timeline == nil {
+		return errors.New("factoryd keeps no timeline")
+	}
+	return r.timeline.Append(ctx, taskID, "message", map[string]any{"session": last[0].ID, "from": user, "text": r.Scrub.String(text)})
+}
+
 // SessionMessage is the one composer of what a message looks like inside
 // the session: the wrapper that names who speaks, a writer of the project
 // or the project agent.

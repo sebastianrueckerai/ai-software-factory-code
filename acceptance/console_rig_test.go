@@ -252,7 +252,7 @@ func cardReads(cfg *console.Config, tasks console.Tasks) {
 	if cfg.AnswerPlanQuestions == nil {
 		cfg.AnswerPlanQuestions = func(context.Context, string, int, []factoryd.PlanAnswer, string) error { return nil }
 	}
-	cfg.DecideHoldout = func(context.Context, string, int, int, string, string) error { return nil }
+	cfg.DecideHoldout = func(context.Context, string, int, int, string, string, bool) error { return nil }
 	cfg.GrantCriteria = func(context.Context, string, string, int64) (int, error) { return 0, nil }
 	cfg.DecideCriterion = func(context.Context, string, string, string, string, string) error { return nil }
 	cfg.ConfirmDeliveredCriteria = func(context.Context, string, string, string) (int, error) { return 0, nil }

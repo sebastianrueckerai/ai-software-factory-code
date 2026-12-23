@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -321,17 +322,86 @@ func (r *planning) FileDraft(ctx context.Context, taskID, tool string, raw json.
 	if err != nil {
 		return AnswerFiled{}, err
 	}
+	rows, err := r.store.PlanProofs(ctx, taskID)
+	if err != nil {
+		return AnswerFiled{}, err
+	}
+	holdouts := slices.DeleteFunc(rows, func(pp gateresults.PlanProof) bool { return pp.Origin != gateresults.ProofOriginHoldout })
 	if tool == policy.ToolPlanRead {
-		return readItem(f, d, p, raw), nil
+		return readItem(f, d, p, holdouts, raw), nil
 	}
 	var a answers.PlanList
 	if found := draftArgs(tool, raw, &a); found != nil {
 		return AnswerFiled{Findings: found}, nil
 	}
-	if !slices.Contains([]string{"", "stages", "criteria", "cards"}, a.Of) {
-		return AnswerFiled{Findings: []string{tool + `: of names one list of the draft, stages, criteria or cards, or none for the whole draft`}}, nil
+	switch a.Of {
+	case "", "stages", "criteria", "cards":
+	case draftHoldouts:
+		return AnswerFiled{Text: holdoutRows(holdouts)}, nil
+	default:
+		return AnswerFiled{Findings: []string{tool + `: of names one list of the draft, stages, criteria or cards, the plan's extra_promises, or none for the whole draft`}}, nil
 	}
-	return AnswerFiled{Text: draftRows(f, p, d, step, a.Of) + handInTail(found)}, nil
+	text := draftRows(f, p, d, step, a.Of)
+	if a.Of == "" && len(holdouts) > 0 {
+		text += holdoutRows(holdouts)
+	}
+	return AnswerFiled{Text: text + handInTail(found)}, nil
+}
+
+// draftHoldouts is plan_list's name of the plan's extra promises, and
+// draftHoldout plan_read's of one: the hold-outs, which no draft tool
+// changes.
+const (
+	draftHoldouts = "extra_promises"
+	draftHoldout  = "extra_promise"
+)
+
+// holdoutStates are a hold-out's states as the planner reads them.
+var holdoutStates = map[string]string{gateresults.ProofProposed: "waits for the human", gateresults.ProofOkayed: "kept", gateresults.ProofFiled: "kept, its test written",
+	gateresults.ProofStored: "kept, its test stored", gateresults.ProofOpened: "kept, its test opened at the gate", gateresults.ProofDropped: "dropped"}
+
+// holdoutRows are the plan's hold-outs as plan_list shows them, each by
+// its entry id (holdoutEntry), never its own, which may name its test,
+// with its state and claim: the human's, read-only.
+func holdoutRows(holdouts []gateresults.PlanProof) string {
+	if len(holdouts) == 0 {
+		return "Extra promises: none.\n"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Extra promises: %d, the human's: each is a claim the plan's criteria missed, kept or dropped on the plan's card, and no tool of yours changes one. %s of %s shows one whole.\n",
+		len(holdouts), policy.ToolPlanRead, draftHoldout)
+	rows := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	for _, h := range holdouts {
+		fmt.Fprintf(rows, "  %s\t%s\t%q\n", holdoutEntry(h.Idx), holdoutStates[h.State], textutil.Truncate(h.Claim, maxHoldoutClaimEcho))
+	}
+	_ = rows.Flush()
+	return b.String()
+}
+
+// maxHoldoutClaimEcho bounds a hold-out's claim on its plan_list row.
+const maxHoldoutClaimEcho = 160
+
+// readHoldouts answers plan_read of the plan's hold-out of entry id id,
+// or of every one for none: its state, its claim, its inputs and what it
+// expects, a drop with its reason.
+func readHoldouts(holdouts []gateresults.PlanProof, id string) AnswerFiled {
+	var b strings.Builder
+	for _, h := range holdouts {
+		if id != "" && holdoutEntry(h.Idx) != id {
+			continue
+		}
+		fmt.Fprintf(&b, "extra promise %s: %s, the human's: no tool of yours changes it.\nclaim: %s\ninputs: %s\nexpected: %s\n", holdoutEntry(h.Idx), holdoutStates[h.State], h.Claim, h.Inputs, h.Expected)
+		if h.DropReason != "" {
+			fmt.Fprintf(&b, "dropped because: %s\n", h.DropReason)
+		}
+	}
+	switch {
+	case b.Len() > 0:
+		return AnswerFiled{Text: b.String()}
+	case id == "":
+		return AnswerFiled{Text: "The plan holds no extra promises.\n"}
+	}
+	return AnswerFiled{Findings: []string{fmt.Sprintf("%s: the plan holds no extra promise %s. %s of %s names them", policy.ToolPlanRead, id, policy.ToolPlanList, draftHoldouts)}}
 }
 
 // draftArgs decodes raw, the arguments of tool, into v, refusing a field
@@ -843,7 +913,7 @@ func stageWords(stage string) string {
 // read the row alone run on the row that results, its title, why line and
 // summary through the filing door (brief.AdmitRow) on the row's own try.
 // The row stores with its findings; only arguments that do not decode, a
-// key out of pattern, a new card past the round's bound and what a replan
+// key out of pattern, a new card past the stage's bound and what a replan
 // may not change store nothing. A put that changes no field stores
 // nothing either: it writes no row and counts no try.
 func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw json.RawMessage) (AnswerFiled, error) {
@@ -911,6 +981,9 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 			return false, nil
 		}
 		p.found = cardFindings(c, f.v.Document.Limits, pins)
+		if c.Rung == "" {
+			p.found = append(p.found, noRung(c.Key))
+		}
 		c.Image = cardImage(c.Image)
 		p.found = append(p.found, r.passDoor(&c, brief.AdmitRow, true, refs, cardBriefKey(f.t.ID, c.Key))...)
 		if filed != nil {
@@ -1147,8 +1220,8 @@ func revertKeys(d PlanDraft) []string {
 // the spec as put_spec takes it, a stage or every one as put_stage takes
 // them with their states, a criterion or every one as put_criterion
 // takes them, or a card as put_card takes it with its state, each with
-// its findings.
-func readItem(f planFiling, d PlanDraft, p plans.Plan, raw json.RawMessage) AnswerFiled {
+// its findings; or one of the plan's hold-outs or every one, read-only.
+func readItem(f planFiling, d PlanDraft, p plans.Plan, holdouts []gateresults.PlanProof, raw json.RawMessage) AnswerFiled {
 	st := f.st
 	const tool = policy.ToolPlanRead
 	var a answers.PlanRead
@@ -1161,10 +1234,15 @@ func readItem(f planFiling, d PlanDraft, p plans.Plan, raw json.RawMessage) Answ
 	case draftStage:
 		return readStages(f, d, a.ID)
 	case draftCriterion:
-		return readCriteria(st, d, p, a.ID)
+		if read := readCriteria(st, d, p, a.ID); len(read.Findings) == 0 || !slices.ContainsFunc(holdouts, func(h gateresults.PlanProof) bool { return holdoutEntry(h.Idx) == a.ID }) {
+			return read
+		}
+		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: %s is an extra promise of the plan, no criterion: %s of %s shows it", tool, a.ID, tool, draftHoldout)}}
+	case draftHoldout:
+		return readHoldouts(holdouts, a.ID)
 	case draftCard:
 	default:
-		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: of %q: give of spec, of stage or of criterion with its id or none, or of card with a card's key", tool, a.Of)}}
+		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: of %q: give of spec, of stage, of criterion or of extra_promise with its id or none, or of card with a card's key", tool, a.Of)}}
 	}
 	i := itemIndex(d, draftCard, a.ID)
 	filed, filedBrief, _ := filedItem(st, draftCard, a.ID)
@@ -1633,8 +1711,7 @@ func withBrief(d PlanDraft, c plans.PlanCard) (string, bool) {
 
 // draftFound are the findings draft d's items were stored with, the
 // spec's, the stages' and the criteria's, then each card's row's and
-// brief's in the cards' order, and for a card with no brief the finding
-// that names it.
+// brief's in the cards' order.
 func draftFound(d PlanDraft) []string {
 	found := itemsFound(d, draftSpec, draftStage, draftCriterion)
 	for _, it := range d.Items {
@@ -1642,10 +1719,7 @@ func draftFound(d PlanDraft) []string {
 			continue
 		}
 		found = append(found, it.Findings...)
-		switch i := itemIndex(d, draftBrief, it.ID); {
-		case i < 0:
-			found = append(found, fmt.Sprintf("plan: card %s has no brief: %s stores it", it.ID, policy.ToolWriteBrief))
-		default:
+		if i := itemIndex(d, draftBrief, it.ID); i >= 0 {
 			found = append(found, d.Items[i].Findings...)
 		}
 	}
@@ -1749,7 +1823,7 @@ func stepFindings(f planFiling, step string, d PlanDraft, p plans.Plan, question
 	case stepPlanRevert:
 		return p, nil
 	}
-	return handInFindings(f.st, f.shape, p, draftFound(d))
+	return handInFindings(f, p, draftFound(d))
 }
 
 // draftRows are the rows of draft d of plan f, which makes plan p, as

@@ -5,12 +5,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
@@ -21,10 +23,12 @@ func holdOf(r *rig, id string) *kernel.CardHold {
 	return k.Hold
 }
 
-// A wake's turn runs on no line the human typed, so its hold, release and close of the
-// held card are refused, each naming what fits, and the hold stands.
-// The human's typed line then releases the hold and closes the other held card.
-func TestChatReleasesAHoldOnlyOnTheHumansLine(t *testing.T) {
+// A hold, its release and a held card's close are the human's press alone. A wake's release
+// becomes an ask whose Do it runs it, its hold the refusal of a second ask, and its close of the
+// held card is refused, naming what fits; the holds stand. In the human's turn the agent's
+// release on the human's words is a proposal, and the close of the other held card is refused:
+// the human's Do it releases the hold, as theirs.
+func TestAHoldIsTheHumansOnlyOnTheirPress(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	withPlan(t, r)
 	r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
@@ -35,7 +39,7 @@ func TestChatReleasesAHoldOnlyOnTheHumansLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.replies = [][]string{{call(1, "release_hold", `{"task_id":"t-k1"}`, "hold_card", `{"task_id":"t-k2","reason":"x"}`,
-		"close", `{"task_id":"t-k1","note":"its dependency closed"}`)}, {say("I asked them.")}}
+		"close", `{"task_id":"t-k1","note":"its dependency closed"}`)}}
 	before := r.events.count()
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "The hold of #31 waits.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
@@ -45,37 +49,50 @@ func TestChatReleasesAHoldOnlyOnTheHumansLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	results := map[string]string{}
+	asked := ""
 	for _, m := range rows {
 		for _, c := range m.ToolCalls {
 			results[c.Name] = c.Result
 		}
+		if m.Kind == messenger.MessageAsk {
+			asked = m.Content
+		}
 	}
+	// the ask the human presses names what its press runs in the code's words
+	equal(t, "the wake's ask", asked, "This needs your press.\n\nPressing “Do it” runs Release a hold, #31 t-k1 \"Add the first link.\".")
 	equal(t, "the wake's results", results, map[string]string{
-		"release_hold": "Refused: This turn runs on no line the human typed, so it releases no hold: only the human ends one. Give them the choice with ask, its press bound to release_hold, or let them press “Release the hold” on the opened card.",
-		"hold_card":    "Refused: This turn runs on no line the human typed, so it sets no hold: a hold is the human's own. Give them the choice with ask, its press bound to hold_card, or let them press “Put on hold” on the opened card.",
-		"close":        "Refused: Card #31 is on hold until #33 is merged or done: after #33. Only the human releases, starts or closes a held card, and this turn runs on no line the human typed, so it takes no close: ask the human with ask, or let them close it on its card.",
+		"release_hold": "Asked the human. This turn ends. Pressing “Do it” runs Release a hold, #31 t-k1 \"Add the first link.\". If another press or a message in this thread answers the ask first, nothing runs.",
+		"hold_card":    "Refused: this turn's ask stands already, and one ask ends a turn: offer `hold_card` once the human has answered it.",
+		"close":        "Refused: Card #31 is on hold until #33 is merged or done: after #33. Only the human's press releases, starts or closes a held card: give them the close with ask, its press bound to it, or let them close it on its card.",
 	})
 	if h := holdOf(r, "t-k1"); h == nil || holdOf(r, "t-k2") != nil || len(r.fg.patched) != 0 || r.events.count() != before {
 		t.Fatalf("the wake changed something: t-k1's hold %+v, t-k2's %+v, patches %v, %d rows", h, holdOf(r, "t-k2"), r.fg.patched, r.events.count()-before)
 	}
 
 	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{call(1, "release_hold", `{"task_id":"t-k1"}`, "close", `{"task_id":"t-d2","note":"superseded"}`)}, {say("Done.")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"release #31, and close #34: it is superseded"}})
-	released := "#31's hold is released: it queues for a work slot."
+	g.replies = [][]string{{call(1, "release_hold", `{"task_id":"t-k1"}`, "close", `{"task_id":"t-d2","note":"superseded"}`)}}
+	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"release #31, and close #34: it is superseded"}})
+	// the offer pins the hold it read, which its press compares
+	seen := regexp.MustCompile(`"seen":"[0-9a-f]{64}",?|,"seen":"[0-9a-f]{64}"`)
+	events[0] = seen.ReplaceAllString(events[0], "")
 	equal(t, "stream", events, []string{
+		`proposal {"arguments":{"task_id":"t-k1"},"description":"Release a hold, #31 t-k1 \"Add the first link.\"","expires":"EXPIRES","id":"TOKEN","tool":"release_hold"}`,
+		`tool {"arguments":{"task_id":"t-d2","note":"superseded"},"duration_ms":0,"name":"close","result":"Refused: Card #34 is on hold: after the review. Only the human's press releases, starts or closes a held card: give them the close with ask, its press bound to it, or let them close it on its card."}`,
+		`done {}`})
+	if holdOf(r, "t-k1") == nil || holdOf(r, "t-d2") == nil || len(r.fg.patched) != 0 || r.events.count() != before {
+		t.Fatalf("the human's turn changed something before a press: %d rows, patches %v", r.events.count()-before, r.fg.patched)
+	}
+	_, events, _ = chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
+	events[0] = seen.ReplaceAllString(events[0], "")
+	released := "#31's hold is released: it queues for a work slot."
+	equal(t, "Do it", events, []string{
 		`tool {"arguments":{"task_id":"t-k1"},"duration_ms":0,"name":"release_hold","result":"` + released + `"}`,
-		`applied {"result":"` + released + `","tool":"release_hold"}`,
-		`tool {"arguments":{"task_id":"t-d2","note":"superseded"},"duration_ms":0,"name":"close","result":"Closed #34; factoryd ends the card."}`,
-		`applied {"result":"Closed #34; factoryd ends the card.","tool":"close"}`,
-		`text {"text":"Done."}`, `done {}`})
+		`applied {"result":"` + released + `","tool":"release_hold"}`, `done {}`})
 	if h := holdOf(r, "t-k1"); h != nil {
 		t.Fatalf("the hold stands after the human's release: %+v", h)
 	}
-	equal(t, "the close", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/34 {"state":"closed"}`})
 	chatRows(t, r.events, before, "sebastian",
-		kernel.Event{Repository: "sf/code", TaskID: "t-k1", IssueNumber: 31, Kind: kernel.EventCardHoldEnded, Detail: map[string]any{"reason": "after #33"}},
-		kernel.Event{Repository: "sf/code", TaskID: "t-d2", IssueNumber: 34, Kind: kernel.EventCardClosed, Detail: map[string]any{"note": "superseded"}})
+		kernel.Event{Repository: "sf/code", TaskID: "t-k1", IssueNumber: 31, Kind: kernel.EventCardHoldEnded, Detail: map[string]any{"reason": "after #33"}})
 }
 
 // startedCards adds a running card #50, a card #51 queued to resume and a

@@ -23,9 +23,9 @@ func g8bigDiff(t *testing.T, r *rig) string {
 func TestTheReviewReadsABigDiffInPartsAndJoinsTheVerdicts(t *testing.T) {
 	r := newRig(t, nil)
 	head := g8bigDiff(t, r)
-	r.gateway.answer(`{"verdict":"approve","summary":"part one is fine","findings":[],"strict_improvement":true}`,
-		`{"verdict":"approve","summary":"part two is fine","findings":[],"strict_improvement":true}`,
-		`{"verdict":"approve","summary":"part three is fine","findings":[],"strict_improvement":true}`)
+	r.gateway.answer(`{"summary":"part one is fine","findings":[],"strict_improvement":true}`,
+		`{"summary":"part two is fine","findings":[],"strict_improvement":true}`,
+		`{"summary":"part three is fine","findings":[],"strict_improvement":true}`)
 	rv, err := run[gateresults.Review](t, r, stepnames.ActivityModelReview, r.task, r.pull(), head, g8normal(), []gateresults.Review(nil), 1)
 	if err != nil {
 		t.Fatal(err)

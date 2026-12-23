@@ -69,11 +69,19 @@ var effectFills = map[string]func(cases.Facts) string{
 		}
 		return ""
 	},
+	cases.ActRetry: func(f cases.Facts) string {
+		if planFailed(f) {
+			return "Starts the plan's last step again."
+		}
+		return ""
+	},
 	cases.ActClose + "/" + cases.VariantPlanWait: func(f cases.Facts) string {
 		d := failedDep(f.CaseFacts)
 		switch {
 		case d == nil:
 			return ""
+		case planFailed(f):
+			return "Ends the plan. Each card that waits for it then asks whether to start without it."
 		case d.Title != "":
 			return fmt.Sprintf("Ends %q. The plan goes on without it.", d.Title)
 		case d.Issue != 0:
@@ -381,6 +389,9 @@ var stopSentences = map[casekinds.CaseKind]func(cases.Facts) string{
 // depLine names how the card the card waits for ended; the reference
 // names its work.
 func depLine(f cases.Facts) string {
+	if d := failedDep(f.CaseFacts); planFailed(f) && d != nil && d.Why != "" {
+		return fmt.Sprintf("The plan failed: %s.", strings.TrimSuffix(d.Why, "."))
+	}
 	kind := casekinds.CaseDependencyClosed
 	if f.Kind == casekinds.CaseDependencyFailed {
 		kind = casekinds.CaseDependencyFailed
@@ -478,7 +489,16 @@ func failedDep(f cases.CaseFacts) *cases.DepFact {
 	return tripDep(casekinds.CaseDependencyFailed, f)
 }
 
+// planFailed says f is the case of a failed plan on itself: the plan's
+// wait keyed by the plan (failedPlan).
+func planFailed(f cases.Facts) bool {
+	return cardfaces.PlanWait(f) && f.Case.StateKey == f.Card.ID
+}
+
 func depFailedAsk(f cases.Facts) string {
+	if planFailed(f) {
+		return "This plan failed, and cards wait for it. Start its last step again, or end the plan?"
+	}
 	if cardfaces.PlanWait(f) {
 		return "A card of this plan failed. Try it again, or end it so the plan goes on?"
 	}
@@ -514,6 +534,8 @@ func depWhy(f cases.Facts) string {
 	switch {
 	case d == nil || d.Issue == 0:
 		return "The card waits for another card that did not finish."
+	case f.Kind == casekinds.CaseDependencyFailed && planFailed(f):
+		return "The cards that wait for a plan start only once it is done."
 	case cardfaces.PlanWait(f):
 		return fmt.Sprintf("The plan cannot close while #%d stays %s.", d.Issue, d.Status)
 	}
@@ -624,7 +646,10 @@ var planConfirmFace = cardfaces.FaceSpec{
 		if len(p.Promises) > 0 {
 			s.Left = cmp.Or(cardfaces.Line("It promises: "+strings.Join(p.Promises, " ")), fmt.Sprintf("It makes %s, listed in the full brief.", textutil.Plural(len(p.Promises), "promise", "promises")))
 		}
-		if len(p.OffMainWhys) > 0 {
+		switch {
+		case p.NotDone != "":
+			s.View = cmp.Or(cardfaces.Line("The planner left undone: "+p.NotDone), "The planner left part of the ask undone: the plan's comment on its issue says what.")
+		case len(p.OffMainWhys) > 0:
 			s.View = cmp.Or(cardfaces.Line("The planner's view: "+strings.Join(p.OffMainWhys, " ")), "The planner's view: each card it takes off main has its reason in the full brief.")
 		}
 		if p.Inside {

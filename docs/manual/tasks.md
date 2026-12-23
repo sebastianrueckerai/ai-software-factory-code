@@ -139,16 +139,17 @@ offered with that reason, and a hold that could not be read refuses them
 the same way. Their other answers, a note or the retry of a
 failed dependency among them, go through. Act records a rung 2 answer as the project agent's
 (`factory-chat`), never as the human whose turn woke it. The chat sets
-and ends a hold only on a line the human typed in that turn, or on their
-press.
+and ends a hold only on the human's press.
 
 A card that ends or parks on a person or its image frees its slot,
 and the oldest queued card of its project starts (the pull, in filing
 order); the heal pass re-derives the same admission every minute. A
 never-started card waits while an older card of its project waits for a
-slot, so a card whose session the nodes can take (a planner step's 1Gi)
-never starts ahead of an older one they have no room for yet (a coding
-step's 4Gi). A card whose session pod no untainted node could hold even
+slot that the nodes could give it now. An older card the nodes cannot take
+yet (a coding step's 4Gi) is passed by a newer one they can (a planner
+step's 1Gi) during its first five minutes of waiting, and keeps its place;
+after five minutes it holds its place against every later card, so the room
+it waits for is not taken again. A card whose session pod no untainted node could hold even
 empty waits for nothing: it is admitted, takes no room as a holder, and
 its pod goes Pending, so after three sessions in a row that never started
 it asks a human (`pod_never_started`, naming what the pod waits on).
@@ -159,7 +160,8 @@ room given after a cap) passes the same bound at its session start
 `work_in_progress` and the room on the nodes, with none beyond it, else it
 waits queued, holding no slot. The queue admits the resumed cards, oldest
 resumption first (by when the wait ended) across all projects, before any
-never-started card. The planner's sessions pass the same step.
+never-started card; a resumed card the nodes cannot take yet is passed the
+same way, for its first five minutes. The planner's sessions pass the same step.
 
 One check answers, for every pod factoryd starts and for a card's
 admission, whether a pod fits some node now (`Placer`). A node's room is

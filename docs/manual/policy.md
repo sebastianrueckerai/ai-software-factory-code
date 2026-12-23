@@ -403,14 +403,20 @@ hold, and a failed call books the cost LiteLLM reports for it, else
 nothing. The caller reads the booked cost from the answer: a stream's
 from its usage chunk, a JSON answer's from the gateway's `X-Gateway-Cost`
 header, so a case step's cost (a check-in's at rung 1, the project
-agent's turn at rung 2) is the ledger's. A turn's cost goes on the rung 2
+agent's turn at rung 2) is the ledger's. A rung 1 check-in's calls name
+their case (`X-Factory-Case`, read behind factoryd's token alone), and
+their ledger rows carry it in `case_id`, 0 on every other row; its step
+keeps what it spent also when the case ended under its conversation. A turn's cost goes on the rung 2
 steps of the cases it served, its own wake's and those of the wake rows it
 read, shared evenly; a wake queued behind it books its own turn's. A call with no cost whose caller left, or whose upstream answer
 ended before its end (a stream before its `[DONE]` line, a JSON answer
 short of its body), is priced from LiteLLM's spend log by the hold id the
 gateway tags it with: the rows' sum, nothing when the log shows none
 within 45 s, the hold when the log cannot be read. It is audited
-`client_canceled` or `upstream_stream_cut`. A cut answer reaches its
+`client_canceled` or `upstream_stream_cut`. So the factory's own stops
+cut no call: a rung 1 check-in whose case ended while it ran, and a
+case's wake whose every case was withdrawn or answered by a human, let
+the call in flight end and make no call after it. A cut answer reaches its
 caller cut: the gateway
 and the sandbox's identity proxy end their own answer without its end,
 which opencode reads as a reset connection and retries. A known cost above
@@ -677,8 +683,9 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   (a session that stops or ends first answers 409, and the agent is told
   it did not arrive), then records an `agent_escalation` intake event.
   The session trips its supervision with an escalation, no check-in
-  (one arriving during a check-in cuts the conversation and wins over
-  its answer): the worker pushes its work in progress, the task
+  (one arriving during a check-in ends the conversation and wins over
+  its answer: the call in flight runs to its end, which a cut would bill
+  whole, and no call follows it; a human's hold alone cuts it at once): the worker pushes its work in progress, the task
   goes `waiting-human`, the question is commented on the issue, and a
   trusted answer resumes the task. The agent reads "escalated; this
   session will end".
@@ -833,9 +840,11 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   bound, each call asking the same question over the digest so far and the
   next lines; the last digest is the answer. A part the model refuses as
   past its window is halved and tried again. All parts share
-  `policy.DigestBudget`, 570 s inside the 600 s an MCP call gets, planned
+  `policy.DigestBudget`, 260 s inside the 300 s the harness waits for a
+  tool's answer (`policy.ToolCallLimit`: opencode's runtime ends a request
+  that reads no byte for 5 minutes), planned
   at `policy.DigestPartTime`, 30 s a part: from the file's size, before a
-  byte is read, a file that needs more parts than fit (19) is refused with
+  byte is read, a file that needs more parts than fit (8) is refused with
   the count and a grep. The audit row and the card's timeline step
   `digest` count the calls. A refusal is one sentence (400, 403 outside
   the workspace, 404 no such file, 408 past the budget, 409 a final task,
@@ -951,7 +960,8 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
 
   A cut that arrives during a check-in on another trip does not cut that
   conversation. It waits for the answer and is judged next. A later cut
-  replaces it, an escalation still cuts the conversation and wins, and an
+  replaces it, an escalation still ends the conversation before its next
+  call and wins, and an
   answer that stops the session drops it. Only a coding session whose
   card the planner can cut may ask: a plan's child, or a direct card whose
   project's process has a plan track. Report and planner sessions cannot

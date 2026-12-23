@@ -274,8 +274,8 @@ var ErrAnswerTooLong = errors.New("the answer is longer than its read limit")
 const MaxForgejoAnswer = 1 << 20
 
 // maxIssueComments bounds the read of one issue's comments. Forgejo
-// answers them all at once, by time and never by page, and a plan's issue
-// gains a comment of its whole plan, about 200 KiB, with each revision.
+// answers them all at once, by time and never by page, and an older plan's
+// issue holds a comment of its whole plan, about 200 KiB, per revision.
 const maxIssueComments = 64 << 20
 
 // forgejoTimeout bounds a Forgejo call but the diff read (diffReadTimeout).

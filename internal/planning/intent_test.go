@@ -354,12 +354,16 @@ func TestAChatFilingKeepsTheHumansChatWordsAsItsRequest(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
 			questTask(w)
-			detail := map[string]any{"track": policy.TrackPlan, "title": "Link shortener"}
+			// the agent's filing names it as the actor and alice as the human whose turn it ran in
+			detail := map[string]any{"track": policy.TrackPlan, "title": "Link shortener", "decider": "agent", kernel.TurnOf: "alice"}
 			if c.asked != "" {
 				detail["asked"] = c.asked
 			}
-			if _, err := w.pg.Record(ctx, kernel.Event{Repository: "linkshort/linkshort", IssueNumber: 1, Kind: kernel.EventCardFiled, Actor: "alice", Via: kernel.ViaChat, Detail: detail}); err != nil {
+			if _, err := w.pg.Record(ctx, kernel.Event{Repository: "linkshort/linkshort", IssueNumber: 1, Kind: kernel.EventCardFiled, Actor: kernel.ChatUser, Via: kernel.ViaChat, Detail: detail}); err != nil {
 				t.Fatal(err)
+			}
+			if f, ok, err := w.pg.FiledFor(ctx, "linkshort/linkshort", 1); err != nil || !ok || f.By != "alice" || !f.Chat {
+				t.Fatalf("the filing = %+v, %v, %v; want the chat's filing for alice", f, ok, err)
 			}
 			for range 2 {
 				if err := w.pg.MarkChatFiled(ctx, "linkshort/linkshort", 1, "So links stay short."); err != nil {

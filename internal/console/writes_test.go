@@ -475,7 +475,10 @@ func TestChatAppliedWithUndo(t *testing.T) {
 	accentSet := func(accent string) kernel.Event {
 		return kernel.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: kernel.EventAccentSet, Detail: map[string]any{"accent": accent}}
 	}
-	chatRows(t, r.events, before, "sebastian", accentSet("blue"))
+	// the agent's call in the human's turn names the agent, the press of its undo the human
+	byAgent := accentSet("blue")
+	byAgent.Actor, byAgent.Detail[kernel.TurnOf] = kernel.ChatUser, "sebastian"
+	chatRows(t, r.events, before, "sebastian", byAgent)
 	if k, _, _ := r.pg.Task(t.Context(), "t-m"); k.Accent != "blue" {
 		t.Fatalf("accent = %q", k.Accent)
 	}
@@ -500,14 +503,14 @@ func TestChatAppliedWithUndo(t *testing.T) {
 	_, events, _ = chatPost(t, r, ck, s, chatPath+"/undo/"+tokens[0], nil)
 	equal(t, "undo", events, []string{`tool {"arguments":{},"duration_ms":0,"name":"undo set_accent","result":"The accent of #5 is back to \"\"."}`,
 		`applied {"result":"The accent of #5 is back to \"\".","tool":"set_accent"}`, `done {}`})
-	chatRows(t, r.events, before, "sebastian", accentSet("blue"), accentSet(""))
+	chatRows(t, r.events, before, "sebastian", byAgent, accentSet(""))
 	if k, _, _ := r.pg.Task(t.Context(), "t-m"); k.Accent != "" {
 		t.Fatalf("accent after the undo = %q", k.Accent)
 	}
 	if code, _, _ := chatPost(t, r, ck, s, chatPath+"/undo/"+tokens[0], nil); code != http.StatusNotFound {
 		t.Fatalf("a second undo = %d, want 404", code)
 	}
-	chatRows(t, r.events, before, "sebastian", accentSet("blue"), accentSet(""))
+	chatRows(t, r.events, before, "sebastian", byAgent, accentSet(""))
 
 	g.replies = [][]string{{say("Fine.")}}
 	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"and now?"}})

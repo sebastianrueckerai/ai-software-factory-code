@@ -80,17 +80,20 @@ func TestADigestReadsALongFileInPartsAndKeepsTheFactsOfAllOfThem(t *testing.T) {
 func TestADigestGivesUpOnAPartTheModelRefusesAtItsSmallest(t *testing.T) {
 	e := newU4Env(t)
 	e.files["docs/mid.md"] = stepLong()[:33_000]
-	m := e.model(18_200, "x")
+	m := e.model(20_944, "x")
 	m.err = &policy.Refusal{Decision: "refused_context", Reason: "the prompt is past the model's context window"}
+	// the model refuses every call that holds the file's last line, line 330
+	m.refuses = func(text string) bool { return strings.Contains(text, "line 330 ") }
 	ask := strings.Repeat("a", 299) + "?"
-	// the part is (18,200 - 364 - 100 - 16,384) x 3 = 4,056 bytes; a refusal halves it to 2,028, and
-	// half of that is below 1,024. The 33,000 bytes are 9 parts, then 17, both within the 19 that fit.
-	want := "digest: the small model refuses even a part of 2028 bytes of docs/mid.md as past its window: read it with grep"
+	// the part is (20,944 - 20,944/50 - 100 - 16,384) x 3 = (20,944 - 418 - 100 - 16,384) x 3 = 12,126
+	// bytes. Each refusal of the last line halves it, to 6,063, 3,031 and 1,515, and half of that is
+	// below 1,024. The parts the halvings add to the 33,000 bytes stay within the 8 that fit.
+	want := "digest: the small model refuses even a part of 1515 bytes of docs/mid.md as past its window: read it with grep"
 	if code, body := e.digest(m, e.in(cardID, "docs/mid.md", ask)); code != http.StatusConflict || body != want {
 		t.Fatalf("digest = %d %q, want %d %q", code, body, http.StatusConflict, want)
 	}
-	if len(m.calls) != 2 {
-		t.Fatalf("%d model calls, want 2", len(m.calls))
+	if last := m.calls[len(m.calls)-1]; !m.refuses(last) {
+		t.Fatalf("the last call %q, want the refused last line", last)
 	}
 }
 

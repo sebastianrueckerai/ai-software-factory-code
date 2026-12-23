@@ -840,7 +840,7 @@ func newRig(t *testing.T) *rig {
 		SessionBriefs: func(_ context.Context, taskID string) ([]factoryd.SessionBrief, error) {
 			return r.briefs[taskID], nil
 		},
-		OpenCasesOf: r.pg.OpenCasesOf, CaseByID: r.pg.CaseByID, CaseDesk: r.pg.CaseDesk, NewestAskCase: r.pg.NewestAskCase,
+		OpenCasesOf: r.pg.OpenCasesOf, CasesOf: r.pg.CasesOf, CaseByID: r.pg.CaseByID, CaseDesk: r.pg.CaseDesk, NewestAskCase: r.pg.NewestAskCase,
 		Act: func(ctx context.Context, in factoryd.ActInput) (factoryd.ActResult, error) {
 			r.acted = append(r.acted, in)
 			out := factoryd.ActResult{Text: fmt.Sprintf("Case %d took %s.", in.CaseID, in.Res.Action)}
@@ -957,13 +957,13 @@ func newRig(t *testing.T) *rig {
 		AnswerPlanQuestions: func(ctx context.Context, taskID string, revision int, answers []factoryd.PlanAnswer, by string) error {
 			return factoryd.AnswerPlanQuestions(ctx, r.pg, rigWorkflows{fg: fg}, taskID, revision, answers, by)
 		},
-		DecideHoldout: func(ctx context.Context, taskID string, revision, idx int, verb, by string) error {
-			if err := factoryd.DecideHoldout(ctx, r.pg, taskID, revision, idx, verb, by); err != nil {
+		DecideHoldout: func(ctx context.Context, taskID string, revision, idx int, verb, reason string, human bool) error {
+			if err := factoryd.DecideHoldout(ctx, r.pg, taskID, revision, idx, verb, reason, human); err != nil {
 				return err
 			}
 			fg.mu.Lock()
 			defer fg.mu.Unlock()
-			fg.calls = append(fg.calls, fmt.Sprintf("SIGNAL holdout_decided %s %d %d %s by %s", taskID, revision, idx, verb, by))
+			fg.calls = append(fg.calls, fmt.Sprintf("SIGNAL holdout_decided %s %d %d %s", taskID, revision, idx, verb))
 			return nil
 		},
 		CloseCard: func(_ context.Context, taskID, by string) error {

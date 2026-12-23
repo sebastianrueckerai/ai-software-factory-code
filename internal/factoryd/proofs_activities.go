@@ -7,5 +7,6 @@ func (p *proofs) activities() map[string]any {
 	return map[string]any{
 		stepnames.ActivityHoldoutSettlement: p.SettleHoldouts,
 		stepnames.ActivityProofsAtMain:      p.ProofsAtMain,
+		stepnames.ActivityRunFiledProofs:    p.RunFiledProofs,
 	}
 }

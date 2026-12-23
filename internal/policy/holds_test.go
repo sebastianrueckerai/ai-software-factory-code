@@ -3,6 +3,8 @@ package policy_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -79,5 +81,61 @@ func TestGateReserveCeiling(t *testing.T) {
 	}
 	if !near(h.EUR, 0.85) { // 6 - 4.75 - 0.40, the input beside the output
 		t.Errorf("session hold after the grant = %.6f EUR, want 0.85: the grant alone raised the ceiling", h.EUR)
+	}
+}
+
+// A factoryd call that judges a case books its ledger row under that case, through a release
+// and through the sweep of a hold its caller never released; every other row names none.
+func TestAHoldBooksItsCaseOnTheLedger(t *testing.T) {
+	db := testDB(t)
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status) VALUES ('chat', 10, 0, 'running')`); err != nil {
+		t.Fatal(err)
+	}
+	req := policy.HoldRequest{TaskID: "chat", Kind: policy.KindModel, Ref: "checkin/big", CaseID: 13310,
+		Bytes: 1000, Price: testPrice, DayEUR: 20, MonthEUR: 50, ProjectEUR: inf}
+	h, err := policy.TakeHold(ctx, db, req, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cost := 0.04
+	if _, err := policy.ReleaseHold(ctx, db, h, &cost, policy.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	plain := req
+	plain.CaseID, plain.Ref = 0, "operator/big"
+	h, err = policy.TakeHold(ctx, db, plain, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := policy.ReleaseHold(ctx, db, h, &cost, policy.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	req.CaseID = 13313
+	if _, err := policy.TakeHold(ctx, db, req, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE holds SET expires_at = now() - interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := policy.SweepHolds(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.QueryContext(ctx, `SELECT ref, case_id FROM ledger WHERE task_id = 'chat' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var ref string
+		var id int64
+		if err := rows.Scan(&ref, &id); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%s %d", ref, id))
+	}
+	if want := []string{"checkin/big 13310", "operator/big 0", "checkin/big 13313"}; !slices.Equal(got, want) {
+		t.Fatalf("the ledger rows = %q, want %q", got, want)
 	}
 }

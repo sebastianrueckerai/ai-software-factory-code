@@ -308,16 +308,18 @@ const (
 	// correction of a confirmation carries only the amount — and it
 	// reaches the policy through the proposal routes as every write does.
 	EventPoolChanged = "pool_changed"
-	// EventProofsFiled records one file_proofs call of a plan's prover, on
-	// the plan task: detail {"prover", "filing", "proofs": [{"criterion",
-	// "path", "suite", "name", "outcome"}], "refusals"}, the outcome the
-	// test's result at main, absent for a filing that did not run there; a
-	// hold-out's entry is {"criterion": "holdout-<idx>", "outcome"} alone,
-	// and a refusal names it so; an entry that names no criterion is empty.
-	// Never a test's code or its run's output.
+	// EventProofsFiled records one file_proofs call of a plan's prover, or
+	// the run at main of its stored filing after its session, on the plan
+	// task: detail {"prover", "filing", "proofs": [{"criterion", "path",
+	// "suite", "name", "outcome"}], "refusals"}, and for a run "run", its
+	// number for the plan revision "revision", the outcome each test's
+	// result there and the refusals its findings; a hold-out's entry is
+	// {"criterion": "holdout-<idx>", "outcome"} alone, and a refusal names
+	// it so; an entry that names no criterion is empty. Never a test's code
+	// or its run's output.
 	EventProofsFiled = "proofs_filed"
-	// EventProofsStored records the store of the last accepted filing after
-	// the prover's session, on the plan task: detail {"prover", "commit",
+	// EventProofsStored records the store of a prover's filing once its run
+	// at main stands, on the plan task: detail {"prover", "commit",
 	// "stored": [ids], "flagged": [{"criterion", "flag"}]}, a hold-out by
 	// holdoutEntry.
 	EventProofsStored = "proofs_stored"
