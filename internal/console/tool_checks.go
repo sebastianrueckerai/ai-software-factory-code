@@ -152,6 +152,9 @@ func (t *turn) checkAnswer(in *toolInput) error {
 		if err != nil {
 			return err
 		}
+		if err := t.heldCase(k, c.ID); err != nil {
+			return err
+		}
 		if err := pinSeen(in, strconv.FormatInt(c.ID, 10), askMoved(k, c)); err != nil {
 			return err
 		}

@@ -544,6 +544,23 @@ func TestACaseAtRung2IsDecidedInItsOwnWakeAlone(t *testing.T) {
 	if k, err := r.pg.CaseByID(t.Context(), c.ID); err != nil || k.Status != cases.CaseOpen || k.OwnerRung != 2 || len(handedUp) != 0 {
 		t.Fatalf("the case after the watch's turn = %+v, %v, handed up %v; want it open at rung 2", k, err, handedUp)
 	}
+	// a hand-up that names no case takes the card's case on its rungs, which is held alike
+	g.replies = [][]string{{call(2, "attach_analysis", `{"task_id":"t-m","found":"The diff matches the card.","recommendation":"merge it"}`)}, {say("I leave it to its wake.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeCard, "The watched card #5 moved again.", []string{"t-m"}); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	if rows, err = chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 30); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range rows {
+		for _, tc := range m.ToolCalls {
+			results[tc.Name] = tc.Result
+		}
+	}
+	equal(t, "the watch's hand-up with no case named", results["attach_analysis"], held)
+	if k, err := r.pg.CaseByID(t.Context(), c.ID); err != nil || k.Status != cases.CaseOpen || k.OwnerRung != 2 || len(handedUp) != 0 {
+		t.Fatalf("the case after the second watch's turn = %+v, %v, handed up %v; want it open at rung 2", k, err, handedUp)
+	}
 
 	g.replies = [][]string{{call(1, "approve_merge", `{"task_id":"t-m"}`)}, {say("I decide it with answer.")}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #5.", []string{"t-m"}, c.ID); err != nil {

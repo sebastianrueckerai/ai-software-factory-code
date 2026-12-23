@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -35,7 +36,19 @@ func (t *turn) checkAnalysis(in *toolInput) error {
 	if err != nil {
 		return err
 	}
-	return t.heldCase(k, in.CaseID)
+	id := in.CaseID
+	if id == 0 {
+		// a hand-up that names no case takes the card's case on its rungs
+		open, err := t.c.cfg.OpenCasesOf(t.r.Context(), k.ID)
+		if err != nil {
+			log.Printf("console: the cases of %s: %v", k.ID, err)
+			return refuse(http.StatusServiceUnavailable, "The card's cases could not be read, so nothing was handed up. Try again.")
+		}
+		if i := slices.IndexFunc(open, func(c cases.Case) bool { return c.Status == cases.CaseOpen }); i >= 0 {
+			id = open[i].ID
+		}
+	}
+	return t.heldCase(k, id)
 }
 
 // attachAnalysis is the attach_analysis tool: what the agent found about

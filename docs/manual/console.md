@@ -473,8 +473,9 @@ resources page, a period that recurs and no instant.
   a wake's turn a call that needs a human's press becomes an `ask` whose
   `Do it` choice runs the call. A case that climbs its rungs is acted on in
   its own wake alone: a decision and a hand-up alike (`answer` or
-  `attach_analysis` with its `case_id`, a merge or a plan answer on it)
-  are refused in any other turn with the case's id and the door its own
+  `attach_analysis` with its `case_id`, or with none, which acts on the
+  card's case, a merge or a plan answer on it) are refused in any other
+  turn with the case's id and the door its own
   wake takes, as the ladder runs one judgment of a card at a time and
   books its cost on that wake's step.
   Its tools (`policy.ChatTools`) are the reads `manual` (with no topic

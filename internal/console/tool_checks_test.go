@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -204,5 +205,27 @@ func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
 			code, msg := refusalOf(err)
 			equal(t, "the press after the move", []any{code, msg}, []any{http.StatusConflict, tc.want})
 		})
+	}
+}
+
+// An answer that names no case acts on the card's open ask, so an ask on its rungs is held for
+// its own wake as when the answer names it: another wake's answer is refused alike.
+func TestAnAnswerThatNamesNoCaseIsHeldForTheCasesWake(t *testing.T) {
+	r, _, _ := newChatRig(t)
+	ctx := t.Context()
+	c, _, err := r.pg.OpenCase(ctx, cases.Case{TaskID: "t-m", Repository: "sf/code", Kind: casekinds.CaseSessionCap, StateKey: "cap", Problem: "#5 is at its session cap."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE cases SET status = 'open', owner_rung = 2 WHERE id = $1`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	held := fmt.Sprintf("Case %d of #5 is decided in its own wake, not in this turn: leave it, and decide it there with `answer` or `attach_analysis` and `case_id` %d.", c.ID, c.ID)
+	for _, in := range []toolInput{{TaskID: "t-m", Action: cases.ActExtend}, {TaskID: "t-m", CaseID: c.ID, Action: cases.ActExtend}} {
+		trn := checkTurn(t, r, "agent", true)
+		trn.a.birth = kernel.EventCaseClimbed
+		trn.wakeCases = []int64{c.ID + 1}
+		_, got := refusalOf(trn.checkAnswer(&in))
+		equal(t, fmt.Sprintf("another case's wake, case_id %d", in.CaseID), got, held)
 	}
 }
