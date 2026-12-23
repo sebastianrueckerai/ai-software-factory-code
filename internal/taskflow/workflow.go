@@ -629,7 +629,7 @@ type taskRun struct {
 	gateFindings      bool     // findings wait for the check-in of the next session (plan D); not rebuilt by Reconcile
 	deadFrom          string   // the session that ended without a push and without a check-in (plan E); not rebuilt by Reconcile
 	lastGates         gateresults.GateResults
-	disputesAsked     map[string]bool  // the findings a human was asked about once (dispute)
+	disputesAsked     map[string]bool  // the findings a human was asked about once (dispute), rebuilt by Reconcile
 	screened          int              // how many of posterInfo passed the screening, or need none
 	providerFreeze    workflow.Version // versionProviderFreeze: the provider-limit hold to a named reset
 	noTypedSuccessor  workflow.Version // versionNoTypedSuccessor: a typed successor answer continues
@@ -1062,6 +1062,12 @@ func (t *taskRun) lifecycle() (string, error) {
 		t.judged = append(t.judged, st.Head)
 	}
 	t.returns, t.history, t.reviews, t.round = st.Returns, st.History, st.Reviews, st.Round
+	for _, id := range st.DisputesAsked {
+		if t.disputesAsked == nil {
+			t.disputesAsked = map[string]bool{}
+		}
+		t.disputesAsked[id] = true
+	}
 	if st.CheckinMark != nil && t.marksKept() {
 		// the repeat guard goes on from the stop the card's cases keep
 		t.lastCheckinStop = *st.CheckinMark

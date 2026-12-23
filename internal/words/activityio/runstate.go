@@ -115,6 +115,9 @@ type RunState struct {
 	// CheckinMark is the mark of the card's newest check-in stop its cases
 	// keep (versionCheckinMark), nil for none.
 	CheckinMark *CheckinStopMark `json:",omitempty"`
+	// DisputesAsked are the review findings a human was asked about as
+	// disputed, which the run asks no one about again.
+	DisputesAsked []string `json:",omitempty"`
 	// ClosingFinal and ClosingReason are the end a card at closing stored
 	// with its move there: the restarted run finishes with it.
 	ClosingFinal  string `json:",omitempty"`

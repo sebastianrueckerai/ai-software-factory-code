@@ -197,7 +197,9 @@ activities, each with a timeline step and a comment on the pull request:
    as code read it and the review's why, and whose face offers "Overrule
    the review" beside room, a successor and the end. The overrule checks
    the head again with the findings ended; room or a continue sends them
-   back to the agent, and the same finding asks no one again. A plain
+   back to the agent, and the same finding asks no one again, in a run the
+heal pass starts as well (Reconcile reads the findings asked about from
+the card's findings-repeated cases). A plain
    review answer that carries `note`,
    `adjudicated`, `dropped`, `criteria`, `behaviours` or `gate_criteria`
    is refused. When the agent fixed

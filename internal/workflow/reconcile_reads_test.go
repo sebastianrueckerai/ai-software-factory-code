@@ -2,6 +2,7 @@ package workflow_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -132,5 +133,19 @@ func TestTheRebuiltAnswersHoldACommentNoAskTook(t *testing.T) {
 	want := []string{`controller (2026-12-23), to "How should the card go on?": Go on.`, "controller (2026-12-23), on the card: The fix is right."}
 	if len(answers) != 2 || answers[0] != want[0] || answers[1] != want[1] {
 		t.Errorf("answers = %q, want %q", answers, want)
+	}
+}
+
+// The findings a human was asked about are the disputed ids of the card's
+// findings-repeated cases, each once, oldest first.
+func TestTheRebuiltRunKnowsTheDisputesAsked(t *testing.T) {
+	ofCard := []cases.Case{
+		{Kind: casekinds.CaseFindingsRepeated, Facts: map[string]any{cases.FactDisputed: []any{"5138a4cefdf2", "125d39201cee"}}},
+		{Kind: casekinds.CaseFindingsRepeated},
+		{Kind: casekinds.CaseSessionCap, Facts: map[string]any{cases.FactDisputed: []any{"0123456789ab"}}},
+		{Kind: casekinds.CaseFindingsRepeated, Facts: map[string]any{cases.FactDisputed: []any{"125d39201cee", "1006937116ea"}}},
+	}
+	if got, want := factoryd.DisputesAskedOf(ofCard), []string{"5138a4cefdf2", "125d39201cee", "1006937116ea"}; !slices.Equal(got, want) {
+		t.Errorf("disputes asked %v, want %v", got, want)
 	}
 }

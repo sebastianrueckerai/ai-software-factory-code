@@ -2385,10 +2385,29 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (activityio.RunStat
 		st.Park = &p
 	}
 	st.CheckinMark = CheckinMarkOf(cases)
+	st.DisputesAsked = DisputesAskedOf(cases)
 	r.record(ctx, taskID, "reconcile", map[string]any{"status": st.Status, "pr": st.PR.Number, "head": st.Head,
 		"merged": st.Merged, "pr_closed": st.PRClosed, "issue_closed": st.IssueClosed, "skip": st.Skip, "findings": len(st.Findings),
 		"answers": len(st.Answers)})
 	return st, nil
+}
+
+// DisputesAskedOf are the ids of the disputed review findings the
+// findings-repeated cases of a card asked a human about, each once, oldest
+// first.
+func DisputesAskedOf(ofCard []cases.Case) []string {
+	var out []string
+	for _, c := range ofCard {
+		if c.Kind != casekinds.CaseFindingsRepeated {
+			continue
+		}
+		for _, id := range cardfaces.FactStrings(c, cases.FactDisputed) {
+			if !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
 }
 
 // CheckinMarkOf is the mark the newest of cases, oldest first, keeps of

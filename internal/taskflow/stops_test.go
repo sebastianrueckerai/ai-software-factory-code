@@ -268,3 +268,22 @@ func TestADisputedFindingAsksAHumanOnlyOnce(t *testing.T) {
 		t.Fatalf("%d asks, %d sessions; want the one ask and three sessions", len(h.tripInputs), len(h.sessions))
 	}
 }
+
+// A run the heal pass starts again keeps the findings a human was asked
+// about, which Reconcile reads from the card's cases: the same disputed
+// finding asks no one again.
+func TestARestartedRunAsksNoOneAgainAboutADisputedFinding(t *testing.T) {
+	h := newRig(t, func(h *rig) {
+		h.cfg.MaxSessions = 3
+		h.state.DisputesAsked = []string{"5138a4cefdf2"}
+		h.reviewResults = []gateresults.Review{disputed3108("c1"), {Verdict: "approve", Commit: "c2"}}
+		h.sessionResults = []activityio.SessionResult{pushed("s1", "c1"), pushed("s2", "c2")}
+	})
+	h.signalAfter(8*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q; want done", final)
+	}
+	if len(h.tripInputs) != 0 || len(h.sessions) != 2 {
+		t.Fatalf("%d asks, %d sessions; want no ask and the finding back to the agent", len(h.tripInputs), len(h.sessions))
+	}
+}
