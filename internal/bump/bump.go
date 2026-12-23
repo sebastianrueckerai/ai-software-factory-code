@@ -15,10 +15,10 @@ import (
 )
 
 // Files are the repository's files a bump reads and writes: the two lists,
-// the Dockerfiles, go.mod and go.sum and the plugin's package files. go.sum
-// and the lockfile move by go mod tidy and npm (cmd/upstream-bump), the
-// rest by Bump.
-var Files = slices.Concat(PinFiles, []string{"go.mod", "go.sum", "opencode-plugin/package.json", "opencode-plugin/package-lock.json"})
+// the Dockerfiles, go.mod and go.sum, the layers module's go.mod and the
+// plugin's package files. go.sum and the lockfile move by go mod tidy and
+// npm (cmd/upstream-bump), the rest by Bump.
+var Files = slices.Concat(PinFiles, []string{"go.mod", "go.sum", ".forgejo/layers/go.mod", "opencode-plugin/package.json", "opencode-plugin/package-lock.json"})
 
 // PinFiles are the files whose lines are pins: the two lists and the
 // Dockerfiles. A session on an adapt card may change no one of them (the
@@ -898,10 +898,16 @@ func (p *pass) theGo() string {
 	return ""
 }
 
-// goMod moves go.mod's toolchain to the one Go.
+// goMod moves the toolchain lines of both Go modules to the one Go:
+// go.mod's, which the builds run, and .forgejo/layers/go.mod's, which CI's
+// layers job runs and the vulnerability scan reads as the stdlib's version.
 func (p *pass) goMod() {
 	if v := p.theGo(); v != "" {
-		p.files["go.mod"] = toolchain.ReplaceAllLiteralString(p.files["go.mod"], "toolchain go"+v)
+		for _, f := range []string{"go.mod", ".forgejo/layers/go.mod"} {
+			if mod, ok := p.files[f]; ok {
+				p.files[f] = toolchain.ReplaceAllLiteralString(mod, "toolchain go"+v)
+			}
+		}
 	}
 }
 
