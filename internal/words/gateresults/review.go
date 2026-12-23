@@ -60,6 +60,22 @@ type Review struct {
 	// LastFindings are the review's rulings on the last review's findings,
 	// by id: a kept one stands among Findings in its own words
 	LastFindings []FindingRuling `json:"last_findings,omitempty"`
+	// Disputed are the findings the review kept after a refutation whose
+	// evidence code read: the models do not agree, and a human decides
+	// (never an answer field)
+	Disputed []DisputedFinding `json:"disputed,omitempty"`
+}
+
+// DisputedFinding is a finding the review kept against a refutation code
+// read the evidence of: the finding, the refutation with who gave it, its
+// why and its evidence as code read it, and the review's why it stands.
+type DisputedFinding struct {
+	ID       string   `json:"id"`
+	Text     string   `json:"text"`
+	By       string   `json:"by"`
+	Refuted  string   `json:"refuted"`
+	Evidence []string `json:"evidence"`
+	Kept     string   `json:"kept"`
 }
 
 // FindingRuling is a review's ruling on one finding of the last review, by

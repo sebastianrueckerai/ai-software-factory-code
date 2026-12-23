@@ -1578,6 +1578,25 @@ func dropOverruled(rv gateresults.Review, overruled map[string]bool) gateresults
 	return rv
 }
 
+// disputedFindings are the findings rv kept, among last's, against a
+// refutation whose evidence code read, the newest such refutation each.
+func disputedFindings(rv gateresults.Review, last []reviewLastFinding) []gateresults.DisputedFinding {
+	var out []gateresults.DisputedFinding
+	for _, r := range rv.LastFindings {
+		i := slices.IndexFunc(last, func(f reviewLastFinding) bool { return f.ID == r.ID })
+		if r.Verdict != gateresults.RulingKept || i < 0 || !slices.Contains(rv.Findings, last[i].Text) {
+			continue
+		}
+		for _, a := range slices.Backward(last[i].Answers) {
+			if a.Answer == FindingRefuted && len(a.Evidence) > 0 {
+				out = append(out, gateresults.DisputedFinding{ID: r.ID, Text: last[i].Text, By: a.By, Refuted: a.Why, Evidence: a.Evidence, Kept: r.Why})
+				break
+			}
+		}
+	}
+	return out
+}
+
 // keptFindings are the findings of a review's answer: the last review's
 // findings its rulings kept, in their own words, then the new ones the
 // answer raised, whose claims index them. last holds the findings the
@@ -1943,6 +1962,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 		rv = dropCarried(rv, carried)
 		rv = dropOverruled(rv, overruled)
 		turnVerdict(&rv)
+		rv.Disputed = disputedFindings(rv, slices.Concat(lastFindings...))
 		if criteria != nil {
 			r.reviewCriteriaStep(ctx, t, criteria.plan, criteria.revision, round)
 		}
@@ -1980,6 +2000,9 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 	}
 	if len(rv.Upheld) > 0 {
 		detail["upheld"] = rv.Upheld
+	}
+	if len(rv.Disputed) > 0 {
+		detail["disputed"] = rv.Disputed
 	}
 	if len(rv.Pending) > 0 {
 		detail["pending"] = rv.Pending

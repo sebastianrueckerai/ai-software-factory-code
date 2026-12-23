@@ -147,9 +147,13 @@ const (
 	FactBound         = "bound"
 	FactDiagnosis     = "diagnosis"
 	FactReviewRefused = "review_refused"
-	FactCap           = "cap"
-	FactToolCard      = "tool_card"
-	FactTool          = "tool"
+	// FactDisputed holds the ids of the findings the review kept against a
+	// refutation code read, on the findings-repeated ask that asks a human
+	// to decide between them
+	FactDisputed = "disputed"
+	FactCap      = "cap"
+	FactToolCard = "tool_card"
+	FactTool     = "tool"
 	// FactCapAtCall says a cap refused a session's first call at the
 	// gateway: the session took an attempt the answer gives back. FactAtCap
 	// says a failed check-in's stop is the cap's own ask, whose answer buys

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"go.temporal.io/sdk/workflow"
@@ -279,6 +280,52 @@ func checkinCase(kind string, deadlock bool, reason string) cases.Stop {
 		s.Kind = casekinds.CasePolicyClass
 	}
 	return s
+}
+
+// dispute asks a human once about the findings the review kept against a
+// refutation whose evidence code read: the models do not agree, and the
+// review is the one place that decides no further. The ask is the
+// findings-repeated one, whose face offers the overrule. The answer's
+// overrule checks head again with the findings ended; room or no answer
+// sends them back to the agent. stop: the answer decided the run's step.
+func (t *taskRun) dispute(head string, disputed []gateresults.DisputedFinding) (verdict, bool) {
+	fresh := slices.DeleteFunc(slices.Clone(disputed), func(d gateresults.DisputedFinding) bool { return t.disputesAsked[d.ID] })
+	if len(fresh) == 0 {
+		return verdict{}, false
+	}
+	if t.disputesAsked == nil {
+		t.disputesAsked = map[string]bool{}
+	}
+	for _, d := range fresh {
+		t.disputesAsked[d.ID] = true
+	}
+	final, why, changes := t.awaitHuman(DisputeStop(fresh), nil)
+	reverify := t.resolution != nil && t.resolution.Action == cases.ActReverify
+	if v, stop := t.gateAnswered(final, why, changes); stop {
+		return v, true
+	}
+	if reverify {
+		return t.verify(head), true
+	}
+	return verdict{}, false
+}
+
+// DisputeStop is the findings-repeated ask on findings the review kept
+// against a refutation code read: each finding, its refutation with its
+// evidence as code read it, and the review's why.
+func DisputeStop(disputed []gateresults.DisputedFinding) cases.Stop {
+	var b strings.Builder
+	b.WriteString("The review kept a finding that was refuted with evidence code read: the review and the refutation disagree.")
+	ids := make([]string, 0, len(disputed))
+	for _, d := range disputed {
+		ids = append(ids, d.ID)
+		fmt.Fprintf(&b, "\n- finding %s: %s\n  refuted by %s: %s", d.ID, d.Text, activityio.Answerer(d.By), d.Refuted)
+		for _, e := range d.Evidence {
+			fmt.Fprintf(&b, "\n  evidence: %s", e)
+		}
+		fmt.Fprintf(&b, "\n  the review kept it: %s", d.Kept)
+	}
+	return cases.Stop{Reason: b.String(), Kind: casekinds.CaseFindingsRepeated, Facts: map[string]any{cases.FactDisputed: ids}}
 }
 
 // stopFamily is the kind the repeat guard compares: a stop recorded before

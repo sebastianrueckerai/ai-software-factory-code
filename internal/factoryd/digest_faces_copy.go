@@ -229,8 +229,18 @@ func init() {
 		casekinds.CaseCheckinFailed: work(cardfaces.FaceSpec{Ask: cases.Fixed("The factory's own check of the session failed, not the work. Run one more session?"),
 			Why: cases.Fixed("The check that judges each session gave no answer, so the card stopped to be safe."), Answers: cardfaces.Keys(cases.ActResume, cases.ActClose, cases.ActNote)}),
 		casekinds.CaseGateStop: work(cardfaces.FaceSpec{Ask: cardfaces.GateAsk, Why: cardfaces.GateWhy, Story: gateStory, Answers: gateAnswers, Suggest: gateSuggest}),
-		casekinds.CaseFindingsRepeated: work(cardfaces.FaceSpec{Ask: cases.Fixed("The review keeps raising the same findings. How should the card go on?"),
-			Why:     cases.Fixed("The review raised the same findings after each of the last sessions, so the card stopped."),
+		casekinds.CaseFindingsRepeated: work(cardfaces.FaceSpec{Ask: func(f cases.Facts) string {
+			if disputed(f) {
+				return "The review kept a finding that was refuted with evidence. How should the card go on?"
+			}
+			return "The review keeps raising the same findings. How should the card go on?"
+		},
+			Why: func(f cases.Facts) string {
+				if disputed(f) {
+					return "The review and the refutation's evidence disagree, and only a human decides between them."
+				}
+				return "The review raised the same findings after each of the last sessions, so the card stopped."
+			},
 			Answers: cardfaces.Keys(cases.ActExtend, cases.ActReverify+"/"+cases.VariantOverrule, cases.ActSuccessor, cases.ActClose)}),
 		casekinds.CaseDependencyFailed: work(cardfaces.FaceSpec{Ask: depFailedAsk, Why: depWhy, Answers: depFailedAnswers}),
 		casekinds.CaseDependencyClosed: work(cardfaces.FaceSpec{Ask: depClosedAsk,
@@ -1001,6 +1011,10 @@ func flagStory(f cases.Facts) cardfaces.Story {
 	}
 	return s
 }
+
+// disputed says the findings-repeated ask asks about findings the review
+// kept against a refutation (cases.FactDisputed).
+func disputed(f cases.Facts) bool { return f.Case.Facts[cases.FactDisputed] != nil }
 
 func flagFaces() map[string]cardfaces.FaceSpec {
 	const replanQuestion = "Send the plan back to the planner?"

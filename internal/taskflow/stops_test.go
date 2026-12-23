@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -202,5 +203,68 @@ func TestACommentOlderThanTheEscalationReachesTheNextSession(t *testing.T) {
 	}
 	if len(h.sessions) != 2 || !slices.Contains(h.sessions[1].Answers, "controller, on the card: The fix is right.") {
 		t.Fatalf("sessions = %d, the second one's answers %q; want the comment among them", len(h.sessions), h.sessions[len(h.sessions)-1].Answers)
+	}
+}
+
+// disputed3108 is round 3's review of card #3108 as the factory now reads
+// it: the finding kept against session 3's refutation, whose evidence code
+// read from the session's record.
+func disputed3108(commit string) gateresults.Review {
+	const finding = "cmd/fake-provider/main.go: the change adds fake answers and nothing for the card's fault."
+	return gateresults.Review{Verdict: "concerns", Commit: commit, Findings: []string{finding},
+		Disputed: []gateresults.DisputedFinding{{ID: "5138a4cefdf2", Text: finding, By: "agent",
+			Refuted:  "The load test project's models go to the scripted provider, whose missing answer made the 500s.",
+			Evidence: []string{"record 41: model_alias_target: scripted", "record 87: no canned answer proofs.json"},
+			Kept:     "no trace ties the 500s to the fake provider"}}}
+}
+
+// A finding the review keeps against a refutation code read goes to a
+// human once, as the findings-repeated ask that names the finding, the
+// refutation with its evidence and both reasons. The human's overrule
+// checks the head again, and the review that follows approves.
+func TestAKeptRefutedFindingAsksAHumanOnceAndTheOverruleChecksAgain(t *testing.T) {
+	h := newRig(t, func(h *rig) {
+		h.reviewResults = []gateresults.Review{disputed3108("c1"), {Verdict: "approve", Commit: "c1"}}
+		h.sessionResults = []activityio.SessionResult{pushed("s1", "c1")}
+	})
+	h.env.RegisterDelayedCallback(func() {
+		h.env.SignalWorkflow(stepnames.SignalCaseResolved, activityio.TaskSignal{Author: "controller", At: h.env.Now(),
+			Case: &activityio.CaseSignal{CaseID: 701, Rung: 3, By: "controller",
+				Res: cases.Resolution{Action: cases.ActReverify, Overrule: true, Note: "The review's premise is wrong."}}})
+	}, 30*time.Minute)
+	h.signalAfter(4*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q; want done", final)
+	}
+	if len(h.tripInputs) != 1 || h.tripInputs[0].Kind != casekinds.CaseFindingsRepeated {
+		t.Fatalf("trips %+v; want the one findings-repeated ask", h.tripInputs)
+	}
+	for _, want := range []string{"finding 5138a4cefdf2: cmd/fake-provider/main.go", "refuted by agent: The load test project's models go to the scripted provider",
+		"evidence: record 87: no canned answer proofs.json", "the review kept it: no trace ties the 500s to the fake provider"} {
+		if !strings.Contains(h.asks[0], want) {
+			t.Errorf("the ask lacks %q:\n%s", want, h.asks[0])
+		}
+	}
+	if len(h.sessions) != 1 || h.reviews != 2 {
+		t.Fatalf("%d sessions, %d reviews; want the one session and the review again after the overrule", len(h.sessions), h.reviews)
+	}
+}
+
+// A human asked about a disputed finding once is not asked again: when the
+// answer gives the agent another session and the review keeps the same
+// finding, it goes back to the agent.
+func TestADisputedFindingAsksAHumanOnlyOnce(t *testing.T) {
+	h := newRig(t, func(h *rig) {
+		h.cfg.MaxSessions = 3
+		h.reviewResults = []gateresults.Review{disputed3108("c1"), disputed3108("c2"), {Verdict: "approve", Commit: "c3"}}
+		h.sessionResults = []activityio.SessionResult{pushed("s1", "c1"), pushed("s2", "c2"), pushed("s3", "c3")}
+	})
+	h.answerCaseAfter(30*time.Minute, 701)
+	h.signalAfter(8*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q; want done", final)
+	}
+	if len(h.tripInputs) != 1 || len(h.sessions) != 3 {
+		t.Fatalf("%d asks, %d sessions; want the one ask and three sessions", len(h.tripInputs), len(h.sessions))
 	}
 }

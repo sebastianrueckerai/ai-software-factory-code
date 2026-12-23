@@ -77,3 +77,19 @@ func TestAFlagOfACardWithOpenFindingsOffersTheOverrule(t *testing.T) {
 		t.Errorf("the flag's answers with no finding %q, want %q", got, want)
 	}
 }
+
+// The findings-repeated ask on a disputed finding says what it asks about:
+// the review kept a finding that was refuted, and a human decides.
+func TestTheDisputedFindingsAskSaysTheModelsDisagree(t *testing.T) {
+	face := factoryd.CaseFaces[casekinds.CaseFindingsRepeated]
+	f := cases.Facts{Case: cases.Case{Kind: casekinds.CaseFindingsRepeated, Facts: map[string]any{cases.FactDisputed: []any{"5138a4cefdf2"}}}}
+	if got, want := face.Ask(f), "The review kept a finding that was refuted with evidence. How should the card go on?"; got != want {
+		t.Errorf("ask %q, want %q", got, want)
+	}
+	if got, want := face.Why(f), "The review and the refutation's evidence disagree, and only a human decides between them."; got != want {
+		t.Errorf("why %q, want %q", got, want)
+	}
+	if got, want := face.Ask(cases.Facts{}), "The review keeps raising the same findings. How should the card go on?"; got != want {
+		t.Errorf("the repeat's ask %q, want %q", got, want)
+	}
+}

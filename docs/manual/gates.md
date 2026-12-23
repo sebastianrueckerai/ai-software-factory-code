@@ -188,7 +188,16 @@ activities, each with a timeline step and a comment on the pull request:
    ladder refuses. A kept finding stands among the findings in its own
    words, so its id holds across rounds, and the answer's `findings` hold
    only new faults. A head whose findings were answered since its review
-   is reviewed again, not answered from the earlier verdict. A plain
+   is reviewed again, not answered from the earlier verdict. A finding the
+   review keeps against a refutation whose evidence code read is
+   disputed: the review and the refutation disagree, and the `model_review`
+   step names it under `disputed`. The run asks a human about each such
+   finding once (change id `finding-disputes`), on the `findings_repeated`
+   ask, whose reason names the finding, the refutation with its evidence
+   as code read it and the review's why, and whose face offers "Overrule
+   the review" beside room, a successor and the end. The overrule checks
+   the head again with the findings ended; room or a continue sends them
+   back to the agent, and the same finding asks no one again. A plain
    review answer that carries `note`,
    `adjudicated`, `dropped`, `criteria`, `behaviours` or `gate_criteria`
    is refused. When the agent fixed

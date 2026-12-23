@@ -2,6 +2,7 @@ package gates_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -88,6 +89,16 @@ func TestTheReviewRulesOnARefutationByTheFindingsID(t *testing.T) {
 			}
 			if rv.Verdict != tc.verdict || !slices.Equal(rv.Findings, tc.findings) {
 				t.Fatalf("review %s %q, want %s %q", rv.Verdict, rv.Findings, tc.verdict, tc.findings)
+			}
+			// a finding kept against a refutation code read is the models'
+			// disagreement, which a human decides
+			var disputed []gateresults.DisputedFinding
+			if tc.name == "kept" {
+				disputed = []gateresults.DisputedFinding{{ID: id, Text: f3108, By: "agent", Refuted: refuted3108.Why, Evidence: refuted3108.Read,
+					Kept: "no trace ties the spans to the fake provider"}}
+			}
+			if !reflect.DeepEqual(rv.Disputed, disputed) {
+				t.Errorf("disputed %+v, want %+v", rv.Disputed, disputed)
 			}
 		})
 	}

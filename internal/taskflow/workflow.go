@@ -625,6 +625,11 @@ const (
 	// first (takeComments), so a comment written while a session ran
 	// reaches the next. A run from before leaves them for the next wait.
 	versionCommentsToSession workflow.Version = 1
+	// versionFindingDisputes (change id "finding-disputes", read where the
+	// review stage's findings go back): a finding the review kept against a
+	// refutation code read goes to a human once, on the findings-repeated
+	// ask (dispute). A run from before sends it back to the agent.
+	versionFindingDisputes workflow.Version = 1
 )
 
 type taskRun struct {
@@ -638,6 +643,7 @@ type taskRun struct {
 	deadFrom          string   // the session that ended without a push and without a check-in (plan E); not rebuilt by Reconcile
 	lastGates         gateresults.GateResults
 	checkinVerdicts   []map[string]sessionfacts.CheckVerdict // every check-in's verdicts, the priors the guards read
+	disputesAsked     map[string]bool                        // the findings a human was asked about once (dispute)
 	screened          int                                    // how many of posterInfo passed the screening, or need none
 	providerFreeze    workflow.Version                       // versionProviderFreeze: the provider-limit hold to a named reset
 	noTypedSuccessor  workflow.Version                       // versionNoTypedSuccessor: a typed successor answer continues
