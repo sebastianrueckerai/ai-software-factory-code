@@ -184,6 +184,9 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 			return out, err
 		}
 		if errors.Is(err, errWorkerStop) {
+			if live == nil {
+				return out, errStoppedBeforeBrief
+			}
 			detached = true
 			return out, err
 		}
@@ -224,13 +227,19 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 	// every session delivers one, with a handover note when there is one
 	// and the stopped parent's working state. A reattached pod already
 	// had its brief. A check-in that stops the session here stops it
-	// before anything of the conversation is spent.
+	// before anything of the conversation is spent; factoryd's stop during
+	// it hands the session back whole.
 	if live == nil {
 		if s.checkInAsk != nil {
 			var stop bool
 			done := r.startCheckin(t.ID)
-			out.checkIn, stop = r.checkinBlock(ctx, t, s, ns, podName, workerStop, deadline, parentRecord)
+			out.checkIn, stop, err = r.checkinBlock(ctx, t, s, ns, podName, workerStop, deadline, parentRecord)
 			done()
+			if err != nil {
+				// the session ran nothing before its brief: no agent time
+				running = time.Now()
+				return out, err
+			}
 			took := checkinTook(out.checkIn, s.checkinExtra)
 			running = running.Add(took)
 			if stop {
@@ -1044,8 +1053,10 @@ func keepOn(kind sessionfacts.TripKind, reason string) string {
 // the limits are read before anything is bought, the parent session's
 // record is delivered whole to the pod and its tail to the conversation,
 // and a human or dropped-all decision stops the pod with nothing of the
-// conversation spent. stop says the session ends here.
-func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, workerStop <-chan struct{}, deadline time.Time, parentRecord func() ([]byte, error)) (ck *gateresults.CheckInOutcome, stop bool) {
+// conversation spent. stop says the session ends here. factoryd's stop
+// lets the call in flight end and makes no call after it, and the session
+// ends with errStoppedBeforeBrief.
+func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod string, workerStop <-chan struct{}, deadline time.Time, parentRecord func() ([]byte, error)) (*gateresults.CheckInOutcome, bool, error) {
 	limits := s.policy.Limits
 	ask := *s.checkInAsk
 	ask.ParentSession = s.parent
@@ -1054,7 +1065,7 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 	}
 	if r.callModel(t, policy.PurposeCheckin) == "" {
 		brief("")
-		return nil, false
+		return nil, false, nil
 	}
 	callTask, eurLeft, err := r.checkinMoney(ctx, t)
 	if err != nil {
@@ -1062,7 +1073,7 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 		rec := &sessionfacts.CheckInRecord{Model: r.callModel(t, policy.PurposeCheckin), Session: s.id, ParentSession: s.parent, Moment: ask.Moment,
 			Decision: sessionfacts.CheckHandover, Reason: sessionfacts.CheckinRefusedReason + r.scrub(err.Error())}
 		brief("")
-		return &gateresults.CheckInOutcome{Decision: sessionfacts.CheckHandover, Record: rec}, false
+		return &gateresults.CheckInOutcome{Decision: sessionfacts.CheckHandover, Record: rec}, false, nil
 	}
 	if alias := r.callModel(t, policy.PurposeCheckin); alias != "" {
 		if t.PRNumber > 0 {
@@ -1083,6 +1094,7 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 			}
 		}
 		tools := &runnerTools{r: r, taskID: t.ID, ns: ns, pod: pod, token: s.messageToken, parent: parent, head: s.startRef, ask: &ask}
+		ctx := rollStop(ctx, workerStop)
 		out := r.judged(ctx, t, s, &ask, eurLeft, func(eurLeft float64) gateresults.CheckInOutcome {
 			ask.Pace, ask.CostState = r.pace(ctx, t, s, time.Now(), deadline), r.costState(ctx, t, limits.GateReserve())
 			row, now := r.cardNow(ctx, t, s)
@@ -1090,19 +1102,38 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 			return r.RunCheckin(ForCard(ctx, t), callTask, alias, &ask, CutTail(parent, limits.CheckinTailBytes()), r.Checkin, tools,
 				limits.CheckinCallCap(), eurLeft, limits.CheckinSessionCount(), limits.CheckinHandoverCap(), startCheckinTime(limits, s.pastCheckin(deadline.Add(s.checkinExtra))))
 		})
+		if out.Reason == checkinRolled {
+			return nil, false, errStoppedBeforeBrief
+		}
 		if out.Record != nil {
 			out.Record.Session = s.id
 		}
 		if out.Decision == sessionfacts.CheckHandover {
 			brief(out.Handover)
-			return &out, false
+			return &out, false, nil
 		}
-		return &out, true
+		return &out, true, nil
 	}
 	// no model under the check-in's purpose: the session runs as if no
 	// check-in was asked, and its brief carries no handover note
 	brief("")
-	return nil, false
+	return nil, false, nil
+}
+
+// checkinRolled is the words of a start check-in factoryd's stop ended
+// before its next call (rollStop).
+const checkinRolled = "factoryd stops: the next factoryd runs the check-in again"
+
+// rollStop is ctx with a call stop that speaks once workerStop is closed:
+// the check-in's call in flight runs to its end, which a cut would bill
+// whole, and no call follows it.
+func rollStop(ctx context.Context, workerStop <-chan struct{}) context.Context {
+	return WithCallStop(ctx, func() string {
+		if stopped(workerStop) {
+			return checkinRolled
+		}
+		return ""
+	})
 }
 
 // checkinTook is the time a start check-in took that the session's deadline

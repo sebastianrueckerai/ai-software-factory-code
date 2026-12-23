@@ -17,3 +17,10 @@ Before the list: access_test.go, act_test.go, actions_test.go, agentdoc_test.go,
 | `BoardTask` (roll) | a merged card reads the issue of the newest roll that carries its pull request; a failed request, another repository's and a done card read none | 6: the human follows a card to the wrong roll | `board_reads_test.go` |
 | `BoardTasks`, `BoardTask` (helpers, holds) | a helper task sits on its parent and an ended helper leaves the page; the point read and the list carry the holds of the task row, so the left money nets them | 6: a helper shows as a card, or the human funds against money already held | `board_reads_test.go` |
 | `ClosedAsks` | a card is closed at the human when its newest ask or settling event is the factory's withdrawal with a reason; a new ask, an answer or a human's withdrawal leaves it out | 6: the board says a card was closed that a human reopened or answered | `board_reads_test.go` |
+
+## The chat's rows
+
+| Entry point | Behaviour | What breaks when it is wrong | Test file |
+| --- | --- | --- | --- |
+| `StartWake` (the read of a tell) | The read on premium of a wake's tell is offered `read_reply` and its reads alone; any other call and the outcome `handled` are refused with how the read ends, and its `tell` reaches the human. | 2 and 3: a premium read that acts on another case, or spends minutes past its question | `wake_test.go` |
+| `StartWake` (a wake's tell) | A `tell` whose text calls a human an operator is refused with the fitting words, and the corrected text is read on. | 6: a human is called an operator in a message to them | `wake_test.go` |

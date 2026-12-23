@@ -468,14 +468,24 @@ resources page, a period that recurs and no instant.
   wake that ends in text without `read_reply` is refused once, and text
   it still ends with is a `tell`. A timer wake's plain text opens no
   case. The project agent reads the case in a turn of its own on
-  `premium`, at the project's autonomy level, and ends it with
-  `read_reply` and its `case_id` with any outcome, `ask` and `tell`
-  coming to the human as a chat row. A case has at most one read on
+  `premium` (the profile `tell-read`), which passes, rewrites or drops
+  the text and acts on nothing: it holds `read_reply` and the reads that
+  check what a text states (`find_cards`, `card`, `history`,
+  `board_digest`, `costs`, `pr`, `session`, `ci`, `alerts`, `inbox`), and
+  any other call is refused, since a decision on a card or another case
+  is made in that case's own turn. It ends the case with `read_reply` and
+  its `case_id`: `tell` or `ask` come to the human as a chat row, `nothing`
+  drops the text, and `handled` is refused. A `tell` or an `ask` whose
+  text or choices call a human an operator or a member is refused (the
+  word where a human is asked, waited for or acts, as "ask the operator"
+  or "the operator must press"; not "the CNPG operator" or "a member of
+  the list") with the fitting words, in the wake and in the read, by the
+  check the console's own copy passes (`cases.HumanWordFault`). A case has at most one read on
   each step. A factoryd that starts drops the wake rows the stopped one
   left queued, which the Waker sends again from their events, and starts
   again each read the stopped one left in progress within its due, on
   the thread of the wake. `read_reply` stands in every turn's tool list,
-  so the turns of a thread send one tool list; a turn that is neither a
+  so the turns of a thread on one class send one tool list; a turn that is neither a
   deciding wake nor a read is refused, with how that turn ends. In
   a wake's turn a call that needs a human's press becomes an `ask` whose
   `Do it` choice runs the call. A case that climbs its rungs is acted on in

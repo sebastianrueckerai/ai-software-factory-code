@@ -382,6 +382,32 @@ func TestACheckinsStopEndsItBeforeItsNextCall(t *testing.T) {
 	}
 }
 
+// factoryd's stop during a start check-in's call lets that call end and makes no call after it:
+// the check-in ends with the words that hand the session back to the next factoryd.
+func TestAStartCheckinFactorydStopsMakesNoCallAfterTheOneInFlight(t *testing.T) {
+	record := []byte(`{"kind":"file_change","detail":{"path":"a.go"}}` + "\n")
+	ask := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInDead, ParentSession: "s1", Stop: "wall clock"}
+	stop := make(chan struct{})
+	chat := &stopChat{toolsChat: toolsChat{script: []string{"transcript_read", "transcript_read", CheckinAnswerTool}}, stop: stop}
+	out := (&session{runnerBase: &runnerBase{}}).RunCheckin(rollStop(context.Background(), stop), "t1", "big", ask, record, chat, &runnerTools{parent: record}, 3, 5, 1, 2000, 10*time.Minute)
+	if len(chat.inputs) != 1 || out.Reason != checkinRolled {
+		t.Fatalf("%d calls, outcome %s %q; want one call, then the stop's words", len(chat.inputs), out.Decision, out.Reason)
+	}
+}
+
+// stopChat is toolsChat that closes stop during its first call, as a roll's SIGTERM comes.
+type stopChat struct {
+	toolsChat
+	stop chan struct{}
+}
+
+func (c *stopChat) Call(ctx context.Context, task, alias string, in CheckinRequest) (CheckinResponse, error) {
+	if len(c.inputs) == 0 {
+		close(c.stop)
+	}
+	return c.toolsChat.Call(ctx, task, alias, in)
+}
+
 // The line bound reads in one wording for each reader: the planner's facts
 // name the direct track's and hold each filed card to it, a coding
 // session's name its card's, which adds the card's opened proofs' lines,
