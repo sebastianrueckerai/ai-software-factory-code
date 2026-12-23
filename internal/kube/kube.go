@@ -1914,12 +1914,6 @@ func PinnedTo(node string) map[string]any {
 // storage, CPU and memory; readable is false when a quantity of the pod
 // does not parse, which is logged.
 func (k *InClusterKube) eachPod(ctx context.Context, fn func(namespace, name, nodeName string, req PodNeed, readable bool)) error {
-	type container struct {
-		RestartPolicy string `json:"restartPolicy"`
-		Resources     struct {
-			Requests map[string]string `json:"requests"`
-		} `json:"resources"`
-	}
 	cont := ""
 	for {
 		q := url.Values{"fieldSelector": []string{"status.phase!=Succeeded,status.phase!=Failed"}, "limit": []string{strconv.Itoa(podListPage)}}
@@ -1936,13 +1930,8 @@ func (k *InClusterKube) eachPod(ctx context.Context, fn func(namespace, name, no
 					Name      string `json:"name"`
 				} `json:"metadata"`
 				Spec struct {
-					NodeName       string            `json:"nodeName"`
-					Containers     []container       `json:"containers"`
-					InitContainers []container       `json:"initContainers"`
-					Overhead       map[string]string `json:"overhead"`
-					Resources      struct {
-						Requests map[string]string `json:"requests"`
-					} `json:"resources"`
+					podSpec
+					NodeName string `json:"nodeName"`
 					Affinity struct {
 						NodeAffinity struct {
 							Required struct {
@@ -1963,38 +1952,7 @@ func (k *InClusterKube) eachPod(ctx context.Context, fn func(namespace, name, no
 			return err
 		}
 		for _, p := range list.Items {
-			var sum, most, sidecars PodNeed
-			var bad error
-			read := func(requests map[string]string) PodNeed {
-				s, err1 := ParseBytes(requests["ephemeral-storage"])
-				cpu, err2 := ParseMilli(requests["cpu"])
-				mem, err3 := ParseBytes(requests["memory"])
-				bad = cmp.Or(bad, err1, err2, err3)
-				return PodNeed{s, cpu, mem}
-			}
-			plus := func(a, b PodNeed) PodNeed { return PodNeed{a.Storage + b.Storage, a.CPU + b.CPU, a.Memory + b.Memory} }
-			for _, c := range p.Spec.Containers {
-				sum = plus(sum, read(c.Resources.Requests))
-			}
-			for _, c := range p.Spec.InitContainers {
-				r := read(c.Resources.Requests)
-				if c.RestartPolicy == "Always" {
-					sum, sidecars = plus(sum, r), plus(sidecars, r)
-					r = sidecars
-				} else {
-					r = plus(r, sidecars)
-				}
-				most = PodNeed{max(most.Storage, r.Storage), max(most.CPU, r.CPU), max(most.Memory, r.Memory)}
-			}
-			need := PodNeed{max(sum.Storage, most.Storage), max(sum.CPU, most.CPU), max(sum.Memory, most.Memory)}
-			own := read(p.Spec.Resources.Requests)
-			if _, ok := p.Spec.Resources.Requests["cpu"]; ok {
-				need.CPU = own.CPU
-			}
-			if _, ok := p.Spec.Resources.Requests["memory"]; ok {
-				need.Memory = own.Memory
-			}
-			need = plus(need, read(p.Spec.Overhead))
+			need, bad := p.Spec.need()
 			if bad != nil {
 				log.Printf("kube: pod %s/%s: %v: counted as filling its node", p.Metadata.Namespace, p.Metadata.Name, bad)
 			}
@@ -2010,6 +1968,74 @@ func (k *InClusterKube) eachPod(ctx context.Context, fn func(namespace, name, no
 			return nil
 		}
 	}
+}
+
+// podSpec is the part of a pod's spec its request is read from.
+type podSpec struct {
+	Containers     []container       `json:"containers"`
+	InitContainers []container       `json:"initContainers"`
+	Overhead       map[string]string `json:"overhead"`
+	Resources      struct {
+		Requests map[string]string `json:"requests"`
+	} `json:"resources"`
+}
+
+type container struct {
+	RestartPolicy string `json:"restartPolicy"`
+	Resources     struct {
+		Requests map[string]string `json:"requests"`
+	} `json:"resources"`
+}
+
+// need is what a pod of s requests, as the scheduler counts it
+// (NodeStorage), with the first quantity that does not parse.
+func (s podSpec) need() (PodNeed, error) {
+	var sum, most, sidecars PodNeed
+	var bad error
+	read := func(requests map[string]string) PodNeed {
+		s, err1 := ParseBytes(requests["ephemeral-storage"])
+		cpu, err2 := ParseMilli(requests["cpu"])
+		mem, err3 := ParseBytes(requests["memory"])
+		bad = cmp.Or(bad, err1, err2, err3)
+		return PodNeed{s, cpu, mem}
+	}
+	plus := func(a, b PodNeed) PodNeed { return PodNeed{a.Storage + b.Storage, a.CPU + b.CPU, a.Memory + b.Memory} }
+	for _, c := range s.Containers {
+		sum = plus(sum, read(c.Resources.Requests))
+	}
+	for _, c := range s.InitContainers {
+		r := read(c.Resources.Requests)
+		if c.RestartPolicy == "Always" {
+			sum, sidecars = plus(sum, r), plus(sidecars, r)
+			r = sidecars
+		} else {
+			r = plus(r, sidecars)
+		}
+		most = PodNeed{max(most.Storage, r.Storage), max(most.CPU, r.CPU), max(most.Memory, r.Memory)}
+	}
+	need := PodNeed{max(sum.Storage, most.Storage), max(sum.CPU, most.CPU), max(sum.Memory, most.Memory)}
+	own := read(s.Resources.Requests)
+	if _, ok := s.Resources.Requests["cpu"]; ok {
+		need.CPU = own.CPU
+	}
+	if _, ok := s.Resources.Requests["memory"]; ok {
+		need.Memory = own.Memory
+	}
+	return plus(need, read(s.Overhead)), bad
+}
+
+// SpecNeed is what a pod of spec, a pod's spec as factoryd creates it,
+// requests, counted as the node read counts a pod (NodeStorage).
+func SpecNeed(spec map[string]any) (PodNeed, error) {
+	b, err := json.Marshal(spec)
+	if err != nil {
+		return PodNeed{}, err
+	}
+	var s podSpec
+	if err := json.Unmarshal(b, &s); err != nil {
+		return PodNeed{}, err
+	}
+	return s.need()
 }
 
 // byteUnits are the Kubernetes quantity suffixes as exact ratios; the

@@ -1062,3 +1062,17 @@ func TestTheSchedulersRefusalHoldsItsNodeShortOfThePodsRoom(t *testing.T) {
 		t.Fatalf("a coding pod 10 minutes after the refusal went to %q (%s), want a", node, why)
 	}
 }
+
+// The room a pod factoryd creates takes is its spec's request as the node
+// read counts it: a sidecar of 512Mi, an init container of 1Gi after it
+// and a container of 256Mi beside the sidecar request 1024+512 = 1536Mi.
+func TestThePlacedNeedOfASpecIsTheReadsCount(t *testing.T) {
+	spec := map[string]any{"spec": map[string]any{
+		"initContainers": []any{
+			map[string]any{"name": "proxy", "restartPolicy": "Always", "resources": map[string]any{"requests": map[string]any{"memory": "512Mi"}}},
+			map[string]any{"name": "clone", "resources": map[string]any{"requests": map[string]any{"memory": "1Gi"}}}},
+		"containers": []any{map[string]any{"name": "worker", "resources": map[string]any{"requests": map[string]any{"memory": "256Mi"}}}}}}
+	if got := factoryd.PodNeedOf(spec); got != (kube.PodNeed{Memory: 1536 * mib}) {
+		t.Fatalf("PodNeedOf = %+v, want 1536Mi of memory", got)
+	}
+}
