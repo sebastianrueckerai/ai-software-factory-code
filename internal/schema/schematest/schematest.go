@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"io/fs"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
@@ -100,7 +102,7 @@ func Empty(t testing.TB, name string) (string, *sql.DB) {
 	t.Helper()
 	c := create(t, packageDir(t), name, true)
 	// #nosec G202 -- the names are the test database's own tables, read from its catalog
-	if _, err := c.db.Exec(`DO $$ DECLARE r record; filled boolean; names text := ''; BEGIN
+	wipe := `DO $$ DECLARE r record; filled boolean; names text := ''; BEGIN
 		FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> ALL ('{` + strings.Join(c.seed.tables, ",") + `}') LOOP
 			EXECUTE format('SELECT EXISTS (SELECT FROM %I)', r.tablename) INTO filled;
 			IF filled THEN names := names || format(', %I', r.tablename); END IF;
@@ -108,7 +110,18 @@ func Empty(t testing.TB, name string) (string, *sql.DB) {
 		IF names <> '' THEN EXECUTE 'TRUNCATE ' || substr(names, 3) || ' CASCADE'; END IF;
 		FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' AND last_value IS NOT NULL LOOP
 			EXECUTE format('ALTER SEQUENCE %I RESTART', r.sequencename);
-		END LOOP; END $$`); err != nil {
+		END LOOP; END $$`
+	// a turn a test before left running can hold a table the wipe waits for,
+	// and wait for one the wipe holds: Postgres ends one of the two, and the
+	// wipe runs again
+	var err error
+	for range 5 {
+		var pe *pgconn.PgError
+		if _, err = c.db.Exec(wipe); !errors.As(err, &pe) || pe.Code != "40P01" {
+			break
+		}
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	if sum := c.seed.read(t, c.db); sum != c.seed.sum {
