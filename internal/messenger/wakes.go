@@ -506,7 +506,7 @@ func (w *Waker) fireRefill(ctx context.Context, v policy.Version, name string, p
 // refillText is the roadmap pull's wake: what the turn reads and files.
 func refillText(project string, below int) string {
 	return fmt.Sprintf("The queue of %s is below %d: read docs/roadmap.md of the project's doc repository, "+
-		"file every item whose Priority is filled and whose number no card cites, then end.", project, below)
+		"file every item whose Priority is filled and whose number no card cites, then end the turn with `read_reply`.", project, below)
 }
 
 // held says a turn or the cooldown holds repository's wakes back.
@@ -576,7 +576,7 @@ const wakeAskRows = 500
 // cardText is the watched card's wake: the card, then the turn's charge.
 func (w *Waker) cardText(ctx context.Context, e kernel.Event) string {
 	t, _, _ := w.Store.Task(ctx, e.TaskID)
-	return fmt.Sprintf("The watched card %s moved: read the card and act on where it stands.", cases.CardIssueOrID(e, t))
+	return fmt.Sprintf("The watched card %s ended: read it, act on how it ended, and end the turn with `read_reply`.", cases.CardIssueOrID(e, t))
 }
 
 // askCards are the task ids of the cards of asks, each once.

@@ -193,7 +193,7 @@ func (t *turn) checkReadReply(in *toolInput) error {
 // notDeciding is read_reply's refusal in a turn that neither decides a
 // wake nor reads a case: how this turn ends instead.
 func (t *turn) notDeciding() string {
-	const only = " `read_reply` ends only a watch's or a refill's wake, or the read of a wake's reply."
+	const only = " `read_reply` ends only a watched card's wake, a queue refill's wake, or the read of a wake's reply."
 	switch {
 	case t.a.caseWake():
 		ids := make([]string, len(t.wakeCases))

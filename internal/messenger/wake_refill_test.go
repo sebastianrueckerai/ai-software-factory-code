@@ -75,7 +75,7 @@ func TestABelowThresholdQueueWakesTheRoadmapPull(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "The queue of wake-proj is below 2: read docs/roadmap.md of the project's doc repository, " +
-		"file every item whose Priority is filled and whose number no card cites, then end."
+		"file every item whose Priority is filled and whose number no card cites, then end the turn with `read_reply`."
 	c := calls[0]
 	if c.project != "wake-proj" || c.login != "sebastian" || c.conversation != conv || c.birth != factoryd.WakeRefill || c.text != want {
 		t.Fatalf("the wake = %+v, want wake-proj sebastian on %d, birth %s, text\n%s", c, conv, factoryd.WakeRefill, want)

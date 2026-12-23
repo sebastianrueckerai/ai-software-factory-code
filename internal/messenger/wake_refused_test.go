@@ -23,7 +23,7 @@ func TestAWakeAStoppedChatRefusesIsHeldUntilFunded(t *testing.T) {
 		{"a climbed case", kernel.EventCaseClimbed, "Use a replica?", func(t *testing.T, r *wakeRig) int64 {
 			return wakeClimb(t, r.s, "sf/wake", "t-1", "Use a replica?")
 		}},
-		{"a watched card", factoryd.WakeCard, "The watched card t-1 moved", func(t *testing.T, r *wakeRig) int64 {
+		{"a watched card", factoryd.WakeCard, "The watched card t-1 ended", func(t *testing.T, r *wakeRig) int64 {
 			conv, err := r.s.NewConversation(t.Context(), "sf/wake", "sebastian")
 			if err != nil {
 				t.Fatal(err)

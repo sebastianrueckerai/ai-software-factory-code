@@ -369,7 +369,7 @@ func TestATurnBooksItsCostOnTheCasesItServed(t *testing.T) {
 // is refused with how that turn ends: a human's in text, a timer's wake in
 // text that opens no case, a case's wake by its case's tools.
 func TestReadReplyOutsideAWakeItEndsNamesHowTheTurnEnds(t *testing.T) {
-	const only = " `read_reply` ends only a watch's or a refill's wake, or the read of a wake's reply."
+	const only = " `read_reply` ends only a watched card's wake, a queue refill's wake, or the read of a wake's reply."
 	readReply := call(1, "read_reply", `{"outcome":"nothing"}`)
 	refusal := func(t *testing.T, g *chatGateway) string {
 		t.Helper()
