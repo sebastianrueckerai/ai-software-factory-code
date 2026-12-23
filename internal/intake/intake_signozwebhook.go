@@ -353,9 +353,12 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 		if !seen || row.Detail["resolved_at"] == at {
 			return nil
 		}
-		if !filed && row.Detail["job_hold"] != nil {
+		if !filed && held(row) && row.Detail["job_hold"] != nil {
 			// it ended before the CronJob's next run decided it: judged now
-			return in.judgeHeldJob(ctx, row, p, ns, a.EndsAt, false)
+			if err := in.judgeHeldJob(ctx, row, p, ns, a.EndsAt, false); err != nil {
+				return err
+			}
+			return in.Store.MergeAlertDetail(ctx, row.ID, map[string]any{"resolved_at": at})
 		}
 		if !filed && held(row) {
 			// it ended before a window let it file: the rollout's own

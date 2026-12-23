@@ -78,3 +78,46 @@ func TestAFailedJobNoCronJobOwnsOpensItsCardAtOnce(t *testing.T) {
 		t.Fatalf("%d cards, want the one a plain Job's failure opens at once", len(alertsTasks(r)))
 	}
 }
+
+// A held firing SigNoz stops listing before the wait ends, with no later
+// run completed, is judged at the sweep that finds it gone: its card opens
+// then, once, and its row is resolved.
+func TestAHeldJobFailureSigNozStopsListingIsJudgedAtTheSweepThatMissesIt(t *testing.T) {
+	at := time.Now().UTC().Truncate(time.Second)
+	r, _ := jobHoldRig(t, at)
+	a, _ := alertsFiring("fp-job", "Job failed", "demo-staging", "demo-app", at.Format(time.RFC3339), "event", "true", "k8s.object.name", "signoz-objects-100")
+	alertsDeliver(r, a)
+	alertsSweep(r, at.Add(5*time.Minute).Format(time.RFC3339))
+	rows := alertsRows(r)
+	if len(alertsTasks(r)) != 1 || len(rows) != 1 || rows[0].Detail["resolved_at"] == nil {
+		t.Fatalf("once SigNoz stopped listing the held firing: %d cards, rows %+v; want one card and the row resolved", len(alertsTasks(r)), rows)
+	}
+	alertsSweep(r, at.Add(6*time.Minute).Format(time.RFC3339))
+	if len(alertsTasks(r)) != 1 {
+		t.Fatalf("%d cards after a second sweep, want still one", len(alertsTasks(r)))
+	}
+}
+
+// A held firing judged gone by a later completed run stays gone: its
+// resolve, once SigNoz stops listing it, judges nothing again, even when the
+// CronJob's history limit deleted the run that completed.
+func TestAJobFailureJudgedGoneOpensNoCardWhenItsResolveComesAfterTheRunIsDeleted(t *testing.T) {
+	at := time.Now().UTC().Truncate(time.Second)
+	r, uid := jobHoldRig(t, at)
+	a, listed := alertsFiring("fp-job", "Job failed", "demo-staging", "demo-app", at.Format(time.RFC3339), "event", "true", "k8s.object.name", "signoz-objects-100")
+	alertsDeliver(r, a)
+	later := "/apis/batch/v1/namespaces/demo-staging/jobs/signoz-objects-110"
+	r.api.Put(later, fmt.Sprintf(
+		`{"metadata":{"ownerReferences":[{"kind":"CronJob","name":"signoz-objects","uid":%q}]},"status":{"startTime":%q,"completionTime":%q}}`,
+		uid, at.Add(10*time.Minute).Format(time.RFC3339), at.Add(10*time.Minute+5*time.Second).Format(time.RFC3339)))
+	r.signoz.SetAlerts(listed)
+	alertsSweep(r, at.Add(11*time.Minute).Format(time.RFC3339))
+	r.api.Delete(later)
+	r.signoz.SetAlerts()
+	alertsSweep(r, at.Add(15*time.Minute).Format(time.RFC3339))
+	alertsSweep(r, at.Add(16*time.Minute).Format(time.RFC3339))
+	rows := alertsRows(r)
+	if len(alertsTasks(r)) != 0 || len(rows) != 1 || rows[0].Detail["resolved_at"] == nil {
+		t.Fatalf("after the resolve: %d cards, rows %+v; want no card and the row resolved", len(alertsTasks(r)), rows)
+	}
+}
