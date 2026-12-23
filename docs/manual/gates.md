@@ -1431,9 +1431,11 @@ minutes. No pod of the session holds room beside it. A run that runs no
 test (the cluster refuses the pod, it waits past its 10 minutes for a
 node or its image, its fetch fails, or the platform ends it before it
 reports every test) counts nothing: the workflow runs it again at once,
-and after 3 such runs in a row, with no run between that ran, asks a human on a case
-of kind `pod_never_started` ("Free what its runner pod waits on ...,
-then answer to run the tests again"), whose answer runs it again. Each
+and after 3 such runs in a row, with no run between that ran, asks on a case
+of kind `pod_never_started` ("Rung 0 runs the tests again once a session
+of any card starts. No agent can free a node or a registry, so a rung
+hands this to a human, who frees what its runner pod waits on ... and
+answers to run the tests again"), whose answer runs it again. Each
 test's result decides on it:
 
 - A test of kind test that fails, and a judgement's or a human's test

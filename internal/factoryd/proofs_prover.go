@@ -705,7 +705,7 @@ func dueFiling(due []proofDue, rows []gateresults.PlanProof) bool {
 
 // proverLastMessage is why a prover's run ended whose session ended on a
 // last message of its own.
-const proverLastMessage = "the session ended on its last message"
+const proverLastMessage = "the session ended with its last message and filed no tests"
 
 // proverOwes is how prover t's run ended short, why the reason its session
 // ended: nil while a filing of it is the run's to run at main or to store
@@ -903,7 +903,7 @@ func (r *proofs) proverBrief(ctx context.Context, plan, prover kernel.Task) (gui
 		return "", nil, err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Run %d of %d of your filing at main %s did not fit:\n", runs, maxRuns, at)
+	fmt.Fprintf(&b, "Run %d of %d of your filing at main %s gave results their kinds do not allow:\n", runs, maxRuns, at)
 	for _, f := range found {
 		b.WriteString("- " + f.text + "\n")
 	}
@@ -914,7 +914,7 @@ func (r *proofs) proverBrief(ctx context.Context, plan, prover kernel.Task) (gui
 	}
 	fmt.Fprintf(&b, "Your filed tests are back in your clone at their paths: %s. Correct each test a finding names, then file the whole set again.", textutil.AndList(paths))
 	if runs+1 >= maxRuns {
-		b.WriteString(" The next run is the last: it stores every test with its result, flagged where it does not fit.")
+		b.WriteString(" The next run is the last: it stores every test with its result, and flags each whose result its kind does not allow.")
 	}
 	return b.String() + "\n\n" + guide, files, nil
 }

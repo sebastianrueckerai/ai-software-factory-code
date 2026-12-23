@@ -105,7 +105,7 @@ func TestARunThatDoesNotFitStartsTheNextSessionWithItsFindingsAndItsTests(t *tes
 	}
 	s := r.filingSession()
 	defer s.end()
-	head := "Run 1 of 3 of your filing at main abcdef0 did not fit:\n- " + strings.Join(brokenFindings, "\n- ") + "\n" +
+	head := "Run 1 of 3 of your filing at main abcdef0 gave results their kinds do not allow:\n- " + strings.Join(brokenFindings, "\n- ") + "\n" +
 		"Your filed tests are back in your clone at their paths: proofs/size_bound/size_bound_test.go, proofs/door/door_test.go, " +
 		"proofs/reads_calm/reads_calm_test.go, proofs/pages_ok/pages_ok_test.go and proofs/key_log/key_log_test.go. " +
 		"Correct each test a finding names, then file the whole set again.\n\n"
@@ -146,7 +146,7 @@ func TestAProverSessionThatFilesNothingEndsUnproved(t *testing.T) {
 	if err := s.val.Get(&got); err != nil {
 		t.Fatal(err)
 	}
-	if want := (activityio.ReportResult{Unproved: &activityio.Unproved{Why: "the session ended on its last message", Owed: 5}}); !reflect.DeepEqual(got, want) {
+	if want := (activityio.ReportResult{Unproved: &activityio.Unproved{Why: "the session ended with its last message and filed no tests", Owed: 5}}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("result = %+v, want %+v", got, want)
 	}
 	if tk, _, _ := r.pg.Task(ctx, r.prover()); tk.AgentSummary != "" {
