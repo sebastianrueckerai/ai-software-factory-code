@@ -1058,13 +1058,13 @@ func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) 
 	if proof := schema.Properties.Proofs.Items; proof.Properties["code"] != nil || proof.Properties["path"] == nil || !slices.Equal(proof.Required, []string{"criterion", "path", "suite", "name"}) {
 		t.Fatalf("schema %s: want each proof's fields but code, criterion, path, suite and name required", b)
 	}
-	e.proofs.res = gateway.ProofsFiled{Filing: 1}
+	e.proofs.res = gateway.ProofsFiled{Filing: 1, Filed: []string{"c1", "c2"}, Stored: 29}
 	text, isErr := e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{
 		{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA", "code": "package x\n"},
 		{"criterion": "c2", "path": "b_test.go", "suite": "./x", "name": "TestB"},
 	}})
-	if want := "filing 1 is stored as this session's answer: the session ends here. The factory runs each test at main, " +
-		"and starts a new session with the findings only if a run does not fit."; isErr || text != want {
+	if want := "filing 1 filed c1 and c2 for the run at main. The plan's store holds 29 proofs. It owes nothing more: the session ends here. " +
+		"The factory runs each filed test at main, and starts a new session with the findings only if a run does not fit."; isErr || text != want {
 		t.Fatalf("the filing: %q, %v; want %q", text, isErr, want)
 	}
 	want := []gateway.ProofIn{{Criterion: "c1", Path: "a_test.go", Suite: "./x", Name: "TestA", Code: "package x\n"}, {Criterion: "c2", Path: "b_test.go", Suite: "./x", Name: "TestB"}}
@@ -1075,10 +1075,10 @@ func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) 
 	if !isErr || !strings.HasPrefix(text, "file_proofs refused:\n- the arguments break file_proofs's schema: ") || len(e.proofs.in) != 1 {
 		t.Fatalf("an unknown field: %q, %v, factoryd got %d calls; want the schema's refusal", text, isErr, len(e.proofs.in))
 	}
-	e.proofs.res = gateway.ProofsFiled{Filing: 2, Findings: []string{"file_proofs: no proof for c3"}}
+	e.proofs.res = gateway.ProofsFiled{Filing: 2, Findings: []string{"file_proofs: c3: name is empty"}, Filed: []string{"c1"}, Owed: []string{"c3", "c4"}, Stored: 1}
 	text, isErr = e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA"}}})
-	if want := "file_proofs refused:\n- no proof for c3\nFix each finding and call file_proofs again."; !isErr || text != want {
-		t.Fatalf("a refused filing: %q, %v; want %q", text, isErr, want)
+	if want := "filing 2 filed c1 for the run at main. Refused:\n- c3: name is empty\nThe plan's store holds 1 proof. It still owes c3 and c4: file each once its test is written."; !isErr || text != want {
+		t.Fatalf("a filing with a refused entry: %q, %v; want %q", text, isErr, want)
 	}
 	e.proofs.res = gateway.ProofsFiled{Findings: []string{"file_proofs: the task is done, not running: end the session"}, Gated: true}
 	text, isErr = e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA"}}})

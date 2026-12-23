@@ -1,6 +1,7 @@
 package cases_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -33,8 +34,8 @@ func TestAConflictAtTheBudgetFloorListsTheStopsAnswers(t *testing.T) {
 
 // A report card whose money no longer funds a session's opening, a prover
 // that asks on its own case or on its escalation, takes no resume and no
-// continue at any rung, so its budget bounds its runs; a close still ends
-// it.
+// continue at any rung; room with its money goes on (the next test), and a
+// close still ends it.
 func TestAReportCardAtItsBudgetRunsNoMore(t *testing.T) {
 	const money = "0.20 EUR is left for a session and an opening needs 0.60 EUR"
 	resume, _ := cases.ActionByName(cases.ActResume)
@@ -54,6 +55,45 @@ func TestAReportCardAtItsBudgetRunsNoMore(t *testing.T) {
 				t.Errorf("%s, rung %d: close refusal = %q, want none", kind, rung, got)
 			}
 		}
+	}
+}
+
+// The prover's stop of case 14620, its facts as the case stored them: its
+// session filed nothing, 10 of the plan's 39 proofs are owed, and 0.45 EUR
+// of its budget is left where an opening needs 0.60 EUR, while the card's
+// draw holds 2 sessions and 3.88 EUR and the pool 25 sessions and 59.88
+// EUR. Its resume is refused for the money, so an extend with money is on
+// offer to rung 1, to rung 2 and to the human, as at any stop of a card
+// that lacks the room for its next session. With the room funded, the
+// stop takes its resume and no extend.
+func TestAProverWithProofsOwedAndNoMoneyIsOfferedRoomAtEveryRung(t *testing.T) {
+	const measured = `{"model": "factory/big", "report": true, "attempts": 0, "autonomy": "full auto", "left_eur": 0.445702, "floor_eur": 0.6,
+		"pool_left": {"eur": 59.88, "sessions": 25, "agent_time": "120h0m0s"}, "spent_eur": 4.674298, "budget_eur": 5.12, "own_time_s": 11400,
+		"reserve_eur": 0.4, "session_cap": 3, "spend_share": 0.6, "agent_time_s": 0, "ceiling_eur": 15, "day_cap_eur": 300,
+		"card_draw_left": {"eur": 3.88, "sessions": 2, "agent_time": "4h0m0s"}, "month_cap_eur": 800, "month_left_eur": 378.91403776900376,
+		"session_least_s": 300, "agent_time_cap_s": 11400}`
+	var f cases.CaseFacts
+	if err := json.Unmarshal([]byte(measured), &f); err != nil {
+		t.Fatal(err)
+	}
+	f.Kind = casekinds.CaseOther
+	extend, _ := cases.ActionByName(cases.ActExtend)
+	resume, _ := cases.ActionByName(cases.ActResume)
+	for rung := 1; rung <= 2; rung++ {
+		if why := extend.OfferRefusal(f.ForRung(rung), rung); why != "" {
+			t.Errorf("rung %d: extend is not on offer: %s", rung, why)
+		}
+	}
+	room, _ := cases.AnswerOf(cases.ActExtend)
+	if !cases.AnswerHolds(room, cases.Facts{CaseFacts: f}) {
+		t.Errorf("the human's Give more room does not hold on the stop")
+	}
+	f.LeftEUR, f.SpentEUR = 2, 3.12
+	if why := resume.OfferRefusal(f.ForRung(1), 1); why != "" {
+		t.Errorf("a funded stop's resume is refused: %s", why)
+	}
+	if why := extend.OfferRefusal(f.ForRung(1), 1); why != "this card asked a question, not for room: answer it, or give room at its cap" {
+		t.Errorf("a funded stop's extend refusal = %q, want the question's", why)
 	}
 }
 

@@ -302,9 +302,11 @@ func init() {
 		casekinds.CaseConfigRefused:    cardfaces.HumanFace,
 		casekinds.CaseOther: work(cardfaces.FaceSpec{Ask: unasked("This card waits for a human, but none of its questions is open. How should it go on?",
 			cases.Fixed("The card stopped on a problem it cannot fix by itself. How should it go on?")),
-			Why:     unasked("The factory found the card waiting with nothing asked.", cardfaces.StopWhy("The card stopped for a reason the factory has no rule for.")),
-			Story:   otherStory,
-			Answers: cardfaces.Keys(cases.ActResume, cases.ActReplan, cases.ActClose, cases.ActNote)}),
+			Why:   unasked("The factory found the card waiting with nothing asked.", cardfaces.StopWhy("The card stopped for a reason the factory has no rule for.")),
+			Story: otherStory,
+			Answers: func(f cases.Facts) []string {
+				return slices.Concat([]string{cases.ActResume}, holding(f, cases.ActExtend), []string{cases.ActReplan, cases.ActClose, cases.ActNote})
+			}}),
 		casekinds.CaseArchitecture: work(cardfaces.FaceSpec{Ask: func(f cases.Facts) string {
 			if f.Case.StateKey == ArchitectAuditKey {
 				return "The architect gave no audit of the plan's end. How should this card switch the plan's structure rules on again?"

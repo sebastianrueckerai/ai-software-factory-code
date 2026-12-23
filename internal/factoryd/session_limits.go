@@ -20,6 +20,7 @@ const (
 const (
 	codingWrapUp = "Finish what runs and end the session with your last message, so the factory pushes your work."
 	planWrapUp   = "File your answer now with the filing tool of your step, with what you have read: an answer filed late is better than none."
+	reportWrapUp = "File what you have now with the filing tool of your step: only what it files outlives the session."
 )
 
 type warning struct{ kind, text string }
@@ -47,10 +48,17 @@ type limitWatch struct {
 	owedCents          int64
 }
 
-func newLimitWatch(l policy.Limits, planner bool, started time.Time, span time.Duration) *limitWatch {
+// newLimitWatch is the watch of a session under l: a planner's at the
+// plan's share, which files its answer, a report session's, which pushes
+// nothing and keeps only what its filing tool files, and a coding
+// session's, whose push keeps its work.
+func newLimitWatch(l policy.Limits, planner, report bool, started time.Time, span time.Duration) *limitWatch {
 	w := &limitWatch{share: l.WarnShare(), reserve: l.GateReserve(), wrapUp: codingWrapUp, started: started, span: span, done: map[string]bool{}, failed: map[string]bool{}}
-	if planner {
+	switch {
+	case planner:
 		w.share, w.wrapUp = l.PlanWarnShare(), planWrapUp
+	case report:
+		w.wrapUp = reportWrapUp
 	}
 	return w
 }

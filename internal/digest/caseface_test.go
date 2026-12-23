@@ -85,3 +85,27 @@ func TestACapAfterAGrantThatBoughtNothingOffersRoomWithTheFact(t *testing.T) {
 		t.Errorf("the face keeps moments %v, want 06:40 among them", face.Moments)
 	}
 }
+
+// The prover's stop of case 14620, its facts as the case stored them: its
+// money funds no opening, so its face offers Give more room, the close of
+// the proof writing and a note, and no resume; the ask of 2026-12-23
+// offered the close and the note alone.
+func TestAProversStopThatLacksMoneyOffersRoomOnItsFace(t *testing.T) {
+	const measured = `{"report": true, "attempts": 0, "autonomy": "full auto", "left_eur": 0.445702, "floor_eur": 0.6, "model": "factory/big",
+		"pool_left": {"eur": 59.88, "sessions": 25, "agent_time": "120h0m0s"}, "spent_eur": 4.674298, "budget_eur": 5.12, "own_time_s": 11400,
+		"reserve_eur": 0.4, "session_cap": 3, "agent_time_s": 0, "ceiling_eur": 15, "card_draw_left": {"eur": 3.88, "sessions": 2, "agent_time": "4h0m0s"},
+		"month_left_eur": 378.91, "session_least_s": 300, "agent_time_cap_s": 11400}`
+	var f cases.CaseFacts
+	if err := json.Unmarshal([]byte(measured), &f); err != nil {
+		t.Fatal(err)
+	}
+	c := cases.Case{Kind: casekinds.CaseOther, Facts: map[string]any{"reason": "The prover's run ended with 10 of the plan's 39 proofs not stored.", "report": true}}
+	face := factoryd.FaceOf(c, cases.Facts{CaseFacts: f, Card: kernel.Task{ID: "t-9132756498e9", Kind: "agent", Source: kernel.SourceProver, Parent: "t-baefd7577205"}})
+	var keys []string
+	for _, a := range face.Answers {
+		keys = append(keys, a.Key())
+	}
+	if !slices.Contains(keys, cases.ActExtend) || slices.Contains(keys, cases.ActResume) {
+		t.Errorf("answers %v, want Give more room and no resume", keys)
+	}
+}

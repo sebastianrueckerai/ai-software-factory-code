@@ -80,11 +80,11 @@ func openReport(ctx context.Context, store Store, workflows Workflows, budget po
 // pinned (pin; 0 is the version in force) and posts its last message on
 // the parent's issue. answers are the human's answers to the card's stops,
 // which its session gets as a work card's does. A retry after the session posts the kept report. A
-// prover's run that leaves a filing for the run at main (filingDue) ends
-// Filed, and the workflow runs the filing once the session has ended
-// (RunFiledProofs); while one is due no session runs. A prover's run that
-// ends with none due while its plan owes proofs keeps no summary and ends
-// Unproved (proverOwes), whose case runs it again or ends it. A prover's
+// prover's run that leaves a filed test for the run at main (filingDue)
+// ends Filed, and the workflow runs the filed tests once the session has
+// ended (RunFiledProofs); while one is due no session runs. A prover's run
+// that ends with none due while its plan owes proofs keeps no summary and
+// ends Unproved (proverOwes), whose case runs it again or ends it. A prover's
 // summary is factoryd's, never the model's words.
 func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64, answers []string, roomWaited bool) (activityio.ReportResult, error) {
 	if roomWaited {

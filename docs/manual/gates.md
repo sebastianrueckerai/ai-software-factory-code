@@ -1608,10 +1608,14 @@ The criteria sweep opens one prover for an open plan that owes proofs,
 once the foundation card of the stage it cuts is done, or at once for a
 stage without one: a
 report task of source `prover` and class `prover` at main's head. Its
-session writes one test per criterion of kind judgement and human, per
-kind test criterion that names no suite or no test, and per okayed
-hold-out on main, each in a file of its workspace, a hold-out's under
-`proofs/` as the prover's step asks. A kind test criterion that names its
+session writes one test per proof the plan owes, each in a file of its
+workspace, a hold-out's under `proofs/` as the prover's step asks: per
+criterion of kind judgement and human, per kind test criterion that names
+no suite or no test, and per okayed hold-out, each that has no stored
+proof. A stored proof is done, so a plan's later stage owes the proofs of
+its own promises alone. Its guide opens with the plan's store, the proofs
+stored by their ids and how many it owes, and lists the owed proofs, the
+list the filing checks against. A kind test criterion that names its
 suite and its test is carried by a card, whose builder writes the test:
 the card cites the criterion by its id, not a criterion it replaced, and
 lists a directory holding the suite. The integration card of a stage of
@@ -1623,27 +1627,31 @@ says which card may carry it. A suite in a `proofs` directory at any
 depth, `proofs/` or `web/src/proofs/` alike, is a finding on the
 criterion, so no card lists a directory the hold-outs' tests land in.
 The prover's session
-files the set through `file_proofs`. The call names each test by its path; the
+files its tests through `file_proofs`, one or more a call. The call names each test by its path; the
 sandbox's identity proxy reads each file there and adds its code to the
 call before it leaves the pod. A path outside the workspace, through a
 link out of it, or of no regular file arrives without code, which the
 call refuses by that path, and a file past 16 KiB arrives a byte past
-it, which the call refuses as too big. The call checks the set's shape
-and answers in seconds: a refusal names each finding, and the session
-corrects the set and files again, which costs nothing but the call. A
-set of the right shape is stored as the plan's rows in state `filed`,
-each with its code and no result yet. It is the session's answer:
-factoryd ends the session at once (`endFiled`), and no session runs while
-a filing waits for its run.
+it, which the call refuses as too big. The call checks each entry on its
+own and answers in seconds: an entry of the right shape is its proof's
+row in state `filed`, with its code and no result yet, and a refused
+entry changes no row and names its finding, which costs nothing but the
+call. An entry of a stored proof is refused by its name, and the stored
+row stays as it was. The answer names what the call filed, the proofs
+the plan still owes and how many are stored: a filed test is the one
+work of a session that outlives it, since the sandbox and its clone end
+with the session and its clone pushes nowhere. Once the plan owes the
+session nothing more, factoryd ends it (`endFiled`), and no session runs
+while a filed test waits for its run.
 
-Once the session has ended, the prover's workflow runs the filing at
-main (`RunFiledProofs`, change id `prover-after-session`). First it waits
+Once the session has ended, the prover's workflow runs the filed tests
+at main (`RunFiledProofs`, change id `prover-after-session`). First it waits
 in the line the sessions wait in until a node has room for the runner
 pod (`AwaitRoom`), as a session waits for its pod's, so a full cluster is
 a wait on the card, never a run. Then one runner pod in the prover's own
 sandbox, as the gate runs a card's proofs, fetches main's head, checks
-out the commit the session read and runs every test within the gate's 35
-minutes. No pod of the session holds room beside it. A run that runs no
+out the commit the session read and runs every filed test with no result
+yet within the gate's 35 minutes. No pod of the session holds room beside it. A run that runs no
 test (the cluster refuses the pod, it waits past its 10 minutes for a
 node or its image, its fetch fails, or the platform ends it before it
 reports every test) counts nothing: the workflow runs it again at once,
@@ -1666,14 +1674,20 @@ test's result decides on it:
 
 Each row keeps its result (`result`) and the run's output (`output`, at
 most 4 KiB) in `plan_proofs`, and each run is a `proofs_filed` event
-with its number (`run`) for the plan's revision. A run whose tests all
-stand stores the rows (`proofs_stored`). A run with a finding starts the
-prover's next session in the same workflow: its guide opens with the
-findings, its clone gets the filed tests back at their paths, and it
-files the whole set again. Three runs at most for each revision of the
-plan: the third finds nothing, it stores every test with its result, and
-each test whose result does not fit its kind is flagged `unrunnable`, so
-it opens at the gate without a blind try. A run that ends with no filing
+with its number (`run`) for the plan's revision. Each test that stands
+is stored at once (`proofs_stored`), whatever the others' results, so a
+test that does not build, as one that names a function main lacks,
+refuses itself alone. While the plan still owes a proof, the run starts
+the prover's next session in the same workflow: its guide opens with the
+store, then each test the run sent back with its finding and its run's
+number, its clone gets those tests back at their paths, and it files
+them again with the proofs never filed. Three runs at most for each
+proof and revision of the plan: a proof's third run finds nothing, it
+stores the test with its result, flagged `unrunnable` when the result
+does not fit its kind, so it opens at the gate without a blind try. The
+loop ends by measure: each session that goes on filed a test, each run
+takes one of a proof's three, and each session spends the prover's
+budget. A run that ends with no filed test
 waiting while the plan owes a proof it holds no stored row of (its last
 model step cut at its output limit, its time run out, its last message
 sent without a filing, or a retry of its activity with too little time
@@ -1688,11 +1702,13 @@ one that contradicts the code on main or another criterion, calls
 `escalate`: its question, its facts and its choices ask on a case of
 kind `agent_escalate`, as a coding agent's do, with how many of the
 plan's proofs are not stored, and an answer or a close acts as above. An
-escalate beside a stored filing asks the same way, and the answer's run
-runs the filing at main.
+escalate beside a filed test asks the same way, and the answer's run
+runs the filed tests at main.
 The prover's budget bounds how often it runs: once what it has left
 cannot fund a session's opening, every rung's `resume` and `continue`
-is refused, and `close` ends it. A hold-out is a claim with its inputs
+is refused, and the stop offers `extend` instead, room with its money
+drawn within each rung's bounds, as at any stop of a card that lacks the
+room for its next session; `close` ends it. A hold-out is a claim with its inputs
 and expected numbers and no code, shown as `holdout-<idx>` outside the
 prover's brief. The brief of a plan of more than one stage names the
 stage it runs in, each card cut so far with its directories and
@@ -1727,8 +1743,8 @@ hold-out: the console tells it the drop is the human's, so it tells the
 human why the promise should go.
 
 A run at main cannot tell whether the plan's cards can ever make a test
-pass: a test must fail there. So once the rows are stored, the review
-model judges them in one call (the step `proof-judgment`, the purpose
+pass: a test must fail there. So once the plan owes no more proofs, the
+review model judges the stored ones in one call (the step `proof-judgment`, the purpose
 `review` on the plan's class, `big` on the planner class, climbing to
 `premium` on a bad answer). Its input, built by factoryd, is the plan's
 spec, its stages up to the running one, its cards (each card's title,
@@ -1794,19 +1810,19 @@ runs them, but the checks run every test of the branch, so the session
 deletes those files. A hold-out moves to no later stage: the gate of
 every stage runs every stored and opened hold-out.
 
-The call runs once for each filing, in the run's activity after the
-store: a retry calls no model for rows judged already, and settles them
+The call runs in the run's activity after the store that leaves the plan
+owing nothing: a retry calls no model for rows judged already, and settles them
 when the `proofs_judged` event of the plan's revision is missing. A call
 that fails, or finds no time before its activity's deadline, leaves the
 rows as the run at main stored them, and the plan's timeline records
 `proofs_not_judged`. The criteria pass, every minute, judges the stored
-rows of every plan that holds one without a judgment
-(`PlansOwedProofs`), so a judgment lost to a deadline, to a provider's
+rows of every plan that holds one without a judgment and owes no proof,
+or whose prover ended (`PlansOwedProofs`), so a judgment lost to a deadline, to a provider's
 refusal or to a refused answer runs again within a minute. A replan that
 adds a criterion re-opens the plan's ended prover once for each revision
-(`prover_again`), and that round files every proof of the plan again,
-which drops each row's judgment, so the review model judges them against
-the plan's new cards. While a plan owes proofs its prover runs or asks:
+(`prover_again`), and that round files the proofs the plan owes, never a
+stored one: the review model judges the new proofs, and a stored proof
+keeps its judgment. While a plan owes proofs its prover runs or asks:
 the pass re-opens a prover that ended done or failed with no case of it
 open (`prover_again` with `owed`, its kept summary cleared), once for
 each revision, and the run's opening asks through the prover's case once

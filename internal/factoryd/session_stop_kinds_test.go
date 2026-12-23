@@ -974,3 +974,24 @@ func TestRung1RefutesAReviewFindingWithEvidenceCodeReads(t *testing.T) {
 		t.Errorf("an answer with verdicts: %v, want the field refused", err)
 	}
 }
+
+// The budget warning tells each session the one way its work outlives it:
+// a coding session's push, a planner's and a report session's filing. The
+// prover of 2026-12-23 read "so the factory pushes your work", committed
+// its tests in a sandbox that pushes nothing, and lost them.
+func TestTheBudgetWarningNamesTheWayASessionKeepsItsWork(t *testing.T) {
+	now := time.Now()
+	for _, c := range []struct {
+		planner, report bool
+		want            string
+	}{
+		{false, false, codingWrapUp},
+		{true, true, planWrapUp},
+		{false, true, "File what you have now with the filing tool of your step: only what it files outlives the session."},
+	} {
+		due := newLimitWatch(policy.Limits{}, c.planner, c.report, now, time.Hour).due(5, 5, now)
+		if len(due) != 1 || !strings.HasSuffix(due[0].text, ". "+c.want) {
+			t.Errorf("planner %t, report %t: warnings %+v, want the budget's ending %q", c.planner, c.report, due, c.want)
+		}
+	}
+}

@@ -85,18 +85,22 @@ func TooMuchAcceptance(n int) string {
 const maxDelegateBrief = 16 << 10
 
 // ProofsFiler files a prover's tests (the file_proofs tool): factoryd
-// checks the filing's shape against the proofs the plan owes and stores a
-// filing of the right shape, which runs at main once the session has
-// ended. Implemented by Factoryd; tests substitute a fake.
+// checks each entry on its own against the proofs the plan owes and files
+// each that passes, which runs at main once the session has ended.
+// Implemented by Factoryd; tests substitute a fake.
 type ProofsFiler interface {
 	FileProofs(ctx context.Context, taskID string, proofs []ProofIn) (ProofsFiled, error)
 }
 
-// ProofsFiled is a filing's answer: its number and every finding that
-// refused it.
+// ProofsFiled is a filing's answer: its number, every finding that refused
+// an entry, the proofs it filed, those the plan still owes and how many of
+// the plan's proofs are stored.
 type ProofsFiled struct {
 	Filing   int      `json:"filing"`
 	Findings []string `json:"findings"`
+	Filed    []string `json:"filed,omitempty"`
+	Owed     []string `json:"owed,omitempty"`
+	Stored   int      `json:"stored,omitempty"`
 	Gated    bool     `json:"gated,omitempty"`
 }
 
@@ -738,7 +742,8 @@ func (s *Server) toolServer() *mcp.Server {
 		panic(err)
 	}
 	srv.AddTool(&mcp.Tool{Name: policy.ToolFileProofs, Description: "Name each test by criterion, path, suite and name; the sandbox sends each file as it is on disk. " +
-		"A stored filing is your answer and ends the session; the factory then runs each test at main.", InputSchema: proofsAsked},
+		"Each test is filed on its own, or refused with its reason, and the answer lists what the plan still owes. A filed test is kept by the factory; " +
+		"nothing else of this sandbox outlives the session. Once nothing is owed the session ends, and the factory runs each filed test at main.", InputSchema: proofsAsked},
 		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			var in ProofsIn
 			if err := schemaRefusal(proofs, req.Params.Arguments); err != nil {
@@ -1854,11 +1859,12 @@ func (s *Server) digest(ctx context.Context, c *toolCaller, in DigestIn) *mcp.Ca
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 }
 
-// fileProofs hands a prover's filing to factoryd, which checks its shape
-// against the proofs the plan owes: a refusal carries every finding back
-// into the session, and a stored filing ends it. The audit names the
-// filing and counts its findings, never their words, which may name a
-// hold-out. Free, for the classes that list it.
+// fileProofs hands a prover's filing to factoryd, which checks each entry
+// against the proofs the plan owes: the answer names what it filed, carries
+// every finding back into the session and names what the plan still owes,
+// and a filing after which it owes nothing ends the session. The audit
+// names the filing and counts its proofs and findings, never their words,
+// which may name a hold-out. Free, for the classes that list it.
 func (s *Server) fileProofs(ctx context.Context, c *toolCaller, in ProofsIn) *mcp.CallToolResult {
 	tool := policy.ToolFileProofs
 	if c.task.Status != "running" {
@@ -1873,7 +1879,7 @@ func (s *Server) fileProofs(ctx context.Context, c *toolCaller, in ProofsIn) *mc
 	}
 	switch {
 	case len(in.Proofs) == 0:
-		return s.refuseTool(c, tool, "refused_arguments", "proofs is required: one entry per criterion and extra promise your brief lists")
+		return s.refuseTool(c, tool, "refused_arguments", "proofs is required: one entry for each test you file, of a proof your brief lists as owed")
 	case code > maxProofsCall:
 		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("the proofs carry %d bytes of code, and one call carries at most %d", code, maxProofsCall))
 	case s.opts.ProofsFiler == nil:
@@ -1886,14 +1892,41 @@ func (s *Server) fileProofs(ctx context.Context, c *toolCaller, in ProofsIn) *mc
 		s.auditTool(c, tool, "error_proofs", textutil.Truncate(err.Error(), 500), &c.task.SpentEUR, nil)
 		return toolError("the filing did not reach factoryd. Call `file_proofs` again with the same tests.")
 	}
-	if len(res.Findings) > 0 {
+	if res.Gated {
 		s.auditTool(c, tool, "proofs_refused", fmt.Sprintf("filing %d, %d findings", res.Filing, len(res.Findings)), &c.task.SpentEUR, nil)
 		return toolError(refusedFindings(tool, res.Findings, res.Gated))
 	}
-	s.auditTool(c, tool, "proofs_filed", fmt.Sprintf("filing %d, %d proofs", res.Filing, len(in.Proofs)), &c.task.SpentEUR, nil)
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{
-		Text: fmt.Sprintf("filing %d is stored as this session's answer: the session ends here. The factory runs each test at main, "+
-			"and starts a new session with the findings only if a run does not fit.", res.Filing)}}}
+	var b strings.Builder
+	if len(res.Filed) > 0 {
+		fmt.Fprintf(&b, "filing %d filed %s for the run at main.", res.Filing, textutil.AndList(res.Filed))
+	} else {
+		fmt.Fprintf(&b, "filing %d filed nothing.", res.Filing)
+	}
+	if len(res.Findings) > 0 {
+		b.WriteString(" Refused:")
+		for _, f := range res.Findings {
+			b.WriteString("\n- " + strings.TrimPrefix(f, tool+": "))
+		}
+		b.WriteString("\n")
+	} else {
+		b.WriteString(" ")
+	}
+	fmt.Fprintf(&b, "The plan's store holds %s.", textutil.Plural(res.Stored, "proof", "proofs"))
+	if len(res.Owed) > 0 {
+		fmt.Fprintf(&b, " It still owes %s: file each once its test is written.", textutil.AndList(res.Owed))
+	} else {
+		b.WriteString(" It owes nothing more: the session ends here. The factory runs each filed test at main, " +
+			"and starts a new session with the findings only if a run does not fit.")
+	}
+	outcome := "proofs_filed"
+	if len(res.Findings) > 0 {
+		outcome = "proofs_refused"
+	}
+	s.auditTool(c, tool, outcome, fmt.Sprintf("filing %d, %d proofs filed, %d findings, %d owed", res.Filing, len(res.Filed), len(res.Findings), len(res.Owed)), &c.task.SpentEUR, nil)
+	if len(res.Findings) > 0 {
+		return toolError(b.String())
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: b.String()}}}
 }
 
 // filingTool is the tool name files a T answer through: its schema is the
