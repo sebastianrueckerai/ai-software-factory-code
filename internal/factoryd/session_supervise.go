@@ -77,13 +77,16 @@ type Supervisor struct {
 // sessionWork is what a session's work measured, which the finding of a
 // report session that filed nothing reads: the distinct paths a report
 // session read, in order, the time and the result bytes of its tool calls,
-// how its last model step ended, and the session's agent time.
+// how its last model step ended, the session's agent time, whether it made
+// a tool call, and the model steps cut at their output limit before it did.
 type sessionWork struct {
 	reads     []string
 	toolTime  time.Duration
 	toolBytes int
 	last      stepEnd
 	ran       time.Duration
+	called    bool
+	unstarted int
 }
 
 // stepEnd is how a model step ended: its finish reason, "length" for a
@@ -155,6 +158,10 @@ func (s *Supervisor) Event(ev harness.Event, at time.Time) *sessionfacts.Trip {
 		return s.tripped
 	}
 	s.lastSeen = at
+	switch ev.Kind {
+	case harness.EventToolRunning, harness.EventToolCall, harness.EventCommand, harness.EventFileChange:
+		s.work.called = true
+	}
 	// a call's start says the harness works, no more: no agent event, so
 	// it moves no detector but the stall
 	switch ev.Kind {
@@ -172,6 +179,9 @@ func (s *Supervisor) Event(ev harness.Event, at time.Time) *sessionfacts.Trip {
 	case harness.EventModelCall:
 		s.step = time.Time{}
 		s.work.last = modelEnd(ev)
+		if s.work.last.cut() != "" && !s.work.called {
+			s.work.unstarted++
+		}
 	}
 	if id := detailString(ev, "call_id"); id != "" {
 		delete(s.open, id)
@@ -396,6 +406,28 @@ func (s *Supervisor) Spent(spent, budget float64) *sessionfacts.Trip {
 	s.spendTripped = true
 	return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripSpendNoPush, Detail: fmt.Sprintf("this session spent %s EUR of the %s EUR the card had left at its start (%.0f percent, the line is %.0f) and no work is pushed",
 		textutil.EUR(own), textutil.EUR(left), 100*own/left, 100*s.cfg.NoPushSpend)})
+}
+
+// Unstarted trips a coding session that ended with no tool call, its last
+// model step cut at its output limit: this model with this prompt does not
+// start the work, and the same session again would not either. climb: the
+// next session runs on the stronger rung; else the card asks, with what
+// was measured. The decision is the trip's own, no supervisor call.
+func (s *Supervisor) Unstarted(climb bool) *sessionfacts.Trip {
+	if s.cfg.ReadOnly || s.tripped != nil || s.work.called || s.work.last.cut() == "" {
+		return nil
+	}
+	n := s.work.unstarted
+	times := fmt.Sprintf("%d times", n)
+	if n < 3 {
+		times = countWords[n]
+	}
+	detail := fmt.Sprintf("the model's answer was cut at its output limit of %d tokens before any tool call, %s", s.work.last.output, times)
+	d := sessionfacts.Decision{Action: sessionfacts.ActionRetryStronger, Reason: detail}
+	if !climb {
+		d = sessionfacts.Decision{Action: sessionfacts.ActionEscalate, Reason: textutil.Capitalize(detail) + ", so the session ended before it wrote a file."}
+	}
+	return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripCutBeforeTool, Detail: detail, Decided: &d})
 }
 
 // Climbed: the session switched to the stronger rung in place; the cheap

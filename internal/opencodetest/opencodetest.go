@@ -138,7 +138,7 @@ func Serve(fixture string) int {
 			// a model step cut at its output limit ends the turn, and the
 			// session goes on only on a second message
 			fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_cut_start\",\"sessionID\":%q,\"type\":\"step-start\"}}}\n\n", session)
-			fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_cut\",\"sessionID\":%q,\"type\":\"step-finish\",\"reason\":\"length\",\"tokens\":{\"output\":16384,\"reasoning\":16000}}}}\n\n", session)
+			fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_cut\",\"sessionID\":%q,\"type\":\"step-finish\",\"reason\":\"length\",\"tokens\":{\"output\":384,\"reasoning\":16000}}}}\n\n", session)
 			fmt.Fprintf(w, "data: {\"type\":\"session.status\",\"properties\":{\"sessionID\":%q,\"status\":{\"type\":\"idle\"}}}\n\n", session)
 			w.(http.Flusher).Flush()
 			select {
@@ -148,9 +148,10 @@ func Serve(fixture string) int {
 			}
 		case "cuts":
 			// FAKE_SERVE_STEPS' model steps, comma-separated: a cut ends
-			// at its output limit and the turn with it, a put stores an
-			// item and a write a file, an end finishes the turn, a compact
-			// is the end of a compaction; the session ends on the idle the
+			// at its output limit and the turn with it, a think too, after
+			// 1 output and 24575 reasoning tokens, a put stores an item
+			// and a write a file, an end finishes the turn, a compact is
+			// the end of a compaction; the session ends on the idle the
 			// worker does not hold
 			for i, step := range strings.Split(os.Getenv("FAKE_SERVE_STEPS"), ",") {
 				if step == "compact" {
@@ -166,8 +167,12 @@ func Serve(fixture string) int {
 					reason = "tool-calls"
 					fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_%d_tool\",\"sessionID\":%q,\"type\":\"tool\",\"tool\":%q,\"callID\":\"call_%d\",\"state\":{\"status\":\"completed\",\"input\":{},\"output\":\"stored\"}}}}\n\n", i, session, tool, i)
 				}
-				fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_%d_finish\",\"sessionID\":%q,\"type\":\"step-finish\",\"reason\":%q,\"tokens\":{\"output\":16384}}}}\n\n", i, session, reason)
-				if step == "cut" || step == "end" {
+				usage := `{"output":16384}`
+				if step == "think" {
+					usage = `{"output":1,"reasoning":24575}`
+				}
+				fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_%d_finish\",\"sessionID\":%q,\"type\":\"step-finish\",\"reason\":%q,\"tokens\":%s}}}\n\n", i, session, reason, usage)
+				if step == "cut" || step == "think" || step == "end" {
 					fmt.Fprintf(w, "data: {\"type\":\"session.status\",\"properties\":{\"sessionID\":%q,\"status\":{\"type\":\"idle\"}}}\n\n", session)
 				}
 			}

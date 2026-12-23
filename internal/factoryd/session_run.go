@@ -960,6 +960,15 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 				if out.result.Stopped && !factoryStopped() {
 					keepDeath(deathNow(false))
 				}
+				if trip := sup.Unstarted(r.canClimb(s)); trip != nil && r.holds(ctx, t.ID, s.owner) {
+					d := *trip.Decided
+					out.trip, out.decision, out.digest = r.abandon(recorder, trip), &d, digest.digest().Summary()
+					r.recordDecision(ctx, t, s, recorder, trip, d, nil, false, out.digest)
+					if d.Action == sessionfacts.ActionRetryStronger {
+						r.recordSwitch(ctx, t.ID, s.id, s.model, sup, trip, d)
+						r.commentDecision(ctx, t, s, trip, d, out.digest, "The next session starts on the stronger model.")
+					}
+				}
 				return out, retry
 			}
 			if ev == nil {

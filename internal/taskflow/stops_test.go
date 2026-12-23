@@ -76,6 +76,28 @@ func TestReturnsPastStrongerAfterTakeTheStrongerRung(t *testing.T) {
 	}
 }
 
+// A session that ended on the cut_before_tool trip's retry_stronger hands
+// the card to the stronger rung at once: the next session runs on big.
+func TestACutBeforeAnyToolCallRunsTheNextSessionOnBig(t *testing.T) {
+	h := newRig(t, func(h *rig) {
+		h.sessionResults = []activityio.SessionResult{
+			{Outcome: activityio.OutcomeRetryStronger, SessionID: "s1", Trip: "cut_before_tool"},
+			pushed("s2", "c1"),
+		}
+	})
+	h.signalAfter(time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q; want done", final)
+	}
+	var models []string
+	for _, in := range h.sessions {
+		models = append(models, in.Model)
+	}
+	if want := []string{"factory/small", "factory/big"}; !slices.Equal(models, want) {
+		t.Fatalf("models = %v, want %v", models, want)
+	}
+}
+
 // The session cap's card asks once and lists each finding once, and the
 // answer buys one more session.
 func TestTheSessionCapCardListsEachFindingOnceAndAsksOnce(t *testing.T) {
