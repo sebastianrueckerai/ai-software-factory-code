@@ -138,8 +138,8 @@ type DeltaCard struct {
 	Directories []string         `json:"directories" desc:"the directories the card works in"`
 	DependsOn   []string         `json:"depends_on" desc:"keys of the plan's existing cards"`
 	Acceptance  []plans.PlanItem `json:"acceptance" desc:"every criterion the card closes"`
-	Rung        string           `json:"rung,omitempty" enum:"cheap,frontier"`
-	RungReason  string           `json:"rung_reason,omitempty"`
+	Rung        string           `json:"rung" enum:"cheap,frontier" desc:"the model the card starts on: cheap starts it on small, for routine, well-specified work; frontier starts it on big, for hard work"`
+	RungReason  string           `json:"rung_reason,omitempty" desc:"one line on why this rung"`
 	Image       string           `json:"image,omitempty" desc:"the project's pinned image the card runs on"`
 }
 
