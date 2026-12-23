@@ -732,7 +732,8 @@ call starts, or twice the longest call so far when that is longer, held
 between 90 s and half the time cap, and the answer is asked next. Past either cap, the check-in has
 failed, which is the factory's own failure, not the card's work: a
 scheduled check-in continues, one at a session's start lets the session
-run unjudged, any other opens
+run unjudged, and the card's notice says so as it does of a refused one,
+any other opens
 a checkin_failed case, which a reply answers with a new attempt while a
 session fits the card; with a budget that no longer funds a session, at
 its session cap, or with less agent time left than a session needs, the

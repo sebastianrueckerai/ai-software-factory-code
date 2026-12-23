@@ -1007,7 +1007,7 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 			Why: "The card stopped again where it stopped before, and its other question asks how to go on."},
 		"budget_moved_no_event": {Fact: cardfaces.BudgetMoved, Why: "Every change of a card's budget should leave a record."},
 		"checkin_cut":           {Notice: true, Fact: cases.Fixed("This card's last session went unjudged because its check ended early."), Why: unjudged},
-		"checkin_refused":       {Notice: true, Fact: cases.Fixed("This card's last session went unjudged because its check was refused."), Why: unjudged},
+		"checkin_refused":       {Notice: true, Fact: cases.Fixed("This card's last session went unjudged because its check gave no answer."), Why: unjudged},
 		"criterion_unproven": {Fact: cases.Fixed("A promise of the plan has no test result yet."), Why: "A plan closes only once each promise has a test result.",
 			Fitting: cases.ActRunCriteria, Question: "Run the plan's tests now?"},
 		"dependency_failed": {Fact: cases.Fixed("A card this one waits for failed."), Why: "This card cannot start while a card it waits for stays failed.",

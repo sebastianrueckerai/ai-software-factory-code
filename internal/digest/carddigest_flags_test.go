@@ -95,6 +95,14 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 			g.line(10, "checkin", map[string]any{"round": 1, "record": sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, ToolCalls: 3}})
 			return []carddigest.DigestFlag{{Name: "checkin_cut", Detail: carddigest.ClockText(g.at(10))}}
 		}},
+		// a check-in at a session's start that gave no answer hands over
+		// with no note, as a refused one does, and judged nothing either
+		{"a start check-in that gave no answer", nil, func(g *digestWorld) []carddigest.DigestFlag {
+			g.line(10, "checkin", map[string]any{"round": 1, "decision": sessionfacts.CheckHandover, "reason": "check-in time cap reached after 10m0s",
+				"record": sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, Decision: sessionfacts.CheckHandover, ReasonKind: sessionfacts.CheckTimeCap,
+					Reason: "check-in time cap reached after 10m0s"}})
+			return []carddigest.DigestFlag{{Name: "checkin_refused", Detail: carddigest.ClockText(g.at(10))}}
+		}},
 		{"a push between them", nil, func(g *digestWorld) []carddigest.DigestFlag {
 			for i, outcome := range []string{"no_push", "pushed", "no_push", "no_push"} {
 				g.session(5+10*i, 10+10*i, i+1, outcome)
