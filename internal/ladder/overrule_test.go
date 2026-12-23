@@ -2,10 +2,12 @@ package ladder_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
@@ -91,5 +93,54 @@ func TestTheDisputedFindingsAskSaysTheModelsDisagree(t *testing.T) {
 	}
 	if got, want := face.Ask(cases.Facts{}), "The review keeps raising the same findings. How should the card go on?"; got != want {
 		t.Errorf("the repeat's ask %q, want %q", got, want)
+	}
+}
+
+// At full auto the project agent answers the cases of a card whose review
+// findings stand, and a finding it holds wrong it refutes in the same
+// answer, as rung 1 does: Act reads each evidence on the case's tools and
+// stores the refutation as a finding_answer step by the project agent, for
+// the next review to judge. A refutation of an id that is no open review
+// finding is refused with the open ids named and stores nothing.
+func TestTheProjectAgentRefutesAReviewFindingInItsAnswer(t *testing.T) {
+	w := newWorld(t)
+	ctx := w.t.Context()
+	issue := w.fj.AddIssue(demoRepo, "factory-agent", "Look into the alert 5xx rate above 5 % on factory-gateway", "work")
+	w.task("t-3108", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 5; c.IssueNumber = issue.Number; c.PRNumber = 3113 })
+	a := "cmd/fake-provider/main.go: the change adds fake answers (proof judgment, field repair) and nothing for the card's fault."
+	line, _ := json.Marshal(map[string]any{"step": "model_review", "commit": "1b4e70e", "verdict": "concerns", "findings": []string{a}, "round": 3, "pr": 3113})
+	if err := w.obj.Put(ctx, "sessions/t-3108/timeline.jsonl", append(line, '\n')); err != nil {
+		t.Fatal(err)
+	}
+	c := w.openCase(casekinds.CaseSessionCap, "t-3108", "the card used its sessions")
+	w.exec(`UPDATE cases SET facts = facts || '{"head":"1b4e70e"}'::jsonb WHERE id = $1`, c.ID)
+	id := carddigest.FindingID(a)
+	refutation := func(finding string) answers.Refutation {
+		return answers.Refutation{Finding: finding, Evidence: []answers.CheckEvidence{{Kind: "step", Step: 1}},
+			Why: "The card was filed for the load test project, whose models go to the scripted provider."}
+	}
+	note := cases.Resolution{Action: cases.ActNote, Note: "The review's premise is wrong."}
+	_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-3108", CaseID: c.ID, By: kernel.ChatUser, Rung: 2, Res: note, Refutations: []answers.Refutation{refutation("0123456789ab")}})
+	if want := `refutations: "0123456789ab" is the id of no open review finding of this card. The open ones are ` + id; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("a refutation of no open finding: %v, want it refused naming %s", err, id)
+	}
+	w.act(factoryd.ActInput{TaskID: "t-3108", CaseID: c.ID, By: kernel.ChatUser, Rung: 2, Res: note, Refutations: []answers.Refutation{refutation(id)}})
+	tl, err := w.obj.Get(ctx, "sessions/t-3108/timeline.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []factoryd.FindingAnswerStep
+	for _, l := range strings.Split(strings.TrimSpace(string(tl)), "\n") {
+		var s struct {
+			Step string `json:"step"`
+			factoryd.FindingAnswerStep
+		}
+		if json.Unmarshal([]byte(l), &s) == nil && s.Step == factoryd.StepFindingAnswer {
+			got = append(got, s.FindingAnswerStep)
+		}
+	}
+	if len(got) != 1 || got[0].Finding != id || got[0].Answer != factoryd.FindingRefuted || got[0].By != kernel.ChatUser ||
+		len(got[0].Read) != 1 || !strings.HasPrefix(got[0].Read[0], fmt.Sprintf("#%d step 1 of", issue.Number)) {
+		t.Fatalf("finding answers %+v; want one refutation of %s by %s with the card's step 1 as code read it", got, id, kernel.ChatUser)
 	}
 }

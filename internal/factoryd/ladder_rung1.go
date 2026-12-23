@@ -677,15 +677,15 @@ func rungResolution(a RungAnswer) cases.Resolution {
 // storeRungRefutations puts the refutations of a, rung 1's answer on case
 // c, on the card's timeline for the next review to judge.
 func (r *ladder) storeRungRefutations(ctx context.Context, c cases.Case, a RungAnswer) {
-	if err := storeRefutations(ctx, r.timeline, c.TaskID, "", a.refuted); err != nil {
+	if err := storeRefutations(ctx, r.timeline, c.TaskID, kernel.CheckinDecider, "", a.refuted); err != nil {
 		log.Printf("case %d: rung 1's refutations: %v", c.ID, r.scrub(err.Error()))
 	}
 }
 
-// refutationDid are the refutations of a as steps' actions, by finding id.
-func (r *ladder) refutationDid(a RungAnswer) []cases.CaseAction {
+// refutationDid are refutations as steps' actions, by finding id.
+func (r *ladder) refutationDid(refuted []FindingAnswerStep) []cases.CaseAction {
 	var did []cases.CaseAction
-	for _, step := range a.refuted {
+	for _, step := range refuted {
 		did = append(did, cases.CaseAction{Action: "refutation", Args: map[string]any{"id": step.Finding, "evidence": r.scrub(strings.Join(step.Read, "\n")), "why": r.scrub(step.Why)}})
 	}
 	return did
@@ -889,7 +889,7 @@ func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 			found = r.answerFound(a)
 			r.storeRungRefutations(ctx, c, a)
 		}
-		r.rungUp(ctx, t, c, f, stepID, out, a.Recommendation.Action, r.scrub(a.Recommendation.Grounds), found, r.refutationDid(a))
+		r.rungUp(ctx, t, c, f, stepID, out, a.Recommendation.Action, r.scrub(a.Recommendation.Grounds), found, r.refutationDid(a.refuted))
 		return
 	}
 	a := *out.Answer
@@ -897,7 +897,7 @@ func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 	res := rungResolution(a)
 	r.storeRungRefutations(ctx, c, a)
 	_, err = r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.CheckinDecider, Via: kernel.ViaFactoryd, Rung: 1, Res: res,
-		Read: kernel.NonNil(out.Read), Found: found, CostEUR: out.CostEUR, Did: r.refutationDid(a)})
+		Read: kernel.NonNil(out.Read), Found: found, CostEUR: out.CostEUR, Did: r.refutationDid(a.refuted)})
 	var refused ErrActRefused
 	var ended ErrCaseEnded
 	switch {
@@ -910,10 +910,10 @@ func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 		return
 	case errors.As(err, &refused):
 		r.rungUp(ctx, t, c, f, stepID, out, a.Recommendation.Action, r.scrub(a.Recommendation.Grounds),
-			found+"; rung 1's answer "+a.Decision+" was refused: "+r.scrub(err.Error()), r.refutationDid(a))
+			found+"; rung 1's answer "+a.Decision+" was refused: "+r.scrub(err.Error()), r.refutationDid(a.refuted))
 	default:
 		r.rungUp(ctx, t, c, f, stepID, out, a.Recommendation.Action, r.scrub(a.Recommendation.Grounds),
-			found+"; rung 1's answer "+a.Decision+" could not be carried out: "+r.scrub(err.Error()), r.refutationDid(a))
+			found+"; rung 1's answer "+a.Decision+" could not be carried out: "+r.scrub(err.Error()), r.refutationDid(a.refuted))
 	}
 }
 

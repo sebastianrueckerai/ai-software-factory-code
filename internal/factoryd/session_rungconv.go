@@ -62,12 +62,8 @@ func (r *session) runRung(ctx context.Context, chat checkinChat, taskID, alias s
 		Parse: func(text string) error {
 			a, err := ParseRungAnswer(f, rung, text)
 			if err == nil {
-				open := make(map[string]string, len(f.ReviewFindings))
-				for _, id := range f.ReviewFindings {
-					open[id] = f.FindingTexts[id]
-				}
 				var refused []string
-				if a.refuted, refused = readRefutations(ctx, tools, r.scrub, open, a.Refutations); len(refused) > 0 {
+				if a.refuted, refused = readRefutations(ctx, tools, r.scrub, openReviewFindings(f), a.Refutations); len(refused) > 0 {
 					err = errors.New(strings.Join(refused, " "))
 				}
 			}

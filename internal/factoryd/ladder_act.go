@@ -14,6 +14,7 @@ import (
 
 	"encoding/json"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -68,6 +69,11 @@ type ActInput struct {
 	// Detail are keys every row of the answer carries beside Act's own,
 	// which they never replace: the chat token behind a token's turn.
 	Detail map[string]any
+	// Refutations are rung 2's word that open review findings of the card
+	// are wrong, as rung 1's answer carries its own: Act reads each
+	// evidence on the case's tools, refuses an answer it cannot read, and
+	// stores each as a finding_answer step for the next review to judge.
+	Refutations []answers.Refutation
 }
 
 // ActResult is what an answer did: the case as it stands after it, what
@@ -296,6 +302,13 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 		}
 		if why := actRefusal(f, in, cases.ShownName(t)); why != "" {
 			return ActResult{}, ErrActRefused(why)
+		}
+		if len(in.Refutations) > 0 {
+			did, err := r.actRefutations(ctx, t, repo, c, f, in)
+			if err != nil {
+				return ActResult{}, err
+			}
+			in.Did = append(in.Did, did...)
 		}
 		before, after := r.sessionParts(f, in)
 		added = strings.Join(slices.Concat(before, after), "\n\n")

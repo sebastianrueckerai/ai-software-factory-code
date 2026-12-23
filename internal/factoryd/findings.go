@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -143,16 +144,47 @@ type refutationsField struct {
 var refutationsProperty = prompts.AnswerTool(reflect.TypeFor[refutationsField]()).Parameters["properties"].(map[string]any)["refutations"]
 
 // storeRefutations puts the refutations a check-in or a rung answered on
-// the card's timeline, each a finding_answer step by the check-in in
-// session, for the next review to judge.
-func storeRefutations(ctx context.Context, tl *Timeline, taskID, session string, steps []FindingAnswerStep) error {
+// the card's timeline, each a finding_answer step by by, in session when
+// a check-in gave them, for the next review to judge.
+func storeRefutations(ctx context.Context, tl *Timeline, taskID, by, session string, steps []FindingAnswerStep) error {
 	for _, step := range steps {
-		step.By, step.Session = kernel.CheckinDecider, session
+		step.By, step.Session = by, session
 		if err := tl.Append(ctx, taskID, StepFindingAnswer, step.detail()); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// openReviewFindings are the open review findings of a case's facts by id,
+// with their texts, as a rung's refutation names them.
+func openReviewFindings(f cases.CaseFacts) map[string]string {
+	open := make(map[string]string, len(f.ReviewFindings))
+	for _, id := range f.ReviewFindings {
+		open[id] = f.FindingTexts[id]
+	}
+	return open
+}
+
+// actRefutations reads the refutations of rung 2's answer in on case c of
+// card t on the case's tools, as rung 1's are read, and stores them by the
+// project agent: the actions they add to the answer's step, or the
+// refusal that names what a readable one holds. Only rung 2 answers with
+// them here: rung 1 files its own, and a human overrules the review.
+func (r *ladder) actRefutations(ctx context.Context, t kernel.Task, repo kernel.Repo, c cases.Case, f cases.CaseFacts, in ActInput) ([]cases.CaseAction, error) {
+	if in.Rung != 2 {
+		return nil, ErrActRefused("Only the project agent's answer carries refutations here: rung 1 files its own, and a human overrules the review.")
+	}
+	tools := &CaseTools{r: r, t: t, c: c, f: f, repo: repo}
+	defer tools.close()
+	steps, refused := readRefutations(ctx, tools, r.scrub, openReviewFindings(f), in.Refutations)
+	if len(refused) > 0 {
+		return nil, agentRefused(strings.Join(refused, " "))
+	}
+	if err := storeRefutations(ctx, r.timeline, t.ID, kernel.ChatUser, "", steps); err != nil {
+		return nil, err
+	}
+	return r.refutationDid(steps), nil
 }
 
 // refutedAnswer is a refutation as the finding answer it files.

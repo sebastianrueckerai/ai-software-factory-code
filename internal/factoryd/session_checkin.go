@@ -693,7 +693,7 @@ func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gat
 		rec.Decision, rec.Reason = cases.RungHandUp, end.Detail
 		return gateresults.CheckInOutcome{Decision: cases.RungHandUp, Reason: end.Detail, Record: rec}
 	}
-	if err := storeRefutations(ctx, r.timeline, cardOf(ctx, taskID), ask.ParentSession, parsed.refuted); err != nil {
+	if err := storeRefutations(ctx, r.timeline, cardOf(ctx, taskID), kernel.CheckinDecider, ask.ParentSession, parsed.refuted); err != nil {
 		log.Printf("task %s: store the check-in's refutations: %s", taskID, r.scrub(err.Error()))
 	}
 	return checkinOutcome(rec, ask, parsed, handoverCap)
