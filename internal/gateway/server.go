@@ -24,6 +24,8 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
+	pins "github.com/sebastianrueckerai/ai-software-factory-code"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/health"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -111,6 +113,9 @@ type ServerOptions struct {
 	Digester Digester
 	// CodeStats is the code_stats tool's read of the stored history.
 	CodeStats CodeStater
+	// StoreImages is the image store's list, the store_images tool's read;
+	// nil is upstream-images.txt as compiled in.
+	StoreImages []pins.Image
 	// Delegator is the delegate tool's hand-over to factoryd.
 	Delegator Delegator
 	// Briefs is a session's read of its card's brief at factoryd, and the
@@ -243,6 +248,9 @@ func NewServer(opts ServerOptions) *Server {
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
+	}
+	if opts.StoreImages == nil {
+		opts.StoreImages = pins.Images()
 	}
 	tel := opts.Telemetry
 	if tel == nil {

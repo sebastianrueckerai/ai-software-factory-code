@@ -779,6 +779,22 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   run or job with the run's jobs listed, 409 a final task or a job that has
   not run yet, 502 Forgejo did not answer), and the agent reads it as the
   tool's error.
+- `store_images` (`name`, required): free, listed as `store_images: {}`
+  in class `coder`. It reads the image lines of the factory image store's
+  list, `upstream-images.txt` as the gateway's build compiled it in: the
+  store copies the code repository's list on every push to main, so each
+  line is a copy the store holds. It answers at most 10 lines whose
+  reference holds `name` (a `${UPSTREAM}` or `.../upstream/` before it is
+  dropped) and counts the rest. When none does, it answers that fact and
+  the lines of the same image name (the last part of its path, `golang`),
+  and when there are none either, the names the list holds. For each image
+  of the answer that the template of the task's own project pins with a
+  marker (`# pin docker.io/library/golang:*.*.*`), it adds the marker and
+  the line below it as the template writes them, the line a project
+  copies. It reads no other project and nothing but the factory's public
+  list and the project's template from the policy tree, and calls nothing.
+  A session reads it before it changes a base image in a Dockerfile or a
+  deploy manifest, and when an image build finds a base image not found.
 - `analyze_image` (exactly one of `path` and `card_image`, an optional
   `ask` of at most 2000 characters): free, listed as `analyze_image: {}` by a
   class that names `vision_model` (the loader refuses one without). The

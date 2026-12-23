@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -289,8 +290,8 @@ func newToolEnvAs(t *testing.T, task gateway.Task, pv policy.Version, session, s
 	digester := &fakeDigester{text: "docs/plan.md: two cards, the store first", parts: 1}
 	stats := &fakeCodeStats{}
 	s := gateway.NewServer(gateway.ServerOptions{
-		CodeStats: stats,
-		Auth:      fakeAuth{id: gateway.Identity{TaskID: task.ID, SAUID: "u", Session: session}}, Store: store, Minter: &fakeMinter{}, Prices: testPrices,
+		CodeStats: stats, StoreImages: storeList,
+		Auth: fakeAuth{id: gateway.Identity{TaskID: task.ID, SAUID: "u", Session: session}}, Store: store, Minter: &fakeMinter{}, Prices: testPrices,
 		Firecrawl: &gateway.Firecrawl{BaseURL: providers.URL, Key: "fc-key", HTTP: providers.Client()},
 		Replicate: &gateway.Replicate{BaseURL: providers.URL, Key: "r8-key", HTTP: providers.Client(), CancelBackoff: time.Millisecond},
 		Fal:       &gateway.Fal{RunURL: providers.URL, APIURL: providers.URL, Key: "fal-key", HTTP: providers.Client()},
@@ -1091,5 +1092,136 @@ func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) 
 func TestEveryHandOverEndsBeforeTheHarnessGivesUp(t *testing.T) {
 	if policy.DigestBudget >= gateway.FactorydTimeout || gateway.FactorydTimeout >= policy.ToolCallLimit {
 		t.Errorf("digest budget %s, hand-over bound %s, harness limit %s: want each under the next", policy.DigestBudget, gateway.FactorydTimeout, policy.ToolCallLimit)
+	}
+}
+
+func hex64(c string) string { return strings.Repeat(c, 64) }
+
+// storeList is the store's list of the tool tests: two golang lines, a node
+// and a debian line, a chart archive and a bootstrap line.
+var storeList, _ = pins.ParseImages("# the builds\n" +
+	"docker.io/library/golang:1.26.12@sha256:" + hex64("a") + " patch group go\n" +
+	"docker.io/library/golang:1.26.11-alpine@sha256:" + hex64("b") + "\n" +
+	"docker.io/library/node:24-bookworm-slim@sha256:" + hex64("c") + "\n" +
+	"docker.io/library/debian:bookworm-slim@sha256:" + hex64("d") + "\n" +
+	"https://example.com/golang-chart-1.0.0.tgz@sha256:" + hex64("e") + " helm\n" +
+	"registry.k8s.io/pause:3.10.2@sha256:" + hex64("f") + " bootstrap hold\n")
+
+// storePolicy is toolPolicy with the task's project on template ts-go, whose
+// Dockerfile pins golang and node with markers, and a second project whose
+// template pins golang its own way.
+func storePolicy() policy.Version {
+	pv := toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2})
+	pv.Projects = map[string]policy.ProjectConfig{
+		"code":  {Repository: "sf/code", Template: "ts-go"},
+		"other": {Repository: "sf/other", Template: "other"},
+	}
+	pv.Templates = map[string]map[string]string{
+		"ts-go": {
+			"AGENTS.md": "# pin docker.io/library/golang:*.*.*\n",
+			"Dockerfile": "ARG UPSTREAM=git.aisoftwarefactory.world/upstream/\n" +
+				"# pin docker.io/library/node:24-bookworm-slim\n" +
+				"FROM ${UPSTREAM}docker.io/library/node:24-bookworm-slim@sha256:" + hex64("c") + " AS web\n" +
+				"\n" +
+				"# pin docker.io/library/golang:*.*.*\n" +
+				"FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:" + hex64("a") + " AS build\n",
+		},
+		"other": {"Dockerfile": "# pin docker.io/library/golang:*.*.*\nFROM golang:other-project\n"},
+	}
+	return pv
+}
+
+// store_images answers the list's lines that match the name and, for each
+// image of them, the lines that the task's own project's template writes
+// for it under its marker.
+func TestStoreImagesAnswersTheMatchingLinesAndTheTemplatesLines(t *testing.T) {
+	e := newToolEnv(t, running("coder"), storePolicy())
+	golang := "Your project's template ts-go names docker.io/library/golang in Dockerfile at line 5. Write it the same way:\n" +
+		"# pin docker.io/library/golang:*.*.*\n" +
+		"FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:" + hex64("a") + " AS build"
+	for _, c := range []struct{ name, want string }{
+		{" golang ", "The factory's image store holds the images of its list. Its lines that match \"golang\":\n" +
+			"docker.io/library/golang:1.26.12@sha256:" + hex64("a") + "\n" +
+			"docker.io/library/golang:1.26.11-alpine@sha256:" + hex64("b") + "\n" + golang},
+		{"${UPSTREAM}docker.io/library/node:24", "The factory's image store holds the images of its list. Its lines that match \"docker.io/library/node:24\":\n" +
+			"docker.io/library/node:24-bookworm-slim@sha256:" + hex64("c") + "\n" +
+			"Your project's template ts-go names docker.io/library/node in Dockerfile at line 2. Write it the same way:\n" +
+			"# pin docker.io/library/node:24-bookworm-slim\n" +
+			"FROM ${UPSTREAM}docker.io/library/node:24-bookworm-slim@sha256:" + hex64("c") + " AS web"},
+		{"pause", "The factory's image store holds the images of its list. Its lines that match \"pause\":\n" +
+			"registry.k8s.io/pause:3.10.2@sha256:" + hex64("f")},
+	} {
+		text, isErr := e.call(t, policy.ToolStoreImages, map[string]any{"name": c.name})
+		if isErr || text != c.want {
+			t.Errorf("%q = %v\n%s\nwant\n%s", c.name, isErr, text, c.want)
+		}
+	}
+	if a := e.lastAudit(t); a.Tool != policy.ToolStoreImages || a.Decision != "store_images_read" || a.Reason != "pause" {
+		t.Errorf("audit = %+v", a)
+	}
+}
+
+// A reference the list does not name answers that fact and the lines of the
+// same image name, so the session can choose; a name the list does not hold
+// at all answers the names it does hold.
+func TestStoreImagesAnswersTheNearestLinesOfAReferenceItLacks(t *testing.T) {
+	e := newToolEnv(t, running("coder"), storePolicy())
+	for _, c := range []struct{ name, want string }{
+		{"git.aisoftwarefactory.world/upstream/docker.io/library/golang:1.26-bookworm@sha256:" + hex64("9"),
+			"The factory's image store holds the images of its list. No line matches \"docker.io/library/golang:1.26-bookworm@sha256:" + hex64("9") + "\". Its lines of the name golang:\n" +
+				"docker.io/library/golang:1.26.12@sha256:" + hex64("a") + "\n" +
+				"docker.io/library/golang:1.26.11-alpine@sha256:" + hex64("b") + "\n" +
+				"Your project's template ts-go names docker.io/library/golang in Dockerfile at line 5. Write it the same way:\n" +
+				"# pin docker.io/library/golang:*.*.*\n" +
+				"FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:" + hex64("a") + " AS build"},
+		{"python:3.13", "The factory's image store holds the images of its list. No line matches \"python:3.13\", and none is of the name python. " +
+			"Its images are of these names: debian, golang, node, pause."},
+	} {
+		text, isErr := e.call(t, policy.ToolStoreImages, map[string]any{"name": c.name})
+		if isErr || text != c.want {
+			t.Errorf("%q = %v\n%s\nwant\n%s", c.name, isErr, text, c.want)
+		}
+	}
+	const empty = "refused by policy (refused_arguments): name is required: an image's name or a part of its reference, such as golang or node:24. The tool did not run."
+	if text, isErr := e.call(t, policy.ToolStoreImages, map[string]any{"name": "  "}); !isErr || text != empty {
+		t.Errorf("an empty name = %q, %v, want %q", text, isErr, empty)
+	}
+}
+
+// The answer holds at most 10 lines of the list and counts the rest.
+func TestStoreImagesCutsALongAnswer(t *testing.T) {
+	list := ""
+	for i := range 12 {
+		list += fmt.Sprintf("docker.io/library/x%02d:1@sha256:%s\n", i, hex64("a"))
+	}
+	images, err := pins.ParseImages(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep := storeList
+	storeList = images
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	storeList = keep
+	text, isErr := e.call(t, policy.ToolStoreImages, map[string]any{"name": "library/x"})
+	lines := strings.Split(text, "\n")
+	if isErr || len(lines) != 12 || lines[0] != "The factory's image store holds the images of its list. Its lines that match \"library/x\":" ||
+		lines[10] != "docker.io/library/x09:1@sha256:"+hex64("a") || lines[11] != "And 2 more: name the image closer." {
+		t.Errorf("a long answer = %v\n%s", isErr, text)
+	}
+}
+
+// The tool reads the template of the task's own project alone, and a
+// project without a template gets the list's lines alone.
+func TestStoreImagesReadsOnlyTheTasksOwnProject(t *testing.T) {
+	pv := storePolicy()
+	task := running("coder")
+	task.Repository = "sf/plain"
+	pv.Projects["plain"] = policy.ProjectConfig{Repository: "sf/plain"}
+	e := newToolEnv(t, task, pv)
+	text, isErr := e.call(t, policy.ToolStoreImages, map[string]any{"name": "golang:1.26.12"})
+	want := "The factory's image store holds the images of its list. Its lines that match \"golang:1.26.12\":\n" +
+		"docker.io/library/golang:1.26.12@sha256:" + hex64("a")
+	if isErr || text != want {
+		t.Errorf("a project without a template = %v\n%s\nwant\n%s", isErr, text, want)
 	}
 }
