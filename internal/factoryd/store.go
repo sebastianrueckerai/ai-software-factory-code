@@ -2370,8 +2370,10 @@ var caseWaitSQL = `EXISTS (SELECT 1 FROM cases w WHERE w.task_id = tasks.id AND 
 // card tasks's run waits on: a rung above 0 holds it, and it is no case
 // beside the run (caseBesideRun).
 func caseWaitOn(rung, kind string) string {
-	beside := []string{string(casekinds.CaseMonitorFlag), string(casekinds.CasePlanCriteria), string(casekinds.CaseMergeApproval),
-		string(casekinds.CasePlanQuestion), string(casekinds.CasePlanConfirmation)}
+	var beside []string
+	for _, k := range besideRunKinds {
+		beside = append(beside, string(k))
+	}
 	return rung + ` >= 1 AND ` + kind + ` NOT IN ('` + strings.Join(beside, "', '") + `')
 	AND NOT (` + kind + ` = '` + string(casekinds.CaseDependencyFailed) + `' AND tasks.track = '` + policy.TrackPlan + `')`
 }
@@ -4797,8 +4799,13 @@ func askedAgainFound(again string) string {
 // Its face moves no card, writes no escalated step and sends no
 // case_faced.
 func caseBesideRun(c cases.Case, t kernel.Task) bool {
-	return c.Kind == casekinds.CaseMonitorFlag || c.Kind == casekinds.CasePlanCriteria || c.Kind == casekinds.CaseMergeApproval || planAsk(c) || cases.PlanWaitCase(c, t)
+	return slices.Contains(besideRunKinds, c.Kind) || cases.PlanWaitCase(c, t)
 }
+
+// besideRunKinds are the kinds of case beside a card's run, whatever the
+// card (caseBesideRun).
+var besideRunKinds = []casekinds.CaseKind{casekinds.CaseMonitorFlag, casekinds.CasePlanCriteria, casekinds.CaseMergeApproval,
+	casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation}
 
 type caseLeftKey struct{}
 
