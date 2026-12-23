@@ -1397,12 +1397,12 @@ func caseHeld(k kernel.Task, c cases.Case) error {
 	if cardfaces.PlanCase(c) {
 		door = fmt.Sprintf("`answer`, `revision` %d and `question` %d, or with `attach_analysis` and `case_id` %d", cardfaces.FactInt(c, "revision"), cardfaces.FactInt(c, "index"), c.ID)
 	}
-	when := "A wake names it again once an action it lacks comes on offer"
+	when := "Its wake comes again when an action it lacks comes on offer"
 	if c.Kind == casekinds.CaseMergeApproval {
-		when += ", such as `approve_merge` when the checks of its head turn green"
+		when += ", such as `approve_merge` on green checks"
 	}
 	if c.Status == cases.CaseOpen && c.NextWakeAt != nil {
-		when += fmt.Sprintf(", and at %s it goes to a human if no wake decided it", kernel.Moment{At: *c.NextWakeAt, Layout: kernel.LayoutClock}.Words())
+		when += fmt.Sprintf("; at %s it goes to a human", kernel.Moment{At: *c.NextWakeAt, Layout: kernel.LayoutClock}.Words())
 	}
 	return refuseAgent(http.StatusConflict, fmt.Sprintf("Case %d of #%d is decided in its own wake, not in this turn: leave it, and decide it there with %s. %s.", c.ID, k.IssueNumber, door, when))
 }

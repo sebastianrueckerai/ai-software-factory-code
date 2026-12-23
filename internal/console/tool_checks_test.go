@@ -222,7 +222,7 @@ func TestAnAnswerThatNamesNoCaseIsHeldForTheCasesWake(t *testing.T) {
 		t.Fatal(err)
 	}
 	held := fmt.Sprintf("Case %d of #5 is decided in its own wake, not in this turn: leave it, and decide it there with `answer` or `attach_analysis` and `case_id` %d. "+
-		"A wake names it again once an action it lacks comes on offer, and at 08:01 UTC it goes to a human if no wake decided it.", c.ID, c.ID)
+		"Its wake comes again when an action it lacks comes on offer; at 08:01 UTC it goes to a human.", c.ID, c.ID)
 	for _, in := range []toolInput{{TaskID: "t-m", Action: cases.ActExtend}, {TaskID: "t-m", CaseID: c.ID, Action: cases.ActExtend}} {
 		trn := checkTurn(t, r, "agent", true)
 		trn.a.birth = kernel.EventCaseClimbed

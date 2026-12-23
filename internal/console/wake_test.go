@@ -530,7 +530,7 @@ func TestACaseAtRung2IsDecidedInItsOwnWakeAlone(t *testing.T) {
 		t.Fatalf("StartWake: %v", err)
 	}
 	held := fmt.Sprintf("Refused: Case %d of #5 is decided in its own wake, not in this turn: leave it, and decide it there with `answer` or `attach_analysis` and `case_id` %d. "+
-		"A wake names it again once an action it lacks comes on offer, such as `approve_merge` when the checks of its head turn green, and at 08:01 UTC it goes to a human if no wake decided it.", c.ID, c.ID)
+		"Its wake comes again when an action it lacks comes on offer, such as `approve_merge` on green checks; at 08:01 UTC it goes to a human.", c.ID, c.ID)
 	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 20)
 	if err != nil {
 		t.Fatal(err)
