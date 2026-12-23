@@ -552,3 +552,42 @@ func TestARevisionAskedBeforeTheCheckIsNotChecked(t *testing.T) {
 		t.Fatalf("checks %q, %d model calls; want none on a revision asked before", got, intentLabels(w))
 	}
 }
+
+func TestAnIdenticalRefileOfAChangePastWhatWasAskedWaitsForTheHuman(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	questRequest(w, testPlan())
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 1, []factoryd.PlanAnswer{{Idx: 1, Decision: plans.DecisionConfirm}}, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	add := func(p plans.Plan, sha string) int {
+		raw, _ := json.Marshal(p)
+		n, err := w.pg.AddPlanRevision(ctx, "t-plan", raw, sha)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	counted := testPlan()
+	counted.Spec.Outcome = "A link shortener that counts the clicks of each link."
+	w.mustRequest("t-plan", add(counted, "r2"))
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 2, []factoryd.PlanAnswer{{Idx: 1, Decision: factoryd.DecisionRevise, Text: "Count the clicks per day."}}, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	// revision 3 reads as revision 1, which alice confirmed, and its change
+	// from revision 2 narrows what was asked
+	first, _, err := w.pg.PlanRevision(ctx, "t-plan", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.intent.set(policy.IntentNarrows, 0.95, "")
+	n, err := w.pg.AddPlanRevision(ctx, "t-plan", first.Plan, "r3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.mustRequest("t-plan", n)
+	qs := intentQuestions(t, w, 3)
+	if len(qs) != 1 || qs[0].Kind != plans.QuestionConfirmation || !slices.Equal(qs[0].Change, []string{"the outcome changed"}) || qs[0].Answered() {
+		t.Fatalf("revision 3's questions %+v, want its confirmation carrying the narrowing, open for a human", qs)
+	}
+}

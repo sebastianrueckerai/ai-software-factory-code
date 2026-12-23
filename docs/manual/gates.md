@@ -1390,7 +1390,8 @@ row `intent_checked` keeps the label, so the check runs once a revision.
 `inside` asks no one: the revision's comment and its confirmation's face
 say `Inside what was asked.` On a revision that asks its confirmation,
 any other label, and a check that gave no label, rides the confirmation
-(its `intent` and `change`), whose face says `The change narrows what was
+(its `intent` and `change`), which a human answers even on a revision
+that reads as one confirmed before, and whose face says `The change narrows what was
 asked: <lines>. Confirm the plan keeps it.`: Confirm the plan keeps the
 change, and Ask for changes sends the planner back with the human's
 words. Any other revision gets the intent question (kind `intent`): `The

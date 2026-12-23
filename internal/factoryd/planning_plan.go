@@ -2380,7 +2380,8 @@ func ConfirmationRow(q plans.PlanQuestion, revision, index int) map[string]any {
 // which pokes no one, and its answer resolves the ask's case. The
 // confirmation carries the revision's intent check, checked: its label,
 // and the change when the label is not inside, so a confirm keeps the
-// change and the revision asks no intent question beside it (askIntent).
+// change and the revision asks no intent question beside it (askIntent);
+// such a confirmation is a human's, an identical re-file's too.
 func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision int, p plans.Plan, checked IntentChecked) error {
 	ask, same, err := r.confirms(ctx, t, p)
 	switch {
@@ -2399,7 +2400,7 @@ func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision 
 	}
 	q := plans.PlanQuestion{Text: r.untrusted(t, ConfirmationQuestion(revision, p, dropped)), Kind: plans.QuestionConfirmation, Intent: checked.Label}
 	if len(checked.Change) > 0 && checked.Label != policy.IntentInside {
-		q.Change = checked.Change
+		q.Change, same = checked.Change, 0
 	}
 	idx, inserted, err := r.store.AppendPlanQuestion(ctx, t.ID, revision, q)
 	if err != nil {
