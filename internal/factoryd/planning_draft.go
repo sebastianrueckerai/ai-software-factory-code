@@ -843,7 +843,7 @@ func stageWords(stage string) string {
 // read the row alone run on the row that results, its title, why line and
 // summary through the filing door (brief.AdmitRow) on the row's own try.
 // The row stores with its findings; only arguments that do not decode, a
-// key out of pattern, a new card past the round's bound and what a replan
+// key out of pattern, a new card past the stage's bound and what a replan
 // may not change store nothing. A put that changes no field stores
 // nothing either: it writes no row and counts no try.
 func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw json.RawMessage) (AnswerFiled, error) {
