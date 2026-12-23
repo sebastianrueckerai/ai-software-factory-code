@@ -161,6 +161,69 @@ func TestTheCardEditorsAnswerDescribesTheCardOfTheRequest(t *testing.T) {
 	}
 }
 
+// The proof judgment answers each proof of the input: one entry per proof,
+// can_pass, so the load test's plans judge and settle without a real model.
+func TestTheProofJudgmentAnswersEachProofOfTheInput(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
+	defer srv.Close()
+	const failAtMain = "the test fails at main, as a proof must"
+	const reason = scriptedJudgment
+	in := `{"spec":{"outcome":"load.txt gains its lines"},"proofs":[` +
+		`{"id":"load_file_lines","claim":"load.txt holds a line","path":"proofs/load_file_lines/prov_test.go","name":"TestLines","code":"package proofs","result":"fail","result_means":"` + failAtMain + `"},` +
+		`{"id":"load-check","claim":"the check runs","path":"proofs/load-check/prov_test.go","name":"TestCheck","code":"package proofs","result":"fail","result_means":"` + failAtMain + `"}]}`
+	body, err := json.Marshal(map[string]any{"model": "scripted", "messages": []map[string]string{{"role": "system", "content": "proof-judgment"}, {"role": "user", "content": in}},
+		"tool_choice": map[string]any{"type": "function", "function": map[string]string{"name": "answer"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := strings.TrimSuffix(string(body), "}") + `,"tools":` + tools(toolCall("answer", `{"proofs":{}}`)) + `}`
+	status, _, got := ask(t, srv.URL, req)
+	if status != http.StatusOK {
+		t.Fatalf("status %d: %s", status, got)
+	}
+	var res struct {
+		Choices []struct {
+			Message struct {
+				ToolCalls []struct {
+					Function struct{ Name, Arguments string }
+				} `json:"tool_calls"`
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(got), &res); err != nil || len(res.Choices) != 1 || len(res.Choices[0].Message.ToolCalls) != 1 {
+		t.Fatalf("body %s: %v; want one tool call", got, err)
+	}
+	f := res.Choices[0].Message.ToolCalls[0].Function
+	var answer factoryd.ProofJudgmentAnswer
+	if f.Name != "answer" || json.Unmarshal([]byte(f.Arguments), &answer) != nil {
+		t.Fatalf("tool call %s %s", f.Name, f.Arguments)
+	}
+	if _, faults, _ := prompts.AnswerTool(reflect.TypeFor[factoryd.ProofJudgmentAnswer]()).Check([]byte(f.Arguments), false); len(faults) > 0 {
+		t.Fatalf("the runner refuses the answer: %v", faults)
+	}
+	var gotProofs struct {
+		Proofs []struct {
+			Proof, Judgment, Reason string
+		}
+	}
+	if err := json.Unmarshal([]byte(f.Arguments), &gotProofs); err != nil {
+		t.Fatal(err)
+	}
+	type judged struct {
+		Proof, Judgment, Reason string
+	}
+	want := []judged{{"load_file_lines", "can_pass", reason}, {"load-check", "can_pass", reason}}
+	if len(gotProofs.Proofs) != len(want) {
+		t.Fatalf("proofs %+v, want %+v", gotProofs.Proofs, want)
+	}
+	for i := range want {
+		g := judged(gotProofs.Proofs[i])
+		if g != want[i] {
+			t.Errorf("proof %d %+v, want %+v", i, g, want[i])
+		}
+	}
+}
+
 func TestCanned(t *testing.T) {
 	holds[answers.TrackAnswer](t, "track")
 	holds[factoryd.ScreenedAnswer](t, "clear")
