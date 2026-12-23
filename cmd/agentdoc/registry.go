@@ -43,6 +43,9 @@ type Agent struct {
 	// NoPrompt marks an agent whose request carries no prompt a profile
 	// builds: a digest's or a look's ask over what it reads.
 	NoPrompt bool
+	// LastCall marks a case wake's last call: its capture's turn makes its
+	// first call, and the page shows the last call that follows it.
+	LastCall bool
 	// Moments are the agent's whole-request files: one file per named
 	// moment of a real card's life, driven by that testdata card.
 	Moments []Moment
@@ -98,6 +101,9 @@ var registry = []Agent{
 	{ID: "follow-liveness", Steps: []string{"follow-liveness"}, Pkg: "internal/upkeep", Family: "B", Job: "Asks the small model for one word after a move rolls out", Runs: "factoryd direct, in the follow judgment", Answer: capture.DirectAnswer, Capture: capture.Direct, Calls: []string{"upkeep.(*Jobs).FollowModelAnswers"}},
 	{ID: "project-agent", Steps: []string{"project-agent"}, Pkg: "internal/console", Family: "B", Job: "The always-on repo chat agent; also answers escalations", Runs: "console, own tool loop", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*turn).run"},
 		Moments: []Moment{{File: "card-thread", Card: "code-card", Thread: true}}},
+	{ID: "tell-read", Steps: []string{"tell-read"}, Pkg: "internal/console", Family: "B", Job: "Reads a text a wake wants to send a human once more on premium, and passes it, rewrites it or drops it", Runs: "console, a wake turn on the wake reply case", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*turn).run"}},
+	{ID: "plan-question", Steps: []string{"plan-question"}, Pkg: "internal/console", Family: "B", Job: "Decides a plan's question or confirmation at rung 2 on the plan, its card and the planner's sessions, or hands it up", Runs: "console, a wake turn on the plan's case", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*turn).run"}},
+	{ID: console.AgentDocLastCall, Steps: []string{"project-agent"}, Pkg: "internal/console", Family: "B", Job: "Ends a case wake's case on the wake's text and the turn's trace, by answer or hand_up, when the turn ran its time, ended in text or was cut", Runs: "console, the last call of a case's wake turn", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*turn).run"}, LastCall: true},
 	{ID: "research", Steps: []string{"research"}, Pkg: "internal/console", Family: "B", Job: "Researches one question for the project agent", Runs: "console, own tool loop behind the chat's research tool", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*turn).research"}},
 	{ID: "compact", Steps: []string{"compact"}, Pkg: "internal/console", Family: "B", Job: "Summarises a chat thread's older turns", Runs: "console", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*turn).compact"}},
 	{ID: "title", Steps: []string{"title"}, Pkg: "internal/console", Family: "B", Job: "Names a chat thread from its first message", Runs: "console, the naming call", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*Console).nameThread"}},

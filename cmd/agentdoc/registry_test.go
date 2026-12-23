@@ -23,8 +23,12 @@ import (
 
 // The registry is hand-maintained; this keeps its shape honest: every
 // entry has exactly one driver, every capture the drivers know has its
-// page, no entry ships without its descriptive lines, and every agent names
-// the registered steps its request is built from, or sends no text of ours.
+// page, no entry ships without its descriptive lines or its node in the
+// master diagram, and every agent names the registered steps its request
+// is built from, or sends no text of ours. Every profile under
+// internal/prompts/profiles is a step of some page or one noProfilePage
+// gives a reason for, and every text under internal/prompts/steps is the
+// paragraph of a profile.
 func TestRegistryShape(t *testing.T) {
 	ids := make([]string, 0, len(registry))
 	for _, a := range registry {
@@ -39,6 +43,9 @@ func TestRegistryShape(t *testing.T) {
 		}
 		if a.ID == "" || a.Job == "" || a.Runs == "" || a.Family == "" || a.Pkg == "" {
 			t.Errorf("%s: an inventory line is empty", a.ID)
+		}
+		if !strings.Contains(masterDiagram(), " "+a.ID+`["`) {
+			t.Errorf("%s: no node in master.mmd", a.ID)
 		}
 		if (a.Capture == nil) != (a.Answer == nil) {
 			t.Errorf("%s: a direct capture and its answer come together", a.ID)
@@ -78,6 +85,56 @@ func TestRegistryShape(t *testing.T) {
 			}
 		}
 	}
+	paged := map[string]bool{}
+	for _, a := range registry {
+		for _, step := range a.Steps {
+			paged[step] = true
+		}
+	}
+	profiles, paragraphs := map[string]bool{}, map[string]bool{}
+	for _, p := range prompts.Profiles() {
+		profiles[p.Step], paragraphs[p.Paragraph] = true, true
+		why, reasoned := noProfilePage[p.Step]
+		switch {
+		case paged[p.Step] && reasoned:
+			t.Errorf("profile %s has a page and a reason for none (%s)", p.Step, why)
+		case !paged[p.Step] && !reasoned:
+			t.Errorf("profile %s has no page: add a registry entry whose request it builds, or its reason to noProfilePage", p.Step)
+		}
+	}
+	for _, step := range slices.Sorted(maps.Keys(noProfilePage)) {
+		if !profiles[step] {
+			t.Errorf("noProfilePage holds %s, which is no profile", step)
+		}
+	}
+	texts, err := os.ReadDir(filepath.Join("..", "..", "internal", "prompts", "steps"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range texts {
+		if !paragraphs[strings.TrimSuffix(e.Name(), ".md")] {
+			t.Errorf("internal/prompts/steps/%s is the paragraph of no profile, so no page shows it", e.Name())
+		}
+	}
+}
+
+// noProfilePage are the profiles the map gives no page of their own, each
+// with why.
+var noProfilePage = map[string]string{
+	"checkin-gate":        "the check-in at a stalled gate, the checkin page's call on another trip; the page shows the session trip",
+	"checkin-dead":        "the check-in on a session that died, the checkin page's call on another trip; the page shows the session trip",
+	"coding-card":         "the coding session of a plan's card, the coding page's loop with the card's role in its brief",
+	"message-responder":   "the factory's own message to a running session, the message-responder page's turn with the factory as its writer",
+	"model-review-part":   "the review of a diff's later part, the model-review page's call on the next part; the page shows the first",
+	"security-audit-part": "the audit of a diff's later part, the security-audit page's call on the next part; the page shows the first",
+	"planner-spec":        "the planner's spec step, the planner page's loop on another step; the page shows the replan step, the largest",
+	"planner-criteria":    "the planner's criteria step, the planner page's loop on another step; the page shows the replan step, the largest",
+	"planner-cards":       "the planner's cards step, the planner page's loop on another step; the page shows the replan step, the largest",
+	"planner-revert":      "the planner's revert step, the planner page's loop on another step; the page shows the replan step, the largest",
+	"supervisor-guidance": "the supervisor's guidance rides the running session as its next turn, the turn the message-responder page shows",
+	"nudge":               "the nudge rides the running session as its next turn, the turn the message-responder page shows",
+	"limit-note":          "the note on a limit rides the running session as its next turn, the turn the message-responder page shows",
+	"workflow-warning":    "the worker's warning on a changed workflow file rides the running session as its next turn, the turn the message-responder page shows",
 }
 
 // noPage are the model calls the map gives no page of their own, each

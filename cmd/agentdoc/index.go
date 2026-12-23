@@ -316,7 +316,7 @@ func (d *doc) writeMatrix(md *strings.Builder, rows []indexRow) {
 }
 
 // writeOneLiners carries the authored one-liner of every agent that has
-// one; the shape test holds the registry to full coverage.
+// one.
 func (d *doc) writeOneLiners(md *strings.Builder, rows []indexRow) {
 	md.WriteString("## The agents in one line each\n\n")
 	for _, r := range rows {

@@ -350,13 +350,15 @@ func stepNotesOf(step string, change policy.StepChange) stepNotes {
 }
 
 // cutMessage is the session's next message after a model step cut at its
-// output limit, limit the tokens the step ended on: what was lost, and the
-// way on of a step with one, else the next file or edit.
-func (n stepNotes) cutMessage(limit int) string {
+// output limit, limit the tokens the step ended on and thinking the part of
+// them it spent thinking, which counts toward the limit: what was lost, and
+// the way on of a step with one, else the next file or edit.
+func (n stepNotes) cutMessage(limit, thinking int) string {
+	spent := prompts.ThinkingCut(thinking)
 	if n.way != "" {
-		return fmt.Sprintf("Your last response reached its output limit of %d tokens and was cut, so what it was writing is lost. %s.", limit, textutil.Capitalize(n.way))
+		return fmt.Sprintf("Your last response reached its output limit of %d tokens and was cut, so what it was writing is lost.%s %s.", limit, spent, textutil.Capitalize(n.way))
 	}
-	return fmt.Sprintf("Your answer was cut at its output limit of %d tokens, so nothing of it is kept. Write the next file or edit now, one per call.", limit)
+	return fmt.Sprintf("Your answer was cut at its output limit of %d tokens, so nothing of it is kept.%s Write the next file or edit now, one per call.", limit, spent)
 }
 
 // storesWork tells whether a completed call of tool, as opencode names
@@ -442,7 +444,7 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 			case out.stored, out.tool && notes.way == "":
 				cutSaid = false
 			case out.cut > 0 && !cutSaid:
-				text := notes.cutMessage(out.cut)
+				text := notes.cutMessage(out.cut, out.cutThinking)
 				if err := o.say(ctx, text); err != nil {
 					log.Printf("opencode: the cut's message: %v", err)
 				} else {
@@ -600,9 +602,10 @@ type served struct {
 	// step marks a model step's start, tool a tool call that ran, stored a
 	// completed call that stored work (storesWork) and compacted the end
 	// of a compaction; cut is the output and reasoning tokens of a step
-	// that finished at its output limit, 0 for any other part
+	// that finished at its output limit, cutThinking the reasoning among
+	// them, 0 for any other part
 	step, tool, stored, compacted bool
-	cut                           int
+	cut, cutThinking              int
 }
 
 func (m *serveMapper) event(data []byte, at time.Time) served {
@@ -678,6 +681,7 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 			out := runLine("step_finish", "part", pr.Part)
 			if part.Reason == "length" {
 				out.cut = part.Tokens.Output + part.Tokens.Reasoning
+				out.cutThinking = part.Tokens.Reasoning
 			}
 			return out
 		case part.Type == "text" && part.Time.End != 0:

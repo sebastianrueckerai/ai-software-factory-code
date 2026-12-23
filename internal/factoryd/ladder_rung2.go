@@ -92,7 +92,7 @@ func otherQuestions(c cases.Case, open []cases.Case, autonomy string, takesOffMa
 	open = slices.DeleteFunc(slices.Clone(open), func(k cases.Case) bool {
 		return k.ID == c.ID || !planAsk(k) || k.Status != cases.CaseOpen || cardfaces.FactInt(k, "revision") != revision
 	})
-	if len(open) == 0 || plans.PlanAnswerRefusal(2, autonomy, false, false, false) != "" {
+	if len(open) == 0 || plans.PlanAnswerRefusal(2, autonomy, false, false, false, true) != "" {
 		return ""
 	}
 	const later = " It climbs to its own wake once this turn ends, where `hand_up` hands it up."
@@ -101,7 +101,7 @@ func otherQuestions(c cases.Case, open []cases.Case, autonomy string, takesOffMa
 		revision, textutil.Plural(len(open), "more question", "more questions"))
 	for _, k := range open {
 		text += fmt.Sprintf("Question %d: %s\n", cardfaces.FactInt(k, "index"), k.Problem) +
-			strings.ReplaceAll(planOffer(k, autonomy, takesOffMain, nil, cardfaces.PlanRound{}), plans.PlanAgentStep, later) + "\n"
+			strings.ReplaceAll(planOffer(k, autonomy, takesOffMain, nil, cardfaces.PlanRound{}), plans.AgentStep(true), later) + "\n"
 	}
 	return text
 }
@@ -353,7 +353,7 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 	at := fmt.Sprintf("revision %d, question %d", revision, index)
 	var settle string
 	switch {
-	case len(open) > 0 && plans.HoldoutRefusal(2, autonomy) == "":
+	case len(open) > 0 && plans.HoldoutRefusal(2, autonomy, true) == "":
 		settle = HoldoutOffer(revision, open) + "\n"
 	case len(open) > 0:
 		settle = HoldoutsWait(revision, open) + "\n"
@@ -378,13 +378,13 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 		if cost != "" {
 			effects += textutil.Capitalize(cost) + ".\n"
 		}
-		if why := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.IntentCase(c)); why != "" {
+		if why := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.IntentCase(c), true); why != "" {
 			return settle + effects + why
 		}
 		return settle + effects + fmt.Sprintf("You may answer this question with the answer tool (%s).", at)
 	}
-	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain, cardfaces.IntentCase(c))
-	reviseWhy := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.IntentCase(c))
+	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain, cardfaces.IntentCase(c), true)
+	reviseWhy := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.IntentCase(c), true)
 	switch {
 	case confirmWhy == "" && settle != "":
 		return settle + fmt.Sprintf("Once each is kept or dropped, you may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at) + revise

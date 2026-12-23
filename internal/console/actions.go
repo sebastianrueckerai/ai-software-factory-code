@@ -943,7 +943,7 @@ const maxCriterionReason = 2000
 func (c *Console) holdoutsWait(ctx context.Context, a actor, t kernel.Task, revision int) error {
 	proofs, err := c.cfg.Tasks.PlanProofs(ctx, t.ID)
 	open := factoryd.OpenHoldouts(proofs, revision)
-	if a.decider == "agent" && plans.HoldoutRefusal(a.rung(), a.level) == "" {
+	if a.decider == "agent" && plans.HoldoutRefusal(a.rung(), a.level, a.caseWake()) == "" {
 		if err != nil {
 			return refuseAgent(http.StatusConflict, fmt.Sprintf("The extra promises of plan #%d wait to be kept or dropped before the confirmation, and they could not be read: %s. Read the plan again in a moment.", t.IssueNumber, errText(err)))
 		}
@@ -1085,7 +1085,7 @@ func (c *Console) planAnswerGuard(ctx context.Context, a actor, t kernel.Task, r
 			return refuse(http.StatusServiceUnavailable, fmt.Sprintf("Revision %d of plan #%d could not be read, so nothing was answered. Try again.", revision, t.IssueNumber))
 		}
 	}
-	if why := plans.PlanAnswerRefusal(a.rung(), a.level, confirming, off, intent); why != "" {
+	if why := plans.PlanAnswerRefusal(a.rung(), a.level, confirming, off, intent, a.caseWake()); why != "" {
 		return refuse(http.StatusConflict, why)
 	}
 	return nil
@@ -1309,7 +1309,7 @@ func (c *Console) doDecideHoldout(ctx context.Context, a actor, id string, revis
 	if err != nil {
 		return err
 	}
-	if why := plans.HoldoutRefusal(a.rung(), a.level); why != "" {
+	if why := plans.HoldoutRefusal(a.rung(), a.level, a.caseWake()); why != "" {
 		return refuse(http.StatusConflict, why)
 	}
 	reason = strings.Join(strings.Fields(reason), " ")
@@ -2172,7 +2172,7 @@ func (c *Console) answerHoldReplan(ctx context.Context, a actor, t kernel.Task, 
 	if err != nil {
 		return "", 0, err
 	}
-	if why := factoryd.OffMainChoiceRefusal(a.rung(), pt.IssueNumber); takeOff && why != "" {
+	if why := factoryd.OffMainChoiceRefusal(a.rung(), pt.IssueNumber, a.caseWake()); takeOff && why != "" {
 		return "", 0, refuse(http.StatusConflict, why)
 	}
 	said, err := c.doReplan(ctx, a, plan, fmt.Sprintf("Chosen on #%d, the ask about held production.", t.IssueNumber), takeOff)
@@ -2203,9 +2203,9 @@ const noCase = "this card waits with no open ask: the factory opens one within a
 // hands its case up, any other turn records it beside the card's ask.
 func (a actor) foundStep() string {
 	if a.caseWake() {
-		return "hand the case up with `hand_up`, with what you found."
+		return "hand the case up with `" + plans.Door(true) + "`, with what you found."
 	}
-	return "record what you found with `attach_analysis`."
+	return "record what you found with `" + plans.Door(false) + "`."
 }
 
 // caseWake says a's turn is the Waker's wake on a case, rung 2's own turn:
@@ -2832,7 +2832,7 @@ func (c *Console) replanCheck(ctx context.Context, a actor, t kernel.Task, note 
 	if len(note) > 64<<10 || strings.TrimSpace(factoryd.ReplanComment(note)) == "" {
 		return refuse(http.StatusBadRequest, "A replan needs a comment saying why: the planner reads it.")
 	}
-	if why := factoryd.OffMainReplanRefusal(a.rung()); offMain && why != "" {
+	if why := factoryd.OffMainReplanRefusal(a.rung(), a.caseWake()); offMain && why != "" {
 		return refuse(http.StatusConflict, why)
 	}
 	if err := c.agentOnHeld(ctx, a, t, "replan"); err != nil {
@@ -3593,7 +3593,7 @@ const steerMax = 32 << 10
 // session has no next one to read it.
 func (c *Console) keepForNext(ctx context.Context, a actor, t kernel.Task, text string) (string, error) {
 	if t.Track == policy.TrackPlan {
-		if plans.PlanAnswerRefusal(a.rung(), a.level, false, false, false) != "" {
+		if plans.PlanAnswerRefusal(a.rung(), a.level, false, false, false, a.caseWake()) != "" {
 			return "", refuseAgent(http.StatusConflict, fmt.Sprintf("No planner session of plan #%d runs now, and a message between sessions reaches the next one as a change request, which below full auto is the human's: ask them with `ask`, its press bound to `tell_card`.", t.IssueNumber))
 		}
 		var posted int64

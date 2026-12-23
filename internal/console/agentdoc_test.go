@@ -17,7 +17,8 @@ func agentDocConsolePolicy() policy.Version {
 }
 
 // Every console agent drives the real code against the fake gateway, and every span it
-// registers appears in the request that crossed the wire. The capture is proven, not assumed.
+// registers appears in the request that crossed the wire: the one call, or a case wake's last
+// call after its first. The capture is proven, not assumed.
 func TestAgentDocConsoleCapturesEveryConsoleAgent(t *testing.T) {
 	for _, id := range AgentDocConsoleIDs() {
 		t.Run(id, func(t *testing.T) {
@@ -27,11 +28,16 @@ func TestAgentDocConsoleCapturesEveryConsoleAgent(t *testing.T) {
 			if err != nil {
 				t.Fatalf("capture: %v", err)
 			}
-			recs := g.Bodies()
-			if len(recs) != 1 {
-				t.Fatalf("one call crosses the wire, got %d", len(recs))
+			want := 1
+			if id == AgentDocLastCall {
+				want = 2
 			}
-			b, err := agentdoc.ParseBody(recs[0].Raw)
+			recs := g.Bodies()
+			if len(recs) != want {
+				t.Fatalf("%d calls cross the wire, want %d", len(recs), want)
+			}
+			rec := recs[want-1]
+			b, err := agentdoc.ParseBody(rec.Raw)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -47,7 +53,7 @@ func TestAgentDocConsoleCapturesEveryConsoleAgent(t *testing.T) {
 				}
 			}
 			for _, sp := range spans {
-				if !strings.Contains(decoded.String(), sp.Text) && !strings.Contains(string(recs[0].Raw), sp.Text) {
+				if !strings.Contains(decoded.String(), sp.Text) && !strings.Contains(string(rec.Raw), sp.Text) {
 					t.Errorf("span %s (%s) is not in the captured request", sp.Name, sp.Symbol)
 				}
 			}

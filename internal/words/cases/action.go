@@ -662,13 +662,13 @@ func init() {
 		// withdraw is the factory's own: Act signals no run for it, so neither
 		// the chat's agent nor the human takes it
 		{Name: ActDropPromise, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
-			if f.Flag != "proof_cannot_pass" {
-				return "`" + ActDropPromise + "` drops the extra promises of an ask about a test the plan's cards cannot make pass, and this ask is no such ask"
-			}
-			if len(f.Holdouts) == 0 {
+			switch {
+			case len(f.Holdouts) > 0:
+				return ""
+			case f.Flag == "proof_cannot_pass":
 				return "this ask names no extra promise, so there is none to drop: send the plan back to its planner (`" + ActReplan + "`) or settle the ask"
 			}
-			return ""
+			return "`" + ActDropPromise + "` drops the extra promises whose tests the plan's cards cannot make pass: those of a judgment's ask, or those the card's criteria gate opened and none found met, and this ask has none"
 		}},
 		{Name: ActWithdraw, Rungs: rungs(0, 1), Applies: applyAlways},
 		// a note with no words is the human's "Not now": the press is the record
@@ -839,7 +839,7 @@ func noEvidenceRefusal(f CaseFacts, note string) string {
 // (HoldoutRefusal): an extra promise is the human's to drop, and the
 // factory agent's at full auto alone. "" where the rung may drop one.
 func promiseDropRefusal(f CaseFacts, rung int, action string) string {
-	if action != ActDropPromise || rung != 2 || plans.HoldoutRefusal(rung, f.Autonomy) == "" {
+	if action != ActDropPromise || rung != 2 || plans.HoldoutRefusal(rung, f.Autonomy, true) == "" {
 		return ""
 	}
 	return "below full auto an extra promise is the human's to drop: hand the case up (`hand_up`) with `" + ActDropPromise + "` as the recommendation"

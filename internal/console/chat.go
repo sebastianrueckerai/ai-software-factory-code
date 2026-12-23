@@ -1578,7 +1578,7 @@ func (t *turn) run(id, notice string) {
 		}
 		if ended {
 			if len(answer.ToolCalls) == 0 && len(t.heldCases()) > 0 {
-				msgs = t.lastCall(msgs[0], "the turn ended in text with the case still open")
+				msgs = t.lastCall(msgs[0], endedInText)
 				continue
 			}
 			if t.replyOpens(row) {

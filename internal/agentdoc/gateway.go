@@ -91,21 +91,24 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Stream     bool `json:"stream"`
-		ToolChoice struct {
-			Function struct {
-				Name string `json:"name"`
-			} `json:"function"`
-		} `json:"tool_choice"`
+		Stream     bool            `json:"stream"`
+		ToolChoice json.RawMessage `json:"tool_choice"`
 	}
 	stream := json.Unmarshal(raw, &req) == nil && req.Stream
+	// a forced tool is an object that names it; "required" names none
+	var forced struct {
+		Function struct {
+			Name string `json:"name"`
+		} `json:"function"`
+	}
+	_ = json.Unmarshal(req.ToolChoice, &forced)
 	w.Header().Set("Content-Type", "application/json")
 	if stream {
 		w.Header().Set("Content-Type", "text/event-stream")
 	}
 	w.WriteHeader(http.StatusOK)
 	message := map[string]any{"content": g.content}
-	if name := req.ToolChoice.Function.Name; name != "" {
+	if name := forced.Function.Name; name != "" {
 		message = map[string]any{"content": nil, "tool_calls": []any{map[string]any{"index": 0, "id": "call_1", "type": "function",
 			"function": map[string]any{"name": name, "arguments": g.content}}}}
 	}

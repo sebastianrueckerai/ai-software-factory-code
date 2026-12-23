@@ -474,7 +474,7 @@ func (g *CheckinGateway) Call(ctx context.Context, taskID, alias string, in Chec
 		return CheckinResponse{}, err
 	}
 	if out.Cut {
-		return CheckinResponse{UsageEUR: out.CostEUR, Cut: cmp.Or(out.Limit, OperatorTokens)}, nil
+		return CheckinResponse{UsageEUR: out.CostEUR, Cut: cmp.Or(out.Limit, OperatorTokens), Thinking: out.Thinking}, nil
 	}
 	resp := CheckinResponse{Text: out.Content, UsageEUR: out.CostEUR}
 	if len(out.ToolCalls) > 0 {

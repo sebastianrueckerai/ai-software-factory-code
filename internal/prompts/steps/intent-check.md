@@ -1,1 +1,1 @@
-A human asked for work in their own words, listed in `intent`. A planner's newest revision changed the plan: `change` lists what it changed, and `spec_now` is the plan after it. Does the change keep the plan inside what the human asked? Which label fits?
+A human asked for work in their own words, listed in `intent`. A planner's newest revision changed the plan: `change` lists each change with its text `before` and `after`, and `spec_now` holds the outcome and stages for context. Does the change keep the plan inside what the human asked? Which label fits?

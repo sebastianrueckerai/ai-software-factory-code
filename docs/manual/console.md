@@ -806,7 +806,7 @@ resources page, a period that recurs and no instant.
   case's `case_climbed` row, or reaches the human with no rung able to
   run. In that wake the plan's
   `answer` and `request_changes` run as the agent at every level, and
-  below full auto the plan's guard refuses them, naming `hand_up`.
+  below full auto the plan's guard refuses them, naming `hand_up` in a case's wake and `attach_analysis` in any other turn.
   A wake counts its cases. A watched card wakes its thread when it
   ends. Its other moves (a start, a session, a gate passed, a close under
   way, a wait for a slot, a dependency, an image or the agent's judgment,

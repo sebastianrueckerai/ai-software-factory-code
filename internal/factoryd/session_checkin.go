@@ -861,7 +861,7 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 			// the evidence call spent its output limit: the answer is asked
 			// next, as after a call the answer's reserve cut
 			answerNext = true
-			conv += fmt.Sprintf("\n\nYour last call used its whole output limit of %d tokens before it called a tool.", resp.Cut)
+			conv += fmt.Sprintf("\n\nYour last call used its whole output limit of %d tokens before it called a tool.%s", resp.Cut, prompts.ThinkingCut(resp.Thinking))
 			continue
 		}
 		answer := resp.Text

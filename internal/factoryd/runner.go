@@ -1023,6 +1023,8 @@ type CheckinResponse struct {
 	// Cut is the output limit an answer stopped at (finish_reason
 	// length), as the gateway named it; 0 for an answer that ended.
 	Cut int
+	// Thinking is the reasoning tokens of a cut answer, 0 when unmeasured.
+	Thinking int
 }
 
 // CheckinTool is one tool the check-in may call, in the OpenAI form.

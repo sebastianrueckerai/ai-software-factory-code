@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -85,7 +86,7 @@ func TestPlanAnswerRefusal(t *testing.T) {
 		{"rung 1's intent question at full auto", 1, policy.AutonomyFullAuto, false, false, true, true},
 		{"the human's intent question at manual", 3, policy.AutonomyManual, false, false, true, false},
 	} {
-		if got := plans.PlanAnswerRefusal(c.rung, c.autonomy, c.confirming, c.off, c.intent) != ""; got != c.refused {
+		if got := plans.PlanAnswerRefusal(c.rung, c.autonomy, c.confirming, c.off, c.intent, true) != ""; got != c.refused {
 			t.Errorf("%s: refused = %v, want %v", c.name, got, c.refused)
 		}
 	}
@@ -115,4 +116,23 @@ func (w *world) case_(id int64) cases.Case {
 		w.t.Fatal(err)
 	}
 	return c
+}
+
+// The step a refusal ends with is the tool that works in the turn it is
+// shown in: hand_up in a case's wake, attach_analysis in any other turn.
+func TestAPlanRefusalNamesTheDoorOfItsTurn(t *testing.T) {
+	for _, c := range []struct {
+		caseWake  bool
+		has, lack string
+	}{{true, "`hand_up`", "attach_analysis"}, {false, "`attach_analysis`", "hand_up"}} {
+		for name, got := range map[string]string{
+			"plan answer": plans.PlanAnswerRefusal(2, policy.AutonomyAssisted, false, false, false, c.caseWake),
+			"holdout":     plans.HoldoutRefusal(2, policy.AutonomyAssisted, c.caseWake),
+			"off main":    factoryd.OffMainReplanRefusal(2, c.caseWake),
+		} {
+			if !strings.HasSuffix(got, "("+c.has+").") || strings.Contains(got, c.lack) {
+				t.Errorf("wake %v, %s: %q, want it to end with %s and not name %s", c.caseWake, name, got, c.has, c.lack)
+			}
+		}
+	}
 }

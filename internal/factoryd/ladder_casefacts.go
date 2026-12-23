@@ -319,7 +319,16 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 				return err
 			}
 			f.Criteria = len(p.Criteria) > 0 && CriteriaCard(p, t.PlanKey)
-			return nil
+			if !CriteriaCard(p, t.PlanKey) {
+				return nil
+			}
+			proofs, err := r.store.PlanProofs(ctx, t.Parent)
+			for _, pp := range proofs {
+				if pp.Origin == gateresults.ProofOriginHoldout && pp.State == gateresults.ProofOpened && !pp.Met {
+					f.OpenHoldouts = append(f.OpenHoldouts, pp.Idx)
+				}
+			}
+			return err
 		}},
 		{"branch", func() (err error) {
 			f.BranchHead, err = r.workAhead(ctx, t)
