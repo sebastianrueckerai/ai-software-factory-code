@@ -119,8 +119,8 @@
   budget's (the planner's spec, criteria, cards and replan steps: `low`
   and 16384; the prover: 16384 at the model's own depth, since `medium`
   thinks as long as `high` on `big`); the session compacts on `COMPACTION_MODEL`, the class its
-  step's profile names in `compaction` (`small` for the planner's steps
-  and the prover, whose state lives in the draft or in files) when the
+  step's profile names in `compaction` (`small` for the planner's steps,
+  the prover and the coding sessions, whose state lives in the draft or in files) when the
   task's classes list it, which the gateway admits and books to the task
   like the session's own calls, and on its own model otherwise; a response of a step
   with a way on (item writers, or the prover's next test file and
