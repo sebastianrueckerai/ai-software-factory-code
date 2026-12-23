@@ -438,6 +438,29 @@ func refuse(change func([]factoryd.FiledProof) []factoryd.FiledProof, want ...st
 	return shapeCase{change, want}
 }
 
+// A filing whose plan closed before its run runs nothing: no pod, the rows
+// stay as filed, and the prover's timeline says why none is stored.
+func TestAFilingOfAPlanClosedBeforeItsRunRunsNothing(t *testing.T) {
+	r := newRig(t, false)
+	r.filingSeed()
+	r.file(filingValid())
+	if err := r.pg.EndClosed(context.Background(), r.plan(), []string{"running"}, "closed by sebastian"); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.runFiled(); got != (activityio.FiledRun{}) {
+		t.Fatalf("the run = %+v, want nothing to run", got)
+	}
+	if n := len(r.cluster.created()); n != 0 || len(r.ranAtMain()) != 0 {
+		t.Fatalf("pods %d, runs at main %d; want none", n, len(r.ranAtMain()))
+	}
+	if pp := r.filedRows()["door"]; pp.State != gateresults.ProofFiled || pp.Result != "" {
+		t.Fatalf("door = %s %q, want filed with no result", pp.State, pp.Result)
+	}
+	if got := r.step(r.prover(), "proofs_not_stored")["reason"]; got != "plan "+r.plan()+" is closed" {
+		t.Fatalf("proofs_not_stored reason = %v, want the plan's close", got)
+	}
+}
+
 // nodes is a cluster of one node with memory GiB free of its 16.
 type nodes struct{ memory int64 }
 
