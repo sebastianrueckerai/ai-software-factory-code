@@ -227,7 +227,8 @@ type inverse struct {
 }
 
 // chatTool is one of the project agent's tools: a read, or a console
-// action (write) it runs through the action's own function as the human.
+// action (write) it runs through the action's own function, as the agent
+// at its call and as the human at their press.
 // Its about is one short sentence, what it reads or does; the manual's
 // factory topic carries the depth.
 type chatTool struct {
@@ -235,8 +236,11 @@ type chatTool struct {
 	params             map[string]any // the arguments' JSON Schema properties
 	required           []string
 	write              bool
-	priced             bool // one model call over the conversation's own attachment: its result stays in replay, re-running re-spends
-	internal           bool // an undo's inverse only: the agent is not offered it
+	// moves the human's view or the thread's wakes and writes no factory
+	// row: no write's check or confirm, and no read either
+	moves    bool
+	priced   bool // one model call over the conversation's own attachment: its result stays in replay, re-running re-spends
+	internal bool // an undo's inverse only: the agent is not offered it
 	// memberOnly is a write the human alone decides: the turn proposes
 	// it whatever the chat's confirm list says — even at full auto, even
 	// when a custom list leaves it out — and only their Do it runs it.
@@ -346,8 +350,11 @@ func (c *Console) chatTool(name string) (chatTool, bool) {
 // as it was at the call.
 func isRead(name string) bool {
 	i := slices.IndexFunc(tools, func(t chatTool) bool { return t.name == name })
-	return i >= 0 && !tools[i].write
+	return i >= 0 && tools[i].reads()
 }
+
+// reads says the tool reads the factory and changes nothing.
+func (tool chatTool) reads() bool { return !tool.write && !tool.moves }
 
 // isPriced is true for the name of a tool whose every call spends a
 // model look over the conversation's own attachment: its answer never
@@ -2372,7 +2379,7 @@ func init() {
 				note, err := t.c.doWriteDoc(t.r.Context(), t.a, t.cfg.DocRepo, t.p.Repository, in.Path, docEdit{Old: in.Old, New: in.New, Content: in.Content, Base: in.BaseSHA256})
 				return note, nil, err
 			}},
-		{name: "show_doc", title: "Show a document",
+		{name: "show_doc", moves: true, title: "Show a document",
 			params:   map[string]any{"path": docPath, "heading": str("heading to open at")},
 			required: []string{"path"},
 			about:    "Open a document of the project's document repository in the human's document view.",
@@ -2518,26 +2525,26 @@ func init() {
 				"before": map[string]any{"type": "integer", "description": "a row id: older rows, the open asks left out", "minimum": 1}},
 			about: "The factory's thread: open asks first, then the newest rows, filtered by query, paged by before.",
 			run:   func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.inboxText(in); return s, nil, err }},
-		{name: "board_view", title: "Board view",
+		{name: "board_view", moves: true, title: "Board view",
 			about:  "Works the board's view controls as a click does: menus, find, routines, card, theme.",
 			params: boardViewParams(),
 			run:    func(t *turn, in toolInput) (string, *inverse, error) { return t.setView(in, false) },
 		},
-		{name: "board_view_reset", title: "Board view reset",
+		{name: "board_view_reset", moves: true, title: "Board view reset",
 			about: "Resets the board's view controls and closes the drawer.",
 			run:   func(t *turn, in toolInput) (string, *inverse, error) { return t.setView(toolInput{}, true) },
 		},
-		{name: "watch_card", title: "Watch a card",
+		{name: "watch_card", moves: true, title: "Watch a card",
 			params:   map[string]any{"task_id": taskParam},
 			required: []string{"task_id"},
 			about:    "Watch a card: its end wakes this thread.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.watchCard(in); return s, nil, err }},
-		{name: "unwatch_card", title: "End a watch",
+		{name: "unwatch_card", moves: true, title: "End a watch",
 			params:   map[string]any{"task_id": taskParam},
 			required: []string{"task_id"},
 			about:    "End this thread's watch on a card.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.unwatchCard(in); return s, nil, err }},
-		{name: "set_timer", title: "Set a timer",
+		{name: "set_timer", moves: true, title: "Set a timer",
 			params: map[string]any{"minutes": map[string]any{"type": "integer", "description": "minutes from now", "minimum": 1, "maximum": 1440},
 				"note":      map[string]any{"type": "string", "minLength": 1, "maxLength": timerNoteMax, "description": "note the wake carries"},
 				"waits_for": enum("human needs an open ask of this thread", messenger.TimerWaits...),

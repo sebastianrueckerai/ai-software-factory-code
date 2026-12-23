@@ -1464,3 +1464,25 @@ func TestAReadThatAnswersTheSameAgainAnswersOneLine(t *testing.T) {
 	equal(t, "their codes", codes, []int{0, http.StatusNotModified, http.StatusNotModified, http.StatusNotModified, http.StatusNotModified, http.StatusNotModified})
 	equal(t, "the stop row", rows[len(rows)-1].Content, "The turn stopped: in its last 5 rounds every action was refused or read what it had read before. Send a message to go on.")
 }
+
+// A call that moves the thread's wakes or the human's view is no read: called again with the
+// same arguments it runs and answers whole, never the line of a read that answers the same.
+func TestAWatchCalledAgainIsNoReadAgain(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	g.replies = [][]string{{call(1, "watch_card", `{"task_id":"t-m"}`)}, {call(2, "watch_card", `{"task_id":"t-m"}`)}, {say("Watching.")}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"watch #5"}})
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []string
+	for _, m := range rows {
+		for _, c := range m.ToolCalls {
+			results = append(results, c.Result)
+		}
+	}
+	if len(results) != 2 || results[1] != results[0] || strings.HasPrefix(results[1], "Nothing moved") {
+		t.Fatalf("the watches answer %q, want the second whole as the first", results)
+	}
+}

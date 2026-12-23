@@ -1966,7 +1966,7 @@ func (t *turn) runTool(tool chatTool, args string, in toolInput) (string, int) {
 		result, code = "Refused: "+t.sentence(err), refusalCode(err)
 	}
 	result = sanitize.Inbound(result)
-	if err == nil && !tool.write {
+	if err == nil && tool.reads() {
 		if at, same := t.readAgain(tool.name, args, result); same {
 			result, code = unmoved(at), http.StatusNotModified
 		}
