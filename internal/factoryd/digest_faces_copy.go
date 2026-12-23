@@ -217,8 +217,8 @@ func init() {
 		casekinds.CaseMonthCap:     capFace("The factory's spending limit for this month is reached. Wait for it to reset, or end the card?"),
 		casekinds.CaseProjectCap:   capFace("This project's spending limit for the month is reached. Wait for it to reset, or end the card?"),
 		casekinds.CaseCheckinHuman: work(cardfaces.FaceSpec{Ask: cases.Fixed("The session's check found a question only you can settle. How should the card go on?"),
-			Why:     cases.Fixed("A check during the session found a question that only a human can settle."),
-			Story:   reasonStory("The check"),
+			Why:   cases.Fixed("A check during the session found a question that only a human can settle."),
+			Story: reasonStory("The check"),
 			Answers: func(f cases.Facts) []string {
 				return slices.Concat([]string{cases.ActContinue}, holding(f, cases.ActDropPromise), []string{cases.ActReplan, cases.ActClose, cases.ActNote})
 			}}),
