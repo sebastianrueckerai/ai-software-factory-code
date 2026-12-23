@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -115,6 +116,37 @@ func TestTellCardBetweenSessions(t *testing.T) {
 			Detail: map[string]any{"text": strings.TrimSpace(long), "next_session": true}},
 		kernel.Event{Repository: "sf/code", TaskID: "t-pr", IssueNumber: 40, Kind: kernel.EventCardCommented,
 			Detail: map[string]any{"comment": float64(1)}})
+
+	// the agent's message to a plan between sessions is a change request: below full auto it is
+	// the human's, at full auto the agent's, posted and recorded as factory-chat
+	agentTold := func(level string) string {
+		_, s := r.loggedIn(t)
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
+		tool, _ := r.c.chatTool("tell_card")
+		out, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: kernel.ViaChat, decider: "agent", level: level},
+			p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, toolInput{TaskID: "t-pr", Text: "Split the API card."})
+		if err != nil {
+			return "Refused: " + err.Error()
+		}
+		return out
+	}
+	equal(t, "the agent's tell at autonomous", agentTold(policy.AutonomyAutonomous),
+		"Refused: No planner session of plan #40 runs now, and a message between sessions reaches the next one as a change request, which below full auto is the human's: ask them with `ask`, its press bound to `tell_card`.")
+	equal(t, "the agent's tell at full auto", agentTold(policy.AutonomyFullAuto),
+		`Told #40 (its running or next session reads the message): No planner session of plan #40 runs now: its next one reads your message, posted on its issue.`)
+	if rows := r.events.all(); rows[len(rows)-1].Actor != kernel.ChatUser || rows[len(rows)-1].Detail[kernel.TurnOf] != "sebastian" {
+		t.Fatalf("the full auto tell's row = %+v, want the agent's on sebastian's turn", rows[len(rows)-1])
+	}
+	// the human's own message between sessions joins the plan's intent, the chat's words none
+	_, s := r.loggedIn(t)
+	if _, err := r.c.doSteer(t.Context(), actor{s: s, via: kernel.ViaButton}, "t-pr", "Keep revision 3 as filed."); err != nil {
+		t.Fatal(err)
+	}
+	intent, err := r.pg.PlanIntent(t.Context(), "t-pr")
+	if err != nil || len(intent) != 1 || intent[0].Kind != plans.IntentMessage || intent[0].Author != "sebastian" || intent[0].Text != "Keep revision 3 as filed." {
+		t.Fatalf("the plan's intent = %+v, %v; want the human's message alone", intent, err)
+	}
 
 	keep = sessionfacts.ErrNoSessionYet
 	got = toldRun(t, r, toolInput{TaskID: "t-r", Text: "Rebase first."})

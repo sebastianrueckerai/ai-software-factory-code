@@ -3514,11 +3514,15 @@ const steerMax = 32 << 10
 
 // keepForNext keeps text for running card t's next session, as none runs
 // now: a plan's on its issue, which its next planner session reads as a
-// writer's finding, a work card's as a message its next session's brief
-// carries (factoryd's KeepMessage). A card that ran no session has no
-// next one to read it.
+// writer's change request, so the agent's passes the rule of a plan's
+// answer (plans.PlanAnswerRefusal); a work card's as a message its next
+// session's brief carries (factoryd's KeepMessage). A card that ran no
+// session has no next one to read it.
 func (c *Console) keepForNext(ctx context.Context, a actor, t kernel.Task, text string) (string, error) {
 	if t.Track == policy.TrackPlan {
+		if plans.PlanAnswerRefusal(a.rung(), a.level, false, false, false) != "" {
+			return "", refuseAgent(http.StatusConflict, fmt.Sprintf("No planner session of plan #%d runs now, and a message between sessions reaches the next one as a change request, which below full auto is the human's: ask them with `ask`, its press bound to `tell_card`.", t.IssueNumber))
+		}
 		var posted int64
 		if err := c.comment(ctx, a, t, text, &posted); err != nil {
 			return "", &forgejoRefusal{what: "post the message for the next planner session", err: err}

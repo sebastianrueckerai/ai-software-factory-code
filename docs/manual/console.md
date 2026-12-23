@@ -765,7 +765,10 @@ resources page, a period that recurs and no instant.
   A running card none of whose sessions runs keeps the message for its
   next one: a work card's the same way, as a message its last session
   never read (`Runner.KeepMessage`), a plan's as a comment on its issue,
-  which its next planner session reads as a writer's finding. A card that
+  which its next planner session reads as a writer's change request, so
+  the agent's passes the rule of a plan's answer: below full auto it is
+  the human's, and the agent asks them with `ask`, its press bound to
+  `tell_card`. A card that
   ran no session refuses it, as its first session starts from its brief,
   and so does one in its start check-in, whose session has read its brief
   already. A message is up to 32 KiB.
