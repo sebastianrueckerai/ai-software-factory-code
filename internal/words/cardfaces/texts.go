@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
@@ -73,6 +74,33 @@ func RefusalWords(what string, refused *policy.Refusal) string {
 
 // FileDigestAsk is a session's digest's ask when the session gives none.
 const FileDigestAsk = "Summarise this file."
+
+// DigestAnswer is a small model's answer to an ask over text, read
+// under label, as a tool hands it on: named as the model's answer, not
+// the text, and with a count of its code blocks' lines that text does not
+// hold, which the model wrote itself.
+func DigestAnswer(label, text, answer string) string {
+	s := "A small model's answer to the ask about " + label + ", not its text: " + answer
+	code, absent, fenced := 0, 0, false
+	for line := range strings.Lines(answer) {
+		l := strings.TrimSpace(line)
+		if strings.HasPrefix(l, "```") {
+			fenced = !fenced
+			continue
+		}
+		if !fenced || !strings.ContainsFunc(l, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+			continue
+		}
+		code++
+		if !strings.Contains(text, l) {
+			absent++
+		}
+	}
+	if absent > 0 {
+		s += fmt.Sprintf("\n(%d of the %d lines in its code blocks are not in %s: the model wrote them. Read the lines themselves for the text.)", absent, code, label)
+	}
+	return s
+}
 
 // DigestMargin is the share of the Small window a digest call leaves free
 // for the message's framing.

@@ -261,6 +261,9 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 	}
 	if s.attempt == 1 && r.canClimb(s) {
 		supCfg.CheapCap = cheapAttemptCap
+		_, project, _ := r.cfg.Policy().ProjectOf(t.Repository)
+		classOf := project.CommandClassOf()
+		supCfg.Check = func(command string) bool { return slices.Contains(policy.CheckClasses, classOf(command)) }
 	}
 	sup, err := NewSupervisor(supCfg, deadline.Add(-supCfg.WallClockCap), time.Now())
 	if err != nil {

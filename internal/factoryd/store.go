@@ -5930,8 +5930,12 @@ type SupervisorConfig struct {
 	// check-in.
 	CheckIn time.Duration
 	// CheapCap: a session on the start rung's first attempt has this long
-	// to push before it climbs in place (roadmap 222, item 5); 0 = none.
+	// to push before it climbs in place (roadmap 222, item 5), the run time
+	// of its commands that Check holds left out; 0 = none.
 	CheapCap time.Duration
+	// Check: a command of the project's check classes (policy.CheckClasses);
+	// nil holds none.
+	Check func(command string) bool
 	// NoPushSpend is the share (0 to under 1) of what the card had left at
 	// the session's start that the session's own spend may reach with
 	// nothing pushed before the supervisor trips; 0 = off. PriorPush:

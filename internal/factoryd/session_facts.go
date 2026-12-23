@@ -28,7 +28,7 @@ type SessionFacts struct {
 // change by it read it: "The direct track's", or "This card's", which
 // adds its opened proofs' lines.
 func lineBoundFact(whose string, lines int) string {
-	return fmt.Sprintf("%s line bound: at most %d changed lines, added plus deleted, tests included.", whose, lines)
+	return fmt.Sprintf("%s line bound: at most %d changed lines, added plus deleted, tests included, lock files left out.", whose, lines)
 }
 
 // Line is the brief's line of the facts; a carry card's names the pull

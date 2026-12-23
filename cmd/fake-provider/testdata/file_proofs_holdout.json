@@ -1,0 +1,17 @@
+{
+  "proofs": [
+    {
+      "criterion": "load_file_lines",
+      "path": "proofs/load_file_lines/load_file_lines_test.go",
+      "suite": "./proofs/load_file_lines",
+      "name": "TestLoadFileLines",
+      "artifact": "load_file_lines.txt"
+    },
+    {
+      "criterion": "load_file_no_empty_line",
+      "path": "proofs/load_file_no_empty_line/load_file_no_empty_line_test.go",
+      "suite": "./proofs/load_file_no_empty_line",
+      "name": "TestLoadFileNoEmptyLine"
+    }
+  ]
+}

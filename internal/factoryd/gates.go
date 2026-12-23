@@ -187,17 +187,18 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	for _, f := range files {
 		add(f.Filename, f.PreviousFilename)
 	}
+	// a lock file's lines are its package manager's, not the change's
 	if unread {
-		nfiles = len(files)
 		for _, f := range files {
-			insertions += f.Additions
-			deletions += f.Deletions
+			if !policy.LockFile(f.Filename) {
+				nfiles, insertions, deletions = nfiles+1, insertions+f.Additions, deletions+f.Deletions
+			}
 		}
 	} else {
-		nfiles = len(diffFiles)
 		for _, f := range diffFiles {
-			insertions += f.Added
-			deletions += f.Removed
+			if !policy.LockFile(f.Path) {
+				nfiles, insertions, deletions = nfiles+1, insertions+f.Added, deletions+f.Removed
+			}
 		}
 	}
 	lines := insertions + deletions

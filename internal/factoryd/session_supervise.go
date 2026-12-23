@@ -63,9 +63,11 @@ type Supervisor struct {
 
 	// no_write's anchor: the last write, or its last continue
 	noWriteFrom time.Time
-	// started is the session's start; pushed, that it pushed (the cheap cap)
+	// started is the session's start; pushed, that it pushed; checked, the
+	// run time of its ended checks (the cheap cap)
 	started time.Time
 	pushed  bool
+	checked time.Duration
 
 	spendTripped bool
 
@@ -106,6 +108,7 @@ type openCall struct {
 	at    time.Time
 	tool  string
 	bound time.Duration
+	check bool // a run of the check (Supervisor.check)
 }
 
 // NewSupervisor starts watching a session at now; taskStarted anchors the
@@ -157,7 +160,9 @@ func (s *Supervisor) Event(ev harness.Event, at time.Time) *sessionfacts.Trip {
 	switch ev.Kind {
 	case harness.EventToolRunning:
 		if id := detailString(ev, "call_id"); id != "" {
-			s.open[id] = openCall{at: at, tool: detailString(ev, "tool"), bound: s.cfg.OpenCallBound}
+			args, _ := ev.Detail["args"].(map[string]any)
+			command, _ := args["command"].(string)
+			s.open[id] = openCall{at: at, tool: detailString(ev, "tool"), bound: s.cfg.OpenCallBound, check: s.check(detailString(ev, "tool"), command)}
 		}
 		s.arguments = false
 		return s.limits(at)
@@ -170,6 +175,9 @@ func (s *Supervisor) Event(ev harness.Event, at time.Time) *sessionfacts.Trip {
 	}
 	if id := detailString(ev, "call_id"); id != "" {
 		delete(s.open, id)
+	}
+	if ev.Kind == harness.EventCommand && s.check(detailString(ev, "tool"), detailString(ev, "command")) {
+		s.checked += commandDuration(ev)
 	}
 	s.noteFinding(ev)
 	s.noteRead(ev)
@@ -250,6 +258,12 @@ func (s *Supervisor) newContent(ev harness.Event) bool {
 	}
 	s.seen[key] = true
 	return true
+}
+
+// check: a call of tool with command runs the check, as the plugin's check
+// tool does.
+func (s *Supervisor) check(tool, command string) bool {
+	return s.cfg.Check != nil && (tool == "check" || s.cfg.Check(command))
 }
 
 // commandDuration is how long a command event's command ran (duration_ms).
@@ -348,12 +362,22 @@ func (s *Supervisor) limits(at time.Time) *sessionfacts.Trip {
 }
 
 // cheapCap trips once the start rung's first attempt ran CheapCap without
-// a push: the decision is the climb, no supervisor call.
+// a push, the time its checks ran, ended or open, left out: the decision
+// is the climb, no supervisor call.
 func (s *Supervisor) cheapCap(at time.Time) *sessionfacts.Trip {
-	if s.cfg.CheapCap <= 0 || s.pushed || at.Sub(s.started) < s.cfg.CheapCap {
+	if s.cfg.CheapCap <= 0 || s.pushed {
 		return nil
 	}
-	detail := fmt.Sprintf("the cheap model's cap of %s passed without a push", s.cfg.CheapCap)
+	ran := at.Sub(s.started) - s.checked
+	for _, c := range s.open {
+		if c.check {
+			ran -= at.Sub(c.at)
+		}
+	}
+	if ran < s.cfg.CheapCap {
+		return nil
+	}
+	detail := fmt.Sprintf("the cheap model's cap of %s, its checks' run time left out, passed without a push", s.cfg.CheapCap)
 	return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripCheapCap, Detail: detail, Decided: &sessionfacts.Decision{Action: sessionfacts.ActionRetryStronger, Reason: detail}})
 }
 

@@ -220,7 +220,7 @@ tool-cap and envelope matrices one row per block.
 | escalation.card_draw.sessions | the sessions the code and the check-in may draw from the pool for one card over its whole life | 0 and absent read the same: the part takes policy.yaml's figure, there 2 sessions | "the card's draw bound leaves room for %s" |
 | escalation.card_draw.agent_time | the agent time the code and the check-in may draw from the pool for one card over its whole life | 0 and absent read the same: the part takes policy.yaml's figure, there 1h | "the card's draw bound leaves room for %s" |
 | escalation.card_draw.eur | the money the code and the check-in may draw from the pool for one card over its whole life | 0 and absent read the same: the part takes policy.yaml's figure, there 4 EUR | "the card's draw bound leaves room for %s" |
-| tracks.direct.line_bound | the changed lines, added plus deleted, tests included, a direct card plans at most, plus the lines of its opened proofs | required; 0 is refused: "policy: tracks.direct.line_bound must be positive" | the track step and the planner size cards by it; no session check measures it, and the merge gate records each card's final diff against it |
+| tracks.direct.line_bound | the changed lines, added plus deleted, tests included, lock files left out, a direct card plans at most, plus the lines of its opened proofs | required; 0 is refused: "policy: tracks.direct.line_bound must be positive" | the track step and the planner size cards by it; no session check measures it, and the merge gate records each card's final diff against it |
 | tracks.plan.session_time | the agent time of each planner session; a planning run holds at most 4 | required; 0 is refused: "policy: tracks.plan.session_time must lie between 1m and 72h0m0s, is %s" | the session stops at its time, and the planning run asks a human for more room |
 | chat.monthly_eur | the judgment budget: the project's chat task's budget each UTC month, which pays the chat, rung 1, rung 2, the check-in's judgment and the card editor | 0 and absent read the same: the policy's figure, which DefaultChat sets at 10 | a wake reads "the chat of %s stands at its judgment budget of %s EUR: the judgment budget is used up". The board shows "the judgment budget is spent: the chat stands until it is raised or the month turns". A chat call the budget cannot fit meets the gateway's refused_budget |
 | classes.<c>.tools | the gateway tools a task of the class may call: a paid tool with its per-task caps (max_requests, max_eur), a free tool as {} | a tool the class does not list is not allowed at all, which is not a cap of 0. A paid tool's caps are refused at load when not positive | the requests cap: "%s: %d of %d calls used on %s: go on without it", decision refused_tool_requests. The money cap: "%s: %s EUR used and a worst case of %s EUR exceed the cap of %s EUR on %s by %s EUR: go on without it", decision refused_tool_eur |
@@ -246,7 +246,11 @@ the scripted provider answers; a file without it sends nothing on the wire.
 The scripted provider writes the card editor's text of each card from that
 card's own facts: the stop's problem as the headline, the card's why as
 the summary, and for each choice the effect line code wrote for it, else
-"The card goes on with this choice.".
+"The card goes on with this choice.". It proposes one extra promise for
+each plan's confirmation round (`load_file_no_empty_line`, from
+`holdouts.json`), which a human keeps or drops before the confirmation,
+and once it is kept the scripted prover writes and files its test beside
+the criterion's (`proof_files_holdout.json`, `file_proofs_holdout.json`).
 
 The gateway checks a model call in this order: the caller (a sandbox's
 JWT, or factoryd's `gateway-factoryd` token with its `X-Factory-*`
@@ -865,7 +869,10 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   part is one call; a longer one is read in
   parts, cut after a newline in the part's second half, else at its byte
   bound, each call asking the same question over the digest so far and the
-  next lines; the last digest is the answer. A part the model refuses as
+  next lines; the last digest is the answer, handed on as `A small model's
+  answer to the ask about <path>, not its text:` and, when lines of its code
+  blocks are not in the file, a count of them as the model's own
+  (`cardfaces.DigestAnswer`, which the project agent's asked reads share). A part the model refuses as
   past its window is halved and tried again. All parts share
   `policy.DigestBudget`, 260 s inside the 300 s the harness waits for a
   tool's answer (`policy.ToolCallLimit`: opencode's runtime ends a request

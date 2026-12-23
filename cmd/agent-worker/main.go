@@ -320,6 +320,8 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	s.wip = wip
 	if s.env.report {
 		s.end = &endGate{}
+	} else {
+		s.oc.HandIn = wip.handIn
 	}
 	stop, err := serveMessages(s.env.messageHash, s.gate, func(ctx context.Context, p prompts.Prompt, model string) error {
 		if model != "" {
@@ -1038,7 +1040,8 @@ func (e workerEnv) runGitCtx(ctx context.Context, dir string, env []string, args
 }
 
 // runGitCapped answers git's raw stdout up to max bytes, and whether git
-// printed more, for a caller that can use the first max bytes.
+// printed more, for a caller that can use the first max bytes; a failed
+// command's too, beside its error.
 func (e workerEnv) runGitCapped(ctx context.Context, dir string, env []string, max int, args ...string) (out string, cut bool, err error) {
 	cmd := exec.CommandContext(ctx, gitBin, append(append([]string(nil), safeGit...), args...)...) // #nosec G204 -- exec.CommandContext, no shell; args are fixed git subcommands plus this worker's own task-scoped values
 	if dir != "" {
@@ -1051,7 +1054,7 @@ func (e workerEnv) runGitCapped(ctx context.Context, dir string, env []string, m
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Run(); err != nil {
 		scrub := redact.New(e.repoToken, e.pushToken).String
-		return "", false, fmt.Errorf("git %s: %w: %s", scrub(strings.Join(args, " ")), err, scrub(strings.TrimSpace(stdout.String()+"\n"+stderr.String())))
+		return stdout.String(), stdout.cut, fmt.Errorf("git %s: %w: %s", scrub(strings.Join(args, " ")), err, scrub(strings.TrimSpace(stdout.String()+"\n"+stderr.String())))
 	}
 	return stdout.String(), stdout.cut, nil
 }

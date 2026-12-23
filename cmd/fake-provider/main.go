@@ -213,7 +213,7 @@ func (s *server) decide(req *request, turn int, text string) (tool string, args 
 		return forced, args, "", err
 	}
 	if filing, step, ok := req.filing(); ok {
-		if args, err := s.canned("file_" + step); err == nil {
+		if args, err := s.canned(proverFile("file_"+step, text)); err == nil {
 			// a draft step stores its canned items one call a turn, each
 			// writer's in turn, then hands them in
 			if writers := req.writers(step); len(writers) > 0 {
@@ -241,7 +241,7 @@ func (s *server) decide(req *request, turn int, text string) (tool string, args 
 			if req.has("bash") {
 				fileAt = 1
 				if turn == 0 {
-					command, err := s.writes(step)
+					command, err := s.writes(step, text)
 					return "bash", map[string]string{"command": command}, "", err
 				}
 			}
@@ -257,15 +257,29 @@ func (s *server) decide(req *request, turn int, text string) (tool string, args 
 	return "", nil, "done", nil
 }
 
+// keptHoldout is the line of a prover's brief once a human kept the
+// canned extra promise (holdouts.json).
+const keptHoldout = "- load_file_no_empty_line (extra promise, kind test)"
+
+// proverFile is the canned answer name of a session whose text is a
+// prover's brief: name_holdout, which proves the kept extra promise too,
+// once the brief holds it.
+func proverFile(name, text string) string {
+	if strings.Contains(text, keptHoldout) {
+		return name + "_holdout"
+	}
+	return name
+}
+
 // writes is the shell command of a filing session's first turn: it keeps
 // the sandbox busy, then writes the canned files its step files by path,
-// the prover's tests (proof_files.json).
-func (s *server) writes(step string) (string, error) {
+// the prover's tests (proof_files.json) under the session's text.
+func (s *server) writes(step, text string) (string, error) {
 	command := sleep
 	if step != "proofs" {
 		return command, nil
 	}
-	raw, err := s.canned("proof_files")
+	raw, err := s.canned(proverFile("proof_files", text))
 	if err != nil {
 		return "", err
 	}

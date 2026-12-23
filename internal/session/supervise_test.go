@@ -268,6 +268,20 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 		wantQuiet(t, "the cap after a push", s.Tick(supAt(9)))
 	})
 
+	t.Run("cheap cap: the time a check runs counts toward no cap", func(t *testing.T) {
+		s := supervisor(t, func(c *factoryd.SupervisorConfig) {
+			c.CheapCap = 8 * time.Minute
+			c.Check = func(command string) bool { return command == "bash check" }
+		})
+		wantQuiet(t, "a check starts at 1", s.Event(harness.Event{Kind: harness.EventToolRunning,
+			Detail: map[string]any{"call_id": "c1", "tool": "bash", "args": map[string]any{"command": "bash check"}}}, supAt(1)))
+		wantQuiet(t, "at 8.5 with the check running since 1: 1 minute ran", s.Tick(supAt(8.5)))
+		wantQuiet(t, "the check ends at 9 after 8 minutes", s.Event(harness.Event{Kind: harness.EventCommand,
+			Detail: map[string]any{"call_id": "c1", "command": "bash check", "exit": float64(0), "duration_ms": float64(8 * 60000)}}, supAt(9)))
+		wantQuiet(t, "at 15.9: 7.9 minutes ran", s.Tick(supAt(15.9)))
+		wantTrip(t, "at 16: 8 minutes ran", s.Tick(supAt(16)), sessionfacts.TripCheapCap)
+	})
+
 	t.Run("a trip is sticky until a continue", func(t *testing.T) {
 		s := supervisor(t, func(c *factoryd.SupervisorConfig) { c.NoProgressAfter = time.Minute })
 		first := s.Tick(supAt(1))
