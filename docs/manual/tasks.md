@@ -194,7 +194,9 @@ bound grants it one again.
 
 A card back from a wait (a human's answer, an approval, a dependency, a
 room given after a cap, a case a rung answered) passes the same bound at
-its session start (`AdmitResume`): it starts while the project's live count is under
+its session start (`AdmitResume`), and before an answer takes its head
+through the gates again with no session (`reverify`, `rerun_checks`,
+`route_approval`, `confirm_audit`): it starts while the project's live count is under
 `work_in_progress` and the room on the nodes, with none beyond it, else it
 waits queued, holding no slot. The queue admits the resumed cards, oldest
 resumption first (by when the wait ended) across all projects, before any

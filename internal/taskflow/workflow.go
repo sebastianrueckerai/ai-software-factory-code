@@ -226,6 +226,11 @@ const (
 	// wait starts its session through the work bound, AdmitResume: while
 	// the bound has room, else it waits queued. A run from before resumes at the bound at once.
 	versionSurgeResume workflow.Version = 1
+	// versionReverifySlot (change id "reverify-slot"): an answer that
+	// takes the head through the gates again with no session passes the
+	// work bound first, as a session start does (awaitSlot). A run from
+	// before enters review at once.
+	versionReverifySlot workflow.Version = 1
 	// versionCheckinClock (change id "checkin-clock"): the time a session's
 	// check-in took is no agent time of the card, and a session that opens
 	// with a check-in gets the longest check-in a policy allows on top of
@@ -1355,6 +1360,11 @@ func (t *taskRun) lifecycle() (string, error) {
 			// (versionCases)
 			head := cmp.Or(startRef, t.head)
 			t.reverify = false
+			if t.surge >= versionSurgeResume && workflow.GetVersion(t.ctx, "reverify-slot", workflow.DefaultVersion, versionReverifySlot) >= versionReverifySlot {
+				if final, why := t.awaitSlot(); final != "" {
+					return t.finish(final, why)
+				}
+			}
 			if t.rerun {
 				t.rerun = false
 				if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRerunChecks, t.taskID, head).Get(t.ctx, &head); err != nil {
