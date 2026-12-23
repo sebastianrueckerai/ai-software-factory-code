@@ -27,7 +27,7 @@ func TestAReplanOfOneCardIsOnePutAndOneHandIn(t *testing.T) {
 	w := whiteboardReplan(t)
 	before, _ := w.stagesStored(1)
 	wantText(t, "the put", w.draft(policy.ToolPutCard, map[string]any{"key": "export", "summary": exportSummary}),
-		"stored card export (changed: summary). No findings on this card.\nThe hand-in would pass: hand it in with file_replan.")
+		"stored card export (changed: summary). No findings on this card.\nThe filing would pass: file it with file_replan.")
 	res, err := w.stagesFile(stagesStepReplan, map[string]any{})
 	if err != nil || len(res.Findings) > 0 || res.Revision != 2 {
 		t.Fatalf("the hand-in: %+v, %v; want revision 2", res, err)
@@ -81,9 +81,9 @@ func TestADraftToolAfterTheHandInStartsNoDraft(t *testing.T) {
 		t.Fatalf("revision 1: %+v, %v", res, err)
 	}
 	wantRefused(t, "the list", w.draft(policy.ToolPlanList, answers.PlanList{}),
-		"plan_list: the plan is handed in as revision 1, this session's answer: a change to it is a replan. End the session")
+		"plan_list: the plan is filed as revision 1, this session's answer: a change to it is a replan. End the session")
 	wantRefused(t, "the put", w.draft(policy.ToolPutCard, map[string]any{"key": "export", "summary": exportSummary}),
-		"put_card: the plan is handed in as revision 1, this session's answer: a change to it is a replan. End the session")
+		"put_card: the plan is filed as revision 1, this session's answer: a change to it is a replan. End the session")
 	if _, ok, err := w.pg.PlanDraft(context.Background(), "t-plan"); err != nil || ok {
 		t.Fatalf("a draft after the refused calls: %t, %v; want none", ok, err)
 	}
@@ -152,7 +152,7 @@ func TestAReplanRefusesAtThePutWhatItMayNotChange(t *testing.T) {
 		`  docs       #15  ended failed        "Card docs"`+"\n"+
 		`  redirects  #12  ended closed        "Card redirects"`+"\n"+
 		`  ui         #13  was taken off main  "Card ui"`+"\n"+
-		"The hand-in would refuse:\n  - "+criterionNotCarried("redirect_302", "TestRedirect", "internal/links"))
+		"The filing would refuse:\n  - "+criterionNotCarried("redirect_302", "TestRedirect", "internal/links"))
 	fresh := func(key, from string) draftCard {
 		c := stagesCard(key, "feature", "redirect_302")
 		c.Directories, c.From = []string{"internal/links"}, from
@@ -196,11 +196,11 @@ func TestAReplanRefusesAtThePutWhatItMayNotChange(t *testing.T) {
 		t.Fatalf("rows %q: a refusal stores nothing", rows)
 	}
 	wantText(t, "a card that goes on from the closed one", w.draft(policy.ToolPutCard, fresh("redirects-2", "redirects")),
-		"stored card redirects-2 (new). Its brief is missing: write_brief stores it. No findings on this card.\nThe hand-in still lacks 1 thing: plan_list shows them.")
+		"stored card redirects-2 (new). Its brief is missing: write_brief stores it. No findings on this card.\nThe filing still lacks 1 thing: plan_list shows them.")
 	wantText(t, "its brief", w.draft(policy.ToolWriteBrief, answers.BriefWrite{Key: "redirects-2", Text: "Build redirects-2."}),
-		"stored the brief of card redirects-2 (new). No findings on this brief.\nThe hand-in would pass: hand it in with file_replan.")
+		"stored the brief of card redirects-2 (new). No findings on this brief.\nThe filing would pass: file it with file_replan.")
 	wantText(t, "the running card's drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "redirects-2 takes its place."}),
-		"dropped card links-api. No card's depends_on names it. Its card stops when the plan is handed in. put_card with key links-api alone puts it back as revision 1 files it.")
+		"dropped card links-api. No card's depends_on names it. Its card stops when the plan is filed. put_card with key links-api alone puts it back as revision 1 files it.")
 	wantRefused(t, "the dropped key back", w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "title": "Card links-api, again"}),
 		"put_card: card links-api started against revision 1, so its entry stays as revision 1 has it. Leave it, or plan_drop it to stop it")
 	before, _ := w.stagesStored(1)
@@ -238,7 +238,7 @@ func TestAReplanRefusesACardThatEndedAfterTheCopy(t *testing.T) {
 	w.setStatus("t-links-api", "failed")
 	const ended = `card links-api ended failed, so its key is spent: plan_drop links-api if the draft holds it, and put a new card under a new key with "from": "links-api" to go on from its work`
 	got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}).Text
-	if !strings.Contains(got, "\n  links-api    feature      ended failed #11  depends on -") || !strings.HasSuffix(got, "The hand-in would refuse:\n  - "+ended) {
+	if !strings.Contains(got, "\n  links-api    feature      ended failed #11  depends on -") || !strings.HasSuffix(got, "The filing would refuse:\n  - "+ended) {
 		t.Fatalf("the list:\n%s", got)
 	}
 	if res, err := w.stagesFile(stagesStepReplan, map[string]any{}); err != nil || !slices.Equal(res.Findings, []string{ended}) {
@@ -324,7 +324,7 @@ func TestARefusedReplanKeepsItsDraft(t *testing.T) {
 		t.Fatalf("the hand-in: %+v, %v; want the line number refused", res, err)
 	}
 	wantRefusedRow(t, w, stagesStepReplan, res.Findings)
-	if got := w.draft(policy.ToolPlanList, answers.PlanList{}).Text; !strings.HasSuffix(got, "The hand-in would refuse:\n  - "+named) {
+	if got := w.draft(policy.ToolPlanList, answers.PlanList{}).Text; !strings.HasSuffix(got, "The filing would refuse:\n  - "+named) {
 		t.Fatalf("the list after the refusal:\n%s", got)
 	}
 	if res := w.draft(policy.ToolEditBrief, answers.BriefEdit{Key: "export", Old: line, New: ""}); len(res.Findings) > 0 {
@@ -379,7 +379,7 @@ func TestACutsReplanNeedsTheCardThatLandsItsWork(t *testing.T) {
 	if err != nil || !slices.Equal(res.Findings, want) {
 		t.Fatalf("the hand-in: %+v, %v; want %q", res, err, want)
 	}
-	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}).Text; !strings.HasSuffix(got, "The hand-in would refuse:\n  - "+strings.Join(want, "\n  - ")) {
+	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}).Text; !strings.HasSuffix(got, "The filing would refuse:\n  - "+strings.Join(want, "\n  - ")) {
 		t.Fatalf("the list:\n%s", got)
 	}
 	c := stagesCard("links-api-2", "feature", "links_crud")
@@ -406,7 +406,7 @@ func TestTheRevertsCardsLeaveTheDraft(t *testing.T) {
 		t.Fatalf("the revert: %+v, %v", res, err)
 	}
 	got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}).Text
-	if strings.Contains(got, "  links-api ") || !strings.Contains(got, "\nComing off main after the hand-in: links-api (its work breaks the redirects).\n") {
+	if strings.Contains(got, "  links-api ") || !strings.Contains(got, "\nComing off main after the filing: links-api (its work breaks the redirects).\n") {
 		t.Fatalf("the list after the revert:\n%s", got)
 	}
 	wantRefused(t, "its key", w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "title": "Links API"}),
@@ -414,7 +414,7 @@ func TestTheRevertsCardsLeaveTheDraft(t *testing.T) {
 	c := stagesCard("links-api-2", "feature", "links_crud")
 	c.From = "links-api"
 	wantRefused(t, "a from of it", w.draft(policy.ToolPutCard, c),
-		"put_card: from links-api, which this replan takes off main: its work leaves main only after the hand-in. Start from main, or leave from out")
+		"put_card: from links-api, which this replan takes off main: its work leaves main only after the filing. Start from main, or leave from out")
 }
 
 // A replan that changes three lines of one card's brief is one edit and
@@ -435,7 +435,7 @@ func TestAReplanOfThreeLinesOfABriefIsOneEdit(t *testing.T) {
 		t.Fatalf("revision 1's export brief does not open with the three lines:\n%s", before.Cards[i].Brief)
 	}
 	wantText(t, "the edit", w.draft(policy.ToolEditBrief, answers.BriefEdit{Key: "export", Old: old, New: changed}),
-		fmt.Sprintf("stored the brief of card export (changed: one passage, %d characters in place of %d). No findings on this brief.\nThe hand-in would pass: hand it in with file_replan.", len(changed), len(old)))
+		fmt.Sprintf("stored the brief of card export (changed: one passage, %d characters in place of %d). No findings on this brief.\nThe filing would pass: file it with file_replan.", len(changed), len(old)))
 	res, err := w.stagesFile(stagesStepReplan, map[string]any{})
 	if err != nil || len(res.Findings) > 0 || res.Revision != 2 {
 		t.Fatalf("the hand-in: %+v, %v; want revision 2", res, err)
@@ -481,7 +481,7 @@ func TestAReplanJudgesWhatItLeavesUntouched(t *testing.T) {
 	if res := w.draft(policy.ToolPutCard, map[string]any{"key": "export", "summary": exportSummary}); len(res.Findings) > 0 {
 		t.Fatalf("the put: %q", res.Findings)
 	}
-	const found = `plan: criterion board_crud: suite "./proofs/board_crud" lies under proofs/, where the prover writes the hold-outs' tests, which no card may list: ` +
+	const found = `plan: criterion board_crud: suite "./proofs/board_crud" lies under proofs/, where the prover writes the extra promises' tests, which no card may list: ` +
 		"name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there"
 	res, err := w.stagesFile(stagesStepReplan, map[string]any{})
 	if err != nil || !slices.Contains(res.Findings, found) || res.Revision != 0 {

@@ -343,7 +343,7 @@ func stepNotesOf(step string, change policy.StepChange, limit int) stepNotes {
 		n.cut = fmt.Sprintf("Your last response reached its output limit of %d tokens and was cut, so what it was writing is lost. %s.", limit, textutil.Capitalize(way))
 	}
 	if slices.ContainsFunc(p.Tools.Gateway, prompts.ItemWriter) {
-		n.compacted = fmt.Sprintf("Your context was compacted into a summary. The draft keeps every item you stored: %s shows it and what the hand-in still lacks.", policy.ToolPlanList)
+		n.compacted = fmt.Sprintf("Your context was compacted into a summary. The draft keeps every item you stored: %s shows it and what the filing still lacks.", policy.ToolPlanList)
 	}
 	return n
 }

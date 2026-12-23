@@ -155,8 +155,8 @@ func checkProofs(due []proofDue, proofs []FiledProof) []proofFinding {
 	for _, e := range proofs {
 		d, ok := owed[e.Criterion]
 		if !ok {
-			out = append(out, proofFinding{fmt.Sprintf("file_proofs: %s is no criterion or hold-out of this plan", textutil.Truncate(e.Criterion, 64)),
-				"file_proofs: an entry names no criterion or hold-out of this plan"})
+			out = append(out, proofFinding{fmt.Sprintf("file_proofs: %s is no criterion or extra promise of this plan", textutil.Truncate(e.Criterion, 64)),
+				"file_proofs: an entry names no criterion or extra promise of this plan"})
 			continue
 		}
 		if filed[d.id] {
@@ -842,7 +842,7 @@ func ProverGuide(p plans.Plan, holdouts []gateresults.PlanProof, foundation *pla
 	if spec := specBlock(p); spec != "" {
 		b.WriteString(spec + "\n\n")
 	}
-	b.WriteString("The criteria and hold-outs to prove:\n")
+	b.WriteString("The criteria and extra promises to prove:\n")
 	for _, c := range p.Criteria {
 		switch c.Kind {
 		case plans.CriterionTest:
@@ -854,7 +854,7 @@ func ProverGuide(p plans.Plan, holdouts []gateresults.PlanProof, foundation *pla
 		}
 	}
 	for _, h := range holdouts {
-		fmt.Fprintf(&b, "- %s (hold-out, kind test): %s Inputs: %s Expected: %s\n", briefID(p, h), textutil.Sentence(h.Claim), textutil.Sentence(h.Inputs), textutil.Sentence(h.Expected))
+		fmt.Fprintf(&b, "- %s (extra promise, kind test): %s Inputs: %s Expected: %s\n", briefID(p, h), textutil.Sentence(h.Claim), textutil.Sentence(h.Inputs), textutil.Sentence(h.Expected))
 	}
 	if foundation != nil {
 		fmt.Fprintf(&b, "\nThe foundation card %s is on main. Its brief named the contracts every card builds on; read them there:\n%s\n",

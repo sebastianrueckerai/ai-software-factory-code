@@ -1161,9 +1161,9 @@ func editedBrief(key, text string, stored bool, edit answers.BriefEdit) (string,
 // handInLine is what the hand-in of step's draft still lacks, in one line.
 func handInLine(step string, lacks []string) string {
 	if len(lacks) == 0 {
-		return "The hand-in would pass: hand it in with " + plannerTools[step] + "."
+		return "The filing would pass: file it with " + plannerTools[step] + "."
 	}
-	return fmt.Sprintf("The hand-in still lacks %s: %s shows them.", textutil.Plural(len(lacks), "thing", "things"), policy.ToolPlanList)
+	return fmt.Sprintf("The filing still lacks %s: %s shows them.", textutil.Plural(len(lacks), "thing", "things"), policy.ToolPlanList)
 }
 
 // cutCards are the cards of draft d of plan f that belong to the stage
@@ -1222,7 +1222,7 @@ func putRefusal(tool string, st replanState, d PlanDraft, c plans.PlanCard, held
 	case !known:
 		return fmt.Sprintf("%s: from %s names no card of this plan's record. Name an old card's key, or #<issue> of a card the record lists without a key", tool, c.From)
 	case slices.Contains(off, c.From):
-		return fmt.Sprintf("%s: from %s, which this replan takes off main: its work leaves main only after the hand-in. Start from main, or leave from out", tool, c.From)
+		return fmt.Sprintf("%s: from %s, which this replan takes off main: its work leaves main only after the filing. Start from main, or leave from out", tool, c.From)
 	case st.merged[x.ID] && !st.reverted[x.ID]:
 		return fmt.Sprintf("%s: from %s, which merged: its work is on main, so leave from out and start from main", tool, c.From)
 	case itemIndex(d, draftCard, c.From) >= 0:
@@ -1278,7 +1278,7 @@ func readItem(f planFiling, d PlanDraft, p plans.Plan, holdouts []gateresults.Pl
 			}
 		}
 		if filed != nil {
-			return AnswerFiled{Text: fmt.Sprintf("card %s leaves the plan with the hand-in. %s with its key alone puts it back with its brief, as revision %d files it:\n```json\n%s\n```\n",
+			return AnswerFiled{Text: fmt.Sprintf("card %s leaves the plan with the filing. %s with its key alone puts it back with its brief, as revision %d files it:\n```json\n%s\n```\n",
 				a.ID, policy.ToolPutCard, st.revision, filedCardRow(filed))}
 		}
 		return AnswerFiled{Findings: []string{noItem(tool, draftCard, a.ID)}}
@@ -1407,7 +1407,7 @@ func readStages(f planFiling, d PlanDraft, id string) AnswerFiled {
 		return AnswerFiled{Text: fmt.Sprintf("The draft holds no stages: the plan is one block of work. %s stores one.\n", policy.ToolPutStage)}
 	}
 	if filed, _, _ := filedItem(f.st, draftStage, id); filed != nil {
-		return AnswerFiled{Text: fmt.Sprintf("stage %s leaves the plan with the hand-in. %s with its id alone puts it back as revision %d holds it:\n```json\n%s\n```\n",
+		return AnswerFiled{Text: fmt.Sprintf("stage %s leaves the plan with the filing. %s with its id alone puts it back as revision %d holds it:\n```json\n%s\n```\n",
 			id, policy.ToolPutStage, f.st.revision, filedStage(filed))}
 	}
 	return AnswerFiled{Findings: []string{noItem(policy.ToolPlanRead, draftStage, id)}}
@@ -1465,7 +1465,7 @@ func readCriteria(st replanState, d PlanDraft, p plans.Plan, id string) AnswerFi
 		filed, _, _ := filedItem(st, draftCriterion, id)
 		_ = json.Unmarshal(filed, &c)
 		body, _ := json.MarshalIndent(c, "", "  ")
-		return AnswerFiled{Text: fmt.Sprintf("criterion %s leaves the plan's criteria with the hand-in: %s. %s with its id alone puts it back as revision %d holds it:\n```json\n%s\n```\n",
+		return AnswerFiled{Text: fmt.Sprintf("criterion %s leaves the plan's criteria with the filing: %s. %s with its id alone puts it back as revision %d holds it:\n```json\n%s\n```\n",
 			id, gone, policy.ToolPutCriterion, st.revision, body)}
 	}
 	return AnswerFiled{Findings: []string{noItem(tool, draftCriterion, id)}}
@@ -1637,7 +1637,7 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 		text = fmt.Sprintf("dropped card %s. Cards whose depends_on names it: %s.", a.ID, strings.Join(needs, ", "))
 	}
 	if rowState(f.st, a.ID) == rowInWork {
-		text += " Its card stops when the plan is handed in."
+		text += " Its card stops when the plan is filed."
 	}
 	return AnswerFiled{Text: text + putBack(f.st, a.Of, a.ID)}, nil
 }
@@ -1970,7 +1970,7 @@ func draftRows(f planFiling, p plans.Plan, d PlanDraft, step, of string) string 
 					}
 				}
 				if len(gone) > 0 {
-					fmt.Fprintf(&b, "Leaving the plan's criteria with the hand-in: %s.\n", strings.Join(gone, ", "))
+					fmt.Fprintf(&b, "Leaving the plan's criteria with the filing: %s.\n", strings.Join(gone, ", "))
 				}
 			}
 		case draftCard:
@@ -2029,7 +2029,7 @@ func cardRows(b *strings.Builder, st replanState, p plans.Plan, d PlanDraft, ste
 		for _, k := range p.TakeOffMain {
 			off = append(off, fmt.Sprintf("%s (%s)", k, p.TakeOffReasons[k]))
 		}
-		fmt.Fprintf(b, "Coming off main after the hand-in: %s.\n", strings.Join(off, ", "))
+		fmt.Fprintf(b, "Coming off main after the filing: %s.\n", strings.Join(off, ", "))
 	}
 }
 
@@ -2055,7 +2055,7 @@ func briefCell(d PlanDraft, key string) string {
 // handInTail is what the hand-in would do with the draft, whose dry run
 // found found.
 func handInTail(found []string) string {
-	head := "The hand-in"
+	head := "The filing"
 	if len(found) == 0 {
 		return head + " would pass."
 	}

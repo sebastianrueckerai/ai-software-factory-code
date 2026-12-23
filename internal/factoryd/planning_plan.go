@@ -511,7 +511,7 @@ func criterionFindings(c plans.PlanCriterion) []string {
 			add("%s", f)
 		}
 		if strings.HasPrefix(path.Clean(c.Suite)+"/", proofsDir+"/") {
-			add("suite %q lies under %s/, where the prover writes the hold-outs' tests, which no card may list: name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there", c.Suite, proofsDir)
+			add("suite %q lies under %s/, where the prover writes the extra promises' tests, which no card may list: name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there", c.Suite, proofsDir)
 		}
 		if c.Name != "" && !proofName.MatchString(c.Name) {
 			const name = "a test's name of letters, digits, _ and the / of a subtest, such as TestSizeBound or TestSizeBound/over"
@@ -1374,7 +1374,7 @@ var ErrDecisionReserved = errors.New("a decision belongs to the confirmation que
 
 // ErrReviseWords refuses a revise without words: they go to the next
 // planner round as findings.
-var ErrReviseWords = errors.New("a revise carries its words to the next planner round")
+var ErrReviseWords = errors.New("a revise carries its words to the planner's next run")
 
 // ConfirmedByAnswers tells whether a revision asks questions and every
 // answer keeps it as filed (AsFiled): it then files with no planner
@@ -1669,7 +1669,7 @@ func (r *planning) indexBrief(ctx context.Context, t kernel.Task, repo kernel.Re
 	case step == stepPlanRevert:
 		text += "Your last filing was refused for these:\n  - " + strings.Join(also, "\n  - ")
 	default:
-		text += "\nThe last hand-in was refused for these too:\n  - " + strings.Join(also, "\n  - ")
+		text += "\nThe last filing was refused for these too:\n  - " + strings.Join(also, "\n  - ")
 	}
 	return r.Scrub.String(strings.TrimSpace(text)), nil
 }
@@ -1693,7 +1693,7 @@ func (r *planning) planDraftNote(ctx context.Context, taskID string, kind caseki
 	if len(d.Findings) == 0 {
 		return "", nil
 	}
-	return fmt.Sprintf("The planner's last hand-in was refused for %s.", textutil.Plural(len(d.Findings), "finding", "findings")), nil
+	return fmt.Sprintf("The planner's last filing was refused for %s.", textutil.Plural(len(d.Findings), "finding", "findings")), nil
 }
 
 // draftHolds is the sentence that counts draft d's items by kind, the
@@ -3163,4 +3163,4 @@ func PlanHumanAsk(plan kernel.Task, title string) cases.HumanAsk {
 
 // ErrHoldoutsOpen refuses a confirmation answer while its round's
 // proposals wait for the human's okay or drop.
-var ErrHoldoutsOpen = errors.New("the round's hold-outs wait for your okay or drop")
+var ErrHoldoutsOpen = errors.New("this revision's extra promises wait to be kept or dropped")

@@ -167,7 +167,7 @@ func (r *proofs) ProposeHoldouts(ctx context.Context, t kernel.Task, revision in
 	}
 	answer, _, err := ChatAnswer[HoldoutAnswer](ctx, r.supervisor, t.ID, alias, r.cfg.Policy().Document.Limits.SupervisorTimeout, system, input)
 	if err != nil {
-		FileAnswerRepair(ctx, r.store, t, err, "the plan's confirmation rounds propose no hold-outs")
+		FileAnswerRepair(ctx, r.store, t, err, "the plan's revisions propose no extra promises")
 		return nil, err
 	}
 	out := []gateresults.PlanProof{}
@@ -274,7 +274,7 @@ func holdoutIDOf(id string) string { return strings.ToLower(strings.TrimSpace(id
 var HoldoutSystem = `Rules:
 - Prefer none over a weak one.
 - The claim is a plain statement a human can judge true or false at the feature's surface: what it does for a caller through its HTTP API, its command line, its store or the files it writes. State the behaviour, not why it matters.
-- A hold-out may come from one of the project's past failures; a gap in the spec itself is drafted from the spec.`
+- An extra promise may come from one of the project's past failures; a gap in the spec itself is drafted from the spec.`
 
 // DecideHoldout is the console's decision on hold-out idx of plan id, as
 // a writer of its project, with reason. A proposal of round takes okay or

@@ -541,11 +541,11 @@ type RequestCloseIn struct {
 }
 
 type ProofsIn struct {
-	Proofs []ProofIn `json:"proofs" jsonschema:"one entry per criterion and hold-out your brief lists"`
+	Proofs []ProofIn `json:"proofs" jsonschema:"one entry per criterion and extra promise your brief lists"`
 }
 
 type ProofIn struct {
-	Criterion string `json:"criterion" jsonschema:"the criterion's or hold-out's id"`
+	Criterion string `json:"criterion" jsonschema:"the criterion's or extra promise's id"`
 	Path      string `json:"path" jsonschema:"the test file, relative to the repository's root"`
 	Suite     string `json:"suite" jsonschema:"the package bash check test runs, such as ./proofs/size_bound"`
 	Name      string `json:"name" jsonschema:"the test's name, such as TestSizeBound"`
@@ -754,15 +754,15 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ReproAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileRepro, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.SpecAnswer](policy.ToolFileSpec, "Hand in the stored spec, its stages and your questions. A stored spec is your answer: end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.SpecAnswer](policy.ToolFileSpec, "File the stored spec, its stages and your questions. A stored spec is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.SpecAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileSpec, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.CriteriaAnswer](policy.ToolFileCriteria, "Hand in the stored criteria. Stored criteria are your answer: end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.CriteriaAnswer](policy.ToolFileCriteria, "File the stored criteria. Stored criteria are your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CriteriaAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCriteria, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.CardsAnswer](policy.ToolFileCards, "Hand in the stored cards and your questions. A stored plan is your answer: end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.CardsAnswer](policy.ToolFileCards, "File the stored cards and your questions. A stored plan is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CardsAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCards, in), nil, nil
 		})
@@ -775,7 +775,7 @@ func (s *Server) toolServer() *mcp.Server {
 		{putSchema[answers.StagePut](policy.ToolPutStage, "Store one stage of the plan, new or changed: a block of work with its own cards and gate. Give the id and the fields to set; the rest stay. The id alone puts back a stage of the newest revision that the draft no longer holds. Answers with the stage's findings. Free.", "id"), "the stage's"},
 		{putSchema[answers.Criterion](policy.ToolPutCriterion, "Store one criterion, new or changed. Give the id and the fields to set; the rest stay. The id alone puts back a criterion of the newest revision that the draft no longer holds. Answers with that criterion's findings. Free.", "id"), "the criterion's"},
 		{putSchema[answers.Card](policy.ToolPutCard, "Store one card's row, new or changed: every field but its brief, which write_brief stores. Give the key and the fields to set; the rest stay. The key alone puts back a card of the newest revision that the draft no longer holds, with its brief. Answers with the row's findings. Free.", "key"), "the card's"},
-		{filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "Hand in the replan: the draft's spec, stages, criteria and cards in place of the plan's, and your questions. A stored plan is your answer: end the session. Free."), "the replan's"},
+		{filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "File the replan: the draft's spec, stages, criteria and cards in place of the plan's, and your questions. A stored plan is your answer: end the session. Free."), "the replan's"},
 	} {
 		name := raw.tool.Name
 		args, err := raw.tool.InputSchema.(*jsonschema.Schema).Resolve(nil)
@@ -797,7 +797,7 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.BriefEdit) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolEditBrief, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.PlanList](policy.ToolPlanList, "The draft's rows, whether each card's brief is stored, and what the hand-in would still refuse. Free."),
+	mcp.AddTool(srv, filingTool[answers.PlanList](policy.ToolPlanList, "The draft's rows, whether each card's brief is stored, and what the filing would still refuse. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanList) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanList, in), nil, nil
 		})
@@ -1858,7 +1858,7 @@ func (s *Server) fileProofs(ctx context.Context, c *toolCaller, in ProofsIn) *mc
 	}
 	switch {
 	case len(in.Proofs) == 0:
-		return s.refuseTool(c, tool, "refused_arguments", "proofs is required: one entry per criterion and hold-out your brief lists")
+		return s.refuseTool(c, tool, "refused_arguments", "proofs is required: one entry per criterion and extra promise your brief lists")
 	case code > maxProofsCall:
 		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("the proofs carry %d bytes of code, and one call carries at most %d", code, maxProofsCall))
 	case s.opts.ProofsFiler == nil:

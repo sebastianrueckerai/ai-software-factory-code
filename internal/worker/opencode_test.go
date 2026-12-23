@@ -454,7 +454,7 @@ func TestACutGetsTheMessageAgainOnlyAfterStoredWork(t *testing.T) {
 // message, that its draft keeps what it stored and plan_list shows it; a
 // coding session is told nothing.
 func TestACompactionTellsAPlannerStepWhereItsDraftIs(t *testing.T) {
-	const compacted = "Your context was compacted into a summary. The draft keeps every item you stored: plan_list shows it and what the hand-in still lacks."
+	const compacted = "Your context was compacted into a summary. The draft keeps every item you stored: plan_list shows it and what the filing still lacks."
 	const cut = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."
 	for _, c := range []struct {
 		step, steps string

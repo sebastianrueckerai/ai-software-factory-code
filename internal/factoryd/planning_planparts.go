@@ -449,7 +449,7 @@ func handedIn(tool string, err error) ([]string, error) {
 
 // handedInFindings refuse a call of tool on a plan handed in as revision.
 func handedInFindings(tool string, revision int) []string {
-	return []string{fmt.Sprintf("%s: the plan is handed in as revision %d, this session's answer: a change to it is a replan. End the session", tool, revision)}
+	return []string{fmt.Sprintf("%s: the plan is filed as revision %d, this session's answer: a change to it is a replan. End the session", tool, revision)}
 }
 
 // planGate reads what a call of tool on task taskID's plan reads first:

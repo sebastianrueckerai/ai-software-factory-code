@@ -300,7 +300,7 @@ func JudgedStep(s carddigest.DigestStep, e kernel.Event) carddigest.DigestStep {
 	case d.Refused != "":
 		parts = append(parts, "the plan took no replan")
 	case d.Spent:
-		parts = append(parts, "a judgment of this plan had its planner round already")
+		parts = append(parts, "a judgment of this plan had its planner run already")
 	}
 	s.Outcome, s.State = strings.Join(parts, ", "), strings.Join(d.Climbs, " ")
 	return s
@@ -538,7 +538,7 @@ func OpenedDetail(b *strings.Builder, e kernel.Event) {
 		fmt.Fprintf(b, "%s in %s at %s\n", word("name"), word("suite"), word("path"))
 	}
 	if hold := word("holdout"); hold != "" {
-		b.WriteString("hold-out: " + hold + "\n")
+		b.WriteString("extra promise: " + hold + "\n")
 	}
 	b.WriteString("code:\n")
 	for line := range strings.Lines(word("code")) {
