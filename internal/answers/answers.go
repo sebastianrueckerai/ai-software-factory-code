@@ -163,7 +163,7 @@ type Revert struct {
 // Question is an open point for a human with the choices offered.
 type Question struct {
 	Text        string   `json:"text" max:"maxQuestion" desc:"the question, one sentence"`
-	Choices     []string `json:"choices" item:"maxChoice" desc:"two or three answers"`
+	Choices     []string `json:"choices" item:"maxChoice" desc:"two to five answers"`
 	Changes     []string `json:"changes" desc:"one short line per choice, in its order: what it changes in the plan"`
 	Recommended string   `json:"recommended" desc:"one of the choices, verbatim: the plan you file is built on it; answered so, the plan files as it is, any other answer sends it back to you"`
 	Grounds     string   `json:"grounds" desc:"why, one sentence"`
