@@ -166,7 +166,7 @@ var spendRailRows = []spendRow{
 		"0 and absent read the same: the part takes policy.yaml's figure, there 4 EUR",
 		"\"the card's draw bound leaves room for %s\""},
 	{"tracks.direct.line_bound",
-		"the changed lines, added plus deleted, tests included, a direct card plans at most, plus the lines of its opened proofs",
+		"the changed lines, added plus deleted, tests included, lock files left out, a direct card plans at most, plus the lines of its opened proofs",
 		"required; 0 is refused: \"policy: tracks.direct.line_bound must be positive\"",
 		"the track step and the planner size cards by it; no session check measures it, and the merge gate records each card's final diff against it"},
 	{"tracks.plan.session_time",

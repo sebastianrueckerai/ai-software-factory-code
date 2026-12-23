@@ -18,6 +18,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // toolCall is one offered tool; tools is the list of them.
@@ -181,6 +183,8 @@ func TestCanned(t *testing.T) {
 	holds[[]answers.Card](t, "put_card_2")
 	holds[[]answers.BriefWrite](t, "write_brief_2")
 	holds[gateway.ProofsIn](t, "file_proofs")
+	holds[gateway.ProofsIn](t, "file_proofs_holdout")
+	holds[factoryd.HoldoutAnswer](t, "holdouts")
 }
 
 // holds decodes the canned answer name.json into T, refusing a field the
@@ -271,49 +275,78 @@ func TestEachDraftSessionPutsItsItemsThenHandsIn(t *testing.T) {
 
 // A prover session writes its canned tests into the workspace on its
 // first turn, then names each by its path in file_proofs, with no code:
-// the sandbox's proxy sends each file.
+// the sandbox's proxy sends each file. A brief that holds the kept extra
+// promise of holdouts.json gets its test too.
 func TestTheProverWritesItsTestsThenFilesTheirPaths(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
 	defer srv.Close()
 	offered := tools(toolCall("bash", `{"command":{}}`), toolCall("factory-tools_file_proofs", `{"proofs":{}}`))
-	raw, err := os.ReadFile(filepath.Join("testdata", "proof_files.json"))
+	for _, c := range []struct{ brief, files string }{
+		{"prove it", "proof_files"},
+		{"prove it\\n" + keptHoldout + ": The load file holds no empty line.", "proof_files_holdout"},
+	} {
+		raw, err := os.ReadFile(filepath.Join("testdata", c.files+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var files []struct{ Path, Code string }
+		if err := json.Unmarshal(raw, &files); err != nil || len(files) == 0 {
+			t.Fatalf("%s.json: %v, %d files", c.files, err, len(files))
+		}
+		call := func(turn int) (string, string) {
+			t.Helper()
+			messages := `{"role":"user","content":"` + c.brief + `"}` + strings.Repeat(`,{"role":"assistant","content":"ok"}`, turn)
+			_, _, body := ask(t, srv.URL, `{"model":"scripted","messages":[`+messages+`],"tools":`+offered+`}`)
+			var res struct {
+				Choices []struct {
+					Message struct {
+						ToolCalls []struct {
+							Function struct{ Name, Arguments string }
+						} `json:"tool_calls"`
+					}
+				}
+			}
+			if err := json.Unmarshal([]byte(body), &res); err != nil || len(res.Choices) != 1 || len(res.Choices[0].Message.ToolCalls) != 1 {
+				t.Fatalf("%s turn %d: %s, %v; want one tool call", c.files, turn, body, err)
+			}
+			f := res.Choices[0].Message.ToolCalls[0].Function
+			return f.Name, f.Arguments
+		}
+		name, args := call(0)
+		var bash struct{ Command string }
+		want := "sleep 30"
+		for _, f := range files {
+			want += " && mkdir -p " + filepath.Dir(f.Path) + " && printf %s " + base64.StdEncoding.EncodeToString([]byte(f.Code)) + " | base64 -d > " + f.Path
+		}
+		if err := json.Unmarshal([]byte(args), &bash); err != nil || name != "bash" || bash.Command != want {
+			t.Fatalf("%s turn 0: %s %s, %v; want bash %q", c.files, name, args, err, want)
+		}
+		name, args = call(1)
+		var filed struct{ Proofs []map[string]string }
+		if err := json.Unmarshal([]byte(args), &filed); err != nil || name != "factory-tools_file_proofs" || len(filed.Proofs) != len(files) {
+			t.Fatalf("%s turn 1: %s %s, %v; want file_proofs naming %d paths", c.files, name, args, err, len(files))
+		}
+		for i, f := range files {
+			if filed.Proofs[i]["path"] != f.Path || filed.Proofs[i]["code"] != "" {
+				t.Fatalf("%s turn 1: proof %d %v, want the path %s and no code", c.files, i, filed.Proofs[i], f.Path)
+			}
+		}
+	}
+}
+
+// The prover's brief that factoryd writes for the kept extra promise of
+// holdouts.json is the brief the scripted prover proves it on.
+func TestTheProversBriefOfTheKeptPromiseTakesItsTest(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "holdouts.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var files []struct{ Path, Code string }
-	if err := json.Unmarshal(raw, &files); err != nil || len(files) != 1 {
-		t.Fatalf("proof_files.json: %v, %d files", err, len(files))
+	var canned struct{ Holdouts []gateresults.PlanProof }
+	if err := json.Unmarshal(raw, &canned); err != nil || len(canned.Holdouts) != 1 {
+		t.Fatalf("holdouts.json: %v, %+v", err, canned)
 	}
-	call := func(turn int) (string, string) {
-		t.Helper()
-		messages := `{"role":"user","content":"prove it"}` + strings.Repeat(`,{"role":"assistant","content":"ok"}`, turn)
-		_, _, body := ask(t, srv.URL, `{"model":"scripted","messages":[`+messages+`],"tools":`+offered+`}`)
-		var res struct {
-			Choices []struct {
-				Message struct {
-					ToolCalls []struct {
-						Function struct{ Name, Arguments string }
-					} `json:"tool_calls"`
-				}
-			}
-		}
-		if err := json.Unmarshal([]byte(body), &res); err != nil || len(res.Choices) != 1 || len(res.Choices[0].Message.ToolCalls) != 1 {
-			t.Fatalf("turn %d: %s, %v; want one tool call", turn, body, err)
-		}
-		f := res.Choices[0].Message.ToolCalls[0].Function
-		return f.Name, f.Arguments
-	}
-	name, args := call(0)
-	var bash struct{ Command string }
-	want := "sleep 30 && mkdir -p proofs/load_file_lines && printf %s " + base64.StdEncoding.EncodeToString([]byte(files[0].Code)) +
-		" | base64 -d > " + files[0].Path
-	if err := json.Unmarshal([]byte(args), &bash); err != nil || name != "bash" || bash.Command != want {
-		t.Fatalf("turn 0: %s %s, %v; want bash %q", name, args, err, want)
-	}
-	name, args = call(1)
-	var filed struct{ Proofs []map[string]string }
-	if err := json.Unmarshal([]byte(args), &filed); err != nil || name != "factory-tools_file_proofs" || len(filed.Proofs) != 1 ||
-		filed.Proofs[0]["path"] != files[0].Path || filed.Proofs[0]["code"] != "" {
-		t.Fatalf("turn 1: %s %s, %v; want file_proofs naming the path and no code", name, args, err)
+	brief := factoryd.ProverGuide(plans.Plan{}, canned.Holdouts, nil)
+	if got := proverFile("proof_files", brief); got != "proof_files_holdout" {
+		t.Fatalf("proverFile on the brief\n%s\n= %s, want proof_files_holdout", brief, got)
 	}
 }

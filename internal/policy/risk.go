@@ -23,7 +23,7 @@ type Risk struct {
 	// Default is the class of a path no rule matches.
 	Default string `yaml:"default" json:"default"`
 	// LargeLines: a pull request changing more lines than this, added and
-	// deleted, is class large (requires_approval: a person approves or
+	// deleted, lock files left out (LockFile), is class large (requires_approval: a person approves or
 	// denies it) unless a more severe class applies; 0 is off. Class
 	// large needs no entry in classes, where it ranks just above class
 	// normal; listed, it ranks where it is listed.

@@ -212,7 +212,7 @@ func (r *digest) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 	}
 	r.record(ctx, t.ID, cardfaces.StepDigest, map[string]any{"path": in.Path, "calls": calls})
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"text": in.Path + ": " + text, "calls": calls}) // #nosec G104 -- best-effort response write
+	json.NewEncoder(w).Encode(map[string]any{"text": cardfaces.DigestAnswer(in.Path, string(data), text), "calls": calls}) // #nosec G104 -- best-effort response write
 }
 
 // routes are the gateway's hand-overs of an agent's delegate, a session's
