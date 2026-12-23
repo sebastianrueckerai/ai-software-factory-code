@@ -171,7 +171,7 @@ func (r *digest) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 	if len(rest) <= wholeDigest {
 		r.record(ctx, t.ID, cardfaces.StepDigest, map[string]any{"path": in.Path, "calls": 0})
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"text": fmt.Sprintf("%s is %d bytes, no longer than a digest's answer may be (%d bytes), so here it is whole:\n%s", in.Path, len(rest), wholeDigest, rest), "calls": 0}) // #nosec G104 -- best-effort response write
+		json.NewEncoder(w).Encode(map[string]any{"text": fmt.Sprintf("%s is %d bytes, short enough to read whole, so here it is in place of a digest of your ask:\n%s", in.Path, len(rest), rest), "calls": 0}) // #nosec G104 -- best-effort response write
 		return
 	}
 	if parts = cardfaces.PartsOf(rest, partBytes); tooMany(parts) {

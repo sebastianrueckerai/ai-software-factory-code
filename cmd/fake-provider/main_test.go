@@ -213,7 +213,10 @@ func holds[T any](t *testing.T, name string) {
 func TestEachDraftSessionPutsItsItemsThenHandsIn(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
 	defer srv.Close()
-	const second = "The plan draft, a copy of revision 1. This run cuts stage load-more, 2 of 2."
+	const (
+		second         = "The plan draft, a copy of revision 1. This run cuts stage load-more, 2 of 2."
+		secondCriteria = "The plan draft, a copy of revision 1. This run's cards step cuts stage load-more, 2 of 2."
+	)
 	for _, c := range []struct {
 		filing, text string
 		puts         []string
@@ -225,7 +228,7 @@ func TestEachDraftSessionPutsItsItemsThenHandsIn(t *testing.T) {
 			{`"name":"factory-tools_put_stage"`, `"arguments":"{\"id\":\"load-more\",`},
 			{`"name":"factory-tools_file_spec"`, `"arguments":"{\"questions\":[]}"`},
 		}},
-		{"file_criteria", second, []string{"put_criterion", "put_stage"}, [][]string{
+		{"file_criteria", secondCriteria, []string{"put_criterion", "put_stage"}, [][]string{
 			{`"name":"factory-tools_file_criteria"`, `"arguments":"{}"`},
 		}},
 		{"file_cards", second, []string{"put_card", "write_brief", "edit_brief"}, [][]string{

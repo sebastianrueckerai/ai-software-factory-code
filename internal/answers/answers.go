@@ -134,7 +134,7 @@ type Criterion struct {
 	Name     string `json:"name,omitempty" desc:"the test's name, such as TestSizeBound"`
 	Prompt   string `json:"prompt,omitempty" desc:"the pinned prompt a model judges the artifact by"`
 	Evidence string `json:"evidence,omitempty" desc:"what the approver sees"`
-	Replaces string `json:"replaces,omitempty" desc:"the id of the criterion this one changes"`
+	Replaces string `json:"replaces,omitempty" desc:"the id of a current criterion this one replaces: it leaves the plan's criteria"`
 }
 
 // CardsAnswer is the planner's third step: a session hands in the cards

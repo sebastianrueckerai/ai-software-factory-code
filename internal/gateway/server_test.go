@@ -547,9 +547,8 @@ func TestChatCompletions(t *testing.T) {
 			reqBody:      chatBody("small"),
 			wantStatus:   http.StatusConflict,
 			wantDecision: "refused_task_status",
-			wantReason: "task status is completed, not running: the gateway answers a session's model calls only while its card runs, so this session cannot go on. " +
-				"Nothing the session does changes the card's status, and the refusal is no fault of its work",
-			wantErrType: "invalid_request_error",
+			wantReason:   "task status is completed, not running: the card ended or paused, so the session ends. The session's work did not cause it",
+			wantErrType:  "invalid_request_error",
 		},
 		{
 			// LiteLLM maps a provider's refusal of a prompt past the

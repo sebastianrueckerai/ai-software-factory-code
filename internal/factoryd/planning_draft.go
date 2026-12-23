@@ -1418,12 +1418,15 @@ func filedStage(body json.RawMessage) []byte {
 }
 
 // draftStageState is the state of stage id of draft d of plan f: the
-// stage the run cuts runs, those before it are done, those after ahead.
+// stage the run cuts runs, or comes next on a plan with no revision yet,
+// those before it are done, those after ahead.
 func draftStageState(f planFiling, d PlanDraft, id string) string {
 	at := slices.IndexFunc(draftStages(d), func(st plans.Stage) bool { return st.ID == id })
 	switch run := cutAt(f, d); {
 	case at < run:
 		return stageDone
+	case at == run && f.st.newest == nil:
+		return stageNext
 	case at == run:
 		return stageRunning
 	}
@@ -1877,7 +1880,11 @@ func draftRows(f planFiling, p plans.Plan, d PlanDraft, step, of string) string 
 		}
 		b.WriteString(".")
 		if at := cutAt(f, d); at >= 0 {
-			fmt.Fprintf(&b, " This run cuts stage %s, %d of %d.", stages[at].ID, at+1, len(stages))
+			cuts := "This run"
+			if step == StepPlanSpec || step == stepPlanCriteria {
+				cuts = "This run's cards step"
+			}
+			fmt.Fprintf(&b, " %s cuts stage %s, %d of %d.", cuts, stages[at].ID, at+1, len(stages))
 		}
 		b.WriteString("\n")
 	}
@@ -2013,7 +2020,7 @@ func cardRows(b *strings.Builder, st replanState, p plans.Plan, d PlanDraft, ste
 		ended = append(ended, fmt.Sprintf("  %s\t#%d\t%s\t%q\n", k.PlanKey, k.IssueNumber, endedLine(stoppedState(st, k)), textutil.OneLine(sanitize.Inbound(title))))
 	}
 	if len(ended) > 0 {
-		b.WriteString("Ended, rows of the record and no cards of the draft: their keys are spent.\n")
+		b.WriteString("Ended cards of the record, not in the draft. Their keys are spent:\n")
 		rows := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
 		for _, line := range ended {
 			_, _ = rows.Write([]byte(line))

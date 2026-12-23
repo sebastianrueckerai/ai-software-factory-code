@@ -273,7 +273,7 @@ func (r *session) unreadMessages(ctx context.Context, taskID, session string, re
 		if json.Unmarshal(raw, &l) != nil || l.Step != "message" || l.Session != session || l.From == "" || l.Error != "" || !l.Time.After(read) {
 			continue
 		}
-		out = append(out, "the last session ended before it read this message, sent at "+kernel.Moment{At: l.Time, Layout: kernel.LayoutClock}.Words()+": "+
+		out = append(out, "a message the last session never read, sent at "+kernel.Moment{At: l.Time, Layout: kernel.LayoutClock}.Words()+": "+
 			SessionMessage(l.From, l.Text))
 	}
 	return out

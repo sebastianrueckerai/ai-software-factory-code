@@ -47,14 +47,14 @@ func TestAStageIsPutMovedReadListedAndDropped(t *testing.T) {
 		orderWhy = "file_spec: the plan has 2 stages and no order_why: put_spec order_why with one sentence on why stage stats comes first"
 	)
 	wantText(t, "the list", w.draft(policy.ToolPlanList, answers.PlanList{}),
-		"The plan draft. This run cuts stage stats, 1 of 2.\n"+
+		"The plan draft. This run's cards step cuts stage stats, 1 of 2.\n"+
 			"Spec: outcome set (66 characters), glossary 0, deploy no, rules off none, summary 74 characters. plan_read spec shows it whole.\n"+
 			"Stages: 2, in build order\n"+
-			`  stats  running  builds on links  0 findings  "Click stats"`+"\n"+
-			`  links  ahead    builds on -      0 findings  "Links and redirects"`+"\n"+
+			`  stats  next   builds on links  0 findings  "Click stats"`+"\n"+
+			`  links  ahead  builds on -      0 findings  "Links and redirects"`+"\n"+
 			"The filing would refuse:\n  - "+later+"\n  - "+orderWhy)
 	wantText(t, "the read", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "stage", ID: "stats"}),
-		"stage stats: running, 0 findings.\n```json\n{\n"+
+		"stage stats: next, 0 findings.\n```json\n{\n"+
 			`  "id": "stats",`+"\n"+
 			`  "title": "Click stats",`+"\n"+
 			`  "summary": "A link's clicks, counted.",`+"\n"+
@@ -269,7 +269,7 @@ func stagesTurn(t *testing.T) *world {
 // the stage brought in. The revision files the stage's cards alone.
 func TestAStageTurnReplacesOneCriterionRetiresOneAndCutsItsOwnCards(t *testing.T) {
 	w := stagesTurn(t)
-	if got := w.draft(policy.ToolPlanList, answers.PlanList{}).Text; !strings.HasPrefix(got, "The plan draft, a copy of revision 1. This run cuts stage stats, 2 of 2.\n") {
+	if got := w.draft(policy.ToolPlanList, answers.PlanList{}).Text; !strings.HasPrefix(got, "The plan draft, a copy of revision 1. This run's cards step cuts stage stats, 2 of 2.\n") {
 		t.Fatalf("the turn's list:\n%s", got)
 	}
 	wantText(t, "the replacement", w.draft(policy.ToolPutCriterion, answers.Criterion{ID: "links_crud_v2", Kind: "test", Promise: "A link made through the API is kept with its clicks.",

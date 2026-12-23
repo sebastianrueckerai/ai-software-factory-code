@@ -2208,7 +2208,7 @@ func init() {
 				"criterion": str("criterion a waive, met or not_met names"),
 				"reason":    str("a waive's or not_met's reason, a met's words, or a confirm's line that main meets the promises")},
 			required: []string{"task_id", "action"},
-			about:    "Decide a plan's criteria on the human's press: the plan's ask, or its integration card's merge.",
+			about:    "Decide a plan's criteria: the plan's ask, or its integration card's merge.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				switch in.Action {
 				case "waive":
@@ -2305,14 +2305,14 @@ func init() {
 				"release_card": str("card whose merge or done releases it, any plan"),
 				"reason":       str("why the card waits, one line the board shows")},
 			required: []string{"task_id", "reason"},
-			about:    "Hold a queued or running card on the human's press: a running one stops and keeps its work.",
+			about:    "Hold a queued or running card: a running one stops and keeps its work.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.c.doHoldCard(t.r.Context(), t.a, in.TaskID, in.ReleaseCard, in.Reason)
 				return note, nil, err
 			}},
 		{name: "release_hold", title: "Release a hold", write: true, memberOnly: true, check: (*turn).checkRelease,
 			params: map[string]any{"task_id": taskParam}, required: []string{"task_id"},
-			about: "End a card's hold on the human's press: it queues for a work slot again.",
+			about: "End a card's hold: it queues for a work slot again.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.c.doReleaseHold(t.r.Context(), t.a, in.TaskID)
 				return note, nil, err

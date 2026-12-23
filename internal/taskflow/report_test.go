@@ -22,7 +22,7 @@ import (
 // cutProver is a prover run whose only session was cut at its output limit
 // with none of the plan's five proofs stored.
 var cutProver = activityio.ReportResult{Unproved: &activityio.Unproved{
-	Why:  "its last model step to end was cut at its output limit (finish reason length) after 65535 output tokens, 65535 of them reasoning; then no last message",
+	Why:  "its last finished model step was cut at its output limit after 65535 output tokens (65535 of them reasoning); then no last message",
 	Owed: 5}}
 
 // proverRig is the rig of a plan's prover, a report task of class prover:
@@ -52,7 +52,7 @@ func TestAProverRunThatLeavesTheProofsOwedAsksOnACase(t *testing.T) {
 	}
 	const want = "The prover's run ended with 5 of the plan's 5 proofs not stored.\n" +
 		"Once the prover ends, the criteria gate holds each criterion without a stored proof unmet.\n" +
-		"How the run ended: its last model step to end was cut at its output limit (finish reason length) after 65535 output tokens, 65535 of them reasoning; then no last message. Answer to run the prover again."
+		"How the run ended: its last finished model step was cut at its output limit after 65535 output tokens (65535 of them reasoning); then no last message. Answer to run the prover again."
 	if len(h.asks) != 1 || h.asks[0] != want {
 		t.Fatalf("asks = %q, want one:\n%s", h.asks, want)
 	}

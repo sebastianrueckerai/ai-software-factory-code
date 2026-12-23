@@ -99,7 +99,7 @@ func TestAMessageTheSessionNeverReadReachesTheNextSession(t *testing.T) {
 			}
 			want := handed
 			if !c.after {
-				want = append(want, "the last session ended before it read this message, sent at "+sent.UTC().Format("15:04")+
+				want = append(want, "a message the last session never read, sent at "+sent.UTC().Format("15:04")+
 					" UTC: A message from sebastian, a writer of this project: also fix the lint error")
 			}
 			var findings []string
@@ -139,7 +139,7 @@ func TestAMessageBetweenSessionsReachesTheNextSession(t *testing.T) {
 	if err := json.Unmarshal([]byte(w.podEnvs[len(w.podEnvs)-1]["FINDINGS"]), &findings); err != nil {
 		t.Fatal(err)
 	}
-	want := append(slices.Clone(res.Findings), "the last session ended before it read this message, sent at "+sent.UTC().Format("15:04")+
+	want := append(slices.Clone(res.Findings), "a message the last session never read, sent at "+sent.UTC().Format("15:04")+
 		" UTC: A message from the project agent: rebase on main first")
 	if !slices.Equal(findings, want) {
 		t.Fatalf("the next brief's findings = %q, want %q", findings, want)
