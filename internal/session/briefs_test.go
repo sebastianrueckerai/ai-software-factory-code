@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -69,5 +72,40 @@ func TestAWorkersBriefReachesItsCardThroughTheGateway(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Session != 1 || got[0].Brief != text || got[0].At.IsZero() {
 		t.Fatalf("session briefs %+v, want session 1 holding the worker's text", got)
+	}
+}
+
+// handInObjects holds one card's timeline, as the object store holds it.
+type handInObjects map[string][]byte
+
+func (o handInObjects) Get(_ context.Context, key string) ([]byte, error) { return o[key], nil }
+
+// A worker's hand-in reads factoryd's refusal through the gateway on the
+// session's own token: while a review finding has no answer the refusal
+// names its id and answer_finding, and once it has one there is none.
+func TestAWorkersHandInReachesFactorydThroughTheGateway(t *testing.T) {
+	const finding = "cmd/report/main.go: the skipped rows are still not counted."
+	id := carddigest.FindingID(finding)
+	review := `{"step":"model_review","verdict":"concerns","findings":["` + finding + `"]}` + "\n"
+	objects := handInObjects{"sessions/t-1/timeline.jsonl": []byte(review)}
+	fd := httptest.NewServer(factoryd.HandInHandler(objects))
+	t.Cleanup(fd.Close)
+	gw := gateway.NewServer(gateway.ServerOptions{Auth: briefAuth{"jwt": {TaskID: "t-1", Session: "s-1"}},
+		Briefs: &gateway.Factoryd{BaseURL: fd.URL, Token: "shared", HTTP: fd.Client()}})
+	gwSrv := httptest.NewServer(gw.Routes("test"))
+	t.Cleanup(gwSrv.Close)
+	token := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(token, []byte("jwt\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oc := &worker.Opencode{GatewayURL: gwSrv.URL, TokenFile: token}
+	got, err := oc.FactoryHandIn(context.Background())
+	want := "The review findings below have no answer, and the next review reads only the answers. Call answer_finding for each:\n- [" + id + "] " + finding
+	if err != nil || got != want {
+		t.Fatalf("hand-in %q, %v; want %q", got, err, want)
+	}
+	objects["sessions/t-1/timeline.jsonl"] = []byte(review + `{"step":"finding_answer","finding":"` + id + `","answer":"fixed","why":"the report counts them","by":"agent"}` + "\n")
+	if got, err := oc.FactoryHandIn(context.Background()); err != nil || got != "" {
+		t.Fatalf("hand-in after the answer %q, %v; want none", got, err)
 	}
 }

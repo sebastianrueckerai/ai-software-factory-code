@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -132,6 +133,49 @@ func FindingAnswers(timeline []byte) map[string][]FindingAnswerStep {
 		}
 	}
 	return out
+}
+
+// unansweredRefusal is the refusal of a session's hand-in while an open
+// review finding of the card's timeline has no answer since the review
+// that raised it: each such finding by its id, and the call that answers
+// it. "" when every open finding has an answer, or none stands.
+func unansweredRefusal(timeline []byte) string {
+	order, texts := ReviewFindingsOf(timeline)
+	answered := FindingAnswers(timeline)
+	var lines []string
+	for _, id := range order {
+		if len(answered[id]) == 0 {
+			lines = append(lines, "- ["+id+"] "+textutil.Truncate(texts[id], 200))
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "The review findings below have no answer, and the next review reads only the answers. Call " + policy.ToolAnswerFinding + " for each:\n" + strings.Join(lines, "\n")
+}
+
+// HandInHandler is POST /internal/hand-in, the gateway's read for GET
+// /worker/hand-in: {"text"}, the refusal of the hand-in of the body's
+// task_id's session (unansweredRefusal), "" for none.
+func HandInHandler(objects interface {
+	Get(ctx context.Context, key string) ([]byte, error)
+}) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			TaskID string `json:"task_id"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil || in.TaskID == "" {
+			http.Error(w, "the body names no task_id", http.StatusBadRequest)
+			return
+		}
+		tl, err := objects.Get(r.Context(), "sessions/"+in.TaskID+"/timeline.jsonl")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"text": unansweredRefusal(tl)}) // #nosec G104 -- best-effort response write
+	}
 }
 
 // refutationsField is the optional refutations of a check-in's or a rung's

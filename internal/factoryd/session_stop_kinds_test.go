@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strconv"
@@ -757,6 +759,49 @@ func TestTheOpenReviewFindingsAreTheNewestVerdictsLessTheOverruled(t *testing.T)
 	got := labelledFindings([]string{a, b, "checks: the login test fails"}, texts)
 	if want := []string{"[" + ida + "] " + a, b, "checks: the login test fails"}; !slices.Equal(got, want) {
 		t.Errorf("the brief's findings %q, want %q", got, want)
+	}
+}
+
+// The hand-in refuses while an open review finding of the newest verdict
+// has no answer since that review, naming each such finding by its id and
+// the call that answers it; each finding answered, by the session or by a
+// check-in's refutation, it refuses nothing, and neither does a card with
+// no review. An answer given before the newest review answers nothing.
+func TestTheHandInRefusesWhileAReviewFindingHasNoAnswer(t *testing.T) {
+	a, b := "cmd/fake-provider/main.go: nothing addresses the card.", "Reproduction command: it tests the fake answers, not the fault."
+	ida, idb := carddigest.FindingID(a), carddigest.FindingID(b)
+	review := `{"step":"model_review","verdict":"concerns","findings":[` + strconv.Quote(a) + `,` + strconv.Quote(b) + `]}` + "\n"
+	early := `{"step":"finding_answer","finding":"` + ida + `","answer":"fixed","why":"done","by":"agent"}` + "\n"
+	fixedA := `{"step":"finding_answer","finding":"` + ida + `","answer":"fixed","why":"the change reads the card","by":"agent"}` + "\n"
+	refutedB := `{"step":"finding_answer","finding":"` + idb + `","answer":"refuted","why":"the command shows the fault","by":"checkin"}` + "\n"
+	head := "The review findings below have no answer, and the next review reads only the answers. Call answer_finding for each:\n"
+	for name, c := range map[string]struct {
+		timeline string
+		want     string
+	}{
+		"no review":       {`{"step":"session_start"}` + "\n", ""},
+		"none answered":   {early + review, head + "- [" + ida + "] " + a + "\n- [" + idb + "] " + b},
+		"one answered":    {review + fixedA, head + "- [" + idb + "] " + b},
+		"each answered":   {review + fixedA + refutedB, ""},
+		"answered before": {review + fixedA + refutedB + review, head + "- [" + ida + "] " + a + "\n- [" + idb + "] " + b},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := unansweredRefusal([]byte(c.timeline)); got != c.want {
+				t.Errorf("refusal %q\nwant %q", got, c.want)
+			}
+		})
+	}
+	objects := timelineObjects{"sessions/t-1/timeline.jsonl": []byte(review + fixedA)}
+	rec := httptest.NewRecorder()
+	HandInHandler(objects)(rec, httptest.NewRequest(http.MethodPost, "/internal/hand-in", strings.NewReader(`{"task_id":"t-1"}`)))
+	var got struct{ Text string }
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK || got.Text != head+"- ["+idb+"] "+b {
+		t.Errorf("POST /internal/hand-in = %d %q, want 200 naming %s", rec.Code, rec.Body, idb)
+	}
+	rec = httptest.NewRecorder()
+	HandInHandler(objects)(rec, httptest.NewRequest(http.MethodPost, "/internal/hand-in", strings.NewReader(`{"task_id":"t-2"}`)))
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"text":""}` {
+		t.Errorf("a card with no timeline: %d %q, want no refusal", rec.Code, rec.Body)
 	}
 }
 

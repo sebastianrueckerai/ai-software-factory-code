@@ -225,8 +225,9 @@ resources page, a period that recurs and no instant.
   The wake's line and the page's Keep it say what a kept one does: the
   prover writes its hidden test, which no card's brief carries, and the
   gate on the stage's last card runs it. A confirmation's request for
-  changes says it sends the plan back for its spec, its criteria and its
-  cards.
+  changes says it sends the plan back to the planner with the words; a
+  revision that changes only cards and briefs is asked for no extra
+  promises, so a send-back after a keep asks for none again.
   The plan card
   reaches Needs you and the card's drawer only once a case of its
   revision is at the human; until then the plan sits in In progress and
@@ -504,12 +505,10 @@ resources page, a period that recurs and no instant.
   any other call is refused, since a decision on a card or another case
   is made in that case's own turn. It ends the case with `read_reply` and
   its `case_id`: `tell` or `ask` come to the human as a chat row, `nothing`
-  drops the text, and `handled` is refused. A `tell` or an `ask` whose
-  text or choices call a human an operator or a member is refused (the
-  word where a human is asked, waited for or acts, as "ask the operator"
-  or "the operator must press"; not "the CNPG operator" or "a member of
-  the list") with the fitting words, in the wake and in the read, by the
-  check the console's own copy passes (`cases.HumanWordFault`). A case has at most one read on
+  drops the text, and `handled` is refused. Code checks no wording of the
+  text: the project agent's step paragraph says once that the factory
+  calls a person a human, and `cases.HumanWordFault` checks only the
+  console's own copy, in its tests. A case has at most one read on
   each step. A factoryd that starts drops the wake rows the stopped one
   left queued, which the Waker sends again from their events, and starts
   again each read the stopped one left in progress within its due, on

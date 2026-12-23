@@ -134,20 +134,26 @@
   stored work since (a file written, an item or the proofs' filing); a
   response of a step with no way on, a coding session's, cut at its
   output limit gets "Your answer was cut at its output limit of N tokens,
-  so nothing of it is kept. Write the next file or edit now, one per
-  call.", and again only after a tool call since, so two cuts with
+  so nothing of it is kept. A second cut before your next tool call ends
+  the session.", and again only after a tool call since, so two cuts with
   nothing done between end the session; each message's N is the output
   and reasoning tokens the cut step ended on, the limit the gateway gave
   the call; any other cut ends the turn as opencode ends it; after opencode
   compacted the context of a step with item writers, the session's
   next message says the draft keeps every stored item and `plan_list`
-  shows it; at a session's first idle the worker stages its work as an
+  shows it; at each idle of a session the worker asks its hand-in:
+  factoryd's refusal (the gateway's `GET /worker/hand-in`, factoryd's
+  `POST /internal/hand-in`) names each open review finding of the card
+  that has no `finding_answer` since the review that raised it, by its
+  id, and the call `answer_finding`; the worker stages the work as an
   interim push would and, when the sync with main refuses it or
   `git merge-tree --write-tree` finds it in conflict with main at the
-  session's start, sends the refusal, the conflicting files and the
-  merge queue's way on (`worker.MergeMainAction`) as the session's next
-  message, once, so the session merges main while its context holds the
-  work; `buildOpencodeConfig`, its golden file and
+  session's start, adds the refusal, the conflicting files and the
+  merge queue's way on (`worker.MergeMainAction`); a refusal is the
+  session's next message, so the session answers and merges main while
+  its context holds the work, and no refusal, or the same refusal as at
+  the idle before, lets the session end (a factoryd that does not answer
+  within 30 s refuses nothing); `buildOpencodeConfig`, its golden file and
   the fixture `TestRecordOpencodeFixture` records from the pinned binary
   with `OPENCODE_RECORD_BIN` set, on every version bump), kills
   and reaps every other process when the agent is done, then fetches

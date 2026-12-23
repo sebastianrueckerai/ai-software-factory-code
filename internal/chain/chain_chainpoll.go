@@ -1574,7 +1574,7 @@ func RepairCard(repository, sha string, findings []string, runURL string, cards 
 		b.WriteString("\nNo card's change rides this head; the chain alone is the work.\n")
 	}
 	b.WriteString("\nRead the run's log or the red status, find the cause, fix it on this card's branch from main's head, and push: the fix rides the chain again, and a green chain ends every wait. " +
-		"A cause outside the repository needs no change: end the card without one and say why, and the factory re-runs the failed jobs once.\n\nFiled by the factory.")
+		"On this card a cause outside the repository needs no change, and a close with nothing to change re-runs the failed jobs once.\n\nFiled by the factory.")
 	brief := cases.SourceBriefs[kernel.SourceChainRepair](cases.BriefFacts{Name: repository})
 	brief.Body = b.String()
 	return brief
