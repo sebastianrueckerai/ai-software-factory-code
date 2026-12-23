@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -312,6 +313,20 @@ func TestAWatchWakeDecidesItsOwnEnd(t *testing.T) {
 			t.Fatalf("opened %q, read %q; want the second text opened on the wake's row %d and read as a tell", opened, read, rows[0].ID)
 		}
 	})
+	t.Run("a tell that calls a human an operator", func(t *testing.T) {
+		r, g, w, conv := newWake(t, false)
+		g.replies = [][]string{{call(1, "read_reply", `{"outcome":"tell","text":"Please ask the factory operator to check runner capacity."}`)},
+			{call(2, "read_reply", `{"outcome":"tell","text":"Please ask a human to check runner capacity."}`)}}
+		wake(t, r, conv)
+		calls := g.calls()
+		if len(calls) != 2 {
+			t.Fatalf("%d model calls, want 2", len(calls))
+		}
+		msgs := messages(t, calls[1])
+		equal(t, "the refusal", msgs[len(msgs)-1]["content"], "Refused: The text calls a human an operator. Say who should act in plain words: a human, or the name.")
+		_, read := w.seen()
+		equal(t, "the read", read, []string{"77 tell Please ask a human to check runner capacity."})
+	})
 	t.Run("tell", func(t *testing.T) {
 		r, g, w, conv := newWake(t, true)
 		g.replies = [][]string{{call(1, "read_reply", `{"outcome":"tell","text":"#5 waits for its review."}`)}, {say("Read.")}}
@@ -422,6 +437,29 @@ func TestReadReplyOutsideAWakeItEndsNamesHowTheTurnEnds(t *testing.T) {
 			t.Fatal(err)
 		}
 		equal(t, "the refusal", refusal(t, g), "Refused: This turn holds case "+strconv.FormatInt(c.ID, 10)+": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says."+only)
+	})
+	t.Run("a case's wake after the hand-up", func(t *testing.T) {
+		r, chat, g := newChatRig(t)
+		r.loggedIn(t)
+		conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _, err := r.pg.OpenCase(t.Context(), cases.Case{TaskID: "t-m", Repository: "sf/code", Kind: casekinds.CaseMergeApproval, StateKey: "1", Problem: "#5 waits for a merge approval."})
+		if err == nil {
+			_, err = r.pg.AppendCaseStep(t.Context(), cases.CaseStep{CaseID: c.ID, Rung: 2, Actor: "agent", Found: "handed up"})
+		}
+		if err == nil {
+			err = r.pg.ToHuman(t.Context(), c.ID)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.replies = [][]string{{readReply}, {say("Handed up.")}}
+		if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #5.", []string{"t-m"}, c.ID); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "the refusal", refusal(t, g), "Refused: No case waits for this turn: "+strconv.FormatInt(c.ID, 10)+" is out of your hands. End this turn with a short text."+only)
 	})
 }
 
@@ -580,4 +618,73 @@ func TestACaseAtRung2IsDecidedInItsOwnWakeAlone(t *testing.T) {
 		}
 	}
 	equal(t, "the case's own wake", last, fmt.Sprintf("Refused: The merge request of #5 is case %d: decide it with `answer` and `case_id` %d, or hand it up with `attach_analysis`, `case_id` %d and the recommended action.", c.ID, c.ID, c.ID))
+}
+
+// The read on premium of a wake's tell holds read_reply and the reads that
+// judge the text, no more: a decision on another case is refused, with how
+// the read ends, as is handled, since the read acts on nothing, and the
+// read passes the text on to the human.
+func TestTheReadOfATellHoldsOnlyItsReadsAndReadReply(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	r.loggedIn(t)
+	g.alias = policy.Premium
+	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := r.pg.OpenCase(t.Context(), cases.Case{TaskID: "t-m", Repository: "sf/code", Kind: casekinds.CaseWakeReply, StateKey: "1", Problem: "#5 waits for its review."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var read []string
+	var mu sync.Mutex
+	r.c.cfg.WakeReplyRead = func(context.Context, int64) (int, error) { return 2, nil }
+	r.c.cfg.WakeReplyFirstRead = func(context.Context, int64) (cases.CaseStep, error) {
+		return cases.CaseStep{Decision: factoryd.ReplyTell, Found: "#5 waits for its review."}, nil
+	}
+	r.c.cfg.ReadWakeReply = func(_ context.Context, id int64, outcome, found string, _ map[string]any) (bool, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		read = append(read, strconv.FormatInt(id, 10)+" "+outcome+" "+found)
+		return false, nil
+	}
+	id := strconv.FormatInt(c.ID, 10)
+	g.replies = [][]string{
+		{call(1, "answer", `{"case_id":13361,"answer":"factory"}`)},
+		{call(2, "read_reply", `{"case_id":`+id+`,"outcome":"handled"}`)},
+		{call(3, "read_reply", `{"case_id":`+id+`,"outcome":"tell","text":"#5 waits for its review."}`)},
+	}
+	statement, err := r.c.replyStatement(t.Context(), c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, statement, nil, c.ID); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	calls := g.calls()
+	if len(calls) != 3 {
+		t.Fatalf("%d model calls, want 3", len(calls))
+	}
+	var tools []string
+	for _, tool := range calls[0]["tools"].([]any) {
+		tools = append(tools, tool.(map[string]any)["function"].(map[string]any)["name"].(string))
+	}
+	equal(t, "tools", tools, []string{"find_cards", "card", "history", "board_digest", "costs", "pr", "session", "ci", "alerts", "inbox", "read_reply"})
+	words := 0
+	for _, tool := range calls[0]["tools"].([]any) {
+		f := tool.(map[string]any)["function"].(map[string]any)
+		params, _ := f["parameters"].(map[string]any)
+		words += prompts.ToolWords(prompts.Tool{Description: f["description"].(string), Parameters: params})
+	}
+	if p, _ := prompts.ProfileOf(readStep, policy.StepChange{}); words > p.BudgetToolWords {
+		t.Errorf("the read's tools hold %d words, over budget_tool_words %d", words, p.BudgetToolWords)
+	}
+	msgs := messages(t, calls[1])
+	equal(t, "the refusal", msgs[len(msgs)-1]["content"], "Refused: this read passes, rewrites or drops the text, and `answer` is none of its tools: "+
+		"end it with `read_reply` and `case_id` "+id+". A decision on a card or another case is made in that case's own turn.")
+	msgs = messages(t, calls[2])
+	equal(t, "the refused handled", msgs[len(msgs)-1]["content"], "Refused: `outcome`: this read acts on nothing: tell or ask passes the text, as written or rewritten, and nothing drops it.")
+	mu.Lock()
+	defer mu.Unlock()
+	equal(t, "the read's end", read, []string{id + " tell #5 waits for its review."})
 }

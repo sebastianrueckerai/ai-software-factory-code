@@ -87,11 +87,16 @@ type upstreamCall struct {
 	over   bool
 	// deployment is the LiteLLM deployment that answered a model call
 	deployment string
+	// server is the span of the request the call serves; asked says the
+	// call went out to the upstream
+	server trace.Span
+	asked  bool
 }
 
 func (t *Telemetry) startCall(ctx context.Context, task Task, kind, name string, hold float64) (context.Context, *upstreamCall) {
+	server := trace.SpanFromContext(ctx)
 	ctx, span := t.tracer.Start(ctx, kind+" "+name, trace.WithSpanKind(trace.SpanKindClient))
-	return ctx, &upstreamCall{t: t, span: span, start: time.Now(), task: task, kind: kind, name: name, status: "error", hold: hold}
+	return ctx, &upstreamCall{t: t, span: span, start: time.Now(), task: task, kind: kind, name: name, status: "error", hold: hold, server: server}
 }
 
 // booked records what the call's booking added to the task's spend.
@@ -109,6 +114,11 @@ func (c *upstreamCall) end() {
 	}
 	if c.status != "ok" && !strings.HasPrefix(c.status, "2") {
 		c.span.SetStatus(codes.Error, "upstream "+c.status)
+	}
+	if c.asked && (c.status == "error" || strings.HasPrefix(c.status, "5")) {
+		// the request's 5xx is the upstream's, which the alert on the
+		// gateway's own errors leaves out
+		c.server.SetAttributes(attribute.Bool("upstream.failed", true))
 	}
 	c.span.End()
 	ctx := context.Background()

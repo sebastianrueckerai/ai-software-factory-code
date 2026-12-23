@@ -2308,13 +2308,14 @@ func (s *storeBase) HeldOn(ctx context.Context, release string) ([]kernel.Task, 
 }
 
 // SetResumeWait is the store's: a parked card, or one already waiting to
-// resume, or a running one a hold stops or whose next session pod waits for
-// a node (reason a NodeWaitReason line), goes queued with its reason, its first wait's time kept. A queued
+// resume, or a running one a hold stops, one back from a wait on a case,
+// or one whose next session pod waits for a node (reason a NodeWaitReason
+// line), goes queued with its reason, its first wait's time kept. A queued
 // card that never resumed (admitted, its workflow not yet running) takes
 // none.
 func (s *storeBase) SetResumeWait(ctx context.Context, id, reason string, now time.Time) (bool, error) {
 	return s.changeStatus(ctx, `status = 'queued', resumed_at = COALESCE(resumed_at, $3::timestamptz), queue_reason = $2, queue_since = COALESCE(resumed_at, $3::timestamptz)`,
-		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND (hold_at IS NOT NULL OR starts_with($2, $4)))`, id, reason, now, sessionfacts.NodeWaitReason)
+		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND (hold_at IS NOT NULL OR resumed_at IS NOT NULL OR starts_with($2, $4)))`, id, reason, now, sessionfacts.NodeWaitReason)
 }
 
 // ResumeWaiters lists repository's bound cards waiting queued to resume,
@@ -2340,23 +2341,42 @@ func (s *storeBase) SetQueueReason(ctx context.Context, id, reason string, now t
 }
 
 // CountAdmitted counts repository's bound cards (repository "": every
-// project's) that hold a work slot:
-// running or closing, in review in any gate but the approval's, or
-// queued with an admission stamp (holdsSlot is the same rule for one
-// card). A card waiting on a dependency or on a human's approval holds
-// none. admit, the bound's entry, is its sole caller; unbound cards (a
-// roll, a factory pull request) never count.
+// project's) that hold a work slot: closing, in review in any gate but
+// the approval's, or running or queued with an admission stamp while its
+// run waits on no case a rung holds (caseWaitSQL); a card back from a
+// wait (resumed_at) holds none until the bound grants it its slot again
+// (HoldsSlot is the same rule for one card, but for the case wait). A card
+// waiting on a dependency or on a human's approval holds none. Unbound
+// cards (a roll, a factory pull request) never count.
 func (s *storeBase) CountAdmitted(ctx context.Context, repository string) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL, repository, gateresults.GateApproval).Scan(&n) // #nosec G202 -- holdsSlotSQL is built from constants
 	return n, err
 }
 
-// holdsSlotSQL is HoldsSlot as a condition, with the approval gate as $2.
-var holdsSlotSQL = slotCards + `
-	AND (status IN ('running', 'closing')
+// holdsSlotSQL is CountAdmitted's rule as a condition, with the approval
+// gate as $2.
+var holdsSlotSQL = slotCards + ` AND resumed_at IS NULL
+	AND (status = 'closing'
 		OR (status = 'in-review' AND gate <> $2)
-		OR (status = 'queued' AND admitted_at IS NOT NULL AND resumed_at IS NULL))`
+		OR (status = 'running' OR status = 'queued' AND admitted_at IS NOT NULL) AND NOT ` + caseWaitSQL + `)`
+
+// caseWaitSQL is the SQL test that the card's run waits on a live case
+// that a rung above 0 holds (caseWaitOn): no pod serves the card while it
+// does.
+var caseWaitSQL = `EXISTS (SELECT 1 FROM cases w WHERE w.task_id = tasks.id AND w.` + cases.CaseLive + ` AND ` + caseWaitOn("w.owner_rung", "w.kind") + `)`
+
+// caseWaitOn is the SQL test that a case of kind, held by rung, is one
+// card tasks's run waits on: a rung above 0 holds it, and it is no case
+// beside the run (caseBesideRun).
+func caseWaitOn(rung, kind string) string {
+	var beside []string
+	for _, k := range besideRunKinds {
+		beside = append(beside, string(k))
+	}
+	return rung + ` >= 1 AND ` + kind + ` NOT IN ('` + strings.Join(beside, "', '") + `')
+	AND NOT (` + kind + ` = '` + string(casekinds.CaseDependencyFailed) + `' AND tasks.track = '` + policy.TrackPlan + `')`
+}
 
 // QueuedLine lists every project's bound queued cards that never
 // resumed in the queue's line: the cards an unheld refusal of the work
@@ -3600,11 +3620,12 @@ func (s *storeBase) ReconcileCases(ctx context.Context, repository string) (Case
 	// a monitor flag's case on an ended card asks its issue closed: the
 	// monitor withdraws it once the issue closes or the flag no longer holds.
 	// A plan at rest owns its wait on a failed card: its close check ends
-	// that case (ownFailedCard). A closed plan's ask to close it stands on
-	// its closed card: the plan's close ends it
+	// that case (ownFailedCard); a closed plan waits on none. A closed
+	// plan's ask to close it stands on its closed card: the plan's close
+	// ends it
 	ended, err := s.withdrawCases(ctx, false, `SELECT c.id, 'card ended ' || t.status FROM cases c JOIN tasks t ON t.id = c.task_id
 		WHERE c.repository = $1 AND c.status IN `+cases.CaseLiveStatuses+` AND t.status IN ('done', 'failed', 'closed') AND c.kind NOT IN ($2, $3, $6)
-		AND NOT (c.kind = $4 AND t.track = $5)`,
+		AND NOT (c.kind = $4 AND t.track = $5 AND t.status <> 'closed')`,
 		repository, casekinds.CaseMonitorFlag, casekinds.CasePlanCriteria, casekinds.CaseDependencyFailed, policy.TrackPlan, casekinds.CasePlanHeld)
 	if err != nil {
 		return r, err
@@ -3894,11 +3915,13 @@ func (m MonthSpend) whole() float64 {
 // and remembers the result by task id for the checks step. A job already
 // taken when first seen has no measurable queue (the list carries no
 // creation time): it counts in factory.ci.job.queue.unmeasured instead, so
-// the share of short queues the histogram misses stays visible. In memory
-// only: a restart loses the jobs waiting across it.
+// the share of short queues the histogram misses stays visible. The time
+// a job began to wait is kept in waits, so a restart keeps each waiting
+// job's place in the line; nil keeps it in memory alone (tests).
 type CIQueue struct {
 	metrics *telemetry.Metrics
 	now     func() time.Time
+	waits   JobWaits
 	mu      sync.Mutex
 	waiting map[int64]waitingJob // job id
 	// taken: job id → label of jobs seen taken and still listed
@@ -3920,9 +3943,44 @@ type queued struct {
 	at      time.Time
 }
 
-func NewCIQueue(m *telemetry.Metrics) *CIQueue {
-	return &CIQueue{metrics: m, now: time.Now, waiting: map[int64]waitingJob{}, taken: map[int64]string{},
+func NewCIQueue(m *telemetry.Metrics, waits JobWaits) *CIQueue {
+	return &CIQueue{metrics: m, now: time.Now, waits: waits, waiting: map[int64]waitingJob{}, taken: map[int64]string{},
 		started: map[string]bool{}, byTask: map[int64]queued{}}
+}
+
+// JobWaits keeps when a poll first saw each CI job waiting, by label.
+type JobWaits interface {
+	// JobWaitSince is when job of label began to wait: the stored time, or
+	// at, which it stores, for a job it holds none of.
+	JobWaitSince(ctx context.Context, job int64, label string, at time.Time) (time.Time, error)
+	// KeepJobWaits drops the times of label's jobs that waiting omits.
+	KeepJobWaits(ctx context.Context, label string, waiting []int64) error
+}
+
+// waitSince is when waiting job id of label began to wait, as q.waits
+// keeps it; now when it keeps none or its read fails.
+func (q *CIQueue) waitSince(ctx context.Context, id int64, label string, now time.Time) time.Time {
+	if q.waits == nil {
+		return now
+	}
+	since, err := q.waits.JobWaitSince(ctx, id, label, now)
+	if err != nil {
+		log.Printf("ci queue: when job %d began to wait: %s", id, MaskedErr(err))
+		return now
+	}
+	return since
+}
+
+func (s *storeBase) JobWaitSince(ctx context.Context, job int64, label string, at time.Time) (time.Time, error) {
+	var since time.Time
+	err := s.db.QueryRowContext(ctx, `INSERT INTO ci_job_waits (job_id, label, since) VALUES ($1, $2, $3)
+		ON CONFLICT (job_id) DO UPDATE SET label = EXCLUDED.label RETURNING since`, job, label, at).Scan(&since)
+	return since, err
+}
+
+func (s *storeBase) KeepJobWaits(ctx context.Context, label string, waiting []int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM ci_job_waits WHERE label = $1 AND job_id <> ALL($2::bigint[])`, label, waiting)
+	return err
 }
 
 // Observe takes one poll's jobs for label. A job that vanishes while
@@ -3936,12 +3994,15 @@ func (q *CIQueue) Observe(ctx context.Context, label string, jobs []forge.CIJob)
 	boot := !q.started[label]
 	q.started[label] = true
 	listed := map[int64]bool{}
+	var waiting []int64
+	dropped := boot
 	for _, j := range jobs {
 		listed[j.ID] = true
 		w, tracked := q.waiting[j.ID]
 		if j.Status == "waiting" {
+			waiting = append(waiting, j.ID)
 			if !tracked {
-				q.waiting[j.ID] = waitingJob{label: label, name: j.Name, since: now}
+				q.waiting[j.ID] = waitingJob{label: label, name: j.Name, since: q.waitSince(ctx, j.ID, label, now)}
 			}
 			continue
 		}
@@ -3956,6 +4017,7 @@ func (q *CIQueue) Observe(ctx context.Context, label string, jobs []forge.CIJob)
 			continue
 		}
 		delete(q.waiting, j.ID)
+		dropped = true
 		s := now.Sub(w.since).Seconds()
 		q.metrics.CIJobQueue.Record(ctx, s, metric.WithAttributes(attribute.String("label", label), attribute.String("job", w.name)))
 		if j.TaskID != 0 {
@@ -3965,6 +4027,12 @@ func (q *CIQueue) Observe(ctx context.Context, label string, jobs []forge.CIJob)
 	for id, w := range q.waiting {
 		if w.label == label && !listed[id] {
 			delete(q.waiting, id)
+			dropped = true
+		}
+	}
+	if dropped && q.waits != nil {
+		if err := q.waits.KeepJobWaits(ctx, label, waiting); err != nil {
+			log.Printf("ci queue: drop the jobs of %s that wait no more: %s", label, MaskedErr(err))
 		}
 	}
 	for id, l := range q.taken {
@@ -4732,8 +4800,13 @@ func askedAgainFound(again string) string {
 // Its face moves no card, writes no escalated step and sends no
 // case_faced.
 func caseBesideRun(c cases.Case, t kernel.Task) bool {
-	return c.Kind == casekinds.CaseMonitorFlag || c.Kind == casekinds.CasePlanCriteria || c.Kind == casekinds.CaseMergeApproval || planAsk(c) || cases.PlanWaitCase(c, t)
+	return slices.Contains(besideRunKinds, c.Kind) || cases.PlanWaitCase(c, t)
 }
+
+// besideRunKinds are the kinds of case beside a card's run, whatever the
+// card (caseBesideRun).
+var besideRunKinds = []casekinds.CaseKind{casekinds.CaseMonitorFlag, casekinds.CasePlanCriteria, casekinds.CaseMergeApproval,
+	casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation}
 
 type caseLeftKey struct{}
 
@@ -5033,7 +5106,10 @@ func withdrawCase(ctx context.Context, q rowQuerier, id int64, reason string) er
 }
 
 // endCase ends case id with status by r, its in-progress steps with
-// outcome, and answers its card. It ends a live case, and with answered
+// outcome, and answers its card. A card whose run waited on the case
+// (caseWaitOn) held no work slot while it did: it is back from that wait
+// now (resumed_at), and takes its slot again through the bound
+// (AdmitResume) at its next session. It ends a live case, and with answered
 // set also a case the webhook's copy of that answer comment resolved as a
 // plain answer. Any other case is ErrNotFound.
 func endCase(ctx context.Context, q rowQuerier, id int64, status, outcome string, r cases.CaseResolution, answered int64) (string, error) {
@@ -5047,9 +5123,12 @@ func endCase(ctx context.Context, q rowQuerier, id int64, status, outcome string
 		     UPDATE cases SET status = $2, resolved_at = now(), resolution = $3::jsonb
 		     WHERE id = $1 AND (`+cases.CaseLive+` OR $6::bigint <> 0 AND status = $7 AND resolution->>'action' = $8
 		         AND resolution->'args'->>'comment' = $6::bigint::text)
-		     RETURNING id, task_id
+		     RETURNING id, task_id, owner_rung, kind AS case_kind
 		 ), steps AS (
 		     UPDATE case_steps SET outcome = $4, ended_at = now() WHERE case_id IN (SELECT id FROM ended) AND outcome = $5
+		 ), resumed AS (
+		     UPDATE tasks SET resumed_at = now() FROM ended WHERE tasks.id = ended.task_id AND `+caseWaitOn("ended.owner_rung", "ended.case_kind")+`
+		         AND `+slotCards+` AND tasks.resumed_at IS NULL AND (tasks.status = 'running' OR tasks.status = 'queued' AND tasks.admitted_at IS NOT NULL)
 		 )
 		 SELECT task_id FROM ended`,
 		id, status, b, outcome, cases.StepInProgress, answered, cases.CaseResolved, CaseAnswer).Scan(&taskID)

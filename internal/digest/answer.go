@@ -152,6 +152,15 @@ func quotedList(labels []string) string {
 	return strings.Join(q, ", ")
 }
 
+// FirstSentence is the first sentence of text by the rule the editor's
+// check counts sentences with, "" for none.
+func FirstSentence(text string) string {
+	if s := sentencesOf(text); len(s) > 0 {
+		return s[0]
+	}
+	return ""
+}
+
 // sentencesOf are text's sentences, each on one line, none empty.
 func sentencesOf(text string) []string {
 	text = textutil.OneLine(text)

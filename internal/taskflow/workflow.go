@@ -226,6 +226,16 @@ const (
 	// wait starts its session through the work bound, AdmitResume: while
 	// the bound has room, else it waits queued. A run from before resumes at the bound at once.
 	versionSurgeResume workflow.Version = 1
+	// versionReverifySlot (change id "reverify-slot"): an answer that
+	// takes the head through the gates again with no session passes the
+	// work bound first, as a session start does (awaitSlot). A run from
+	// before enters review at once.
+	versionReverifySlot workflow.Version = 1
+	// versionCarriedAtTurn (change id "carried-at-turn"): a plan card's
+	// merge turn, where merges are one at a time, runs the criteria gate
+	// again when a test the card carries came due since its approval's
+	// gate ran (carriedAtTurn). A run from before merges as it was.
+	versionCarriedAtTurn workflow.Version = 1
 	// versionCheckinClock (change id "checkin-clock"): the time a session's
 	// check-in took is no agent time of the card, and a session that opens
 	// with a check-in gets the longest check-in a policy allows on top of
@@ -605,6 +615,11 @@ const (
 	// on the branch's head when it moved past the wait's. A signal an older
 	// worker took in is left unread: the replay finds no marker for it.
 	versionAskAgain workflow.Version = 1
+	// versionRollRevertAsk (change id "roll-revert-ask"): a roll's revert
+	// that does not merge asks a human (RollRevertStop) to merge the revert
+	// or keep the roll. Read where the revert pass starts. A run from
+	// before ends the roll failed naming what a human does.
+	versionRollRevertAsk workflow.Version = 1
 )
 
 type taskRun struct {
@@ -758,6 +773,9 @@ type taskRun struct {
 	// held before AutoMerge's, which regate's ask again carries
 	asked     gateresults.ApprovalInput
 	askedCard []string
+	// carried are the criteria whose tests the card's last criteria gate
+	// ran as their carrier (CriteriaResult.Carried)
+	carried []string
 	// roomWindow: a session's window holds raise headroom, and a grant is
 	// a session's worth at the card's average (versionRoomWindow)
 	roomWindow workflow.Version
@@ -1355,6 +1373,11 @@ func (t *taskRun) lifecycle() (string, error) {
 			// (versionCases)
 			head := cmp.Or(startRef, t.head)
 			t.reverify = false
+			if t.surge >= versionSurgeResume && workflow.GetVersion(t.ctx, "reverify-slot", workflow.DefaultVersion, versionReverifySlot) >= versionReverifySlot {
+				if final, why := t.awaitSlot(); final != "" {
+					return t.finish(final, why)
+				}
+			}
 			if t.rerun {
 				t.rerun = false
 				if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRerunChecks, t.taskID, head).Get(t.ctx, &head); err != nil {

@@ -1,8 +1,10 @@
 package gates_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -142,5 +144,36 @@ func TestTheReproductionRunsItsCommandAtTheBaseThenTheHeadInASandbox(t *testing.
 	step := r.timelineStep("gate_reproduction")
 	if step["exit"] != float64(1) || step["base_exit"] != float64(2) || step["base"] != r.base {
 		t.Fatalf("step = %v", step)
+	}
+}
+
+// testNodes is a cluster of one node, n1, with 8 GiB of its 16 free.
+type testNodes struct{}
+
+func (testNodes) NodeStorage(context.Context) ([]kube.NodeStorage, []kube.PodRequest, error) {
+	return []kube.NodeStorage{{Name: "n1", Allocatable: 100 << 30, AllocatableCPU: 8000, AllocatableMemory: 16 << 30, RequestedMemory: 8 << 30}}, nil, nil
+}
+
+// The reproduction's pods take room as every pod the factory starts: with
+// the nodes bound, each is pinned to the node the placer holds its room
+// on, n1, the one node.
+func TestTheReproductionsPodsTakeRoomOnTheNodes(t *testing.T) {
+	r := newRig(t, nil)
+	c := g2Pods(t, r)
+	r.runner.Placer = &factoryd.Placer{Kube: testNodes{}, Repos: func(context.Context) ([]factoryd.CIRepo, error) { return nil, nil },
+		Need: r.runner.TrackNeed, Namespace: r.runner.SessionNamespace}
+	g2ReproCard(r, "go test ./internal/x -run TestY")
+	c.script(podRuns(g2ReproLine(2, "--- FAIL: TestY at the base")), podRuns(g2ReproLine(0, "ok")))
+	if _, err := g2Reproduction(t, r); err != nil {
+		t.Fatal(err)
+	}
+	pods := c.created()
+	if len(pods) != 2 {
+		t.Fatalf("pods = %v, want the base's and the head's", pods)
+	}
+	for _, pod := range pods {
+		if aff, want := c.podSpec(pod)["affinity"], kube.PinnedTo("n1"); !reflect.DeepEqual(aff, want) {
+			t.Fatalf("pod %s's affinity = %v, want it pinned to n1", pod, aff)
+		}
 	}
 }

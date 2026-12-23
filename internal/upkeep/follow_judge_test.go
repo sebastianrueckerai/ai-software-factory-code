@@ -18,7 +18,7 @@ func followAlertAt(source, namespace string, at time.Time, extra map[string]any)
 	for k, v := range extra {
 		d[k] = v
 	}
-	return alerts.Alert{Kind: alerts.AlertSigNoz, Source: source, Detail: d}
+	return alerts.Alert{Kind: alerts.AlertSigNoz, Source: source, RaisedAt: at, Detail: d}
 }
 
 // Each check of the judgment fails it with its own text. A red chain is
@@ -98,6 +98,45 @@ func TestTheJudgmentHoldsAgainstTheMoveOnlyADependencyThatAnsweredBeforeTheMerge
 				_, text, _ := r.failureCard()
 				followWant(t, text, "The move failed: a dependency does not answer: "+store,
 					"The factory returned the move: pull request #2 reverted the merge ")
+			}
+		})
+	}
+}
+
+// A firing a rollout's window held is the alert intake's to judge, as on a
+// roll's watch: held at the judgment's first read and judged noise at the
+// next, the move holds; held and then filed as a card's issue, it fails.
+func TestTheJudgmentWaitsForTheIntakesJudgmentOfAHeldFiring(t *testing.T) {
+	held := func(at time.Time, verdict string, issue any) alerts.Alert {
+		a := followAlertAt("5xx rate above 5 %", "platform", at, map[string]any{"summary": "5xx at 30 %", "roll_window": "HelmRelease platform/litellm"})
+		a.Verdict = verdict
+		if issue != nil {
+			a.Detail["issue"] = issue
+		}
+		return a
+	}
+	for name, tc := range map[string]struct {
+		verdict string
+		issue   any
+		want    string
+	}{
+		"judged noise": {verdict: alerts.VerdictNoise},
+		"filed":        {issue: 41, want: "the alert “5xx rate above 5 %” of namespace platform fired after the merge: 5xx at 30 %"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, in := followOpened(t, followBehind())
+			r.statuses(followFluxGreen, nil)
+			v, _ := followJudge(t, r, in, func(landed upkeep.FollowLanded) {
+				at := landed.At.Add(5 * time.Minute)
+				r.alerts.mu.Lock()
+				r.alerts.rows, r.alerts.then = []alerts.Alert{held(at, "", nil)}, []alerts.Alert{held(at, tc.verdict, tc.issue)}
+				r.alerts.mu.Unlock()
+			})
+			if v.Ok != (tc.want == "") || v.Why != tc.want {
+				t.Fatalf("verdict = %+v, want ok %v and %q", v, tc.want == "", tc.want)
+			}
+			if r.alerts.reads < 2 {
+				t.Fatalf("%d reads, want the judgment to read the intake's judgment after the held firing", r.alerts.reads)
 			}
 		})
 	}

@@ -242,9 +242,10 @@ func MoreOf(t kernel.Task, f cases.Facts) []cases.Answer {
 		keys = []string{cases.ActReplan, cases.ActExtend, cases.AnswerSteer, cases.ActClose}
 	}
 	// a card that has run: every status but queued before its first
-	// session and waiting-deps, which a card leaves before it
+	// session and waiting-deps, which a card leaves before it; a card back
+	// from a case it waited on before its first session ran none
 	started := ""
-	if t.Status == "queued" && t.ResumedAt != nil || slices.Contains([]string{"running", "in-review", "closing", "merged", "waiting-human", "waiting-poster", "waiting-image"}, t.Status) {
+	if t.Status == "queued" && t.ResumedAt != nil && t.Usage.Attempts > 0 || slices.Contains([]string{"running", "in-review", "closing", "merged", "waiting-human", "waiting-poster", "waiting-image"}, t.Status) {
 		started = "/" + cases.VariantStarted
 	}
 	if t.Held() {

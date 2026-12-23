@@ -1169,6 +1169,11 @@ func (agentDocCardStore) Task(_ context.Context, id string) (kernel.Task, bool, 
 
 func (agentDocCardStore) InsertAlert(context.Context, alerts.Alert) (int64, error) { return 0, nil }
 
+// CheckinSpent: the captured check-in's calls book nothing.
+func (agentDocCardStore) CheckinSpent(context.Context, string, time.Time) (float64, error) {
+	return 0, nil
+}
+
 func (agentDocCardStore) ProjectByRepository(context.Context, string) (kernel.Project, bool, error) {
 	return kernel.Project{}, false, nil
 }

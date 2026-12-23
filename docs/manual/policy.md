@@ -13,8 +13,9 @@ quota, secrets, `budget: {month_eur}`, `model: stronger`, `model_alias_target` (
 load test's, below), `commands`: the
 classes the session-time metric sorts a session's commands into, each a
 name and RE2 patterns over the command text, the first match wins,
-`check` and `check_changed` the check share's; absent, the repository's
-`check` script is `check` and its changed mode `check_changed`; `ci`: what
+`check` and `check_changed` the check share's, which the cheap model's time cap leaves out of its time; absent, the repository's
+`check` script is `check` and its changed mode `check_changed`, matched only when the whole command is a run of the script (an optional `cd dir &&`
+and environment assignments before it, its arguments on the same line, `2>&1` and a `tail` or `head` after it), so `sleep 600; bash check` is no check; `ci`: what
 the runner pod of each CI job requests). The Go types in `internal/policy` are the
 schema: `factoryd schema --out <dir> --commit <sha>` writes one JSON Schema per file
 kind (draft-07; every enumerated field lists its values, every key its
@@ -231,7 +232,7 @@ A project file (`projects/<project>.yaml`) bounds the live sandboxes with two ke
 
 | key | what it stops | 0 and absent read as | what it says when it trips |
 | --- | --- | --- | --- |
-| work_in_progress | in a project's file: how many of the project's cards hold a work slot at once (running, closing, in review in any gate but the approval's, queued and admitted). A never-started card starts only under it, and only while the nodes hold a session place for it (see the work bound in tasks.md) | 0 and absent read DefaultWorkInProgress 5. A negative one is refused: "project %s: work_in_progress %d: a count of cards" | the card waits queued and its face reads "waits for its turn to start, %d ahead (%d running)"; the reason is "work bound %d of %d", with ", %d resumed first" while a resumed card is ahead of it, ", #%d first" while a card of the project ahead of it in the queue's line waits for a slot, ", %s#%d first" while another project's card does, whose face then reads "waits for %s#%d to start first (%d running)", and ", %d CI jobs first" while CI jobs that began to wait for room before it keep it, whose face then reads "waits for %d CI jobs to start first (%d running)" |
+| work_in_progress | in a project's file: how many of the project's cards hold a work slot at once (running or queued and admitted while its run waits on no case a rung holds, closing, in review in any gate but the approval's; a card back from a wait holds none until the bound grants it its slot again). A never-started card starts only under it, and only while the nodes hold a session place for it (see the work bound in tasks.md) | 0 and absent read DefaultWorkInProgress 5. A negative one is refused: "project %s: work_in_progress %d: a count of cards" | the card waits queued and its face reads "waits for its turn to start (%d running)", with no count of the cards ahead, since a card behind another may start first where it takes none of the room that one waits for; the reason is "work bound %d of %d", with ", %d resumed first" while a resumed card is ahead of it, ", #%d first" while a card of the project ahead of it in the queue's line waits for a slot, ", %s#%d first" while another project's card does, whose face then reads "waits for #%d to start first (%d running)" or "waits for %s#%d to start first (%d running)", and ", %d CI jobs first" while CI jobs that began to wait for room before it keep it, whose face then reads "waits for %d CI jobs to start first (%d running)" |
 | ci | in a project's file: `ci: {jobs: {<job name>: {memory: <quantity>, cpu: <quantity>}}}`, what the CI runner pod of each named job requests, by the job's name as Forgejo lists it in `actions/runners/jobs`, the name the `factory.ci.job.queue` metric carries. Each runner is bound to its job, so its pod requests that job's size, and its pod carries the label `factory.ai/job` | absent, or a job or field it leaves out, reads 1Gi and 1 CPU. A value that is no Kubernetes quantity, is 0, or is above the runner pod's limit of 5Gi and 4 CPUs is refused: "project %s: ci job %s: memory %q: a Kubernetes quantity above 0 and at most the runner pod's limit 5Gi, or leave it out for 1Gi" | a job sized too small is killed at its node's pressure; one sized too large waits for room it does not use |
 | cache_gib | in a project's file: the cap of each of its two caches, its CI cache and its agents' cache, in GiB. The cache's claim requests it, infra's local-path setup prunes the directory to it, and every node keeps that much room for each cache before it places a CI pod | absent reads DefaultCacheGiB 10. Outside 1 to 10 it is refused: "project %s: cache_gib %d: set 1 to 10 GiB, or leave it out for 10" | a cache above its cap loses its oldest files at the next claim or sweep |
 
@@ -1332,7 +1333,10 @@ request and a `follow_step` event.
    that is still waiting is waited for, for at most 30 minutes. Then one pass of the dependency
    probes (object storage, provider API, Forgejo, Postgres, Temporal and OpenBao unsealed) and one
    call of the `small` class through the gateway must answer. Then no alert of the project's
-   namespaces may start in the 10 minutes after the merge. A firing that a rollout window holds counts.
+   namespaces may be first raised in the 10 minutes after the merge: one open before it does not
+   count, however often it fires again, and neither does one whose rule carries the label `provider: "true"`. A firing that a rollout window holds counts once the
+   alert intake files it and never once it judges it noise, and the judgment waits for that, as a
+   roll's watch does (32 minutes after the firing at the latest).
 4. A good move ends the run as `done` and starts the routine's next run at once, so the
    chain goes on while a part is behind. A failed move starts none, so a cluster that fails
    every judgment does not fail every part in turn: the next run is the schedule's. Every

@@ -78,9 +78,10 @@ type Task struct {
 	// once the card is admitted.
 	QueueReason string
 	QueueSince  *time.Time
-	// ResumedAt is when a card back from a wait began to wait queued for a
-	// session slot under the work bound (SetResumeWait); nil for every
-	// other card, and once the card runs. Such a card holds no slot.
+	// ResumedAt is when a card back from a wait began to wait for a
+	// session slot under the work bound: queued (SetResumeWait), or at the
+	// end of a case its run waited on; nil for every other card, and once
+	// the card runs. Such a card holds no slot.
 	ResumedAt *time.Time
 	// Gate is the gate the task is in (Gate* constants) since GateSince;
 	// none once it finished, and never for the human lane.

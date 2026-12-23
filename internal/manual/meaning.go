@@ -84,7 +84,7 @@ func GateMeaning(gate string) string {
 	case GateReproduction:
 		return "the issue's reproduction command against the fix"
 	case GateCriteria:
-		return "the plan's criteria tests against the assembled feature"
+		return "a plan card's tests of the criteria it carries on its head, and on the integration card every criterion against the assembled feature"
 	case GateReview:
 		return "a model reviews the diff"
 	case GateAudit:

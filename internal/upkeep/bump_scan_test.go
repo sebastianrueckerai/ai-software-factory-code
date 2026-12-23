@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
@@ -165,17 +166,21 @@ func TestTheScanStartsTheUpdateForAFixAndKeepsOneCardForTheRest(t *testing.T) {
 
 func n2s(n int) string { return string(rune('0' + n)) }
 
-// A scan card handed to the factory stands as its agent card: while the
-// agent card works, a scan that finds the same vulnerability files no
-// second card and leaves the agent card as it is; once the agent card
-// ends with the vulnerability still in main, the next scan files a new
-// card.
-func TestTheAgentCardOfAHandedOverScanCardIsItsOpenCard(t *testing.T) {
+// A finding a card that has not ended carries files no second card: the
+// agent card a hand-over of the scan card filed carries the scan card's
+// findings though its agent rewrote its text to name none of them, and a
+// finding no card carries gets a card of its own. Once the agent card
+// ends with its finding still in main, the next scan puts the finding on
+// the open scan card again.
+func TestAFindingAnOpenCardCarriesFilesNoSecondCard(t *testing.T) {
 	b := newBumpRigTree(t, bumpMain(), func(tree *policy.Tree) {
 		tree.Document.Routines = append(tree.Document.Routines, policy.Routine{Name: "vulnerability-scan", Title: "Scan main of every project",
 			Files: policy.FilesReport, Pass: policy.PassScan, Schedule: []policy.Trigger{{Cron: "30 4 * * *"}}})
 	})
-	found := []upkeep.Finding{{Package: upkeep.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/net"}, Version: "0.1.0", Path: "go.mod", ID: "GO-2026-4"}}
+	net := upkeep.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/net"}
+	four := upkeep.Finding{Package: net, Version: "0.1.0", Path: "go.mod", ID: "GO-2026-4"}
+	five := upkeep.Finding{Package: net, Version: "0.1.0", Path: "go.mod", ID: "GO-2026-5"}
+	found := []upkeep.Finding{four}
 	day := bumpDue.UTC().Format("20060102")
 	b.pod = func(kind string, secret map[string]string) (string, int32) {
 		if kind == "database pod" {
@@ -200,28 +205,39 @@ func TestTheAgentCardOfAHandedOverScanCardIsItsOpenCard(t *testing.T) {
 	}
 	run()
 	cards := scanCards()
-	if len(cards) != 1 {
-		t.Fatalf("cards %+v, want one scan card", cards)
+	if len(cards) != 1 || !strings.Contains(cards[0].Objective, "GO-2026-4") {
+		t.Fatalf("cards %+v, want one scan card listing GO-2026-4", cards)
 	}
-	const title = "Decide what ai-software-factory-code does about 1 known vulnerability no update moves"
 	agent := kernel.Task{ID: "t-agent", Kind: "agent", Status: "running", Track: policy.TrackDirect, Source: kernel.SourceRoutine, Repository: bumpRepo, RiskClass: "standard",
-		Objective: title + "\n\nhanded over by alice", BudgetEUR: 2}
+		Objective: "Build with a patched x/net\n\nThe scan lists a finding in golang.org/x/net; move it to a fixed version.", BudgetEUR: 2}
 	if err := b.store.CreateTask(t.Context(), agent); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.store.EndClosed(t.Context(), cards[0].ID, cases.HumanCardWaits, "The factory runs it as #9."); err != nil {
+	if _, err := b.store.InsertIntakeEvent(t.Context(), kernel.IntakeEvent{TaskID: cards[0].ID, Kind: factoryd.IntakeHandover, Author: "alice", Body: agent.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.store.TransitionTask(t.Context(), cards[0].ID, cases.HumanCardWaits, "done"); err != nil {
 		t.Fatal(err)
 	}
 	run()
 	got, _, err := b.store.Task(t.Context(), agent.ID)
 	if n := len(scanCards()); err != nil || n != 1 || got.Status != "running" || got.Objective != agent.Objective {
-		t.Fatalf("the scan while the agent card works: %d scan cards, agent card %s %q (%v); want the one closed card and the agent card as it was", n, got.Status, got.Objective, err)
+		t.Fatalf("the scan while the agent card works: %d scan cards, agent card %s %q (%v); want the one done card and the agent card as it was", n, got.Status, got.Objective, err)
+	}
+	found = []upkeep.Finding{four, five}
+	run()
+	cards = scanCards()
+	if len(cards) != 2 || !strings.Contains(cards[1].Objective, "about 1 known vulnerability no update moves") ||
+		!strings.Contains(cards[1].Objective, "GO-2026-5") || strings.Contains(cards[1].Objective, "GO-2026-4") {
+		t.Fatalf("the scan of a new finding: cards %+v, want a second card for GO-2026-5 alone", cards)
 	}
 	if _, err := b.store.DB().ExecContext(t.Context(), `UPDATE tasks SET status = 'failed', finished_at = now() WHERE id = $1`, agent.ID); err != nil {
 		t.Fatal(err)
 	}
 	run()
-	if cards := scanCards(); len(cards) != 2 || !strings.HasPrefix(cards[1].Objective, title) || cards[1].ID == cards[0].ID {
-		t.Fatalf("the scan after the agent card failed: cards %+v, want a new scan card", cards)
+	again := scanCards()
+	if len(again) != 2 || again[1].ID != cards[1].ID || !strings.Contains(again[1].Objective, "about 2 known vulnerabilities no update moves") ||
+		!strings.Contains(again[1].Objective, "GO-2026-4") {
+		t.Fatalf("the scan after the agent card failed: cards %+v, want the open scan card listing GO-2026-4 and GO-2026-5", again)
 	}
 }

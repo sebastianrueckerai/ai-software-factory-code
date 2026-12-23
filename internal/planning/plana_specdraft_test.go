@@ -373,11 +373,11 @@ func TestAReplanReplacesAndRetiresCriteria(t *testing.T) {
 }
 
 // A test criterion's test is written by the card that cites it, in the
-// package whose code it checks: a suite in a proofs/ directory, where the
-// prover writes the hold-outs' tests, is a finding on the criterion, so no
-// card lists proofs/ to carry it. The whiteboard's board_crud moved there
-// is one; a package named proofs deeper down is none; back in
-// internal/board it passes.
+// package whose code it checks: a suite in a proofs directory at any
+// depth, where the prover writes the extra promises' tests, is a finding
+// on the criterion, so no card lists such a directory to carry it. The
+// whiteboard's board_crud moved to ./proofs is one, and so is its
+// ui_canvas test under web/src/proofs; back in internal/board it passes.
 func TestACriterionsSuiteInAProofsDirectoryIsAFinding(t *testing.T) {
 	w := stagesStart(t, nil)
 	spec, criteria, _ := whiteboard()
@@ -386,13 +386,14 @@ func TestACriterionsSuiteInAProofsDirectoryIsAFinding(t *testing.T) {
 	}
 	c := criteria.Criteria[0]
 	c.Suite = "./proofs/board_crud"
-	const found = `plan: criterion board_crud: suite "./proofs/board_crud" lies under proofs/, where the prover writes the extra promises' tests, which no card may list: ` +
-		"name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there"
-	wantText(t, "board_crud in proofs/", w.draft(policy.ToolPutCriterion, c),
-		"stored criterion board_crud (new). 1 finding on this criterion:\n- "+found+"\nPut board_crud again with the fields that fix them.\nThe filing still lacks 1 thing: plan_list shows them.")
-	if got := w.draft(policy.ToolPutCriterion, map[string]any{"id": "board_crud", "suite": "./internal/proofs"}); !strings.HasPrefix(got.Text, "stored criterion board_crud (changed: suite). No findings on this criterion.\n") {
-		t.Fatalf("board_crud in internal/proofs: %q, refused %q; want no finding on the criterion", got.Text, got.Findings)
+	found := func(suite string) string {
+		return `plan: criterion board_crud: suite "` + suite + `" lies in a proofs directory, where the prover writes the extra promises' tests, which no card may list: ` +
+			"name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there"
 	}
+	wantText(t, "board_crud in proofs/", w.draft(policy.ToolPutCriterion, c),
+		"stored criterion board_crud (new). 1 finding on this criterion:\n- "+found("./proofs/board_crud")+"\nPut board_crud again with the fields that fix them.\nThe filing still lacks 1 thing: plan_list shows them.")
+	wantText(t, "board_crud in web/src/proofs/", w.draft(policy.ToolPutCriterion, map[string]any{"id": "board_crud", "suite": "web/src/proofs/ui_canvas.test.tsx"}),
+		"stored criterion board_crud (changed: suite). 1 finding on this criterion:\n- "+found("web/src/proofs/ui_canvas.test.tsx")+"\nPut board_crud again with the fields that fix them.\nThe filing still lacks 1 thing: plan_list shows them.")
 	wantText(t, "board_crud in internal/board", w.draft(policy.ToolPutCriterion, map[string]any{"id": "board_crud", "suite": "internal/board"}),
 		"stored criterion board_crud (changed: suite). No findings on this criterion.\nThe filing would pass: file it with file_criteria.")
 }

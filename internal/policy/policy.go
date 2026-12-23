@@ -1343,7 +1343,8 @@ const ClassCoder = "coder"
 const ClassAnalyzer = "analyzer"
 
 // ClassProver is the class of a plan's prover: a report session that
-// writes one test per criterion on main and files them with file_proofs.
+// writes one test per kept extra promise and per judgement or human
+// criterion on main and files them with file_proofs.
 const ClassProver = "prover"
 
 // The gateway's paid tools: a class allows one by listing it in

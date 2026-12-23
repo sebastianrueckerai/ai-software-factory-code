@@ -33,6 +33,17 @@ func (s *policyStore) CurrentPolicy(ctx context.Context) (policy.Version, bool, 
 	return policy.Current(ctx, s.db)
 }
 
+// CheckinSpent is what the ledger booked for card's check-in calls since
+// since: the rows of the conversations on the card itself, not the ones a
+// case judges.
+func (s *policyStore) CheckinSpent(ctx context.Context, card string, since time.Time) (float64, error) {
+	var eur float64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(sum(eur), 0)::float8 FROM ledger WHERE card = $1 AND case_id = 0 AND split_part(ref, '/', 1) = $2 AND created_at >= $3`,
+		card, policy.PurposeCheckin, since).Scan(&eur)
+	return eur, err
+}
+
 // Costs is the ledger's days from from to to, both included
 // (policy.LedgerCosts).
 func (s *policyStore) Costs(ctx context.Context, from, to time.Time) (policy.Costs, error) {

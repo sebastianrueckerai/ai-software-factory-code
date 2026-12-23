@@ -390,8 +390,12 @@ func TestASmallCardPassesAWaitingOneOnlyInRoomItDoesNotNeed(t *testing.T) {
 		if got, want := reason(t, s, "p2"), "work bound 1 of 100, "+ahead; got != want {
 			t.Errorf("resumed %v: the second plan card's reason = %q, want %q", resumed, got, want)
 		}
-		if got := cardfaces.SlotWaitWords(reason(t, s, "p2")); got != "waits for its turn to start" {
-			t.Errorf("resumed %v: the second plan card %s", resumed, got)
+		words := fmt.Sprintf("waits for #%d to start first", old.IssueNumber)
+		if resumed {
+			words = "waits for its turn to start"
+		}
+		if got := cardfaces.SlotWaitWords(reason(t, s, "p2")); got != words {
+			t.Errorf("resumed %v: the second plan card %s, want %s", resumed, got, words)
 		}
 		if !resumed {
 			if got, want := reason(t, s, "old"), "work bound 0 of 0 on the nodes"; got != want {
@@ -676,6 +680,40 @@ func TestARunnerPodsFreedRoomGoesToWhoeverWaitedFirst(t *testing.T) {
 	}
 }
 
+// A gate's runner pod stands in the same line as a CI job: node a's 4Gi
+// are free once its runner pod ended, a direct card waits for room since
+// t0, and a reproduction pod that began to wait a minute later waits
+// behind it; one that began before the card takes a. A CI job that began
+// to wait before it is ahead of it too.
+func TestAGateRunnerPodWaitsBehindWhoeverWaitedFirst(t *testing.T) {
+	ctx := context.Background()
+	api := kubetest.New(t)
+	putNode(api, "a", "89671164575", "7950m", "4Gi", "[]")
+	putPod(api, "factory-agents-ci-1", "ci-runner", "a", "6Gi", "1", "4Gi")
+	s := factorydtest.Store(t, "workflow")
+	p := placer(t, api)
+	p.Cards = s.RoomWaiters
+	w, _ := bounded(s, p)
+	if admit(t, s, w, "direct", "c") != 0 {
+		t.Fatal("the card was admitted beside the runner pod")
+	}
+	waitsSince(t, s, "c", t0)
+	api.Delete("/api/v1/namespaces/factory-agents-ci-1/pods/ci-runner")
+	if _, r, why, _, err := p.Take(ctx, "ns-g/repro-1", bigJobNeed, t0.Add(time.Minute)); r != nil || why != "1 ahead in line for a node" || err != nil {
+		t.Fatalf("the later reproduction pod: placed %v, why %q, %v; want it waits behind the card", r != nil, why, err)
+	}
+	p.Jobs = func() []factoryd.RoomWait {
+		return []factoryd.RoomWait{{Need: bigJobNeed, Since: t0.Add(-2 * time.Minute)}}
+	}
+	if _, r, why, _, err := p.Take(ctx, "ns-g/repro-1", bigJobNeed, t0.Add(-time.Minute)); r != nil || why != "1 ahead in line for a node" || err != nil {
+		t.Fatalf("the reproduction pod behind a job: placed %v, why %q, %v; want it waits behind the job", r != nil, why, err)
+	}
+	p.Jobs = nil
+	if _, r, why, _, err := p.Take(ctx, "ns-g/repro-1", bigJobNeed, t0.Add(-time.Minute)); r == nil {
+		t.Fatalf("the reproduction pod that waited first waits: %s %v", why, err)
+	}
+}
+
 // The room an admission found for a card stays the card's until its
 // session's pod takes it. Node a holds a runner pod of 4Gi; a direct card
 // waits for room since t0 and a 4Gi job since a minute later. When the
@@ -811,7 +849,7 @@ func TestASessionPassesAJobThatWaitedLongerOnlyInRoomItDoesNotNeed(t *testing.T)
 // waits for room no longer.
 func TestTheCIQueueHandsThePlacerTheJobsThatWaitForRoom(t *testing.T) {
 	ctx := context.Background()
-	q := factoryd.NewCIQueue(telemetry.Noop())
+	q := factoryd.NewCIQueue(telemetry.Noop(), nil)
 	q.Observe(ctx, "pr-untrusted", []forge.CIJob{{ID: 7, Name: "check", Status: "waiting"}, {ID: 8, Name: "lint", Status: "waiting"}})
 	since := q.Since(7)
 	q.SetRoomless(map[int64]kube.PodNeed{7: bigJobNeed})
@@ -826,6 +864,35 @@ func TestTheCIQueueHandsThePlacerTheJobsThatWaitForRoom(t *testing.T) {
 	q.Observe(ctx, "pr-untrusted", []forge.CIJob{{ID: 8, Name: "lint", Status: "waiting"}})
 	if got := q.RoomWaits(); len(got) != 0 {
 		t.Fatalf("after job 7 left the list: %+v, want none", got)
+	}
+}
+
+// A CI job keeps its place in the line across a restart of factoryd:
+// Forgejo's list carries no time, so the time the first poll saw the job
+// waiting is the store's, and the restarted queue's first poll reads it
+// back. A job that left the list leaves the store too: listed again, it
+// waits from the poll that sees it again.
+func TestACIJobKeepsItsPlaceInTheLineAcrossARestart(t *testing.T) {
+	ctx := context.Background()
+	s := factorydtest.Store(t, "workflow")
+	both := []forge.CIJob{{ID: 7, Name: "check", Status: "waiting"}, {ID: 8, Name: "lint", Status: "waiting"}}
+	first := factoryd.NewCIQueue(telemetry.Noop(), s)
+	first.Observe(ctx, "pr-untrusted", both)
+	since := first.Since(7)
+	restarted := factoryd.NewCIQueue(telemetry.Noop(), s)
+	restarted.Observe(ctx, "pr-untrusted", both)
+	if got := restarted.Since(7); !got.Equal(since) {
+		t.Fatalf("after the restart job 7 waits since %v, want %v", got, since)
+	}
+	restarted.Observe(ctx, "pr-untrusted", both[1:])
+	time.Sleep(time.Millisecond)
+	again := factoryd.NewCIQueue(telemetry.Noop(), s)
+	again.Observe(ctx, "pr-untrusted", both)
+	if got := again.Since(7); !got.After(since) {
+		t.Fatalf("job 7, listed again after it left, waits since %v, want after %v", got, since)
+	}
+	if got := again.Since(8); !got.Equal(restarted.Since(8)) {
+		t.Fatalf("job 8, listed throughout, waits since %v, want %v", got, restarted.Since(8))
 	}
 }
 

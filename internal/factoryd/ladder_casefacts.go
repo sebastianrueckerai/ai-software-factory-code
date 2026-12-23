@@ -71,10 +71,18 @@ func (r *ladder) atCaseOf(ctx context.Context, f *cases.CaseFacts, t kernel.Task
 			f.Dependencies = []cases.DepFact{d}
 		}
 	}
+	f.HandedUp = ""
 	if c.Kind != casekinds.CaseMergeApproval {
 		return
 	}
 	r.approvedOn(ctx, f, c)
+	if c.ID != 0 {
+		steps, err := r.store.CaseSteps(ctx, c.ID)
+		if err != nil {
+			f.Partial = append(f.Partial, partialCaseSteps+": "+r.scrub(activityio.ErrMessage(err)))
+		}
+		f.HandedUp = handedUpWhy(steps)
+	}
 	pin, _ := sessionfacts.ToInt(c.Facts["policy_version"])
 	v, err := r.pinnedVersion(ctx, int64(pin))
 	if err != nil {
@@ -82,6 +90,30 @@ func (r *ladder) atCaseOf(ctx context.Context, f *cases.CaseFacts, t kernel.Task
 		return
 	}
 	f.HumanClasses = v.Document.Risk.HumanClasses()
+}
+
+// partialCaseSteps names the read of a merge case's steps that failed,
+// which leaves its face's why line to the line of no hand-up.
+const partialCaseSteps = "case steps"
+
+// handedUpWhy is how the factory agent's newest step of steps, a merge
+// case's, left the case to the human: in the factory's words, the agent's
+// own are its view on the face. "" when no step of rung 2 ended handed up.
+func handedUpWhy(steps []cases.CaseStep) string {
+	for k := len(steps) - 1; k >= 0; k-- {
+		s := steps[k]
+		switch {
+		case s.Rung != 2 || s.Outcome != cases.StepHandedUp:
+			continue
+		case strings.HasPrefix(s.Found, markProviderRefused):
+			return "The factory agent did not judge it: the model provider refused."
+		case s.Found == RungTwoStopped || strings.Contains(s.Found, expiredMark) || stillWaits(s.Found) != "":
+			lead, _ := StepWords(s)
+			return lead
+		}
+		return "The factory agent handed it to a human."
+	}
+	return ""
 }
 
 // approvedOn reads f.ApprovedOn for stored merge case c: the newest

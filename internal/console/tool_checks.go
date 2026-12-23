@@ -249,7 +249,7 @@ func (t *turn) checkRetry(in *toolInput) error {
 	if err != nil {
 		return err
 	}
-	return retryCheck(k)
+	return retryCheck(k, t.a)
 }
 
 // checkRequestChanges is request_changes's check: the plan's pending

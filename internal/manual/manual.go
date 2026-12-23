@@ -42,8 +42,8 @@ plan card --> spec, stages and criteria --> confirmation --> per stage: cards --
 1. The planner reads the repository and writes the spec, the plan's stages in build order and the criteria. A criterion is one promise with an id. A test, a test suite, a model or a human settles it.
 2. A human confirms the spec and its criteria. A card that finds one wrong raises a question and rewrites nothing. Only a replan or the turn of a later stage changes the criteria: a changed criterion files under a new id that replaces the old one, and a revision that changes them asks for confirmation again. A project on full auto confirms without a human.
 3. The planner files the cards of one stage in dependency order: foundation cards first, the stage's integration card last. Every other card cites the criteria it works for.
-4. The prover writes one test for each criterion and for each extra promise a human kept: a claim the criteria missed. No card's sandbox holds these tests.
-5. Each card runs as every card does. A merged card is evidence for its criteria, not the verdict.
+4. A card writes the test of each test criterion it carries, under the name and in the suite the criterion gives; the card's issue says which card carries which test. The prover writes the tests of the extra promises a human kept, claims the criteria missed, and the tests that write the artifacts of the judgement and human criteria. No card's sandbox holds the prover's tests.
+5. Each card runs as every card does. Before a card merges, the criteria gate runs on its head each test it carries that no other carrier of it still has to merge, and a missing or red test holds the merge. A merged card is evidence for its criteria, not the verdict.
 6. On a stage's integration card every current test runs on the assembled feature. A green test meets its criterion. Any other test goes to the builder with its code and its output, and the builder fixes the work or the test.
 7. Once every current criterion is met or waived, the next stage starts. After the last stage the plan closes.
 `

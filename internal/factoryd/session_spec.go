@@ -238,6 +238,22 @@ var errSuperseded = errors.New("another attempt supervises the session")
 // so Temporal runs the attempt on from the heartbeat on the next factoryd.
 var errWorkerStop = errors.New("factoryd stopping; the session's work in progress is on the branch for the retry")
 
+// errStoppedBeforeBrief ends a session factoryd's stop met before the brief
+// reached its pod: the pod is deleted, as one that ran on would code with
+// no brief, and the retry on the next factoryd starts the session afresh,
+// its start check-in from its start.
+var errStoppedBeforeBrief = errors.New("factoryd stopping before the session's brief; the next factoryd starts the session afresh")
+
+// stopped reports whether workerStop is closed: factoryd is stopping.
+func stopped(workerStop <-chan struct{}) bool {
+	select {
+	case <-workerStop:
+		return true
+	default:
+		return false
+	}
+}
+
 // workerTerminationGrace is how long a stopped worker gets to commit and
 // push its work in progress before the kubelet kills it; runSession reads
 // its log workerStopWait, five seconds longer.

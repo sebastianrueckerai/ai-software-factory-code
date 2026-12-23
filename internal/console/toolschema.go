@@ -23,6 +23,33 @@ func chatTiers() prompts.Tools {
 	return p.Tools
 }
 
+// readStep is the profile of the read on premium of a wake's text, which
+// passes, rewrites or drops it: read_reply and the reads that judge the
+// text, no tool that acts.
+const readStep = "tell-read"
+
+// step is the profile the turn runs: the read of a wake's text in its
+// read on premium, else the project agent's.
+func (t *turn) step() string {
+	if _, read := t.reader(); read == 2 {
+		return readStep
+	}
+	return "project-agent"
+}
+
+// readTools are the reads of readStep's profile.
+func readTools() []string {
+	p, _ := prompts.ProfileOf(readStep, policy.StepChange{})
+	return p.Tools.Chat
+}
+
+// readRefusal refuses tool name in the read of case id, with how the read
+// ends.
+func readRefusal(name string, id int64) string {
+	return fmt.Sprintf("Refused: this read passes, rewrites or drops the text, and `%s` is none of its tools: end it with `read_reply` and `case_id` %d. "+
+		"A decision on a card or another case is made in that case's own turn.", name, id)
+}
+
 // chatTier is the tier of the project agent's tool name: tool_schema
 // stands in every request beside the core tools.
 func chatTier(name string) string {
@@ -104,18 +131,19 @@ func (t *turn) fetch(name string) {
 	t.fetched = slices.DeleteFunc(slices.Clone(policy.ChatTools), func(n string) bool { return n != name && !slices.Contains(t.fetched, n) })
 }
 
-// offered builds the request's tool list: the profile's core tools, the
+// offered builds the request's tool list: the turn's profile's core tools, the
 // attached tools when a row of the thread carries an attachment, the
 // fetched rare tools, and tool_schema when any rare tool is not fetched,
 // each one the turn's human holds the access table's roles for and none
 // an agent tool on a project without agents.
 func (t *turn) offered() []factoryd.OperatorTool {
-	tiers := chatTiers()
+	p, _ := prompts.ProfileOf(t.step(), policy.StepChange{})
+	tiers := p.Tools
 	var core, attached, fetched, index []chatTool
 	for _, tool := range t.c.chatTools() {
 		if tool.name == "read_reply" {
-			// in every turn: the tools of a thread's turns are one list,
-			// which the provider's prompt cache serves
+			// in every turn: the tools of a thread's turns on one class are
+			// one list, which the provider's prompt cache serves
 			core = append(core, tool)
 			continue
 		}

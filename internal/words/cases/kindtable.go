@@ -140,6 +140,8 @@ var KindTable = []CaseKindRow{
 		Decision: "the reader's own outcome ends it: handled, ask, tell or nothing"},
 	{Kind: casekinds.CaseArchitecture, Words: "broken structure rule", Rung0: []string{"wait_on_switch"}, NoRung1: architectJudges, Rung2: Rung2Nothing, Rung2Why: architectJudges,
 		Decision: "whether a structure rule holds or the architecture changes is the architect's or a human's decision"},
+	{Kind: casekinds.CaseRollRevert, Words: "roll's revert", NoRung1: rollRevertHuman, Rung2: Rung2Nothing, Rung2Why: rollRevertHuman, Exception: rollRevertHuman,
+		Decision: rollRevertHuman},
 }
 
 // KindRow is kind k's row of the kind table, the zero row for a kind it
@@ -180,6 +182,7 @@ const (
 	dayCapLift       = "only a human lifts the day cap: a reset of its count in the status panel or a raise by a commit"
 	monthCapLift     = "only a human lifts the month cap: a reset of its count in the status panel or a raise by a commit"
 	projectCapLift   = "only a human lifts the project's month cap: a reset of its count in the status panel or a raise by a commit"
+	rollRevertHuman  = "the factory's own revert of the roll did not merge, so whether main keeps the images the watch judged bad is a human's decision"
 )
 
 // What retires the kinds that share a row of rung 0, and why a stop on a

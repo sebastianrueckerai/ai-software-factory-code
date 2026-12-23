@@ -18,3 +18,9 @@ const RolloutSettle = 10 * time.Minute
 // Deployment at its ten-minute progress deadline. A rollout not settled
 // by then holds no alert any more and raises its own (RolloutPass).
 const RolloutCap = 30 * time.Minute
+
+// HeldJudged is the longest a firing a rollout's window held waits for the
+// alert intake's judgment after it was raised: the window holds it
+// RolloutCap after its rollout's apply at the most, and the intake's
+// minute sweep files it or judges it noise within two sweeps of the end.
+const HeldJudged = RolloutCap + 2*time.Minute

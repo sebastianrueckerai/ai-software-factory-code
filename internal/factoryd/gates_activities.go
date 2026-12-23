@@ -19,6 +19,7 @@ func (p *gates) activities() map[string]any {
 		stepnames.ActivityReportMergeFailure:          p.ReportMergeFailure,
 		stepnames.ActivityReportMergeRetriesExhausted: p.ReportMergeRetriesExhausted,
 		stepnames.ActivityUnjudged:                    p.Unjudged,
+		stepnames.ActivityCarriedDue:                  p.CarriedDue,
 		stepnames.ActivityHoldMerge:                   p.HoldMerge,
 		stepnames.ActivitySuperviseGate:               p.SuperviseGate,
 		stepnames.ActivityDropTrip:                    p.DropTrip,

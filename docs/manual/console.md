@@ -468,14 +468,24 @@ resources page, a period that recurs and no instant.
   wake that ends in text without `read_reply` is refused once, and text
   it still ends with is a `tell`. A timer wake's plain text opens no
   case. The project agent reads the case in a turn of its own on
-  `premium`, at the project's autonomy level, and ends it with
-  `read_reply` and its `case_id` with any outcome, `ask` and `tell`
-  coming to the human as a chat row. A case has at most one read on
+  `premium` (the profile `tell-read`), which passes, rewrites or drops
+  the text and acts on nothing: it holds `read_reply` and the reads that
+  check what a text states (`find_cards`, `card`, `history`,
+  `board_digest`, `costs`, `pr`, `session`, `ci`, `alerts`, `inbox`), and
+  any other call is refused, since a decision on a card or another case
+  is made in that case's own turn. It ends the case with `read_reply` and
+  its `case_id`: `tell` or `ask` come to the human as a chat row, `nothing`
+  drops the text, and `handled` is refused. A `tell` or an `ask` whose
+  text or choices call a human an operator or a member is refused (the
+  word where a human is asked, waited for or acts, as "ask the operator"
+  or "the operator must press"; not "the CNPG operator" or "a member of
+  the list") with the fitting words, in the wake and in the read, by the
+  check the console's own copy passes (`cases.HumanWordFault`). A case has at most one read on
   each step. A factoryd that starts drops the wake rows the stopped one
   left queued, which the Waker sends again from their events, and starts
   again each read the stopped one left in progress within its due, on
   the thread of the wake. `read_reply` stands in every turn's tool list,
-  so the turns of a thread send one tool list; a turn that is neither a
+  so the turns of a thread on one class send one tool list; a turn that is neither a
   deciding wake nor a read is refused, with how that turn ends. In
   a wake's turn a call that needs a human's press becomes an `ask` whose
   `Do it` choice runs the call. A case that climbs its rungs is acted on in
@@ -1406,7 +1416,11 @@ when none still fires, the card closes. A rule labelled `event: "true"`
 resolve is recorded without a comment and closes no card, neither through
 the pre-check nor as a cleared alert. A later fact closes it instead,
 every minute: a Job failed card once the failed Job's CronJob completes a
-later run, a claim's card once the claim is bound or gone, a HelmRelease's
+later run (and a Job a CronJob owns opens no card at all while that run has
+not had its time: the firing waits for the CronJob's period and a fifth of it
+after its start, at most 12 minutes, and a later run that completed drops it
+with no card and no wake, while a later run that did not complete opens the
+card at that time; a Job no CronJob owns opens its card at once), a claim's card once the claim is bound or gone, a HelmRelease's
 once Flux reads it Ready for its generation or it is gone, the last two
 only while no human acted on the card. A premium card stays until a human
 closes it: only the model behind premium could tell that premium serves
@@ -1450,7 +1464,14 @@ the scheduler and the provisioner retry it themselves.
 
 The factory's own rules are `k8s/alerts/*.json`, ConfigMap `signoz-rules`
 in namespace `factory`: 5xx rate above 5 % per service (factoryd, its
-console and the gateway trace every request but the probes), factoryd and
+console and the gateway trace every request but the probes), counting
+only a service's own 5xx; the gateway's requests whose model or tool
+provider answered 5xx or did not answer (the server span's
+`upstream.failed`, which the gateway sets where the provider's answer
+comes back) have their own rule, Model and tool providers fail above 5 %
+of the gateway's requests, of severity `warning` and with the label
+`provider: "true"`, by which no roll's watch and no follow move's
+judgment counts it; factoryd and
 the gateway each started 3 times in 10 minutes (the kubelet's `Started`
 events: a crash restart and a replaced pod both count), the CI queue's p95
 above 5 minutes (`factory.ci.job.queue.bucket`: SigNoz stores a histogram

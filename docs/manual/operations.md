@@ -509,12 +509,17 @@ database, and the scan carries the date.
   a fixable one. Each later scan writes the card's text, and its issue's
   title and body, again with the current list instead of commenting; a
   finding the scan no longer finds leaves the list. When the list is
-  empty, the scan closes the card with a comment saying so. A card
-  handed to the factory ("Have the factory do it") stands as its agent
-  card while that card lives: the scan files no second card and leaves
-  the agent card as it is. A card a human or the agent closed, or an
-  agent card that ended, while findings remain is followed by a new one
-  at the next scan.
+  empty, the scan closes the card with a comment saying so. The list
+  leaves out each finding another card of the project that has not ended
+  carries, decided by its advisory ID or an alias: a card whose text names
+  it, and the agent card a hand-over of a scan card ("Have the factory do
+  it") filed, which carries the scan card's findings whatever its own text
+  says since (the hand-over's claim names the agent card). So a finding
+  such a card carries files no second card, and the scan leaves that card
+  as it is; a finding no card carries gets the scan card, filed anew when
+  none is open. Once the carrying card ends, done, closed or failed, with
+  the finding still in main, the next scan lists it again. A scan card
+  whose findings other cards all carry closes, saying so.
 - **The report.** The run reports each act, each ecosystem the copy
   lacks, and each main it could not scan, with why, as one inbox row by
   the routine's `tell`. A run that found nothing ends `no change`.
@@ -757,17 +762,19 @@ comes from its file alone.
   without its hash and sealed half. pgbouncer asks the client for no
   password and ignores the user it names, so the network policy is the
   access control: the inspection pods of the factory's projects (the pods
-  of the `inspect` tool, below) alone reach the port. The grants are one
-  migration
-  (`20261220190223_factory_reader.sql`), which grants only when the role
-  exists, since the seed creates the role outside the migrations, and a
-  migration applies once: the role must exist before the first boot that
-  applies the file. A base that gets the role later needs the file's row
-  deleted from `schema_migrations` and factoryd or the gateway restarted,
-  which applies it again. The test `TestEveryCredentialColumnIsDecided`
-  holds the set: a column must be readable by the role, on the test's deny
-  list, or `console_sessions`'s, so a new table, or a new column whose
-  name says credential, forces a grant or a place on the deny list.
+  of the `inspect` tool, below) alone reach the port. The grants are two
+  migrations (`20261220190223_factory_reader.sql`, and
+  `20261224150000_factory_reader_later_tables.sql`, by which the migrating
+  role grants the role SELECT on every table a later migration adds), which
+  grant only when the role exists, since the seed creates the role outside
+  the migrations, and a migration applies once: the role must exist before
+  the first boot that applies the files. A base that gets the role later
+  needs their rows deleted from `schema_migrations` and factoryd or the
+  gateway restarted, which applies them again. The test
+  `TestEveryCredentialColumnIsDecided` holds the set: a column must be
+  readable by the role, on the test's deny list, or `console_sessions`'s,
+  and a readable column whose name says credential fails it, so a new
+  table that holds a credential takes the grant back in its migration.
 - **SigNoz, the factory's gate alone.** caddy on port 8080 forwards to
   SigNoz's server with the header `SIGNOZ-API-KEY`, the key of the service
   account `factory-gate`, which holds SigNoz's viewer role, and without
@@ -952,7 +959,9 @@ Metrics, the duration buckets 5, 10, 30, 60, 120, 300, 600, 900, 1200,
   is not measured: it counts in `factory.ci.job.queue.unmeasured{label,job}`,
   and the histogram's low quantiles read high by that share. A job that
   is taken and finishes between two polls is never listed, so it is not
-  counted either. The `checks`
+  counted either. The first poll's time is kept in the store
+  (`ci_job_waits`), so a job that waits across a restart is measured from
+  it. The `checks`
   timeline step lists the head's jobs under `jobs`: `name`, `status`,
   `run_s` and, where measured, `queue_s`.
 - `factory.ci.buildvm.lifetime`, `.ready` (create to buildkitd's first
@@ -1434,15 +1443,30 @@ to a human without the gate supervisor's model call. After the merge the
 roll waits until every image it changed runs on its Deployment, then
 watches the 10 minutes of `rolloutSettle`: the gateway's `/healthz`
 through its Service and the dependency probes, read every 15 seconds (two
-failed reads in a row count), and the alerts of the factory namespace that
-began after the rollout. A rollout the task's wall-clock cap passes
-unconfirmed, and a watch that finds a failure, are reverted: the bot opens
-a pull request that reverts the roll's merge (`factory/roll-revert-<sha>`),
-merges it once its checks hold, and waits for the earlier images to run
+failed reads in a row count), and the alerts of the factory namespace
+first raised in those 10 minutes (the alert row's `raised_at`) whose
+rule carries no label `provider: "true"`: an alert already open before
+the rollout never counts, however often it fires again, and a provider's,
+such as a model provider's failures, tells without judging the roll. A
+warning of any other rule, such as a Job that failed, counts. A firing the alert intake holds for a rollout's window counts once
+the intake files it and never once it judges it the rollout's noise, and
+the watch waits past its 10 minutes for that judgment, until 32 minutes
+after the firing at the latest (the 30 minutes of `RolloutCap`, the
+longest a window holds, and two of the intake's minute sweeps); a firing
+still held then fails the watch with words that say so. The follow
+routine's judgment of a move counts its alerts by the same rule. A rollout the task's
+wall-clock cap passes unconfirmed, and a watch that finds a failure, are
+reverted: the bot opens a pull request that reverts the roll's merge
+(`factory/roll-revert-<sha>`), `factory-gate` approves it where `main`
+asks for an approval, `factory-merge` merges it once its checks hold, as
+it merged the roll, and the roll waits for the earlier images to run
 again. The roll ends failed in words that name the failure and the
 revert's pull request. A revert that conflicts with `main`, is refused or
-does not run says so and what a human does: revert the roll's merge on
-`main` by hand. A retried roll, a commit whose roll failed and whose pins
+does not run leaves the roll waiting on a human's `roll_revert` case,
+which names the failure and the revert's pull request and offers Merge
+the revert, which makes and merges the revert once more, and Keep the
+roll, which closes the revert's pull request and ends the roll done, its
+images live by a human's choice. No rung of the ladder answers it. A retried roll, a commit whose roll failed and whose pins
 `main` already holds, is judged live only once the Deployments run those
 pins. A failed roll is
 not retried: any new green commit on `main`, a no-op commit included,

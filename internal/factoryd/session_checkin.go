@@ -258,6 +258,12 @@ func argInt(a any) int {
 	return int(f)
 }
 
+// checkinLedger reads what the ledger booked for a card's check-ins, a
+// call its caller cut among them: the store's policy part answers it.
+type checkinLedger interface {
+	CheckinSpent(ctx context.Context, card string, since time.Time) (float64, error)
+}
+
 // checkinChat is the check-in's model: one call of the alias on the task's
 // account. The production client is CheckinGateway; tests script answers.
 type checkinChat interface {

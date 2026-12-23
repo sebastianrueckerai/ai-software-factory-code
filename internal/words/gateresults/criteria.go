@@ -20,6 +20,10 @@ type CriteriaResult struct {
 	// Pending: an invariant's required checks were still running, so it
 	// holds no row and a later run reads them again.
 	Pending bool `json:",omitempty"`
+	// Carried, on a plan card that is not its stage's integration card, are
+	// the ids of the criteria whose tests the card carries and the run ran
+	// on its head (CarriedDue's list as the gate read it).
+	Carried []string `json:",omitempty"`
 }
 
 const ProofNoArtifact = "no artifact" // a judgement or human proof's run that wrote no artifact under its name

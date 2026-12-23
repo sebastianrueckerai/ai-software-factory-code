@@ -36,7 +36,7 @@ import (
 // before: no slot is taken, or the one it holds is its own. A card holds
 // a slot while it runs or closes, while in review in any gate but the
 // approval's, and while queued with its admission stamped (CountAdmitted,
-// holdsSlot). A card parked on a person — waiting-human for an answer,
+// holdsSlot), but not while its run waits on a case a rung holds. A card parked on a person — waiting-human for an answer,
 // waiting-poster for a fund after a cap, the approval gate for the merge —
 // on a dependency (waiting-deps) or on its image (waiting-image) holds no
 // slot (roadmap 233): the bound counts only what runs. Entering the

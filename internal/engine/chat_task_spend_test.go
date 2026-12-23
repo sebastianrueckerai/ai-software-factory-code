@@ -221,3 +221,33 @@ func TestTheFieldRepairOnTheChatTaskIsJudgment(t *testing.T) {
 		t.Errorf("JudgmentRef: field-repair/small %v, operator/big %v; want true, false", policy.JudgmentRef("field-repair/small"), policy.JudgmentRef("operator/big"))
 	}
 }
+
+// A card's check-in cost is the ledger's: the rows of its check-in calls since the conversation
+// began, a cut call's booked row among them, and not the rows of a case's conversation, of another
+// card, of another purpose or from before.
+func TestACheckinsCostIsWhatTheLedgerBookedForItsCard(t *testing.T) {
+	s, ctx := factorydtest.Store(t, "engine"), context.Background()
+	since := time.Now().Add(-time.Minute)
+	db := s.DB()
+	for _, r := range []struct {
+		card, ref string
+		kase      int
+		eur       float64
+		at        time.Time
+	}{
+		{"t-a", "checkin/big", 0, 0.05, since.Add(time.Second)},
+		{"t-a", "checkin/big", 0, 0.03, since.Add(2 * time.Second)},
+		{"t-a", "checkin/big", 7, 0.5, since.Add(time.Second)},
+		{"t-a", "brief/big", 0, 0.4, since.Add(time.Second)},
+		{"t-b", "checkin/big", 0, 0.3, since.Add(time.Second)},
+		{"t-a", "checkin/big", 0, 0.2, since.Add(-time.Hour)},
+	} {
+		if _, err := db.ExecContext(ctx, `INSERT INTO ledger (task_id, kind, ref, card, case_id, eur, created_at) VALUES ('t-chat', 'model', $1, $2, $3, $4, $5)`,
+			r.ref, r.card, r.kase, r.eur, r.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.CheckinSpent(ctx, "t-a", since); err != nil || got != 0.08 {
+		t.Fatalf("CheckinSpent(t-a) = %v, %v; want 0.05 + 0.03 = 0.08", got, err)
+	}
+}

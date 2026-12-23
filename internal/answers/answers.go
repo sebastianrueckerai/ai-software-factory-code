@@ -127,7 +127,7 @@ type CriteriaAnswer struct{}
 // and the rest stay empty.
 type Criterion struct {
 	ID       string `json:"id" desc:"snake_case, unique in the plan"`
-	Kind     string `json:"kind" enum:"test,invariant,judgement,human" desc:"test: names claim, inputs, expected, suite and name; a card whose directories hold the suite writes it. invariant: names suite alone, a package path whose tests stay green. judgement: names claim, inputs (what the artifact a test writes must show) and prompt. human: names claim and evidence"`
+	Kind     string `json:"kind" enum:"test,invariant,judgement,human" desc:"test: names claim, inputs, expected, suite and name; the card that cites it and lists a directory holding the suite writes it. invariant: names suite alone, a package path whose tests stay green. judgement: names claim, inputs (what the artifact a test writes must show) and prompt. human: names claim and evidence"`
 	Promise  string `json:"promise" desc:"the claim in plain words, for a human who reads the board, not the plan"`
 	Claim    string `json:"claim,omitempty"`
 	Inputs   string `json:"inputs,omitempty"`

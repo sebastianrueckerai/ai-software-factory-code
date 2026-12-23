@@ -253,6 +253,24 @@ func (r *Placer) Read(ctx context.Context) (*nodeRoom, error) {
 	return r.look(ctx)
 }
 
+// FreeLine says what each node has free by the placer's own read, the room
+// the promises and the caches' reserve leave: "sf-0 2.1Gi of memory, 1400m
+// of CPU and 9.0Gi of ephemeral storage free, ...". "" when the nodes cannot
+// be read.
+func (r *Placer) FreeLine(ctx context.Context) string {
+	room, err := r.Read(ctx)
+	if err != nil || !room.read {
+		return ""
+	}
+	parts := make([]string, len(room.names))
+	for i, name := range room.names {
+		f := room.free[i]
+		parts[i] = fmt.Sprintf("%s %.1fGi of memory, %dm of CPU and %.1fGi of ephemeral storage free", name,
+			float64(max(f.Memory, 0))/(1<<30), max(f.CPU, 0), float64(max(f.Storage, 0))/(1<<30))
+	}
+	return strings.Join(parts, ", ")
+}
+
 // Take reads the room and, when need fits a node, promises it there for
 // the pod factoryd is about to create (pod, namespace/name): the node, and
 // the release that ends the promise when the pod will not be created. A
@@ -266,14 +284,15 @@ func (r *Placer) Read(ctx context.Context) (*nodeRoom, error) {
 // at since; ahead are the needs of the pods that wait in line before it,
 // and the placer adds the other kind's that began to wait before since: for
 // a CI runner's pod the cards that wait for room (Cards), for a session's
-// pod the CI jobs (Jobs). Each that fits a node now keeps the room, as
+// pod the CI jobs (Jobs), and for a gate's runner pod, a check of a card
+// in review as a CI job is, both. Each that fits a node now keeps the room, as
 // does each that fits none now unless no node could ever hold it or this
 // pod goes to a node where it takes none of the room it waits for (pick);
 // why counts those that keep it, and the pod waits in a queue.
 func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since time.Time, ahead ...kube.PodNeed) (node string, release func(), why string, queued bool, err error) {
 	ns, name, _ := strings.Cut(pod, "/")
 	var cards []kernel.Task
-	if name == CIRunnerPod && r.Cards != nil {
+	if (name == CIRunnerPod || strings.HasPrefix(name, runnerPodPrefix)) && r.Cards != nil {
 		var rerr error
 		if cards, rerr = r.Cards(ctx); rerr != nil {
 			log.Printf("room: the cards that wait for room cannot be read, so a CI job does not wait for them: %s", MaskedErr(rerr))

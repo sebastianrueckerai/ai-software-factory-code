@@ -70,9 +70,8 @@ type BoardTask struct {
 	// HeldFor is the issue of the open plan whose card this one waits
 	// behind in gate merge-queue without a queue row, 0 for none.
 	HeldFor int64
-	// SlotWait is the face's "<SlotWaitWords>, N ahead (L running)" of a
-	// card queued for a work slot, "" for any other: the resumed cards
-	// come first, then the never-started ones by filing.
+	// SlotWait is the face's "<SlotWaitWords> (L running)" of a card
+	// queued for a work slot, "" for any other.
 	SlotWait string
 	Question *cases.HumanQuestion
 	// AskRow is the detail of the live ask case's newest question_asked row.
@@ -144,14 +143,14 @@ func SlotWaiter(t kernel.Task) bool {
 }
 
 // SlotWaitWords is what a card with queue reason r waits for: room on
-// the nodes when no node can take its session pod, the card of another
-// project that keeps it when the reason names one (OtherFirst), the CI
-// jobs that keep it when the reason counts them, else its turn.
+// the nodes when no node can take its session pod, the card that starts
+// first when the reason names one (firstCard), the CI jobs that keep it
+// when the reason counts them, else its turn.
 func SlotWaitWords(r string) string {
 	if strings.Contains(r, kernel.NodesFull) {
 		return "waits for room on the nodes"
 	}
-	if ref := OtherFirst(r); ref != "" {
+	if ref := firstCard(r); ref != "" {
 		return "waits for " + ref + " to start first"
 	}
 	if i := strings.Index(r, kernel.CIJobsFirst); i >= 0 {
@@ -163,15 +162,16 @@ func SlotWaitWords(r string) string {
 	return "waits for its turn to start"
 }
 
-// OtherFirst is the card of another project, "owner/repo#N", that queue
-// reason r names as the one that starts first, "" when it names none.
-func OtherFirst(r string) string {
+// firstCard is the card, "#N" of the card's own project or "owner/repo#N"
+// of another, that queue reason r names as the one that starts first, ""
+// when it names none.
+func firstCard(r string) string {
 	i := strings.LastIndex(r, ", ")
 	if i < 0 {
 		return ""
 	}
 	ref, ok := strings.CutSuffix(r[i+2:], " first")
-	if !ok || !strings.Contains(ref, "/") || !strings.Contains(ref, "#") {
+	if !ok || !strings.Contains(ref, "#") {
 		return ""
 	}
 	return ref

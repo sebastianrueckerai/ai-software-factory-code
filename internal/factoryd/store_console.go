@@ -1,7 +1,6 @@
 package factoryd
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -252,7 +251,11 @@ func (s *consoleStore) BoardTasks(ctx context.Context, repository string) ([]car
 	if err != nil {
 		return nil, err
 	}
-	setSlotWaits(tasks)
+	live, err := s.CountAdmitted(ctx, repository)
+	if err != nil {
+		return nil, err
+	}
+	setSlotWaits(tasks, live)
 	return tasks, s.fillCards(ctx, tasks)
 }
 
@@ -631,46 +634,24 @@ var liveHelper = `EXISTS (SELECT 1 FROM tasks h WHERE h.parent_task = tasks.id A
 	AND h.status NOT IN ('done', 'failed', 'closed'))`
 
 // setSlotWaits words the wait of every card in tasks, one project's live
-// cards, that queues for a work slot, in the queue's line
-// (Store.QueuedLine).
-func setSlotWaits(tasks []cardfaces.BoardTask) {
-	live := 0
-	var resumed, fresh []int
+// cards, that queues for a work slot: what its reason says it waits for,
+// and live, how many of the project's cards hold a slot. Its place in the
+// queue's line counts no number: a card behind another may start first
+// where it takes none of the room that one waits for.
+func setSlotWaits(tasks []cardfaces.BoardTask, live int) {
+	var waiting []int
 	for i, b := range tasks {
 		switch {
 		case HoldsSlot(b.Task):
-			live++
 		case b.Held():
-		case b.Status == "queued" && b.ResumedAt != nil:
-			resumed = append(resumed, i)
-		case waitsForSlot(b.Task) && strings.HasPrefix(b.QueueReason, kernel.WorkBoundReason):
-			fresh = append(fresh, i)
+		case b.Status == "queued" && b.ResumedAt != nil,
+			waitsForSlot(b.Task) && strings.HasPrefix(b.QueueReason, kernel.WorkBoundReason):
+			waiting = append(waiting, i)
 		}
 	}
-	slices.SortFunc(resumed, func(a, b int) int {
-		return cmp.Or(tasks[a].ResumedAt.Compare(*tasks[b].ResumedAt), strings.Compare(tasks[a].ID, tasks[b].ID))
-	})
-	slices.SortFunc(fresh, func(a, b int) int {
-		x, y := tasks[a], tasks[b]
-		return cmp.Or(waitedSince(x).Compare(waitedSince(y)), x.CreatedAt.Compare(y.CreatedAt), cmp.Compare(x.IssueNumber, y.IssueNumber), strings.Compare(x.ID, y.ID))
-	})
-	for n, i := range slices.Concat(resumed, fresh) {
-		words := cardfaces.SlotWaitWords(tasks[i].QueueReason)
-		if !strings.Contains(tasks[i].QueueReason, kernel.CIJobsFirst) && cardfaces.OtherFirst(tasks[i].QueueReason) == "" {
-			// the jobs or the other project's card that keep it are what it
-			// waits for, not the cards ahead
-			words += fmt.Sprintf(", %d ahead", n)
-		}
-		tasks[i].SlotWait = fmt.Sprintf("%s (%d running)", words, live)
+	for _, i := range waiting {
+		tasks[i].SlotWait = fmt.Sprintf("%s (%d running)", cardfaces.SlotWaitWords(tasks[i].QueueReason), live)
 	}
-}
-
-// waitedSince is when card b began to wait for a slot, zero for never.
-func waitedSince(b cardfaces.BoardTask) time.Time {
-	if b.QueueSince == nil {
-		return time.Time{}
-	}
-	return *b.QueueSince
 }
 
 // FinishedQuery asks for a page of one project's finished cards on the
@@ -714,9 +695,11 @@ type ChainFacts struct {
 	Stall, Repair *kernel.Task
 }
 
-// HoldsSlot is CountAdmitted's rule for one card.
+// HoldsSlot is CountAdmitted's rule for one card, read from its row
+// alone: a card whose run waits on a case, which the count reads from the
+// card's cases, holds none there.
 func HoldsSlot(t kernel.Task) bool {
-	if defaultKind(t.Kind) != "agent" || IsSlotFree(t) {
+	if defaultKind(t.Kind) != "agent" || IsSlotFree(t) || t.ResumedAt != nil {
 		return false
 	}
 	switch t.Status {
@@ -725,7 +708,7 @@ func HoldsSlot(t kernel.Task) bool {
 	case "in-review":
 		return t.Gate != gateresults.GateApproval
 	}
-	return t.Status == "queued" && t.AdmittedAt != nil && t.ResumedAt == nil
+	return t.Status == "queued" && t.AdmittedAt != nil
 }
 
 // holdView reads where card t's hold stands; t holds one.

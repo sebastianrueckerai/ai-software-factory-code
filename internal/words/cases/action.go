@@ -58,6 +58,14 @@ const (
 // the human's note: the human cannot do the work as it was cut.
 const ActHandBack = "hand_back"
 
+// The roll-revert case's own answers: ActMergeRevert lands the revert of a
+// roll that did not hold once more, ActKeepRoll closes its pull request
+// and ends the roll done.
+const (
+	ActMergeRevert = "merge_revert"
+	ActKeepRoll    = "keep_roll"
+)
+
 // Resolution is one answer on a case: the action with its arguments, an
 // optional room that rides beside it, and a note.
 type Resolution struct {
@@ -277,7 +285,7 @@ func (a Action) Refusal(f CaseFacts, rung int, r Resolution) string {
 		return fmt.Sprintf("the classes that keep a human on a merge could not be read (%s), so the factory agent cannot tell whether class %s keeps one: hand it up (`hand_up`) with `approve_merge` as the recommendation",
 			strings.TrimPrefix(f.Partial[i], PartialHumanClasses+": "), f.RiskClass)
 	}
-	if rung == 2 && a.Name == ActApproveMerge && slices.Contains(f.HumanClasses, f.RiskClass) {
+	if rung == 2 && a.Name == ActApproveMerge && f.KeepsHuman() {
 		return fmt.Sprintf("risk class %s keeps a human on its merge, whatever the autonomy: `approve_merge` is the human's alone, so hand it up (`hand_up`) with `approve_merge` as the recommendation", f.RiskClass)
 	}
 	if rung == 2 && a.Name == ActApproveMerge && len(f.UnreadGates) > 0 {
@@ -522,6 +530,8 @@ func init() {
 			return ""
 		}},
 		{Name: ActClose, Rungs: rungs(2, 3), Applies: applyAlways},
+		{Name: ActMergeRevert, Rungs: rungs(3), InRun: true, Applies: rollRevertOnly(ActMergeRevert)},
+		{Name: ActKeepRoll, Rungs: rungs(3), InRun: true, Applies: rollRevertOnly(ActKeepRoll)},
 		{Name: ActApproveMerge, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
 			switch {
 			case f.Kind != casekinds.CaseMergeApproval:
@@ -985,4 +995,15 @@ func EndedAlso(kind casekinds.CaseKind, planner bool, flag string) string {
 		return ActReplan
 	}
 	return ""
+}
+
+// rollRevertOnly is the refusal of action name off a roll-revert case,
+// whose own it is.
+func rollRevertOnly(name string) func(CaseFacts, Resolution) string {
+	return func(f CaseFacts, _ Resolution) string {
+		if f.Kind != casekinds.CaseRollRevert {
+			return "`" + name + "` decides the revert of a roll that did not hold, and this ask is no such revert"
+		}
+		return ""
+	}
 }

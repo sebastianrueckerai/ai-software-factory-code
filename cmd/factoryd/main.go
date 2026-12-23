@@ -170,7 +170,7 @@ func main() {
 	if err := passes.RegisterLate(meters.Meter); err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
-	ciQueue := factoryd.NewCIQueue(meters)
+	ciQueue := factoryd.NewCIQueue(meters, store)
 
 	litellm := &factoryd.LiteLLMAdmin{BaseURL: daemonURL("LITELLM_URL"), MasterKey: secrets["LITELLM_MASTER_KEY"]}
 	completion := &factoryd.Completion{Store: store, Forgejo: forgejo, LiteLLM: litellm, Metrics: meters}

@@ -12,16 +12,17 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // A wake turn decides its own end with read_reply: nothing and handled end
 // it there; an ask or a tell opens a case with the wake's decision as its
 // first read, and the project agent reads it once more on premium, which
-// may handle it instead. Text alone reaches no human: the turn is refused
-// once, and text it still ends with is a tell.
+// passes, rewrites or drops it and acts on nothing (readStep). Text alone
+// reaches no human: the turn is refused once, and text it still ends with
+// is a tell.
 
 // decides reports whether the turn is a wake that decides its own end: one
 // the Waker started that is no case's own turn and no timer's, as a timer
@@ -75,7 +76,7 @@ func (t *turn) startRead() {
 	}
 	go func() {
 		ctx := context.WithoutCancel(t.r.Context())
-		text, err := t.c.replyStatement(ctx, id, t.a.level)
+		text, err := t.c.replyStatement(ctx, id)
 		if err == nil {
 			err = t.c.StartWake(ctx, t.p.Name, t.owner, t.conv, kernel.EventCaseClimbed, text, nil, id)
 		}
@@ -109,15 +110,10 @@ func (c *Console) ResumeReads(ctx context.Context) {
 			log.Printf("console: read of case %d runs again: its reply row %d: %v", k.ID, row, err)
 			continue
 		}
-		v, _ := c.inForce(ctx)
-		level := policy.AutonomyManual
-		if pc, ok := v.Projects[p.Name]; ok {
-			level = pc.AutonomyState()
-		}
 		log.Printf("case %d: its read runs again after a restart", k.ID)
 		go func() {
 			ctx := context.WithoutCancel(ctx)
-			text, err := c.replyStatement(ctx, k.ID, level)
+			text, err := c.replyStatement(ctx, k.ID)
 			if err == nil {
 				err = c.StartWake(ctx, p.Name, login, conv, kernel.EventCaseClimbed, text, nil, k.ID)
 			}
@@ -130,15 +126,15 @@ func (c *Console) ResumeReads(ctx context.Context) {
 
 // replyStatement is what the reader of case id receives: the wake's
 // decision and its words.
-func (c *Console) replyStatement(ctx context.Context, id int64, level string) (string, error) {
+func (c *Console) replyStatement(ctx context.Context, id int64) (string, error) {
 	first, err := c.cfg.WakeReplyFirstRead(ctx, id)
 	if err != nil {
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Case %d: a wake turn of this project's chat chose %s, with the text below. No human has read it. The project is at autonomy level %s.\n\n%s\n\n", id, first.Decision, level, first.Found)
-	b.WriteString("Read it and act with your tools, as that level lets you: handle it yourself if you can, or end with the outcome you judge right. End the case with `read_reply`, its `case_id` and one outcome:\n")
-	b.WriteString("- handled: you acted, or the text needs nothing more.\n- nothing: the text says nothing a human or a tool needs.\n- tell: a human must read it. Put the message in `text`.\n- ask: a human must decide. Put the question in `text` and its answers in `choices`.\n")
+	fmt.Fprintf(&b, "Case %d: a wake turn of this project's chat chose %s, with the text below. No human has read it.\n\n%s\n\n", id, first.Decision, first.Found)
+	b.WriteString("Check what it states with your reads, then end the case with `read_reply`, its `case_id` and one outcome: pass the text as it is, rewrite it, or drop it.\n")
+	b.WriteString("- tell: a human must read it. Put the message in `text`.\n- ask: a human must decide. Put the question in `text` and its answers in `choices`.\n- nothing: drop it: it says nothing a human needs, or nothing that holds.\n")
 	return b.String(), nil
 }
 
@@ -165,8 +161,9 @@ func (t *turn) reader() (caseID int64, read int) {
 }
 
 // checkReadReply is read_reply's check: a turn that reads a case, with its
-// id, or a deciding wake, an outcome of the list, and the text and choices
-// a human reads.
+// id, or a deciding wake, an outcome of the list, handled only in the wake
+// that acts, and the text and choices a human reads, which call no human
+// an operator or a member (cases.HumanWordFault).
 func (t *turn) checkReadReply(in *toolInput) error {
 	id, _ := t.reader()
 	switch {
@@ -180,9 +177,15 @@ func (t *turn) checkReadReply(in *toolInput) error {
 	if !slices.Contains(factoryd.ReplyOutcomes(), in.Outcome) {
 		return refuse(http.StatusBadRequest, fmt.Sprintf("`outcome`: one of %s.", strings.Join(factoryd.ReplyOutcomes(), ", ")))
 	}
+	if id != 0 && in.Outcome == factoryd.ReplyHandled {
+		return refuse(http.StatusBadRequest, "`outcome`: this read acts on nothing: tell or ask passes the text, as written or rewritten, and nothing drops it.")
+	}
 	toHuman := in.Outcome == factoryd.ReplyAsk || in.Outcome == factoryd.ReplyTell
 	if toHuman && strings.TrimSpace(in.Text) == "" {
 		return refuse(http.StatusBadRequest, "`text`: the message or the question the human reads.")
+	}
+	if fault := cases.HumanWordFault(strings.Join(append([]string{in.Text}, in.Choices...), "\n")); toHuman && fault != "" {
+		return refuse(http.StatusBadRequest, fault)
 	}
 	if in.Outcome == factoryd.ReplyAsk && (len(in.Choices) < 2 || len(in.Choices) > factoryd.MaxChoices) {
 		return refuse(http.StatusBadRequest, fmt.Sprintf("`choices`: 2 to %d answers for an ask.", factoryd.MaxChoices))
@@ -196,11 +199,21 @@ func (t *turn) notDeciding() string {
 	const only = " `read_reply` ends only a watched card's wake, a queue refill's wake, or the read of a wake's reply."
 	switch {
 	case t.a.caseWake():
-		ids := make([]string, len(t.wakeCases))
-		for i, id := range t.wakeCases {
-			ids[i] = strconv.FormatInt(id, 10)
+		var held, gone []string
+		for _, id := range t.wakeCases {
+			if k, err := t.c.cfg.CaseByID(t.r.Context(), id); err == nil && k.Status != cases.CaseOpen {
+				gone = append(gone, strconv.FormatInt(id, 10))
+			} else {
+				held = append(held, strconv.FormatInt(id, 10))
+			}
 		}
-		return "This turn holds case " + textutil.AndList(ids) + ": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says." + only
+		switch {
+		case len(held) == 0:
+			return "No case waits for this turn: " + textutil.AndList(gone) + " is out of your hands. End this turn with a short text." + only
+		case len(gone) > 0:
+			return "This turn holds case " + textutil.AndList(held) + ": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says. Case " + textutil.AndList(gone) + " is out of your hands." + only
+		}
+		return "This turn holds case " + textutil.AndList(held) + ": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says." + only
 	case t.a.wake && t.a.birth == factoryd.WakeTimer:
 		return "A timer's wake ends in text, which opens no case." + only
 	}

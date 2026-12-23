@@ -140,7 +140,7 @@ func TestAFiringADayAfterAFlappingRuleFilesANewCard(t *testing.T) {
 		t.Fatalf("the firing 9 hours after a 10-hour firing: %d cards, want the one", len(tasks))
 	}
 	since, _ := time.Parse(time.RFC3339, "2026-12-20T18:00:00Z")
-	fired, err := factoryd.PlatformAlertsSince(context.Background(), r.pg, []string{"demo-staging"}, since)
+	fired, err := factoryd.PlatformAlertsSince(context.Background(), r.pg, []string{"demo-staging"}, since, time.Now())
 	if err != nil || len(fired) != 1 || fired[0].Detail["starts_at"] != "2026-12-20T19:00:00Z" {
 		t.Fatalf("the judge's alerts since 18:00 = %+v, %v; want the joined 19:00 firing", fired, err)
 	}

@@ -34,6 +34,7 @@ const (
 	ActivityReportMergeFailure          = "ReportMergeFailure"
 	ActivityReportMergeRetriesExhausted = "ReportMergeRetriesExhausted"
 	ActivityUnjudged                    = "Unjudged"
+	ActivityCarriedDue                  = "CarriedDue"
 	ActivityHoldMerge                   = "HoldMerge"
 	ActivitySuperviseGate               = "SuperviseGate"
 	ActivityDropTrip                    = "DropTrip"
@@ -77,6 +78,7 @@ const (
 	ActivityAgentDraw                   = "AgentDraw"
 	ActivityWatchRoll                   = "WatchRoll"
 	ActivityRevertRoll                  = "RevertRoll"
+	ActivityKeepRoll                    = "KeepRoll"
 	ActivityOpenTrip                    = "OpenTrip"
 )
 

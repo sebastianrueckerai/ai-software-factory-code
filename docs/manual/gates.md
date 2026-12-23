@@ -216,8 +216,26 @@ activities, each with a timeline step and a comment on the pull request:
    finding, and the review stage takes no `when`: `enabled: false` is its
    only skip.
 5. `GateCriteria`, at the approval of a
-   plan's integration card or delta card. Every other card of the plan
-   skips it, named why on the timeline. It runs once, before the approval
+   plan's integration card or delta card. On every other card of the plan
+   it runs the tests of the kind test criteria the card carries (the
+   card cites the criterion by its id and lists a directory holding its
+   suite) for which no other carrier still has to merge: a carrier whose
+   card merged, or whose every card ended, waits for nothing, and one
+   not filed yet still has to. Each test runs from the card's head by
+   its suite and name, and each that does not pass is a finding that
+   holds the merge and goes back to the agent: the run's line, the test
+   the card writes, the criterion's claim, inputs and expected numbers,
+   and the run's output. That run writes no row, opens nothing and
+   leaves no comment; a card with no test due skips the gate, named why
+   on the timeline. Two carriers can each pass their gates while the
+   other still has to merge, so the merge's turn, where a project merges
+   one pull request at a time, reads the tests due again (`CarriedDue`):
+   a test that came due since the card's gate ran, because another
+   carrier merged in between, runs in the turn on the head that holds
+   main, and a finding goes back to the agent instead of the merge (at
+   its cap it rides a new merge ask). The integration card's gate judges every criterion
+   again on the assembled feature, where later cards' work may break a
+   test. It runs once, before the approval
    request opens, on the head the request will name, and again when a
    press finds criteria it never judged. One runner pod, with no agent,
    runs every entry in the reproduction's sandbox: the fetch init
@@ -389,7 +407,15 @@ activities, each with a timeline step and a comment on the pull request:
    drawer and the inbox, whose row offers “Merge it”, or “Run the failed checks again” on
    a factory pull request's red checks; until then the chat's merge tools
    refuse, naming the case and its rung. The face posts no comment and
-   keeps the card in review.
+   keeps the card in review. Its why line says why the ask is at the
+   human, from the case's state: "…, and the factory's rules let only a
+   human merge it" only for a class the policy keeps a human on; "The
+   project's autonomy is <level>, and below full auto only a human merges
+   a change" below full auto; else how rung 2's newest step left it:
+   "The factory agent handed it to a human.", "The factory agent did not
+   answer within <bound>." or "The factory agent did not judge it: the
+   model provider refused."; with no such step "It waits for an approval
+   before it merges." The agent's own words stand in its view below.
 
 The workflow then waits, without a timer, for `approved`, a change
 request, `pr_merged`, `pr_closed` or `issue_closed`. The answer
@@ -1325,7 +1351,11 @@ outcome, the summary up to 2 KiB, what changed against the revision before by
 card key and criterion id, the stages of a plan of more than one, a table
 of the cards with their rungs and issues, and the criteria by their
 promises; each brief is on its card's issue, about 8 kB for a plan of
-ten cards), which
+ten cards, after the card's acceptance items and the criteria they cite:
+a kind test criterion that names its test with its claim, inputs and
+expected numbers and a sentence factoryd writes on who writes the test,
+by its name and its suite as the gate runs it: this card, this card with
+the other carriers named, or the cards that carry it), which
 factoryd edits by the comment id the plan's timeline records
 (`plan_comment`, by revision and kind, the questions' comment too) and
 never finds by listing the issue's comments; the plan
@@ -1467,11 +1497,18 @@ report task of source `prover` and class `prover` at main's head. Its
 session writes one test per criterion of kind judgement and human, per
 kind test criterion that names no suite or no test, and per okayed
 hold-out on main, each in a file of its workspace, a hold-out's under
-`proofs/` as the prover's step asks. A kind test criterion that names its suite and its test is
-the card's that cites it: the card lists the suite's directory and its
-builder writes the test, and a suite under the repository's top `proofs/` is a
-finding on the criterion, so no card lists the directory the hold-outs'
-tests land in. The prover's session
+`proofs/` as the prover's step asks. A kind test criterion that names its
+suite and its test is carried by a card, whose builder writes the test:
+the card cites the criterion by its id, not a criterion it replaced, and
+lists a directory holding the suite. The integration card of a stage of
+more cards carries a criterion only when no other card of its stage cites
+it, for a test only the assembled feature passes. A card's citation of a
+replaced criterion is history: a merged card wrote no test of the
+replacement, so the hand-in refuses a criterion that no card carries and
+says which card may carry it. A suite in a `proofs` directory at any
+depth, `proofs/` or `web/src/proofs/` alike, is a finding on the
+criterion, so no card lists a directory the hold-outs' tests land in.
+The prover's session
 files the set through `file_proofs`. The call names each test by its path; the
 sandbox's identity proxy reads each file there and adds its code to the
 call before it leaves the pod. A path outside the workspace, through a

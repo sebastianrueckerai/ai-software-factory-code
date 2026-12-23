@@ -81,6 +81,26 @@ type Alert struct {
 	Detail      map[string]any
 }
 
+// Held reports whether a is a firing a rollout's window or a CronJob's
+// next run held, not filed and not judged yet: the alert intake files a
+// window's once no window holds and it still fires, and judges it noise
+// when it ends before; a CronJob's it judges by the next run.
+func (a Alert) Held() bool {
+	return a.Verdict == "" && (a.Detail["roll_window"] != nil || a.Detail["job_hold"] != nil) && a.Detail["issue"] == nil
+}
+
+// ProviderLabel is the label of a rule that measures a model or tool
+// provider's failures, outside the factory's own code: its alert tells and
+// judges no change, so it never counts against a roll or a follow move.
+const ProviderLabel = "provider"
+
+// OfProvider reports whether a fired from a rule that measures a
+// provider's failures (ProviderLabel), as the firing carried its labels.
+func (a Alert) OfProvider() bool {
+	l, _ := a.Detail["labels"].(map[string]any)
+	return l[ProviderLabel] == "true"
+}
+
 // TripVerdict is a supervisor decision as an alert verdict: a continue or
 // a gate's wait found the trip was noise, every other action acted on a
 // real problem.

@@ -174,6 +174,9 @@ func RetryObjective(old kernel.Task, reason string, mask func(string) string) st
 	return alerts.IssueObjective(brief.CardTitle(old), cardfaces.ContinuesBody(old)) + "\n\n" + mask(fmt.Sprintf("It failed: %s", cmp.Or(reason, "the timeline records no reason")))
 }
 
+// ToolRef is how an agent's text names tool.
+func ToolRef(tool string) string { return "`" + tool + "`" }
+
 // retryMarker is the marker on a retry's issue, so a retry that stopped
 // between the filing and the link finds the issue it filed.
 func retryMarker(id string) string {
@@ -182,11 +185,13 @@ func retryMarker(id string) string {
 
 // RetryRefusal is the refusal of a retry of card old that its row alone
 // decides: a plan that did not fail, a report, the bump's card, no work
-// card, or a card that did not fail.
-func RetryRefusal(old kernel.Task) error {
+// card, or a card that did not fail. name writes an action the text
+// points to as its reader knows it: a tool's name for an agent, a
+// button's name for a human.
+func RetryRefusal(old kernel.Task, name func(action string) string) error {
 	switch {
 	case old.Track == policy.TrackPlan && old.Status != "failed":
-		return ErrNoRetry(fmt.Sprintf("Plan #%d did not fail: it is %s. Ask for changes to it (`request_changes`), or replan it (`replan`).", old.IssueNumber, old.Status))
+		return ErrNoRetry(fmt.Sprintf("Plan #%d did not fail: it is %s. Ask for changes to it (%s), or replan it (%s).", old.IssueNumber, old.Status, name("request_changes"), name("replan")))
 	case old.Track == policy.TrackPlan:
 		return nil
 	case kernel.IsReport(old):
@@ -252,7 +257,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 		return 0, err
 	}
 	retried := ErrNoRetry(fmt.Sprintf("Card #%d was already retried.", old.IssueNumber))
-	if err := RetryRefusal(old); err != nil {
+	if err := RetryRefusal(old, ToolRef); err != nil {
 		return 0, err
 	}
 	if old.Track == policy.TrackPlan {
@@ -455,7 +460,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 		agent.Parent, agent.PlanKey = t.Parent, t.PlanKey
 		into = handOver{r.store, t, plan.Process}
 	}
-	claim, err := r.store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: taskID, Kind: IntakeHandover, Author: by, Body: "handed to the factory"})
+	claim, err := r.store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: taskID, Kind: IntakeHandover, Author: by, Body: agent.ID})
 	if err != nil {
 		return 0, err
 	}
@@ -536,5 +541,7 @@ func (r *planning) ContinueBranch(ctx context.Context, from, to kernel.Task) (st
 }
 
 // IntakeHandover claims a card's hand-over to the factory (the go
-// action): one per card, so of two racing hands only the first files.
+// action): one per card, so of two racing hands only the first files. Its
+// body is the id of the agent card the hand-over files, the link from that
+// card to the human card whose work it carries.
 const IntakeHandover = "handover"

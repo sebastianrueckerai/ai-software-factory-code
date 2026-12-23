@@ -327,6 +327,9 @@ func (m *OperatorModel) callRaw(ctx context.Context, purpose, taskID, thread str
 			continue
 		}
 		if data = strings.TrimSpace(data); data == "[DONE]" {
+			// the gateway books the call as its answer ends, after [DONE]:
+			// read to the end, so a ledger read after the call finds it
+			_, _ = io.Copy(io.Discard, res.Body)
 			for _, i := range slices.Sorted(maps.Keys(calls)) {
 				c := calls[i]
 				c.ID = cmp.Or(c.ID, "call_"+strconv.Itoa(i))

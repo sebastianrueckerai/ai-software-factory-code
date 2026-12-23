@@ -27,6 +27,8 @@ var Vocabulary = []Answer{
 		Fields: []Field{RequiredNote("Your reason", "Why the review's findings do not hold")}},
 	{Action: ActRerunChecks, Label: "Run the failed checks again", Effect: "Runs the red checks again on the same code."},
 	{Action: ActWaitChecks, Label: "Wait for the checks", Effect: "Waits once more for the checks. No session runs."},
+	{Action: ActMergeRevert, Label: "Merge the revert", Effect: "Makes and merges the revert once more, then waits for the previous images to run."},
+	{Action: ActKeepRoll, Label: "Keep the roll", Effect: "Closes the revert's pull request. The roll's images stay live and the card ends done."},
 	{Action: ActConfirmAudit, Label: "Clear the audit's findings", Effect: "Marks the findings you tick as safe test data and checks the work again.",
 		Fields: []Field{{Name: "findings", Label: "The findings to clear", Kind: FieldCheck, Required: true, Hint: "Tick at least one finding to clear"},
 			RequiredNote("Your reason", "Why the findings are safe")}},

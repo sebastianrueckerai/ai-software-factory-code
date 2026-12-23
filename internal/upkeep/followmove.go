@@ -200,8 +200,9 @@ func awaitHuman(ctx workflow.Context, in factoryd.FollowMoveInput, short workflo
 const followJudgeSlack = 10 * time.Minute
 
 // followJudgeTimeout is the judgment's timeout: the rollout window, the
-// settling and the slack.
-const followJudgeTimeout = alerts.RolloutCap + alerts.RolloutSettle + followJudgeSlack
+// settling, the wait for the intake's judgment of a held firing and the
+// slack.
+const followJudgeTimeout = alerts.RolloutCap + alerts.RolloutSettle + alerts.HeldJudged + followJudgeSlack
 
 // followReturnTimeout is the return's timeout: its revert's checks and
 // merge, its rollout and the slack.
@@ -305,7 +306,8 @@ var FollowModelInput = map[string]string{"say": "ok"}
 // but for those already down before the merge, and
 // one call on the small class through the gateway returns, at once and again
 // after RolloutSettle, when no cache of the time before the move still
-// answers; then no alert of the project's namespaces fired since the merge.
+// answers; then no alert of the project's namespaces first raised since
+// the merge counts (factoryd.AwaitAlertJudgment, the roll's watch's own).
 func (r *Jobs) FollowJudge(ctx context.Context, in factoryd.FollowMoveInput, landed FollowLanded) (FollowVerdict, error) {
 	repo, err := r.followRepo(ctx, in)
 	if err != nil {
@@ -333,13 +335,9 @@ func (r *Jobs) FollowJudge(ctx context.Context, in factoryd.FollowMoveInput, lan
 	if why := r.followAnswers(ctx, in, landed.Down); why != "" {
 		return FollowVerdict{Why: "after the " + alerts.RolloutSettle.String() + " of settling, " + why}, nil
 	}
-	fired, err := factoryd.PlatformAlertsSince(ctx, r.Follow.Rollout.Alerts, r.followNamespaces(ctx, in), landed.At)
-	if err != nil {
-		return FollowVerdict{}, err
-	}
-	if len(fired) > 0 {
-		a := fired[0]
-		return FollowVerdict{Why: fmt.Sprintf("the alert “%s” of namespace %s fired after the merge: %s", a.Source, a.Detail["namespace"], a.Detail["summary"])}, nil
+	why, err := factoryd.AwaitAlertJudgment(ctx, r.Follow.Rollout.Alerts, r.followNamespaces(ctx, in), landed.At, time.Now(), "the merge")
+	if err != nil || why != "" {
+		return FollowVerdict{Why: why}, err
 	}
 	r.followStep(ctx, repo, in, "no alert of the project's namespaces fired in the "+alerts.RolloutSettle.String()+" after the merge: the move is settled.")
 	return FollowVerdict{Ok: true}, nil

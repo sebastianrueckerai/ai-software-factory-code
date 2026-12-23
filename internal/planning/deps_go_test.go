@@ -59,7 +59,9 @@ func TestGoFilesOneAgentCardAndOnlyOnce(t *testing.T) {
 
 // A routine card that no run row names, the daily scan's card of a project,
 // goes to the agents once: the go files one agent card that carries the
-// routine label and who handed it over, and a second go is refused.
+// routine label and who handed it over, and a second go is refused. The
+// hand-over's claim names the agent card, the link from it to the scan
+// card whose work it carries.
 func TestGoHandsOverAScanCardOnce(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
@@ -78,5 +80,13 @@ func TestGoHandsOverAScanCardOnce(t *testing.T) {
 	var no factoryd.ErrNoGo
 	if _, err := w.runner.Go(ctx, "t-scan", "alice"); !errors.As(err, &no) || w.f.Issue(repo, n+1) != nil {
 		t.Fatalf("second go: %v, issue #%d filed %v; want refused, no second card", err, n+1, w.f.Issue(repo, n+1) != nil)
+	}
+	var agent string
+	if err := w.pg.DB().QueryRowContext(ctx, `SELECT id FROM tasks WHERE repository = $1 AND kind = 'agent'`, repo).Scan(&agent); err != nil {
+		t.Fatal(err)
+	}
+	events, err := w.pg.IntakeEvents(ctx, "t-scan")
+	if err != nil || len(events) != 1 || events[0].Kind != factoryd.IntakeHandover || events[0].Body != agent {
+		t.Fatalf("the scan card's intake %+v (%v), want one hand-over naming agent card %s", events, err, agent)
 	}
 }
