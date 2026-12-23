@@ -91,7 +91,7 @@ func TestTheSpecFilingRefusesEachFaultOfRulesOff(t *testing.T) {
 		"an empty list with a broken file": {ruleFilePath, "{", spec([]string{}, ""), nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := roundsStart(t, func(w *world) {
+			w := stagesStart(t, func(w *world) {
 				switch {
 				case c.architect == "-":
 				case c.onMain == "-":
@@ -103,7 +103,7 @@ func TestTheSpecFilingRefusesEachFaultOfRulesOff(t *testing.T) {
 					w.f.Commit("linkshort/linkshort", "main", "other rules", map[string]string{c.architect: c.onMain})
 				}
 			})
-			res, err := w.roundsFile(roundsStepSpec, c.part)
+			res, err := w.stagesFile(stagesStepSpec, c.part)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -163,7 +163,7 @@ func TestTheConfirmationNamesTheRulesOffAndAsksAgainWhenTheyChange(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := w.pg.AnswerPlanQuestion(ctx, "t-plan", 1, idx, plans.DecisionConfirm, "", "alice"); err != nil {
+			if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 1, []factoryd.PlanAnswer{{Idx: idx, Decision: plans.DecisionConfirm}}, "alice"); err != nil {
 				t.Fatal(err)
 			}
 			next := c.next
@@ -199,12 +199,12 @@ func TestAnArchitectsPlanSwitchesOffItsRule(t *testing.T) {
 		"all":      {[]string{"all"}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := roundsStart(t, func(w *world) {
+			w := stagesStart(t, func(w *world) {
 				withArchitect(w, ruleFilePath)
 				w.exec(`UPDATE tasks SET source = 'architect', objective = $1 WHERE id = 't-plan'`,
 					"Architecture: The links leave the engine\n\nStructure rule this plan switches off: "+engineRule+".\n\nMove the links out of the engine.\n\nDecision record.")
 			})
-			res, err := w.roundsFile(roundsStepSpec, specPart{Spec: answers.SpecBody{Outcome: "The links leave the engine.", RulesOff: c.off, RulesOffReason: rulesReason},
+			res, err := w.stagesFile(stagesStepSpec, specPart{Spec: answers.SpecBody{Outcome: "The links leave the engine.", RulesOff: c.off, RulesOffReason: rulesReason},
 				Summary: "One card moves the links."})
 			if err != nil {
 				t.Fatal(err)
@@ -252,7 +252,7 @@ func TestAPlanThatSwitchesRulesOffOpensTheSwitchBeforeItsCards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.pg.AnswerPlanQuestion(ctx, "t-plan", 1, idx, plans.DecisionConfirm, "", "alice"); err != nil {
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 1, []factoryd.PlanAnswer{{Idx: idx, Decision: plans.DecisionConfirm}}, "alice"); err != nil {
 		t.Fatal(err)
 	}
 	questRun(w)
@@ -324,7 +324,7 @@ func confirm(w *world, n int) {
 	if err != nil || !ok {
 		w.t.Fatalf("revision %d asks no confirmation (%v)", n, err)
 	}
-	if err := w.pg.AnswerPlanQuestion(ctx, "t-plan", n, idx, plans.DecisionConfirm, "", "alice"); err != nil {
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", n, []factoryd.PlanAnswer{{Idx: idx, Decision: plans.DecisionConfirm}}, "alice"); err != nil {
 		w.t.Fatal(err)
 	}
 	questRun(w)
@@ -418,11 +418,11 @@ func TestTheSpecFilingBoundsRulesOff(t *testing.T) {
 		"61 words": {[]string{engineRule}, words, []string{"put_spec: rules_off_reason: 61 words, at most 60"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := roundsStart(t, func(w *world) {
+			w := stagesStart(t, func(w *world) {
 				architectBlock(w, ruleFilePath)
 				w.f.Commit("linkshort/linkshort", "main", "many rules", map[string]string{ruleFilePath: string(file)})
 			})
-			res, err := w.roundsFile(roundsStepSpec, specPart{Spec: answers.SpecBody{Outcome: "A link shortener.", RulesOff: c.off, RulesOffReason: c.reason},
+			res, err := w.stagesFile(stagesStepSpec, specPart{Spec: answers.SpecBody{Outcome: "A link shortener.", RulesOff: c.off, RulesOffReason: c.reason},
 				Summary: "One card."})
 			if err != nil {
 				t.Fatal(err)
@@ -477,7 +477,7 @@ func TestTheConfirmationNamesTheDroppedRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.pg.AnswerPlanQuestion(ctx, "t-plan", 1, idx, plans.DecisionConfirm, "", "alice"); err != nil {
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 1, []factoryd.PlanAnswer{{Idx: idx, Decision: plans.DecisionConfirm}}, "alice"); err != nil {
 		t.Fatal(err)
 	}
 	if res, err := questFile(w, rulesPlan(rulesReason, engineRule)); err != nil || len(res.Findings) > 0 || res.Revision != 2 {

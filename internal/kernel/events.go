@@ -164,9 +164,10 @@ const EventFreezeIssueRefused = "freeze_issue_refused"
 // EventPlanReplanned is factoryd's record of a replan's revision filed on
 // its plan: detail {"revision", "kept", "changed", "dropped", "added",
 // "origin", "by", "comment"}, the old cards' fates and the new cards
-// without a from, and who asked: a person, or the cut of a card; a
-// round's: {"revision", "origin": "round", "round", "cards"}, the issues
-// of the round's cards in filing order.
+// without a from, and who asked: a person, or the cut of a card; a stage
+// turn's: {"revision", "origin": "stage", "stage"}. Each card a filing
+// files has its own row: {"revision", "origin", "card", "key", "stage"}.
+// stage is the place of the stage the filing cuts, 1 for the first.
 const EventPlanReplanned = "plan_replanned"
 
 // EventPlanRevision is the row of a planner session's filed revision.
@@ -180,6 +181,11 @@ const EventPlanPart = "plan_part"
 // dropped: detail {"step", "kind", "id", "op": put or drop, "findings"},
 // the count of the item's findings, and a drop's "reason".
 const EventPlanItem = "plan_item"
+
+// EventStageStarted is the row of a plan's next stage that factoryd
+// started: its running stage was done, every criterion met or waived:
+// detail {"stage", "revision"}.
+const EventStageStarted = "stage_started"
 
 // EventPlanRefused is the row of a plan factoryd refused: a planner
 // step's hand-in, or the filing of a stored revision's cards (step
@@ -394,3 +400,14 @@ const (
 // "longest": {"class", "ms", "command"}}, other's class without runs.
 // Identity: the session and the attempt, as the session's end.
 const EventSessionTime = "session_time"
+
+// EventIntentAdded is the row of an entry added to a plan's intent: detail
+// {"kind", "seq"}. EventIntentChecked is the intent check of a plan
+// revision that changes the spec: detail {"revision", "label", "by": the
+// alias or the label model that answered, "grounds": who answered and at
+// what probability}, or {"revision", "failed": why no label came}.
+// Identity: the plan and the revision, so the check runs once.
+const (
+	EventIntentAdded   = "intent_added"
+	EventIntentChecked = "intent_checked"
+)

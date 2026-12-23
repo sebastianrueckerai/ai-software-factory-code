@@ -44,7 +44,7 @@ func plancParts(t *testing.T, p plans.Plan, steps ...string) []json.RawMessage {
 		t.Fatal(err)
 	}
 	for _, c := range cards {
-		delete(c, "round")
+		delete(c, "stage")
 		delete(c, "companions")
 	}
 	all["cards"], _ = json.Marshal(cards)
@@ -53,8 +53,8 @@ func plancParts(t *testing.T, p plans.Plan, steps ...string) []json.RawMessage {
 		keys := map[string][]string{
 			"planner-spec":     {"spec", "summary"},
 			"planner-criteria": {"criteria"},
-			"planner-cards":    {"outline", "cards", "questions"},
-			"planner-replan":   {"spec", "summary", "outline", "criteria", "cards", "questions"},
+			"planner-cards":    {"cards", "questions"},
+			"planner-replan":   {"spec", "summary", "criteria", "cards", "questions"},
 		}[step]
 		part := map[string]json.RawMessage{}
 		for _, k := range keys {

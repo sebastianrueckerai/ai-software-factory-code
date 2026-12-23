@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // Events is the event spine: one function records every event, whatever
@@ -134,15 +135,30 @@ func (s *storeBase) FiledFor(ctx context.Context, repository string, issue int64
 // marks, when the issue's card_filed row is a chat filing's: the card is
 // the project agent's, unchecked as the row says, and its why line the
 // filing's own, why, in place of the one a human's issue takes from its
-// text. The console records its row after it posts the issue, so the
-// intake may make the card first; both call it once the card or the row
-// is theirs, and whichever comes second marks the card.
+// text. A plan's filing row holds the human's words of the chat (asked),
+// which join the plan's intent as its request, the human's. The console
+// records its row after it posts the issue, so the intake may make the
+// card first; both call it once the card or the row is theirs, and
+// whichever comes second marks the card.
 func (s *storeBase) MarkChatFiled(ctx context.Context, repository string, issue int64, why string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET chat_filed = true, brief_unchecked = f.unchecked, why = $5
-		FROM (SELECT via, COALESCE((detail->>'brief_unchecked')::boolean, false) AS unchecked FROM events
-			WHERE repository = $1 AND issue_number = $2 AND kind = $3 ORDER BY id LIMIT 1) f
-		WHERE f.via = $4 AND tasks.repository = $1 AND tasks.issue_number = $2 AND NOT tasks.chat_filed`,
-		repository, issue, kernel.EventCardFiled, kernel.ViaChat, why)
+	var id, author string
+	err := s.db.QueryRowContext(ctx, `WITH f AS (SELECT via, actor, COALESCE(detail->>'asked', '') AS asked, COALESCE((detail->>'brief_unchecked')::boolean, false) AS unchecked FROM events
+			WHERE repository = $1 AND issue_number = $2 AND kind = $3 ORDER BY id LIMIT 1),
+		marked AS (UPDATE tasks SET chat_filed = true, brief_unchecked = f.unchecked, why = $5 FROM f
+			WHERE f.via = $4 AND tasks.repository = $1 AND tasks.issue_number = $2 AND NOT tasks.chat_filed)
+		INSERT INTO plan_intent (task_id, seq, kind, author, text, ref)
+		SELECT t.id, 1, $6, f.actor, f.asked, 'chat' FROM tasks t, f
+		WHERE f.via = $4 AND f.asked <> '' AND t.repository = $1 AND t.issue_number = $2
+		ON CONFLICT DO NOTHING RETURNING task_id, author`,
+		repository, issue, kernel.EventCardFiled, kernel.ViaChat, why, plans.IntentRequest).Scan(&id, &author)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = s.Record(ctx, kernel.Event{Repository: repository, TaskID: id, IssueNumber: issue, Kind: kernel.EventIntentAdded, Actor: author, Via: kernel.ViaFactoryd,
+		Detail: map[string]any{"kind": plans.IntentRequest, "seq": 1}, IdentityKey: kernel.IdentityKey(kernel.EventIntentAdded, id, "1")})
 	return err
 }
 

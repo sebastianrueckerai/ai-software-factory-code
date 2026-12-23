@@ -509,7 +509,7 @@ func (r *rig) questions(t testing.TB, id string, n int, qs ...plans.PlanQuestion
 	ctx := context.Background()
 	var asked []plans.PlanQuestion
 	for _, q := range qs {
-		if q.Kind != plans.QuestionConfirmation {
+		if q.Kind != plans.QuestionConfirmation && q.Kind != plans.QuestionIntent {
 			asked = append(asked, q)
 		}
 	}
@@ -519,8 +519,8 @@ func (r *rig) questions(t testing.TB, id string, n int, qs ...plans.PlanQuestion
 		}
 	}
 	for _, q := range qs {
-		if q.Kind == plans.QuestionConfirmation {
-			if _, _, err := r.pg.PutPlanConfirmation(ctx, id, n, q); err != nil {
+		if q.Kind == plans.QuestionConfirmation || q.Kind == plans.QuestionIntent {
+			if _, _, err := r.pg.AppendPlanQuestion(ctx, id, n, q); err != nil {
 				t.Fatalf("confirmation of %s: %v", id, err)
 			}
 		}

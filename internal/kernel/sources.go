@@ -196,11 +196,11 @@ const ArchitectDecider = "architect"
 const AgentDecider = "agent"
 
 // The origins of a replan: a person's, the cut of a running card, or the
-// next round of a plan whose round is done.
+// turn of a plan's next stage once its running stage is done.
 const (
 	ReplanPerson = "person"
 	ReplanCut    = "cut"
-	ReplanRound  = "round"
+	ReplanStage  = "stage"
 )
 
 // WorkflowID is a task's workflow id: Temporal refuses a second start for

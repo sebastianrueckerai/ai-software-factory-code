@@ -9,26 +9,25 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// roundsContinuing is a world whose plan t-plan filed the foundation, the
+// stagesContinuing is a world whose plan t-plan filed the foundation, the
 // ui and the integration cards (the ui card closed, with the raises of
 // its own replan), and whose cut's replan of the plan waits for its
 // planner: the run's path is the replan.
-func roundsContinuing(t *testing.T, ceiling float64) *world {
+func stagesContinuing(t *testing.T, ceiling float64) *world {
 	t.Helper()
 	edit := func(step string, part map[string]any) {
-		if step != roundsStepCards {
+		if step != stagesStepCards {
 			return
 		}
 		cards := part["cards"].([]any)
-		ui := roundsCardMap(t, roundsCard("ui", "feature", "links_crud"))
-		delete(part, "outline")
-		part["cards"] = append([]any{cards[0], ui}, append(cards[1:], roundsCardMap(t, roundsIntegration()))...)
+		ui := stagesCardMap(t, stagesCard("ui", "feature", "links_crud"))
+		part["cards"] = append([]any{cards[0], ui}, cards[1:]...)
 	}
-	w := roundsWorldWith(t, nil, edit)
+	w := stagesWorldWith(t, nil, edit)
 	if _, err := w.requestPlan("t-plan", 1); err != nil {
 		w.t.Fatal(err)
 	}
-	w.roundsConfirm(1)
+	w.stagesConfirm(1)
 	ref, err := w.requestPlan("t-plan", 1)
 	if err != nil {
 		w.t.Fatal(err)
@@ -43,18 +42,18 @@ func roundsContinuing(t *testing.T, ceiling float64) *world {
 		ui.ID, ceiling); err != nil {
 		w.t.Fatal(err)
 	}
-	w.roundsMergeByKeys([]string{"foundation", "integration"})
+	w.stagesMergeByKeys([]string{"foundation", "integration"})
 	w.setStatus("t-plan", "running")
-	if err := w.runner.Timeline().Append(context.Background(), "t-plan", roundsReplanStep,
+	if err := w.runner.Timeline().Append(context.Background(), "t-plan", stagesReplanStep,
 		map[string]any{"origin": kernel.ReplanCut, "card": "t-plan", "work": "the half", "revision": 1}); err != nil {
 		w.t.Fatal(err)
 	}
 	return w
 }
 
-// roundsContinueFromUi files the replan whose ui2 card continues the ui
+// stagesContinueFromUi files the replan whose ui2 card continues the ui
 // card, and answers whether it filed.
-func (w *world) roundsContinueFromUi(t *testing.T, dirs []string) kernel.Task {
+func (w *world) stagesContinueFromUi(t *testing.T, dirs []string) kernel.Task {
 	t.Helper()
 	w.t.Helper()
 	w.withGateway()
@@ -71,19 +70,15 @@ func (w *world) roundsContinueFromUi(t *testing.T, dirs []string) kernel.Task {
 	}, Brief: "Finish the ui."}, {Card: answers.Card{
 		Key: "checks-again", Role: "integration", Title: "Checks again", Why: "So the plan's criteria hold end to end.",
 		Summary:     "It turns the criteria into tests.",
-		Directories: []string{"acceptance/", "internal/links"}, Acceptance: []answers.Item{
-			{Criterion: "all_green", Text: "go test ./... passes"},
-			{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links: 201"},
-			{Criterion: "redirect_302", Text: "TestRedirect in internal/links: GET /abc: 302"},
-		},
+		Directories: []string{"acceptance/", "internal/links"},
 	}, Brief: "Turn the criteria into tests."}} {
 		w.putCard(c)
 	}
-	res, err := w.roundsFile(roundsStepReplan, map[string]any{})
+	res, err := w.stagesFile(stagesStepReplan, map[string]any{})
 	if err != nil || res.Revision != 2 || len(res.Findings) != 0 {
 		w.t.Fatalf("the replan's filing: %+v, %v; want revision 2", res, err)
 	}
-	w.roundsConfirm(2)
+	w.stagesConfirm(2)
 	ref, err := w.requestPlan("t-plan", 2)
 	if err != nil {
 		w.t.Fatal(err)

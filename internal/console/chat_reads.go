@@ -440,12 +440,29 @@ func (t *turn) planText(in toolInput) (string, error) {
 		issues[c.PlanKey] = c.IssueNumber
 	}
 	fmt.Fprintf(&b, "revision %d, sha256 %s\nsummary: %s", rev.Revision, rev.SHA256, p.Summary)
-	if items := factoryd.RoundItems(p, cards); len(items) > 0 {
-		b.WriteString("\nrounds:")
+	items, err := t.c.stagesOf(ctx, plan, p, cards)
+	if err != nil {
+		return "", err
+	}
+	if len(items) > 0 {
+		b.WriteString("\nstages:")
 		for _, item := range items {
-			b.WriteString("\n- " + item.Text)
+			fmt.Fprintf(&b, "\n- %s, %s: %s (%s, %d done).", cmp.Or(item.ID, "-"), item.State, item.Title, textutil.Plural(item.Cards, "card", "cards"), item.Done)
 		}
 	}
+	account, err := t.c.cfg.Costs.PlanAccount(ctx, plan.ID, p)
+	if err != nil {
+		return "", err
+	}
+	b.WriteString("\naccount (EUR includes the cost of cases; check-ins and chat turns outside a case are not counted):")
+	line := func(name string, l factoryd.AccountLine) {
+		fmt.Fprintf(&b, "\n- %s: %s EUR, %s, %d of %s done, %s EUR of it on cases.", name, textutil.EUR(l.EUR),
+			textutil.Plural(l.Sessions, "session", "sessions"), l.Done, textutil.Plural(l.Filed, "card", "cards"), textutil.EUR(l.CaseEUR))
+	}
+	for _, l := range account.Stages {
+		line(cmp.Or(l.Stage, "-"), l)
+	}
+	line("total", account.Total)
 	if len(p.TakeOffMain) > 0 {
 		b.WriteString("\ntakes off main: " + strings.Join(p.TakeOffLines(), "; "))
 	}

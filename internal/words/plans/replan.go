@@ -12,9 +12,9 @@ const StepReplan = "replan"
 // back (the cut card, or a direct card replanned as itself), Stops the
 // cards the replan stops, OffMain that the plan's merged cards come off
 // main first (the revert's end sends the plan to its planner), Revision
-// the plan's newest revision at the ask (0: none), Round the planning
-// round the replan files (0: the newest revision's), Time when the step
-// was written.
+// the plan's newest revision at the ask (0: none), Stage the stage a
+// stage turn cuts ("" for any other replan, which revises the running
+// one), Time when the step was written.
 type ReplanStep struct {
 	Origin   string    `json:"origin"`
 	By       string    `json:"by,omitempty"`
@@ -24,7 +24,7 @@ type ReplanStep struct {
 	Stops    []string  `json:"stops,omitempty"`
 	OffMain  bool      `json:"off_main,omitempty"`
 	Revision int       `json:"revision"`
-	Round    int       `json:"round,omitempty"`
+	Stage    string    `json:"stage,omitempty"`
 	Time     time.Time `json:"time"`
 }
 

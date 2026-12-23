@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"maps"
 	"path"
@@ -50,12 +49,13 @@ const (
 )
 
 // The plan's caps: a card's directories and acceptance items, the
-// questions and the outline's parts.
+// questions, and a stage's title and summary.
 const (
 	maxCardDirs       = 10
 	MaxCardAcceptance = policy.MaxCardAcceptance
 	maxQuestions      = 5
-	maxOutline        = 10
+	maxStageTitle     = 70
+	maxStageSummary   = 600
 )
 
 // PlanApprovalReason is the reason of the plan approval of revision of
@@ -76,8 +76,7 @@ type ChildrenResult struct {
 }
 
 var (
-	planBlock = regexp.MustCompile("(?s)```json[ \t]*\r?\n(.*?)\r?\n[ \t]*```")
-	cardKey   = regexp.MustCompile(`^[a-z][a-z0-9-]{1,31}$`)
+	cardKey = regexp.MustCompile(`^[a-z][a-z0-9-]{1,31}$`)
 	// suitePath admits a suite bash check test runs: a package path, never
 	// a flag, whose first segment holds a dot only as the whole segment, so
 	// go test reads no ... or import path beyond the repository.
@@ -104,55 +103,22 @@ func deployOwner(p plans.Plan) string {
 	return ""
 }
 
-// readPlan decodes the planner's last message and judges it: decodePlan,
-// then judgePlan.
-func readPlan(text string, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin) (plans.Plan, []string) {
-	p, out := decodePlan(text)
-	if len(out) > 0 {
-		return p, out
-	}
-	return judgePlan(p, shape, limits, pins)
-}
-
-// decodePlan decodes the last fenced json block of the planner's last
-// message as a plan: the plan, or the one finding why there is none.
-func decodePlan(text string) (plans.Plan, []string) {
-	blocks := planBlock.FindAllStringSubmatch(text, -1)
-	if len(blocks) == 0 {
-		return plans.Plan{}, []string{"plan: no fenced json block in the last message"}
-	}
-	block := blocks[len(blocks)-1][1]
-	var p plans.Plan
-	dec := json.NewDecoder(strings.NewReader(block))
-	dec.DisallowUnknownFields()
-	err := dec.Decode(&p)
-	if err == nil && dec.Decode(new(json.RawMessage)) != io.EOF {
-		err = errors.New("data after the plan's object")
-	}
-	if err != nil {
-		return plans.Plan{}, []string{"plan: json: " + strings.TrimPrefix(err.Error(), "json: ")}
-	}
-	return p, nil
-}
-
 // judgePlan judges p against the process's plan shape, the pinned limits
 // and the project's image pins (nil: none): p with its images normalised,
 // and one line per finding, none for a valid plan. The checks read the
-// cards of the round p files (roundCards). The cards of earlier rounds are
+// cards of the stage p cuts (stageCards). The cards of earlier stages are
 // settled: only the key duplicates, the keys a card depends on, the cycle,
-// the criteria every card cites and the deploy owner read them too. A spec
-// that deploys needs its deploy owner by the last round. A plan filed before
-// rounds files every card at once and holds no outline. take_off_main is
-// replanFindings' to judge.
+// the criteria every card cites and the deploy owner read them too.
+// take_off_main is replanFindings' to judge.
 func judgePlan(p plans.Plan, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin) (plans.Plan, []string) {
 	return judgePlanWith(p, shape, limits, pins, "")
 }
 
 // judgePlanWith is judgePlan with delta the key of a delta card that joins
-// the round: the card may depend on the integration card the round already
-// holds.
+// the stage: the card may depend on the integration card the stage
+// already holds.
 func judgePlanWith(p plans.Plan, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin, delta string) (plans.Plan, []string) {
-	out := cardsFindings(roundCards(p), limits, pins)
+	out := cardsFindings(stageCards(p), limits, pins)
 	for i := range p.Cards {
 		p.Cards[i].Image = cardImage(p.Cards[i].Image)
 	}
@@ -181,51 +147,49 @@ func cardsFindings(cards []plans.PlanCard, limits policy.Limits, pins map[string
 }
 
 // planSetFindings are the findings on p that read its parts together:
-// the round's card count, a key used twice, the foundation and the
+// the stage's card count, a key used twice, the stage's foundation and
 // integration cards, the dependencies and their cycle, the deploy owner,
-// the criteria as a set and their citations, the questions and the
-// outline. delta is the key of a delta card that may depend on the
+// the criteria as a set and their citations, the stages and the
+// questions. delta is the key of a delta card that may depend on the
 // integration card.
 func planSetFindings(p plans.Plan, shape policy.PlanShape, delta string) []string {
-	round := roundCards(p)
+	stage := stageCards(p)
+	first := stageIndex(p, p.Stage) <= 0
 	var out []string
 	add := func(format string, args ...any) { out = append(out, fmt.Sprintf("plan: "+format, args...)) }
-	switch n := len(round); {
-	case p.Round > 1 && (n < 1 || n > shape.MaxCards):
-		add("%d cards; a later round files 1 to %d", n, shape.MaxCards)
-	case p.Round <= 1 && (n < shape.Minimum() || n > shape.MaxCards):
+	switch n := len(stage); {
+	case !first && (n < 1 || n > shape.MaxCards):
+		add("%d cards; a later stage files 1 to %d", n, shape.MaxCards)
+	case first && (n < shape.Minimum() || n > shape.MaxCards):
 		add("%d cards; this process allows %d to %d", n, shape.Minimum(), shape.MaxCards)
 	}
 	keys := map[string]int{}
+	stageOf := map[string]string{}
 	for _, c := range p.Cards {
 		if keys[c.Key]++; keys[c.Key] == 2 {
 			add("card key %s is used twice", c.Key)
 		}
+		stageOf[c.Key] = c.Stage
 	}
-	foundation, integration := plans.CardsOf(round, kernel.RoleFoundation), plans.CardsOf(round, kernel.RoleIntegration)
+	foundation, integration := plans.CardsOf(stage, kernel.RoleFoundation), plans.CardsOf(stage, kernel.RoleIntegration)
 	switch {
 	case !shape.Foundation:
-	case p.Round > 1 && len(foundation) > 1:
-		add("%d cards with role foundation; a later round wants at most one", len(foundation))
-	case p.Round <= 1 && len(round) > 1 && len(foundation) != 1:
+	case !first && len(foundation) > 1:
+		add("%d cards with role foundation; a later stage wants at most one", len(foundation))
+	case first && len(stage) > 1 && len(foundation) != 1:
 		add("%d cards with role foundation; the process wants exactly one", len(foundation))
 	}
-	switch {
-	case !shape.Integration:
-	case laterRounds(p):
-		for _, k := range integration {
-			add("card %s: the integration card comes in the last round, and the outline still lists later rounds: "+
-				"keep it for the round that empties the outline, or take the rest into this round and empty the outline", k)
-		}
-	case len(integration) != 1:
+	if shape.Integration && len(integration) != 1 {
 		add("%d cards with role integration; the process wants exactly one", len(integration))
 	}
-	for _, c := range round {
+	for _, c := range stage {
 		for _, d := range c.DependsOn {
 			switch {
 			case d == c.Key:
 			case keys[d] == 0:
 				add("card %s: depends on %q, which is no card of the plan", c.Key, d)
+			case stageOf[d] != c.Stage:
+				add("card %s: depends on %s, a card of an earlier stage, which is on main before this stage starts: leave it out of depends_on", c.Key, d)
 			case c.Key != delta && slices.Contains(integration, d):
 				add("card %s: depends on the integration card, which comes last", c.Key)
 			}
@@ -234,51 +198,11 @@ func planSetFindings(p plans.Plan, shape policy.PlanShape, delta string) []strin
 	if cycle := planCycle(p, plans.PlanEdges(p)); cycle != nil {
 		add("the dependencies form a cycle: %s", strings.Join(cycle, " -> "))
 	}
-	if p.Spec != nil && p.Spec.Deploy && !laterRounds(p) && deployOwner(p) == "" {
+	if p.Spec != nil && p.Spec.Deploy && deployOwner(p) == "" {
 		out = append(out, deployOwnerFinding)
 	}
 	out = append(out, criteriaFindings(p, shape)...)
-	out = append(out, questionFindings(p.Questions)...)
-	if p.Round == 0 && len(p.Outline) > 0 {
-		return append(out, "plan: outline: this plan was filed before planning rounds and files every card at once. Leave the outline out")
-	}
-	return append(out, outlineFindings(p.Outline)...)
-}
-
-// laterRounds tells whether p's outline lists rounds after the one p
-// files.
-func laterRounds(p plans.Plan) bool {
-	return p.Round > 0 && len(p.Outline) > 0
-}
-
-// roundCards are p's cards of the round p files, in p's order: every card
-// of a plan filed before rounds.
-func roundCards(p plans.Plan) []plans.PlanCard {
-	var out []plans.PlanCard
-	for _, c := range p.Cards {
-		if c.Round == p.Round {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-// outlineFindings are the outline's findings: at most maxOutline parts,
-// each one line.
-func outlineFindings(outline []string) []string {
-	var out []string
-	if len(outline) > maxOutline {
-		out = append(out, fmt.Sprintf("plan: outline: %d parts, want at most %d", len(outline), maxOutline))
-	}
-	for i, part := range outline {
-		switch {
-		case strings.TrimSpace(part) == "":
-			out = append(out, fmt.Sprintf("plan: outline part %d is empty", i+1))
-		case strings.ContainsAny(part, "\r\n"):
-			out = append(out, fmt.Sprintf("plan: outline part %d: one line", i+1))
-		}
-	}
-	return out
+	return append(out, questionFindings(p.Questions)...)
 }
 
 // questionFindings are the findings on a plan's questions: 0 to 5, each
@@ -321,7 +245,7 @@ func questionFindings(qs []plans.PlanQuestion) []string {
 // answers.MaxQuestion runes, each choice as the guide checks a button, and a
 // recommended answer that is one of the choices with its grounds. The last
 // step's filing alone judges them, where the planner writes, so a revision stored before the bound or the recommendation
-// still files its round and its delta cards.
+// still files its stage and its delta cards.
 func questionBounds(qs []plans.PlanQuestion) []string {
 	var out []string
 	for i, q := range qs {
@@ -416,10 +340,6 @@ func PromiseOf(c plans.PlanCriterion) string {
 // cut to promiseShown characters.
 func PromiseLine(c plans.PlanCriterion) string { return textutil.WordCut(PromiseOf(c), promiseShown) }
 
-// OutlineLine is an outline part as the face shows it: cut to outlineShown
-// characters.
-func OutlineLine(part string) string { return textutil.WordCut(part, outlineShown) }
-
 // acceptanceFindings are a card's acceptance criteria's findings, the
 // plan card's and the ready check's alike, on the item lines as cardFacts
 // writes them and the body carries them back.
@@ -477,19 +397,19 @@ func suiteFindings(suite string) []string {
 // carried tells whether a kind test criterion k of p is carried: a card
 // whose acceptance cites it and whose directories hold its suite, a
 // path.Clean prefix match like deployOwner's. The integration card
-// carries only when its round holds no other card: a one-card round's
+// carries only when its stage holds no other card: a one-card stage's
 // own integration is the citing builder card, so it owns its tests; a
-// multi-card round's integration merges others' work and never carries,
-// whatever its round's other cards depend on - a proof card is filed
+// multi-card stage's integration merges others' work and never carries,
+// whatever its stage's other cards depend on - a proof card is filed
 // instead.
 func carried(p plans.Plan, k plans.PlanCriterion) bool {
-	rounds := map[int][]plans.PlanCard{}
+	stages := map[string][]plans.PlanCard{}
 	for _, c := range p.Cards {
-		rounds[c.Round] = append(rounds[c.Round], c)
+		stages[c.Stage] = append(stages[c.Stage], c)
 	}
 	suite := path.Clean("/" + k.Suite)
 	for _, c := range p.Cards {
-		if c.Role == kernel.RoleIntegration && len(rounds[c.Round]) > 1 {
+		if c.Role == kernel.RoleIntegration && len(stages[c.Stage]) > 1 {
 			continue
 		}
 		if !p.Cites(c, k.ID) {
@@ -518,14 +438,13 @@ func specFindings(p plans.Plan, shape policy.PlanShape) []string {
 // criteriaFindings are a plan's criteria's findings as a set and their
 // citations (the spec-intake concept, pieces 1 and 3, roadmap 285): a
 // spec plan wants the spec's criteria, at least one, and, when the plan
-// carries criteria, every citation of the round's cards names a
-// criterion of the plan, every card of the round but the foundation
-// cites one, and the integration card's items are the criteria, one item
-// per criterion by id. Once no later round is left, every criterion is
-// cited by a card of some round, and every kind test criterion is
-// carried by a card whose acceptance cites it and whose directories hold
-// its suite, the integration card only when its round holds no other
-// card. A plan without criteria passes the citation rules; a shape
+// carries criteria, every citation of the stage's cards names a
+// criterion of the plan and every feature card of the stage cites one;
+// factoryd writes the integration card's items (integrationItems). Every
+// criterion the stage brought in is cited by
+// a card of the stage, and every such kind test criterion is carried by a
+// card whose acceptance cites it and whose directories hold its suite,
+// the integration card only when its stage holds no other card. A plan without criteria passes the citation rules; a shape
 // without an integration card does not ask for criteria and refuses the
 // ones it holds: only the integration or a delta card runs the criteria
 // gate, and the plan has neither. Each criterion's own fields are
@@ -620,68 +539,87 @@ func criterionFindings(c plans.PlanCriterion) []string {
 	return out
 }
 
-// citationFindings are the findings on how the cards cite the criteria: every
-// citation names a criterion the plan holds or held (plans.Plan.Current),
-// every card of the round but the foundation cites one, the integration
-// card's items are the criteria, and once no later round is left every
-// criterion is cited and every test is carried. Which card may still cite
-// a criterion the plan no longer holds is the record's (recordFindings).
+// citationFindings are the findings on how the cards of the stage p cuts
+// cite the criteria: every citation names a criterion the plan holds or
+// held (plans.Plan.Current), every feature card of the stage cites one,
+// and every criterion the stage brought in is cited by a card of the
+// stage, its test carried by one. Which card may still cite a criterion
+// the plan no longer holds is the record's (recordFindings).
 func citationFindings(p plans.Plan) []string {
 	var out []string
 	if len(p.Criteria) == 0 {
 		return out
 	}
-	round := roundCards(p)
-	for _, c := range round {
+	stage := stageCards(p)
+	for _, c := range stage {
 		for i, it := range c.Acceptance {
 			if _, known := p.Current(it.Criterion); it.Criterion != "" && !known {
 				out = append(out, fmt.Sprintf("plan: card %s: acceptance item %d cites %q, which is no criterion of the plan", c.Key, i+1, it.Criterion))
 			}
 		}
 	}
-	if !laterRounds(p) {
-		cited := citations(p)
-		for _, k := range p.Criteria {
-			if len(cited[k.ID]) == 0 {
-				out = append(out, fmt.Sprintf("plan: criterion %s is cited by no card", k.ID))
-			}
-			if k.Kind == plans.CriterionTest && k.Suite != "" && k.Name != "" && !carried(p, k) {
-				out = append(out, fmt.Sprintf("plan: criterion %s: its test %s in %s is carried by no card: the builder of a card that cites it and lists a directory holding the suite writes the test, so cite it in such a card and have its brief say to write the test, or file a card that writes it", k.ID, k.Name, k.Suite))
-			}
+	cutting := p
+	cutting.Cards = stage
+	cited := citations(cutting)
+	for _, k := range p.Criteria {
+		if k.Stage != p.Stage {
+			continue
+		}
+		if len(cited[k.ID]) == 0 {
+			out = append(out, fmt.Sprintf("plan: criterion %s is cited by no card", k.ID))
+		}
+		if k.Kind == plans.CriterionTest && k.Suite != "" && k.Name != "" && !carried(cutting, k) {
+			out = append(out, fmt.Sprintf("plan: criterion %s: its test %s in %s is carried by no card: the builder of a card that cites it and lists a directory holding the suite writes the test, so cite it in such a card and have its brief say to write the test, or file a card that writes it", k.ID, k.Name, k.Suite))
 		}
 	}
-	for _, c := range round {
-		if c.Role == kernel.RoleFoundation {
+	for _, c := range stage {
+		if c.Role == kernel.RoleFoundation || c.Role == kernel.RoleIntegration {
 			continue
 		}
 		if !slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion != "" }) {
 			out = append(out, fmt.Sprintf("plan: card %s: no acceptance item cites a criterion", c.Key))
 		}
 	}
-	for _, c := range round {
-		if c.Role != kernel.RoleIntegration {
-			continue
-		}
-		counts := map[string]int{}
-		for i, it := range c.Acceptance {
-			current, _ := p.Current(it.Criterion)
-			switch {
-			case it.Criterion == "":
-				out = append(out, fmt.Sprintf("plan: card %s: acceptance item %d cites no criterion", c.Key, i+1))
-			case current != "":
-				counts[current]++
-			}
-		}
-		for _, k := range p.Criteria {
-			switch n := counts[k.ID]; {
-			case n == 0:
-				out = append(out, fmt.Sprintf("plan: card %s: criterion %s is cited by no item", c.Key, k.ID))
-			case n > 1:
-				out = append(out, fmt.Sprintf("plan: card %s: criterion %s is cited by %d items, want one", c.Key, k.ID, n))
-			}
+	return out
+}
+
+// integrationItems is p with the acceptance items of the integration card
+// of the stage p cuts written: one per criterion the stage brought in, its
+// text the criterion's names (criterionNames), as the gate maps a verdict
+// by its citation. Items that cite those criteria stay as they are, a
+// planner's texts of a revision filed before factoryd wrote them among
+// them. A card that started against an earlier revision keeps the entry
+// it started on, st's record says, and items that would cite other
+// criteria are the finding that names the fitting action.
+func integrationItems(st replanState, p plans.Plan) (plans.Plan, []string) {
+	items := []plans.PlanItem{}
+	for _, c := range p.Criteria {
+		if c.Stage == p.Stage {
+			items = append(items, plans.PlanItem{Criterion: c.ID, Text: criterionNames(c)})
 		}
 	}
-	return out
+	cites := func(items []plans.PlanItem) []string {
+		var ids []string
+		for _, it := range items {
+			ids = append(ids, it.Criterion)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	var found []string
+	for i, c := range p.Cards {
+		if c.Role != kernel.RoleIntegration || c.Stage != p.Stage || slices.Equal(cites(c.Acceptance), cites(items)) {
+			continue
+		}
+		if _, ok := st.started[c.Key]; ok {
+			k, _ := st.recordCard(c.Key)
+			found = append(found, fmt.Sprintf("plan: the criteria %s brings in changed, and its integration card %s started against revision %d: %s %s to stop it, and put a new integration card",
+				stageWords(p.Stage), c.Key, k.PlanRevision, policy.ToolPlanDrop, c.Key))
+			continue
+		}
+		p.Cards[i].Acceptance = items
+	}
+	return p, found
 }
 
 // workflowPath tells whether p, a path in the repository, sits under a
@@ -711,8 +649,9 @@ func WorkflowQuestion(title string) cases.HumanQuestion {
 
 // cardFindings are one card's findings on its row's own fields: its
 // role, its dependencies on itself and of a foundation card, its rung,
-// directories and acceptance items, and its image among the project's
-// pinned images (pins).
+// directories and acceptance items, but the integration card's, which
+// factoryd writes, and its image among the project's pinned images
+// (pins).
 func cardFindings(c plans.PlanCard, limits policy.Limits, pins map[string]policy.ImagePin) []string {
 	var out []string
 	add := func(format string, args ...any) {
@@ -744,6 +683,9 @@ func cardFindings(c plans.PlanCard, limits policy.Limits, pins map[string]policy
 	}
 	if slices.ContainsFunc(c.Directories, workflowPath) && !WorkflowOnly(c.Directories) {
 		add("directories mix workflow paths (%s) with others: put the workflow paths in a card of their own, which a human does", strings.Join(kernel.WorkflowDirs, ", "))
+	}
+	if c.Role == kernel.RoleIntegration {
+		return out
 	}
 	lines := make([]string, len(c.Acceptance))
 	for i, it := range c.Acceptance {
@@ -958,12 +900,12 @@ func specBlock(p plans.Plan) string {
 
 // planComment is revision's comment on its plan task's issue before its
 // marker, the revision's record, which asks for no answer (its face does,
-// planFaceComment): the summary, the spec, the round with the outline
-// still to plan, and one row per card in filing order, with its issue once
-// filed (issues by key), its round in a later round's plan and, when p's
-// spec deploys, the deploy owner's mark; then the keys it takes
-// off main, the criteria, the questions, and the brief of each card of the
-// round in a details block.
+// planFaceComment): the summary, the spec, the stages of a plan of more
+// than one, and one row per card in filing order, with its issue once
+// filed (issues by key), its stage in a plan of more than one and, when
+// p's spec deploys, the deploy owner's mark; then the keys it takes off
+// main, the criteria, the questions, and the brief of each card of the
+// stage p cuts in a details block.
 func planComment(revision int, p plans.Plan, issues map[string]int64) string {
 	edges := plans.PlanEdges(p)
 	needed, owner := p.Spec != nil && p.Spec.Deploy, deployOwner(p)
@@ -976,19 +918,20 @@ func planComment(revision int, p plans.Plan, issues map[string]int64) string {
 	if s := specBlock(p); s != "" {
 		b.WriteString(s + "\n\n")
 	}
-	switch {
-	case laterRounds(p):
-		fmt.Fprintf(&b, "Round %d. Still to plan, in later rounds:", p.Round)
-		for _, part := range p.Outline {
-			b.WriteString("\n- " + part)
+	staged := len(stageList(p)) > 1
+	if staged {
+		if why := strings.TrimSpace(p.OrderWhy); why != "" {
+			b.WriteString("The first stage comes first: " + why + "\n\n")
 		}
-		b.WriteString("\n\n")
-	case p.Round > 1:
-		fmt.Fprintf(&b, "Round %d, the last.\n\n", p.Round)
+		b.WriteString("| # | stage | title | state | builds on |\n|---|---|---|---|---|\n")
+		for i, st := range stageList(p) {
+			fmt.Fprintf(&b, "| %d | %s | %s | %s | %s |\n", i+1, cell(stageCell(st.ID)), cell(st.Title), stageState(p, st.ID), cell(orNone(st.After)))
+		}
+		b.WriteString("\n")
 	}
 	head, rule := "| # | key | role | title | depends on | issue |", "|---|---|---|---|---|---|"
-	if p.Round > 1 {
-		head, rule = head+" round |", rule+"---|"
+	if staged {
+		head, rule = head+" stage |", rule+"---|"
 	}
 	if needed {
 		head, rule = head+" deploy |", rule+"---|"
@@ -1002,8 +945,8 @@ func planComment(revision int, p plans.Plan, issues map[string]int64) string {
 		}
 		fmt.Fprintf(&b, "| %d | %s | %s | %s | %s | %s |", i+1, cell(c.Key), cell(c.Role), cell(c.Title),
 			cell(strings.Join(dependsOn(order, edges, c.Key), ", ")), issue)
-		if p.Round > 1 {
-			fmt.Fprintf(&b, " %d |", c.Round)
+		if staged {
+			fmt.Fprintf(&b, " %s |", cell(stageCell(c.Stage)))
 		}
 		switch {
 		case needed && c.Key == owner:
@@ -1038,7 +981,7 @@ func planComment(revision int, p plans.Plan, issues map[string]int64) string {
 		}
 	}
 	for _, c := range order {
-		if c.Round != p.Round {
+		if c.Stage != p.Stage {
 			continue
 		}
 		var leaves strings.Builder
@@ -1184,14 +1127,10 @@ func againLine(k kernel.Task) string {
 // cycles) are the draft's findings, not this prose. pins are the
 // project's images a card may name.
 func PlanGuide(step string, shape policy.PlanShape, pins map[string]policy.ImagePin) string {
-	var g string
-	switch step {
-	case stepPlanCards:
-		g = "Once every card of a round is done, you plan the next round from the outline, on top of what the round built. " + cardGuide(shape, pins)
-	case StepPlanReplan:
-		g = cardGuide(shape, pins)
+	if step == stepPlanCards || step == StepPlanReplan {
+		return cardGuide(shape, pins)
 	}
-	return g
+	return ""
 }
 
 // cardGuide is what a step that files cards needs of the process's shape.
@@ -1208,13 +1147,12 @@ func cardGuide(shape policy.PlanShape, pins map[string]policy.ImagePin) string {
 		if shape.Foundation {
 			butFoundation = " but a foundation"
 		}
-		g += "The integration card turns the spec's acceptance tests into tests under acceptance/ and makes them pass, after every other card. " +
-			"Its acceptance items are the criteria, one item per criterion by id; a judgement or human criterion arrives as an item that names its claim. " +
-			"Every card but the foundation cites the criterion its acceptance item works on, and every criterion is cited by some card's item. " +
+		g += "The integration card turns the spec's acceptance tests into tests under acceptance/ and makes them pass, after every other card of its stage. " +
+			"Every card but the foundation and the integration card cites the criterion its acceptance item works on. " +
 			"When the criteria fall into two sets whose cards share nothing" + butFoundation + ", you may ask in a question whether they should be two plans. "
 	}
 	if shape.Minimum() == 1 {
-		g += "A change that fits one card answers one card, its own integration, citing every criterion. "
+		g += "A change that fits one card answers one card, its own integration. "
 	}
 	if shape.Foundation || shape.Integration {
 		g += "factoryd adds the foundation and integration edges itself: list in depends_on only the dependencies among feature cards. "
@@ -1261,52 +1199,9 @@ func (e ErrStalePlan) Error() string {
 var ErrAnswerUnsignalled = errors.New("the answer is recorded, but the plan's workflow was not signalled")
 
 // AnswerPlan is the console's answer by a human to question idx of plan
-// revision revision, which must be the newest (ErrStalePlan): the decision
-// and the answer are stored (ErrAnswered for a second one), then the plan
-// task's workflow signalled, which goes on once none is open. The last
-// answer resolves the plan's request as superseded (resolveAnswered).
+// revision revision, which AnswerPlanQuestions takes as a batch of one.
 func AnswerPlan(ctx context.Context, store Store, wf Workflows, taskID string, revision, idx int, decision, answer, by string) error {
-	if _, err := pendingPlan(ctx, store, taskID); err != nil {
-		return err
-	}
-	newest, ok, err := store.PlanRevision(ctx, taskID, 0)
-	if err != nil {
-		return err
-	}
-	if !ok || newest.Revision != revision {
-		return ErrStalePlan{Newest: newest.Revision}
-	}
-	ci, hasConfirm, err := store.ConfirmationIndex(ctx, taskID, revision)
-	if err != nil {
-		return err
-	}
-	confirming := hasConfirm && idx == ci
-	if err := checkPlanDecision(confirming, decision, answer); err != nil {
-		return err
-	}
-	if confirming {
-		if open, err := store.UndecidedProofs(ctx, taskID, revision); err != nil || open > 0 {
-			if err == nil {
-				err = ErrHoldoutsOpen
-			}
-			return err
-		}
-	}
-	if err := store.AnswerPlanQuestion(ctx, taskID, revision, idx, decision, answer, by); err != nil {
-		return err
-	}
-	if confirming {
-		if err := store.SweepPlanProofs(ctx, taskID); err != nil {
-			return err
-		}
-	}
-	if err := wf.Signal(ctx, taskID, plans.SignalPlanAnswered, activityio.TaskSignal{Author: by, Revision: revision, Index: idx}); err != nil {
-		return fmt.Errorf("%w: %v", ErrAnswerUnsignalled, err)
-	}
-	if open, err := store.OpenPlanQuestions(ctx, taskID, revision); err != nil || open > 0 {
-		return err
-	}
-	return resolveAnswered(ctx, store, taskID, revision)
+	return AnswerPlanQuestions(ctx, store, wf, taskID, revision, []PlanAnswer{{Idx: idx, Text: answer, Decision: decision}}, by)
 }
 
 // checkPlanDecision holds the decision contract: a confirmation is
@@ -1561,7 +1456,7 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 			return plans.PlanResult{}, err
 		}
 		for _, q := range answered {
-			answers = append(answers, q.Text+": "+q.Reply())
+			answers = append(answers, answerLine(q))
 		}
 		if err := r.StartPlanDraft(ctx, taskID); err != nil {
 			return plans.PlanResult{}, err
@@ -1580,15 +1475,16 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 	extra.room, extra.added, extra.remaining, extra.posterInfo, extra.answerComments = room, added, remaining, info, comments
 	r.takeFiled(taskID) // a filing an earlier run left is stale here
 	run := planRun{model, pin, room, added, remaining}
-	// a first path's findings belong to the step that failed: the first that runs
-	told := false
+	// the findings of a first path and of a stage turn belong to the step
+	// that failed, or opens the turn: the first that runs
+	told, once := false, last == nil || pending && step.Origin == kernel.ReplanStage
 	for i, name := range path {
 		if !draft.runs(path, i) {
 			continue
 		}
 		final := i == len(path)-1
 		own := findings
-		if last == nil && told {
+		if once && told {
 			own = nil
 		}
 		told = true
@@ -1699,9 +1595,9 @@ func (r *planning) indexBrief(ctx context.Context, t kernel.Task, repo kernel.Re
 	if err != nil {
 		return "", err
 	}
-	text := draftRows(f.st, p, d, step, "")
+	text := draftRows(f, p, d, step, "")
 	if step != stepPlanRevert {
-		text += handInTail(step, found)
+		text += handInTail(found)
 	}
 	var also []string
 	for _, x := range d.Findings {
@@ -1837,7 +1733,7 @@ func readsFinding(work sessionWork, tools []string) string {
 // judgeFiling judges plan p, the whole plan a run's last planner step
 // filed, under the version in force and the record f read: cards are the
 // findings p's cards were stored with on their own.
-// The plan files the round filingRound names (handInFindings). found
+// The plan cuts the stage filingStage names (handInFindings). found
 // refuses it; else raw and sha are the plan to store as the task's next
 // revision, the newest's stored row for a re-file of the newest by value.
 func (r *planning) judgeFiling(ctx context.Context, f planFiling, p plans.Plan, cards []string) (_ plans.Plan, raw json.RawMessage, sha string, found []string, err error) {
@@ -1906,24 +1802,21 @@ func (r *planning) filed(ctx context.Context, f planFiling, p plans.Plan, n int,
 }
 
 // handInFindings are the findings the hand-in of plan p, a run's whole
-// plan, reads nothing for: items, the findings p's spec, criteria and
-// cards were stored with on their own, then the follow-ups', the set's
-// (planSetFindings) and the record's (recordFindings, replanFindings),
-// and p as the hand-in stores it. The plan
-// files the round filingRound names: factoryd stamps it on the plan and
-// on each card no revision stamped before, so a card of an earlier round
-// keeps its round.
+// plan, reads nothing for: items, the findings p's spec, stages, criteria
+// and cards were stored with on their own, then the follow-ups', the
+// stages' and the set's (planSetFindings) and the record's
+// (recordFindings, replanFindings), and p as the hand-in stores it. The
+// plan cuts the stage filingStage names: factoryd stamps it on the plan,
+// and on each card and criterion the newest revision does not hold, so
+// what an earlier stage brought in keeps its stage.
 func handInFindings(st replanState, shape policy.PlanShape, p plans.Plan, items []string) (plans.Plan, []string) {
-	round := filingRound(st.step, st.newest)
-	p.Round, p.Replaced = round, replacedSince(st.newest, p)
-	p.Cards = slices.Clone(p.Cards)
+	p = stamped(st.newest, p, filingStage(st.step, st.newest, p.Stages))
+	p.Replaced = replacedSince(st.newest, p)
+	p, started := integrationItems(st, p)
 	for i := range p.Cards {
-		if p.Cards[i].Round == 0 {
-			p.Cards[i].Round = round
-		}
 		p.Cards[i].Image = cardImage(p.Cards[i].Image)
 	}
-	return p, slices.Concat(items, followUpFindings(roundCards(p)), planSetFindings(p, shape, ""), questionBounds(p.Questions), recordFindings(st, p), replanFindings(st, p))
+	return p, slices.Concat(items, started, followUpFindings(stageCards(p)), stageSetFindings("plan", p, shape), planSetFindings(p, shape, ""), questionBounds(p.Questions), recordFindings(st, p), replanFindings(st, p))
 }
 
 // replacedSince is the Replaced stamp of next, the revision after prev
@@ -2192,11 +2085,20 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 			return plans.PlanRef{}, err
 		}
 	}
+	checked, change, due, err := r.checkIntent(ctx, t, rev.Revision, p)
+	if err != nil {
+		return plans.PlanRef{}, err
+	}
 	if err := r.AskQuestions(ctx, t, rev.Revision, p.Questions); err != nil {
 		return plans.PlanRef{}, err
 	}
 	if err := r.AskConfirmation(ctx, t, rev.Revision, p); err != nil {
 		return plans.PlanRef{}, err
+	}
+	if due {
+		if err := r.askIntent(ctx, t, rev.Revision, checked, change); err != nil {
+			return plans.PlanRef{}, err
+		}
 	}
 	ref := plans.PlanRef{Revision: rev.Revision, SHA256: rev.SHA256}
 	asked, err := r.store.PlanQuestions(ctx, taskID, rev.Revision)
@@ -2363,7 +2265,10 @@ func PlanQuestionRow(q plans.PlanQuestion, revision, index int) map[string]any {
 	if len(offers) > 0 {
 		row["offers"] = offers
 	}
-	if q.Recommended != "" && q.Grounds != "" {
+	switch {
+	case q.Kind == plans.QuestionIntent:
+		row["kind"], row["change"] = q.Kind, q.Change
+	case q.Recommended != "" && q.Grounds != "":
 		row["recommendation"], row["recommended_by"] = q.Recommended+": "+q.Grounds, "the planner"
 	}
 	return row
@@ -2412,7 +2317,12 @@ func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision 
 		return err
 	}
 	q := plans.PlanQuestion{Text: r.untrusted(t, ConfirmationQuestion(revision, p, dropped)), Kind: plans.QuestionConfirmation}
-	idx, inserted, err := r.store.PutPlanConfirmation(ctx, t.ID, revision, q)
+	if in, err := r.inside(ctx, t.ID, revision); err != nil {
+		return err
+	} else if in {
+		q.Intent = policy.IntentInside
+	}
+	idx, inserted, err := r.store.AppendPlanQuestion(ctx, t.ID, revision, q)
 	if err != nil {
 		return err
 	}
@@ -2539,32 +2449,18 @@ func foldedPlan(p plans.Plan) (any, error) {
 	return fold(v), nil
 }
 
-// specChanged tells whether next changes prev's spec, its outcome, its
-// glossary or the structure rules it switches off with their reason, or a
-// criterion, compared by value: revisions apart may hold one id with two
-// definitions.
+// specChanged tells whether next changes prev's spec: its outcome, its
+// glossary, the structure rules it switches off with their reason, its
+// stages, or a criterion, compared by value, as revisions apart may hold
+// one id with two definitions (specDelta).
 func specChanged(prev, next plans.Plan) bool {
-	a, b := cmp.Or(prev.Spec, &plans.Spec{}), cmp.Or(next.Spec, &plans.Spec{})
-	if a.Outcome != b.Outcome || !slices.Equal(a.Glossary, b.Glossary) || !slices.Equal(a.RulesOff, b.RulesOff) || a.RulesOffReason != b.RulesOffReason ||
-		len(prev.Criteria) != len(next.Criteria) {
-		return true
-	}
-	held := map[string]plans.PlanCriterion{}
-	for _, c := range prev.Criteria {
-		held[c.ID] = c
-	}
-	for _, c := range next.Criteria {
-		if was, ok := held[c.ID]; !ok || was != c {
-			return true
-		}
-	}
-	return false
+	return len(specDelta(prev, next, nil)) > 0
 }
 
 // ConfirmationQuestion is the confirmation question's text: what an
 // answer does, the spec inline with the structure rules it switches off
-// and those it dropped, the criteria by id and kind, the outline later
-// rounds plan, and where the whole plan reads.
+// and those it dropped, the criteria by id and kind, the stages of a plan
+// of more than one, and where the whole plan reads.
 func ConfirmationQuestion(revision int, p plans.Plan, dropped []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Confirmation of the spec and the criteria of plan revision %d: Confirm the plan fixes the spec and the criteria; Ask for changes sends your words to the next planner round. The criteria are fixed only when this is confirmed.",
@@ -2590,8 +2486,8 @@ func ConfirmationQuestion(revision int, p plans.Plan, dropped []string) string {
 	if len(ids) > 0 {
 		fmt.Fprintf(&b, "\nCriteria: %s.", strings.Join(ids, ", "))
 	}
-	if laterRounds(p) {
-		fmt.Fprintf(&b, "\nStill to plan, in later rounds: %s.", strings.Join(p.Outline, "; "))
+	if names := StageNames(p); len(names) > 0 {
+		fmt.Fprintf(&b, "\nStages: %s.", strings.Join(names, ", "))
 	}
 	b.WriteString("\nThe whole plan is in the plan's comment on this issue.")
 	return b.String()
@@ -2606,7 +2502,14 @@ func RulesOffConfirmation(s plans.Spec) string {
 // postPlan puts revision's comment on the plan's issue, sanitised, with
 // the cards' issues once filed (putMarked).
 func (r *planning) postPlan(ctx context.Context, t kernel.Task, repo kernel.Repo, revision int, p plans.Plan, issues map[string]int64) (int64, error) {
-	return r.putMarked(ctx, t, repo, planMarker(t.ID, revision), planComment(revision, p, issues))
+	text := planComment(revision, p, issues)
+	if in, err := r.inside(ctx, t.ID, revision); err != nil {
+		return 0, err
+	} else if in {
+		head, rest, _ := strings.Cut(text, "\n\n")
+		text = head + " " + insideLine + "\n\n" + rest
+	}
+	return r.putMarked(ctx, t, repo, planMarker(t.ID, revision), text)
 }
 
 // putMarked puts text on t's issue, sanitised, under marker: it edits the
@@ -2692,20 +2595,24 @@ const stepFiling = "filing"
 // filing started with no replan asked since (stepFiling), it judges the
 // revision again, the replan rules against the plan's record as it stands
 // now included (a finding refuses the filing, the planner gets it); files
-// each card of its round in topological order on the direct track at
+// each card of its stage in topological order on the direct track at
 // main's head, with the card's author as the cards' (plans do not nest:
 // the children are direct cards); records the edges in Forgejo and
 // task_deps; puts every card's issue into the plan's comment; for a
 // replan, records it, which ends the replan; and takes off main the merged
 // cards the revision names in take_off_main (revertTakenOff). Its result
-// and children_created hold the issues of the round's cards.
+// and children_created hold the issues of the stage's cards.
 func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.Repo, v policy.Version, rev plans.PlanRevision) (ChildrenResult, error) {
 	revision := rev.Revision
 	shape, process, err := planShape(v, t)
 	if err != nil {
 		return ChildrenResult{}, err
 	}
-	p, findings := readPlan("```json\n"+string(rev.Plan)+"\n```", shape, v.Document.Limits, ProjectPins(r.cfg.Policy(), t.Repository))
+	p, err := revisionPlan(rev)
+	if err != nil {
+		return ChildrenResult{}, err
+	}
+	p, findings := judgePlan(p, shape, v.Document.Limits, ProjectPins(r.cfg.Policy(), t.Repository))
 	// a card may have ended or merged since the revision was stored: it is
 	// judged again, as at its storing; once its filing started under this
 	// replan, it passed every check, its own cards are in the record, and
@@ -2749,15 +2656,15 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 	if err != nil {
 		return ChildrenResult{}, err
 	}
-	round := map[string]bool{}
-	for _, c := range roundCards(p) {
-		round[c.Key] = true
+	stage := map[string]bool{}
+	for _, c := range stageCards(p) {
+		stage[c.Key] = true
 	}
 	byKey := map[string]int64{}
 	var issues []int64
 	for _, c := range cards {
 		byKey[c.PlanKey] = c.IssueNumber
-		if round[c.PlanKey] {
+		if stage[c.PlanKey] {
 			issues = append(issues, c.IssueNumber)
 		}
 	}
@@ -2835,18 +2742,18 @@ func (r *planning) revertTakenOff(ctx context.Context, t kernel.Task, repo kerne
 // base, and its branch is the old card's before its issue exists; an old
 // card whose branch is gone leaves it to start from main. One whose old
 // card was taken off main starts from main too and lands that work again
-// from its merge in main's history (againLine). A card of an earlier round
+// from its merge in main's history (againLine). A card of an earlier stage
 // is merged: its row in old stands for it, and nothing is filed, recorded
-// or started for it. The filing that gives a card of the round its issue
+// or started for it. The filing that gives a card of the stage its issue
 // records its plan_replanned row (PlanFilingFact) — the card's issue and
-// key, the revision, the filing's origin and its round — before the issue
+// key, the revision, the filing's origin and its stage's ordinal — before the issue
 // is stored: a retry that fails
 // anywhere in the moment runs it again and the row's identity holds it to
 // one, and a card that already holds its issue — kept by this filing, or
 // filed before the rows were — records none, so a legacy card stays
 // unknown. A human card's moment comes before its row: the row and its
 // ask land with the issue's number, in one transaction. Each card of the
-// round depends on each of switches too, the pull requests that switch
+// stage depends on each of switches too, the pull requests that switch
 // the plan's structure rules off.
 func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.Repo, v policy.Version, process, of string, p plans.Plan, approver string, writer bool, revision int, origin string, old []kernel.Task, switches []kernel.Task) ([]kernel.Task, error) {
 	edges := plans.PlanEdges(p)
@@ -2868,10 +2775,10 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 	on := map[string]plans.Dependency{} // each key's dependency, read once
 	var all []forge.WebhookIssue
 	for i, c := range order {
-		if c.Round < p.Round {
+		if earlierStage(p, c) {
 			row, ok := rows[c.Key]
 			if !ok {
-				return nil, activityio.TerminalError("card %s of round %d has no task", c.Key, c.Round)
+				return nil, activityio.TerminalError("card %s of stage %s has no task", c.Key, stageCell(c.Stage))
 			}
 			cards[c.Key] = row
 			continue
@@ -2969,11 +2876,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 				number = ref.Number
 			}
 			fact := metrics.PlanFilingFact{Plan: t.ID, Revision: revision, Origin: origin, Card: number, Key: c.Key}
-			var extra map[string]any
-			if c.Round > 0 {
-				extra = map[string]any{"round": c.Round}
-			}
-			if err := r.timeline.RecordFactRow(ctx, fact.Event(t.Repository, number, extra)); err != nil {
+			if err := r.timeline.RecordFactRow(ctx, fact.Event(t.Repository, number, map[string]any{"stage": stageIndex(p, c.Stage) + 1})); err != nil {
 				return 0, fmt.Errorf("card %s: record its filing row: %w", c.Key, err)
 			}
 			return number, r.forgejo.ReplaceIssueLabels(ctx, repo.Owner, repo.Name, number, labels)
@@ -3034,7 +2937,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		cards[c.Key] = card
 	}
 	for _, c := range order {
-		if c.Round < p.Round || len(edges[c.Key]) == 0 && len(switches) == 0 {
+		if earlierStage(p, c) || len(edges[c.Key]) == 0 && len(switches) == 0 {
 			continue
 		}
 		child := cards[c.Key]
@@ -3116,11 +3019,8 @@ func OffersOf(raw any) []cases.AskOffer {
 }
 
 // The face shows at most promiseShown characters of a criterion's promise
-// in a list and outlineShown of an outline part. The plan keeps them whole.
-const (
-	promiseShown = 80
-	outlineShown = 100
-)
+// in a list. The plan keeps it whole.
+const promiseShown = 80
 
 // PlanHumanAsk is the ask of plan's work card for a human, titled title: a
 // workflow files card the plan waits for, which the human may hand back

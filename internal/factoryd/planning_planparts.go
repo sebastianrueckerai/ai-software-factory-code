@@ -41,15 +41,15 @@ var plannerTools = map[string]string{
 // PlanStepsFor are the steps a planning run executes, in order, for the
 // plan's newest revision last (nil: none), the pending replan step and
 // whether one is pending: the first path files a spec, criteria and cards,
-// a round plans its cards on the filed spec, and a replan files the plan
-// again; a replan that takes work off main first names the cards that
-// come off.
+// a stage turn adds the stage's criteria and cuts its cards, and a replan
+// files the plan again; a replan that takes work off main first names the
+// cards that come off.
 func PlanStepsFor(last *plans.Plan, step plans.ReplanStep, pending bool) []string {
 	switch {
 	case last == nil:
 		return []string{StepPlanSpec, stepPlanCriteria, stepPlanCards}
-	case pending && step.Origin == kernel.ReplanRound:
-		return []string{stepPlanCards}
+	case pending && step.Origin == kernel.ReplanStage:
+		return []string{stepPlanCriteria, stepPlanCards}
 	case pending && step.OffMain:
 		return []string{stepPlanRevert, StepPlanReplan}
 	}
@@ -153,18 +153,18 @@ func rulesOffFindings(tool string, s answers.SpecBody, door rulesDoor) []string 
 }
 
 // followUpFindings are the findings on the follow-up work of cards, one
-// round's: each names another card of the round and what it does.
+// stage's: each names another card of the stage and what it does.
 func followUpFindings(cards []plans.PlanCard) []string {
 	var found []string
 	for _, c := range cards {
 		for _, f := range c.FollowUps {
 			switch {
 			case strings.TrimSpace(f.Card) == "":
-				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for no card: name the other card of this round that does it, or drop the line", c.Key))
+				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for no card: name the other card of this stage that does it, or drop the line", c.Key))
 			case f.Card == c.Key:
-				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for itself: name the other card of this round that does it, or drop the line", c.Key))
+				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for itself: name the other card of this stage that does it, or drop the line", c.Key))
 			case !slices.ContainsFunc(cards, func(o plans.PlanCard) bool { return o.Key == f.Card }):
-				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for card %s, which this round lacks: add that card or drop the line", c.Key, f.Card))
+				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for card %s, which this stage lacks: add that card or drop the line", c.Key, f.Card))
 			case strings.TrimSpace(f.What) == "":
 				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for card %s in no words: say what that card does, or drop the line", c.Key, f.Card))
 			}
@@ -490,25 +490,20 @@ func (r *planning) planGate(ctx context.Context, taskID, tool string, steps []st
 
 // assemblePlan is the plan draft d makes on a run's path, with part, the
 // hand-in's own arguments of its last step (nil for none): a first
-// path's spec, criteria and cards; a round's cards on the spec and
-// criteria of newest, the newest revision, which the draft copies; and a
-// replan of newest, with the cards a revert names. The cards step's part
-// gives the outline, a replan's the outline when it names one, and both
-// their questions.
+// path's spec, stages, criteria and cards; and a replan of newest, the
+// newest revision, which the draft copies, with the cards a revert names.
+// The last step's part gives its questions.
 func assemblePlan(path []string, newest *plans.Plan, d PlanDraft, part json.RawMessage) (plans.Plan, error) {
 	var p plans.Plan
 	if newest != nil {
 		p = *newest
 		p.Questions, p.TakeOffMain, p.TakeOffReasons = nil, nil, nil
-		if slices.Contains(path, stepPlanCards) {
-			p.Outline = nil
-		}
 	}
 	if s, ok := draftSpecOf(d); ok {
-		p.Spec, p.Summary = specBody(s.SpecBody), s.Summary
+		p.Spec, p.Summary, p.OrderWhy = specBody(s.SpecBody), s.Summary, s.OrderWhy
 		p.Questions = append(p.Questions, s.Questions...)
 	}
-	p.Criteria, p.Cards = draftCriteria(d), draftCards(d)
+	p.Stages, p.Criteria, p.Cards = draftStages(d), draftCriteria(d), draftCards(d)
 	for _, c := range d.TakeOff {
 		p.TakeOffMain = append(p.TakeOffMain, c.Key)
 		if p.TakeOffReasons == nil {
@@ -520,18 +515,10 @@ func assemblePlan(path []string, newest *plans.Plan, d PlanDraft, part json.RawM
 		return p, nil
 	}
 	var a struct {
-		Outline   []string             `json:"outline"`
 		Questions []plans.PlanQuestion `json:"questions"`
 	}
-	var given map[string]json.RawMessage
 	if err := json.Unmarshal(part, &a); err != nil {
 		return plans.Plan{}, fmt.Errorf("the %s part: %w", path[len(path)-1], err)
-	}
-	if err := json.Unmarshal(part, &given); err != nil {
-		return plans.Plan{}, fmt.Errorf("the %s part: %w", path[len(path)-1], err)
-	}
-	if path[len(path)-1] == stepPlanCards || given["outline"] != nil {
-		p.Outline = a.Outline
 	}
 	p.Questions = append(p.Questions, a.Questions...)
 	return p, nil

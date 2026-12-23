@@ -1053,11 +1053,16 @@ func (h HoldoutFact) Line() string {
 // plan as filed (PlanQuestion.AsFiled): theirs go to the next planner
 // round.
 type PlanFacts struct {
-	Outcome              string
-	Cards, Promises      []string
+	Outcome         string
+	Cards, Promises []string
+	// Stage and Stages are the place of the stage the plan cuts and the
+	// count of its stages, 0 for a plan of one stage
+	Stage, Stages        int
 	OffMain, OffMainWhys []string
 	HoldoutsOpen, Asks   int
 	Round                PlanRound
+	// Inside: the intent check found the revision inside what was asked.
+	Inside bool
 }
 
 // PlanRound is the planner round that wrote a plan's revision, from the

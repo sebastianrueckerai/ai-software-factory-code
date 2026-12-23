@@ -62,6 +62,7 @@ func init() {
 	prompts.RegisterStep("answer-screener", []string{"factoryd.(*session).ScreenAnswer"}, ScreenMarkers{"===ANSWER-T", "ANSWER-T==="})
 	prompts.RegisterStep("track", []string{"factoryd.(*gates).TrackDecision"}, 600)
 	prompts.RegisterStep("thin-issue", []string{"factoryd.(*gates).ThinIssueStep"}, "")
+	prompts.RegisterStep("intent-check", []string{"factoryd.(*planning).IntentLabel"}, "")
 	prompts.RegisterStep("asked-question", []string{"factoryd.(*gates).textFact"}, "")
 	prompts.RegisterStep("several-asks", []string{"factoryd.(*gates).textFact"}, "")
 	prompts.RegisterStep("plan-namer", []string{"factoryd.(*Namer).Name"}, "")

@@ -8,7 +8,7 @@ changes.
 - several-asks: Reads the title of an ask to a human and says whether it asks for more than one thing. Such an ask is sent back to its writer.
 - track: Reads a clear issue that its filer filed with no track and decides direct or plan before the first session starts.
 - thin-issue: Reads a fault report before the first session starts and says whether it gives anything to reproduce. A thin one's author is asked first.
-- planner: Files a plan in steps: a spec, the criteria and the cards of a first plan, the cards of a later round, or a replan with the cards that come off main. Each step stores the spec's fields, one criterion or one card a call in a draft that factoryd keeps, and hands the draft in through its own tool; a replan's draft starts as a copy of the plan. The page shows the replan step, the largest.
+- planner: Files a plan in steps: a spec with its stages, the criteria and the cards of the first stage or of a later stage at its turn, or a replan with the cards that come off main. Each step stores the spec's fields, one stage, one criterion or one card a call in a draft that factoryd keeps, and hands the draft in through its own tool; a replan's draft starts as a copy of the plan. The page shows the replan step, the largest.
 - prover: Writes one test per criterion on main before the cards build the feature, and names each test's file through the file_proofs tool; the sandbox sends the files. The builder sees a test only after it has run once at the gate.
 - message-responder: Answers a writer's message pushed into a running session. The message becomes the loop's next turn.
 - opencode-title: opencode's own call that names a session from its first prompt, made at the start of every session. Its prompt lives inside the pinned binary, and the whole brief rides it.
@@ -25,6 +25,7 @@ changes.
 - answer-screener: Screens a late answer from the issue's author before it changes the card.
 - card-editor: Writes the text of a card that needs a human: a headline, a summary, one sentence for each choice that says what the choice causes, and the detail. It reads the case's facts and the text of each step before it.
 - field-repair: Writes one refused text of a typed answer again, such as a card's headline past its cap, from that text and its faults alone. One cheap call, asked again while the text does not hold.
+- intent-check: Reads a plan revision that changes the spec beside the human's own words and says whether the change stays inside what was asked. Any other answer asks the human.
 - plan-namer: Names a plan in a few words when its first revision files. One cheap call, asked again while the name does not hold.
 - title: Names a chat thread from its first message. One cheap call.
 - digest: Summarises one file a session names under the session's ask, for its digest tool. One cheap call, and no system prompt.

@@ -19,9 +19,15 @@ import (
 type Plan struct {
 	Spec    *Spec  `json:"spec,omitempty"`
 	Summary string `json:"summary"`
-	// Outline are the parts of the work later rounds plan, one line each;
-	// empty when this revision's round is the last
-	Outline   []string        `json:"outline,omitempty"`
+	// OrderWhy is why the first stage comes first, given once the plan has
+	// more than one stage
+	OrderWhy string `json:"order_why,omitempty"`
+	// Stages are the plan's blocks of work in build order: those before
+	// Stage are done, Stage runs, and those after it are ahead
+	Stages []Stage `json:"stages,omitempty"`
+	// Stage is factoryd's stamp: the stage this revision cuts cards for,
+	// "" for a plan of one stage with no id
+	Stage     string          `json:"stage,omitempty"`
 	Criteria  []PlanCriterion `json:"criteria,omitempty"`
 	Cards     []PlanCard      `json:"cards"`
 	Questions []PlanQuestion  `json:"questions,omitempty"`
@@ -31,9 +37,6 @@ type Plan struct {
 	// TakeOffReasons say, by key, what breaks if the card's work stays on
 	// main; a revision as filed has one for every key of TakeOffMain
 	TakeOffReasons map[string]string `json:"take_off_reasons,omitempty"`
-	// Round is the planning round this revision files, factoryd's stamp: 1
-	// for a plan's first, 0 on a plan filed before rounds
-	Round int `json:"round,omitempty"`
 	// Replaced maps each criterion id an earlier revision held and this
 	// one does not to the id of the criterion that replaced it, "" for
 	// one retired: factoryd's stamp, so a merged card's citation of it
@@ -66,6 +69,17 @@ func (p Plan) Cites(c PlanCard, id string) bool {
 		current, _ := p.Current(it.Criterion)
 		return current == id
 	})
+}
+
+// Stage is one block of work of a plan: its own cards, its own
+// integration card and its own gate, which runs every current criterion
+// of the plan. A stage ahead is a title and a few sentences until its
+// turn. After names the stages it builds on, each earlier in the plan.
+type Stage struct {
+	ID      string   `json:"id"`
+	Title   string   `json:"title"`
+	Summary string   `json:"summary"`
+	After   []string `json:"after,omitempty"`
 }
 
 // TakeOffReason is the reason the plan gives for taking key off main, ""
@@ -145,6 +159,16 @@ type PlanCriterion struct {
 	// criterion files under a new id that carries the old one here, so the
 	// revision record holds the pair and no id ever changes meaning.
 	Replaces string `json:"replaces,omitempty"`
+	// Stage is factoryd's stamp: the stage at whose turn the criterion came
+	// in
+	Stage string `json:"stage,omitempty"`
+}
+
+// SameDefinition tells whether a and b define one criterion: every field
+// but the stage stamp.
+func SameDefinition(a, b PlanCriterion) bool {
+	a.Stage, b.Stage = "", ""
+	return a == b
 }
 
 // PlanItem is one acceptance item of a card: the test it names and the
@@ -171,10 +195,16 @@ type PlanQuestion struct {
 	// A question stored before the line was asked holds none.
 	Changes []string `json:"changes,omitempty"`
 	// Kind marks the confirmation question (kind confirmation), whose
-	// answer fixes the spec and the criteria; every other question's kind
-	// is question.
+	// answer fixes the spec and the criteria, and the intent question (kind
+	// intent), which asks a human whether a change past what was asked
+	// stays; every other question's kind is question.
 	Kind   string `json:"kind,omitempty"`
 	Origin string `json:"origin,omitempty"`
+	// Intent is the intent check's label of the revision on its intent
+	// question, and inside on a confirmation whose revision it found
+	// inside; Change are the intent question's change lines.
+	Intent string   `json:"intent,omitempty"`
+	Change []string `json:"change,omitempty"`
 	// Decision is the confirmation's closed answer: confirm files the
 	// revision, revise sends the planner back with the words as findings.
 	// Every other question never holds one.
@@ -217,8 +247,12 @@ func (q PlanQuestion) Reply() string {
 	return q.Decision + " · " + q.Answer
 }
 
-// QuestionConfirmation is the confirmation question's kind.
-const QuestionConfirmation = "confirmation"
+// QuestionConfirmation is the confirmation question's kind, and
+// QuestionIntent the intent question's.
+const (
+	QuestionConfirmation = "confirmation"
+	QuestionIntent       = "intent"
+)
 
 const DecisionConfirm = "confirm"
 
@@ -250,8 +284,8 @@ type PlanCard struct {
 	// #<issue> of a card the findings name without a key (the plan card's
 	// own work after a direct card's cut or replan)
 	From string `json:"from,omitempty"`
-	// Round is the planning round that filed the card, factoryd's stamp
-	Round int `json:"round,omitempty"`
+	// Stage is the stage that filed the card, factoryd's stamp
+	Stage string `json:"stage,omitempty"`
 	// Companions are the companion pins factoryd stamped at the filing:
 	// each companion repository's default-branch head when the plan was
 	// filed, which the card's merge waits to be reached again
@@ -340,19 +374,19 @@ func CardsOf(cards []PlanCard, role string) []string {
 // PlanEdges are each card's dependencies as factoryd files them: the ones
 // the planner listed among the plan's cards, every card's on the
 // foundation card, the integration card's on every other card, all of
-// them within one round, since the earlier rounds are merged before a
-// round starts. Edges judgePlan refuses on their own (out of the
+// them within one stage, since the earlier stages are merged before a
+// stage starts. Edges judgePlan refuses on their own (out of the
 // foundation, into the integration card, onto itself or no card) are left
 // out, so a cycle is only ever one of the feature cards.
 func PlanEdges(p Plan) map[string][]string {
 	foundation, integration := CardsOf(p.Cards, kernel.RoleFoundation), CardsOf(p.Cards, kernel.RoleIntegration)
-	rounds := map[string]int{}
+	stages := map[string]string{}
 	for _, c := range p.Cards {
-		rounds[c.Key] = c.Round
+		stages[c.Key] = c.Stage
 	}
 	edges := map[string][]string{}
 	add := func(from PlanCard, to string) {
-		if r, ok := rounds[to]; ok && r == from.Round && from.Key != to && !slices.Contains(edges[from.Key], to) {
+		if s, ok := stages[to]; ok && s == from.Stage && from.Key != to && !slices.Contains(edges[from.Key], to) {
 			edges[from.Key] = append(edges[from.Key], to)
 		}
 	}

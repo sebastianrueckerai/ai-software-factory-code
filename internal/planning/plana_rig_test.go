@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -41,39 +42,40 @@ func testPlan() plans.Plan {
 				DependsOn: []string{"links-api"}, Directories: []string{"internal/links"}, Acceptance: []plans.PlanItem{{Criterion: "redirect_302", Text: "GET /abc answers 302"}}},
 			{Key: "integration", Role: kernel.RoleIntegration, Title: "Integration through acceptance tests", Why: "So the plan's criteria hold end to end.",
 				Summary: "It turns A1 to A9 into tests under acceptance/. They pass against the built service.", Brief: "Turn A1 to A9 into acceptance/ tests.",
-				Directories: []string{"acceptance/", "internal/links"}, Acceptance: []plans.PlanItem{
-					{Criterion: "all_green", Text: "go test ./... passes"},
-					{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links with a url: 201 and the row in the store"},
-					{Criterion: "redirect_302", Text: "TestRedirect in internal/links: GET /abc: 302"},
-				}},
+				Directories: []string{"acceptance/", "internal/links"}},
 		}}
 }
 
-// roundOne is testPlan's first round of two: its cards without the
-// integration card, which the outline's last round brings.
-func roundOne() plans.Plan {
+// stageOne is testPlan as the first of two stages, links: its four cards
+// and its three criteria carry the stage's stamp.
+func stageOne() plans.Plan {
 	p := testPlan()
-	p.Round, p.Outline, p.Cards = 1, []string{"click stats", "the acceptance tests"}, p.Cards[:3]
+	p.OrderWhy, p.Stage = "The stats count the clicks the links serve.", "links"
+	p.Stages = []plans.Stage{{ID: "links", Title: "Links and redirects", Summary: "Short links that redirect."},
+		{ID: "stats", Title: "Click stats", Summary: "A link's clicks, counted.", After: []string{"links"}}}
 	for i := range p.Cards {
-		p.Cards[i].Round = 1
+		p.Cards[i].Stage = "links"
+	}
+	for i := range p.Criteria {
+		p.Criteria[i].Stage = "links"
 	}
 	return p
 }
 
-// twoRounds is testPlan's second and last round: the three cards of round
-// one, then the stats card and the integration card.
-func twoRounds() plans.Plan {
-	p := testPlan()
-	p.Round = 2
-	for i := range p.Cards {
-		p.Cards[i].Round = 1
-	}
+// twoStages is stageOne's second stage, stats: the four cards of links,
+// then the stats card and stats' own integration card, which cites every
+// criterion of the plan, stats_count of the stage among them.
+func twoStages() plans.Plan {
+	p := stageOne()
+	p.Stage = "stats"
+	p.Criteria = append(p.Criteria, plans.PlanCriterion{ID: "stats_count", Kind: plans.CriterionTest, Promise: "A link shows how often it was followed.", Claim: "a link's stats count its redirects",
+		Inputs: "two redirects of /abc", Expected: "clicks 2", Suite: "internal/stats", Name: "TestStats", Stage: "stats"})
 	integration := p.Cards[3]
-	integration.Round = 2
-	p.Cards = append(p.Cards[:3], plans.PlanCard{Key: "stats", Role: kernel.RoleFeature, Title: "Click stats", Why: "So a human sees how often a link is used.",
+	integration.Key, integration.Stage = "integration-stats", "stats"
+	integration.Acceptance = append(slices.Clone(integration.Acceptance), plans.PlanItem{Criterion: "stats_count", Text: "TestStats in internal/stats: two redirects: clicks 2"})
+	p.Cards = append(p.Cards, plans.PlanCard{Key: "stats", Role: kernel.RoleFeature, Title: "Click stats", Why: "So a human sees how often a link is used.",
 		Summary: "The stats endpoint answers a link's clicks. A test counts two redirects.", Brief: "GET /api/links/{id}/stats answers the clicks.",
-		Directories: []string{"internal/stats"}, DependsOn: []string{"redirects"},
-		Acceptance: []plans.PlanItem{{Criterion: "redirect_302", Text: "TestStats in internal/stats: two redirects: clicks 2"}}, Round: 2},
+		Directories: []string{"internal/stats"}, Acceptance: []plans.PlanItem{{Criterion: "stats_count", Text: "TestStats in internal/stats: two redirects: clicks 2"}}, Stage: "stats"},
 		integration)
 	return p
 }
@@ -159,14 +161,13 @@ func (w *world) shape(s policy.PlanShape) {
 	})
 }
 
-// fileRound files round one of the plan, whose cards then merge, and returns
-// the revision the next round is stored as.
-func (p planned) fileRoundOne() {
+// fileStageOne files the plan's first stage, whose cards then merge.
+func (p planned) fileStageOne() {
 	p.w.t.Helper()
-	n := p.store(roundOne())
+	n := p.store(stageOne())
 	p.w.confirmSpec(p.id, n)
 	if ref := p.w.mustRequest(p.id, n); len(ref.Refused) > 0 {
-		p.w.t.Fatalf("round one refused: %q", ref.Refused)
+		p.w.t.Fatalf("stage one refused: %q", ref.Refused)
 	}
 	ctx := context.Background()
 	for key, c := range p.cards() {
@@ -216,10 +217,10 @@ func (w *world) refusedFindings(plan any) []string {
 	return p.w.mustRequest(p.id, n).Refused
 }
 
-func (w *world) laterRound(plan any) []string {
+func (w *world) laterStage(plan any) []string {
 	w.t.Helper()
 	p := w.newPlanTask("alice")
-	p.fileRoundOne()
+	p.fileStageOne()
 	n := p.store(plan)
 	p.w.confirmSpec(p.id, n)
 	return p.w.mustRequest(p.id, n).Refused
@@ -336,7 +337,9 @@ func whiteboard() (specPart, criteriaPart, []draftCard) {
 	for _, c := range whiteboardCards {
 		var items []answers.Item
 		for _, id := range c.cites {
-			items = append(items, answers.Item{Criterion: id, Text: "The " + id + " promise holds on the built " + c.key + " work, as its test or check shows."})
+			if c.role != "integration" {
+				items = append(items, answers.Item{Criterion: id, Text: "The " + id + " promise holds on the built " + c.key + " work, as its test or check shows."})
+			}
 		}
 		cards = append(cards, draftCard{Card: answers.Card{Key: c.key, Role: c.role, Title: c.title, Why: c.why, Summary: c.summary,
 			Directories: c.dirs, DependsOn: c.deps, Acceptance: items}, Brief: whiteboardBrief(c)})
@@ -348,13 +351,13 @@ func whiteboard() (specPart, criteriaPart, []draftCard) {
 // whiteboard's spec and criteria, its run at the cards step.
 func whiteboardWorld(t *testing.T) *world {
 	t.Helper()
-	w := roundsStart(t, nil)
+	w := stagesStart(t, nil)
 	spec, criteria, _ := whiteboard()
 	for _, f := range []struct {
 		step string
 		part any
-	}{{roundsStepSpec, spec}, {roundsStepCrit, criteria}} {
-		if res, err := w.roundsFile(f.step, f.part); err != nil || len(res.Findings) > 0 {
+	}{{stagesStepSpec, spec}, {stagesStepCrit, criteria}} {
+		if res, err := w.stagesFile(f.step, f.part); err != nil || len(res.Findings) > 0 {
 			t.Fatalf("%s: %+v, %v", f.step, res, err)
 		}
 	}
@@ -371,10 +374,10 @@ func whiteboardReplan(t *testing.T) *world {
 	for _, c := range cards {
 		w.putCard(c)
 	}
-	if res, err := w.roundsFile(roundsStepCards, answers.CardsAnswer{}); err != nil || res.Revision != 1 {
+	if res, err := w.stagesFile(stagesStepCards, answers.CardsAnswer{}); err != nil || res.Revision != 1 {
 		t.Fatalf("revision 1: %+v, %v", res, err)
 	}
-	if err := w.runner.Timeline().Append(context.Background(), "t-plan", roundsReplanStep,
+	if err := w.runner.Timeline().Append(context.Background(), "t-plan", stagesReplanStep,
 		map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "comment": "The export renders at twice the size.", "revision": 1}); err != nil {
 		t.Fatal(err)
 	}

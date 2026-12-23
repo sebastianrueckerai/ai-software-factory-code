@@ -67,7 +67,7 @@ var agentDocClasses = []string{"coder"}
 func DirectIDs() []string {
 	return []string{"checkin", "model-review", "security-audit", "gate-supervisor",
 		"judgement", "delta-planner", "holdout-proposer", "proof-judgment",
-		"answer-screener", "track", "thin-issue", "asked-question", "several-asks", "card-editor",
+		"answer-screener", "track", "thin-issue", "intent-check", "asked-question", "several-asks", "card-editor",
 		"case-checkin", "architect", "plan-namer", "field-repair", "digest", "image-look", "follow-liveness"}
 }
 
@@ -111,6 +111,8 @@ func DirectAnswer(id string) string {
 		return `{"track":"direct"}`
 	case "thin-issue":
 		return `{"thin":false}`
+	case "intent-check":
+		return `{"label":"inside"}`
 	case "asked-question":
 		return `{"asks":false}`
 	case "several-asks":
@@ -148,6 +150,8 @@ func Direct(ctx context.Context, id, gwURL string, v policy.Version, hc *http.Cl
 		return agentDocTrack(ctx, gwURL, v, hc)
 	case "thin-issue":
 		return agentDocThinIssue(ctx, gwURL, v, hc)
+	case "intent-check":
+		return agentDocIntentCheck(ctx, gwURL, v, hc)
 	case "asked-question", "several-asks":
 		return agentDocTextFact(ctx, gwURL, v, hc, id)
 	case "card-editor":
@@ -573,7 +577,10 @@ func agentDocProofJudgment(ctx context.Context, gwURL string, v policy.Version, 
 		Result: gateresults.ProofFailed, Output: "want 1, got 0"}, {Idx: 2, Round: 1, ID: "h1", Origin: gateresults.ProofOriginHoldout, Claim: "the log names each skipped row",
 		State: gateresults.ProofStored, Path: "proofs/h1/h1_test.go", Suite: "./proofs/h1", Name: "TestH1", Code: "package h1",
 		Result: gateresults.ProofMissing, Output: "undefined: keys.Log", Flag: factoryd.ProofFlagUnrunnable}}
-	p.Outline = []string{"round 2: the log of skipped rows"}
+	p.Stage = "counter"
+	p.Stages = []plans.Stage{{ID: "counter", Title: "Count the skipped rows", Summary: "The counter counts every row the query returns, skipped ones included."},
+		{ID: "skip-log", Title: "Log the skipped rows", Summary: "The import writes one log line per skipped row.", After: []string{"counter"}}}
+	p.Cards[0].Stage, p.Criteria[0].Stage = "counter", "counter"
 	r, err := agentDocEngine(v, agentDocCardStore{}, nil, m, 1)
 	if err != nil {
 		return nil, err
@@ -683,6 +690,36 @@ func agentDocThinIssue(ctx context.Context, gwURL string, v policy.Version, hc *
 		agentDocStanding(p),
 		{Name: "the card's issue", Symbol: "factoryd.IssueInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(map[string]any{"state": factoryd.IssueInput{Repository: card.Repository, Issue: card.Objective}})},
+	})
+}
+
+// agentDocIntentCheck drives the intent check of a fixture plan revision
+// on its chat model: the capture's policy names no label model.
+func agentDocIntentCheck(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
+	m, _, err := agentDocModel(gwURL, v, policy.PurposeIntentCheck, hc)
+	if err != nil {
+		return nil, err
+	}
+	card := agentDocCard()
+	r, err := agentDocEngine(v, agentDocCardStore{}, nil, m, 1)
+	if err != nil {
+		return nil, err
+	}
+	in := factoryd.IntentInput{Intent: []string{card.Objective},
+		SpecNow: factoryd.IntentSpec{Outcome: "The counter counts every row the import reads, the skipped ones too.",
+			Criteria: []factoryd.IntentCriterion{{ID: "skipped_counted", Promise: "An import of 5 rows with 3 skipped counts 5."}}},
+		Change: []string{"the outcome changed", "skipped_counted added"}}
+	if _, err := r.IntentLabel(ctx, card, in); err != nil {
+		return nil, err
+	}
+	p, err := prompts.Build("intent-check", "")
+	if err != nil {
+		return nil, err
+	}
+	return agentDocWithAnswer(p, []agentdoc.Span{
+		agentDocStanding(p),
+		{Name: "the human's words, the spec now and the change", Symbol: "factoryd.IntentInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: marshalled(map[string]any{"state": in})},
 	})
 }
 

@@ -250,11 +250,37 @@ resources page, a period that recurs and no instant.
   revision <m>; reload` on the card. Each question's page and the
   confirmation's page offer “Ask for changes”, which posts a comment as the human, which the
   planner revises the plan with, and ends the revision's cases with that
-  revise. A done plan lists its cards by issue and state. A done plan
-  with rounds shows `round <k>: <n> cards, <d> done.` and what is still
-  to plan in place of its rollup, on its card; its drawer and the chat's
-  plan read list the rounds, one line each, the current one marked, then
-  the parts still to plan. The card's forms keep the project filter; a
+  revise. A done plan lists its cards by issue and state. A plan of more
+  than one stage lists its stages in its drawer, the one it cuts marked
+  `(now)`, and the chat's plan read lists each stage with its state, its
+  title and its cards, how many done. The board stands such a plan's
+  stages as ghosts at the foot of their columns, a view of the newest
+  revision with no button: a stage ahead under Queued with its summary and
+  `not planned yet`, the running stage under In progress with `building`
+  and its cards done, and a done stage under Done with its cards and
+  `promises met or waived`, each only while its column's menu shows all.
+  The running stage is planned while the newest `stage_started` row names
+  the stage after the revision's own, or while the plan's planner runs; it then has
+  no ghost, and the plan card's place ends `· stage i of n · <title> ·
+  planning`. A plan closed or failed shows its done stages alone, and
+  only while its card is on the board; an open plan's stages stand even
+  when its card, done while its stage builds, has left Done. The plan
+  card's plan fold holds the
+  plan's account (`PlanAccount`), a row per stage to the cent and the
+  total, their sum, and the
+  plan read holds the same as lines: the EUR, the sessions that made a
+  call, the cards filed and done, and of the EUR the part the steps of
+  their cases cost (`case_steps.cost_eur`, which the project's chat pays).
+  It sums the ledger rows of the plan card, of each card it filed with its
+  successors, of its prover and of the helper tasks under them. A card's
+  rows count in the stage its key is stamped with in the newest revision,
+  every other row in the stage window it fell in: the first stage from the
+  plan's start, each later one from its `stage_started` row, a row of a
+  stage the revision no longer holds opening none. Check-ins and
+  chat turns outside a case are booked on the project's chat task, and no
+  column names their card, so the account cannot count them; a check-in
+  that is a step of a case counts through that step's cost.
+  No guard reads it. The card's forms keep the project filter; a
   browser's form is answered with a redirect to the board, htmx with the
   board itself.
 - `/tasks/{id}/timeline`: a gates table above the raw steps, one row per
@@ -468,8 +494,8 @@ resources page, a period that recurs and no instant.
   board in a few lines: the live cards with their flags, a card whose
   life cannot be read with why, the queue with what holds each card, the
   work slots, the open plans and the caps), `costs`, `diff`, `plan` (a
-  plan's newest revision: its rows with their issues and the filed cards'
-  states, and for a revision without questions the earlier revision's
+  plan's newest revision: its stages, its account, its rows with their
+  issues and the filed cards' states, and for a revision without questions the earlier revision's
   answers it was built from), `pr` (the newest checks' jobs, the model
   reviews, the audit, the files' diff stat, the diff on request),
   `file` (a file at a ref, read raw through the human's token, cut at 64
@@ -789,8 +815,8 @@ resources page, a period that recurs and no instant.
   retry with nothing kept is refused, but an `edit` or a `routine_write`
   runs as sent, as a field it leaves out keeps its value. `close` closes the card's issue as the human (the face's Close
   button too; a failed card's close ends it `closed`, with an issue or without, and
-  Close shows on every failed card; a done plan whose later rounds are still to plan
-  shows Close too, and its close ends it `closed`: no later round starts, and a
+  Close shows on every failed card; a done plan whose later stages are still ahead
+  shows Close too, and its close ends it `closed`: no later stage starts, and a
   card's open case ends with the close as the human's answer; the close of a
   held card or of a plan at rest acts as the human only on a line they typed
   in that turn, and the close of a plan whose criteria stand open, which

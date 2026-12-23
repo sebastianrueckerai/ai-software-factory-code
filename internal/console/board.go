@@ -73,7 +73,7 @@ var funcs = template.FuncMap{
 	// the divide-and-conquer panels (roadmap 336): the deck's own
 	// formatters above and the section's lists and coverage notes
 	"mEur4": mEur4, "mEur4Move": mEur4Move, "mHours": mHours, "mHoursMove": mHoursMove,
-	"mNamed": mNamed, "mRoundName": mRoundName, "mRoundSpans": mRoundSpans, "mOriginSpans": mOriginSpans,
+	"mNamed": mNamed, "mStageName": mStageName, "mStageSpans": mStageSpans, "mOriginSpans": mOriginSpans,
 	"mGateCov": mGateCov, "mSessCov": mSessCov, "mEconCov": mEconCov,
 	"mGroupCov": mGroupCov, "mHoldCov": mHoldCov, "mReviewCov": mReviewCov,
 	"mPath": mPath, "mNumName": mNumName, "mNumValue": mNumValue, "mNumMove": mNumMove, "mNumSpark": mNumSpark, "mPair": mPair, "mInt": mInt,
@@ -1385,7 +1385,7 @@ func (c *Console) counts(d boardData) ([]string, error) {
 
 // faces is what of the board's cards changes with time alone, for the
 // stream to compare: each face's stale ring, wait on the provider, retry,
-// checks and minute ages.
+// checks and minute ages, and each routine ghost's next run.
 func (d boardData) faces() string {
 	var b strings.Builder
 	add := func(k card) {
@@ -1396,7 +1396,9 @@ func (d boardData) faces() string {
 			add(k)
 		}
 		for _, g := range col.Ghosts {
-			fmt.Fprintf(&b, "ghost %s %s\n", g.Routine.Key, g.Routine.Next)
+			if g.Routine != nil {
+				fmt.Fprintf(&b, "ghost %s %s\n", g.Routine.Key, g.Routine.Next)
+			}
 		}
 		for _, n := range col.Needs {
 			if n.Approval == nil {
@@ -2313,6 +2315,7 @@ func (c *Console) boardOf(r *http.Request, f boardFilter, act actor) (boardData,
 	d.Columns = find(d.Columns, f.Q)
 	arrange(&d, f)
 	if shown.Name != "" {
+		c.placeStages(ctx, v, &d, f, shown.Repository)
 		c.statusLine(ctx, v, f, shown, &d)
 		if c.cfg.Routines != nil {
 			c.placeGhosts(ctx, v, &d, shown.Repository)
@@ -2593,6 +2596,126 @@ func (c *Console) placeGhosts(ctx context.Context, v *boardView, d *boardData, r
 		}
 		d.Columns[colQueued].Ghosts = append(d.Columns[colQueued].Ghosts, c.routineFace(ctx, v, repository, rv, now, d.Writes))
 	}
+}
+
+// placeStages stands the stages of each plan of more than one stage on
+// the board as ghosts, C16's ghost with a stage foot: a stage ahead under
+// Queued, the running stage under In progress while its cards build, and
+// a done stage under Done, each while its column shows all of its cards.
+// The running stage has no ghost while it is planned: the plan's own card
+// names it. A plan closed or failed shows its done stages alone. An open
+// plan's stages stand whether its own card is on the board or not; a
+// plan's card is done while its stage builds, so it may have left Done.
+// A ghost holds no button: its answers are the plan card's.
+func (c *Console) placeStages(ctx context.Context, v *boardView, d *boardData, f boardFilter, repository string) {
+	var faces []*faceView
+	var planCards []card
+	for i := range d.Columns {
+		for j := range d.Columns[i].Cards {
+			if k := d.Columns[i].Cards[j]; k.Track == policy.TrackPlan {
+				faces, planCards = append(faces, &d.Columns[i].Cards[j].Face), append(planCards, k)
+			}
+		}
+		for j := range d.Columns[i].Needs {
+			if n := d.Columns[i].Needs[j]; n.Approval == nil && n.Card.Track == policy.TrackPlan {
+				faces, planCards = append(faces, &d.Columns[i].Needs[j].Face), append(planCards, n.Card)
+			}
+		}
+	}
+	open, err := c.cfg.Tasks.OpenPlans(ctx, repository)
+	if err != nil {
+		log.Printf("console: the open plans of %s: %v", repository, err)
+		d.Problems = append(d.Problems, "the project's open plans could not be read")
+	}
+	for _, t := range open {
+		if !slices.ContainsFunc(planCards, func(k card) bool { return k.ID == t.ID }) {
+			faces, planCards = append(faces, nil), append(planCards, card{Task: t})
+		}
+	}
+	all := func(col int) bool {
+		m := colMenus[slices.IndexFunc(colMenus, func(m menuSpec) bool { return m.Col == col })]
+		return f.col(m.Name).Only == ""
+	}
+	for i, k := range planCards {
+		ended := k.Final() && !c.working(ctx, v, k)
+		if ended && faces[i] == nil {
+			continue
+		}
+		items, err := c.boardStages(ctx, v, k.Task)
+		if err != nil {
+			log.Printf("console: the stages of plan %s: %v", k.ID, err)
+			d.Problems = append(d.Problems, "the stages of plan #"+strconv.FormatInt(k.IssueNumber, 10)+" could not be read")
+			continue
+		}
+		chip := c.placeOf(ctx, v, card{Task: kernel.Task{Parent: k.ID, Source: kernel.SourcePlan, Repository: k.Repository}}, false)
+		for n, it := range items {
+			at := fmt.Sprintf("Stage %d of %d · %s", n+1, len(items), cmp.Or(it.Title, "cards before stages"))
+			ghost := faceView{Key: "stage " + k.ID + "/" + it.ID, Stage: &stageFoot{Key: k.ID + "/" + it.ID}}
+			ghost.title(escaped(at), at)
+			col := colDone
+			switch {
+			case it.State == "done" || ended && it.State == "running" && k.Status == "done":
+				ghost.Stage.Items = []template.HTML{"done", escaped(textutil.Plural(it.Cards, "card", "cards")), "promises met or waived", chip}
+			case ended && k.Status != "done":
+				continue
+			case it.State == "ahead":
+				col, ghost.Why = colQueued, escaped(it.Summary)
+				ghost.Stage.Items = []template.HTML{"not planned yet", chip}
+			case it.Phase == "planning":
+				if faces[i] == nil {
+					continue
+				}
+				faces[i].Place += escaped(" · " + strings.ToLower(at[:1]) + at[1:] + " · planning")
+				continue
+			default:
+				col, ghost.Stage.Running = colProgress, true
+				ghost.Stage.Items = []template.HTML{"building", escaped(fmt.Sprintf("%d of %s done", it.Done, textutil.Plural(it.Cards, "card", "cards"))), chip}
+			}
+			if all(col) {
+				d.Columns[col].Ghosts = append(d.Columns[col].Ghosts, ghost)
+			}
+		}
+	}
+}
+
+// boardStages are plan t's stages on the board (stagesOf), none for a
+// plan without a revision or without stages.
+func (c *Console) boardStages(ctx context.Context, v *boardView, t kernel.Task) ([]factoryd.StageItem, error) {
+	p, ok, err := v.planOf(ctx, c, t.ID)
+	if err != nil || !ok || len(p.Stages) == 0 {
+		return nil, err
+	}
+	cards, err := factoryd.PlanWaits(ctx, c.cfg.Tasks, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	return c.stagesOf(ctx, t, p, cards)
+}
+
+// stagesOf are plan t's stages (factoryd.StageItems) on p, its newest
+// revision, and its cards (factoryd.PlanWaits), as the board and the plan
+// read show them: the stage after p's own, once the newest stage_started
+// row names it, is the running one, in planning, and so is p's own while
+// the plan's planner runs; none for a plan of one stage.
+func (c *Console) stagesOf(ctx context.Context, t kernel.Task, p plans.Plan, cards []kernel.Task) ([]factoryd.StageItem, error) {
+	started, err := c.cfg.Events.TaskEventsOfKind(ctx, t.ID, kernel.EventStageStarted, 1)
+	if err != nil {
+		return nil, err
+	}
+	var next string
+	if len(started) > 0 {
+		next, _ = started[0].Detail["stage"].(string)
+	}
+	items := factoryd.StageItems(p, cards, false)
+	if i := slices.IndexFunc(items, func(it factoryd.StageItem) bool { return it.ID == p.Stage }); i >= 0 && i+1 < len(items) && items[i+1].ID == next {
+		items = factoryd.StageItems(p, cards, true)
+	}
+	for i := range items {
+		if items[i].State == "running" && t.Status == "running" {
+			items[i].Phase = "planning"
+		}
+	}
+	return items, nil
 }
 
 // filesWords are the kinds of work a routine files, as its ghost says them.

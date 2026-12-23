@@ -255,7 +255,7 @@ a human or on its poster) for its label steps and its looks at the issue's image
 each with the field repair of its answers, checked with the hold), the alias (an agent's must be in its classes' `models`, factoryd's
 must be the class's alias for the purpose, or under a typed answer's
 purpose that climbs (`review`, `audit`, `gate-supervisor`, `brief`,
-`title`, `track`, `answer-screener`, `thin-issue`) a rung of its answer ladder: that
+`title`, `track`, `answer-screener`, `thin-issue`, `intent-check`) a rung of its answer ladder: that
 alias, `big` above `small`, and `premium`; the digest's liveness probe
 and the field repair (`field-repair`, [Gates](gates.md)) stay on `small`; else 403 `refused_capability`),
 the task headroom (else 402 `refused_budget`), the day headroom (else
@@ -265,7 +265,7 @@ the task headroom (else 402 `refused_budget`), the day headroom (else
 only; a purpose's call rides factoryd's token.
 
 The label steps, whose answer is a label alone (purposes `track`,
-`answer-screener`, `thin-issue`, `asked-question` and `several-asks`), ask the label model first: Jev, TypeSafe AI's model,
+`answer-screener`, `thin-issue`, `asked-question`, `several-asks` and `intent-check`), ask the label model first: Jev, TypeSafe AI's model,
 alias `label`, the one model the gateway calls itself instead of through
 LiteLLM, behind the key `TYPESAFE_AI_KEY` (secret `gateway-tool-keys`).
 policy.yaml's `labels` names it for a purpose with its bounds:
@@ -275,9 +275,10 @@ higher: the track step's `direct`, which skips the planner, and the screener's
 yes, `"true"` (quoted, a YAML key), which lets the answer through, at 0.9.
 Each bound is a probability above 0 and at most 1, and
 a `label_bounds` key is a label of its step (`direct` and `plan` for
-`track`, `true` and `false` for `answer-screener` and `thin-issue`);
+`track`, `true` and `false` for `answer-screener` and `thin-issue`,
+`inside`, `narrows`, `widens` and `contradicts` for `intent-check`);
 anything else fails the load with a line that names it. A purpose outside
-the five is refused: its answer keeps a text field someone reads, which the label
+the six is refused: its answer keeps a text field someone reads, which the label
 model cannot write. `labels` needs the label model's price,
 `prices: {label: {eur_per_million_input_tokens: 0.042}}`, or the load
 fails. factoryd

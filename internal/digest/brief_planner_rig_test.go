@@ -2,6 +2,8 @@ package digest_test
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -26,6 +28,7 @@ func briefNewPlanner(t *testing.T) *briefPlanner {
 	g := bareDigest(t, 0)
 	g.setTree(func(tr *policy.Tree) {
 		tr.Projects["plans"] = policy.ProjectConfig{Repository: "sf/plans", Process: "spec", Objects: policy.ObjectsFactory, Chat: &policy.ChatConfig{DocRepo: "sf/docs"}}
+		tr.Document.Labels = map[string]policy.LabelStep{policy.PurposeIntentCheck: {}}
 	})
 	g.fj.AddOrg("sf", g.fj.BotUser)
 	g.fj.AddRepo("sf/plans", map[string]string{"README.md": "plans\n"})
@@ -37,11 +40,17 @@ func briefNewPlanner(t *testing.T) *briefPlanner {
 		Author: "alice", AuthorWriter: true, Priority: 2, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
 		Objective: "Link shortener\n\nBuild a link shortener."})
 	g.lineOf(briefPlanID, g.at(0), "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
-	g.r = briefRunner(g, &briefWorkflows{}, &factoryd.SupervisorModel{})
+	// the intent check's label door finds every revision inside what was asked
+	inside := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"choice": policy.IntentInside, "p": 0.99})
+	}))
+	t.Cleanup(inside.Close)
+	g.r = briefRunner(g, &briefWorkflows{}, &factoryd.SupervisorModel{GatewayURL: inside.URL})
 	return &briefPlanner{digestWorld: g}
 }
 
-// briefPart is the part of plan p that step's tool takes: the plan's keys the step holds, a card without the stamps the factory adds.
+// briefPart is the part of plan p that step's tool takes: the plan's keys the step holds, a card without the stamps the factory adds,
+// the integration card's acceptance items among them.
 func briefPart(t *testing.T, step string, p plans.Plan) json.RawMessage {
 	t.Helper()
 	b, err := json.Marshal(p)
@@ -56,7 +65,7 @@ func briefPart(t *testing.T, step string, p plans.Plan) json.RawMessage {
 	for _, k := range map[string][]string{
 		"planner-spec":     {"spec", "summary", "questions"},
 		"planner-criteria": {"criteria"},
-		"planner-cards":    {"outline", "cards", "questions"},
+		"planner-cards":    {"cards", "questions"},
 	}[step] {
 		raw, ok := all[k]
 		if !ok {
@@ -68,7 +77,10 @@ func briefPart(t *testing.T, step string, p plans.Plan) json.RawMessage {
 				t.Fatal(err)
 			}
 			for _, c := range cards {
-				delete(c, "round")
+				if string(c["role"]) == `"integration"` {
+					delete(c, "acceptance")
+				}
+				delete(c, "stage")
 				delete(c, "companions")
 				delete(c, "brief_unchecked")
 			}
@@ -160,10 +172,10 @@ func (p *briefPlanner) filePlanCard(b brief.Text) (string, kernel.Task) {
 		}
 	}
 	if res.Gate {
-		if _, _, err := p.pg.PutPlanConfirmation(p.t.Context(), briefPlanID, res.Revision, plans.PlanQuestion{Text: "Confirmation of the spec"}); err != nil {
+		if _, _, err := p.pg.AppendPlanQuestion(p.t.Context(), briefPlanID, res.Revision, plans.PlanQuestion{Text: "Confirmation of the spec", Kind: plans.QuestionConfirmation}); err != nil {
 			p.t.Fatal(err)
 		}
-		if err := p.pg.AnswerPlanQuestion(p.t.Context(), briefPlanID, res.Revision, 1, plans.DecisionConfirm, "", "alice"); err != nil {
+		if err := p.pg.AnswerPlanQuestions(p.t.Context(), briefPlanID, res.Revision, []factoryd.PlanAnswer{{Idx: 1, Decision: plans.DecisionConfirm}}, "alice"); err != nil {
 			p.t.Fatal(err)
 		}
 	}

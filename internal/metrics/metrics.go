@@ -124,8 +124,8 @@ type ChatWork struct {
 
 // NamedCount is one bucket of a typed distribution: how many of the
 // window's things carry this name. Session ends name session outcomes,
-// replans name replan origins (person, cut, round) and plans by rounds
-// name each round as its number.
+// replans name replan origins (person, cut, stage) and plans by stages
+// name each stage by its ordinal.
 type NamedCount struct {
 	Name  string  `json:"name"`
 	Count float64 `json:"count"`
@@ -135,7 +135,7 @@ type NamedCount struct {
 // the name, the equal window before it and each of the seven weeks, the
 // plain-count Figure semantics — a span the name does not reach holds a
 // zero, not an absence, and a name only the previous window or a week
-// holds is not lost. Plans by rounds, card filings by round and replans
+// holds is not lost. Plans by stages, card filings by stage and replans
 // by origin compare through it.
 type NamedFigure struct {
 	Name   string `json:"name"`
@@ -308,21 +308,21 @@ func (f GateHeadFact) Event(repository string, issue int64) kernel.Event {
 }
 
 // PlanFilingFact is one revision's filing on a plan — a person's, a
-// cut's or a round's — the plan_replanned row. Identity: the plan and
+// cut's or a stage's — the plan_replanned row. Identity: the plan and
 // the revision; one revision, one row. A card the filing filed carries
 // its own row: the card's issue and plan key canonical, the identity
 // the plan, revision and key.
 type PlanFilingFact struct {
 	Plan     string // with Revision: the identity
 	Revision int
-	Origin   string // ReplanPerson, ReplanCut or "round"; "" is a plain filing
+	Origin   string // ReplanPerson, ReplanCut or "stage"; "" is a plain filing
 	Card     int64  // the filed card's issue; 0 on the revision's own row
 	Key      string // the filed card's plan key; "" on the revision's own row
 }
 
 // Event is the filing's row of repository's issue; extra carries what
 // the filing names (the fates of the old cards and the new ones, or a
-// round's cards). The detail is a fresh copy of extra — the caller's
+// stage's cards). The detail is a fresh copy of extra — the caller's
 // map stays its own — over which every canonical field comes from the
 // fact: revision and origin always, card and key on a card's own row.
 // A reserved extra can neither disagree with the row the identity
@@ -442,7 +442,7 @@ type HoldWaitCoverage struct {
 // DivideConquer measures the divide-and-conquer plan (roadmap 336, doc
 // docs/plans/2026-10-29-divide-and-conquer.md): whether cards stay
 // within their line bound, what one costs in sessions and euros, and
-// how the plan's rounds and cuts behave. Duration panels answer in
+// how the plan's stages and cuts behave. Duration panels answer in
 // milliseconds, precise where an hour's rounding would blur them,
 // beside their legacy hour fields the console kept reading.
 //
@@ -523,25 +523,25 @@ type DivideConquer struct {
 	// the count above stands over, and the rows no usable evidence
 	// covers — unknown, never an inferred success.
 	ReviewEvidence ReviewEvidence `json:"review_evidence"`
-	// PlansByRounds counts the window's closed plans by the rounds each
-	// ran to its closure; CardsFirstRound and CardsLaterRounds count the
-	// window's new card filings of the first round against later ones;
+	// PlansByStages counts the window's closed plans by the stages each
+	// ran to its closure; CardsFirstStage and CardsLaterStages count the
+	// window's new card filings of the first stage against later ones;
 	// ReplansByOrigin the window's applied replans by who asked them.
-	// What no explicit round or origin covers keeps its own unknown
+	// What no explicit stage or origin covers keeps its own unknown
 	// bucket, never a guess.
-	PlansByRounds    []NamedCount `json:"plans_by_rounds"`
-	CardsFirstRound  Figure       `json:"cards_first_round"`
-	CardsLaterRounds Figure       `json:"cards_later_rounds"`
+	PlansByStages    []NamedCount `json:"plans_by_stages"`
+	CardsFirstStage  Figure       `json:"cards_first_stage"`
+	CardsLaterStages Figure       `json:"cards_later_stages"`
 	ReplansByOrigin  []NamedCount `json:"replans_by_origin"`
-	// PlansByRoundsSpans compares panel 10's named counts over the
-	// window, the equal window before it and all seven weeks; CardsByRound
-	// panel 11's original filings by the round each stamped, rounds past
+	// PlansByStagesSpans compares panel 10's named counts over the
+	// window, the equal window before it and all seven weeks; CardsByStage
+	// panel 11's original filings by the stage each stamped, stages past
 	// the first each its own name beside the first/later totals above.
-	// The unknown round is an explicit bucket in both; the names order
-	// fewest round first, unknown last, and a name only the previous
+	// The unknown stage is an explicit bucket in both; the names order
+	// fewest stage first, unknown last, and a name only the previous
 	// window or a weekly bucket holds is not lost.
-	PlansByRoundsSpans []NamedFigure `json:"plans_by_rounds_spans"`
-	CardsByRound       []NamedFigure `json:"cards_by_round"`
+	PlansByStagesSpans []NamedFigure `json:"plans_by_stages_spans"`
+	CardsByStage       []NamedFigure `json:"cards_by_stage"`
 	// ReplansByOriginSpans compares panel 12's named counts over the
 	// window, the equal window before it and all seven weeks: the
 	// origins alphabetical, the unknown bucket among them, and a name
@@ -1794,7 +1794,7 @@ func metricEvidenceCount(ctx context.Context, db *sql.DB, repo string, w metricW
 // SessionsPerCard with its coverage, SessionEnds, ReviewsNotReviewed
 // with ReviewEvidence, the cuts with their closed groups, the group and
 // hold times (panels 7 and 8) and the planning panels — plans by
-// rounds, card filings by round, replans by origin. The economics
+// stages, card filings by stage, replans by origin. The economics
 // panels (4 and 5) compose beside this at the caller.
 func metricDivideConquer(ctx context.Context, db *sql.DB, repo string, w metricWindow, asof time.Time) (DivideConquer, error) {
 	var d DivideConquer
@@ -1829,10 +1829,10 @@ func metricDivideConquer(ctx context.Context, db *sql.DB, repo string, w metricW
 	if d.HoldWaitMillis, d.HoldWaitHours, d.HoldWaitCoverage, err = metricDivideHoldWaits(ctx, db, repo, w, asof); err != nil {
 		return d, err
 	}
-	if d.PlansByRounds, d.PlansByRoundsSpans, err = metricDividePlansByRounds(ctx, db, repo, w); err != nil {
+	if d.PlansByStages, d.PlansByStagesSpans, err = metricDividePlansByStages(ctx, db, repo, w); err != nil {
 		return d, err
 	}
-	if d.CardsFirstRound, d.CardsLaterRounds, d.CardsByRound, err = metricDivideCardFilings(ctx, db, repo, w); err != nil {
+	if d.CardsFirstStage, d.CardsLaterStages, d.CardsByStage, err = metricDivideCardFilings(ctx, db, repo, w); err != nil {
 		return d, err
 	}
 	if d.ReplansByOrigin, d.ReplansByOriginSpans, err = metricDivideReplans(ctx, db, repo, w); err != nil {
@@ -2110,14 +2110,14 @@ func dcLegacyFiling(asOf string) string {
 		AND k.detail->>'revision' = e.detail->>'revision' AND ` + asOf + `)`
 }
 
-// dcRoundOf reads the round a filing row names, 0 where it names none —
-// a plan filed before rounds names no round, and none is guessed.
-const dcRoundOf = `CASE WHEN (e.detail->>'round') ~ '^[0-9]+$' THEN (e.detail->>'round')::int ELSE 0 END`
+// dcStageOf reads the stage a filing row names, 0 where it names none —
+// a plan filed before stages names no stage, and none is guessed.
+const dcStageOf = `CASE WHEN (e.detail->>'stage') ~ '^[0-9]+$' THEN (e.detail->>'stage')::int ELSE 0 END`
 
-// dcRoundCounts reads one span's named counts — query answers rows of
+// dcStageCounts reads one span's named counts — query answers rows of
 // (name, count) over the span's own $2 and $3 bounds and the project's
 // $1 — into the span's name-to-count map.
-func dcRoundCounts(ctx context.Context, db *sql.DB, repo, query string, from, to time.Time) (map[string]float64, error) {
+func dcStageCounts(ctx context.Context, db *sql.DB, repo, query string, from, to time.Time) (map[string]float64, error) {
 	rows, err := db.QueryContext(ctx, query, repo, from, to)
 	if err != nil {
 		return nil, err
@@ -2158,10 +2158,10 @@ func dcNamedFigures(cur, prev map[string]float64, weeks map[string][7]float64) [
 	return out
 }
 
-// dcRoundFigureOrder orders the named round figures in place: explicit
-// rounds fewest first, every name that is no number — the unknown
+// dcStageFigureOrder orders the named stage figures in place: explicit
+// stages fewest first, every name that is no number — the unknown
 // bucket among them — after them and alphabetical among themselves.
-func dcRoundFigureOrder(figs []NamedFigure) {
+func dcStageFigureOrder(figs []NamedFigure) {
 	sort.Slice(figs, func(i, j int) bool {
 		a, aErr := strconv.Atoi(figs[i].Name)
 		b, bErr := strconv.Atoi(figs[j].Name)
@@ -2209,22 +2209,21 @@ func metricDivideCuts(ctx context.Context, db *sql.DB, repo string, w metricWind
 	return cuts, groups, err
 }
 
-// metricDividePlansByRounds — panel 10: the plans the span saw close,
-// by the rounds each ran to its closure. A plan closes once, at its
+// metricDividePlansByStages — panel 10: the plans the span saw close,
+// by the stages each ran to its closure. A plan closes once, at its
 // first actual plan_closed row — a duplicate close, in the span or
 // before it, inflates nothing — and belongs to the span that closure
-// lands in. A plan's rounds are its maximum explicit round as of that
-// closure — the round a filing's rows name, and the plan_revisions the
-// store kept, none later than the closure itself: never a count of
-// revisions, never a round a revision filed after the close, never a
-// canonical replacement that arrived after it. A plan no explicit round
-// covers, filed before rounds, keeps its own unknown bucket. The scalar
+// lands in. A plan's stages are its maximum explicit stage as of that
+// closure — the stage a filing's rows name, none later than the closure
+// itself: never a count of revisions, never a stage a revision filed
+// after the close, never a canonical replacement that arrived after
+// it. A plan no explicit stage covers, filed before stages, keeps its own unknown bucket. The scalar
 // keeps the window's own names; the spans compare every name the
 // window, the equal window before it and the seven weeks hold.
-func metricDividePlansByRounds(ctx context.Context, db *sql.DB, repo string, w metricWindow) ([]NamedCount, []NamedFigure, error) {
-	// rounds(c): the maximum explicit round no later than the closure,
+func metricDividePlansByStages(ctx context.Context, db *sql.DB, repo string, w metricWindow) ([]NamedCount, []NamedFigure, error) {
+	// stages(c): the maximum explicit stage no later than the closure,
 	// over the repository's own eligible evidence alone — a row another
-	// repository recorded on the same task, however high the round it
+	// repository recorded on the same task, however high the stage it
 	// names, inflates nothing. The legacy double of a revision a
 	// canonical revision-level row holds is dropped at the closure's own
 	// cutoff, so evidence a later row would carry never rewrites the
@@ -2235,23 +2234,19 @@ func metricDividePlansByRounds(ctx context.Context, db *sql.DB, repo string, w m
 			WHERE ` + dcCardReach + ` AND e.kind = 'plan_closed' AND e.at < $3
 			GROUP BY e.task_id
 		)
-		SELECT c.closed_at, GREATEST(
-			COALESCE((SELECT max(` + dcRoundOf + `) FROM events e
-				WHERE e.task_id = c.task_id AND e.repository = $1 AND e.kind = 'plan_replanned' AND e.at <= c.closed_at
-					AND (` + dcLegacyFiling("k.at <= c.closed_at") + `)), 0),
-			COALESCE((SELECT max((v.plan->>'round')::int) FROM plan_revisions v
-				WHERE v.task_id = c.task_id AND (v.plan->>'round') ~ '^[0-9]+$' AND v.created_at <= c.closed_at), 0)
-		) AS rounds
+		SELECT c.closed_at, COALESCE((SELECT max(` + dcStageOf + `) FROM events e
+			WHERE e.task_id = c.task_id AND e.repository = $1 AND e.kind = 'plan_replanned' AND e.at <= c.closed_at
+				AND (` + dcLegacyFiling("k.at <= c.closed_at") + `)), 0) AS stages
 		FROM closed c WHERE c.closed_at >= $2 AND c.closed_at < $3`
-	counts := fmt.Sprintf(`SELECT CASE WHEN r.rounds > 0 THEN r.rounds::text ELSE 'unknown' END AS name, count(*)::float8
+	counts := fmt.Sprintf(`SELECT CASE WHEN r.stages > 0 THEN r.stages::text ELSE 'unknown' END AS name, count(*)::float8
 		FROM (%s) r GROUP BY 1`, body)
-	weeks := fmt.Sprintf(`SELECT %s, CASE WHEN r.rounds > 0 THEN r.rounds::text ELSE 'unknown' END AS name, count(*)::float8
+	weeks := fmt.Sprintf(`SELECT %s, CASE WHEN r.stages > 0 THEN r.stages::text ELSE 'unknown' END AS name, count(*)::float8
 		FROM (%s) r GROUP BY 1, 2`, metricBucketFrom("r.closed_at", "$2"), body)
-	cur, err := dcRoundCounts(ctx, db, repo, counts, w.From, w.To)
+	cur, err := dcStageCounts(ctx, db, repo, counts, w.From, w.To)
 	if err != nil {
 		return nil, nil, err
 	}
-	prev, err := dcRoundCounts(ctx, db, repo, counts, w.PrevFrom, w.PrevTo)
+	prev, err := dcStageCounts(ctx, db, repo, counts, w.PrevFrom, w.PrevTo)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -2260,8 +2255,8 @@ func metricDividePlansByRounds(ctx context.Context, db *sql.DB, repo string, w m
 		return nil, nil, err
 	}
 	spans := dcNamedFigures(cur, prev, wk)
-	dcRoundFigureOrder(spans)
-	// the scalar keeps the window's own names alone, fewest round first
+	dcStageFigureOrder(spans)
+	// the scalar keeps the window's own names alone, fewest stage first
 	var scalar []NamedCount
 	for name, n := range cur {
 		scalar = append(scalar, NamedCount{Name: name, Count: n})
@@ -2284,38 +2279,38 @@ func metricDividePlansByRounds(ctx context.Context, db *sql.DB, repo string, w m
 }
 
 // metricDivideCardFilings — panel 11: the span's new card filings, the
-// first round's against later rounds', and each explicit round its own
+// first stage's against later stages', and each explicit stage its own
 // named figure. A filing is a card's own canonical plan_replanned row —
-// the card's issue and plan key on it, the round the filing stamped —
-// and the original filing's round and instant count once: each card
+// the card's issue and plan key on it, the stage the filing stamped —
+// and the original filing's stage and instant count once: each card
 // key's original filing is selected across repository history before
 // any cohort bound, so a key first filed in an earlier window and
-// refiled in this one contributes only at its original time and round,
+// refiled in this one contributes only at its original time and stage,
 // wherever the panels read it, and a retained card, which refiles
-// nothing, adds none. A filing that names no round, of a plan filed
-// before rounds, is neither first nor later and keeps the explicit
+// nothing, adds none. A filing that names no stage, of a plan filed
+// before stages, is neither first nor later and keeps the explicit
 // unknown bucket of the named comparison; the panel never guesses it a
-// round.
+// stage.
 func metricDivideCardFilings(ctx context.Context, db *sql.DB, repo string, w metricWindow) (Figure, Figure, []NamedFigure, error) {
 	// one row per plan and key, the earliest across repository history:
 	// DISTINCT ON keeps the original filing of a key any later revision
 	// filed again, before the span bounds below choose their cohorts —
 	// and the repository's own rows alone are eligible, so a row another
 	// repository recorded on the same task files no card here
-	const filings = `SELECT DISTINCT ON (e.task_id, e.detail->>'key') e.at, ` + dcRoundOf + ` AS round
+	const filings = `SELECT DISTINCT ON (e.task_id, e.detail->>'key') e.at, ` + dcStageOf + ` AS stage
 		FROM events e JOIN tasks t ON t.id = e.task_id
 		WHERE ` + dcCardReach + ` AND e.repository = $1 AND e.kind = 'plan_replanned' AND e.identity_key IS NOT NULL
 			AND e.detail->>'card' IS NOT NULL
 		ORDER BY e.task_id, e.detail->>'key', e.at, e.id`
-	counts := fmt.Sprintf(`SELECT CASE WHEN f.round > 0 THEN f.round::text ELSE 'unknown' END AS name, count(*)::float8
+	counts := fmt.Sprintf(`SELECT CASE WHEN f.stage > 0 THEN f.stage::text ELSE 'unknown' END AS name, count(*)::float8
 		FROM (%s) f WHERE f.at >= $2 AND f.at < $3 GROUP BY 1`, filings)
-	weeks := fmt.Sprintf(`SELECT %s, CASE WHEN f.round > 0 THEN f.round::text ELSE 'unknown' END AS name, count(*)::float8
+	weeks := fmt.Sprintf(`SELECT %s, CASE WHEN f.stage > 0 THEN f.stage::text ELSE 'unknown' END AS name, count(*)::float8
 		FROM (%s) f WHERE f.at >= $2 AND f.at < $3 GROUP BY 1, 2`, metricBucketFrom("f.at", "$2"), filings)
-	cur, err := dcRoundCounts(ctx, db, repo, counts, w.From, w.To)
+	cur, err := dcStageCounts(ctx, db, repo, counts, w.From, w.To)
 	if err != nil {
 		return Figure{}, Figure{}, nil, err
 	}
-	prev, err := dcRoundCounts(ctx, db, repo, counts, w.PrevFrom, w.PrevTo)
+	prev, err := dcStageCounts(ctx, db, repo, counts, w.PrevFrom, w.PrevTo)
 	if err != nil {
 		return Figure{}, Figure{}, nil, err
 	}
@@ -2324,9 +2319,9 @@ func metricDivideCardFilings(ctx context.Context, db *sql.DB, repo string, w met
 		return Figure{}, Figure{}, nil, err
 	}
 	figs := dcNamedFigures(cur, prev, wk)
-	dcRoundFigureOrder(figs)
-	// the first/later totals stand on the same named counts: round 1
-	// alone, and every explicit later round summed — the rounds past the
+	dcStageFigureOrder(figs)
+	// the first/later totals stand on the same named counts: stage 1
+	// alone, and every explicit later stage summed — the stages past the
 	// first keep their own names beside the total
 	var first, later Figure
 	first.Has, first.PrevHas, later.Has, later.PrevHas = true, true, true, true
@@ -2347,7 +2342,7 @@ func metricDivideCardFilings(ctx context.Context, db *sql.DB, repo string, w met
 }
 
 // metricDivideReplans — panel 12: the window's applied replans by who
-// asked them — a person, a cut, a round — one aggregation behind the
+// asked them — a person, a cut, a stage — one aggregation behind the
 // window's own names and the whole named comparison. A replan is one
 // logical transition of a plan's revision: its original row, selected
 // over the repository's own history before any cohort bound — earliest
@@ -2374,7 +2369,7 @@ func metricDivideReplans(ctx context.Context, db *sql.DB, repo string, w metricW
 	transitions := func(cutoff string) string {
 		return `SELECT DISTINCT ON (e.task_id, e.detail->>'revision') e.at,
 				COALESCE((
-					SELECT CASE WHEN k.detail->>'origin' IN ('` + kernel.ReplanPerson + `', '` + kernel.ReplanCut + `', '` + kernel.ReplanRound + `')
+					SELECT CASE WHEN k.detail->>'origin' IN ('` + kernel.ReplanPerson + `', '` + kernel.ReplanCut + `', '` + kernel.ReplanStage + `')
 						THEN k.detail->>'origin' ELSE 'unknown' END
 					FROM events k
 					WHERE k.task_id = e.task_id AND k.repository = e.repository AND k.kind = 'plan_replanned'
@@ -2382,7 +2377,7 @@ func metricDivideReplans(ctx context.Context, db *sql.DB, repo string, w metricW
 						AND k.detail->>'revision' = e.detail->>'revision' AND k.at < ` + cutoff + `
 					ORDER BY k.at, k.id LIMIT 1
 				),
-				CASE WHEN e.detail->>'origin' IN ('` + kernel.ReplanPerson + `', '` + kernel.ReplanCut + `', '` + kernel.ReplanRound + `')
+				CASE WHEN e.detail->>'origin' IN ('` + kernel.ReplanPerson + `', '` + kernel.ReplanCut + `', '` + kernel.ReplanStage + `')
 					THEN e.detail->>'origin' ELSE 'unknown' END) AS name
 			FROM events e JOIN tasks t ON t.id = e.task_id
 			WHERE ` + dcCardReach + ` AND e.repository = $1 AND e.kind = 'plan_replanned' AND e.detail->>'card' IS NULL
@@ -2394,11 +2389,11 @@ func metricDivideReplans(ctx context.Context, db *sql.DB, repo string, w metricW
 		return fmt.Sprintf(`SELECT r.name, count(*)::float8 FROM (%s) r
 			WHERE r.at >= $2 AND r.at < $3 GROUP BY 1`, t)
 	}
-	cur, err := dcRoundCounts(ctx, db, repo, counts(transitions("$3")), w.From, w.To)
+	cur, err := dcStageCounts(ctx, db, repo, counts(transitions("$3")), w.From, w.To)
 	if err != nil {
 		return nil, nil, err
 	}
-	prev, err := dcRoundCounts(ctx, db, repo, counts(transitions("$3")), w.PrevFrom, w.PrevTo)
+	prev, err := dcStageCounts(ctx, db, repo, counts(transitions("$3")), w.PrevFrom, w.PrevTo)
 	if err != nil {
 		return nil, nil, err
 	}

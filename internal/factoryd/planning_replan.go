@@ -131,7 +131,7 @@ func (r *planning) reopenPlan(ctx context.Context, p kernel.Task) error {
 }
 
 // requeuePlan is reopenPlan; without openIssue it leaves p's issue as it
-// is, as a round's start does: it never opens an issue a person closed.
+// is, as a stage's start does: it never opens an issue a person closed.
 func (r *planning) requeuePlan(ctx context.Context, p kernel.Task, openIssue bool) error {
 	if err := r.store.TransitionTask(ctx, p.ID, reopenFrom, "queued"); err != nil {
 		return err
@@ -196,7 +196,7 @@ func (r *planning) ReplanChild(ctx context.Context, childID, work string) (plans
 	}
 	work = sanitize.Inbound(work)
 	// a card the newest revision drops stops for that revision, whose
-	// plan may have ended since: it closes, and no second round follows
+	// plan may have ended since: it closes, and no second stage follows
 	if newest, n, err := r.planAt(ctx, p.ID, 0); err != nil {
 		return plans.ReplanChildResult{}, err
 	} else if newest != nil {
@@ -552,7 +552,7 @@ func Stoppable(k kernel.Task) bool {
 }
 
 // replanStoppable folds gateTrigger into Stoppable: origin names the ask
-// behind the stop, and a machine origin — a check-in's cut, a round, a
+// behind the stop, and a machine origin — a check-in's cut, a stage turn, a
 // plan-wide stop that names no card — never stops a card whose open pull
 // request is its plan's criteria-gate trigger, for its merge press runs
 // the gate on the card's work, which a stop drops. A person's ask (ReplanPerson, the person named this card)
@@ -753,8 +753,8 @@ func ReplanRefusal(t kernel.Task) error {
 }
 
 // replanPlan sends plan planID back to its planner: the replan step with
-// the plan's started open cards as its stops, and the next round when
-// the plan's round is complete (askRound), then completeReplan. With off
+// the plan's started open cards as its stops, then completeReplan; it
+// revises the stage that runs. With off
 // main the step waits for the revert of the plan's merged cards still on
 // main (takeOffMain), and the revert's end completes it.
 func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk) (string, error) {
@@ -807,7 +807,7 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 	case !replannable:
 		return "", plans.ErrNoReplan(plan + " is " + p.Status + ": it has not filed its cards yet. Comment on its issue to change the plan.")
 	}
-	newest, revision, err := r.planAt(ctx, p.ID, 0)
+	_, revision, err := r.planAt(ctx, p.ID, 0)
 	if err != nil {
 		return "", err
 	}
@@ -837,12 +837,6 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 		step.Stops = append(step.Stops, k.ID)
 	}
 	detail := map[string]any{"origin": step.Origin, "by": step.By, "comment": step.Comment, "stops": step.Stops, "revision": step.Revision}
-	if newest != nil {
-		step.Round = askRound(*newest, cards)
-	}
-	if step.Round > 0 {
-		detail["round"] = step.Round
-	}
 	var merged []kernel.Task
 	if step.OffMain {
 		if merged = onMain(cards); len(merged) == 0 {
@@ -1153,7 +1147,8 @@ func (r *planning) oldCardsOf(ctx context.Context, p kernel.Task, step plans.Rep
 // by key, the criteria each merged card's acceptance items cited in the
 // revision it ran against; read holds
 // the revisions it read, by number, so a later read of the plan's
-// history reads each revision once.
+// history reads each revision once; verdicts the criteria's verdicts as
+// a criteria row shows them (criteriaVerdicts).
 type replanState struct {
 	prev        *plans.Plan
 	newest      *plans.Plan
@@ -1169,6 +1164,7 @@ type replanState struct {
 	integration map[string]bool
 	met         map[string][]string
 	read        map[int]*plans.Plan
+	verdicts    map[string]string
 }
 
 // replanState reads plan p's record for replanFindings of its revision
@@ -1254,6 +1250,9 @@ func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of
 			st.started[k.PlanKey] = ran.Cards[i]
 		}
 	}
+	if st.verdicts, err = r.criteriaVerdicts(ctx, st); err != nil {
+		return replanState{}, err
+	}
 	if pending && step.Origin == kernel.ReplanCut {
 		st.cut = step.Card
 		head, err := r.WorkHead(ctx, step.Card)
@@ -1263,6 +1262,47 @@ func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of
 		st.cutWork = head != ""
 	}
 	return st, nil
+}
+
+// criteriaVerdicts are the verdicts of the criteria of st's newest
+// revision as a criteria row shows them, by id: the standing row on the
+// integration card of the latest stage that holds one, and that stage.
+func (r *planning) criteriaVerdicts(ctx context.Context, st replanState) (map[string]string, error) {
+	out := map[string]string{}
+	if st.newest == nil {
+		return out, nil
+	}
+	p := *st.newest
+	stageOf := map[string]string{}
+	for _, c := range p.Cards {
+		if c.Role == kernel.RoleIntegration {
+			stageOf[c.Key] = c.Stage
+		}
+	}
+	homes := slices.DeleteFunc(slices.Clone(st.old), func(k kernel.Task) bool {
+		_, ok := stageOf[k.PlanKey]
+		return k.Source != kernel.SourcePlan || !ok
+	})
+	slices.SortStableFunc(homes, func(a, b kernel.Task) int {
+		return stageIndex(p, stageOf[a.PlanKey]) - stageIndex(p, stageOf[b.PlanKey])
+	})
+	for _, k := range homes {
+		rows, err := r.store.CriteriaVerdicts(ctx, k.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range p.Criteria {
+			v, ok := StandingRow(rows, c)
+			if !ok {
+				continue
+			}
+			out[c.ID] = strings.Replace(v.Verdict, "unmet", "not met", 1)
+			if s := stageOf[k.PlanKey]; s != "" {
+				out[c.ID] += " at stage " + s
+			}
+		}
+	}
+	return out, nil
 }
 
 // planAt is plan task id's revision n decoded, the newest for 0, and its
@@ -1330,7 +1370,7 @@ func replanFindings(st replanState, next plans.Plan) []string {
 	}
 	for _, c := range next.Cards {
 		k, row := old[c.Key]
-		if row && st.merged[k.ID] && !st.reverted[k.ID] && adds && st.prev != nil && gateresults.RoleOf(*st.prev, c.Key) == kernel.RoleIntegration {
+		if row && st.merged[k.ID] && !st.reverted[k.ID] && adds && st.prev != nil && c.Stage == next.Stage && gateresults.RoleOf(*st.prev, c.Key) == kernel.RoleIntegration {
 			found = append(found, fmt.Sprintf("card %s is the integration card and merged: %s it. The revision's new integration card checks the whole feature again", c.Key, policy.ToolPlanDrop))
 		}
 	}
@@ -1375,11 +1415,12 @@ func recordFindings(st replanState, next plans.Plan) []string {
 // citedFindings are the findings on card c of revision next whose items
 // cite a criterion next no longer holds: a merged card's citation is
 // history and reads as the criterion that replaced it (plans.Plan.Current),
-// a card that ended has its own finding, and any other card cites the
-// criterion it works on.
+// a card that ended has its own finding, an integration card's items are
+// factoryd's (integrationItems), and any other card cites the criterion
+// it works on.
 func citedFindings(st replanState, next plans.Plan, c plans.PlanCard) []string {
 	state := rowState(st, c.Key)
-	if state != rowDrafted && state != rowInWork {
+	if state != rowDrafted && state != rowInWork || c.Role == kernel.RoleIntegration {
 		return nil
 	}
 	var found []string
@@ -1459,11 +1500,11 @@ func sameEntry(a, b plans.PlanCard) bool {
 // replan: a failure before it fails the filing, which runs again, and
 // writes the comments, the cut and each old card's step once. The cut's
 // own row (CutFact) and the replan's row (PlanFilingFact) land the same
-// way, their identities holding each to one row. A round's step records
-// its round alone (recordRound).
+// way, their identities holding each to one row. A stage turn records
+// its stage alone (recordStage).
 func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.Repo, revision int, next plans.Plan, step plans.ReplanStep, issues map[string]int64) error {
-	if step.Origin == kernel.ReplanRound {
-		return r.recordRound(ctx, p, repo, revision, next, issues)
+	if step.Origin == kernel.ReplanStage {
+		return r.recordStage(ctx, p, repo, revision, next, issues)
 	}
 	cards, err := r.oldCardsOf(ctx, p, step, true)
 	if err != nil {
@@ -1604,7 +1645,7 @@ const (
 )
 
 // replanRecord is a replan's record for its planner. findings are
-// factoryd's lines: a person's or a round's opener and one line per old
+// factoryd's lines: a person's opener and one line per old
 // card that is not settled; work are the agent's words, the cut's opener,
 // which stand in the brief's fence; branches are the fork's branches of
 // the old cards that hold work and did not merge, and the plan's salvage
@@ -1626,7 +1667,7 @@ const recordHead = "One file per card: its review findings, its criteria verdict
 // replan, and whether one is pending, from its timeline ptl. A merged card
 // a group revert was to take off main, and that revert ended without
 // landing, says so: a person stopped that take-off. A card of an earlier
-// round that merged and is on main has no line, file or branch: the
+// stage that merged and is on main has no line, file or branch: the
 // draft's rows show it done.
 func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) (replanRecord, bool, error) {
 	step, pending, err := pendingIn(ptl, p.ID)
@@ -1657,12 +1698,14 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 			opener += ": " + comment
 		}
 		rec.findings = append(rec.findings, opener)
-		if step.Round > 0 {
-			rec.findings = append(rec.findings, fmt.Sprintf("It files round %d: every card of round %d ended.", step.Round, step.Round-1))
+	case kernel.ReplanStage:
+		newest, _, err := r.planAt(ctx, p.ID, 0)
+		if err != nil {
+			return replanRecord{}, false, err
 		}
-	case kernel.ReplanRound:
-		rec.findings = append(rec.findings, fmt.Sprintf("This is round %d of plan #%d: the cards of round %d are done. Plan round %d from your outline, on top of what the earlier rounds built.",
-			step.Round, p.IssueNumber, step.Round-1, step.Round))
+		if newest != nil {
+			rec.findings = append(rec.findings, stageTurnFinding(*newest, step.Stage, p.IssueNumber))
+		}
 	}
 	if i := slices.IndexFunc(cards, func(k kernel.Task) bool { return k.ID == step.Card }); step.Origin == kernel.ReplanCut && i >= 0 {
 		session, spent, err := r.cutAt(ctx, p, cards[i])
@@ -1676,10 +1719,10 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 	if newest, _, err := r.planAt(ctx, p.ID, 0); err != nil {
 		return replanRecord{}, false, err
 	} else if newest != nil {
-		round := filingRound(step, newest)
+		cut := stageIndex(*newest, filingStage(step, newest, newest.Stages))
 		for _, c := range newest.Cards {
 			roles[c.Key] = c.Role
-			earlier[c.Key] = c.Round < round
+			earlier[c.Key] = stageIndex(*newest, c.Stage) < cut
 		}
 		latest = *newest
 	}

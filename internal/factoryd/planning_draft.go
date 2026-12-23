@@ -9,6 +9,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"unicode/utf8"
@@ -22,10 +23,12 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
-// The kinds of a plan draft's items: its one spec, its criteria, its
-// cards' rows and their briefs, each brief by its card's key.
+// The kinds of a plan draft's items: its one spec, its stages, its
+// criteria, its cards' rows and their briefs, each brief by its card's
+// key.
 const (
 	draftSpec      = "spec"
+	draftStage     = "stage"
 	draftCriterion = "criterion"
 	draftCard      = "card"
 	draftBrief     = "brief"
@@ -34,18 +37,19 @@ const (
 // draftSteps are the planner steps each draft tool serves.
 var draftSteps = map[string][]string{
 	policy.ToolPutSpec:      {StepPlanSpec, StepPlanReplan},
+	policy.ToolPutStage:     {StepPlanSpec, stepPlanCriteria, StepPlanReplan},
 	policy.ToolPutCriterion: {stepPlanCriteria, StepPlanReplan},
 	policy.ToolPutCard:      {stepPlanCards, StepPlanReplan},
 	policy.ToolWriteBrief:   {stepPlanCards, StepPlanReplan},
 	policy.ToolEditBrief:    {stepPlanCards, StepPlanReplan},
 	policy.ToolPlanList:     {StepPlanSpec, stepPlanCriteria, stepPlanCards, StepPlanReplan},
 	policy.ToolPlanRead:     {StepPlanSpec, stepPlanCriteria, stepPlanCards, StepPlanReplan},
-	policy.ToolPlanDrop:     {stepPlanCriteria, stepPlanCards, StepPlanReplan},
+	policy.ToolPlanDrop:     {StepPlanSpec, stepPlanCriteria, stepPlanCards, StepPlanReplan},
 }
 
 // putTools are the tools that store each kind of item: a step drops the
 // kinds it puts.
-var putTools = map[string]string{draftSpec: policy.ToolPutSpec, draftCriterion: policy.ToolPutCriterion, draftCard: policy.ToolPutCard}
+var putTools = map[string]string{draftSpec: policy.ToolPutSpec, draftStage: policy.ToolPutStage, draftCriterion: policy.ToolPutCriterion, draftCard: policy.ToolPutCard}
 
 // specItem is the body of a draft's spec item: the spec's fields and the
 // summary put_spec stores, and the questions its step's hand-in gave.
@@ -126,17 +130,26 @@ func (r *planning) StartPlanDraft(ctx context.Context, taskID string) error {
 }
 
 // copyDraft starts the draft of a run on plan f's newest revision as its
-// copy: the revision's spec with its summary, its criteria, and its cards
+// copy: the revision's spec with its summary and why its first stage comes
+// first, its stages, its criteria, and its cards
 // in its order, but each whose card is a row of the record (stoppedState),
 // and an in-work card with the entry it runs on, the one of the revision
-// it started against. A draft that copied the newest is continued, so a
-// session cut short loses nothing; a plan with no revision keeps its
-// draft as it is.
+// it started against. A stage turn's copy retires the criteria a human
+// waived at the end of the stage before. A draft that copied the newest
+// is continued, so a session cut short loses nothing; a plan with no
+// revision keeps its draft as it is.
 func (r *planning) copyDraft(ctx context.Context, f planFiling) error {
 	if f.st.newest == nil {
 		return nil
 	}
 	newest := *f.st.newest
+	var waived []string
+	if f.st.step.Origin == kernel.ReplanStage && f.st.step.Stage != newest.Stage {
+		var err error
+		if waived, err = r.waivedCriteria(ctx, f.t.ID, newest); err != nil {
+			return err
+		}
+	}
 	err := r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(d *PlanDraft) (bool, error) {
 		if d.Base == f.st.revision {
 			return false, nil
@@ -147,7 +160,17 @@ func (r *planning) copyDraft(ctx context.Context, f planFiling) error {
 			return false, err
 		}
 		d.Items = append(d.Items, DraftItem{Kind: draftSpec, ID: draftSpec, Pos: 1, Body: body})
+		for i, st := range newest.Stages {
+			body, err := json.Marshal(st)
+			if err != nil {
+				return false, err
+			}
+			d.Items = append(d.Items, DraftItem{Kind: draftStage, ID: st.ID, Pos: i + 1, Body: body})
+		}
 		for i, c := range newest.Criteria {
+			if slices.Contains(waived, c.ID) {
+				continue
+			}
 			body, err := json.Marshal(c)
 			if err != nil {
 				return false, err
@@ -175,7 +198,7 @@ func filedSpec(p plans.Plan) specItem {
 	if s := p.Spec; s != nil {
 		spec.SpecBody = answers.SpecBody{Outcome: s.Outcome, Glossary: s.Glossary, Deploy: s.Deploy, RulesOff: s.RulesOff, RulesOffReason: s.RulesOffReason}
 	}
-	spec.Summary = p.Summary
+	spec.Summary, spec.OrderWhy = p.Summary, p.OrderWhy
 	return spec
 }
 
@@ -189,6 +212,13 @@ func filedItem(st replanState, kind, id string) (body, brief json.RawMessage, po
 		return nil, nil, 0
 	}
 	switch kind {
+	case draftStage:
+		for i, sg := range st.newest.Stages {
+			if sg.ID == id {
+				body, _ = json.Marshal(sg)
+				return body, nil, i + 1
+			}
+		}
 	case draftCriterion:
 		for i, c := range st.newest.Criteria {
 			if c.ID == id {
@@ -229,6 +259,30 @@ func placeAt(d PlanDraft, kind string, pos int) int {
 	return pos
 }
 
+// waivedCriteria are the ids of the criteria of plan id's p whose standing
+// row on the integration card of the stage p cuts is a human's waiver.
+func (r *planning) waivedCriteria(ctx context.Context, id string, p plans.Plan) ([]string, error) {
+	cards, err := r.store.PlanCards(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	integration, ok := integrationCardOf(cards, p)
+	if !ok {
+		return nil, nil
+	}
+	rows, err := r.store.CriteriaVerdicts(ctx, integration.ID)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, c := range p.Criteria {
+		if v, ok := StandingRow(rows, c); ok && v.Verdict == "waived" {
+			out = append(out, c.ID)
+		}
+	}
+	return out, nil
+}
+
 // AnswerFiled is a filing tool's result: the findings that refused the
 // call, none when it stored, and the text a draft tool answers.
 type AnswerFiled struct {
@@ -248,6 +302,8 @@ func (r *planning) FileDraft(ctx context.Context, taskID, tool string, raw json.
 	switch tool {
 	case policy.ToolPutSpec:
 		return r.putSpec(ctx, f, step, raw)
+	case policy.ToolPutStage:
+		return r.putStage(ctx, f, step, raw)
 	case policy.ToolPutCriterion:
 		return r.putCriterion(ctx, f, step, raw)
 	case policy.ToolPutCard:
@@ -266,16 +322,16 @@ func (r *planning) FileDraft(ctx context.Context, taskID, tool string, raw json.
 		return AnswerFiled{}, err
 	}
 	if tool == policy.ToolPlanRead {
-		return readItem(f.st, d, p, raw), nil
+		return readItem(f, d, p, raw), nil
 	}
 	var a answers.PlanList
 	if found := draftArgs(tool, raw, &a); found != nil {
 		return AnswerFiled{Findings: found}, nil
 	}
-	if !slices.Contains([]string{"", "criteria", "cards"}, a.Of) {
-		return AnswerFiled{Findings: []string{tool + `: of names one list of the draft, criteria or cards, or none for the whole draft`}}, nil
+	if !slices.Contains([]string{"", "stages", "criteria", "cards"}, a.Of) {
+		return AnswerFiled{Findings: []string{tool + `: of names one list of the draft, stages, criteria or cards, or none for the whole draft`}}, nil
 	}
-	return AnswerFiled{Text: draftRows(f.st, p, d, step, a.Of) + handInTail(step, found)}, nil
+	return AnswerFiled{Text: draftRows(f, p, d, step, a.Of) + handInTail(found)}, nil
 }
 
 // draftArgs decodes raw, the arguments of tool, into v, refusing a field
@@ -465,6 +521,163 @@ func (r *planning) putSpec(ctx context.Context, f planFiling, step string, raw j
 	return r.stored(ctx, f, step, d, p, "")
 }
 
+// putStage stores one stage in the draft of plan f: the fields raw gives
+// replace the stored stage's, the others stay, a position moves it among
+// the stages, a new one without lands last, and the checks that read the
+// stage alone run on the stage that results. It stores with its findings;
+// arguments that do not decode, an id out of pattern, a shape without an
+// integration card, a done or running stage and a position at or before
+// the running stage store nothing.
+func (r *planning) putStage(ctx context.Context, f planFiling, step string, raw json.RawMessage) (AnswerFiled, error) {
+	const tool = policy.ToolPutStage
+	var a answers.StagePut
+	given, found := putArgs(tool, raw, &a)
+	switch {
+	case found != nil:
+		return AnswerFiled{Findings: found}, nil
+	case !cardKey.MatchString(a.ID):
+		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: id %q: lowercase letters, digits and dashes, 2 to 32. Choose another id", tool, a.ID)}}, nil
+	case !f.shape.Integration:
+		return AnswerFiled{Findings: []string{tool + ": this process's plans have no integration card, so a plan is one block of work and has no stages"}}, nil
+	case a.Position < 0:
+		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: position %d: give 1 or more, or leave it out", tool, a.Position)}}, nil
+	}
+	delete(given, "position")
+	p := put{kind: draftStage, id: a.ID, given: given}
+	var refused string
+	var d PlanDraft
+	err := r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
+		i := itemIndex(*draft, draftStage, a.ID)
+		order := draftStages(*draft)
+		at := slices.IndexFunc(order, func(st plans.Stage) bool { return st.ID == a.ID })
+		if refused = stageRefusal(tool, f, *draft, a.ID); refused != "" {
+			return false, nil
+		}
+		if run := runningAt(f, *draft); a.Position > 0 && a.Position <= run+1 {
+			refused = fmt.Sprintf("%s: position %d lies before stage %s, which runs now. Give a position after %d", tool, a.Position, order[run].ID, run+1)
+			return false, nil
+		}
+		var filed json.RawMessage
+		pos := 0
+		if i < 0 {
+			filed, _, pos = filedItem(f.st, draftStage, a.ID)
+		}
+		var st plans.Stage
+		unchanged, err := mergeItem(*draft, i, filed, given, &st)
+		if err != nil {
+			return false, err
+		}
+		d, p.isNew, p.filed = *draft, i < 0 && filed == nil, filed != nil
+		if moved := a.Position > 0 && min(a.Position-1, len(order)-1) != at; unchanged && !moved {
+			p.unchanged, p.found = true, draft.Items[i].Findings
+			return false, nil
+		}
+		p.found = stageFindings(st)
+		if filed != nil {
+			pos = placeAt(*draft, draftStage, pos)
+		}
+		if err := setItem(draft, i, draftStage, st.ID, st, p.found); err != nil {
+			return false, err
+		}
+		if filed != nil {
+			draft.Items[len(draft.Items)-1].Pos = pos
+		}
+		if a.Position > 0 {
+			placeStage(draft, st.ID, a.Position)
+		}
+		d = *draft
+		return true, nil
+	})
+	switch {
+	case err != nil:
+		no, err := handedIn(tool, err)
+		return AnswerFiled{Findings: no}, err
+	case refused != "":
+		return AnswerFiled{Findings: []string{refused}}, nil
+	}
+	delete(p.given, "id")
+	if a.Position > 0 {
+		p.given["position"] = json.RawMessage(strconv.Itoa(a.Position))
+	}
+	return r.stored(ctx, f, step, d, p, "")
+}
+
+// stageRefusal is the refusal of tool's change to stage id of draft d of
+// plan f, "" for none: once the plan has a revision, a done stage and the
+// running one stay as they are.
+func stageRefusal(tool string, f planFiling, d PlanDraft, id string) string {
+	if f.st.newest == nil {
+		return ""
+	}
+	at := slices.IndexFunc(draftStages(d), func(st plans.Stage) bool { return st.ID == id })
+	switch run := runningAt(f, d); {
+	case at < 0:
+	case at < run:
+		return fmt.Sprintf("%s: stage %s is done: its work is on the record. Put a new stage after the running one", tool, id)
+	case at == run:
+		return fmt.Sprintf("%s: stage %s is running: its cards are cut now. Change its cards, or put a new stage after it", tool, id)
+	}
+	return ""
+}
+
+// runningAt is the place among draft d's stages of the stage that runs:
+// the one plan f's run cuts once the plan has a revision, -1 before, and
+// for a stage with no id.
+func runningAt(f planFiling, d PlanDraft) int {
+	if f.st.newest == nil {
+		return -1
+	}
+	return cutAt(f, d)
+}
+
+// cutAt is the place among draft d's stages of the stage plan f's run
+// cuts, -1 for a stage with no id.
+func cutAt(f planFiling, d PlanDraft) int {
+	stage := cutStage(f, d)
+	return slices.IndexFunc(draftStages(d), func(st plans.Stage) bool { return st.ID == stage })
+}
+
+// placeStage moves stage id of draft d to position, 1 for the first, or
+// last when position is past the last.
+func placeStage(d *PlanDraft, id string, position int) {
+	var ids []string
+	for _, st := range draftStages(*d) {
+		if st.ID != id {
+			ids = append(ids, st.ID)
+		}
+	}
+	ids = slices.Insert(ids, min(position-1, len(ids)), id)
+	for n, sid := range ids {
+		d.Items[itemIndex(*d, draftStage, sid)].Pos = n + 1
+	}
+}
+
+// stageFindings are the findings on stage st alone: a title of 1 to
+// maxStageTitle runes, a summary of 1 to maxStageSummary, and no after
+// that names the stage itself.
+func stageFindings(st plans.Stage) []string {
+	var out []string
+	add := func(format string, args ...any) {
+		out = append(out, fmt.Sprintf("plan: stage "+st.ID+": "+format, args...))
+	}
+	switch n := utf8.RuneCountInString(strings.TrimSpace(st.Title)); {
+	case n == 0:
+		add("title empty: say what the stage builds in at most %d characters", maxStageTitle)
+	case n > maxStageTitle:
+		add("title has %d characters, at most %d", n, maxStageTitle)
+	}
+	switch n := utf8.RuneCountInString(strings.TrimSpace(st.Summary)); {
+	case n == 0:
+		add("summary empty: say in a few sentences what the stage builds")
+	case n > maxStageSummary:
+		add("summary has %d characters, at most %d", n, maxStageSummary)
+	}
+	if slices.Contains(st.After, st.ID) {
+		add("after names the stage itself: name the earlier stages it builds on")
+	}
+	return out
+}
+
 // putCriterion stores one criterion in the draft of plan f: the fields
 // raw gives replace the stored criterion's, the others stay, and the
 // checks that read the criterion alone run on the criterion that
@@ -522,7 +735,7 @@ func (r *planning) putCriterion(ctx context.Context, f planFiling, step string, 
 				return it.Kind == draftCriterion && json.Unmarshal(it.Body, &e) == nil && e.Replaces == c.ID
 			})
 		}
-		if refused = criterionRefusal(revisions, *draft, c, i < 0 && j < 0); refused != "" {
+		if refused = criterionRefusal(f, revisions, *draft, c, i < 0); refused != "" {
 			return false, nil
 		}
 		p.found = append(criterionFindings(c), PromiseBounds([]plans.PlanCriterion{c})...)
@@ -571,21 +784,21 @@ func (r *planning) putCriterion(ctx context.Context, f planFiling, step string, 
 // criterionRefusal is the refusal of a put that makes criterion c in
 // draft d of a plan whose stored revisions are revisions, "" for none: an
 // id never changes its meaning, a replaces names a criterion of the
-// newest revision, and the draft holds at most policy.MaxCardAcceptance
-// criteria. adds tells that the put adds a criterion to d and takes none
-// out.
-func criterionRefusal(revisions []plans.Plan, d PlanDraft, c plans.PlanCriterion, adds bool) string {
+// newest revision, and the stage the run cuts on plan f adds or replaces
+// at most the shape's bound of criteria (stageCriteria). isNew tells that
+// d holds no criterion of c's id.
+func criterionRefusal(f planFiling, revisions []plans.Plan, d PlanDraft, c plans.PlanCriterion, isNew bool) string {
 	const tool = policy.ToolPutCriterion
 	known := false
 	for i := len(revisions) - 1; i >= 0; i-- {
-		if slices.ContainsFunc(revisions[i].Criteria, func(e plans.PlanCriterion) bool { return e.ID == c.ID && e != c }) {
+		if slices.ContainsFunc(revisions[i].Criteria, func(e plans.PlanCriterion) bool { return e.ID == c.ID && !plans.SameDefinition(e, c) }) {
 			back := ""
 			if n := len(revisions); itemIndex(d, draftCriterion, c.ID) < 0 && slices.ContainsFunc(revisions[n-1].Criteria, func(e plans.PlanCriterion) bool { return e.ID == c.ID }) {
 				back = fmt.Sprintf(", or put the id alone to put it back as revision %d holds it", n)
 			}
 			return fmt.Sprintf(`%s: an id never changes its meaning: revision %d holds %s with another definition. Put it under a new id with "replaces": "%s"%s`, tool, i+1, c.ID, c.ID, back)
 		}
-		known = known || slices.Contains(revisions[i].Criteria, c)
+		known = known || slices.ContainsFunc(revisions[i].Criteria, func(e plans.PlanCriterion) bool { return plans.SameDefinition(e, c) })
 	}
 	// a criterion a revision holds with this definition carries its
 	// replaces as history, not as a replacement it makes now
@@ -598,11 +811,31 @@ func criterionRefusal(revisions []plans.Plan, d PlanDraft, c plans.PlanCriterion
 			return fmt.Sprintf("%s: replaces %s, which is no current criterion of the plan. Name the id of a criterion the plan's newest revision holds, or leave replaces out", tool, c.Replaces)
 		}
 	}
-	n := len(draftCriteria(d))
-	if adds && n >= policy.MaxCardAcceptance {
-		return fmt.Sprintf("%s: the draft holds %d criteria, the bound. %s one, or put this one with replaces in place of one", tool, n, policy.ToolPlanDrop)
+	// a criterion put back as filed takes the place of its replacement
+	others := slices.DeleteFunc(draftCriteria(d), func(o plans.PlanCriterion) bool { return o.ID == c.Replaces || o.Replaces == c.ID })
+	stage := cutStage(f, d)
+	if n := len(stageCriteria(f.st.newest, others, stage)); isNew && len(stageCriteria(f.st.newest, []plans.PlanCriterion{c}, stage)) > 0 && n >= f.shape.CriteriaBound() {
+		return fmt.Sprintf("%s: %s adds or replaces %d criteria, its bound. Leave this one to a later stage with %s, or %s one it adds or replaces", tool, stageWords(stage), n, policy.ToolPutStage, policy.ToolPlanDrop)
 	}
 	return ""
+}
+
+// stageCriteria are the criteria of criteria, a draft's or a plan's, that
+// stage adds or replaces on newest, the plan's newest revision (nil for
+// none): those stamped with it and those newest does not hold.
+func stageCriteria(newest *plans.Plan, criteria []plans.PlanCriterion, stage string) []plans.PlanCriterion {
+	return slices.DeleteFunc(slices.Clone(criteria), func(c plans.PlanCriterion) bool {
+		return c.Stage != stage && newest != nil && slices.ContainsFunc(newest.Criteria, func(o plans.PlanCriterion) bool { return o.ID == c.ID })
+	})
+}
+
+// stageWords names stage in a sentence: "stage <id>", or the plan's one
+// stage with no id.
+func stageWords(stage string) string {
+	if stage == "" {
+		return "the plan's stage"
+	}
+	return "stage " + stage
 }
 
 // putCard stores one card's row in the draft of plan f: the fields raw
@@ -633,8 +866,8 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 	var d PlanDraft
 	err = r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
 		i := itemIndex(*draft, draftCard, a.Key)
-		if n := len(roundOf(draftCards(*draft), filingRound(f.st.step, f.st.newest))); i < 0 && n >= f.shape.MaxCards {
-			refused = fmt.Sprintf("%s: the draft holds %d cards, the bound of a round. Fold the work into a card it holds, or leave it to a later round", tool, n)
+		if n := len(cutCards(f, *draft)); i < 0 && n >= f.shape.MaxCards {
+			refused = fmt.Sprintf("%s: %s holds %d cards, its bound. Fold work into a card it holds, or move it to a later stage with %s", tool, stageWords(cutStage(f, *draft)), n, policy.ToolPutStage)
 			return false, nil
 		}
 		var filed, filedBrief json.RawMessage
@@ -650,6 +883,10 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 		d, p.isNew, p.filed = *draft, i < 0 && filed == nil, filed != nil
 		if unchanged {
 			p.unchanged, p.found = true, draft.Items[i].Findings
+			return false, nil
+		}
+		if c.Role == kernel.RoleIntegration && len(a.Acceptance) > 0 {
+			refused = fmt.Sprintf("%s: factoryd writes the integration card's acceptance items, one per criterion %s adds or replaces. Leave acceptance out", tool, stageWords(cutStage(f, *draft)))
 			return false, nil
 		}
 		var held *plans.PlanCard
@@ -831,10 +1068,19 @@ func handInLine(step string, lacks []string) string {
 	return fmt.Sprintf("The hand-in still lacks %s: %s shows them.", textutil.Plural(len(lacks), "thing", "things"), policy.ToolPlanList)
 }
 
-// roundOf are the cards of cards that round files: those a revision of an
-// earlier round stamped stay as they are.
-func roundOf(cards []plans.PlanCard, round int) []plans.PlanCard {
-	return slices.DeleteFunc(cards, func(c plans.PlanCard) bool { return c.Round != 0 && c.Round < round })
+// cutCards are the cards of draft d of plan f that belong to the stage
+// the run cuts (cutStage): those the newest revision holds of that stage,
+// and those it does not hold.
+func cutCards(f planFiling, d PlanDraft) []plans.PlanCard {
+	stage := cutStage(f, d)
+	return slices.DeleteFunc(draftCards(d), func(c plans.PlanCard) bool {
+		return c.Stage != stage && f.st.newest != nil && slices.ContainsFunc(f.st.newest.Cards, func(o plans.PlanCard) bool { return o.Key == c.Key })
+	})
+}
+
+// cutStage is the stage the run on plan f's draft d cuts (filingStage).
+func cutStage(f planFiling, d PlanDraft) string {
+	return filingStage(f.st.step, f.st.newest, draftStages(d))
 }
 
 // putRefusal is the refusal of tool's put that makes card c in draft d
@@ -897,11 +1143,13 @@ func revertKeys(d PlanDraft) []string {
 	return keys
 }
 
-// readItem answers plan_read on draft d of the plan whose record is st and
-// which makes plan p: the spec as put_spec takes it with the plan's
-// outline, a criterion or every one as put_criterion takes them, or a
-// card as put_card takes it with its state, each with its findings.
-func readItem(st replanState, d PlanDraft, p plans.Plan, raw json.RawMessage) AnswerFiled {
+// readItem answers plan_read on draft d of plan f, which makes plan p:
+// the spec as put_spec takes it, a stage or every one as put_stage takes
+// them with their states, a criterion or every one as put_criterion
+// takes them, or a card as put_card takes it with its state, each with
+// its findings.
+func readItem(f planFiling, d PlanDraft, p plans.Plan, raw json.RawMessage) AnswerFiled {
+	st := f.st
 	const tool = policy.ToolPlanRead
 	var a answers.PlanRead
 	if found := draftArgs(tool, raw, &a); found != nil {
@@ -909,12 +1157,14 @@ func readItem(st replanState, d PlanDraft, p plans.Plan, raw json.RawMessage) An
 	}
 	switch a.Of {
 	case draftSpec:
-		return readSpec(st, d, p)
+		return readSpec(st, d)
+	case draftStage:
+		return readStages(f, d, a.ID)
 	case draftCriterion:
 		return readCriteria(st, d, p, a.ID)
 	case draftCard:
 	default:
-		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: of %q: give of spec, of criterion with a criterion's id or none, or of card with a card's key", tool, a.Of)}}
+		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: of %q: give of spec, of stage or of criterion with its id or none, or of card with a card's key", tool, a.Of)}}
 	}
 	i := itemIndex(d, draftCard, a.ID)
 	filed, filedBrief, _ := filedItem(st, draftCard, a.ID)
@@ -1001,9 +1251,9 @@ func findingsBlock(found []string) string {
 }
 
 // readSpec answers plan_read of the spec of draft d of the plan whose
-// record is st and which makes plan p, with the spec of the newest
-// revision while the draft's differs.
-func readSpec(st replanState, d PlanDraft, p plans.Plan) AnswerFiled {
+// record is st, with the spec of the newest revision while the draft's
+// differs.
+func readSpec(st replanState, d PlanDraft) AnswerFiled {
 	i := itemIndex(d, draftSpec, draftSpec)
 	if i < 0 {
 		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: the draft holds no spec. %s stores it", policy.ToolPlanRead, policy.ToolPutSpec)}}
@@ -1021,10 +1271,64 @@ func readSpec(st replanState, d PlanDraft, p plans.Plan) AnswerFiled {
 			fmt.Fprintf(&b, "Revision %d files it otherwise:\n```json\n%s\n```\n", st.revision, was)
 		}
 	}
-	if len(p.Outline) > 0 {
-		b.WriteString("The outline of the later rounds:\n- " + strings.Join(p.Outline, "\n- ") + "\n")
-	}
 	return AnswerFiled{Text: b.String()}
+}
+
+// readStages answers plan_read of stage id of draft d of plan f, or of
+// every stage for none: each as put_stage takes it, with its state and
+// the stage of the newest revision while the draft's differs.
+func readStages(f planFiling, d PlanDraft, id string) AnswerFiled {
+	var b strings.Builder
+	for _, it := range d.Items {
+		if it.Kind != draftStage || id != "" && it.ID != id {
+			continue
+		}
+		var st plans.Stage
+		if json.Unmarshal(it.Body, &st) != nil {
+			fmt.Fprintf(&b, "stage %s does not decode: put it again.\n", it.ID)
+			continue
+		}
+		body, _ := json.MarshalIndent(st, "", "  ")
+		fmt.Fprintf(&b, "stage %s: %s, %s.\n```json\n%s\n```\n", it.ID, draftStageState(f, d, it.ID), textutil.Plural(len(it.Findings), "finding", "findings"), body)
+		b.WriteString(findingsBlock(it.Findings))
+		if filed, _, _ := filedItem(f.st, draftStage, it.ID); filed != nil {
+			if was := filedStage(filed); string(was) != string(body) {
+				fmt.Fprintf(&b, "Revision %d files it otherwise:\n```json\n%s\n```\n", f.st.revision, was)
+			}
+		}
+	}
+	switch {
+	case b.Len() > 0:
+		return AnswerFiled{Text: b.String()}
+	case id == "":
+		return AnswerFiled{Text: fmt.Sprintf("The draft holds no stages: the plan is one block of work. %s stores one.\n", policy.ToolPutStage)}
+	}
+	if filed, _, _ := filedItem(f.st, draftStage, id); filed != nil {
+		return AnswerFiled{Text: fmt.Sprintf("stage %s leaves the plan with the hand-in. %s with its id alone puts it back as revision %d holds it:\n```json\n%s\n```\n",
+			id, policy.ToolPutStage, f.st.revision, filedStage(filed))}
+	}
+	return AnswerFiled{Findings: []string{noItem(policy.ToolPlanRead, draftStage, id)}}
+}
+
+// filedStage is a stage's body as put_stage takes it, indented.
+func filedStage(body json.RawMessage) []byte {
+	var st plans.Stage
+	_ = json.Unmarshal(body, &st)
+	out, _ := json.MarshalIndent(st, "", "  ")
+	return out
+}
+
+// draftStageState is the state of stage id of draft d of plan f: the
+// stage the run cuts runs, those before it are done, those after ahead.
+func draftStageState(f planFiling, d PlanDraft, id string) string {
+	at := slices.IndexFunc(draftStages(d), func(st plans.Stage) bool { return st.ID == id })
+	switch run := cutAt(f, d); {
+	case at < run:
+		return stageDone
+	case at == run:
+		return stageRunning
+	}
+	return stageAhead
 }
 
 // readCriteria answers plan_read of criterion id of draft d of the plan
@@ -1097,10 +1401,11 @@ func rowCell(st replanState, key string) string {
 	return state
 }
 
-// dropItem answers plan_drop on the draft of plan f: the criterion or
-// the card leaves it, with the reason on its row. A step drops only the
-// kinds it puts. A criterion of the plan's newest revision retires; one
-// that already left is named so. A merged card on main stays, but the
+// dropItem answers plan_drop on the draft of plan f: the stage, the
+// criterion or the card leaves it, with the reason on its row. A step
+// drops only the kinds it puts. A done stage and the running one stay. A
+// criterion of the plan's newest revision retires; one that already left
+// is named so. A merged card on main stays, but the
 // integration card, which a revision that adds cards replaces; a card a
 // human holds stays, for only a human closes it.
 func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw json.RawMessage) (AnswerFiled, error) {
@@ -1126,12 +1431,18 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 	}
 	var d PlanDraft
 	var refused, replaced string
+	var was plans.Plan
 	dropped := false
 	err := r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
 		i := itemIndex(*draft, a.Of, a.ID)
 		if i < 0 {
 			d = *draft
 			return false, nil
+		}
+		if a.Of == draftStage {
+			if refused = stageRefusal(tool, f, *draft, a.ID); refused != "" {
+				return false, nil
+			}
 		}
 		if a.Of == draftCard {
 			var c plans.PlanCard
@@ -1147,6 +1458,8 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 			var c plans.PlanCriterion
 			_ = json.Unmarshal(draft.Items[i].Body, &c)
 			replaced = c.Replaces
+			was.Criteria = draftCriteria(*draft)
+			was.Replaced = replacedSince(f.st.newest, was)
 		}
 		draft.Items, dropped = slices.Delete(draft.Items, i, i+1), true
 		if j := itemIndex(*draft, draftBrief, a.ID); a.Of == draftCard && j >= 0 {
@@ -1168,13 +1481,27 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 	}
 	r.timeline.RecordRow(ctx, f.t.ID, kernel.EventPlanItem, kernel.FactoryDecider, kernel.ViaFactoryd,
 		map[string]any{"step": step, "kind": a.Of, "id": a.ID, "op": "drop", "findings": 0, "reason": reason})
+	if a.Of == draftStage {
+		var on []string
+		for _, st := range draftStages(d) {
+			if slices.Contains(st.After, a.ID) {
+				on = append(on, st.ID)
+			}
+		}
+		text := fmt.Sprintf("dropped stage %s. No stage builds on it.", a.ID)
+		if len(on) > 0 {
+			text = fmt.Sprintf("dropped stage %s. Stages whose after names it: %s.", a.ID, strings.Join(on, ", "))
+		}
+		return AnswerFiled{Text: text + putBack(f.st, a.Of, a.ID)}, nil
+	}
 	if a.Of == draftCriterion {
 		var cites, merged []string
 		for _, c := range draftCards(d) {
 			switch {
-			case !slices.ContainsFunc(c.Acceptance, func(it plans.PlanItem) bool { return it.Criterion == a.ID }):
+			case !was.Cites(c, a.ID):
 			case rowState(f.st, c.Key) == rowDone:
 				merged = append(merged, c.Key)
+			case c.Role == kernel.RoleIntegration:
 			default:
 				cites = append(cites, c.Key)
 			}
@@ -1219,8 +1546,11 @@ func putBack(st replanState, kind, id string) string {
 	if body, _, _ := filedItem(st, kind, id); body == nil {
 		return ""
 	}
-	if kind == draftCard {
+	switch kind {
+	case draftCard:
 		return fmt.Sprintf(" %s with key %s alone puts it back as revision %d files it.", policy.ToolPutCard, id, st.revision)
+	case draftStage:
+		return fmt.Sprintf(" %s with id %s alone puts it back as revision %d holds it.", policy.ToolPutStage, id, st.revision)
 	}
 	return fmt.Sprintf(" %s with id %s alone puts it back as revision %d holds it.", policy.ToolPutCriterion, id, st.revision)
 }
@@ -1229,7 +1559,7 @@ func putBack(st replanState, kind, id string) string {
 // of that kind: it names the kind the step drops.
 func dropsKind(step, of string) []string {
 	var own []string
-	for _, kind := range []string{draftCriterion, draftCard} {
+	for _, kind := range []string{draftStage, draftCriterion, draftCard} {
 		if slices.Contains(draftSteps[putTools[kind]], step) {
 			own = append(own, "of "+kind)
 		}
@@ -1302,10 +1632,11 @@ func withBrief(d PlanDraft, c plans.PlanCard) (string, bool) {
 }
 
 // draftFound are the findings draft d's items were stored with, the
-// spec's and the criteria's, then each card's row's and brief's in the
-// cards' order, and for a card with no brief the finding that names it.
+// spec's, the stages' and the criteria's, then each card's row's and
+// brief's in the cards' order, and for a card with no brief the finding
+// that names it.
 func draftFound(d PlanDraft) []string {
-	found := itemsFound(d, draftSpec, draftCriterion)
+	found := itemsFound(d, draftSpec, draftStage, draftCriterion)
 	for _, it := range d.Items {
 		if it.Kind != draftCard {
 			continue
@@ -1319,6 +1650,21 @@ func draftFound(d PlanDraft) []string {
 		}
 	}
 	return found
+}
+
+// draftStages are the stages draft d holds, in their order; a body that
+// does not decode is left out.
+func draftStages(d PlanDraft) []plans.Stage {
+	items := slices.DeleteFunc(slices.Clone(d.Items), func(it DraftItem) bool { return it.Kind != draftStage })
+	slices.SortStableFunc(items, func(a, b DraftItem) int { return a.Pos - b.Pos })
+	var out []plans.Stage
+	for _, it := range items {
+		var st plans.Stage
+		if json.Unmarshal(it.Body, &st) == nil {
+			out = append(out, st)
+		}
+	}
+	return out
 }
 
 // draftCriteria are the criteria draft d holds, in their order; a body
@@ -1370,8 +1716,7 @@ func draftPlan(f planFiling, d PlanDraft, part json.RawMessage) (plans.Plan, err
 
 // dryHandIn is the hand-in of step run dry on draft d of plan f: the
 // plan the draft makes, and the findings the hand-in would refuse it
-// for (stepFindings). The cards step's dry run files no outline and no
-// questions; a replan's keeps the plan's outline.
+// for (stepFindings). The dry run files no questions.
 func dryHandIn(f planFiling, step string, d PlanDraft) (plans.Plan, []string, error) {
 	p, err := draftPlan(f, d, nil)
 	if err != nil {
@@ -1384,8 +1729,8 @@ func dryHandIn(f planFiling, step string, d PlanDraft) (plans.Plan, []string, er
 // stepFindings are the findings the hand-in of step refuses draft d of
 // plan f for, which makes plan p, with questions, those the hand-in
 // asks, and p as the hand-in stores it. The spec's and the criteria's
-// steps judge their items: the findings each was stored with, then the
-// set's. The last step of a path judges the whole plan
+// steps judge their items and the stages: the findings each was stored
+// with, then the sets'. The last step of a path judges the whole plan
 // (handInFindings) on the findings every item was stored with.
 func stepFindings(f planFiling, step string, d PlanDraft, p plans.Plan, questions []plans.PlanQuestion) (plans.Plan, []string) {
 	switch step {
@@ -1394,47 +1739,52 @@ func stepFindings(f planFiling, step string, d PlanDraft, p plans.Plan, question
 		if !ok {
 			return p, []string{fmt.Sprintf("%s: the draft holds no spec: %s stores it", policy.ToolFileSpec, policy.ToolPutSpec)}
 		}
-		found := itemsFound(d, draftSpec)
+		found := itemsFound(d, draftSpec, draftStage)
 		if s.RulesOff == nil {
 			found = append(found, fmt.Sprintf("%s: the spec names no rules_off: %s rules_off with the structure rules this plan breaks on purpose, or all, or an empty list for a plan that changes no architecture", policy.ToolFileSpec, policy.ToolPutSpec))
 		}
-		return p, slices.Concat(found, questionFindings(questions), questionBounds(questions))
+		return p, slices.Concat(found, stageSetFindings(policy.ToolFileSpec, p, f.shape), questionFindings(questions), questionBounds(questions))
 	case stepPlanCriteria:
-		return p, append(itemsFound(d, draftCriterion), criteriaSetFindings(p.Criteria, f.shape)...)
+		return p, slices.Concat(itemsFound(d, draftStage, draftCriterion), stageSetFindings(policy.ToolFileCriteria, p, f.shape), criteriaSetFindings(p.Criteria, f.shape))
 	case stepPlanRevert:
 		return p, nil
 	}
 	return handInFindings(f.st, f.shape, p, draftFound(d))
 }
 
-// draftRows are the rows of draft d of the plan whose record is st and
-// which makes plan p, as step's session reads them: of the spec, the
-// criteria and the cards, of the lists the step reads, or of one list.
+// draftRows are the rows of draft d of plan f, which makes plan p, as
+// step's session reads them: of the spec, the stages, the criteria and
+// the cards, of the lists the step reads, or of one list.
 // A card row shows its state in the record; the record's cards that
 // ended, which the draft no longer holds, and the cards a revert takes
 // off main follow.
-func draftRows(st replanState, p plans.Plan, d PlanDraft, step, of string) string {
+func draftRows(f planFiling, p plans.Plan, d PlanDraft, step, of string) string {
+	st := f.st
 	var b strings.Builder
-	lists := []string{draftSpec, draftCriterion, draftCard}
+	lists := []string{draftSpec, draftStage, draftCriterion, draftCard}
 	switch {
+	case of == "stages":
+		lists = []string{draftStage}
 	case of == "criteria":
 		lists = []string{draftCriterion}
 	case of == "cards":
 		lists = []string{draftCard}
 	case step == StepPlanSpec:
-		lists = []string{draftSpec}
+		lists = []string{draftSpec, draftStage}
 	case step == stepPlanCriteria:
-		lists = []string{draftSpec, draftCriterion}
+		lists = []string{draftSpec, draftStage, draftCriterion}
 	}
+	stages := draftStages(d)
 	if of == "" {
 		b.WriteString("The plan draft")
-		if p.Round > 1 {
-			fmt.Fprintf(&b, " of round %d", p.Round)
-		}
 		if d.Base > 0 {
 			fmt.Fprintf(&b, ", a copy of revision %d", d.Base)
 		}
-		b.WriteString(".\n")
+		b.WriteString(".")
+		if at := cutAt(f, d); at >= 0 {
+			fmt.Fprintf(&b, " This run cuts stage %s, %d of %d.", stages[at].ID, at+1, len(stages))
+		}
+		b.WriteString("\n")
 	}
 	// none is the line of an empty list: its put tool, for the step that
 	// puts it
@@ -1475,6 +1825,25 @@ func draftRows(st replanState, p plans.Plan, d PlanDraft, step, of string) strin
 			}
 			fmt.Fprintf(&b, "Spec: outcome %s, glossary %d, deploy %s, rules off %s, summary %d characters%s. %s spec shows it whole.\n",
 				outcome, len(s.Glossary), deploy, off, utf8.RuneCountInString(s.Summary), found, policy.ToolPlanRead)
+		case draftStage:
+			if puts := slices.Contains(draftSteps[policy.ToolPutStage], step); len(stages) == 0 {
+				if of == "" && !puts {
+					continue
+				}
+				b.WriteString("Stages: none, so the plan is one block of work.")
+				if puts {
+					fmt.Fprintf(&b, " %s stores one.", policy.ToolPutStage)
+				}
+				b.WriteString("\n")
+				continue
+			}
+			fmt.Fprintf(&b, "Stages: %d, in build order\n", len(stages))
+			rows := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+			for _, s := range stages {
+				it := d.Items[itemIndex(d, draftStage, s.ID)]
+				fmt.Fprintf(rows, "  %s\t%s\tbuilds on %s\t%s\t%q\n", s.ID, draftStageState(f, d, s.ID), orNone(s.After), textutil.Plural(len(it.Findings), "finding", "findings"), s.Title)
+			}
+			_ = rows.Flush()
 		case draftCriterion:
 			criteria := slices.DeleteFunc(slices.Clone(d.Items), func(it DraftItem) bool { return it.Kind != draftCriterion })
 			if len(criteria) == 0 {
@@ -1486,7 +1855,11 @@ func draftRows(st replanState, p plans.Plan, d PlanDraft, step, of string) strin
 				for _, it := range criteria {
 					var c plans.PlanCriterion
 					_ = json.Unmarshal(it.Body, &c)
-					fmt.Fprintf(rows, "  %s\t%s\tcited by %s\t%s\t%q\n", it.ID, c.Kind, orNone(cited[it.ID]), textutil.Plural(len(it.Findings), "finding", "findings"), PromiseLine(c))
+					fmt.Fprintf(rows, "  %s\t%s\tcited by %s\t%s\t%q", it.ID, c.Kind, orNone(cited[it.ID]), textutil.Plural(len(it.Findings), "finding", "findings"), PromiseLine(c))
+					if v := st.verdicts[it.ID]; v != "" {
+						fmt.Fprintf(rows, "\t%s", v)
+					}
+					fmt.Fprintln(rows)
 				}
 				_ = rows.Flush()
 			}
@@ -1580,13 +1953,10 @@ func briefCell(d PlanDraft, key string) string {
 	return cell
 }
 
-// handInTail is what the hand-in of step would do with the draft, whose
-// dry run found found.
-func handInTail(step string, found []string) string {
+// handInTail is what the hand-in would do with the draft, whose dry run
+// found found.
+func handInTail(found []string) string {
 	head := "The hand-in"
-	if step == stepPlanCards {
-		head += ", filed with no outline,"
-	}
 	if len(found) == 0 {
 		return head + " would pass."
 	}

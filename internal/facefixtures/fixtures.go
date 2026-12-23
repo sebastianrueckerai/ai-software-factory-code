@@ -379,7 +379,7 @@ var plan1947Cards = []plans.PlanCard{
 		Why:     "A human cannot see what a pull request changed without leaving the board.",
 		Summary: "The drawer's Files tab lists each changed file with its added and removed lines.",
 		Brief:   "List the pull request's changed files with their additions and deletions in the drawer's Files tab."},
-	{Key: "delta-1", Role: kernel.RoleFeature, Title: "The face contract on the two kinds the conformance run named", Round: 2,
+	{Key: "delta-1", Role: kernel.RoleFeature, Title: "The face contract on the two kinds the conformance run named",
 		Why:     "The conformance run found two kinds whose faces break the face contract.",
 		Summary: "The resource face and the plan face follow the face contract. The conformance run passes on both.",
 		Brief:   "The conformance run named the resource face and the plan face; bring both under the face contract."},

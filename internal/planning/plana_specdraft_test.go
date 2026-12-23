@@ -45,22 +45,23 @@ func (w *world) handIn(step string, args any) plans.PlanResult {
 // found a fault and one that names no rules_off, and the passed hand-in
 // keeps its questions for the plan.
 func TestTheSpecIsPutFieldByFieldAndHandedIn(t *testing.T) {
-	w := roundsStart(t, nil)
+	w := stagesStart(t, nil)
 	wantRefused(t, "a hand-in of no spec", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "spec"}), "plan_read: the draft holds no spec. put_spec stores it")
-	if res := w.handIn(roundsStepSpec, map[string]any{}); !slices.Equal(res.Findings, []string{"file_spec: the draft holds no spec: put_spec stores it"}) {
+	if res := w.handIn(stagesStepSpec, map[string]any{}); !slices.Equal(res.Findings, []string{"file_spec: the draft holds no spec: put_spec stores it"}) {
 		t.Fatalf("a hand-in of no spec: %+v", res)
 	}
 	wantText(t, "the first put", w.draft(policy.ToolPutSpec, map[string]any{"outcome": shortOutcome, "summary": shortSummary}),
 		"stored spec (new). No findings on this spec.\nThe hand-in still lacks 1 thing: plan_list shows them.")
 	wantText(t, "the list", w.draft(policy.ToolPlanList, answers.PlanList{}),
 		"The plan draft.\nSpec: outcome set (66 characters), glossary 0, deploy no, rules off not given, summary 74 characters. plan_read spec shows it whole.\n"+
+			"Stages: none, so the plan is one block of work. put_stage stores one.\n"+
 			"The hand-in would refuse:\n  - "+noRulesOff)
 	glossary := []string{"slug: the short key a link gets", "click: one redirect served"}
 	wantText(t, "the glossary and rules_off", w.draft(policy.ToolPutSpec, map[string]any{"glossary": glossary, "rules_off": []string{}}),
 		"stored spec (changed: glossary, rules_off). No findings on this spec.\nThe hand-in would pass: hand it in with file_spec.")
 	wantText(t, "an empty outcome", w.draft(policy.ToolPutSpec, map[string]any{"outcome": ""}),
 		"stored spec (changed: outcome). 1 finding on this spec:\n- "+noOutcome+"\nPut it again with the fields that fix them.\nThe hand-in still lacks 1 thing: plan_list shows them.")
-	if res := w.handIn(roundsStepSpec, map[string]any{}); !slices.Equal(res.Findings, []string{noOutcome}) {
+	if res := w.handIn(stagesStepSpec, map[string]any{}); !slices.Equal(res.Findings, []string{noOutcome}) {
 		t.Fatalf("the hand-in of a spec without outcome: %+v", res)
 	}
 	if rows, err := w.pg.TaskEventsOfKind(context.Background(), "t-plan", kernel.EventPlanRefused, 5); err != nil || len(rows) != 2 || fmt.Sprint(rows[0].Detail["findings"]) != fmt.Sprint([]string{noOutcome}) {
@@ -97,28 +98,28 @@ func TestTheSpecIsPutFieldByFieldAndHandedIn(t *testing.T) {
 		}
 		wantRefused(t, name, w.draft(tool, c.args), c.want)
 	}
-	if got, want := w.kindRows(roundsStepSpec, "spec"), []string{"put spec 0", "put spec 1", "put spec 0", "put spec 0"}; !slices.Equal(got, want) {
+	if got, want := w.kindRows(stagesStepSpec, "spec"), []string{"put spec 0", "put spec 1", "put spec 0", "put spec 0"}; !slices.Equal(got, want) {
 		t.Fatalf("rows %q, want %q: an unchanged put and a refusal write none", got, want)
 	}
 	q := questQuestions()[1]
-	if res := w.handIn(roundsStepSpec, map[string]any{"questions": []plans.PlanQuestion{q}}); len(res.Findings) > 0 {
+	if res := w.handIn(stagesStepSpec, map[string]any{"questions": []plans.PlanQuestion{q}}); len(res.Findings) > 0 {
 		t.Fatalf("the hand-in: %+v", res)
 	}
 	wantRefused(t, "a put after the hand-in", w.draft(policy.ToolPutSpec, map[string]any{"outcome": "Another."}),
 		"put_spec: the run is at its criteria step: file it with file_criteria")
-	for _, c := range roundsCriteria().Criteria {
+	for _, c := range stagesCriteria().Criteria {
 		w.draft(policy.ToolPutCriterion, c)
 	}
-	if res := w.handIn(roundsStepCrit, map[string]any{}); len(res.Findings) > 0 {
+	if res := w.handIn(stagesStepCrit, map[string]any{}); len(res.Findings) > 0 {
 		t.Fatalf("the criteria's hand-in: %+v", res)
 	}
-	for _, c := range []draftCard{roundsFoundation(), roundsCard("links-api", "feature", "links_crud"), roundsCard("redirects", "feature", "redirect_302", "links-api"), roundsIntegration()} {
+	for _, c := range []draftCard{stagesFoundation(), stagesCard("links-api", "feature", "links_crud"), stagesCard("redirects", "feature", "redirect_302", "links-api"), stagesIntegration()} {
 		w.putCard(c)
 	}
-	if res := w.handIn(roundsStepCards, map[string]any{}); len(res.Findings) > 0 || res.Revision != 1 {
+	if res := w.handIn(stagesStepCards, map[string]any{}); len(res.Findings) > 0 || res.Revision != 1 {
 		t.Fatalf("the cards' hand-in: %+v", res)
 	}
-	p, _ := w.roundsStored(1)
+	p, _ := w.stagesStored(1)
 	if want := (plans.Spec{Outcome: shortOutcome, Glossary: glossary, RulesOff: []string{}}); p.Spec == nil || fmt.Sprint(*p.Spec) != fmt.Sprint(want) || p.Summary != shortSummary ||
 		len(p.Questions) != 1 || p.Questions[0].Text != q.Text {
 		t.Fatalf("revision 1: spec %+v, summary %q, questions %+v; want the spec put, its summary and the spec step's question", p.Spec, p.Summary, p.Questions)
@@ -131,11 +132,11 @@ func TestTheSpecIsPutFieldByFieldAndHandedIn(t *testing.T) {
 // one criterion or all as put_criterion takes them, and a drop takes one
 // out. Each stored put and drop is a row.
 func TestACriterionIsPutChangedReadListedAndDropped(t *testing.T) {
-	w := roundsStart(t, nil)
-	if res, err := w.roundsFile(roundsStepSpec, roundsSpec()); err != nil || len(res.Findings) > 0 {
+	w := stagesStart(t, nil)
+	if res, err := w.stagesFile(stagesStepSpec, stagesSpec()); err != nil || len(res.Findings) > 0 {
 		t.Fatalf("spec: %+v, %v", res, err)
 	}
-	links := roundsCriteria().Criteria[0]
+	links := stagesCriteria().Criteria[0]
 	wantText(t, "links_crud", w.draft(policy.ToolPutCriterion, links),
 		"stored criterion links_crud (new). No findings on this criterion.\nThe hand-in would pass: hand it in with file_criteria.")
 	const fields = "plan: criterion redirect_302: kind test names its claim, its inputs, its expected numbers, its suite and its test's name"
@@ -150,7 +151,8 @@ func TestACriterionIsPutChangedReadListedAndDropped(t *testing.T) {
 	wantText(t, "all_green", w.draft(policy.ToolPutCriterion, map[string]any{"id": "all_green", "kind": "invariant", "suite": "../up"}),
 		"stored criterion all_green (new). 2 findings on this criterion:\n- "+outside+"\n- "+noPromise+"\nPut all_green again with the fields that fix them.\nThe hand-in still lacks 2 things: plan_list shows them.")
 	wantText(t, "the list", w.draft(policy.ToolPlanList, answers.PlanList{}),
-		"The plan draft.\nSpec: outcome set (66 characters), glossary 2, deploy no, rules off none, summary 74 characters. plan_read spec shows it whole.\nCriteria: 3\n"+
+		"The plan draft.\nSpec: outcome set (66 characters), glossary 2, deploy no, rules off none, summary 74 characters. plan_read spec shows it whole.\n"+
+			"Stages: none, so the plan is one block of work. put_stage stores one.\nCriteria: 3\n"+
 			`  links_crud    test       cited by -  0 findings  "A link made through the API is kept."`+"\n"+
 			`  redirect_302  test       cited by -  0 findings  "A short link sends its visitor on."`+"\n"+
 			`  all_green     invariant  cited by -  2 findings  "The tests in ../up stay green."`+"\n"+
@@ -180,8 +182,8 @@ func TestACriterionIsPutChangedReadListedAndDropped(t *testing.T) {
 		"a read of no criterion":   {policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: "nope"}, "plan_read: the draft holds no criterion nope. plan_list names the criteria it holds"},
 		"a drop without a reason":  {policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "all_green"}, "plan_drop: give a reason, one line: what makes all_green needless"},
 		"a drop of no criterion":   {policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "nope", Reason: "Gone."}, "plan_drop: the draft holds no criterion nope. plan_list names the criteria it holds"},
-		"a drop of a card":         {policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "Gone."}, `plan_drop: of "card": the criteria step drops no cards. Give of criterion`},
-		"a put of a card":          {policy.ToolPutCard, roundsFoundation(), "put_card: the run is at its criteria step: file it with file_criteria"},
+		"a drop of a card":         {policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "Gone."}, `plan_drop: of "card": the criteria step drops no cards. Give of stage or of criterion`},
+		"a put of a card":          {policy.ToolPutCard, stagesFoundation(), "put_card: the run is at its criteria step: file it with file_criteria"},
 		"a put of the spec":        {policy.ToolPutSpec, map[string]any{"outcome": "x"}, "put_spec: the run is at its criteria step: file it with file_criteria"},
 		"an unknown field":         {policy.ToolPutCriterion, map[string]any{"id": "x_y", "cards": []string{}}, `put_criterion: the arguments do not decode: json: unknown field "cards". Give the fields by put_criterion's schema`},
 		"a capital in the id":      {policy.ToolPutCriterion, map[string]any{"id": "Links"}, `put_criterion: id "Links": snake_case, 2 to 32. Choose another id`},
@@ -192,10 +194,10 @@ func TestACriterionIsPutChangedReadListedAndDropped(t *testing.T) {
 	}
 	wantText(t, "the drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "all_green", Reason: "The suite is no package."}),
 		"dropped criterion all_green. No card cites it.")
-	if got, want := w.kindRows(roundsStepCrit, "criterion"), []string{"drop all_green 0", "put all_green 2", "put redirect_302 0", "put redirect_302 1", "put links_crud 0"}; !slices.Equal(got, want) {
+	if got, want := w.kindRows(stagesStepCrit, "criterion"), []string{"drop all_green 0", "put all_green 2", "put redirect_302 0", "put redirect_302 1", "put links_crud 0"}; !slices.Equal(got, want) {
 		t.Fatalf("rows %q, want %q", got, want)
 	}
-	if res := w.handIn(roundsStepCrit, map[string]any{}); len(res.Findings) > 0 {
+	if res := w.handIn(stagesStepCrit, map[string]any{}); len(res.Findings) > 0 {
 		t.Fatalf("the hand-in: %+v", res)
 	}
 	wantRefused(t, "a put after the hand-in", w.draft(policy.ToolPutCriterion, links), "put_criterion: the run is at its cards step: file it with file_cards")
@@ -208,11 +210,11 @@ func TestACriterionIsPutChangedReadListedAndDropped(t *testing.T) {
 // and the put names each one the new kind does not use, a test's name
 // among them, until a put empties it.
 func TestAKindChangeNamesEveryFieldOfTheOldKind(t *testing.T) {
-	w := roundsStart(t, nil)
-	if res, err := w.roundsFile(roundsStepSpec, roundsSpec()); err != nil || len(res.Findings) > 0 {
+	w := stagesStart(t, nil)
+	if res, err := w.stagesFile(stagesStepSpec, stagesSpec()); err != nil || len(res.Findings) > 0 {
 		t.Fatalf("spec: %+v, %v", res, err)
 	}
-	w.draft(policy.ToolPutCriterion, roundsCriteria().Criteria[0])
+	w.draft(policy.ToolPutCriterion, stagesCriteria().Criteria[0])
 	wantText(t, "test to human", w.draft(policy.ToolPutCriterion, map[string]any{"id": "links_crud", "kind": "human", "evidence": "the stored link on the list page"}),
 		"stored criterion links_crud (changed: evidence, kind). 1 finding on this criterion:\n"+
 			"- plan: criterion links_crud: kind human does not use inputs, expected, suite or name, which this criterion sets: empty them, or give the criterion the kind that uses them\n"+
@@ -225,16 +227,17 @@ func TestAKindChangeNamesEveryFieldOfTheOldKind(t *testing.T) {
 		"stored criterion links_crud (changed: name). No findings on this criterion.\nThe hand-in would pass: hand it in with file_criteria.")
 }
 
-// The draft holds at most 10 criteria: an eleventh is refused, a change
-// of one it holds is not, and one that replaces a criterion of the
-// newest revision takes that one's place. The criteria step's hand-in
+// A stage adds or replaces at most its shape's bound of criteria, 10 for
+// a shape that names none: an eleventh is refused, a change of one it
+// holds is not, and one that replaces a criterion of the stage takes that
+// one's place. The criteria step's hand-in
 // refuses a draft of none.
 func TestTheCriteriaStopAtTheirBound(t *testing.T) {
-	w := roundsStart(t, nil)
-	if res, err := w.roundsFile(roundsStepSpec, roundsSpec()); err != nil || len(res.Findings) > 0 {
+	w := stagesStart(t, nil)
+	if res, err := w.stagesFile(stagesStepSpec, stagesSpec()); err != nil || len(res.Findings) > 0 {
 		t.Fatalf("spec: %+v, %v", res, err)
 	}
-	if res := w.handIn(roundsStepCrit, map[string]any{}); !slices.Equal(res.Findings, []string{"plan: no criteria: the plan's integration card runs them, so give at least one"}) {
+	if res := w.handIn(stagesStepCrit, map[string]any{}); !slices.Equal(res.Findings, []string{"plan: no criteria: the plan's integration card runs them, so give at least one"}) {
 		t.Fatalf("a hand-in of none: %+v", res)
 	}
 	green := func(i int) answers.Criterion {
@@ -246,11 +249,11 @@ func TestTheCriteriaStopAtTheirBound(t *testing.T) {
 		}
 	}
 	wantRefused(t, "an eleventh", w.draft(policy.ToolPutCriterion, green(10)),
-		"put_criterion: the draft holds 10 criteria, the bound. plan_drop one, or put this one with replaces in place of one")
+		"put_criterion: the plan's stage adds or replaces 10 criteria, its bound. Leave this one to a later stage with put_stage, or plan_drop one it adds or replaces")
 	if res := w.draft(policy.ToolPutCriterion, map[string]any{"id": "green_3", "promise": "Every test stays green."}); !strings.HasPrefix(res.Text, "stored criterion green_3 (changed: promise). ") {
 		t.Fatalf("a change at the bound: %+v", res)
 	}
-	if res := w.handIn(roundsStepCrit, map[string]any{}); len(res.Findings) > 0 {
+	if res := w.handIn(stagesStepCrit, map[string]any{}); len(res.Findings) > 0 {
 		t.Fatalf("the hand-in of ten: %+v", res)
 	}
 }
@@ -259,12 +262,12 @@ func TestTheCriteriaStopAtTheirBound(t *testing.T) {
 // at once are ten criteria in ten places, and two puts of one criterion
 // at once keep both fields. Its spec of about 12 KB is one put.
 func TestCriteriaPutInParallelLoseNothing(t *testing.T) {
-	w := roundsStart(t, nil)
+	w := stagesStart(t, nil)
 	spec, criteria, _ := whiteboard()
 	if b, _ := json.Marshal(spec); len(b) < 11<<10 || len(b) > 13<<10 {
 		t.Fatalf("the whiteboard's spec is %d bytes, want about 12 KB", len(b))
 	}
-	if res, err := w.roundsFile(roundsStepSpec, spec); err != nil || len(res.Findings) > 0 {
+	if res, err := w.stagesFile(stagesStepSpec, spec); err != nil || len(res.Findings) > 0 {
 		t.Fatalf("spec: %+v, %v", res, err)
 	}
 	var wg sync.WaitGroup
@@ -304,7 +307,7 @@ func TestCriteriaPutInParallelLoseNothing(t *testing.T) {
 			t.Fatalf("export_png after two puts at once lacks %s:\n%s", want, got)
 		}
 	}
-	if n := len(w.kindRows(roundsStepCrit, "criterion")); n != 12 {
+	if n := len(w.kindRows(stagesStepCrit, "criterion")); n != 12 {
 		t.Fatalf("%d rows, want 12", n)
 	}
 }
@@ -327,7 +330,7 @@ func TestAReplanReplacesAndRetiresCriteria(t *testing.T) {
 		t.Fatalf("the replacement: %+v", res)
 	}
 	wantText(t, "the retirement", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "demo_ok", Reason: "The demo board is gone."}),
-		"dropped criterion demo_ok. Cards that cite it: integration. put_criterion with id demo_ok alone puts it back as revision 1 holds it.")
+		"dropped criterion demo_ok. No card cites it. put_criterion with id demo_ok alone puts it back as revision 1 holds it.")
 	for id, how := range map[string]string{"export_png": "replaced by export_png_2x", "demo_ok": "retired"} {
 		wantRefused(t, "a drop of "+id, w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: id, Reason: "Gone."}), "plan_drop: criterion "+id+" is already "+how)
 		if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: id}).Text; !strings.HasPrefix(got, "criterion "+id+" leaves the plan's criteria with the hand-in: "+how+
@@ -356,10 +359,10 @@ func TestAReplanReplacesAndRetiresCriteria(t *testing.T) {
 			}
 		}
 	}
-	if res, err := w.roundsFile(roundsStepReplan, map[string]any{}); err != nil || len(res.Findings) > 0 || res.Revision != 2 {
+	if res, err := w.stagesFile(stagesStepReplan, map[string]any{}); err != nil || len(res.Findings) > 0 || res.Revision != 2 {
 		t.Fatalf("the hand-in: %+v, %v; want revision 2", res, err)
 	}
-	p, _ := w.roundsStored(2)
+	p, _ := w.stagesStored(2)
 	var ids []string
 	for _, c := range p.Criteria {
 		ids = append(ids, c.ID+">"+c.Replaces)
@@ -376,9 +379,9 @@ func TestAReplanReplacesAndRetiresCriteria(t *testing.T) {
 // is one; a package named proofs deeper down is none; back in
 // internal/board it passes.
 func TestACriterionsSuiteInAProofsDirectoryIsAFinding(t *testing.T) {
-	w := roundsStart(t, nil)
+	w := stagesStart(t, nil)
 	spec, criteria, _ := whiteboard()
-	if res, err := w.roundsFile(roundsStepSpec, spec); err != nil || len(res.Findings) > 0 {
+	if res, err := w.stagesFile(stagesStepSpec, spec); err != nil || len(res.Findings) > 0 {
 		t.Fatalf("spec: %+v, %v", res, err)
 	}
 	c := criteria.Criteria[0]

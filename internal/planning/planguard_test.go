@@ -61,7 +61,8 @@ func planWorld(t *testing.T, autonomy string, takeOff []string, kind casekinds.C
 }
 
 // The rule for who answers a plan's questions: rung 1 never; rung 2 only at
-// full auto, and a confirmation not on a revision that takes work off main.
+// full auto, and a confirmation not on a revision that takes work off main;
+// an intent question the human alone.
 func TestPlanAnswerRefusal(t *testing.T) {
 	for _, c := range []struct {
 		name       string
@@ -69,18 +70,22 @@ func TestPlanAnswerRefusal(t *testing.T) {
 		autonomy   string
 		confirming bool
 		off        bool
+		intent     bool
 		refused    bool
 	}{
-		{"confirmation at full auto", 2, policy.AutonomyFullAuto, true, false, false},
-		{"confirmation taking work off main", 2, policy.AutonomyFullAuto, true, true, true},
-		{"confirmation at autonomous", 2, policy.AutonomyAutonomous, true, false, true},
-		{"confirmation at assisted", 2, policy.AutonomyAssisted, true, false, true},
-		{"question at full auto", 2, policy.AutonomyFullAuto, false, false, false},
-		{"question at autonomous", 2, policy.AutonomyAutonomous, false, false, true},
-		{"rung 1's confirmation at full auto", 1, policy.AutonomyFullAuto, true, false, true},
-		{"rung 1's question at full auto", 1, policy.AutonomyFullAuto, false, false, true},
+		{"confirmation at full auto", 2, policy.AutonomyFullAuto, true, false, false, false},
+		{"confirmation taking work off main", 2, policy.AutonomyFullAuto, true, true, false, true},
+		{"confirmation at autonomous", 2, policy.AutonomyAutonomous, true, false, false, true},
+		{"confirmation at assisted", 2, policy.AutonomyAssisted, true, false, false, true},
+		{"question at full auto", 2, policy.AutonomyFullAuto, false, false, false, false},
+		{"question at autonomous", 2, policy.AutonomyAutonomous, false, false, false, true},
+		{"rung 1's confirmation at full auto", 1, policy.AutonomyFullAuto, true, false, false, true},
+		{"rung 1's question at full auto", 1, policy.AutonomyFullAuto, false, false, false, true},
+		{"intent question at full auto", 2, policy.AutonomyFullAuto, false, false, true, true},
+		{"rung 1's intent question at full auto", 1, policy.AutonomyFullAuto, false, false, true, true},
+		{"the human's intent question at manual", 3, policy.AutonomyManual, false, false, true, false},
 	} {
-		if got := plans.PlanAnswerRefusal(c.rung, c.autonomy, c.confirming, c.off) != ""; got != c.refused {
+		if got := plans.PlanAnswerRefusal(c.rung, c.autonomy, c.confirming, c.off, c.intent) != ""; got != c.refused {
 			t.Errorf("%s: refused = %v, want %v", c.name, got, c.refused)
 		}
 	}

@@ -248,16 +248,16 @@ func proofPodLog(t *testing.T, run workerharness.ProofRun) string {
 
 // seedProofPlan seeds the plan card, its integration card and the plan's
 // one revision: a kind test criterion naming its suite and its test's
-// name, carried by the integration card of its one-card round.
+// name, carried by the integration card of its one-card stage.
 func seedProofPlan(ctx context.Context, t *testing.T, s *factoryd.PGStore) {
 	t.Helper()
 	if _, err := s.EnsureProjectRows(ctx, []string{"sf-code"}); err != nil {
 		t.Fatal(err)
 	}
-	plan := plans.Plan{Summary: "Doors", Round: 1,
+	plan := plans.Plan{Summary: "Doors",
 		Criteria: []plans.PlanCriterion{{ID: "door_open", Kind: plans.CriterionTest, Claim: "a door opens for its key",
 			Inputs: "POST /doors/1/open with key 7", Expected: "200", Suite: "internal/doors", Name: "TestDoorOpen"}},
-		Cards: []plans.PlanCard{{Key: "integ", Round: 1, Role: kernel.RoleIntegration, Title: "Doors"}}}
+		Cards: []plans.PlanCard{{Key: "integ", Role: kernel.RoleIntegration, Title: "Doors"}}}
 	b, err := json.Marshal(plan)
 	if err != nil {
 		t.Fatal(err)

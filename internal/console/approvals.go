@@ -79,12 +79,13 @@ type approvalCard struct {
 	// a plan: the summary and the cards in filing order
 	PlanSummary string
 	PlanRows    []factoryd.PlanRow
-	// PlanOutcome and PlanGlossary are the spec's, PlanStill what its later
-	// rounds plan and Criteria its criteria as rows with no verdict: the
-	// drawer's layers under the decision, the fold holding the last three.
+	// PlanOutcome and PlanGlossary are the spec's, PlanStages its stages
+	// of a plan of more than one and Criteria its criteria as rows with no
+	// verdict: the drawer's layers under the decision, the fold holding the
+	// last three.
 	PlanOutcome  string
 	PlanGlossary []string
-	PlanStill    []string
+	PlanStages   []string
 	Questions    []planQuestion
 	Holdouts     []planHoldout
 	Open         string // "<n> questions open" while any waits for its answer
@@ -348,15 +349,16 @@ func (c *Console) promiseRows(ctx context.Context, promises []factoryd.PromiseRo
 }
 
 // scrubLayers masks the model-written plan layers the drawer's copy holds
-// under the decision, as the case face masks its texts.
+// under the decision, and the plan's intent, as the case face masks its
+// texts.
 func (k *approvalCard) scrubLayers(hosts []string) {
 	k.PlanSummary = sanitize.Outbound(scrubText(k.PlanSummary), hosts)
 	k.PlanOutcome = sanitize.Outbound(scrubText(k.PlanOutcome), hosts)
 	for i, g := range k.PlanGlossary {
 		k.PlanGlossary[i] = sanitize.Outbound(scrubText(g), hosts)
 	}
-	for i, s := range k.PlanStill {
-		k.PlanStill[i] = sanitize.Outbound(scrubText(s), hosts)
+	for i, s := range k.PlanStages {
+		k.PlanStages[i] = sanitize.Outbound(scrubText(s), hosts)
 	}
 	for i, row := range k.Criteria {
 		row.Promise = sanitize.Outbound(scrubText(row.Promise), hosts)
@@ -371,6 +373,9 @@ func (k *approvalCard) scrubLayers(hosts []string) {
 	for i, w := range k.TakeOffWhys {
 		k.TakeOffWhys[i] = sanitize.Outbound(scrubText(w), hosts)
 	}
+	for i := range k.Intent {
+		k.Intent[i].Text = sanitize.Outbound(scrubText(k.Intent[i].Text), hosts)
+	}
 }
 
 // planOf fills plan card k from its request's revision: the plan's
@@ -378,10 +383,7 @@ func (k *approvalCard) scrubLayers(hosts []string) {
 // round's extra promises.
 func (k *approvalCard) planOf() {
 	p := k.Plan
-	k.PlanSummary, k.PlanRows = p.Summary, factoryd.PlanRows(p)
-	for _, part := range p.Outline {
-		k.PlanStill = append(k.PlanStill, factoryd.OutlineLine(part))
-	}
+	k.PlanSummary, k.PlanRows, k.PlanStages = p.Summary, factoryd.PlanRows(p), factoryd.StageNames(p)
 	if p.Spec != nil {
 		k.PlanOutcome, k.PlanGlossary = p.Spec.Outcome, p.Spec.Glossary
 	}

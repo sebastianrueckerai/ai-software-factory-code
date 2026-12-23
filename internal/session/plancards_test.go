@@ -101,7 +101,7 @@ func TestTheCardsSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 		t.Fatalf("the facts lack the line bound %q:\n%s", cutBound, facts)
 	}
 	brief := w.podEnvs[0]["FINDINGS"]
-	for _, want := range []string{"The plan draft.", "Cards: 1", "links-api", "feature", "The hand-in, filed with no outline, would refuse:",
+	for _, want := range []string{"The plan draft.", "Cards: 1", "links-api", "feature", "The hand-in would refuse:",
 		"plan: 0 cards with role integration; the process wants exactly one"} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("the brief lacks %q:\n%s", want, brief)
@@ -129,8 +129,8 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.specAndCriteria(t)
-	w.putCard(t, `{"key":"links-api","role":"integration","title":"Links API","why":"So a human can make short links.","summary":"It serves the links. A test makes one.",`+
-		`"acceptance":[{"criterion":"all_green","text":"go test ./... passes"}]}`, "Build the links API.")
+	w.putCard(t, `{"key":"links-api","role":"integration","title":"Links API","why":"So a human can make short links.","summary":"It serves the links. A test makes one."}`,
+		"Build the links API.")
 	if res, err := w.runner.FilePart(ctx, "t-plan", "planner-cards", json.RawMessage(`{}`)); err != nil || res.Revision != 1 {
 		t.Fatalf("file_cards: %+v, %v; want revision 1", res, err)
 	}

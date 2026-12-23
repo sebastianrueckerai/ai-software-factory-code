@@ -17,11 +17,14 @@ const (
 )
 
 // The bounds of the planner's answers: a plan question's text, a card's
-// summary and the reason of a drop from the draft.
+// summary, the reason of a drop from the draft, why the first stage comes
+// first, and the stages one stage builds on.
 const (
 	MaxQuestion    = 300
 	MaxCardSummary = 600
 	MaxDropReason  = 300
+	MaxOrderWhy    = 300
+	MaxStageAfter  = 10
 )
 
 func init() {
@@ -33,9 +36,12 @@ func init() {
 	prompts.RegisterLimit("maxChoice", writingguide.MaxChoice)
 	prompts.RegisterLimit("maxCardSummary", MaxCardSummary)
 	prompts.RegisterLimit("maxDropReason", MaxDropReason)
+	prompts.RegisterLimit("maxOrderWhy", MaxOrderWhy)
+	prompts.RegisterLimit("maxStageAfter", MaxStageAfter)
 	prompts.RegisterLimit("maxWhy", policy.WhyMax)
 	prompts.RegisterAnswer[ScreeningAnswer]("screening")
 	prompts.RegisterAnswer[TrackAnswer]("track")
+	prompts.RegisterAnswer[IntentAnswer]("intent")
 	prompts.RegisterAnswer[SpecAnswer]("spec")
 	prompts.RegisterAnswer[CriteriaAnswer]("criteria")
 	prompts.RegisterAnswer[CardsAnswer]("cards")
@@ -65,16 +71,34 @@ type TrackAnswer struct {
 	Track string `json:"track" enum:"direct,plan"`
 }
 
+// IntentAnswer is the intent check's answer, its label alone: the label
+// model's or the review model's below its bound.
+type IntentAnswer struct {
+	Label string `json:"label" enum:"inside,narrows,widens,contradicts"`
+}
+
 // SpecAnswer is the planner's first step: a session hands in the spec
 // it stored with put_spec by file_spec, with its questions.
 type SpecAnswer struct {
 	Questions []Question `json:"questions,omitempty" desc:"open points the spec leaves to the human: only a choice with no clearly correct answer"`
 }
 
-// SpecPut is put_spec's ask: the spec's fields and the plan's summary.
+// SpecPut is put_spec's ask: the spec's fields, the plan's summary and
+// why its first stage comes first.
 type SpecPut struct {
 	SpecBody
-	Summary string `json:"summary,omitempty" desc:"a paragraph: what gets built, in which order"`
+	Summary  string `json:"summary,omitempty" desc:"a paragraph: what gets built"`
+	OrderWhy string `json:"order_why,omitempty" max:"maxOrderWhy" desc:"one sentence: why the first stage comes first; for a plan of more than one stage"`
+}
+
+// StagePut is put_stage's ask: one stage of the plan, a block of work
+// with its own cards and gate, and its place among the stages ahead.
+type StagePut struct {
+	ID       string   `json:"id" pattern:"^[a-z][a-z0-9-]{1,31}$" desc:"lowercase letters, digits and dashes, 2 to 32; never reused for other work"`
+	Title    string   `json:"title,omitempty" desc:"what the stage builds, at most 70 characters"`
+	Summary  string   `json:"summary,omitempty" desc:"a few sentences: what the stage builds"`
+	After    []string `json:"after,omitempty" max:"maxStageAfter" desc:"the ids of the earlier stages it builds on"`
+	Position int      `json:"position,omitempty" desc:"its place in the build order, 1 for the first; omit it to keep its place, or to put a new stage last"`
 }
 
 // SpecBody is the spec: the outcome, the glossary, whether the work
@@ -108,19 +132,15 @@ type Criterion struct {
 }
 
 // CardsAnswer is the planner's third step: a session hands in the cards
-// it stored with put_card by file_cards, with the outline and the
-// questions.
+// it stored with put_card by file_cards, with the questions.
 type CardsAnswer struct {
-	Outline   []string   `json:"outline,omitempty" desc:"the parts of the work a later round plans, one short line each, in order; omit it when this round finishes the feature"`
 	Questions []Question `json:"questions,omitempty" desc:"open points the plan leaves to the human: only a choice with no clearly correct answer"`
 }
 
 // ReplanAnswer is the replan step's hand-in, with a session's
-// file_replan: the spec, the criteria and the cards are the draft's,
-// which the puts and plan_drop changed. An outline given replaces the
-// plan's, one left out keeps it.
+// file_replan: the spec, the stages, the criteria and the cards are the
+// draft's, which the puts and plan_drop changed.
 type ReplanAnswer struct {
-	Outline   []string   `json:"outline,omitempty" desc:"the parts of the work a later round plans, one short line each, in order; [] when this round finishes the feature"`
 	Questions []Question `json:"questions,omitempty" desc:"open points the plan leaves to the human: only a choice with no clearly correct answer"`
 }
 
@@ -148,20 +168,20 @@ type Question struct {
 
 // PlanList is plan_list's ask: the whole draft, or one list of it.
 type PlanList struct {
-	Of string `json:"of,omitempty" enum:"criteria,cards" desc:"one list of the draft; omit it for the whole draft"`
+	Of string `json:"of,omitempty" enum:"stages,criteria,cards" desc:"one list of the draft; omit it for the whole draft"`
 }
 
-// PlanRead is plan_read's ask: the spec of the draft with its summary and
-// outline, one criterion or every one, or one card.
+// PlanRead is plan_read's ask: the spec of the draft with its summary,
+// one stage or every one, one criterion or every one, or one card.
 type PlanRead struct {
-	Of string `json:"of" enum:"spec,criterion,card"`
-	ID string `json:"id,omitempty" desc:"a criterion's id or a card's key; none for the spec, and none for every criterion"`
+	Of string `json:"of" enum:"spec,stage,criterion,card"`
+	ID string `json:"id,omitempty" desc:"a stage's or a criterion's id or a card's key; none for the spec, and none for every stage or every criterion"`
 }
 
 // PlanDrop is plan_drop's ask: one item out of the draft, and why.
 type PlanDrop struct {
-	Of     string `json:"of" enum:"criterion,card"`
-	ID     string `json:"id" desc:"the item's id: a criterion's id or a card's key"`
+	Of     string `json:"of" enum:"stage,criterion,card"`
+	ID     string `json:"id" desc:"the item's id: a stage's or a criterion's id or a card's key"`
 	Reason string `json:"reason" max:"maxDropReason" desc:"one line: what makes the item needless"`
 }
 
@@ -177,7 +197,7 @@ type Card struct {
 	Section     string     `json:"section,omitempty" desc:"the part of a document the card builds: its path in the document repository and #heading"`
 	Directories []string   `json:"directories,omitempty" desc:"paths relative to the repository's root, guidance for the card's agent"`
 	DependsOn   []string   `json:"depends_on,omitempty" desc:"keys of the cards this card needs merged first"`
-	FollowUps   []FollowUp `json:"follow_ups,omitempty" desc:"work this card leaves to another card of the round, one line each; omit it when it leaves none"`
+	FollowUps   []FollowUp `json:"follow_ups,omitempty" desc:"work this card leaves to another card of its stage, one line each; omit it when it leaves none"`
 	Acceptance  []Item     `json:"acceptance"`
 	Rung        string     `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model the card starts on: cheap for routine, well-specified work, frontier for hard work; omit it for cheap"`
 	RungReason  string     `json:"rung_reason,omitempty" desc:"one line"`
