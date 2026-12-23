@@ -39,9 +39,14 @@ type CIRepo struct {
 	CI *policy.CIConfig
 }
 
+// CIRunnerPod is the name of a CI runner's pod in its job's namespace.
+const CIRunnerPod = "ci-runner"
+
 // Placer answers, for every pod factoryd starts (a session's pod, a CI
 // runner's pod) and for a card's admission, whether a pod fits some
-// untainted node now. A node's room is its allocatable less the requests
+// untainted node now, and whether it may start ahead of a pod that waits
+// for room before it: only where it takes none of the room that pod waits
+// for (nodeRoom.takes). A node's room is its allocatable less the requests
 // of every pod on it, of every kind, and less, for ephemeral storage, the
 // caches' reserve (cacheReserve). The pods no node holds yet, and what
 // this factoryd promised to a pod it has not created yet, then take their
@@ -52,7 +57,7 @@ type CIRepo struct {
 // NoExecute taint holds no work pod.
 type Placer struct {
 	Kube interface {
-		NodeStorage(ctx context.Context) (nodes []kube.NodeStorage, unplaced []kube.UnplacedPod, err error)
+		NodeStorage(ctx context.Context) (nodes []kube.NodeStorage, unplaced []kube.PodRequest, err error)
 	}
 	Repos func(ctx context.Context) ([]CIRepo, error)
 	// Need is what the session pods of a card on a track request, and
@@ -85,15 +90,18 @@ func (r *Placer) now() time.Time {
 	return time.Now()
 }
 
-// nodeRoom is one read of the room: what each untainted node has left and
-// holds with no pod on it (whole), or that the nodes could not be read,
-// which leaves no room.
+// nodeRoom is one read of the room: what each untainted node has left,
+// what the CI runners' pods on it request (ci) and what each session pod
+// on it requests (sessions), and what it holds with no pod on it (whole),
+// or that the nodes could not be read, which leaves no room.
 type nodeRoom struct {
-	read    bool
-	names   []string
-	free    []kube.PodNeed
-	whole   []kube.PodNeed
-	reserve int64 // the caches' reserve of storage on every node
+	read     bool
+	names    []string
+	free     []kube.PodNeed
+	ci       []kube.PodNeed
+	sessions [][]kube.PodNeed
+	whole    []kube.PodNeed
+	reserve  int64 // the caches' reserve of storage on every node
 	// running holds the namespaces of the session pods on a node and of
 	// the promises
 	running   map[string]bool
@@ -131,10 +139,16 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 	// held are the pods this read counts: on a node, or on none yet
 	held := map[string]bool{}
 	for _, n := range nodes {
+		var ci kube.PodNeed
+		var sessions []kube.PodNeed
 		for _, pod := range n.Pods {
-			held[pod] = true
-			if ns, name, _ := strings.Cut(pod, "/"); strings.HasPrefix(name, gateway.SessionPod) {
+			held[pod.Pod] = true
+			switch ns, name, _ := strings.Cut(pod.Pod, "/"); {
+			case strings.HasPrefix(name, gateway.SessionPod):
 				room.running[ns] = true
+				sessions = append(sessions, pod.Need)
+			case name == CIRunnerPod:
+				ci = plus(ci, pod.Need)
 			}
 		}
 		if slices.ContainsFunc(n.Taints, func(t kube.NodeTaint) bool { return t.Effect == "NoSchedule" || t.Effect == "NoExecute" }) {
@@ -145,6 +159,8 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 			Storage: n.Allocatable - n.Requested - reserve,
 			CPU:     n.AllocatableCPU - n.RequestedCPU,
 			Memory:  n.AllocatableMemory - n.RequestedMemory})
+		room.ci = append(room.ci, ci)
+		room.sessions = append(room.sessions, sessions)
 		room.whole = append(room.whole, kube.PodNeed{Storage: n.Allocatable - reserve, CPU: n.AllocatableCPU, Memory: n.AllocatableMemory})
 	}
 	waiting := unplaced
@@ -157,7 +173,7 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 			delete(r.promised, pod)
 			continue
 		}
-		waiting = append(waiting, kube.UnplacedPod{Need: p.need})
+		waiting = append(waiting, kube.PodRequest{Need: p.need})
 		if ns, _, _ := strings.Cut(pod, "/"); strings.HasPrefix(pod, ns+"/"+gateway.SessionPod) {
 			room.running[ns] = true
 		}
@@ -167,9 +183,7 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 	for i, w := range waiting {
 		needs[i] = w.Need
 	}
-	for _, need := range largestFirst(needs) {
-		room.take(need)
-	}
+	room.place(needs)
 	return room, nil
 }
 
@@ -187,8 +201,12 @@ func (r *Placer) Read(ctx context.Context) (*nodeRoom, error) {
 // a Take for a pod already promised replaces its promise. When no node
 // has the room, why says what none has, and queued says whether a session
 // pod runs on a node while some node could hold need empty: the pod waits
-// in a queue behind the factory's own work.
-func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed) (node string, release func(), why string, queued bool, err error) {
+// in a queue behind the factory's own work. ahead are the needs of the
+// pods that wait in line before this one: each that fits a node now keeps
+// the room, as does each that fits none now unless no node could ever
+// hold it or this one takes none of the room it waits for (takes); why
+// counts those that keep it.
+func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, ahead ...kube.PodNeed) (node string, release func(), why string, queued bool, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.promised, pod)
@@ -199,6 +217,15 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed) (node 
 	i := room.fit(need)
 	if i < 0 {
 		return "", nil, room.shortfall(need), len(room.running) > 0 && !room.never(need), nil
+	}
+	kept := 0
+	for _, a := range ahead {
+		if room.fit(a) >= 0 || !room.never(a) && room.takes(i, need, a) {
+			kept++
+		}
+	}
+	if kept > 0 {
+		return "", nil, fmt.Sprintf("%d sessions ahead in line for a node", kept), false, nil
 	}
 	if r.promised == nil {
 		r.promised = map[string]*promise{}
@@ -242,14 +269,27 @@ func (r *nodeRoom) fit(need kube.PodNeed) int {
 	return best
 }
 
-// take spends need on the node fit chooses and reports whether one had
-// the room.
-func (r *nodeRoom) take(need kube.PodNeed) bool {
-	i := r.fit(need)
-	if i >= 0 {
-		r.free[i] = kube.PodNeed{Storage: r.free[i].Storage - need.Storage, CPU: r.free[i].CPU - need.CPU, Memory: r.free[i].Memory - need.Memory}
+// place spends needs, the largest first, each on the node fit chooses,
+// and reports whether every one had the room.
+func (r *nodeRoom) place(needs []kube.PodNeed) bool {
+	all := true
+	for _, need := range largestFirst(needs) {
+		i := r.fit(need)
+		if i < 0 {
+			all = false
+			continue
+		}
+		r.free[i] = minus(r.free[i], need)
 	}
-	return i >= 0
+	return all
+}
+
+func plus(a, b kube.PodNeed) kube.PodNeed {
+	return kube.PodNeed{Storage: a.Storage + b.Storage, CPU: a.CPU + b.CPU, Memory: a.Memory + b.Memory}
+}
+
+func minus(a, b kube.PodNeed) kube.PodNeed {
+	return kube.PodNeed{Storage: a.Storage - b.Storage, CPU: a.CPU - b.CPU, Memory: a.Memory - b.Memory}
 }
 
 func largestFirst(needs []kube.PodNeed) []kube.PodNeed {
@@ -274,23 +314,56 @@ func (r *nodeRoom) admits(holders []kernel.Task, t kernel.Task) bool {
 	if r.never(r.need(t.Track)) {
 		return true
 	}
+	room, ok := r.beside(holders, t)
+	return ok && (r.running[r.namespace(t.ID)] || room.fit(r.need(t.Track)) >= 0)
+}
+
+// beside is the room left now once the holders but t without a session
+// pod on a node or a promise have taken their needs, and whether all of
+// them had the room.
+func (r *nodeRoom) beside(holders []kernel.Task, t kernel.Task) (*nodeRoom, bool) {
 	var needs []kube.PodNeed
 	for _, h := range holders {
 		if need := r.need(h.Track); h.ID != t.ID && !r.running[r.namespace(h.ID)] && !r.never(need) {
 			needs = append(needs, need)
 		}
 	}
-	needs = largestFirst(needs)
-	if !r.running[r.namespace(t.ID)] {
-		needs = append(needs, r.need(t.Track))
+	room := *r
+	room.free = slices.Clone(r.free)
+	return &room, room.place(needs)
+}
+
+// takes reports whether a pod of need, started on node i, takes room that
+// a waiting pod of w, which fits no node now, waits for: node i could hold
+// w once every work pod on it has ended, and with need on node i w fits no
+// node once the work pods it waits for have ended, the CI runners' pods
+// and the session pods no smaller than it. A smaller session pod stays
+// where it runs, as every other pod, the pods not on a node yet and the
+// promised ones do: a stream of small sessions cannot refill the room w
+// waits for.
+func (r *nodeRoom) takes(i int, need, w kube.PodNeed) bool {
+	if !w.FitsIn(plus(r.free[i], plus(r.ci[i], sum(r.sessions[i], nil)))) {
+		return false
 	}
-	room := &nodeRoom{free: slices.Clone(r.free)}
-	for _, need := range needs {
-		if !room.take(need) {
+	free := slices.Clone(r.free)
+	free[i] = minus(free[i], need)
+	for j, f := range free {
+		if w.FitsIn(plus(f, plus(r.ci[j], sum(r.sessions[j], w.FitsIn)))) {
 			return false
 		}
 	}
 	return true
+}
+
+// sum is the needs of pods that keep, all of them when keep is nil.
+func sum(pods []kube.PodNeed, keep func(kube.PodNeed) bool) kube.PodNeed {
+	var s kube.PodNeed
+	for _, p := range pods {
+		if keep == nil || keep(p) {
+			s = plus(s, p)
+		}
+	}
+	return s
 }
 
 // shortfall says in words which resource of need no untainted node has

@@ -44,8 +44,9 @@ import (
 // (AdmitResume), with no room beyond them: at them the card
 // waits queued, holding no slot, and the pull wakes the resumed cards, the
 // oldest resumption first, before it starts any never-started card, which
-// waits while a resumed card does. A card the nodes cannot take yet is
-// passed for its first passWindow by a later one they can.
+// waits while a resumed card does. A card the nodes cannot take now is
+// passed by a later one they can only where it takes none of the room the
+// waiting card needs (queueLine.keeps).
 type BoundedWorkflows struct {
 	Workflows
 	// Store reads the card, its dependencies and its project's spend, and
@@ -138,7 +139,7 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 	admitMu.Lock()
 	defer admitMu.Unlock()
 	if !IsSlotFree(t) {
-		why, _, err := slotWait(ctx, w.Store, w.Policy(), room, t, false, at)
+		why, _, err := slotWait(ctx, w.Store, w.Policy(), room, t, false)
 		if err != nil || why != "" {
 			if err == nil {
 				err = w.Store.SetQueueReason(ctx, taskID, why, at)
@@ -180,11 +181,11 @@ func (w BoundedWorkflows) slotRoom(ctx context.Context, taskID string) (bool, er
 // ahead of it. A card waits while its project holds work_in_progress
 // slots, while the nodes have no room left for its session pod beside the
 // pods the slot holders of every project need (room nil: no node bound),
-// while a resumed card that keeps its place is ahead of it, and, never
-// started, while an older card of its project that keeps its place waits
-// for a slot (olderWaiter). resumed is whether t is one back from a wait. The caller
-// holds admitMu.
-func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom, t kernel.Task, resumed bool, now time.Time) (why string, ahead int, err error) {
+// while a resumed card ahead of it keeps it from starting, and, never
+// started, while an older card of its project that waits for a slot does
+// (queueLine.keeps, olderWaiter). resumed is whether t is one back from a wait.
+// The caller holds admitMu.
+func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom, t kernel.Task, resumed bool) (why string, ahead int, err error) {
 	n, err := store.CountAdmitted(ctx, t.Repository)
 	if err != nil {
 		return "", 0, err
@@ -195,7 +196,7 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 			return "", 0, err
 		}
 	}
-	line := queueLine{room: room, holders: holders, now: now}
+	line := queueLine{room: room, holders: holders}
 	if ahead, err = resumedAhead(ctx, store, tree, t, line); err != nil {
 		return "", 0, err
 	}
@@ -235,36 +236,40 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 	return "", ahead, nil
 }
 
-// passWindow is how long a waiting card may be passed by a younger one the
-// nodes can take while they cannot take it. A card that has waited longer
-// holds its place against every later card, so the room it waits for is
-// not taken again: no card waits for room longer than this window plus the
-// time the pods already placed take to end.
-const passWindow = 5 * time.Minute
-
-// queueLine is the nodes' state an admission reads once: the room, the
-// cards holding a slot (nil while the room is unread or unbound) and the
-// clock.
+// queueLine is the nodes' state an admission reads once: the room and the
+// cards holding a slot (nil while the room is unread or unbound).
 type queueLine struct {
 	room    *nodeRoom
 	holders []kernel.Task
-	now     time.Time
 }
 
-// keeps reports whether waiting card w, in the queue since since, keeps
-// the cards behind it from starting: its session pod fits a node now, so
-// it starts on its own pass, or it has waited passWindow, or the nodes are
-// unbound or unread. A card the nodes cannot take yet, in its first
-// passWindow, is passed.
-func (l queueLine) keeps(w kernel.Task, since time.Time) bool {
-	return l.room == nil || !l.room.read || l.now.Sub(since) >= passWindow || l.room.admits(l.holders, w)
+// keeps reports whether waiting card w, ahead of card t in the queue,
+// keeps t from starting: w's session pod fits a node now, so it starts on
+// its own pass, or the nodes are unbound or unread, or t's pod, on the
+// node it goes to now beside the holders' needs, would take room w waits
+// for (nodeRoom.takes). A card t that fits no node now, or whose own pod
+// or promise holds its room, is kept by no card the nodes cannot take,
+// and a card w no node could ever hold keeps no one.
+func (l queueLine) keeps(w, t kernel.Task) bool {
+	switch {
+	case l.room == nil || !l.room.read:
+		return true
+	case l.room.never(l.room.need(w.Track)):
+		return false
+	case l.room.admits(l.holders, w):
+		return true
+	}
+	room, ok := l.room.beside(l.holders, t)
+	need := l.room.need(t.Track)
+	i := room.fit(need)
+	return ok && i >= 0 && !l.room.running[l.room.namespace(t.ID)] && room.takes(i, need, l.room.need(w.Track))
 }
 
 // resumedAhead is how many resumed cards, over every project, come before
 // card t in the queue: the oldest resumption first. A resumed card of
 // another project whose slots are all held takes none, so it is ahead of
 // no one. A card that waits in no queue yet comes after all of them. A
-// card the nodes cannot take yet is passed (queueLine.keeps).
+// card that keeps t from starting counts (queueLine.keeps).
 func resumedAhead(ctx context.Context, store Store, tree policy.Tree, t kernel.Task, line queueLine) (int, error) {
 	waiters, err := store.ResumeWaiters(ctx, "")
 	if err != nil {
@@ -283,7 +288,7 @@ func resumedAhead(ctx context.Context, store Store, tree policy.Tree, t kernel.T
 			}
 			held[w.Repository] = n
 		}
-		if (w.Repository == t.Repository || n < tree.WorkInProgressOf(w.Repository)) && line.keeps(w, *w.ResumedAt) {
+		if (w.Repository == t.Repository || n < tree.WorkInProgressOf(w.Repository)) && line.keeps(w, t) {
 			ahead++
 		}
 	}
@@ -291,9 +296,9 @@ func resumedAhead(ctx context.Context, store Store, tree policy.Tree, t kernel.T
 }
 
 // olderWaiter is the issue of the oldest card of t's project, filed
-// before never-started card t, that waits for a work slot, 0 for none. The
-// queue starts the oldest first, but passes an older card the nodes cannot
-// take yet for its first passWindow (queueLine.keeps).
+// before never-started card t, that waits for a work slot and keeps t from
+// starting (queueLine.keeps), 0 for none: the queue starts the oldest
+// first, unless t takes none of the room an older card waits for.
 func olderWaiter(ctx context.Context, store Store, t kernel.Task, line queueLine) (int64, error) {
 	queued, err := store.ListQueuedByRepository(ctx, t.Repository)
 	if err != nil {
@@ -303,7 +308,7 @@ func olderWaiter(ctx context.Context, store Store, t kernel.Task, line queueLine
 		if q.ID == t.ID {
 			break
 		}
-		if q.AdmittedAt == nil && !IsSlotFree(q) && cardfaces.SlotWaiter(q) && line.keeps(q, *q.QueueSince) {
+		if q.AdmittedAt == nil && !IsSlotFree(q) && cardfaces.SlotWaiter(q) && line.keeps(q, t) {
 			return q.IssueNumber, nil
 		}
 	}

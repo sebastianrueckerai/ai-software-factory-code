@@ -2,7 +2,6 @@ package factoryd
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"slices"
 	"sync"
@@ -25,8 +24,9 @@ const roomPoll = 10 * time.Second
 
 // roomQueue orders the sessions of one factoryd that wait for a node to
 // have room for their pod: a session of a resumed card first, then the
-// oldest wait. Only the first in line takes room (Placer.Take), which is
-// promised to it until a read holds its pod. The need of a card holding a
+// oldest wait. A session takes room (Placer.Take), promised to it until a
+// read holds its pod, ahead of those before it in line only where it
+// takes none of the room they wait for. The need of a card holding a
 // slot with no session yet is not reserved: that card waits here the same
 // way when its turn comes.
 type roomQueue struct {
@@ -135,16 +135,17 @@ func (q *roomQueue) back(w *roomWaiter) {
 	q.sortLocked()
 }
 
-// try takes room for w when it is first in line and a node has the room,
-// and leaves the line, as it does for a pod no node could ever hold
-// (Placer.Never); else it says why w waits.
+// try takes room for w when a node has the room and the sessions before
+// it in line let it (Placer.Take), and leaves the line, as it does for a
+// pod no node could ever hold (Placer.Never); else it says why w waits.
 func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (release func(), why string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.waiters[0] != w {
-		return nil, fmt.Sprintf("%d sessions ahead in line for a node", slices.Index(q.waiters, w))
+	var ahead []kube.PodNeed
+	for _, o := range q.waiters[:slices.Index(q.waiters, w)] {
+		ahead = append(ahead, o.need)
 	}
-	_, release, why, _, err := room.Take(ctx, w.pod, w.need)
+	_, release, why, _, err := room.Take(ctx, w.pod, w.need, ahead...)
 	if err != nil {
 		return nil, "the nodes cannot be read"
 	}
@@ -152,7 +153,7 @@ func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (relea
 		release = func() {}
 	}
 	if release != nil {
-		q.waiters = q.waiters[1:]
+		q.waiters = slices.DeleteFunc(q.waiters, func(o *roomWaiter) bool { return o == w })
 	}
 	return release, why
 }

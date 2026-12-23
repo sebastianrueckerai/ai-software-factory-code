@@ -310,7 +310,7 @@ func (s *CISpawner) noRoom(job int64, label, why string, st *runnerStarts) (news
 const ciReclaimWindow = 3 * time.Minute
 
 const (
-	ciPodName    = "ci-runner"
+	ciPodName    = factoryd.CIRunnerPod
 	ciSecretName = "ci-runner-registration"
 )
 

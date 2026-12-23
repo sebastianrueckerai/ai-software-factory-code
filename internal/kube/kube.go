@@ -93,7 +93,7 @@ type Kube interface {
 	// ephemeral storage, CPU and memory and what the pods on it request,
 	// every namespace's; the pods no node holds yet come back as unplaced
 	// with their requests.
-	NodeStorage(ctx context.Context) (nodes []NodeStorage, unplaced []UnplacedPod, err error)
+	NodeStorage(ctx context.Context) (nodes []NodeStorage, unplaced []PodRequest, err error)
 	DeletePod(ctx context.Context, namespace, name string) error
 	// PodStatus reports the pod phase, the container exit code of an ended
 	// pod and what a container waits in.
@@ -1788,9 +1788,9 @@ type NodeStorage struct {
 	// what its live pods request
 	AllocatableCPU, RequestedCPU       int64
 	AllocatableMemory, RequestedMemory int64
-	// Pods are the live pods the Requested fields count, each as
-	// namespace/name
-	Pods []string
+	// Pods are the live pods the Requested fields count, each with what
+	// it requests
+	Pods []PodRequest
 	// Taints that keep a pod without a toleration off the node
 	Taints []NodeTaint
 }
@@ -1803,9 +1803,8 @@ type NodeTaint struct{ Key, Value, Effect string }
 // ephemeral storage and memory in bytes, CPU in millicores.
 type PodNeed struct{ Storage, CPU, Memory int64 }
 
-// UnplacedPod is a live pod no node holds yet, as namespace/name, and what
-// it requests.
-type UnplacedPod struct {
+// PodRequest is a live pod, as namespace/name, and what it requests.
+type PodRequest struct {
 	Pod  string
 	Need PodNeed
 }
@@ -1820,7 +1819,7 @@ const podListPage = 200
 // A pod's request is the larger of its containers' sum and its largest
 // init container's, plus its overhead; a pod whose request cannot be read
 // counts as filling its node.
-func (k *InClusterKube) NodeStorage(ctx context.Context) ([]NodeStorage, []UnplacedPod, error) {
+func (k *InClusterKube) NodeStorage(ctx context.Context) ([]NodeStorage, []PodRequest, error) {
 	var nodeList struct {
 		Items []struct {
 			Metadata struct {
@@ -1877,19 +1876,19 @@ func (k *InClusterKube) NodeStorage(ctx context.Context) ([]NodeStorage, []Unpla
 		at[n.Metadata.Name] = len(nodes)
 		nodes = append(nodes, node)
 	}
-	var unplaced []UnplacedPod
+	var unplaced []PodRequest
 	err := k.eachPod(ctx, func(namespace, name, nodeName string, req PodNeed, readable bool) {
 		switch i, placed := at[nodeName]; {
 		case placed && !readable:
 			nodes[i].Requested, nodes[i].RequestedCPU, nodes[i].RequestedMemory = nodes[i].Allocatable, nodes[i].AllocatableCPU, nodes[i].AllocatableMemory
-			nodes[i].Pods = append(nodes[i].Pods, namespace+"/"+name)
+			nodes[i].Pods = append(nodes[i].Pods, PodRequest{Pod: namespace + "/" + name, Need: req})
 		case placed:
 			nodes[i].Requested += req.Storage
 			nodes[i].RequestedCPU += req.CPU
 			nodes[i].RequestedMemory += req.Memory
-			nodes[i].Pods = append(nodes[i].Pods, namespace+"/"+name)
+			nodes[i].Pods = append(nodes[i].Pods, PodRequest{Pod: namespace + "/" + name, Need: req})
 		case nodeName == "" && readable:
-			unplaced = append(unplaced, UnplacedPod{Pod: namespace + "/" + name, Need: req})
+			unplaced = append(unplaced, PodRequest{Pod: namespace + "/" + name, Need: req})
 		}
 	})
 	if err != nil {
