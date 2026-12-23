@@ -32,6 +32,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -70,8 +72,13 @@ func agentDocThreadClock(rows []messenger.ChatMessage) func() time.Time {
 
 // AgentDocConsoleIDs are the console agents the map captures.
 func AgentDocConsoleIDs() []string {
-	return []string{"project-agent", "compact", "vision", "research", "title", "attachment-digest", "read-digest"}
+	return []string{"project-agent", "compact", "vision", "research", "title", "attachment-digest", "read-digest", "tell-read", "plan-question", AgentDocLastCall}
 }
+
+// AgentDocLastCall is the page of a case wake's last call, whose capture's
+// turn makes its first call before it: the one console capture two calls
+// cross the wire for.
+const AgentDocLastCall = "case-last-call"
 
 // AgentDocConsoleAnswer is the answer the fake gateway scripts for every
 // console agent: plain text, which ends a tool loop and is any look's,
@@ -98,6 +105,12 @@ func AgentDocConsole(ctx context.Context, id, gwURL string, v policy.Version, hc
 		return agentDocAttachmentDigest(ctx, op, v)
 	case "read-digest":
 		return agentDocReadDigest(ctx, op, v)
+	case "tell-read":
+		return agentDocTellRead(ctx, op, v)
+	case "plan-question":
+		return agentDocPlanQuestion(ctx, op, v)
+	case AgentDocLastCall:
+		return agentDocLastCall(ctx, op, v)
 	}
 	return nil, fmt.Errorf("no console agent %s", id)
 }
@@ -156,10 +169,7 @@ func agentDocChatAgent(ctx context.Context, op *factoryd.OperatorModel, v policy
 	if images == "" {
 		spans = spans[:len(spans)-1]
 	}
-	for _, d := range defs {
-		spans = append(spans, agentdoc.Span{Name: "tool " + d.Name, Symbol: "(*turn).offered",
-			Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceTools, Text: agentDocJSON(d), Tier: chatTier(d.Name)})
-	}
+	spans = append(spans, pt.toolSpans(defs)...)
 	return spans, nil
 }
 
@@ -346,6 +356,184 @@ func agentDocResearch(ctx context.Context, op *factoryd.OperatorModel, v policy.
 	return spans, nil
 }
 
+// agentDocCaseID is the case the wake captures hold, of the fixture card.
+const agentDocCaseID = 7
+
+// agentDocTell is the text a wake chose to tell the human, which the read
+// on premium judges.
+const agentDocTell = "Card #14 waits for the staging budget's OK since 2026-11-02; its deploy has not started."
+
+// agentDocTellRead drives the read on premium of a wake's tell: the
+// Waker's turn on the wake reply case, its text the read's own statement
+// (replyStatement) over the wake's decision.
+func agentDocTellRead(ctx context.Context, op *factoryd.OperatorModel, v policy.Version) ([]agentdoc.Span, error) {
+	k := cases.Case{ID: agentDocCaseID, TaskID: "t-fixture-card", Repository: agentDocRepo, Kind: casekinds.CaseWakeReply, StateKey: "1",
+		Status: cases.CaseOpen, OwnerRung: 2, Problem: agentDocTell}
+	w, err := agentDocWaking(ctx, op, v, k, 1)
+	if err != nil {
+		return nil, err
+	}
+	w.c.cfg.WakeReplyRead = func(context.Context, int64) (int, error) { return 2, nil }
+	w.c.cfg.WakeReplyFirstRead = func(context.Context, int64) (cases.CaseStep, error) {
+		return cases.CaseStep{Decision: factoryd.ReplyTell, Found: agentDocTell}, nil
+	}
+	w.c.cfg.ReadWakeReply = func(context.Context, int64, string, string, map[string]any) (bool, error) { return false, nil }
+	text, err := w.c.replyStatement(ctx, k.ID)
+	if err != nil {
+		return nil, err
+	}
+	spans, err := w.firstCall(ctx, text, agentdoc.Span{Name: "the read's statement", Symbol: "(*Console).replyStatement", Kind: agentdoc.KindBuilder,
+		Place: agentdoc.PlaceUser, Text: text})
+	if err != nil {
+		return nil, err
+	}
+	return append(spans, agentdoc.Span{Name: "the wake's tell", Symbol: "Config.WakeReplyFirstRead", Kind: agentdoc.KindFixture,
+		Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocTell}), nil
+}
+
+// agentDocPlanQuestion drives a case's wake on a plan's question: the
+// Waker's turn on the plan question case, whose choices hand_up's
+// recommended answer offers.
+func agentDocPlanQuestion(ctx context.Context, op *factoryd.OperatorModel, v policy.Version) ([]agentdoc.Span, error) {
+	k := cases.Case{ID: agentDocCaseID, TaskID: "t-fixture-plan", Repository: agentDocRepo, Kind: casekinds.CasePlanQuestion, StateKey: "1",
+		Status: cases.CaseOpen, OwnerRung: 2, Problem: "Plan revision 1 asks: How often does the checker probe a site?",
+		Facts: map[string]any{"choices": []any{"30 seconds", "60 seconds", "5 minutes"}}}
+	w, err := agentDocWaking(ctx, op, v, k, 1)
+	if err != nil {
+		return nil, err
+	}
+	text, turnLine := agentDocWakeText(w, k)
+	return w.firstCall(ctx, text, agentDocWakeSpans(text, turnLine)...)
+}
+
+// agentDocLastCall drives a case wake's last call: the Waker's turn on a
+// case whose first call ends in text with the case still open, so the turn
+// makes its last call on the wake's text and the turn's trace, offering
+// the case's two ends alone.
+func agentDocLastCall(ctx context.Context, op *factoryd.OperatorModel, v policy.Version) ([]agentdoc.Span, error) {
+	k := cases.Case{ID: agentDocCaseID, TaskID: "t-fixture-card", Repository: agentDocRepo, Kind: casekinds.CaseGateStop, StateKey: "1",
+		Status: cases.CaseOpen, OwnerRung: 2, Problem: "The gate stopped: the review found the same fault twice."}
+	w, err := agentDocWaking(ctx, op, v, k, 2)
+	if err != nil {
+		return nil, err
+	}
+	text, turnLine := agentDocWakeText(w, k)
+	t := w.t
+	system, err := prompts.Build(t.step(), t.agentFacts())
+	if err != nil {
+		return nil, err
+	}
+	t.wakeStatement = text
+	t.traced("you wrote: " + AgentDocConsoleAnswer(AgentDocLastCall))
+	trace := t.trace[0]
+	msgs := t.lastCall(factoryd.SystemMessage(system), endedInText)
+	if err := w.c.StartWake(ctx, agentDocName, agentDocUser, 1, kernel.EventCaseClimbed, text, []string{k.TaskID}, k.ID); err != nil {
+		return nil, err
+	}
+	spans := append([]agentdoc.Span{
+		agentDocStanding(system),
+		{Name: "project, human and autonomy", Symbol: "agentIdentity", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true,
+			Text: agentIdentity(t.agentFacts())},
+		{Name: "the last call's message", Symbol: "(*turn).lastCall", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: msgs[1].Content},
+		{Name: "why the turn ends", Symbol: "endedInText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: endedInText},
+		{Name: fmt.Sprintf("the turn's trace, each line cut at %d bytes, %d KiB in all", traceCut, endTrace>>10), Symbol: "(*turn).traced",
+			Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: trace},
+	}, agentDocWakeSpans(text, turnLine)...)
+	return append(spans, t.toolSpans(t.offered())...), nil
+}
+
+// agentDocWake is a wake capture's fixture: the Console on one thread of
+// the fixture human, a turn built the Waker's way beside the one StartWake
+// runs, which the spans read, and the case the wake holds.
+type agentDocWake struct {
+	c *Console
+	t *turn
+	k cases.Case
+}
+
+// agentDocWaking wires the wake of case k, open at rung 2 until the thread
+// holds calls replies of the agent, then withdrawn, so the turn ends after
+// the calls the page shows.
+func agentDocWaking(ctx context.Context, op *factoryd.OperatorModel, v policy.Version, k cases.Case, calls int) (*agentDocWake, error) {
+	chat := &agentDocChat{thread: messenger.ChatConversation{Number: 1, Login: agentDocUser, State: messenger.ThreadActive}}
+	c := agentDocConsole(op, chat, v)
+	c.cfg.ChatToken = func(kernel.Project) string { return "agentdoc" }
+	c.cfg.CaseByID = func(context.Context, int64) (cases.Case, error) {
+		got := k
+		if chat.replies() >= calls {
+			got.Status = cases.CaseWithdrawn
+		}
+		return got, nil
+	}
+	t, err := c.wakeTurn(ctx, agentDocProject(), agentDocUser, 1)
+	if err != nil {
+		return nil, err
+	}
+	t.a.birth, t.wakeCases = kernel.EventCaseClimbed, []int64{k.ID}
+	return &agentDocWake{c: c, t: t, k: k}, nil
+}
+
+// agentDocWakeText is the Waker's text of a wake on case k, its first line
+// the turn's time (factoryd.CaseTurnLine), and that line.
+func agentDocWakeText(w *agentDocWake, k cases.Case) (text, turnLine string) {
+	turnLine = factoryd.CaseTurnLine(w.t.caseTime)
+	return "Wake: 1 case waits for the factory agent: #14. " + turnLine + "\n#14: " + k.Problem, turnLine
+}
+
+// agentDocWakeSpans are the wake's text and its turn's time inside it.
+func agentDocWakeSpans(text, turnLine string) []agentdoc.Span {
+	return []agentdoc.Span{
+		{Name: "the wake's text", Symbol: "(*Console).StartWake", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: text},
+		{Name: "the turn's time", Symbol: "factoryd.CaseTurnLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: turnLine},
+	}
+}
+
+// firstCall drives the wake on text through StartWake and answers the
+// spans of its first call: the turn's profile and facts, the wake's row
+// with the project now at its tail, and the offered tools, with more, the
+// spans of the wake's text.
+func (w *agentDocWake) firstCall(ctx context.Context, text string, more ...agentdoc.Span) ([]agentdoc.Span, error) {
+	t := w.t
+	status, err := t.snapshot()
+	if err != nil {
+		return nil, err
+	}
+	f := t.agentFacts()
+	system, err := prompts.Build(t.step(), f)
+	if err != nil {
+		return nil, err
+	}
+	defs := t.offered()
+	if err := w.c.StartWake(ctx, agentDocName, agentDocUser, 1, kernel.EventCaseClimbed, text, []string{w.k.TaskID}, w.k.ID); err != nil {
+		return nil, err
+	}
+	now := status
+	if images := imagesFact(t.p); images != "" {
+		now += "\n" + images
+	}
+	spans := append([]agentdoc.Span{
+		agentDocStanding(system),
+		{Name: "project, human and autonomy", Symbol: "agentIdentity", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true,
+			Text: agentIdentity(f)},
+		{Name: "the project now", Symbol: "agentNow", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: nowMark + agentNow(w.c.clock(), now, "")},
+		{Name: "board status", Symbol: "(*turn).snapshot", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: status},
+		{Name: "sandbox images", Symbol: "imagesFact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: imagesFact(t.p)},
+	}, more...)
+	return append(spans, t.toolSpans(defs)...), nil
+}
+
+// toolSpans are the spans of the tools defs the turn offers, each with its
+// tier in the turn's request.
+func (t *turn) toolSpans(defs []factoryd.OperatorTool) []agentdoc.Span {
+	var spans []agentdoc.Span
+	for _, d := range defs {
+		spans = append(spans, agentdoc.Span{Name: "tool " + d.Name, Symbol: "(*turn).offered",
+			Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceTools, Text: agentDocJSON(d), Tier: t.tier(d.Name)})
+	}
+	return spans
+}
+
 // agentDocProject is the fixture project: a coder project the human
 // writes, with a namespace its tools may read.
 func agentDocProject() kernel.Project {
@@ -448,6 +636,17 @@ type agentDocChat struct {
 	rows   []messenger.ChatMessage
 	atts   []messenger.ChatAttachment
 	next   int64
+}
+
+// replies counts the thread's rows of the agent.
+func (s *agentDocChat) replies() int {
+	n := 0
+	for _, r := range s.rows {
+		if r.Role == "assistant" {
+			n++
+		}
+	}
+	return n
 }
 
 // ChatIntake: the drives' project keeps its intake open.
@@ -562,6 +761,11 @@ func (agentDocTasks) FinishedTasks(context.Context, factoryd.FinishedQuery) ([]c
 type agentDocEvents struct{ Events }
 
 func (agentDocEvents) NewestTaskEvents(context.Context, []string) (map[string]kernel.Event, error) {
+	return nil, nil
+}
+
+// TaskEventsOfKind: the fixture chat's budget was never spent nor funded.
+func (agentDocEvents) TaskEventsOfKind(context.Context, string, string, int) ([]kernel.Event, error) {
 	return nil, nil
 }
 
@@ -700,10 +904,7 @@ func AgentDocConsoleMoment(ctx context.Context, id, moment string, v policy.Vers
 		spans = append(spans, agentdoc.Span{Name: "the thread's row", Symbol: "(*turn).replay", Kind: agentdoc.KindFixture,
 			Place: agentdoc.PlaceUser, PerCard: true, Text: text})
 	}
-	for _, d := range defs {
-		spans = append(spans, agentdoc.Span{Name: "tool " + d.Name, Symbol: "(*turn).offered",
-			Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceTools, Text: agentDocJSON(d), Tier: chatTier(d.Name)})
-	}
+	spans = append(spans, pt.toolSpans(defs)...)
 	return spans, recs[0], nil
 }
 

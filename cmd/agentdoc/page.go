@@ -97,9 +97,13 @@ func (d *doc) header(requestBytes int) string {
 	if b.ResponseFormat != "" {
 		format = b.ResponseFormat
 	}
-	fmt.Fprintf(&md, "| model alias | max tokens | stream | response format | purpose | task | tools | request bytes |\n|---|---|---|---|---|---|---|---|\n")
-	fmt.Fprintf(&md, "| `%s` | %d | %t | %s | `%s` | `%s` | %d | %d |\n\n",
-		b.Model, b.MaxTokens, b.Stream, format, d.rec.Purpose, d.rec.Task, len(b.Tools), requestBytes)
+	choice := "—"
+	if b.ToolChoice != "" {
+		choice = "`" + b.ToolChoice + "`"
+	}
+	fmt.Fprintf(&md, "| model alias | max tokens | stream | response format | tool choice | purpose | task | tools | request bytes |\n|---|---|---|---|---|---|---|---|---|\n")
+	fmt.Fprintf(&md, "| `%s` | %d | %t | %s | %s | `%s` | `%s` | %d | %d |\n\n",
+		b.Model, b.MaxTokens, b.Stream, format, choice, d.rec.Purpose, d.rec.Task, len(b.Tools), requestBytes)
 	if d.agent.Label {
 		fmt.Fprintf(&md, "A label call crosses the wire first: the gateway asks the label model this step's question as a choice with a probability, byte for byte in [`raw/%s-label.json`](raw/%s-label.json), and the chat request below follows only when the label sits under its bound.\n\n", d.agent.ID, d.agent.ID)
 	}
@@ -206,7 +210,11 @@ func (d *doc) locate(spans []agentdoc.Span) []located {
 
 // writeRequest renders the messages part by part, each part located.
 func (d *doc) writeRequest(md *strings.Builder, spans []agentdoc.Span) {
-	fmt.Fprintf(md, "## The first request\n\nVerbatim, part by part, top to bottom as it crossed the wire. Sizes are bytes of the decoded part. Yellow headings are example input, rendered from the card. Plain parts are fixed text every run carries.\n\n")
+	heading := "The first request"
+	if d.agent.LastCall {
+		heading = "The last call"
+	}
+	fmt.Fprintf(md, "## %s\n\nVerbatim, part by part, top to bottom as it crossed the wire. Sizes are bytes of the decoded part. Yellow headings are example input, rendered from the card. Plain parts are fixed text every run carries.\n\n", heading)
 	for _, l := range d.locate(spans) {
 		d.writeSection(md, l.section, l.claims)
 	}
