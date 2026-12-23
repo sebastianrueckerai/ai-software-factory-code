@@ -101,6 +101,8 @@ type rig struct {
 	criteriaResults   []gateresults.CriteriaResult // GateCriteria's answers, the last repeating
 	carriedDue        []string                     // CarriedDue's answer
 	criteriaRuns      int
+	reviewResults     []gateresults.Review // ModelReview's answers, the last repeating
+	reviews           int
 	screenResults     []activityio.ScreenResult // Screen's answers, the last repeating
 	policyErr         func() error              // GatePolicy's error, asked once per call
 	sessionUnanswered bool                      // SessionAnswered's read, false (answered) by default
@@ -209,7 +211,11 @@ func (h *rig) stubs() map[string]any {
 			return gateresults.HoldoutSettlement{Settled: true}, nil
 		},
 		stepnames.ActivityModelReview: func(context.Context, string, gateresults.PullRequest, string, gateresults.GateResults, []gateresults.Review, int) (gateresults.Review, error) {
-			return gateresults.Review{}, nil
+			h.reviews++
+			if len(h.reviewResults) == 0 {
+				return gateresults.Review{}, nil
+			}
+			return h.reviewResults[min(h.reviews, len(h.reviewResults))-1], nil
 		},
 		stepnames.ActivityGateCompanion: func(context.Context, string) ([]gateresults.CompanionGate, error) { return nil, nil },
 		stepnames.ActivityScreen: func(context.Context, string) (activityio.ScreenResult, error) {

@@ -28,7 +28,7 @@ a change could merge unjudged.
 
 | Entry point | Behaviour | Damage | Test |
 |---|---|---|---|
-| GatePolicy | flags every way a diff skips, removes or excludes a test | 1 | gatecheats_test.go |
+| GatePolicy | flags every way a diff skips, removes or excludes a test; a removed test that a comment the diff adds names is no finding | 1 | gatecheats_test.go |
 | GatePolicy | classes the change by the most severe of its paths; an agent's change to a guarded path is forbidden, by its old path on a rename and its unquoted name on a quoted path; over the large bound the class is large and a human merges; a diff past the read bound is unread and needs a human | 1 | policygate_test.go |
 | GateMigration | flags a migration for a human | 1 | policyfiles_test.go |
 | GateReproduction | runs the filed command at the stamped base, then at the head, in a gVisor sandbox with a read token in the fetch container alone, no push credential and no project cache | 1,4 | reproduction_test.go |

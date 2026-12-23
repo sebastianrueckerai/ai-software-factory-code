@@ -1410,7 +1410,7 @@ func (t *taskRun) lifecycle() (string, error) {
 				}
 				continue
 			}
-			if final, end := held(t.awaitHuman(floor.Stop(), nil)); final != "" {
+			if final, end := held(t.awaitHuman(floor.Stop(slices.Concat(findings, own)), nil)); final != "" {
 				return t.finish(final, end)
 			}
 			continue

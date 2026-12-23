@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -59,14 +60,16 @@ type Funding struct {
 // answers, where no raise answers a cap or an unread price.
 func (f Funding) Budget() bool { return f.Why != "" && f.Decision == "" && !f.Unread }
 
-// Stop is the stop the refusal asks a human, at no cap: the budget's floor,
+// Stop is the stop the refusal asks a human, at no cap, with the findings
+// the refused session was to take up as its "- " lines: the budget's floor,
 // else a model the floor cannot price, a stop no kind names that keeps the
 // unread floor as its fact (floor_unread).
-func (f Funding) Stop() cases.Stop {
+func (f Funding) Stop(findings []string) cases.Stop {
+	packed, _ := PackCardLines(slices.Clone(findings))
 	if f.Budget() {
-		return cases.Stop{Reason: f.Why, Kind: casekinds.CaseBudgetFloor}
+		return cases.Stop{Reason: f.Why + packed, Kind: casekinds.CaseBudgetFloor}
 	}
-	return cases.Stop{Reason: f.Why, Kind: casekinds.CaseOther, Facts: map[string]any{casekinds.FactFloorUnread: true}}
+	return cases.Stop{Reason: f.Why + packed, Kind: casekinds.CaseOther, Facts: map[string]any{casekinds.FactFloorUnread: true}}
 }
 
 // CapCheck is a wait on the cap Decision refused: Turned says its period
