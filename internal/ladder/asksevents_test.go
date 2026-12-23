@@ -134,7 +134,7 @@ func TestAnIdenticalPlanRefileResolvesItsConfirmationCase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.r.AskConfirmation(ctx, task, 2, plan); err != nil {
+	if err := w.r.AskConfirmation(ctx, task, 2, plan, factoryd.IntentChecked{}); err != nil {
 		t.Fatalf("AskConfirmation: %v", err)
 	}
 	cs, err := w.pg.CasesOf(ctx, "t-refile")

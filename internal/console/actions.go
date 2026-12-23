@@ -1123,10 +1123,10 @@ func (c *Console) answersIntent(ctx context.Context, a actor, t kernel.Task, rev
 	}
 }
 
-// intentAsked tells whether question idx (from 1) of qs is an intent
-// question.
+// intentAsked tells whether question idx (from 1) of qs asks to keep a
+// change past what was asked (plans.PlanQuestion.AsksIntent).
 func intentAsked(qs []plans.PlanQuestion, idx int) bool {
-	return idx >= 1 && idx <= len(qs) && qs[idx-1].Kind == plans.QuestionIntent
+	return idx >= 1 && idx <= len(qs) && qs[idx-1].AsksIntent()
 }
 
 // agentDetail adds to detail the wake and the thread that made an agent's

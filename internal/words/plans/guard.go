@@ -13,7 +13,8 @@ const PlanAgentStep = " Record your analysis and the option you recommend (`atta
 // passes; 2 the agent, which passes a plan answer (a question or Request
 // changes) only at full auto and a confirmation only at full auto on a
 // revision that takes nothing off main; any other rung never decides one.
-// An intent question (intent) is the human's alone, at every level.
+// A question that asks to keep a change past what was asked (intent,
+// PlanQuestion.AsksIntent) is the human's alone, at every level.
 // It answers the refusal in words that name the state, the human's press
 // and the agent's next step, "" when the decider may. autonomy "" is a
 // level that could not be read. confirming is the decision confirm.
@@ -22,7 +23,7 @@ func PlanAnswerRefusal(rung int, autonomy string, confirming, takesOffMain, inte
 	case rung == 3:
 		return ""
 	case intent:
-		return "Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card with " + IntentKeep + " or " + IntentUndo + "." + PlanAgentStep
+		return "Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card." + PlanAgentStep
 	case rung != 2:
 		return textutil.Capitalize(casekinds.Who(rung)) + " decides no plan answer: it is the factory agent's at full auto, or the human's, made on the plan's card."
 	case autonomy == "":

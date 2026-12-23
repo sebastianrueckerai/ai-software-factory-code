@@ -2158,18 +2158,18 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 			return plans.PlanRef{}, err
 		}
 	}
-	checked, change, due, err := r.checkIntent(ctx, t, rev.Revision, p)
+	checked, due, err := r.checkIntent(ctx, t, rev.Revision, p)
 	if err != nil {
 		return plans.PlanRef{}, err
 	}
 	if err := r.AskQuestions(ctx, t, rev.Revision, p.Questions); err != nil {
 		return plans.PlanRef{}, err
 	}
-	if err := r.AskConfirmation(ctx, t, rev.Revision, p); err != nil {
+	if err := r.AskConfirmation(ctx, t, rev.Revision, p, checked); err != nil {
 		return plans.PlanRef{}, err
 	}
 	if due {
-		if err := r.askIntent(ctx, t, rev.Revision, checked, change); err != nil {
+		if err := r.askIntent(ctx, t, rev.Revision, checked); err != nil {
 			return plans.PlanRef{}, err
 		}
 	}
@@ -2358,9 +2358,14 @@ func PlanAskRow(q plans.PlanQuestion, revision, index int) map[string]any {
 }
 
 // ConfirmationRow is the question_asked row of revision's confirmation q,
-// asked as question index, with its why.
+// asked as question index, with its why, and the change it asks to keep
+// (AsksIntent).
 func ConfirmationRow(q plans.PlanQuestion, revision, index int) map[string]any {
-	return map[string]any{"question": q.Text, "why": cardfaces.PlanConfirmWhy, "revision": revision, "index": index, "kind": plans.QuestionConfirmation}
+	row := map[string]any{"question": q.Text, "why": cardfaces.PlanConfirmWhy, "revision": revision, "index": index, "kind": plans.QuestionConfirmation}
+	if q.AsksIntent() {
+		row["change"] = q.Change
+	}
+	return row
 }
 
 // askConfirmation appends the confirmation question to revision's stored
@@ -2372,8 +2377,11 @@ func ConfirmationRow(q plans.PlanQuestion, revision, index int) map[string]any {
 // without criteria carries no spec to confirm. A revision that reads as
 // the newest confirmed one (an identical re-file) is asked too, and the
 // factory answers it at once in the same filing: its ask row says so,
-// which pokes no one, and its answer resolves the ask's case.
-func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision int, p plans.Plan) error {
+// which pokes no one, and its answer resolves the ask's case. The
+// confirmation carries the revision's intent check, checked: its label,
+// and the change when the label is not inside, so a confirm keeps the
+// change and the revision asks no intent question beside it (askIntent).
+func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision int, p plans.Plan, checked IntentChecked) error {
 	ask, same, err := r.confirms(ctx, t, p)
 	switch {
 	case err != nil:
@@ -2389,11 +2397,9 @@ func (r *planning) AskConfirmation(ctx context.Context, t kernel.Task, revision 
 	if err != nil {
 		return err
 	}
-	q := plans.PlanQuestion{Text: r.untrusted(t, ConfirmationQuestion(revision, p, dropped)), Kind: plans.QuestionConfirmation}
-	if in, err := r.inside(ctx, t.ID, revision); err != nil {
-		return err
-	} else if in {
-		q.Intent = policy.IntentInside
+	q := plans.PlanQuestion{Text: r.untrusted(t, ConfirmationQuestion(revision, p, dropped)), Kind: plans.QuestionConfirmation, Intent: checked.Label}
+	if len(checked.Change) > 0 && checked.Label != policy.IntentInside {
+		q.Change = checked.Change
 	}
 	idx, inserted, err := r.store.AppendPlanQuestion(ctx, t.ID, revision, q)
 	if err != nil {

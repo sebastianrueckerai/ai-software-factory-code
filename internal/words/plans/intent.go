@@ -26,7 +26,8 @@ const (
 )
 
 // The intent question's choices: keep files the revision as it is, undo
-// sends the planner back to what was asked.
+// puts the plan's draft back to the revision before the change and sends
+// the planner back to it.
 const (
 	IntentKeep = "Keep the change"
 	IntentUndo = "Undo the change"

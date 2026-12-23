@@ -74,9 +74,11 @@ type TrackAnswer struct {
 }
 
 // IntentAnswer is the intent check's answer, its label alone: the label
-// model's or the review model's below its bound.
+// model's or the review model's below its bound. The description holds
+// each label with what it means of the change, the label model's choices
+// too (factoryd's intentChoices).
 type IntentAnswer struct {
-	Label string `json:"label" enum:"inside,narrows,widens,contradicts"`
+	Label string `json:"label" enum:"inside,narrows,widens,contradicts" desc:"inside: the change keeps the plan to what the human asked, no less and no more; narrows: the change leaves out something the human asked for; widens: the change adds work the human did not ask for; contradicts: the change goes against what the human asked"`
 }
 
 // SpecAnswer is the planner's first step: a session hands in the spec

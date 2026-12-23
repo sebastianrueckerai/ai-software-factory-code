@@ -45,9 +45,10 @@ func TestChatNewCardRefusesFlaggedText(t *testing.T) {
 			Detail: map[string]any{"track": "human", "reason": "a human checks it", "title": "Cache metrics", "thread": int64(1), kernel.TurnOf: "sebastian"}})
 }
 
-// A plan the chat files keeps the human's own rows of the thread in its
-// card_filed row, which the plan's intent takes as its request: the card's
-// text is the agent's writing, and none of it is among them.
+// A plan the chat files keeps the human's own rows of the thread since
+// the card filed before in its card_filed row, which the plan's intent
+// takes as its request: the card's text is the agent's writing, and none
+// of it is among them.
 func TestChatPlanFilingKeepsTheHumansWords(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
@@ -69,5 +70,22 @@ func TestChatPlanFilingKeepsTheHumansWords(t *testing.T) {
 	}
 	if want := "Short links for the newsletter, with click counts.\n\nYes, file it."; len(asked) != 1 || asked[0] != want {
 		t.Fatalf("card_filed asked %q, want %q; stream %q", asked, want, events)
+	}
+	// the next plan of the thread keeps the rows since that filing
+	g.replies = [][]string{{say("A second plan?")}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"Now a page that lists the links."}})
+	before = r.events.count()
+	page := `{"title":"Links page","why":"A human sees the links.","summary":"It builds what the title names. A test checks it.",` +
+		`"body":"A page that lists the links.","acceptance":["the page lists a link"],"track":"plan","track_reason":"several cards"}`
+	g.replies = [][]string{{call(1, "new_card", page)}, {say("Filed.")}}
+	_, events, _ = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"File that one too."}})
+	asked = nil
+	for _, e := range r.events.all()[before:] {
+		if e.Kind == kernel.EventCardFiled {
+			asked = append(asked, e.Detail["asked"])
+		}
+	}
+	if want := "Now a page that lists the links.\n\nFile that one too."; len(asked) != 1 || asked[0] != want {
+		t.Fatalf("the second card_filed asked %q, want %q; stream %q", asked, want, events)
 	}
 }

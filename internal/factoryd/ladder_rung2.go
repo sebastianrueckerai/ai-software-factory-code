@@ -346,8 +346,8 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 		}
 		return settle + effects + fmt.Sprintf("You may answer this question with the answer tool (%s).", at)
 	}
-	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain, false)
-	reviseWhy := plans.PlanAnswerRefusal(2, autonomy, false, false, false)
+	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain, cardfaces.IntentCase(c))
+	reviseWhy := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.IntentCase(c))
 	switch {
 	case confirmWhy == "" && settle != "":
 		return settle + fmt.Sprintf("Once each is kept or dropped, you may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at) + revise

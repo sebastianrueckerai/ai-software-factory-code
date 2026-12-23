@@ -289,6 +289,42 @@ func TestAHumanDropsAKeptExtraPromiseOnThePlansCard(t *testing.T) {
 	}
 }
 
+// A confirmation that carries a change past what was asked is the
+// human's alone, as the intent question it stands for: the agent's
+// confirm and its revise are refused at full auto, and the human's
+// confirm joins the intent as the change it kept.
+func TestAConfirmationThatCarriesTheChangeIsTheHumansAlone(t *testing.T) {
+	r, _ := newReadsRig(t)
+	plan, _ := json.Marshal(plans.Plan{Summary: "An API."})
+	r.patch(t, "t-p", `status = 'waiting-human'`)
+	r.rewritePlan(t, "t-p", 1, plan)
+	r.questions(t, "t-p", 1, plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: "Confirm revision 1 of the plan.", Intent: policy.IntentWidens,
+		Change: []string{"stage export added", "csv_export added", "stage old dropped: Nobody uses it."}})
+	r.request(t, kernel.ApprovalRequest{ID: 40, Kind: kernel.ApprovalPlan, TaskID: "t-p", Project: "sf/code", Status: "pending"})
+	_, s := r.loggedIn(t)
+	var events []string
+	trn := r.chatTurnOf(t, s, &events)
+	agent := trn.a
+	agent.decider, agent.level = "agent", policy.AutonomyFullAuto
+	const want = "Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card." + agentStep
+	for _, decision := range []string{plans.DecisionConfirm, factoryd.DecisionRevise} {
+		_, err := r.c.doAnswerPlanQuestion(t.Context(), agent, "t-p", 1, 1, decision, "Fine by the plan.")
+		var no *refusal
+		if !errors.As(err, &no) || no.status != http.StatusConflict || no.msg != want {
+			t.Fatalf("the agent's %s = %v, want 409 %q", decision, err, want)
+		}
+	}
+	req := httptest.NewRequest(http.MethodPost, "/tasks/t-p/plan/answer", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
+	if _, err := r.c.doAnswerPlanQuestion(t.Context(), button(req), "t-p", 1, 1, plans.DecisionConfirm, ""); err != nil {
+		t.Fatalf("the human's confirm: %v", err)
+	}
+	intent, err := r.pg.PlanIntent(t.Context(), "t-p")
+	if err != nil || len(intent) != 1 || intent[0].Author != s.user || intent[0].Text != "Kept the change of revision 1: stage export added; csv_export added; stage old dropped." {
+		t.Fatalf("intent %+v (%v), want the kept change without the planner's reason", intent, err)
+	}
+}
+
 // An intent question is the human's alone: the agent is refused at full
 // auto, and the human's press joins the plan's intent, which the plan's
 // drawer lists.
@@ -297,7 +333,7 @@ func TestAnIntentQuestionIsTheHumansAlone(t *testing.T) {
 	plan, _ := json.Marshal(plans.Plan{Summary: "An API."})
 	r.patch(t, "t-p", `status = 'waiting-human'`)
 	r.rewritePlan(t, "t-p", 1, plan)
-	r.questions(t, "t-p", 1, plans.PlanQuestion{Kind: plans.QuestionIntent, Text: "Plan \u201cAPI\u201d narrows what was asked. Keep the change?",
+	r.questions(t, "t-p", 1, plans.PlanQuestion{Kind: plans.QuestionIntent, Text: "The change to plan \u201cAPI\u201d narrows what was asked. Keep the change?",
 		Choices: []string{plans.IntentKeep, plans.IntentUndo}, Recommended: plans.IntentKeep, Intent: policy.IntentNarrows, Change: []string{"the outcome changed"}})
 	r.request(t, kernel.ApprovalRequest{ID: 40, Kind: kernel.ApprovalPlan, TaskID: "t-p", Project: "sf/code", Status: "pending"})
 	ck, s := r.loggedIn(t)
@@ -307,7 +343,7 @@ func TestAnIntentQuestionIsTheHumansAlone(t *testing.T) {
 	agent.decider, agent.level = "agent", policy.AutonomyFullAuto
 	_, err := r.c.doAnswerPlanQuestion(t.Context(), agent, "t-p", 1, 1, "", plans.IntentKeep)
 	var no *refusal
-	const want = "Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card with Keep the change or Undo the change." + agentStep
+	const want = "Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card." + agentStep
 	if !errors.As(err, &no) || no.status != http.StatusConflict || no.msg != want {
 		t.Fatalf("the agent's answer = %v, want 409 %q", err, want)
 	}
@@ -318,12 +354,12 @@ func TestAnIntentQuestionIsTheHumansAlone(t *testing.T) {
 	}
 	intent, err := r.pg.PlanIntent(t.Context(), "t-p")
 	if err != nil || len(intent) != 1 || intent[0].Kind != plans.IntentAnswer || intent[0].Author != s.user ||
-		intent[0].Text != "Plan \u201cAPI\u201d narrows what was asked. Keep the change?: Undo the change" {
+		intent[0].Text != "Undid the change of revision 1: the outcome changed." {
 		t.Fatalf("intent %+v (%v), want the human's answer", intent, err)
 	}
 	r.request(t, kernel.ApprovalRequest{ID: 41, Kind: kernel.ApprovalPlan, TaskID: "t-p", Project: "sf/code", Status: "pending"})
 	if opened := drawer(t, r, ck, "t-p", "overview"); !strings.Contains(opened, "<h4>Intent</h4>") ||
-		!strings.Contains(opened, "An answer by "+s.user+"</p>") || !strings.Contains(opened, "Undo the change") {
+		!strings.Contains(opened, "An answer by "+s.user+"</p>") || !strings.Contains(opened, "Undid the change of revision 1") {
 		t.Fatalf("the drawer lists no intent:\n%s", opened)
 	}
 }

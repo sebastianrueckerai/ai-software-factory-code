@@ -1459,11 +1459,12 @@ func (t *turn) criteriaWordRefusal(in toolInput) string {
 	return strings.ToUpper(why[:1]) + why[1:] + "."
 }
 
-// askedWords are the human's own rows of this turn's thread, oldest
-// first, among the rows a turn reads, a row still queued behind the turn
-// left out: the words a plan the turn files keeps as its request, for the
-// card is the agent's writing. A wake's turn, which no human started, has
-// none.
+// askedWords are the human's own rows of this turn's thread since the
+// card an earlier turn filed last, oldest first, among the rows a turn
+// reads, a row still queued behind the turn left out: the words a plan
+// the turn files keeps as its request, for the card is the agent's
+// writing, and the rows before that filing asked for that card. A wake's
+// turn, which no human started, has none.
 func (t *turn) askedWords() (string, error) {
 	if t.a.wake {
 		return "", nil
@@ -1474,12 +1475,19 @@ func (t *turn) askedWords() (string, error) {
 		return "", refuse(http.StatusServiceUnavailable, "The thread could not be read, so nothing was filed. Try again.")
 	}
 	var said []string
+	from, filed := 0, -1
 	for _, m := range rows {
-		if m.Role == "user" && m.Kind == "" && !m.Queued && strings.TrimSpace(m.Content) != "" {
+		switch {
+		case m.Role == "assistant" && slices.ContainsFunc(m.ToolCalls, func(c messenger.ChatToolCall) bool { return c.Name == "new_card" && c.Status == 0 && c.Proposal == "" }):
+			filed = len(said)
+		case m.Role == "user" && m.Kind == "" && !m.Queued && strings.TrimSpace(m.Content) != "":
+			if filed >= 0 {
+				from, filed = filed, -1
+			}
 			said = append(said, strings.TrimSpace(m.Content))
 		}
 	}
-	return strings.Join(said, "\n\n"), nil
+	return strings.Join(said[from:], "\n\n"), nil
 }
 
 // planActor is the actor of a plan answer this turn gives: the turn's own,
