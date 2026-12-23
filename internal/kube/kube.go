@@ -1817,7 +1817,8 @@ const podListPage = 200
 // pod not yet ended, in every namespace, summed by the node it runs on, or
 // is pinned to before the scheduler binds it, as the scheduler sums them.
 // A pod's request is the larger of its containers' sum and its largest
-// init container's, plus its overhead; a sidecar (an init container that
+// init container's, its own request of CPU or memory in their place where
+// it names one, plus its overhead; a sidecar (an init container that
 // restarts always) runs beside the containers and the init containers
 // after it, so its request adds to theirs. A pod whose request cannot be
 // read counts as filling its node.
@@ -1939,7 +1940,10 @@ func (k *InClusterKube) eachPod(ctx context.Context, fn func(namespace, name, no
 					Containers     []container       `json:"containers"`
 					InitContainers []container       `json:"initContainers"`
 					Overhead       map[string]string `json:"overhead"`
-					Affinity       struct {
+					Resources      struct {
+						Requests map[string]string `json:"requests"`
+					} `json:"resources"`
+					Affinity struct {
 						NodeAffinity struct {
 							Required struct {
 								Terms []struct {
@@ -1982,7 +1986,15 @@ func (k *InClusterKube) eachPod(ctx context.Context, fn func(namespace, name, no
 				}
 				most = PodNeed{max(most.Storage, r.Storage), max(most.CPU, r.CPU), max(most.Memory, r.Memory)}
 			}
-			over := read(p.Spec.Overhead)
+			need := PodNeed{max(sum.Storage, most.Storage), max(sum.CPU, most.CPU), max(sum.Memory, most.Memory)}
+			own := read(p.Spec.Resources.Requests)
+			if _, ok := p.Spec.Resources.Requests["cpu"]; ok {
+				need.CPU = own.CPU
+			}
+			if _, ok := p.Spec.Resources.Requests["memory"]; ok {
+				need.Memory = own.Memory
+			}
+			need = plus(need, read(p.Spec.Overhead))
 			if bad != nil {
 				log.Printf("kube: pod %s/%s: %v: counted as filling its node", p.Metadata.Namespace, p.Metadata.Name, bad)
 			}
@@ -1992,8 +2004,7 @@ func (k *InClusterKube) eachPod(ctx context.Context, fn func(namespace, name, no
 					node = f.Values[0]
 				}
 			}
-			fn(p.Metadata.Namespace, p.Metadata.Name, node, PodNeed{max(sum.Storage, most.Storage) + over.Storage, max(sum.CPU, most.CPU) + over.CPU,
-				max(sum.Memory, most.Memory) + over.Memory}, bad == nil)
+			fn(p.Metadata.Namespace, p.Metadata.Name, node, need, bad == nil)
 		}
 		if cont = list.Metadata.Continue; cont == "" {
 			return nil

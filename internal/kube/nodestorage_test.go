@@ -121,3 +121,23 @@ func TestNodeStorageReadsThePodsInPages(t *testing.T) {
 		t.Fatalf("%d requests, want the nodes and two pages, the second with the token", len(reqs))
 	}
 }
+
+// A pod's own requests (spec.resources) stand for its containers' in CPU
+// and memory, as the scheduler counts them, and its overhead adds to them;
+// ephemeral storage, which a pod cannot request, stays its containers'.
+// The pod asks 1 CPU and 2Gi, its container 100m, 256Mi and 1Gi of
+// storage, its overhead 64Mi: it requests 1000m, 2048+64 = 2112Mi and 1Gi.
+func TestNodeStorageCountsAPodsOwnRequests(t *testing.T) {
+	s := kubetest.New(t)
+	s.Put("/api/v1/nodes/n", node("100Gi", "8", "16Gi", true, ""))
+	s.Put("/api/v1/namespaces/ns/pods/p", pod(`"nodeName":"n","resources":{"requests":{"cpu":"1","memory":"2Gi"}},"overhead":{"memory":"64Mi"},`+
+		`"containers":[`+requests("1Gi", "100m", "256Mi")+`]`))
+	nodes, _, err := client(t, s).NodeStorage(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []kube.PodRequest{{Pod: "ns/p", Need: kube.PodNeed{Storage: gi, CPU: 1000, Memory: 2112 * mi}}}
+	if len(nodes) != 1 || !reflect.DeepEqual(nodes[0].Pods, want) {
+		t.Fatalf("nodes = %+v\nwant the pods %+v", nodes, want)
+	}
+}
