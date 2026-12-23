@@ -300,7 +300,8 @@ type session struct {
 	lookFlight singleflight.Group
 	liveMu     sync.Mutex
 	live       map[string]*liveSession // by task: its running session
-	sandbox    map[string][2]string    // by task: namespace and name of its running sandbox pod
+	ledger     checkinLedger
+	sandbox    map[string][2]string // by task: namespace and name of its running sandbox pod
 	// starting is when the task's session began its start check-in, by
 	// task, until the check-in ends
 	starting map[string]time.Time
@@ -331,6 +332,7 @@ func assemble(b *runnerBase) *Runner {
 	b.proofs = &proofs{runnerBase: b}
 	b.roll = &roll{runnerBase: b}
 	b.session = &session{runnerBase: b}
+	b.session.ledger, _ = b.store.(checkinLedger)
 	return &Runner{runnerBase: b}
 }
 

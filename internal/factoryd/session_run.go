@@ -1154,6 +1154,7 @@ func (r *session) cardNow(ctx context.Context, t kernel.Task, s sessionSpec) (ke
 // the conversation. Each run after the first reads the judgment budget
 // again. The record holds every run's calls, cost and time.
 func (r *session) judged(ctx context.Context, t kernel.Task, s sessionSpec, ask *gateresults.CheckInAsk, eurLeft float64, run func(eurLeft float64) gateresults.CheckInOutcome) gateresults.CheckInOutcome {
+	began := time.Now()
 	out := run(eurLeft)
 	for out.Decision == cases.RungHandUp && ask.Pace != nil {
 		read, now := ask.Pace, r.pace(ctx, t, s, time.Now(), time.Now())
@@ -1173,8 +1174,13 @@ func (r *session) judged(ctx context.Context, t kernel.Task, s sessionSpec, ask 
 		out = run(eurLeft)
 		out.Record.Calls = append(first.Calls, out.Record.Calls...)
 		out.Record.ToolCalls += first.ToolCalls
-		out.Record.CostEUR += first.CostEUR
 		out.Record.Duration += first.Duration
+	}
+	// the ledger books a call its caller cut, which no response reports
+	if eur, err := r.ledger.CheckinSpent(ctx, t.ID, began); err != nil {
+		log.Printf("task %s: session %s: the check-in's cost in the ledger: %s", t.ID, s.id, r.scrub(err.Error()))
+	} else {
+		out.Record.CostEUR = eur
 	}
 	return out
 }
