@@ -500,12 +500,22 @@ type CommandClass struct {
 // CheckClasses are the classes the check share sums.
 var CheckClasses = []string{"check", "check_changed"}
 
+// The default classes match a command only when the whole command is a run
+// of the check script: an optional `cd dir &&` and environment assignments
+// before it, its arguments, and `2>&1` and a tail or head after it. Any
+// other command that rides along (`sleep 600; bash check`) is no check.
+const (
+	checkLead = "^\\s*(cd\\s+[^\\s;&|()`$<>]+\\s*&&\\s*)?([A-Za-z_][A-Za-z0-9_]*=[^\\s;&|()`<>]*\\s+)*(bash\\s+(\\./)?check|\\./check)"
+	checkArgs = "(\\s+[^;&|()`$<>\\n]*)?"
+	checkEnd  = `(\s+2>&1)?(\s*\|\s*(tail|head)(\s+-n?\s*\d+)?)?\s*$`
+)
+
 // DefaultCommandClasses are a project's classes without a commands block:
 // a run of the repository's check script at its root, the changed mode
 // first.
 var DefaultCommandClasses = []CommandClass{
-	{Name: "check_changed", Match: []string{`(^|[;&|(\s])(bash\s+(\./)?check|\./check)\s+changed(\s|$)`}},
-	{Name: "check", Match: []string{`(^|[;&|(\s])(bash\s+(\./)?check|\./check)(\s|$)`}},
+	{Name: "check_changed", Match: []string{checkLead + `\s+changed` + checkArgs + checkEnd}},
+	{Name: "check", Match: []string{checkLead + checkArgs + checkEnd}},
 }
 
 // CommandClassOf is the class a command of the project's sessions falls
