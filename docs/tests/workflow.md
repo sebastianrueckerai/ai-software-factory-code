@@ -34,6 +34,7 @@ the replan is the planning part's.
 | TaskWorkflow | the stops climb: returns from one stage past limits.stronger_after take the stronger model, and three sessions in a row with no model answer ask a human | 3,4 | the factory (a card that burns attempts on a dead provider) and the human on the ask | stops_test.go |
 | TaskWorkflow | the session cap's card lists each finding once and asks once, and the answer buys one more session; the cap check skips a head the stages already judged | 4,6 | the human on the ask (a card that asks again for what they answered) | stops_test.go |
 | Funding | a session whose opening the budget cannot pay is not started: the floor prices the session's opening on its model, and an answer to a raise funds it | 4 | the factory (a call the gateway must refuse, paid for) | funding_test.go |
+| TaskWorkflow | the session cap and the budget floor are read only where a session is to start: a push of the last allowed or last funded session goes through its gates and merges with no case, and a gate that sends it back opens the cap or the floor then, the case listing the gate's findings | 4 | the human on the ask (a case on a head no gate judged, or one that does not say what the next session is for) | limits_test.go |
 
 ## The answers
 

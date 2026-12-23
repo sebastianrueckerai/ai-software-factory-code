@@ -613,7 +613,11 @@ task (a resubmitted issue, a run restarted by hand) resumes the count
 instead of starting a fresh cap. The console's “Give more room”
 raises sessions and agent time in columns the workflow never writes. The
 workflow reads them before each cap check and after every answer, so a
-raise on a running or queued card stands. A stopping factoryd detaches from a running
+raise on a running or queued card stands. The session cap, the agent time and
+the budget floor are read only where a session is to start: at the card's
+first, and when a gate sends the head back. A pushed head goes to its gates
+whatever is left of them, and a stop at one of them lists the findings the
+next session would take up. A stopping factoryd detaches from a running
 `RunSession`: the pod runs on, and the next factoryd's retry reattaches to
 it, a pod that finished meanwhile included, and reads its log from where
 the old factoryd stopped. A pod that is gone starts the attempt over from
