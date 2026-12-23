@@ -69,7 +69,7 @@ func wantRefusedRow(t *testing.T, w *world, step string, findings []string) {
 const (
 	noIntegration = "plan: 0 cards with role integration; the process wants exactly one"
 	redirectsSelf = "plan: card redirects: depends on itself"
-	redirectsBare = "plan: card redirects has no brief: write_brief stores it"
+	redirectsBare = "plan: card redirects has no brief: write it"
 )
 
 // A card's row and its brief are stored by their own calls: a row stores
@@ -429,11 +429,11 @@ func TestARefusedHandInNamesTheCardAndKeepsTheDraft(t *testing.T) {
 		}
 		w.putCard(c)
 	}
-	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}); !strings.Contains(got.Text, "brief missing") || !strings.HasSuffix(got.Text, "would refuse:\n  - plan: card export has no brief: write_brief stores it") {
+	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}); !strings.Contains(got.Text, "brief missing") || !strings.HasSuffix(got.Text, "would refuse:\n  - plan: card export has no brief: write it") {
 		t.Fatalf("the list before the hand-in:\n%s", got.Text)
 	}
 	res, err := w.stagesFile(stagesStepCards, answers.CardsAnswer{})
-	if err != nil || !slices.Equal(res.Findings, []string{"plan: card export has no brief: write_brief stores it"}) {
+	if err != nil || !slices.Equal(res.Findings, []string{"plan: card export has no brief: write it"}) {
 		t.Fatalf("hand-in: %+v, %v; want the export card's missing brief", res, err)
 	}
 	wantRefusedRow(t, w, stagesStepCards, res.Findings)

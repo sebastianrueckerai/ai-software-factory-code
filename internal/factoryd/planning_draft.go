@@ -1633,8 +1633,7 @@ func withBrief(d PlanDraft, c plans.PlanCard) (string, bool) {
 
 // draftFound are the findings draft d's items were stored with, the
 // spec's, the stages' and the criteria's, then each card's row's and
-// brief's in the cards' order, and for a card with no brief the finding
-// that names it.
+// brief's in the cards' order.
 func draftFound(d PlanDraft) []string {
 	found := itemsFound(d, draftSpec, draftStage, draftCriterion)
 	for _, it := range d.Items {
@@ -1642,10 +1641,7 @@ func draftFound(d PlanDraft) []string {
 			continue
 		}
 		found = append(found, it.Findings...)
-		switch i := itemIndex(d, draftBrief, it.ID); {
-		case i < 0:
-			found = append(found, fmt.Sprintf("plan: card %s has no brief: %s stores it", it.ID, policy.ToolWriteBrief))
-		default:
+		if i := itemIndex(d, draftBrief, it.ID); i >= 0 {
 			found = append(found, d.Items[i].Findings...)
 		}
 	}
@@ -1749,7 +1745,7 @@ func stepFindings(f planFiling, step string, d PlanDraft, p plans.Plan, question
 	case stepPlanRevert:
 		return p, nil
 	}
-	return handInFindings(f.st, f.shape, p, draftFound(d))
+	return handInFindings(f, p, draftFound(d))
 }
 
 // draftRows are the rows of draft d of plan f, which makes plan p, as

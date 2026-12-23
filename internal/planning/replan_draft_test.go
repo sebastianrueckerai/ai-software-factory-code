@@ -450,3 +450,42 @@ func TestAReplanOfThreeLinesOfABriefIsOneEdit(t *testing.T) {
 		t.Fatalf("rows %q, want the one edit", got)
 	}
 }
+
+// A revision stored before a rule came in can hold a criterion the rule
+// refuses: revision 1's board_crud moved under proofs/. A replan that
+// changes only the export card leaves board_crud as it is, and its
+// hand-in raises the finding the filing would, so a revision a human is
+// asked to confirm can be filed.
+func TestAReplanJudgesWhatItLeavesUntouched(t *testing.T) {
+	w := whiteboardWorld(t)
+	_, _, cards := whiteboard()
+	for _, c := range cards {
+		w.putCard(c)
+	}
+	if res, err := w.stagesFile(stagesStepCards, answers.CardsAnswer{}); err != nil || res.Revision != 1 {
+		t.Fatalf("revision 1: %+v, %v", res, err)
+	}
+	if _, err := w.pg.DB().ExecContext(context.Background(), `UPDATE plan_revisions SET plan = jsonb_set(plan, '{criteria}',
+			(SELECT jsonb_agg(CASE WHEN c->>'id' = 'board_crud' THEN jsonb_set(c, '{suite}', '"./proofs/board_crud"') ELSE c END ORDER BY o)
+				FROM jsonb_array_elements(plan->'criteria') WITH ORDINALITY e(c, o)))
+		WHERE task_id = 't-plan' AND revision = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.runner.Timeline().Append(context.Background(), "t-plan", stagesReplanStep,
+		map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "comment": "The export renders at twice the size.", "revision": 1}); err != nil {
+		t.Fatal(err)
+	}
+	w.startRun("t-plan")
+	if res := w.draft(policy.ToolPutCard, map[string]any{"key": "export", "summary": exportSummary}); len(res.Findings) > 0 {
+		t.Fatalf("the put: %q", res.Findings)
+	}
+	const found = `plan: criterion board_crud: suite "./proofs/board_crud" lies under proofs/, where the prover writes the hold-outs' tests, which no card may list: ` +
+		"name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there"
+	res, err := w.stagesFile(stagesStepReplan, map[string]any{})
+	if err != nil || !slices.Contains(res.Findings, found) || res.Revision != 0 {
+		t.Fatalf("the hand-in: %+v, %v; want refused with the finding on board_crud", res, err)
+	}
+	if n := slices.Index(res.Findings, found); slices.Contains(res.Findings[n+1:], found) {
+		t.Fatalf("the hand-in names the finding twice: %q", res.Findings)
+	}
+}

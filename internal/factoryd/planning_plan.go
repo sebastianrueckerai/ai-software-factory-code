@@ -140,7 +140,7 @@ func cardsFindings(cards []plans.PlanCard, limits policy.Limits, pins map[string
 	for _, c := range cards {
 		out = append(out, cardFindings(c, limits, pins)...)
 		if utf8.RuneCountInString(c.Brief) == 0 {
-			out = append(out, "plan: card "+c.Key+": brief empty")
+			out = append(out, "plan: card "+c.Key+" has no brief: write it")
 		}
 	}
 	return out
@@ -1737,7 +1737,7 @@ func readsFinding(work sessionWork, tools []string) string {
 // refuses it; else raw and sha are the plan to store as the task's next
 // revision, the newest's stored row for a re-file of the newest by value.
 func (r *planning) judgeFiling(ctx context.Context, f planFiling, p plans.Plan, cards []string) (_ plans.Plan, raw json.RawMessage, sha string, found []string, err error) {
-	t, shape, st, taskID := f.t, f.shape, f.st, f.t.ID
+	t, st, taskID := f.t, f.st, f.t.ID
 	pins, unread := r.companionPins(ctx, f.v, t.Repository)
 	if len(unread) > 0 {
 		return p, nil, "", unread, nil
@@ -1745,7 +1745,7 @@ func (r *planning) judgeFiling(ctx context.Context, f planFiling, p plans.Plan, 
 	for i := range p.Cards {
 		p.Cards[i].Companions = pins
 	}
-	if p, found = handInFindings(st, shape, p, cards); len(found) > 0 {
+	if p, found = handInFindings(f, p, cards); len(found) > 0 {
 		return p, nil, "", found, nil
 	}
 	// a re-file of the newest revision by value: already stored. By
@@ -1801,22 +1801,36 @@ func (r *planning) filed(ctx context.Context, f planFiling, p plans.Plan, n int,
 	return res, nil
 }
 
-// handInFindings are the findings the hand-in of plan p, a run's whole
-// plan, reads nothing for: items, the findings p's spec, stages, criteria
-// and cards were stored with on their own, then the follow-ups', the
-// stages' and the set's (planSetFindings) and the record's
-// (recordFindings, replanFindings), and p as the hand-in stores it. The
-// plan cuts the stage filingStage names: factoryd stamps it on the plan,
-// and on each card and criterion the newest revision does not hold, so
-// what an earlier stage brought in keeps its stage.
-func handInFindings(st replanState, shape policy.PlanShape, p plans.Plan, items []string) (plans.Plan, []string) {
+// handInFindings are the findings the hand-in of plan f's p, a run's
+// whole plan, refuses it for: items, the findings p's spec, stages,
+// criteria and cards were stored with on their own, then the follow-ups',
+// the stages' and the questions', and every finding its filing raises
+// (filingFindings) on the whole plan, the items a run's draft copied
+// untouched included, each finding once; and p as the hand-in stores it.
+// The plan cuts the stage filingStage names: factoryd stamps it on the
+// plan, and on each card and criterion the newest revision does not hold,
+// so what an earlier stage brought in keeps its stage.
+func handInFindings(f planFiling, p plans.Plan, items []string) (plans.Plan, []string) {
+	st := f.st
 	p = stamped(st.newest, p, filingStage(st.step, st.newest, p.Stages))
 	p.Replaced = replacedSince(st.newest, p)
 	p, started := integrationItems(st, p)
-	for i := range p.Cards {
-		p.Cards[i].Image = cardImage(p.Cards[i].Image)
-	}
-	return p, slices.Concat(items, started, followUpFindings(stageCards(p)), stageSetFindings("plan", p, shape), planSetFindings(p, shape, ""), questionBounds(p.Questions), recordFindings(st, p), replanFindings(st, p))
+	p, filing := filingFindings(st, p, f.shape, f.v.Document.Limits, ProjectPins(f.v, f.t.Repository))
+	found := slices.Concat(items, started, followUpFindings(stageCards(p)), stageSetFindings("plan", p, f.shape), questionBounds(p.Questions), filing)
+	seen := map[string]bool{}
+	return p, slices.DeleteFunc(found, func(line string) bool {
+		was := seen[line]
+		seen[line] = true
+		return was
+	})
+}
+
+// filingFindings are the findings the filing of plan p refuses it for
+// under record st: the plan's (judgePlan) and the record's
+// (recordFindings, replanFindings); and p with its images normalised.
+func filingFindings(st replanState, p plans.Plan, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin) (plans.Plan, []string) {
+	p, found := judgePlan(p, shape, limits, pins)
+	return p, slices.Concat(found, recordFindings(st, p), replanFindings(st, p))
 }
 
 // replacedSince is the Replaced stamp of next, the revision after prev
@@ -2612,23 +2626,21 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 	if err != nil {
 		return ChildrenResult{}, err
 	}
-	p, findings := judgePlan(p, shape, v.Document.Limits, ProjectPins(r.cfg.Policy(), t.Repository))
 	// a card may have ended or merged since the revision was stored: it is
-	// judged again, as at its storing; once its filing started under this
+	// judged again, as at its hand-in; once its filing started under this
 	// replan, it passed every check, its own cards are in the record, and
 	// it goes on
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
 	if err != nil {
 		return ChildrenResult{}, fmt.Errorf("the timeline of %s: %w", t.ID, err)
 	}
-	if n, started := openRevision(tl, stepFiling, plans.StepReplan); started && n == revision {
-		findings = nil
-	} else {
+	var findings []string
+	if n, started := openRevision(tl, stepFiling, plans.StepReplan); !started || n != revision {
 		st, err := r.replanState(ctx, t, tl, revision)
 		if err != nil {
 			return ChildrenResult{}, err
 		}
-		findings = append(findings, slices.Concat(recordFindings(st, p), replanFindings(st, p))...)
+		p, findings = filingFindings(st, p, shape, v.Document.Limits, ProjectPins(r.cfg.Policy(), t.Repository))
 	}
 	if len(findings) > 0 {
 		note := fmt.Sprintf("revision %d files no cards. The planner was told:\n\n%s", revision, "- "+strings.Join(findings, "\n- "))

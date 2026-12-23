@@ -1034,8 +1034,10 @@ was stored. A put, a read, a list or a drop leaves the session running.
 `file_cards` hands the
 stored cards in with the questions: the hand-in judges the stage's
 cards as a whole (`min_cards` to `max_cards` cards, the foundation and
-the integration cards, the dependencies, the citations), and a
-refusal names each card by key and keeps the draft. A row's text or a
+the integration cards, the dependencies, the citations), and it raises
+every finding the filing of the revision would raise, on the whole
+plan, so an item a replan's draft copied untouched meets the rules in
+force too; a refusal names each card by key and keeps the draft. A row's text or a
 brief that the door refuses on its third try stores unchecked, the row
 and the brief each counting their own tries; a put or a brief that
 changes nothing stores nothing and counts no try. The hand-in reads the

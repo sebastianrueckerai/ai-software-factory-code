@@ -166,7 +166,7 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 		t.Fatalf("the facts lack the line bound %q:\n%s", cutBound, facts)
 	}
 	brief := w.podEnvs[0]["FINDINGS"]
-	for _, want := range []string{"The plan draft, a copy of revision 1.", "Cards: 2", "links-api", "links-ui", "drafted", "brief missing", "The hand-in would refuse:", "plan: card links-ui has no brief: write_brief stores it"} {
+	for _, want := range []string{"The plan draft, a copy of revision 1.", "Cards: 2", "links-api", "links-ui", "drafted", "brief missing", "The hand-in would refuse:", "plan: card links-ui has no brief: write it"} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("the brief lacks %q:\n%s", want, brief)
 		}
