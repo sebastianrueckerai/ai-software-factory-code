@@ -196,7 +196,7 @@ func init() {
 		}
 		return s
 	}
-	limit := work(cardfaces.FaceSpec{Ask: cardfaces.LimitAsk, Why: cardfaces.LimitWhy, Answers: cardfaces.Keys(cases.LimitAnswers...)})
+	limit := work(cardfaces.FaceSpec{Ask: cardfaces.LimitAsk, Why: cardfaces.LimitWhy, Answers: cases.LimitAnswers})
 	modelStop := func(stop, why string) cardfaces.FaceSpec {
 		ask := func(f cases.Facts) string {
 			if len(holding(f, cases.ActHandover)) > 0 {
@@ -212,7 +212,7 @@ func init() {
 	CaseFaces = map[casekinds.CaseKind]cardfaces.FaceSpec{
 		casekinds.CaseSessionCap:   limit,
 		casekinds.CaseAgentTimeCap: limit,
-		casekinds.CaseBudgetFloor:  work(cardfaces.FaceSpec{Ask: cardfaces.BudgetFaceAsk, Why: cardfaces.BudgetWhy, Answers: cases.FloorAnswers}),
+		casekinds.CaseBudgetFloor:  work(cardfaces.FaceSpec{Ask: cardfaces.BudgetFaceAsk, Why: cardfaces.BudgetWhy, Answers: cases.LimitAnswers}),
 		casekinds.CaseDayCap:       capFace("The factory's spending limit for today is reached. Wait for it to reset, or end the card?"),
 		casekinds.CaseMonthCap:     capFace("The factory's spending limit for this month is reached. Wait for it to reset, or end the card?"),
 		casekinds.CaseProjectCap:   capFace("This project's spending limit for the month is reached. Wait for it to reset, or end the card?"),
@@ -1067,10 +1067,16 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 			Story:   ff.Story,
 			Suggest: ff.Suggest,
 			Answers: func(f cases.Facts) []string {
-				if ff.Notice {
-					return []string{cases.ActSettle + "/" + cases.VariantNoted, cases.ActNote}
+				// a human overrules the review on any flag of a card whose
+				// review findings stand
+				var overrule []string
+				if len(f.ReviewFindings) > 0 {
+					overrule = []string{cases.ActReverify + "/" + cases.VariantOverrule}
 				}
-				return append(holding(f, ff.Fitting, ff.Also), cmp.Or(ff.Settle, cases.ActSettle), cases.ActNote)
+				if ff.Notice {
+					return slices.Concat([]string{cases.ActSettle + "/" + cases.VariantNoted}, overrule, []string{cases.ActNote})
+				}
+				return slices.Concat(holding(f, ff.Fitting, ff.Also), []string{cmp.Or(ff.Settle, cases.ActSettle)}, overrule, []string{cases.ActNote})
 			},
 		}
 	}

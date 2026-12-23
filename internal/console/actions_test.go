@@ -19,7 +19,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // A human's work card offers its way out and a factory pull request's card its decision.
@@ -313,16 +312,14 @@ func overruleCard(t *testing.T) *rig {
 }
 
 // overruleOf is the resolution an overrule of overruleCard's review with
-// reason takes: a re-verify with a drop verdict on each review finding, the
-// reason the human's, and none on the red check's.
+// reason takes: a re-verify marked as the human's overrule, the reason its
+// note; Act ends each review finding by it, and none of the red check's.
 func overruleOf(reason string) cases.Resolution {
-	drop := sessionfacts.CheckVerdict{State: sessionfacts.CheckDropped, Evidence: "the human overruled the review: " + reason}
-	return cases.Resolution{Action: cases.ActReverify, Note: reason,
-		Verdicts: map[string]sessionfacts.CheckVerdict{"rename the flag": drop, "the flag lacks a test": drop}}
+	return cases.Resolution{Action: cases.ActReverify, Note: reason, Overrule: true}
 }
 
 // A case's form posts the answer its button names with its note. The overrule re-verifies
-// with its drops and End the card closes with the note. An overrule with no note, or with a
+// as the human's overrule and End the card closes with the note. An overrule with no note, or with a
 // note past the answer's bound, is refused with no Act.
 func TestAFacePressAnswersAsItsAnswer(t *testing.T) {
 	press := func(t *testing.T, action, note string) (*rig, *httptest.ResponseRecorder) {

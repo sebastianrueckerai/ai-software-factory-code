@@ -14,7 +14,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -140,7 +139,7 @@ func (a Answer) Press(f Facts, values map[string]string, note string) (Resolutio
 		}
 		res.Args["eur"] = eur
 	case a.Action == ActReverify && a.Variant == VariantOverrule:
-		res.Verdicts = overruled(f.CaseFacts, res.Note)
+		res.Overrule = true
 	}
 	return res, nil
 }
@@ -257,22 +256,6 @@ func cmpNote(field, note string) string {
 		return note
 	}
 	return field
-}
-
-// overruled are the drop verdicts a human's overrule of the review carries
-// on facts f: one on each finding the head's newest review raised, the
-// human's reason its evidence; nil when the review raised none.
-func overruled(f CaseFacts, reason string) map[string]sessionfacts.CheckVerdict {
-	var out map[string]sessionfacts.CheckVerdict
-	for _, id := range f.ReviewFindings {
-		if text := f.FindingTexts[id]; text != "" {
-			if out == nil {
-				out = map[string]sessionfacts.CheckVerdict{}
-			}
-			out[text] = sessionfacts.CheckVerdict{State: sessionfacts.CheckDropped, Evidence: "the human overruled the review: " + reason}
-		}
-	}
-	return out
 }
 
 // MoneyTouched is the field of a room's press that says whether the human

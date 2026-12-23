@@ -1522,7 +1522,7 @@ func (r *gates) reviewChecks(ctx context.Context, repo kernel.Repo, commit strin
 // each to the part holding the file it names (partOf), so the call that
 // reads the file judges it; the review keeps part 1's. A finding a human
 // overruled is no finding of any part: the review reads it as overruled.
-func lastReview(earlier []gateresults.Review, parts [][]forge.FileDiff, answers map[string][]FindingAnswerStep) (*reviewLast, [][]reviewLastFinding) {
+func lastReview(earlier []gateresults.Review, parts [][]forge.FileDiff, answers map[string][]FindingAnswerStep, overruled map[string]bool) (*reviewLast, [][]reviewLastFinding) {
 	byPart := make([][]reviewLastFinding, len(parts))
 	found := gateresults.LastVerdict(earlier)
 	if found == nil {
@@ -1532,10 +1532,8 @@ func lastReview(earlier []gateresults.Review, parts [][]forge.FileDiff, answers 
 	for _, f := range found[0].Findings {
 		id := carddigest.FindingID(f)
 		lf := reviewLastFinding{ID: id, Text: f}
-		overruled := false
 		newest := map[string]int{}
 		for _, a := range answers[id] {
-			overruled = overruled || a.Answer == FindingOverruled
 			ra := reviewFindingAnswer{Answer: a.Answer, By: a.By, Why: a.Why, Evidence: a.Read}
 			if i, ok := newest[a.By]; ok {
 				lf.Answers[i] = ra
@@ -1544,7 +1542,7 @@ func lastReview(earlier []gateresults.Review, parts [][]forge.FileDiff, answers 
 			newest[a.By] = len(lf.Answers)
 			lf.Answers = append(lf.Answers, ra)
 		}
-		if overruled {
+		if overruled[id] {
 			last.Overruled = append(last.Overruled, lf)
 			continue
 		}
@@ -1553,6 +1551,31 @@ func lastReview(earlier []gateresults.Review, parts [][]forge.FileDiff, answers 
 	}
 	last.Findings = byPart[0]
 	return last, byPart
+}
+
+// dropOverruled drops from rv every finding a human overruled, whatever
+// round raises its words again, with its claims: a human's word ended it.
+// A concerns verdict left with no finding approves.
+func dropOverruled(rv gateresults.Review, overruled map[string]bool) gateresults.Review {
+	var findings []string
+	var claims []gateresults.Claim
+	for i, f := range rv.Findings {
+		if overruled[carddigest.FindingID(f)] {
+			continue
+		}
+		for _, c := range rv.Claims {
+			if c.Finding == i {
+				c.Finding = len(findings)
+				claims = append(claims, c)
+			}
+		}
+		findings = append(findings, f)
+	}
+	if len(findings) < len(rv.Findings) && len(findings) == 0 && rv.Verdict == "concerns" {
+		rv.Verdict = "approve"
+	}
+	rv.Findings, rv.Claims = findings, claims
+	return rv
 }
 
 // keptFindings are the findings of a review's answer: the last review's
@@ -1815,7 +1838,8 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 	limit := pinned.Limits.ReviewDiffBytes()
 	parts := DiffParts(prFiles, limit)
 	names := newNameIndex(parts)
-	last, lastFindings := lastReview(earlier, parts, answered)
+	overruled := OverruledFindings(tl)
+	last, lastFindings := lastReview(earlier, parts, answered, overruled)
 	// the last verdict-bearing review's carried claims run on this head
 	// before the model call; their outcomes feed the input, and the
 	// cache answers their re-filings without a second run
@@ -1917,6 +1941,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 		// it rode, re-filed by its text; a drop of the last finding
 		// turns a concerns verdict no less than a refuted claim does
 		rv = dropCarried(rv, carried)
+		rv = dropOverruled(rv, overruled)
 		turnVerdict(&rv)
 		if criteria != nil {
 			r.reviewCriteriaStep(ctx, t, criteria.plan, criteria.revision, round)

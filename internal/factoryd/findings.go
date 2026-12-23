@@ -54,28 +54,20 @@ func (s FindingAnswerStep) detail() map[string]any {
 // ReviewFindingsOf are the open review findings of a card's timeline, by
 // id in the order the review raised them, with their texts: those of the
 // newest model review that gave a verdict, less the ones a human
-// overruled since.
+// overruled (OverruledFindings).
 func ReviewFindingsOf(timeline []byte) (order []string, texts map[string]string) {
 	var findings []string
-	overruled := map[string]bool{}
 	for _, line := range bytes.Split(timeline, []byte("\n")) {
 		var l struct {
 			Step     string   `json:"step"`
 			Verdict  string   `json:"verdict"`
 			Findings []string `json:"findings"`
-			Finding  string   `json:"finding"`
-			Answer   string   `json:"answer"`
 		}
-		if json.Unmarshal(line, &l) != nil {
-			continue
-		}
-		switch {
-		case l.Step == "model_review" && l.Verdict != "":
-			findings, overruled = l.Findings, map[string]bool{}
-		case l.Step == StepFindingAnswer && l.Answer == FindingOverruled:
-			overruled[l.Finding] = true
+		if json.Unmarshal(line, &l) == nil && l.Step == "model_review" && l.Verdict != "" {
+			findings = l.Findings
 		}
 	}
+	overruled := OverruledFindings(timeline)
 	texts = map[string]string{}
 	for _, f := range findings {
 		if id := carddigest.FindingID(f); !overruled[id] && texts[id] == "" {
@@ -83,6 +75,24 @@ func ReviewFindingsOf(timeline []byte) (order []string, texts map[string]string)
 		}
 	}
 	return order, texts
+}
+
+// OverruledFindings are the ids of the findings a human overruled on a
+// card's timeline, at any time: a human's word ends a finding outright,
+// whatever review raises its words again.
+func OverruledFindings(timeline []byte) map[string]bool {
+	out := map[string]bool{}
+	for _, line := range bytes.Split(timeline, []byte("\n")) {
+		var l struct {
+			Step    string `json:"step"`
+			Finding string `json:"finding"`
+			Answer  string `json:"answer"`
+		}
+		if json.Unmarshal(line, &l) == nil && l.Step == StepFindingAnswer && l.Answer == FindingOverruled {
+			out[l.Finding] = true
+		}
+	}
+	return out
 }
 
 // labelledFindings are a session's findings as its brief lists them, each

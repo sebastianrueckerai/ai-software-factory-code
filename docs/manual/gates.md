@@ -440,7 +440,23 @@ The workflow then waits, without a timer, for `approved`, a change
 request, `pr_merged`, `pr_closed` or `issue_closed`. The answer
 `reverify` ("Check the work again") to the merge approval runs the
 gates again from the first stage on the same head, and a new approval
-request follows. The console approves
+request follows.
+
+"Overrule the review" (`reverify` pressed in its `overrule` form, with
+the human's reason) is a human's alone: a resolution that carries it from
+any other rung is refused ("Only a human overrules the review"), and the
+project agent's answer tool cannot carry it. It ends every review
+finding that stands: `Act` writes a `finding_answer` step `overruled` for
+each, the reason its why, before the run hears the answer. An overruled
+finding is ended for good (`OverruledFindings`): no review lists it
+again, a review that raises its words again has the finding dropped by
+code, and the card's facts count it open no more. A face offers the
+overrule wherever review findings stand: the session cap, the agent time
+cap and the budget floor (`cases.LimitAnswers`), a gate stop of a refused
+review, the review that keeps its findings (`findings_repeated`), and
+every monitor flag of a card whose review findings stand, where it ends
+the findings while the card's session runs and the card goes on; the
+stops the run waits on check the work again. The console approves
 by submitting the human's APPROVED review through the human's own OAuth
 token, then calling `factoryd.ApproveMerge` (a pending merge request of
 that task and pull request is required), which signals `approved` with

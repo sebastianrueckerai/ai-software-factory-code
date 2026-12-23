@@ -163,6 +163,9 @@ func (r *ladder) Act(ctx context.Context, in ActInput) (ActResult, error) {
 	if in.Rung == 2 {
 		in.By = kernel.ChatUser
 	}
+	if in.Res.Overrule && in.Rung != 3 {
+		return ActResult{}, ErrActRefused("Only a human overrules the review. Answer a finding you hold wrong with a refutation and its evidence, for the next review to judge, or hand the ask up.")
+	}
 	out, err := r.act(ctx, in)
 	if in.CaseID != 0 && (err != nil || out.Case.Status == cases.CaseAtHuman && cases.KindRow(out.Case.Kind).Question && in.Res.Action == cases.ActExtend) {
 		// a refused press, or a draw that left its question open: the face
@@ -393,6 +396,13 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	var drew []cases.CaseAction
 	if draw != nil {
 		drew = drawActions(res, *draw)
+	}
+	if in.Res.Overrule {
+		// the findings end before the run hears the answer: its next review
+		// reads them overruled
+		if err := r.overrule(ctx, t, in, f); err != nil {
+			return out, ranErr(out.Did, err)
+		}
 	}
 	if err := r.actWrite(ctx, t, c, in, own, slices.Concat(in.Did, out.Did, drew), out.Comment, draw, ends); err != nil {
 		return out, ranErr(out.Did, err)
@@ -967,6 +977,19 @@ func (r *ladder) confirmAudit(ctx context.Context, t kernel.Task, in ActInput, f
 			return err
 		}
 		done[id] = true
+	}
+	return nil
+}
+
+// overrule ends every review finding that stands on facts f by a human's
+// word: a finding_answer step each, the answer's note its why. The next
+// review reads them overruled and judges them no more.
+func (r *ladder) overrule(ctx context.Context, t kernel.Task, in ActInput, f cases.CaseFacts) error {
+	for _, id := range f.ReviewFindings {
+		step := FindingAnswerStep{Finding: id, Text: f.FindingTexts[id], Answer: FindingOverruled, Why: strings.TrimSpace(in.Res.Note), By: in.By}
+		if err := r.timeline.Append(ctx, t.ID, StepFindingAnswer, step.detail()); err != nil {
+			return err
+		}
 	}
 	return nil
 }

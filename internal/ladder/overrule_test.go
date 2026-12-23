@@ -1,0 +1,79 @@
+package ladder_test
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+)
+
+// Card #3108 stood at its session cap with round 3's two findings open. A
+// human's "Overrule the review" ends both: a finding_answer step each,
+// overruled, with the human's reason, so no finding of the card stays open
+// for the next review. The project agent's overrule is refused: only a
+// human ends a finding.
+func TestAHumansOverruleEndsTheReviewsFindings(t *testing.T) {
+	w := newWorld(t)
+	ctx := w.t.Context()
+	issue := w.fj.AddIssue(demoRepo, "factory-agent", "Look into the alert 5xx rate above 5 % on factory-gateway", "work")
+	w.task("t-3108", "waiting-human", func(c *kernel.Task) { c.BudgetEUR = 5; c.IssueNumber = issue.Number; c.PRNumber = 3113 })
+	a := "cmd/fake-provider/main.go: the change adds fake answers (proof judgment, field repair) and nothing for the card's fault."
+	b := "Reproduction command: it starts the fake provider on 127.0.0.1:18099 and posts two tool answers to it."
+	line, _ := json.Marshal(map[string]any{"step": "model_review", "commit": "1b4e70e", "verdict": "concerns", "findings": []string{a, b}, "round": 3, "pr": 3113})
+	if err := w.obj.Put(ctx, "sessions/t-3108/timeline.jsonl", append(line, '\n')); err != nil {
+		t.Fatal(err)
+	}
+	c := w.tripCapCase("t-3108")
+	w.exec(`UPDATE cases SET facts = facts || '{"head":"1b4e70e"}'::jsonb WHERE id = $1`, c.ID)
+	const why = "The review's premise is wrong: the load test project's models go to the scripted provider."
+	overrule := cases.Resolution{Action: cases.ActReverify, Overrule: true, Note: why}
+	if _, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-3108", CaseID: c.ID, By: kernel.ChatUser, Rung: 2, Res: overrule}); err == nil || !strings.Contains(err.Error(), "Only a human overrules the review.") {
+		t.Fatalf("the project agent's overrule: %v, want it refused", err)
+	}
+	w.act(factoryd.ActInput{TaskID: "t-3108", CaseID: c.ID, By: "controller", Rung: 3, Res: overrule})
+	tl, err := w.obj.Get(ctx, "sessions/t-3108/timeline.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []factoryd.FindingAnswerStep
+	for _, l := range strings.Split(strings.TrimSpace(string(tl)), "\n") {
+		var s struct {
+			Step string `json:"step"`
+			factoryd.FindingAnswerStep
+		}
+		if json.Unmarshal([]byte(l), &s) == nil && s.Step == factoryd.StepFindingAnswer {
+			got = append(got, s.FindingAnswerStep)
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("%d finding_answer steps, want one per finding: %s", len(got), tl)
+	}
+	for i, text := range []string{a, b} {
+		if s := got[i]; s.Finding != carddigest.FindingID(text) || s.Text != text || s.Answer != factoryd.FindingOverruled || s.By != "controller" || s.Why != why {
+			t.Errorf("step %d = %+v, want %s overruled by controller", i, s, carddigest.FindingID(text))
+		}
+	}
+	if order, _ := factoryd.ReviewFindingsOf(tl); len(order) != 0 {
+		t.Errorf("open findings after the overrule: %v, want none", order)
+	}
+}
+
+// A monitor flag of a card whose review findings stand offers the overrule
+// beside its own answers: card #3108's two unjudged-session notices
+// reached a human, who could only press "It is fine, go on".
+func TestAFlagOfACardWithOpenFindingsOffersTheOverrule(t *testing.T) {
+	open := cases.Facts{CaseFacts: cases.CaseFacts{Kind: casekinds.CaseMonitorFlag, Flag: "checkin_cut", ReviewFindings: []string{"1006937116ea"}}}
+	if got, want := factoryd.FlagFaces["checkin_cut"].Answers(open), []string{cases.ActSettle + "/" + cases.VariantNoted, cases.ActReverify + "/" + cases.VariantOverrule, cases.ActNote}; !slices.Equal(got, want) {
+		t.Errorf("the flag's answers %q, want %q", got, want)
+	}
+	open.ReviewFindings = nil
+	if got, want := factoryd.FlagFaces["checkin_cut"].Answers(open), []string{cases.ActSettle + "/" + cases.VariantNoted, cases.ActNote}; !slices.Equal(got, want) {
+		t.Errorf("the flag's answers with no finding %q, want %q", got, want)
+	}
+}

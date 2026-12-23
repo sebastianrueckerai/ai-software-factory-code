@@ -7,13 +7,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
-// LimitAnswers are the answers of a stop on the session cap or the agent
-// time cap.
-var LimitAnswers = []string{ActExtend, ActSuccessor, ActClose, ActNote}
-
-// FloorAnswers are a budget floor's answers: the overrule of the review
-// when its findings stand, since no session is needed to drop them.
-func FloorAnswers(f Facts) []string {
+// LimitAnswers are the answers of a stop on the session cap, the agent
+// time cap or the budget floor: the overrule of the review when its
+// findings stand, since no session is needed to drop them.
+func LimitAnswers(f Facts) []string {
 	if len(f.ReviewFindings) == 0 {
 		return []string{ActExtend, ActSuccessor, ActClose, ActNote}
 	}
@@ -58,12 +55,8 @@ func stopAnswers(kind casekinds.CaseKind, f CaseFacts) string {
 	rung := f.AnswersFor
 	f.Kind, f.AnswersFor, f.weighing = kind, 0, true
 	facts := Facts{CaseFacts: f}
-	keys := LimitAnswers
-	if kind == casekinds.CaseBudgetFloor {
-		keys = FloorAnswers(facts)
-	}
 	var names []string
-	for _, key := range keys {
+	for _, key := range LimitAnswers(facts) {
 		a, ok := AnswerOf(key)
 		if act, known := ActionByName(a.Action); !ok || !AnswerHolds(a, facts) || rung != 0 && known && !act.Rungs[rung] {
 			continue
