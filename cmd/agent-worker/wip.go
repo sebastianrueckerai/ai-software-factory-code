@@ -102,21 +102,16 @@ func (w *wipServe) serve(mux *http.ServeMux, authorized func(http.ResponseWriter
 			rw.WriteHeader(http.StatusNoContent)
 			return
 		}
-		fi, err := os.Stat(bundle) // #nosec G703 -- a path this file built itself, inside the staging repo it made
+		defer bundle.Close() // #nosec G307 -- the body is done with; a read file's close failure is not worth an answer
+		fi, err := bundle.Stat()
 		if err != nil || fi.Size() > wipBundleCap {
 			http.Error(rw, "the work tree's bundle is over the answer's bound", http.StatusInternalServerError)
 			return
 		}
-		f, err := os.Open(bundle) // #nosec G304 G703 -- a path this file built itself, inside the staging repo it made
-		if err != nil {
-			http.Error(rw, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		defer f.Close() // #nosec G307 -- the body is done with; a read file's close failure is not worth an answer
 		rw.Header().Set(wipCommitHeader, commit)
 		rw.Header().Set("Content-Type", "application/x-git-bundle")
 		rw.Header().Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
-		_, _ = io.Copy(rw, f)
+		_, _ = io.Copy(rw, bundle)
 	})
 }
 
@@ -129,10 +124,10 @@ var errHeldBack = errors.New("the agent's HEAD is no commit past the start on it
 // its look and then removes the repo — must not run before the answer's
 // body is written. commit is empty, with no bundle, when the tree is the
 // start's. onCommit holds back a HEAD that is no commit to keep.
-func (w *wipServe) stage(onCommit bool) (commit, bundle string, done func(), err error) {
+func (w *wipServe) stage(onCommit bool) (commit string, bundle *os.File, done func(), err error) {
 	own, err := os.MkdirTemp(filepath.Dir(w.repoDir), ".wip-")
 	if err != nil {
-		return "", "", nil, err
+		return "", nil, nil, err
 	}
 	done = func() {
 		if w.probe != nil {
@@ -141,18 +136,21 @@ func (w *wipServe) stage(onCommit bool) (commit, bundle string, done func(), err
 		os.RemoveAll(own) // #nosec G104 -- the staging repo is done with; a removal that fails leaves a temp dir
 	}
 	if commit, err = w.commit(own, onCommit); err != nil || commit == "" {
-		return "", "", done, err
+		return "", nil, done, err
 	}
 	git := w.git(own)
 	// the staged tree is not reachable from the agent's HEAD, so the
 	// bundle's tip is the WIP commit itself: the objects the answer ships
 	// are the base's lack, not the agent's history
 	if _, err := git(nil, "update-ref", "refs/heads/wip", commit); err != nil {
-		return "", "", done, err
+		return "", nil, done, err
 	}
-	bundle = filepath.Join(own, "wip.bundle")
-	if _, err := git(nil, "bundle", "create", "-q", bundle, w.base+"..refs/heads/wip"); err != nil {
-		return "", "", done, err
+	path := filepath.Join(own, "wip.bundle")
+	if _, err := git(nil, "bundle", "create", "-q", path, w.base+"..refs/heads/wip"); err != nil {
+		return "", nil, done, err
+	}
+	if bundle, err = os.Open(path); err != nil { // #nosec G304 -- a path this file built itself, inside the staging repo it made
+		return "", nil, done, err
 	}
 	return commit, bundle, done, nil
 }
