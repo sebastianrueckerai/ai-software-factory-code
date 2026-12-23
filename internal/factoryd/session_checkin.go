@@ -738,7 +738,7 @@ func priorIDs(priors []sessionfacts.PriorFinding) string {
 // The last call comes at the call cap or once an evidence call as long as
 // the longest so far would not end before the answer is due, whichever is
 // first, and an evidence call is cut where the answer would keep less than
-// twice its time (evidenceDue). An answer call the cap cuts fails it at
+// the reserve evidenceDue gives it. An answer call the cap cuts fails it at
 // its time cap (checkin_time_cap). A scheduled check-in that fails this
 // way continues, and one at a session's start hands over with no note and
 // no verdicts, as a refused one does; each keeps its reason kind. Every
@@ -913,7 +913,7 @@ type convEnd struct {
 // call comes at the call cap or once an evidence call as long as the
 // longest so far would not end before the answer is due, whichever is
 // first, and an evidence call is cut where the answer would keep less than
-// twice its time (evidenceDue).
+// the reserve evidenceDue gives it.
 // A call the time cap cuts ends it at the time cap. A provider that refuses
 // a call ends it refused. Every call lands in the result.
 func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, alias string, c conversation) convEnd {
@@ -1051,8 +1051,9 @@ func CheckinAnswerDue(timeCap, longest time.Duration) time.Duration {
 
 // evidenceDue is how long after the check-in starts an evidence call made
 // at elapsed is cut: the answer's due as if that call were the longest and
-// ran a third of the time left, so the answer keeps twice the call's own
-// time.
+// ran a third of the time left, so the answer keeps twice that third, or
+// twice the longest call so far, held between policy.CheckinCallTime and
+// half the cap.
 func evidenceDue(timeCap, elapsed, longest time.Duration) time.Duration {
 	return CheckinAnswerDue(timeCap, max(longest, (timeCap-elapsed)/3))
 }

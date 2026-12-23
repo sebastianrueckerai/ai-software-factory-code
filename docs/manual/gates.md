@@ -727,8 +727,9 @@ session's statement carries no pace line. A conversation gets
 `limits.checkin_calls` (20) calls, the last without tools, and
 `limits.checkin_time` (90 s a call when absent, 30m at 20 calls, at most
 30m, and never past the session's end). An evidence call is cut where
-the answer would keep less than twice the call's own time, and the answer
-is asked next. Past either cap, the check-in has
+the answer would keep less than twice a third of the time left when the
+call starts, or twice the longest call so far when that is longer, held
+between 90 s and half the time cap, and the answer is asked next. Past either cap, the check-in has
 failed, which is the factory's own failure, not the card's work: a
 scheduled check-in continues, one at a session's start lets the session
 run unjudged, any other opens

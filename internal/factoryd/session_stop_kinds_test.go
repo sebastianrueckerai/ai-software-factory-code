@@ -378,11 +378,12 @@ func TestACheckinsStopEndsItBeforeItsNextCall(t *testing.T) {
 	}
 }
 
-// An evidence call is cut where the answer keeps twice the call's own time,
-// as if the call were the longest so far: of a 10-minute check-in at 40 s
-// with 20 s the longest, the call made then ends at 5m0s (the 397 s call of
-// 2026-12-23 ran to 7m18s and left the answer 2m42s). Late in the
-// conversation the 90 s floor holds the due where it was.
+// An evidence call is cut where the answer keeps twice a third of the time
+// left, or twice the longest call so far, held between 90 s and half the
+// cap: of a 10-minute check-in at 40 s with 20 s the longest, the call made
+// then ends at 5m0s, half the cap (the 397 s call of 2026-12-23 ran to
+// 7m18s and left the answer 2m42s). Late in the conversation the reserve
+// shrinks with the time left, down to the 90 s floor.
 func TestAnEvidenceCallLeavesTheAnswerTwiceItsOwnTime(t *testing.T) {
 	for _, tc := range []struct {
 		elapsed, longest, want time.Duration
