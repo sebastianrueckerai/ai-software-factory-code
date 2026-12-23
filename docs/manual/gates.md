@@ -1450,7 +1450,8 @@ claim in lower case with its letters and digits alone, repeats one.
 
 A human drops a kept hold-out at any time before a criteria gate of the
 plan's cards found it green: the plan card's fold lists each hold-out a
-decision reached, and its Drop it takes the human's note as the reason,
+decision reached, one a gate found green as met and with no Drop it,
+and a kept one's Drop it takes the human's note as the reason,
 which the row keeps (`drop_reason`). The prover then owes it no test, a
 stored test of it does not run at the gate, and a filing of the prover
 that comes later leaves the drop standing. An agent may not drop a kept

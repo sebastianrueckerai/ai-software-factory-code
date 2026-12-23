@@ -1030,9 +1030,9 @@ func (c *Console) planFoldOf(ctx context.Context, v *boardView, k card, p *facto
 }
 
 // decidedHoldouts are plan card k's extra promises a decision reached, in
-// their order: a dropped one with its reason, a kept one with Drop it,
-// which a human gives with a note at any time before a criteria gate
-// found it met (doDecideHoldout).
+// their order: a dropped one with its reason, one a criteria gate found
+// met as met, and a kept one with Drop it, which a human gives with a
+// note (doDecideHoldout).
 func (c *Console) decidedHoldouts(ctx context.Context, v *boardView, k card, f cases.Facts) ([]holdoutRow, error) {
 	proofs, err := c.cfg.Tasks.PlanProofs(ctx, k.ID)
 	if err != nil {
@@ -1046,7 +1046,10 @@ func (c *Console) decidedHoldouts(ctx context.Context, v *boardView, k card, f c
 			continue
 		}
 		row := holdoutRow{Claim: clean(pp.Claim), Inputs: clean(pp.Inputs), Expected: clean(pp.Expected), Words: holdoutBlurbs[pp.State], DropReason: clean(pp.DropReason)}
-		if pp.State != gateresults.ProofDropped {
+		switch {
+		case pp.Met:
+			row.Words = "kept, met at a criteria gate"
+		case pp.State != gateresults.ProofDropped:
 			view := c.answerOf(ctx, v, k, fmt.Sprintf("holdout-%d", pp.Idx), drop.Key(), drop, f, func(cases.Answer, string) (*pressForm, func(string) string) {
 				return &pressForm{CSRF: v.csrf, Filter: k.Filter, Post: "/tasks/" + k.ID + "/plan/holdout", Max: maxPlanAnswer,
 					Values: []hidden{{"revision", strconv.Itoa(pp.Round)}, {"index", strconv.Itoa(pp.Idx)}, {"verb", "drop"}}}, func(field string) string { return field }

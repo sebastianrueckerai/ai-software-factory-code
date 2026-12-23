@@ -36,11 +36,13 @@ func (s *proofsStore) PutPlanProofs(ctx context.Context, id string, round int, p
 	return n > 0, err
 }
 
-// PlanProofs are task id's proof rows in idx order, every round's.
+// PlanProofs are task id's proof rows in idx order, every round's, a
+// hold-out not dropped that a criteria gate found green Met.
 func (s *proofsStore) PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT idx, round, id, origin, criterion, claim, inputs, expected,
-		state, path, suite, name, code, artifact, result, output, flag, judgment, blocker, judgment_reason, recommendation, drop_reason FROM plan_proofs
-		WHERE task_id = $1 ORDER BY idx`, id)
+		state, path, suite, name, code, artifact, result, output, flag, judgment, blocker, judgment_reason, recommendation, drop_reason,
+		origin = 'hold-out' AND state <> 'dropped' AND `+holdoutMet+` FROM plan_proofs
+		WHERE task_id = $1 ORDER BY idx`, id) // #nosec G202 -- holdoutMet is a constant
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +52,7 @@ func (s *proofsStore) PlanProofs(ctx context.Context, id string) ([]gateresults.
 		var h gateresults.PlanProof
 		if err := rows.Scan(&h.Idx, &h.Round, &h.ID, &h.Origin, &h.Criterion, &h.Claim, &h.Inputs, &h.Expected,
 			&h.State, &h.Path, &h.Suite, &h.Name, &h.Code, &h.Artifact, &h.Result, &h.Output, &h.Flag,
-			&h.Judgment, &h.Blocker, &h.JudgmentReason, &h.Recommendation, &h.DropReason); err != nil {
+			&h.Judgment, &h.Blocker, &h.JudgmentReason, &h.Recommendation, &h.DropReason, &h.Met); err != nil {
 			return nil, err
 		}
 		out = append(out, h)
@@ -179,17 +181,13 @@ func (s *proofsStore) JudgePlanProofs(ctx context.Context, id string, judged []g
 // the plan does not hold.
 func (s *proofsStore) DropPlanProof(ctx context.Context, id string, idx int, reason string) (bool, error) {
 	var dropped, holds, met bool
-	err := s.db.QueryRowContext(ctx, `WITH met AS (SELECT EXISTS (SELECT 1 FROM events e JOIN tasks c ON c.id = e.task_id
-				WHERE c.parent_task = $1 AND e.kind = 'gate_criteria'
-					AND (e.detail->'holdouts' @> jsonb_build_array(jsonb_build_object('id', $4::text, 'verdict', 'green'))
-						OR e.detail->'proofs' @> jsonb_build_array(jsonb_build_object('id', $4::text, 'met', true)))) AS met),
-			done AS (UPDATE plan_proofs SET state = 'dropped', drop_reason = $3, decided_at = now()
+	err := s.db.QueryRowContext(ctx, `WITH done AS (UPDATE plan_proofs SET state = 'dropped', drop_reason = $3, decided_at = now()
 				WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out' AND state IN ('okayed', 'filed', 'stored', 'opened')
-					AND NOT (SELECT met FROM met)
+					AND NOT `+holdoutMet+`
 				RETURNING 1)
 		SELECT EXISTS (SELECT 1 FROM done), EXISTS (SELECT 1 FROM plan_proofs WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out'),
-			(SELECT met FROM met) AND EXISTS (SELECT 1 FROM plan_proofs WHERE task_id = $1 AND idx = $2 AND state <> 'dropped')`,
-		id, idx, reason, holdoutEntry(idx)).Scan(&dropped, &holds, &met)
+			EXISTS (SELECT 1 FROM plan_proofs WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out' AND state <> 'dropped' AND `+holdoutMet+`)`,
+		id, idx, reason).Scan(&dropped, &holds, &met) // #nosec G202 -- holdoutMet is a constant
 	switch {
 	case err != nil:
 		return false, err
@@ -271,6 +269,15 @@ var ErrNoHoldout = errors.New("no such hold-out")
 // ErrHoldoutClick refuses a click the hold-out's state takes not: a row
 // decided already.
 var ErrHoldoutClick = errors.New("the hold-out takes no such click now")
+
+// holdoutMet says, of the plan_proofs row in its query, whether a
+// criteria gate of its plan's cards found it green: its gate_criteria
+// event names its entry id (holdoutEntry) green among the hold-outs, or
+// met among the opened proofs.
+const holdoutMet = `EXISTS (SELECT 1 FROM events e JOIN tasks c ON c.id = e.task_id
+	WHERE c.parent_task = plan_proofs.task_id AND e.kind = 'gate_criteria'
+		AND (e.detail->'holdouts' @> jsonb_build_array(jsonb_build_object('id', 'holdout-' || plan_proofs.idx, 'verdict', 'green'))
+			OR e.detail->'proofs' @> jsonb_build_array(jsonb_build_object('id', 'holdout-' || plan_proofs.idx, 'met', true))))`
 
 // ErrHoldoutMet refuses the drop of a hold-out a criteria gate found green.
 var ErrHoldoutMet = errors.New("a criteria gate found the hold-out met")

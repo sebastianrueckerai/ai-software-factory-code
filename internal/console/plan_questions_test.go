@@ -262,25 +262,38 @@ func TestAnExtraPromiseIsKeptOnlyOnTheFactsTheThreadHolds(t *testing.T) {
 
 // A human drops a kept extra promise on the plan's card: the plan's fold
 // lists the extra promises a decision reached, a kept one with Drop it and
-// a note. A press with no note is refused, the agent is told the drop is
-// the human's, and the human's drop with a note takes it off the plan,
-// the drawer then showing it dropped with the note.
+// a note, and one a criteria gate of the plan's cards found green as met,
+// with no Drop it. A press with no note is refused, the agent is told the
+// drop is the human's, and the human's drop with a note takes it off the
+// plan, the drawer then showing it dropped with the note.
 func TestAHumanDropsAKeptExtraPromiseOnThePlansCard(t *testing.T) {
 	r, _ := newReadsRig(t)
 	plan, _ := json.Marshal(plans.Plan{Summary: "An API."})
 	r.patch(t, "t-p", `status = 'running'`)
 	r.rewritePlan(t, "t-p", 1, plan)
-	const claim = "A label holding a double quote is stored and read back as the same label"
+	const claim, green = "A label holding a double quote is stored and read back as the same label", "An edge a to b and b to a both draw"
 	if _, err := r.pg.PutPlanProofs(t.Context(), "t-p", 1, []gateresults.PlanProof{{Idx: 1, Round: 1, ID: "label_round_trip", Origin: gateresults.ProofOriginHoldout,
-		State: gateresults.ProofOkayed, Claim: claim, Inputs: "a label a\"b", Expected: "the label a\"b"}}); err != nil {
+		State: gateresults.ProofOkayed, Claim: claim, Inputs: "a label a\"b", Expected: "the label a\"b"},
+		{Idx: 2, Round: 1, ID: "edge_pair", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofOkayed, Claim: green, Inputs: "edges a-b and b-a", Expected: "two arrows"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-p-int", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/code",
+		Source: kernel.SourcePlan, Parent: "t-p", PlanKey: "int", Objective: "card"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pg.DB().ExecContext(t.Context(), `INSERT INTO events (repository, task_id, kind, actor, via, detail)
+		VALUES ('sf/code', 't-p-int', 'gate_criteria', 'factoryd', 'factoryd', '{"holdouts": [{"id": "holdout-2", "verdict": "green"}]}')`); err != nil {
 		t.Fatal(err)
 	}
 	ck, s := r.loggedIn(t)
 	opened := drawer(t, r, ck, "t-p", "overview")
-	for _, want := range []string{"<h4>The extra promises</h4>", "<b>" + claim + "</b> kept", `data-answer="drop_holdout/kept"`, "Why it goes", `name="verb" value="drop"`} {
+	for _, want := range []string{"<h4>The extra promises</h4>", "<b>" + claim + "</b> kept", "<b>" + green + "</b> kept, met at a criteria gate", `data-answer="drop_holdout/kept"`, "Why it goes", `name="verb" value="drop"`} {
 		if !strings.Contains(opened, want) {
 			t.Fatalf("the plan's drawer lacks %q:\n%s", want, opened)
 		}
+	}
+	if n := strings.Count(opened, `name="index" value=`); n != 1 {
+		t.Fatalf("the plan's drawer offers %d drops, want the unmet one's alone:\n%s", n, opened)
 	}
 	req := httptest.NewRequest(http.MethodPost, "/tasks/t-p/plan/holdout", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
@@ -301,7 +314,7 @@ func TestAHumanDropsAKeptExtraPromiseOnThePlansCard(t *testing.T) {
 		t.Fatalf("the human's drop: %v", err)
 	}
 	rows, err := r.pg.PlanProofs(t.Context(), "t-p")
-	if err != nil || len(rows) != 1 || rows[0].State != gateresults.ProofDropped || rows[0].DropReason != why {
+	if err != nil || len(rows) != 2 || rows[0].State != gateresults.ProofDropped || rows[0].DropReason != why {
 		t.Fatalf("rows %+v (%v), want the extra promise dropped with the note", rows, err)
 	}
 	opened = drawer(t, r, ck, "t-p", "overview")

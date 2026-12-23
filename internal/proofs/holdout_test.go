@@ -205,6 +205,13 @@ func TestAHumanDropsAKeptExtraPromiseUntilAGateMetIt(t *testing.T) {
 			t.Fatalf("after %s of %d: %s %q, want %s %q", c.verb, c.idx, row.State, row.DropReason, c.state, c.stated)
 		}
 	}
+	var met []bool
+	for _, row := range r.proofRows() {
+		met = append(met, row.Met)
+	}
+	if want := []bool{false, false, false, true}; !slices.Equal(met, want) {
+		t.Fatalf("the rows read met %v, want %v: the one the gate found green alone", met, want)
+	}
 	if err := r.pg.FilePlanProofs(ctx, r.plan(), []gateresults.PlanProof{stored(1, "kept", gateresults.ProofFiled)}); err != nil {
 		t.Fatalf("the prover's late filing: %v", err)
 	}
