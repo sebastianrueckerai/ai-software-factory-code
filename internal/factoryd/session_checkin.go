@@ -743,10 +743,11 @@ func priorIDs(priors []sessionfacts.PriorFinding) string {
 // call of the answer tool is the answer, parsed wherever it comes; another
 // tool asked for on the last call runs nothing and gets the one repair
 // call, and once more it is the call cap's stop (checkin_call_cap).
-// The last call comes at the call cap or once an evidence call as long as
-// the longest so far would not end before the answer is due, whichever is
-// first, and an evidence call is cut where the answer would keep less than
-// the reserve evidenceDue gives it; one that spends its output limit is
+// The last call comes at the call cap or once an evidence call twice as
+// long as the longest so far would leave less than the answer's reserve
+// for such a call, whichever is first, and an evidence call is cut where
+// the answer would keep less than the reserve evidenceDue gives it; one
+// that spends its output limit is
 // followed by the answer call. An answer call the cap cuts fails it at
 // its time cap (checkin_time_cap). A scheduled check-in that fails this
 // way continues, and one at a session's start hands over with no note and
@@ -919,9 +920,9 @@ type convEnd struct {
 // tools, the last call too, which forces it with tool_choice. Another tool
 // asked for on the last call runs nothing and gets the one repair call,
 // and once more it is the call cap's end. The last
-// call comes at the call cap or once an evidence call as long as the
-// longest so far would not end before the answer is due, whichever is
-// first, and an evidence call is cut where the answer would keep less than
+// call comes at the call cap or once an evidence call twice as long as
+// the longest so far would leave less than the answer's reserve for such
+// a call, whichever is first, and an evidence call is cut where the answer would keep less than
 // the reserve evidenceDue gives it. An evidence call that spends its
 // output limit makes the next call the last.
 // A call the time cap cuts ends it at the time cap. A provider that refuses
@@ -958,7 +959,7 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 		if why := callStopped(ctx); why != "" {
 			return finish(convStopped, why)
 		}
-		last := answerNext || calls >= c.CallCap-1 || time.Until(due()) < longest
+		last := answerNext || calls >= c.CallCap-1 || time.Since(start)+2*longest >= CheckinAnswerDue(c.TimeCap, 2*longest)
 		if last && !told {
 			told = true
 			conv += "\n\nThis is your last call: answer now through the answer tool."
@@ -1058,21 +1059,25 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 }
 
 // CheckinAnswerDue is how long after the check-in starts its answer call
-// is due: the time cap less the answer's reserve, twice the longest call so
-// far, at least policy.CheckinCallTime, at most half the cap. The answer
-// call reads the whole record and runs up to 1.6 times the longest
-// evidence call.
+// is due: the time cap less the answer's reserve (answerReserve), none
+// left when the reserve is the whole cap.
 func CheckinAnswerDue(timeCap, longest time.Duration) time.Duration {
-	return timeCap - min(timeCap/2, max(policy.CheckinCallTime, 2*longest))
+	return timeCap - min(timeCap, answerReserve(longest))
+}
+
+// answerReserve is the time the answer call and its one repair keep: each
+// reads the whole record and runs up to twice the longest call so far, at
+// least policy.CheckinCallTime.
+func answerReserve(longest time.Duration) time.Duration {
+	return 2 * max(policy.CheckinCallTime, 2*longest)
 }
 
 // evidenceDue is how long after the check-in starts an evidence call made
 // at elapsed is cut: the answer's due as if that call were the longest and
-// ran a third of the time left, so the answer keeps twice that third, or
-// twice the longest call so far, held between policy.CheckinCallTime and
-// half the cap.
+// ran a fifth of the time left, so the answer and its repair keep twice
+// that each, or twice the longest call so far each.
 func evidenceDue(timeCap, elapsed, longest time.Duration) time.Duration {
-	return CheckinAnswerDue(timeCap, max(longest, (timeCap-elapsed)/3))
+	return CheckinAnswerDue(timeCap, max(longest, (timeCap-elapsed)/5))
 }
 
 // DueOwnLine is the line after a statement that ends at its own sentence:

@@ -443,24 +443,114 @@ func TestAFollowUpFindingNamesThePutThatFixesIt(t *testing.T) {
 	}
 }
 
-// An evidence call is cut where the answer keeps twice a third of the time
-// left, or twice the longest call so far, held between 90 s and half the
-// cap: of a 10-minute check-in at 40 s with 20 s the longest, the call made
-// then ends at 5m0s, half the cap (the 397 s call of 2026-12-23 ran to
-// 7m18s and left the answer 2m42s). Late in the conversation the reserve
-// shrinks with the time left, down to the 90 s floor.
-func TestAnEvidenceCallLeavesTheAnswerTwiceItsOwnTime(t *testing.T) {
+// An evidence call is cut where the answer and its repair keep twice a
+// fifth of the time left each, or twice the longest call so far each, at
+// least 90 s each: of a 10-minute check-in at 40 s with 20 s the longest,
+// the call made then ends at 2m32s (112 s, a fifth of the 560 s left, so
+// 448 s stay). With 3 minutes the longest call, the reserve of 12 minutes
+// is past the cap, and the answer is due at once.
+func TestAnEvidenceCallLeavesTheAnswerAndItsRepairTwiceItsOwnTime(t *testing.T) {
 	for _, tc := range []struct {
 		elapsed, longest, want time.Duration
 	}{
-		{40 * time.Second, 20 * time.Second, 5 * time.Minute},
-		{7 * time.Minute, 20 * time.Second, 8 * time.Minute},
-		{8 * time.Minute, 20 * time.Second, 8*time.Minute + 30*time.Second},
-		{7 * time.Minute, 3 * time.Minute, 5 * time.Minute},
+		{40 * time.Second, 20 * time.Second, 2*time.Minute + 32*time.Second},
+		{0, 0, 2 * time.Minute},
+		{5 * time.Minute, 20 * time.Second, 6 * time.Minute},
+		{7 * time.Minute, 3 * time.Minute, 0},
 	} {
 		if got := evidenceDue(10*time.Minute, tc.elapsed, tc.longest); got != tc.want {
 			t.Errorf("evidenceDue(10m, %s, %s) = %s, want %s", tc.elapsed, tc.longest, got, tc.want)
 		}
+	}
+}
+
+// measuredChat replays the calls of a measured check-in: each evidence call
+// runs its measured time, or until its deadline, and asks for card_facts;
+// each forced call runs its measured time, the first answers unreadable and
+// the next readable.
+type measuredChat struct {
+	evidence, forced []time.Duration
+	calls            []time.Duration
+}
+
+func (c *measuredChat) Call(ctx context.Context, _, _ string, in CheckinRequest) (CheckinResponse, error) {
+	at := time.Now()
+	defer func() { c.calls = append(c.calls, time.Since(at)) }()
+	run := func(d time.Duration) error {
+		select {
+		case <-time.After(d):
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if in.ToolChoice == nil {
+		d := c.evidence[0]
+		c.evidence = c.evidence[1:]
+		if err := run(d); err != nil {
+			return CheckinResponse{}, err
+		}
+		return CheckinResponse{ToolName: "card_facts", ToolArgs: map[string]any{}}, nil
+	}
+	d := c.forced[0]
+	c.forced = c.forced[1:]
+	if err := run(d); err != nil {
+		return CheckinResponse{}, err
+	}
+	if len(c.forced) > 0 {
+		return CheckinResponse{ToolName: CheckinAnswerTool, ToolArgs: map[string]any{"decision": "bogus"}}, nil
+	}
+	return CheckinResponse{ToolName: CheckinAnswerTool, ToolArgs: map[string]any{"decision": "handover", "handover": "Edit cmd/fake-provider/main.go now."}}, nil
+}
+
+// answeringTools answers every tool at once.
+type answeringTools struct{}
+
+func (answeringTools) Tool(context.Context, string, map[string]any) (string, bool, error) {
+	return "{}", false, nil
+}
+
+// The two start check-ins of card #3108 ran into their 10-minute cap: an
+// evidence call cut at 117 s, then at 208.5 s, the forced answer refused and
+// its repair cut by the cap. Replayed with their measured calls, the answer
+// comes once an evidence call twice the longest would leave its reserve
+// short, and the repair answers inside the cap. The first: after the
+// 102.0 s call at 3m10s, a 204 s call and the 816 s reserve it needs pass
+// the cap, so the answer (92.7 s) and its repair (141.7 s) end at 7m4s.
+// The second: after the 61.8 s call at 1m31s, the answer (212.9 s) and its
+// repair, as long, end at 8m37s.
+func TestTheMeasuredStartCheckinsAnswerInsideTheirCap(t *testing.T) {
+	ms := func(ns ...int64) []time.Duration {
+		out := make([]time.Duration, len(ns))
+		for i, n := range ns {
+			out[i] = time.Duration(n)
+		}
+		return out
+	}
+	for name, tc := range map[string]struct {
+		chat  *measuredChat
+		calls int
+		took  time.Duration
+	}{
+		"session 2's": {&measuredChat{evidence: ms(6873682976, 17648673600, 7427955461, 15365015046, 19621951650, 20726428985, 102041344433, 58467573233, 117156570923),
+			forced: ms(92650130223, 141662158696)}, 9, 424017341070},
+		"session 3's": {&measuredChat{evidence: ms(7519811637, 11234265940, 10666293937, 61817100368, 208499780633),
+			forced: ms(212886783844, 212886783844)}, 6, 517011039570},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gate := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: "s1"}
+				out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", gate, nil, tc.chat,
+					answeringTools{}, 20, 5, 1, 2000, 10*time.Minute)
+				var took time.Duration
+				for _, d := range tc.chat.calls {
+					took += d
+				}
+				if out.Decision != sessionfacts.CheckHandover || out.Handover != "Edit cmd/fake-provider/main.go now." || len(tc.chat.calls) != tc.calls || took != tc.took {
+					t.Errorf("%s %q after %d calls in %s; want the repair's handover after %d calls in %s", out.Decision, out.Handover, len(tc.chat.calls), took, tc.calls, tc.took)
+				}
+			})
+		})
 	}
 }
 
@@ -495,8 +585,8 @@ func TestACheckinAtTheStartThatGivesNoAnswerLetsTheSessionRun(t *testing.T) {
 		out.ReasonKind != sessionfacts.CheckTimeCap || out.Reason != "check-in time cap reached after 300ms" || out.Record.Decision != sessionfacts.CheckHandover {
 		t.Fatalf("gate at the time cap: %+v, record %+v; want a handover with no note under checkin_time_cap", out, out.Record)
 	}
-	if stall.calls != 2 {
-		t.Fatalf("gate at the time cap: %d calls, want the evidence call cut and the answer call", stall.calls)
+	if stall.calls != 1 {
+		t.Fatalf("gate at the time cap: %d calls, want the answer call at once, as the cap holds no reserve", stall.calls)
 	}
 	for name, ask := range map[string]*gateresults.CheckInAsk{"gate": gate, "dead": dead} {
 		out := run(ask, &scriptedChat{answers: unreadable}, 10*time.Minute)
@@ -510,17 +600,17 @@ func TestACheckinAtTheStartThatGivesNoAnswerLetsTheSessionRun(t *testing.T) {
 }
 
 // A check-in's first evidence call, of a 10-minute check-in with no call
-// before it, is cut at 5m0s: as if it ran a third of the 10 minutes, the
-// answer keeps twice that, held to half the cap. The answer's due with no
-// call measured, 8m30s, would leave the answer 90 s.
-func TestTheFirstEvidenceCallIsCutWhereTheAnswerKeepsHalfTheCap(t *testing.T) {
+// before it, is cut at 2m0s: as if it ran a fifth of the 10 minutes, the
+// answer and its repair keep twice that each. The answer call then has the
+// 8 minutes left.
+func TestTheFirstEvidenceCallIsCutWhereTheAnswerKeepsItsReserve(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		gate := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: "s1",
 			Findings: []sessionfacts.CheckFinding{{Text: "this card changes .forgejo/layers/go.mod"}}}
 		out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", gate, nil, &stallChat{},
 			&runnerTools{}, 20, 5, 1, 2000, 10*time.Minute)
-		if calls := out.Record.Calls; len(calls) != 2 || calls[0].Duration != 5*time.Minute || calls[1].Duration != 5*time.Minute {
-			t.Fatalf("calls %+v; want the evidence call cut at 5m0s and the answer given the 5 minutes left", calls)
+		if calls := out.Record.Calls; len(calls) != 2 || calls[0].Duration != 2*time.Minute || calls[1].Duration != 8*time.Minute {
+			t.Fatalf("calls %+v; want the evidence call cut at 2m0s and the answer given the 8 minutes left", calls)
 		}
 	})
 }

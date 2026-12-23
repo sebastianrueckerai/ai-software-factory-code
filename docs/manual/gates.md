@@ -782,10 +782,13 @@ figure left goes below 0. A report or plan
 session's statement carries no pace line. A conversation gets
 `limits.checkin_calls` (20) calls, the last without tools, and
 `limits.checkin_time` (90 s a call when absent, 30m at 20 calls, at most
-30m, and never past the session's end). An evidence call is cut where
-the answer would keep less than twice a third of the time left when the
-call starts, or twice the longest call so far when that is longer, held
-between 90 s and half the time cap, and the answer is asked next. Each call streams at the project agent's output limit of
+30m, and never past the session's end). The answer's reserve holds the
+answer call and its one repair, each up to twice the longest call so
+far and at least 90 s. The answer is asked once an evidence call twice
+as long as the longest so far would leave less than that reserve for
+such a call, and an evidence call is cut where it would run past a fifth
+of the time left when it starts, or past the reserve of the longest call
+so far when that is longer, and the answer is asked next. Each call streams at the project agent's output limit of
 16384 tokens (`factoryd.OperatorTokens`), at the model's own reasoning
 depth; an evidence call that spends it fails nothing: the answer is asked
 next, the model told it used its whole output limit. The calls book on
@@ -793,8 +796,8 @@ the project's chat task, each ledger row naming the card in `card`, so
 the card's read and its plan's account count them. Past either cap, the check-in has
 failed, which is the factory's own failure, not the card's work: a
 scheduled check-in continues, one at a session's start lets the session
-run unjudged, and the card's notice says so as it does of a refused one,
-any other opens
+run unjudged and asks no one (only a check-in whose every call the
+provider refused raises the card's notice), any other opens
 a checkin_failed case, which a reply answers with a new attempt while a
 session fits the card; with a budget that no longer funds a session, at
 its session cap, or with less agent time left than a session needs, the
