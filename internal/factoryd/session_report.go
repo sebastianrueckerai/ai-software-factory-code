@@ -573,7 +573,7 @@ func (r *session) fileAnswer(ctx context.Context, taskID, tool string, raw json.
 	case t.Source != source:
 		return []string{tool + ": the task is no " + source}, nil
 	case t.Status != "running":
-		return []string{tool + ": the task is " + t.Status + ", not running"}, nil
+		return []string{tool + ": the task is " + t.Status + ", not running: end the session"}, nil
 	}
 	stored, found := check(raw)
 	if len(found) > 0 {
@@ -589,7 +589,7 @@ func (r *session) fileAnswer(ctx context.Context, taskID, tool string, raw json.
 func (r *session) fileRepro(ctx context.Context, t kernel.Task, raw json.RawMessage) ([]string, error) {
 	const tool = policy.ToolFileRepro
 	if t.Status != "running" {
-		return []string{tool + ": the task is " + t.Status + ", not running"}, nil
+		return []string{tool + ": the task is " + t.Status + ", not running: end the session"}, nil
 	}
 	var a answers.ReproAnswer
 	if found := decodeFiling(tool, raw, &a); found != nil {

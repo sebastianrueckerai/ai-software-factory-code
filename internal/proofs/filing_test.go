@@ -652,7 +652,7 @@ func TestAFilingOfATaskThatIsNoRunningProverIsRefused(t *testing.T) {
 	if err := r.pg.TransitionTask(ctx, r.prover(), []string{"running"}, "done"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := r.runner.FileProofs(ctx, r.prover(), filingValid()); err != nil || !reflect.DeepEqual(got, factoryd.ProofsFiled{Findings: []string{"file_proofs: the task is done, not running"}}) {
+	if got, err := r.runner.FileProofs(ctx, r.prover(), filingValid()); err != nil || !reflect.DeepEqual(got, factoryd.ProofsFiled{Findings: []string{"file_proofs: the task is done, not running: end the session"}}) {
 		t.Errorf("a finished prover filed = %+v, %v", got, err)
 	}
 

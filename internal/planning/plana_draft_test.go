@@ -197,7 +197,7 @@ func TestADraftToolRefusesWhatItCannotStore(t *testing.T) {
 		{"a drop of a criterion", policy.ToolPlanDrop, map[string]any{"of": "criterion", "id": "links_crud", "reason": "Not needed."},
 			`plan_drop: of "criterion": the cards step drops no criteria. Give of card`},
 		{"a put of a criterion", policy.ToolPutCriterion, map[string]any{"id": "links_crud", "promise": "A link is kept."},
-			"put_criterion: the run is at its cards step: file it with file_cards"},
+			"put_criterion: the run is at its cards step, which this tool does not serve: use that step's tools, and file with file_cards"},
 	} {
 		wantRefused(t, c.name, w.draft(c.tool, c.args), c.want)
 	}
@@ -224,9 +224,9 @@ func TestADraftToolRefusesWhatItCannotStore(t *testing.T) {
 	}
 
 	at := stagesStart(t, nil)
-	wantRefused(t, "a put at the spec step", at.draft(policy.ToolPutCard, stagesFoundation()), "put_card: the run is at its spec step: file it with file_spec")
+	wantRefused(t, "a put at the spec step", at.draft(policy.ToolPutCard, stagesFoundation()), "put_card: the run is at its spec step, which this tool does not serve: use that step's tools, and file with file_spec")
 	wantRefused(t, "a brief at the spec step", at.draft(policy.ToolWriteBrief, answers.BriefWrite{Key: "foundation", Text: "Build foundation."}),
-		"write_brief: the run is at its spec step: file it with file_spec")
+		"write_brief: the run is at its spec step, which this tool does not serve: use that step's tools, and file with file_spec")
 }
 
 // A card whose row's text the door refuses stores with the refusal on

@@ -90,7 +90,7 @@ func TestTheSpecIsPutFieldByFieldAndHandedIn(t *testing.T) {
 			`put_spec: the arguments do not decode: json: unknown field "spec". Give the fields by put_spec's schema`},
 		"a glossary that is no list": {map[string]any{"glossary": "slug"},
 			"put_spec: the arguments do not decode: json: cannot unmarshal string into Go struct field SpecPut.SpecBody.glossary of type []string. Give the fields by put_spec's schema"},
-		"a put of a criterion": {map[string]any{"id": "links_crud"}, "put_criterion: the run is at its spec step: file it with file_spec"},
+		"a put of a criterion": {map[string]any{"id": "links_crud"}, "put_criterion: the run is at its spec step, which this tool does not serve: use that step's tools, and file with file_spec"},
 	} {
 		tool := policy.ToolPutSpec
 		if name == "a put of a criterion" {
@@ -106,7 +106,7 @@ func TestTheSpecIsPutFieldByFieldAndHandedIn(t *testing.T) {
 		t.Fatalf("the hand-in: %+v", res)
 	}
 	wantRefused(t, "a put after the hand-in", w.draft(policy.ToolPutSpec, map[string]any{"outcome": "Another."}),
-		"put_spec: the run is at its criteria step: file it with file_criteria")
+		"put_spec: the run is at its criteria step, which this tool does not serve: use that step's tools, and file with file_criteria")
 	for _, c := range stagesCriteria().Criteria {
 		w.draft(policy.ToolPutCriterion, c)
 	}
@@ -183,8 +183,8 @@ func TestACriterionIsPutChangedReadListedAndDropped(t *testing.T) {
 		"a drop without a reason":  {policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "all_green"}, "plan_drop: give a reason, one line: what makes all_green needless"},
 		"a drop of no criterion":   {policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "nope", Reason: "Gone."}, "plan_drop: the draft holds no criterion nope. plan_list names the criteria it holds"},
 		"a drop of a card":         {policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "Gone."}, `plan_drop: of "card": the criteria step drops no cards. Give of stage or of criterion`},
-		"a put of a card":          {policy.ToolPutCard, stagesFoundation(), "put_card: the run is at its criteria step: file it with file_criteria"},
-		"a put of the spec":        {policy.ToolPutSpec, map[string]any{"outcome": "x"}, "put_spec: the run is at its criteria step: file it with file_criteria"},
+		"a put of a card":          {policy.ToolPutCard, stagesFoundation(), "put_card: the run is at its criteria step, which this tool does not serve: use that step's tools, and file with file_criteria"},
+		"a put of the spec":        {policy.ToolPutSpec, map[string]any{"outcome": "x"}, "put_spec: the run is at its criteria step, which this tool does not serve: use that step's tools, and file with file_criteria"},
 		"an unknown field":         {policy.ToolPutCriterion, map[string]any{"id": "x_y", "cards": []string{}}, `put_criterion: the arguments do not decode: json: unknown field "cards". Give the fields by put_criterion's schema`},
 		"a capital in the id":      {policy.ToolPutCriterion, map[string]any{"id": "Links"}, `put_criterion: id "Links": snake_case, 2 to 32. Choose another id`},
 		"no id":                    {policy.ToolPutCriterion, map[string]any{"kind": "test"}, `put_criterion: id "": snake_case, 2 to 32. Choose another id`},
@@ -200,7 +200,7 @@ func TestACriterionIsPutChangedReadListedAndDropped(t *testing.T) {
 	if res := w.handIn(stagesStepCrit, map[string]any{}); len(res.Findings) > 0 {
 		t.Fatalf("the hand-in: %+v", res)
 	}
-	wantRefused(t, "a put after the hand-in", w.draft(policy.ToolPutCriterion, links), "put_criterion: the run is at its cards step: file it with file_cards")
+	wantRefused(t, "a put after the hand-in", w.draft(policy.ToolPutCriterion, links), "put_criterion: the run is at its cards step, which this tool does not serve: use that step's tools, and file with file_cards")
 	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "criteria"}).Text; !strings.HasPrefix(got, "Criteria: 2\n  links_crud    test  cited by -  0 findings") {
 		t.Fatalf("the cards step's list of the criteria:\n%s", got)
 	}

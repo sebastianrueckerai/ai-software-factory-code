@@ -465,7 +465,7 @@ func (r *planning) planGate(ctx context.Context, taskID, tool string, steps []st
 	}
 	switch {
 	case t.Status != "running":
-		return planFiling{}, "", []string{"plan: the task is " + t.Status + ", not running"}, nil
+		return planFiling{}, "", []string{"plan: the task is " + t.Status + ", not running: end the session"}, nil
 	case t.Track != policy.TrackPlan:
 		return planFiling{}, "", []string{"plan: the task is not on the plan track"}, nil
 	}
@@ -483,7 +483,7 @@ func (r *planning) planGate(ctx context.Context, taskID, tool string, steps []st
 		return planFiling{}, "", handedInFindings(tool, f.st.revision), nil
 	}
 	if at = draft.at(f.path); !slices.Contains(steps, at) {
-		return planFiling{}, "", []string{fmt.Sprintf("%s: the run is at its %s step: file it with %s", tool, strings.TrimPrefix(at, "planner-"), plannerTools[at])}, nil
+		return planFiling{}, "", []string{fmt.Sprintf("%s: the run is at its %s step, which this tool does not serve: use that step's tools, and file with %s", tool, strings.TrimPrefix(at, "planner-"), plannerTools[at])}, nil
 	}
 	return f, at, nil, nil
 }
