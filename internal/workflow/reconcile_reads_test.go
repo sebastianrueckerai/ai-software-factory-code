@@ -118,3 +118,19 @@ func TestTheRunsStateReadsACapWaitFromItsLastAskCase(t *testing.T) {
 			st.Cap, st.CapUntil, st.CapDecision)
 	}
 }
+
+// A new run rebuilds a comment no ask took as a comment on the card, beside
+// the answer to the ask: the answer under its escalation first, then the
+// comment, as the live run keys them.
+func TestTheRebuiltAnswersHoldACommentNoAskTook(t *testing.T) {
+	at := time.Date(2026, 12, 23, 12, 31, 21, 0, time.UTC)
+	events := []kernel.IntakeEvent{
+		{Kind: "issue_comment", Trusted: true, Author: "controller", Body: "The fix is right.", CommentID: 590, CreatedAt: at},
+		{Kind: "issue_comment", Trusted: true, Author: "controller", Body: "Go on.", CommentID: 610, CreatedAt: at},
+	}
+	answers, _, _ := factoryd.AnswersFrom(events, []cases.AskAnchor{{CaseID: 701, Comment: 601, Question: "How should the card go on?"}}, nil)
+	want := []string{`controller (2026-12-23), to "How should the card go on?": Go on.`, "controller (2026-12-23), on the card: The fix is right."}
+	if len(answers) != 2 || answers[0] != want[0] || answers[1] != want[1] {
+		t.Errorf("answers = %q, want %q", answers, want)
+	}
+}

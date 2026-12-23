@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -149,5 +150,57 @@ func TestACommentAtTheSessionCapLeavesTheAskStanding(t *testing.T) {
 	}
 	if len(h.sessions) != 3 || !slices.ContainsFunc(h.sessions[2].Answers, func(a string) bool { return strings.Contains(a, "Mock the clock in the login test.") }) {
 		t.Fatalf("sessions = %d, the last one's answers %q; want three, the comment among the last one's answers", len(h.sessions), h.sessions[len(h.sessions)-1].Answers)
+	}
+}
+
+// Card #3108: a human wrote on the card while session 3 ran (comment 56217,
+// 12:31) that the review's premise was wrong. No ask stood for it, and the
+// next ask's wait dropped it as older than its escalation. Now the comment
+// reaches the next session's answers, as a comment on the card.
+func TestACommentWrittenWhileASessionRunsReachesTheNextSession(t *testing.T) {
+	const words = "The review's premise is wrong. The load test project's models big and small go to the scripted provider (cmd/fake-provider), not to real providers."
+	h := newRig(t, func(h *rig) {
+		h.reviewResults = []gateresults.Review{
+			{Verdict: "concerns", Findings: []string{"Nothing in the diff addresses the card: investigate the upstream 500s of model big and small."}, Commit: "c1"},
+			{Verdict: "approve", Commit: "c2"},
+		}
+		h.sessionResults = []activityio.SessionResult{pushed("s1", "c1"), pushed("s2", "c2")}
+		h.duringSession = map[int]func(){1: func() {
+			h.env.SignalWorkflow(stepnames.SignalHumanComment, activityio.TaskSignal{Author: "controller", Comment: 56217, Body: words,
+				At: time.Date(2026, 12, 23, 12, 31, 21, 0, time.UTC)})
+		}}
+	})
+	h.signalAfter(4*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q; want done", final)
+	}
+	want := "controller (2026-12-23), on the card: " + words
+	if len(h.sessions) != 2 || !slices.Contains(h.sessions[1].Answers, want) {
+		t.Fatalf("sessions = %d, the second one's answers %q; want two, the comment among the second one's answers as %q", len(h.sessions), h.sessions[len(h.sessions)-1].Answers, want)
+	}
+}
+
+// A comment written before the escalation that stands, which no ask took,
+// is no answer to that escalation, and still reaches the next session: the
+// comment of 12:31 on card #3108 came before the session cap's ask, whose
+// wait dropped it as older than its escalation (601 here).
+func TestACommentOlderThanTheEscalationReachesTheNextSession(t *testing.T) {
+	h := newRig(t, func(h *rig) {
+		h.cfg.MaxSessions = 1
+		h.reviewResults = []gateresults.Review{
+			{Verdict: "concerns", Findings: []string{"Nothing in the diff addresses the card: investigate the upstream 500s of model big and small."}, Commit: "c1"},
+			{Verdict: "approve", Commit: "c2"},
+		}
+		h.sessionResults = []activityio.SessionResult{pushed("s1", "c1"), pushed("s2", "c2")}
+	})
+	h.signalAfter(10*time.Minute, stepnames.SignalHumanComment, activityio.TaskSignal{Author: "controller", Comment: 590, Body: "The fix is right."})
+	h.env.RegisterDelayedCallback(func() { h.usageRow.RaisedSessions = 1 }, 30*time.Minute)
+	h.answerCaseAfter(30*time.Minute, 701)
+	h.signalAfter(4*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q; want done", final)
+	}
+	if len(h.sessions) != 2 || !slices.Contains(h.sessions[1].Answers, "controller, on the card: The fix is right.") {
+		t.Fatalf("sessions = %d, the second one's answers %q; want the comment among them", len(h.sessions), h.sessions[len(h.sessions)-1].Answers)
 	}
 }

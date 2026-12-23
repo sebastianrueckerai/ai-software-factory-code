@@ -153,6 +153,12 @@ func AnswerText(author, question, body string, at time.Time) string {
 	return fmt.Sprintf("%s%s, to %q: %s", Answerer(author), dated(at), textutil.Truncate(question, 300), textutil.Truncate(body, MaxAnswer))
 }
 
+// CommentText is a human's comment on the card that answers no question,
+// as the session reads it among the answers.
+func CommentText(author, body string, at time.Time) string {
+	return fmt.Sprintf("%s%s, on the card: %s", Answerer(author), dated(at), textutil.Truncate(body, MaxAnswer))
+}
+
 // Answerer names an escalation's answerer to the agent: a person by their
 // login, the project agent's own user as what it is, never a human.
 func Answerer(author string) string {

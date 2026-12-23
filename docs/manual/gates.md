@@ -892,7 +892,14 @@ task, and every later session gets all
 of them, newest first (the comments answering one escalation in the
 order they were written), as `SessionInput.Answers` (worker env
 `ANSWERS`), each as `<author>, to "<the escalation's first line>":
-<answer>` (the answer cut to 4000 bytes; the issue keeps it whole, and
+<answer>`. A trusted issue comment that answers no escalation, one
+written while a session ran or before the escalation that stands, is no
+answer to that escalation and still reaches the next session, as
+`<author>, on the card: <comment>`: the workflow takes the comments
+signalled so far before each session starts (change id
+`comments-to-session`), and a wait that meets a comment older than its
+escalation carries it (the timeline's `signal` step says `carried`)
+(each text cut to 4000 bytes; the issue keeps it whole, and
 the console refuses a longer answer, naming the bound and its length).
 Every worker env value that grows with its input (`FINDINGS`,
 `ANSWERS`, `POSTER_INFO`, `DIRECTORIES`, `REPORT_GUIDE`) stays within
@@ -916,7 +923,8 @@ to the gateway's own token, and answers 502 for every other failure.
 Escalate records its
 comment as an `escalation` intake event, and `Reconcile` rebuilds the
 answers from the intake events (every trusted issue comment newer than an
-escalation's comment, tagged with its question), so a run the
+escalation's comment, tagged with its question, and every other trusted
+issue comment as a comment on the card), so a run the
 heal pass starts keeps them too. The opencode prompt puts the answers
 ahead of the objective as settled
 answers the agent must not escalate again; the `session_start` timeline

@@ -2511,7 +2511,8 @@ func screeningAnswered(events []kernel.IntakeEvent, asks []cases.AskAnchor) bool
 // answersFrom rebuilds the human's answers from a task's intake events
 // (oldest first), its ask anchors and its cases: every trusted issue
 // comment that answers an ask by the comments' ids (activityio.AnswerOf), tagged with
-// that ask's question, and every note only a case's resolution carries
+// that ask's question, every other one as a comment on the card
+// (activityio.CommentText), and every note only a case's resolution carries
 // (resolvedNotes), in activityio.AnswerKey's order. question is the last one asked,
 // choices the answers its agent offered. The live run tags and keys its
 // answers alike (awaitHuman, awaitHumanAgain, resolutionKey).
@@ -2524,6 +2525,8 @@ func AnswersFrom(events []kernel.IntakeEvent, asks []cases.AskAnchor, ofCard []c
 		}
 		if a := activityio.AnswerOf(anchors, e.CommentID); a != nil {
 			got = append(got, keyedAnswer{activityio.AnswerKey{Escalation: a.Comment, Comment: e.CommentID}, activityio.AnswerText(e.Author, a.Question, e.Body, e.CreatedAt)})
+		} else {
+			got = append(got, keyedAnswer{activityio.AnswerKey{Comment: e.CommentID}, activityio.CommentText(e.Author, e.Body, e.CreatedAt)})
 		}
 	}
 	slices.SortStableFunc(got, func(x, y keyedAnswer) int { return x.key.Compare(y.key) })

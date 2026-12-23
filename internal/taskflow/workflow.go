@@ -620,6 +620,11 @@ const (
 	// or keep the roll. Read where the revert pass starts. A run from
 	// before ends the roll failed naming what a human does.
 	versionRollRevertAsk workflow.Version = 1
+	// versionCommentsToSession (change id "comments-to-session", read before
+	// each session starts): the human comments signalled so far are taken
+	// first (takeComments), so a comment written while a session ran
+	// reaches the next. A run from before leaves them for the next wait.
+	versionCommentsToSession workflow.Version = 1
 )
 
 type taskRun struct {
@@ -1437,6 +1442,9 @@ func (t *taskRun) lifecycle() (string, error) {
 				addFindings([]string{f}, "changes")
 				t.gateFindings = true
 			}
+		}
+		if workflow.GetVersion(t.ctx, "comments-to-session", workflow.DefaultVersion, versionCommentsToSession) >= versionCommentsToSession {
+			t.takeComments()
 		}
 		remaining := t.cfg.WallClockCap + u.TimeAdded() - u.AgentTime
 		if remaining < least() {
