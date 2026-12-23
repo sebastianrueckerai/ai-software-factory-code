@@ -2,6 +2,7 @@ package console
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -113,5 +114,29 @@ func TestAPlannerSessionAfterARefusedHandInStartedForTheFindings(t *testing.T) {
 		if got := startedBecause(all, all[1], nil, events); got != c.want {
 			t.Errorf("refused at %s: %q, want %q", c.refused.Format("15:04"), got, c.want)
 		}
+	}
+}
+
+// A card's check-ins, booked on the project's chat for it, are a cost line
+// of their own beside its own calls: big's one call at 1,000 prompt tokens,
+// half cached, 0.02 EUR; the two check-ins at 3,000 and 5,000, 2,000 of
+// 8,000 cached (25%), 0.04 + 0.06 = 0.10 EUR over two calls. A building
+// run's EUR is its card's own account: the run of 10:00 holds big's 0.02.
+func TestACardsCheckinsAreACostLineOfTheirOwn(t *testing.T) {
+	at := time.Date(2026, 12, 22, 10, 5, 0, 0, time.UTC)
+	calls := []policy.ModelCall{
+		{Ref: "big", At: at, EUR: 0.02, Usage: policy.Usage{PromptTokens: 1000, CachedTokens: 500}},
+		{Ref: "checkin/big", At: at, EUR: 0.04, BookedOn: "t-chat-x", Usage: policy.Usage{PromptTokens: 3000}},
+		{Ref: "checkin/big", At: at.Add(time.Minute), EUR: 0.06, BookedOn: "t-chat-x", Usage: policy.Usage{PromptTokens: 5000, CachedTokens: 2000}},
+	}
+	want := []string{"cost: big, 1 call, prompt tokens per call median 1,000 max 1,000, 50% cached, 0.0200 EUR per call",
+		"cost: checkin/big, booked on t-chat-x, 2 calls, prompt tokens per call median 3,000 max 5,000, 25% cached, 0.0500 EUR per call"}
+	if got := costLines(calls); !slices.Equal(got, want) {
+		t.Errorf("costLines = %q, want %q", got, want)
+	}
+	steps := []map[string]any{{"step": "session_start", "time": "2026-12-22T10:00:00Z", "attempt": 1.0, "model": "big"}}
+	runs := runsOf(kernel.Task{ID: "t1"}, nil, steps, calls, at.Add(time.Hour))
+	if len(runs) != 1 || runs[0].Kind != "building" || runs[0].EUR != 0.02 {
+		t.Errorf("runs = %+v, want one building run at its own 0.02 EUR", runs)
 	}
 }

@@ -269,18 +269,23 @@ resources page, a period that recurs and no instant.
   plan's account (`PlanAccount`), a row per stage to the cent and the
   total, their sum, and the
   plan read holds the same as lines: the EUR, the sessions that made a
-  call, the cards filed and done, and of the EUR the part the steps of
-  their cases cost (`case_steps.cost_eur`, which the project's chat pays).
+  call, the cards filed and done, and of the EUR the parts the project's
+  chat pays: the steps of their cases (`case_steps.cost_eur`) and their
+  check-ins outside a case.
   It sums the ledger rows of the plan card, of each card it filed with its
-  successors, of its prover and of the helper tasks under them. A card's
+  successors, of its prover and of the helper tasks under them, and the
+  `checkin/<class>` rows on the project's chat task whose `card` names one
+  of them and whose `case_id` is 0. A card's
   rows count in the stage its key is stamped with in the newest revision,
   every other row in the stage window it fell in: the first stage from the
   plan's start, each later one from its `stage_started` row, a row of a
-  stage the revision no longer holds opening none. Check-ins and
-  chat turns outside a case are booked on the project's chat task, and no
-  column names their card, so the account cannot count them; a check-in
-  that is a step of a case counts through that step's cost.
-  No guard reads it. The card's forms keep the project filter; a
+  stage the revision no longer holds opening none. Chat turns outside a
+  case name no card, so the account cannot count them; a check-in that is
+  a step of a case counts through that step's cost alone.
+  No guard reads it. A card's read and its session read list the
+  check-ins booked for it on the chat as cost lines of their own, `cost:
+  checkin/big, booked on t-chat-<project>-<month>, ...`; the runs of its
+  Time section count its own account alone. The card's forms keep the project filter; a
   browser's form is answered with a redirect to the board, htmx with the
   board itself.
 - `/tasks/{id}/timeline`: a gates table above the raw steps, one row per

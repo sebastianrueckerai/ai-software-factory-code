@@ -540,17 +540,22 @@ func (t *turn) sessionText(in toolInput) (string, error) {
 }
 
 // costLines are calls per ref (an alias, or a factoryd purpose and its
-// alias), one line each: the calls, the prompt tokens per call (the
-// median, the lower middle one for an even count, and the max) and the
-// share the provider served from its cache, over the calls that reported
-// usage, and the EUR per call over all.
+// alias) and the account they were booked on when it is not the card's,
+// one line each: the calls, the prompt tokens per call (the median, the
+// lower middle one for an even count, and the max) and the share the
+// provider served from its cache, over the calls that reported usage, and
+// the EUR per call over all.
 func costLines(calls []policy.ModelCall) []string {
 	if len(calls) == 0 {
 		return []string{"cost: no model calls"}
 	}
 	byRef := map[string][]policy.ModelCall{}
 	for _, c := range calls {
-		byRef[c.Ref] = append(byRef[c.Ref], c)
+		ref := c.Ref
+		if c.BookedOn != "" {
+			ref += ", booked on " + c.BookedOn
+		}
+		byRef[ref] = append(byRef[ref], c)
 	}
 	var lines []string
 	for _, ref := range slices.Sorted(maps.Keys(byRef)) {

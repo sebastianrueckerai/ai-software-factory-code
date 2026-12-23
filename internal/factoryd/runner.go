@@ -1189,15 +1189,30 @@ func cardHeader(ctx context.Context) string {
 	return strings.Join(t.RequiredCapabilities, ",")
 }
 
-// setCard names the card and the case ctx carries on req, each when it
-// carries one.
+// setCard names the card, its session and the case ctx carries on req,
+// each when it carries one.
 func setCard(ctx context.Context, req *http.Request) {
 	if h := cardHeader(ctx); h != "" {
 		req.Header.Set(gateway.HeaderFactoryCard, h)
 	}
+	if t, ok := ctx.Value(forCardKey{}).(kernel.Task); ok {
+		req.Header.Set(gateway.HeaderFactoryFor, t.ID)
+	}
+	if s, _ := ctx.Value(forSessionKey{}).(string); s != "" {
+		req.Header.Set(gateway.HeaderFactorySession, s)
+	}
 	if id, _ := ctx.Value(forCaseKey{}).(int64); id > 0 {
 		req.Header.Set(gateway.HeaderFactoryCase, strconv.FormatInt(id, 10))
 	}
+}
+
+// forSessionKey carries the session of the card a call judges.
+type forSessionKey struct{}
+
+// ForSession is ctx for the calls that judge the card's session id: the
+// gateway books their ledger rows under it.
+func ForSession(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, forSessionKey{}, id)
 }
 
 // forCaseKey carries the case a call judges.

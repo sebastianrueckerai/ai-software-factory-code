@@ -767,7 +767,8 @@ gate judged it. A card with no branch past its base gets the head the
 gates judged last. It
 has no `run`. Code builds its statement from the card's
 digest, facts, plan and earlier steps; it gets `limits.checkin_calls` calls
-and `limits.checkin_time`, its calls book on the project's chat task, and it
+and `limits.checkin_time`, its calls book on the project's chat task under
+the case and the card, and it
 answers through one forced tool call: one of the actions the action table
 offers rung 1, with a verdict and its evidence on every finding, or `hand_up`
 with the action it recommends. While the checks on the head of the card's

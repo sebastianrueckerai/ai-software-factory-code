@@ -148,6 +148,12 @@ const (
 	// check-in's, whose ledger row then carries it: read behind factoryd's
 	// token alone.
 	HeaderFactoryCase = "X-Factory-Case"
+	// HeaderFactoryFor names the card a factoryd call on another task's
+	// account runs for, a check-in's on the project's chat task, and
+	// HeaderFactorySession the card's session it judges: its ledger row
+	// carries both, read behind factoryd's token alone.
+	HeaderFactoryFor     = "X-Factory-For"
+	HeaderFactorySession = "X-Factory-Session"
 	// RefusedBrief is the HeaderDecision of factoryd's answer to an
 	// agent's filing its door refused: the gateway audits it as such and
 	// hands the lines to the agent to correct.
@@ -173,7 +179,7 @@ const (
 // retries (roadmap 239).
 const RefusedContext = "refused_context"
 
-// maxThread bounds the thread a call names.
+// maxThread bounds the thread, the card and the session a call names.
 const maxThread = 200
 
 // factorydSA stands for the service account uid of factoryd's key slot.
@@ -573,6 +579,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	if purpose != "" && purpose != auditFactoryd {
 		// read only behind factoryd's token: a sandbox names no case
 		req.CaseID, _ = strconv.ParseInt(r.Header.Get(HeaderFactoryCase), 10, 64)
+		if card, session := r.Header.Get(HeaderFactoryFor), r.Header.Get(HeaderFactorySession); card != task.ID && len(card) <= maxThread && len(session) <= maxThread {
+			req.Card, req.CardSession = card, session
+		}
 	}
 	if id.Session != "" {
 		// a session's call holds the card's gate reserve out of its
