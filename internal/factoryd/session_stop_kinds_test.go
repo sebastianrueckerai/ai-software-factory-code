@@ -711,3 +711,26 @@ func TestTheOpenReviewFindingsAreTheNewestVerdictsLessTheOverruled(t *testing.T)
 		t.Errorf("the brief's findings %q, want %q", got, want)
 	}
 }
+
+// The review rules on each finding its input lists once, by its id, and a
+// kept one says why it stands: an id the input lacks, a kept finding with
+// no why and a finding with no ruling are each a fault of the answer.
+func TestTheReviewRulesOnEachListedFindingOnce(t *testing.T) {
+	in := ReviewInput{LastReview: &reviewLast{Findings: []reviewLastFinding{{ID: "1006937116ea"}, {ID: "125d39201cee"}}}}
+	a := ReviewAnswer{LastFindings: []LastFindingRuling{{ID: "5138a4cefdf2", Verdict: "withdrawn"}, {ID: "1006937116ea", Verdict: "kept"}}}
+	var got []string
+	for _, f := range a.Faults(in) {
+		got = append(got, f.Line)
+	}
+	want := []string{
+		"last_findings[0].id: 5138a4cefdf2 is the id of no finding the input lists",
+		"last_findings[1].why: empty: a kept finding says why it stands",
+		"last_findings: no ruling on 125d39201cee: rule each finding the input lists, kept or withdrawn",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("faults\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if faults := (ReviewAnswer{}).Faults(ReviewInput{}); len(faults) != 0 {
+		t.Errorf("a first review's answer has faults %v", faults)
+	}
+}

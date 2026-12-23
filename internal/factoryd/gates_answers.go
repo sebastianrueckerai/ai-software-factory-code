@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"regexp"
@@ -80,6 +81,49 @@ type ReviewAnswer struct {
 	FollowUps         []string            `json:"follow_ups,omitempty" max:"maxReviewFindings" item:"maxReviewFinding" desc:"each one point, naming the file, that does not hold the merge: the review comment lists it, and no agent works on it"`
 	StrictImprovement bool                `json:"strict_improvement" desc:"true only when the change fixes a real fault and is a strict improvement with no drawback (nothing anyone could rely on gets worse)"`
 	Claims            []gateresults.Claim `json:"claims,omitempty" desc:"one per finding that says a name is absent, undefined, never called or not implemented, or that a named Go test passes or fails at the base or the head; the factory searches the repository at the head and at main for a symbol, runs a test at its ref, and drops a finding the search or run contradicts; none for other findings"`
+	LastFindings      []LastFindingRuling `json:"last_findings,omitempty" desc:"one per finding of the last review the input lists, by its id; none when it lists none"`
+}
+
+// LastFindingRuling is the review's ruling on one finding of its last
+// review, by the finding's id.
+type LastFindingRuling struct {
+	ID      string `json:"id" desc:"the finding's id, as the input lists it"`
+	Verdict string `json:"verdict" enum:"kept,withdrawn" desc:"withdrawn: the new head addresses the finding, or its refutation holds. kept: the finding still stands"`
+	Why     string `json:"why,omitempty" max:"maxReviewFinding" desc:"kept: why the finding stands, and for a refuted one why the refutation's evidence does not hold. withdrawn: what settled it"`
+}
+
+// Faults are what the review's schema cannot say, input the call's: each
+// finding of the last review the input lists ruled once by its id, and a
+// kept one with its why.
+func (a ReviewAnswer) Faults(input any) []prompts.Fault {
+	var listed []reviewLastFinding
+	switch in := input.(type) {
+	case ReviewInput:
+		if in.LastReview != nil {
+			listed = in.LastReview.Findings
+		}
+	case reviewPartInput:
+		listed = in.LastFindings
+	}
+	var out []prompts.Fault
+	ruled := map[string]bool{}
+	for i, r := range a.LastFindings {
+		switch {
+		case !slices.ContainsFunc(listed, func(f reviewLastFinding) bool { return f.ID == r.ID }):
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("last_findings[%d].id: %s is the id of no finding the input lists", i, r.ID)})
+		case ruled[r.ID]:
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("last_findings[%d].id: %s is ruled twice: rule each finding once", i, r.ID)})
+		case r.Verdict == gateresults.RulingKept && strings.TrimSpace(r.Why) == "":
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("last_findings[%d].why: empty: a kept finding says why it stands", i)})
+		}
+		ruled[r.ID] = true
+	}
+	for _, f := range listed {
+		if !ruled[f.ID] {
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("last_findings: no ruling on %s: rule each finding the input lists, kept or withdrawn", f.ID)})
+		}
+	}
+	return out
 }
 
 // AuditAnswer is the security audit's answer.

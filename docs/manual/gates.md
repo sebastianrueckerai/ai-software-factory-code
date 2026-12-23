@@ -172,10 +172,24 @@ activities, each with a timeline step and a comment on the pull request:
    briefs, their file lists and the names they add, and no diff. It
    judges no criterion, since `GateCriteria` settles the test, invariant
    and judgement criteria and the approver the human ones. The first
-   call reads each opened proof's original code and the agent's summary
-   beside the diff, and a change that weakens what an opened proof
-   checks, or removes it, is a finding unless the summary says why the
-   test was wrong. A plain review answer that carries `note`,
+   call reads each opened proof's original code beside the diff, and a
+   change that weakens what an opened proof checks, or removes it, is a
+   finding, which the agent answers as any finding. The review is the one
+   place that decides whether a finding of its last round still stands.
+   A re-review reads the last review's summary and its findings, each by
+   its id (`FindingID`) with the newest answer of each answerer since
+   (`finding_answer` steps: the session's `fixed` or `refuted` with the
+   evidence as code read it, a check-in's or a rung's refutation), a
+   later part's call the findings on its files; a finding a human
+   overruled is no finding of any call, and the first reads it under
+   `overruled`. The answer rules on each listed finding once by its id in
+   `last_findings`, `withdrawn` or `kept` with its `why`; a missing,
+   repeated or unknown id and a kept finding with no why are faults the
+   ladder refuses. A kept finding stands among the findings in its own
+   words, so its id holds across rounds, and the answer's `findings` hold
+   only new faults. A head whose findings were answered since its review
+   is reviewed again, not answered from the earlier verdict. A plain
+   review answer that carries `note`,
    `adjudicated`, `dropped`, `criteria`, `behaviours` or `gate_criteria`
    is refused. When the agent fixed
    a fault it did not reproduce exactly (`not_reproduced` filed with

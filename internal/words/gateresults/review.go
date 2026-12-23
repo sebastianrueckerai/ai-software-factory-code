@@ -57,7 +57,24 @@ type Review struct {
 	// MovedTo is the head the pull request held instead of Commit, when
 	// the review did not run for it
 	MovedTo string `json:"moved_to,omitempty"`
+	// LastFindings are the review's rulings on the last review's findings,
+	// by id: a kept one stands among Findings in its own words
+	LastFindings []FindingRuling `json:"last_findings,omitempty"`
 }
+
+// FindingRuling is a review's ruling on one finding of the last review, by
+// its id: kept, with why, or withdrawn.
+type FindingRuling struct {
+	ID      string `json:"id"`
+	Verdict string `json:"verdict"`
+	Why     string `json:"why,omitempty"`
+}
+
+// The rulings on a last review's finding.
+const (
+	RulingKept      = "kept"
+	RulingWithdrawn = "withdrawn"
+)
 
 // Unjudged are the never-judged criteria of a plan's integration card, by
 // who settles them.
