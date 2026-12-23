@@ -2308,13 +2308,14 @@ func (s *storeBase) HeldOn(ctx context.Context, release string) ([]kernel.Task, 
 }
 
 // SetResumeWait is the store's: a parked card, or one already waiting to
-// resume, or a running one a hold stops or whose next session pod waits for
-// a node (reason a NodeWaitReason line), goes queued with its reason, its first wait's time kept. A queued
+// resume, or a running one a hold stops, one back from a wait on a case,
+// or one whose next session pod waits for a node (reason a NodeWaitReason
+// line), goes queued with its reason, its first wait's time kept. A queued
 // card that never resumed (admitted, its workflow not yet running) takes
 // none.
 func (s *storeBase) SetResumeWait(ctx context.Context, id, reason string, now time.Time) (bool, error) {
 	return s.changeStatus(ctx, `status = 'queued', resumed_at = COALESCE(resumed_at, $3::timestamptz), queue_reason = $2, queue_since = COALESCE(resumed_at, $3::timestamptz)`,
-		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND (hold_at IS NOT NULL OR starts_with($2, $4)))`, id, reason, now, sessionfacts.NodeWaitReason)
+		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND (hold_at IS NOT NULL OR resumed_at IS NOT NULL OR starts_with($2, $4)))`, id, reason, now, sessionfacts.NodeWaitReason)
 }
 
 // ResumeWaiters lists repository's bound cards waiting queued to resume,
@@ -2340,23 +2341,40 @@ func (s *storeBase) SetQueueReason(ctx context.Context, id, reason string, now t
 }
 
 // CountAdmitted counts repository's bound cards (repository "": every
-// project's) that hold a work slot:
-// running or closing, in review in any gate but the approval's, or
-// queued with an admission stamp (holdsSlot is the same rule for one
-// card). A card waiting on a dependency or on a human's approval holds
-// none. admit, the bound's entry, is its sole caller; unbound cards (a
-// roll, a factory pull request) never count.
+// project's) that hold a work slot: closing, in review in any gate but
+// the approval's, or running or queued with an admission stamp while its
+// run waits on no case a rung holds (caseWaitSQL); a card back from a
+// wait (resumed_at) holds none until the bound grants it its slot again
+// (HoldsSlot is the same rule for one card, but for the case wait). A card
+// waiting on a dependency or on a human's approval holds none. Unbound
+// cards (a roll, a factory pull request) never count.
 func (s *storeBase) CountAdmitted(ctx context.Context, repository string) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL, repository, gateresults.GateApproval).Scan(&n) // #nosec G202 -- holdsSlotSQL is built from constants
 	return n, err
 }
 
-// holdsSlotSQL is HoldsSlot as a condition, with the approval gate as $2.
-var holdsSlotSQL = slotCards + `
-	AND (status IN ('running', 'closing')
+// holdsSlotSQL is CountAdmitted's rule as a condition, with the approval
+// gate as $2.
+var holdsSlotSQL = slotCards + ` AND resumed_at IS NULL
+	AND (status = 'closing'
 		OR (status = 'in-review' AND gate <> $2)
-		OR (status = 'queued' AND admitted_at IS NOT NULL AND resumed_at IS NULL))`
+		OR (status = 'running' OR status = 'queued' AND admitted_at IS NOT NULL) AND NOT ` + caseWaitSQL + `)`
+
+// caseWaitSQL is the SQL test that the card's run waits on a live case
+// that a rung above 0 holds (caseWaitOn): no pod serves the card while it
+// does.
+var caseWaitSQL = `EXISTS (SELECT 1 FROM cases w WHERE w.task_id = tasks.id AND w.` + cases.CaseLive + ` AND ` + caseWaitOn("w.owner_rung", "w.kind") + `)`
+
+// caseWaitOn is the SQL test that a case of kind, held by rung, is one
+// card tasks's run waits on: a rung above 0 holds it, and it is no case
+// beside the run (caseBesideRun).
+func caseWaitOn(rung, kind string) string {
+	beside := []string{string(casekinds.CaseMonitorFlag), string(casekinds.CasePlanCriteria), string(casekinds.CaseMergeApproval),
+		string(casekinds.CasePlanQuestion), string(casekinds.CasePlanConfirmation)}
+	return rung + ` >= 1 AND ` + kind + ` NOT IN ('` + strings.Join(beside, "', '") + `')
+	AND NOT (` + kind + ` = '` + string(casekinds.CaseDependencyFailed) + `' AND tasks.track = '` + policy.TrackPlan + `')`
+}
 
 // QueuedLine lists every project's bound queued cards that never
 // resumed in the queue's line: the cards an unheld refusal of the work
@@ -5080,7 +5098,10 @@ func withdrawCase(ctx context.Context, q rowQuerier, id int64, reason string) er
 }
 
 // endCase ends case id with status by r, its in-progress steps with
-// outcome, and answers its card. It ends a live case, and with answered
+// outcome, and answers its card. A card whose run waited on the case
+// (caseWaitOn) held no work slot while it did: it is back from that wait
+// now (resumed_at), and takes its slot again through the bound
+// (AdmitResume) at its next session. It ends a live case, and with answered
 // set also a case the webhook's copy of that answer comment resolved as a
 // plain answer. Any other case is ErrNotFound.
 func endCase(ctx context.Context, q rowQuerier, id int64, status, outcome string, r cases.CaseResolution, answered int64) (string, error) {
@@ -5094,9 +5115,12 @@ func endCase(ctx context.Context, q rowQuerier, id int64, status, outcome string
 		     UPDATE cases SET status = $2, resolved_at = now(), resolution = $3::jsonb
 		     WHERE id = $1 AND (`+cases.CaseLive+` OR $6::bigint <> 0 AND status = $7 AND resolution->>'action' = $8
 		         AND resolution->'args'->>'comment' = $6::bigint::text)
-		     RETURNING id, task_id
+		     RETURNING id, task_id, owner_rung, kind AS case_kind
 		 ), steps AS (
 		     UPDATE case_steps SET outcome = $4, ended_at = now() WHERE case_id IN (SELECT id FROM ended) AND outcome = $5
+		 ), resumed AS (
+		     UPDATE tasks SET resumed_at = now() FROM ended WHERE tasks.id = ended.task_id AND `+caseWaitOn("ended.owner_rung", "ended.case_kind")+`
+		         AND `+slotCards+` AND tasks.resumed_at IS NULL AND (tasks.status = 'running' OR tasks.status = 'queued' AND tasks.admitted_at IS NOT NULL)
 		 )
 		 SELECT task_id FROM ended`,
 		id, status, b, outcome, cases.StepInProgress, answered, cases.CaseResolved, CaseAnswer).Scan(&taskID)

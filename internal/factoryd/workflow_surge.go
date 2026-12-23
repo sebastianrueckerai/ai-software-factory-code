@@ -13,19 +13,20 @@ import (
 
 // resumesIntoSlot reports whether card t is parked, holding no slot, so
 // that a session start must pass the work bound: waiting on a person, a
-// cap, an image or a dependency, in the approval gate, or already waiting
-// queued to resume.
+// cap, an image or a dependency, in the approval gate, back from a wait on
+// a case a rung held, or already waiting queued to resume (resumed_at).
 func resumesIntoSlot(t kernel.Task) bool {
 	if t.Kind != "agent" || plans.IsUnbound(t) {
 		return false
+	}
+	if t.ResumedAt != nil {
+		return true
 	}
 	switch t.Status {
 	case "waiting-human", "waiting-poster", "waiting-image", "waiting-deps":
 		return true
 	case "in-review":
 		return t.Gate == gateresults.GateApproval
-	case "queued":
-		return t.ResumedAt != nil
 	}
 	return false
 }

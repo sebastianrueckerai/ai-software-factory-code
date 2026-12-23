@@ -183,9 +183,18 @@ waits for nothing: it is admitted, takes no room as a holder, and
 its pod goes Pending, so after three sessions in a row that never started
 it asks a human (`pod_never_started`, naming what the pod waits on).
 
+A card whose run waits on a case that a rung holds (the check-in, the
+architect or the factory agent; not a case beside its run: a monitor
+flag, a merge approval, a plan's criteria or question) holds no slot
+while it waits, as a card at the human does: it has no pod, and the
+project's count leaves it out, so the heal pass's next sweep gives the
+slot to the next card in the line. When the case ends, its card is back
+from a wait (`resumed_at`, the case's end) and holds no slot until the
+bound grants it one again.
+
 A card back from a wait (a human's answer, an approval, a dependency, a
-room given after a cap) passes the same bound at its session start
-(`AdmitResume`): it starts while the project's live count is under
+room given after a cap, a case a rung answered) passes the same bound at
+its session start (`AdmitResume`): it starts while the project's live count is under
 `work_in_progress` and the room on the nodes, with none beyond it, else it
 waits queued, holding no slot. The queue admits the resumed cards, oldest
 resumption first (by when the wait ended) across all projects, before any
@@ -260,9 +269,9 @@ planner steps, and a card on no track needs the default
 size. A card may start only if some node has room for its own need beside
 the pods on the nodes and the promises. Room is held by a pod and by a
 promise alone: a card that holds a work slot with neither, one that
-stands on a case, waits for an answer or sits at a gate, holds none,
-though it keeps its slot in its project's count, and its next session
-waits for room as every session does. A card whose own room is promised,
+sits at a gate, holds none, though it keeps its slot in its project's
+count, and its next session waits for room as every session does. A card
+that waits on a case keeps neither (above). A card whose own room is promised,
 the room its wait took, needs none beside it. A card the room
 leaves out waits queued with the reason "work bound N of N on the nodes",
 N the session pods that run or are promised; when the nodes cannot be read nothing new

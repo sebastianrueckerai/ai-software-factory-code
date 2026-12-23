@@ -251,7 +251,11 @@ func (s *consoleStore) BoardTasks(ctx context.Context, repository string) ([]car
 	if err != nil {
 		return nil, err
 	}
-	setSlotWaits(tasks)
+	live, err := s.CountAdmitted(ctx, repository)
+	if err != nil {
+		return nil, err
+	}
+	setSlotWaits(tasks, live)
 	return tasks, s.fillCards(ctx, tasks)
 }
 
@@ -631,16 +635,14 @@ var liveHelper = `EXISTS (SELECT 1 FROM tasks h WHERE h.parent_task = tasks.id A
 
 // setSlotWaits words the wait of every card in tasks, one project's live
 // cards, that queues for a work slot: what its reason says it waits for,
-// and how many of the project's cards hold a slot. Its place in the queue's
-// line counts no number: a card behind another may start first where it
-// takes none of the room that one waits for.
-func setSlotWaits(tasks []cardfaces.BoardTask) {
-	live := 0
+// and live, how many of the project's cards hold a slot. Its place in the
+// queue's line counts no number: a card behind another may start first
+// where it takes none of the room that one waits for.
+func setSlotWaits(tasks []cardfaces.BoardTask, live int) {
 	var waiting []int
 	for i, b := range tasks {
 		switch {
 		case HoldsSlot(b.Task):
-			live++
 		case b.Held():
 		case b.Status == "queued" && b.ResumedAt != nil,
 			waitsForSlot(b.Task) && strings.HasPrefix(b.QueueReason, kernel.WorkBoundReason):
@@ -693,9 +695,11 @@ type ChainFacts struct {
 	Stall, Repair *kernel.Task
 }
 
-// HoldsSlot is CountAdmitted's rule for one card.
+// HoldsSlot is CountAdmitted's rule for one card, read from its row
+// alone: a card whose run waits on a case, which the count reads from the
+// card's cases, holds none there.
 func HoldsSlot(t kernel.Task) bool {
-	if defaultKind(t.Kind) != "agent" || IsSlotFree(t) {
+	if defaultKind(t.Kind) != "agent" || IsSlotFree(t) || t.ResumedAt != nil {
 		return false
 	}
 	switch t.Status {
@@ -704,7 +708,7 @@ func HoldsSlot(t kernel.Task) bool {
 	case "in-review":
 		return t.Gate != gateresults.GateApproval
 	}
-	return t.Status == "queued" && t.AdmittedAt != nil && t.ResumedAt == nil
+	return t.Status == "queued" && t.AdmittedAt != nil
 }
 
 // holdView reads where card t's hold stands; t holds one.
