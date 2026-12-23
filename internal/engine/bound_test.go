@@ -127,7 +127,7 @@ func TestTheWorkBoundHoldsAQueuedCardsStart(t *testing.T) {
 		if err := bounded(w.pg, 3, w.flows, nil, nil).Start(ctx, "t-q"); err != nil {
 			t.Fatal(err)
 		}
-		if got, _, _ := w.pg.Task(ctx, "t-q"); len(w.flows.started) != 0 || got.QueueReason != "waits on #2, the plan, which failed: its card asks" {
+		if got, _, _ := w.pg.Task(ctx, "t-q"); len(w.flows.started) != 0 || got.QueueReason != "waits on #2, the plan, which failed: the plan's card asks" {
 			t.Fatalf("starts %v, reason %q; want none, waiting on the failed plan's case", w.flows.started, got.QueueReason)
 		}
 	})

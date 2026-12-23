@@ -1292,7 +1292,7 @@ plan's card) starts the plan's last step again in place: a run whose
 request of its newest revision failed requests that revision again with
 no planner session (`plan_retried`, change id `plan-retry-request`),
 any other runs as a fresh run does. Its Close ends the plan. The
-waiting cards read `waits on #N, the plan, which failed: its card asks`.
+waiting cards read `waits on #N, the plan, which failed: the plan's card asks`.
 A revision with open questions is
 posted with no cards, an approval request of kind `plan` (`{"revision",
 "sha256"}`) records what waits, and the task waits in `waiting-human`

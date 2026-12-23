@@ -66,7 +66,7 @@ type BoundedWorkflows struct {
 // is the card's own plan and failed), or its project spent its month cap.
 const (
 	QueueWaitsOn    = "waits on #"
-	QueuePlanFailed = ", the plan, which failed: its card asks"
+	QueuePlanFailed = ", the plan, which failed: the plan's card asks"
 	QueueMonthCap   = "project month cap"
 )
 
