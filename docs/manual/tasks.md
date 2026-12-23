@@ -164,7 +164,8 @@ poll that saw it waiting. A runner pod takes room ahead of the cards that
 wait for room since before its job only by the same rule, and else waits
 in a queue; a card passes the jobs that the spawner's last poll found no
 room for and that waited longer only so too, else it waits with
-"N CI jobs first" in its reason. A CI runner pod that ends wakes the cards
+"N CI jobs first" in its reason, and its face reads "waits for N CI jobs
+to start first", counting no card ahead of it. A CI runner pod that ends wakes the cards
 that wait for room at once, as a card's end does (`PullRoom`), not at the
 next heal pass. A newer card that fits no node now waits for room, behind no such
 card. A card whose session pod no untainted node could hold even empty

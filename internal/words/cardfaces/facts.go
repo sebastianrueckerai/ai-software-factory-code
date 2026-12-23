@@ -144,10 +144,17 @@ func SlotWaiter(t kernel.Task) bool {
 }
 
 // SlotWaitWords is what a card with queue reason r waits for: room on
-// the nodes when no node can take its session pod, else its turn.
+// the nodes when no node can take its session pod, the CI jobs that keep
+// it when the reason counts them, else its turn.
 func SlotWaitWords(r string) string {
 	if strings.Contains(r, kernel.NodesFull) {
 		return "waits for room on the nodes"
+	}
+	if i := strings.Index(r, kernel.CIJobsFirst); i >= 0 {
+		if n := r[strings.LastIndex(r[:i], " ")+1 : i]; n != "1" {
+			return "waits for " + n + " CI jobs to start first"
+		}
+		return "waits for 1 CI job to start first"
 	}
 	return "waits for its turn to start"
 }

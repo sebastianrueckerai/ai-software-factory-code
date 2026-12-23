@@ -720,7 +720,7 @@ func TestASmallCardPassesAWaitingJobOnlyInRoomItDoesNotNeed(t *testing.T) {
 	if got := reason(t, s, "p2"); got != want {
 		t.Errorf("the second plan card's reason = %q, want %q", got, want)
 	}
-	if got := cardfaces.SlotWaitWords(want); got != "waits for its turn to start" {
+	if got := cardfaces.SlotWaitWords(want); got != "waits for 1 CI job to start first" {
 		t.Errorf("the second plan card %s", got)
 	}
 	api.Delete("/api/v1/namespaces/factory-agents-ci-1/pods/ci-runner")

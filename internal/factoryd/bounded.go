@@ -231,7 +231,7 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 			what += fmt.Sprintf(", #%d first", older)
 		}
 		if jobs > 0 && ahead == 0 && older == 0 {
-			what += fmt.Sprintf(", %d CI jobs first", jobs)
+			what += fmt.Sprintf(", %d%s", jobs, kernel.CIJobsFirst)
 		}
 		return reason(what), ahead, nil
 	}
