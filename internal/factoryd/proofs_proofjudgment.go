@@ -136,9 +136,10 @@ const judgedMargin = 30 * time.Second
 
 // judgeProofs judges plan's stored proofs that carry no judgment yet in
 // one call on the review model of the plan's class, stores the judgments
-// and settles them (settleJudged) unless the plan's proofs_judged event of
-// this revision says they are settled: a retry calls no model for rows
-// judged already and settles what an earlier try did not, and the prover
+// and settles each judged row no proofs_judged event of this revision
+// names (settleJudged), so a store later in the same revision settles its
+// own: a retry calls no model for rows judged already and settles what an
+// earlier try did not, and the prover
 // pass runs it for a plan whose judgment never ran. A call that fails, or
 // finds no time before ctx's deadline less judgedMargin, leaves the rows
 // as the run at main stored them, the plan's timeline says why, and the
@@ -183,17 +184,39 @@ func (r *proofs) judgeProofs(ctx context.Context, plan kernel.Task) error {
 	if err != nil {
 		return err
 	}
-	replanned := false
+	replanned, settled := false, map[string]bool{}
 	for _, e := range events {
 		if e.Kind != kernel.EventProofsJudged {
 			continue
 		}
 		if judgedRevision(e) == revision {
-			return nil // this revision's judgment is settled
+			for _, entry := range settledProofs(e) {
+				settled[entry] = true
+			}
+			continue
 		}
 		replanned = replanned || e.Detail["replanned"] == true
 	}
+	rows = slices.DeleteFunc(rows, func(pp gateresults.PlanProof) bool { return settled[proofEntry(pp)] })
+	if len(rows) == 0 {
+		return nil // each of this revision's judgments is settled
+	}
 	return r.settleJudged(ctx, plan, rows, revision, replanned)
+}
+
+// settledProofs are the proofs proofs_judged event e settled, by their
+// entry ids (proofEntry).
+func settledProofs(e kernel.Event) []string {
+	var out []string
+	entries, _ := e.Detail["judged"].([]any)
+	for _, entry := range entries {
+		if m, ok := entry.(map[string]any); ok {
+			if id, ok := m["proof"].(string); ok {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
 }
 
 // judgedRevision is the plan revision a proofs_judged event settled, 0

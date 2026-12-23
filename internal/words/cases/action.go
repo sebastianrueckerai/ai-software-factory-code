@@ -473,11 +473,9 @@ func init() {
 			switch {
 			case f.Final != "":
 				return "this card ended " + f.Final + ": more room buys nothing, file a new card"
-			case f.Report:
-				return reportRuns
 			case KindRow(f.Kind).SpendCap:
 				return capLiftsNot
-			case f.Kind != "" && !KindRow(f.Kind).Extend:
+			case f.Kind != "" && !KindRow(f.Kind).Extend && !lacksRoom(f):
 				return "this card asked a question, not for room: answer it, or give room at its cap"
 			case !ask.Money && f.Unfunded():
 				return "this card lacks the money to open a session: give the room with its money"
@@ -702,10 +700,16 @@ func lifts(f CaseFacts, r Resolution) bool {
 	return false
 }
 
-// reportRuns refuses a handover, an extend and a replan on a report card:
-// its run takes none of them, and runs the report again on its own model
-// and time.
-const reportRuns = "a report card runs its report again on its own model and time, and takes no handover, extend or replan: resume it, continue it with a note as guidance, or close it"
+// reportRuns refuses a handover and a replan on a report card: its run
+// takes neither, and runs the report again on its own model.
+const reportRuns = "a report card runs its report again on its own model, and takes no handover or replan: resume it, continue it with a note as guidance, give it room when it lacks it, or close it"
+
+// lacksRoom says the card's next session lacks the room an extend gives
+// (sessionRoom): sessions, agent time or money, never a spending cap's.
+// A stop of any kind takes an extend then, a report card's too.
+func lacksRoom(f CaseFacts) bool {
+	return !f.Running && f.CapDecision == "" && sessionRoom(f) != ""
+}
 
 // HandoverModels are the rungs a handover names, against the session's.
 var HandoverModels = []string{"same", "stronger", "cheaper"}

@@ -160,10 +160,11 @@ func carriedCriterion(id, suite, name string) plans.PlanCriterion {
 	return c
 }
 
-// storedCriterion is the stored proof row of criterion id.
+// storedCriterion is the stored proof row of criterion id, of testCriterion's definition.
 func storedCriterion(idx int, id string) gateresults.PlanProof {
+	c := testCriterion(id)
 	return gateresults.PlanProof{Idx: idx, Round: 1, Origin: gateresults.ProofOriginCriterion, Criterion: id, ID: id, State: gateresults.ProofStored,
-		Suite: "proofs/" + id, Name: "Test" + id, Path: "proofs/" + id + "/" + id + "_test.go", Code: "package " + id}
+		Claim: c.Claim, Inputs: c.Inputs, Expected: c.Expected, Suite: "proofs/" + id, Name: "Test" + id, Path: "proofs/" + id + "/" + id + "_test.go", Code: "package " + id}
 }
 
 func passCriterion(t *testing.T, id, name string) harness.ProofRun {

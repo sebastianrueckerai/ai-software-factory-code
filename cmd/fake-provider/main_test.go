@@ -461,9 +461,10 @@ func TestTheProversBriefOfTheKeptPromiseTakesItsTest(t *testing.T) {
 	if err := json.Unmarshal(raw, &canned); err != nil || len(canned.Holdouts) != 1 {
 		t.Fatalf("holdouts.json: %v, %+v", err, canned)
 	}
-	kept := canned.Holdouts[0]
-	kept.Idx, kept.Origin, kept.State = 1, gateresults.ProofOriginHoldout, gateresults.ProofOkayed
-	brief := factoryd.ProverGuide(plans.Plan{}, []gateresults.PlanProof{kept}, nil)
+	for i := range canned.Holdouts {
+		canned.Holdouts[i].Idx, canned.Holdouts[i].Origin, canned.Holdouts[i].State = i+1, gateresults.ProofOriginHoldout, gateresults.ProofOkayed
+	}
+	brief := factoryd.ProverGuide(plans.Plan{}, canned.Holdouts, nil)
 	if got := proverFile("proof_files", brief); got != "proof_files_holdout" {
 		t.Fatalf("proverFile on the brief\n%s\n= %s, want proof_files_holdout", brief, got)
 	}

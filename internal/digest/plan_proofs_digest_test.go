@@ -63,7 +63,7 @@ func TestADigestOfASuccessorReadsTheIntegrationCardsRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := g.pg.PutPlanProofs(t.Context(), "plan1", 1, []gateresults.PlanProof{{Idx: 1, Origin: gateresults.ProofOriginCriterion, Criterion: "group_open", ID: "group_open",
-		State: gateresults.ProofStored, Suite: "proofs/group_open", Name: "TestGroupOpen", Path: "proofs/group_open/group_open_test.go", Code: "package group_open"}}); err != nil {
+		Claim: "c", Inputs: "i", Expected: "e", State: gateresults.ProofStored, Suite: "proofs/group_open", Name: "TestGroupOpen", Path: "proofs/group_open/group_open_test.go", Code: "package group_open"}}); err != nil {
 		t.Fatal(err)
 	}
 	d := g.digest()

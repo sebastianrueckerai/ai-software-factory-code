@@ -57,7 +57,15 @@ func judgedRig(t *testing.T, status string, criteria []gateresults.PlanProof, ho
 	if err := r.pg.FilePlanProofs(ctx, r.plan(), append(slices.Clone(criteria), holdouts...)); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.pg.StorePlanProofs(ctx, r.plan()); err != nil {
+	rows, err := r.pg.PlanProofs(ctx, r.plan())
+	if err != nil {
+		t.Fatal(err)
+	}
+	idxs := make([]int, len(rows))
+	for i, pp := range rows {
+		idxs[i] = pp.Idx
+	}
+	if err := r.pg.StorePlanProofs(ctx, r.plan(), idxs); err != nil {
 		t.Fatal(err)
 	}
 	return r

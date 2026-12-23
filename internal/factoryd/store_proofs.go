@@ -199,9 +199,9 @@ func (s *proofsStore) DropPlanProof(ctx context.Context, id string, idx int, rea
 	return dropped, nil
 }
 
-// StorePlanProofs moves every filed row of plan id to stored.
-func (s *proofsStore) StorePlanProofs(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE plan_proofs SET state = 'stored' WHERE task_id = $1 AND state = 'filed'`, id)
+// StorePlanProofs moves filed rows idxs of plan id to stored.
+func (s *proofsStore) StorePlanProofs(ctx context.Context, id string, idxs []int) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE plan_proofs SET state = 'stored' WHERE task_id = $1 AND state = 'filed' AND idx = ANY($2)`, id, idxs)
 	return err
 }
 

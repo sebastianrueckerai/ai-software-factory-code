@@ -92,9 +92,9 @@ func (pp PlanProof) Judged() string {
 
 // The plan proof states: a hold-out proposal waits for the human's okay
 // or drop; okayed is a hold-out kept, a claim without a test until the
-// prover files one; filed is the prover's last stored filing until a run
-// at main after its session stores it; stored runs at the criteria gate; opened is one whose test
-// is public.
+// prover files one; filed is a test the prover filed, until a run at main
+// after its session stores it or sends it back; stored runs at the
+// criteria gate; opened is one whose test is public.
 const (
 	ProofProposed = "proposed"
 	ProofOkayed   = "okayed"

@@ -16,8 +16,8 @@ const (
 	g5sizeBoundText = "The criterion: A size over the bound is refused. Inputs: POST /api/sizes with 3.75 against a bound of 3.5. Expected: 400 and no row in the store."
 	g5doorText      = "The criterion: A door opens for its key. Inputs: POST /doors/1/open with key 7. Expected: 200."
 	g5keyLogText    = "The hold-out: Every key turn lands in the log. Inputs: three turns of key 7. Expected: three log rows."
-	g5lateNoProof   = "Criterion no_proof has no stored proof: the prover filed before a later revision added it."
-	g5lateJudged    = "Criterion judged has no stored proof: the prover filed before a later revision added it."
+	g5lateNoProof   = "Criterion no_proof has no stored proof: the policy has no prover class of session report, so no prover runs."
+	g5lateJudged    = "Criterion judged has no stored proof: the policy has no prover class of session report, so no prover runs."
 	g5openAdvice    = " It is open now. Commit the test below at %s and make it pass: fix the implementation, or the test where it is wrong, or raise the question on the card when the criterion cannot hold.\n"
 )
 
@@ -39,10 +39,13 @@ func g5BlindPlan() plans.Plan {
 func g5BlindRows() []gateresults.PlanProof {
 	return []gateresults.PlanProof{
 		{Idx: 1, Origin: gateresults.ProofOriginCriterion, Criterion: "size_bound", ID: "size_bound", State: gateresults.ProofStored, Suite: "proofs/size_bound", Name: "TestSizeBound",
+			Claim: "A size over the bound is refused", Inputs: "POST /api/sizes with 3.75 against a bound of 3.5", Expected: "400 and no row in the store",
 			Path: "proofs/size_bound/size_bound_test.go", Code: g5sizeBoundCode},
 		{Idx: 2, Origin: gateresults.ProofOriginCriterion, Criterion: "group_open", ID: "group_open", State: gateresults.ProofOpened, Suite: "./acceptance", Name: "TestGroupOpen",
+			Claim: "A group opens at its hours", Inputs: "GET /groups/7 at 09:00", Expected: "200 and open true",
 			Path: "acceptance/group_open_test.go", Code: "package acceptance // group_open v1"},
 		{Idx: 3, Origin: gateresults.ProofOriginCriterion, Criterion: "door", ID: "door", State: gateresults.ProofStored, Flag: factoryd.ProofFlagUnrunnable, Suite: "proofs/door", Name: "TestDoor",
+			Claim: "A door opens for its key", Inputs: "POST /doors/1/open with key 7", Expected: "200",
 			Path: "proofs/door/door_test.go", Code: "package door // flagged"},
 		{Idx: 4, Origin: gateresults.ProofOriginHoldout, ID: "key_log", Claim: "Every key turn lands in the log", Inputs: "three turns of key 7", Expected: "three log rows",
 			State: gateresults.ProofStored, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"},

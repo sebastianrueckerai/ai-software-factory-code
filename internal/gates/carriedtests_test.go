@@ -21,8 +21,9 @@ func g7DoorOpen() plans.PlanCriterion {
 // This file runs over the criteria gate's rig of group g7Gate (newGateRigIn and its cluster).
 
 func TestAStoredProofRowMeetsACarriedCriterionWithoutRunningItsNamedTest(t *testing.T) {
+	c := g7DoorOpen()
 	row := gateresults.PlanProof{Idx: 1, Round: 1, Origin: gateresults.ProofOriginCriterion, Criterion: "door_open", ID: "door_open", State: gateresults.ProofStored,
-		Suite: "proofs/door", Name: "TestDoorHeld", Path: "proofs/door/door_test.go", Code: "package door\n"}
+		Claim: c.Claim, Inputs: c.Inputs, Expected: c.Expected, Suite: "proofs/door", Name: "TestDoorHeld", Path: "proofs/door/door_test.go", Code: "package door\n"}
 	r := newGateRigIn(t, true, gateRigCriteria(g7DoorOpen()), row)
 	r.cluster.script(podRuns(proofLog(passCriterion(t, "door_open", "TestDoorHeld"))))
 	res, err := r.gate()
