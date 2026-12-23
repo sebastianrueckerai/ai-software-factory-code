@@ -30,9 +30,9 @@ func atMainPlan() plans.Plan {
 func atMainRows() []gateresults.PlanProof {
 	return []gateresults.PlanProof{
 		{Idx: 1, Origin: gateresults.ProofOriginCriterion, Criterion: "size_bound", ID: "size_bound", State: gateresults.ProofStored, Suite: "proofs/size_bound", Name: "TestSizeBound",
-			Path: "proofs/size_bound/size_bound_test.go", Code: "package size_bound"},
+			Claim: "claim of size_bound", Inputs: "inputs of size_bound", Expected: "expected of size_bound", Path: "proofs/size_bound/size_bound_test.go", Code: "package size_bound"},
 		{Idx: 2, Origin: gateresults.ProofOriginCriterion, Criterion: "door", ID: "door", State: gateresults.ProofStored, Suite: "proofs/door", Name: "TestDoor",
-			Path: "proofs/door/door_test.go", Code: "package door"},
+			Claim: "claim of door", Inputs: "inputs of door", Expected: "expected of door", Path: "proofs/door/door_test.go", Code: "package door"},
 	}
 }
 

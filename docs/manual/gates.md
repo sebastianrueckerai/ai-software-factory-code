@@ -300,11 +300,23 @@ the card's findings-repeated cases). A plain
    opened proof by its suite and name from the tree (open), every
    invariant criterion by its suite, and each judgement or human
    criterion's proof for its artifact. The hold-outs run last, so no
-   criterion's run sees a hold-out's file. A criterion whose proof is not
-   stored yet runs nothing: its row is unmet with why, and while the
-   plan's prover may still store it the gate asks the human to wait: the
-   ask names the prover, which runs or asks on its own case, or says it
-   opens once the foundation card is done.
+   criterion's run sees a hold-out's file. The gate reads the proofs the
+   plan owes, the list the prover files against: each criterion and kept
+   extra promise with no standing proof (stored or opened, and a
+   criterion's of the claim, inputs and expected numbers the plan holds
+   now). While the plan owes one and its prover may still store it (open
+   and not ended, ended where the prover pass opens it again, or not
+   opened yet while it can be), the gate runs no test, writes each owed
+   criterion's row unmet and asks the human to wait: the ask names the
+   prover and how many of the plan's proofs it owes, or says it opens
+   once the foundation card is done. Once no prover will store them (a
+   human closed the prover, its foundation card ended other than done, or
+   the policy runs none), the gate runs every standing proof, holds each
+   owed criterion unmet and each owed extra promise with no run, and each
+   is a line for the human at the approval that says why ("Criterion x
+   has no stored proof: the plan's prover t-1 ended closed without it.").
+   With nothing owed it runs every standing proof, whatever the prover
+   does.
    The rows land in `criteria_verdicts` on the plan's integration card,
    source `gate`, one per test and invariant criterion: met for a passed
    run, unmet for any other, the run's line the evidence, opening
@@ -1613,7 +1625,9 @@ workspace, a hold-out's under `proofs/` as the prover's step asks: per
 criterion of kind judgement and human, per kind test criterion that names
 no suite or no test, and per okayed hold-out, each that has no stored
 proof. A stored proof is done, so a plan's later stage owes the proofs of
-its own promises alone. Its guide opens with the plan's store, the proofs
+its own promises alone; a criterion's stands while the claim, inputs and
+expected numbers its row keeps are the plan's, and a replan that changes
+them owes a new one, which the prover files over it. Its guide opens with the plan's store, the proofs
 stored by their ids and how many it owes, and lists the owed proofs, the
 list the filing checks against. A kind test criterion that names its
 suite and its test is carried by a card, whose builder writes the test:
@@ -1811,13 +1825,15 @@ deletes those files. A hold-out moves to no later stage: the gate of
 every stage runs every stored and opened hold-out.
 
 The call runs in the run's activity after the store that leaves the plan
-owing nothing: a retry calls no model for rows judged already, and settles them
-when the `proofs_judged` event of the plan's revision is missing. A call
+owing nothing: a retry calls no model for rows judged already, and
+settles each judged proof that no `proofs_judged` event of the plan's
+revision names, so a proof stored later in the same revision is settled
+on its own. A call
 that fails, or finds no time before its activity's deadline, leaves the
 rows as the run at main stored them, and the plan's timeline records
 `proofs_not_judged`. The criteria pass, every minute, judges the stored
 rows of every plan that holds one without a judgment and owes no proof,
-or whose prover ended (`PlansOwedProofs`), so a judgment lost to a deadline, to a provider's
+or whose prover ended for good (`PlansOwedProofs`), so a judgment lost to a deadline, to a provider's
 refusal or to a refused answer runs again within a minute. A replan that
 adds a criterion re-opens the plan's ended prover once for each revision
 (`prover_again`), and that round files the proofs the plan owes, never a

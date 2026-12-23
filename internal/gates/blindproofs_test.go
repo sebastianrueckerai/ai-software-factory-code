@@ -16,9 +16,10 @@ import (
 )
 
 // The criteria gate runs a criterion by its stored or opened proof alone: a
-// criterion whose row is in another state is held with the prover's late
-// line, a hold-out that is not stored runs no test, and a held criterion
-// leaves the builder no finding.
+// criterion whose row is in another state is held, a hold-out that is not
+// stored runs no test, each is a line for the human, and a held criterion
+// leaves the builder no finding. With no prover class in the policy no
+// prover will store them, and each line says so.
 func TestTheGateHoldsACriterionWhoseProofIsNotStoredAndRunsNoTestOfAnotherState(t *testing.T) {
 	filed := storedCriterion(2, "group_open")
 	filed.State = gateresults.ProofFiled
@@ -31,10 +32,9 @@ func TestTheGateHoldsACriterionWhoseProofIsNotStoredAndRunsNoTestOfAnotherState(
 	if err != nil || len(res.Findings) != 0 {
 		t.Fatalf("result = %+v, %v; want no finding", res, err)
 	}
-	late := func(id string) string {
-		return "Criterion " + id + " has no stored proof: the prover filed before a later revision added it."
-	}
-	if want := []string{late("group_open"), late("no_proof")}; !slices.Equal(res.Card, want) {
+	const none = "the policy has no prover class of session report, so no prover runs."
+	late := func(id string) string { return "Criterion " + id + " has no stored proof: " + none }
+	if want := []string{late("group_open"), late("no_proof"), "Extra promise holdout-3 has no stored test: " + none}; !slices.Equal(res.Card, want) {
 		t.Errorf("card lines = %q, want %q", res.Card, want)
 	}
 	row := func(id, verdict, evidence string) gateresults.CriterionVerdict {
@@ -124,9 +124,9 @@ func TestAnOpenedHoldoutThatPassesIsMetOnTheLineAndNotCounted(t *testing.T) {
 // open, which prover it waits on.
 func TestTheGateWaitsOnAProverThatMayStillStoreItsProofs(t *testing.T) {
 	r := newGateRigIn(t, true, gateRigCriteria(testCriterion("size_bound")))
-	const again = " Answer once it has stored its proofs or ended."
+	const again = " Answer once it has stored them or ended."
 	res, err := r.gate()
-	if want := "The plan's prover has not started, so no proof is stored.\nIt starts once the plan's foundation card, if the plan names one, is done." + again; err != nil || res.Escalate != want {
+	if want := "The plan's prover has not started, and the plan owes 1 of the plan's 1 proof.\nIt starts once the plan's foundation card, if the plan names one, is done." + again; err != nil || res.Escalate != want {
 		t.Fatalf("ask = %q, %v; want %q", res.Escalate, err, want)
 	}
 	if err := r.pg.CreateTask(context.Background(), kernel.Task{ID: "t-prover", Kind: "agent", Track: policy.TrackDirect, Status: "queued", Repository: repoFull,
@@ -134,7 +134,7 @@ func TestTheGateWaitsOnAProverThatMayStillStoreItsProofs(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err = r.gate()
-	if want := "The plan's prover t-prover has stored no proof yet.\nIt is queued, running or waiting for an answer on its own card." + again; err != nil || res.Escalate != want {
+	if want := "The plan's prover t-prover owes 1 of the plan's 1 proof.\nIt is queued, running or waiting for an answer on its own card." + again; err != nil || res.Escalate != want {
 		t.Fatalf("ask = %q, %v; want %q", res.Escalate, err, want)
 	}
 	want := []gateresults.CriterionVerdict{{Criterion: "size_bound", Verdict: "unmet", Evidence: "criterion size_bound: no stored proof", Kind: plans.CriterionTest,

@@ -149,3 +149,37 @@ func TestTenOwedProofsAreFiledAndStoredEachOnItsOwn(t *testing.T) {
 		}
 	}
 }
+
+// A proof proves one definition: once a replan changes the expected
+// numbers of a criterion whose proof is stored, the plan owes that
+// criterion again. The prover's next filing of it is taken, as a filing
+// of a proof that still stands is refused, and the filing leaves the
+// plan owing nothing.
+func TestAReplanThatChangesAStoredCriterionOwesItsProofAgain(t *testing.T) {
+	r := newRig(t, false)
+	p := filingPlan()
+	var rows []gateresults.PlanProof
+	for i, c := range p.Criteria[:4] {
+		rows = append(rows, gateresults.PlanProof{Idx: i + 10, Round: 1, ID: c.ID, Origin: gateresults.ProofOriginCriterion, Criterion: c.ID,
+			Claim: c.Claim, Inputs: c.Inputs, Expected: c.Expected, State: gateresults.ProofStored,
+			Path: "proofs/" + c.ID + "/" + c.ID + "_test.go", Suite: "./proofs/" + c.ID, Name: "Test" + c.ID, Code: "package " + c.ID})
+	}
+	key := filingKeyLog()
+	key.State, key.Path, key.Suite, key.Name, key.Code = gateresults.ProofStored, "proofs/key_log/key_log_test.go", "./proofs/key_log", "TestKeyLog", "package key_log"
+	r.seedPlan(p, "running", append(rows, key)...)
+	r.proverTask()
+	if got, want := r.file([]factoryd.FiledProof{filingEntry("door", "TestDoor")}), (factoryd.ProofsFiled{Filing: 1,
+		Findings: []string{"file_proofs: door: its proof is stored, so the plan owes none of it: leave it out"}, Stored: 5}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("a filing of a standing proof = %+v, want %+v", got, want)
+	}
+	p.Criteria[1].Expected = "403 for a key of another door"
+	if _, err := r.pg.AddPlanRevision(t.Context(), r.plan(), mustMarshal(p), "sha2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := r.file([]factoryd.FiledProof{filingEntry("door", "TestDoor")}), (factoryd.ProofsFiled{Filing: 2, Filed: []string{"door"}, Stored: 4}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the filing after the replan = %+v, want %+v", got, want)
+	}
+	if pp := r.filedRows()["door"]; pp.State != gateresults.ProofFiled || pp.Expected != "403 for a key of another door" || pp.Round != 2 {
+		t.Fatalf("door after its new filing = %s, expected %q, round %d; want filed for revision 2's definition", pp.State, pp.Expected, pp.Round)
+	}
+}

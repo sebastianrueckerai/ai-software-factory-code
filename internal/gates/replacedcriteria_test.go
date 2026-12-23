@@ -44,7 +44,7 @@ func TestTheGateJudgesTheCriterionThatReplacedAMergedCardsCitation(t *testing.T)
 
 // A proof stored for door_open is no proof of door_open_twice, which
 // replaced it: the gate runs no test of door_open and holds
-// door_open_twice for the prover's new proof.
+// door_open_twice unmet, here where no prover will store its proof.
 func TestAProofOfAReplacedCriterionIsNoProofOfItsReplacement(t *testing.T) {
 	twice := testCriterion("door_open_twice")
 	twice.Replaces = "door_open"
@@ -56,7 +56,7 @@ func TestAProofOfAReplacedCriterionIsNoProofOfItsReplacement(t *testing.T) {
 	if err != nil || len(res.Findings) != 0 {
 		t.Fatalf("result = %+v, %v; want no finding", res, err)
 	}
-	held := "Criterion door_open_twice has no stored proof: the prover filed before a later revision added it."
+	held := "Criterion door_open_twice has no stored proof: the policy has no prover class of session report, so no prover runs."
 	if !slices.Equal(res.Card, []string{held}) {
 		t.Errorf("card lines = %q, want %q", res.Card, held)
 	}

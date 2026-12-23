@@ -167,7 +167,7 @@ func TestTheProverRunsAgainForTheCriterionThatReplacedAProvenOne(t *testing.T) {
 	var rows []gateresults.PlanProof
 	for i, c := range p.Criteria[:4] {
 		pp := stored(c.ID, "", "")
-		pp.Idx, pp.State = i+1, gateresults.ProofStored
+		pp.Idx, pp.State, pp.Claim, pp.Inputs, pp.Expected = i+1, gateresults.ProofStored, c.Claim, c.Inputs, c.Expected
 		rows = append(rows, pp)
 	}
 	r.seedPlan(p, "done", rows...)
@@ -252,7 +252,7 @@ func TestTheProverRunsAgainAtAStageTurnOnceThatStagesFoundationIsDone(t *testing
 	var rows []gateresults.PlanProof
 	for i, c := range p.Criteria[:4] {
 		pp := stored(c.ID, "", "")
-		pp.Idx, pp.State = i+1, gateresults.ProofStored
+		pp.Idx, pp.State, pp.Claim, pp.Inputs, pp.Expected = i+1, gateresults.ProofStored, c.Claim, c.Inputs, c.Expected
 		rows = append(rows, pp)
 	}
 	r.seedPlan(p, "done", rows...)
