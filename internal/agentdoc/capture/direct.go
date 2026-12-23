@@ -712,8 +712,10 @@ func agentDocIntentCheck(ctx context.Context, gwURL string, v policy.Version, hc
 	}
 	in := factoryd.IntentInput{Intent: []string{card.Objective},
 		SpecNow: factoryd.IntentSpec{Outcome: "The counter counts every row the import reads, the skipped ones too.",
-			Criteria: []factoryd.IntentCriterion{{ID: "skipped_counted", Promise: "An import of 5 rows with 3 skipped counts 5."}}},
-		Change: []string{"the outcome changed", "skipped_counted added"}}
+			Stages: []factoryd.IntentStage{{ID: "import", Title: "The import"}}},
+		Change: []factoryd.IntentChange{
+			{What: "the outcome changed", Before: "The counter counts the rows the import keeps.", After: "The counter counts every row the import reads, the skipped ones too."},
+			{What: "skipped_counted added", After: "An import of 5 rows with 3 skipped counts 5."}}}
 	if _, err := r.IntentLabel(ctx, card, in); err != nil {
 		return nil, err
 	}

@@ -94,30 +94,51 @@ func answerLine(q plans.PlanQuestion) string {
 	return line
 }
 
-// specDelta is what next changes in prev's spec, one line each: the
-// outcome, the glossary, the structure rules switched off with their
-// reason, the stages (stageDelta), then the criteria sorted
-// (criteriaDelta, and "<id> changed" for an id both hold with two
-// definitions). A dropped stage and a removed criterion carry the reason
-// why holds for it ("stage <id>", "criterion <id>"), when it holds one.
-// None when the spec is the same.
-func specDelta(prev, next plans.Plan, why map[string]string) []string {
+// IntentChange is one change of a revision to the spec: its line, which a
+// confirmation's face shows, and the text the change replaces and the text
+// it puts there, which the intent check reads. A text is empty where the
+// change adds or removes the thing.
+type IntentChange struct {
+	What   string `json:"what"`
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
+}
+
+// intentLines are changes' lines, the face's short form.
+func intentLines(changes []IntentChange) []string {
+	out := make([]string, len(changes))
+	for i, c := range changes {
+		out[i] = c.What
+	}
+	return out
+}
+
+// specDelta is what next changes in prev's spec, one change each: the
+// outcome, the glossary (the entries removed before, the entries added
+// after), the structure rules switched off with their reason, the stages
+// (stageDelta), then the criteria sorted (criteriaDelta, and "<id>
+// changed" for an id both hold with two definitions). A dropped stage and
+// a removed criterion carry the reason why holds for it ("stage <id>",
+// "criterion <id>"), when it holds one. None when the spec is the same.
+func specDelta(prev, next plans.Plan, why map[string]string) []IntentChange {
 	a, b := cmp.Or(prev.Spec, &plans.Spec{}), cmp.Or(next.Spec, &plans.Spec{})
-	var lines []string
+	var lines []IntentChange
 	if a.Outcome != b.Outcome {
-		lines = append(lines, "the outcome changed")
+		lines = append(lines, IntentChange{What: "the outcome changed", Before: a.Outcome, After: b.Outcome})
 	}
 	if !slices.Equal(a.Glossary, b.Glossary) {
-		lines = append(lines, "the glossary changed")
+		gone := slices.DeleteFunc(slices.Clone(a.Glossary), func(g string) bool { return slices.Contains(b.Glossary, g) })
+		came := slices.DeleteFunc(slices.Clone(b.Glossary), func(g string) bool { return slices.Contains(a.Glossary, g) })
+		lines = append(lines, IntentChange{What: "the glossary changed", Before: strings.Join(gone, "\n"), After: strings.Join(came, "\n")})
 	}
 	if !slices.Equal(a.RulesOff, b.RulesOff) || a.RulesOffReason != b.RulesOffReason {
-		lines = append(lines, "the structure rules it switches off changed")
+		lines = append(lines, IntentChange{What: "the structure rules it switches off changed", Before: rulesOffText(a), After: rulesOffText(b)})
 	}
 	lines = append(lines, stageDelta(prev.Stages, next.Stages, why)...)
 	criteria := criteriaDelta(prev, next)
-	for i, line := range criteria {
-		if id, ok := strings.CutSuffix(line, " removed"); ok && why[draftCriterion+" "+id] != "" {
-			criteria[i] += ": " + why[draftCriterion+" "+id]
+	for i, c := range criteria {
+		if id, ok := strings.CutSuffix(c.What, " removed"); ok && why[draftCriterion+" "+id] != "" {
+			criteria[i].What += ": " + why[draftCriterion+" "+id]
 		}
 	}
 	held := map[string]plans.PlanCriterion{}
@@ -126,32 +147,51 @@ func specDelta(prev, next plans.Plan, why map[string]string) []string {
 	}
 	for _, c := range next.Criteria {
 		if was, ok := held[c.ID]; ok && !plans.SameDefinition(was, c) {
-			criteria = append(criteria, c.ID+" changed")
+			criteria = append(criteria, IntentChange{What: c.ID + " changed", Before: PromiseOf(was), After: PromiseOf(c)})
 		}
 	}
-	slices.Sort(criteria)
+	slices.SortFunc(criteria, func(a, b IntentChange) int { return cmp.Compare(a.What, b.What) })
 	return append(lines, criteria...)
 }
 
-// stageDelta is what next does to the stages prev holds, one line each:
+// rulesOffText is the structure rules s switches off with their reason.
+func rulesOffText(s *plans.Spec) string {
+	return strings.TrimSpace(strings.Join(s.RulesOff, ", ") + " " + s.RulesOffReason)
+}
+
+// stageText is stage s as the intent check reads it: its title, its summary
+// and the stages it runs after.
+func stageText(s plans.Stage) string {
+	text := s.Title
+	if s.Summary != "" {
+		text += ": " + s.Summary
+	}
+	if len(s.After) > 0 {
+		text += " (after " + strings.Join(s.After, ", ") + ")"
+	}
+	return text
+}
+
+// stageDelta is what next does to the stages prev holds, one change each:
 // "stage <id> added", "stage <id> dropped" with its reason in why, "stage
 // <id> changed" for a new title, summary or after, and "stages reordered:
 // <ids>" when the stages both hold run in another order, in next's order.
-func stageDelta(prev, next []plans.Stage, why map[string]string) []string {
+func stageDelta(prev, next []plans.Stage, why map[string]string) []IntentChange {
 	held := map[string]plans.Stage{}
 	for _, s := range prev {
 		held[s.ID] = s
 	}
 	kept := map[string]bool{}
-	var lines, order, was []string
+	var lines []IntentChange
+	var order, was []string
 	for _, s := range next {
 		old, ok := held[s.ID]
 		switch {
 		case !ok:
-			lines = append(lines, "stage "+s.ID+" added")
+			lines = append(lines, IntentChange{What: "stage " + s.ID + " added", After: stageText(s)})
 			continue
 		case old.Title != s.Title || old.Summary != s.Summary || !slices.Equal(old.After, s.After):
-			lines = append(lines, "stage "+s.ID+" changed")
+			lines = append(lines, IntentChange{What: "stage " + s.ID + " changed", Before: stageText(old), After: stageText(s)})
 		}
 		kept[s.ID] = true
 		order = append(order, s.ID)
@@ -164,47 +204,40 @@ func stageDelta(prev, next []plans.Stage, why map[string]string) []string {
 			if r := why[draftStage+" "+s.ID]; r != "" {
 				line += ": " + r
 			}
-			lines = append(lines, line)
+			lines = append(lines, IntentChange{What: line, Before: stageText(s)})
 		}
 	}
 	if !slices.Equal(order, was) {
-		lines = append(lines, "stages reordered: "+strings.Join(order, ", "))
+		lines = append(lines, IntentChange{What: "stages reordered: " + strings.Join(order, ", "), Before: strings.Join(was, ", "), After: strings.Join(order, ", ")})
 	}
 	return lines
 }
 
-// IntentInput is the state the intent check reads: the human's words, the
-// spec as the revision holds it, and what the revision changed, which the
-// check judges.
+// IntentInput is the state the intent check reads: the human's words, what
+// the revision changed with the text before and after, which the check
+// judges, and the outcome and the stages' titles that place the change.
 type IntentInput struct {
-	Intent  []string   `json:"intent"`
-	SpecNow IntentSpec `json:"spec_now"`
-	Change  []string   `json:"change"`
+	Intent  []string       `json:"intent"`
+	Change  []IntentChange `json:"change"`
+	SpecNow IntentSpec     `json:"spec_now"`
 }
 
-// IntentSpec is a revision's spec as the intent check reads it.
+// IntentSpec is the part of a revision's spec the intent check reads to
+// place a change: the outcome and the stages' ids and titles.
 type IntentSpec struct {
-	Outcome  string            `json:"outcome"`
-	Stages   []IntentStage     `json:"stages,omitempty"`
-	Criteria []IntentCriterion `json:"criteria,omitempty"`
+	Outcome string        `json:"outcome"`
+	Stages  []IntentStage `json:"stages,omitempty"`
 }
 
-// IntentStage is one stage of the spec: its id, title and summary.
+// IntentStage is one stage of the spec: its id and title.
 type IntentStage struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Summary string `json:"summary"`
-}
-
-// IntentCriterion is one criterion of the spec: its id and its promise.
-type IntentCriterion struct {
-	ID      string `json:"id"`
-	Promise string `json:"promise"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
 }
 
 // intentInput is the intent check's state of plan p with its intent and
-// the change lines.
-func intentInput(intent []plans.IntentEntry, p plans.Plan, change []string) IntentInput {
+// the change.
+func intentInput(intent []plans.IntentEntry, p plans.Plan, change []IntentChange) IntentInput {
 	in := IntentInput{Change: change}
 	for _, e := range intent {
 		in.Intent = append(in.Intent, e.Text)
@@ -213,10 +246,7 @@ func intentInput(intent []plans.IntentEntry, p plans.Plan, change []string) Inte
 		in.SpecNow.Outcome = p.Spec.Outcome
 	}
 	for _, s := range p.Stages {
-		in.SpecNow.Stages = append(in.SpecNow.Stages, IntentStage{ID: s.ID, Title: s.Title, Summary: s.Summary})
-	}
-	for _, c := range p.Criteria {
-		in.SpecNow.Criteria = append(in.SpecNow.Criteria, IntentCriterion{ID: c.ID, Promise: PromiseOf(c)})
+		in.SpecNow.Stages = append(in.SpecNow.Stages, IntentStage{ID: s.ID, Title: s.Title})
 	}
 	return in
 }
@@ -304,7 +334,8 @@ func (r *planning) checkIntent(ctx context.Context, t kernel.Task, n int, p plan
 	if err != nil {
 		return IntentChecked{}, false, err
 	}
-	change := specDelta(prev, p, why)
+	delta := specDelta(prev, p, why)
+	change := intentLines(delta)
 	if len(change) == 0 {
 		return IntentChecked{}, false, nil
 	}
@@ -319,7 +350,7 @@ func (r *planning) checkIntent(ctx context.Context, t kernel.Task, n int, p plan
 	if err != nil || len(intent) == 0 {
 		return IntentChecked{}, false, err
 	}
-	if c, err = r.IntentLabel(ctx, t, intentInput(intent, p, change)); err != nil {
+	if c, err = r.IntentLabel(ctx, t, intentInput(intent, p, delta)); err != nil {
 		return IntentChecked{}, false, err
 	}
 	c.Change, c.Base = change, base
