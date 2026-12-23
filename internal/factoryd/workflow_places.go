@@ -67,9 +67,22 @@ type Placer struct {
 	Namespace func(taskID string) string
 	// Now is the clock of the promises; nil is time.Now.
 	Now func() time.Time
+	// Cards reads the cards that wait for room (Store.RoomWaiters) and
+	// Jobs the CI jobs that wait for room (CIQueue.RoomWaits): a runner pod
+	// takes room only ahead of the cards that began to wait after its job,
+	// a session's pod only ahead of the jobs that began to wait after it.
+	// Nil reads none.
+	Cards func(ctx context.Context) ([]kernel.Task, error)
+	Jobs  func() []RoomWait
 
 	mu       sync.Mutex
 	promised map[string]*promise // by pod, namespace/name
+}
+
+// RoomWait is a pod that waits for room since Since and requests Need.
+type RoomWait struct {
+	Need  kube.PodNeed
+	Since time.Time
 }
 
 // promise is the room taken for a pod not created yet, or not yet read.
@@ -101,7 +114,9 @@ type nodeRoom struct {
 	ci       []kube.PodNeed
 	sessions [][]kube.PodNeed
 	whole    []kube.PodNeed
-	reserve  int64 // the caches' reserve of storage on every node
+	// jobs are the CI jobs that wait for room (Placer.Jobs)
+	jobs    []RoomWait
+	reserve int64 // the caches' reserve of storage on every node
 	// running holds the namespaces of the session pods on a node and of
 	// the promises
 	running   map[string]bool
@@ -136,6 +151,9 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 	}
 	reserve := cacheReserve(repos)
 	room := &nodeRoom{read: true, reserve: reserve, running: map[string]bool{}, need: r.Need, namespace: r.Namespace}
+	if r.Jobs != nil {
+		room.jobs = r.Jobs()
+	}
 	// held are the pods this read counts: on a node, or on none yet
 	held := map[string]bool{}
 	for _, n := range nodes {
@@ -201,12 +219,23 @@ func (r *Placer) Read(ctx context.Context) (*nodeRoom, error) {
 // a Take for a pod already promised replaces its promise. When no node
 // has the room, why says what none has, and queued says whether a session
 // pod runs on a node while some node could hold need empty: the pod waits
-// in a queue behind the factory's own work. ahead are the needs of the
-// pods that wait in line before this one: each that fits a node now keeps
-// the room, as does each that fits none now unless no node could ever
-// hold it or this one takes none of the room it waits for (takes); why
-// counts those that keep it.
-func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, ahead ...kube.PodNeed) (node string, release func(), why string, queued bool, err error) {
+// in a queue behind the factory's own work. The pod began to wait for room
+// at since; ahead are the needs of the pods that wait in line before it,
+// and the placer adds the other kind's that began to wait before since: for
+// a CI runner's pod the cards that wait for room (Cards), for a session's
+// pod the CI jobs (Jobs). Each that fits a node now keeps the room, as
+// does each that fits none now unless no node could ever hold it or this
+// pod takes none of the room it waits for (takes); why counts those that
+// keep it, and the pod waits in a queue.
+func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since time.Time, ahead ...kube.PodNeed) (node string, release func(), why string, queued bool, err error) {
+	_, name, _ := strings.Cut(pod, "/")
+	var cards []kernel.Task
+	if name == CIRunnerPod && r.Cards != nil {
+		var rerr error
+		if cards, rerr = r.Cards(ctx); rerr != nil {
+			log.Printf("room: the cards that wait for room cannot be read, so a CI job does not wait for them: %s", MaskedErr(rerr))
+		}
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.promised, pod)
@@ -218,6 +247,16 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, ahead 
 	if i < 0 {
 		return "", nil, room.shortfall(need), len(room.running) > 0 && !room.never(need), nil
 	}
+	for _, c := range cards {
+		if c.QueueSince.Before(since) && !room.running[room.namespace(c.ID)] {
+			ahead = append(ahead, room.need(c.Track))
+		}
+	}
+	for _, j := range room.jobs {
+		if name != CIRunnerPod && j.Since.Before(since) {
+			ahead = append(ahead, j.Need)
+		}
+	}
 	kept := 0
 	for _, a := range ahead {
 		if room.fit(a) >= 0 || !room.never(a) && room.takes(i, need, a) {
@@ -225,7 +264,7 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, ahead 
 		}
 	}
 	if kept > 0 {
-		return "", nil, fmt.Sprintf("%d sessions ahead in line for a node", kept), false, nil
+		return "", nil, fmt.Sprintf("%d ahead in line for a node", kept), true, nil
 	}
 	if r.promised == nil {
 		r.promised = map[string]*promise{}

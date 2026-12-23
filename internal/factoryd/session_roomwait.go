@@ -145,7 +145,7 @@ func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (relea
 	for _, o := range q.waiters[:slices.Index(q.waiters, w)] {
 		ahead = append(ahead, o.need)
 	}
-	_, release, why, _, err := room.Take(ctx, w.pod, w.need, ahead...)
+	_, release, why, _, err := room.Take(ctx, w.pod, w.need, w.since, ahead...)
 	if err != nil {
 		return nil, "the nodes cannot be read"
 	}

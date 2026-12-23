@@ -158,8 +158,15 @@ so do the pods not on a node yet and those promised. Else the newer card
 waits behind the older one, its reason naming it, and the older one keeps
 its own reason, the room it waits for. So no stream of small cards keeps a
 large one out: they run where it would not, and the first room that fits
-it is its own among the cards; a CI runner's pod takes any room that fits
-it now. A newer card that fits no node now waits for room, behind no such
+it is its own. CI jobs and cards that wait for room stand in one line by
+when each began to wait: a card by its `queue_since`, a job by the first
+poll that saw it waiting. A runner pod takes room ahead of the cards that
+wait for room since before its job only by the same rule, and else waits
+in a queue; a card passes the jobs that the spawner's last poll found no
+room for and that waited longer only so too, else it waits with
+"N CI jobs first" in its reason. A CI runner pod that ends wakes the cards
+that wait for room at once, as a card's end does (`PullRoom`), not at the
+next heal pass. A newer card that fits no node now waits for room, behind no such
 card. A card whose session pod no untainted node could hold even empty
 waits for nothing: it is admitted, takes no room as a holder, and
 its pod goes Pending, so after three sessions in a row that never started
@@ -203,8 +210,9 @@ A session waits for room before its pod is created, in a workflow step of its
 own, `AwaitRoom`, that runs before the session's activity: the cards of one
 factoryd queue, a resumed card's first, then the oldest, and a session takes
 room, for the largest pod its track runs, ahead of those before it in line
-only by the same rule: none of them fits a node now, and it takes none of
-the room any of them waits for. The step holds that
+only by the same rule, and ahead of the CI jobs that waited longer the
+same way: none of them fits a node now, and it takes none of the room any
+of them waits for. The step holds that
 room for two minutes, and the session's activity claims it. An activity that
 finds the room gone takes room again at once, and when no node has it the
 workflow waits in the step again. While it waits the card is queued, not in progress: it gives up its work

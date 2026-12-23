@@ -183,7 +183,9 @@ func (w BoundedWorkflows) slotRoom(ctx context.Context, taskID string) (bool, er
 // pods the slot holders of every project need (room nil: no node bound),
 // while a resumed card ahead of it keeps it from starting, and, never
 // started, while an older card of its project that waits for a slot does
-// (queueLine.keeps, olderWaiter). resumed is whether t is one back from a wait.
+// (queueLine.keeps, olderWaiter), and while a CI job that began to wait for
+// room before it does (queueLine.jobsFirst). resumed is whether t is one
+// back from a wait.
 // The caller holds admitMu.
 func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom, t kernel.Task, resumed bool) (why string, ahead int, err error) {
 	n, err := store.CountAdmitted(ctx, t.Repository)
@@ -200,6 +202,7 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 	if ahead, err = resumedAhead(ctx, store, tree, t, line); err != nil {
 		return "", 0, err
 	}
+	jobs := line.jobsFirst(t)
 	var older int64
 	if !resumed {
 		if older, err = olderWaiter(ctx, store, t, line); err != nil {
@@ -213,7 +216,7 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 		return kernel.WorkBoundReason + what
 	}
 	bound := tree.WorkInProgressOf(t.Repository)
-	if n >= bound || ahead > 0 || older > 0 {
+	if n >= bound || ahead > 0 || older > 0 || jobs > 0 {
 		what := fmt.Sprintf("%d of %d", n, bound)
 		switch {
 		case resumed:
@@ -222,6 +225,9 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 			what += fmt.Sprintf(", %d resumed first", ahead)
 		case older > 0:
 			what += fmt.Sprintf(", #%d first", older)
+		}
+		if jobs > 0 && ahead == 0 && older == 0 {
+			what += fmt.Sprintf(", %d CI jobs first", jobs)
 		}
 		return reason(what), ahead, nil
 	}
@@ -263,6 +269,29 @@ func (l queueLine) keeps(w, t kernel.Task) bool {
 	need := l.room.need(t.Track)
 	i := room.fit(need)
 	return ok && i >= 0 && !l.room.running[l.room.namespace(t.ID)] && room.takes(i, need, l.room.need(w.Track))
+}
+
+// jobsFirst is how many CI jobs that began to wait for room before card t
+// (its QueueSince; every one when t waits in no queue yet) keep t from
+// starting, as a waiting card does (keeps): each fits a node now, or t's
+// pod would take room it waits for.
+func (l queueLine) jobsFirst(t kernel.Task) int {
+	if l.room == nil || !l.room.read || len(l.room.jobs) == 0 {
+		return 0
+	}
+	room, ok := l.room.beside(l.holders, t)
+	need := l.room.need(t.Track)
+	i := room.fit(need)
+	n := 0
+	for _, j := range l.room.jobs {
+		if t.QueueSince != nil && !j.Since.Before(*t.QueueSince) || l.room.never(j.Need) {
+			continue
+		}
+		if room.fit(j.Need) >= 0 || ok && i >= 0 && !l.room.running[l.room.namespace(t.ID)] && room.takes(i, need, j.Need) {
+			n++
+		}
+	}
+	return n
 }
 
 // resumedAhead is how many resumed cards, over every project, come before
@@ -390,6 +419,24 @@ func admissionWait(ctx context.Context, store Store, tree policy.Tree, now time.
 		}
 	}
 	return "", nil
+}
+
+// PullRoom pulls the queue of every project with a card that waits for
+// room on the nodes, as waiters reads them (PullQueued, which wakes the
+// resumed cards too): a CI runner's pod that ended freed room.
+func PullRoom(ctx context.Context, store Store, wf Workflows, waiters func(context.Context) ([]kernel.Task, error)) {
+	cards, err := waiters(ctx)
+	if err != nil {
+		log.Printf("pull the cards that wait for room: %s", MaskedErr(err))
+		return
+	}
+	pulled := map[string]bool{}
+	for _, c := range cards {
+		if !pulled[c.Repository] {
+			pulled[c.Repository] = true
+			PullQueued(ctx, store, wf, c.Repository)
+		}
+	}
 }
 
 // PullQueued starts repository's queued cards in filing order, the oldest

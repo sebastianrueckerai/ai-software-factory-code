@@ -67,6 +67,10 @@ type CIConfig struct {
 	Scrub *redact.Scrubber
 	// Placer places each runner pod on a node before it is created.
 	Placer *factoryd.Placer
+	// Freed wakes the cards that wait for room on the nodes, as a card's
+	// end does (factoryd.PullRoom): a poll calls it once when it tore down
+	// a runner whose pod held room. Nil wakes none.
+	Freed func(ctx context.Context)
 	// PriorityClass is the runner pods' priority class; "" for none.
 	PriorityClass string
 }
@@ -211,9 +215,13 @@ type RunnerHold struct {
 type runnerStarts struct {
 	holds   []RunnerHold
 	running bool
-	// queued: a job with no room waits behind a running session pod
+	// queued: a job with no room waits behind a running session pod, or
+	// behind a card that began to wait for room before it
 	queued bool
 	unread bool
+	// roomless are the needs of the waiting jobs no room was found for,
+	// by job id (CIQueue.SetRoomless)
+	roomless map[int64]kube.PodNeed
 }
 
 // add counts line under the cause key, which held its pod or job from at.
@@ -380,6 +388,7 @@ func (s *CISpawner) poll(ctx context.Context) {
 		for _, release := range promised {
 			release()
 		}
+		s.cfg.Queue.SetRoomless(starts.roomless)
 	}()
 	s.serveSmoke(ctx, repos, &slots, &starts, waiting, listed, unread, &promised)
 	for _, rj := range s.jobs(ctx, repos, s.cfg.TrustedLabel, unread) {
@@ -531,13 +540,18 @@ func (s *CISpawner) stale(ctx context.Context, repo factoryd.CIRepo, job forge.C
 // promise lasts until the poll ends (promised). A job no node has room for
 // stays queued in Forgejo, and the log names the shortfall.
 func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID int64, kind ciJobKind, starts *runnerStarts, promised *[]func()) bool {
-	node, release, why, queued, err := s.cfg.Placer.Take(ctx, s.namespaceFor(jobID)+"/"+ciPodName, factoryd.PodNeedOf(s.runnerPodSpec(kind, repo, nil, false)))
+	need := factoryd.PodNeedOf(s.runnerPodSpec(kind, repo, nil, false))
+	node, release, why, queued, err := s.cfg.Placer.Take(ctx, s.namespaceFor(jobID)+"/"+ciPodName, need, s.cfg.Queue.Since(jobID))
 	switch {
 	case err != nil:
 		log.Printf("ci spawner: job %d (%s) stays queued: the nodes cannot be read: %v", jobID, kind.label, err)
 		return false
 	case release == nil:
 		starts.queued = starts.queued || queued
+		if starts.roomless == nil {
+			starts.roomless = map[int64]kube.PodNeed{}
+		}
+		starts.roomless[jobID] = need
 		if s.noRoom(jobID, kind.label, why, starts) {
 			log.Printf("ci spawner: job %d (%s, %s) stays queued: %s", jobID, kind.label, kind.job, why)
 		}
@@ -860,6 +874,12 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 // nor logged nor counted as live. Each live pod's start goes to st: whether
 // it runs, and what a Pending one waits on (hold).
 func (s *CISpawner) reconcile(ctx context.Context, repos []factoryd.CIRepo, st *runnerStarts) (live int) {
+	freed := false
+	defer func() {
+		if freed && s.cfg.Freed != nil {
+			s.cfg.Freed(ctx)
+		}
+	}()
 	for id, at := range s.tornDown {
 		if s.now().Sub(at) >= ciReclaimWindow {
 			delete(s.tornDown, id)
@@ -901,6 +921,7 @@ func (s *CISpawner) reconcile(ctx context.Context, repos []factoryd.CIRepo, st *
 		if !pull {
 			s.recordDeath(ctx, ns.Name, phase, err != nil)
 		}
+		freed = freed || err == nil
 		if err == nil {
 			if id, perr := strconv.ParseInt(strings.TrimPrefix(ns.Name, s.cfg.NamespacePrefix), 10, 64); perr == nil {
 				if pull {

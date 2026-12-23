@@ -50,13 +50,6 @@ func TestASessionQueuedForItsRoomWaitsItsTurnAndStartsAfterTheWait(t *testing.T)
 	if err != nil {
 		t.Fatalf("RunSession: %v", err)
 	}
-	t.Logf("MUTANT-PROBE outcome=%q err=%v started=%v", res.Outcome, err, res.Started)
-	if o, ok := w.kube.Object("/api/v1/nodes/sf-1"); ok {
-		st, _ := o["status"].(map[string]any)
-		t.Logf("MUTANT-PROBE node allocatable=%v", st["allocatable"])
-	} else {
-		t.Logf("MUTANT-PROBE node MISSING")
-	}
 	if res.Outcome != activityio.OutcomePushed {
 		t.Fatalf("outcome = %q, want the session started after the wait and pushed", res.Outcome)
 	}
