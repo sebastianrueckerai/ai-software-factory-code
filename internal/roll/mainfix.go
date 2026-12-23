@@ -249,27 +249,23 @@ func (r *Roller) pause(ctx context.Context, run forge.ActionRun, since time.Time
 	if unlisted != nil {
 		log.Printf("roller: jobs of main's run %d: %v: the card at once", run.ID, unlisted)
 	}
-	var redJobs []forge.ActionJob
 	for _, j := range jobs {
 		// a stalled run's blocked jobs wait on its red ones: none will run
 		if !forge.DoneStatus(j.Status) && (run.Status != "blocked" || j.Status != "blocked") {
 			return nil
 		}
-		if j.Status == "failure" || j.Status == "cancelled" {
-			redJobs = append(redJobs, j)
-		}
 	}
+	redJobs := forge.RedJobs(jobs)
 	refused := unlisted
-	if refused == nil && len(redJobs) > 0 && !slices.ContainsFunc(redJobs, func(j forge.ActionJob) bool { return j.Attempt > 1 }) {
-		for _, j := range redJobs {
-			if refused = r.Forgejo.RerunActionJob(ctx, r.Forgejo.Access(p).Actions, r.Repo.Owner, r.Repo.Name, j.ID); refused != nil {
-				log.Printf("roller: re-run job %s of main's run %d: %v: the card at once", j.Name, run.ID, refused)
-				break
-			}
-		}
-		if refused == nil {
+	if refused == nil {
+		var ran bool
+		ran, refused = r.Forgejo.RerunRedOnce(ctx, r.Forgejo.Access(p).Actions, r.Repo.Owner, r.Repo.Name, run.ID, redJobs)
+		if ran {
 			log.Printf("roller: main is red at %s (run %d): the merge queue of %s pauses while factoryd re-runs its failed jobs once", run.CommitSHA, run.ID, p.Repository)
 			return nil
+		}
+		if refused != nil {
+			log.Printf("roller: main's run %d: %v: the card at once", run.ID, refused)
 		}
 	}
 	failed, red := r.redStatuses(ctx, run)
@@ -797,11 +793,5 @@ func (r *Roller) refileRepair(ctx context.Context, pause cases.QueuePause, id, n
 	run := runs[i]
 	failed, _ := r.redStatuses(ctx, run)
 	jobs, unlisted := r.Forgejo.ActionRunJobs(ctx, r.Token, r.Repo.Owner, r.Repo.Name, run.ID)
-	var red []forge.ActionJob
-	for _, j := range jobs {
-		if j.Status == "failure" || j.Status == "cancelled" {
-			red = append(red, j)
-		}
-	}
-	return r.fileRepair(ctx, p, id, run, failed, greenMain(runs), red, unlisted, note)
+	return r.fileRepair(ctx, p, id, run, failed, greenMain(runs), forge.RedJobs(jobs), unlisted, note)
 }

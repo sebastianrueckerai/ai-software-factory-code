@@ -230,7 +230,3 @@ func (t *taskRun) finish(final, reason string) (string, error) {
 // escalateFailed opens the final reason of a task whose escalation failed:
 // no human decided.
 const escalateFailed = "escalate: "
-
-// closedNoChange opens the reason of a card the check-in closed, because
-// it needs no change.
-const closedNoChange = "the check-in found nothing to change: "

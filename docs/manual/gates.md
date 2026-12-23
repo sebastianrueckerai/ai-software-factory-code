@@ -658,6 +658,22 @@ stage's green read after a cheap turn reads the head whose checks hold,
 not the synced head whose checks just started, and so do the request's
 case and the merge; no checked head outlives its pass.
 
+The chain poller watches main of every other project the same way, as
+its deploy chain: a red head files one repair card per repository, an
+agent's (source `chain-repair`) or, on a project without agents, a human
+one, and a green head closes it and covers every merged card the head
+carries. When the agent's repair card closes on that head with nothing
+to change (its reason opens with "the check-in found nothing to
+change"), the cause lies outside the repository, so no second repair
+card follows: the poller re-runs each failed job of the head's red runs
+once, through the same job re-run as main's red run above, and judges
+the head again. Green ends every wait. Red again, a re-run Forgejo
+refuses, or a red that is a required status alone files the human
+repair card instead, which names the run, each failed job at its
+attempt and the repair card's reason. It holds the head as any human
+repair card does: no further re-run and no agent card until a head is
+green or moves on, and a human's close dismisses the red at that commit.
+
 `merge: {groups: one_at_a_time}` holds a plan's card out of the queue
 while another plan is open on main. A plan is open from its first merged
 card until its `plan_closed`; a reverted card does not count. The held

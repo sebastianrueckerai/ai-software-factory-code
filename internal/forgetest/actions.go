@@ -39,7 +39,8 @@ type Run struct {
 }
 
 // Job is one job of a run. Logs holds its log by attempt ("1") or by
-// attempt and step ("1/2").
+// attempt and step ("1/2"). Needs names the jobs of its run it needs: a
+// re-run of one of them re-runs it.
 type Job struct {
 	ID      int64             `json:"id"`
 	RunID   int64             `json:"run_id"`
@@ -54,6 +55,7 @@ type Job struct {
 	Steps   []Step            `json:"steps"`
 	Logs    map[string]string `json:"-"`
 	Reruns  int               `json:"-"`
+	Needs   []string          `json:"-"`
 }
 
 // Step is one step of a job's attempt.
@@ -325,8 +327,22 @@ func (f *Forgejo) routeActions() {
 			apiError(w, http.StatusBadRequest, "job is not done")
 		default:
 			j.Reruns++
-			j.Attempt++
-			j.Status, run.Status = "waiting", "waiting"
+			rerun := map[string]bool{j.Name: true}
+			for more := true; more; {
+				more = false
+				for _, x := range run.Jobs {
+					if !rerun[x.Name] && slices.ContainsFunc(x.Needs, func(n string) bool { return rerun[n] }) {
+						rerun[x.Name], more = true, true
+					}
+				}
+			}
+			for _, x := range run.Jobs {
+				if rerun[x.Name] {
+					x.Attempt++
+					x.Status = "waiting"
+				}
+			}
+			run.Status = "waiting"
 			writeJSON(w, http.StatusOK, j)
 		}
 	})
