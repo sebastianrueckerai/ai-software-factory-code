@@ -1204,8 +1204,7 @@ func cardGuide(shape policy.PlanShape, pins map[string]policy.ImagePin) string {
 		if shape.Foundation {
 			butFoundation = " but a foundation"
 		}
-		g += "The integration card turns the spec's acceptance tests into tests under acceptance/ and makes them pass, after every other card of its stage. " +
-			"Every card but the foundation and the integration card cites the criterion its acceptance item works on. " +
+		g += "The integration card of each stage turns the spec's acceptance tests into tests under acceptance/ and makes them pass. " +
 			"When the criteria fall into two sets whose cards share nothing" + butFoundation + ", you may ask in a question whether they should be two plans. "
 	}
 	if shape.Minimum() == 1 {
