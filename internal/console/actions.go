@@ -570,7 +570,7 @@ func (c *Console) doFileCard(ctx context.Context, a actor, project string, b bri
 	// the chat bot posted the issue: the intake takes the card's author from
 	// this row (intake.Intake.Filings), so without it the issue is no card
 	if _, err := c.cfg.Events.Record(context.WithoutCancel(ctx), e); err != nil {
-		log.Printf("console: %s's filing of %s#%d not recorded, the issue is closed: %v", a.s.user, repo, issue.Number, err)
+		log.Printf("console: the filing of %s#%d by %s not recorded, the issue is closed: %v", repo, issue.Number, a.who(), err)
 		filed := kernel.Task{Repository: repo.String(), IssueNumber: issue.Number}
 		if err := c.comment(ctx, a, filed, "factoryd could not record this filing, so it is no card: the project agent closed it.", nil); err != nil {
 			log.Printf("console: comment the unrecorded filing %s#%d: %v", repo, issue.Number, err)
@@ -2286,7 +2286,7 @@ func (c *Console) actIntent(ctx context.Context, a actor, t kernel.Task, res cas
 		if g := gateresults.GroupOf(t); g != t.ID {
 			var err error
 			if t, err = c.cardIn(ctx, a, g); err != nil {
-				log.Printf("console: the intent of %s's replan note: plan %s: %v", a.s.user, g, err)
+				log.Printf("console: the intent of the replan note by %s: plan %s: %v", a.who(), g, err)
 				return
 			}
 		}
@@ -3619,7 +3619,7 @@ func (c *Console) decide(ctx context.Context, a actor, q kernel.ApprovalRequest,
 	err := c.cfg.Approvals.DecideApproval(ctx, q.ID, q.Kind, status, a.approver(), note)
 	switch {
 	case errors.Is(err, kernel.ErrNotFound) && q.Kind == kernel.ApprovalMerge:
-		log.Printf("console: approval request %d was decided by the factory before %s's %s was recorded", q.ID, a.s.user, status)
+		log.Printf("console: approval request %d was decided by the factory before the %s by %s was recorded", q.ID, status, a.who())
 	case errors.Is(err, factoryd.ErrNotPerson):
 		return refuse(http.StatusConflict, err.Error())
 	case err != nil:

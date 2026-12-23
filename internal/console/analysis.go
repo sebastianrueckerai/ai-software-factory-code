@@ -71,7 +71,7 @@ func (t *turn) attachAnalysis(in toolInput) (string, error) {
 		case errors.As(err, &refused):
 			return "", refuse(http.StatusConflict, refused.Error()+".")
 		case err != nil:
-			log.Printf("console: the hand-up of %s on %s: %v", t.a.s.user, t.p.Repository, err)
+			log.Printf("console: the hand-up by %s on %s: %v", t.a.who(), t.p.Repository, err)
 			return "", refuse(http.StatusBadGateway, fmt.Sprintf("The hand-up could not be recorded: %s. Attach the analysis again.", errText(err)))
 		case handled != 0:
 			return fmt.Sprintf(handedUp+"%d to the human with your analysis and recommendation; the card waits at its face.", k.IssueNumber), nil
@@ -94,7 +94,7 @@ func (t *turn) attachAnalysis(in toolInput) (string, error) {
 	case errors.Is(err, messenger.ErrNoAsk):
 		return "", refuse(http.StatusNotFound, fmt.Sprintf("Card #%d asks nothing in the chat. `escalate` files an ask when you need a human.", k.IssueNumber))
 	case err != nil:
-		log.Printf("console: the analysis of %s on %s: %v", t.a.s.user, t.p.Repository, err)
+		log.Printf("console: the analysis by %s on %s: %v", t.a.who(), t.p.Repository, err)
 		return "", refuse(http.StatusBadGateway, fmt.Sprintf("The analysis could not be recorded: %s. Attach the analysis again.", errText(err)))
 	}
 	return fmt.Sprintf("Recorded the analysis on the card #%d; the humans read it beside its ask there.", k.IssueNumber), nil
