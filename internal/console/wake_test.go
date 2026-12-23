@@ -423,6 +423,29 @@ func TestReadReplyOutsideAWakeItEndsNamesHowTheTurnEnds(t *testing.T) {
 		}
 		equal(t, "the refusal", refusal(t, g), "Refused: This turn holds case "+strconv.FormatInt(c.ID, 10)+": end it with `answer` or `attach_analysis` and its `case_id`, as the wake says."+only)
 	})
+	t.Run("a case's wake after the hand-up", func(t *testing.T) {
+		r, chat, g := newChatRig(t)
+		r.loggedIn(t)
+		conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _, err := r.pg.OpenCase(t.Context(), cases.Case{TaskID: "t-m", Repository: "sf/code", Kind: casekinds.CaseMergeApproval, StateKey: "1", Problem: "#5 waits for a merge approval."})
+		if err == nil {
+			_, err = r.pg.AppendCaseStep(t.Context(), cases.CaseStep{CaseID: c.ID, Rung: 2, Actor: "agent", Found: "handed up"})
+		}
+		if err == nil {
+			err = r.pg.ToHuman(t.Context(), c.ID)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.replies = [][]string{{readReply}, {say("Handed up.")}}
+		if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #5.", []string{"t-m"}, c.ID); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "the refusal", refusal(t, g), "Refused: No case waits for this turn: "+strconv.FormatInt(c.ID, 10)+" is out of your hands. End this turn with a short text."+only)
+	})
 }
 
 // A human's message that joins a watch's wake on their own thread turns
