@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -1045,8 +1046,9 @@ func (r *proofs) storeProofs(ctx context.Context, t kernel.Task, plan kernel.Tas
 // opens the plan's prover for the proofs the plan still owes: the first
 // time once its foundation card is done, or at once for a plan without
 // one, and again after a replan that left a criterion without a proof,
-// once for each revision (proverAgain), or once its prover ended with
-// proofs still owed and no case open (proverOwedSilent). A plan the policy cannot serve,
+// once for each revision (proverAgain), or once for each revision its
+// prover ended with proofs still owed and no case open (proverOwedSilent,
+// ranOwed). A plan the policy cannot serve,
 // with no prover class of session report, waits, on a log line of its own
 // that says why.
 func (r *proofs) proverPass(ctx context.Context) {
@@ -1073,6 +1075,7 @@ func (r *proofs) proverPass(ctx context.Context) {
 			}
 		}
 		prover, open, err := r.store.ReportOf(ctx, id, kernel.SourceProver)
+		owed := false
 		switch {
 		case err != nil:
 			log.Printf("prover pass: plan %s: its prover: %v", id, err)
@@ -1081,8 +1084,8 @@ func (r *proofs) proverPass(ctx context.Context) {
 			continue // its prover runs
 		case open && !proverAgain(prover, s):
 			// while the plan owes proofs its prover runs or asks: an ended
-			// one with no open case runs again, and its run's own opening
-			// asks once its money cannot pay a session
+			// one with no open case runs again, once for its revision, and
+			// its run's own opening asks once its money cannot pay a session
 			asks, err := r.store.OpenCasesOf(ctx, prover.ID)
 			if err != nil {
 				log.Printf("prover pass: plan %s: the cases of its prover: %v", id, err)
@@ -1091,6 +1094,15 @@ func (r *proofs) proverPass(ctx context.Context) {
 			if !proverOwedSilent(prover, s, len(asks) > 0) {
 				continue
 			}
+			tl, err := r.timeline.Objects.Get(ctx, "sessions/"+id+"/timeline.jsonl")
+			if err != nil {
+				log.Printf("prover pass: plan %s: its timeline: %v", id, err)
+				continue
+			}
+			if ranOwed(tl, prover, s.revision) {
+				continue // the plan's proofs_missing flag asks
+			}
+			owed = true
 		}
 		if ready, err := r.proverDue(ctx, plan); err != nil || !ready {
 			if err != nil {
@@ -1108,7 +1120,7 @@ func (r *proofs) proverPass(ctx context.Context) {
 			continue
 		}
 		if open {
-			if err := r.proveAgain(ctx, plan, prover, s.revision, head); err != nil {
+			if err := r.proveAgain(ctx, plan, prover, s.revision, head, owed); err != nil {
 				log.Printf("prover pass: plan %s: its prover again for revision %d: %v", id, s.revision, err)
 			}
 			continue
@@ -1146,11 +1158,22 @@ func proverOwedSilent(prover kernel.Task, s proofState, asked bool) bool {
 	return (prover.Status == "done" || prover.Status == "failed") && s.stored < s.wanted && !asked
 }
 
+// ranOwed says plan timeline tl's last prover_again ran prover again for
+// revision with proofs owed and no case (proverOwedSilent): it runs so
+// once per revision, and a run that ends that way again is the plan's
+// proofs_missing flag's to ask about, never a reopen every pass.
+func ranOwed(tl []byte, prover kernel.Task, revision int) bool {
+	last := alerts.LastStep(tl, "prover_again")
+	n, _ := last["revision"].(float64)
+	return last != nil && last["prover"] == prover.ID && int(n) == revision && last["owed"] == true
+}
+
 // proveAgain runs plan's prover task again for revision at main's head:
 // its counters go back to zero, as a replanned plan's own do, its revision
 // records the round it runs for, so one replan opens one run, and the
 // earlier run's summary goes, which RunReport reads as a session that ran.
-func (r *proofs) proveAgain(ctx context.Context, plan, prover kernel.Task, revision int, head string) error {
+// owed marks a run for proofs owed with no case (ranOwed).
+func (r *proofs) proveAgain(ctx context.Context, plan, prover kernel.Task, revision int, head string, owed bool) error {
 	if err := r.store.SetTaskPlanRevision(ctx, prover.ID, revision); err != nil {
 		return err
 	}
@@ -1166,7 +1189,11 @@ func (r *proofs) proveAgain(ctx context.Context, plan, prover kernel.Task, revis
 	if err := r.store.SetTaskSHA(ctx, prover.ID, head); err != nil {
 		return err
 	}
-	r.record(ctx, plan.ID, "prover_again", map[string]any{"prover": prover.ID, "revision": revision, "commit": head})
+	detail := map[string]any{"prover": prover.ID, "revision": revision, "commit": head}
+	if owed {
+		detail["owed"] = true
+	}
+	r.record(ctx, plan.ID, "prover_again", detail)
 	return r.cfg.Workflows.Reopen(ctx, prover.ID, "", activityio.TaskSignal{})
 }
 

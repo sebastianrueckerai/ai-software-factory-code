@@ -295,3 +295,42 @@ func TestTheProverRunsAgainAtAStageTurnOnceThatStagesFoundationIsDone(t *testing
 		t.Fatalf("the prover once stage two's foundation is done: %s %s for revision %d, summary %q; want %s queued for revision 2 with none", got.ID, got.Status, got.PlanRevision, got.AgentSummary, first.ID)
 	}
 }
+
+// A prover that ended failed with proofs owed and no case runs again once
+// for its revision: ended failed again with no case, as a fault before its
+// ask leaves it, the pass leaves it to the plan's proofs_missing flag and
+// does not open it every minute.
+func TestAnEndedProverRunsAgainOncePerRevision(t *testing.T) {
+	r, _ := newProverRig(t)
+	ctx := context.Background()
+	r.seedPlan(filingPlan(), "done")
+	r.cardOf("c-base-"+r.task, "base", "done")
+	r.cardOf("c-integ-"+r.task, "integ", "queued")
+	r.runner.CriteriaPass(ctx)
+	prover, ok, err := r.pg.ReportOf(ctx, r.plan(), kernel.SourceProver)
+	if err != nil || !ok {
+		t.Fatalf("the prover: %v, %v", ok, err)
+	}
+	fail := func() {
+		if err := r.pg.TransitionTask(ctx, prover.ID, []string{"queued"}, "failed"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status := func() string {
+		got, _, err := r.pg.Task(ctx, prover.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Status
+	}
+	fail()
+	r.runner.CriteriaPass(ctx)
+	if got := status(); got != "queued" {
+		t.Fatalf("the failed prover after the pass: %s; want it queued again", got)
+	}
+	fail()
+	r.runner.CriteriaPass(ctx)
+	if got := status(); got != "failed" {
+		t.Fatalf("the prover failed again after the pass: %s; want it left failed", got)
+	}
+}

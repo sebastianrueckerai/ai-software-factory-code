@@ -1529,10 +1529,12 @@ adds a criterion re-opens the plan's ended prover once for each revision
 which drops each row's judgment, so the review model judges them against
 the plan's new cards. While a plan owes proofs its prover runs or asks:
 the pass re-opens a prover that ended done or failed with no case of it
-open (`prover_again`, its kept summary cleared), and the run's opening
-asks through the prover's case once its money cannot pay a session. A
-prover with an open case waits for its answer, and a human's close
-stands.
+open (`prover_again` with `owed`, its kept summary cleared), once for
+each revision, and the run's opening asks through the prover's case once
+its money cannot pay a session. A prover that ends so again for the same
+revision stays ended, and the plan's `proofs_missing` flag asks about
+it, so no pass re-opens it every minute. A prover with an open case
+waits for its answer, and a human's close stands.
 
 Each proof adds at most 16 KiB of code and 4 KiB of output, about 5,000
 input tokens, beside the plan's cards, and about 250 output tokens. A
