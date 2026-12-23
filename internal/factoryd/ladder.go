@@ -92,6 +92,17 @@ func init() {
 		}, Took: func(_ cases.Case, f cases.CaseFacts, _ cases.Resolution) string {
 			return "a check on head " + textutil.ShortSHA(f.Head) + " failed, so the factory ran the checks again"
 		}},
+		// the check-in found a red check's cause outside the repository:
+		// the head's red checks run again once (RerunOnHead), and a red
+		// again is the human's (humanOnly)
+		{Name: "rerun_outside", Needs: []string{"checks", cases.PartialTimeline, "cases"}, Fire: func(_ context.Context, _ *ladder, c cases.Case, f cases.CaseFacts) (*cases.Resolution, error) {
+			if kind, _ := c.Facts["reason_kind"].(string); kind != sessionfacts.CheckOutside {
+				return nil, nil
+			}
+			return rungZeroTakes(f, cases.Resolution{Action: cases.ActRerunChecks}), nil
+		}, Took: func(_ cases.Case, f cases.CaseFacts, _ cases.Resolution) string {
+			return "the check-in found the cause of the red check outside the repository, so the factory ran the red checks of head " + textutil.ShortSHA(f.Head) + " again"
+		}},
 		// a checks wait's stop whose checks are green, or whose jobs a runner
 		// took after none had: the wait runs again, each once per head
 		// (WaitedOnHead, Back): a wait on green checks that stops again is no

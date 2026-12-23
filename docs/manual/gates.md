@@ -798,7 +798,18 @@ reason whole in the story, under the check's name. The kind
 touches a path of a risk class the policy reserves for a human, and code
 checks it at the call: the card's change, read from the clone against
 main, must touch such a path, else the kind is refused and the other
-kinds are named. A refused or unreadable answer gets one repair round,
+kinds are named. The kind `outside_repository` means that a red check
+failed for a cause outside the repository: the runner, the cluster or a
+service the job reaches. No human is asked first: rung 0 runs the head's
+red checks again (`rerun_checks`, its red jobs on the same head), once
+per head. The same stop on the same head after that re-run is the
+human's: rung 2 is offered no action, and its ask carries the check-in's
+reason and the checks' findings, which name the failed job and its second
+attempt. With no red check on the head the kind takes no re-run, and the
+case climbs as any check-in's hand-up does. `goal_conflict` and
+`access_factory_lacks` are the human's at once. A case rung 2 may take no
+action on offers it none: its statement says why, its climb lists no
+action, and an answer is refused with the same words. A refused or unreadable answer gets one repair round,
 then a human, except at a scheduled check-in, which continues, and at a
 session's start, where the session runs unjudged. On the card whose pull request is the plan's criteria-gate
 trigger, code puts that fact before a replan's reason, so the planner

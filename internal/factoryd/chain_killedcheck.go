@@ -168,15 +168,70 @@ func killMarkerOf(logOf func(string) ([]byte, error), target string) string {
 
 // runJobs lists the jobs of run number n.
 func (r *chain) runJobs(ctx context.Context, token string, repo kernel.Repo, n int64) ([]forge.ActionJob, error) {
-	runs, err := r.forgejo.ActionRuns(ctx, token, repo.Owner, repo.Name, url.Values{"run_number": {strconv.FormatInt(n, 10)}})
+	id, err := r.runID(ctx, token, repo, n)
 	if err != nil {
 		return nil, err
 	}
+	return r.forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, id)
+}
+
+// runID is the id of run number n, the one the runs API answers.
+func (r *chain) runID(ctx context.Context, token string, repo kernel.Repo, n int64) (int64, error) {
+	runs, err := r.forgejo.ActionRuns(ctx, token, repo.Owner, repo.Name, url.Values{"run_number": {strconv.FormatInt(n, 10)}})
+	if err != nil {
+		return 0, err
+	}
 	i := slices.IndexFunc(runs, func(a forge.ActionRun) bool { return a.Index == n })
 	if i < 0 {
-		return nil, fmt.Errorf("forgejo lists no run %d", n)
+		return 0, fmt.Errorf("forgejo lists no run %d", n)
 	}
-	return r.forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, runs[i].ID)
+	return runs[i].ID, nil
+}
+
+// rerunRedChecks runs the red jobs of each run a red status of sha points
+// at again, once (forge.RerunRedOnce), on sha itself: ran is true once one
+// re-ran, or a re-run of one is queued or running. A run with a job still
+// running is left as it is, and so is each one Forgejo re-runs nothing of
+// (forge.ErrNoRerun).
+func (r *chain) rerunRedChecks(ctx context.Context, t kernel.Task, repo kernel.Repo, sha string) (ran bool, err error) {
+	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
+	if err != nil || !ok {
+		return false, err
+	}
+	token := r.forgejo.Access(p).Actions
+	cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, sha)
+	if err != nil {
+		return false, err
+	}
+	seen := map[int64]bool{}
+	for _, s := range cs.Statuses {
+		n, ok := runNumberOf(s, repo)
+		if !ok || seen[n] {
+			continue
+		}
+		seen[n] = true
+		id, err := r.runID(ctx, token, repo, n)
+		if err != nil {
+			return ran, err
+		}
+		jobs, err := r.forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, id)
+		if err != nil {
+			return ran, err
+		}
+		if slices.ContainsFunc(jobs, func(j forge.ActionJob) bool { return !forge.DoneStatus(j.Status) }) {
+			ran = ran || slices.ContainsFunc(jobs, func(j forge.ActionJob) bool { return !forge.DoneStatus(j.Status) && j.Attempt > 1 })
+			continue
+		}
+		again, err := r.forgejo.RerunRedOnce(ctx, token, repo.Owner, repo.Name, id, forge.RedJobs(jobs))
+		if errors.Is(err, forge.ErrNoRerun) {
+			continue
+		}
+		if err != nil {
+			return ran, err
+		}
+		ran = ran || again
+	}
+	return ran, nil
 }
 
 // killedJob judges one red job: it re-runs a killed job (asked true) by
@@ -214,7 +269,9 @@ func (r *chain) killedJob(ctx context.Context, token string, repo kernel.Repo, r
 		return false, fmt.Sprintf("job %q of CI run %d was killed again (%s) at attempt %d, its one re-run: no second re-run follows", j.Name, run, marker, j.Attempt)
 	case j.Attempt > 1 && ours:
 		return false, fmt.Sprintf("job %q of CI run %d failed again at attempt %d, its re-run: a test failure, not a kill", j.Name, run, j.Attempt)
-	case j.Attempt > 1 || marker == "":
+	case j.Attempt > 1:
+		return false, fmt.Sprintf("job %q of CI run %d failed again at attempt %d, its re-run", j.Name, run, j.Attempt)
+	case marker == "":
 		return false, ""
 	}
 	return r.rerunJob(ctx, token, repo, run, j, marker, "", reran)

@@ -298,8 +298,8 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 					c.ID, strings.ReplaceAll(string(c.Kind), "_", " "), revision, index, res.Action))
 			}
 		}
-		if human, why := humanOnly(c, f); human && in.Rung == 2 {
-			return ActResult{}, agentRefused(fmt.Sprintf("This ask is the human's by its kind (%s): hand it up with `hand_up`, your analysis and the answer you suggest.", why))
+		if why := rungRefusal(c, f, in.Rung); why != "" {
+			return ActResult{}, agentRefused(why)
 		}
 		if why := actRefusal(f, in, cases.ShownName(t)); why != "" {
 			return ActResult{}, ErrActRefused(why)

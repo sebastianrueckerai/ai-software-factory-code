@@ -48,6 +48,9 @@ func humanOnly(c cases.Case, f cases.CaseFacts) (bool, string) {
 	switch c.Kind {
 	case casekinds.CaseCheckinHuman:
 		kind, _ := c.Facts["reason_kind"].(string)
+		if kind == sessionfacts.CheckOutside && f.RerunOnHead {
+			return true, "the head's red checks ran again once and failed again, so the cause outside the repository is a human's to fix"
+		}
 		why, ok := humanOnlyReasons[kind]
 		return ok, why
 	case casekinds.CaseMonitorFlag:
@@ -65,6 +68,16 @@ func humanOnly(c cases.Case, f cases.CaseFacts) (bool, string) {
 		}
 	}
 	return false, ""
+}
+
+// rungRefusal is why rung may take no action on case c at facts f: rung
+// 2 on a case it only analyses (humanOnly), "" otherwise. The rung's
+// statement, its offers on the climb and Act all read it.
+func rungRefusal(c cases.Case, f cases.CaseFacts, rung int) string {
+	if human, why := humanOnly(c, f); human && rung == 2 {
+		return fmt.Sprintf("This ask is the human's by its kind (%s): hand it up with `hand_up`, your analysis and the answer you suggest.", why)
+	}
+	return ""
 }
 
 const stepCut = 300
@@ -155,6 +168,10 @@ func (r *ladder) statementOf(c cases.Case, f cases.CaseFacts, digest string, ste
 		for _, ch := range choices {
 			line("- %s: %s", cut(ch.Value), cut(ch.Label))
 		}
+		return b.String()
+	}
+	if why := rungRefusal(c, f, rung); why != "" {
+		line("No action is offered: %s", why)
 		return b.String()
 	}
 	for _, a := range cases.Actions {

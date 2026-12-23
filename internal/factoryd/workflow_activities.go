@@ -2931,10 +2931,11 @@ func (r *flow) branchHead(ctx context.Context, t kernel.Task, repo kernel.Repo) 
 }
 
 // RerunChecks runs the checks of sha, the head of the task's branch, once
-// more: an empty commit on top of it, which Forgejo's pull_request
-// synchronize runs the workflows on (Forgejo 15 has no API to re-run a
-// job). A branch on any other head, whoever moved it, answers that head,
-// which the workflow decides as a moved head (movedPast).
+// more: the red jobs of its runs again on sha itself (rerunRedChecks),
+// which it answers, else, with no red job that can run again, an empty
+// commit on top of it, which Forgejo's pull_request synchronize runs the
+// workflows on. A branch on any other head, whoever moved it, answers
+// that head, which the workflow decides as a moved head (movedPast).
 func (r *flow) RerunChecks(ctx context.Context, taskID, sha string) (string, error) {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -2949,6 +2950,14 @@ func (r *flow) RerunChecks(ctx context.Context, taskID, sha string) (string, err
 		return "", fmt.Errorf("branch head: %w", err)
 	}
 	if head == sha {
+		ran, err := r.rerunRedChecks(ctx, t, repo, sha)
+		if err != nil {
+			return "", fmt.Errorf("re-run the red jobs: %w", err)
+		}
+		if ran {
+			r.record(ctx, taskID, stepChecksRerun, map[string]any{"commit": sha, "head": sha})
+			return sha, nil
+		}
 		if head, err = f.CommitFiles(ctx, fork.Owner, fork.Name, branch, "",
 			forge.Attribution{Role: "checks", Task: t.ID, Human: t.Author}, "Run the checks of "+sha+" again", nil); err != nil {
 			return "", fmt.Errorf("empty commit: %w", err)
