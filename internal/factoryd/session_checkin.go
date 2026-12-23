@@ -87,7 +87,7 @@ func CheckinStatement(ask *gateresults.CheckInAsk, tail []byte, callsLeft int, e
 	case sessionfacts.CheckInSession:
 		if scheduled(ask) {
 			fmt.Fprintf(&b, "The factory paused session %s for a scheduled check. No detector found trouble.\n", ask.ParentSession)
-			b.WriteString("The scheduled check asks one question: is this session still working toward its card's goal? Code measures writes, pushes, repeats, silence and spend, and none of them tripped. `continue` needs nothing more. Any other decision needs the failure in `failure` and the lines of the session's record that show it in `steps`, by the numbers that transcript_read and transcript_search show.\n")
+			b.WriteString("The scheduled check asks one question: is this session still working toward its card's goal?\n")
 		} else {
 			fmt.Fprintf(&b, "The factory paused session %s. The detector %s found: %s.\n", ask.ParentSession, ask.Trip.Detector, ask.Trip.Detail)
 		}
@@ -485,7 +485,7 @@ type sessionAnswer struct {
 // and the lines of the session's record that show it.
 type namedFailure struct {
 	Failure string `json:"failure,omitempty"`
-	Steps   []int  `json:"steps,omitempty" desc:"the lines of this session's record that show the failure, by the numbers transcript_read shows, from 1. Code reads each at the call."`
+	Steps   []int  `json:"steps,omitempty" desc:"the lines of this session's record that show the failure, by the numbers transcript_read shows, from 1. A number the record does not hold is refused."`
 }
 
 // scheduledAnswer is a scheduled check-in's final answer.
