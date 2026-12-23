@@ -313,20 +313,6 @@ func TestAWatchWakeDecidesItsOwnEnd(t *testing.T) {
 			t.Fatalf("opened %q, read %q; want the second text opened on the wake's row %d and read as a tell", opened, read, rows[0].ID)
 		}
 	})
-	t.Run("a tell that calls a human an operator", func(t *testing.T) {
-		r, g, w, conv := newWake(t, false)
-		g.replies = [][]string{{call(1, "read_reply", `{"outcome":"tell","text":"Please ask the factory operator to check runner capacity."}`)},
-			{call(2, "read_reply", `{"outcome":"tell","text":"Please ask a human to check runner capacity."}`)}}
-		wake(t, r, conv)
-		calls := g.calls()
-		if len(calls) != 2 {
-			t.Fatalf("%d model calls, want 2", len(calls))
-		}
-		msgs := messages(t, calls[1])
-		equal(t, "the refusal", msgs[len(msgs)-1]["content"], "Refused: The text calls a human an operator. Say who should act in plain words: a human, or the name.")
-		_, read := w.seen()
-		equal(t, "the read", read, []string{"77 tell Please ask a human to check runner capacity."})
-	})
 	t.Run("tell", func(t *testing.T) {
 		r, g, w, conv := newWake(t, true)
 		g.replies = [][]string{{call(1, "read_reply", `{"outcome":"tell","text":"#5 waits for its review."}`)}, {say("Read.")}}

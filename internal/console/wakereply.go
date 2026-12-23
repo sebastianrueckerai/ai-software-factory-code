@@ -162,8 +162,7 @@ func (t *turn) reader() (caseID int64, read int) {
 
 // checkReadReply is read_reply's check: a turn that reads a case, with its
 // id, or a deciding wake, an outcome of the list, handled only in the wake
-// that acts, and the text and choices a human reads, which call no human
-// an operator or a member (cases.HumanWordFault).
+// that acts, and the text and choices a human reads.
 func (t *turn) checkReadReply(in *toolInput) error {
 	id, _ := t.reader()
 	switch {
@@ -183,9 +182,6 @@ func (t *turn) checkReadReply(in *toolInput) error {
 	toHuman := in.Outcome == factoryd.ReplyAsk || in.Outcome == factoryd.ReplyTell
 	if toHuman && strings.TrimSpace(in.Text) == "" {
 		return refuse(http.StatusBadRequest, "`text`: the message or the question the human reads.")
-	}
-	if fault := cases.HumanWordFault(strings.Join(append([]string{in.Text}, in.Choices...), "\n")); toHuman && fault != "" {
-		return refuse(http.StatusBadRequest, fault)
 	}
 	if in.Outcome == factoryd.ReplyAsk && (len(in.Choices) < 2 || len(in.Choices) > factoryd.MaxChoices) {
 		return refuse(http.StatusBadRequest, fmt.Sprintf("`choices`: 2 to %d answers for an ask.", factoryd.MaxChoices))

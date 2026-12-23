@@ -505,12 +505,10 @@ resources page, a period that recurs and no instant.
   any other call is refused, since a decision on a card or another case
   is made in that case's own turn. It ends the case with `read_reply` and
   its `case_id`: `tell` or `ask` come to the human as a chat row, `nothing`
-  drops the text, and `handled` is refused. A `tell` or an `ask` whose
-  text or choices call a human an operator or a member is refused (the
-  word where a human is asked, waited for or acts, as "ask the operator"
-  or "the operator must press"; not "the CNPG operator" or "a member of
-  the list") with the fitting words, in the wake and in the read, by the
-  check the console's own copy passes (`cases.HumanWordFault`). A case has at most one read on
+  drops the text, and `handled` is refused. Code checks no wording of the
+  text: the project agent's step paragraph says once that the factory
+  calls a person a human, and `cases.HumanWordFault` checks only the
+  console's own copy, in its tests. A case has at most one read on
   each step. A factoryd that starts drops the wake rows the stopped one
   left queued, which the Waker sends again from their events, and starts
   again each read the stopped one left in progress within its due, on
