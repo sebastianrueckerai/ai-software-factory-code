@@ -376,3 +376,23 @@ func TestACheckinsStopEndsItBeforeItsNextCall(t *testing.T) {
 		t.Fatalf("%d calls, outcome %s %q; want one call, then the hand-up with the stop's words", len(chat.inputs), out.Decision, out.Reason)
 	}
 }
+
+// An evidence call is cut where the answer keeps twice the call's own time,
+// as if the call were the longest so far: of a 10-minute check-in at 40 s
+// with 20 s the longest, the call made then ends at 5m0s (the 397 s call of
+// 2026-12-23 ran to 7m18s and left the answer 2m42s). Late in the
+// conversation the 90 s floor holds the due where it was.
+func TestAnEvidenceCallLeavesTheAnswerTwiceItsOwnTime(t *testing.T) {
+	for _, tc := range []struct {
+		elapsed, longest, want time.Duration
+	}{
+		{40 * time.Second, 20 * time.Second, 5 * time.Minute},
+		{7 * time.Minute, 20 * time.Second, 8 * time.Minute},
+		{8 * time.Minute, 20 * time.Second, 8*time.Minute + 30*time.Second},
+		{7 * time.Minute, 3 * time.Minute, 5 * time.Minute},
+	} {
+		if got := evidenceDue(10*time.Minute, tc.elapsed, tc.longest); got != tc.want {
+			t.Errorf("evidenceDue(10m, %s, %s) = %s, want %s", tc.elapsed, tc.longest, got, tc.want)
+		}
+	}
+}
