@@ -3440,8 +3440,9 @@ func waitsOnAnswer(t kernel.Task) bool {
 }
 
 // commentCheck is a's comment check of text on card t: up to 64 KiB, an
-// issue to post it on, no agent's comment on a plan, and an answer's
-// bound on a card that waits for one.
+// issue to post it on, no agent's comment on a plan, which names the one
+// door its state takes words through, and an answer's bound on a card
+// that waits for one.
 func commentCheck(a actor, t kernel.Task, text string) error {
 	text = strings.TrimSpace(text)
 	switch {
@@ -3449,8 +3450,10 @@ func commentCheck(a actor, t kernel.Task, text string) error {
 		return refuse(http.StatusBadRequest, "a comment of up to 64 KiB is required")
 	case t.IssueNumber == 0:
 		return refuse(http.StatusConflict, "The card has no issue yet.")
+	case t.Track == policy.TrackPlan && a.decider == "agent" && t.Status == "running":
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("A comment on plan #%d is a change request its planner reads: tell its running or next planner session with `tell_card`.", t.IssueNumber))
 	case t.Track == policy.TrackPlan && a.decider == "agent":
-		return refuseAgent(http.StatusConflict, fmt.Sprintf("A comment on plan #%d is a change request its planner reads: ask for one with `request_changes`, send the plan back with `replan`, or tell its running or next planner session with `tell_card`.", t.IssueNumber))
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("A comment on plan #%d is a change request its planner reads: ask for one with `request_changes`.", t.IssueNumber))
 	case waitsOnAnswer(t):
 		return answerFits(text)
 	}
