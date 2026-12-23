@@ -1386,6 +1386,9 @@ func (t *turn) ownCase(id int64) bool {
 
 // caseHeld refuses an act on card k's case c, which climbs its rungs, in a
 // turn that is not c's own wake: it decides c no more than it hands c up.
+// It names when that wake comes: again once an action comes on offer
+// (WakeAgain), and the due of an open case's step, when it goes to a
+// human.
 func caseHeld(k kernel.Task, c cases.Case) error {
 	if c.OwnerRung < 2 {
 		return refuseAgent(http.StatusConflict, fmt.Sprintf("Case %d of #%d is with its check-in at rung %d: leave it, and it wakes you as rung 2 if the check-in hands it up.", c.ID, k.IssueNumber, c.OwnerRung))
@@ -1394,7 +1397,14 @@ func caseHeld(k kernel.Task, c cases.Case) error {
 	if cardfaces.PlanCase(c) {
 		door = fmt.Sprintf("`answer`, `revision` %d and `question` %d, or with `attach_analysis` and `case_id` %d", cardfaces.FactInt(c, "revision"), cardfaces.FactInt(c, "index"), c.ID)
 	}
-	return refuseAgent(http.StatusConflict, fmt.Sprintf("Case %d of #%d is decided in its own wake, not in this turn: leave it, and decide it there with %s.", c.ID, k.IssueNumber, door))
+	when := "A wake names it again once an action it lacks comes on offer"
+	if c.Kind == casekinds.CaseMergeApproval {
+		when += ", such as `approve_merge` when the checks of its head turn green"
+	}
+	if c.Status == cases.CaseOpen && c.NextWakeAt != nil {
+		when += fmt.Sprintf(", and at %s it goes to a human if no wake decided it", kernel.Moment{At: *c.NextWakeAt, Layout: kernel.LayoutClock}.Words())
+	}
+	return refuseAgent(http.StatusConflict, fmt.Sprintf("Case %d of #%d is decided in its own wake, not in this turn: leave it, and decide it there with %s. %s.", c.ID, k.IssueNumber, door, when))
 }
 
 // heldCase refuses in.CaseID, a case of card k that climbs its rungs, in
@@ -2554,7 +2564,7 @@ func init() {
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.unwatchCard(in); return s, nil, err }},
 		{name: "set_timer", moves: true, title: "Set a timer",
 			params: map[string]any{"minutes": map[string]any{"type": "integer", "description": "minutes from now", "minimum": 1, "maximum": 1440},
-				"note":      map[string]any{"type": "string", "minLength": 1, "maxLength": timerNoteMax, "description": "note the wake carries"},
+				"note":      map[string]any{"type": "string", "minLength": 1, "maxLength": timerNoteMax, "description": fmt.Sprintf("note the wake carries, at most %d characters", timerNoteMax)},
 				"waits_for": enum("human needs an open ask of this thread", messenger.TimerWaits...),
 				"task_id":   str("card it ends with: task id, issue number or link")},
 			required: []string{"minutes", "note", "waits_for"},

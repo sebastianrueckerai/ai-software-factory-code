@@ -510,7 +510,7 @@ func TestACaseAtRung2IsDecidedInItsOwnWakeAlone(t *testing.T) {
 		t.Fatalf("the rig's cases of #5 = %+v, %v; want its merge case", open, err)
 	}
 	c := open[0]
-	if _, err := r.pg.DB().ExecContext(t.Context(), `UPDATE cases SET status = 'open', owner_rung = 2 WHERE id = $1`, c.ID); err != nil {
+	if _, err := r.pg.DB().ExecContext(t.Context(), `UPDATE cases SET status = 'open', owner_rung = 2, next_wake_at = '2026-12-23 08:01:22+00' WHERE id = $1`, c.ID); err != nil {
 		t.Fatal(err)
 	}
 	var handedUp []int64
@@ -529,7 +529,8 @@ func TestACaseAtRung2IsDecidedInItsOwnWakeAlone(t *testing.T) {
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeCard, "The watched card #5 moved.", []string{"t-m"}); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
-	held := fmt.Sprintf("Refused: Case %d of #5 is decided in its own wake, not in this turn: leave it, and decide it there with `answer` or `attach_analysis` and `case_id` %d.", c.ID, c.ID)
+	held := fmt.Sprintf("Refused: Case %d of #5 is decided in its own wake, not in this turn: leave it, and decide it there with `answer` or `attach_analysis` and `case_id` %d. "+
+		"A wake names it again once an action it lacks comes on offer, such as `approve_merge` when the checks of its head turn green, and at 08:01 UTC it goes to a human if no wake decided it.", c.ID, c.ID)
 	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 20)
 	if err != nil {
 		t.Fatal(err)

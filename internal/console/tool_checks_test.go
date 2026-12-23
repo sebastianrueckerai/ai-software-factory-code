@@ -218,10 +218,11 @@ func TestAnAnswerThatNamesNoCaseIsHeldForTheCasesWake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE cases SET status = 'open', owner_rung = 2 WHERE id = $1`, c.ID); err != nil {
+	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE cases SET status = 'open', owner_rung = 2, next_wake_at = '2026-12-23 08:01:22+00' WHERE id = $1`, c.ID); err != nil {
 		t.Fatal(err)
 	}
-	held := fmt.Sprintf("Case %d of #5 is decided in its own wake, not in this turn: leave it, and decide it there with `answer` or `attach_analysis` and `case_id` %d.", c.ID, c.ID)
+	held := fmt.Sprintf("Case %d of #5 is decided in its own wake, not in this turn: leave it, and decide it there with `answer` or `attach_analysis` and `case_id` %d. "+
+		"A wake names it again once an action it lacks comes on offer, and at 08:01 UTC it goes to a human if no wake decided it.", c.ID, c.ID)
 	for _, in := range []toolInput{{TaskID: "t-m", Action: cases.ActExtend}, {TaskID: "t-m", CaseID: c.ID, Action: cases.ActExtend}} {
 		trn := checkTurn(t, r, "agent", true)
 		trn.a.birth = kernel.EventCaseClimbed
