@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
@@ -31,11 +32,14 @@ func TestTheJudgmentStoresEachJudgment(t *testing.T) {
 	if len(asked) != 1 {
 		t.Fatalf("%d model calls, want one", len(asked))
 	}
-	for _, w := range []string{"Lay out internal/server.New", `"stages":[{"id":"doors","title":"Doors that open","summary":"A door opens for its key."},{"id":"logs","title":"The key log","summary":"Each turn of a key is logged.","after":["doors"]}]`, `"code":"package door"`, `"output":"Failed\nwant 400, got 404"`,
+	for _, w := range []string{"Lay out internal/server.New", `"stages":[{"id":"doors","title":"Doors that open","summary":"A door opens for its key."}]`, `"code":"package door"`, `"output":"Failed\nwant 400, got 404"`,
 		`"result_means":"the test failed"`, `"id":"holdout-1"`, `"result_means":"the report holds no test of that name, as when the package does not build"`} {
 		if !strings.Contains(asked[0], w) {
 			t.Errorf("the judgment's input lacks %s: %s", w, asked[0])
 		}
+	}
+	if strings.Contains(asked[0], "Each turn of a key is logged.") {
+		t.Errorf("the judgment's input holds stage logs, which is ahead: %s", asked[0])
 	}
 	events := r.judgedEvents(t)
 	if len(events) != 1 {
@@ -149,5 +153,62 @@ func TestTheDropOfAnAskKeepsAnExtraPromiseAGateFoundMet(t *testing.T) {
 	}
 	if w := []string{"no_go_pin dropped the review model judged that the plan's cards cannot make its test pass", "key_log stored "}; !slices.Equal(got, w) {
 		t.Fatalf("rows %q, want %q", got, w)
+	}
+}
+
+// The integration card whose gate opened an extra promise's test, which
+// its sessions could not make pass, asks a human: the ask offers the drop
+// of that promise, and the drop takes it off the plan and tells the card's
+// next session to delete its test, which the checks would still run.
+func TestTheAskOfACardWhoseGateOpenedAPromiseDropsItAndItsTest(t *testing.T) {
+	log := holdout(1, "key_log", "Every key turn lands in the log")
+	log.Result = "failed"
+	r := judgedRig(t, "done", nil, log)
+	r.cfg.Workflows = liveWorkflows{}
+	r.build()
+	ctx := context.Background()
+	if _, err := r.pg.OpenPlanProof(ctx, r.plan(), 1); err != nil {
+		t.Fatal(err)
+	}
+	card := "i-" + r.task
+	r.cardOf(card, "integ", "waiting-human")
+	c, _, err := r.pg.OpenCase(ctx, cases.Case{TaskID: card, Repository: r.repo, Kind: casekinds.CaseCheckinHuman, StateKey: "goal",
+		Problem: "check-in: goal_conflict: 1 repo test still red on a route this card may not build", Facts: map[string]any{"reason_kind": "goal_conflict"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, _, err := r.pg.Task(ctx, card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := r.runner.FactsAtCase(ctx, task, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drop, _ := cases.ActionByName(cases.ActDropPromise)
+	if !slices.Equal(f.Holdouts, []int{1}) || drop.Refusal(f, 3, cases.Resolution{Action: cases.ActDropPromise}) != "" {
+		t.Fatalf("holdouts %v, the drop refused: %q; want [1] and the drop offered", f.Holdouts, drop.Refusal(f, 3, cases.Resolution{Action: cases.ActDropPromise}))
+	}
+	face := factoryd.FaceOf(c, cases.Facts{CaseFacts: f})
+	if !slices.ContainsFunc(slices.Concat(face.Answers, face.More), func(a cases.Answer) bool { return a.Label == "Drop what cannot pass" }) {
+		t.Fatalf("the face offers %+v, want Drop what cannot pass among them", slices.Concat(face.Answers, face.More))
+	}
+	plan := r.planTask(t)
+	res, err := r.runner.Act(ctx, factoryd.ActInput{TaskID: card, CaseID: c.ID, By: "sebastian", Rung: 3, Res: cases.Resolution{Action: cases.ActDropPromise}})
+	want := fmt.Sprintf("Took 1 extra promise off plan #%d: no test of it runs at the gate. The card's next session deletes its test from its branch.", plan.IssueNumber)
+	if err != nil || len(res.Did) != 1 || res.Did[0].Result != want {
+		t.Fatalf("the drop = %+v, %v; want %q", res.Did, err, want)
+	}
+	rows, err := r.pg.PlanProofs(ctx, r.plan())
+	if err != nil || len(rows) != 1 || rows[0].State != gateresults.ProofDropped || rows[0].DropReason != "the stage's cards could not make its opened test pass" {
+		t.Fatalf("rows %+v, %v; want key_log dropped for its opened test", rows, err)
+	}
+	ended, err := r.pg.CaseByID(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := "The extra promises of these tests are off the plan, and the criteria gate no longer runs them, but the checks run every test of the branch: delete this file, and change nothing else for them: proofs/key_log/key_log_test.go."
+	if ended.Resolution == nil || ended.Resolution.Reason != note {
+		t.Fatalf("the resolution %+v, want the session's note %q", ended.Resolution, note)
 	}
 }
