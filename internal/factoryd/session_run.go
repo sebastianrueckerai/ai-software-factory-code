@@ -1077,11 +1077,12 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 		return &gateresults.CheckInOutcome{Decision: sessionfacts.CheckHandover, Record: rec}, false, nil
 	}
 	if alias := r.callModel(t, policy.PurposeCheckin); alias != "" {
+		tl, err := r.objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
+		if err != nil {
+			log.Printf("task %s: the check-in's timeline: %s", t.ID, r.scrub(err.Error()))
+		}
+		_, ask.Open = ReviewFindingsOf(tl)
 		if t.PRNumber > 0 {
-			tl, err := r.objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
-			if err != nil {
-				log.Printf("task %s: the check-in's merge conflict: %s", t.ID, r.scrub(err.Error()))
-			}
 			ask.Conflict = standingConflict(tl, s.startRef)
 		}
 		var parent []byte
@@ -1101,7 +1102,7 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 			row, now := r.cardNow(ctx, t, s)
 			tools.facts = checkinFacts(row, now, wipOutcome{})
 			return r.RunCheckin(ForCard(ctx, t), callTask, alias, &ask, CutTail(parent, limits.CheckinTailBytes()), r.Checkin, tools,
-				limits.CheckinCallCap(), eurLeft, limits.CheckinSessionCount(), limits.CheckinHandoverCap(), startCheckinTime(limits, s.pastCheckin(deadline.Add(s.checkinExtra))))
+				limits.CheckinCallCap(), eurLeft, limits.CheckinHandoverCap(), startCheckinTime(limits, s.pastCheckin(deadline.Add(s.checkinExtra))))
 		})
 		if out.Reason == checkinRolled {
 			return nil, false, errStoppedBeforeBrief

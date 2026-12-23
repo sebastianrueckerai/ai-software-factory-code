@@ -348,12 +348,6 @@ func (t *taskRun) takeFaced(sig activityio.TaskSignal, question string, stopped 
 func (t *taskRun) takeResolution() *cases.Resolution {
 	res := t.resolution
 	t.resolution = nil
-	if res != nil && len(res.Verdicts) > 0 && workflow.GetVersion(t.ctx, "case-verdicts", workflow.DefaultVersion, versionCaseVerdicts) >= versionCaseVerdicts {
-		t.checkinVerdicts = append(t.checkinVerdicts, res.Verdicts)
-		if len(t.reviews) > 0 {
-			t.reviews[len(t.reviews)-1].Verdicts = res.Verdicts
-		}
-	}
 	return res
 }
 

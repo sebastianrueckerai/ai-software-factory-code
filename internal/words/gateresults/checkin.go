@@ -15,13 +15,11 @@ type CheckInAsk struct {
 	Moment        string
 	ParentSession string
 	Findings      []sessionfacts.CheckFinding
-	// Priors are the earlier findings a finding may name as repeated.
-	Priors   []sessionfacts.PriorFinding `json:",omitempty"`
-	Review   *Review
-	Gates    *GateResults
-	Trip     *sessionfacts.TripReport `json:",omitempty"`
-	Messages []string                 `json:",omitempty"`
-	Stop     string                   `json:",omitempty"`
+	Review        *Review
+	Gates         *GateResults
+	Trip          *sessionfacts.TripReport `json:",omitempty"`
+	Messages      []string                 `json:",omitempty"`
+	Stop          string                   `json:",omitempty"`
 	// Replan: the session's card can be cut (cuttable), so the decision
 	// replan is offered
 	Replan bool `json:",omitempty"`
@@ -36,15 +34,16 @@ type CheckInAsk struct {
 	Pace      *sessionfacts.Pace      `json:"-"`
 	CostState *sessionfacts.CostState `json:"-"`
 	// Conflict is Forgejo's refusal to merge main into the head the
-	// session starts on (standingConflict): while it stands no reverify is
-	// offered, which would take the head into the same refusal.
+	// session starts on (standingConflict): the statement names it.
 	Conflict string `json:"-"`
+	// Open are the card's open review findings by id (ReviewFindingsOf):
+	// the statement names them by it, and a refutation may name them alone.
+	Open map[string]string `json:"-"`
 }
 
 // CheckInOutcome is the check-in's answer: the decision, the reason and its
 // kind when only a human can act, the handover note for the next session's
-// brief, the verdicts by finding text, the remarks that blocked nothing,
-// and the conversation's own record.
+// brief, and the conversation's own record.
 type CheckInOutcome struct {
 	Decision   string
 	ReasonKind string
@@ -54,8 +53,6 @@ type CheckInOutcome struct {
 	Reason   string
 	Guidance string `json:",omitempty"`
 	Handover string
-	Verdicts map[string]sessionfacts.CheckVerdict
-	Remarks  []string                    `json:",omitempty"`
 	Record   *sessionfacts.CheckInRecord `json:",omitempty"`
 	// Findings and Review are the work state a stop carries when no
 	// judgment ran: the ask's findings and the last review verdict, so a

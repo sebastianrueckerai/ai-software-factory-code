@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // Review is the model review's verdict, concerns when it holds a finding,
@@ -29,11 +28,8 @@ type Review struct {
 	StrictImprovement *bool                   `json:"strict_improvement,omitempty"`
 	Note              string                  `json:"note,omitempty"`
 	Adjudicated       map[string]Adjudication `json:"adjudicated,omitempty"`
-	// Verdicts are the check-in's verdicts on the review's findings, keyed
-	// by finding text next to the adjudications; a drop carries its evidence
-	Verdicts map[string]sessionfacts.CheckVerdict `json:"verdicts,omitempty"`
-	Claims   []Claim                              `json:"claims,omitempty"`
-	Dropped  []Dropped                            `json:"dropped,omitempty"`
+	Claims            []Claim                 `json:"claims,omitempty"`
+	Dropped           []Dropped               `json:"dropped,omitempty"`
 	// Unsettled names the test-outcome claims no run settled, whose
 	// findings stand
 	Unsettled []string `json:"unsettled,omitempty"`

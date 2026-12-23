@@ -1603,9 +1603,6 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res activityio.SessionRes
 		case cases.RungHandUp:
 			res.Outcome, res.Summary, res.Reason = activityio.OutcomeCheckinHuman, out.checkIn.Reason, out.checkIn.Reason
 			return res
-		case cases.ActReverify:
-			res.Outcome, res.Summary = activityio.OutcomeCheckinDropped, "the check-in dropped every finding"
-			return res
 		case sessionfacts.CheckHandover:
 			// a mid-session handover is not the escalate a stop would read;
 			// a start-moment one falls through to the result's own shape,
@@ -2444,7 +2441,6 @@ func stageMemoryOf(tl []byte, st *activityio.RunState) {
 			Round, Attempt                                  int
 			Answer                                          bool
 			Findings                                        []string
-			Verdicts                                        map[string]sessionfacts.CheckVerdict
 			Dropped                                         []gateresults.Dropped
 			Unsettled, Upheld                               []string
 			Pending                                         []gateresults.PendingClaim
@@ -2474,13 +2470,6 @@ func stageMemoryOf(tl []byte, st *activityio.RunState) {
 			st.Reviews = append(st.Reviews, gateresults.Review{Verdict: step.Verdict, Summary: step.Summary, Findings: step.Findings, Note: step.Note, TurnedFrom: step.TurnedFrom,
 				Dropped: step.Dropped, Unsettled: step.Unsettled, Upheld: step.Upheld, Pending: step.Pending})
 			st.Round = max(st.Round, step.Round)
-		case "checkin":
-			if step.Round >= 1 && step.Round <= len(st.Reviews) {
-				st.Reviews[step.Round-1].Verdicts = step.Verdicts
-			}
-			if len(step.Verdicts) > 0 {
-				st.CheckinVerdicts = append(st.CheckinVerdicts, step.Verdicts)
-			}
 		case activityio.StepAdjudicated:
 			for i := range st.Reviews {
 				if !slices.Contains(st.Reviews[i].Findings, step.Finding) {

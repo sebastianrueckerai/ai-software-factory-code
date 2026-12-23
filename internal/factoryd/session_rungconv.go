@@ -3,12 +3,9 @@ package factoryd
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"encoding/json"
 	"errors"
@@ -64,12 +61,14 @@ func (r *session) runRung(ctx context.Context, chat checkinChat, taskID, alias s
 		Answer:    RungAnswerTool(f, rung),
 		Parse: func(text string) error {
 			a, err := ParseRungAnswer(f, rung, text)
-			for _, id := range slices.Sorted(maps.Keys(a.Verdicts)) {
-				if err == nil {
-					v := a.Verdicts[id]
-					if err = citeVerdict(ctx, tools, r.scrub, "the verdict on "+id, &v.verdictCitation); err == nil {
-						a.Verdicts[id] = v
-					}
+			if err == nil {
+				open := make(map[string]string, len(f.ReviewFindings))
+				for _, id := range f.ReviewFindings {
+					open[id] = f.FindingTexts[id]
+				}
+				var refused []string
+				if a.refuted, refused = readRefutations(ctx, tools, r.scrub, open, a.Refutations); len(refused) > 0 {
+					err = errors.New(strings.Join(refused, " "))
 				}
 			}
 			parsed = a
@@ -125,25 +124,13 @@ func refusedText(refusals []string) string {
 // AnswerSchema derives the answer tool's JSON schema from f and rung: the
 // decision an enum of the action names Offered lists for the rung and
 // hand_up while a rung is above, reason_kind the closed enum
-// answerReasonKinds holds, the verdicts an object keyed by the finding
-// ids on f, each the check-in's verdictCitation with its verdict closed
-// to the three verdicts, a note, a recommendation with its grounds whose
+// answerReasonKinds holds, the refutations a list that names the open
+// review findings of f and is absent with none, a note, a recommendation with its grounds whose
 // action is one the rung offers or a rung above can take, an optional
 // model for a handover, and an optional draw: the room an extend gives,
 // or the room that rides beside the decision. The same facts and rung
 // derive the same schema.
 func AnswerSchema(f cases.CaseFacts, rung int) map[string]any {
-	verdicts := map[string]any{"type": "object", "additionalProperties": false,
-		"description": "the verdict on every finding the statement lists, keyed by the finding's id: each value is one object with verdict and evidence, never a string"}
-	if len(f.Findings) > 0 {
-		props := make(map[string]any, len(f.Findings))
-		one := verdictCitationTool.WithEnum("verdict", checkVerdicts).Parameters
-		for _, id := range f.Findings {
-			props[id] = one
-		}
-		verdicts["properties"] = props
-		verdicts["required"] = slices.Clone(f.Findings)
-	}
 	s := map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -157,8 +144,7 @@ func AnswerSchema(f cases.CaseFacts, rung int) map[string]any {
 				"enum":        slices.Clone(cases.HandoverModels),
 				"description": "the model of the next session, required with the decision handover",
 			},
-			"verdicts": verdicts,
-			"note":     map[string]any{"type": "string", "description": "the note the answer hands the card"},
+			"note": map[string]any{"type": "string", "description": "the note the answer hands the card"},
 			"recommendation": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -179,7 +165,7 @@ func AnswerSchema(f cases.CaseFacts, rung int) map[string]any {
 				"additionalProperties": false,
 			},
 		},
-		"required":             []string{"decision", "verdicts", "note", "recommendation"},
+		"required":             []string{"decision", "note", "recommendation"},
 		"additionalProperties": false,
 	}
 	if rung != 1 {
@@ -188,7 +174,10 @@ func AnswerSchema(f cases.CaseFacts, rung int) map[string]any {
 			"enum":        slices.Clone(answerReasonKinds),
 			"description": "the kind of reason the answer answers",
 		}
-		s["required"] = []string{"decision", "reason_kind", "verdicts", "note", "recommendation"}
+		s["required"] = []string{"decision", "reason_kind", "note", "recommendation"}
+	}
+	if len(f.ReviewFindings) > 0 {
+		s["properties"].(map[string]any)["refutations"] = refutationsProperty
 	}
 	return s
 }
@@ -200,14 +189,11 @@ func AnswerSchema(f cases.CaseFacts, rung int) map[string]any {
 // outside the rung's offered actions and hand_up, a recommended action
 // outside the offered actions (outside the actions of the rungs above on
 // a hand_up), a reason_kind outside the closed enum (code sets rung 1's
-// from the case kind, whatever the answer names), a verdict on an id
-// the facts do not hold, a finding without one or a null one, a verdict
-// outside the check-in's three or without its evidence, a draw whose count
+// from the case kind, whatever the answer names), a draw whose count
 // is no whole number from 1 to MaxRoomSessions or that leaves its money
 // out, an extend with no draw, and a session's action the action table
-// refuses on f (a handover's model among them). A verdict the rung composed as one string — the verdict
-// alone, with its evidence after a separator, or the JSON encoding of
-// the object itself — reads as that object. The refusal names what the
+// refuses on f (a handover's model among them). The refutations' ids and
+// evidence are read by runRung. The refusal names what the
 // answer broke, for runRung's one re-ask.
 func ParseRungAnswer(f cases.CaseFacts, rung int, text string) (RungAnswer, error) {
 	var raw any
@@ -222,7 +208,7 @@ func ParseRungAnswer(f cases.CaseFacts, rung int, text string) (RungAnswer, erro
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&j); err != nil {
 		if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
-			return RungAnswer{}, fmt.Errorf("the answer holds the field %s, which the schema does not have; the fields are decision, verdicts, model, note, recommendation and draw (a draw holds sessions and money; a recommendation action and grounds; a verdict verdict and evidence), and reason_kind on rung 2", field)
+			return RungAnswer{}, fmt.Errorf("the answer holds the field %s, which the schema does not have; the fields are decision, refutations, model, note, recommendation and draw (a draw holds sessions and money; a recommendation action and grounds; a refutation finding, evidence and why), and reason_kind on rung 2", field)
 		}
 		return RungAnswer{}, fmt.Errorf("the answer is malformed: %w", err)
 	}
@@ -236,8 +222,6 @@ func ParseRungAnswer(f cases.CaseFacts, rung int, text string) (RungAnswer, erro
 		return RungAnswer{}, errors.New("the answer leaves decision out; the rung answers with " + offeredText(offered) + handUpText(rung))
 	case j.ReasonKind == nil:
 		return RungAnswer{}, errors.New("the answer leaves reason_kind out")
-	case j.Verdicts == nil:
-		return RungAnswer{}, errors.New("the answer leaves verdicts out; with no findings it is an empty object")
 	case j.Note == nil:
 		return RungAnswer{}, errors.New("the answer leaves note out")
 	case j.Recommendation == nil:
@@ -248,54 +232,6 @@ func ParseRungAnswer(f cases.CaseFacts, rung int, text string) (RungAnswer, erro
 	}
 	if enumCheck("reason_kind", *j.ReasonKind, answerReasonKinds) != nil {
 		return RungAnswer{}, fmt.Errorf("reason_kind %q is outside the closed enum of the case kinds and the check reasons", *j.ReasonKind)
-	}
-	ids := make(map[string]bool, len(f.Findings))
-	for _, id := range f.Findings {
-		ids[id] = true
-	}
-	var unknown []string
-	for id := range j.Verdicts {
-		if !ids[id] {
-			unknown = append(unknown, id)
-		}
-	}
-	if len(unknown) > 0 {
-		slices.Sort(unknown)
-		held := strings.Join(f.Findings, ", ")
-		if held == "" {
-			held = "none"
-		}
-		return RungAnswer{}, fmt.Errorf("the answer verdicts %s, which the facts do not hold; the findings are %s", textutil.AndList(unknown), held)
-	}
-	var missing []string
-	for _, id := range f.Findings {
-		if _, ok := j.Verdicts[id]; !ok {
-			missing = append(missing, id)
-		}
-	}
-	if len(missing) > 0 {
-		return RungAnswer{}, fmt.Errorf("the answer holds no verdict on %s; every finding needs one", textutil.AndList(missing))
-	}
-	verdicts := make(map[string]RungVerdict, len(f.Findings))
-	for _, id := range f.Findings {
-		v := j.Verdicts[id]
-		if v == nil {
-			return RungAnswer{}, fmt.Errorf("the verdict on %s is null; give it as an object with verdict, evidence and why", id)
-		}
-		if v.Verdict == nil {
-			return RungAnswer{}, fmt.Errorf("the verdict on %s leaves verdict out", id)
-		}
-		if err := enumCheck("verdict", *v.Verdict, checkVerdicts); err != nil {
-			return RungAnswer{}, fmt.Errorf("the verdict %q on %s is not one of %s", *v.Verdict, id, textutil.AndList(checkVerdicts))
-		}
-		cited, err := v.citation()
-		if err != nil {
-			return RungAnswer{}, fmt.Errorf("the verdict on %s: %v", id, err)
-		}
-		if fault := verdictFault(&cited); fault != "" {
-			return RungAnswer{}, fmt.Errorf("the verdict on %s: %s", id, fault)
-		}
-		verdicts[id] = RungVerdict{cited}
 	}
 	if j.Recommendation.Action == nil {
 		return RungAnswer{}, errors.New("the recommendation leaves action out")
@@ -327,7 +263,7 @@ func ParseRungAnswer(f cases.CaseFacts, rung int, text string) (RungAnswer, erro
 	out := RungAnswer{
 		Decision:       *j.Decision,
 		ReasonKind:     *j.ReasonKind,
-		Verdicts:       verdicts,
+		Refutations:    j.Refutations,
 		Note:           *j.Note,
 		Recommendation: RungRecommendation{Action: *j.Recommendation.Action, Grounds: *j.Recommendation.Grounds},
 		Draw:           draw,
@@ -338,7 +274,7 @@ func ParseRungAnswer(f cases.CaseFacts, rung int, text string) (RungAnswer, erro
 	if a, ok := cases.ActionByName(out.Decision); ok && out.Decision != cases.ActExtend && slices.Contains(sessionActions, out.Decision) {
 		// a session's action the facts leave no room for is asked again, not
 		// handed up for Act to refuse
-		if why := a.Refusal(f.ForRung(rung), rung, rungResolution(out, f)); why != "" {
+		if why := a.Refusal(f.ForRung(rung), rung, rungResolution(out)); why != "" {
 			return RungAnswer{}, fmt.Errorf("the answer %s is refused on these facts: %s; the rung answers with %s%s", out.Decision, why, offeredText(offered), handUpText(rung))
 		}
 	}

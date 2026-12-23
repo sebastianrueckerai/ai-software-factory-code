@@ -15,13 +15,6 @@ const CheckInSession = "session"
 // before it ended without a result and its handover is still unwritten.
 const CheckInDead = "dead"
 
-// The check-in's verdict on one finding.
-const (
-	CheckConfirmed = "confirmed"
-	CheckDropped   = "dropped"
-	CheckRemark    = "remark"
-)
-
 const CheckHandover = "handover"
 
 const (
@@ -38,43 +31,12 @@ const (
 	CheckUnreadable = "checkin_unreadable"
 )
 
-// CheckFinding is one finding the check-in judges: its text exactly as the
-// review, the session's stop lines or a change request raised it, where it
-// came from, and how many earlier check-ins confirmed or dropped it. Its
-// place in the ask is its stable short id (findingKey), which the statement
-// names beside the text and the answer echoes instead of the wording.
+// CheckFinding is one finding the check-in's statement lists: its text
+// exactly as the review, the session's stop lines or a change request
+// raised it, and where it came from.
 type CheckFinding struct {
-	Text           string `json:"text"`
-	Source         string `json:"source"`
-	PriorConfirmed int    `json:"prior_confirmed,omitempty"`
-	PriorDropped   int    `json:"prior_dropped,omitempty"`
-	// Group is the id of the earlier finding this one already counts under
-	// (see PriorFinding); "" when it counts under none.
-	Group string `json:"group,omitempty"`
-}
-
-// PriorFinding is an earlier finding the check-ins judged, with every
-// verdict given on it and on the findings they named as repeats of it. Its
-// id is the finding id (findingID) of its first wording.
-type PriorFinding struct {
-	ID        string `json:"id"`
-	Text      string `json:"text"`
-	Confirmed int    `json:"confirmed,omitempty"`
-	Dropped   int    `json:"dropped,omitempty"`
-}
-
-// CheckVerdict is the check-in's verdict on one finding, keyed by its text
-// on the review beside the adjudications. Evidence is what a drop stands
-// on, as code read it, and Why the sentence the check-in gave with it;
-// Round is the round of the review the verdict rode.
-type CheckVerdict struct {
-	State    string `json:"state"`
-	Evidence string `json:"evidence,omitempty"`
-	Why      string `json:"why,omitempty"`
-	Round    int    `json:"round,omitempty"`
-	// Repeats is the id of the earlier finding (PriorFinding) the check-in
-	// named this one a repeat of.
-	Repeats string `json:"repeats,omitempty"`
+	Text   string `json:"text"`
+	Source string `json:"source"`
 }
 
 // CheckInRecord is one check-in's record for the timeline: the model under

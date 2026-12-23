@@ -689,7 +689,7 @@ under big's slowest measured rate of 41, plus 19 s for the call's start
 what it measured, such as since when the step's stream delivered nothing; a
 continue buys another `no_progress` of silence, and a stall the pod ends
 itself while its check-in runs, a line it sent since the trip, turns the
-check-in's verdict into a continue), reading without writing
+check-in's answer into a continue), reading without writing
 (`SUPERVISE_READING_WITHOUT_WRITING` tool calls and commands without a
 file change, 24), same failure (the same command failing with the same
 output signature `SUPERVISE_SAME_FAILURE` times, 3, each repeat after a
@@ -744,8 +744,7 @@ the lines of this session's record that show it in `steps`", and a line
 the record lacks. A scheduled check-in that gives no answer, at its call
 or time cap or after an unreadable repair, continues: its record names
 the cap or the unreadable answer, and no case opens. A check-in at a
-session's start that gives no answer hands over with no note and no
-verdicts, as a refused one does: the session runs on the findings as the
+session's start that gives no answer hands over with no note, as a refused one does: the session runs on the findings as the
 gates raised them, its record names the cap or the unreadable answer, and
 no case opens. The check-in's
 record keeps a stop's failure and steps. The wall
@@ -777,10 +776,16 @@ session's start, where the session runs unjudged. On the card whose pull request
 trigger, code puts that fact before a replan's reason, so the planner
 reads it from code: "The card's pull request #N is the plan's
 criteria-gate trigger: its merge press runs the plan's criteria gate on
-its head." At a gate's return the check-in judges each finding. A
-`dropped` verdict needs its `evidence` and its `why`: one sentence on how
-the evidence takes the finding out of the way, and evidence of one
-`kind`, which code reads at the call and keeps as it read it. `line` is
+its head." At a gate's return the check-in gives no verdict on a finding: the
+model review rules on each of its own findings, and the check-in gives it
+evidence. The statement lists each finding, and the open findings of the
+model review stand with their id in brackets before them. The check-in may
+refute such a finding in `refutations`, each item a `finding` (its id),
+one to three `evidence` items and a `why` of one or two sentences on how
+the evidence shows the finding wrong. A refutation of an id that is no
+open review finding of the card is refused, and so is evidence that code
+cannot read. Each evidence is of one `kind`, which code reads at the call
+and keeps as it read it. `line` is
 a line of a file at a ref (`path`, `line`, `ref`), read in the pod's
 clone and cut at the output cap, from a file of at most 1 MiB. `absent`
 is a path the ref lacks (`path`, `ref`). `text_absent` is a text that no
@@ -791,17 +796,17 @@ command's line is kept with its command, its exit and the last 600 bytes
 of its output, any other line as its text. `step` is a step of the card
 by its number (`step`), as `card_step` shows it. `check` is a check's
 result at the head by its name (`check`), as a failed check's finding
-quotes it. Evidence that code cannot read refuses the answer, naming the
-finding, the fault and the kinds of evidence, without steering the
-check-in to `confirmed`. A refused answer gets one repair round, and an
-answer that still fails ends the check-in as unreadable: the session
-runs on the findings unjudged. A `remark` is a note on a finding that still
-stands: it needs its `why` and no evidence, the finding stays the next
-session's work, and it unblocks nothing. A `confirmed` verdict carries
-neither. Rung 1's verdicts take the same evidence, read in its checkout
-of the head and main, and the same record, step and check. The
-re-review's prompt and the board's model review show each drop with its
-why and its evidence. A message the worker cannot take
+quotes it. A refused answer names the fault and the kinds of evidence and
+gets one repair round, and an answer that still fails ends the check-in
+as unreadable: the session runs on the findings as the gates raised them.
+Each refutation that is read lands on the card's timeline as a
+`finding_answer` step by the check-in, which the next review judges with
+the answers of the session and rung 1; the finding stays open until the
+review drops it. The gate's return offers the check-in `handover` and
+`hand_up`: no decision drops findings. Rung 1's refutations take the same
+evidence, read in its checkout of the head and main, and the same record,
+step and check, and land the same way. The project agent in the console
+chat files no refutation. A message the worker cannot take
 (501, network) stops the session with the guidance as a finding
 (`redirect`). A delivered message starts every progress detector afresh
 (the diff's baseline and the nudges stay). The stuck rule: after a
@@ -875,7 +880,7 @@ digest, facts, plan and earlier steps; it gets `limits.checkin_calls` calls
 and `limits.checkin_time`, its calls book on the project's chat task under
 the case and the card, and it
 answers through one forced tool call: one of the actions the action table
-offers rung 1, with a verdict and its evidence on every finding, or `hand_up`
+offers rung 1, with a refutation of any open review finding the evidence shows wrong, or `hand_up`
 with the action it recommends. While the checks on the head of the card's
 open pull request run, or could not be read, the table refuses rung 1 and
 rung 2 a `replan` of the card, since the replan closes the pull request

@@ -1734,12 +1734,12 @@ func combineReviews(parts []gateresults.Review) gateresults.Review {
 
 // reviewOfTheHead is the newest earlier review when it judged commit and
 // nothing since changed what it rests on: the card's newest model_review row
-// names commit as reviewed, and no check-in verdict rides the review. A
+// names commit as reviewed. A
 // re-verify of a head the card has already had reviewed pays for no second
 // verdict.
 func (r *gates) reviewOfTheHead(ctx context.Context, taskID, commit string, earlier []gateresults.Review) (gateresults.Review, bool) {
 	n := len(earlier)
-	if n == 0 || earlier[n-1].Verdict == "" || earlier[n-1].Commit != commit || len(earlier[n-1].Verdicts) > 0 || commit == "" {
+	if n == 0 || earlier[n-1].Verdict == "" || earlier[n-1].Commit != commit || commit == "" {
 		return gateresults.Review{}, false
 	}
 	events, err := r.store.TaskEvents(ctx, taskID, carddigest.CardDigestEvents)

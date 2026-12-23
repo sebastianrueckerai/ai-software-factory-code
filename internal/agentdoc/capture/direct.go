@@ -352,7 +352,7 @@ func agentDocCheckin(ctx context.Context, gwURL string, v policy.Version, hc *ht
 		return nil, err
 	}
 	r.RunCheckin(ctx, agentDocTask, alias, ask, parent,
-		&factoryd.CheckinGateway{URL: gwURL, Token: "agentdoc", HTTP: hc}, agentDocPodTools{}, callsLeft, eurLeft, 1, handoverCap, timeCap)
+		&factoryd.CheckinGateway{URL: gwURL, Token: "agentdoc", HTTP: hc}, agentDocPodTools{}, callsLeft, eurLeft, handoverCap, timeCap)
 	return spans, nil
 }
 
@@ -846,8 +846,7 @@ const agentDocFinding = "3f2a1c9b0e44"
 // agentDocRungAnswer is the case check-in capture's scripted answer: rung
 // 1 hands the fixture case up with its recommendation, an answer the
 // case's facts parse, so the conversation ends on its first call.
-const agentDocRungAnswer = `{"decision":"hand_up","reason_kind":"gate_stop","verdicts":{"` + agentDocFinding +
-	`":{"verdict":"confirmed"}},"note":"",` +
+const agentDocRungAnswer = `{"decision":"hand_up","reason_kind":"gate_stop","note":"",` +
 	`"recommendation":{"action":"successor","grounds":"the counter still skips the row the finding names"}}`
 
 // agentDocCaseCheckin drives rung 1's conversation on a fixture case, a
@@ -863,7 +862,7 @@ func agentDocCaseCheckin(ctx context.Context, gwURL string, v policy.Version, hc
 	c.Problem = factoryd.CaseFaces[casekinds.CaseGateStop].Ask(cases.Facts{Case: c})
 	f := cases.CaseFacts{Kind: casekinds.CaseGateStop, Gate: "review", Attempts: 1, SessionCap: 3, AgentTimeCapS: 3600,
 		BudgetEUR: 5, SpentEUR: 1, LeftEUR: 4, FloorEUR: 0.3, CeilingEUR: 7, MonthLeftEUR: 40, PROpen: true, Head: "c1", Checks: "green",
-		Findings:     []string{agentDocFinding},
+		Findings: []string{agentDocFinding}, ReviewFindings: []string{agentDocFinding},
 		FindingTexts: map[string]string{agentDocFinding: "New returns 1 where the counter needs the skipped rows counted"},
 		CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 4},
 		PoolLeft:     policy.Draw{Sessions: 30, AgentTime: 30 * time.Hour, EUR: 60}}
@@ -1358,7 +1357,7 @@ func DirectMoment(ctx context.Context, id, moment string, v policy.Version, hc *
 		return nil, agentdoc.Recorded{}, err
 	}
 	r.RunCheckin(ctx, agentDocTask, alias, ask, parent,
-		&factoryd.CheckinGateway{URL: g.URL, Token: "agentdoc", HTTP: hc}, agentDocPodTools{}, callsLeft, eurLeft, 1, handoverCap, timeCap)
+		&factoryd.CheckinGateway{URL: g.URL, Token: "agentdoc", HTTP: hc}, agentDocPodTools{}, callsLeft, eurLeft, handoverCap, timeCap)
 	recs := g.Bodies()
 	if len(recs) != 1 {
 		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: %s: %d calls crossed the wire, want one", id, len(recs))

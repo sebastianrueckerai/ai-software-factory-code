@@ -30,11 +30,7 @@
         "moment": "review",
         "decision": "handover",
         "reason_kind": "findings",
-        "reason": "two findings stand",
-        "verdicts": {
-          "d13e822977d1": "confirmed",
-          "e190a5db3b2b": "dropped"
-        }
+        "reason": "two findings stand"
       },
       "refusals": []
     },

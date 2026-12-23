@@ -1032,8 +1032,6 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 			Fitting: cases.ActRetry, Question: "Try it again?"},
 		"faced_unjudged": {Notice: true, Fact: cases.Fixed("This card's question reached a human before the factory's agents judged it."),
 			Why: "The factory's agents judge each question first, and only a change to the factory's code repairs one that skipped them."},
-		"finding_confirmed_twice": {Fact: cases.Fixed("The review found the same fault twice on this card."),
-			Why: "A fault the review finds twice may need a fresh start, not another session.", Fitting: cases.ActSalvage, Question: "Rescue the work into a new card?"},
 		"grant_bought_nothing": {Notice: true, Fact: cases.Fixed("This card's last session, which a human or the project agent allowed, changed nothing."),
 			Why: "The session pushed no change and moved no check, so another one may not help."},
 		"issue_open_after_end": {Fact: cases.Fixed("This card ended, and its issue is still open."),

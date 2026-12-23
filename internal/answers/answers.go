@@ -87,6 +87,16 @@ type FindingAnswer struct {
 	Why      string          `json:"why" max:"maxFindingWhy" desc:"one or two sentences: how your change addresses the finding, or how the evidence shows it wrong"`
 }
 
+// Refutation is a check-in's or a rung's word that an open review finding
+// is wrong, in the shape of FindingAnswer refuted: code reads each evidence
+// when the answer lands, and the next review judges the refutation by the
+// finding's id.
+type Refutation struct {
+	Finding  string          `json:"finding" desc:"the finding's id, in brackets before the finding in the statement"`
+	Evidence []CheckEvidence `json:"evidence" max:"maxFindingEvidence" desc:"what shows the finding wrong, each item one kind whole: code reads each when you answer, and the review reads what code read"`
+	Why      string          `json:"why" max:"maxFindingWhy" desc:"one or two sentences: how the evidence shows the finding wrong"`
+}
+
 // TrackAnswer is the track step's answer, its label alone: the label
 // model's or the review model's below its bound.
 type TrackAnswer struct {

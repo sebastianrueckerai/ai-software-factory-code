@@ -14,13 +14,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
-// sha256 of each lowercased text, by sha256sum.
-const (
-	findingA = "metricDivideReplans lacks e.repository = $1"
-	findingB = "metricDividePlansByRounds lacks e.repository = $1"
-	idA      = "d13e822977d1"
-)
-
 // ladderCase stores case c of the card, opened an hour before its filing unless c says when, with
 // its steps in order, and answers its id.
 func (g *digestWorld) ladderCase(c cases.Case, steps ...cases.CaseStep) int64 {
@@ -48,16 +41,6 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 		change func(*kernel.Task)
 		seed   func(g *digestWorld) []carddigest.DigestFlag
 	}{
-		{"a finding confirmed by two check-ins", nil, func(g *digestWorld) []carddigest.DigestFlag {
-			g.line(10, "model_review", map[string]any{"verdict": "concerns", "findings": []string{findingA, findingB}, "round": 1})
-			g.line(12, "checkin", map[string]any{"round": 1, "decision": sessionfacts.CheckHandover,
-				"verdicts": map[string]sessionfacts.CheckVerdict{findingA: {State: sessionfacts.CheckConfirmed}, findingB: {State: sessionfacts.CheckConfirmed}},
-				"record":   sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, Decision: sessionfacts.CheckHandover}})
-			g.line(14, "checkin", map[string]any{"round": 1, "decision": cases.RungHandUp,
-				"verdicts": map[string]sessionfacts.CheckVerdict{findingA: {State: sessionfacts.CheckConfirmed}, findingB: {State: sessionfacts.CheckDropped}},
-				"record":   sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, Decision: cases.RungHandUp}})
-			return []carddigest.DigestFlag{{Name: "finding_confirmed_twice", Detail: idA}}
-		}},
 		// k1's answer at minute 10 was tried by the session at 11 that ran and the same
 		// state came back; k3's at 30 only by sessions whose agent never ran, which judge
 		// no answer

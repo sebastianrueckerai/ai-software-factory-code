@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"go.temporal.io/sdk/temporal"
 
@@ -20,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 
 	"cmp"
 	"errors"
@@ -28,7 +28,6 @@ import (
 	"net"
 	"net/http"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -41,47 +40,25 @@ import (
 )
 
 // The check-in at a gate return (the escalation ladder's plan D): one model
-// conversation under its own alias judges every finding before the next
-// session is bought — confirmed, dropped against checkable evidence, or
-// remarked — hands the next session a note at the top of its brief, and
-// stops the pod when only a human can act. This file is the vocabulary, the
-// two deterministic guards, and the conversation runner with its gateway
-// client.
+// conversation under its own alias reads the findings before the next
+// session is bought, hands the next session a note at the top of its brief,
+// refutes a review finding with evidence code reads, and stops the pod when
+// only a human can act. The review rules on a refutation; the check-in
+// gives no verdict of its own. This file is the vocabulary and the
+// conversation runner with its gateway client.
 
 // The check-in's decision vocabulary is the rungs' one action list
 // (Offered): the session hands a note to the next session (handover), a
-// card that can be cut has the planner cut its rest (replan), a moment
-// that cannot act hands up (RungHandUp), and the gate drops every finding
-// and verifies the head again (ActReverify). Handover and replan keep the
-// check-in's own constants of those values; the hand-up and the reverify
-// are the rungs' own constants.
+// card that can be cut has the planner cut its rest (replan), and a moment
+// that cannot act hands up (RungHandUp). Handover and replan keep the
+// check-in's own constants of those values; the hand-up is the rungs' own.
 const (
 	CheckReplan = "replan"
 )
 
-// applyVerdictGuards carries the two guards no prompt holds. A finding
-// dropped again after an earlier drop, and a finding confirmed as many
-// times as sessions grants fresh sessions, go to the hand-up. The first
-// upgrade wins, and its reason names it. ok says the verdicts stand.
-func applyVerdictGuards(findings []sessionfacts.CheckFinding, verdicts map[string]sessionfacts.CheckVerdict, sessions int) (human string, ok bool) {
-	for _, f := range findings {
-		v, answered := verdicts[f.Text]
-		if !answered || human != "" {
-			continue
-		}
-		switch {
-		case v.State == sessionfacts.CheckDropped && f.PriorDropped > 0:
-			human = "re-raised after a drop"
-		case v.State == sessionfacts.CheckConfirmed && f.PriorConfirmed >= sessions:
-			human = fmt.Sprintf("confirmed %d times", f.PriorConfirmed)
-		}
-	}
-	return human, human == ""
-}
-
 // CheckinStatement builds the check-in's opening statement: the trip or
 // the stop, the handover note's bound and the decisions the answer tool's
-// schema does not describe, the findings with their history, the review
+// schema does not describe, the findings, the review
 // and the gates that raised them, the parent session's tail, and the
 // budget left.
 func CheckinStatement(ask *gateresults.CheckInAsk, tail []byte, callsLeft int, eurLeft float64, handoverCap int) string {
@@ -130,42 +107,27 @@ func CheckinStatement(ask *gateresults.CheckInAsk, tail []byte, callsLeft int, e
 				b.WriteString("The agent asks to close the card, but the session changed files, so the card cannot close. Answer continue, with its guidance.\n")
 			}
 		}
-		b.WriteString("The agent's report per finding is the last message in its record: what it fixed, disputed or left open.\n\n")
+		b.WriteString("\n")
 	case sessionfacts.CheckInDead:
 		fmt.Fprintf(&b, "Session %s ended without a result: %s.\n", ask.ParentSession, ask.Stop)
-		fmt.Fprintf(&b, "The field `handover` holds at most %d characters. The agent's report per finding is the last message in its record.\n\n", handoverCap)
+		fmt.Fprintf(&b, "The field `handover` holds at most %d characters.\n\n", handoverCap)
 	default:
 		fmt.Fprintf(&b, "The field `handover` holds at most %d characters.\n", handoverCap)
-		if slices.Contains(askDecisions(ask), cases.ActReverify) {
-			b.WriteString("reverify: every finding drops and the head is verified again.\n")
-		}
 		b.WriteString("\n")
 		if ask.Conflict != "" {
 			fmt.Fprintf(&b, "The pull request does not merge into main: %s.\n\n", ask.Conflict)
 		}
 
 		b.WriteString("Findings:\n")
-		for i, f := range ask.Findings {
-			fmt.Fprintf(&b, "%s: %s (from %s)\n", findingKey(i), f.Text, f.Source)
-			switch {
-			case f.PriorConfirmed == 1:
-				b.WriteString("   confirmed once before\n")
-			case f.PriorConfirmed > 1:
-				fmt.Fprintf(&b, "   confirmed %d times before\n", f.PriorConfirmed)
-			}
-			if f.PriorDropped > 0 {
-				b.WriteString("   dropped before: keep it dropped only against new evidence\n")
+		for _, f := range ask.Findings {
+			id := carddigest.FindingID(f.Text)
+			if ask.Open[id] == f.Text {
+				fmt.Fprintf(&b, "- [%s] %s (from %s)\n", id, f.Text, f.Source)
+			} else {
+				fmt.Fprintf(&b, "- %s (from %s)\n", f.Text, f.Source)
 			}
 		}
 		b.WriteString("\n")
-
-		if len(ask.Priors) > 0 {
-			b.WriteString("Earlier findings, judged before:\n")
-			for _, p := range ask.Priors {
-				fmt.Fprintf(&b, "%s: %s (confirmed %d, dropped %d)\n", p.ID, p.Text, p.Confirmed, p.Dropped)
-			}
-			b.WriteString("\n")
-		}
 
 		if ask.Review != nil {
 			fmt.Fprintf(&b, "The review that raised them (verdict %s):\n%s\n\n", ask.Review.Verdict, ask.Review.Summary)
@@ -281,8 +243,8 @@ type podTools interface {
 // way the rungs' decisionEnum is: the names of the actions the moment
 // offers — from the rungs' one action list (Offered) — plus hand_up. The
 // session moment offers continue (with its guidance) and a handover,
-// replan while the ask offers it; the gate a handover and the reverify
-// that drops every finding; the dead one a handover alone.
+// replan while the ask offers it; the gate and the dead one a handover
+// alone.
 func momentDecisions(moment string, replan bool) []string {
 	var offered []string
 	switch moment {
@@ -291,25 +253,18 @@ func momentDecisions(moment string, replan bool) []string {
 		if replan {
 			offered = append(offered, CheckReplan)
 		}
-	case sessionfacts.CheckInDead:
-		offered = []string{sessionfacts.CheckHandover}
 	default:
-		offered = []string{sessionfacts.CheckHandover, cases.ActReverify}
+		offered = []string{sessionfacts.CheckHandover}
 	}
 	return append(offered, cases.RungHandUp)
 }
 
-// askDecisions are the decisions ask offers: its moment's, without the
-// reverify while a merge conflict stands on the head, as the action table
-// refuses it (conflictRefusal), and with close where code measures that
-// the session changed nothing (Close).
+// askDecisions are the decisions ask offers: its moment's, with close
+// where code measures that the session changed nothing (Close).
 func askDecisions(ask *gateresults.CheckInAsk) []string {
 	out := momentDecisions(ask.Moment, ask.Replan)
 	if ask.Close && ask.Moment == sessionfacts.CheckInSession {
 		out = slices.Insert(out, len(out)-1, cases.ActClose)
-	}
-	if ask.Conflict != "" {
-		out = slices.DeleteFunc(out, func(d string) bool { return d == cases.ActReverify })
 	}
 	return out
 }
@@ -331,9 +286,6 @@ var reasonKindMeanings = map[string]string{
 	sessionfacts.CheckAccess:       "the factory lacks needed access.",
 }
 
-// checkVerdicts is the closed verdict vocabulary of a finding's verdict.
-var checkVerdicts = []string{sessionfacts.CheckConfirmed, sessionfacts.CheckDropped, sessionfacts.CheckRemark}
-
 // enumCheck refuses value unless the closed enum of holds it, naming the
 // kind, the value and the allowed values. It closes the moments' answers
 // (parseCheckinAnswer).
@@ -347,7 +299,7 @@ func enumCheck(kind, value string, of []string) error {
 
 // The moments' answer tools, derived from their answer types: a session
 // or a dead session's moment answers a sessionAnswer, a gate's the whole
-// checkinAnswer with its findings.
+// checkinAnswer with its refutations.
 var (
 	sessionAnswerTool   = prompts.AnswerTool(reflect.TypeFor[sessionAnswer]())
 	scheduledAnswerTool = prompts.AnswerTool(reflect.TypeFor[scheduledAnswer]())
@@ -355,9 +307,8 @@ var (
 )
 
 // momentAnswerSchema is the moments' answer schema on the moment's own
-// vocabulary: the decision and the reason kind closed enums, the verdicts
-// closed where findings are judged and repeats closed to the earlier
-// findings' ids, absent with none.
+// vocabulary: the decision and the reason kind closed enums, and the
+// refutations at the gate only while a review finding stands open.
 func momentAnswerSchema(ask *gateresults.CheckInAsk) map[string]any {
 	decisions := askDecisions(ask)
 	tool := gateAnswerTool
@@ -368,13 +319,6 @@ func momentAnswerSchema(ask *gateresults.CheckInAsk) map[string]any {
 		tool = sessionAnswerTool
 	}
 	tool = tool.WithEnum("decision", decisions).WithEnum("reason_kind", checkReasonKinds)
-	if ask.Moment == sessionfacts.CheckInGate {
-		ids := make([]string, len(ask.Priors))
-		for i, p := range ask.Priors {
-			ids[i] = p.ID
-		}
-		tool = tool.WithEnum("findings.verdict", checkVerdicts).WithEnum("findings.repeats", ids)
-	}
 	var meanings []string
 	for _, d := range decisions {
 		if m, ok := decisionMeanings[d]; ok {
@@ -382,6 +326,12 @@ func momentAnswerSchema(ask *gateresults.CheckInAsk) map[string]any {
 		}
 	}
 	props := tool.Parameters["properties"].(map[string]any)
+	if ask.Moment == sessionfacts.CheckInGate {
+		props["refutations"] = refutationsProperty
+		if len(ask.Open) == 0 {
+			delete(props, "refutations")
+		}
+	}
 	props["decision"].(map[string]any)["description"] = strings.Join(meanings, " ")
 	kinds := []string{"On hand_up only."}
 	for _, k := range checkReasonKinds[1:] {
@@ -471,16 +421,6 @@ func toolSchema(props map[string]any, required ...string) map[string]any {
 	return s
 }
 
-// checkinAnswerFinding is one finding's verdict as the model answers it:
-// named by the finding's id when it echoes one, with the text beside it,
-// its verdict, and the id of an earlier finding it repeats.
-type checkinAnswerFinding struct {
-	ID      string `json:"id,omitempty" desc:"the finding's id in the findings list, f1 on down"`
-	Text    string `json:"text,omitempty"`
-	Repeats string `json:"repeats,omitempty" desc:"the id of an earlier finding that this one repeats in other words"`
-	verdictCitation
-}
-
 // sessionAnswer is a session or a dead session's moment's final answer.
 type sessionAnswer struct {
 	Decision   string `json:"decision"`
@@ -503,13 +443,15 @@ type scheduledAnswer struct {
 	namedFailure
 }
 
-// checkinAnswer is the final answer's JSON shape: a gate's moment judges
-// the findings beside it. failure is what a scheduled check-in's stop
-// named, decoded on its own.
+// checkinAnswer is the final answer's JSON shape: a gate's moment refutes
+// open review findings beside it. failure is what a scheduled check-in's
+// stop named, decoded on its own; refuted are the refutations as code read
+// them.
 type checkinAnswer struct {
 	sessionAnswer
-	Findings []checkinAnswerFinding `json:"findings,omitempty"`
-	failure  namedFailure
+	Refutations []answers.Refutation `json:"refutations,omitempty"`
+	failure     namedFailure
+	refuted     []FindingAnswerStep
 }
 
 // failureKinds are the failures a scheduled check-in may stop a session
@@ -545,21 +487,6 @@ func citeSteps(ctx context.Context, tools podTools, steps []int) error {
 	return nil
 }
 
-// findingKey is one finding's stable short id: its place in the ask, f1 on
-// down. The statement names it beside the text and the answer echoes it, so
-// a verdict never turns on a long finding's wording.
-func findingKey(i int) string { return fmt.Sprintf("f%d", i+1) }
-
-// foldFindingText folds a finding's text for the parser's last resort: case
-// and every run of whitespace and punctuation become one space, so a
-// verdict that re-punctuates or re-spaces the finding still names it. A
-// reworded finding still needs its id.
-func foldFindingText(s string) string {
-	return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	}), " ")
-}
-
 // maxShellTimeoutMS is the shell tool's timeout ceiling in milliseconds:
 // no command the guides or the check-in's guidance prescribe may ask for
 // more.
@@ -583,15 +510,11 @@ func clampShellTimeouts(guidance string) string {
 }
 
 // parseCheckinAnswer reads the model's final answer against the ask: the
-// moment's decisions, the reason kinds and every verdict held to their
-// closed enums, each refusal naming what broke; at the session moment a
-// continue's guidance when it is what steers (a guidance the answer
-// carries but leaves blank), a handover's note and a replan's reason
-// (replan only where the ask offers it), and at the gate a verdict for
-// every finding the ask named, by its id, by its text exactly, or by its
-// text with whitespace and punctuation folded, none for a finding it did
-// not. Every verdict lands keyed by the ask's own text, whatever wording
-// the answer carried.
+// moment's decisions and the reason kinds held to their closed enums, each
+// refusal naming what broke; at the session moment a continue's guidance
+// when it is what steers (a guidance the answer carries but leaves
+// blank), a handover's note and a replan's reason (replan only where the
+// ask offers it).
 func parseCheckinAnswer(text string, ask *gateresults.CheckInAsk) (checkinAnswer, error) {
 	var a checkinAnswer
 	if err := json.Unmarshal([]byte(text), &a); err != nil {
@@ -639,56 +562,6 @@ func parseCheckinAnswer(text string, ask *gateresults.CheckInAsk) (checkinAnswer
 			return a, err
 		}
 	}
-	byID := make(map[string]string, len(ask.Findings))
-	byText := make(map[string]bool, len(ask.Findings))
-	byFold := make(map[string]string, len(ask.Findings))
-	for i, f := range ask.Findings {
-		byID[findingKey(i)] = f.Text
-		byText[f.Text] = true
-		folded := foldFindingText(f.Text)
-		if _, dup := byFold[folded]; !dup {
-			byFold[folded] = f.Text
-		}
-	}
-	seen := make(map[string]bool, len(a.Findings))
-	for i := range a.Findings {
-		answered := a.Findings[i]
-		canonical, known := byID[strings.ToLower(strings.TrimSpace(answered.ID))]
-		if !known && byText[answered.Text] {
-			canonical, known = answered.Text, true
-		}
-		if !known {
-			canonical, known = byFold[foldFindingText(answered.Text)]
-		}
-		if !known {
-			name := answered.Text
-			if name == "" {
-				name = answered.ID
-			}
-			return a, fmt.Errorf("unknown finding %q", name)
-		}
-		if err := enumCheck("verdict", answered.Verdict, checkVerdicts); err != nil {
-			return a, err
-		}
-		key := findingKey(slices.IndexFunc(ask.Findings, func(f sessionfacts.CheckFinding) bool { return f.Text == canonical }))
-		if fault := verdictFault(&answered.verdictCitation); fault != "" {
-			return a, fmt.Errorf("finding %s: %s", key, fault)
-		}
-		a.Findings[i].verdictCitation = answered.verdictCitation
-		if repeats := strings.ToLower(strings.TrimSpace(answered.Repeats)); repeats != "" {
-			if !slices.ContainsFunc(ask.Priors, func(p sessionfacts.PriorFinding) bool { return p.ID == repeats }) {
-				return a, fmt.Errorf("unknown repeats %q; %s", answered.Repeats, priorIDs(ask.Priors))
-			}
-			a.Findings[i].Repeats = repeats
-		}
-		a.Findings[i].Text = canonical
-		seen[canonical] = true
-	}
-	for _, f := range ask.Findings {
-		if !seen[f.Text] {
-			return a, fmt.Errorf("no verdict for %q", f.Text)
-		}
-	}
 	return a, nil
 }
 
@@ -718,24 +591,11 @@ func (r *session) policyClassFault(ctx context.Context, tools podTools, a *check
 	return nil
 }
 
-// priorIDs names the ids a finding may repeat, for the refusal of an id
-// that is none of them.
-func priorIDs(priors []sessionfacts.PriorFinding) string {
-	if len(priors) == 0 {
-		return "there are no earlier findings, so leave repeats out"
-	}
-	ids := make([]string, len(priors))
-	for i, p := range priors {
-		ids[i] = p.ID
-	}
-	return "earlier findings you may name: " + strings.Join(ids, ", ")
-}
-
 // RunCheckin drives the check-in's conversation: the statement opens it,
 // each model call is executed as the tool it asks for until a final answer
-// arrives, and the guards turn that into the outcome. A provider that
-// refuses every call ends it as a handover with no note and no verdicts —
-// the round runs as if no check-in existed. An answer the runner cannot
+// arrives, and the answer turns into the outcome. A provider that
+// refuses every call ends it as a handover with no note — the round runs
+// as if no check-in existed. An answer the runner cannot
 // read gets one repair round and then fails the check-in
 // (checkin_unreadable). Every call posts the answer tool beside the
 // evidence tools, the last call too, so every call's prefix is the same
@@ -751,10 +611,10 @@ func priorIDs(priors []sessionfacts.PriorFinding) string {
 // that spends its output limit is
 // followed by the answer call. An answer call the cap cuts fails it at
 // its time cap (checkin_time_cap). A scheduled check-in that fails this
-// way continues, and one at a session's start hands over with no note and
-// no verdicts, as a refused one does; each keeps its reason kind. Every
+// way continues, and one at a session's start hands over with no note, as
+// a refused one does; each keeps its reason kind. Every
 // call lands in the record.
-func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gateresults.CheckInAsk, parent []byte, chat checkinChat, tools podTools, callsLeft int, eurLeft float64, sessions, handoverCap int, timeCap time.Duration) gateresults.CheckInOutcome {
+func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gateresults.CheckInAsk, parent []byte, chat checkinChat, tools podTools, callsLeft int, eurLeft float64, handoverCap int, timeCap time.Duration) gateresults.CheckInOutcome {
 	start := time.Now()
 	rec := &sessionfacts.CheckInRecord{Model: alias, ParentSession: ask.ParentSession, Moment: ask.Moment, TailBytes: len(parent)}
 	defer func() { rec.Duration = time.Since(start) }()
@@ -785,10 +645,10 @@ func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gat
 		Answer:    MomentAnswerTool(ask),
 		Parse: func(text string) error {
 			a, err := parseCheckinAnswer(text, ask)
-			for i := range a.Findings {
-				if err == nil {
-					key := "finding " + findingKey(slices.IndexFunc(ask.Findings, func(f sessionfacts.CheckFinding) bool { return f.Text == a.Findings[i].Text }))
-					err = citeVerdict(ctx, tools, r.scrub, key, &a.Findings[i].verdictCitation)
+			if err == nil && ask.Moment == sessionfacts.CheckInGate {
+				var refused []string
+				if a.refuted, refused = readRefutations(ctx, tools, r.scrub, ask.Open, a.Refutations); len(refused) > 0 {
+					err = errors.New(strings.Join(refused, " "))
 				}
 			}
 			if err == nil {
@@ -833,7 +693,10 @@ func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gat
 		rec.Decision, rec.Reason = cases.RungHandUp, end.Detail
 		return gateresults.CheckInOutcome{Decision: cases.RungHandUp, Reason: end.Detail, Record: rec}
 	}
-	return checkinOutcome(rec, ask, parsed, handoverCap, sessions)
+	if err := storeRefutations(ctx, r.timeline, cardOf(ctx, taskID), ask.ParentSession, parsed.refuted); err != nil {
+		log.Printf("task %s: store the check-in's refutations: %s", taskID, r.scrub(err.Error()))
+	}
+	return checkinOutcome(rec, ask, parsed, handoverCap)
 }
 
 // CheckinFrozenReason opens the reason of a check-in the class's freeze
@@ -1093,61 +956,18 @@ func CheckinDueLine(left time.Duration) string {
 }
 
 // checkinOutcome turns a readable final answer into the outcome: the
-// verdicts and remarks as answered, the guards' upgrade to the hand-up
-// first, a reverify with a finding left standing a handover, and the
-// handover note cut at its cap.
-func checkinOutcome(rec *sessionfacts.CheckInRecord, ask *gateresults.CheckInAsk, a checkinAnswer, handoverCap, sessions int) gateresults.CheckInOutcome {
-	verdicts := make(map[string]sessionfacts.CheckVerdict, len(a.Findings))
-	var remarks []string
-	for _, f := range a.Findings {
-		verdicts[f.Text] = sessionfacts.CheckVerdict{State: f.Verdict, Evidence: f.cited, Why: f.Why, Repeats: f.Repeats}
-		if f.Verdict == sessionfacts.CheckRemark {
-			remarks = append(remarks, f.Text)
-		}
-	}
-	decision := a.Decision
-	if human, _ := applyVerdictGuards(withNamedRepeats(ask, a), verdicts, sessions); human != "" && decision != cases.RungHandUp {
-		rec.Decision, rec.ReasonKind, rec.Reason = cases.RungHandUp, "", human
-		return gateresults.CheckInOutcome{Decision: cases.RungHandUp, Reason: human, Verdicts: verdicts, Remarks: remarks, Record: rec}
-	}
-	if decision == cases.ActReverify {
-		for _, v := range verdicts {
-			if v.State != sessionfacts.CheckDropped {
-				decision = sessionfacts.CheckHandover
-				break
-			}
-		}
-	}
-	out := gateresults.CheckInOutcome{Decision: decision, ReasonKind: a.ReasonKind, Reason: a.Reason, Guidance: a.Guidance, Verdicts: verdicts, Remarks: remarks, Record: rec}
-	if decision == sessionfacts.CheckHandover {
+// decision as answered, and the handover note cut at its cap.
+func checkinOutcome(rec *sessionfacts.CheckInRecord, ask *gateresults.CheckInAsk, a checkinAnswer, handoverCap int) gateresults.CheckInOutcome {
+	out := gateresults.CheckInOutcome{Decision: a.Decision, ReasonKind: a.ReasonKind, Reason: a.Reason, Guidance: a.Guidance, Record: rec}
+	if a.Decision == sessionfacts.CheckHandover {
 		out.Handover = cutHandover(a.Handover, handoverCap)
 	}
 	rec.Decision, rec.ReasonKind, rec.Reason, rec.Guidance = out.Decision, out.ReasonKind, out.Reason, out.Guidance
 	rec.Failure, rec.Steps = a.failure.Failure, a.failure.Steps
-	if line := ask.PR.GateLine(); decision == CheckReplan && line != "" {
+	if line := ask.PR.GateLine(); a.Decision == CheckReplan && line != "" {
 		// the record keeps the check-in's words, and the planner reads the
 		// card's gate fact from code first
 		out.Reason = line + " " + out.Reason
-	}
-	return out
-}
-
-// withNamedRepeats is the ask's findings with each repeat the answer named
-// added to their priors: the earlier finding's verdicts count for the new
-// wording, unless the finding already counts under it.
-func withNamedRepeats(ask *gateresults.CheckInAsk, a checkinAnswer) []sessionfacts.CheckFinding {
-	out := slices.Clone(ask.Findings)
-	for _, af := range a.Findings {
-		if af.Repeats == "" {
-			continue
-		}
-		i := slices.IndexFunc(out, func(f sessionfacts.CheckFinding) bool { return f.Text == af.Text })
-		j := slices.IndexFunc(ask.Priors, func(p sessionfacts.PriorFinding) bool { return p.ID == af.Repeats })
-		if i < 0 || j < 0 || out[i].Group == af.Repeats {
-			continue
-		}
-		out[i].PriorConfirmed += ask.Priors[j].Confirmed
-		out[i].PriorDropped += ask.Priors[j].Dropped
 	}
 	return out
 }
@@ -1161,13 +981,10 @@ func toolNames(tools []CheckinTool) []string {
 	return names
 }
 
-// What a verdict on a finding stands on, at the check-in's gate moment
-// and at rung 1: the model cites one kind of evidence, code reads it at
-// the call, and the verdict keeps the text code read. The verdicts are
-// confirmed, dropped and remarked. A drop takes the finding out of the
-// way, so it needs its evidence and its why. A remark is a note on a
-// finding that still stands: it needs its why, carries no evidence, and
-// unblocks nothing.
+// What a refutation stands on, at the check-in's gate moment, at rung 1 and
+// in a session's answer_finding: the model cites one kind of evidence per
+// item, code reads it at the call, and the refutation keeps the text code
+// read.
 
 // evidenceKindsText names every kind of evidence with the fields it
 // reads, for a refusal.
@@ -1189,25 +1006,8 @@ var evidenceVerbs = map[string]string{
 	answers.EvidenceCheck:      "cites no check that the head holds",
 }
 
-// evidenceCap bounds the text of an evidence a verdict keeps, in bytes.
+// evidenceCap bounds the text of an evidence a refutation keeps, in bytes.
 const evidenceCap = 2000
-
-// citeVerdict reads the evidence of one dropped verdict on the
-// conversation's tools and keeps the text code read. Only a drop's
-// evidence is read: a confirm and a remark need none. Evidence code
-// cannot read refuses the answer, naming the finding and the fault, and
-// naming the kinds of evidence there are.
-func citeVerdict(ctx context.Context, tools podTools, scrub func(string) string, whose string, v *verdictCitation) error {
-	if v.Verdict != sessionfacts.CheckDropped {
-		return nil
-	}
-	cited, err := readEvidence(ctx, tools, scrub, v.Evidence)
-	if err != nil {
-		return fmt.Errorf("%s: %w", whose, err)
-	}
-	v.cited = cited
-	return nil
-}
 
 // readEvidence reads e on the conversation's tools and keeps the text code
 // read. Evidence code cannot read is an error that names the fault and the
@@ -1219,45 +1019,6 @@ func readEvidence(ctx context.Context, tools podTools, scrub func(string) string
 		return "", fmt.Errorf("`evidence` %s (%v). Cite evidence that a tool showed you. %s", evidenceVerbs[e.Kind], err, evidenceKindsText)
 	}
 	return textutil.Truncate(scrub(out), evidenceCap), nil
-}
-
-// verdictCitation is one finding's verdict as a model answers it, at the
-// check-in's gate moment and at rung 1: the verdict, the evidence a
-// dropped verdict stands on, and its why.
-type verdictCitation struct {
-	Verdict  string                `json:"verdict" desc:"confirmed: the finding is real and must be fixed. dropped: the evidence takes the finding out of the way, so give evidence and why. remark: a note on a finding that still stands, so give why and no evidence. The finding stays the next session's work."`
-	Evidence answers.CheckEvidence `json:"evidence,omitempty" desc:"what a dropped verdict stands on, one kind whole. Code reads it at the call and keeps what it read. A confirmed verdict and a remark carry none."`
-	Why      string                `json:"why,omitempty" desc:"one sentence. dropped: how the evidence takes the finding out of the way. remark: the note on the finding."`
-	// cited is the evidence as code read it at the call
-	cited string
-}
-
-// verdictFault is the fault of a finding's verdict, "" for none: a drop
-// needs its evidence whole and its why, a remark its why and no
-// evidence, and a confirm carries neither.
-func verdictFault(v *verdictCitation) string {
-	switch v.Verdict {
-	case sessionfacts.CheckDropped:
-		if v.Evidence.Zero() {
-			return "a dropped verdict needs its `evidence`. " + evidenceKindsText
-		}
-		if fault := v.Evidence.Fault(); fault != "" {
-			return fault + " " + evidenceKindsText
-		}
-		if !brief.WhyLine(v.Why) {
-			return "a dropped verdict needs its `why`: one sentence that says how the evidence takes the finding out of the way."
-		}
-	case sessionfacts.CheckRemark:
-		if !v.Evidence.Zero() {
-			return "a remark is a note on a finding that still stands: it carries its `why` and no `evidence`."
-		}
-		if !brief.WhyLine(v.Why) {
-			return "a remark needs its `why`: one sentence of note on the finding."
-		}
-	default:
-		v.Evidence, v.Why = answers.CheckEvidence{}, ""
-	}
-	return ""
 }
 
 // CheckinPromptStep is the check-in's step at moment: checkin-gate,
@@ -1319,7 +1080,7 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 		row, now := r.cardNow(ctx, t, s)
 		tools.facts = checkinFacts(row, now, wip)
 		return r.RunCheckin(ForCard(ctx, t), callTask, alias, &ask, CutTail(tr, limits.CheckinTailBytes()), r.Checkin, tools,
-			limits.CheckinCallCap(), eurLeft, limits.CheckinSessionCount(), limits.CheckinHandoverCap(), limits.CheckinTimeCap())
+			limits.CheckinCallCap(), eurLeft, limits.CheckinHandoverCap(), limits.CheckinTimeCap())
 	})
 	out.Record.Session = s.id
 	switch out.Decision {
@@ -1335,7 +1096,7 @@ func (r *session) checkinLive(ctx context.Context, t kernel.Task, s sessionSpec,
 	case cases.ActClose:
 		return sessionfacts.Decision{Action: sessionfacts.ActionClose, Reason: out.Reason}, &out, false
 	case sessionfacts.CheckHandover:
-		if out.Handover == "" && len(out.Verdicts) == 0 {
+		if out.Handover == "" {
 			// the refusal shape: the round runs as if no check-in existed
 			return unjudged(trip, out.Reason), &out, false
 		}
@@ -1560,7 +1321,7 @@ func (p *runnerTools) post(ctx context.Context, name string, args map[string]any
 // The timeline step is the runner's only when the outcome does not ride —
 // a riding outcome's step is the workflow's.
 func (r *session) recordDecision(ctx context.Context, t kernel.Task, s sessionSpec, recorder *SessionRecorder, trip *sessionfacts.Trip, d sessionfacts.Decision, ck *gateresults.CheckInOutcome, ride bool, digest string) {
-	refused := ck != nil && ck.Decision == sessionfacts.CheckHandover && ck.Handover == "" && len(ck.Verdicts) == 0
+	refused := ck != nil && ck.Decision == sessionfacts.CheckHandover && ck.Handover == ""
 	called := ck != nil && !refused
 	decision := string(d.Action)
 	if called {

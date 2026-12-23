@@ -1,33 +1,52 @@
 package session_test
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
-// dropWith renders a gate answer that confirms finding f1 and drops f2 on
-// the given evidence and why.
-func dropWith(evidence, why string) string {
-	f2 := `{"id":"f2","verdict":"dropped","evidence":` + evidence
-	if why != "" {
-		f2 += `,"why":` + why
+const (
+	handlerLeaks  = "the handler leaks"
+	noHandlerTest = "no test covers the handler"
+)
+
+// reviewTimeline seeds the card's timeline with a model review whose open
+// findings are the handler's two.
+func reviewTimeline(t *testing.T, w *world) {
+	t.Helper()
+	line, _ := json.Marshal(map[string]any{"step": "model_review", "verdict": "concerns", "findings": []string{handlerLeaks, noHandlerTest}})
+	if err := w.s3.Put(context.Background(), "sessions/t1/timeline.jsonl", append(line, '\n')); err != nil {
+		t.Fatal(err)
 	}
-	return `{"findings":[{"id":"f1","verdict":"confirmed"},` + f2 + `}],"decision":"handover","handover":"n"}`
+}
+
+// refuteWith renders a gate answer that refutes the finding with the
+// evidence given and the why.
+func refuteWith(finding, evidence, why string) string {
+	r := `{"finding":"` + finding + `","evidence":[` + evidence + `]`
+	if why != "" {
+		r += `,"why":` + why
+	}
+	return `{"refutations":[` + r + `}],"decision":"handover","handover":"n"}`
 }
 
 const kindsText = "The kinds of evidence:"
 
-// TestACheckinRefusesBrokenEvidenceShapes refuses a drop whose evidence
+// TestACheckinRefusesBrokenRefutations refuses a refutation whose evidence
 // is no kind whole, points outside the repository or has no why, naming
-// the finding and the field, and takes the corrected answer after its
-// repair round.
-func TestACheckinRefusesBrokenEvidenceShapes(t *testing.T) {
+// the field, and takes the corrected answer after its repair round, which
+// stores one finding_answer step by the check-in with the line code read.
+func TestACheckinRefusesBrokenRefutations(t *testing.T) {
+	id := carddigest.FindingID(noHandlerTest)
 	for _, tc := range []struct {
 		name     string
 		evidence string
@@ -36,22 +55,24 @@ func TestACheckinRefusesBrokenEvidenceShapes(t *testing.T) {
 		kinds    bool // the refusal names the kinds of evidence
 	}{
 		{"a path outside the repository", `{"kind":"absent","path":"../x.go","ref":"head"}`, `"One."`, "which is no path inside the repository", true},
-		{"an evidence that is not one object", `"x.go:3 at head"`, `"One."`, "finding f2: `evidence` is not one object with its `kind`", true},
-		{"no why", `{"kind":"line","path":"x.go","line":3,"ref":"head"}`, "", "finding f2: a dropped verdict needs its `why`", false},
+		{"an evidence that is not one object", `"x.go:3 at head"`, `"One."`, "refutations: evidence 1: `evidence` is not one object with its `kind`", true},
+		{"no why", `{"kind":"line","path":"x.go","line":3,"ref":"head"}`, "", "refutations: `why` is empty. Say in one or two sentences how the evidence shows it wrong.", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
 			checkinTask(t, w)
-			fixed := dropWith(`{"kind":"line","path":"x.go","line":3,"ref":"head"}`, `"One."`)
+			reviewTimeline(t, w)
+			podEvidence(w, map[string]string{"evidence_line path:x.go line:3 ref:head": "x.go:3: guarded"})
+			good := `{"kind":"line","path":"x.go","line":3,"ref":"head"}`
 			script := &checkScript{answers: []checkinAnswer{
-				answerText(dropWith(tc.evidence, tc.why)),
-				answerText(fixed),
+				answerText(refuteWith(id, tc.evidence, tc.why)),
+				answerText(refuteWith(id, good, `"One."`)),
 			}}
 			script.start(w)
 			res, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
 				CheckInAsk: &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, Findings: []sessionfacts.CheckFinding{
-					{Text: "the handler leaks", Source: "review"},
-					{Text: "no test covers the handler", Source: "review"},
+					{Text: handlerLeaks, Source: "review"},
+					{Text: noHandlerTest, Source: "review"},
 				}}}, changeLine()+doneLine())
 			if err != nil {
 				t.Fatalf("RunSession: %v", err)
@@ -69,6 +90,16 @@ func TestACheckinRefusesBrokenEvidenceShapes(t *testing.T) {
 			}
 			if !strings.Contains(in, "Your last answer was unreadable:") {
 				t.Fatalf("the repair input does not name the refusal:\n%s", in)
+			}
+			var stored []string
+			for _, l := range strings.Split(timelineOf(t, w, "t1"), "\n") {
+				if strings.Contains(l, `"step":"finding_answer"`) {
+					stored = append(stored, l)
+				}
+			}
+			if len(stored) != 1 || !strings.Contains(stored[0], `"finding":"`+id+`"`) || !strings.Contains(stored[0], `"answer":"refuted"`) ||
+				!strings.Contains(stored[0], `"by":"checkin"`) || !strings.Contains(stored[0], `"read":["x.go:3: guarded"]`) {
+				t.Fatalf("stored finding answers %q; want one refutation of %s by the check-in with the line code read", stored, id)
 			}
 		})
 	}
@@ -169,14 +200,14 @@ func TestAnUnreadableAnswerAtTheStartLetsTheSessionRunWithItsCause(t *testing.T)
 		name, first, cause string
 	}{
 		{"not json", "the finding is false, take my word", "not one JSON object"},
-		{"a verdict missing", `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"kind":"absent","path":"a.go","ref":"head"},"why":"gone."}],"decision":"handover","handover":"n"}`, `no verdict for "no test covers the handler"`},
-		{"a decision outside the vocabulary", `{"decision":"teleport","reason":"r"}`, `unknown decision "teleport"; allowed: handover, reverify, hand_up`},
+		{"a decision outside the vocabulary", `{"decision":"teleport","reason":"r"}`, `unknown decision "teleport"; allowed: handover, hand_up`},
 		{"a hand_up with a blank reason", `{"decision":"hand_up","reason_kind":"goal_conflict","reason":" "}`, "a hand_up needs its `reason`: why only a human can act, in one sentence for a human"},
-		{"an unknown finding named by its id alone", `{"findings":[{"id":"f9","verdict":"confirmed"}],"decision":"handover","handover":"n"}`, `unknown finding "f9"`},
+		{"a refutation of an id no open review finding has", refuteWith("0123456789ab", `{"kind":"absent","path":"a.go","ref":"head"}`, `"gone."`), `refutations: "0123456789ab" is the id of no open review finding of this card.`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
 			checkinTask(t, w)
+			reviewTimeline(t, w)
 			script := &checkScript{answers: []checkinAnswer{answerText(tc.first), answerText(tc.first)}}
 			script.start(w)
 			res, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small",
@@ -188,7 +219,7 @@ func TestAnUnreadableAnswerAtTheStartLetsTheSessionRunWithItsCause(t *testing.T)
 				t.Fatalf("RunSession: %v", err)
 			}
 			ck := res.CheckIn
-			if res.Outcome == activityio.OutcomeCheckinHuman || ck.Decision != sessionfacts.CheckHandover || ck.Handover != "" || len(ck.Verdicts) != 0 ||
+			if res.Outcome == activityio.OutcomeCheckinHuman || ck.Decision != sessionfacts.CheckHandover || ck.Handover != "" ||
 				ck.ReasonKind != sessionfacts.CheckUnreadable || !strings.HasPrefix(ck.Reason, "check-in answer unreadable: ") {
 				t.Fatalf("outcome %q, check-in %+v; want the session run on a handover with no note over the unreadable answer", res.Outcome, ck)
 			}

@@ -9,7 +9,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // RunState is where a task stands when a run starts (Reconcile).
@@ -75,9 +74,6 @@ type RunState struct {
 	History []string
 	Reviews []gateresults.Review
 	Round   int
-	// CheckinVerdicts: every check-in's verdicts in timeline order (plan
-	// D), the priors its guards read, rebuilt as the reviews' are.
-	CheckinVerdicts []map[string]sessionfacts.CheckVerdict
 	// Roll: a roll task, whose commit RollCommit writes.
 	Roll bool
 	// FactoryPR: the task's card of a pull request factoryd opened outside

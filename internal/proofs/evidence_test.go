@@ -2,7 +2,9 @@ package proofs_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -127,58 +129,59 @@ func (g *checkinRig) climb(t *testing.T) []cases.CaseStep {
 	return steps
 }
 
-// confirmed is a verdict that keeps its finding and needs no evidence.
-var confirmed = map[string]any{"verdict": "confirmed"}
-
-// extendWith is the rung's answer that gives each finding its verdict and extends the card by a session, which
+// extendWith is the rung's answer that refutes the findings given and extends the card by a session, which
 // resolves the case.
-func extendWith(verdicts map[string]any) factoryd.CheckinResponse {
-	return factoryd.CheckinResponse{ToolName: factoryd.CheckinAnswerTool, ToolArgs: map[string]any{
+func extendWith(refutations ...map[string]any) factoryd.CheckinResponse {
+	args := map[string]any{
 		"decision": "extend", "reason_kind": "gate_stop", "note": "go on", "draw": map[string]any{"sessions": 1, "money": true},
-		"verdicts":       verdicts,
-		"recommendation": map[string]any{"action": "successor", "grounds": "one more session would do"}}}
+		"recommendation": map[string]any{"action": "successor", "grounds": "one more session would do"}}
+	if len(refutations) > 0 {
+		args["refutations"] = refutations
+	}
+	return factoryd.CheckinResponse{ToolName: factoryd.CheckinAnswerTool, ToolArgs: args}
 }
 
-// verdictOn is the answer that gives verdict v on the one review finding.
-func verdictOn(v map[string]any) factoryd.CheckinResponse {
-	return extendWith(map[string]any{carddigest.FindingID(reviewFinding): v})
+// refuting is the refutation of the finding finding on the evidence ev.
+func refuting(finding string, ev ...any) map[string]any {
+	return map[string]any{"finding": carddigest.FindingID(finding), "evidence": ev, "why": "the evidence settles it"}
 }
 
-func dropped(ev map[string]any) map[string]any {
-	return map[string]any{"verdict": "dropped", "evidence": ev, "why": "the evidence settles it"}
+// refuteReview is the answer that refutes the one review finding on the evidence ev.
+func refuteReview(ev ...any) factoryd.CheckinResponse {
+	return extendWith(refuting(reviewFinding, ev...))
 }
 
-// Rung 1 reads a verdict's evidence in the card's checkout by the rules the pod reads the clone with. A drop
-// whose evidence or why is not whole, and each claim of absence the ref contradicts, is refused by name, and the
-// refusal comes back to the model with the claim's repair.
+// Rung 1 reads a refutation's evidence in the card's checkout by the rules the pod reads the clone with. A
+// refutation whose evidence or why is not whole, and each claim of absence the ref contradicts, is refused by
+// name, and the refusal comes back to the model with the claim's repair.
 func TestRung1ReadsFileEvidenceInTheCheckout(t *testing.T) {
 	line := map[string]any{"kind": "line", "path": "b.go", "line": 2.0, "ref": "head"}
 	for _, c := range []struct {
-		name    string
-		verdict map[string]any
-		// out is the evidence the verdict keeps, or refusal the line the repair call ends in; %h and %m are the
+		name     string
+		evidence []any
+		// out is the evidence the refutation keeps, or refusal the line the repair call ends in; %h and %m are the
 		// short commits of the head and of main.
 		out, refusal string
 	}{
-		{"a line at the head", dropped(line), "b.go:2 at head %h: var _ = Sym", ""},
-		{"a text no line of main holds", dropped(map[string]any{"kind": "text_absent", "text": "onlyHead", "ref": "main"}), `no line of the tree at main %m holds "onlyHead" as a whole word`, ""},
-		{"a path the head holds", dropped(map[string]any{"kind": "absent", "path": "a.go", "ref": "head"}), "", "a.go is at head %h: a file"},
-		{"a line past the file's end", dropped(map[string]any{"kind": "line", "path": "a.go", "line": 9.0, "ref": "head"}), "", "a.go has 3 lines at head %h, not 9"},
-		{"a check the head lacks", dropped(map[string]any{"kind": "check", "check": "pr / lint"}), "", `the head %h holds no check named "pr / lint"; its checks are ci / check and pr / test`},
-		{"no kind", dropped(map[string]any{"path": "b.go", "line": 2.0, "ref": "head"}), "", "`evidence` names the kind \"\""},
-		{"a line with no path", dropped(map[string]any{"kind": "line", "line": 2.0, "ref": "head"}), "", "`evidence` names no `path`"},
-		{"line 0", dropped(map[string]any{"kind": "line", "path": "b.go", "line": 0.0, "ref": "head"}), "", "`evidence` names `line` 0"},
-		{"a commit as the ref", dropped(map[string]any{"kind": "line", "path": "b.go", "line": 2.0, "ref": "abc1234"}), "", "`evidence` names `ref` \"abc1234\""},
-		{"a text_absent with no text", dropped(map[string]any{"kind": "text_absent", "ref": "main"}), "", "`evidence` names no `text`"},
-		{"a path outside the repository", dropped(map[string]any{"kind": "absent", "path": "../b.go", "ref": "head"}), "", `the ` + "`path`" + ` "../b.go", which is no path inside the repository`},
-		{"evidence that is not one object", map[string]any{"verdict": "dropped", "evidence": "b.go:2", "why": "it is there"}, "", "`evidence` is not one object"},
-		{"no why", map[string]any{"verdict": "dropped", "evidence": line}, "", "a dropped verdict needs its `why`"},
+		{"a line at the head", []any{line}, "b.go:2 at head %h: var _ = Sym", ""},
+		{"a text no line of main holds", []any{map[string]any{"kind": "text_absent", "text": "onlyHead", "ref": "main"}}, `no line of the tree at main %m holds "onlyHead" as a whole word`, ""},
+		{"a path the head holds", []any{map[string]any{"kind": "absent", "path": "a.go", "ref": "head"}}, "", "a.go is at head %h: a file"},
+		{"a line past the file's end", []any{map[string]any{"kind": "line", "path": "a.go", "line": 9.0, "ref": "head"}}, "", "a.go has 3 lines at head %h, not 9"},
+		{"a check the head lacks", []any{map[string]any{"kind": "check", "check": "pr / lint"}}, "", `the head %h holds no check named "pr / lint"; its checks are ci / check and pr / test`},
+		{"no kind", []any{map[string]any{"path": "b.go", "line": 2.0, "ref": "head"}}, "", "`evidence` names the kind \"\""},
+		{"a line with no path", []any{map[string]any{"kind": "line", "line": 2.0, "ref": "head"}}, "", "`evidence` names no `path`"},
+		{"line 0", []any{map[string]any{"kind": "line", "path": "b.go", "line": 0.0, "ref": "head"}}, "", "`evidence` names `line` 0"},
+		{"a commit as the ref", []any{map[string]any{"kind": "line", "path": "b.go", "line": 2.0, "ref": "abc1234"}}, "", "`evidence` names `ref` \"abc1234\""},
+		{"a text_absent with no text", []any{map[string]any{"kind": "text_absent", "ref": "main"}}, "", "`evidence` names no `text`"},
+		{"a path outside the repository", []any{map[string]any{"kind": "absent", "path": "../b.go", "ref": "head"}}, "", `the ` + "`path`" + ` "../b.go", which is no path inside the repository`},
+		{"evidence that is not one object", []any{"b.go:2"}, "", "`evidence` is not one object"},
+		{"no evidence", []any{}, "", "a refutation carries the evidence that shows the finding wrong"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ch := &chat{}
 			g := newCheckinRig(t, ch)
 			sub := strings.NewReplacer("%h", g.head[:7], "%m", g.main[:7])
-			ch.answers = []factoryd.CheckinResponse{verdictOn(c.verdict), verdictOn(confirmed)}
+			ch.answers = []factoryd.CheckinResponse{refuteReview(c.evidence...), extendWith()}
 			steps := g.climb(t)
 			inputs := ch.inputs()
 			if c.refusal != "" {
@@ -189,27 +192,43 @@ func TestRung1ReadsFileEvidenceInTheCheckout(t *testing.T) {
 			}
 			did := steps[len(steps)-1].Did
 			if len(inputs) != 1 || len(did) == 0 || did[0].Args["evidence"] != sub.Replace(c.out) {
-				t.Fatalf("calls %d, did %+v; want one call and the verdict kept on %q", len(inputs), did, sub.Replace(c.out))
+				t.Fatalf("calls %d, did %+v; want one call and the refutation kept on %q", len(inputs), did, sub.Replace(c.out))
 			}
 		})
 	}
 }
 
-// Only a drop takes a finding out of the next session's work. A remark is a note on a finding that still stands,
-// so the session keeps it as a confirmed one: the session's note leads with the findings that stay, the first as
-// its one job.
-func TestOnlyADropTakesAFindingOutOfTheNextSession(t *testing.T) {
+// A refutation takes no finding out of the next session's work: the review rules on it, so the session's note
+// leads with every finding of the facts, the first as its one job, and the refutation lands on the card's
+// timeline as one finding_answer step by the check-in, with the line code read.
+func TestARefutationTakesNoFindingOutOfTheNextSession(t *testing.T) {
 	ch := &chat{}
 	a, b, c := "the handler leaks the client", "the log names no user", "the test is slow"
 	g := newCheckinRig(t, ch, a, b, c)
-	ch.answers = []factoryd.CheckinResponse{extendWith(map[string]any{
-		carddigest.FindingID(a): dropped(map[string]any{"kind": "absent", "path": "c.go", "ref": "head"}),
-		carddigest.FindingID(b): confirmed,
-		carddigest.FindingID(c): map[string]any{"verdict": "remark", "why": "a style preference"}})}
+	ch.answers = []factoryd.CheckinResponse{extendWith(refuting(a, map[string]any{"kind": "line", "path": "b.go", "line": 2.0, "ref": "head"}))}
 	steps := g.climb(t)
-	want := "Your one job: " + b + "\nThen, in order:\n- " + c + "\n\ngo on"
+	want := "Your one job: " + a + "\nThen, in order:\n- " + b + "\n- " + c + "\n\ngo on"
 	if got := steps[len(steps)-1].Grounds; got != want {
 		t.Fatalf("the session's note = %q, want %q", got, want)
+	}
+	tl, err := g.objects.Get(context.Background(), "sessions/"+g.id+"/timeline.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored []factoryd.FindingAnswerStep
+	for _, l := range strings.Split(string(tl), "\n") {
+		var s struct {
+			Step string `json:"step"`
+			factoryd.FindingAnswerStep
+		}
+		if json.Unmarshal([]byte(l), &s) == nil && s.Step == factoryd.StepFindingAnswer {
+			stored = append(stored, s.FindingAnswerStep)
+		}
+	}
+	read := "b.go:2 at head " + g.head[:7] + ": var _ = Sym"
+	if len(stored) != 1 || stored[0].Finding != carddigest.FindingID(a) || stored[0].Text != a || stored[0].Answer != factoryd.FindingRefuted ||
+		stored[0].By != kernel.CheckinDecider || !slices.Equal(stored[0].Read, []string{read}) {
+		t.Fatalf("finding answers %+v; want one refutation of %q by the check-in with the line %q", stored, a, read)
 	}
 }
 
@@ -217,7 +236,7 @@ func TestOnlyADropTakesAFindingOutOfTheNextSession(t *testing.T) {
 func TestRung1RefusesACheckWhenForgejoCannotBeRead(t *testing.T) {
 	ch := &chat{}
 	g := newCheckinRig(t, ch)
-	ch.answers = []factoryd.CheckinResponse{verdictOn(dropped(map[string]any{"kind": "check", "check": "pr / test"})), verdictOn(confirmed)}
+	ch.answers = []factoryd.CheckinResponse{refuteReview(map[string]any{"kind": "check", "check": "pr / test"}), extendWith()}
 	status := "GET /api/v1/repos/sf/repo/commits/" + g.head + "/status"
 	g.fj.Before(status, func(n int) {
 		if n == 2 {

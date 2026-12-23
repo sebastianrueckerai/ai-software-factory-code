@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -131,11 +133,55 @@ func FindingAnswers(timeline []byte) map[string][]FindingAnswerStep {
 	return out
 }
 
+// refutationsField is the optional refutations of a check-in's or a rung's
+// answer: the one place its description and its shape are written.
+type refutationsField struct {
+	Refutations []answers.Refutation `json:"refutations,omitempty" desc:"your word that an open review finding is wrong, shown by evidence. The review rules on it"`
+}
+
+// refutationsProperty is the refutations property of the answer schemas.
+var refutationsProperty = prompts.AnswerTool(reflect.TypeFor[refutationsField]()).Parameters["properties"].(map[string]any)["refutations"]
+
+// storeRefutations puts the refutations a check-in or a rung answered on
+// the card's timeline, each a finding_answer step by the check-in in
+// session, for the next review to judge.
+func storeRefutations(ctx context.Context, tl *Timeline, taskID, session string, steps []FindingAnswerStep) error {
+	for _, step := range steps {
+		step.By, step.Session = kernel.CheckinDecider, session
+		if err := tl.Append(ctx, taskID, StepFindingAnswer, step.detail()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// refutedAnswer is a refutation as the finding answer it files.
+func refutedAnswer(r answers.Refutation) answers.FindingAnswer {
+	return answers.FindingAnswer{Finding: r.Finding, Answer: FindingRefuted, Evidence: r.Evidence, Why: r.Why}
+}
+
+// readRefutations reads the evidence of each refutation a check-in or a
+// rung answered on tools: the steps to store, or the refusals, which name
+// the field the refutations stand in.
+func readRefutations(ctx context.Context, tools podTools, scrub func(string) string, open map[string]string, refutations []answers.Refutation) ([]FindingAnswerStep, []string) {
+	var steps []FindingAnswerStep
+	var refused []string
+	for _, r := range refutations {
+		step, faults := ReadFindingAnswer(ctx, tools, scrub, "refutations", "the statement", open, refutedAnswer(r))
+		steps, refused = append(steps, step), append(refused, faults...)
+	}
+	if len(refused) > 0 {
+		return nil, refused
+	}
+	return steps, nil
+}
+
 // ReadFindingAnswer checks a's answer to one of the open review findings
 // and reads its evidence on tools, keeping what code read: the step to
-// store, or the refusals that name what a readable answer holds.
-func ReadFindingAnswer(ctx context.Context, tools podTools, scrub func(string) string, open map[string]string, a answers.FindingAnswer) (FindingAnswerStep, []string) {
-	const tool = policy.ToolAnswerFinding
+// store, or the refusals that name what a readable answer holds. tool
+// names the filing the refusals open with, and where the open findings
+// stand with their ids in brackets.
+func ReadFindingAnswer(ctx context.Context, tools podTools, scrub func(string) string, tool, where string, open map[string]string, a answers.FindingAnswer) (FindingAnswerStep, []string) {
 	text, ok := open[a.Finding]
 	if !ok {
 		ids := slices.Sorted(func(yield func(string) bool) {
@@ -148,7 +194,7 @@ func ReadFindingAnswer(ctx context.Context, tools podTools, scrub func(string) s
 		if len(ids) == 0 {
 			return FindingAnswerStep{}, []string{tool + ": this card has no open review finding to answer."}
 		}
-		return FindingAnswerStep{}, []string{fmt.Sprintf("%s: %q is the id of no open review finding of this card. The open ones are %s, each in brackets before its finding in your brief.", tool, a.Finding, textutil.AndList(ids))}
+		return FindingAnswerStep{}, []string{fmt.Sprintf("%s: %q is the id of no open review finding of this card. The open ones are %s, each in brackets before its finding in %s.", tool, a.Finding, textutil.AndList(ids), where)}
 	}
 	var refused []string
 	switch {
@@ -160,7 +206,11 @@ func ReadFindingAnswer(ctx context.Context, tools podTools, scrub func(string) s
 		refused = append(refused, fmt.Sprintf("%s: %d evidences; give at most %d, the ones that show it.", tool, len(a.Evidence), answers.MaxFindingEvidence))
 	}
 	if strings.TrimSpace(a.Why) == "" {
-		refused = append(refused, tool+": `why` is empty. Say in one or two sentences how your change addresses the finding, or how the evidence shows it wrong.")
+		how := "how your change addresses the finding, or how the evidence shows it wrong"
+		if a.Answer == FindingRefuted {
+			how = "how the evidence shows it wrong"
+		}
+		refused = append(refused, tool+": `why` is empty. Say in one or two sentences "+how+".")
 	}
 	if len(refused) > 0 {
 		return FindingAnswerStep{}, refused
@@ -205,7 +255,7 @@ func (r *session) fileFindingAnswer(ctx context.Context, t kernel.Task, raw json
 	_, open := ReviewFindingsOf(tl)
 	tools := &runnerTools{r: r, taskID: t.ID, ns: ls.worker.ns, pod: ls.worker.pod, token: ls.worker.token, head: ls.worker.head,
 		parent: ls.worker.record(), ask: &gateresults.CheckInAsk{ParentSession: ls.worker.session}}
-	step, refused := ReadFindingAnswer(ctx, tools, r.scrub, open, a)
+	step, refused := ReadFindingAnswer(ctx, tools, r.scrub, tool, "your brief", open, a)
 	if len(refused) > 0 {
 		return refused, nil
 	}

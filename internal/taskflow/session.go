@@ -155,19 +155,12 @@ func roomLost(err error) bool {
 	return errors.As(err, &app) && app.Type() == sessionfacts.ErrRoomLost
 }
 
-// takeCheckin records the check-in a session ran, if any, and keeps its
-// verdicts for the rounds after.
+// takeCheckin records the check-in a session ran, if any.
 func (t *taskRun) takeCheckin(res activityio.SessionResult) {
 	if res.CheckIn == nil {
 		return
 	}
 	t.recordCheckin(res)
-	if len(res.CheckIn.Verdicts) > 0 {
-		t.checkinVerdicts = append(t.checkinVerdicts, res.CheckIn.Verdicts)
-		if len(t.reviews) > 0 {
-			t.reviews[len(t.reviews)-1].Verdicts = res.CheckIn.Verdicts
-		}
-	}
 }
 
 // checkinTime is the time res's start check-in took, which is no agent time

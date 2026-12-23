@@ -79,7 +79,7 @@ func wantSpendRailKeys() []string {
 		"limits.supervisor_timeout", "limits.stronger_after", "limits.steps", "limits.nudge_after",
 		"limits.nudges", "limits.same_call", "limits.review_diff_kib", "limits.checkin_calls",
 		"limits.checkin_time", "limits.checkin_tail_kib", "limits.checkin_handover_chars",
-		"limits.checkin_sessions", "limits.warn_at", "limits.plan_warn_at", "limits.no_push_spend",
+		"limits.warn_at", "limits.plan_warn_at", "limits.no_push_spend",
 		"limits.gate_reserve_eur",
 		"budget.task_default_eur", "budget.plan_eur", "budget.task_max_eur", "budget.day_eur", "budget.month_eur",
 		"budget.session_floor_cheap_eur", "budget.session_floor_frontier_eur", "budget.premium_month_eur",
@@ -107,7 +107,7 @@ func TestAccManualHoldsAllCaps(t *testing.T) {
 		name  string
 		count int
 	}{
-		{"limits", 19}, {"budget", 8},
+		{"limits", 18}, {"budget", 8},
 		{"escalation.pool", 3}, {"escalation.card_draw", 3}, {"tracks", 2},
 		{"chat.monthly_eur", 1},
 	} {
