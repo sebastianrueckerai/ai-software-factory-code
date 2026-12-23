@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -53,5 +55,26 @@ func TestACheckinCallCostsWhatTheGatewayBooked(t *testing.T) {
 	answer = `data: {"choices":[{"delta":{"content":"lo"},"finish_reason":"length"}]}` + "\n\n" + `data: {"choices":[],"usage":{"cost":0.05}}` + "\n\n"
 	if resp, err := g.Call(t.Context(), "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i"}); err != nil || resp.Cut != 9000 || resp.UsageEUR != 0.05 || resp.Text != "" {
 		t.Fatalf("the cut call = %+v, %v; want the cut at the gateway's 9000 tokens at 0.05 EUR", resp, err)
+	}
+}
+
+// The gateway books a call after it streamed the call's [DONE], as its
+// handler ends: a check-in call returns only once its answer has ended, so
+// a read of the ledger after the call finds the call's row.
+func TestACheckinCallReturnsOnceTheGatewayBookedIt(t *testing.T) {
+	var booked atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"looked"}}]}`+"\n\n"+`data: {"choices":[],"usage":{"cost":0.01}}`+"\n\ndata: [DONE]\n\n")
+		w.(http.Flusher).Flush()
+		time.Sleep(200 * time.Millisecond)
+		booked.Store(true)
+	}))
+	defer srv.Close()
+	g := &factoryd.CheckinGateway{URL: srv.URL, Token: "t"}
+	if _, err := g.Call(t.Context(), "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i"}); err != nil {
+		t.Fatal(err)
+	}
+	if !booked.Load() {
+		t.Fatal("the call returned before the gateway's handler booked it")
 	}
 }

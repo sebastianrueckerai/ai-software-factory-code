@@ -94,6 +94,9 @@ type Store interface {
 	// CardBrief is card taskID's brief, as its agent and its face read it
 	// (ReadCardBrief).
 	CardBrief(ctx context.Context, taskID string) (CardBrief, error)
+	// CheckinSpent is what the ledger booked for card's check-in calls
+	// since since, a call its caller cut among them.
+	CheckinSpent(ctx context.Context, card string, since time.Time) (float64, error)
 	// TransitionTask moves a task to status `to` only from one of the
 	// statuses in from; any other current status is an error. Entering done
 	// or failed stamps the finish time and leaves the gate; entering a
