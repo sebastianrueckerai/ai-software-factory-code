@@ -3,7 +3,6 @@ package gates_test
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -11,8 +10,7 @@ import (
 
 func TestTheMigrationGateFlagsTheMigrationsForAHuman(t *testing.T) {
 	r := newRig(t, g1Classes(0))
-	g1InGate(r, gateresults.GateMigration)
-	from := time.Now()
+	from := g1InGate(r, gateresults.GateMigration)
 	if _, err := r.activity(t.Context(), stepnames.ActivityGateMigration, r.task, r.pr, []string{"internal/factoryd/migrations/0016_x.sql"}); err != nil {
 		t.Fatal(err)
 	}

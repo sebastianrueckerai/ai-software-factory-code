@@ -32,12 +32,14 @@ func g1ReviewRig(t *testing.T, diff string) *rig {
 	return r
 }
 
-// g1InGate puts the card in gate since now.
-func g1InGate(r *rig, gate string) {
+// g1InGate puts the card in gate since now, and answers that time.
+func g1InGate(r *rig, gate string) time.Time {
 	r.t.Helper()
-	if err := r.pg.SetGate(r.t.Context(), r.task, gate, time.Now()); err != nil {
+	since := time.Now()
+	if err := r.pg.SetGate(r.t.Context(), r.task, gate, since); err != nil {
 		r.t.Fatal(err)
 	}
+	return since
 }
 
 // g1Started checks the last step named step carries started no earlier than from and no later

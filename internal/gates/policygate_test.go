@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
@@ -33,8 +32,7 @@ func g1StoredRisk(t *testing.T, r *rig) string {
 func TestThePolicyGateClassesAChangeByTheMostSevereOfItsPaths(t *testing.T) {
 	r := newRig(t, g1Classes(0))
 	g1Pull(r, map[string]string{"internal/factoryd/store.go": "package x\n", "internal/factoryd/migrations/0016_x.sql": "select 1;\n", "k8s/factoryd.yaml": "a: b\n"})
-	g1InGate(r, gateresults.GatePolicy)
-	from := time.Now()
+	from := g1InGate(r, gateresults.GatePolicy)
 	g, err := g1Policy(r)
 	if err != nil {
 		t.Fatal(err)
