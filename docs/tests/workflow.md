@@ -54,6 +54,7 @@ the replan is the planning part's.
 | Entry point | Behaviour | Damage | Who notices | Test |
 |---|---|---|---|---|
 | queue | one card of a project holds the merge queue's turn; the turn ends at the merge, and a card that waits for a human leaves the queue and takes its turn again before it merges | 1,3 | the factory (two cards merging against main at once, or a card queued forever) | queue_test.go |
+| queue | after the cheap turn the approval asks on the synced head and names the gated head whose checks hold, which the merge reads too | 3,6 | the project agent (an ask it cannot answer until the synced head's own checks run) | queue_test.go |
 
 ## The work bound and the parks
 

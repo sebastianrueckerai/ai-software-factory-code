@@ -19,6 +19,7 @@ The messenger carries the factory's words to humans and their answers back: the 
 | `SettleOf` | An ask row settles on the first event after it that ends its own ask, case or approval, and moves on once its card moves on; another case's answer leaves it open. | 6: an answered ask still asks, or an open one reads settled | `settle_test.go` |
 | `Answers` | Only a human's typed words or their press of the row itself answer a chat row. | 6: a wake's own row closes a human's ask | `settle_test.go` |
 | `Waker.Pass` | A case handed to rung 2 wakes one turn on the inbox, once even when its rows are read again; a second climb wakes again. | 3: the project agent never takes a case, or takes it twice | `wake_climbed_test.go` |
+| `Waker.Pass` | A case handed to rung 2 twice in one batch wakes once, counted and named once, and both rows are marked. | 3: the project agent takes a case twice in one turn | `wake_climbed_test.go` |
 | `Waker.Pass` | No ask and no approval row wakes the agent. | 3: the agent answers what the human must decide | `wake_nonwaking_test.go` |
 | `Waker.Pass` | No turn starts inside the turn gap, and a failed turn waits a minute's cooldown before the same cause starts again. | 1: turns started in a loop, spending money | `wake_nonwaking_test.go` |
 | `Waker.Pass` | A queue below its threshold under an open intake wakes one roadmap pull per roadmap head. | 3: the queue runs dry, or the same roadmap is pulled again and again | `wake_refill_test.go` |

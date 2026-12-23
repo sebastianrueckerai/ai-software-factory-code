@@ -365,3 +365,73 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 	}
 	return settle + confirmWhy
 }
+
+// rungTwoOffers are the actions case c offers rung 2 on facts f, in the
+// action table's order, as its statement lists them: none for a case its
+// ask's choices answer.
+func rungTwoOffers(c cases.Case, f cases.CaseFacts) []string {
+	if answersByChoices(c) {
+		return nil
+	}
+	f.AtCase(c)
+	var out []string
+	for _, a := range Offered(f.ForRung(2), 2) {
+		out = append(out, a.Name)
+	}
+	return out
+}
+
+// WakeAgain hands live case c, whose rung 2 step is in progress, to rung
+// 2's wake once more when rung 2 has an action on offer that no wake of
+// the step offered: the checks of its head settled, a hold ended. A wake
+// that could not decide the case so is not its last before the step's
+// due; each action wakes it once. Facts read in part, and a case its
+// ask's choices answer, wake nothing. The retake pass runs it once a
+// minute.
+func (r *ladder) WakeAgain(ctx context.Context, c cases.Case) error {
+	if answersByChoices(c) {
+		return nil
+	}
+	unlock, ok := r.TryLockCase(c.ID)
+	if !ok {
+		return nil // Act answers the case now
+	}
+	defer unlock()
+	steps, err := r.store.CaseSteps(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	own, ok := InProgress(steps, 2)
+	if !ok {
+		return nil
+	}
+	t, _, err := r.Task(ctx, c.TaskID)
+	if err != nil || !slices.Contains(OpenStatuses, t.Status) && !OutlivesCard(c, t) {
+		return err
+	}
+	f, err := r.FactsAtCase(ctx, t, c)
+	if err != nil || !f.ReadWhole() {
+		return err
+	}
+	climbs, err := r.store.TaskEventsOfKind(ctx, t.ID, kernel.EventCaseClimbed, 100)
+	if err != nil {
+		return err
+	}
+	offered := map[string]bool{}
+	for _, e := range climbs {
+		if id, _ := sessionfacts.ToInt(e.Detail["case_id"]); int64(id) != c.ID || e.At.Before(own.StartedAt) {
+			continue
+		}
+		names, _ := e.Detail["offers"].([]any)
+		for _, n := range names {
+			if s, ok := n.(string); ok {
+				offered[s] = true
+			}
+		}
+	}
+	if !slices.ContainsFunc(rungTwoOffers(c, f), func(a string) bool { return !offered[a] }) {
+		return nil
+	}
+	r.recordClimb(ctx, t, c, f)
+	return nil
+}

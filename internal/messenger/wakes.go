@@ -206,6 +206,20 @@ func (w *Waker) goWake(ctx context.Context, repository string, turn func(ctx con
 	}()
 }
 
+// onePerCase is asks with each case once, at its first row: a case handed
+// to rung 2's wake again (WakeAgain) before its first row woke anyone is
+// one ask of the batch.
+func onePerCase(asks []pendingAsk) []pendingAsk {
+	var out []pendingAsk
+	for _, a := range asks {
+		id, _ := sessionfacts.ToInt(a.e.Detail["case_id"])
+		if id == 0 || !slices.ContainsFunc(out, func(o pendingAsk) bool { j, _ := sessionfacts.ToInt(o.e.Detail["case_id"]); return j == id }) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // pendingAsk is one unhandled ask of a batch, with its mark key.
 type pendingAsk struct {
 	e   kernel.Event
@@ -334,7 +348,7 @@ func (w *Waker) passProject(ctx context.Context, v policy.Version, name string, 
 	if err != nil {
 		return err
 	}
-	asks, text := pending, w.askText(ctx, pending, p.Repository)
+	asks, text := pending, w.askText(ctx, onePerCase(pending), p.Repository)
 	w.goWake(ctx, p.Repository, func(ctx context.Context) error {
 		if err := w.Start.StartWake(ctx, name, logins[0], conv, kernel.EventCaseClimbed, text, askCards(pending), wakeCaseIDs(pending)...); err != nil {
 			log.Printf("wake %s: %v", name, err)

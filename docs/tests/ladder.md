@@ -3,7 +3,7 @@
 The ladder moves a card up its rungs: a run that stops opens a case (a trip),
 rung 0 reads the kind's facts and answers, a human or the project agent answers
 on the rungs, and Act carries the answer out. The part's production files are
-`internal/factoryd/ladder*.go` (25 files); its activities are registered in
+`internal/factoryd/ladder*.go` (21 files); its activities are registered in
 `internal/factoryd/ladder_activities.go`. The case kinds are the table
 `internal/words/casekinds/casekind.go` declares; the store rows run on Postgres
 in the fresh suite.
@@ -20,6 +20,8 @@ later agent session.
 | the wake pass | The wake pass climbs a due open case of a live card once, rung 0 first; a case of an ended card and a case at the human are left to the heal and the human. | 3 and 4: a case nobody wakes again, or one climbed and paid for twice. | `monitor_test.go` |
 | `Act` (the door) | Rung 0 draws no money, rung 1 raises no spend limit, and rung 2 approves a merge neither twice nor with a gate unread. | 1 and 4: an action taken that the case's rung may not take. | `door_test.go` |
 | `Act` (the merge cases) | Rung 2 decides no merge below full auto or of a class that keeps a human on its merge; the refusal names why and the case stays open. | 1 and 6: the factory approves a merge a human must decide. | `pgacts_test.go` |
+| `FactsAtCase` (the cheap turn) | A merge case on the synced head of a cheap turn reads the checks of the head whose green holds, so rung 2's approval goes through at once; without a checked head it waits for the head's own checks, named in the refusal. | 3: an ask that reaches rung 2 before it can be answered. | `casewake_test.go` |
+| `WakeAgain` (the retake pass) | A case whose wake could not decide it wakes rung 2 again once an action comes on offer that no wake of its step offered, once per action, and the approval in that wake goes through. | 3: a case stranded at rung 2 until its due. | `casewake_test.go` |
 | `DrawCard`, `FundCard` | A raised ceiling bounds every fund and a fund above it is refused naming its budget, and a grant leaves the gate reserve whole. | 4: money spent past what the human approved, or a gate with no reserve left. | `draws_test.go` |
 | `Act`, `RecordGrant` (the pool) | The factory agent's room past the month's pool is refused naming the pool and the human's goes through; a grant retried on its identity writes one row. | 4: money past the pool's cap, or drawn twice. | `pgacts_test.go` |
 | `OpenTrip` (the judgment budget) | A case whose judgment budget is spent faces the human unjudged with no model call. | 4 and 6: the factory spends on a judgment it may not, or the human reads a recommendation as judged. | `judgmentbudget_test.go` |

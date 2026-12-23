@@ -4282,6 +4282,7 @@ type MergeSpec struct {
 	Review         gateresults.Review      `json:"review"`
 	Reproduction   gateresults.ReproResult `json:"reproduction"`
 	HeadSHA        string                  `json:"head_sha"`
+	CheckedHead    string                  `json:"checked_head,omitempty"` // whose green holds for HeadSHA after the merge queue's cheap turn
 	PRURL          string                  `json:"pr_url"`
 	PolicyVersion  int64                   `json:"policy_version"`
 	Recommendation string                  `json:"recommendation,omitempty"`

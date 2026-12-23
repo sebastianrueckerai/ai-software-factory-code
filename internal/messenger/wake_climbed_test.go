@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
 // A case handed to rung 2 wakes one turn on the venue human's inbox, its
@@ -124,5 +125,30 @@ func TestDropQueuedWakesLeavesTheHumansWordsAndLandedWakes(t *testing.T) {
 	}
 	if len(got) != 3 || got[0] != human || got[1] != landed || got[2] != poke {
 		t.Fatalf("rows left = %v; want [%d %d %d] (the orphan %d gone)", got, human, landed, poke, orphan)
+	}
+}
+
+// A case handed to rung 2's wake again before its first row woke anyone is one ask of the batch:
+// the wake counts it once, names it once, and marks both rows, so a batch read again wakes nothing.
+func TestACaseClimbedTwiceInOneBatchWakesAsOneAsk(t *testing.T) {
+	r := wakeNewRig(t, nil)
+	first, id := wakeClimbCase(t, r.s, "sf/wake", "t-1", "Approve the merge?", casekinds.CaseMergeApproval)
+	if _, err := r.s.Record(t.Context(), kernel.Event{Repository: "sf/wake", TaskID: "t-1", Kind: kernel.EventCaseClimbed, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
+		Detail: map[string]any{"case_id": id, "rung": 2, "kind": string(casekinds.CaseMergeApproval), "problem": "Approve the merge?"}}); err != nil {
+		t.Fatal(err)
+	}
+	r.drain(t)
+	calls := r.starter.recorded()
+	if len(calls) != 1 || len(calls[0].cases) != 1 || calls[0].cases[0] != id {
+		t.Fatalf("the wakes = %+v, want one about case %d", calls, id)
+	}
+	if !strings.HasPrefix(calls[0].text, "Wake: 1 case waits for the factory agent: ") || strings.Count(calls[0].text, "Approve the merge?") != 1 {
+		t.Fatalf("the wake's text = %q, want the one case counted and named once", calls[0].text)
+	}
+	wakeSetCursor(t, r.s, "sf/wake", first-1)
+	r.advance(11 * time.Second)
+	r.drain(t)
+	if n := len(r.starter.recorded()); n != 1 {
+		t.Fatalf("%d wakes after the batch read again, want 1", n)
 	}
 }

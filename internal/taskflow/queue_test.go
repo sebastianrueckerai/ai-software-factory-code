@@ -1,11 +1,15 @@
 package taskflow_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/mock"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -48,5 +52,35 @@ func TestAQueuedCardLeavesTheQueueForItsApprovalAndTakesItsTurnAgain(t *testing.
 	}
 	if len(h.merges) != 1 {
 		t.Fatalf("merges = %v, want the merge at the turn the card holds", h.merges)
+	}
+}
+
+// The cheap turn merges main into the gated head c1 on no file of the pull request, so c1's green
+// holds for the synced head: the approval asks on the synced head and names c1 as the head whose
+// checks hold, the one the merge reads too.
+func TestTheCheapTurnsApprovalNamesTheHeadWhoseChecksHold(t *testing.T) {
+	var asked []gateresults.ApprovalInput
+	var merged []string
+	h := newRig(t, func(h *rig) { h.taskCfg = queueConfig() })
+	h.env.OnActivity(stepnames.ActivityChangeSet, mock.Anything, "t1", mock.Anything).Return("the card's change", nil)
+	h.env.OnActivity(stepnames.ActivitySyncWithMain, mock.Anything, "t1", mock.Anything, mock.Anything).Return(activityio.SyncResult{To: "synced"}, nil)
+	h.env.OnActivity(stepnames.ActivityRequestApproval, mock.Anything, "t1", mock.Anything).Return(func(_ context.Context, _ string, in gateresults.ApprovalInput) error {
+		asked = append(asked, in)
+		return nil
+	})
+	h.env.OnActivity(stepnames.ActivityMerge, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+		func(_ context.Context, _ string, _ int64, commit, _, checked string, _ []string) (gateresults.MergeResult, error) {
+			merged = append(merged, commit+" on the checks of "+checked)
+			return gateresults.MergeResult{Merged: true}, nil
+		})
+	h.signalAfter(2*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q; want done", final)
+	}
+	if len(asked) != 1 || asked[0].Commit != "synced" || asked[0].CheckedHead != "c1" {
+		t.Fatalf("the approval requests = %+v, want one on synced naming c1's checks", asked)
+	}
+	if len(merged) != 1 || merged[0] != "synced on the checks of c1" {
+		t.Fatalf("merges = %v, want synced on the checks of c1", merged)
 	}
 }

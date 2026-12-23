@@ -190,7 +190,14 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 			if f.Head == "" {
 				return nil
 			}
-			res, err := r.HeadChecks(ctx, t.ID, f.Head)
+			on, err := r.checksHead(ctx, t.ID, f.Head)
+			if err != nil {
+				return err
+			}
+			if on != f.Head {
+				f.ChecksHead = on
+			}
+			res, err := r.HeadChecks(ctx, t.ID, on)
 			if err == nil {
 				f.Checks, f.NoRunner = checksWord(res.State), res.NoRunner
 			}
@@ -201,7 +208,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 			// its checks are none, not pending. A head whose kind cannot be
 			// read keeps them pending.
 			if repo, err := kernel.SplitRepo(t.Repository); err == nil {
-				if wip, _, err := r.wipCommit(ctx, repo, f.Head); err == nil && wip {
+				if wip, _, err := r.wipCommit(ctx, repo, on); err == nil && wip {
 					f.Checks = ""
 				}
 			}
@@ -227,7 +234,7 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 			if err != nil {
 				return err
 			}
-			f.FailedTests, _ = r.failedTests(ctx, t, repo, f.Head)
+			f.FailedTests, _ = r.failedTests(ctx, t, repo, cmp.Or(f.ChecksHead, f.Head))
 			if len(f.FailedTests) == 0 {
 				// every red job with an Actions run names itself, so none listed is a read that failed, or a red status that names no run
 				return errors.New("the red checks' log could not be read")
@@ -702,6 +709,21 @@ func (r *ladder) depFactOf(ctx context.Context, id string) (cases.DepFact, error
 		}
 	}
 	return fact, nil
+}
+
+// checksHead is the head whose checks decide head's: the checked head the
+// card's newest merge request names for head after the merge queue's cheap
+// turn, whose green the merge gate reads too, else head itself.
+func (r *ladder) checksHead(ctx context.Context, taskID, head string) (string, error) {
+	a, ok, err := r.store.NewestApproval(ctx, taskID, kernel.ApprovalMerge)
+	if err != nil || !ok {
+		return head, err
+	}
+	var spec MergeSpec
+	if json.Unmarshal(a.Spec, &spec) != nil || spec.HeadSHA != head {
+		return head, nil
+	}
+	return cmp.Or(spec.CheckedHead, head), nil
 }
 
 // FactsAtCase are the facts Act judges case c of card t on: the card's facts
