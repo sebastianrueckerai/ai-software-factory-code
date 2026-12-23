@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -199,6 +200,49 @@ func TestAJobNoNodeCouldHoldIsRaisedBesideASessionPod(t *testing.T) {
 		r.wait(10 * time.Minute)
 		if h := x.last().holds; len(h) != 1 || h[0].Key != "no-room" {
 			t.Fatalf("after 10 minutes: %+v", h)
+		}
+	})
+}
+
+// A job whose pod would take the room an earlier card waits for is in a
+// queue: no cause is raised however long the card waits on the factory's
+// own work. Node n1 has 8Gi with a session pod of 5Gi on it; card w,
+// waiting since before the job, needs 6Gi, which n1 holds once the session
+// ends; the job's 2560Mi fits the 3Gi free but would leave 5.5Gi. Once the
+// session pod has ended and a platform pod of 6Gi took its place, no pod of
+// the factory's holds the card's room: the card keeps the job no longer,
+// the job fits no node, and its cause is raised ten minutes on.
+func TestAJobBehindAnEarlierCardThatWaitsIsNotRaised(t *testing.T) {
+	r := newCIRig(t)
+	var x raises
+	x.hook(r)
+	r.node("n1", "80Gi", "8", "8Gi", "[]")
+	r.setRepos(codeCIRepo(0, &policy.CIConfig{Jobs: map[string]policy.CIJob{"check": {Memory: "2560Mi", CPU: "1"}}}))
+	session := "/api/v1/namespaces/factory-agents-t1/pods/worker-s1"
+	r.api.Put(session, `{"metadata":{"namespace":"factory-agents-t1","name":"worker-s1"},"spec":{"nodeName":"n1","containers":[{"resources":{"requests":{"memory":"5Gi"}}}]},"status":{"phase":"Running"}}`)
+	since := time.Date(1999, 12, 31, 23, 0, 0, 0, time.UTC)
+	r.placer = func(p *factoryd.Placer) {
+		p.Need = func(string) kube.PodNeed { return kube.PodNeed{Memory: 6 << 30} }
+		p.Namespace = func(id string) string { return "factory-agents-" + id }
+		p.Cards = func(context.Context) ([]kernel.Task, error) {
+			return []kernel.Task{{ID: "w", Track: "direct", QueueSince: &since}}, nil
+		}
+	}
+	r.job(1, "check", "pr-untrusted")
+	r.run(func() {
+		r.wait(30 * time.Minute)
+		if got := x.last(); len(got.holds) != 0 || r.namespace(1) != nil {
+			t.Fatalf("behind the waiting card for 30 minutes: holds %+v, pod %v", got.holds, r.namespace(1) != nil)
+		}
+		r.api.Put(session, `{"metadata":{"namespace":"factory-agents-t1","name":"worker-s1"},"spec":{"nodeName":"n1"},"status":{"phase":"Succeeded"}}`)
+		r.api.Put("/api/v1/namespaces/other/pods/db", `{"metadata":{"namespace":"other","name":"db"},"spec":{"nodeName":"n1","containers":[{"resources":{"requests":{"memory":"6Gi"}}}]},"status":{"phase":"Running"}}`)
+		r.wait(9 * time.Minute)
+		if h := x.last().holds; len(h) != 0 {
+			t.Fatalf("9 minutes after the card's room went to a platform pod: %+v", h)
+		}
+		r.wait(2 * time.Minute)
+		if h := x.last().holds; len(h) != 1 || h[0].Key != "no-room" {
+			t.Fatalf("11 minutes after the card's room went to a platform pod: %+v", h)
 		}
 	})
 }

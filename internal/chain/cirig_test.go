@@ -77,6 +77,8 @@ type ciRig struct {
 	metrics *telemetry.Metrics
 	// before runs on the spawner before Run starts
 	before []func(s *chain.CISpawner)
+	// placer, when set, completes the spawner's placer before Run starts
+	placer func(p *factoryd.Placer)
 
 	spawner   *chain.CISpawner
 	builds    *chain.BuildVMs
@@ -197,6 +199,9 @@ func (r *ciRig) start() {
 	cfg := r.cfg
 	cfg.Repos = r.reposNow
 	cfg.Placer = &factoryd.Placer{Kube: r.kube, Repos: cfg.Repos}
+	if r.placer != nil {
+		r.placer(cfg.Placer)
+	}
 	r.spawner, err = chain.NewCISpawner(cfg, r.forgejo, r.kube, r.builds)
 	if err != nil {
 		r.t.Fatal(err)
