@@ -14,6 +14,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // A session that stops mid-run pushes its work in progress, and the next
@@ -130,4 +132,74 @@ func wipBundle(t *testing.T, fj *forgetest.Forgejo, seed string) (string, []byte
 func checkpointOf(head string) string {
 	return envLine(harness.Event{Kind: harness.EventCheckpoint, Time: time.Now(), Detail: map[string]any{
 		"diff": map[string]any{"files": 1, "insertions": 1, "deletions": 0}, "head": head}}) + "\n"
+}
+
+// A factoryd told to stop starts no session, and a session it stopped
+// before the brief reached the pod goes back whole: its pod is deleted
+// with no check-in call made, the attempt ends with that stop, and the
+// next attempt starts it afresh and runs the start check-in from its
+// start.
+func TestAStoppedFactorydStartsNoSessionAndHandsBackOneBeforeItsBrief(t *testing.T) {
+	in := activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small", ParentSessionID: "s-dead-1",
+		CheckInAsk: &gateresults.CheckInAsk{Moment: sessionfacts.CheckInDead, Stop: "wall clock with the work uncommitted"}}
+	t.Run("told before the start", func(t *testing.T) {
+		w := newWorld(t)
+		checkinTask(t, w)
+		_, err := w.runWith(in, []string{doneLine()}, func(env *testsuite.TestActivityEnvironment) {
+			stop := make(chan struct{})
+			close(stop)
+			env.SetWorkerStopChannel(stop)
+		}, nil)
+		if err == nil || !strings.Contains(err.Error(), "factoryd stopping") {
+			t.Fatalf("RunSession = %v, want factoryd stopping", err)
+		}
+		if pods := w.podsOf("factory-agents-t1"); len(pods) != 0 {
+			t.Fatalf("pods %q, want none", pods)
+		}
+		if body, ok := w.store.Object("sessions/t1/timeline.jsonl"); ok && strings.Contains(string(body), `"step":"session_start"`) {
+			t.Fatalf("the timeline records a session start:\n%s", body)
+		}
+	})
+	t.Run("told while the pod starts", func(t *testing.T) {
+		w := newWorld(t)
+		checkinTask(t, w)
+		seedRecord(t, w, "s-dead-1", `{"kind":"model_call"}`)
+		script := &checkScript{answers: []checkinAnswer{answerText(`{"decision":"handover","handover":"start from the failing test"}`)}}
+		script.start(w)
+		w.pending = true
+		var stop chan struct{}
+		_, err := w.runWith(in, []string{doneLine()}, func(env *testsuite.TestActivityEnvironment) {
+			stop = make(chan struct{}) // inside the bubble: a channel made outside never lets its wait pass
+			env.SetWorkerStopChannel(stop)
+		}, func(done <-chan struct{}) {
+			if pollFor(done, func() bool { return len(w.podsOf("factory-agents-t1")) == 1 }) {
+				close(stop)
+			}
+		})
+		if err == nil || !strings.Contains(err.Error(), "factoryd stopping before the session's brief") {
+			t.Fatalf("RunSession = %v, want the stop before the brief", err)
+		}
+		if _, ok := w.kube.Object(w.lastPod("t1")); ok {
+			t.Fatalf("pod %s stands, want it deleted", w.lastPod("t1"))
+		}
+		if n := script.taken(); n != 0 || len(w.worker.Briefs()) != 0 {
+			t.Fatalf("%d check-in calls, briefs %q; want none", n, w.worker.Briefs())
+		}
+		if timeline := timelineOf(t, w, "t1"); !strings.Contains(timeline, `"outcome":"aborted"`) {
+			t.Fatalf("the timeline records no end of the session:\n%s", timeline)
+		}
+		w.pending = false
+		in := in
+		in.Attempt = 2
+		res, err := w.run(in, changeLine()+doneLine())
+		if err != nil {
+			t.Fatalf("the next attempt: %v", err)
+		}
+		if res.Outcome != activityio.OutcomeNoPush || script.taken() != 1 || res.CheckIn == nil || res.CheckIn.Handover != "start from the failing test" {
+			t.Fatalf("next attempt = %+v after %d check-in calls, want the check-in run once and the session run on", res, script.taken())
+		}
+		if briefs := w.worker.Briefs(); len(briefs) != 1 || !strings.Contains(briefs[0], "start from the failing test") {
+			t.Fatalf("briefs %q, want the check-in's note as the one brief", briefs)
+		}
+	})
 }

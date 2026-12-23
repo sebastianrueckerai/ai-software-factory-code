@@ -32,11 +32,15 @@
   the database (Postgres frees it when the old pod's connection ends, so a crash
   frees it too); a new pod that never becomes ready leaves the old one running.
   A restart loses
-  nothing: a stopping pod stops its running sessions gracefully (the
+  nothing: a stopping pod starts no session, stops its running sessions gracefully (the
   worker pushes its work in progress, within the Temporal worker's 120 s
   stop, inside the pod's 150 s grace), and Temporal retries the
   interrupted attempt on the new pod, which continues the chain from the
-  heartbeat and the pushed branch. It also
+  heartbeat and the pushed branch. A session the stop meets before its
+  brief reached its pod, its pod still starting or its start check-in
+  running, goes back whole: the check-in's call in flight ends and no
+  call follows it, the pod is deleted, the attempt ends `aborted`, and the
+  new pod starts the session afresh, its start check-in from its start. It also
   runs the CI spawner (see [the untrusted pull-request runner](operations.md#the-untrusted-pull-request-runner)) in the same process, on the same
   in-cluster Kubernetes client.
 - `cmd/factory-gateway`: the enforcement point. Validates the pod's

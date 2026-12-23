@@ -284,6 +284,9 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 			log.Printf("task %s: revoke report session %s credentials: %v", t.ID, s.id, err)
 		}
 	}()
+	if stopped(activity.GetWorkerStopChannel(ctx)) {
+		return reportEnd{}, errWorkerStop
+	}
 	if end.start, err = r.openingRefused(ctx, t.ID, model); err != nil {
 		return reportEnd{}, err
 	}

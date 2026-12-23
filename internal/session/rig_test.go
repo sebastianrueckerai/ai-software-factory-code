@@ -185,6 +185,7 @@ type world struct {
 	podEnvs  []map[string]string // each pod's worker env, as it was created with
 	podSpecs []map[string]any    // each pod's spec as it was created with
 	nsPolicy []kubetest.Request  // every write of the namespace's objects, up to the pod's creation
+	pending  bool                // the runs' pods stay Pending: runPod serves none of them
 }
 
 // newWorld builds the rig: one Postgres database (emptied), the fake
@@ -335,8 +336,10 @@ func (w *world) runPod(t *testing.T, done <-chan struct{}, taskID string, parts 
 					w.nsPolicy = append(w.nsPolicy, r)
 				}
 			}
-			w.kube.SetPodStatus(pod, "Running", "127.0.0.1")
-			w.kube.SetLog(pod, joinParts(parts, 0))
+			if !w.pending {
+				w.kube.SetPodStatus(pod, "Running", "127.0.0.1")
+				w.kube.SetLog(pod, joinParts(parts, 0))
+			}
 			return
 		}
 		time.Sleep(time.Millisecond)

@@ -1118,6 +1118,10 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 	var left time.Duration
 	var startedAt time.Time
 	if live == nil {
+		// a stopping factoryd starts no session: the retry on the next one does
+		if stopped(activity.GetWorkerStopChannel(ctx)) {
+			return activityio.SessionResult{}, errWorkerStop
+		}
 		if f, err := r.openingRefused(ctx, t.ID, s.model); err != nil {
 			return activityio.SessionResult{}, named("budget floor", err)
 		} else if f != nil {
