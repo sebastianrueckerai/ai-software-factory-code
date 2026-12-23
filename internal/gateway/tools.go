@@ -849,7 +849,7 @@ func (s *Server) toolServer() *mcp.Server {
 			return s.digest(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolStoreImages, Description: "Read which images the factory's image store holds, and how your project's template writes one. " +
-		"Use it before you change a base image in a Dockerfile or a deploy manifest, and when an image build finds a base image not found."},
+		"Use it before you change a base image in a Dockerfile or a deploy manifest, and when an image build cannot find its base image."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in StoreImagesIn) (*mcp.CallToolResult, any, error) {
 			return s.storeImages(callerOf(ctx), in), nil, nil
 		})

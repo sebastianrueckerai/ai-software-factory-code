@@ -794,7 +794,7 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   copies. It reads no other project and nothing but the factory's public
   list and the project's template from the policy tree, and calls nothing.
   A session reads it before it changes a base image in a Dockerfile or a
-  deploy manifest, and when an image build finds a base image not found.
+  deploy manifest, and when an image build cannot find its base image.
 - `analyze_image` (exactly one of `path` and `card_image`, an optional
   `ask` of at most 2000 characters): free, listed as `analyze_image: {}` by a
   class that names `vision_model` (the loader refuses one without). The
