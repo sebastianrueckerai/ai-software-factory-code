@@ -159,3 +159,71 @@ func TestAPlanQuestionsStatementSaysWhatEachAnswerCosts(t *testing.T) {
 		t.Fatalf("the statement ends\n%s\nwant it to end\n%s", got[max(0, len(got)-len(want)-200):], want)
 	}
 }
+
+// Below full auto a plan's open extra promises are the human's, and its
+// confirmation takes no answer before each is kept or dropped: rung 2's
+// statement counts the two that wait, with their facts, and the face the
+// case reaches the human with says how many wait, that each needs its
+// decision first, and offers no confirmation. A kept one waits for nothing.
+func TestAPlanConfirmationSaysItsExtraPromisesWait(t *testing.T) {
+	w := newWorld(t)
+	atLevel(w, policy.AutonomyAssisted)
+	issue := w.issueFor("t-plan")
+	w.card("t-plan", "waiting-human", func(k *kernel.Task) { k.Track, k.IssueNumber = policy.TrackPlan, issue })
+	w.planRevisions("t-plan", 1)
+	if _, err := w.pg.PutPlanProofs(w.t.Context(), "t-plan", 1, []gateresults.PlanProof{
+		{Idx: 1, Round: 1, ID: "one_write", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofProposed,
+			Claim: "Two writes with one revision keep the first", Inputs: "two PUTs of revision 3 at once", Expected: "one 200 and one 409"},
+		{Idx: 2, Round: 1, ID: "quoted", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofOkayed,
+			Claim: "A label keeps its quotes", Inputs: "a label with a quote", Expected: "the same label"},
+		{Idx: 3, Round: 1, ID: "edges", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofProposed,
+			Claim: "An edge a to b and b to a both draw", Inputs: "edges a-b and b-a", Expected: "two arrows"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := w.pg.AppendPlanQuestion(w.t.Context(), "t-plan", 1, plans.PlanQuestion{Text: "Confirmation of revision 1", Kind: plans.QuestionConfirmation}); err != nil {
+		t.Fatal(err)
+	}
+	w.planAsk("t-plan", "Confirmation of revision 1", 1, 1, plans.QuestionConfirmation)
+	open := w.openCases("t-plan")
+	if len(open) != 1 {
+		t.Fatalf("open cases %+v, want the confirmation's", open)
+	}
+	got, err := w.r.RungTwoStatement(w.t.Context(), open[0].ID, w.pg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const wait = "2 extra promises of revision 1 wait for the human's Keep it or Drop it on their pages, and the plan takes no confirmation before each is decided:\n" +
+		"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409\n" +
+		"- holdout 3: An edge a to b and b to a both draw\n  inputs: edges a-b and b-a\n  expected: two arrows\n"
+	if !strings.Contains(got, wait) {
+		t.Fatalf("the statement\n%s\nwant it to hold\n%s", got, wait)
+	}
+	if _, err := w.pg.AppendCaseStep(w.t.Context(), cases.CaseStep{CaseID: open[0].ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.r.HandUpRung2(w.t.Context(), "t-plan", open[0].ID, "", factoryd.RungTwoRecommendation{}, nil); err != nil {
+		t.Fatalf("rung 2's hand-up: %v", err)
+	}
+	var face map[string]any
+	for _, e := range w.eventRows(kernel.EventQuestionAsked) {
+		if id, _ := e["case_id"].(float64); int64(id) == open[0].ID && e["ask"] != nil {
+			face = e
+		}
+	}
+	if why := "The plan's cards start only once its 2 extra promises are kept or dropped."; face["why"] != why {
+		t.Fatalf("the face's why %q, want %q", face["why"], why)
+	}
+	if ask, _ := face["ask"].(string); !strings.HasSuffix(ask, " need changes before its 2 extra promises are settled?") {
+		t.Fatalf("the face's ask %q, want it to ask for changes before the 2 extra promises are settled", ask)
+	}
+	offers, _ := face["offers"].([]any)
+	for _, o := range offers {
+		if m, _ := o.(map[string]any); m["value"] == cases.AnswerConfirmPlan {
+			t.Fatalf("the face offers %+v, want no confirmation while extra promises wait", offers)
+		}
+	}
+	if len(offers) == 0 {
+		t.Fatalf("the face %+v offers nothing, want a request for changes", face)
+	}
+}

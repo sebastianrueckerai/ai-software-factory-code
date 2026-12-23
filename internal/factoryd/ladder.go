@@ -2016,7 +2016,13 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c cases.Case, reas
 			f = cases.FactsOf(c)
 		}
 		fence := func(s string) string { return r.untrusted(t, s) }
-		face = FaceRow(r.fencedChoices(t, c), t, f, note, up, fence, r.scrub)
+		page := c
+		if planAsk(c) {
+			if page, err = planPage(ctx, r.store, c); err != nil {
+				log.Printf("task %s: the plan of case %d: %v", t.ID, c.ID, err)
+			}
+		}
+		face = FaceRow(r.fencedChoices(t, page), t, f, note, up, fence, r.scrub)
 		if slices.Contains(f.Partial, cases.PartialTimeline) {
 			face[faceUnweighed] = true
 		}
