@@ -18,11 +18,12 @@ import (
 // The hold-outs (the spec-intake concept, piece 6): criteria the confirmed
 // spec's list misses, whose tests are blind to the planner and the builder
 // by routing and storage; the planner reads their claims alone. A
-// confirmation round's zone proposes them for what its revision changes,
-// the review model stating each as a claim with its inputs and expected
-// numbers beside the project's past revert reasons and the plan's standing
-// ones, and no code; the human okays or drops each, and the prover writes
-// an okayed one's test later, as it does every criterion's. Every blind
+// confirmation round's zone proposes them once per criterion, for the
+// criteria no earlier round asked for, the review model stating each as a
+// claim with its inputs and expected numbers beside the project's past
+// revert reasons and the plan's standing ones, and no code; the human
+// okays or drops each, and the prover writes an okayed one's test later,
+// as it does every criterion's: no card's brief changes for it. Every blind
 // proof is a plan_proofs row; stored hold-outs run at the criteria gate of
 // the plan's integration card, their verdicts on the gate's timeline line
 // alone.
@@ -54,9 +55,9 @@ type holdoutProposal struct {
 	From     string `json:"from,omitempty" desc:"the past failure the claim comes from"`
 }
 
-// askHoldouts runs a confirmation round's proposal against the newest
-// confirmed revision (holdoutBase): the review model states the claims the
-// spec's criteria miss in one call, and the round's rows land proposed.
+// askHoldouts runs a confirmation round's proposal for the criteria no
+// earlier round asked for (askedCriteria): the review model states the
+// claims they miss in one call, and the round's rows land proposed.
 // The zone shows what landed; the human's only clicks are okay and drop. A
 // failure leaves the round empty, the confirmation question stands on its
 // own, and the timeline names why.
@@ -71,11 +72,11 @@ func (r *proofs) askHoldouts(ctx context.Context, t kernel.Task, revision int, p
 			return nil // an activity retry: the round asked already
 		}
 	}
-	if err := r.store.SweepPlanProofs(ctx, t.ID); err != nil {
+	asked, err := r.askedCriteria(ctx, t.ID, revision, rows)
+	if err != nil {
 		return err
 	}
-	base, err := r.holdoutBase(ctx, t.ID)
-	if err != nil {
+	if err := r.store.SweepPlanProofs(ctx, t.ID); err != nil {
 		return err
 	}
 	reverts, err := r.store.PastReverts(ctx, t.Repository)
@@ -86,7 +87,7 @@ func (r *proofs) askHoldouts(ctx context.Context, t kernel.Task, revision int, p
 	if alias == "" {
 		return nil
 	}
-	proposals, err := r.ProposeHoldouts(ctx, t, revision, p, base, alias, reverts)
+	proposals, err := r.ProposeHoldouts(ctx, t, revision, p, asked, alias, reverts)
 	if err != nil {
 		r.record(ctx, t.ID, "holdouts_not_drafted", map[string]any{"round": revision, "reason": err.Error()})
 		return nil
@@ -106,32 +107,57 @@ func (r *proofs) askHoldouts(ctx context.Context, t kernel.Task, revision int, p
 	return nil
 }
 
-// holdoutBase is the newest revision of plan id a human confirmed, the
-// one a round proposes against; nil for none.
-func (r *proofs) holdoutBase(ctx context.Context, id string) (*plans.Plan, error) {
-	confirmed, ok, err := r.store.PlanConfirmed(ctx, id)
-	if err != nil || !ok || confirmed < 1 {
-		return nil, err
+// askedCriteria are the criteria of plan id's revisions before revision
+// whose round asked for extra promises and reached a decision: its
+// confirmation answered, or one of its proposals kept or dropped (rows,
+// read before a sweep). A criterion among them was asked for once and asks
+// no more, whatever revisions follow.
+func (r *proofs) askedCriteria(ctx context.Context, id string, revision int, rows []gateresults.PlanProof) ([]plans.PlanCriterion, error) {
+	decided := map[int]bool{}
+	for _, h := range rows {
+		if h.Origin == gateresults.ProofOriginHoldout && h.State != gateresults.ProofProposed && h.DropReason != sweptReason {
+			decided[h.Round] = true
+		}
 	}
-	rev, ok, err := r.store.PlanRevision(ctx, id, confirmed)
-	if err != nil || !ok {
-		return nil, err
+	var out []plans.PlanCriterion
+	for n := 1; n < revision; n++ {
+		if !decided[n] {
+			qs, err := r.store.PlanQuestions(ctx, id, n)
+			if err != nil {
+				return nil, err
+			}
+			if !slices.ContainsFunc(qs, func(q plans.PlanQuestion) bool { return q.Kind == plans.QuestionConfirmation && q.Answered() }) {
+				continue
+			}
+		}
+		rev, ok, err := r.store.PlanRevision(ctx, id, n)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		p, err := revisionPlan(rev)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p.Criteria...)
 	}
-	p, err := revisionPlan(rev)
-	return &p, err
+	return out, nil
 }
 
 // ProposeHoldouts is the one model call: the confirmed spec, the plan's
-// criteria, what revision p changes against base (holdoutScope), the
-// plan's standing hold-outs and the project's past failures in, the
-// proposals out, each a proposed row of origin hold-out, its texts whole.
-// A revision that changes no criterion and adds no card proposes none and
-// calls no model. Ids off the charset are refused, as is a claim holding a
-// question mark, an ask rather than a claim, and an id or a claim that
-// repeats a standing one (HoldoutAnswer.Faults).
-func (r *proofs) ProposeHoldouts(ctx context.Context, t kernel.Task, revision int, p plans.Plan, base *plans.Plan, alias string, reverts []string) ([]gateresults.PlanProof, error) {
-	scope := holdoutScope(base, p)
-	if len(scope.Criteria) == 0 && len(scope.Cards) == 0 {
+// criteria, those of them asked holds not (holdoutScope), the plan's
+// standing hold-outs and the project's past failures in, the proposals
+// out, each a proposed row of origin hold-out, its texts whole. A
+// revision whose every criterion was asked for proposes none and calls no
+// model, whatever its cards and briefs change. Ids off the charset are
+// refused, as is a claim holding a question mark, an ask rather than a
+// claim, and an id or a claim that repeats a standing one
+// (HoldoutAnswer.Faults).
+func (r *proofs) ProposeHoldouts(ctx context.Context, t kernel.Task, revision int, p plans.Plan, asked []plans.PlanCriterion, alias string, reverts []string) ([]gateresults.PlanProof, error) {
+	scope := holdoutScope(asked, p)
+	if len(scope) == 0 {
 		return nil, nil
 	}
 	spec := p.Spec
@@ -142,7 +168,7 @@ func (r *proofs) ProposeHoldouts(ctx context.Context, t kernel.Task, revision in
 	if err != nil {
 		return nil, err
 	}
-	input := holdoutInput{Spec: spec, Criteria: p.Criteria, ProposeFor: scope, Standing: []standingHoldout{}, PastFailures: reverts, Max: MaxHoldouts,
+	input := holdoutInput{Spec: spec, Criteria: p.Criteria, ProposeFor: scope, Standing: []standingHoldout{}, PastFailures: reverts,
 		taken: map[string]bool{}, claims: map[string]standingHoldout{}}
 	next := 1
 	for _, h := range takenRows {
@@ -178,34 +204,19 @@ func (r *proofs) ProposeHoldouts(ctx context.Context, t kernel.Task, revision in
 	return out, nil
 }
 
-// holdoutInput is the proposal call's input; taken are the ids its
-// proposals must not take, the plan's criteria's and its earlier hold-outs',
-// and claims the standing hold-outs by their folded claim (foldedClaim),
-// which a proposal must not repeat (HoldoutAnswer.Faults).
+// holdoutInput is the proposal call's input: propose_for the ids of the
+// criteria it proposes for; taken are the ids its proposals must not
+// take, the plan's criteria's and its earlier hold-outs', and claims the
+// standing hold-outs by their folded claim (foldedClaim), which a
+// proposal must not repeat (HoldoutAnswer.Faults).
 type holdoutInput struct {
 	Spec         *plans.Spec           `json:"spec"`
 	Criteria     []plans.PlanCriterion `json:"criteria"`
-	ProposeFor   holdoutFocus          `json:"propose_for"`
+	ProposeFor   []string              `json:"propose_for"`
 	Standing     []standingHoldout     `json:"standing_extra_promises"`
 	PastFailures []string              `json:"past_failures"`
-	Max          int                   `json:"max"`
 	taken        map[string]bool
 	claims       map[string]standingHoldout
-}
-
-// holdoutFocus is what a revision changes against the revision a human
-// confirmed last: the ids of the criteria it adds or whose promise it
-// changes, and the cards it adds.
-type holdoutFocus struct {
-	Criteria []string      `json:"criteria"`
-	Cards    []holdoutCard `json:"cards"`
-}
-
-// holdoutCard is a card a revision adds, as the proposer reads it.
-type holdoutCard struct {
-	Key     string `json:"key"`
-	Title   string `json:"title"`
-	Summary string `json:"summary,omitempty"`
 }
 
 // standingHoldout is a hold-out of the plan a decision reached, as the
@@ -218,37 +229,23 @@ type standingHoldout struct {
 	DropReason string `json:"drop_reason,omitempty"`
 }
 
-// holdoutScope is what revision p proposes hold-outs for against base,
-// the revision a human confirmed last: each criterion base holds neither
-// under its id nor under the id it replaces with the same promise
-// (samePromise), so a criterion moved to another package changes none,
-// and each card base does not hold. With no base, every criterion and card.
-func holdoutScope(base *plans.Plan, p plans.Plan) holdoutFocus {
-	held, cards := map[string]plans.PlanCriterion{}, map[string]bool{}
-	if base != nil {
-		for _, c := range base.Criteria {
-			held[c.ID] = c
-		}
-		for _, c := range base.Cards {
-			cards[c.Key] = true
-		}
+// holdoutScope is the ids of p's criteria asked holds not: neither under
+// its id nor under the id it replaces with the same promise (samePromise),
+// so a criterion moved to another package asks none. With nothing asked,
+// every criterion.
+func holdoutScope(asked []plans.PlanCriterion, p plans.Plan) []string {
+	held := map[string][]plans.PlanCriterion{}
+	for _, c := range asked {
+		held[c.ID] = append(held[c.ID], c)
 	}
-	f := holdoutFocus{Criteria: []string{}, Cards: []holdoutCard{}}
+	out := []string{}
 	for _, c := range p.Criteria {
-		was, ok := held[c.ID]
-		if !ok && c.Replaces != "" {
-			was, ok = held[c.Replaces]
-		}
-		if !ok || !samePromise(was, c) {
-			f.Criteria = append(f.Criteria, c.ID)
+		was := append(slices.Clone(held[c.ID]), held[c.Replaces]...)
+		if !slices.ContainsFunc(was, func(w plans.PlanCriterion) bool { return samePromise(w, c) }) {
+			out = append(out, c.ID)
 		}
 	}
-	for _, c := range p.Cards {
-		if !cards[c.Key] {
-			f.Cards = append(f.Cards, holdoutCard{Key: c.Key, Title: c.Title, Summary: c.Summary})
-		}
-	}
-	return f
+	return out
 }
 
 // samePromise tells whether criteria a and b promise the same: alike but

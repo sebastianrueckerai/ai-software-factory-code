@@ -359,9 +359,9 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 		settle = HoldoutsWait(revision, open) + "\n"
 	}
 	cost := cardfaces.RoundCost(round)
-	revise := " Requesting changes sends the plan back to the planner with your words."
+	revise := " Requesting changes sends the plan back to the planner with your words, for its spec, its criteria and its cards."
 	if cost != "" {
-		revise = " Requesting changes sends the plan back to the planner with your words; " + cost + "."
+		revise = " Requesting changes sends the plan back to the planner with your words, for its spec, its criteria and its cards; " + cost + "."
 	}
 	if c.Kind == casekinds.CasePlanQuestion {
 		choices, changes := cardfaces.FactStrings(c, "choices"), cardfaces.FactStrings(c, "changes")

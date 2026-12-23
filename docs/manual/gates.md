@@ -1667,15 +1667,21 @@ is refused, and `close` ends it. A hold-out is a claim with its inputs
 and expected numbers and no code, shown as `holdout-<idx>` outside the
 prover's brief.
 
-A confirmation round proposes hold-outs only for what its revision
-changes against the newest revision a human confirmed: the criteria it
-adds or whose promise it changes (a criterion moved to another package
-under a new id, its claim, inputs and expected values kept, changes
-none) and the cards it adds. A revision that changes neither, as one
-that only moves criteria or rewords the spec, calls no model. The
+A plan's criteria are asked for hold-outs once each. A confirmation
+round proposes them only for the criteria no earlier round asked for:
+a round asked once its confirmation is answered, or once one of its
+proposals is kept or dropped, so a plan sent back with its round decided
+keeps it. A criterion counts as asked under its id, or under the id it
+replaces with the same claim, inputs and expected values, so one moved
+to another package asks none. A revision whose every criterion was asked
+for, as one that changes only cards and briefs, calls no model. The
 proposer reads the plan's standing hold-outs, each kept or dropped with
 a drop's reason, and factoryd refuses a proposal whose id, or whose
-claim in lower case with its letters and digits alone, repeats one.
+claim in lower case with its letters and digits alone, repeats one. The
+answer's schema bounds the proposals at five, and an empty list is a
+valid answer. A kept hold-out changes no card: its test is the prover's,
+no brief carries it, and the gate on the stage's last card runs it,
+where a red one opens to that card's builder.
 
 A human drops a kept hold-out at any time before a criteria gate of the
 plan's cards found it green: the plan card's fold lists each hold-out a

@@ -189,7 +189,7 @@ type DeltaCard struct {
 
 // HoldoutAnswer is the hold-out proposer's answer.
 type HoldoutAnswer struct {
-	Holdouts []holdoutProposal `json:"holdouts" max:"maxHoldouts" desc:"none when no claim is worth a test"`
+	Holdouts []holdoutProposal `json:"holdouts" max:"maxHoldouts" desc:"the claims the criteria of propose_for miss; none when they cover the outcome"`
 }
 
 // Faults are what the proposals' schema cannot say, input the call's

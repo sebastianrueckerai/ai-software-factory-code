@@ -222,6 +222,11 @@ resources page, a period that recurs and no instant.
   is posted on the issue, which the building agents read. Below full
   auto a human keeps or drops each on its page, whose ask quotes the
   claim and whose story names its test's inputs and expected values.
+  The wake's line and the page's Keep it say what a kept one does: the
+  prover writes its hidden test, which no card's brief carries, and the
+  gate on the stage's last card runs it. A confirmation's request for
+  changes says it sends the plan back for its spec, its criteria and its
+  cards.
   The plan card
   reaches Needs you and the card's drawer only once a case of its
   revision is at the human; until then the plan sits in In progress and

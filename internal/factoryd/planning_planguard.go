@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -38,10 +39,11 @@ func OpenHoldouts(proofs []gateresults.PlanProof, revision int) []gateresults.Pl
 
 // HoldoutOffer is what an agent asked to keep or drop the extra promises
 // open of revision reads: each by its number with its claim, its inputs
-// and what it expects, and how it keeps or drops one.
+// and what it expects, how it keeps or drops one, and what a kept one
+// does (cases.KeptPromise).
 func HoldoutOffer(revision int, open []gateresults.PlanProof) string {
 	lines := []string{fmt.Sprintf("This revision's extra promises wait to be kept or dropped before its confirmation. "+
-		"Keep or drop each with the answer tool (revision %d, holdout its number, decision %s or %s, your reason as text).", revision, DecisionKeep, DecisionDrop)}
+		"Keep or drop each with the answer tool (revision %d, holdout its number, decision %s or %s, your reason as text). A kept one: %s", revision, DecisionKeep, DecisionDrop, cases.KeptPromise)}
 	for _, p := range open {
 		lines = append(lines, cardfaces.HoldoutFactOf(p).Line())
 	}

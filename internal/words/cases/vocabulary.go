@@ -130,7 +130,7 @@ var Vocabulary = []Answer{
 	{Action: AnswerNeedsMe, Variant: VariantAlone, Label: "Let it run alone", Effect: "The routine files its card for an agent."},
 	{Action: AnswerNeedsMe, Variant: VariantFile, Label: "Follow the file", Effect: "The routine files its card as its file says."},
 	{Action: AnswerRunNow, Label: "Run it now", Effect: "Runs the routine now."},
-	{Action: AnswerKeepHoldout, Label: "Keep it", Effect: "The promise joins the plan."},
+	{Action: AnswerKeepHoldout, Label: "Keep it", Effect: KeptPromise},
 	{Action: AnswerDropHoldout, Label: "Drop it", Effect: "The promise leaves the plan."},
 	{Action: AnswerDropHoldout, Variant: VariantKept, Label: "Drop it", Effect: "The kept promise leaves the plan: no test of it is written or run.",
 		Fields: []Field{RequiredNote("Why it goes", "What makes the promise wrong")}},
@@ -142,6 +142,10 @@ var Vocabulary = []Answer{
 
 // noteField is the field of an answer that takes the human's note.
 const noteField = "note"
+
+// KeptPromise is what keeping an extra promise does, as the human's Keep
+// it and the agent's keep read it.
+const KeptPromise = "The prover writes its hidden test, which no card's brief carries, and the gate on the stage's last card runs it. A red one opens to that card's builder."
 
 func optionalNote(label string) Field {
 	return Field{Name: noteField, Label: label, Kind: FieldText, Default: None}
