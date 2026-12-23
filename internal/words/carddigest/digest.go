@@ -324,8 +324,9 @@ type DigestStep struct {
 	// AtFile are the ids of an audit line's findings at a file, the ones a
 	// confirmation covers
 	AtFile []string `json:"-"`
-	// Refused marks a check-in whose every call was refused, which ended
-	// as a handover with no note
+	// Refused marks a check-in that judged nothing and ended as a
+	// handover with no note: its every call was refused, or at a
+	// session's start it gave no answer
 	Refused bool `json:"-"`
 }
 

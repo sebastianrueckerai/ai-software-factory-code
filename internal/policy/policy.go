@@ -439,8 +439,8 @@ type Limits struct {
 	// Absent: DefaultCheckinCalls.
 	CheckinCalls int `yaml:"checkin_calls,omitempty" json:"checkin_calls,omitempty"`
 	// CheckinTime is how long one check-in conversation may run before
-	// its ask goes to a human; 0 means CheckinCallTime for each of its
-	// calls (CheckinTimeCap).
+	// it fails; 0 means CheckinCallTime for each of its calls
+	// (CheckinTimeCap).
 	CheckinTime time.Duration `yaml:"checkin_time,omitempty" json:"checkin_time,omitempty"`
 	// CheckinTailKiB is the parent session record's tail cut into the
 	// check-in's statement. Absent: DefaultCheckinTailKiB.

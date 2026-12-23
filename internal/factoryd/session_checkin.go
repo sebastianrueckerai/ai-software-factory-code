@@ -737,10 +737,12 @@ func priorIDs(priors []sessionfacts.PriorFinding) string {
 // call, and once more it is the call cap's stop (checkin_call_cap).
 // The last call comes at the call cap or once an evidence call as long as
 // the longest so far would not end before the answer is due, whichever is
-// first, and an evidence call still running when the answer is due is
-// cut. An answer call the cap cuts fails it at its time cap
-// (checkin_time_cap). A scheduled check-in that fails this way continues,
-// its reason kind kept. Every call lands in the record.
+// first, and an evidence call is cut where the answer would keep less than
+// the reserve evidenceDue gives it. An answer call the cap cuts fails it at
+// its time cap (checkin_time_cap). A scheduled check-in that fails this
+// way continues, and one at a session's start hands over with no note and
+// no verdicts, as a refused one does; each keeps its reason kind. Every
+// call lands in the record.
 func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gateresults.CheckInAsk, parent []byte, chat checkinChat, tools podTools, callsLeft int, eurLeft float64, sessions, handoverCap int, timeCap time.Duration) gateresults.CheckInOutcome {
 	start := time.Now()
 	rec := &sessionfacts.CheckInRecord{Model: alias, ParentSession: ask.ParentSession, Moment: ask.Moment, TailBytes: len(parent)}
@@ -748,10 +750,15 @@ func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gat
 	var parsed checkinAnswer
 	stop := func(kind, reason string) gateresults.CheckInOutcome {
 		decision := cases.RungHandUp
-		if scheduled(ask) {
+		switch {
+		case scheduled(ask):
 			// a scheduled check-in that gave no answer named no failure:
 			// the session runs on
 			decision = cases.ActContinue
+		case ask.Moment != sessionfacts.CheckInSession:
+			// a start check-in that gave no answer judged nothing: the
+			// session runs on the findings as the gates raised them
+			decision = sessionfacts.CheckHandover
 		}
 		rec.Decision, rec.ReasonKind, rec.Reason = decision, kind, reason
 		return gateresults.CheckInOutcome{Decision: decision, ReasonKind: kind, Reason: reason, Record: rec}
@@ -905,7 +912,8 @@ type convEnd struct {
 // and once more it is the call cap's end. The last
 // call comes at the call cap or once an evidence call as long as the
 // longest so far would not end before the answer is due, whichever is
-// first, and an evidence call still running when the answer is due is cut.
+// first, and an evidence call is cut where the answer would keep less than
+// the reserve evidenceDue gives it.
 // A call the time cap cuts ends it at the time cap. A provider that refuses
 // a call ends it refused. Every call lands in the result.
 func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, alias string, c conversation) convEnd {
@@ -950,11 +958,12 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 		if last {
 			req.ToolChoice = ForcedToolChoice(c.Answer.Name)
 		} else {
-			callCtx, cancelCall = context.WithDeadline(ctx, due())
+			callCtx, cancelCall = context.WithDeadline(ctx, start.Add(evidenceDue(c.TimeCap, time.Since(start), longest)))
 		}
 		calls++
 		at := time.Now()
 		resp, err := chat.Call(callCtx, taskID, alias, req)
+		cut := errors.Is(callCtx.Err(), context.DeadlineExceeded)
 		cancelCall()
 		d := time.Since(at)
 		longest = max(longest, d)
@@ -964,7 +973,7 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 			if time.Since(start) >= c.TimeCap {
 				return finish(convTimeCap, "")
 			}
-			if !last && ctx.Err() == nil && !time.Now().Before(due()) {
+			if !last && ctx.Err() == nil && cut {
 				continue // the evidence call ran into the answer's reserve
 			}
 			return finish(convRefused, textutil.OneLine(c.Scrub(err.Error())), err)
@@ -1038,6 +1047,15 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 // evidence call.
 func CheckinAnswerDue(timeCap, longest time.Duration) time.Duration {
 	return timeCap - min(timeCap/2, max(policy.CheckinCallTime, 2*longest))
+}
+
+// evidenceDue is how long after the check-in starts an evidence call made
+// at elapsed is cut: the answer's due as if that call were the longest and
+// ran a third of the time left, so the answer keeps twice that third, or
+// twice the longest call so far, held between policy.CheckinCallTime and
+// half the cap.
+func evidenceDue(timeCap, elapsed, longest time.Duration) time.Duration {
+	return CheckinAnswerDue(timeCap, max(longest, (timeCap-elapsed)/3))
 }
 
 // DueOwnLine is the line after a statement that ends at its own sentence:

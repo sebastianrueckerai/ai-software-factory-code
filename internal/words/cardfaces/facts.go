@@ -874,11 +874,11 @@ func CheckinStep(scrub *redact.Scrubber, step carddigest.DigestStep, l TimelineL
 		shown = "cut, " + l.Decision
 	}
 	step.Kind, step.Actor, step.Findings, step.State = "checkin", moment, byState[sessionfacts.CheckConfirmed], decision
-	reason := l.Reason
+	reason, kind := l.Reason, ""
 	if l.Record != nil {
-		reason = cmp.Or(l.Record.Reason, reason)
+		reason, kind = cmp.Or(l.Record.Reason, reason), l.Record.ReasonKind
 	}
-	step.Refused = strings.HasPrefix(reason, sessionfacts.CheckinRefusedReason)
+	step.Refused = strings.HasPrefix(reason, sessionfacts.CheckinRefusedReason) || decision == sessionfacts.CheckHandover && sessionfacts.CheckinFailedKind(kind)
 	step.Message = MessageText(scrub, l.Guidance)
 	step.Outcome = strings.Join(append(parts, shown), ", ")
 	return step

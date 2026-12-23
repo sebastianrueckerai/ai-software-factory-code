@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
@@ -414,4 +415,86 @@ func TestAFollowUpFindingNamesThePutThatFixesIt(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("findings =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
+}
+
+// An evidence call is cut where the answer keeps twice a third of the time
+// left, or twice the longest call so far, held between 90 s and half the
+// cap: of a 10-minute check-in at 40 s with 20 s the longest, the call made
+// then ends at 5m0s, half the cap (the 397 s call of 2026-12-23 ran to
+// 7m18s and left the answer 2m42s). Late in the conversation the reserve
+// shrinks with the time left, down to the 90 s floor.
+func TestAnEvidenceCallLeavesTheAnswerTwiceItsOwnTime(t *testing.T) {
+	for _, tc := range []struct {
+		elapsed, longest, want time.Duration
+	}{
+		{40 * time.Second, 20 * time.Second, 5 * time.Minute},
+		{7 * time.Minute, 20 * time.Second, 8 * time.Minute},
+		{8 * time.Minute, 20 * time.Second, 8*time.Minute + 30*time.Second},
+		{7 * time.Minute, 3 * time.Minute, 5 * time.Minute},
+	} {
+		if got := evidenceDue(10*time.Minute, tc.elapsed, tc.longest); got != tc.want {
+			t.Errorf("evidenceDue(10m, %s, %s) = %s, want %s", tc.elapsed, tc.longest, got, tc.want)
+		}
+	}
+}
+
+// stallChat answers nothing: each call runs until its context ends.
+type stallChat struct{ calls int }
+
+func (c *stallChat) Call(ctx context.Context, _, _ string, _ CheckinRequest) (CheckinResponse, error) {
+	c.calls++
+	<-ctx.Done()
+	return CheckinResponse{}, ctx.Err()
+}
+
+// A check-in at a session's start that gives no answer, at its time cap or
+// after an unreadable repair, judged nothing: the session runs on the
+// findings as the gates raised them, with no note, and the record keeps the
+// failure's kind. A detector's check-in hands up as before. An evidence call
+// that runs into the answer's reserve is cut and the answer is asked next.
+func TestACheckinAtTheStartThatGivesNoAnswerLetsTheSessionRun(t *testing.T) {
+	gate := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: "s1",
+		Findings: []sessionfacts.CheckFinding{{Text: "this card changes .forgejo/layers/go.mod"}}}
+	dead := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInDead, ParentSession: "s1", Stop: "no push"}
+	trip := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: "s1",
+		Trip: &sessionfacts.TripReport{Detector: sessionfacts.TripRepetition, Detail: "the detail"}}
+	unreadable := []map[string]any{{"decision": "bogus"}, {"decision": "bogus"}}
+	run := func(ask *gateresults.CheckInAsk, chat checkinChat, timeCap time.Duration) gateresults.CheckInOutcome {
+		return (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", ask, nil, chat,
+			&runnerTools{}, 20, 5, 1, 2000, timeCap)
+	}
+	stall := &stallChat{}
+	out := run(gate, stall, 300*time.Millisecond)
+	if out.Decision != sessionfacts.CheckHandover || out.Handover != "" || len(out.Verdicts) != 0 ||
+		out.ReasonKind != sessionfacts.CheckTimeCap || out.Reason != "check-in time cap reached after 300ms" || out.Record.Decision != sessionfacts.CheckHandover {
+		t.Fatalf("gate at the time cap: %+v, record %+v; want a handover with no note under checkin_time_cap", out, out.Record)
+	}
+	if stall.calls != 2 {
+		t.Fatalf("gate at the time cap: %d calls, want the evidence call cut and the answer call", stall.calls)
+	}
+	for name, ask := range map[string]*gateresults.CheckInAsk{"gate": gate, "dead": dead} {
+		out := run(ask, &scriptedChat{answers: unreadable}, 10*time.Minute)
+		if out.Decision != sessionfacts.CheckHandover || out.Handover != "" || out.ReasonKind != sessionfacts.CheckUnreadable {
+			t.Fatalf("%s unreadable: %+v; want a handover with no note under checkin_unreadable", name, out)
+		}
+	}
+	if out := run(trip, &scriptedChat{answers: unreadable}, 10*time.Minute); out.Decision != cases.RungHandUp || out.ReasonKind != sessionfacts.CheckUnreadable {
+		t.Fatalf("detector unreadable: %+v; want the hand-up under checkin_unreadable", out)
+	}
+}
+
+// A check-in's first evidence call, of a 10-minute check-in with no call
+// before it, is cut at 5m0s: as if it ran a third of the 10 minutes, the
+// answer keeps twice that, held to half the cap. The answer's due with no
+// call measured, 8m30s, would leave the answer 90 s.
+func TestTheFirstEvidenceCallIsCutWhereTheAnswerKeepsHalfTheCap(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gate := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: "s1",
+			Findings: []sessionfacts.CheckFinding{{Text: "this card changes .forgejo/layers/go.mod"}}}
+		out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", gate, nil, &stallChat{},
+			&runnerTools{}, 20, 5, 1, 2000, 10*time.Minute)
+		if calls := out.Record.Calls; len(calls) != 2 || calls[0].Duration != 5*time.Minute || calls[1].Duration != 5*time.Minute {
+			t.Fatalf("calls %+v; want the evidence call cut at 5m0s and the answer given the 5 minutes left", calls)
+		}
+	})
 }
