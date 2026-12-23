@@ -9,5 +9,6 @@ func (p *roll) activities() map[string]any {
 		stepnames.ActivityAwaitRollout: p.AwaitRollout,
 		stepnames.ActivityWatchRoll:    p.WatchRoll,
 		stepnames.ActivityRevertRoll:   p.RevertRoll,
+		stepnames.ActivityKeepRoll:     p.KeepRoll,
 	}
 }

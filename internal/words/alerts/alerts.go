@@ -81,6 +81,13 @@ type Alert struct {
 	Detail      map[string]any
 }
 
+// Held reports whether a is a firing a rollout's window held, not filed
+// and not judged yet: the alert intake files it once no window holds and
+// it still fires, and judges it noise when it ends before.
+func (a Alert) Held() bool {
+	return a.Verdict == "" && a.Detail["roll_window"] != nil && a.Detail["issue"] == nil
+}
+
 // TripVerdict is a supervisor decision as an alert verdict: a continue or
 // a gate's wait found the trip was noise, every other action acted on a
 // real problem.

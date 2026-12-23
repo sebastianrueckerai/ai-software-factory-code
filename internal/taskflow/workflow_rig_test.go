@@ -89,6 +89,7 @@ type rig struct {
 	tripInputs   []cases.TripInput
 	rollouts     int
 	reverts      []string
+	kept         []int64
 	rollCuts     int
 	fundingCalls int
 
@@ -300,6 +301,10 @@ func (h *rig) stubs() map[string]any {
 		stepnames.ActivityRevertRoll: func(_ context.Context, _ string, _ int64, why string) (cases.RollReverted, error) {
 			h.reverts = append(h.reverts, why)
 			return cases.RollReverted{PR: 77}, nil
+		},
+		stepnames.ActivityKeepRoll: func(_ context.Context, _ string, pr int64) (string, error) {
+			h.kept = append(h.kept, pr)
+			return "", nil
 		},
 		stepnames.ActivityProviderWait:  func(context.Context, string, plans.ProviderWait) error { return nil },
 		stepnames.ActivityAlertPreCheck: func(context.Context, string) (bool, error) { return true, nil },

@@ -64,6 +64,10 @@ const (
 	// CaseArchitecture is a structure rule that refused the card again
 	// after its corrections: the architect decides it
 	CaseArchitecture CaseKind = "architecture"
+	// CaseRollRevert is a roll the watch after its rollout judged failed
+	// whose revert did not merge: a human merges the revert or keeps the
+	// roll
+	CaseRollRevert CaseKind = "roll_revert"
 )
 
 // RoomKind reports whether a stop of kind k ends only by room, more

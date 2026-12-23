@@ -6,9 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -32,8 +35,27 @@ func rtRevert(t *testing.T, w *rtWorld, pr int64, why string) (cases.RollReverte
 	return got, err
 }
 
+// rtProtectMain gives the code repository's main the protection it has
+// live: factory-merge alone merges, after one approval, which factory-gate
+// may give.
+func (w *rtWorld) rtProtectMain() {
+	w.t.Helper()
+	for user, token := range map[string]string{gateresults.MergeUser: "merge-tok", factoryd.GateUser: "gate-tok"} {
+		w.f.AddUser(user, "pw")
+		w.f.AddToken(token, user)
+		w.f.Grant(rtCode, user, "write")
+	}
+	w.fj.Seeded[policy.SecretMerge], w.fj.Seeded[policy.SecretGate] = "merge-tok", "gate-tok"
+	repo := w.f.Repo(rtCode)
+	w.f.Edit(func() {
+		repo.Protections["main"] = map[string]any{"enable_merge_whitelist": true, "merge_whitelist_usernames": []any{gateresults.MergeUser},
+			"enable_approvals_whitelist": true, "approvals_whitelist_username": []any{factoryd.GateUser}, "required_approvals": float64(1), "dismiss_stale_approvals": true}
+	})
+}
+
 // A roll's merged pull request is taken back by a pull request of the bot
-// that is approved and merged: main loses the roll's files again.
+// that factory-gate approves and factory-merge merges, as main's protection
+// lets no other account merge: main loses the roll's files again.
 func TestRevertRollMergesTheRevert(t *testing.T) {
 	w := newRtWorld(t)
 	w.rtTask("t-roll", kernel.SourceRoll, "running")
@@ -41,6 +63,7 @@ func TestRevertRollMergesTheRevert(t *testing.T) {
 	if _, ok := w.f.File(rtCode, "main", "rolled.txt"); !ok {
 		t.Fatal("the roll did not land")
 	}
+	w.rtProtectMain()
 	got, err := rtRevert(t, w, pr, "the gateway did not answer")
 	if err != nil {
 		t.Fatal(err)
@@ -55,8 +78,32 @@ func TestRevertRollMergesTheRevert(t *testing.T) {
 	if err != nil || !state.Merged || state.Title != "Revert the roll of pull request #"+strconv.FormatInt(pr, 10) {
 		t.Fatalf("revert pull request = %+v, %v", state, err)
 	}
+	if by := w.f.Issue(rtCode, got.PR).Pull.MergedBy; by != gateresults.MergeUser {
+		t.Fatalf("the revert merged as %s, want %s", by, gateresults.MergeUser)
+	}
 	again, err := rtRevert(t, w, pr, "the gateway did not answer")
 	if err != nil || again.PR != got.PR {
 		t.Fatalf("a second revert = %+v, %v; want the same pull request %d", again, err, got.PR)
+	}
+}
+
+// A human's keep closes the revert's open pull request with a note; a
+// revert merged meanwhile is not kept, and the answer says why.
+func TestKeepRollClosesTheRevert(t *testing.T) {
+	w := newRtWorld(t)
+	w.rtTask("t-roll", kernel.SourceRoll, "running")
+	w.f.Commit(rtCode, "revert", "revert", map[string]string{"reverted.txt": "y\n"})
+	open := w.f.AddPull(rtCode, "", "revert", "main", w.f.BotUser, "Revert the roll of pull request #1")
+	var why string
+	if err := rtActivity(t, w.rtRunnerOf("", nil, nil), stepnames.ActivityKeepRoll, &why, "t-roll", open.Number); err != nil || why != "" {
+		t.Fatalf("KeepRoll = %q, %v; want the roll kept", why, err)
+	}
+	if st := w.f.Issue(rtCode, open.Number).State; st != "closed" {
+		t.Fatalf("the revert's pull request is %s, want closed", st)
+	}
+	merged := w.rtMergedPull("revert two", map[string]string{"two.txt": "z\n"})
+	want := "pull request #" + strconv.FormatInt(merged, 10) + " merged meanwhile, so main pins the previous images again: Merge the revert waits for them to run"
+	if err := rtActivity(t, w.rtRunnerOf("", nil, nil), stepnames.ActivityKeepRoll, &why, "t-roll", merged); err != nil || why != want {
+		t.Fatalf("KeepRoll of a merged revert = %q, %v; want %q", why, err, want)
 	}
 }

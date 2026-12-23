@@ -1434,15 +1434,27 @@ to a human without the gate supervisor's model call. After the merge the
 roll waits until every image it changed runs on its Deployment, then
 watches the 10 minutes of `rolloutSettle`: the gateway's `/healthz`
 through its Service and the dependency probes, read every 15 seconds (two
-failed reads in a row count), and the alerts of the factory namespace that
-began after the rollout. A rollout the task's wall-clock cap passes
-unconfirmed, and a watch that finds a failure, are reverted: the bot opens
-a pull request that reverts the roll's merge (`factory/roll-revert-<sha>`),
-merges it once its checks hold, and waits for the earlier images to run
+failed reads in a row count), and the alerts of the factory namespace
+first raised in those 10 minutes (the alert row's `raised_at`): an alert
+already open before the rollout never counts, however often it fires
+again. A firing the alert intake holds for a rollout's window counts once
+the intake files it and never once it judges it the rollout's noise, and
+the watch waits past its 10 minutes for that judgment, until 32 minutes
+after it began at the latest (the 30 minutes of `RolloutCap`, the longest
+a window holds, and two of the intake's minute sweeps); a firing still
+held then fails the watch with words that say so. A rollout the task's
+wall-clock cap passes unconfirmed, and a watch that finds a failure, are
+reverted: the bot opens a pull request that reverts the roll's merge
+(`factory/roll-revert-<sha>`), `factory-gate` approves it where `main`
+asks for an approval, `factory-merge` merges it once its checks hold, as
+it merged the roll, and the roll waits for the earlier images to run
 again. The roll ends failed in words that name the failure and the
 revert's pull request. A revert that conflicts with `main`, is refused or
-does not run says so and what a human does: revert the roll's merge on
-`main` by hand. A retried roll, a commit whose roll failed and whose pins
+does not run leaves the roll waiting on a human's `roll_revert` case,
+which names the failure and the revert's pull request and offers Merge
+the revert, which makes and merges the revert once more, and Keep the
+roll, which closes the revert's pull request and ends the roll done, its
+images live by a human's choice. No rung of the ladder answers it. A retried roll, a commit whose roll failed and whose pins
 `main` already holds, is judged live only once the Deployments run those
 pins. A failed roll is
 not retried: any new green commit on `main`, a no-op commit included,

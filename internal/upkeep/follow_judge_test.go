@@ -18,7 +18,7 @@ func followAlertAt(source, namespace string, at time.Time, extra map[string]any)
 	for k, v := range extra {
 		d[k] = v
 	}
-	return alerts.Alert{Kind: alerts.AlertSigNoz, Source: source, Detail: d}
+	return alerts.Alert{Kind: alerts.AlertSigNoz, Source: source, RaisedAt: at, Detail: d}
 }
 
 // Each check of the judgment fails it with its own text. A red chain is

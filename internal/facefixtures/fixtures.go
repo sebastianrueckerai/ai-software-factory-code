@@ -958,6 +958,13 @@ var caseStops = map[casekinds.CaseKind]caseStop{
 		}},
 	casekinds.CasePolicyClass: {"Policy: a project may lower its pool", "Let a project's file set escalation.pool below the factory's default.",
 		checkin(sessionfacts.CheckPolicyClass, "the change touches internal/policy, and the factory's rules let only a human approve such changes", 0)},
+	casekinds.CaseRollRevert: {"Deploy the new images factoryd, gateway", "Roll main's images of factoryd and the gateway out to the factory.",
+		func(_ *builder, t *kernel.Task, f *cases.CaseFacts) cases.TripInput {
+			t.Source = kernel.SourceRoll
+			return taskflow.RollRevertStop("pull request merged by factory-merge after controller's approval; rollout live: factory-gateway, factoryd; " +
+				"the alert “5xx rate above 5 %” of namespace factory fired after the rollout: share of the service's requests that answered 5xx, in %; " +
+				"pull request #3105 reverts it and did not merge: the check “ci / check (pull_request)” of its head 6a1d6fe has the state failure").Input()
+		}},
 }
 
 // failedWhy is the reason a card failed with: its session cap.
@@ -1645,6 +1652,8 @@ func (b *builder) actions() {
 			fx = b.agentCase(GroupAction, name, casekinds.CaseGateStop, func(_ *kernel.Task, f *cases.CaseFacts) { f.Checks = "red" })
 		case cases.ActWaitChecks:
 			fx = b.waitChecks(name)
+		case cases.ActMergeRevert, cases.ActKeepRoll:
+			fx = stopOn(name, casekinds.CaseRollRevert)
 		case cases.ActConfirmAudit:
 			fx = b.card2004(GroupAction, name)
 		case cases.ActExtend:

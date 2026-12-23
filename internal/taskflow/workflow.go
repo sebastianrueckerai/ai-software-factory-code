@@ -605,6 +605,11 @@ const (
 	// on the branch's head when it moved past the wait's. A signal an older
 	// worker took in is left unread: the replay finds no marker for it.
 	versionAskAgain workflow.Version = 1
+	// versionRollRevertAsk (change id "roll-revert-ask"): a roll's revert
+	// that does not merge asks a human (RollRevertStop) to merge the revert
+	// or keep the roll. Read where the revert pass starts. A run from
+	// before ends the roll failed naming what a human does.
+	versionRollRevertAsk workflow.Version = 1
 )
 
 type taskRun struct {
