@@ -22,7 +22,7 @@ type SessionTimeFact struct {
 	Started   time.Time
 	Commands  time.Duration
 	Classes   map[string]*ClassTime
-	Tools     map[string]time.Duration
+	ToolTime  map[string]time.Duration
 	ToolCalls map[string]int
 	Longest   *LongestCommand
 }
@@ -47,7 +47,7 @@ type LongestCommand struct {
 // class, "" for other. A call's start holds no time, its end does, and a
 // call that wrote many files counts once.
 func SessionTimeOf(events []harness.Event, classOf func(command string) string) SessionTimeFact {
-	f := SessionTimeFact{Classes: map[string]*ClassTime{}, Tools: map[string]time.Duration{}, ToolCalls: map[string]int{}}
+	f := SessionTimeFact{Classes: map[string]*ClassTime{}, ToolTime: map[string]time.Duration{}, ToolCalls: map[string]int{}}
 	seen := map[string]bool{}
 	for _, ev := range events {
 		took := commandDuration(ev)
@@ -64,7 +64,7 @@ func SessionTimeOf(events []harness.Event, classOf func(command string) string) 
 		case ev.Kind == harness.EventToolCall, ev.Kind == harness.EventFileChange:
 			if call := detailString(ev, "call_id"); call == "" || !seen[call] {
 				seen[call] = true
-				f.Tools[detailString(ev, "tool")] += took
+				f.ToolTime[detailString(ev, "tool")] += took
 				f.ToolCalls[detailString(ev, "tool")]++
 			}
 			continue
@@ -111,14 +111,14 @@ func (f SessionTimeFact) Event(task, repository string, issue int64, ended time.
 		classes[name] = row
 	}
 	tools, calls := map[string]any{}, map[string]any{}
-	for name, took := range f.Tools {
+	for name, took := range f.ToolTime {
 		tools[name] = took.Milliseconds()
 	}
 	for name, n := range f.ToolCalls {
 		calls[name] = n
 	}
 	detail := map[string]any{"session": f.Session, "attempt": f.Attempt, "wall_ms": ended.Sub(f.Started).Milliseconds(),
-		"commands_ms": f.Commands.Milliseconds(), "classes": classes, "tools": tools, "tool_calls": calls}
+		"commands_ms": f.Commands.Milliseconds(), "classes": classes, "tool_ms": tools, "tool_calls": calls}
 	if f.Longest != nil {
 		detail["longest"] = map[string]any{"class": f.Longest.Class, "ms": f.Longest.Took.Milliseconds(), "command": f.Longest.Command}
 	}

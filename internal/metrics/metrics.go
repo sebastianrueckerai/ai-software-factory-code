@@ -1253,7 +1253,7 @@ func metricSessionTime(ctx context.Context, db *sql.DB, repo string, w metricWin
 	if st.ClassHours, err = hours(`SELECT c.key, sum((c.value ->> 'ms')::float8) / 3600000 FROM events e CROSS JOIN LATERAL jsonb_each(e.detail -> 'classes') c`); err != nil {
 		return st, err
 	}
-	if st.ToolHours, err = hours(`SELECT c.key, sum(c.value::float8) / 3600000 FROM events e CROSS JOIN LATERAL jsonb_each_text(e.detail -> 'tools') c`); err != nil {
+	if st.ToolHours, err = hours(`SELECT c.key, sum(c.value::float8) / 3600000 FROM events e CROSS JOIN LATERAL jsonb_each_text(e.detail -> 'tool_ms') c`); err != nil {
 		return st, err
 	}
 	if err := db.QueryRowContext(ctx, `SELECT count(*), COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY r.v::float8), 0) / 1000
