@@ -105,6 +105,16 @@ var itemWriters = []string{policy.ToolPutSpec, policy.ToolPutStage, policy.ToolP
 // ItemWriter tells whether tool stores one item of a plan a call.
 func ItemWriter(tool string) bool { return slices.Contains(itemWriters, tool) }
 
+// ThinkingCut is the sentence that says how many of the tokens a model step
+// was cut at were thinking, which counts toward its output limit; "" when
+// none were measured.
+func ThinkingCut(thinking int) string {
+	if thinking <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" %d of them were thinking, which counts toward the limit.", thinking)
+}
+
 // CutWay is the way on for a step offered tools whose model step was cut
 // at its output limit, which loses what it was writing: one item a call
 // with the step's item writers, or the prover's next test file; "" for a

@@ -354,10 +354,7 @@ func stepNotesOf(step string, change policy.StepChange) stepNotes {
 // them it spent thinking, which counts toward the limit: what was lost, and
 // the way on of a step with one, else the next file or edit.
 func (n stepNotes) cutMessage(limit, thinking int) string {
-	var spent string
-	if thinking > 0 {
-		spent = fmt.Sprintf(" %d of them were thinking, which counts toward the limit.", thinking)
-	}
+	spent := prompts.ThinkingCut(thinking)
 	if n.way != "" {
 		return fmt.Sprintf("Your last response reached its output limit of %d tokens and was cut, so what it was writing is lost.%s %s.", limit, spent, textutil.Capitalize(n.way))
 	}

@@ -52,9 +52,9 @@ func TestACheckinCallCostsWhatTheGatewayBooked(t *testing.T) {
 	if want := []string{" ", "13310 t-card"}; !slices.Equal(named, want) {
 		t.Fatalf("the calls named %q, want %q", named, want)
 	}
-	answer = `data: {"choices":[{"delta":{"content":"lo"},"finish_reason":"length"}]}` + "\n\n" + `data: {"choices":[],"usage":{"cost":0.05}}` + "\n\n"
-	if resp, err := g.Call(t.Context(), "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i"}); err != nil || resp.Cut != 9000 || resp.UsageEUR != 0.05 || resp.Text != "" {
-		t.Fatalf("the cut call = %+v, %v; want the cut at the gateway's 9000 tokens at 0.05 EUR", resp, err)
+	answer = `data: {"choices":[{"delta":{"content":"lo"},"finish_reason":"length"}]}` + "\n\n" + `data: {"choices":[],"usage":{"cost":0.05,"completion_tokens_details":{"reasoning_tokens":8500}}}` + "\n\n"
+	if resp, err := g.Call(t.Context(), "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i"}); err != nil || resp.Cut != 9000 || resp.Thinking != 8500 || resp.UsageEUR != 0.05 || resp.Text != "" {
+		t.Fatalf("the cut call = %+v, %v; want the cut at the gateway's 9000 tokens, 8500 of them thinking, at 0.05 EUR", resp, err)
 	}
 }
 

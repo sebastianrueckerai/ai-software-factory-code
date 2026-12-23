@@ -656,7 +656,7 @@ type cutChat struct {
 func (c *cutChat) Call(_ context.Context, _, _ string, in CheckinRequest) (CheckinResponse, error) {
 	c.reqs = append(c.reqs, in)
 	if len(c.reqs) == 1 {
-		return CheckinResponse{UsageEUR: 0.07, Cut: OperatorTokens}, nil
+		return CheckinResponse{UsageEUR: 0.07, Cut: OperatorTokens, Thinking: 12000}, nil
 	}
 	return CheckinResponse{ToolName: CheckinAnswerTool, ToolArgs: c.answer}, nil
 }
@@ -673,7 +673,7 @@ func TestACheckinCallCutAtItsOutputLimitAsksTheAnswerNext(t *testing.T) {
 	if len(chat.reqs) != 2 || chat.reqs[0].ToolChoice != nil || chat.reqs[1].ToolChoice == nil {
 		t.Fatalf("%d calls; want the cut evidence call, then the forced answer call", len(chat.reqs))
 	}
-	for _, line := range []string{"Your last call used its whole output limit of 16384 tokens before it called a tool.", "This is your last call: answer now through the answer tool."} {
+	for _, line := range []string{"Your last call used its whole output limit of 16384 tokens before it called a tool. 12000 of them were thinking, which counts toward the limit.", "This is your last call: answer now through the answer tool."} {
 		if !strings.Contains(chat.reqs[1].Input, line) {
 			t.Errorf("the answer call's input lacks %q", line)
 		}

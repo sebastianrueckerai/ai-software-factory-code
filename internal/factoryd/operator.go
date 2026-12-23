@@ -62,6 +62,9 @@ type OperatorMessage struct {
 	// carries them.
 	Cut   bool `json:"-"`
 	Limit int  `json:"-"`
+	// Thinking is the reasoning tokens of the call, the usage chunk's
+	// reasoning_tokens, 0 when the stream carried none.
+	Thinking int `json:"-"`
 	// CostEUR is the call's own cost, the usage.cost of the stream's final
 	// chunk, 0 when the stream carried none; a request never carries it.
 	CostEUR float64 `json:"-"`
@@ -361,7 +364,10 @@ func (m *OperatorModel) callRaw(ctx context.Context, purpose, taskID, thread str
 				} `json:"delta"`
 			} `json:"choices"`
 			Usage *struct {
-				Cost *float64 `json:"cost"`
+				Cost    *float64 `json:"cost"`
+				Details struct {
+					Reasoning int `json:"reasoning_tokens"`
+				} `json:"completion_tokens_details"`
 			} `json:"usage"`
 			Error *struct {
 				Message string `json:"message"`
@@ -375,6 +381,9 @@ func (m *OperatorModel) callRaw(ctx context.Context, purpose, taskID, thread str
 		}
 		if chunk.Usage != nil && chunk.Usage.Cost != nil {
 			answer.CostEUR = *chunk.Usage.Cost
+		}
+		if chunk.Usage != nil {
+			answer.Thinking = max(answer.Thinking, chunk.Usage.Details.Reasoning)
 		}
 		for _, ch := range chunk.Choices {
 			answer.Cut = answer.Cut || ch.FinishReason == "length"
