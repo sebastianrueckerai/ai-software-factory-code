@@ -134,3 +134,21 @@ func TestARevertCardMergesOnlyUnderThePauseThatNamesIt(t *testing.T) {
 		})
 	}
 }
+
+// The cheap turn's checked head holds for the synced head alone: a push past the synced head
+// leaves the merge of the synced head on the checked head's green refused as moved, and the
+// pushed change, which no check judged, is not merged.
+func TestACheckedHeadsGreenMergesNoHeadPushedAfterIt(t *testing.T) {
+	r := newRig(t, nil)
+	g2Green(r)
+	synced := r.fj.Commit(repoFull, "card", "Merge main into the card", map[string]string{"z.go": "package z\n"})
+	pushed := r.fj.Commit(repoFull, "card", "the agent pushes again", map[string]string{"y.go": "package y\n"})
+	g2OpenApproval(t, r)
+	res, err := run[gateresults.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, synced, "sebastian", r.head, []string(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Merged || !res.MovedHead || !strings.Contains(res.Refusal, pushed) || g2Merged(r) {
+		t.Fatalf("result = %+v, merged %v; want a moved-head refusal naming %s", res, g2Merged(r), pushed)
+	}
+}

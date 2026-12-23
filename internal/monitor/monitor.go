@@ -177,12 +177,14 @@ func (m *Monitor) WakeCases(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// Retake runs over every case at the human of a project, its own pass once
-// a minute: rung 0 again on a kind it tries a firing row on (FiresOn),
-// where a row that fires on the case's facts now takes it from the human
-// (Retake), then rung 2 again on a case it did not judge, once the cause
-// is gone (JudgeAgain). A repository no project names is not read, as the
-// sweep reads none of its cards.
+// Retake runs over every live case of a project, its own pass once a
+// minute: on a case at the human rung 0 again on a kind it tries a firing
+// row on (FiresOn), where a row that fires on the case's facts now takes
+// it from the human (Retake), then rung 2 again on a case it did not
+// judge, once the cause is gone (JudgeAgain); on every case whose rung 2
+// step is in progress rung 2's wake again once an action comes on offer
+// that no wake of the step offered (WakeAgain). A repository no project
+// names is not read, as the sweep reads none of its cards.
 func (m *Monitor) Retake(ctx context.Context) error {
 	var errs []error
 	tree := m.Policy()
@@ -193,10 +195,11 @@ func (m *Monitor) Retake(ctx context.Context) error {
 			continue
 		}
 		for _, c := range inRepo {
-			if c.Status != cases.CaseAtHuman {
-				continue
+			var err error
+			if c.Status == cases.CaseAtHuman {
+				err = m.retake(ctx, c)
 			}
-			if err := m.retake(ctx, c); err != nil {
+			if err = errors.Join(err, m.Runner.WakeAgain(ctx, c)); err != nil {
 				errs = append(errs, fmt.Errorf("case %d of card %s: %w", c.ID, c.TaskID, err))
 			}
 			if ctx.Err() != nil {

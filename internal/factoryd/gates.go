@@ -2022,7 +2022,7 @@ func MergeRequest(t kernel.Task, in gateresults.ApprovalInput, failed []gateresu
 	spec := MergeSpec{
 		RiskClass: g.Class, Migration: len(g.Migrations) > 0, Migrations: g.Migrations,
 		VerdictSummary: cmp.Or(in.Review.Summary, in.Review.Note), Review: in.Review, Reproduction: in.Gates.Reproduction,
-		HeadSHA: in.Commit, PRURL: in.PR.URL, PolicyVersion: g.PolicyVersion,
+		HeadSHA: in.Commit, CheckedHead: in.CheckedHead, PRURL: in.PR.URL, PolicyVersion: g.PolicyVersion,
 		Recommendation: t.AgentSummary, WhyHuman: whyHuman, EarlierReviews: in.EarlierReviews, Audit: in.Gates.Audit,
 		Factory: in.Factory, RedChecks: in.RedChecks, FailedTests: failed, FailedTestsMore: failedMore,
 	}

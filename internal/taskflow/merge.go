@@ -69,7 +69,7 @@ func (t *taskRun) approve(commit string, g gateresults.GateResults, review gater
 		for workflow.GetSignalChannel(t.ctx, stepnames.SignalApproved).ReceiveAsync(&sig) {
 			t.recordIgnored(stepnames.SignalApproved, sig, "sent before this approval request")
 		}
-		in := gateresults.ApprovalInput{PR: t.pr, Commit: commit, Gates: g,
+		in := gateresults.ApprovalInput{PR: t.pr, Commit: commit, CheckedHead: t.checkedHead, Gates: g,
 			Review: review, EarlierReviews: earlier, WhyHuman: whyHuman, RedChecks: red, Factory: t.factoryActions()}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRequestApproval, t.taskID, in).Get(t.ctx, nil); err != nil {
 			return verdict{final: "failed", reason: "request approval: " + activityio.ErrMessage(err)}
@@ -529,7 +529,7 @@ func (t *taskRun) askAgain(commit string, g gateresults.GateResults, lines []str
 		card = activityio.AppendNew(card, l)
 	}
 	in := t.asked
-	in.Commit, in.Gates, in.WhyHuman = commit, g, slices.Clone(card)
+	in.Commit, in.CheckedHead, in.Gates, in.WhyHuman = commit, t.checkedHead, g, slices.Clone(card)
 	_, _, unmet := AutoMerge(g, in.Review, t.source)
 	for _, l := range unmet {
 		in.WhyHuman = activityio.AppendNew(in.WhyHuman, l)

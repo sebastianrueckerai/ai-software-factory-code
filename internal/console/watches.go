@@ -93,7 +93,11 @@ func (t *turn) setTimer(in toolInput) (string, error) {
 		return "", refuse(http.StatusBadRequest, "The timer is 1 to 1440 minutes from now.")
 	}
 	if n := len([]rune(in.Note)); n < 1 || n > timerNoteMax {
-		return "", refuse(http.StatusBadRequest, fmt.Sprintf("The note is %d characters; a note holds 1 to %d.", n, timerNoteMax))
+		cut := ""
+		if n > timerNoteMax {
+			cut = fmt.Sprintf(": cut %d", n-timerNoteMax)
+		}
+		return "", refuse(http.StatusBadRequest, fmt.Sprintf("The note is %d characters; a note holds 1 to %d%s.", n, timerNoteMax, cut))
 	}
 	if !slices.Contains(messenger.TimerWaits, in.WaitsFor) {
 		return "", refuse(http.StatusBadRequest, "`waits_for` is time or human. A timer that names a card in `task_id` ends with the card.")

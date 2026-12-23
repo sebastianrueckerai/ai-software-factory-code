@@ -514,7 +514,7 @@ func (r *ladder) Climb(ctx context.Context, t kernel.Task, c cases.Case, f cases
 		return cases.TripOutcome{CaseID: c.ID, Resolution: res}, err
 	}
 	if from < 2 && (unjudged == nil || unjudged.Mark != markJudgmentSpent && unjudged.Mark != markCapRefused) {
-		started, spent, err := r.startRung2(ctx, t, live)
+		started, spent, err := r.startRung2(ctx, t, live, &f)
 		if err != nil || started {
 			return cases.TripOutcome{CaseID: c.ID, Rung: 2}, r.cardHeld(ctx, live, err)
 		}
@@ -857,13 +857,15 @@ func rungTwoTakes(c cases.Case) bool {
 
 // startRung2 hands case c to rung 2 as a step in progress due after the
 // rung's bound, the case's wake on rung 2 (StartRungStep), and a
-// case_climbed row the Waker wakes the factory agent on. It starts nothing,
+// case_climbed row the Waker wakes the factory agent on, which names the
+// actions rung 2 has on offer on facts f, read here when f is nil
+// (WakeAgain weighs them). It starts nothing,
 // started false, for a case rung 2 does not take or one it worked already
 // (rungTwoWorked), nor one whose card's other case a rung works on
 // (ErrCardRungHeld); a judgment budget that is spent, or unreadable on a
 // repository that names no project, starts nothing either and answers the
 // case's unjudged hand-up (spent).
-func (r *ladder) startRung2(ctx context.Context, t kernel.Task, c cases.Case) (started bool, spent *HandUp, err error) {
+func (r *ladder) startRung2(ctx context.Context, t kernel.Task, c cases.Case, f *cases.CaseFacts) (started bool, spent *HandUp, err error) {
 	if !rungTwoTakes(c) {
 		return false, nil, nil
 	}
@@ -884,13 +886,26 @@ func (r *ladder) startRung2(ctx context.Context, t kernel.Task, c cases.Case) (s
 	if spent, err = r.judgmentSpent(ctx, t, c, policy.Big); err != nil || spent != nil {
 		return false, spent, err
 	}
+	if f == nil {
+		read, err := r.FactsAtCase(ctx, t, c)
+		if err != nil {
+			return false, nil, err
+		}
+		f = &read
+	}
 	due := time.Now().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
 	if _, _, err := r.store.StartCardRung(ctx, t.ID, 0, cases.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress, DueAt: &due}); err != nil {
 		return false, nil, err
 	}
-	r.timeline.RecordRow(ctx, t.ID, kernel.EventCaseClimbed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
-		"case_id": c.ID, "rung": 2, "kind": string(c.Kind), "problem": textutil.Truncate(r.scrub(c.Problem), 300)})
+	r.recordClimb(ctx, t, c, *f)
 	return true, nil, nil
+}
+
+// recordClimb writes the case_climbed row that hands case c of card t to
+// rung 2's wake, naming the actions rung 2 has on offer on facts f.
+func (r *ladder) recordClimb(ctx context.Context, t kernel.Task, c cases.Case, f cases.CaseFacts) {
+	r.timeline.RecordRow(ctx, t.ID, kernel.EventCaseClimbed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
+		"case_id": c.ID, "rung": 2, "kind": string(c.Kind), "problem": textutil.Truncate(r.scrub(c.Problem), 300), "offers": kernel.NonNil(rungTwoOffers(c, f))})
 }
 
 // rungTwoWorked says rung 2 worked the case of steps already: it holds a
@@ -959,7 +974,7 @@ func (r *ladder) JudgeAgain(ctx context.Context, c cases.Case) error {
 	if !slices.Contains(OpenStatuses, t.Status) && !OutlivesCard(c, t) {
 		return nil
 	}
-	_, _, err = r.startRung2(ctx, t, c)
+	_, _, err = r.startRung2(ctx, t, c, nil)
 	return CaseEnded(r.cardHeld(ctx, c, err))
 }
 

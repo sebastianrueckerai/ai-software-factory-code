@@ -355,7 +355,10 @@ activities, each with a timeline step and a comment on the pull request:
    status `pending`, the task, project, pull request, and in `spec` the
    risk class, the migration flag and paths, the review's verdict and
    summary, the reproduction, the head, the agent's recommendation (its
-   last message, `tasks.agent_summary`) and why no auto merge). A task
+   last message, `tasks.agent_summary`) and why no auto merge; after the
+   merge queue's cheap turn also `checked_head`, the head whose green
+   holds for the synced one, whose checks the request's case reads as the
+   merge does, so the approval is open on arrival). A task
    has one pending merge request; a new attempt, a moved head or a
    newer request marks it `superseded` (not `denied`: nobody refused it),
    and the task's end denies its pending requests of both kinds (a
@@ -563,8 +566,8 @@ reason, the reason's links the sanitiser keeps (the public Forgejo host,
 the policy's `link_hosts`, the project's environments), since a fence
 renders none as a link. The approval
 stage's green read after a cheap turn reads the head whose checks hold,
-not the synced head whose checks just started, and no checked head
-outlives its pass.
+not the synced head whose checks just started, and so do the request's
+case and the merge; no checked head outlives its pass.
 
 `merge: {groups: one_at_a_time}` holds a plan's card out of the queue
 while another plan is open on main. A plan is open from its first merged
@@ -797,7 +800,15 @@ past its bound runs no more, and the expiry hands it up. A factoryd that
 shuts down ends its rung 1 conversations before it hands on the work lock,
 so a cut conversation writes nothing beside the one the next factoryd runs. A wake turn of
 rung 2 that a stop cut wakes again at the next factoryd's first pass,
-since the wake's mark and cursor land only when its turn ends. A card gets
+since the wake's mark and cursor land only when its turn ends. Each
+`case_climbed` row names the actions rung 2 has on offer then
+(`offers`). While rung 2's step stays in progress on an open case, the retake pass reads
+the case's facts once a minute, and when an action is on offer that no
+row of the step offered (the checks of the head settled, a hold ended),
+it writes another row, which wakes rung 2 on the case again: a wake that
+could not decide the case yet is not its last before the due, and each
+action wakes it once. A batch that holds two rows of one case wakes it
+once. A card gets
 one judgment at a time: while rung 1 or rung 2 works on one of its cases,
 the start of either on another case of the card is refused in the same
 write that would start it. A note that rung 2 leaves on a case is no work
