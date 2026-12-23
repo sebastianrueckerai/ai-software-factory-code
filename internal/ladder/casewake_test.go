@@ -143,3 +143,48 @@ func TestAMergeCaseItsWakeCouldNotDecideWakesAgainWhenItsChecksTurnGreen(t *test
 		t.Fatal("the second wake's approve_merge did not reach its merge")
 	}
 }
+
+// approve_merge offered in one case's wake silences no later head: the merge request asked
+// again on a new head opens a case of its own, whose climb offers approve_merge again.
+func TestApproveMergeOfferedOnOneHeadIsOfferedAgainOnTheNext(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	m := w.monitor()
+	first, h1, _ := mergeAsk(t, w, func(h1 string) string { return h1 })
+	if err := m.WakeCases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if climbs := climbsOf(w, first.ID); len(climbs) != 1 || !slices.Contains(climbs[0], cases.ActApproveMerge) {
+		t.Fatalf("the first case's climbs = %v, want one offering approve_merge", climbs)
+	}
+	fork := w.fj.BotUser + "/demo-app"
+	h3 := w.fj.Commit(fork, "card", "the agent's next change", map[string]string{"z.go": "package z\n"})
+	w.fj.AddStatus(demoRepo, h3, "ci/check", "success")
+	card, _, err := w.pg.Task(ctx, "t-merge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.exec(`UPDATE approval_requests SET status = 'superseded' WHERE task_id = 't-merge'`)
+	spec, err := json.Marshal(factoryd.MergeSpec{RiskClass: "normal", HeadSHA: h3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := w.pg.OpenApproval(ctx, kernel.ApprovalRequest{Kind: kernel.ApprovalMerge, TaskID: "t-merge", Project: demoRepo, PRNumber: card.PRNumber, Spec: spec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.backdateApproval(id)
+	if _, err := w.pg.ReconcileCases(ctx, demoRepo); err != nil {
+		t.Fatal(err)
+	}
+	next := mergeID(t, w, id)
+	if next == first.ID {
+		t.Fatalf("the request on %s reuses case %d of %s", h3, next, h1)
+	}
+	if err := m.WakeCases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if climbs := climbsOf(w, next); len(climbs) != 1 || !slices.Contains(climbs[0], cases.ActApproveMerge) {
+		t.Fatalf("the next case's climbs = %v, want one offering approve_merge", climbs)
+	}
+}
