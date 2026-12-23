@@ -286,7 +286,7 @@ func drawerRig(t *testing.T) (*rig, *http.Cookie) {
 	r.plan(t, "t-plan", planRevision("t-plan", 1, "sha-1").Plan, "sha-1")
 	r.objects["sessions/t-run/timeline.jsonl"] = []byte(`{"time":"2026-10-11T10:04:00Z","step":"checkin","session":"s-1","detector":"no_write","trip":"no write in 8 min","digest":"read console.css twice","decision":"redirect","guidance":"run the failing acceptance test","reason":"","called":true}
 {"time":"2026-10-11T10:05:00Z","step":"session_end","started":"2026-10-11T10:00:00Z","attempt":1,"outcome":"pushed"}
-{"time":"2026-10-11T10:06:00Z","step":"checkin","round":1,"decision":"reverify","reason":"","verdicts":{"a.go: x is missing":{"state":"dropped","evidence":"the test never ran","round":1}}}
+{"time":"2026-10-11T10:06:00Z","step":"checkin","round":1,"decision":"reverify","reason":""}
 `)
 	ck, _ := r.loggedIn(t)
 	return r, ck
@@ -370,8 +370,8 @@ func TestDrawerOverview(t *testing.T) {
 
 	merge := drawer(t, r, ck, "t-m", "overview")
 	for _, want := range []string{
-		`<dt>Model review</dt><dd>It approves the change. <span class="quote">adds the column safely</span><br>- a remark on a finding that stands: <span class="quote">a follow-up files the docs</span> The note: a style preference<br>- dropped: <span class="quote">internal/api.go: the handler leaks the client</span>, as handler.go:40 closes it on every path (grep finds the client closed in handler.go:40)</dd>`,
-		`<dt>Earlier review 1</dt><dd>It has concerns. <span class="quote">the column lacks a default</span><br>- <span class="quote">0018_x.sql: add a default</span><br>- dropped: <span class="quote">0018_x.sql: add a default</span> (main already held the default)</dd>`,
+		`<dt>Model review</dt><dd>It approves the change. <span class="quote">adds the column safely</span></dd>`,
+		`<dt>Earlier review 1</dt><dd>It has concerns. <span class="quote">the column lacks a default</span><br>- <span class="quote">0018_x.sql: add a default</span></dd>`,
 		`<dt>Security audit</dt><dd>It found problems. The audit ran on <span class="mono">big</span>, <span class="mono">zai/glm-5.3</span>.<br>- <span class="quote">secret in the diff: private key</span>: <code>internal/x/x_test.go:14</code>`} {
 		if !strings.Contains(merge, want) {
 			t.Errorf("t-m's overview lacks %s:\n%s", want, merge)

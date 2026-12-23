@@ -1067,7 +1067,7 @@ func BriefText(brief harness.TaskBrief, tag string) string {
 // which stands below the findings: a request for changes dated after an
 // answer replaces it, and a newer answer replaces an older one to the same
 // question.
-const answersHeading = "Answers to this task's escalations (newest first, each with who answered, its date and the question it answered): " +
+const answersHeading = "Answers to this task's escalations, the newest question first, then the comments on its card that answered none, marked \"on the card\"; each names who wrote it and its date: " +
 	"a person's login, or the project agent " + kernel.ChatUser + ", which answers when no person does. " +
 	"They settle those questions: act on them, do not escalate them again. " +
 	"A request for changes above, dated after an answer, replaces it, " +
@@ -1721,10 +1721,11 @@ type SessionBrief struct {
 	Tag   string
 }
 
-// FindingsTail closes a rework brief's findings block: the disputes and the
-// one line per finding the session ends with. The rework brief and the
-// agentdoc loop's span share it, so the span never drifts from the wire.
-const FindingsTail = "Check each finding against the code before you change anything: a finding can be wrong. Dispute one with the file and the command output. Look for the same fault in other places. Your last message must hold one line per finding above: fixed, disputed with the reason, or open."
+// FindingsTail closes a rework brief's findings block: each review finding,
+// named by its id, is answered with answer_finding, which the next review
+// reads. The rework brief and the agentdoc loop's span share it, so the
+// span never drifts from the wire.
+const FindingsTail = "Check each finding against the code before you change anything: a finding can be wrong. Look for the same fault in other places. Answer each finding with an id in brackets with answer_finding: fixed, once your change addresses it, or refuted, with the evidence that shows it wrong. The next review reads those answers, not your last message."
 
 // ArgsHash is the sha256 of the canonical JSON of a tool's arguments
 // (encoding/json sorts map keys).

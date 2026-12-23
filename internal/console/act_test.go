@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -191,5 +192,28 @@ func TestGiveRoomNeedsAnApprover(t *testing.T) {
 				t.Errorf("%s: Act took %+v, want the human's room of 1 session's worth with its money on its case", tc.who, in)
 			}
 		}
+	}
+}
+
+// The project agent's answer on a case carries its refutations of the
+// card's review findings to Act, which reads and stores them; refutations
+// with no case_id answer nothing and are refused.
+func TestTheAgentsAnswerOnACaseCarriesItsRefutations(t *testing.T) {
+	r := newRig(t)
+	caseCard(t, r)
+	var id int64
+	if err := r.pg.DB().QueryRowContext(context.Background(), `SELECT id FROM cases WHERE task_id = 't-e' AND status = 'at_human'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	refutations := []answers.Refutation{{Finding: "1006937116ea", Evidence: []answers.CheckEvidence{{Kind: "step", Step: 3}}, Why: "The step shows the scripted provider's 500s."}}
+	if _, err := runTool(t, r, "answer", "agent", toolInput{TaskID: "t-e", CaseID: id, Action: cases.ActNote, Text: "The review's premise is wrong.", Refutations: refutations}); err != nil {
+		t.Fatal(err)
+	}
+	if in, _ := actedOnce(t, r); in.Rung != 2 || !reflect.DeepEqual(in.Refutations, refutations) {
+		t.Fatalf("Act took rung %d with refutations %+v, want rung 2 with %+v", in.Rung, in.Refutations, refutations)
+	}
+	_, err := runTool(t, r, "answer", "agent", toolInput{TaskID: "t-e", Text: "The review's premise is wrong.", Refutations: refutations})
+	if want := "`refutations` ride an answer on a case: give its `case_id`."; err == nil || !strings.Contains(err.Error(), want) || len(r.acted) != 1 {
+		t.Fatalf("refutations with no case: %v after %d Act calls, want %q and no Act", err, len(r.acted), want)
 	}
 }

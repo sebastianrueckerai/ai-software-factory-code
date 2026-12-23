@@ -97,14 +97,12 @@ type FixtureRefusal struct {
 	BackoffS float64 `json:"backoff_s"`
 }
 
-// FixtureCheckIn is a check-in's record; Verdicts holds the verdict state
-// of each finding by its id.
+// FixtureCheckIn is a check-in's record.
 type FixtureCheckIn struct {
-	Moment     string            `json:"moment"`
-	Decision   string            `json:"decision"`
-	ReasonKind string            `json:"reason_kind"`
-	Reason     string            `json:"reason"`
-	Verdicts   map[string]string `json:"verdicts"`
+	Moment     string `json:"moment"`
+	Decision   string `json:"decision"`
+	ReasonKind string `json:"reason_kind"`
+	Reason     string `json:"reason"`
 }
 
 // FixtureGate is one gate result on a head: the review, the audit, the

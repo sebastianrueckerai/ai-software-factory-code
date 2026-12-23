@@ -107,6 +107,7 @@ type rig struct {
 	policyErr         func() error              // GatePolicy's error, asked once per call
 	sessionUnanswered bool                      // SessionAnswered's read, false (answered) by default
 	checksResults     []activityio.ChecksResult // WaitChecks's answers, the last repeating
+	duringSession     map[int]func()            // run while session n (from 1) runs
 	branchHead        string
 }
 
@@ -145,6 +146,9 @@ func (h *rig) stubs() map[string]any {
 		stepnames.ActivitySetGate: func(context.Context, string, string, time.Time) error { return nil },
 		stepnames.ActivityRunSession: func(_ context.Context, in activityio.SessionInput) (activityio.SessionResult, error) {
 			h.sessions = append(h.sessions, in)
+			if f := h.duringSession[len(h.sessions)]; f != nil {
+				f()
+			}
 			if len(h.sessionResults) == 0 {
 				return activityio.SessionResult{Outcome: activityio.OutcomePushed, SessionID: "s1", Commit: "c1"}, nil
 			}

@@ -16,13 +16,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
-const (
-	boardFindingA = "metricDivideReplans lacks e.repository = $1"
-	boardIDA      = "d13e822977d1"
-)
+const boardFindingA = "metricDivideReplans lacks e.repository = $1"
 
 func (b *boardBoard) boardadmitted(id string) {
 	b.t.Helper()
@@ -44,11 +40,6 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 	g.boardadmitted("t1410")
 	g.boardMoved("t1410", "in-review", gateresults.GateApproval, 9*time.Hour+40*time.Minute)
 	g.boardLine("t1410", 10*time.Hour, "model_review", map[string]any{"verdict": "concerns", "findings": []string{boardFindingA}, "round": 1})
-	for _, ago := range []time.Duration{9*time.Hour + 59*time.Minute, 9*time.Hour + 50*time.Minute} {
-		g.boardLine("t1410", ago, "checkin", map[string]any{"round": 1, "decision": sessionfacts.CheckHandover,
-			"verdicts": map[string]sessionfacts.CheckVerdict{boardFindingA: {State: sessionfacts.CheckConfirmed}},
-			"record":   sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, Decision: sessionfacts.CheckHandover}})
-	}
 	floor := g.caseRow(cases.Case{TaskID: "t1410", Kind: casekinds.CaseBudgetFloor, StateKey: "k-floor", Status: cases.CaseAtHuman,
 		Money: &cases.CaseMoney{Kind: string(casekinds.CaseBudgetFloor), BudgetEUR: 5, SpentEUR: 4.9}})
 	g.caseStep(cases.CaseStep{CaseID: floor, Rung: 2, Outcome: cases.StepHandedUp})
@@ -82,7 +73,7 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 		cards = append(cards, card{c.Issue, c.Status, c.Gate, c.Age.Truncate(time.Minute), c.SlotHeld, c.Flags})
 	}
 	wantCards := []card{
-		{1410, "in-review", gateresults.GateApproval, 9*time.Hour + 40*time.Minute, false, []carddigest.DigestFlag{{Name: "finding_confirmed_twice", Detail: boardIDA}}},
+		{1410, "in-review", gateresults.GateApproval, 9*time.Hour + 40*time.Minute, false, nil},
 		{1452, "waiting-deps", "", 3*time.Hour + 2*time.Minute, false, []carddigest.DigestFlag{{Name: "dependency_failed", Detail: "#1451"}}},
 		{1472, "running", gateresults.GateSession, 12 * time.Minute, true, nil},
 	}

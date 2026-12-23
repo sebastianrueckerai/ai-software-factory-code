@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"os/exec"
 	pathpkg "path"
 	"slices"
@@ -15,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -118,7 +118,11 @@ func (r *ladder) statementOf(c cases.Case, f cases.CaseFacts, digest string, ste
 	if len(f.Findings) > 0 {
 		line("Findings on the head:")
 		for _, id := range findingsInOrder(f) {
-			line("- %s: %s", id, cut(f.FindingTexts[id]))
+			mark := ""
+			if slices.Contains(f.ReviewFindings, id) {
+				mark = " (review)"
+			}
+			line("- %s%s: %s", id, mark, cut(f.FindingTexts[id]))
 		}
 	}
 	if len(f.FailedTests) > 0 {
@@ -310,9 +314,8 @@ func (r *ladder) handoverCap() int {
 // sessionParts are the parts of a session's note that code writes: those
 // before the answer's note (a rung's kept findings, the first as the
 // session's one job) and those after it (the red checks' log and how the
-// last session's pod ended). Only a dropped finding leaves the kept ones:
-// a remark is a note on a finding that still stands. No model writes
-// them. Both are empty for an action that starts no session.
+// last session's pod ended). Every finding of the facts is kept: the
+// review rules on a refutation, not the rung. No model writes them. Both are empty for an action that starts no session.
 func (r *ladder) sessionParts(f cases.CaseFacts, in ActInput) (before, after []string) {
 	if !slices.Contains(sessionActions, in.Res.Action) {
 		return nil, nil
@@ -321,7 +324,7 @@ func (r *ladder) sessionParts(f cases.CaseFacts, in ActInput) (before, after []s
 		var kept []string
 		for _, id := range findingsInOrder(f) {
 			text := f.FindingTexts[id]
-			if v, judged := in.Res.Verdicts[text]; text == "" || judged && v.State == sessionfacts.CheckDropped {
+			if text == "" {
 				continue
 			}
 			if len(kept) < leadFindings {
@@ -497,22 +500,17 @@ func (p *CaseTools) read(ctx context.Context, name string, args map[string]any) 
 		return p.grep(ctx, args)
 	case "manual":
 		return manual.Text(), nil
-	case worker.EvidenceLineTool, worker.EvidenceAbsentTool, worker.EvidenceTextAbsentTool:
+	case answers.EvidenceLineTool, answers.EvidenceAbsentTool, answers.EvidenceTextAbsentTool:
 		return p.fileEvidence(ctx, name, args)
-	case worker.EvidenceRecordTool:
+	case answers.EvidenceRecordTool:
 		rec, err := p.newestRecord(ctx)
 		if err != nil {
 			return "", err
 		}
-		n := argInt(args["record"])
-		line, err := recordLine(rec, n)
-		if err != nil {
-			return "", err
-		}
-		return recordEvidence(n, line), nil
-	case worker.EvidenceStepTool:
+		return recordRead(rec, args)
+	case answers.EvidenceStepTool:
 		return p.cardStep(ctx, argInt(args["step"]))
-	case worker.EvidenceCheckTool:
+	case answers.EvidenceCheckTool:
 		check, _ := args["check"].(string)
 		return p.r.checkEvidence(ctx, p.t, p.f.Head, check)
 	}
@@ -548,11 +546,11 @@ func (p *CaseTools) fileEvidence(ctx context.Context, name string, args map[stri
 	at := worker.EvidenceRef{Name: ref, Sha: strings.TrimSpace(sha)}
 	path, _ := args["path"].(string)
 	switch name {
-	case worker.EvidenceLineTool:
+	case answers.EvidenceLineTool:
 		n, _ := strconv.Atoi(fmt.Sprint(args["line"]))
 		out, _, err := worker.EvidenceLineAt(ctx, p.evidenceGit, path, n, at)
 		return out, err
-	case worker.EvidenceAbsentTool:
+	case answers.EvidenceAbsentTool:
 		return worker.EvidenceAbsentAt(ctx, p.evidenceGit, path, at)
 	default:
 		text, _ := args["text"].(string)
@@ -660,9 +658,8 @@ func (p *CaseTools) grep(ctx context.Context, args map[string]any) (string, erro
 
 // rungResolution is the resolution answer a asks for: its decision with
 // the arguments of the action's row, the draw as the room an extend gives
-// or the room beside the decision, and the verdicts keyed by the
-// finding's text.
-func rungResolution(a RungAnswer, f cases.CaseFacts) cases.Resolution {
+// or the room beside the decision.
+func rungResolution(a RungAnswer) cases.Resolution {
 	res := cases.Resolution{Action: a.Decision, Note: a.Note}
 	switch {
 	case a.Draw == nil:
@@ -674,41 +671,32 @@ func rungResolution(a RungAnswer, f cases.CaseFacts) cases.Resolution {
 	if a.Decision == cases.ActHandover {
 		res.Args = map[string]any{"model": a.Model}
 	}
-	for id, v := range a.Verdicts {
-		if text := f.FindingTexts[id]; text != "" {
-			if res.Verdicts == nil {
-				res.Verdicts = map[string]sessionfacts.CheckVerdict{}
-			}
-			res.Verdicts[text] = sessionfacts.CheckVerdict{State: v.Verdict, Evidence: v.cited, Why: v.Why}
-		}
-	}
 	return res
 }
 
-// verdictDid are the verdicts of a as steps' actions, by finding id.
-func (r *ladder) verdictDid(a RungAnswer) []cases.CaseAction {
+// storeRungRefutations puts the refutations of a, rung 1's answer on case
+// c, on the card's timeline for the next review to judge.
+func (r *ladder) storeRungRefutations(ctx context.Context, c cases.Case, a RungAnswer) {
+	if err := storeRefutations(ctx, r.timeline, c.TaskID, kernel.CheckinDecider, "", a.refuted); err != nil {
+		log.Printf("case %d: rung 1's refutations: %v", c.ID, r.scrub(err.Error()))
+	}
+}
+
+// refutationDid are refutations as steps' actions, by finding id.
+func (r *ladder) refutationDid(refuted []FindingAnswerStep) []cases.CaseAction {
 	var did []cases.CaseAction
-	for _, id := range slices.Sorted(maps.Keys(a.Verdicts)) {
-		v := a.Verdicts[id]
-		did = append(did, cases.CaseAction{Action: "verdict", Args: map[string]any{"id": id, "verdict": v.Verdict, "evidence": r.scrub(v.cited), "why": r.scrub(v.Why)}})
+	for _, step := range refuted {
+		did = append(did, cases.CaseAction{Action: "refutation", Args: map[string]any{"id": step.Finding, "evidence": r.scrub(strings.Join(step.Read, "\n")), "why": r.scrub(step.Why)}})
 	}
 	return did
 }
 
 // answerFound is what an answer found: how it read the stop, and each
-// verdict with its why and the evidence code read.
+// refutation with its why and the evidence code read.
 func (r *ladder) answerFound(a RungAnswer) string {
 	parts := []string{"the stop reads as " + a.ReasonKind}
-	for _, id := range slices.Sorted(maps.Keys(a.Verdicts)) {
-		v := a.Verdicts[id]
-		found := "finding " + id + " " + v.Verdict
-		if v.Why != "" {
-			found += ", " + r.scrub(v.Why)
-		}
-		if v.cited != "" {
-			found += ": " + r.scrub(v.cited)
-		}
-		parts = append(parts, found)
+	for _, step := range a.refuted {
+		parts = append(parts, "finding "+step.Finding+" refuted, "+r.scrub(step.Why)+": "+r.scrub(strings.Join(step.Read, "; ")))
 	}
 	return textutil.Truncate(r.scrub(strings.Join(parts, "; ")), 600)
 }
@@ -899,15 +887,17 @@ func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 		found := out.Found
 		if out.End == RungHandedUp {
 			found = r.answerFound(a)
+			r.storeRungRefutations(ctx, c, a)
 		}
-		r.rungUp(ctx, t, c, f, stepID, out, a.Recommendation.Action, r.scrub(a.Recommendation.Grounds), found, r.verdictDid(a))
+		r.rungUp(ctx, t, c, f, stepID, out, a.Recommendation.Action, r.scrub(a.Recommendation.Grounds), found, r.refutationDid(a.refuted))
 		return
 	}
 	a := *out.Answer
 	found := r.answerFound(a)
-	res := rungResolution(a, f)
+	res := rungResolution(a)
+	r.storeRungRefutations(ctx, c, a)
 	_, err = r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.CheckinDecider, Via: kernel.ViaFactoryd, Rung: 1, Res: res,
-		Read: kernel.NonNil(out.Read), Found: found, CostEUR: out.CostEUR, Did: r.verdictDid(a)})
+		Read: kernel.NonNil(out.Read), Found: found, CostEUR: out.CostEUR, Did: r.refutationDid(a.refuted)})
 	var refused ErrActRefused
 	var ended ErrCaseEnded
 	switch {
@@ -920,10 +910,10 @@ func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 		return
 	case errors.As(err, &refused):
 		r.rungUp(ctx, t, c, f, stepID, out, a.Recommendation.Action, r.scrub(a.Recommendation.Grounds),
-			found+"; rung 1's answer "+a.Decision+" was refused: "+r.scrub(err.Error()), r.verdictDid(a))
+			found+"; rung 1's answer "+a.Decision+" was refused: "+r.scrub(err.Error()), r.refutationDid(a.refuted))
 	default:
 		r.rungUp(ctx, t, c, f, stepID, out, a.Recommendation.Action, r.scrub(a.Recommendation.Grounds),
-			found+"; rung 1's answer "+a.Decision+" could not be carried out: "+r.scrub(err.Error()), r.verdictDid(a))
+			found+"; rung 1's answer "+a.Decision+" could not be carried out: "+r.scrub(err.Error()), r.refutationDid(a.refuted))
 	}
 }
 

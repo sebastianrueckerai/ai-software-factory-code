@@ -398,8 +398,8 @@ const (
 
 // EventSessionTime is where one session's time went, the session-time
 // panel's row: detail {"session", "attempt", "wall_ms", "commands_ms",
-// "classes": {name: {"ms", "count", "runs"}}, "tools": {name: ms},
-// "longest": {"class", "ms", "command"}}, other's class without runs.
+// "classes": {name: {"ms", "count", "runs"}}, "tool_ms": {name: ms},
+// "tool_calls": {name: count}, "longest": {"class", "ms", "command"}}, other's class without runs.
 // Identity: the session and the attempt, as the session's end.
 const EventSessionTime = "session_time"
 

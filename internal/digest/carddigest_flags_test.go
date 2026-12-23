@@ -14,13 +14,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
-// sha256 of each lowercased text, by sha256sum.
-const (
-	findingA = "metricDivideReplans lacks e.repository = $1"
-	findingB = "metricDividePlansByRounds lacks e.repository = $1"
-	idA      = "d13e822977d1"
-)
-
 // ladderCase stores case c of the card, opened an hour before its filing unless c says when, with
 // its steps in order, and answers its id.
 func (g *digestWorld) ladderCase(c cases.Case, steps ...cases.CaseStep) int64 {
@@ -48,16 +41,6 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 		change func(*kernel.Task)
 		seed   func(g *digestWorld) []carddigest.DigestFlag
 	}{
-		{"a finding confirmed by two check-ins", nil, func(g *digestWorld) []carddigest.DigestFlag {
-			g.line(10, "model_review", map[string]any{"verdict": "concerns", "findings": []string{findingA, findingB}, "round": 1})
-			g.line(12, "checkin", map[string]any{"round": 1, "decision": sessionfacts.CheckHandover,
-				"verdicts": map[string]sessionfacts.CheckVerdict{findingA: {State: sessionfacts.CheckConfirmed}, findingB: {State: sessionfacts.CheckConfirmed}},
-				"record":   sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, Decision: sessionfacts.CheckHandover}})
-			g.line(14, "checkin", map[string]any{"round": 1, "decision": cases.RungHandUp,
-				"verdicts": map[string]sessionfacts.CheckVerdict{findingA: {State: sessionfacts.CheckConfirmed}, findingB: {State: sessionfacts.CheckDropped}},
-				"record":   sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, Decision: cases.RungHandUp}})
-			return []carddigest.DigestFlag{{Name: "finding_confirmed_twice", Detail: idA}}
-		}},
 		// k1's answer at minute 10 was tried by the session at 11 that ran and the same
 		// state came back; k3's at 30 only by sessions whose agent never ran, which judge
 		// no answer
@@ -95,13 +78,14 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 			g.line(10, "checkin", map[string]any{"round": 1, "record": sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, ToolCalls: 3}})
 			return []carddigest.DigestFlag{{Name: "checkin_cut", Detail: carddigest.ClockText(g.at(10))}}
 		}},
-		// a check-in at a session's start that gave no answer hands over
-		// with no note, as a refused one does, and judged nothing either
+		// a check-in at a session's start that gave no answer in its time
+		// lets the session go on unjudged and raises no flag: no human is
+		// asked about a check the factory could not finish
 		{"a start check-in that gave no answer", nil, func(g *digestWorld) []carddigest.DigestFlag {
 			g.line(10, "checkin", map[string]any{"round": 1, "decision": sessionfacts.CheckHandover, "reason": "check-in time cap reached after 10m0s",
 				"record": sessionfacts.CheckInRecord{Moment: sessionfacts.CheckInGate, Decision: sessionfacts.CheckHandover, ReasonKind: sessionfacts.CheckTimeCap,
 					Reason: "check-in time cap reached after 10m0s"}})
-			return []carddigest.DigestFlag{{Name: "checkin_refused", Detail: carddigest.ClockText(g.at(10))}}
+			return nil
 		}},
 		{"a push between them", nil, func(g *digestWorld) []carddigest.DigestFlag {
 			for i, outcome := range []string{"no_push", "pushed", "no_push", "no_push"} {

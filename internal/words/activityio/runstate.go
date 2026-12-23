@@ -9,7 +9,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // RunState is where a task stands when a run starts (Reconcile).
@@ -75,9 +74,6 @@ type RunState struct {
 	History []string
 	Reviews []gateresults.Review
 	Round   int
-	// CheckinVerdicts: every check-in's verdicts in timeline order (plan
-	// D), the priors its guards read, rebuilt as the reviews' are.
-	CheckinVerdicts []map[string]sessionfacts.CheckVerdict
 	// Roll: a roll task, whose commit RollCommit writes.
 	Roll bool
 	// FactoryPR: the task's card of a pull request factoryd opened outside
@@ -119,6 +115,9 @@ type RunState struct {
 	// CheckinMark is the mark of the card's newest check-in stop its cases
 	// keep (versionCheckinMark), nil for none.
 	CheckinMark *CheckinStopMark `json:",omitempty"`
+	// DisputesAsked are the review findings a human was asked about as
+	// disputed, which the run asks no one about again.
+	DisputesAsked []string `json:",omitempty"`
 	// ClosingFinal and ClosingReason are the end a card at closing stored
 	// with its move there: the restarted run finishes with it.
 	ClosingFinal  string `json:",omitempty"`
@@ -151,6 +150,12 @@ const MaxAnswer = 4000
 // question it answers and its date.
 func AnswerText(author, question, body string, at time.Time) string {
 	return fmt.Sprintf("%s%s, to %q: %s", Answerer(author), dated(at), textutil.Truncate(question, 300), textutil.Truncate(body, MaxAnswer))
+}
+
+// CommentText is a human's comment on the card that answers no question,
+// as the session reads it among the answers.
+func CommentText(author, body string, at time.Time) string {
+	return fmt.Sprintf("%s%s, on the card: %s", Answerer(author), dated(at), textutil.Truncate(body, MaxAnswer))
 }
 
 // Answerer names an escalation's answerer to the agent: a person by their

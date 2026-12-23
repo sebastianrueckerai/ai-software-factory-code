@@ -215,6 +215,11 @@ func (t *taskRun) runStages(commit string) verdict {
 			if len(findings) == 0 {
 				continue
 			}
+			if len(review.Disputed) > 0 && workflow.GetVersion(t.ctx, "finding-disputes", workflow.DefaultVersion, versionFindingDisputes) >= versionFindingDisputes {
+				if v, stop := t.dispute(commit, review.Disputed); stop {
+					return v
+				}
+			}
 		}
 		if v, stop := t.onFindings(s, g, findings, &capped, &card); stop {
 			if s.Name == policy.StageChecks && v.final == "" {

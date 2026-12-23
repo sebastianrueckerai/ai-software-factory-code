@@ -37,6 +37,9 @@ func (s sessionSpec) readable(extra ...kernel.Repo) []kernel.Repo {
 // continues, and where it starts.
 type sessionSpec struct {
 	id string
+	// reviewFindings are the card's open review findings by id, which the
+	// brief names in brackets for answer_finding (ReviewFindingsOf)
+	reviewFindings map[string]string
 	// placed ends the promise of room for the session's pod once the pod
 	// is scheduled; nil for a session that took none
 	placed func()

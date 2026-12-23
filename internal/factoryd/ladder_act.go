@@ -14,6 +14,7 @@ import (
 
 	"encoding/json"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -68,6 +69,12 @@ type ActInput struct {
 	// Detail are keys every row of the answer carries beside Act's own,
 	// which they never replace: the chat token behind a token's turn.
 	Detail map[string]any
+	// Refutations are the project agent's or a human's word that open
+	// review findings of the card are wrong, as rung 1's answer carries its
+	// own: Act reads each evidence on the case's tools, refuses an answer it
+	// cannot read, and stores each as a finding_answer step for the next
+	// review to judge.
+	Refutations []answers.Refutation
 }
 
 // ActResult is what an answer did: the case as it stands after it, what
@@ -162,6 +169,9 @@ func (r *ladder) Act(ctx context.Context, in ActInput) (ActResult, error) {
 	}
 	if in.Rung == 2 {
 		in.By = kernel.ChatUser
+	}
+	if in.Res.Overrule && in.Rung != 3 {
+		return ActResult{}, ErrActRefused("Only a human overrules the review. Answer a finding you hold wrong with a refutation and its evidence, for the next review to judge, or hand the ask up.")
 	}
 	out, err := r.act(ctx, in)
 	if in.CaseID != 0 && (err != nil || out.Case.Status == cases.CaseAtHuman && cases.KindRow(out.Case.Kind).Question && in.Res.Action == cases.ActExtend) {
@@ -294,6 +304,13 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 		if why := actRefusal(f, in, cases.ShownName(t)); why != "" {
 			return ActResult{}, ErrActRefused(why)
 		}
+		if len(in.Refutations) > 0 {
+			did, err := r.actRefutations(ctx, t, repo, c, f, in)
+			if err != nil {
+				return ActResult{}, err
+			}
+			in.Did = append(in.Did, did...)
+		}
 		before, after := r.sessionParts(f, in)
 		added = strings.Join(slices.Concat(before, after), "\n\n")
 		ownNote = in.Res.Note
@@ -393,6 +410,13 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	var drew []cases.CaseAction
 	if draw != nil {
 		drew = drawActions(res, *draw)
+	}
+	if in.Res.Overrule {
+		// the findings end before the run hears the answer: its next review
+		// reads them overruled
+		if err := r.overrule(ctx, t, in, f); err != nil {
+			return out, ranErr(out.Did, err)
+		}
 	}
 	if err := r.actWrite(ctx, t, c, in, own, slices.Concat(in.Did, out.Did, drew), out.Comment, draw, ends); err != nil {
 		return out, ranErr(out.Did, err)
@@ -967,6 +991,19 @@ func (r *ladder) confirmAudit(ctx context.Context, t kernel.Task, in ActInput, f
 			return err
 		}
 		done[id] = true
+	}
+	return nil
+}
+
+// overrule ends every review finding that stands on facts f by a human's
+// word: a finding_answer step each, the answer's note its why. The next
+// review reads them overruled and judges them no more.
+func (r *ladder) overrule(ctx context.Context, t kernel.Task, in ActInput, f cases.CaseFacts) error {
+	for _, id := range f.ReviewFindings {
+		step := FindingAnswerStep{Finding: id, Text: f.FindingTexts[id], Answer: FindingOverruled, Why: strings.TrimSpace(in.Res.Note), By: in.By}
+		if err := r.timeline.Append(ctx, t.ID, StepFindingAnswer, step.detail()); err != nil {
+			return err
+		}
 	}
 	return nil
 }

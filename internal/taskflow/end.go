@@ -1,6 +1,7 @@
 package taskflow
 
 import (
+	"slices"
 	"time"
 
 	"go.temporal.io/sdk/workflow"
@@ -15,7 +16,9 @@ import (
 // counted records a received signal on the timeline and reports whether it
 // counts: an issue event always, a pull request event only for the pull
 // request this workflow opened (a hand-opened PR on the task branch is not
-// the task's).
+// the task's). A human comment counts as the answer of the escalation
+// that stands only when it is newer; an older one no step took goes to the
+// next session (carryComment).
 func (t *taskRun) counted(name string, sig activityio.TaskSignal) bool {
 	counts := name == stepnames.SignalIssueClosed || (t.pr.Number != 0 && sig.PR == t.pr.Number)
 	detail := map[string]any{"signal": name, "author": sig.Author, "pr": sig.PR}
@@ -32,14 +35,44 @@ func (t *taskRun) counted(name string, sig activityio.TaskSignal) bool {
 	if name == stepnames.SignalHumanComment {
 		counts = t.escalation != 0 && sig.Comment > t.escalation
 		detail = map[string]any{"signal": name, "author": sig.Author, "comment": sig.Comment}
-		if !counts {
-			detail["ignored"] = "older than the escalation"
+		if !counts && t.carryComment(sig) {
+			detail["carried"] = "to the next session"
 		}
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, "signal", detail).Get(t.ctx, nil); err != nil {
 		workflow.GetLogger(t.ctx).Warn("record signal", "error", err)
 	}
 	return counts
+}
+
+// carryComment puts a human comment no step took among the human's
+// answers, which the next session reads: under the escalation that stood
+// when it was written, as an answer to that question, else as a comment on
+// the card. It reports false for a comment the answers hold already.
+func (t *taskRun) carryComment(sig activityio.TaskSignal) bool {
+	if slices.ContainsFunc(t.answerKeys, func(k activityio.AnswerKey) bool { return k.Comment == sig.Comment }) {
+		return false
+	}
+	if a := activityio.AnswerOf(t.anchors, sig.Comment); a != nil {
+		t.insertAnswer(activityio.AnswerKey{Escalation: a.Comment, Comment: sig.Comment}, activityio.AnswerText(sig.Author, a.Question, sig.Body, sig.At))
+		return true
+	}
+	t.insertAnswer(activityio.AnswerKey{Comment: sig.Comment}, activityio.CommentText(sig.Author, sig.Body, sig.At))
+	return true
+}
+
+// takeComments takes the human comments signalled so far before a session
+// starts (versionCommentsToSession): each under the escalation it answers,
+// else carried, so a comment written while the last session ran reaches
+// the next.
+func (t *taskRun) takeComments() {
+	var sig activityio.TaskSignal
+	for workflow.GetSignalChannel(t.ctx, stepnames.SignalHumanComment).ReceiveAsync(&sig) {
+		if !t.fileAnswer(sig, 0) && t.counted(stepnames.SignalHumanComment, sig) {
+			t.carryComment(sig)
+		}
+		sig = activityio.TaskSignal{}
+	}
 }
 
 // decided drains the terminal signals without blocking and reports the

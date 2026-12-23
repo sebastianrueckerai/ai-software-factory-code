@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -132,6 +133,9 @@ type toolInput struct {
 	// Act is an escalation's act: the exact command or press a human does
 	// outside the factory.
 	Act string `json:"act,omitempty"`
+	// Refutations are an answer's word on a case that open review findings
+	// of its card are wrong, each with its evidence, which Act reads
+	Refutations []answers.Refutation `json:"refutations,omitempty"`
 	// Choice is the ask's bound choice, Args the bound tool call's
 	// arguments, as the ask tool binds them; for escalate, the choice it
 	// would pick.
@@ -961,7 +965,12 @@ func (t *turn) answer(in toolInput) (string, error) {
 
 func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 	if in.CaseID != 0 {
-		return t.c.doAnswerCase(ctx, t.a, in.TaskID, in.CaseID, in.Text, in.Action, in.Args)
+		a := t.a
+		a.refutations = in.Refutations
+		return t.c.doAnswerCase(ctx, a, in.TaskID, in.CaseID, in.Text, in.Action, in.Args)
+	}
+	if len(in.Refutations) > 0 {
+		return "", refuseAgent(http.StatusBadRequest, "`refutations` ride an answer on a case: give its `case_id`.")
 	}
 	k, err := t.card(in)
 	if err != nil {
@@ -2173,9 +2182,10 @@ func init() {
 					"verdict":    map[string]any{"type": "string", "enum": []string{"met", "not_met", "waive"}, "description": "answer_criteria's verdict"}}},
 			"decision": map[string]any{"type": "string", "enum": []string{plans.DecisionConfirm, factoryd.DecisionRevise, factoryd.DecisionKeep, factoryd.DecisionDrop},
 				"description": "confirm accepts the plan, revise asks for changes in text"},
-			"question": map[string]any{"type": "integer", "description": "a plan question's number", "minimum": 1},
-			"holdout":  map[string]any{"type": "integer", "minimum": 1, "description": "an extra promise's number to keep or drop, reason in text"},
-			"revision": map[string]any{"type": "integer", "description": "plan's revision, for its questions and extra promises", "minimum": 1},
+			"question":    map[string]any{"type": "integer", "description": "a plan question's number", "minimum": 1},
+			"refutations": factoryd.RefutationsProperty,
+			"holdout":     map[string]any{"type": "integer", "minimum": 1, "description": "an extra promise's number to keep or drop, reason in text"},
+			"revision":    map[string]any{"type": "integer", "description": "plan's revision, for its questions and extra promises", "minimum": 1},
 			"answers": map[string]any{"type": "array", "description": "every open question's answer at once",
 				"items": map[string]any{"type": "object", "properties": map[string]any{
 					"question": map[string]any{"type": "integer", "description": "question number", "minimum": 1},

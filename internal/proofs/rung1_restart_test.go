@@ -33,7 +33,7 @@ func (h heldChat) Call(ctx context.Context, _, _ string, _ factoryd.CheckinReque
 // conversation again when its work starts, on that same step: the case resolves on the answer, the card
 // holds one step of rung 1, ended resolved, so the per-card count of rung 1 runs reads 1, not 2.
 func TestARestartRunsAnInterruptedCheckinAgainOnItsStep(t *testing.T) {
-	ch := &chat{answers: []factoryd.CheckinResponse{verdictOn(confirmed)}}
+	ch := &chat{answers: []factoryd.CheckinResponse{extendWith()}}
 	g := newCheckinRig(t, ch)
 	held := heldChat{called: make(chan struct{}, 1), release: make(chan struct{})}
 	g.runner.Checkin = held
@@ -86,7 +86,7 @@ func TestARestartRunsAnInterruptedCheckinAgainOnItsStep(t *testing.T) {
 // A step the stopped factoryd left past its due is the expiry's: the next factoryd runs no conversation on
 // it, and the step stays in progress for the pass that hands it up.
 func TestARestartRunsNoCheckinPastItsDue(t *testing.T) {
-	ch := &chat{answers: []factoryd.CheckinResponse{verdictOn(confirmed)}}
+	ch := &chat{answers: []factoryd.CheckinResponse{extendWith()}}
 	g := newCheckinRig(t, ch)
 	held := heldChat{called: make(chan struct{}, 1), release: make(chan struct{})}
 	g.runner.Checkin = held

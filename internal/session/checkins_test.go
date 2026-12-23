@@ -56,7 +56,4 @@ func TestADeadSessionCheckinHandsItsNoteToTheNextBrief(t *testing.T) {
 		!strings.Contains(in, `store.go:9:2: undefined: TasksByPR`) {
 		t.Fatalf("the statement lacks the record's path or its tail:\n%s", in)
 	}
-	if !strings.Contains(in, "The agent's report per finding is the last message in its record") {
-		t.Fatalf("the dead statement does not name the agent's report:\n%s", in)
-	}
 }

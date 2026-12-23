@@ -75,9 +75,9 @@ type Resolution struct {
 	Note   string         `json:"note,omitempty"`
 	// Moments are the instants Note names.
 	Moments kernel.Moments `json:"moments,omitempty"`
-	// Verdicts are a rung's verdicts on the findings it judged, keyed by
-	// the finding's text.
-	Verdicts map[string]sessionfacts.CheckVerdict `json:"verdicts,omitempty"`
+	// Overrule marks a human's overrule of the review: every review finding
+	// that stands ends, the note its reason (a face's press alone sets it)
+	Overrule bool `json:"overrule,omitempty"`
 }
 
 // roomWords says the room r asks for: "2 sessions' worth", "1 session's
@@ -232,7 +232,7 @@ func (a Action) Refusal(f CaseFacts, rung int, r Resolution) string {
 		switch {
 		case a.Name == ActClose && f.Final == "" && !f.NoIssue:
 			return "`close` ends the card, not the flag's ask: answer it with `settle`, which ends the ask, and the card goes on"
-		case a.Name != ActClose && !slices.Contains(monitorActions, a.Name):
+		case a.Name == ActReverify && !r.Overrule, a.Name != ActClose && a.Name != ActReverify && !slices.Contains(monitorActions, a.Name):
 			return "`" + a.Name + "` would do nothing on a monitor flag's ask: the card's run waits on none"
 		}
 	}
@@ -402,8 +402,14 @@ func init() {
 			}
 			return ""
 		}},
-		{Name: ActReverify, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, _ Resolution) string {
+		{Name: ActReverify, Rungs: rungs(0, 1, 2, 3), InRun: true, Applies: func(f CaseFacts, r Resolution) string {
 			switch {
+			case r.Overrule && len(f.ReviewFindings) == 0:
+				return "no review finding stands, so there is nothing to overrule"
+			case f.Kind == casekinds.CaseMonitorFlag && r.Overrule:
+				// a flag's overrule ends the findings alone: the card's run,
+				// running or waiting, reads them ended at its next review
+				return ""
 			case f.MergeConflict != "":
 				return conflictRefusal(f, ActReverify)
 			case !f.PROpen:
@@ -648,10 +654,10 @@ func init() {
 				return "this card ended " + f.Final + " and no run of it is left to end"
 			case f.Report:
 				return "a report card pushes no branch, so no new card can go on from it: resume it or close it"
-			case f.Kind == casekinds.CaseMonitorFlag && (f.Flag == "wait_over_bound" && f.Wait == "run_quiet" || f.Flag == "finding_confirmed_twice"), f.RunGone:
+			case f.Kind == casekinds.CaseMonitorFlag && (f.Flag == "wait_over_bound" && f.Wait == "run_quiet"), f.RunGone:
 				return ""
 			}
-			return "`salvage` answers only a run that neither moves nor answers, or one the review keeps failing on the same finding: the monitor's flag of a quiet run or of a finding confirmed twice, or a live card whose run is gone"
+			return "`salvage` answers only a run that neither moves nor answers: the monitor's flag of a quiet run, or a live card whose run is gone"
 		}},
 		// withdraw is the factory's own: Act signals no run for it, so neither
 		// the chat's agent nor the human takes it

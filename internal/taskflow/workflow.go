@@ -315,19 +315,6 @@ const (
 	// where findings meet the last round. A run from before puts them on the
 	// approval card as capped.
 	versionLastRoundFindings workflow.Version = 1
-	// versionCaseVerdicts (change id "case-verdicts"): the verdicts a rung
-	// gave on a case's findings, which its resolution carries, join the
-	// run's check-in verdicts when the resolution is taken, as a session's
-	// check-in's do: the next review reads a dropped finding as dropped.
-	// Read where a resolution carrying verdicts is taken. A run from before
-	// takes none.
-	versionCaseVerdicts workflow.Version = 1
-	// versionCheckinPriors (change id "checkin-priors"): a finding's priors
-	// are counted by its finding id, the key the review's findings carry,
-	// so a re-raise that differs in case or white space still counts. Read
-	// where the check-in's ask is built. A run from before counts by exact
-	// text.
-	versionCheckinPriors workflow.Version = 1
 	// versionCaseFaced (change id "case-faced"): the run learns the comment
 	// of a face from the case_faced signal and counts the human's replies
 	// after it as it does after a trip's own comment. Read where the
@@ -620,6 +607,16 @@ const (
 	// or keep the roll. Read where the revert pass starts. A run from
 	// before ends the roll failed naming what a human does.
 	versionRollRevertAsk workflow.Version = 1
+	// versionCommentsToSession (change id "comments-to-session", read before
+	// each session starts): the human comments signalled so far are taken
+	// first (takeComments), so a comment written while a session ran
+	// reaches the next. A run from before leaves them for the next wait.
+	versionCommentsToSession workflow.Version = 1
+	// versionFindingDisputes (change id "finding-disputes", read where the
+	// review stage's findings go back): a finding the review kept against a
+	// refutation code read goes to a human once, on the findings-repeated
+	// ask (dispute). A run from before sends it back to the agent.
+	versionFindingDisputes workflow.Version = 1
 )
 
 type taskRun struct {
@@ -632,11 +629,11 @@ type taskRun struct {
 	gateFindings      bool     // findings wait for the check-in of the next session (plan D); not rebuilt by Reconcile
 	deadFrom          string   // the session that ended without a push and without a check-in (plan E); not rebuilt by Reconcile
 	lastGates         gateresults.GateResults
-	checkinVerdicts   []map[string]sessionfacts.CheckVerdict // every check-in's verdicts, the priors the guards read
-	screened          int                                    // how many of posterInfo passed the screening, or need none
-	providerFreeze    workflow.Version                       // versionProviderFreeze: the provider-limit hold to a named reset
-	noTypedSuccessor  workflow.Version                       // versionNoTypedSuccessor: a typed successor answer continues
-	retryPressDrop    workflow.Version                       // versionRetryPressDrop: a session's start drops the presses before it
+	disputesAsked     map[string]bool  // the findings a human was asked about once (dispute), rebuilt by Reconcile
+	screened          int              // how many of posterInfo passed the screening, or need none
+	providerFreeze    workflow.Version // versionProviderFreeze: the provider-limit hold to a named reset
+	noTypedSuccessor  workflow.Version // versionNoTypedSuccessor: a typed successor answer continues
+	retryPressDrop    workflow.Version // versionRetryPressDrop: a session's start drops the presses before it
 	// checkedHead is the head whose checks hold for the synced head the
 	// cheap turn merges; "" when the merged head's own
 	// checks ran
@@ -1065,7 +1062,12 @@ func (t *taskRun) lifecycle() (string, error) {
 		t.judged = append(t.judged, st.Head)
 	}
 	t.returns, t.history, t.reviews, t.round = st.Returns, st.History, st.Reviews, st.Round
-	t.checkinVerdicts = st.CheckinVerdicts
+	for _, id := range st.DisputesAsked {
+		if t.disputesAsked == nil {
+			t.disputesAsked = map[string]bool{}
+		}
+		t.disputesAsked[id] = true
+	}
 	if st.CheckinMark != nil && t.marksKept() {
 		// the repeat guard goes on from the stop the card's cases keep
 		t.lastCheckinStop = *st.CheckinMark
@@ -1438,6 +1440,9 @@ func (t *taskRun) lifecycle() (string, error) {
 				t.gateFindings = true
 			}
 		}
+		if workflow.GetVersion(t.ctx, "comments-to-session", workflow.DefaultVersion, versionCommentsToSession) >= versionCommentsToSession {
+			t.takeComments()
+		}
 		remaining := t.cfg.WallClockCap + u.TimeAdded() - u.AgentTime
 		if remaining < least() {
 			if final, why := timeCap(); final != "" {
@@ -1786,11 +1791,10 @@ func (t *taskRun) lifecycle() (string, error) {
 			buy()
 			continue
 		case activityio.OutcomeCheckinDropped:
-			// every finding dropped with evidence: the head verifies again
-			// below on the drop record, and only the re-review's own approve
-			// merges; a finding it re-raises comes back as checkin_human
-			// through the runner's re-raise guard. The check-in's pod pushed
-			// nothing: the head it judged is startRef.
+			// a history from before the check-in gave no verdicts: its
+			// check-in dropped every finding, and the head verifies again
+			// below. The check-in's pod pushed nothing: the head it judged
+			// is startRef.
 			res.Commit = startRef
 		case activityio.OutcomeNoPush, activityio.OutcomeRedirect, activityio.OutcomeProviderRefused, activityio.OutcomeDayCap, activityio.OutcomeNotStarted:
 			if t.sessionReturn(res, attempt, last) {

@@ -181,9 +181,9 @@ const (
 	// only a human can act (CheckIn carries the reason and its kind); no
 	// conversation ran, so the session spent nothing and is no attempt.
 	OutcomeCheckinHuman SessionOutcome = "checkin_human"
-	// OutcomeCheckinDropped: the check-in dropped every finding against
-	// evidence (CheckIn carries the verdicts); the round verifies again
-	// instead of buying a session.
+	// OutcomeCheckinDropped: a check-in dropped every finding and the round
+	// verified again instead of buying a session. No check-in answers so
+	// any more; a history that carries it replays through the workflow.
 	OutcomeCheckinDropped SessionOutcome = "checkin_dropped"
 	// OutcomeReplan: the check-in or a person stopped the session for the
 	// card's replan (Replan carries the text for the planner); its work is

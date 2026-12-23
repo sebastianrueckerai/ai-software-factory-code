@@ -196,7 +196,7 @@ func init() {
 		}
 		return s
 	}
-	limit := work(cardfaces.FaceSpec{Ask: cardfaces.LimitAsk, Why: cardfaces.LimitWhy, Answers: cardfaces.Keys(cases.LimitAnswers...)})
+	limit := work(cardfaces.FaceSpec{Ask: cardfaces.LimitAsk, Why: cardfaces.LimitWhy, Answers: cases.LimitAnswers})
 	modelStop := func(stop, why string) cardfaces.FaceSpec {
 		ask := func(f cases.Facts) string {
 			if len(holding(f, cases.ActHandover)) > 0 {
@@ -212,7 +212,7 @@ func init() {
 	CaseFaces = map[casekinds.CaseKind]cardfaces.FaceSpec{
 		casekinds.CaseSessionCap:   limit,
 		casekinds.CaseAgentTimeCap: limit,
-		casekinds.CaseBudgetFloor:  work(cardfaces.FaceSpec{Ask: cardfaces.BudgetFaceAsk, Why: cardfaces.BudgetWhy, Answers: cases.FloorAnswers}),
+		casekinds.CaseBudgetFloor:  work(cardfaces.FaceSpec{Ask: cardfaces.BudgetFaceAsk, Why: cardfaces.BudgetWhy, Answers: cases.LimitAnswers}),
 		casekinds.CaseDayCap:       capFace("The factory's spending limit for today is reached. Wait for it to reset, or end the card?"),
 		casekinds.CaseMonthCap:     capFace("The factory's spending limit for this month is reached. Wait for it to reset, or end the card?"),
 		casekinds.CaseProjectCap:   capFace("This project's spending limit for the month is reached. Wait for it to reset, or end the card?"),
@@ -229,8 +229,18 @@ func init() {
 		casekinds.CaseCheckinFailed: work(cardfaces.FaceSpec{Ask: cases.Fixed("The factory's own check of the session failed, not the work. Run one more session?"),
 			Why: cases.Fixed("The check that judges each session gave no answer, so the card stopped to be safe."), Answers: cardfaces.Keys(cases.ActResume, cases.ActClose, cases.ActNote)}),
 		casekinds.CaseGateStop: work(cardfaces.FaceSpec{Ask: cardfaces.GateAsk, Why: cardfaces.GateWhy, Story: gateStory, Answers: gateAnswers, Suggest: gateSuggest}),
-		casekinds.CaseFindingsRepeated: work(cardfaces.FaceSpec{Ask: cases.Fixed("The review keeps raising the same findings. How should the card go on?"),
-			Why:     cases.Fixed("The review raised the same findings after each of the last sessions, so the card stopped."),
+		casekinds.CaseFindingsRepeated: work(cardfaces.FaceSpec{Ask: func(f cases.Facts) string {
+			if disputed(f) {
+				return "The review kept a finding that was refuted with evidence. How should the card go on?"
+			}
+			return "The review keeps raising the same findings. How should the card go on?"
+		},
+			Why: func(f cases.Facts) string {
+				if disputed(f) {
+					return "The review and the refutation's evidence disagree, and only a human decides between them."
+				}
+				return "The review raised the same findings after each of the last sessions, so the card stopped."
+			},
 			Answers: cardfaces.Keys(cases.ActExtend, cases.ActReverify+"/"+cases.VariantOverrule, cases.ActSuccessor, cases.ActClose)}),
 		casekinds.CaseDependencyFailed: work(cardfaces.FaceSpec{Ask: depFailedAsk, Why: depWhy, Answers: depFailedAnswers}),
 		casekinds.CaseDependencyClosed: work(cardfaces.FaceSpec{Ask: depClosedAsk,
@@ -1002,6 +1012,10 @@ func flagStory(f cases.Facts) cardfaces.Story {
 	return s
 }
 
+// disputed says the findings-repeated ask asks about findings the review
+// kept against a refutation (cases.FactDisputed).
+func disputed(f cases.Facts) bool { return f.Case.Facts[cases.FactDisputed] != nil }
+
 func flagFaces() map[string]cardfaces.FaceSpec {
 	const replanQuestion = "Send the plan back to the planner?"
 	unjudged := "A check judges each session, and a session no check judged may have gone wrong unseen."
@@ -1018,8 +1032,6 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 			Fitting: cases.ActRetry, Question: "Try it again?"},
 		"faced_unjudged": {Notice: true, Fact: cases.Fixed("This card's question reached a human before the factory's agents judged it."),
 			Why: "The factory's agents judge each question first, and only a change to the factory's code repairs one that skipped them."},
-		"finding_confirmed_twice": {Fact: cases.Fixed("The review found the same fault twice on this card."),
-			Why: "A fault the review finds twice may need a fresh start, not another session.", Fitting: cases.ActSalvage, Question: "Rescue the work into a new card?"},
 		"grant_bought_nothing": {Notice: true, Fact: cases.Fixed("This card's last session, which a human or the project agent allowed, changed nothing."),
 			Why: "The session pushed no change and moved no check, so another one may not help."},
 		"issue_open_after_end": {Fact: cases.Fixed("This card ended, and its issue is still open."),
@@ -1067,10 +1079,16 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 			Story:   ff.Story,
 			Suggest: ff.Suggest,
 			Answers: func(f cases.Facts) []string {
-				if ff.Notice {
-					return []string{cases.ActSettle + "/" + cases.VariantNoted, cases.ActNote}
+				// a human overrules the review on any flag of a card whose
+				// review findings stand
+				var overrule []string
+				if len(f.ReviewFindings) > 0 {
+					overrule = []string{cases.ActReverify + "/" + cases.VariantOverrule}
 				}
-				return append(holding(f, ff.Fitting, ff.Also), cmp.Or(ff.Settle, cases.ActSettle), cases.ActNote)
+				if ff.Notice {
+					return slices.Concat([]string{cases.ActSettle + "/" + cases.VariantNoted}, overrule, []string{cases.ActNote})
+				}
+				return slices.Concat(holding(f, ff.Fitting, ff.Also), []string{cmp.Or(ff.Settle, cases.ActSettle)}, overrule, []string{cases.ActNote})
 			},
 		}
 	}

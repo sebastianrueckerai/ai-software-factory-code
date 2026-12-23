@@ -783,12 +783,9 @@ func newRig(t *testing.T) *rig {
 				`"reservation_eur":0.072,"hourly_eur":0.0144,"beyond_envelope":["a lease of 300 minutes exceeds the envelope's 4 h"]}`)},
 		{ID: 4, Kind: "merge", TaskID: "t-m", Project: "sf/code", PRNumber: 9, Status: "pending",
 			Spec: json.RawMessage(`{"risk_class":"high","migration":true,"migrations":["internal/factoryd/migrations/0018_x.sql"],` +
-				`"verdict_summary":"adds the column safely","review":{"verdict":"approve","summary":"adds the column safely",` +
-				`"verdicts":{"internal/api.go: the handler leaks the client":{"state":"dropped","why":"handler.go:40 closes it on every path","evidence":"grep finds the client closed in handler.go:40","round":1},` +
-				`"a follow-up files the docs":{"state":"remark","why":"a style preference"}}},"head_sha":"abc123",` +
+				`"verdict_summary":"adds the column safely","review":{"verdict":"approve","summary":"adds the column safely"},"head_sha":"abc123",` +
 				`"failed_tests":[{"job":"test","test":"TestA","package":"p/q","kind":"failed"}],"recommendation":"Adds the column; merge it.","why_human":["the project's merge rule is human","risk class high is requires_approval"],` +
-				`"earlier_reviews":[{"verdict":"concerns","summary":"the column lacks a default","findings":["0018_x.sql: add a default"],` +
-				`"verdicts":{"0018_x.sql: add a default":{"state":"dropped","evidence":"main already held the default","round":1}}}],` +
+				`"earlier_reviews":[{"verdict":"concerns","summary":"the column lacks a default","findings":["0018_x.sql: add a default"]}],` +
 				`"audit":{"verdict":"findings","model":"big","deployment":"zai/glm-5.3","findings":[` +
 				`{"item":"secret in the diff: private key","file":"internal/x/x_test.go","line":14,"why":"an added line has the shape of a private key (pre-check)"},` +
 				`{"item":"the audit gave no verdict","why":"the answer is not one JSON object: EOF"}]}}`)},

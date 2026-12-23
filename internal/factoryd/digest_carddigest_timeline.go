@@ -118,6 +118,11 @@ func LineSteps(scrub *redact.Scrubber, tl []byte) ([]carddigest.DigestStep, []*c
 			if n := len(l.FollowUps); n > 0 {
 				step.Outcome += ", " + textutil.Plural(n, "follow-up", "follow-ups")
 			}
+		case StepFindingAnswer:
+			var a FindingAnswerStep
+			_ = json.Unmarshal(raw, &a)
+			step.Kind, step.Actor, step.State, step.Findings = StepFindingAnswer, a.By, a.Answer, []string{a.Finding}
+			step.Outcome, step.Message = a.Answer+" "+a.Finding, cardfaces.MessageText(scrub, a.Why)
 		case "audit":
 			var found []gateresults.AuditFinding
 			_ = json.Unmarshal(l.Findings, &found)

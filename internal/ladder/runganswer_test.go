@@ -11,7 +11,7 @@ import (
 // the rung is not offered, such as a merge on a gate stop.
 func TestARungAnswerHoldsItsDrawModelAndOfferedActions(t *testing.T) {
 	answer := func(decision, rest string) string {
-		return `{"decision":"` + decision + `","verdicts":{"a1":{"verdict":"confirmed","evidence":"the log shows it"}},"note":"the review stopped on a1",` +
+		return `{"decision":"` + decision + `","note":"the review stopped on a1",` +
 			`"recommendation":{"action":"` + decision + `","grounds":"a1 holds in the diff"}` + rest + `}`
 	}
 	for _, tc := range []struct {

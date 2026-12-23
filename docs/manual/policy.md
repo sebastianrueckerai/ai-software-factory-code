@@ -202,7 +202,6 @@ tool-cap and envelope matrices one row per block.
 | limits.checkin_time | how long one check-in conversation may run before it fails, which is the factory's own failure: at a session's start the session runs unjudged, a scheduled check-in continues, any other opens a checkin_failed case | 0 and absent read the per-call fallback: CheckinCallTime 90s for each of the call cap's calls, at most MaxCheckinTime 30m | "check-in time cap reached after %s" with the cap as a duration string, under the reason kind checkin_time_cap |
 | limits.checkin_tail_kib | the parent session record's tail cut into the check-in's statement | 0 and absent read DefaultCheckinTailKiB 24 | no trip: it shapes the statement the check-in reads |
 | limits.checkin_handover_chars | the cap of a note that starts a session, a check-in's handover or a rung's or a human's answer (code-written parts after the note stay whole), matching the session's last-message cut | 0 and absent read DefaultCheckinHandoverChars 2000 | no trip: the handover note is cut at the cap |
-| limits.checkin_sessions | how many fresh sessions one confirmed finding gets before the human is asked for it | 0 and absent read DefaultCheckinSessions 1 | past the sessions the ask goes to the human on the finding's card |
 | limits.warn_at | the percent of a card's budget spent when factoryd tells the running agent to wrap up and push, 1 to 99 | 0 and absent read DefaultWarnAt 80 | "factoryd: %.0f percent of this card's budget is spent, %s of %s EUR are left for its calls (the model review and the audit hold %s EUR of it). Finish what runs and end the session with your last message, so the factory pushes your work." |
 | limits.plan_warn_at | the same for a planner session | 0 and absent read DefaultPlanWarnAt 67 | "factoryd: %.0f percent of this card's budget is spent, %s of %s EUR are left for its calls (the model review and the audit hold %s EUR of it). File your answer now with the filing tool of your step, with what you have read: an answer filed late is better than none." |
 | limits.no_push_spend | the percent of what a card had left at a session's start that the session spends with nothing pushed, at which the session supervisor is called, 1 to 99 | 0 and absent read DefaultNoPushSpend 60 | the supervisor is called on "this session spent %s EUR of the %s EUR the card had left at its start (%.0f percent, the line is %.0f) and no work is pushed" |
@@ -1045,6 +1044,24 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   `command` on a card whose issue carries one or that no alert filed, and
   a `command` that `ValidateReproCommand` refuses (a `cd` it does not undo,
   a `git worktree`).
+- `answer_finding` (`finding`, the id of an open review finding; `answer`,
+  `fixed` or `refuted`; `evidence`, at most 3 items, at least one for
+  `refuted`; `why`, at most 1000 bytes): free, through the class's tool
+  list (`answer_finding: {}`). A coding session answers a review finding
+  of its card by the id its brief names in brackets before the finding
+  (`[1006937116ea] The diff ...`): the open review findings are those of
+  the card's newest review that gave a verdict, less the ones a human
+  overruled since (`ReviewFindingsOf`). Each evidence is one kind whole,
+  as a check-in cites it; a session names a line of its own record by a
+  text a tool or a command showed in it (`{"kind": "record", "text": "no
+  canned answer proofs.json"}`), since it sees no record numbers, and its
+  own words in the record are no such line. factoryd reads each
+  evidence at the call, in the session's pod and record, and refuses an
+  answer it cannot read with a line that names the fault and the kinds of
+  evidence there are; it refuses an id that names no open review finding,
+  naming the open ones. A stored answer is a `finding_answer` step on the
+  card's timeline with the evidence as code read it; the session goes on,
+  and the next review judges the newest answer of each finding.
 
 The fal and Replicate outputs are usually file URLs (`v3.fal.media`,
 `replicate.delivery`), which the sandbox's egress cannot fetch: the

@@ -1352,8 +1352,6 @@ var flagCards = map[string]flagCard{
 	"session_no_push": {title: "Move the second group of pg tests into internal/factoryd/pg", body: "Move the Postgres-backed tests of the second group into their own package.",
 		detail: "session 2"},
 	"checkin_cut": {title: "Make a chat answer settle the question it answers", body: "A chat answer on an ask settles the question it answers.", detail: "10:12"},
-	"finding_confirmed_twice": {title: "The heal pass re-asks a card parked with no live ask", body: "The heal pass re-asks a parked card whose ask ended.",
-		detail: carddigest.FindingID("the heal pass skips a card whose ask was withdrawn")},
 	"checkin_refused": {title: "Pause and re-queue: a human and chat control", body: "A human pauses a card and re-queues it from the board or the chat.",
 		detail: "08:05"},
 	"opened_proof_red_twice": {key: "reconciled-head-merge", detail: "confirm_view_layered"},

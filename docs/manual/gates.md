@@ -172,10 +172,35 @@ activities, each with a timeline step and a comment on the pull request:
    briefs, their file lists and the names they add, and no diff. It
    judges no criterion, since `GateCriteria` settles the test, invariant
    and judgement criteria and the approver the human ones. The first
-   call reads each opened proof's original code and the agent's summary
-   beside the diff, and a change that weakens what an opened proof
-   checks, or removes it, is a finding unless the summary says why the
-   test was wrong. A plain review answer that carries `note`,
+   call reads each opened proof's original code beside the diff, and a
+   change that weakens what an opened proof checks, or removes it, is a
+   finding, which the agent answers as any finding. The review is the one
+   place that decides whether a finding of its last round still stands.
+   A re-review reads the last review's summary and its findings, each by
+   its id (`FindingID`) with the newest answer of each answerer since
+   (`finding_answer` steps: the session's `fixed` or `refuted` with the
+   evidence as code read it, a check-in's or a rung's refutation), a
+   later part's call the findings on its files; a finding a human
+   overruled is no finding of any call, and the first reads it under
+   `overruled`. The answer rules on each listed finding once by its id in
+   `last_findings`, `withdrawn` or `kept` with its `why`; a missing,
+   repeated or unknown id and a kept finding with no why are faults the
+   ladder refuses. A kept finding stands among the findings in its own
+   words, so its id holds across rounds, and the answer's `findings` hold
+   only new faults. A head whose findings were answered since its review
+   is reviewed again, not answered from the earlier verdict. A finding the
+   review keeps against a refutation whose evidence code read is
+   disputed: the review and the refutation disagree, and the `model_review`
+   step names it under `disputed`. The run asks a human about each such
+   finding once (change id `finding-disputes`), on the `findings_repeated`
+   ask, whose reason names the finding, the refutation with its evidence
+   as code read it and the review's why, and whose face offers "Overrule
+   the review" beside room, a successor and the end. The overrule checks
+   the head again with the findings ended; room or a continue sends them
+   back to the agent, and the same finding asks no one again, in a run the
+heal pass starts as well (Reconcile reads the findings asked about from
+the card's findings-repeated cases). A plain
+   review answer that carries `note`,
    `adjudicated`, `dropped`, `criteria`, `behaviours` or `gate_criteria`
    is refused. When the agent fixed
    a fault it did not reproduce exactly (`not_reproduced` filed with
@@ -426,7 +451,23 @@ The workflow then waits, without a timer, for `approved`, a change
 request, `pr_merged`, `pr_closed` or `issue_closed`. The answer
 `reverify` ("Check the work again") to the merge approval runs the
 gates again from the first stage on the same head, and a new approval
-request follows. The console approves
+request follows.
+
+"Overrule the review" (`reverify` pressed in its `overrule` form, with
+the human's reason) is a human's alone: a resolution that carries it from
+any other rung is refused ("Only a human overrules the review"), and the
+project agent's answer tool cannot carry it. It ends every review
+finding that stands: `Act` writes a `finding_answer` step `overruled` for
+each, the reason its why, before the run hears the answer. An overruled
+finding is ended for good (`OverruledFindings`): no review lists it
+again, a review that raises its words again has the finding dropped by
+code, and the card's facts count it open no more. A face offers the
+overrule wherever review findings stand: the session cap, the agent time
+cap and the budget floor (`cases.LimitAnswers`), a gate stop of a refused
+review, the review that keeps its findings (`findings_repeated`), and
+every monitor flag of a card whose review findings stand, where it ends
+the findings while the card's session runs and the card goes on; the
+stops the run waits on check the work again. The console approves
 by submitting the human's APPROVED review through the human's own OAuth
 token, then calling `factoryd.ApproveMerge` (a pending merge request of
 that task and pull request is required), which signals `approved` with
@@ -650,7 +691,7 @@ under big's slowest measured rate of 41, plus 19 s for the call's start
 what it measured, such as since when the step's stream delivered nothing; a
 continue buys another `no_progress` of silence, and a stall the pod ends
 itself while its check-in runs, a line it sent since the trip, turns the
-check-in's verdict into a continue), reading without writing
+check-in's answer into a continue), reading without writing
 (`SUPERVISE_READING_WITHOUT_WRITING` tool calls and commands without a
 file change, 24), same failure (the same command failing with the same
 output signature `SUPERVISE_SAME_FAILURE` times, 3, each repeat after a
@@ -705,8 +746,7 @@ the lines of this session's record that show it in `steps`", and a line
 the record lacks. A scheduled check-in that gives no answer, at its call
 or time cap or after an unreadable repair, continues: its record names
 the cap or the unreadable answer, and no case opens. A check-in at a
-session's start that gives no answer hands over with no note and no
-verdicts, as a refused one does: the session runs on the findings as the
+session's start that gives no answer hands over with no note, as a refused one does: the session runs on the findings as the
 gates raised them, its record names the cap or the unreadable answer, and
 no case opens. The check-in's
 record keeps a stop's failure and steps. The wall
@@ -749,10 +789,16 @@ session's start, where the session runs unjudged. On the card whose pull request
 trigger, code puts that fact before a replan's reason, so the planner
 reads it from code: "The card's pull request #N is the plan's
 criteria-gate trigger: its merge press runs the plan's criteria gate on
-its head." At a gate's return the check-in judges each finding. A
-`dropped` verdict needs its `evidence` and its `why`: one sentence on how
-the evidence takes the finding out of the way, and evidence of one
-`kind`, which code reads at the call and keeps as it read it. `line` is
+its head." At a gate's return the check-in gives no verdict on a finding: the
+model review rules on each of its own findings, and the check-in gives it
+evidence. The statement lists each finding, and the open findings of the
+model review stand with their id in brackets before them. The check-in may
+refute such a finding in `refutations`, each item a `finding` (its id),
+one to three `evidence` items and a `why` of one or two sentences on how
+the evidence shows the finding wrong. A refutation of an id that is no
+open review finding of the card is refused, and so is evidence that code
+cannot read. Each evidence is of one `kind`, which code reads at the call
+and keeps as it read it. `line` is
 a line of a file at a ref (`path`, `line`, `ref`), read in the pod's
 clone and cut at the output cap, from a file of at most 1 MiB. `absent`
 is a path the ref lacks (`path`, `ref`). `text_absent` is a text that no
@@ -760,20 +806,30 @@ line holds as a whole word (`text`, `ref`, and `path` for one file), as
 the `grep` tool searches. `record` is a line of the session's record by
 its number (`record`), as `transcript_read` numbers the lines: a
 command's line is kept with its command, its exit and the last 600 bytes
-of its output, any other line as its text. `step` is a step of the card
+of its output, any other line as its text; or by a text (`text`), the
+first line where a tool's result, a command's output or another fact
+factoryd recorded holds it, never the model's own words (a model call's
+text and reasoning, a call's arguments, a command's line), kept as the
+line's number, what put the text there, the field and the text with 200
+bytes on each side, so the review reads the text and where it came from.
+`step` is a step of the card
 by its number (`step`), as `card_step` shows it. `check` is a check's
 result at the head by its name (`check`), as a failed check's finding
-quotes it. Evidence that code cannot read refuses the answer, naming the
-finding, the fault and the kinds of evidence, without steering the
-check-in to `confirmed`. A refused answer gets one repair round, and an
-answer that still fails ends the check-in as unreadable: the session
-runs on the findings unjudged. A `remark` is a note on a finding that still
-stands: it needs its `why` and no evidence, the finding stays the next
-session's work, and it unblocks nothing. A `confirmed` verdict carries
-neither. Rung 1's verdicts take the same evidence, read in its checkout
-of the head and main, and the same record, step and check. The
-re-review's prompt and the board's model review show each drop with its
-why and its evidence. A message the worker cannot take
+quotes it. A refused answer names the fault and the kinds of evidence and
+gets one repair round, and an answer that still fails ends the check-in
+as unreadable: the session runs on the findings as the gates raised them.
+Each refutation that is read lands on the card's timeline as a
+`finding_answer` step by the check-in, which the next review judges with
+the answers of the session and rung 1; the finding stays open until the
+review drops it. The gate's return offers the check-in `handover` and
+`hand_up`: no decision drops findings. Rung 1's refutations take the same
+evidence, read in its checkout of the head and main, and the same record,
+step and check, and land the same way. The project agent's `answer` on
+a case (`case_id`) takes `refutations` of the same shape, and so does a
+human's answer through Act: Act reads their evidence on rung 1's tools,
+refuses an answer it cannot read, and stores each as a `finding_answer`
+step by the answer's author; refutations with no `case_id` are refused.
+A message the worker cannot take
 (501, network) stops the session with the guidance as a finding
 (`redirect`). A delivered message starts every progress detector afresh
 (the diff's baseline and the nudges stay). The stuck rule: after a
@@ -793,10 +849,13 @@ figure left goes below 0. A report or plan
 session's statement carries no pace line. A conversation gets
 `limits.checkin_calls` (20) calls, the last without tools, and
 `limits.checkin_time` (90 s a call when absent, 30m at 20 calls, at most
-30m, and never past the session's end). An evidence call is cut where
-the answer would keep less than twice a third of the time left when the
-call starts, or twice the longest call so far when that is longer, held
-between 90 s and half the time cap, and the answer is asked next. Each call streams at the project agent's output limit of
+30m, and never past the session's end). The answer's reserve holds the
+answer call and its one repair, each up to twice the longest call so
+far and at least 90 s. The answer is asked once an evidence call twice
+as long as the longest so far would leave less than that reserve for
+such a call, and an evidence call is cut where it would run past a fifth
+of the time left when it starts, or past the reserve of the longest call
+so far when that is longer, and the answer is asked next. Each call streams at the project agent's output limit of
 16384 tokens (`factoryd.OperatorTokens`), at the model's own reasoning
 depth; an evidence call that spends it fails nothing: the answer is asked
 next, the model told it used its whole output limit. The calls book on
@@ -804,8 +863,8 @@ the project's chat task, each ledger row naming the card in `card`, so
 the card's read and its plan's account count them. Past either cap, the check-in has
 failed, which is the factory's own failure, not the card's work: a
 scheduled check-in continues, one at a session's start lets the session
-run unjudged, and the card's notice says so as it does of a refused one,
-any other opens
+run unjudged and asks no one (only a check-in whose every call the
+provider refused raises the card's notice), any other opens
 a checkin_failed case, which a reply answers with a new attempt while a
 session fits the card; with a budget that no longer funds a session, at
 its session cap, or with less agent time left than a session needs, the
@@ -844,7 +903,7 @@ digest, facts, plan and earlier steps; it gets `limits.checkin_calls` calls
 and `limits.checkin_time`, its calls book on the project's chat task under
 the case and the card, and it
 answers through one forced tool call: one of the actions the action table
-offers rung 1, with a verdict and its evidence on every finding, or `hand_up`
+offers rung 1, with a refutation of any open review finding the evidence shows wrong, or `hand_up`
 with the action it recommends. While the checks on the head of the card's
 open pull request run, or could not be read, the table refuses rung 1 and
 rung 2 a `replan` of the card, since the replan closes the pull request
@@ -900,7 +959,14 @@ task, and every later session gets all
 of them, newest first (the comments answering one escalation in the
 order they were written), as `SessionInput.Answers` (worker env
 `ANSWERS`), each as `<author>, to "<the escalation's first line>":
-<answer>` (the answer cut to 4000 bytes; the issue keeps it whole, and
+<answer>`. A trusted issue comment that answers no escalation, one
+written while a session ran or before the escalation that stands, is no
+answer to that escalation and still reaches the next session, as
+`<author>, on the card: <comment>`: the workflow takes the comments
+signalled so far before each session starts (change id
+`comments-to-session`), and a wait that meets a comment older than its
+escalation carries it (the timeline's `signal` step says `carried`)
+(each text cut to 4000 bytes; the issue keeps it whole, and
 the console refuses a longer answer, naming the bound and its length).
 Every worker env value that grows with its input (`FINDINGS`,
 `ANSWERS`, `POSTER_INFO`, `DIRECTORIES`, `REPORT_GUIDE`) stays within
@@ -924,7 +990,8 @@ to the gateway's own token, and answers 502 for every other failure.
 Escalate records its
 comment as an `escalation` intake event, and `Reconcile` rebuilds the
 answers from the intake events (every trusted issue comment newer than an
-escalation's comment, tagged with its question), so a run the
+escalation's comment, tagged with its question, and every other trusted
+issue comment as a comment on the card), so a run the
 heal pass starts keeps them too. The opencode prompt puts the answers
 ahead of the objective as settled
 answers the agent must not escalate again; the `session_start` timeline

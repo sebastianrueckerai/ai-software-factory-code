@@ -62,29 +62,28 @@ const maxFixtureSummary = 2 << 10
 
 // fixtureLine is the part of a timeline line the export reads.
 type fixtureLine struct {
-	Step       string                               `json:"step"`
-	Time       time.Time                            `json:"time"`
-	Session    string                               `json:"session"`
-	Model      string                               `json:"model"`
-	Attempt    int                                  `json:"attempt"`
-	Round      int                                  `json:"round"`
-	Outcome    string                               `json:"outcome"`
-	Summary    string                               `json:"summary"`
-	Commit     string                               `json:"commit"`
-	State      string                               `json:"state"`
-	Verdict    string                               `json:"verdict"`
-	Note       string                               `json:"note"`
-	Moment     string                               `json:"moment"`
-	Findings   json.RawMessage                      `json:"findings"`
-	Decision   string                               `json:"decision"`
-	ReasonKind string                               `json:"reason_kind"`
-	Reason     string                               `json:"reason"`
-	Status     string                               `json:"status"`
-	BackoffS   float64                              `json:"backoff_s"`
-	StartFail  string                               `json:"start_failed"`
-	Verdicts   map[string]sessionfacts.CheckVerdict `json:"verdicts"`
-	Record     *sessionfacts.CheckInRecord          `json:"record"`
-	Class      string                               `json:"class"`
+	Step       string                      `json:"step"`
+	Time       time.Time                   `json:"time"`
+	Session    string                      `json:"session"`
+	Model      string                      `json:"model"`
+	Attempt    int                         `json:"attempt"`
+	Round      int                         `json:"round"`
+	Outcome    string                      `json:"outcome"`
+	Summary    string                      `json:"summary"`
+	Commit     string                      `json:"commit"`
+	State      string                      `json:"state"`
+	Verdict    string                      `json:"verdict"`
+	Note       string                      `json:"note"`
+	Moment     string                      `json:"moment"`
+	Findings   json.RawMessage             `json:"findings"`
+	Decision   string                      `json:"decision"`
+	ReasonKind string                      `json:"reason_kind"`
+	Reason     string                      `json:"reason"`
+	Status     string                      `json:"status"`
+	BackoffS   float64                     `json:"backoff_s"`
+	StartFail  string                      `json:"start_failed"`
+	Record     *sessionfacts.CheckInRecord `json:"record"`
+	Class      string                      `json:"class"`
 }
 
 // fixtureRun is one export: the card, and the logins its records name.
@@ -153,9 +152,8 @@ func (e *FixtureExporter) Export(ctx context.Context, repository string, issue i
 
 // remapFindingIDs gives each gate finding the id of its masked text, the id
 // the replay's ladder computes from the text it serves, and moves the ids the
-// check-in verdicts and the cases' facts hold to the new ones. Two findings
-// whose texts mask to one text cannot keep their own verdicts: the export is
-// refused, naming both.
+// cases' facts hold to the new ones. Two findings whose texts mask to one
+// text cannot keep their own ids: the export is refused, naming both.
 func remapFindingIDs(f *Fixture) error {
 	remap := map[string]string{}
 	owner := map[string]string{} // new id -> old id
@@ -164,21 +162,9 @@ func remapFindingIDs(f *Fixture) error {
 			fd := &f.Gates[i].Findings[j]
 			id := carddigest.FindingID(fd.Text)
 			if old, ok := owner[id]; ok && old != fd.ID {
-				return fmt.Errorf("findings %s and %s mask to one text: their verdicts cannot keep apart", old, fd.ID)
+				return fmt.Errorf("findings %s and %s mask to one text: their ids cannot keep apart", old, fd.ID)
 			}
 			owner[id], remap[fd.ID], fd.ID = fd.ID, id, id
-		}
-	}
-	for i := range f.Sessions {
-		if c := f.Sessions[i].CheckIn; c != nil {
-			moved := make(map[string]string, len(c.Verdicts))
-			for id, state := range c.Verdicts {
-				if to, ok := remap[id]; ok {
-					id = to
-				}
-				moved[id] = state
-			}
-			c.Verdicts = moved
 		}
 	}
 	var move func(v any) any
@@ -683,13 +669,10 @@ func (r *fixtureRun) findings(texts []string) []FixtureFinding {
 }
 
 func (r *fixtureRun) checkin(l fixtureLine) *FixtureCheckIn {
-	c := &FixtureCheckIn{Moment: l.Moment, Decision: l.Decision, ReasonKind: l.ReasonKind, Reason: r.text(l.Reason), Verdicts: map[string]string{}}
+	c := &FixtureCheckIn{Moment: l.Moment, Decision: l.Decision, ReasonKind: l.ReasonKind, Reason: r.text(l.Reason)}
 	if rec := l.Record; rec != nil {
 		c.Moment = cmp.Or(rec.Moment, c.Moment)
 		c.Decision, c.ReasonKind, c.Reason = cmp.Or(rec.Decision, c.Decision), cmp.Or(rec.ReasonKind, c.ReasonKind), cmp.Or(r.text(rec.Reason), c.Reason)
-	}
-	for text, v := range l.Verdicts {
-		c.Verdicts[carddigest.FindingID(text)] = v.State
 	}
 	return c
 }

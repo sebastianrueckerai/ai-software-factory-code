@@ -23,7 +23,7 @@ var Vocabulary = []Answer{
 		Fields: []Field{{Name: "model", Label: "Model", Kind: FieldChoice, Default: Fixed("stronger"),
 			Options: []Option{{"stronger", "A stronger model"}, {"same", "The same model"}, {"cheaper", "The cheapest model"}}}}},
 	{Action: ActReverify, Label: "Check the work again", Effect: "Runs the review and the checks again on the same code."},
-	{Action: ActReverify, Variant: VariantOverrule, Label: "Overrule the review", Effect: "Drops the review's findings and checks the work again.",
+	{Action: ActReverify, Variant: VariantOverrule, Label: "Overrule the review", Effect: "Ends the review's findings for good, and checks the work again where the card waits.",
 		Fields: []Field{RequiredNote("Your reason", "Why the review's findings do not hold")}},
 	{Action: ActRerunChecks, Label: "Run the failed checks again", Effect: "Runs the red checks again on the same code."},
 	{Action: ActWaitChecks, Label: "Wait for the checks", Effect: "Waits once more for the checks. No session runs."},

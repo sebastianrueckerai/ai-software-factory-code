@@ -3,8 +3,8 @@ package taskflow
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"go.temporal.io/sdk/workflow"
@@ -12,7 +12,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -21,38 +20,15 @@ import (
 )
 
 // checkinAsk is what the next session's check-in answers (plan D): the
-// findings waiting on it, each with where it came from and the priors its
-// guards read, the last review's verdict, and the gates that raised them.
+// findings waiting on it, each with where it came from, the last review's
+// verdict, and the gates that raised them.
 // parent: the session whose work the findings judge.
 func (t *taskRun) checkinAsk(parent string, findings, sources []string, g gateresults.GateResults) *gateresults.CheckInAsk {
 	ask := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: parent, Gates: &g}
-	byID := workflow.GetVersion(t.ctx, "checkin-priors", workflow.DefaultVersion, versionCheckinPriors) >= versionCheckinPriors
-	var groups map[string]*sessionfacts.PriorFinding
-	var alias map[string]string
-	if byID {
-		ask.Priors, groups, alias = t.priorFindings()
-	}
 	for i, f := range findings {
 		c := sessionfacts.CheckFinding{Text: f}
 		if i < len(sources) {
 			c.Source = sources[i]
-		}
-		if byID {
-			c.Group = canonicalFinding(alias, carddigest.FindingID(f))
-			if p := groups[c.Group]; p != nil {
-				c.PriorConfirmed, c.PriorDropped = p.Confirmed, p.Dropped
-			} else {
-				c.Group = ""
-			}
-		} else {
-			for _, verdicts := range t.checkinVerdicts {
-				switch verdicts[f].State {
-				case sessionfacts.CheckConfirmed:
-					c.PriorConfirmed++
-				case sessionfacts.CheckDropped:
-					c.PriorDropped++
-				}
-			}
 		}
 		ask.Findings = append(ask.Findings, c)
 	}
@@ -60,67 +36,6 @@ func (t *taskRun) checkinAsk(parent string, findings, sources []string, g gatere
 		ask.Review = &vs[0]
 	}
 	return ask
-}
-
-// priorFindings groups every check-in's verdicts by the finding they judged:
-// a verdict counts under its finding id, or under the id of the finding it
-// repeats. A check-in's verdicts on one finding count once. It returns the
-// maxPriorFindings groups judged most recently, newest first, all groups by
-// id, and the aliases that made them.
-func (t *taskRun) priorFindings() (list []sessionfacts.PriorFinding, groups map[string]*sessionfacts.PriorFinding, alias map[string]string) {
-	groups, alias = map[string]*sessionfacts.PriorFinding{}, map[string]string{}
-	var order []string
-	for _, verdicts := range t.checkinVerdicts {
-		for _, text := range slices.Sorted(maps.Keys(verdicts)) {
-			if id := carddigest.FindingID(text); verdicts[text].Repeats != "" && verdicts[text].Repeats != id {
-				alias[id] = verdicts[text].Repeats
-			}
-		}
-	}
-	for _, verdicts := range t.checkinVerdicts {
-		counted := map[string]bool{}
-		for _, text := range slices.Sorted(maps.Keys(verdicts)) {
-			id := canonicalFinding(alias, carddigest.FindingID(text))
-			p := groups[id]
-			if p == nil {
-				p = &sessionfacts.PriorFinding{ID: id, Text: text}
-				groups[id] = p
-			}
-			if counted[id] {
-				continue
-			}
-			counted[id] = true
-			order = append(slices.DeleteFunc(order, func(o string) bool { return o == id }), id)
-			switch verdicts[text].State {
-			case sessionfacts.CheckConfirmed:
-				p.Confirmed++
-			case sessionfacts.CheckDropped:
-				p.Dropped++
-			}
-		}
-	}
-	slices.Reverse(order)
-	for _, id := range order[:min(len(order), maxPriorFindings)] {
-		list = append(list, *groups[id])
-	}
-	return list, groups, alias
-}
-
-// maxPriorFindings bounds the earlier findings a statement lists: the most
-// recently judged ones.
-const maxPriorFindings = 20
-
-// canonicalFinding is the id a finding counts under: the earlier finding a
-// check-in named it a repeat of, followed to the first, else its own id.
-func canonicalFinding(alias map[string]string, id string) string {
-	for range len(alias) + 1 {
-		next, ok := alias[id]
-		if !ok || next == id {
-			break
-		}
-		id = next
-	}
-	return id
 }
 
 // deadAsk is the dead moment's ask (plan E): no findings wait, the stop
@@ -136,9 +51,6 @@ func (t *taskRun) recordCheckin(res activityio.SessionResult) {
 	ck := res.CheckIn
 	detail := map[string]any{
 		"round": len(t.reviews), "decision": t.momentDecision(ck), "reason_kind": ck.ReasonKind, "reason": ck.Reason,
-	}
-	if len(ck.Verdicts) > 0 {
-		detail["verdicts"] = ck.Verdicts
 	}
 	if ck.Record != nil {
 		detail["record"] = ck.Record
@@ -279,6 +191,63 @@ func checkinCase(kind string, deadlock bool, reason string) cases.Stop {
 		s.Kind = casekinds.CasePolicyClass
 	}
 	return s
+}
+
+// dispute asks a human once about the findings the review kept against a
+// refutation whose evidence code read: the models do not agree, and the
+// review is the one place that decides no further. The ask is the
+// findings-repeated one, whose face offers the overrule. The answer's
+// overrule checks head again with the findings ended; room or no answer
+// sends them back to the agent. stop: the answer decided the run's step.
+func (t *taskRun) dispute(head string, disputed []gateresults.DisputedFinding) (verdict, bool) {
+	fresh := slices.DeleteFunc(slices.Clone(disputed), func(d gateresults.DisputedFinding) bool { return t.disputesAsked[d.ID] })
+	if len(fresh) == 0 {
+		return verdict{}, false
+	}
+	if t.disputesAsked == nil {
+		t.disputesAsked = map[string]bool{}
+	}
+	for _, d := range fresh {
+		t.disputesAsked[d.ID] = true
+	}
+	final, why, changes := t.awaitHuman(DisputeStop(fresh), nil)
+	reverify := t.resolution != nil && t.resolution.Action == cases.ActReverify
+	if v, stop := t.gateAnswered(final, why, changes); stop {
+		return v, true
+	}
+	if reverify {
+		return t.verify(head), true
+	}
+	return verdict{}, false
+}
+
+// DisputeStop is the findings-repeated ask on findings the review kept
+// against a refutation code read: each finding, its refutation with its
+// evidence as code read it, and the review's why.
+func DisputeStop(disputed []gateresults.DisputedFinding) cases.Stop {
+	var b strings.Builder
+	b.WriteString("The review kept a finding that was refuted with evidence code read: the review and the refutation disagree.")
+	ids := make([]string, 0, len(disputed))
+	for _, d := range disputed {
+		ids = append(ids, d.ID)
+		fmt.Fprintf(&b, "\n- finding %s: %s\n  refuted by %s: %s", d.ID, d.Text, refuter(d.By), d.Refuted)
+		for _, e := range d.Evidence {
+			fmt.Fprintf(&b, "\n  evidence: %s", e)
+		}
+		fmt.Fprintf(&b, "\n  the review kept it: %s", d.Kept)
+	}
+	return cases.Stop{Reason: b.String(), Kind: casekinds.CaseFindingsRepeated, Facts: map[string]any{cases.FactDisputed: ids}}
+}
+
+// refuter names who refuted a finding to the human the dispute asks.
+func refuter(by string) string {
+	switch by {
+	case gateresults.ByAgent:
+		return "the card's agent"
+	case kernel.CheckinDecider:
+		return "the factory's check-in"
+	}
+	return activityio.Answerer(by)
 }
 
 // stopFamily is the kind the repeat guard compares: a stop recorded before

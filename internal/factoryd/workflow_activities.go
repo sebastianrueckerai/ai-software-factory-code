@@ -918,6 +918,13 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 		return activityio.SessionResult{}, named("policy", err)
 	}
 	s.policy = v.Document
+	// a timeline that cannot be read leaves the findings without their ids,
+	// which answer_finding's refusal names
+	tl, err := r.objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
+	if err != nil {
+		log.Printf("task %s: read the timeline for the review findings' ids: %s", t.ID, r.Scrub.String(err.Error()))
+	}
+	_, s.reviewFindings = ReviewFindingsOf(tl)
 	// the project decides whether replan is offered and which companions
 	// the session reads: a read error offers none and clones none, and the
 	// session runs
@@ -1595,9 +1602,6 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res activityio.SessionRes
 		switch out.checkIn.Decision {
 		case cases.RungHandUp:
 			res.Outcome, res.Summary, res.Reason = activityio.OutcomeCheckinHuman, out.checkIn.Reason, out.checkIn.Reason
-			return res
-		case cases.ActReverify:
-			res.Outcome, res.Summary = activityio.OutcomeCheckinDropped, "the check-in dropped every finding"
 			return res
 		case sessionfacts.CheckHandover:
 			// a mid-session handover is not the escalate a stop would read;
@@ -2381,10 +2385,29 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (activityio.RunStat
 		st.Park = &p
 	}
 	st.CheckinMark = CheckinMarkOf(cases)
+	st.DisputesAsked = DisputesAskedOf(cases)
 	r.record(ctx, taskID, "reconcile", map[string]any{"status": st.Status, "pr": st.PR.Number, "head": st.Head,
 		"merged": st.Merged, "pr_closed": st.PRClosed, "issue_closed": st.IssueClosed, "skip": st.Skip, "findings": len(st.Findings),
 		"answers": len(st.Answers)})
 	return st, nil
+}
+
+// DisputesAskedOf are the ids of the disputed review findings the
+// findings-repeated cases of a card asked a human about, each once, oldest
+// first.
+func DisputesAskedOf(ofCard []cases.Case) []string {
+	var out []string
+	for _, c := range ofCard {
+		if c.Kind != casekinds.CaseFindingsRepeated {
+			continue
+		}
+		for _, id := range cardfaces.FactStrings(c, cases.FactDisputed) {
+			if !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
 }
 
 // CheckinMarkOf is the mark the newest of cases, oldest first, keeps of
@@ -2415,10 +2438,9 @@ var stopsTheRestart = []string{cases.ActReverify, cases.ActRouteApproval, cases.
 // stageMemory rebuilds what the stages remembered from the task's
 // timeline: the stage_findings steps (returns to the agent, the history),
 // a dependencies_started step (the card started despite a dependency),
-// the model_review steps (the reviews), the last round, the checkin steps
-// (the verdicts a check-in left on the reviews' findings and the priors
-// its guards read, plan D), and the finding_adjudicated steps (the
-// overrules an approval recorded on the reviews' findings).
+// the model_review steps (the reviews), the last round, and the
+// finding_adjudicated steps (the overrules an approval recorded on the
+// reviews' findings).
 func (r *flow) stageMemory(ctx context.Context, taskID string, st *activityio.RunState) error {
 	b, err := r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
 	if err != nil {
@@ -2437,7 +2459,6 @@ func stageMemoryOf(tl []byte, st *activityio.RunState) {
 			Round, Attempt                                  int
 			Answer                                          bool
 			Findings                                        []string
-			Verdicts                                        map[string]sessionfacts.CheckVerdict
 			Dropped                                         []gateresults.Dropped
 			Unsettled, Upheld                               []string
 			Pending                                         []gateresults.PendingClaim
@@ -2467,13 +2488,6 @@ func stageMemoryOf(tl []byte, st *activityio.RunState) {
 			st.Reviews = append(st.Reviews, gateresults.Review{Verdict: step.Verdict, Summary: step.Summary, Findings: step.Findings, Note: step.Note, TurnedFrom: step.TurnedFrom,
 				Dropped: step.Dropped, Unsettled: step.Unsettled, Upheld: step.Upheld, Pending: step.Pending})
 			st.Round = max(st.Round, step.Round)
-		case "checkin":
-			if step.Round >= 1 && step.Round <= len(st.Reviews) {
-				st.Reviews[step.Round-1].Verdicts = step.Verdicts
-			}
-			if len(step.Verdicts) > 0 {
-				st.CheckinVerdicts = append(st.CheckinVerdicts, step.Verdicts)
-			}
 		case activityio.StepAdjudicated:
 			for i := range st.Reviews {
 				if !slices.Contains(st.Reviews[i].Findings, step.Finding) {
@@ -2511,7 +2525,8 @@ func screeningAnswered(events []kernel.IntakeEvent, asks []cases.AskAnchor) bool
 // answersFrom rebuilds the human's answers from a task's intake events
 // (oldest first), its ask anchors and its cases: every trusted issue
 // comment that answers an ask by the comments' ids (activityio.AnswerOf), tagged with
-// that ask's question, and every note only a case's resolution carries
+// that ask's question, every other one as a comment on the card
+// (activityio.CommentText), and every note only a case's resolution carries
 // (resolvedNotes), in activityio.AnswerKey's order. question is the last one asked,
 // choices the answers its agent offered. The live run tags and keys its
 // answers alike (awaitHuman, awaitHumanAgain, resolutionKey).
@@ -2524,6 +2539,8 @@ func AnswersFrom(events []kernel.IntakeEvent, asks []cases.AskAnchor, ofCard []c
 		}
 		if a := activityio.AnswerOf(anchors, e.CommentID); a != nil {
 			got = append(got, keyedAnswer{activityio.AnswerKey{Escalation: a.Comment, Comment: e.CommentID}, activityio.AnswerText(e.Author, a.Question, e.Body, e.CreatedAt)})
+		} else {
+			got = append(got, keyedAnswer{activityio.AnswerKey{Comment: e.CommentID}, activityio.CommentText(e.Author, e.Body, e.CreatedAt)})
 		}
 	}
 	slices.SortStableFunc(got, func(x, y keyedAnswer) int { return x.key.Compare(y.key) })

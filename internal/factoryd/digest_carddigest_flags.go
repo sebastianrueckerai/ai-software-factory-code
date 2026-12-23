@@ -57,7 +57,6 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardfaces
 	var flags []carddigest.DigestFlag
 	add := func(name, detail string) { flags = append(flags, carddigest.DigestFlag{Name: name, Detail: detail}) }
 	steps := d.Steps
-	confirmed := map[string]int{}
 	// a grant is open until a session pushes, or, on a plan, the planner's
 	// session files a revision; afterNoPush names the first session after
 	// it that ended without a push — never one a provider-limit freeze
@@ -126,11 +125,6 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardfaces
 			}
 			if s.State == "" {
 				add("checkin_cut", carddigest.ClockText(s.At))
-			}
-			for _, id := range s.Findings {
-				if confirmed[id]++; confirmed[id] == 2 {
-					add("finding_confirmed_twice", id)
-				}
 			}
 		}
 	}

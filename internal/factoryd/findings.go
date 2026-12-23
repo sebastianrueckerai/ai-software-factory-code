@@ -1,0 +1,296 @@
+package factoryd
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+)
+
+// StepFindingAnswer is the timeline step of one answer to a review
+// finding: the session's fixed or refuted, a check-in's or a rung's
+// refutation, a human's overrule. The next review reads the answers its
+// last round's findings got (FindingAnswers); an overrule ends a finding.
+const StepFindingAnswer = "finding_answer"
+
+// The answers a finding gets.
+const (
+	FindingFixed     = "fixed"
+	FindingRefuted   = "refuted"
+	FindingOverruled = "overruled"
+)
+
+// FindingAnswerStep is one finding_answer line: the finding by its id
+// (carddigest.FindingID) and text, the answer, the evidence as it was
+// cited and as code read it, the why, and who answered.
+type FindingAnswerStep struct {
+	Finding  string                  `json:"finding"`
+	Text     string                  `json:"text"`
+	Answer   string                  `json:"answer"`
+	Evidence []answers.CheckEvidence `json:"evidence,omitempty"`
+	Read     []string                `json:"read,omitempty"`
+	Why      string                  `json:"why"`
+	By       string                  `json:"by"`
+	Session  string                  `json:"session,omitempty"`
+}
+
+// detail is the step's line as the timeline keeps it.
+func (s FindingAnswerStep) detail() map[string]any {
+	b, _ := json.Marshal(s)
+	var d map[string]any
+	_ = json.Unmarshal(b, &d)
+	return d
+}
+
+// ReviewFindingsOf are the open review findings of a card's timeline, by
+// id in the order the review raised them, with their texts: those of the
+// newest model review that gave a verdict, less the ones a human
+// overruled (OverruledFindings).
+func ReviewFindingsOf(timeline []byte) (order []string, texts map[string]string) {
+	var findings []string
+	for _, line := range bytes.Split(timeline, []byte("\n")) {
+		var l struct {
+			Step     string   `json:"step"`
+			Verdict  string   `json:"verdict"`
+			Findings []string `json:"findings"`
+		}
+		if json.Unmarshal(line, &l) == nil && l.Step == "model_review" && l.Verdict != "" {
+			findings = l.Findings
+		}
+	}
+	overruled := OverruledFindings(timeline)
+	texts = map[string]string{}
+	for _, f := range findings {
+		if id := carddigest.FindingID(f); !overruled[id] && texts[id] == "" {
+			order, texts[id] = append(order, id), f
+		}
+	}
+	return order, texts
+}
+
+// OverruledFindings are the ids of the findings a human overruled on a
+// card's timeline, at any time: a human's word ends a finding outright,
+// whatever review raises its words again.
+func OverruledFindings(timeline []byte) map[string]bool {
+	out := map[string]bool{}
+	for _, line := range bytes.Split(timeline, []byte("\n")) {
+		var l struct {
+			Step    string `json:"step"`
+			Finding string `json:"finding"`
+			Answer  string `json:"answer"`
+		}
+		if json.Unmarshal(line, &l) == nil && l.Step == StepFindingAnswer && l.Answer == FindingOverruled {
+			out[l.Finding] = true
+		}
+	}
+	return out
+}
+
+// labelledFindings are a session's findings as its brief lists them, each
+// open review finding with its id in brackets before it.
+func labelledFindings(findings []string, open map[string]string) []string {
+	out := slices.Clone(findings)
+	for i, f := range out {
+		if id := carddigest.FindingID(f); open[id] == f {
+			out[i] = "[" + id + "] " + f
+		}
+	}
+	return out
+}
+
+// FindingAnswers are the answers the open review findings got since the
+// newest model review that gave a verdict, by finding id, oldest first:
+// the next review's evidence on its last round's findings.
+func FindingAnswers(timeline []byte) map[string][]FindingAnswerStep {
+	out := map[string][]FindingAnswerStep{}
+	for _, line := range bytes.Split(timeline, []byte("\n")) {
+		var l struct {
+			Step    string `json:"step"`
+			Verdict string `json:"verdict"`
+			FindingAnswerStep
+		}
+		if json.Unmarshal(line, &l) != nil {
+			continue
+		}
+		switch {
+		case l.Step == "model_review" && l.Verdict != "":
+			out = map[string][]FindingAnswerStep{}
+		case l.Step == StepFindingAnswer:
+			out[l.Finding] = append(out[l.Finding], l.FindingAnswerStep)
+		}
+	}
+	return out
+}
+
+// refutationsField is the optional refutations of a check-in's or a rung's
+// answer: the one place its description and its shape are written.
+type refutationsField struct {
+	Refutations []answers.Refutation `json:"refutations,omitempty" desc:"your word that an open review finding is wrong, shown by evidence. The review rules on it"`
+}
+
+// RefutationsProperty is the refutations property of the answer schemas:
+// the check-in's, rung 1's and the project agent's answer on a case.
+var RefutationsProperty = prompts.AnswerTool(reflect.TypeFor[refutationsField]()).Parameters["properties"].(map[string]any)["refutations"]
+
+// storeRefutations puts the refutations a check-in or a rung answered on
+// the card's timeline, each a finding_answer step by by, in session when
+// a check-in gave them, for the next review to judge.
+func storeRefutations(ctx context.Context, tl *Timeline, taskID, by, session string, steps []FindingAnswerStep) error {
+	for _, step := range steps {
+		step.By, step.Session = by, session
+		if err := tl.Append(ctx, taskID, StepFindingAnswer, step.detail()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// openReviewFindings are the open review findings of a case's facts by id,
+// with their texts, as a rung's refutation names them.
+func openReviewFindings(f cases.CaseFacts) map[string]string {
+	open := make(map[string]string, len(f.ReviewFindings))
+	for _, id := range f.ReviewFindings {
+		open[id] = f.FindingTexts[id]
+	}
+	return open
+}
+
+// actRefutations reads the refutations of the answer in on case c of card
+// t on the case's tools, as rung 1's are read, and stores them by the
+// answer's author: the actions they add to the answer's step, or the
+// refusal that names what a readable one holds. Rung 1 files its own.
+func (r *ladder) actRefutations(ctx context.Context, t kernel.Task, repo kernel.Repo, c cases.Case, f cases.CaseFacts, in ActInput) ([]cases.CaseAction, error) {
+	if in.Rung < 2 {
+		return nil, ErrActRefused("Refutations come with the project agent's or a human's answer: rung 1 files its own.")
+	}
+	tools := &CaseTools{r: r, t: t, c: c, f: f, repo: repo}
+	defer tools.close()
+	steps, refused := readRefutations(ctx, tools, r.scrub, openReviewFindings(f), in.Refutations)
+	if len(refused) > 0 {
+		return nil, agentRefused(strings.Join(refused, " "))
+	}
+	if err := storeRefutations(ctx, r.timeline, t.ID, in.By, "", steps); err != nil {
+		return nil, err
+	}
+	return r.refutationDid(steps), nil
+}
+
+// refutedAnswer is a refutation as the finding answer it files.
+func refutedAnswer(r answers.Refutation) answers.FindingAnswer {
+	return answers.FindingAnswer{Finding: r.Finding, Answer: FindingRefuted, Evidence: r.Evidence, Why: r.Why}
+}
+
+// readRefutations reads the evidence of each refutation a check-in or a
+// rung answered on tools: the steps to store, or the refusals, which name
+// the field the refutations stand in.
+func readRefutations(ctx context.Context, tools podTools, scrub func(string) string, open map[string]string, refutations []answers.Refutation) ([]FindingAnswerStep, []string) {
+	var steps []FindingAnswerStep
+	var refused []string
+	for _, r := range refutations {
+		step, faults := ReadFindingAnswer(ctx, tools, scrub, "refutations", "the statement", open, refutedAnswer(r))
+		steps, refused = append(steps, step), append(refused, faults...)
+	}
+	if len(refused) > 0 {
+		return nil, refused
+	}
+	return steps, nil
+}
+
+// ReadFindingAnswer checks a's answer to one of the open review findings
+// and reads its evidence on tools, keeping what code read: the step to
+// store, or the refusals that name what a readable answer holds. tool
+// names the filing the refusals open with, and where the open findings
+// stand with their ids named before them.
+func ReadFindingAnswer(ctx context.Context, tools podTools, scrub func(string) string, tool, where string, open map[string]string, a answers.FindingAnswer) (FindingAnswerStep, []string) {
+	text, ok := open[a.Finding]
+	if !ok {
+		ids := slices.Sorted(func(yield func(string) bool) {
+			for id := range open {
+				if !yield(id) {
+					return
+				}
+			}
+		})
+		if len(ids) == 0 {
+			return FindingAnswerStep{}, []string{tool + ": this card has no open review finding to answer. Carry on with the card."}
+		}
+		return FindingAnswerStep{}, []string{fmt.Sprintf("%s: %q is the id of no open review finding of this card. The open ones are %s, each named before its finding in %s.", tool, a.Finding, textutil.AndList(ids), where)}
+	}
+	var refused []string
+	switch {
+	case a.Answer != FindingFixed && a.Answer != FindingRefuted:
+		refused = append(refused, fmt.Sprintf("%s: `answer` is %q. It is fixed, when your change addresses the finding, or refuted, when the finding is wrong.", tool, a.Answer))
+	case a.Answer == FindingRefuted && len(a.Evidence) == 0:
+		refused = append(refused, tool+": a refutation carries the evidence that shows the finding wrong, one to three items. "+evidenceKindsText)
+	case len(a.Evidence) > answers.MaxFindingEvidence:
+		refused = append(refused, fmt.Sprintf("%s: %d evidences; give at most %d, the ones that show it.", tool, len(a.Evidence), answers.MaxFindingEvidence))
+	}
+	if strings.TrimSpace(a.Why) == "" {
+		how := "how your change addresses the finding, or how the evidence shows it wrong"
+		if a.Answer == FindingRefuted {
+			how = "how the evidence shows it wrong"
+		}
+		refused = append(refused, tool+": `why` is empty. Say in one or two sentences "+how+".")
+	}
+	if len(refused) > 0 {
+		return FindingAnswerStep{}, refused
+	}
+	step := FindingAnswerStep{Finding: a.Finding, Text: text, Answer: a.Answer, Evidence: a.Evidence, Why: strings.TrimSpace(a.Why)}
+	for i, e := range a.Evidence {
+		if fault := e.Fault(); fault != "" {
+			refused = append(refused, fmt.Sprintf("%s: evidence %d: %s %s", tool, i+1, fault, evidenceKindsText))
+			continue
+		}
+		read, err := readEvidence(ctx, tools, scrub, e)
+		if err != nil {
+			refused = append(refused, fmt.Sprintf("%s: evidence %d: %s", tool, i+1, err))
+			continue
+		}
+		step.Read = append(step.Read, read)
+	}
+	if len(refused) > 0 {
+		return FindingAnswerStep{}, refused
+	}
+	return step, nil
+}
+
+// fileFindingAnswer stores a running session's answer_finding filing on
+// its card's timeline, its evidence read in the session's pod and record.
+func (r *session) fileFindingAnswer(ctx context.Context, t kernel.Task, raw json.RawMessage) ([]string, error) {
+	const tool = policy.ToolAnswerFinding
+	var a answers.FindingAnswer
+	if found := decodeFiling(tool, raw, &a); found != nil {
+		return found, nil
+	}
+	r.liveMu.Lock()
+	ls, live := r.live[t.ID]
+	r.liveMu.Unlock()
+	if !live || ls.worker.record == nil {
+		return []string{tool + ": no session of this card runs here to read the evidence in: call it again in a moment"}, nil
+	}
+	tl, err := r.objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
+	if err != nil {
+		return nil, err
+	}
+	_, open := ReviewFindingsOf(tl)
+	tools := &runnerTools{r: r, taskID: t.ID, ns: ls.worker.ns, pod: ls.worker.pod, token: ls.worker.token, head: ls.worker.head,
+		parent: ls.worker.record(), ask: &gateresults.CheckInAsk{ParentSession: ls.worker.session}}
+	step, refused := ReadFindingAnswer(ctx, tools, r.scrub, tool, "your brief", open, a)
+	if len(refused) > 0 {
+		return refused, nil
+	}
+	step.By, step.Session = gateresults.ByAgent, ls.worker.session
+	return nil, r.timeline.Append(ctx, t.ID, StepFindingAnswer, step.detail())
+}

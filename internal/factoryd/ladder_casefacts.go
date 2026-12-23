@@ -194,6 +194,10 @@ func (r *ladder) tripFacts(ctx context.Context, t kernel.Task, head, model strin
 				f.FindingTexts, f.FindingOrder = headFindingTexts(lines, f.Head, f.Findings)
 				review, audit := newestOfKind(lines, f.Head, "review"), newestOfKind(lines, f.Head, "audit")
 				f.ReviewFindings, f.AuditFindings, f.AuditConfirmable = review.Findings, audit.Findings, audit.AtFile
+				// a finding a human overruled stands no more
+				overruled := OverruledFindings(tl)
+				ended := func(id string) bool { return overruled[id] }
+				f.ReviewFindings, f.Findings = slices.DeleteFunc(f.ReviewFindings, ended), slices.DeleteFunc(f.Findings, ended)
 				pushed = pushedCommit(tl)
 				refused = cardfaces.NewestLine(tl, cardfaces.StepProviderRefused)
 				if f.PROpen {

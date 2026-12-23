@@ -405,7 +405,7 @@ func (m *Monitor) wake(ctx context.Context, c cases.Case) error {
 
 // eventFlags are the flags whose detail names what they fired on: an
 // event of the card's life, or one of its cases.
-var eventFlags = []string{"checkin_cut", "checkin_refused", "session_no_push", "grant_bought_nothing", "finding_confirmed_twice", "budget_moved_no_event",
+var eventFlags = []string{"checkin_cut", "checkin_refused", "session_no_push", "grant_bought_nothing", "budget_moved_no_event",
 	"answer_changed_nothing", "faced_unjudged"}
 
 // flagCase is the state flag f of digest d fired on, with the facts it

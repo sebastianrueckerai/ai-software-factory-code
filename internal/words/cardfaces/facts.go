@@ -472,8 +472,8 @@ func AskAnswer(rows []kernel.Event, i int) string {
 }
 
 // CheckinDetail is a check-in's line: its moment and decision, its calls
-// and cost when the line has a record, its reason, its verdict on each
-// finding with the evidence, and the calls its record holds.
+// and cost when the line has a record, its reason, and the calls its
+// record holds.
 func CheckinDetail(b *strings.Builder, raw []byte) {
 	var l TimelineLine
 	_ = json.Unmarshal(raw, &l)
@@ -494,17 +494,6 @@ func CheckinDetail(b *strings.Builder, raw []byte) {
 			reason = rec.ReasonKind + ": " + reason
 		}
 		b.WriteString("reason: " + reason + "\n")
-	}
-	texts := slices.SortedFunc(maps.Keys(l.Verdicts), func(a, c string) int { return strings.Compare(carddigest.FindingID(a), carddigest.FindingID(c)) })
-	for _, text := range texts {
-		v := l.Verdicts[text]
-		fmt.Fprintf(b, "- %s %s: %s\n", carddigest.FindingID(text), v.State, text)
-		if v.Why != "" {
-			b.WriteString("  why: " + v.Why + "\n")
-		}
-		if v.Evidence != "" {
-			b.WriteString("  evidence: " + v.Evidence + "\n")
-		}
 	}
 	if len(rec.Calls) > 0 {
 		b.WriteString("calls:\n")
@@ -747,40 +736,39 @@ func CaseEnds(ask kernel.Event, events []kernel.Event) func(kernel.Event) bool {
 
 // TimelineLine is the part of a timeline line the digest reads.
 type TimelineLine struct {
-	Step        string                               `json:"step"`
-	Time        time.Time                            `json:"time"`
-	Session     string                               `json:"session"`
-	Model       string                               `json:"model"`
-	Role        string                               `json:"role"`
-	Attempt     int                                  `json:"attempt"`
-	Outcome     string                               `json:"outcome"`
-	Cause       string                               `json:"cause"`
-	Started     string                               `json:"started"`
-	Commit      string                               `json:"commit"`
-	State       string                               `json:"state"`
-	Verdict     string                               `json:"verdict"`
-	Findings    json.RawMessage                      `json:"findings"`
-	FollowUps   []string                             `json:"follow_ups"`
-	Decision    string                               `json:"decision"`
-	Moment      string                               `json:"moment"`
-	Verdicts    map[string]sessionfacts.CheckVerdict `json:"verdicts"`
-	Record      *sessionfacts.CheckInRecord          `json:"record"`
-	Handover    string                               `json:"handover"`
-	Proofs      json.RawMessage                      `json:"proofs"`
-	StartFailed string                               `json:"start_failed"`
-	Criterion   string                               `json:"criterion"`
-	Artifact    string                               `json:"artifact"`
-	PromptHash  string                               `json:"prompt_hash"`
-	Reason      string                               `json:"reason"`
-	Guidance    string                               `json:"guidance"`
-	Work        string                               `json:"work"`
-	Card        string                               `json:"card"`
-	Head        string                               `json:"head"`
-	Cost        float64                              `json:"cost"`
-	Criteria    json.RawMessage                      `json:"criteria"`
-	Opened      json.RawMessage                      `json:"opened"`
-	Revision    int                                  `json:"revision"`
-	Cards       int                                  `json:"cards"`
+	Step        string                      `json:"step"`
+	Time        time.Time                   `json:"time"`
+	Session     string                      `json:"session"`
+	Model       string                      `json:"model"`
+	Role        string                      `json:"role"`
+	Attempt     int                         `json:"attempt"`
+	Outcome     string                      `json:"outcome"`
+	Cause       string                      `json:"cause"`
+	Started     string                      `json:"started"`
+	Commit      string                      `json:"commit"`
+	State       string                      `json:"state"`
+	Verdict     string                      `json:"verdict"`
+	Findings    json.RawMessage             `json:"findings"`
+	FollowUps   []string                    `json:"follow_ups"`
+	Decision    string                      `json:"decision"`
+	Moment      string                      `json:"moment"`
+	Record      *sessionfacts.CheckInRecord `json:"record"`
+	Handover    string                      `json:"handover"`
+	Proofs      json.RawMessage             `json:"proofs"`
+	StartFailed string                      `json:"start_failed"`
+	Criterion   string                      `json:"criterion"`
+	Artifact    string                      `json:"artifact"`
+	PromptHash  string                      `json:"prompt_hash"`
+	Reason      string                      `json:"reason"`
+	Guidance    string                      `json:"guidance"`
+	Work        string                      `json:"work"`
+	Card        string                      `json:"card"`
+	Head        string                      `json:"head"`
+	Cost        float64                     `json:"cost"`
+	Criteria    json.RawMessage             `json:"criteria"`
+	Opened      json.RawMessage             `json:"opened"`
+	Revision    int                         `json:"revision"`
+	Cards       int                         `json:"cards"`
 }
 
 // DigestSession is one session the timeline records: its start, its end,
@@ -873,8 +861,8 @@ func MessageText(scrub *redact.Scrubber, text string) string {
 	return text
 }
 
-// CheckinStep is a check-in's step: its moment, its verdicts by state
-// and its decision, the record's when it has one. A record with no
+// CheckinStep is a check-in's step: its moment and its decision, the
+// record's when it has one. A record with no
 // decision is a cut conversation: its state stays empty for the flags,
 // and its outcome names the cut with the decision the line carries.
 func CheckinStep(scrub *redact.Scrubber, step carddigest.DigestStep, l TimelineLine) carddigest.DigestStep {
@@ -883,29 +871,18 @@ func CheckinStep(scrub *redact.Scrubber, step carddigest.DigestStep, l TimelineL
 		decision, moment, step.CostEUR = l.Record.Decision, cmp.Or(l.Record.Moment, moment), l.Record.CostEUR
 		step.Ref.Session = cmp.Or(step.Ref.Session, l.Record.Session)
 	}
-	byState := map[string][]string{}
-	for text, v := range l.Verdicts {
-		byState[v.State] = append(byState[v.State], carddigest.FindingID(text))
-	}
-	var parts []string
-	for _, state := range []string{sessionfacts.CheckConfirmed, sessionfacts.CheckDropped, sessionfacts.CheckRemark} {
-		if found := byState[state]; len(found) > 0 {
-			slices.Sort(found)
-			parts = append(parts, state+" "+strings.Join(found, " "))
-		}
-	}
 	shown := cmp.Or(decision, "no decision")
 	if decision == "" && l.Decision != "" {
 		shown = "cut, " + l.Decision
 	}
-	step.Kind, step.Actor, step.Findings, step.State = "checkin", moment, byState[sessionfacts.CheckConfirmed], decision
-	reason, kind := l.Reason, ""
+	step.Kind, step.Actor, step.State = "checkin", moment, decision
+	reason := l.Reason
 	if l.Record != nil {
-		reason, kind = cmp.Or(l.Record.Reason, reason), l.Record.ReasonKind
+		reason = cmp.Or(l.Record.Reason, reason)
 	}
-	step.Refused = strings.HasPrefix(reason, sessionfacts.CheckinRefusedReason) || decision == sessionfacts.CheckHandover && sessionfacts.CheckinFailedKind(kind)
+	step.Refused = strings.HasPrefix(reason, sessionfacts.CheckinRefusedReason)
 	step.Message = MessageText(scrub, l.Guidance)
-	step.Outcome = strings.Join(append(parts, shown), ", ")
+	step.Outcome = shown
 	return step
 }
 

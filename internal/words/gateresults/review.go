@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // Review is the model review's verdict, concerns when it holds a finding,
@@ -29,11 +28,8 @@ type Review struct {
 	StrictImprovement *bool                   `json:"strict_improvement,omitempty"`
 	Note              string                  `json:"note,omitempty"`
 	Adjudicated       map[string]Adjudication `json:"adjudicated,omitempty"`
-	// Verdicts are the check-in's verdicts on the review's findings, keyed
-	// by finding text next to the adjudications; a drop carries its evidence
-	Verdicts map[string]sessionfacts.CheckVerdict `json:"verdicts,omitempty"`
-	Claims   []Claim                              `json:"claims,omitempty"`
-	Dropped  []Dropped                            `json:"dropped,omitempty"`
+	Claims            []Claim                 `json:"claims,omitempty"`
+	Dropped           []Dropped               `json:"dropped,omitempty"`
 	// Unsettled names the test-outcome claims no run settled, whose
 	// findings stand
 	Unsettled []string `json:"unsettled,omitempty"`
@@ -57,7 +53,45 @@ type Review struct {
 	// MovedTo is the head the pull request held instead of Commit, when
 	// the review did not run for it
 	MovedTo string `json:"moved_to,omitempty"`
+	// LastFindings are the review's rulings on the last review's findings,
+	// by id: a kept one stands among Findings in its own words
+	LastFindings []FindingRuling `json:"last_findings,omitempty"`
+	// Disputed are the findings the review kept after a refutation whose
+	// evidence code read: the models do not agree, and a human decides
+	// (never an answer field)
+	Disputed []DisputedFinding `json:"disputed,omitempty"`
 }
+
+// ByAgent is the answerer of a review finding that is the card's coding
+// session, its answer_finding; the check-in and rung 1 answer as
+// kernel.CheckinDecider, a human by login.
+const ByAgent = "agent"
+
+// DisputedFinding is a finding the review kept against a refutation code
+// read the evidence of: the finding, the refutation with who gave it, its
+// why and its evidence as code read it, and the review's why it stands.
+type DisputedFinding struct {
+	ID       string   `json:"id"`
+	Text     string   `json:"text"`
+	By       string   `json:"by"`
+	Refuted  string   `json:"refuted"`
+	Evidence []string `json:"evidence"`
+	Kept     string   `json:"kept"`
+}
+
+// FindingRuling is a review's ruling on one finding of the last review, by
+// its id: kept, with why, or withdrawn.
+type FindingRuling struct {
+	ID      string `json:"id"`
+	Verdict string `json:"verdict"`
+	Why     string `json:"why,omitempty"`
+}
+
+// The rulings on a last review's finding.
+const (
+	RulingKept      = "kept"
+	RulingWithdrawn = "withdrawn"
+)
 
 // Unjudged are the never-judged criteria of a plan's integration card, by
 // who settles them.

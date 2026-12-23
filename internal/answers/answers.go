@@ -8,12 +8,15 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
-// The bounds of the screening's and the reproduction's answers.
+// The bounds of the screening's, the reproduction's and a finding's
+// answers.
 const (
 	MaxScreeningReasons = 10
 	MaxScreeningReason  = 1000
 	MaxReproCommand     = 2000
 	MaxNotReproduced    = 1000
+	MaxFindingEvidence  = 3
+	MaxFindingWhy       = 1000
 )
 
 // The bounds of the planner's answers: a plan question's text, a card's
@@ -35,6 +38,8 @@ func init() {
 	prompts.RegisterLimit("maxScreeningReason", MaxScreeningReason)
 	prompts.RegisterLimit("maxReproCommand", MaxReproCommand)
 	prompts.RegisterLimit("maxNotReproduced", MaxNotReproduced)
+	prompts.RegisterLimit("maxFindingEvidence", MaxFindingEvidence)
+	prompts.RegisterLimit("maxFindingWhy", MaxFindingWhy)
 	prompts.RegisterLimit("maxQuestion", MaxQuestion)
 	prompts.RegisterLimit("maxChoice", writingguide.MaxChoice)
 	prompts.RegisterLimit("maxCardSummary", MaxCardSummary)
@@ -69,6 +74,27 @@ type ReproAnswer struct {
 	Command       string `json:"command,omitempty" max:"maxReproCommand" desc:"the shell command that shows the fault, run in the checked-out repository. The gate runs it at the commit that was live when the alert fired, where it must fail, and on your change, where it must pass"`
 	InTest        bool   `json:"in_test,omitempty" desc:"When main no longer shows the fault and the test itself builds the state before the fix, set it. The gate then runs the command on your change alone"`
 	NotReproduced string `json:"not_reproduced,omitempty" max:"maxNotReproduced" desc:"the fault you fixed without a command that shows it, and why your change fixes it"`
+}
+
+// FindingAnswer is a coding session's answer to one review finding of its
+// card: a session files it with answer_finding, its last answer to a
+// finding standing. Code reads each evidence at the filing, and the next
+// review judges the answer by the finding's id.
+type FindingAnswer struct {
+	Finding  string          `json:"finding" desc:"the finding's id, in brackets before the finding in your brief"`
+	Answer   string          `json:"answer" enum:"fixed,refuted" desc:"fixed: your change addresses the finding. refuted: the finding is wrong, and the evidence shows it"`
+	Evidence []CheckEvidence `json:"evidence,omitempty" max:"maxFindingEvidence" desc:"what a refutation stands on, each item one kind whole: code reads each when you file, and the review reads what code read. A refutation carries one at least"`
+	Why      string          `json:"why" max:"maxFindingWhy" desc:"one or two sentences: how your change addresses the finding, or how the evidence shows it wrong"`
+}
+
+// Refutation is a check-in's or a rung's word that an open review finding
+// is wrong, in the shape of FindingAnswer refuted: code reads each evidence
+// when the answer lands, and the next review judges the refutation by the
+// finding's id.
+type Refutation struct {
+	Finding  string          `json:"finding" desc:"the finding's id, named before a finding of the model review in the statement"`
+	Evidence []CheckEvidence `json:"evidence" max:"maxFindingEvidence" desc:"what shows the finding wrong, each item one kind whole: code reads each when you answer, and the review reads what code read"`
+	Why      string          `json:"why" max:"maxFindingWhy" desc:"one or two sentences: how the evidence shows the finding wrong"`
 }
 
 // TrackAnswer is the track step's answer, its label alone: the label

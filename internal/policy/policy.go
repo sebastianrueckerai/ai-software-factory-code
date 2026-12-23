@@ -449,10 +449,6 @@ type Limits struct {
 	// CheckinHandoverChars is the cap of a note that starts a session, a rung's or a human's, matching
 	// the session's last-message cut. Absent: DefaultCheckinHandoverChars.
 	CheckinHandoverChars int `yaml:"checkin_handover_chars,omitempty" json:"checkin_handover_chars,omitempty"`
-	// CheckinSessions is how many fresh sessions one confirmed finding
-	// gets before the human is asked for it. Absent:
-	// DefaultCheckinSessions.
-	CheckinSessions int `yaml:"checkin_sessions,omitempty" json:"checkin_sessions,omitempty"`
 	// WarnAt is the percent of a card's budget, or of a session's agent
 	// time, spent when factoryd tells the running agent to wrap up and
 	// push, 1 to 99. Absent: DefaultWarnAt.
@@ -525,11 +521,10 @@ const (
 	MaxCheckinTime              = 30 * time.Minute
 	DefaultCheckinTailKiB       = 24
 	DefaultCheckinHandoverChars = 2000
-	DefaultCheckinSessions      = 1
 )
 
-// CheckinCallCap, CheckinTailBytes, CheckinHandoverCap and
-// CheckinSessionCount are the keys, their defaults where unset.
+// CheckinCallCap, CheckinTailBytes and CheckinHandoverCap are the keys,
+// their defaults where unset.
 func (l Limits) CheckinCallCap() int { return cmp.Or(l.CheckinCalls, DefaultCheckinCalls) }
 
 // CheckinTimeCap is how long one check-in conversation may run,
@@ -548,10 +543,6 @@ func (l Limits) CheckinTailBytes() int { return cmp.Or(l.CheckinTailKiB, Default
 func (l Limits) CheckinHandoverCap() int {
 	return cmp.Or(l.CheckinHandoverChars, DefaultCheckinHandoverChars)
 }
-
-// CheckinSessionCount is CheckinSessions, DefaultCheckinSessions where
-// unset.
-func (l Limits) CheckinSessionCount() int { return cmp.Or(l.CheckinSessions, DefaultCheckinSessions) }
 
 // The loop nudge of a policy without the keys, and of a version pinned
 // before they existed (queue item C).
@@ -609,8 +600,6 @@ type limitsJSON struct {
 	// CheckinHandoverChars is limits.checkin_handover_chars, left out
 	// when 0.
 	CheckinHandoverChars int `json:"checkin_handover_chars,omitempty"`
-	// CheckinSessions is limits.checkin_sessions, left out when 0.
-	CheckinSessions int `json:"checkin_sessions,omitempty"`
 	// WarnAt is limits.warn_at, left out when 0.
 	WarnAt int `json:"warn_at,omitempty"`
 	// PlanWarnAt is limits.plan_warn_at, left out when 0.
@@ -629,7 +618,7 @@ func (l Limits) MarshalJSON() ([]byte, error) {
 		checkinTime = l.CheckinTime.String()
 	}
 	return json.Marshal(limitsJSON{l.Sessions, l.AgentTime.String(), l.CheckIn.String(), l.SupervisorTimeout.String(), l.StrongerAfter, l.Steps, l.NudgeAfter, l.Nudges, l.SameCall, l.ReviewDiffKiB,
-		l.CheckinCalls, l.CheckinTailKiB, l.CheckinHandoverChars, l.CheckinSessions, l.WarnAt, l.PlanWarnAt, l.NoPushSpend, l.GateReserveEUR, checkinTime})
+		l.CheckinCalls, l.CheckinTailKiB, l.CheckinHandoverChars, l.WarnAt, l.PlanWarnAt, l.NoPushSpend, l.GateReserveEUR, checkinTime})
 }
 
 // UnmarshalJSON reads limitsJSON back into Limits, its duration strings
@@ -641,7 +630,7 @@ func (l *Limits) UnmarshalJSON(b []byte) error {
 	}
 	out := Limits{Sessions: j.Sessions, StrongerAfter: j.StrongerAfter, Steps: j.Steps,
 		NudgeAfter: j.NudgeAfter, Nudges: j.Nudges, SameCall: j.SameCall, ReviewDiffKiB: j.ReviewDiffKiB,
-		CheckinCalls: j.CheckinCalls, CheckinTailKiB: j.CheckinTailKiB, CheckinHandoverChars: j.CheckinHandoverChars, CheckinSessions: j.CheckinSessions,
+		CheckinCalls: j.CheckinCalls, CheckinTailKiB: j.CheckinTailKiB, CheckinHandoverChars: j.CheckinHandoverChars,
 		WarnAt: j.WarnAt, PlanWarnAt: j.PlanWarnAt, NoPushSpend: j.NoPushSpend, GateReserveEUR: j.GateReserveEUR}
 	for _, d := range []struct {
 		s  string
@@ -714,8 +703,6 @@ func (l Limits) validate() error {
 		return fmt.Errorf("policy: limits.checkin_tail_kib must be 0 or lie between 4 and 64, is %d", l.CheckinTailKiB)
 	case l.CheckinHandoverChars != 0 && (l.CheckinHandoverChars < 200 || l.CheckinHandoverChars > 8000):
 		return fmt.Errorf("policy: limits.checkin_handover_chars must be 0 or lie between 200 and 8000, is %d", l.CheckinHandoverChars)
-	case l.CheckinSessions != 0 && (l.CheckinSessions < 1 || l.CheckinSessions > 3):
-		return fmt.Errorf("policy: limits.checkin_sessions must be 0 or lie between 1 and 3, is %d", l.CheckinSessions)
 	case l.GateReserveEUR < 0:
 		return fmt.Errorf("policy: limits.gate_reserve_eur must not be negative (0 means absent, as in a version pinned before the key), is %g", l.GateReserveEUR)
 	}
@@ -1415,6 +1402,10 @@ const (
 	// ToolFileRepro is a coding session's filing of its reproduction: a
 	// command, or the fault it fixed without one. The session goes on.
 	ToolFileRepro = "file_repro"
+	// ToolAnswerFinding is a coding session's answer to one review finding
+	// of its card: fixed, or refuted with evidence code reads. The next
+	// review judges it. The session goes on.
+	ToolAnswerFinding = "answer_finding"
 	// The planner's filings, one tool for each of its steps.
 	ToolFileSpec     = "file_spec"
 	ToolFileCriteria = "file_criteria"
@@ -1519,7 +1510,7 @@ func CutAskRefusal(reason string, parts []string) string {
 const EscalateChoiceMissing = "escalate: choice is missing: name the one of your choices you recommend, by label or number"
 
 // FreeTools are the tools a class lists without caps.
-var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolPutSpec, ToolPutStage, ToolPutCriterion, ToolPutCard, ToolWriteBrief, ToolEditBrief, ToolPlanList, ToolPlanRead, ToolPlanDrop, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolCodeStats, ToolCILog, ToolStoreImages}
+var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolPutSpec, ToolPutStage, ToolPutCriterion, ToolPutCard, ToolWriteBrief, ToolEditBrief, ToolPlanList, ToolPlanRead, ToolPlanDrop, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolAnswerFinding, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolCodeStats, ToolCILog, ToolStoreImages}
 
 // ToolPrices are the tool prices no provider API reports.
 type ToolPrices struct {

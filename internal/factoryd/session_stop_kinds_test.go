@@ -2,9 +2,11 @@ package factoryd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -13,7 +15,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -115,7 +119,7 @@ func TestAScheduledCheckinStopsOnlyOnANamedFailure(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			chat := &scriptedChat{answers: tc.answers}
 			out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", ask(tc.detector), record, chat,
-				&runnerTools{parent: record}, 20, 5, 1, 2000, 10*time.Minute)
+				&runnerTools{parent: record}, 20, 5, 2000, 10*time.Minute)
 			if out.Decision != tc.decision || out.Record.Decision != tc.decision || out.Record.Failure != tc.failure || !slices.Equal(out.Record.Steps, tc.steps) {
 				t.Fatalf("outcome %s (%s: %s), record %+v; want %s on %q at %v", out.Decision, out.ReasonKind, out.Reason, out.Record, tc.decision, tc.failure, tc.steps)
 			}
@@ -172,7 +176,7 @@ func TestACheckinsLastCallKeepsTheToolsAndForcesTheAnswerByItsChoice(t *testing.
 	run := func(script ...string) (*toolsChat, gateresults.CheckInOutcome) {
 		chat := &toolsChat{script: script}
 		out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", ask, record, chat,
-			&runnerTools{parent: record}, 3, 5, 1, 2000, 10*time.Minute)
+			&runnerTools{parent: record}, 3, 5, 2000, 10*time.Minute)
 		return chat, out
 	}
 	chat, out := run("transcript_read", "transcript_read", CheckinAnswerTool)
@@ -376,7 +380,7 @@ func TestACheckinsStopEndsItBeforeItsNextCall(t *testing.T) {
 		}
 		return ""
 	})
-	out := (&session{runnerBase: &runnerBase{}}).RunCheckin(ctx, "t1", "big", ask, record, chat, &runnerTools{parent: record}, 3, 5, 1, 2000, 10*time.Minute)
+	out := (&session{runnerBase: &runnerBase{}}).RunCheckin(ctx, "t1", "big", ask, record, chat, &runnerTools{parent: record}, 3, 5, 2000, 10*time.Minute)
 	if len(chat.inputs) != 1 || out.Decision != cases.RungHandUp || out.Reason != "the session took the replan ask during the check-in" {
 		t.Fatalf("%d calls, outcome %s %q; want one call, then the hand-up with the stop's words", len(chat.inputs), out.Decision, out.Reason)
 	}
@@ -389,7 +393,7 @@ func TestAStartCheckinFactorydStopsMakesNoCallAfterTheOneInFlight(t *testing.T) 
 	ask := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInDead, ParentSession: "s1", Stop: "wall clock"}
 	stop := make(chan struct{})
 	chat := &stopChat{toolsChat: toolsChat{script: []string{"transcript_read", "transcript_read", CheckinAnswerTool}}, stop: stop}
-	out := (&session{runnerBase: &runnerBase{}}).RunCheckin(rollStop(context.Background(), stop), "t1", "big", ask, record, chat, &runnerTools{parent: record}, 3, 5, 1, 2000, 10*time.Minute)
+	out := (&session{runnerBase: &runnerBase{}}).RunCheckin(rollStop(context.Background(), stop), "t1", "big", ask, record, chat, &runnerTools{parent: record}, 3, 5, 2000, 10*time.Minute)
 	if len(chat.inputs) != 1 || out.Reason != checkinRolled {
 		t.Fatalf("%d calls, outcome %s %q; want one call, then the stop's words", len(chat.inputs), out.Decision, out.Reason)
 	}
@@ -443,25 +447,143 @@ func TestAFollowUpFindingNamesThePutThatFixesIt(t *testing.T) {
 	}
 }
 
-// An evidence call is cut where the answer keeps twice a third of the time
-// left, or twice the longest call so far, held between 90 s and half the
-// cap: of a 10-minute check-in at 40 s with 20 s the longest, the call made
-// then ends at 5m0s, half the cap (the 397 s call of 2026-12-23 ran to
-// 7m18s and left the answer 2m42s). Late in the conversation the reserve
-// shrinks with the time left, down to the 90 s floor.
-func TestAnEvidenceCallLeavesTheAnswerTwiceItsOwnTime(t *testing.T) {
+// An evidence call is cut where the answer and its repair keep twice a
+// fifth of the time left each, or twice the longest call so far each, at
+// least 90 s each: of a 10-minute check-in at 40 s with 20 s the longest,
+// the call made then ends at 2m32s (112 s, a fifth of the 560 s left, so
+// 448 s stay). With 3 minutes the longest call, the reserve of 12 minutes
+// is past the cap, and the answer is due at once.
+func TestAnEvidenceCallLeavesTheAnswerAndItsRepairTwiceItsOwnTime(t *testing.T) {
 	for _, tc := range []struct {
 		elapsed, longest, want time.Duration
 	}{
-		{40 * time.Second, 20 * time.Second, 5 * time.Minute},
-		{7 * time.Minute, 20 * time.Second, 8 * time.Minute},
-		{8 * time.Minute, 20 * time.Second, 8*time.Minute + 30*time.Second},
-		{7 * time.Minute, 3 * time.Minute, 5 * time.Minute},
+		{40 * time.Second, 20 * time.Second, 2*time.Minute + 32*time.Second},
+		{0, 0, 2 * time.Minute},
+		{5 * time.Minute, 20 * time.Second, 6 * time.Minute},
+		{7 * time.Minute, 3 * time.Minute, 0},
 	} {
 		if got := evidenceDue(10*time.Minute, tc.elapsed, tc.longest); got != tc.want {
 			t.Errorf("evidenceDue(10m, %s, %s) = %s, want %s", tc.elapsed, tc.longest, got, tc.want)
 		}
 	}
+}
+
+// measuredChat replays the calls of a measured check-in: each evidence call
+// runs its measured time, or until its deadline, and asks for card_facts;
+// each forced call runs its measured time, the first answers unreadable and
+// the next readable.
+type measuredChat struct {
+	evidence, forced []time.Duration
+	calls            []time.Duration
+}
+
+func (c *measuredChat) Call(ctx context.Context, _, _ string, in CheckinRequest) (CheckinResponse, error) {
+	at := time.Now()
+	defer func() { c.calls = append(c.calls, time.Since(at)) }()
+	run := func(d time.Duration) error {
+		select {
+		case <-time.After(d):
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if in.ToolChoice == nil {
+		d := c.evidence[0]
+		c.evidence = c.evidence[1:]
+		if err := run(d); err != nil {
+			return CheckinResponse{}, err
+		}
+		return CheckinResponse{ToolName: "card_facts", ToolArgs: map[string]any{}}, nil
+	}
+	d := c.forced[0]
+	c.forced = c.forced[1:]
+	if err := run(d); err != nil {
+		return CheckinResponse{}, err
+	}
+	if len(c.forced) > 0 {
+		return CheckinResponse{ToolName: CheckinAnswerTool, ToolArgs: map[string]any{"decision": "bogus"}}, nil
+	}
+	return CheckinResponse{ToolName: CheckinAnswerTool, ToolArgs: map[string]any{"decision": "handover", "handover": "Edit cmd/fake-provider/main.go now."}}, nil
+}
+
+// answeringTools answers every tool at once.
+type answeringTools struct{}
+
+func (answeringTools) Tool(context.Context, string, map[string]any) (string, bool, error) {
+	return "{}", false, nil
+}
+
+// The two start check-ins of card #3108 ran into their 10-minute cap: an
+// evidence call cut at 117 s, then at 208.5 s, the forced answer refused and
+// its repair cut by the cap. Replayed with their measured calls, the answer
+// comes once an evidence call twice the longest would leave its reserve
+// short, and the repair answers inside the cap. The first: after the
+// 102.0 s call at 3m10s, a 204 s call and the 816 s reserve it needs pass
+// the cap, so the answer (92.7 s) and its repair (141.7 s) end at 7m4s.
+// The second: after the 61.8 s call at 1m31s, the answer (212.9 s) and its
+// repair, as long, end at 8m37s.
+func TestTheMeasuredStartCheckinsAnswerInsideTheirCap(t *testing.T) {
+	ms := func(ns ...int64) []time.Duration {
+		out := make([]time.Duration, len(ns))
+		for i, n := range ns {
+			out[i] = time.Duration(n)
+		}
+		return out
+	}
+	for name, tc := range map[string]struct {
+		chat  *measuredChat
+		calls int
+		took  time.Duration
+	}{
+		"session 2's": {&measuredChat{evidence: ms(6873682976, 17648673600, 7427955461, 15365015046, 19621951650, 20726428985, 102041344433, 58467573233, 117156570923),
+			forced: ms(92650130223, 141662158696)}, 9, 424017341070},
+		"session 3's": {&measuredChat{evidence: ms(7519811637, 11234265940, 10666293937, 61817100368, 208499780633),
+			forced: ms(212886783844, 212886783844)}, 6, 517011039570},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gate := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: "s1"}
+				out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", gate, nil, tc.chat,
+					answeringTools{}, 20, 5, 2000, 10*time.Minute)
+				var took time.Duration
+				for _, d := range tc.chat.calls {
+					took += d
+				}
+				if out.Decision != sessionfacts.CheckHandover || out.Handover != "Edit cmd/fake-provider/main.go now." || len(tc.chat.calls) != tc.calls || took != tc.took {
+					t.Errorf("%s %q after %d calls in %s; want the repair's handover after %d calls in %s", out.Decision, out.Handover, len(tc.chat.calls), took, tc.calls, tc.took)
+				}
+			})
+		})
+	}
+}
+
+// dueChat's first call runs 20 s and asks for card_facts; its second
+// keeps its input and answers.
+type dueChat struct{ second string }
+
+func (c *dueChat) Call(_ context.Context, _, _ string, in CheckinRequest) (CheckinResponse, error) {
+	if c.second == "" && in.ToolChoice == nil && !strings.Contains(in.Input, "card_facts") {
+		time.Sleep(20 * time.Second)
+		return CheckinResponse{ToolName: "card_facts", ToolArgs: map[string]any{}}, nil
+	}
+	c.second = in.Input
+	return CheckinResponse{ToolName: CheckinAnswerTool, ToolArgs: map[string]any{"decision": "handover", "handover": "go on"}}, nil
+}
+
+// The due the conversation shows is when the answer is asked: after a
+// 20 s evidence call of a 10-minute check-in, the answer comes once a
+// call of 40 s would leave less than the 180 s reserve (twice 90 s, as
+// twice 40 s is less), at 6m20s, so the call's answer says 6m0s are left.
+func TestTheCheckinShowsTheDueItKeeps(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		chat := &dueChat{}
+		gate := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: "s1"}
+		(&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", gate, nil, chat, answeringTools{}, 20, 5, 2000, 10*time.Minute)
+		if !strings.Contains(chat.second, "your answer due within 6m0s") {
+			t.Fatalf("the second call's input lacks the due of 6m0s:\n%s", chat.second)
+		}
+	})
 }
 
 // stallChat answers nothing: each call runs until its context ends.
@@ -487,16 +609,16 @@ func TestACheckinAtTheStartThatGivesNoAnswerLetsTheSessionRun(t *testing.T) {
 	unreadable := []map[string]any{{"decision": "bogus"}, {"decision": "bogus"}}
 	run := func(ask *gateresults.CheckInAsk, chat checkinChat, timeCap time.Duration) gateresults.CheckInOutcome {
 		return (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", ask, nil, chat,
-			&runnerTools{}, 20, 5, 1, 2000, timeCap)
+			&runnerTools{}, 20, 5, 2000, timeCap)
 	}
 	stall := &stallChat{}
 	out := run(gate, stall, 300*time.Millisecond)
-	if out.Decision != sessionfacts.CheckHandover || out.Handover != "" || len(out.Verdicts) != 0 ||
+	if out.Decision != sessionfacts.CheckHandover || out.Handover != "" ||
 		out.ReasonKind != sessionfacts.CheckTimeCap || out.Reason != "check-in time cap reached after 300ms" || out.Record.Decision != sessionfacts.CheckHandover {
 		t.Fatalf("gate at the time cap: %+v, record %+v; want a handover with no note under checkin_time_cap", out, out.Record)
 	}
-	if stall.calls != 2 {
-		t.Fatalf("gate at the time cap: %d calls, want the evidence call cut and the answer call", stall.calls)
+	if stall.calls != 1 {
+		t.Fatalf("gate at the time cap: %d calls, want the answer call at once, as the cap holds no reserve", stall.calls)
 	}
 	for name, ask := range map[string]*gateresults.CheckInAsk{"gate": gate, "dead": dead} {
 		out := run(ask, &scriptedChat{answers: unreadable}, 10*time.Minute)
@@ -510,17 +632,17 @@ func TestACheckinAtTheStartThatGivesNoAnswerLetsTheSessionRun(t *testing.T) {
 }
 
 // A check-in's first evidence call, of a 10-minute check-in with no call
-// before it, is cut at 5m0s: as if it ran a third of the 10 minutes, the
-// answer keeps twice that, held to half the cap. The answer's due with no
-// call measured, 8m30s, would leave the answer 90 s.
-func TestTheFirstEvidenceCallIsCutWhereTheAnswerKeepsHalfTheCap(t *testing.T) {
+// before it, is cut at 2m0s: as if it ran a fifth of the 10 minutes, the
+// answer and its repair keep twice that each. The answer call then has the
+// 8 minutes left.
+func TestTheFirstEvidenceCallIsCutWhereTheAnswerKeepsItsReserve(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		gate := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: "s1",
 			Findings: []sessionfacts.CheckFinding{{Text: "this card changes .forgejo/layers/go.mod"}}}
 		out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", gate, nil, &stallChat{},
-			&runnerTools{}, 20, 5, 1, 2000, 10*time.Minute)
-		if calls := out.Record.Calls; len(calls) != 2 || calls[0].Duration != 5*time.Minute || calls[1].Duration != 5*time.Minute {
-			t.Fatalf("calls %+v; want the evidence call cut at 5m0s and the answer given the 5 minutes left", calls)
+			&runnerTools{}, 20, 5, 2000, 10*time.Minute)
+		if calls := out.Record.Calls; len(calls) != 2 || calls[0].Duration != 2*time.Minute || calls[1].Duration != 8*time.Minute {
+			t.Fatalf("calls %+v; want the evidence call cut at 2m0s and the answer given the 8 minutes left", calls)
 		}
 	})
 }
@@ -547,7 +669,7 @@ func TestACheckinCallCutAtItsOutputLimitAsksTheAnswerNext(t *testing.T) {
 		Trip: &sessionfacts.TripReport{Detector: sessionfacts.TripRepetition, Detail: "the detail"}}
 	chat := &cutChat{answer: map[string]any{"decision": "handover", "handover": "start again from the issue"}}
 	out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", ask, nil, chat,
-		&runnerTools{}, 20, 5, 1, 2000, 10*time.Minute)
+		&runnerTools{}, 20, 5, 2000, 10*time.Minute)
 	if len(chat.reqs) != 2 || chat.reqs[0].ToolChoice != nil || chat.reqs[1].ToolChoice == nil {
 		t.Fatalf("%d calls; want the cut evidence call, then the forced answer call", len(chat.reqs))
 	}
@@ -558,5 +680,297 @@ func TestACheckinCallCutAtItsOutputLimitAsksTheAnswerNext(t *testing.T) {
 	}
 	if out.Decision != sessionfacts.CheckHandover || out.Handover != "start again from the issue" || out.Record.CostEUR != 0.07 {
 		t.Fatalf("outcome %s %q at %v EUR; want the handover answered after the cut, the cut call's 0.07 EUR kept", out.Decision, out.Handover, out.Record.CostEUR)
+	}
+}
+
+// Card #3108's session 3 answers the review's finding as refuted, with two
+// lines of its own record as the evidence: the companion's project file it
+// read (model_alias_target: scripted) and the router's log line it fetched
+// (no canned answer proofs.json). The session's own model call, which
+// names both texts first, is no evidence of them: code reads each text in
+// the first line where a tool or a command showed it, and keeps where it
+// stands with the text; the answer names the finding by its id.
+func TestAFindingIsRefutedWithTheLinesOfTheSessionsRecord(t *testing.T) {
+	finding := "The diff only adds a canned proof-judgment answer and a test in cmd/fake-provider/main.go and cmd/fake-provider/main_test.go. Nothing in it addresses the card: investigate the upstream 500s of model big and small."
+	id := carddigest.FindingID(finding)
+	open := map[string]string{id: finding}
+	record := []byte(`{"kind":"model_call","detail":{"text":"I refute it: model_alias_target: scripted, and no canned answer proofs.json."}}` + "\n" +
+		`{"kind":"tool_call","detail":{"tool":"read","args":{"filePath":"model_alias_target: scripted"},"result":"model_alias_target: scripted"}}` + "\n" +
+		`{"kind":"command","detail":{"command":"kubectl -n platform logs deploy/litellm | grep 500","exit":0,"output":"litellm.InternalServerError: OpenAIException - no canned answer proofs.json"}}` + "\n")
+	tools := &runnerTools{parent: record}
+	refuted := answers.FindingAnswer{Finding: id, Answer: "refuted", Why: "The load test's models big and small go to the scripted provider, whose missing answer made the 500s; the change adds it.",
+		Evidence: []answers.CheckEvidence{{Kind: "record", Text: "model_alias_target: scripted"}, {Kind: "record", Text: "no canned answer proofs.json"}}}
+	step, refused := ReadFindingAnswer(context.Background(), tools, func(s string) string { return s }, "answer_finding", "your brief", open, refuted)
+	want := []string{
+		"record 2: the tool read, its result: model_alias_target: scripted",
+		"record 3: the command $ kubectl -n platform logs deploy/litellm | grep 500 (exit 0), its output: litellm.InternalServerError: OpenAIException - no canned answer proofs.json",
+	}
+	if len(refused) != 0 || step.Finding != id || step.Text != finding || step.Answer != "refuted" || !slices.Equal(step.Read, want) {
+		t.Fatalf("step %+v, refused %q; want the refutation with both lines read", step, refused)
+	}
+	for name, tc := range map[string]struct {
+		a    answers.FindingAnswer
+		want string
+	}{
+		"an id no finding has": {answers.FindingAnswer{Finding: "0123456789ab", Answer: "fixed", Why: "done"},
+			`answer_finding: "0123456789ab" is the id of no open review finding of this card. The open ones are ` + id + `, each named before its finding in your brief.`},
+		"a refutation without evidence": {answers.FindingAnswer{Finding: id, Answer: "refuted", Why: "wrong premise"},
+			"answer_finding: a refutation carries the evidence that shows the finding wrong, one to three items. " + evidenceKindsText},
+		"a line the record lacks": {answers.FindingAnswer{Finding: id, Answer: "refuted", Why: "wrong premise", Evidence: []answers.CheckEvidence{{Kind: "record", Text: "model: scripted"}}},
+			"answer_finding: evidence 1: `evidence` cites no line that the record holds (no line of the session's record shows \"model: scripted\" where a tool or a command put it (the match is exact and case-sensitive)). Cite evidence that a tool showed you. " + evidenceKindsText},
+		"a text only the model's own words hold": {answers.FindingAnswer{Finding: id, Answer: "refuted", Why: "wrong premise", Evidence: []answers.CheckEvidence{{Kind: "record", Text: "I refute it"}}},
+			"answer_finding: evidence 1: `evidence` cites no line that the record holds (no line of the session's record shows \"I refute it\" where a tool or a command put it (the match is exact and case-sensitive)). Cite evidence that a tool showed you. " + evidenceKindsText},
+	} {
+		if _, refused := ReadFindingAnswer(context.Background(), tools, func(s string) string { return s }, "answer_finding", "your brief", open, tc.a); len(refused) != 1 || refused[0] != tc.want {
+			t.Errorf("%s: refused %q, want %q", name, refused, tc.want)
+		}
+	}
+}
+
+// A text found in a long line is kept in its context: 200 bytes on each
+// side of it, where the line stands and the field it stands in, so the
+// review reads the text itself and where it came from.
+func TestARecordTextIsKeptInItsContext(t *testing.T) {
+	output := strings.Repeat("x", 300) + "no canned answer proofs.json" + strings.Repeat("y", 300)
+	record := []byte(`{"kind":"command","detail":{"command":"echo","exit":1,"output":"` + output + `"}}` + "\n")
+	got, err := recordRead(record, map[string]any{"text": "no canned answer proofs.json"})
+	want := "record 1: the command $ echo (exit 1), its output: …" + strings.Repeat("x", 200) + "no canned answer proofs.json" + strings.Repeat("y", 200) + "…"
+	if err != nil || got != want {
+		t.Fatalf("got %q, %v; want %q", got, err, want)
+	}
+}
+
+// The open review findings are the newest verdict's, less those a human
+// overruled since; a review that gave no verdict (a note) leaves the last
+// verdict's standing. The brief names each open one by its id.
+func TestTheOpenReviewFindingsAreTheNewestVerdictsLessTheOverruled(t *testing.T) {
+	a, b := "cmd/fake-provider/main.go: nothing addresses the card.", "Reproduction command: it tests the fake answers, not the fault."
+	ida, idb := carddigest.FindingID(a), carddigest.FindingID(b)
+	tl := []byte(`{"step":"model_review","verdict":"concerns","findings":["old finding"]}` + "\n" +
+		`{"step":"model_review","verdict":"concerns","findings":[` + strconv.Quote(a) + `,` + strconv.Quote(b) + `]}` + "\n" +
+		`{"step":"model_review","note":"no model review: the call failed"}` + "\n" +
+		`{"step":"finding_answer","finding":"` + idb + `","answer":"overruled","why":"the command shows the fault","by":"controller"}` + "\n")
+	order, texts := ReviewFindingsOf(tl)
+	if !slices.Equal(order, []string{ida}) || texts[ida] != a || len(texts) != 1 {
+		t.Fatalf("open findings %v %v; want %s alone", order, texts, ida)
+	}
+	got := labelledFindings([]string{a, b, "checks: the login test fails"}, texts)
+	if want := []string{"[" + ida + "] " + a, b, "checks: the login test fails"}; !slices.Equal(got, want) {
+		t.Errorf("the brief's findings %q, want %q", got, want)
+	}
+}
+
+// The review rules on each finding its input lists once, by its id, and a
+// kept one says why it stands: an id the input lacks, a kept finding with
+// no why and a finding with no ruling are each a fault of the answer.
+func TestTheReviewRulesOnEachListedFindingOnce(t *testing.T) {
+	in := ReviewInput{LastReview: &reviewLast{Findings: []reviewLastFinding{{ID: "1006937116ea"}, {ID: "125d39201cee"}}}}
+	a := ReviewAnswer{LastFindings: []LastFindingRuling{{ID: "5138a4cefdf2", Verdict: "withdrawn"}, {ID: "1006937116ea", Verdict: "kept"}}}
+	var got []string
+	for _, f := range a.Faults(in) {
+		got = append(got, f.Line)
+	}
+	want := []string{
+		"last_findings[0].id: 5138a4cefdf2 is the id of no finding the input lists",
+		"last_findings[1].why: empty: a kept finding says why it stands",
+		"last_findings: no ruling on 125d39201cee: rule each finding the input lists, kept or withdrawn",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("faults\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if faults := (ReviewAnswer{}).Faults(ReviewInput{}); len(faults) != 0 {
+		t.Errorf("a first review's answer has faults %v", faults)
+	}
+}
+
+// timelineObjects is an object store holding the cards' timelines in memory.
+type timelineObjects map[string][]byte
+
+func (o timelineObjects) Put(_ context.Context, key string, b []byte) error { o[key] = b; return nil }
+func (o timelineObjects) Get(_ context.Context, key string) ([]byte, error) { return o[key], nil }
+func (o timelineObjects) Delete(_ context.Context, key string) error        { delete(o, key); return nil }
+
+const (
+	refutedReview = "The diff only adds a canned proof-judgment answer in cmd/fake-provider/main.go. Nothing in it addresses the card."
+	otherFinding  = "this card changes .forgejo/layers/go.mod"
+	scriptedLine  = "model_alias_target: scripted"
+	refutedRecord = `{"kind":"tool_call","detail":{"tool":"read","result":"repository: loadtest/loadtest\nmodel_alias_target: scripted\n"}}`
+	// refutedRead is refutedRecord as a refutation citing scriptedLine keeps it
+	refutedRead = "record 1: the tool read, its result: repository: loadtest/loadtest\nmodel_alias_target: scripted\n"
+)
+
+// storedAnswers are the finding_answer lines of a card's timeline.
+func storedAnswers(t *testing.T, o timelineObjects, task string) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, l := range strings.Split(string(o["sessions/"+task+"/timeline.jsonl"]), "\n") {
+		var m map[string]any
+		if json.Unmarshal([]byte(l), &m) == nil && m["step"] == StepFindingAnswer {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func refutation(id string, evidence ...any) map[string]any {
+	return map[string]any{"finding": id, "evidence": evidence, "why": "The load test's models go to the scripted provider."}
+}
+
+func gateAsk(open map[string]string) *gateresults.CheckInAsk {
+	return &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: "s1", Open: open,
+		Findings: []sessionfacts.CheckFinding{{Text: refutedReview, Source: "review"}, {Text: otherFinding, Source: "checks"}}}
+}
+
+// A start check-in refutes an open review finding with a line of the
+// session's record. Code reads the line, and the answer lands on the
+// card's timeline as one finding_answer step by the check-in, refuted,
+// with the evidence as cited and as read, for the next review to judge.
+// The statement names the review finding by its id in brackets and the
+// other by no id; the gate moment offers handover and hand_up, no reverify.
+func TestAStartCheckinRefutesAReviewFindingAndTheAnswerIsStoredForTheReview(t *testing.T) {
+	id := carddigest.FindingID(refutedReview)
+	ask := gateAsk(map[string]string{id: refutedReview})
+	obj := timelineObjects{}
+	chat := &scriptedChat{answers: []map[string]any{{"decision": "handover", "handover": "start from the diff",
+		"refutations": []any{refutation(id, map[string]any{"kind": "record", "text": scriptedLine})}}}}
+	record := []byte(refutedRecord + "\n")
+	out := (&session{runnerBase: &runnerBase{timeline: &Timeline{Objects: obj}}}).RunCheckin(context.Background(), "t1", "big", ask, record, chat,
+		&runnerTools{parent: record}, 20, 5, 2000, 10*time.Minute)
+	if out.Decision != sessionfacts.CheckHandover || out.Handover != "start from the diff" || len(chat.inputs) != 1 {
+		t.Fatalf("outcome %s %q after %d calls, want the handover after one", out.Decision, out.Handover, len(chat.inputs))
+	}
+	for _, want := range []string{"- [" + id + "] " + refutedReview + " (from review)\n", "- " + otherFinding + " (from checks)\n"} {
+		if !strings.Contains(chat.inputs[0], want) {
+			t.Errorf("the statement lacks %q:\n%s", want, chat.inputs[0])
+		}
+	}
+	if strings.Contains(chat.inputs[0], "reverify") {
+		t.Errorf("the gate statement offers a reverify:\n%s", chat.inputs[0])
+	}
+	got := storedAnswers(t, obj, "t1")
+	if len(got) != 1 {
+		t.Fatalf("%d finding_answer steps, want the one refutation: %s", len(got), obj["sessions/t1/timeline.jsonl"])
+	}
+	step := got[0]
+	wantEvidence := []any{map[string]any{"kind": "record", "text": scriptedLine}}
+	wantRead := []any{refutedRead}
+	if step["finding"] != id || step["text"] != refutedReview || step["answer"] != FindingRefuted || step["by"] != "checkin" || step["session"] != "s1" ||
+		step["why"] != "The load test's models go to the scripted provider." ||
+		!jsonEqual(step["evidence"], wantEvidence) || !jsonEqual(step["read"], wantRead) {
+		t.Fatalf("step %v; want %s refuted by the check-in in s1 with its evidence %v and the line code read %v", step, id, wantEvidence, wantRead)
+	}
+}
+
+func jsonEqual(a, b any) bool {
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	return string(x) == string(y)
+}
+
+// A refutation of an id that is no open review finding, the other finding
+// of the statement's included, is refused with the open ids named and
+// repaired by the next answer, which stores nothing.
+func TestARefutationOfNoOpenReviewFindingIsRefusedAndRepaired(t *testing.T) {
+	id, other := carddigest.FindingID(refutedReview), carddigest.FindingID(otherFinding)
+	obj := timelineObjects{}
+	evidence := map[string]any{"kind": "record", "text": scriptedLine}
+	chat := &scriptedChat{answers: []map[string]any{
+		{"decision": "handover", "handover": "n", "refutations": []any{refutation(other, evidence)}},
+		{"decision": "handover", "handover": "n"},
+	}}
+	record := []byte(refutedRecord + "\n")
+	out := (&session{runnerBase: &runnerBase{timeline: &Timeline{Objects: obj}}}).RunCheckin(context.Background(), "t1", "big", gateAsk(map[string]string{id: refutedReview}), record, chat,
+		&runnerTools{parent: record}, 20, 5, 2000, 10*time.Minute)
+	want := `refutations: "` + other + `" is the id of no open review finding of this card. The open ones are ` + id + `, each named before its finding in the statement.`
+	if len(chat.inputs) != 2 || !strings.Contains(chat.inputs[1], want) {
+		t.Fatalf("%d calls; the repair input lacks %q", len(chat.inputs), want)
+	}
+	if out.Decision != sessionfacts.CheckHandover || len(storedAnswers(t, obj, "t1")) != 0 {
+		t.Fatalf("outcome %s with %d stored answers, want the repaired handover and none stored", out.Decision, len(storedAnswers(t, obj, "t1")))
+	}
+}
+
+// The gate moment offers a handover and a hand_up: no reverify, which
+// dropped every finding, whether or not a merge conflict stands. The
+// answer schema carries refutations only while a review finding is open,
+// and no findings with verdicts.
+func TestTheGateMomentOffersNoReverifyAndRefutationsOnlyForAnOpenFinding(t *testing.T) {
+	for _, conflict := range []string{"", "main conflicts"} {
+		ask := gateAsk(nil)
+		ask.Conflict = conflict
+		if got, want := askDecisions(ask), []string{sessionfacts.CheckHandover, cases.RungHandUp}; !slices.Equal(got, want) {
+			t.Errorf("conflict %q: decisions %v, want %v", conflict, got, want)
+		}
+	}
+	props := func(ask *gateresults.CheckInAsk) map[string]any {
+		return MomentAnswerTool(ask).Parameters.(map[string]any)["properties"].(map[string]any)
+	}
+	open, none := props(gateAsk(map[string]string{"0123456789ab": "f"})), props(gateAsk(nil))
+	if _, ok := open["refutations"]; !ok {
+		t.Error("the gate schema with an open review finding lacks refutations")
+	}
+	for name, p := range map[string]map[string]any{"open": open, "none": none} {
+		if _, ok := p["findings"]; ok {
+			t.Errorf("%s: the gate schema still holds findings", name)
+		}
+	}
+	if _, ok := none["refutations"]; ok {
+		t.Error("the gate schema with no open review finding holds refutations")
+	}
+}
+
+func rungFacts(review ...string) cases.CaseFacts {
+	f := cases.CaseFacts{Kind: casekinds.CaseGateStop, Gate: "review", Attempts: 1, SessionCap: 3, SessionLeastS: 300,
+		AgentTimeS: 300, AgentTimeCapS: 3600, BudgetEUR: 5, SpentEUR: 1, LeftEUR: 4, FloorEUR: 0.3, CeilingEUR: 7, MonthLeftEUR: 40,
+		PROpen: true, Head: "c1", PR: 9, Checks: "green", FindingTexts: map[string]string{},
+		CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 4}, PoolLeft: policy.Draw{Sessions: 30, AgentTime: 30 * time.Hour, EUR: 60}}
+	for _, text := range review {
+		id := carddigest.FindingID(text)
+		f.Findings, f.ReviewFindings, f.FindingTexts[id] = append(f.Findings, id), append(f.ReviewFindings, id), text
+	}
+	return f
+}
+
+// Rung 1 refutes an open review finding in the answer's refutations: code
+// reads the evidence on the case's tools, and a refutation of an id that is
+// no open review finding is refused with the open ids named and repaired.
+// The answer carries no verdicts, and the schema offers none.
+func TestRung1RefutesAReviewFindingWithEvidenceCodeReads(t *testing.T) {
+	id := carddigest.FindingID(refutedReview)
+	f := rungFacts(refutedReview)
+	f.Findings = append(f.Findings, "c0ffee000001")
+	answer := func(refutations ...any) map[string]any {
+		return map[string]any{"decision": "handover", "model": "stronger", "note": "the review stopped on the diff",
+			"recommendation": map[string]any{"action": "handover", "grounds": "the diff holds the fix"}, "refutations": refutations}
+	}
+	evidence := map[string]any{"kind": "record", "text": scriptedLine}
+	chat := &scriptedChat{answers: []map[string]any{answer(refutation("c0ffee000001", evidence)), answer(refutation(id, evidence))}}
+	system, err := prompts.Build("case-checkin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := []byte(refutedRecord + "\n")
+	out := (&session{runnerBase: &runnerBase{}}).runRung(context.Background(), chat, "t1", "big", f, 1, system, "the statement", CaseEvidence(),
+		&runnerTools{parent: record}, 20, 10*time.Minute)
+	want := `refutations: "c0ffee000001" is the id of no open review finding of this card. The open ones are ` + id + `, each named before its finding in the statement.`
+	if out.End != RungAnswered || len(chat.inputs) != 2 || !strings.Contains(chat.inputs[1], want) {
+		t.Fatalf("end %s after %d calls, found %q; want the repaired answer after one refusal naming %q", out.End, len(chat.inputs), out.Found, want)
+	}
+	steps := out.Answer.refuted
+	if len(steps) != 1 || steps[0].Finding != id || steps[0].Text != refutedReview || steps[0].Answer != FindingRefuted || !slices.Equal(steps[0].Read, []string{refutedRead}) {
+		t.Fatalf("refuted %+v, want %s refuted with the line code read", steps, id)
+	}
+	if _, ok := AnswerSchema(f, 1)["properties"].(map[string]any)["verdicts"]; ok {
+		t.Error("rung 1's schema still offers verdicts")
+	}
+	if _, ok := AnswerSchema(f, 1)["properties"].(map[string]any)["refutations"]; !ok {
+		t.Error("rung 1's schema with an open review finding lacks refutations")
+	}
+	if _, ok := AnswerSchema(rungFacts(), 1)["properties"].(map[string]any)["refutations"]; ok {
+		t.Error("rung 1's schema with no open review finding holds refutations")
+	}
+	_, err = ParseRungAnswer(f, 1, `{"decision":"handover","model":"stronger","verdicts":{},"note":"n","recommendation":{"action":"handover","grounds":"the diff holds the fix"}}`)
+	if err == nil || !strings.Contains(err.Error(), `the answer holds the field "verdicts"`) {
+		t.Errorf("an answer with verdicts: %v, want the field refused", err)
 	}
 }

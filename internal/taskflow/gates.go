@@ -147,7 +147,6 @@ func (t *taskRun) besideAnswered(f *besideRun) (verdict, bool) {
 // review and the audit on one head share one case, and one resolution
 // answers both. Its verdicts are the wait's that took it, recorded once.
 func (t *taskRun) answerBeside(caseID int64, res cases.Resolution) {
-	res.Verdicts = nil
 	for _, f := range t.beside {
 		if f.asked.Reason != "" && !f.answered && f.caseID == caseID &&
 			workflow.GetVersion(t.ctx, "beside-case", workflow.DefaultVersion, versionBesideCase) >= versionBesideCase {

@@ -79,3 +79,37 @@ func TestGiveMoreRoomCarriesANoteForTheNextSession(t *testing.T) {
 		t.Errorf("the room's args = %v, %v; want no note among them", args, err)
 	}
 }
+
+// A stop on the session cap whose review findings stand offers the human
+// the overrule beside the room, as the budget floor does: card #3108 stood
+// at its session cap with two findings open and no way to say they were
+// wrong. With no finding standing, the stop offers none.
+func TestASessionCapWithOpenFindingsOffersTheOverrule(t *testing.T) {
+	open := cases.Facts{CaseFacts: cases.CaseFacts{Kind: casekinds.CaseSessionCap, ReviewFindings: []string{"125d39201cee", "5138a4cefdf2"}}}
+	if got, want := cases.LimitAnswers(open), []string{cases.ActExtend, cases.ActReverify + "/" + cases.VariantOverrule, cases.ActSuccessor, cases.ActClose, cases.ActNote}; !slices.Equal(got, want) {
+		t.Errorf("answers with open findings %q, want %q", got, want)
+	}
+	if got, want := cases.LimitAnswers(cases.Facts{CaseFacts: cases.CaseFacts{Kind: casekinds.CaseSessionCap}}), []string{cases.ActExtend, cases.ActSuccessor, cases.ActClose, cases.ActNote}; !slices.Equal(got, want) {
+		t.Errorf("answers with no finding %q, want %q", got, want)
+	}
+}
+
+// On a monitor flag the overrule ends the findings while the card's session
+// runs, since the flag's ask holds no run; a plain reverify there does
+// nothing, and an overrule with no finding standing has nothing to end.
+func TestAMonitorFlagTakesTheOverruleWhileTheCardRuns(t *testing.T) {
+	reverify, _ := cases.ActionByName(cases.ActReverify)
+	f := cases.CaseFacts{Kind: casekinds.CaseMonitorFlag, Flag: "checkin_refused", Running: true, PROpen: true, Head: "3d62afa",
+		ReviewFindings: []string{"1006937116ea"}, Findings: []string{"1006937116ea"}}
+	overrule := cases.Resolution{Action: cases.ActReverify, Overrule: true, Note: "the review's premise is wrong"}
+	if got := reverify.Refusal(f, 3, overrule); got != "" {
+		t.Errorf("the overrule on a running card's flag is refused: %q", got)
+	}
+	if got, want := reverify.Refusal(f, 3, cases.Resolution{Action: cases.ActReverify}), "`reverify` would do nothing on a monitor flag's ask: the card's run waits on none"; got != want {
+		t.Errorf("a plain reverify on the flag: %q, want %q", got, want)
+	}
+	f.ReviewFindings = nil
+	if got, want := reverify.Refusal(f, 3, overrule), "no review finding stands, so there is nothing to overrule"; got != want {
+		t.Errorf("an overrule with no finding: %q, want %q", got, want)
+	}
+}
