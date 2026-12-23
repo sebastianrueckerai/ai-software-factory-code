@@ -160,13 +160,13 @@ func followUpFindings(cards []plans.PlanCard) []string {
 		for _, f := range c.FollowUps {
 			switch {
 			case strings.TrimSpace(f.Card) == "":
-				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for no card: name the other card of this stage that does it, or drop the line", c.Key))
+				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for no card: %s it with the other card of this stage that does it, or without the line", c.Key, policy.ToolPutCard))
 			case f.Card == c.Key:
-				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for itself: name the other card of this stage that does it, or drop the line", c.Key))
+				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for itself: %s it with the other card of this stage that does it, or without the line", c.Key, policy.ToolPutCard))
 			case !slices.ContainsFunc(cards, func(o plans.PlanCard) bool { return o.Key == f.Card }):
-				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for card %s, which this stage lacks: add that card or drop the line", c.Key, f.Card))
+				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for card %s, which this stage lacks: %s that card, or %s %s without the line", c.Key, f.Card, policy.ToolPutCard, policy.ToolPutCard, c.Key))
 			case strings.TrimSpace(f.What) == "":
-				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for card %s in no words: say what that card does, or drop the line", c.Key, f.Card))
+				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for card %s in no words: %s it with what that card does, or without the line", c.Key, f.Card, policy.ToolPutCard))
 			}
 		}
 	}

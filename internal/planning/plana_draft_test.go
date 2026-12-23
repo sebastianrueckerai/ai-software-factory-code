@@ -146,7 +146,7 @@ func TestADraftCardIsPutChangedReadListedAndDropped(t *testing.T) {
 			`  all_green     invariant  cited by foundation  0 findings  "The existing tests stay green."`+"\n"+cards)
 	wantText(t, "the cards' list", w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}), cards)
 	wantRefused(t, "a drop without a reason", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: " "}),
-		"plan_drop: give a reason, one line: what makes links-api needless")
+		"plan_drop: the reason is empty, longer than 300 characters or more than one line: give one line on what makes links-api needless")
 	wantRefused(t, "a drop of no card", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "nope", Reason: "Gone."}),
 		"plan_drop: the draft holds no card nope. plan_list names the cards it holds")
 	wantText(t, "the drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "Its work folds into redirects."}),
@@ -204,7 +204,7 @@ func TestADraftToolRefusesWhatItCannotStore(t *testing.T) {
 	w.draft(policy.ToolPutCard, stagesFoundation())
 	w.draft(policy.ToolPutCard, stagesCard("links-api", "feature", "links_crud"))
 	wantRefused(t, "a third card", w.draft(policy.ToolPutCard, stagesCard("redirects", "feature", "redirect_302")),
-		"put_card: the plan's stage holds 2 cards, its bound. Fold work into a card it holds")
+		"put_card: the plan holds 2 cards, its bound. Fold work into a card it holds")
 	if got := w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "title": "Links of the shortener"}); !strings.HasPrefix(got.Text, "stored card links-api (changed: title). ") {
 		t.Fatalf("a change at the bound: %+v", got)
 	}
@@ -569,7 +569,7 @@ func TestAnEditReplacesOnePassageOfABriefAndNothingElse(t *testing.T) {
 		{"a passage with other spaces", "draw each note  at its\nplace.", "edit_brief: the brief of card export holds old with other spaces or line breaks. " + read},
 		{"a passage of no place", "draw every note", "edit_brief: the brief of card export holds no passage equal to old. " + read},
 		{"no passage", "", "edit_brief: old is empty. Give the passage to replace as plan_read card export shows it"},
-		{"the whole brief", brief, "edit_brief: the brief of card export would be empty. Give the card's whole brief"},
+		{"the whole brief", brief, "edit_brief: the brief of card export would be empty. Keep some text, or write the brief again with write_brief"},
 	} {
 		wantRefused(t, c.name, w.draft(policy.ToolEditBrief, answers.BriefEdit{Key: "export", Old: c.old}), c.want)
 	}

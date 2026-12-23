@@ -612,7 +612,7 @@ func integrationItems(st replanState, p plans.Plan) (plans.Plan, []string) {
 		}
 		if _, ok := st.started[c.Key]; ok {
 			k, _ := st.recordCard(c.Key)
-			found = append(found, fmt.Sprintf("plan: the criteria %s brings in changed, and its integration card %s started against revision %d: %s %s to stop it, and put a new integration card",
+			found = append(found, fmt.Sprintf("plan: the criteria of %s changed, and its integration card %s started against revision %d: %s %s to stop it, and put a new integration card",
 				stageWords(p.Stage), c.Key, k.PlanRevision, policy.ToolPlanDrop, c.Key))
 			continue
 		}

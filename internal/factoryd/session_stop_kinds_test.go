@@ -9,12 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -396,5 +398,21 @@ func TestTheLineBoundReadsInOneWording(t *testing.T) {
 	}
 	if got, _ := trackFacts(600); got != "The direct track's line bound: at most 600 changed lines, added plus deleted, tests included." {
 		t.Errorf("the track step's facts %q", got)
+	}
+}
+
+// Each follow-up finding names the put that fixes it: the card put again
+// with another card of its stage, with the words, or without the line.
+func TestAFollowUpFindingNamesThePutThatFixesIt(t *testing.T) {
+	card := plans.PlanCard{Key: "links", FollowUps: []answers.FollowUp{{What: "docs"}, {What: "docs", Card: "links"}, {What: "docs", Card: "ghost"}, {Card: "stats"}}}
+	got := followUpFindings([]plans.PlanCard{card, {Key: "stats"}})
+	want := []string{
+		"plan: card links names follow-up work for no card: put_card it with the other card of this stage that does it, or without the line",
+		"plan: card links names follow-up work for itself: put_card it with the other card of this stage that does it, or without the line",
+		"plan: card links names follow-up work for card ghost, which this stage lacks: put_card that card, or put_card links without the line",
+		"plan: card links names follow-up work for card stats in no words: put_card it with what that card does, or without the line",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("findings =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

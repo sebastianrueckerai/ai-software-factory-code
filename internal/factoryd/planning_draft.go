@@ -914,11 +914,11 @@ func stageCriteria(newest *plans.Plan, criteria []plans.PlanCriterion, stage str
 	})
 }
 
-// stageWords names stage in a sentence: "stage <id>", or the plan's one
-// stage with no id.
+// stageWords names stage in a sentence: "stage <id>", or the plan for
+// its one stage with no id.
 func stageWords(stage string) string {
 	if stage == "" {
-		return "the plan's stage"
+		return "the plan"
 	}
 	return "stage " + stage
 }
@@ -1102,7 +1102,11 @@ func (r *planning) putBrief(ctx context.Context, f planFiling, step, tool string
 			p.change = fmt.Sprintf("one passage, %d characters in place of %d", utf8.RuneCountInString(edit.New), utf8.RuneCountInString(edit.Old))
 		}
 		if text = clampShellTimeouts(text); strings.TrimSpace(text) == "" {
-			refused = fmt.Sprintf("%s: the brief of card %s would be empty. Give the card's whole brief", tool, key)
+			way := "Give the card's whole brief"
+			if tool == policy.ToolEditBrief {
+				way = "Keep some text, or write the brief again with " + policy.ToolWriteBrief
+			}
+			refused = fmt.Sprintf("%s: the brief of card %s would be empty. %s", tool, key, way)
 			return false, nil
 		}
 		if p.isNew = i < 0; i >= 0 && text == was.Text {
@@ -1212,7 +1216,7 @@ func putRefusal(tool string, st replanState, d PlanDraft, c plans.PlanCard, held
 	x, known := st.recordCard(c.From)
 	switch {
 	case row:
-		return fmt.Sprintf("%s: card %s has a card row and names from. Put the card under a new key", tool, c.Key)
+		return fmt.Sprintf("%s: card %s is a row of the plan's record, so it cannot start from another card. Put a new card under a new key with from", tool, c.Key)
 	case !known:
 		return fmt.Sprintf("%s: from %s names no card of this plan's record. Name an old card's key, or #<issue> of a card the record lists without a key", tool, c.From)
 	case slices.Contains(off, c.From):
@@ -1514,7 +1518,7 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 	}
 	reason := strings.TrimSpace(a.Reason)
 	if n := utf8.RuneCountInString(reason); n == 0 || n > answers.MaxDropReason || strings.ContainsAny(reason, "\r\n") {
-		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: give a reason, one line: what makes %s needless", tool, a.ID)}}, nil
+		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: the reason is empty, longer than %d characters or more than one line: give one line on what makes %s needless", tool, answers.MaxDropReason, a.ID)}}, nil
 	}
 	if k, ok := f.st.recordCard(a.ID); a.Of == draftCard && ok && k.Held() {
 		v, err := holdView(ctx, r.store, k)
@@ -1545,7 +1549,7 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 				return false, fmt.Errorf("draft card %s: %w", a.ID, err)
 			}
 			if rowState(f.st, a.ID) == rowDone && c.Role != kernel.RoleIntegration {
-				refused = fmt.Sprintf("%s: card %s is merged and on main. A human's replan that takes work off main can take it off", tool, a.ID)
+				refused = fmt.Sprintf("%s: card %s is merged and on main, so it stays in the plan. If its work must come off main, ask the human in a question of this revision", tool, a.ID)
 				return false, nil
 			}
 		}

@@ -180,7 +180,7 @@ func TestACriterionIsPutChangedReadListedAndDropped(t *testing.T) {
 		want string
 	}{
 		"a read of no criterion":   {policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: "nope"}, "plan_read: the draft holds no criterion nope. plan_list names the criteria it holds"},
-		"a drop without a reason":  {policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "all_green"}, "plan_drop: give a reason, one line: what makes all_green needless"},
+		"a drop without a reason":  {policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "all_green"}, "plan_drop: the reason is empty, longer than 300 characters or more than one line: give one line on what makes all_green needless"},
 		"a drop of no criterion":   {policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "nope", Reason: "Gone."}, "plan_drop: the draft holds no criterion nope. plan_list names the criteria it holds"},
 		"a drop of a card":         {policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "Gone."}, `plan_drop: of "card": the criteria step drops no cards. Give of stage or of criterion`},
 		"a put of a card":          {policy.ToolPutCard, stagesFoundation(), "put_card: the run is at its criteria step, which this tool does not serve: use that step's tools, and file with file_criteria"},
@@ -249,7 +249,7 @@ func TestTheCriteriaStopAtTheirBound(t *testing.T) {
 		}
 	}
 	wantRefused(t, "an eleventh", w.draft(policy.ToolPutCriterion, green(10)),
-		"put_criterion: the plan's stage adds or replaces 10 criteria, its bound. Leave this one to a later stage with put_stage, or plan_drop one it adds or replaces")
+		"put_criterion: the plan adds or replaces 10 criteria, its bound. Leave this one to a later stage with put_stage, or plan_drop one it adds or replaces")
 	if res := w.draft(policy.ToolPutCriterion, map[string]any{"id": "green_3", "promise": "Every test stays green."}); !strings.HasPrefix(res.Text, "stored criterion green_3 (changed: promise). ") {
 		t.Fatalf("a change at the bound: %+v", res)
 	}

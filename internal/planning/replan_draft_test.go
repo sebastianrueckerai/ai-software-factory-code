@@ -172,7 +172,7 @@ func TestAReplanRefusesAtThePutWhatItMayNotChange(t *testing.T) {
 		{"an edit of the running card's brief", policy.ToolEditBrief, answers.BriefEdit{Key: "links-api", Old: "Build", New: "Make"},
 			"edit_brief: card links-api started against revision 1, so its entry stays as revision 1 has it. Leave it, or plan_drop it to stop it"},
 		{"a drop of the merged card", policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "foundation", Reason: "It is built."},
-			"plan_drop: card foundation is merged and on main. A human's replan that takes work off main can take it off"},
+			"plan_drop: card foundation is merged and on main, so it stays in the plan. If its work must come off main, ask the human in a question of this revision"},
 		{"a change of the running card's entry", policy.ToolPutCard, map[string]any{"key": "links-api", "directories": []string{"internal/api"}},
 			"put_card: card links-api started against revision 1, so its entry stays as revision 1 has it. Leave it, or plan_drop it to stop it"},
 		{"the closed card's key", policy.ToolPutCard, stagesCard("redirects", "feature", "redirect_302"),
@@ -188,7 +188,7 @@ func TestAReplanRefusesAtThePutWhatItMayNotChange(t *testing.T) {
 		{"a from of a card the draft holds", policy.ToolPutCard, fresh("redirects-2", "links-api"),
 			"put_card: from links-api, which the draft still holds: plan_drop links-api first, or leave from out"},
 		{"an old key with a from", policy.ToolPutCard, map[string]any{"key": "stats", "from": "redirects"},
-			"put_card: card stats has a card row and names from. Put the card under a new key"},
+			"put_card: card stats is a row of the plan's record, so it cannot start from another card. Put a new card under a new key with from"},
 	} {
 		wantRefused(t, c.name, w.draft(c.tool, c.args), c.want)
 	}
