@@ -181,28 +181,39 @@ var factoryNames = func() *regexp.Regexp {
 func FactoryName(s string) string { return factoryNames.FindString(s) }
 
 // notHuman are the words no text a human reads calls a human, each with
-// its article: a human is a human, or named. The word counts as a word
-// alone, not inside a name or a path such as cnpg-operator or operator/big.
+// its article: a human is a human, or named. The word counts where a
+// human stands: asked, waited for or needed (askedFor), or acting
+// (acting); not for software, where a product's name stands before it
+// (the CNPG operator), nor for a part of a list, nor inside a name or a
+// path such as cnpg-operator or operator/big.
 var notHuman = []string{"an operator", "a member"}
 
-var notHumanWord = func() *regexp.Regexp {
-	nouns := make([]string, len(notHuman))
-	for i, phrase := range notHuman {
-		_, nouns[i], _ = strings.Cut(phrase, " ")
-	}
-	return regexp.MustCompile(`(?i)(?:^|[^\w./-])(` + strings.Join(nouns, "|") + `)s?(?:$|[^\w/-])`)
-}()
+var (
+	notHumanWord = func() *regexp.Regexp {
+		nouns := make([]string, len(notHuman))
+		for i, phrase := range notHuman {
+			_, nouns[i], _ = strings.Cut(phrase, " ")
+		}
+		return regexp.MustCompile(`(?i)(?:^|[^\w./-])(` + strings.Join(nouns, "|") + `)s?(?:$|[^\w/-])`)
+	}()
+	askedFor = regexp.MustCompile(`(?i)\b(?:ask|tell|notify|ping|page|contact|needs?|until|wait(?:s|ing)? (?:for|on))\s+(?:(?:the|an?|your|our|one)\s+)?(?:[a-z]+\s+)?$`)
+	acting   = regexp.MustCompile(`(?i)^s?(?:'s|s')?\s+(?:should|must|needs?|has to|have to|can|may|will|would|decides?|approves?|press(?:es)?|answers?|reviews?|merges?|confirms?|checks?|acts?|to (?:act|decide|check|approve|press|answer|review|merge|confirm))\b`)
+	product  = regexp.MustCompile(`[^\s.!?:]\s+(?:[A-Z][\w-]*)\s+$`)
+)
 
 // HumanWordFault is the fault of a text that calls a human by a word of
 // notHuman, with the fitting words instead; "" for none.
 func HumanWordFault(text string) string {
-	m := notHumanWord.FindStringSubmatch(text)
-	if m == nil {
-		return ""
+	for _, m := range notHumanWord.FindAllStringSubmatchIndex(text, -1) {
+		before, after := text[:m[2]], text[m[3]:]
+		if product.MatchString(before) || !askedFor.MatchString(before) && !acting.MatchString(after) {
+			continue
+		}
+		noun := strings.ToLower(text[m[2]:m[3]])
+		i := slices.IndexFunc(notHuman, func(phrase string) bool { return strings.HasSuffix(phrase, " "+noun) })
+		return "The text calls a human " + notHuman[i] + ". Say who should act in plain words: a human, or the name."
 	}
-	noun := strings.ToLower(m[1])
-	i := slices.IndexFunc(notHuman, func(phrase string) bool { return strings.HasSuffix(phrase, " "+noun) })
-	return "The text calls a human " + notHuman[i] + ". Say who should act in plain words: a human, or the name."
+	return ""
 }
 
 // GroundsFaults are the faults of a suggestion's grounds: a name of the

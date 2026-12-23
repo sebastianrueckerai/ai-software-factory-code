@@ -476,8 +476,10 @@ resources page, a period that recurs and no instant.
   is made in that case's own turn. It ends the case with `read_reply` and
   its `case_id`: `tell` or `ask` come to the human as a chat row, `nothing`
   drops the text, and `handled` is refused. A `tell` or an `ask` whose
-  text or choices call a human an operator or a member, as a word, is
-  refused with the fitting words, in the wake and in the read, by the
+  text or choices call a human an operator or a member is refused (the
+  word where a human is asked, waited for or acts, as "ask the operator"
+  or "the operator must press"; not "the CNPG operator" or "a member of
+  the list") with the fitting words, in the wake and in the read, by the
   check the console's own copy passes (`cases.HumanWordFault`). A case has at most one read on
   each step. A factoryd that starts drops the wake rows the stopped one
   left queued, which the Waker sends again from their events, and starts
