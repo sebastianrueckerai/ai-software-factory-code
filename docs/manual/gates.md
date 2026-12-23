@@ -1429,6 +1429,15 @@ is refused, and `close` ends it. A hold-out is a claim with its inputs
 and expected numbers and no code, shown as `holdout-<idx>` outside the
 prover's brief.
 
+A human drops a kept hold-out at any time before a criteria gate of the
+plan's cards found it green: the plan card's fold lists each hold-out a
+decision reached, and its Drop it takes the human's note as the reason,
+which the row keeps (`drop_reason`). The prover then owes it no test, a
+stored test of it does not run at the gate, and a filing of the prover
+that comes later leaves the drop standing. An agent may not drop a kept
+hold-out: the console tells it the drop is the human's, so it tells the
+human why the promise should go.
+
 A run at main cannot tell whether the plan's cards can ever make a test
 pass: a test must fail there. So once the rows are stored, the review
 model judges them in one call (the step `proof-judgment`, the purpose

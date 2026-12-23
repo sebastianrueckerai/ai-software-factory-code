@@ -312,9 +312,12 @@ const MaxJudgedAccount = 8 << 10
 func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFacts, in ActInput) ([]cases.CaseAction, error) {
 	var dropped []string
 	for _, idx := range f.Holdouts {
-		did, err := r.store.DropPlanProof(ctx, t.ID, idx)
-		if errors.Is(err, ErrNoHoldout) {
+		did, err := r.store.DropPlanProof(ctx, t.ID, idx, judgmentDropReason)
+		switch {
+		case errors.Is(err, ErrNoHoldout):
 			return nil, ErrActRefused(fmt.Sprintf("plan %s holds no extra promise %s any more: settle the ask", cases.ShownName(t), holdoutEntry(idx)))
+		case errors.Is(err, ErrHoldoutMet):
+			return nil, ErrActRefused(fmt.Sprintf("extra promise %s of plan %s passed a criteria gate already, so it stays on the plan: settle the ask", holdoutEntry(idx), cases.ShownName(t)))
 		}
 		if err != nil {
 			return nil, err

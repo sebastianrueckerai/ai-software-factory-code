@@ -681,19 +681,19 @@ type Store interface {
 	// hold-out proposals, every row, the undecided count of one round, the
 	// human's okay or drop, the sweep of a closing round, the prover's
 	// filing with each test's run at main and its store after the session, the review
-	// model's judgment of the stored filing, the drop of an extra promise
-	// the plan's cards cannot meet, the gate's opening
+	// model's judgment of the stored filing, the drop of a kept extra
+	// promise, the gate's opening
 	// of a stored proof, the open plans whose cards are filed,
 	// and the project's past reverts.
 	PutPlanProofs(ctx context.Context, id string, round int, proposals []gateresults.PlanProof) (bool, error)
 	PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error)
 	UndecidedProofs(ctx context.Context, id string, round int) (int, error)
-	DecidePlanProof(ctx context.Context, id string, round, idx int, state string) error
+	DecidePlanProof(ctx context.Context, id string, round, idx int, state, reason string) error
 	SweepPlanProofs(ctx context.Context, id string) error
 	FilePlanProofs(ctx context.Context, id string, filed []gateresults.PlanProof) error
 	StorePlanProofs(ctx context.Context, id string) error
 	JudgePlanProofs(ctx context.Context, id string, judged []gateresults.PlanProof) error
-	DropPlanProof(ctx context.Context, id string, idx int) (bool, error)
+	DropPlanProof(ctx context.Context, id string, idx int, reason string) (bool, error)
 	OpenPlanProof(ctx context.Context, id string, idx int) (bool, error)
 	PlansOwedProofs(ctx context.Context) ([]string, error)
 	PastReverts(ctx context.Context, repository string) ([]string, error)

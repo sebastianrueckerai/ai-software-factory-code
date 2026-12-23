@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -157,13 +158,40 @@ var HoldoutSystem = `Rules:
 - The claim is a plain statement a human can judge true or false at the feature's surface: what it does for a caller through its HTTP API, its command line, its store or the files it writes. State the behaviour, not why it matters.
 - A hold-out may come from one of the project's past failures; a gap in the spec itself is drafted from the spec.`
 
-// DecideHoldout is the console's okay or drop of hold-out idx of round
-// round of plan id, as a writer of its project: the round must be the
-// newest (ErrStalePlan) and its confirmation undecided (ErrAnswered), as
-// a changed spec asks the confirmation again;
-// ErrHoldoutClick names a click the row's state takes not, ErrNoHoldout
-// a row the task does not hold.
-func DecideHoldout(ctx context.Context, store Store, taskID string, round, idx int, verb, by string) error {
+// DecideHoldout is the console's decision on hold-out idx of plan id, as
+// a writer of its project, with reason. A proposal of round takes okay or
+// drop: the round must be the newest (ErrStalePlan) and its confirmation
+// undecided (ErrAnswered), as a changed spec asks the confirmation again.
+// A kept one (okayed, filed, stored or opened) takes a human's drop alone,
+// with its reason (ErrDropReason), at any time before a criteria gate found
+// it met (DropPlanProof): an agent's is ErrKeptHoldout. ErrHoldoutClick
+// names a click the row's state takes not, ErrNoHoldout a row the task
+// does not hold.
+func DecideHoldout(ctx context.Context, store Store, taskID string, round, idx int, verb, reason string, human bool) error {
+	rows, err := store.PlanProofs(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(rows, func(pp gateresults.PlanProof) bool {
+		return pp.Idx == idx && pp.Origin == gateresults.ProofOriginHoldout
+	})
+	switch {
+	case i < 0:
+		return ErrNoHoldout
+	case rows[i].State == gateresults.ProofProposed:
+	case verb != "drop" || rows[i].State == gateresults.ProofDropped:
+		return fmt.Errorf("%w: %s of a hold-out %s", ErrHoldoutClick, verb, rows[i].State)
+	case !human:
+		return ErrKeptHoldout
+	case strings.TrimSpace(reason) == "":
+		return ErrDropReason
+	default:
+		dropped, err := store.DropPlanProof(ctx, taskID, idx, reason)
+		if err == nil && !dropped {
+			err = ErrHoldoutClick
+		}
+		return err
+	}
 	if _, err := pendingPlan(ctx, store, taskID); err != nil {
 		return err
 	}
@@ -185,8 +213,15 @@ func DecideHoldout(ctx context.Context, store Store, taskID string, round, idx i
 	if state == "" {
 		return fmt.Errorf("%w: %s", ErrHoldoutClick, verb)
 	}
-	return store.DecidePlanProof(ctx, taskID, round, idx, state)
+	return store.DecidePlanProof(ctx, taskID, round, idx, state, reason)
 }
+
+// ErrKeptHoldout refuses an agent's drop of a kept hold-out: a human's
+// decision, which the agent may propose.
+var ErrKeptHoldout = errors.New("a kept hold-out is the human's to drop")
+
+// ErrDropReason refuses the drop of a kept hold-out that gives no reason.
+var ErrDropReason = errors.New("the drop of a kept hold-out names its reason")
 
 // SettleHoldouts settles at once: no audit runs. The workflow's criteria
 // loop calls it only for a history that recorded Holdouts.

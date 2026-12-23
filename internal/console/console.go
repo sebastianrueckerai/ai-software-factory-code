@@ -280,9 +280,10 @@ type Config struct {
 	// AnswerPlanQuestions signals a plan task's workflow with every answer
 	// of one turn at once (factoryd.AnswerPlanQuestions).
 	AnswerPlanQuestions func(ctx context.Context, taskID string, revision int, answers []factoryd.PlanAnswer, by string) error
-	// DecideHoldout stores a writer's okay or drop of one hold-out of a
-	// plan's newest revision (factoryd.DecideHoldout).
-	DecideHoldout func(ctx context.Context, taskID string, round, idx int, verb, by string) error
+	// DecideHoldout stores a writer's okay or drop of one proposed
+	// hold-out of a plan's newest revision, or a human's drop of a kept
+	// one, with its reason (factoryd.DecideHoldout).
+	DecideHoldout func(ctx context.Context, taskID string, round, idx int, verb, reason string, human bool) error
 	// GrantCriteria records an approver's grant of one more bounded card
 	// for a plan's open criteria (factoryd.GrantCriteria). DecideCriterion
 	// records their met on one human criterion, or their waiver of any

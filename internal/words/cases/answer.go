@@ -56,5 +56,6 @@ const (
 	VariantFile     = "file"
 	VariantOpen     = "open"
 	VariantAgain    = "again"
+	VariantKept     = "kept"
 	VariantStarted  = "started"
 )

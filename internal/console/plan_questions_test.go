@@ -260,6 +260,56 @@ func TestAnExtraPromiseIsKeptOnlyOnTheFactsTheThreadHolds(t *testing.T) {
 	}
 }
 
+// A human drops a kept extra promise on the plan's card: the plan's fold
+// lists the extra promises a decision reached, a kept one with Drop it and
+// a note. A press with no note is refused, the agent is told the drop is
+// the human's, and the human's drop with a note takes it off the plan,
+// the drawer then showing it dropped with the note.
+func TestAHumanDropsAKeptExtraPromiseOnThePlansCard(t *testing.T) {
+	r, _ := newReadsRig(t)
+	plan, _ := json.Marshal(plans.Plan{Summary: "An API."})
+	r.patch(t, "t-p", `status = 'running'`)
+	r.rewritePlan(t, "t-p", 1, plan)
+	const claim = "A label holding a double quote is stored and read back as the same label"
+	if _, err := r.pg.PutPlanProofs(t.Context(), "t-p", 1, []gateresults.PlanProof{{Idx: 1, Round: 1, ID: "label_round_trip", Origin: gateresults.ProofOriginHoldout,
+		State: gateresults.ProofOkayed, Claim: claim, Inputs: "a label a\"b", Expected: "the label a\"b"}}); err != nil {
+		t.Fatal(err)
+	}
+	ck, s := r.loggedIn(t)
+	opened := drawer(t, r, ck, "t-p", "overview")
+	for _, want := range []string{"<h4>The extra promises</h4>", "<b>" + claim + "</b> kept", `data-answer="drop_holdout/kept"`, "Why it goes", `name="verb" value="drop"`} {
+		if !strings.Contains(opened, want) {
+			t.Fatalf("the plan's drawer lacks %q:\n%s", want, opened)
+		}
+	}
+	req := httptest.NewRequest(http.MethodPost, "/tasks/t-p/plan/holdout", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
+	var no *refusal
+	const bare = "Dropping a kept extra promise takes your reason in the note, 1 to 1000 characters."
+	if err := r.c.doDecideHoldout(t.Context(), button(req), "t-p", 1, 1, "drop", " ", nil); !errors.As(err, &no) || no.status != http.StatusBadRequest || no.msg != bare {
+		t.Fatalf("a drop with no note = %v, want 400 %q", err, bare)
+	}
+	var events []string
+	agent := r.chatTurnOf(t, s, &events).a
+	agent.decider, agent.level = "agent", policy.AutonomyFullAuto
+	const human = "Extra promise 1 of plan #20 is kept, and a kept one is the human's to drop, with Drop it and a note on the plan's card. Tell the human why it should go, and leave the drop to the human."
+	if err := r.c.doDecideHoldout(t.Context(), agent, "t-p", 1, 1, "drop", "the merged parser refuses a double quote", nil); !errors.As(err, &no) || no.status != http.StatusConflict || no.msg != human {
+		t.Fatalf("the agent's drop = %v, want 409 %q", err, human)
+	}
+	const why = "The merged parser refuses a double quote in a label."
+	if err := r.c.doDecideHoldout(t.Context(), button(req), "t-p", 1, 1, "drop", why, nil); err != nil {
+		t.Fatalf("the human's drop: %v", err)
+	}
+	rows, err := r.pg.PlanProofs(t.Context(), "t-p")
+	if err != nil || len(rows) != 1 || rows[0].State != gateresults.ProofDropped || rows[0].DropReason != why {
+		t.Fatalf("rows %+v (%v), want the extra promise dropped with the note", rows, err)
+	}
+	opened = drawer(t, r, ck, "t-p", "overview")
+	if !strings.Contains(opened, "<b>"+claim+"</b> dropped") || !strings.Contains(opened, why) || strings.Contains(opened, `data-answer="drop_holdout/kept"`) {
+		t.Fatalf("the drawer after the drop:\n%s", opened)
+	}
+}
+
 // An intent question is the human's alone: the agent is refused at full
 // auto, and the human's press joins the plan's intent, which the plan's
 // drawer lists.

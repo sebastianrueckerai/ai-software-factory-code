@@ -127,7 +127,7 @@ func TestTheConfirmingAnswerWaitsForTheHoldoutDecisions(t *testing.T) {
 	if err := factoryd.AnswerPlan(ctx, r.pg, wf, r.plan(), 1, 3, plans.DecisionConfirm, "", "sebastian"); !errors.Is(err, factoryd.ErrHoldoutsOpen) {
 		t.Fatalf("the confirming answer: %v", err)
 	}
-	if err := factoryd.DecideHoldout(ctx, r.pg, r.plan(), 1, 2, "okay", "sebastian"); err != nil {
+	if err := factoryd.DecideHoldout(ctx, r.pg, r.plan(), 1, 2, "okay", "", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := factoryd.AnswerPlan(ctx, r.pg, wf, r.plan(), 1, 3, plans.DecisionConfirm, "", "sebastian"); err != nil {
@@ -154,4 +154,61 @@ type signalLog struct {
 func (w *signalLog) Signal(_ context.Context, taskID, name string, sig activityio.TaskSignal) error {
 	w.got = append(w.got, fmt.Sprintf("%s %s %s revision %d index %d", taskID, name, sig.Author, sig.Revision, sig.Index))
 	return nil
+}
+
+// A human drops a kept extra promise, with a reason, at any time before a
+// gate judged it met: a kept one, one the prover stored and one the gate
+// opened move to dropped with the reason, so the prover owes them no test
+// and the gate runs none, and a filing of the prover that comes after
+// leaves the drop as it is. One a gate found green stays. An agent may
+// not drop a kept one, a human's drop names its reason, and a kept one
+// takes no okay.
+func TestAHumanDropsAKeptExtraPromiseUntilAGateMetIt(t *testing.T) {
+	r := newRig(t, false)
+	p := holdoutCriteriaPlan()
+	stored := func(idx int, id, state string) gateresults.PlanProof {
+		return gateresults.PlanProof{Idx: idx, Round: 1, ID: id, Origin: gateresults.ProofOriginHoldout, State: state, Claim: "c " + id,
+			Path: "proofs/" + id + "/" + id + "_test.go", Suite: "./proofs/" + id, Name: "Test" + id, Code: "package " + id}
+	}
+	r.seedPlan(p, "done",
+		gateresults.PlanProof{Idx: 1, Round: 1, ID: "kept", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofOkayed, Claim: "c kept"},
+		stored(2, "stored", gateresults.ProofStored), stored(3, "opened", gateresults.ProofOpened), stored(4, "met", gateresults.ProofStored))
+	r.cardOf("card-int", "integration", "running")
+	ctx := context.Background()
+	if _, err := r.pg.DB().ExecContext(ctx, `INSERT INTO events (repository, task_id, kind, actor, via, detail)
+		VALUES ($1, 'card-int', 'gate_criteria', 'factoryd', 'factoryd', '{"holdouts": [{"id": "holdout-4", "verdict": "green"}]}')`, r.repo); err != nil {
+		t.Fatal(err)
+	}
+	const why = "The merged parser refuses a double quote in a label."
+	for _, c := range []struct {
+		idx           int
+		verb, reason  string
+		human         bool
+		want          error
+		state, stated string
+	}{
+		{1, "drop", why, false, factoryd.ErrKeptHoldout, gateresults.ProofOkayed, ""},
+		{1, "drop", " ", true, factoryd.ErrDropReason, gateresults.ProofOkayed, ""},
+		{1, "okay", "", true, factoryd.ErrHoldoutClick, gateresults.ProofOkayed, ""},
+		{1, "drop", why, true, nil, gateresults.ProofDropped, why},
+		{1, "drop", why, true, factoryd.ErrHoldoutClick, gateresults.ProofDropped, why},
+		{2, "drop", "wrong", true, nil, gateresults.ProofDropped, "wrong"},
+		{3, "drop", "wrong too", true, nil, gateresults.ProofDropped, "wrong too"},
+		{4, "drop", "late", true, factoryd.ErrHoldoutMet, gateresults.ProofStored, ""},
+	} {
+		err := factoryd.DecideHoldout(ctx, r.pg, r.plan(), 1, c.idx, c.verb, c.reason, c.human)
+		if !errors.Is(err, c.want) && (c.want != nil || err != nil) {
+			t.Fatalf("%s of %d (human %v): %v, want %v", c.verb, c.idx, c.human, err, c.want)
+		}
+		row := r.proofRows()[c.idx-1]
+		if row.State != c.state || row.DropReason != c.stated {
+			t.Fatalf("after %s of %d: %s %q, want %s %q", c.verb, c.idx, row.State, row.DropReason, c.state, c.stated)
+		}
+	}
+	if err := r.pg.FilePlanProofs(ctx, r.plan(), []gateresults.PlanProof{stored(1, "kept", gateresults.ProofFiled)}); err != nil {
+		t.Fatalf("the prover's late filing: %v", err)
+	}
+	if row := r.proofRows()[0]; row.State != gateresults.ProofDropped || row.Code != "" {
+		t.Fatalf("after the prover's late filing: %+v, want the drop to stand", row)
+	}
 }
