@@ -3,9 +3,11 @@ package planning_test
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 
 	"context"
 	"fmt"
@@ -22,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
@@ -116,6 +119,12 @@ type intentDoor struct {
 	label, chat         string
 	p                   float64
 	labelCalls, chatted int
+	// inputs are the label calls' states and choices their labels with
+	// what each means, means the descriptions of the review model's label
+	// field, each call's in order
+	inputs  []factoryd.IntentInput
+	choices []string
+	means   []string
 }
 
 // labelDoor is a model client whose gateway answers the intent check alone.
@@ -143,6 +152,14 @@ func (d *intentDoor) calls() (label, chat int) {
 	return d.labelCalls, d.chatted
 }
 
+// seen are the label calls' states, the label model's and the review
+// model's label meanings so far.
+func (d *intentDoor) seen() (inputs []factoryd.IntentInput, choices, means []string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.inputs), slices.Clone(d.choices), slices.Clone(d.means)
+}
+
 // serve answers req when it is the intent check's, and says whether it was.
 func (d *intentDoor) serve(rw http.ResponseWriter, req *http.Request, stream bool, tool string) bool {
 	d.mu.Lock()
@@ -150,9 +167,33 @@ func (d *intentDoor) serve(rw http.ResponseWriter, req *http.Request, stream boo
 	switch {
 	case req.URL.Path == "/v1/tools/label":
 		d.labelCalls++
+		var in gateway.LabelIn
+		var state factoryd.IntentInput
+		if json.NewDecoder(req.Body).Decode(&in) == nil && json.Unmarshal(in.Input, &state) == nil {
+			d.inputs = append(d.inputs, state)
+			var labels []string
+			for _, c := range in.Choices {
+				labels = append(labels, c.Name+": "+c.Means)
+			}
+			d.choices = append(d.choices, strings.Join(labels, "; "))
+		}
 		_ = json.NewEncoder(rw).Encode(map[string]any{"choice": d.label, "p": d.p})
 	case req.Header.Get("X-Factory-Purpose") == policy.PurposeIntentCheck:
 		d.chatted++
+		var body struct {
+			Tools []struct {
+				Function struct {
+					Parameters struct {
+						Properties map[string]struct {
+							Description string `json:"description"`
+						} `json:"properties"`
+					} `json:"parameters"`
+				} `json:"function"`
+			} `json:"tools"`
+		}
+		if json.NewDecoder(req.Body).Decode(&body) == nil && len(body.Tools) > 0 {
+			d.means = append(d.means, body.Tools[0].Function.Parameters.Properties["label"].Description)
+		}
 		fakemodel.Answer(rw, stream, 1, tool, map[string]any{"label": d.chat}, "")
 	default:
 		return false
@@ -352,7 +393,9 @@ func (w *world) withGateway() {
 				Function struct{ Name string } `json:"function"`
 			} `json:"tools"`
 		}
-		_ = json.NewDecoder(req.Body).Decode(&body)
+		raw, _ := io.ReadAll(req.Body)
+		_ = json.Unmarshal(raw, &body)
+		req.Body = io.NopCloser(bytes.NewReader(raw))
 		tool := ""
 		if len(body.Tools) > 0 {
 			tool = body.Tools[0].Function.Name

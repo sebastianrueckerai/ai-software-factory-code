@@ -234,6 +234,11 @@ type planFiling struct {
 	// architectRules are the rules the architect switched off inside the
 	// plan, which each revision keeps
 	architectRules []string
+	// back is the revision the draft went back to, and backPlan its plan,
+	// when a human undid the change of the newest revision (undoneTo); 0
+	// for none
+	back     int
+	backPlan *plans.Plan
 }
 
 func (r *planning) readPlanFiling(ctx context.Context, t kernel.Task, repo kernel.Repo) (planFiling, error) {
@@ -255,6 +260,11 @@ func (r *planning) readPlanFiling(ctx context.Context, t kernel.Task, repo kerne
 	}
 	f.path = planPath(f.shape, f.st.newest, step, pending)
 	f.architectRules = ArchitectRulesOf(tl)
+	if f.st.newest != nil {
+		if f.back, f.backPlan, err = r.undoneTo(ctx, t.ID, f.st.revision); err != nil {
+			return planFiling{}, err
+		}
+	}
 	return f, nil
 }
 

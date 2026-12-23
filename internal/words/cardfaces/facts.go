@@ -1063,8 +1063,11 @@ type PlanFacts struct {
 	OffMain, OffMainWhys []string
 	HoldoutsOpen, Asks   int
 	Round                PlanRound
-	// Inside: the intent check found the revision inside what was asked.
-	Inside bool
+	// Intent is the intent check's label on the revision's confirmation,
+	// and Change the change lines it asks to keep when the label is not
+	// inside or none came.
+	Intent string
+	Change []string
 	// NotDone is what of the ask the replan left undone, the planner's words.
 	NotDone string
 }

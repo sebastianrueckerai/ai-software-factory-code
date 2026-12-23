@@ -395,8 +395,13 @@ var PlanQuestionFace = FaceSpec{
 	},
 }
 
-// IntentCase tells whether case c asks a plan's intent question.
-func IntentCase(c cases.Case) bool { return cases.FactString(c, "kind") == plans.QuestionIntent }
+// IntentCase tells whether case c asks to keep a plan's change past what
+// was asked: the intent question, or a confirmation that carries the
+// change (plans.PlanQuestion.AsksIntent).
+func IntentCase(c cases.Case) bool {
+	kind := cases.FactString(c, "kind")
+	return kind == plans.QuestionIntent || kind == plans.QuestionConfirmation && len(FactStrings(c, "change")) > 0
+}
 
 // PlanConfirmWhy is why a plan's confirmation asks: on its row, which the
 // inbox's message says, and on its face while no extra promise waits.

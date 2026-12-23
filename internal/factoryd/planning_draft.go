@@ -135,15 +135,20 @@ func (r *planning) StartPlanDraft(ctx context.Context, taskID string) error {
 // first, its stages, its criteria, and its cards
 // in its order, but each whose card is a row of the record (stoppedState),
 // and an in-work card with the entry it runs on, the one of the revision
-// it started against. A stage turn's copy retires the criteria a human
-// waived at the end of the stage before. A draft that copied the newest
-// is continued, so a session cut short loses nothing; a plan with no
-// revision keeps its draft as it is.
+// it started against. A newest revision whose change a human undid is
+// copied as the revision the draft goes back to (f.back) instead. A stage
+// turn's copy retires the criteria a human waived at the end of the stage
+// before. A draft that copied the newest is continued, so a session cut
+// short loses nothing; a plan with no revision keeps its draft as it is.
 func (r *planning) copyDraft(ctx context.Context, f planFiling) error {
 	if f.st.newest == nil {
 		return nil
 	}
-	newest := *f.st.newest
+	st := f.st
+	if f.back > 0 {
+		st.newest = f.backPlan
+	}
+	newest := *st.newest
 	var waived []string
 	if f.st.step.Origin == kernel.ReplanStage && f.st.step.Stage != newest.Stage {
 		var err error
@@ -179,7 +184,7 @@ func (r *planning) copyDraft(ctx context.Context, f planFiling) error {
 			d.Items = append(d.Items, DraftItem{Kind: draftCriterion, ID: c.ID, Pos: i + 1, Body: body})
 		}
 		for _, c := range newest.Cards {
-			if body, text, pos := filedItem(f.st, draftCard, c.Key); body != nil {
+			if body, text, pos := filedItem(st, draftCard, c.Key); body != nil {
 				d.Items = append(d.Items, DraftItem{Kind: draftCard, ID: c.Key, Pos: pos, Body: body}, DraftItem{Kind: draftBrief, ID: c.Key, Pos: pos, Body: text})
 			}
 		}
@@ -1882,7 +1887,10 @@ func draftRows(f planFiling, p plans.Plan, d PlanDraft, step, of string) string 
 	stages := draftStages(d)
 	if of == "" {
 		b.WriteString("The plan draft")
-		if d.Base > 0 {
+		switch {
+		case f.back > 0:
+			fmt.Fprintf(&b, ". The factory put the draft back to revision %d: a human undid the change of revision %d", f.back, d.Base)
+		case d.Base > 0:
 			fmt.Fprintf(&b, ", a copy of revision %d", d.Base)
 		}
 		b.WriteString(".")

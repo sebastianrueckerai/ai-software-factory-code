@@ -1352,48 +1352,65 @@ written (`plan_intent`, a row `intent_added` each). Its request is the
 issue's title and body when a human wrote the issue, stored before the
 plan's first intent check. A plan the chat filed holds the project
 agent's writing, so its request is the human's own rows of the chat
-thread up to the line the filing turn ran on, which the filing's
+thread since the card an earlier turn filed there last, up to the line
+the filing turn ran on, which the filing's
 `card_filed` row keeps (`asked`) and the card's marking stores; a
 filing in a turn the human did not start has none, and a plan the
 factory filed has no request. Then every word a human addresses to the
 plan at the console's doors, each with its kind: an answer to one of its
-questions, as the question and the reply, or the note of an answer on an
-ask of the plan's card (`answer`); a change request or a replan's note
+questions, as the question and the reply, a change the human kept or
+undid as the change's lines (`Kept the change of revision 2: stage export
+added; csv_export added.`, without the planner's reasons of a drop, and
+the human's words beside a confirm that keeps it), or
+the note of an answer on an ask of the plan's card (`answer`); a change request or a replan's note
 (`comment`); a message to its running planner session (`message`). Words
 that come through the chat are the project agent's writing, in a turn
 the human started too, and never join; nor does a comment typed on the
 plan's issue in Forgejo, which the console's posts as the human cannot
 be told apart from. A model's words never join it, and nothing changes
 or removes an entry.
-`RequestPlan` compares a revision with the intent in one label step,
-`intent-check`, when the revision is first requested and changes the
-spec of the newest revision before it that the check let stand (one
-with no intent question, or whose intent question a human answered
-`Keep the change`), or is the first: a revision whose change a human
-undid is passed over, so refiling it asks again. A plan whose intent
-holds no words is not checked, and a revision whose questions were
-asked before the check existed is not checked either. The label
+`RequestPlan` checks the change of a revision against the intent in
+one label step, `intent-check`, when the revision is first requested and
+changes the spec of the newest revision before it that the check let
+stand (one with no question that asks to keep its change, or whose
+question a human answered so as to keep it), or is the first: a
+revision whose change a human undid, answered in words, asked changes
+to or left open is passed over, so refiling it asks again, and a change
+a human kept is no part of the next revision's change. A plan whose
+intent holds no words is not checked, and a revision whose questions
+were asked before the check existed is not checked either. The label
 model's label stands at its bound (`labels.intent-check`), and the
 class's review model answers below it, or alone while the policy names
-no bound. The step reads the intent, the spec as the revision holds it
-and the change lines (the outcome, the glossary, the structure rules
-switched off, each stage added, dropped with the planner's reason or
-changed and their order, and each criterion added, replaced, removed
-with its reason or changed under its id), and answers `inside`,
-`narrows`, `widens` or `contradicts`. Its row `intent_checked` keeps the
-label, so the check runs once a revision. `inside` asks no one: the
-revision's comment and its confirmation's face say `Inside what was
-asked.` Any other label, and a check that gave no label, appends the
-intent question after the confirmation (kind `intent`): `Plan “X”
-narrows what was asked. Keep the change?`, its face showing what was
-asked and what changed. `Keep the change` keeps the revision as filed;
-`Undo the change` and an answer in the human's words send the planner
-back with the answer and the change lines. Only a human answers it, at
-full auto too: the agent and the check-in are refused with `Whether the
-plan keeps a change past what was asked is the human's decision, made
-on the plan's card with Keep the change or Undo the change.` A revision
-whose question is open files no cards. The answer joins the intent, and
-the drawer's plan block lists the intent whole.
+no bound; both read the same meaning of each label, the review model in
+the description of its answer's label. The step reads the intent, the
+spec after the change and the change lines (the outcome, the glossary,
+the structure rules switched off, each stage added, dropped with the
+planner's reason or changed and their order, and each criterion added,
+replaced, removed with its reason or changed under its id), judges the
+change and answers `inside`, `narrows`, `widens` or `contradicts`. Its
+row `intent_checked` keeps the label, so the check runs once a revision.
+`inside` asks no one: the revision's comment and its confirmation's face
+say `Inside what was asked.` On a revision that asks its confirmation,
+any other label, and a check that gave no label, rides the confirmation
+(its `intent` and `change`), which a human answers even on a revision
+that reads as one confirmed before, and whose face says `The change narrows what was
+asked: <lines>. Confirm the plan keeps it.`: Confirm the plan keeps the
+change, and Ask for changes sends the planner back with the human's
+words. Any other revision gets the intent question (kind `intent`): `The
+change to plan “X” narrows what was asked. Keep the change?`, its face
+showing what was asked and what changed. `Keep the change` keeps the
+revision as filed; an answer in the human's words sends the planner back
+with the answer and the change lines; `Undo the change`, offered where a
+revision stands before the change, sends the planner back on a draft the
+factory put back to that revision (`copyDraft` copies it in place of the
+undone one: its spec, stages, criteria and cards, a started card with the
+entry it runs on), and the draft's list opens `The plan draft. The
+factory put the draft back to revision 1: a human undid the change of
+revision 2.` Only a human answers either question, at full auto too: the
+agent and the check-in are refused with `Whether the plan keeps a change
+past what was asked is the human's decision, made on the plan's card.` A
+revision whose question is open files no cards. The answer joins the
+intent, and the drawer's plan block lists the intent whole.
 
 The criteria sweep opens one prover for an open plan that owes proofs,
 once the foundation card of the stage it cuts is done, or at once for a

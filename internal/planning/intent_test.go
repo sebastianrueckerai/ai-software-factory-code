@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -119,14 +120,27 @@ func TestTheFirstRevisionInsideWhatWasAskedAsksNoOne(t *testing.T) {
 	}
 }
 
-func TestAChangePastWhatWasAskedWaitsForTheHumansAnswer(t *testing.T) {
+// intentAsk is the question of revision of t-plan that asks to keep its
+// change, and whether there is one.
+func intentAsk(t *testing.T, w *world, revision int) (plans.PlanQuestion, bool) {
+	t.Helper()
+	qs := intentQuestions(t, w, revision)
+	i := slices.IndexFunc(qs, plans.PlanQuestion.AsksIntent)
+	if i < 0 {
+		return plans.PlanQuestion{}, false
+	}
+	return qs[i], true
+}
+
+func TestAFirstRevisionPastWhatWasAskedAsksOnlyItsConfirmation(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range []struct {
-		name, answer string
-		filed        bool
+		name  string
+		ans   factoryd.PlanAnswer
+		filed bool
 	}{
-		{"kept", plans.IntentKeep, true},
-		{"undone", plans.IntentUndo, false},
+		{"confirmed", factoryd.PlanAnswer{Idx: 1, Decision: plans.DecisionConfirm}, true},
+		{"asked for changes", factoryd.PlanAnswer{Idx: 1, Decision: factoryd.DecisionRevise, Text: "Keep the click counts."}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
@@ -135,39 +149,28 @@ func TestAChangePastWhatWasAskedWaitsForTheHumansAnswer(t *testing.T) {
 				t.Fatalf("ref %+v, plan %s; want it waiting", ref, w.task("t-plan").Status)
 			}
 			qs := intentQuestions(t, w, 1)
-			want := plans.PlanQuestion{Text: "Plan \u201cLink shortener\u201d narrows what was asked. Keep the change?", Kind: plans.QuestionIntent,
-				Intent: policy.IntentNarrows, Change: intentFirst, Grounds: "p 0.95", Choices: []string{"Keep the change", "Undo the change"}, Recommended: "Keep the change",
-				Changes: []string{"The change stays.", "The change is undone."}}
-			if len(qs) != 2 || qs[0].Kind != plans.QuestionConfirmation || qs[0].Intent != "" || !reflect.DeepEqual(qs[1], want) {
-				t.Fatalf("questions %+v\nwant the confirmation, then %+v", qs, want)
+			if len(qs) != 1 || qs[0].Kind != plans.QuestionConfirmation || qs[0].Intent != policy.IntentNarrows || !slices.Equal(qs[0].Change, intentFirst) {
+				t.Fatalf("questions %+v, want the confirmation alone, carrying the label and the change", qs)
 			}
 			rows, err := w.pg.TaskEventsOfKind(ctx, "t-plan", kernel.EventQuestionAsked, 10)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if d := rows[0].Detail; d["index"] != float64(2) || d["kind"] != plans.QuestionIntent || !reflect.DeepEqual(d["intent"], []any{intentRequest.Text}) || d["recommended_by"] != nil {
-				t.Fatalf("the intent question's row %+v", d)
+			if d := rows[0].Detail; len(rows) != 1 || d["kind"] != plans.QuestionConfirmation || !reflect.DeepEqual(d["change"], []any{"the outcome changed", "the glossary changed", "all_green added", "links_crud added", "redirect_302 added"}) {
+				t.Fatalf("question rows %+v, want the confirmation's with the change", rows)
 			}
 			if !strings.HasPrefix(w.f.Issue("linkshort/linkshort", 1).Comments[0].Body, "Plan revision 1, written by the planner.\n\n") {
 				t.Fatal("the comment says inside")
 			}
-			// the plan's questions come before its confirmation
 			faces := intentFaces(t, w)
-			if len(faces) != 2 || faces[1].Story.Reason != "" {
-				t.Fatalf("faces %+v, want the intent question's and the confirmation's without the line", faces)
+			const reason = "The change narrows what was asked: the outcome changed; the glossary changed; all_green added; links_crud added; redirect_302 added. Confirm the plan keeps it."
+			if len(faces) != 1 || faces[0].Story.Reason != reason {
+				t.Fatalf("faces %+v, want the confirmation's alone with %q", faces, reason)
 			}
-			var offers []string
-			for _, o := range faces[0].Offers {
-				offers = append(offers, o.Label)
+			if live, err := w.pg.OpenCasesOf(ctx, "t-plan"); err != nil || len(live) != 1 || !cardfaces.IntentCase(live[0]) {
+				t.Fatalf("cases %+v (%v), want the confirmation's, the human's alone", live, err)
 			}
-			if f := faces[0]; f.Ask != want.Text || f.Why != "Only a human keeps a change past what was asked." ||
-				f.Story.Planned != "What was asked: Link shortener Build a link shortener." ||
-				f.Story.Happened != "What changed: the outcome changed; the glossary changed; all_green added; links_crud added; redirect_302 added." ||
-				f.Preselected != "" || !slices.Equal(offers[:3], []string{"Keep the change", "Undo the change", "Answer in my words"}) {
-				t.Fatalf("the intent question's face %+v, offers %q", f, offers)
-			}
-
-			if err := factoryd.AnswerPlanQuestions(ctx, w.pg, w.wf, "t-plan", 1, []factoryd.PlanAnswer{{Idx: 1, Decision: plans.DecisionConfirm}, {Idx: 2, Text: c.answer}}, "alice"); err != nil {
+			if err := factoryd.AnswerPlanQuestions(ctx, w.pg, w.wf, "t-plan", 1, []factoryd.PlanAnswer{c.ans}, "alice"); err != nil {
 				t.Fatal(err)
 			}
 			ref := w.mustRequest("t-plan", 1)
@@ -175,6 +178,119 @@ func TestAChangePastWhatWasAskedWaitsForTheHumansAnswer(t *testing.T) {
 				t.Fatalf("ref %+v; want filed %v", ref, c.filed)
 			}
 		})
+	}
+}
+
+func TestAKeptChangeIsPartOfWhatWasAsked(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	questRequest(w, testPlan())
+	add := func(p plans.Plan, sha string) int {
+		raw, _ := json.Marshal(p)
+		n, err := w.pg.AddPlanRevision(ctx, "t-plan", raw, sha)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	widened := testPlan()
+	widened.Stages = []plans.Stage{{ID: "export", Title: "Export the links"}}
+	widened.Criteria = append(widened.Criteria, plans.PlanCriterion{ID: "csv_export", Kind: plans.CriterionTest, Promise: "The links export as CSV.",
+		Claim: "the links export as csv", Inputs: "GET /api/links.csv", Expected: "200 and one row a link", Suite: "internal/links", Name: "TestExport"})
+	w.intent.set(policy.IntentWidens, 0.95, "")
+	w.mustRequest("t-plan", add(widened, "r2"))
+	q, ok := intentAsk(t, w, 2)
+	if !ok || q.Kind != plans.QuestionConfirmation || q.Intent != policy.IntentWidens || !slices.Equal(q.Change, []string{"stage export added", "csv_export added"}) {
+		t.Fatalf("revision 2's questions %+v, want its confirmation carrying the widening", intentQuestions(t, w, 2))
+	}
+	if err := factoryd.AnswerPlanQuestions(ctx, w.pg, w.wf, "t-plan", 2, []factoryd.PlanAnswer{{Idx: 1, Decision: plans.DecisionConfirm}}, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	// the console adds the human's confirm to the intent as it does at the press
+	q.Decision = plans.DecisionConfirm
+	kept := factoryd.AnswerIntent(2, q)
+	if kept != "Kept the change of revision 2: stage export added; csv_export added." {
+		t.Fatalf("the kept entry %q", kept)
+	}
+	if err := factoryd.AddIntent(ctx, w.pg, w.task("t-plan"), plans.IntentEntry{Kind: plans.IntentAnswer, Author: "alice", Text: kept, Ref: "r2q1"}); err != nil {
+		t.Fatal(err)
+	}
+	inside := widened
+	inside.Criteria = slices.Clone(widened.Criteria)
+	inside.Criteria[0].Promise = "A link made through the API is kept for good."
+	w.intent.set(policy.IntentInside, 0.99, "")
+	w.mustRequest("t-plan", add(inside, "r3"))
+	inputs, _, _ := w.intent.seen()
+	last := inputs[len(inputs)-1]
+	if !slices.Equal(last.Intent, []string{intentRequest.Text, kept}) || !slices.Equal(last.Change, []string{"links_crud changed"}) {
+		t.Fatalf("revision 3's check read intent %q and change %q; want the request and the kept entry, and revision 3's change alone", last.Intent, last.Change)
+	}
+	if got := intentChecks(t, w); !slices.Equal(got, []string{`[1,"inside","label","p 0.99"]`, `[2,"widens","label","p 0.95"]`, `[3,"inside","label","p 0.99"]`}) {
+		t.Fatalf("checks %q", got)
+	}
+	if q, ok := intentAsk(t, w, 3); ok {
+		t.Fatalf("revision 3 asks %+v, want no question on the change", q)
+	}
+}
+
+func TestUndoPutsTheDraftBackToTheRevisionBeforeTheChange(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	questRequest(w, testPlan())
+	narrowed := testPlan()
+	narrowed.Criteria = nil
+	raw, _ := json.Marshal(narrowed)
+	n, err := w.pg.AddPlanRevision(ctx, "t-plan", raw, "r2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.intent.set(policy.IntentNarrows, 0.95, "")
+	w.mustRequest("t-plan", n)
+	want := plans.PlanQuestion{Text: "The change to plan \u201cLink shortener\u201d narrows what was asked. Keep the change?", Kind: plans.QuestionIntent,
+		Intent: policy.IntentNarrows, Change: []string{"all_green removed", "links_crud removed", "redirect_302 removed"}, Grounds: "p 0.95",
+		Choices: []string{"Keep the change", "Undo the change"}, Recommended: "Keep the change", Changes: []string{"The change stays.", "The draft goes back to revision 1."}}
+	if qs := intentQuestions(t, w, 2); len(qs) != 1 || !reflect.DeepEqual(qs[0], want) {
+		t.Fatalf("revision 2's questions %+v\nwant the intent question alone, as it asks no confirmation: %+v", qs, want)
+	}
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 2, []factoryd.PlanAnswer{{Idx: 1, Text: plans.IntentUndo}}, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if ref := w.mustRequest("t-plan", 2); !ref.Answered || len(ref.Filed) != 0 {
+		t.Fatalf("ref %+v, want the planner sent back", ref)
+	}
+	// the planner's run starts on the plan again
+	w.setStatus("t-plan", "running")
+	w.startRun("t-plan")
+	d, _, err := w.pg.PlanDraft(ctx, "t-plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec answers.SpecPut
+	var criteria, cards, briefs []string
+	for _, it := range d.Items {
+		switch it.Kind {
+		case "spec":
+			if err := json.Unmarshal(it.Body, &spec); err != nil {
+				t.Fatal(err)
+			}
+		case "criterion":
+			criteria = append(criteria, it.ID)
+		case "card":
+			cards = append(cards, it.ID)
+		case "brief":
+			briefs = append(briefs, it.ID)
+		}
+	}
+	first := testPlan()
+	if d.Base != 2 || spec.Outcome != first.Spec.Outcome || !slices.Equal(spec.Glossary, first.Spec.Glossary) || spec.Summary != first.Summary {
+		t.Fatalf("draft base %d, spec %+v; want revision 1's spec in the draft of revision 2", d.Base, spec)
+	}
+	keys := []string{"foundation", "links-api", "redirects", "integration"}
+	if !slices.Equal(criteria, []string{"links_crud", "redirect_302", "all_green"}) || !slices.Equal(cards, keys) || !slices.Equal(briefs, keys) {
+		t.Fatalf("draft criteria %q, cards %q, briefs %q; want revision 1's", criteria, cards, briefs)
+	}
+	if res := w.draft(policy.ToolPlanList, answers.PlanList{}); !strings.HasPrefix(res.Text, "The plan draft. The factory put the draft back to revision 1: a human undid the change of revision 2.\n") {
+		t.Fatalf("the draft's list: %+v", res)
 	}
 }
 
@@ -186,8 +302,7 @@ func TestBelowItsBoundTheInsideLabelGoesToTheReviewModel(t *testing.T) {
 		check, asked string
 	}{
 		{"inside at 0.95 stands", 0.95, 0, `[1,"inside","label","p 0.95"]`, ""},
-		{"inside at 0.8 is the review model's", 0.8, 1, `[1,"widens","big","by big: label inside p 0.80 below 0.90"]`,
-			"Plan \u201cLink shortener\u201d widens what was asked. Keep the change?"},
+		{"inside at 0.8 is the review model's", 0.8, 1, `[1,"widens","big","by big: label inside p 0.80 below 0.90"]`, policy.IntentWidens},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
@@ -204,13 +319,21 @@ func TestBelowItsBoundTheInsideLabelGoesToTheReviewModel(t *testing.T) {
 			if got := intentChecks(t, w); !slices.Equal(got, []string{c.check}) {
 				t.Fatalf("checks %q, want %q", got, c.check)
 			}
-			qs := intentQuestions(t, w, 1)
 			asked := ""
-			if len(qs) == 2 {
-				asked = qs[1].Text
+			if q, ok := intentAsk(t, w, 1); ok {
+				asked = q.Intent
 			}
 			if asked != c.asked {
-				t.Fatalf("questions %+v, want the intent question %q", qs, c.asked)
+				t.Fatalf("questions %+v, want the confirmation to carry %q", intentQuestions(t, w, 1), c.asked)
+			}
+			const meaning = "inside: the change keeps the plan to what the human asked, no less and no more; " +
+				"narrows: the change leaves out something the human asked for; widens: the change adds work the human did not ask for; contradicts: the change goes against what the human asked"
+			_, choices, means := w.intent.seen()
+			if !slices.Equal(choices, []string{meaning}) {
+				t.Fatalf("the label model read the labels as %q, want %q", choices, meaning)
+			}
+			if c.chats > 0 && !slices.Equal(means, []string{meaning}) {
+				t.Fatalf("the review model read the label as %q, want the label model's meanings", means)
 			}
 		})
 	}
@@ -249,8 +372,7 @@ func TestOnlyARevisionThatChangesTheSpecIsChecked(t *testing.T) {
 	}
 	drop("criterion", "all_green", "The gate runs every test itself.")
 	w.mustRequest("t-plan", add(spec, "r3"))
-	qs := intentQuestions(t, w, 3)
-	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 3, []factoryd.PlanAnswer{{Idx: len(qs), Text: plans.IntentKeep}}, "alice"); err != nil {
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 3, []factoryd.PlanAnswer{{Idx: 1, Decision: plans.DecisionConfirm}}, "alice"); err != nil {
 		t.Fatal(err)
 	}
 	drop("stage", "sharing", "Sharing waits for the accounts.")
@@ -261,11 +383,8 @@ func TestOnlyARevisionThatChangesTheSpecIsChecked(t *testing.T) {
 		t.Fatalf("checks %q", got)
 	}
 	change := func(revision int) []string {
-		qs := intentQuestions(t, w, revision)
-		if i := slices.IndexFunc(qs, func(q plans.PlanQuestion) bool { return q.Kind == plans.QuestionIntent }); i >= 0 {
-			return qs[i].Change
-		}
-		return nil
+		q, _ := intentAsk(t, w, revision)
+		return q.Change
 	}
 	if got := change(3); !slices.Equal(got, []string{"the outcome changed", "stage core added", "stage polish added", "stage sharing added",
 		"all_green removed: The gate runs every test itself.", "links_crud changed", "redirect_301 replaces redirect_302"}) {
@@ -278,15 +397,26 @@ func TestOnlyARevisionThatChangesTheSpecIsChecked(t *testing.T) {
 
 func TestTheAgentAnswersNoIntentQuestion(t *testing.T) {
 	ctx := context.Background()
-	w, k := planWorld(t, policy.AutonomyFullAuto, nil, casekinds.CasePlanQuestion)
-	if err := w.pg.SetCaseFacts(ctx, k.ID, map[string]any{"kind": plans.QuestionIntent}); err != nil {
-		t.Fatal(err)
-	}
-	_, err := w.runner.Act(ctx, factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: kernel.ChatUser, Rung: 2,
-		Res: cases.Resolution{Action: cases.ActNote, Note: "x"}})
-	var refused factoryd.ErrActRefused
-	if !errors.As(err, &refused) || !strings.HasPrefix(err.Error(), "Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card with Keep the change or Undo the change.") {
-		t.Fatalf("Act = %v, want the intent question's refusal", err)
+	for _, c := range []struct {
+		name  string
+		kind  casekinds.CaseKind
+		facts map[string]any
+	}{
+		{"the intent question", casekinds.CasePlanQuestion, map[string]any{"kind": plans.QuestionIntent}},
+		{"a confirmation that carries the change", casekinds.CasePlanConfirmation, map[string]any{"kind": plans.QuestionConfirmation, "change": []string{"stage export added"}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, k := planWorld(t, policy.AutonomyFullAuto, nil, c.kind)
+			if err := w.pg.SetCaseFacts(ctx, k.ID, c.facts); err != nil {
+				t.Fatal(err)
+			}
+			_, err := w.runner.Act(ctx, factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: kernel.ChatUser, Rung: 2,
+				Res: cases.Resolution{Action: cases.ActNote, Note: "x"}})
+			var refused factoryd.ErrActRefused
+			if !errors.As(err, &refused) || !strings.HasPrefix(err.Error(), "Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card.") {
+				t.Fatalf("Act = %v, want the intent question's refusal", err)
+			}
+		})
 	}
 }
 
@@ -400,21 +530,15 @@ func TestARefiledChangeAHumanUndidIsCheckedAgain(t *testing.T) {
 		return n
 	}
 	w.mustRequest("t-plan", add("r2"))
-	qs := intentQuestions(t, w, 2)
-	answers := []factoryd.PlanAnswer{{Idx: len(qs), Text: plans.IntentUndo}}
-	if qs[0].Kind == plans.QuestionConfirmation {
-		answers = append(answers, factoryd.PlanAnswer{Idx: 1, Decision: plans.DecisionConfirm})
-	}
-	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 2, answers, "alice"); err != nil {
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 2, []factoryd.PlanAnswer{{Idx: 1, Decision: factoryd.DecisionRevise, Text: "Count the clicks too."}}, "alice"); err != nil {
 		t.Fatal(err)
 	}
 	w.mustRequest("t-plan", add("r3"))
 	if got := intentChecks(t, w); !slices.Equal(got, []string{`[1,"inside","label","p 0.99"]`, `[2,"narrows","label","p 0.95"]`, `[3,"narrows","label","p 0.95"]`}) {
 		t.Fatalf("checks %q, want revision 3 checked against revision 1", got)
 	}
-	qs = intentQuestions(t, w, 3)
-	if i := slices.IndexFunc(qs, func(q plans.PlanQuestion) bool { return q.Kind == plans.QuestionIntent }); i < 0 || !slices.Equal(qs[i].Change, []string{"the outcome changed"}) {
-		t.Fatalf("revision 3's questions %+v, want the intent question on the outcome", qs)
+	if q, ok := intentAsk(t, w, 3); !ok || q.Kind != plans.QuestionConfirmation || !slices.Equal(q.Change, []string{"the outcome changed"}) {
+		t.Fatalf("revision 3's questions %+v, want its confirmation on the outcome", intentQuestions(t, w, 3))
 	}
 }
 
@@ -431,5 +555,44 @@ func TestARevisionAskedBeforeTheCheckIsNotChecked(t *testing.T) {
 	w.mustRequest("t-plan", 1)
 	if got := intentChecks(t, w); len(got) != 0 || intentLabels(w) != 0 {
 		t.Fatalf("checks %q, %d model calls; want none on a revision asked before", got, intentLabels(w))
+	}
+}
+
+func TestAnIdenticalRefileOfAChangePastWhatWasAskedWaitsForTheHuman(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	questRequest(w, testPlan())
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 1, []factoryd.PlanAnswer{{Idx: 1, Decision: plans.DecisionConfirm}}, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	add := func(p plans.Plan, sha string) int {
+		raw, _ := json.Marshal(p)
+		n, err := w.pg.AddPlanRevision(ctx, "t-plan", raw, sha)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	counted := testPlan()
+	counted.Spec.Outcome = "A link shortener that counts the clicks of each link."
+	w.mustRequest("t-plan", add(counted, "r2"))
+	if err := w.pg.AnswerPlanQuestions(ctx, "t-plan", 2, []factoryd.PlanAnswer{{Idx: 1, Decision: factoryd.DecisionRevise, Text: "Count the clicks per day."}}, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	// revision 3 reads as revision 1, which alice confirmed, and its change
+	// from revision 2 narrows what was asked
+	first, _, err := w.pg.PlanRevision(ctx, "t-plan", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.intent.set(policy.IntentNarrows, 0.95, "")
+	n, err := w.pg.AddPlanRevision(ctx, "t-plan", first.Plan, "r3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.mustRequest("t-plan", n)
+	qs := intentQuestions(t, w, 3)
+	if len(qs) != 1 || qs[0].Kind != plans.QuestionConfirmation || !slices.Equal(qs[0].Change, []string{"the outcome changed"}) || qs[0].Answered() {
+		t.Fatalf("revision 3's questions %+v, want its confirmation carrying the narrowing, open for a human", qs)
 	}
 }

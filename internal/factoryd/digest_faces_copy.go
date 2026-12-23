@@ -652,9 +652,7 @@ var planConfirmFace = cardfaces.FaceSpec{
 		case len(p.OffMainWhys) > 0:
 			s.View = cmp.Or(cardfaces.Line("The planner's view: "+strings.Join(p.OffMainWhys, " ")), "The planner's view: each card it takes off main has its reason in the full brief.")
 		}
-		if p.Inside {
-			s.Reason = insideLine
-		}
+		s.Reason = intentLine(p.Intent, p.Change)
 		return s
 	},
 	Answers: func(f cases.Facts) []string {
