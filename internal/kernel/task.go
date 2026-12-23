@@ -173,6 +173,10 @@ type Task struct {
 	Hold *CardHold
 }
 
+// ClosedNoChange opens the ClosingReason of a card the check-in closed,
+// because it needs no change.
+const ClosedNoChange = "the check-in found nothing to change: "
+
 // Accents are the accent colours a human may put on a card, in the order
 // the console offers them. Their hues are fixed and never a status's hue
 // at that status's chroma (see console.css); an accent outside this list

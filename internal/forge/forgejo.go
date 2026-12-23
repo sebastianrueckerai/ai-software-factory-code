@@ -782,6 +782,42 @@ func (f *Forgejo) RerunActionJob(ctx context.Context, token, owner, repo string,
 	return err
 }
 
+// RedJobs are the failed and cancelled jobs of jobs.
+func RedJobs(jobs []ActionJob) []ActionJob {
+	return slices.DeleteFunc(slices.Clone(jobs), func(j ActionJob) bool { return j.Status != "failure" && j.Status != "cancelled" })
+}
+
+// RerunRedOnce re-runs red, the failed and cancelled jobs of run runID,
+// through RerunActionJob: false with no call when red is empty or holds a
+// re-run already (attempt 2 and up), the one re-run spent. A job's re-run
+// re-runs the jobs that need it, so a red job it queued is left to it.
+// The first refusal stops it, named by its job.
+func (f *Forgejo) RerunRedOnce(ctx context.Context, token, owner, repo string, runID int64, red []ActionJob) (bool, error) {
+	if len(red) == 0 || slices.ContainsFunc(red, func(j ActionJob) bool { return j.Attempt > 1 }) {
+		return false, nil
+	}
+	queued := map[int64]bool{}
+	for i, j := range red {
+		if queued[j.ID] {
+			continue
+		}
+		if err := f.RerunActionJob(ctx, token, owner, repo, j.ID); err != nil {
+			return false, fmt.Errorf("re-run job %s: %w", j.Name, err)
+		}
+		if i == len(red)-1 {
+			break
+		}
+		jobs, err := f.ActionRunJobs(ctx, token, owner, repo, runID)
+		if err != nil {
+			return false, fmt.Errorf("the jobs of run %d after the re-run of job %s: %w", runID, j.Name, err)
+		}
+		for _, x := range jobs {
+			queued[x.ID] = queued[x.ID] || !DoneStatus(x.Status)
+		}
+	}
+	return true, nil
+}
+
 // ActionStep is one step of a job's latest attempt as Forgejo 17's
 // actions/jobs/{job_id} lists it. Number 0 is "Set up job", the last
 // number is "Complete job", and the workflow's steps lie between. Number

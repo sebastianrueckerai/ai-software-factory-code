@@ -118,7 +118,9 @@ type chainEpisode struct {
 // head pending; then every merged card a green run covers ends through
 // End. A head concluded red is code work: repair files the one repair
 // card per repository the escalation ladder starts with — never for the
-// factory's own, whose red is mainfix's and the roll task's. A head
+// factory's own, whose red is mainfix's and the roll task's. A repair
+// card that finds nothing to change hands the head to one re-run of its
+// red jobs, and a head red again to a human. A head
 // pending past the project's stall bound is operational: the stall
 // ladder re-runs its pending runs once, then asks a person on one stall
 // card per repository, the factory's own included. A repository without
@@ -995,8 +997,9 @@ func RequiredContextLine(context, state string) string {
 // the commit that is main's head. The cancelled and skipped runs are
 // the stall ladder's, not repair's. findings name each red run
 // and context of a red head, each pending one of a pending head, a
-// pending run with its link; stuck are the runs on the commit still
-// running or cancelled, what a re-run moves: a skipped run concluded.
+// pending run with its link; stuck are the runs on the commit a re-run
+// moves: the ones still running or cancelled, a skipped run concluded,
+// and of a red head its failed runs too.
 func (p *ChainPoller) headVerdict(ctx context.Context, repo kernel.Repo, cfg policy.ChainConfig, seen []forge.ActionRun, sha string) (verdict string, findings []string, stuck []forge.ActionRun, err error) {
 	var red, pending []string
 	for _, run := range seen {
@@ -1007,6 +1010,7 @@ func (p *ChainPoller) headVerdict(ctx context.Context, repo kernel.Repo, cfg pol
 		case "success":
 		case "failure":
 			red = append(red, fmt.Sprintf("CI run %d %s", run.Index, run.Status))
+			stuck = append(stuck, run)
 		default: // running, skipped, cancelled
 			if run.Status != "skipped" {
 				stuck = append(stuck, run)
@@ -1134,7 +1138,7 @@ func (p *ChainPoller) watch(ctx context.Context, proj kernel.Project, verdict st
 		p.episodes[key] = e
 	case "failure":
 		delete(p.episodes, key)
-		p.repair(ctx, repository, run, findings)
+		p.repair(ctx, repository, run, findings, stuck)
 	default: // success: the head concluded green, its episode ended
 		delete(p.episodes, key)
 		if err := p.Store.ResolveChainAlerts(ctx, repository); err != nil {
@@ -1416,11 +1420,11 @@ func (p *ChainPoller) projectOf(ctx context.Context, repository string) (kernel.
 
 // repair is the red head's seam: the head row of repository that run
 // concludes failed; findings name each red run and each red required
-// context.
-func (p *ChainPoller) repair(ctx context.Context, repository string, run forge.ActionRun, findings []string) {
+// context, stuck holds the red runs.
+func (p *ChainPoller) repair(ctx context.Context, repository string, run forge.ActionRun, findings []string, stuck []forge.ActionRun) {
 	log.Printf("chain poller: %s head %s red: %s", repository, run.CommitSHA, strings.Join(findings, "; "))
 	p.raiseChainAlert(ctx, repository, alerts.AlertChainRed, map[string]any{"sha": run.CommitSHA, "run": run.ID, "findings": findings})
-	p.fileRepair(ctx, repository, run, findings)
+	p.fileRepair(ctx, repository, run, findings, stuck)
 }
 
 // raiseChainAlert files the repository's open alert of kind — one row per
@@ -1437,10 +1441,12 @@ func (p *ChainPoller) raiseChainAlert(ctx context.Context, repository, kind stri
 // open card's work), an agent card on the project's direct track whose
 // objective carries the findings, the failing run's link and the issue
 // numbers of the cards the head carried; where the project has no agents,
-// a human card asking the same (RepairQuestion). The factory's own
+// a human card asking the same (RepairQuestion). An agent's card that
+// closed on this head with nothing to change hands the head to outside,
+// not to a new card. The factory's own
 // repository files none: mainfix owns a red push run there and the roll
 // task a red roll, each with its own card.
-func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run forge.ActionRun, findings []string) {
+func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run forge.ActionRun, findings []string, stuck []forge.ActionRun) {
 	if p.Own.Name != "" && repository == p.Own.String() {
 		return
 	}
@@ -1458,6 +1464,7 @@ func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run for
 			return
 		}
 	}
+	unchanged := ok && card.SHA == run.CommitSHA && strings.HasPrefix(card.ClosingReason, kernel.ClosedNoChange)
 	proj, ok, err := p.projectOf(ctx, repository)
 	if err != nil {
 		log.Printf("chain poller: %s: read the projects: %v", repository, err)
@@ -1475,14 +1482,12 @@ func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run for
 	if run.Index > 0 {
 		runURL = fmt.Sprintf("%s/%s/actions/runs/%d", p.Forgejo.PublicURL, repository, run.Index)
 	}
+	if unchanged {
+		p.outside(ctx, proj, run, findings, stuck, card, issues, runURL)
+		return
+	}
 	if proj.Agents == policy.AgentsNone {
-		t, _, err := factoryd.FileHumanTask(ctx, p.Store, p.Forgejo, p.Timeline, proj.Repo(), RepairQuestion(repository, run.CommitSHA, findings, runURL, issues), nil,
-			kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", SHA: run.CommitSHA, Source: kernel.SourceChainRepair, Author: p.Forgejo.BotUser}, "")
-		if err != nil {
-			log.Printf("chain poller: %s: file the repair card: %v", repository, err)
-			return
-		}
-		log.Printf("chain poller: %s: head %s red: human repair card %s", repository, run.CommitSHA, cases.CardLogName(t))
+		p.askRepair(ctx, proj, run.CommitSHA, RepairQuestion(repository, run.CommitSHA, findings, runURL, issues))
 		return
 	}
 	b := RepairCard(repository, run.CommitSHA, findings, runURL, issues)
@@ -1495,6 +1500,58 @@ func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run for
 		return
 	}
 	log.Printf("chain poller: %s: head %s %s: repair card %s, issue #%d", repository, run.CommitSHA, findings[0], t.ID, ref.Number)
+}
+
+// askRepair files the human repair card q on the red head at sha of proj.
+func (p *ChainPoller) askRepair(ctx context.Context, proj kernel.Project, sha string, q cases.HumanQuestion) {
+	t, _, err := factoryd.FileHumanTask(ctx, p.Store, p.Forgejo, p.Timeline, proj.Repo(), q, nil,
+		kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", SHA: sha, Source: kernel.SourceChainRepair, Author: p.Forgejo.BotUser}, "")
+	if err != nil {
+		log.Printf("chain poller: %s: file the repair card: %v", proj.Repository, err)
+		return
+	}
+	log.Printf("chain poller: %s: head %s red: human repair card %s", proj.Repository, sha, cases.CardLogName(t))
+}
+
+// outside acts on the red head of proj at run's commit once its agent
+// repair card, card, closed there with nothing to change: the cause lies
+// outside the repository. The failed jobs of each red run of stuck re-run
+// once, as main's do (RerunRedOnce), and the chain judges the head again:
+// green ends every wait. Red again, a re-run Forgejo refuses, or a red no
+// job of which can run again asks a human on the human repair card
+// (OutsideQuestion), which then holds the head as any human repair card
+// does. While a job of a red run waits or runs, nothing happens.
+func (p *ChainPoller) outside(ctx context.Context, proj kernel.Project, run forge.ActionRun, findings []string, stuck []forge.ActionRun, card kernel.Task, issues []int64, runURL string) {
+	repo, token := proj.Repo(), p.Forgejo.Access(proj).Actions
+	var tries []string
+	ran, refused := false, error(nil)
+	for _, r := range stuck {
+		if r.Status != "failure" {
+			continue
+		}
+		jobs, err := p.Forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, r.ID)
+		if err != nil {
+			log.Printf("chain poller: %s: read the jobs of run %d: %v", proj.Repository, r.Index, err)
+			return
+		}
+		if slices.ContainsFunc(jobs, func(j forge.ActionJob) bool { return !forge.DoneStatus(j.Status) }) {
+			return
+		}
+		red := forge.RedJobs(jobs)
+		for _, j := range red {
+			tries = append(tries, fmt.Sprintf("job “%s” of CI run %d ended %s at attempt %d (%s/%s/actions/runs/%d)", j.Name, r.Index, j.Status, j.Attempt, p.Forgejo.PublicURL, repo, r.Index))
+		}
+		if refused == nil {
+			var again bool
+			again, refused = p.Forgejo.RerunRedOnce(ctx, token, repo.Owner, repo.Name, r.ID, red)
+			ran = ran || again
+		}
+	}
+	if ran && refused == nil {
+		log.Printf("chain poller: %s: repair card %s found nothing to change at %s: its failed jobs re-run once", proj.Repository, cases.CardLogName(card), run.CommitSHA)
+		return
+	}
+	p.askRepair(ctx, proj, run.CommitSHA, OutsideQuestion(proj.Repository, run.CommitSHA, card, findings, tries, refused, runURL, issues))
 }
 
 // RepairCard is the brief of the agent repair card of repository's red
@@ -1516,7 +1573,8 @@ func RepairCard(repository, sha string, findings []string, runURL string, cards 
 	} else {
 		b.WriteString("\nNo card's change rides this head; the chain alone is the work.\n")
 	}
-	b.WriteString("\nRead the run's log or the red status, find the cause, fix it on this card's branch from main's head, and push: the fix rides the chain again, and a green chain ends every wait.\n\nFiled by the factory.")
+	b.WriteString("\nRead the run's log or the red status, find the cause, fix it on this card's branch from main's head, and push: the fix rides the chain again, and a green chain ends every wait. " +
+		"A cause outside the repository needs no change: end the card without one and say why, and the factory re-runs the failed jobs once.\n\nFiled by the factory.")
 	brief := cases.SourceBriefs[kernel.SourceChainRepair](cases.BriefFacts{Name: repository})
 	brief.Body = b.String()
 	return brief
@@ -1585,6 +1643,41 @@ func StallQuestion(repository, sha string, since time.Time, pending []string, ca
 		Moments:  said,
 	}
 }
+
+// OutsideQuestion is the human repair card of repository's red head at
+// sha once agent repair card card closed there with nothing to change:
+// findings name each red run and red required context, tries each red
+// job with its attempt, refused Forgejo's refusal of the factory's re-run
+// (nil for none), runURL the failing run's page ("" without one), cards
+// the issues the head carried.
+func OutsideQuestion(repository, sha string, card kernel.Task, findings, tries []string, refused error, runURL string, cards []int64) cases.HumanQuestion {
+	short := textutil.ShortSHA(sha)
+	q := RepairQuestion(repository, sha, findings, runURL, cards)
+	rerun := "The factory re-ran the failed jobs once, and the chain is red again:"
+	switch {
+	case refused != nil:
+		rerun = fmt.Sprintf("The factory's re-run of the failed jobs failed (%s):", textutil.OneLine(refused.Error()))
+	case len(tries) == 0:
+		rerun = "The factory found no failed job to re-run: a red required status changes only when its sender sets it again."
+	}
+	if len(tries) > 0 {
+		rerun += "\n\n- " + strings.Join(tries, "\n- ")
+	}
+	q.Info = fmt.Sprintf("The chain of %s is red at commit %s: %s. Its repair card %s closed with nothing to change: %s",
+		repository, short, textutil.AndList(findings), cases.ShownName(card), textutil.Truncate(textutil.OneLine(strings.TrimPrefix(card.ClosingReason, kernel.ClosedNoChange)), outsideReasonBytes)) +
+		"\n\n" + rerun + "\n\nSo the cause lies outside the repository: the runner, the cluster or a service the run reaches. " +
+		"Fix it there and re-run the failed jobs from the run's page, or fix the repository from main's head and push. " +
+		"A green head closes this card by itself, and so does a head that moves on. Closing it yourself dismisses the red at commit " + short + ": no new card asks until the head changes."
+	if runURL != "" {
+		q.Info += "\n\nThe run: " + runURL
+	}
+	q.Happened = fmt.Sprintf("The chain of %s is red at commit %s, and its repair card found nothing to change in the repository.", repository, short)
+	return q
+}
+
+// outsideReasonBytes bounds the repair card's close reason that
+// OutsideQuestion quotes.
+const outsideReasonBytes = 1 << 10
 
 // RepairQuestion is the human repair card of repository's red head at
 // sha, on a project without agents: findings name each red run and red

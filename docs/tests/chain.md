@@ -17,7 +17,7 @@ The chain watches main after a merge and runs the checks of every pull request: 
 
 | Entry point | Behaviour | Damage | Test |
 |---|---|---|---|
-| poll | a red head files one repair card per repository, an agent's or, without agents, a human's; the card closes once a head is green | 6 | repairs_test.go |
+| poll | a red head files one repair card per repository, an agent's or, without agents, a human's; the card closes once a head is green, which covers the merged cards; an agent's card that closes with nothing to change is followed by one re-run of the red jobs, and a head red again asks a human once; a merged fix is never followed by a re-run | 6 | repairs_test.go |
 | poll | a stalled run is re-run once, then one human card asks; a dismissal holds until the head changes; a green head closes the card; the human's re-run re-runs the head's ended runs | 6 | stalls_test.go |
 | WaitChecks | a job killed at its first attempt is re-run once and its pass counts; a re-run that ends red gets no second; a job that failed for itself is never re-run; the runner is read at the log's head, never its forgeable tail; Forgejo's error text reaches the findings scrubbed | 1 | killedjobs_test.go |
 | WaitChecks | every red job is named, a cancelled or cut job as red, a token in a package name masked; a head failing otherwise than main does is never marked as main's failure | 1 | redtests_test.go, mainfailures_test.go |

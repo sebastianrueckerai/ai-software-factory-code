@@ -1848,7 +1848,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			refund()
 			continue
 		case activityio.OutcomeClosed:
-			return t.finish("closed", closedNoChange+res.Reason)
+			return t.finish("closed", kernel.ClosedNoChange+res.Reason)
 		}
 		startRef = res.Commit
 		if final, why, ok := t.decided(); ok {
