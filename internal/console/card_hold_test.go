@@ -12,6 +12,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
@@ -48,11 +49,17 @@ func TestAHoldIsTheHumansOnlyOnTheirPress(t *testing.T) {
 		t.Fatal(err)
 	}
 	results := map[string]string{}
+	asked := ""
 	for _, m := range rows {
 		for _, c := range m.ToolCalls {
 			results[c.Name] = c.Result
 		}
+		if m.Kind == messenger.MessageAsk {
+			asked = m.Content
+		}
 	}
+	// the ask the human presses names what its press runs in the code's words
+	equal(t, "the wake's ask", asked, "This needs your press.\n\nPressing “Do it” runs Release a hold, #31 t-k1 \"Add the first link.\".")
 	equal(t, "the wake's results", results, map[string]string{
 		"release_hold": "Asked the human. This turn ends. Pressing “Do it” runs Release a hold, #31 t-k1 \"Add the first link.\". If another press or a message in this thread answers the ask first, nothing runs.",
 		"hold_card":    "Refused: this turn's ask stands already, and one ask ends a turn: offer `hold_card` once the human has answered it.",

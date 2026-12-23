@@ -629,7 +629,10 @@ resources page, a period that recurs and no instant.
   entry. A press after that state moved is refused and names the state
   of now. The binding is a proposal of
   kind `ask`, kept out of the pending Do it list, so only the ask row
-  offers it. The binding has no expiry: it lives as long as its ask is
+  offers it. The ask row ends with what the press runs in the code's
+  words, “Pressing “<choice>” runs <the call>.”, so the human never reads
+  the agent's words alone; a wake's ask for a call that needs a press
+  asks “This needs your press.” above it. The binding has no expiry: it lives as long as its ask is
   open, and an ask that closes takes its binding with it. Every press of
   an open ask lands as the human's row with its choice. The bound
   choice's press then runs the tool's check again on the state of now,
