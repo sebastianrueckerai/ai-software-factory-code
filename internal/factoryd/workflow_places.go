@@ -185,18 +185,20 @@ func (r *Placer) Read(ctx context.Context) (*nodeRoom, error) {
 // the release that ends the promise when the pod will not be created. A
 // promise ends by itself once a read holds its pod, and at promiseBound;
 // a Take for a pod already promised replaces its promise. When no node
-// has the room, why says what none has.
-func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed) (node string, release func(), why string, err error) {
+// has the room, why says what none has, and queued says whether a session
+// pod runs on a node while some node could hold need empty: the pod waits
+// in a queue behind the factory's own work.
+func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed) (node string, release func(), why string, queued bool, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.promised, pod)
 	room, err := r.look(ctx)
 	if err != nil {
-		return "", nil, "", err
+		return "", nil, "", false, err
 	}
 	i := room.fit(need)
 	if i < 0 {
-		return "", nil, room.shortfall(need), nil
+		return "", nil, room.shortfall(need), len(room.running) > 0 && !room.never(need), nil
 	}
 	if r.promised == nil {
 		r.promised = map[string]*promise{}
@@ -209,7 +211,7 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed) (node 
 		if r.promised[pod] == p {
 			delete(r.promised, pod)
 		}
-	}, "", nil
+	}, "", false, nil
 }
 
 // Never reports whether no untainted node could hold need even with no

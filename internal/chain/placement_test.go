@@ -153,6 +153,56 @@ func TestAJobBehindARunningRunnerPodIsNotRaised(t *testing.T) {
 	})
 }
 
+// A session pod holds a node's memory: a job that would fit the node but
+// for that pod waits in a queue behind the factory's own work, so no cause
+// is raised however long the pod runs, and the ten minutes count from the
+// poll after it ended.
+func TestAJobBehindARunningSessionPodIsNotRaised(t *testing.T) {
+	r := newCIRig(t)
+	var x raises
+	x.hook(r)
+	r.node("n1", "80Gi", "8", "8Gi", "[]")
+	r.node("n2", "80Gi", "8", "2Gi", "[]")
+	r.setRepos(codeCIRepo(0, codeSizes))
+	session := "/api/v1/namespaces/factory-agents-t1/pods/worker-s1"
+	r.api.Put(session, `{"metadata":{"namespace":"factory-agents-t1","name":"worker-s1"},"spec":{"nodeName":"n1","containers":[{"resources":{"requests":{"memory":"4Gi"}}}]},"status":{"phase":"Running"}}`)
+	r.job(1, "test", "pr-untrusted")
+	r.run(func() {
+		r.wait(30 * time.Minute)
+		if got := x.last(); len(got.holds) != 0 {
+			t.Fatalf("behind a session pod for 30 minutes: %+v", got)
+		}
+		r.api.Put(session, `{"metadata":{"namespace":"factory-agents-t1","name":"worker-s1"},"spec":{"nodeName":"n1"},"status":{"phase":"Succeeded"}}`)
+		r.api.Put("/api/v1/namespaces/other/pods/db", `{"metadata":{"namespace":"other","name":"db"},"spec":{"nodeName":"n1","containers":[{"resources":{"requests":{"memory":"4Gi"}}}]},"status":{"phase":"Running"}}`)
+		r.wait(9 * time.Minute)
+		if h := x.last().holds; len(h) != 0 {
+			t.Fatalf("9 minutes after the session pod made room for another pod: %+v", h)
+		}
+		r.wait(2 * time.Minute)
+		if h := x.last().holds; len(h) != 1 || h[0].Key != "no-room" {
+			t.Fatalf("11 minutes after the session pod made room for another pod: %+v", h)
+		}
+	})
+}
+
+// A job no node could hold even empty waits for nothing: a running session
+// pod does not make its wait a queue.
+func TestAJobNoNodeCouldHoldIsRaisedBesideASessionPod(t *testing.T) {
+	r := newCIRig(t)
+	var x raises
+	x.hook(r)
+	r.node("n1", "16Gi", "8", "8Gi", "[]")
+	r.setRepos(codeCIRepo(10, nil))
+	r.api.Put("/api/v1/namespaces/factory-agents-t1/pods/worker-s1", `{"metadata":{"namespace":"factory-agents-t1","name":"worker-s1"},"spec":{"nodeName":"n1"},"status":{"phase":"Running"}}`)
+	r.job(1, "check", "pr-untrusted")
+	r.run(func() {
+		r.wait(10 * time.Minute)
+		if h := x.last().holds; len(h) != 1 || h[0].Key != "no-room" {
+			t.Fatalf("after 10 minutes: %+v", h)
+		}
+	})
+}
+
 // Three heavy jobs wait, the oldest a build job, Forgejo lists them newest
 // first, and the one node has room for one: the job that has waited
 // longest gets it, whatever its label.

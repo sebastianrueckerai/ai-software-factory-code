@@ -211,7 +211,9 @@ type RunnerHold struct {
 type runnerStarts struct {
 	holds   []RunnerHold
 	running bool
-	unread  bool
+	// queued: a job with no room waits behind a running session pod
+	queued bool
+	unread bool
 }
 
 // add counts line under the cause key, which held its pod or job from at.
@@ -529,12 +531,13 @@ func (s *CISpawner) stale(ctx context.Context, repo factoryd.CIRepo, job forge.C
 // promise lasts until the poll ends (promised). A job no node has room for
 // stays queued in Forgejo, and the log names the shortfall.
 func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID int64, kind ciJobKind, starts *runnerStarts, promised *[]func()) bool {
-	node, release, why, err := s.cfg.Placer.Take(ctx, s.namespaceFor(jobID)+"/"+ciPodName, factoryd.PodNeedOf(s.runnerPodSpec(kind, repo, nil, false)))
+	node, release, why, queued, err := s.cfg.Placer.Take(ctx, s.namespaceFor(jobID)+"/"+ciPodName, factoryd.PodNeedOf(s.runnerPodSpec(kind, repo, nil, false)))
 	switch {
 	case err != nil:
 		log.Printf("ci spawner: job %d (%s) stays queued: the nodes cannot be read: %v", jobID, kind.label, err)
 		return false
 	case release == nil:
+		starts.queued = starts.queued || queued
 		if s.noRoom(jobID, kind.label, why, starts) {
 			log.Printf("ci spawner: job %d (%s, %s) stays queued: %s", jobID, kind.label, kind.job, why)
 		}
@@ -572,8 +575,8 @@ func (s *CISpawner) raiseStarts(ctx context.Context, starts *runnerStarts, waiti
 	if s.raise == nil || starts.unread || len(unread) > 0 {
 		return
 	}
-	if starts.running {
-		// behind a running runner pod a job waits in a queue, on no cause
+	if starts.running || starts.queued {
+		// behind the factory's own work pod, a runner or a session, a job waits in a queue, on no cause
 		for id, w := range s.roomless {
 			w.since = s.now()
 			s.roomless[id] = w

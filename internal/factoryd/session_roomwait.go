@@ -144,7 +144,7 @@ func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (relea
 	if q.waiters[0] != w {
 		return nil, fmt.Sprintf("%d sessions ahead in line for a node", slices.Index(q.waiters, w))
 	}
-	_, release, why, err := room.Take(ctx, w.pod, w.need)
+	_, release, why, _, err := room.Take(ctx, w.pod, w.need)
 	if err != nil {
 		return nil, "the nodes cannot be read"
 	}
