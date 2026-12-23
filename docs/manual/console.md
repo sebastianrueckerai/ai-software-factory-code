@@ -608,7 +608,9 @@ resources page, a period that recurs and no instant.
   the human typed, and its rows name the agent as the actor and that
   human as `turn_of`. Only a press is the human's word. `hold_card`,
   `release_hold` and `answer_criteria` are proposed at every level,
-  and in a wake they become an ask whose Do it runs them; the close of a
+  and in a wake they become an ask whose Do it runs them. The offer of
+  an `answer_criteria` shows its words whole, as the press decides the
+  plan's promises on them as the human's; the close of a
   held card or a plan, `replan` and `request_changes` pass the agent's
   rules for its level at its call and the human's at their press. Where an outside system decides part of the
   call, the offer checks what the factory knows and its line names what

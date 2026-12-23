@@ -336,23 +336,30 @@ func TestAHumansTurnLendsTheAgentNoneOfTheirRights(t *testing.T) {
 	const confirm = `{"task_id":"t-p","revision":1,"question":1,"decision":"confirm","text":"fine"}`
 	const changes = `{"task_id":"t-p","text":"split the API card"}`
 	const hold = `{"task_id":"t-c1","reason":"wait for the review"}`
+	line := strings.Repeat("main meets the promises: ", 8) + "the acceptance run is green"
+	criteria := `{"task_id":"t-p","action":"confirm","reason":"` + line + `"}`
 	const proposed = "Proposed to sebastian: "
 	for _, c := range []struct{ state, tool, args, want string }{
 		{policy.AutonomyManual, "answer", confirm, proposed},
 		{policy.AutonomyManual, "request_changes", changes, proposed},
 		{policy.AutonomyManual, "hold_card", hold, proposed},
+		{policy.AutonomyManual, "answer_criteria", criteria, proposed},
 		{policy.AutonomyAssisted, "answer", confirm, proposed},
 		{policy.AutonomyAssisted, "request_changes", changes, proposed},
 		{policy.AutonomyAssisted, "hold_card", hold, proposed},
+		{policy.AutonomyAssisted, "answer_criteria", criteria, proposed},
 		{policy.AutonomyAutonomous, "answer", confirm, refusedBelowC + agentStep},
 		{policy.AutonomyAutonomous, "request_changes", changes, refusedBelowA + agentStep},
 		{policy.AutonomyAutonomous, "hold_card", hold, proposed},
+		{policy.AutonomyAutonomous, "answer_criteria", criteria, proposed},
 		{policy.AutonomyFullAuto, "answer", confirm, "Confirmed plan #20"},
 		{policy.AutonomyFullAuto, "request_changes", changes, "Your change request is on plan #20"},
 		{policy.AutonomyFullAuto, "hold_card", hold, proposed},
+		{policy.AutonomyFullAuto, "answer_criteria", criteria, proposed},
 	} {
 		t.Run(c.state+" "+c.tool, func(t *testing.T) {
 			r, trn, _ := planGuardRig(t, true)
+			r.request(t, kernel.ApprovalRequest{ID: 41, Kind: kernel.ApprovalCriteria, TaskID: "t-p", Project: "sf/code", Status: "pending"})
 			level, rule := c.state, policy.MergeHuman
 			if c.state == policy.AutonomyFullAuto {
 				level, rule = policy.AutonomyAutonomous, policy.MergeAuto
@@ -376,6 +383,9 @@ func TestAHumansTurnLendsTheAgentNoneOfTheirRights(t *testing.T) {
 			res, _, _ := trn.call(factoryd.OperatorCall{Name: c.tool, Arguments: c.args})
 			if !strings.HasPrefix(res, c.want) || strings.HasPrefix(c.want, "Refused") && res != c.want {
 				t.Fatalf("result %q, want %q", res, c.want)
+			}
+			if c.tool == "answer_criteria" && !strings.Contains(res, "reason "+line) {
+				t.Errorf("the proposal %q shows no whole line its press confirms", res)
 			}
 			rows := r.events.all()[before:]
 			if ran := !strings.HasPrefix(c.want, proposed) && !strings.HasPrefix(c.want, "Refused"); ran != (len(rows) > 0) {

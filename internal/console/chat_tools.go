@@ -749,7 +749,12 @@ func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 		{"summary", in.Summary}, {"accent", in.Accent}, {"text", in.Text}, {"note", in.Note}, {"remote", in.Remote}, {"login", in.Login}, {"mode", in.Mode},
 		{"verdict", in.Verdict}, {"autonomy", in.Autonomy}, {"path", in.Path}, {"old", in.Old}, {"new", in.New}, {"content", in.Content},
 		{"release_card", in.ReleaseCard}, {"reason", in.Reason}} {
-		if f.v != "" {
+		switch {
+		case f.v == "":
+		case tool.name == "answer_criteria":
+			// the press decides a plan's promises on these words as the human's
+			parts = append(parts, f.key+" "+f.v)
+		default:
 			parts = append(parts, f.key+" "+textutil.Truncate(f.v, 120))
 		}
 	}
