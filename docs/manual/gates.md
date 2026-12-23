@@ -216,8 +216,20 @@ activities, each with a timeline step and a comment on the pull request:
    finding, and the review stage takes no `when`: `enabled: false` is its
    only skip.
 5. `GateCriteria`, at the approval of a
-   plan's integration card or delta card. Every other card of the plan
-   skips it, named why on the timeline. It runs once, before the approval
+   plan's integration card or delta card. On every other card of the plan
+   it runs the tests of the kind test criteria the card carries (the
+   card cites the criterion by its id and lists a directory holding its
+   suite) for which no other carrier still has to merge: a carrier whose
+   card merged, or whose every card ended, waits for nothing, and one
+   not filed yet still has to. Each test runs from the card's head by
+   its suite and name, and each that does not pass is a finding that
+   holds the merge and goes back to the agent: the run's line, the test
+   the card writes, the criterion's claim, inputs and expected numbers,
+   and the run's output. That run writes no row, opens nothing and
+   leaves no comment; a card with no test due skips the gate, named why
+   on the timeline. The integration card's gate judges every criterion
+   again on the assembled feature, where later cards' work may break a
+   test. It runs once, before the approval
    request opens, on the head the request will name, and again when a
    press finds criteria it never judged. One runner pod, with no agent,
    runs every entry in the reproduction's sandbox: the fetch init
