@@ -162,6 +162,9 @@ func (w *workflows) Signal(_ context.Context, id, name string, sig activityio.Ta
 	return nil
 }
 
+// RunningRuns answers none: the heal pass's end of stray runs finds none.
+func (w *workflows) RunningRuns(context.Context) ([]activityio.RunningRun, error) { return nil, nil }
+
 // Started are the cards whose workflow started.
 func (w *workflows) Started() []string {
 	w.mu.Lock()

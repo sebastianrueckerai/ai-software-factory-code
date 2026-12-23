@@ -65,6 +65,10 @@ const (
 	// session: a wait that holds the card's slot ends, and the card parks
 	// before its next session.
 	SignalHeld = "held"
+	// SignalAskAgain is the heal pass's wake of a card at its approval
+	// whose newest merge request was superseded with none after it: the
+	// wait asks again, on the branch's head when it moved.
+	SignalAskAgain = "ask_again"
 )
 
 // SignalQueueTurn wakes a task waiting in the merge queue: the entry ahead

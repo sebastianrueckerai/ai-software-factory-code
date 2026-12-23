@@ -1186,7 +1186,7 @@ func (in *Intake) resyncPRCard(ctx context.Context, t kernel.Task, repo kernel.R
 // handlePullRequest signals a closed factory pull request to its task's
 // workflow: merged, or closed without a merge (the reviewer rejected it).
 // A synchronize (Forgejo's event pull_request_sync, action synchronized)
-// withdraws the task's open merge approval at once (the
+// withdraws the task's open merge approval of another head at once (the
 // board holds no call whose Return and Close act on a head that no longer
 // exists); the case record keeps its text as history, and the gates on
 // the new head post the next call. A human card linked to the pull
@@ -1249,10 +1249,12 @@ func movedHeadWithdrawn(head string) string {
 }
 
 // withdrawMovedHead withdraws task taskID's open merge approval when the
-// pull request's head moved (the synchronize webhook): the approval row
-// leaves the board at once, denied by factoryd as superseded by the new
-// head, its case record keeping its text as history; nothing pending is
-// a no-op. The event names the head the checks run on.
+// pull request's head moved (the synchronize webhook) to a head it does
+// not name: the approval row leaves the board at once, superseded by
+// factoryd, its case record keeping its text as history. A request for
+// the new head stands: the merge queue's sync asks on the head it made
+// before its push reaches the webhook. The event names the head the
+// checks run on, and its note the withdrawal when there was one.
 func (in *Intake) withdrawMovedHead(ctx context.Context, p *pullRequestPayload) {
 	taskID, ok, err := in.taskOfHead(ctx, p.Repository.FullName, p.PullRequest.Head.Repo.FullName, p.PullRequest.Head.Ref, p.PullRequest.Index)
 	if err != nil || !ok {
@@ -1268,10 +1270,38 @@ func (in *Intake) withdrawMovedHead(ctx context.Context, p *pullRequestPayload) 
 		return
 	}
 	note := movedHeadWithdrawn(p.PullRequest.Head.SHA)
-	if err := in.Store.ResolveApprovals(ctx, taskID, kernel.ApprovalMerge, kernel.RequestSuperseded, kernel.FactoryDecider, note); err != nil {
+	detail := map[string]any{"pr": p.PullRequest.Index, "head": p.PullRequest.Head.SHA}
+	if withdrawn, err := in.supersedeOffHead(ctx, taskID, p.PullRequest.Head.SHA, note); err != nil {
 		log.Printf("task %s: withdraw the merge approval on a moved head: %v", taskID, err)
+	} else if withdrawn {
+		detail["note"] = note
 	}
-	in.Timeline.RecordEvent(ctx, taskID, cases.StepMergeMovedHead, map[string]any{"pr": p.PullRequest.Index, "head": p.PullRequest.Head.SHA, "note": note})
+	in.Timeline.RecordEvent(ctx, taskID, cases.StepMergeMovedHead, detail)
+}
+
+// supersedeOffHead supersedes task taskID's pending merge request, and
+// its case, with note unless the request names head; withdrawn is whether
+// it did. A task has one pending merge request, its newest, decided by
+// its id, so a request opened meanwhile, which superseded it, stands.
+func (in *Intake) supersedeOffHead(ctx context.Context, taskID, head, note string) (withdrawn bool, err error) {
+	a, ok, err := in.Store.NewestApproval(ctx, taskID, kernel.ApprovalMerge)
+	if err != nil || !ok || a.Status != "pending" {
+		return false, err
+	}
+	var spec factoryd.MergeSpec
+	if err := json.Unmarshal(a.Spec, &spec); err != nil {
+		return false, fmt.Errorf("merge request %d: %w", a.ID, err)
+	}
+	if spec.HeadSHA == head {
+		return false, nil
+	}
+	switch err := in.Store.DecideApproval(ctx, a.ID, kernel.ApprovalMerge, kernel.RequestSuperseded, kernel.FactoryDecider, note); {
+	case errors.Is(err, kernel.ErrNotFound):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	return true, nil
 }
 
 // humanMerged records the event pull_request_merged of task taskID's pull

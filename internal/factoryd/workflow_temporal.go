@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -119,6 +120,29 @@ func HealParkedAsk(ctx context.Context, store Store, r *Runner, tree func() poli
 		return
 	}
 	log.Printf("heal pass: task %s waited on a human with no ask since %s: the ask is opened again", t.ID, since.UTC().Format(time.RFC3339))
+}
+
+// HealWithdrawnAsk wakes the approval wait of card t, in review at its
+// approval, with SignalAskAgain when its newest merge request was
+// superseded with none after it: a synchronize to another head withdrew
+// it, and the wait asks again on the branch's head once that head's
+// checks are green. The heal pass runs it every minute until a request
+// stands, so a wake lost in a restart comes again.
+func HealWithdrawnAsk(ctx context.Context, store Store, wf Workflows, t kernel.Task) {
+	if t.Track == policy.TrackPlan || t.Gate != gateresults.GateApproval {
+		return
+	}
+	a, ok, err := store.NewestApproval(ctx, t.ID, kernel.ApprovalMerge)
+	if err != nil {
+		log.Printf("heal pass: the merge request of task %s: %s", t.ID, MaskedErr(err))
+		return
+	}
+	if !ok || a.Status != kernel.RequestSuperseded {
+		return
+	}
+	if err := wf.Signal(ctx, t.ID, stepnames.SignalAskAgain, activityio.TaskSignal{Author: kernel.FactoryDecider}); err != nil {
+		log.Printf("heal pass: ask task %s again: %s", t.ID, MaskedErr(err))
+	}
 }
 
 // restorePlanAsk writes the question_asked row of each unanswered question

@@ -18,8 +18,9 @@ end, 4 a boundary, 5 replay, 6 what a human sees or must decide.
 | the intake switch | the switch is open until closed, and keeps who set it | 6 | `intakeswitch_test.go` |
 | comments | only a writer's comment steers a card, and the gate's user is never trusted | 4 | `comments_test.go` |
 | closes | an issue's close ends or signals its card only from a writer or the bot's recorded close | 4 | `closes_test.go` |
-| pull requests | a new push withdraws the merge approval; only a head on the bot's fork is the card's pull request, and its merge records the commit | 4 | `pullrequests_test.go` |
+| pull requests | a new push withdraws the merge approval of another head, and the merge queue's sync to the head the request names leaves it standing; only a head on the bot's fork is the card's pull request, and its merge records the commit | 3,4 | `pullrequests_test.go` |
 | the heal pass | what lost webhooks missed is signalled once and issues they missed are taken in; a non-writer's close is recorded once and signals nothing | 3,5 | `healpass_test.go` |
+| the heal pass | a card at its approval whose merge request was withdrawn with none after it gets `ask_again` on every pass until a request stands, and a read of Forgejo that failed is read again on the next pass | 3 | `healpass_test.go` |
 | the alert webhook | only its basic auth is taken; a firing files one bug issue and an agent card per fingerprint, a firing again is a comment, and the issue is sanitised | 1,4 | `alertfiling_test.go`, `alertissue_test.go` |
 | the alert window | a restart rule firing inside a roll is held, a resolve inside the window is the roll's noise, and a firing past the window files | 1,6 | `alertwindow_test.go` |
 | the alert sweep | a filing that failed after its row was accepted is finished by the sweep | 2 | `alertsweep_test.go` |
