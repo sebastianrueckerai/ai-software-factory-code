@@ -315,7 +315,7 @@ const noRoomKey = "no-room"
 // for since ciStartWait, counted from the last poll that saw no runner pod
 // run: it gets no pod, so no pod shows what it waits on.
 // It reports whether why is news for the job, the log's line to write.
-func (s *CISpawner) noRoom(job int64, label, why string, st *runnerStarts) (news bool) {
+func (s *CISpawner) noRoom(ctx context.Context, job int64, label, why string, st *runnerStarts) (news bool) {
 	if s.roomless == nil {
 		s.roomless = map[int64]roomWait{}
 	}
@@ -326,7 +326,11 @@ func (s *CISpawner) noRoom(job int64, label, why string, st *runnerStarts) (news
 	news, w.why = w.why != why, why
 	s.roomless[job] = w
 	if s.now().Sub(w.since) >= ciStartWait {
-		st.add(noRoomKey, "no node has room for them", w.since.Add(ciStartWait), fmt.Sprintf("job %d (%s) gets no runner pod: %s", job, label, why))
+		line := fmt.Sprintf("job %d (%s) gets no runner pod: %s; it has waited %s", job, label, why, textutil.DurationText(s.now().Sub(s.cfg.Queue.Since(job))))
+		if free := s.cfg.Placer.FreeLine(ctx); free != "" {
+			line += "; by the placer's read the nodes have " + free
+		}
+		st.add(noRoomKey, "no node has room for them", w.since.Add(ciStartWait), line)
 	}
 	return news
 }
@@ -563,7 +567,7 @@ func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID
 			starts.roomless = map[int64]kube.PodNeed{}
 		}
 		starts.roomless[jobID] = need
-		if s.noRoom(jobID, kind.label, why, starts) {
+		if s.noRoom(ctx, jobID, kind.label, why, starts) {
 			log.Printf("ci spawner: job %d (%s, %s) stays queued: %s", jobID, kind.label, kind.job, why)
 		}
 		return false

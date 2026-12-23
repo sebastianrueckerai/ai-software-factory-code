@@ -113,7 +113,8 @@ func TestAJobNoNodeHasRoomForIsRaised(t *testing.T) {
 		}
 		r.poll()
 		want := []chain.RunnerHold{{Key: "no-room", Words: "no node has room for them", At: time.Date(2000, 1, 1, 0, 10, 0, 0, time.UTC),
-			Lines: []string{"job 1 (pr-untrusted) gets no runner pod: no node has 7Gi of ephemeral storage free beside the caches' 10Gi"}}}
+			Lines: []string{"job 1 (pr-untrusted) gets no runner pod: no node has 7Gi of ephemeral storage free beside the caches' 10Gi; it has waited 10m; " +
+				"by the placer's read the nodes have n1 8.0Gi of memory, 8000m of CPU and 6.0Gi of ephemeral storage free"}}}
 		if got := x.last(); fmtHolds(got.holds) != fmtHolds(want) || got.started || !got.at.Equal(time.Date(2000, 1, 1, 0, 10, 0, 0, time.UTC)) {
 			t.Fatalf("after 10 minutes: %+v, want %+v", got, want)
 		}
