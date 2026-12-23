@@ -3894,11 +3894,13 @@ func (m MonthSpend) whole() float64 {
 // and remembers the result by task id for the checks step. A job already
 // taken when first seen has no measurable queue (the list carries no
 // creation time): it counts in factory.ci.job.queue.unmeasured instead, so
-// the share of short queues the histogram misses stays visible. In memory
-// only: a restart loses the jobs waiting across it.
+// the share of short queues the histogram misses stays visible. The time
+// a job began to wait is kept in waits, so a restart keeps each waiting
+// job's place in the line; nil keeps it in memory alone (tests).
 type CIQueue struct {
 	metrics *telemetry.Metrics
 	now     func() time.Time
+	waits   JobWaits
 	mu      sync.Mutex
 	waiting map[int64]waitingJob // job id
 	// taken: job id → label of jobs seen taken and still listed
@@ -3920,9 +3922,44 @@ type queued struct {
 	at      time.Time
 }
 
-func NewCIQueue(m *telemetry.Metrics) *CIQueue {
-	return &CIQueue{metrics: m, now: time.Now, waiting: map[int64]waitingJob{}, taken: map[int64]string{},
+func NewCIQueue(m *telemetry.Metrics, waits JobWaits) *CIQueue {
+	return &CIQueue{metrics: m, now: time.Now, waits: waits, waiting: map[int64]waitingJob{}, taken: map[int64]string{},
 		started: map[string]bool{}, byTask: map[int64]queued{}}
+}
+
+// JobWaits keeps when a poll first saw each CI job waiting, by label.
+type JobWaits interface {
+	// JobWaitSince is when job of label began to wait: the stored time, or
+	// at, which it stores, for a job it holds none of.
+	JobWaitSince(ctx context.Context, job int64, label string, at time.Time) (time.Time, error)
+	// KeepJobWaits drops the times of label's jobs that waiting omits.
+	KeepJobWaits(ctx context.Context, label string, waiting []int64) error
+}
+
+// waitSince is when waiting job id of label began to wait, as q.waits
+// keeps it; now when it keeps none or its read fails.
+func (q *CIQueue) waitSince(ctx context.Context, id int64, label string, now time.Time) time.Time {
+	if q.waits == nil {
+		return now
+	}
+	since, err := q.waits.JobWaitSince(ctx, id, label, now)
+	if err != nil {
+		log.Printf("ci queue: when job %d began to wait: %s", id, MaskedErr(err))
+		return now
+	}
+	return since
+}
+
+func (s *storeBase) JobWaitSince(ctx context.Context, job int64, label string, at time.Time) (time.Time, error) {
+	var since time.Time
+	err := s.db.QueryRowContext(ctx, `INSERT INTO ci_job_waits (job_id, label, since) VALUES ($1, $2, $3)
+		ON CONFLICT (job_id) DO UPDATE SET label = EXCLUDED.label RETURNING since`, job, label, at).Scan(&since)
+	return since, err
+}
+
+func (s *storeBase) KeepJobWaits(ctx context.Context, label string, waiting []int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM ci_job_waits WHERE label = $1 AND job_id <> ALL($2::bigint[])`, label, waiting)
+	return err
 }
 
 // Observe takes one poll's jobs for label. A job that vanishes while
@@ -3936,12 +3973,15 @@ func (q *CIQueue) Observe(ctx context.Context, label string, jobs []forge.CIJob)
 	boot := !q.started[label]
 	q.started[label] = true
 	listed := map[int64]bool{}
+	var waiting []int64
+	dropped := boot
 	for _, j := range jobs {
 		listed[j.ID] = true
 		w, tracked := q.waiting[j.ID]
 		if j.Status == "waiting" {
+			waiting = append(waiting, j.ID)
 			if !tracked {
-				q.waiting[j.ID] = waitingJob{label: label, name: j.Name, since: now}
+				q.waiting[j.ID] = waitingJob{label: label, name: j.Name, since: q.waitSince(ctx, j.ID, label, now)}
 			}
 			continue
 		}
@@ -3956,6 +3996,7 @@ func (q *CIQueue) Observe(ctx context.Context, label string, jobs []forge.CIJob)
 			continue
 		}
 		delete(q.waiting, j.ID)
+		dropped = true
 		s := now.Sub(w.since).Seconds()
 		q.metrics.CIJobQueue.Record(ctx, s, metric.WithAttributes(attribute.String("label", label), attribute.String("job", w.name)))
 		if j.TaskID != 0 {
@@ -3965,6 +4006,12 @@ func (q *CIQueue) Observe(ctx context.Context, label string, jobs []forge.CIJob)
 	for id, w := range q.waiting {
 		if w.label == label && !listed[id] {
 			delete(q.waiting, id)
+			dropped = true
+		}
+	}
+	if dropped && q.waits != nil {
+		if err := q.waits.KeepJobWaits(ctx, label, waiting); err != nil {
+			log.Printf("ci queue: drop the jobs of %s that wait no more: %s", label, MaskedErr(err))
 		}
 	}
 	for id, l := range q.taken {

@@ -952,7 +952,9 @@ Metrics, the duration buckets 5, 10, 30, 60, 120, 300, 600, 900, 1200,
   is not measured: it counts in `factory.ci.job.queue.unmeasured{label,job}`,
   and the histogram's low quantiles read high by that share. A job that
   is taken and finishes between two polls is never listed, so it is not
-  counted either. The `checks`
+  counted either. The first poll's time is kept in the store
+  (`ci_job_waits`), so a job that waits across a restart is measured from
+  it. The `checks`
   timeline step lists the head's jobs under `jobs`: `name`, `status`,
   `run_s` and, where measured, `queue_s`.
 - `factory.ci.buildvm.lifetime`, `.ready` (create to buildkitd's first

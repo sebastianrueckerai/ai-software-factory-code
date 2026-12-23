@@ -815,7 +815,7 @@ func TestASessionPassesAJobThatWaitedLongerOnlyInRoomItDoesNotNeed(t *testing.T)
 // waits for room no longer.
 func TestTheCIQueueHandsThePlacerTheJobsThatWaitForRoom(t *testing.T) {
 	ctx := context.Background()
-	q := factoryd.NewCIQueue(telemetry.Noop())
+	q := factoryd.NewCIQueue(telemetry.Noop(), nil)
 	q.Observe(ctx, "pr-untrusted", []forge.CIJob{{ID: 7, Name: "check", Status: "waiting"}, {ID: 8, Name: "lint", Status: "waiting"}})
 	since := q.Since(7)
 	q.SetRoomless(map[int64]kube.PodNeed{7: bigJobNeed})
@@ -830,6 +830,35 @@ func TestTheCIQueueHandsThePlacerTheJobsThatWaitForRoom(t *testing.T) {
 	q.Observe(ctx, "pr-untrusted", []forge.CIJob{{ID: 8, Name: "lint", Status: "waiting"}})
 	if got := q.RoomWaits(); len(got) != 0 {
 		t.Fatalf("after job 7 left the list: %+v, want none", got)
+	}
+}
+
+// A CI job keeps its place in the line across a restart of factoryd:
+// Forgejo's list carries no time, so the time the first poll saw the job
+// waiting is the store's, and the restarted queue's first poll reads it
+// back. A job that left the list leaves the store too: listed again, it
+// waits from the poll that sees it again.
+func TestACIJobKeepsItsPlaceInTheLineAcrossARestart(t *testing.T) {
+	ctx := context.Background()
+	s := factorydtest.Store(t, "workflow")
+	both := []forge.CIJob{{ID: 7, Name: "check", Status: "waiting"}, {ID: 8, Name: "lint", Status: "waiting"}}
+	first := factoryd.NewCIQueue(telemetry.Noop(), s)
+	first.Observe(ctx, "pr-untrusted", both)
+	since := first.Since(7)
+	restarted := factoryd.NewCIQueue(telemetry.Noop(), s)
+	restarted.Observe(ctx, "pr-untrusted", both)
+	if got := restarted.Since(7); !got.Equal(since) {
+		t.Fatalf("after the restart job 7 waits since %v, want %v", got, since)
+	}
+	restarted.Observe(ctx, "pr-untrusted", both[1:])
+	time.Sleep(time.Millisecond)
+	again := factoryd.NewCIQueue(telemetry.Noop(), s)
+	again.Observe(ctx, "pr-untrusted", both)
+	if got := again.Since(7); !got.After(since) {
+		t.Fatalf("job 7, listed again after it left, waits since %v, want after %v", got, since)
+	}
+	if got := again.Since(8); !got.Equal(restarted.Since(8)) {
+		t.Fatalf("job 8, listed throughout, waits since %v, want %v", got, restarted.Since(8))
 	}
 }
 
