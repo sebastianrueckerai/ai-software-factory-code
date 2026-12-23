@@ -420,7 +420,12 @@ ended before its end (a stream before its `[DONE]` line, a JSON answer
 short of its body), is priced from LiteLLM's spend log by the hold id the
 gateway tags it with: the rows' sum, nothing when the log shows none
 within 45 s, the hold when the log cannot be read. It is audited
-`client_canceled` or `upstream_stream_cut`. So the factory's own stops
+`client_canceled` or `upstream_stream_cut`. LiteLLM runs an unstreamed
+call on past its caller and logs it only at its end, often after the
+45 s, so a cut unstreamed call can book 0 though the provider bills it
+whole; a stream ends at its caller's cut and is logged at once. The
+check-in's calls stream for this, as the project agent's and the
+sessions' do. So the factory's own stops
 cut no call: a rung 1 check-in whose case ended while it ran, and a
 case's wake whose every case was withdrawn or answered by a human, let
 the call in flight end and make no call after it. A cut answer reaches its

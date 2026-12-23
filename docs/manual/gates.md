@@ -728,7 +728,13 @@ session's statement carries no pace line. A conversation gets
 `limits.checkin_time` (90 s a call when absent, 30m at 20 calls, at most
 30m, and never past the session's end). An evidence call is cut where
 the answer would keep less than twice the call's own time, and the answer
-is asked next. Past either cap, the check-in has
+is asked next. Each call streams at the project agent's output limit of
+16384 tokens (`factoryd.OperatorTokens`), at the model's own reasoning
+depth; an evidence call that spends it fails nothing: the answer is asked
+next, the model told it used its whole output limit. The calls book on
+the project's chat task, each ledger row naming the card in `card` and
+the session it judges in `card_session`, so the card's read and its
+plan's account count them. Past either cap, the check-in has
 failed, which is the factory's own failure, not the card's work: a
 scheduled check-in continues, one at a session's start lets the session
 run unjudged, any other opens

@@ -441,3 +441,39 @@ func TestACheckinAtTheStartThatGivesNoAnswerLetsTheSessionRun(t *testing.T) {
 		t.Fatalf("detector unreadable: %+v; want the hand-up under checkin_unreadable", out)
 	}
 }
+
+// cutChat cuts its first answer at the output limit, then answers.
+type cutChat struct {
+	answer map[string]any
+	reqs   []CheckinRequest
+}
+
+func (c *cutChat) Call(_ context.Context, _, _ string, in CheckinRequest) (CheckinResponse, error) {
+	c.reqs = append(c.reqs, in)
+	if len(c.reqs) == 1 {
+		return CheckinResponse{UsageEUR: 0.07, Cut: OperatorTokens}, nil
+	}
+	return CheckinResponse{ToolName: CheckinAnswerTool, ToolArgs: c.answer}, nil
+}
+
+// An evidence call that spends its output limit fails nothing: the next
+// call is the answer call, forced and told why, and the check-in keeps the
+// answer it gives, the cut call's cost in its record.
+func TestACheckinCallCutAtItsOutputLimitAsksTheAnswerNext(t *testing.T) {
+	ask := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: "s1",
+		Trip: &sessionfacts.TripReport{Detector: sessionfacts.TripRepetition, Detail: "the detail"}}
+	chat := &cutChat{answer: map[string]any{"decision": "handover", "handover": "start again from the issue"}}
+	out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", ask, nil, chat,
+		&runnerTools{}, 20, 5, 1, 2000, 10*time.Minute)
+	if len(chat.reqs) != 2 || chat.reqs[0].ToolChoice != nil || chat.reqs[1].ToolChoice == nil {
+		t.Fatalf("%d calls; want the cut evidence call, then the forced answer call", len(chat.reqs))
+	}
+	for _, line := range []string{"Your last call used its whole output limit of 16384 tokens before it called a tool.", "This is your last call: answer now through the answer tool."} {
+		if !strings.Contains(chat.reqs[1].Input, line) {
+			t.Errorf("the answer call's input lacks %q", line)
+		}
+	}
+	if out.Decision != sessionfacts.CheckHandover || out.Handover != "start again from the issue" || out.Record.CostEUR != 0.07 {
+		t.Fatalf("outcome %s %q at %v EUR; want the handover answered after the cut, the cut call's 0.07 EUR kept", out.Decision, out.Handover, out.Record.CostEUR)
+	}
+}

@@ -445,9 +445,11 @@ func (m *SupervisorModel) call(ctx context.Context, taskID, alias, purpose strin
 }
 
 // CheckinGateway is the production checkinChat: the gateway's chat
-// completions under Purpose, checkin where it names none, unstreamed, the answer's first tool
-// call read beside its text, or of an answer cut at its limit the limit
-// alone. The cost is the one the gateway books (gateway.HeaderCost).
+// completions under Purpose, checkin where it names none, streamed at
+// OperatorTokens as the project agent's, so a call its caller cuts stops
+// at the provider and is booked at what it spent. The answer's first tool
+// call is read beside its text, or of an answer cut at its limit the limit
+// alone. The cost is the one the gateway books, the stream's usage chunk.
 type CheckinGateway struct {
 	URL, Token, Purpose string
 	HTTP                *http.Client
@@ -455,9 +457,10 @@ type CheckinGateway struct {
 
 func (g *CheckinGateway) Call(ctx context.Context, taskID, alias string, in CheckinRequest) (CheckinResponse, error) {
 	body := map[string]any{
-		"model":    alias,
-		"messages": []map[string]string{{"role": "system", "content": in.System}, {"role": "user", "content": in.Input}},
-		"stream":   false,
+		"model":      alias,
+		"messages":   []map[string]string{{"role": "system", "content": in.System}, {"role": "user", "content": in.Input}},
+		"stream":     true,
+		"max_tokens": OperatorTokens,
 	}
 	if len(in.Tools) > 0 {
 		body["tools"] = in.Tools
@@ -465,22 +468,18 @@ func (g *CheckinGateway) Call(ctx context.Context, taskID, alias string, in Chec
 	if in.ToolChoice != nil {
 		body["tool_choice"] = in.ToolChoice
 	}
-	payload, err := json.Marshal(body)
+	m := OperatorModel{GatewayURL: g.URL, Token: g.Token, HTTP: g.HTTP}
+	out, err := m.callRaw(ctx, cmp.Or(g.Purpose, policy.PurposeCheckin), taskID, "", body, func(string) {}, nil)
 	if err != nil {
 		return CheckinResponse{}, err
 	}
-	out, _, err := postChat(ctx, g.HTTP, g.URL, g.Token, taskID, cmp.Or(g.Purpose, policy.PurposeCheckin), payload)
-	if err != nil {
-		return CheckinResponse{}, err
+	if out.Cut {
+		return CheckinResponse{UsageEUR: out.CostEUR, Cut: cmp.Or(out.Limit, OperatorTokens)}, nil
 	}
-	if out.cut() {
-		return CheckinResponse{UsageEUR: out.cost, Cut: out.limit(0)}, nil
-	}
-	msg := out.Choices[0].Message
-	resp := CheckinResponse{Text: msg.Content, UsageEUR: out.cost}
-	if len(msg.ToolCalls) > 0 {
-		resp.ToolName = msg.ToolCalls[0].Function.Name
-		if args := msg.ToolCalls[0].Function.Arguments; args != "" {
+	resp := CheckinResponse{Text: out.Content, UsageEUR: out.CostEUR}
+	if len(out.ToolCalls) > 0 {
+		resp.ToolName = out.ToolCalls[0].Name
+		if args := out.ToolCalls[0].Arguments; args != "" {
 			if err := json.Unmarshal([]byte(args), &resp.ToolArgs); err != nil {
 				if resp.ToolName != CheckinAnswerTool {
 					resp.ToolErr, resp.ToolRaw = err.Error(), args

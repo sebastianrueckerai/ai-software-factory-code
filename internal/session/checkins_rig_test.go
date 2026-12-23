@@ -72,6 +72,7 @@ func (s *checkScript) text(call int) string {
 func (s *checkScript) start(w *world) {
 	w.gw.answer = func(ww http.ResponseWriter, r *http.Request) {
 		var body struct {
+			Stream   bool                       `json:"stream"`
 			Messages []struct{ Content string } `json:"messages"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -87,12 +88,11 @@ func (s *checkScript) start(w *world) {
 			return
 		}
 		ans := s.answers[s.calls-1]
-		ww.Header().Set("Content-Type", "application/json")
 		switch {
 		case ans.tool != "":
-			fakemodel.Answer(ww, false, s.calls, ans.tool, ans.args, "")
+			fakemodel.Answer(ww, body.Stream, s.calls, ans.tool, ans.args, "")
 		default:
-			fakemodel.Answer(ww, false, s.calls, "", nil, ans.text)
+			fakemodel.Answer(ww, body.Stream, s.calls, "", nil, ans.text)
 		}
 	}
 }
