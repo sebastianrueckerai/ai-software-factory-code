@@ -1808,7 +1808,7 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *ca
 			return 0, activityio.TerminalError("task %s is %s, cannot wait for the issue's author: %v", taskID, t.Status, err)
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-poster")
-		PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+		PullQueued(ctx, r.store, r.cfg.Workflows)
 		t.Status = "waiting-poster"
 	}
 	return a.CommentID, r.askRequest(ctx, t, *a)

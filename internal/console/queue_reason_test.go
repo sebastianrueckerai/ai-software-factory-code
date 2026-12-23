@@ -69,6 +69,10 @@ func TestACardsRefusalKeepsItsFirstTime(t *testing.T) {
 	wait("CI jobs hold the card", "waits for 2 CI jobs to start first (0 running)")
 	set("work bound 0 of 100, 1 CI jobs first", 3*time.Hour)
 	wait("a CI job holds the card", "waits for 1 CI job to start first (0 running)")
+	set("work bound 0 of 100, #16 first", 3*time.Hour)
+	wait("a card of its project holds the card", "waits for its turn to start, 0 ahead (0 running)")
+	set("work bound 0 of 100, whiteboard/whiteboard#16 first", 3*time.Hour)
+	wait("a card of another project holds the card", "waits for whiteboard/whiteboard#16 to start first (0 running)")
 	set("no issue", 4*time.Hour)
 	read("a plain reason after the count's", "no issue", at(4*time.Hour))
 	if err := pg.SetAdmitted(ctx, "t-q"); err != nil {
@@ -77,4 +81,38 @@ func TestACardsRefusalKeepsItsFirstTime(t *testing.T) {
 	read("the admission's stamp", "", nil)
 	set("work bound 2 of 2", 6*time.Hour)
 	read("a refusal read before the card's admission", "", nil)
+}
+
+// The board counts the cards ahead of a card that waits for a slot in the
+// queue's line, by when each began to wait: t-old, filed first, waits since
+// 10:00, and t-new, filed after it, since 09:00, so t-new is first.
+func TestTheBoardCountsTheCardsAheadByWhenEachBeganToWait(t *testing.T) {
+	ctx := context.Background()
+	pg := &messenger.Store{PGStore: factorydtest.Store(t, "console")}
+	t0 := time.Date(2026, 11, 4, 9, 0, 0, 0, time.UTC)
+	for i, c := range []struct {
+		id    string
+		since time.Duration
+	}{{"t-old", time.Hour}, {"t-new", 0}} {
+		if err := pg.CreateTask(ctx, kernel.Task{ID: c.id, Repository: "linkshort/linkshort", Kind: "agent", Track: "direct", Status: "queued", Objective: "b", IssueNumber: int64(3 + i),
+			CreatedAt: t0.Add(-time.Hour + time.Duration(i)*time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := pg.SetQueueReason(ctx, c.id, "work bound 1 of 1", t0.Add(c.since)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	board, err := pg.BoardTasks(ctx, "linkshort/linkshort")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"t-new": "waits for its turn to start, 0 ahead (0 running)", "t-old": "waits for its turn to start, 1 ahead (0 running)"}
+	for _, b := range board {
+		if b.SlotWait != want[b.ID] {
+			t.Errorf("%s: wait %q, want %q", b.ID, b.SlotWait, want[b.ID])
+		}
+	}
+	if len(board) != 2 {
+		t.Fatalf("board %+v, want both cards", board)
+	}
 }

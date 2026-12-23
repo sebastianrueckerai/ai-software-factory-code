@@ -54,13 +54,15 @@ the replan is the planning part's.
 | Entry point | Behaviour | Damage | Who notices | Test |
 |---|---|---|---|---|
 | queue | one card of a project holds the merge queue's turn; the turn ends at the merge, and a card that waits for a human leaves the queue and takes its turn again before it merges | 1,3 | the factory (two cards merging against main at once, or a card queued forever) | queue_test.go |
+| queue | after the cheap turn the approval asks on the synced head and names the gated head whose checks hold, which the merge reads too | 3,6 | the project agent (an ask it cannot answer until the synced head's own checks run) | queue_test.go |
+| queue | a push after the cheap turn is refused at the merge as a moved head, and the approval asks again on the pushed head with no checked head | 1 | a human (a change merged on checks that never ran on it) | queue_test.go |
 
 ## The work bound and the parks
 
 | Entry point | Behaviour | Damage | Who notices | Test |
 |---|---|---|---|---|
 | AdmitResume | a card back from a wait takes a slot at the work bound: resumed cards before fresh ones, the rest queued; the slot's release wakes the next; a plan card passes the bound, a roll and a red-main fix take none | 3,4 | the factory (the bound that never releases a card, or holds every session past the spend) | surge_test.go |
-| `Placer` | a promised pod holds its room until a read counts its pod, so no node is booked twice; a card holding a slot without a pod reserves its track's need, so admission never starts more than the nodes hold | 3,4 | the factory (pods booked past a node's memory, killed or stuck pending) | places_test.go |
+| `Placer` | a promised pod holds its room until a read counts its pod, so no node is booked twice; an admission promises the card its room until its session pod takes it, so admission never starts more than the nodes hold, and a card holding a slot with no pod and no promise holds no room | 3,4 | the factory (pods booked past a node's memory, killed or stuck pending) | places_test.go |
 
 ## Rolls and successors
 

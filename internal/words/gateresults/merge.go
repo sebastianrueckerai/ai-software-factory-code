@@ -6,9 +6,12 @@ import "strings"
 // pull request from the auto merge, EarlierReviews the reviews of earlier
 // heads, RedChecks whether the head's checks were not green, and Factory
 // whether the run hears a factory pull request's re-run and close.
+// CheckedHead is the head whose green checks hold for Commit after the
+// cheap turn, "" when Commit's own checks decide.
 type ApprovalInput struct {
 	PR             PullRequest
 	Commit         string
+	CheckedHead    string `json:",omitempty"`
 	Gates          GateResults
 	Review         Review
 	EarlierReviews []Review

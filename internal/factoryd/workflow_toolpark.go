@@ -441,7 +441,7 @@ func (r *flow) parkWaits(ctx context.Context, t kernel.Task, p activityio.ImageP
 			return activityio.ToolPark{}, activityio.TerminalError("task %s is %s, cannot wait for an image: %v", t.ID, t.Status, err)
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-image")
-		PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+		PullQueued(ctx, r.store, r.cfg.Workflows)
 	}
 	r.record(ctx, t.ID, "image_park", map[string]any{"image": p.Target, "tool": p.Tool, "need": p.Need, "tool_card": p.ToolTask, "issue": p.ToolIssue})
 	return activityio.ToolPark{Park: p}, nil

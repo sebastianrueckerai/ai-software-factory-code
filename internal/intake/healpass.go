@@ -18,7 +18,7 @@ const DeliveryRetention = 30 * 24 * time.Hour
 
 // HealPass starts a workflow for every agent task not yet done or
 // failed, except a queued card under the work bound: those start through
-// the admission only, one pull per project below in filing order. Main runs it
+// the admission only, one pull of the queue's line below. Main runs it
 // at boot and every minute. Starting is idempotent, so
 // this heals an intake that stored its task row but failed to start the
 // workflow, and a task whose workflow died (in review, or mid-completion)
@@ -55,10 +55,10 @@ func HealPass(ctx context.Context, store factoryd.Store, wf factoryd.Workflows, 
 	if err := in.HealFactoryCloses(ctx); err != nil {
 		log.Printf("heal pass: factory closes: %s", factoryd.MaskedErr(err))
 	}
-	// pulls are the projects with queued cards under the work bound: their
-	// oldest queued cards start below, once per project, the sweep that
-	// re-derives what a missed pull would have started
-	pulls := map[string]bool{}
+	// pull is whether a card waits queued under the work bound: the queue's
+	// line is pulled below, once, the sweep that re-derives what a missed
+	// pull would have started
+	pull := false
 	for _, status := range []string{"queued", "waiting-deps", "running", "in-review", "waiting-agent", "waiting-human", "waiting-poster", "waiting-image", "closing"} {
 		tasks, err := store.ListTasksByStatus(ctx, status)
 		if err != nil {
@@ -111,7 +111,7 @@ func HealPass(ctx context.Context, store factoryd.Store, wf factoryd.Workflows, 
 			}
 			if !factoryd.ReopenCompleted(ctx, store, wf, completed, t) {
 				if status == "queued" && !plans.IsUnbound(t) {
-					pulls[t.Repository] = true
+					pull = true
 					if t.ResumedAt == nil {
 						continue
 					}
@@ -134,8 +134,8 @@ func HealPass(ctx context.Context, store factoryd.Store, wf factoryd.Workflows, 
 			}
 		}
 	}
-	for repository := range pulls {
-		factoryd.PullQueued(ctx, store, wf, repository)
+	if pull {
+		factoryd.PullQueued(ctx, store, wf)
 	}
 	factoryd.SignalQueueHeads(ctx, store, wf)
 	factoryd.HealBumpRuns(ctx, store, wf)

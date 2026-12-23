@@ -483,9 +483,11 @@ resources page, a period that recurs and no instant.
   behind it, which then reads the wake in its place: a decision and a hand-up alike (`answer` or
   `attach_analysis` with its `case_id`, or with none, which acts on the
   card's case, a merge or a plan answer on it) are refused in any other
-  turn with the case's id and the door its own
-  wake takes, as the ladder runs one judgment of a card at a time and
-  books its cost on that wake's step.
+  turn with the case's id, the door its own
+  wake takes and when that wake comes: again once an action it lacks
+  comes on offer, and by the due of its rung 2 step, when it goes to a
+  human; a timer the agent sets is no such wake. The ladder runs one
+  judgment of a card at a time and books its cost on that wake's step.
   Its tools (`policy.ChatTools`) are the reads `manual` (with no topic
   the list of topics; with the topic `factory` the factory's manual,
   rendered from the code at call time, whose states, gates and section on
@@ -749,7 +751,9 @@ resources page, a period that recurs and no instant.
   its end takes the thread's watches and timers of it. A timer that names
   a card in `task_id` ends with the card, and a thread holds one timer per
   card: a new timer on the card replaces the earlier one, and the result
-  names the replaced note. `set_timer` takes `waits_for`, what the timer
+  names the replaced note. A timer's note holds 1 to 200 characters,
+  a bound its schema and description carry, and a longer one is refused
+  with how many characters to cut. `set_timer` takes `waits_for`, what the timer
   waits for. With `time`, the timer waits for its time alone. With
   `human`, the thread
   needs an open ask, the reply's own or an earlier one, and the refusal

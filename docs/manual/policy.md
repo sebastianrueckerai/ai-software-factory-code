@@ -231,7 +231,7 @@ A project file (`projects/<project>.yaml`) bounds the live sandboxes with two ke
 
 | key | what it stops | 0 and absent read as | what it says when it trips |
 | --- | --- | --- | --- |
-| work_in_progress | in a project's file: how many of the project's cards hold a work slot at once (running, closing, in review in any gate but the approval's, queued and admitted). A never-started card starts only under it, and only while the nodes hold a session place for it (see the work bound in tasks.md) | 0 and absent read DefaultWorkInProgress 5. A negative one is refused: "project %s: work_in_progress %d: a count of cards" | the card waits queued and its face reads "waits for a slot, %d ahead (%d live)"; the reason is "work bound %d of %d", with ", %d resumed first" while a resumed card is ahead of it, ", #%d first" while an older card of the project waits for a slot, and ", %d CI jobs first" while CI jobs that began to wait for room before it keep it, whose face then reads "waits for %d CI jobs to start first (%d running)" |
+| work_in_progress | in a project's file: how many of the project's cards hold a work slot at once (running, closing, in review in any gate but the approval's, queued and admitted). A never-started card starts only under it, and only while the nodes hold a session place for it (see the work bound in tasks.md) | 0 and absent read DefaultWorkInProgress 5. A negative one is refused: "project %s: work_in_progress %d: a count of cards" | the card waits queued and its face reads "waits for its turn to start, %d ahead (%d running)"; the reason is "work bound %d of %d", with ", %d resumed first" while a resumed card is ahead of it, ", #%d first" while a card of the project ahead of it in the queue's line waits for a slot, ", %s#%d first" while another project's card does, whose face then reads "waits for %s#%d to start first (%d running)", and ", %d CI jobs first" while CI jobs that began to wait for room before it keep it, whose face then reads "waits for %d CI jobs to start first (%d running)" |
 | ci | in a project's file: `ci: {jobs: {<job name>: {memory: <quantity>, cpu: <quantity>}}}`, what the CI runner pod of each named job requests, by the job's name as Forgejo lists it in `actions/runners/jobs`, the name the `factory.ci.job.queue` metric carries. Each runner is bound to its job, so its pod requests that job's size, and its pod carries the label `factory.ai/job` | absent, or a job or field it leaves out, reads 1Gi and 1 CPU. A value that is no Kubernetes quantity, is 0, or is above the runner pod's limit of 5Gi and 4 CPUs is refused: "project %s: ci job %s: memory %q: a Kubernetes quantity above 0 and at most the runner pod's limit 5Gi, or leave it out for 1Gi" | a job sized too small is killed at its node's pressure; one sized too large waits for room it does not use |
 | cache_gib | in a project's file: the cap of each of its two caches, its CI cache and its agents' cache, in GiB. The cache's claim requests it, infra's local-path setup prunes the directory to it, and every node keeps that much room for each cache before it places a CI pod | absent reads DefaultCacheGiB 10. Outside 1 to 10 it is refused: "project %s: cache_gib %d: set 1 to 10 GiB, or leave it out for 10" | a cache above its cap loses its oldest files at the next claim or sweep |
 
@@ -779,6 +779,22 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   run or job with the run's jobs listed, 409 a final task or a job that has
   not run yet, 502 Forgejo did not answer), and the agent reads it as the
   tool's error.
+- `store_images` (`name`, required): free, listed as `store_images: {}`
+  in class `coder`. It reads the image lines of the factory image store's
+  list, `upstream-images.txt` as the gateway's build compiled it in: the
+  store copies the code repository's list on every push to main, so each
+  line is a copy the store holds. It answers at most 10 lines whose
+  reference holds `name` (a `${UPSTREAM}` or `.../upstream/` before it is
+  dropped) and counts the rest. When none does, it answers that fact and
+  the lines of the same image name (the last part of its path, `golang`),
+  and when there are none either, the names the list holds. For each image
+  of the answer that the template of the task's own project pins with a
+  marker (`# pin docker.io/library/golang:*.*.*`), it adds the marker and
+  the line below it as the template writes them, the line a project
+  copies. It reads no other project and nothing but the factory's public
+  list and the project's template from the policy tree, and calls nothing.
+  A session reads it before it changes a base image in a Dockerfile or a
+  deploy manifest, and when an image build cannot find its base image.
 - `analyze_image` (exactly one of `path` and `card_image`, an optional
   `ask` of at most 2000 characters): free, listed as `analyze_image: {}` by a
   class that names `vision_model` (the loader refuses one without). The

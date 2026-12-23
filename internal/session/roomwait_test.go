@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -161,5 +162,27 @@ func TestACardsWaitForRoomKeepsItsPlaceBeforeALaterJob(t *testing.T) {
 	})
 	if err != nil || res.Outcome != activityio.OutcomePushed {
 		t.Fatalf("RunSession = %q, %v; want pushed", res.Outcome, err)
+	}
+}
+
+// A card back from a human's answer takes its slot again with its room promised: the node has
+// room for one coding session, and until the resumed card's pod takes it a never-started card
+// is refused on the nodes, though its project has slots left.
+func TestAResumedCardsRoomIsPromisedUntilItsPodTakesIt(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	w.kube.Put("/api/v1/nodes/sf-1", nodeOfMemory("5Gi"))
+	w.task(kernel.Task{ID: "t1", Kind: "agent", Status: "waiting-human", Objective: "add a README line", Repository: repo, Track: "direct", IssueNumber: 1})
+	w.task(kernel.Task{ID: "t2", Kind: "agent", Status: "queued", Objective: "add a second line", Repository: repo, Track: "direct", IssueNumber: 2})
+	if slot, err := w.runner.AdmitResume(ctx, "t1", time.Now()); err != nil || !slot.Granted {
+		t.Fatalf("the resumed card's slot = %+v, %v; want granted", slot, err)
+	}
+	b := factoryd.BoundedWorkflows{Workflows: w.flows, Store: w.pg, Policy: func() policy.Tree { return policyVersion().Tree }, Placer: w.runner.Placer}
+	if err := b.Start(ctx, "t2"); err != nil {
+		t.Fatal(err)
+	}
+	row, _, err := w.pg.Task(ctx, "t2")
+	if err != nil || len(w.flows.starts) != 0 || row.QueueReason != "work bound 1 of 1"+kernel.NodesFull {
+		t.Fatalf("starts %v, the second card's reason %q, %v; want none started and %q", w.flows.starts, row.QueueReason, err, "work bound 1 of 1"+kernel.NodesFull)
 	}
 }

@@ -187,7 +187,7 @@ func TestATimerNoteOverItsBoundIsRefusedWithItsLength(t *testing.T) {
 	r, _ := newWritesRig(t)
 	code, msg := refused(t, r, "set_timer", toolInput{Minutes: 15, Note: strings.Repeat("é", 243), WaitsFor: "time"})
 	equal(t, "a 243-character note", []any{code, msg},
-		[]any{http.StatusBadRequest, "The note is 243 characters; a note holds 1 to 200."})
+		[]any{http.StatusBadRequest, "The note is 243 characters; a note holds 1 to 200: cut 43."})
 	code, msg = refused(t, r, "set_timer", toolInput{Minutes: 15, WaitsFor: "time"})
 	equal(t, "an empty note", []any{code, msg},
 		[]any{http.StatusBadRequest, "The note is 0 characters; a note holds 1 to 200."})

@@ -529,7 +529,7 @@ func init() {
 			case !f.PROpen:
 				return "the pull request is not open, so there is nothing to approve"
 			case f.Checks != "green":
-				return fmt.Sprintf("the checks on %s are %s, not green: `approve_merge` waits for green checks on the head", textutil.ShortSHA(f.Head), cmp.Or(f.Checks, "not known yet"))
+				return fmt.Sprintf("the checks on %s are %s, not green: `approve_merge` waits for green checks on the head", textutil.ShortSHA(cmp.Or(f.ChecksHead, f.Head)), cmp.Or(f.Checks, "not known yet"))
 			}
 			return ""
 		}},

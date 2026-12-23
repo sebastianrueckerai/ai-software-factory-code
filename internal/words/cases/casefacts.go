@@ -33,6 +33,7 @@ type CaseFacts struct {
 	PROpen         bool   `json:"pr_open,omitempty"`         // PR is set and the card neither merged nor ended
 	MergeConflict  string `json:"merge_conflict,omitempty"`  // Forgejo's refusal to merge main into Head, while PROpen (standingConflict)
 	Checks         string `json:"checks,omitempty"`          // green, red, pending or ""
+	ChecksHead     string `json:"checks_head,omitempty"`     // the head Checks reads when not Head: the one whose green the merge queue's cheap turn kept for Head
 	ReviewApproved bool   `json:"review_approved,omitempty"` // the newest model_review on Head was reviewed and approved
 	RerunOnHead    bool   `json:"rerun_on_head,omitempty"`   // Head's checks ran again, or a rerun made Head
 	WaitedOnHead   bool   `json:"waited_on_head,omitempty"`  // a case on Head ran its stopped checks wait again

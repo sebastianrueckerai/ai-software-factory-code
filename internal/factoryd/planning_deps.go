@@ -124,7 +124,7 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 			return plans.DepState{}, activityio.TerminalError("task %s is %s, cannot wait on its dependencies: %v", taskID, t.Status, err)
 		}
 		// the wait holds no work slot: the next queued card takes it
-		PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+		PullQueued(ctx, r.store, r.cfg.Workflows)
 	}
 	// the gate last: a retry after the status moved finishes the entry
 	if t.Gate == gateresults.GateDependencies {

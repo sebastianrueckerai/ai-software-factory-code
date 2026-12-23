@@ -421,8 +421,8 @@ func TaskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *forge.Fo
 		endRoutineRun(ctx, store, t, final)
 	}
 	signalDependents(ctx, store, wf, t.ID)
-	// the freed slot goes to the oldest queued card of the same project
-	PullQueued(ctx, store, wf, t.Repository)
+	// the freed slot and room go to the card that waited longest
+	PullQueued(ctx, store, wf)
 	if !kernel.IsPlanCard(t) || final != "done" {
 		return
 	}

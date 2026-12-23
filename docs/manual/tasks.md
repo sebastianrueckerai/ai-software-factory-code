@@ -141,15 +141,22 @@ failed dependency among them, go through. Act records a rung 2 answer as the pro
 (`factory-chat`), never as the human whose turn woke it. The chat sets
 and ends a hold only on the human's press.
 
-A card that ends or parks on a person or its image frees its slot,
-and the oldest queued card of its project starts (the pull, in filing
-order); the heal pass re-derives the same admission every minute. A
-never-started card waits while an older card of its project waits for a
-slot that the nodes could give it now. An older card the nodes cannot take
+A card that ends or parks on a person or its image frees its slot and
+its room, and the pull walks the queue's line over every project; the
+heal pass re-derives the same admission every minute. The line holds the
+never-started cards that wait for a work slot by when each began to wait
+(`queue_since`), then every other queued card in filing order. A
+never-started card waits while a card ahead of it in the line waits for a
+slot that its project's `work_in_progress` and the nodes could give it now,
+whatever its project: the room on the nodes goes to the card that waited
+longest. A card of a project whose slots are all held is ahead of no one,
+and waits for its own count, its reason naming no other project's card.
+The reason names the card ahead, "#N" of its own project and
+"owner/repo#N" of another, and the face of a card behind another
+project's card reads "waits for owner/repo#N to start first". An older card the nodes cannot take
 now (a coding step's 4Gi) is passed by a newer one they can (a planner
 step's 1Gi) only where the newer one takes none of the room the older one
-waits for. The newer card's pod goes, beside the cards holding a slot
-without a pod, to the node with the most memory free among those where it
+waits for. The newer card's pod goes to the node with the most memory free among those where it
 takes none of that room, and the pod is pinned there: a node that could
 not hold the older card's pod even with no work pod on it, or one that
 leaves the older card's pod some node once the work pods it waits for have
@@ -231,13 +238,15 @@ gate bound, and no wait flag counts it.
 A card's admission keeps its need, the largest size of the steps its track
 can run: a direct card runs coding and coding-card, a plan card runs the
 planner steps, and a card on no track needs the default
-size. A card may start only if, after the need of every card holding a
-slot that has no session pod running (each placed the same way, the
-largest first), some node still has room for its own need. Cards whose
-session pod runs are already in the nodes' requests, and a card whose
-own room is promised, the room its wait took, needs none beside it. A card the room
+size. A card may start only if some node has room for its own need beside
+the pods on the nodes and the promises. Room is held by a pod and by a
+promise alone: a card that holds a work slot with neither, one that
+stands on a case, waits for an answer or sits at a gate, holds none,
+though it keeps its slot in its project's count, and its next session
+waits for room as every session does. A card whose own room is promised,
+the room its wait took, needs none beside it. A card the room
 leaves out waits queued with the reason "work bound N of N on the nodes",
-N the cards holding a slot; when the nodes cannot be read nothing new
+N the session pods that run or are promised; when the nodes cannot be read nothing new
 starts, the reason is "work bound nodes unreadable", and the next heal
 pass tries again.
 
