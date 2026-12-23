@@ -976,6 +976,14 @@ func TestThePutsHandOverTheGivenFieldsAlone(t *testing.T) {
 			t.Fatalf("%s %v: %q, %v; want the schema's refusal", tool, args, text, isErr)
 		}
 	}
+	for name, args := range map[string]map[string]any{
+		"a long title":   {"id": "stats", "title": strings.Repeat("a", answers.MaxStageTitle+1)},
+		"a long summary": {"id": "stats", "summary": strings.Repeat("a", answers.MaxStageSummary+1)},
+	} {
+		if text, isErr := e.call(t, policy.ToolPutStage, args); !isErr || !strings.HasPrefix(text, "put_stage refused:\n- the arguments break put_stage's schema: ") || len(e.answers.in) != 3 {
+			t.Fatalf("%s: %q, %v, factoryd got %d calls; want the schema's refusal before factoryd", name, text, isErr, len(e.answers.in))
+		}
+	}
 	for tool, args := range map[string]map[string]any{
 		policy.ToolPlanList: {"of": "outline"},
 		policy.ToolPlanRead: {"of": "outline"},
