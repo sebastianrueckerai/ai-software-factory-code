@@ -78,8 +78,8 @@ func TestACardPutWithNoRungIsToldToNameOne(t *testing.T) {
 	w := cardsStepWorld(t, nil)
 	c := stagesFoundation()
 	c.Rung = ""
-	const want = "write_brief stores it. 1 finding on this card:\n- plan: card foundation: no rung. Name it with put_card: cheap starts the card on small, for routine, well-specified work; " +
-		"frontier starts it on big, for hard work. Give rung_reason, one line on why\nPut foundation again with the fields that fix them.\n"
+	const want = "write_brief stores it. 1 finding on this card:\n- plan: card foundation: no rung, the model the card starts on: cheap starts it on small, for routine, well-specified work; " +
+		"frontier starts it on big, for hard work. Name it with put_card, and give rung_reason, one line on why\nPut foundation again with the fields that fix them.\n"
 	if res := w.draft(policy.ToolPutCard, c); len(res.Findings) > 0 || !strings.Contains(res.Text, want) {
 		t.Fatalf("the put with no rung: %+v, want the text to hold %q", res, want)
 	}
@@ -93,22 +93,22 @@ func TestACardPutWithNoRungIsToldToNameOne(t *testing.T) {
 // with no brief and says it lacks one, a put with one field changes that
 // field and keeps the others, the read gives the row back as put takes
 // it with the brief after it, the list shows the rows with each brief's
-// state and what the hand-in still lacks, and a drop names the cards
+// state and what the filing still lacks, and a drop names the cards
 // that depended on it and takes the brief with the row. Each stored put
 // and drop is a row.
 func TestADraftCardIsPutChangedReadListedAndDropped(t *testing.T) {
 	w := cardsStepWorld(t, nil)
 	const missing = " Its brief is missing: write_brief stores it."
 	wantText(t, "the foundation's row", w.draft(policy.ToolPutCard, stagesFoundation()),
-		"stored card foundation (new)."+missing+" No findings on this card.\nThe hand-in still lacks 6 things: plan_list shows them.")
+		"stored card foundation (new)."+missing+" No findings on this card.\nThe filing still lacks 6 things: plan_list shows them.")
 	wantText(t, "the foundation's brief", w.draft(policy.ToolWriteBrief, answers.BriefWrite{Key: "foundation", Text: "Build foundation."}),
-		"stored the brief of card foundation (new). No findings on this brief.\nThe hand-in still lacks 5 things: plan_list shows them.")
+		"stored the brief of card foundation (new). No findings on this brief.\nThe filing still lacks 5 things: plan_list shows them.")
 	wantText(t, "links-api's row", w.draft(policy.ToolPutCard, stagesCard("links-api", "feature", "links_crud")),
-		"stored card links-api (new)."+missing+" No findings on this card.\nThe hand-in still lacks 4 things: plan_list shows them.")
+		"stored card links-api (new)."+missing+" No findings on this card.\nThe filing still lacks 4 things: plan_list shows them.")
 	wantText(t, "links-api's brief", w.draft(policy.ToolWriteBrief, answers.BriefWrite{Key: "links-api", Text: "Build links-api."}),
-		"stored the brief of card links-api (new). No findings on this brief.\nThe hand-in still lacks 3 things: plan_list shows them.")
+		"stored the brief of card links-api (new). No findings on this brief.\nThe filing still lacks 3 things: plan_list shows them.")
 	wantText(t, "links-api's dependencies", w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "depends_on": []string{"foundation"}}),
-		"stored card links-api (changed: depends_on). No findings on this card.\nThe hand-in still lacks 3 things: plan_list shows them.")
+		"stored card links-api (changed: depends_on). No findings on this card.\nThe filing still lacks 3 things: plan_list shows them.")
 	wantText(t, "the read", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "card", ID: "links-api"}),
 		"card links-api: drafted, 0 findings on its row.\n```json\n{\n"+
 			`  "key": "links-api",`+"\n"+
@@ -133,12 +133,12 @@ func TestADraftCardIsPutChangedReadListedAndDropped(t *testing.T) {
 			"Its brief, 16 characters, 0 findings, between the two marker lines:\n----- brief -----\nBuild links-api.\n----- brief -----\n")
 	wantText(t, "redirects' row", w.draft(policy.ToolPutCard, stagesCard("redirects", "feature", "redirect_302", "links-api", "redirects")),
 		"stored card redirects (new)."+missing+" 1 finding on this card:\n- "+redirectsSelf+
-			"\nPut redirects again with the fields that fix them.\nThe hand-in still lacks 3 things: plan_list shows them.")
+			"\nPut redirects again with the fields that fix them.\nThe filing still lacks 3 things: plan_list shows them.")
 	cards := "Cards: 3\n" +
 		`  foundation  foundation  drafted  depends on -                     cites all_green     0 findings  brief stored   "Card foundation"` + "\n" +
 		`  links-api   feature     drafted  depends on foundation            cites links_crud    0 findings  brief stored   "Card links-api"` + "\n" +
 		`  redirects   feature     drafted  depends on links-api, redirects  cites redirect_302  1 finding   brief missing  "Card redirects"` + "\n" +
-		"The hand-in would refuse:\n  - " + redirectsSelf + "\n  - " + redirectsBare + "\n  - " + noIntegration
+		"The filing would refuse:\n  - " + redirectsSelf + "\n  - " + redirectsBare + "\n  - " + noIntegration
 	wantText(t, "the list", w.draft(policy.ToolPlanList, answers.PlanList{}),
 		"The plan draft.\nSpec: outcome set (66 characters), glossary 2, deploy no, rules off none, summary 74 characters. plan_read spec shows it whole.\nCriteria: 3\n"+
 			`  links_crud    test       cited by links-api   0 findings  "A link made through the API is kept."`+"\n"+
@@ -146,7 +146,7 @@ func TestADraftCardIsPutChangedReadListedAndDropped(t *testing.T) {
 			`  all_green     invariant  cited by foundation  0 findings  "The existing tests stay green."`+"\n"+cards)
 	wantText(t, "the cards' list", w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}), cards)
 	wantRefused(t, "a drop without a reason", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: " "}),
-		"plan_drop: give a reason, one line: what makes links-api needless")
+		"plan_drop: the reason is empty, longer than 300 characters or more than one line: give one line on what makes links-api needless")
 	wantRefused(t, "a drop of no card", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "nope", Reason: "Gone."}),
 		"plan_drop: the draft holds no card nope. plan_list names the cards it holds")
 	wantText(t, "the drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "Its work folds into redirects."}),
@@ -194,21 +194,17 @@ func TestADraftToolRefusesWhatItCannotStore(t *testing.T) {
 			`put_card: key "": lowercase letters, digits and dashes, 2 to 32. Choose another key`},
 		{"a read of a stage", policy.ToolPlanRead, map[string]any{"of": "stage", "id": "core"},
 			"plan_read: the draft holds no stage core. plan_list names the stages it holds"},
-		{"a read of the outline", policy.ToolPlanRead, map[string]any{"of": "outline"},
-			`plan_read: of "outline": give of spec, of stage, of criterion or of extra_promise with its id or none, or of card with a card's key`},
-		{"a list of the outline", policy.ToolPlanList, map[string]any{"of": "outline"},
-			"plan_list: of names one list of the draft, stages, criteria or cards, the plan's extra_promises, or none for the whole draft"},
 		{"a drop of a criterion", policy.ToolPlanDrop, map[string]any{"of": "criterion", "id": "links_crud", "reason": "Not needed."},
 			`plan_drop: of "criterion": the cards step drops no criteria. Give of card`},
 		{"a put of a criterion", policy.ToolPutCriterion, map[string]any{"id": "links_crud", "promise": "A link is kept."},
-			"put_criterion: the run is at its cards step: file it with file_cards"},
+			"put_criterion: the run is at its cards step, which this tool does not serve: use that step's tools, and file with file_cards"},
 	} {
 		wantRefused(t, c.name, w.draft(c.tool, c.args), c.want)
 	}
 	w.draft(policy.ToolPutCard, stagesFoundation())
 	w.draft(policy.ToolPutCard, stagesCard("links-api", "feature", "links_crud"))
 	wantRefused(t, "a third card", w.draft(policy.ToolPutCard, stagesCard("redirects", "feature", "redirect_302")),
-		"put_card: the plan's stage holds 2 cards, its bound. Fold work into a card it holds, or move it to a later stage with put_stage")
+		"put_card: the plan holds 2 cards, its bound. Fold work into a card it holds")
 	if got := w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "title": "Links of the shortener"}); !strings.HasPrefix(got.Text, "stored card links-api (changed: title). ") {
 		t.Fatalf("a change at the bound: %+v", got)
 	}
@@ -228,9 +224,15 @@ func TestADraftToolRefusesWhatItCannotStore(t *testing.T) {
 	}
 
 	at := stagesStart(t, nil)
-	wantRefused(t, "a put at the spec step", at.draft(policy.ToolPutCard, stagesFoundation()), "put_card: the run is at its spec step: file it with file_spec")
+	wantRefused(t, "a put at the spec step", at.draft(policy.ToolPutCard, stagesFoundation()), "put_card: the run is at its spec step, which this tool does not serve: use that step's tools, and file with file_spec")
 	wantRefused(t, "a brief at the spec step", at.draft(policy.ToolWriteBrief, answers.BriefWrite{Key: "foundation", Text: "Build foundation."}),
-		"write_brief: the run is at its spec step: file it with file_spec")
+		"write_brief: the run is at its spec step, which this tool does not serve: use that step's tools, and file with file_spec")
+	if got := at.draft(policy.ToolFileCards, map[string]any{}); !got.Gated || !slices.Equal(got.Findings, []string{"file_cards: the run is at its spec step, which this tool does not serve: use that step's tools, and file with file_spec"}) {
+		t.Fatalf("a filing at the spec step: %+v, want it refused at the gate", got)
+	}
+	if got := at.draft(policy.ToolFileSpec, map[string]any{}); got.Gated || len(got.Findings) == 0 {
+		t.Fatalf("a filing of an empty spec: %+v, want its content refused past the gate", got)
+	}
 }
 
 // A card whose row's text the door refuses stores with the refusal on
@@ -246,14 +248,14 @@ func TestTheThirdRefusedTryStoresTheRowOrTheBriefUnchecked(t *testing.T) {
 	const refusal = `plan: card links-api: The title names "fooBar". A title uses plain words. Move "fooBar" to the text.`
 	const missing = " Its brief is missing: write_brief stores it."
 	refused := func(lacks int) string {
-		return fmt.Sprintf(" 1 finding on this card:\n- %s\nPut links-api again with the fields that fix them.\nThe hand-in still lacks %d things: plan_list shows them.", refusal, lacks)
+		return fmt.Sprintf(" 1 finding on this card:\n- %s\nPut links-api again with the fields that fix them.\nThe filing still lacks %d things: plan_list shows them.", refusal, lacks)
 	}
 	wantText(t, "the row's first try", w.draft(policy.ToolPutCard, c), "stored card links-api (new)."+missing+refused(6))
 	for _, same := range []map[string]any{{"key": "links-api"}, {"key": "links-api", "title": c.Title, "role": "feature"}} {
 		wantText(t, "a put of what the card holds", w.draft(policy.ToolPutCard, same), "card links-api is unchanged: it holds every field given."+missing+refused(6))
 	}
 	const lineRefusal = `plan: card links-api: The text names "due.go:88". Lines move with a merge. Name the function or the type, or quote a value in backticks.`
-	briefRefused := "1 finding on this brief:\n- " + lineRefusal + "\nReplace the passages that fix them with edit_brief, or write it again.\nThe hand-in still lacks 6 things: plan_list shows them."
+	briefRefused := "1 finding on this brief:\n- " + lineRefusal + "\nReplace the passages that fix them with edit_brief, or write it again.\nThe filing still lacks 6 things: plan_list shows them."
 	wantText(t, "the brief's first try", w.draft(policy.ToolWriteBrief, answers.BriefWrite{Key: "links-api", Text: "Build links-api as due.go:88 does."}),
 		"stored the brief of card links-api (new). "+briefRefused)
 	wantText(t, "a brief of what the card holds", w.draft(policy.ToolWriteBrief, answers.BriefWrite{Key: "links-api", Text: "Build links-api as due.go:88 does."}),
@@ -263,13 +265,13 @@ func TestTheThirdRefusedTryStoresTheRowOrTheBriefUnchecked(t *testing.T) {
 	wantText(t, "the row's second try", w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "summary": "It builds the links API. Its acceptance tests check it."}),
 		"stored card links-api (changed: summary)."+refused(6))
 	wantText(t, "the row's third try", w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "summary": "It serves the links API. Its acceptance tests check it."}),
-		"stored card links-api (changed: summary). No findings on this card.\nThe hand-in still lacks 5 things: plan_list shows them.")
+		"stored card links-api (changed: summary). No findings on this card.\nThe filing still lacks 5 things: plan_list shows them.")
 	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "card", ID: "links-api"}); !strings.HasPrefix(got.Text, "card links-api: drafted, filed unchecked, 0 findings on its row.\n") ||
 		!strings.Contains(got.Text, "Its brief, 33 characters, 1 finding, between the two marker lines:\n----- brief -----\nMake links-api as due.go:88 does.\n----- brief -----\n") {
 		t.Fatalf("the read after the row's third try: %+v", got)
 	}
 	wantText(t, "the brief's third try", w.draft(policy.ToolEditBrief, answers.BriefEdit{Key: "links-api", Old: "Make", New: "Serve"}),
-		"stored the brief of card links-api (changed: one passage, 5 characters in place of 4). No findings on this brief.\nThe hand-in still lacks 4 things: plan_list shows them.")
+		"stored the brief of card links-api (changed: one passage, 5 characters in place of 4). No findings on this brief.\nThe filing still lacks 4 things: plan_list shows them.")
 	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}); !strings.Contains(got.Text, "0 findings  brief stored, unchecked") {
 		t.Fatalf("the list after the brief's third try:\n%s", got.Text)
 	}
@@ -320,7 +322,7 @@ func TestPutsInParallelLoseNothing(t *testing.T) {
 	if slices.Sort(places); !slices.Equal(places, []int{1, 2, 3, 4, 5, 6, 7, 8}) {
 		t.Fatalf("places %v, want one card each in 1 to 8", places)
 	}
-	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}); !strings.HasSuffix(got.Text, "\nThe hand-in would pass.") {
+	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}); !strings.HasSuffix(got.Text, "\nThe filing would pass.") {
 		t.Fatalf("the list of the whiteboard:\n%s", got.Text)
 	}
 	wg.Go(func() {
@@ -535,7 +537,7 @@ func TestAPutBesideTheHandInIsInTheRevisionOrRefused(t *testing.T) {
 		wg.Wait()
 		p, _ := w.stagesStored(0)
 		i := slices.IndexFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == "export" })
-		refused := []string{"put_card: the plan is handed in as revision 1, this session's answer: a change to it is a replan. End the session"}
+		refused := []string{"put_card: the plan is filed as revision 1, this session's answer: a change to it is a replan. End the session"}
 		switch {
 		case strings.HasPrefix(put.Text, "stored card export (changed: title). ") && p.Cards[i].Title == changed:
 		case slices.Equal(put.Findings, refused) && p.Cards[i].Title == was:
@@ -564,7 +566,7 @@ func TestAnEditReplacesOnePassageOfABriefAndNothingElse(t *testing.T) {
 		"2. In internal/export, serve the image as a download.\n\n" +
 		"Check the size: a board of 800 by 600 exports as a PNG of 800 by 600."
 	wantText(t, "the brief", w.draft(policy.ToolWriteBrief, answers.BriefWrite{Key: "export", Text: brief}),
-		"stored the brief of card export (changed: the whole text). No findings on this brief.\nThe hand-in would pass: hand it in with file_cards.")
+		"stored the brief of card export (changed: the whole text). No findings on this brief.\nThe filing would pass: file it with file_cards.")
 	const read = "Copy the passage as plan_read card export shows it"
 	for _, c := range []struct {
 		name, old, want string
@@ -573,7 +575,7 @@ func TestAnEditReplacesOnePassageOfABriefAndNothingElse(t *testing.T) {
 		{"a passage with other spaces", "draw each note  at its\nplace.", "edit_brief: the brief of card export holds old with other spaces or line breaks. " + read},
 		{"a passage of no place", "draw every note", "edit_brief: the brief of card export holds no passage equal to old. " + read},
 		{"no passage", "", "edit_brief: old is empty. Give the passage to replace as plan_read card export shows it"},
-		{"the whole brief", brief, "edit_brief: the brief of card export would be empty. Give the card's whole brief"},
+		{"the whole brief", brief, "edit_brief: the brief of card export would be empty. Keep some text, or write the brief again with write_brief"},
 	} {
 		wantRefused(t, c.name, w.draft(policy.ToolEditBrief, answers.BriefEdit{Key: "export", Old: c.old}), c.want)
 	}
@@ -583,7 +585,7 @@ func TestAnEditReplacesOnePassageOfABriefAndNothingElse(t *testing.T) {
 	}
 	rows := len(w.kindRows(stagesStepCards, "brief"))
 	wantText(t, "the edit", w.draft(policy.ToolEditBrief, answers.BriefEdit{Key: "export", Old: "serve the image as a download.", New: "serve the image as a download named after the board."}),
-		"stored the brief of card export (changed: one passage, 52 characters in place of 30). No findings on this brief.\nThe hand-in would pass: hand it in with file_cards.")
+		"stored the brief of card export (changed: one passage, 52 characters in place of 30). No findings on this brief.\nThe filing would pass: file it with file_cards.")
 	after, _, err := w.pg.PlanDraft(context.Background(), "t-plan")
 	if err != nil || len(after.Items) != len(before.Items) {
 		t.Fatalf("the draft after the edit: %d items, %v; want %d", len(after.Items), err, len(before.Items))

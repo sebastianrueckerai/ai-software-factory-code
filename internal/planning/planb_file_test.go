@@ -38,7 +38,7 @@ func TestARetriedPlanRequestsTheRevisionWhoseRequestFailed(t *testing.T) {
 	if got, want := w.planbFinal(plan.ID), fmt.Sprintf("done: plan revision %d filed 4 cards", n); got != want {
 		t.Fatalf("final %q, want %q", got, want)
 	}
-	if _, err := w.runner.RetryCard(ctx, plan.ID, "ana"); err == nil || err.Error() != fmt.Sprintf("Plan #%d did not fail: it is done. Ask for changes to it, or replan it.", plan.IssueNumber) {
+	if _, err := w.runner.RetryCard(ctx, plan.ID, "ana"); err == nil || err.Error() != fmt.Sprintf("Plan #%d did not fail: it is done. Ask for changes to it (`request_changes`), or replan it (`replan`).", plan.IssueNumber) {
 		t.Fatalf("a retry of the done plan: %v", err)
 	}
 }

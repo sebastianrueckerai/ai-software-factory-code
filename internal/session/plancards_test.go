@@ -37,7 +37,7 @@ func (w *world) specAndCriteria(t *testing.T) {
 
 // cutBound is the fact a planner session that files cards reads in its
 // facts line, at the rig's line bound.
-const cutBound = "The direct track's line bound: at most 600 changed lines, added plus deleted, tests included. Every card of the plan that an agent builds is a direct card."
+const cutBound = "The direct track's line bound: at most 600 changed lines, added plus deleted, tests included. Each card you file is held to this bound."
 
 // putCard stores t-plan's card row, then its brief unless brief is "".
 func (w *world) putCard(t *testing.T, row, brief string) {
@@ -101,7 +101,7 @@ func TestTheCardsSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 		t.Fatalf("the facts lack the line bound %q:\n%s", cutBound, facts)
 	}
 	brief := w.podEnvs[0]["FINDINGS"]
-	for _, want := range []string{"The plan draft.", "Cards: 1", "links-api", "feature", "The hand-in would refuse:",
+	for _, want := range []string{"The plan draft.", "Cards: 1", "links-api", "feature", "The filing would refuse:",
 		"plan: 0 cards with role integration; the process wants exactly one"} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("the brief lacks %q:\n%s", want, brief)
@@ -170,7 +170,7 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 		t.Fatalf("the facts lack the line bound %q:\n%s", cutBound, facts)
 	}
 	brief := w.podEnvs[0]["FINDINGS"]
-	for _, want := range []string{"The plan draft, a copy of revision 1.", "Cards: 2", "links-api", "links-ui", "drafted", "brief missing", "The hand-in would refuse:", "plan: card links-ui has no brief: write it"} {
+	for _, want := range []string{"The plan draft, a copy of revision 1.", "Cards: 2", "links-api", "links-ui", "drafted", "brief missing", "The filing would refuse:", "plan: card links-ui has no brief: write it"} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("the brief lacks %q:\n%s", want, brief)
 		}
@@ -229,7 +229,7 @@ func TestACutCriteriaSessionsNextBriefShowsWhatItStored(t *testing.T) {
 	}
 	brief := w.podEnvs[0]["FINDINGS"]
 	for _, want := range []string{"Spec: outcome set (17 characters), glossary 0, deploy no, rules off none, summary 12 characters. plan_read spec shows it whole.",
-		"Criteria: 2", "all_green", "links_kept", "1 finding", "The hand-in would refuse:", "plan: criterion links_kept: kind human names its claim and the evidence the approver sees"} {
+		"Criteria: 2", "all_green", "links_kept", "1 finding", "The filing would refuse:", "plan: criterion links_kept: kind human names its claim and the evidence the approver sees"} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("the brief lacks %q:\n%s", want, brief)
 		}

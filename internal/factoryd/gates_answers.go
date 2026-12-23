@@ -77,7 +77,7 @@ type SeveralAnswer struct {
 type ReviewAnswer struct {
 	Summary           string              `json:"summary" max:"maxReviewSummary" desc:"what the change does and what you found"`
 	Findings          []string            `json:"findings" max:"maxReviewFindings" item:"maxReviewFinding" desc:"each one concrete fault, naming the file, that you hold against the merge: any finding sends the change back to its agent to fix; empty when you would merge it as it is"`
-	FollowUps         []string            `json:"follow_ups,omitempty" max:"maxReviewFindings" item:"maxReviewFinding" desc:"each one point, naming the file, that does not hold the merge: it is recorded on the card as a follow-up, and the merge does not wait on it"`
+	FollowUps         []string            `json:"follow_ups,omitempty" max:"maxReviewFindings" item:"maxReviewFinding" desc:"each one point, naming the file, that does not hold the merge: the review comment lists it, and no agent works on it"`
 	StrictImprovement bool                `json:"strict_improvement" desc:"true only when the change fixes a real fault and is a strict improvement with no drawback (nothing anyone could rely on gets worse)"`
 	Claims            []gateresults.Claim `json:"claims,omitempty" desc:"one per finding that says a name is absent, undefined, never called or not implemented, or that a named Go test passes or fails at the base or the head; the factory searches the repository at the head and at main for a symbol, runs a test at its ref, and drops a finding the search or run contradicts; none for other findings"`
 }
@@ -138,7 +138,7 @@ type DeltaCard struct {
 	Directories []string         `json:"directories" desc:"the directories the card works in"`
 	DependsOn   []string         `json:"depends_on" desc:"keys of the plan's existing cards"`
 	Acceptance  []plans.PlanItem `json:"acceptance" desc:"every criterion the card closes"`
-	Rung        string           `json:"rung" enum:"cheap,frontier" desc:"the model the card starts on: cheap starts it on small, for routine, well-specified work; frontier starts it on big, for hard work"`
+	Rung        string           `json:"rung" enum:"cheap,frontier" line:"rung"`
 	RungReason  string           `json:"rung_reason,omitempty" desc:"one line on why this rung"`
 	Image       string           `json:"image,omitempty" desc:"the project's pinned image the card runs on"`
 }

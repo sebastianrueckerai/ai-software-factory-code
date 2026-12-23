@@ -139,7 +139,7 @@ func boughtNothingWords(f CaseFacts, what, at string) string {
 		what = "agent-time " + what
 	}
 	if f.Planner {
-		since = "plan revision or stored part"
+		since = "plan revision, stored part or draft item"
 	}
 	return "the last " + what + " at " + at + " bought nothing, with no " + since + " since and the head, " +
 		"the checks and the findings unchanged"

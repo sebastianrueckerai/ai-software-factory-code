@@ -623,8 +623,9 @@ tick or the worker's checkpoint never trips it, silence is the stall's.
 No detector measures a card's size while it runs. The card's line bound,
 the direct track's `tracks.direct.line_bound` plus the lines of its
 opened proofs, is a planning figure: the track step and the planner cut
-by it, and the session's brief states it in its facts line: "This card
-plans at most N changed lines, the direct track's line bound." The size
+by it, and the session's brief states it in its facts line: "This card's
+line bound: at most N changed lines, added plus deleted, tests
+included." The size
 of a card's change is decided once, at the merge gate, on the final
 diff: over `risk.large_lines` it is class large and goes to the merge
 approval. The merge gate's `gate_head` reading records the final lines
@@ -1125,8 +1126,8 @@ an agent builds files on the direct track; a card whose directories all
 lie under a workflow directory files as a human's card. The cards and the
 replan sessions' facts line states the direct track's line bound: "The
 direct track's line bound: at most N changed lines, added plus deleted,
-tests included. Every card of the plan that an agent builds is a direct
-card." Each planner session, a replan's and a later round's too, clones
+tests included. Each card you file is held to this bound." Each planner
+session, a replan's and a later round's too, clones
 the repository at main's head, the merged cards of its plan included; the
 plan's base commit stays the one it was filed at. Each planner session
 (the repo map, the spec, the criteria, the cards) gets the plan track's own time,
@@ -1430,9 +1431,11 @@ minutes. No pod of the session holds room beside it. A run that runs no
 test (the cluster refuses the pod, it waits past its 10 minutes for a
 node or its image, its fetch fails, or the platform ends it before it
 reports every test) counts nothing: the workflow runs it again at once,
-and after 3 such runs in a row, with no run between that ran, asks a human on a case
-of kind `pod_never_started` ("Free what its runner pod waits on ...,
-then answer to run the tests again"), whose answer runs it again. Each
+and after 3 such runs in a row, with no run between that ran, asks on a case
+of kind `pod_never_started` ("Rung 0 runs the tests again once a session
+of any card starts. No agent can free a node or a registry, so a rung
+hands this to a human, who frees what its runner pod waits on ... and
+answers to run the tests again"), whose answer runs it again. Each
 test's result decides on it:
 
 - A test of kind test that fails, and a judgement's or a human's test

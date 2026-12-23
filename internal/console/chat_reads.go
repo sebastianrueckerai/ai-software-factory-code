@@ -447,7 +447,7 @@ func (t *turn) planText(in toolInput) (string, error) {
 	if len(items) > 0 {
 		b.WriteString("\nstages:")
 		for _, item := range items {
-			fmt.Fprintf(&b, "\n- %s, %s: %s (%s, %d done).", cmp.Or(item.ID, "-"), item.State, item.Title, textutil.Plural(item.Cards, "card", "cards"), item.Done)
+			fmt.Fprintf(&b, "\n- %s, %s: %s (%s, %d done).", cmp.Or(item.ID, "cards before stages"), item.State, item.Title, textutil.Plural(item.Cards, "card", "cards"), item.Done)
 		}
 	}
 	account, err := t.c.cfg.Costs.PlanAccount(ctx, plan.ID, p)
@@ -460,7 +460,7 @@ func (t *turn) planText(in toolInput) (string, error) {
 			textutil.Plural(l.Sessions, "session", "sessions"), l.Done, textutil.Plural(l.Filed, "card", "cards"), textutil.EUR(l.CaseEUR))
 	}
 	for _, l := range account.Stages {
-		line(cmp.Or(l.Stage, "-"), l)
+		line(cmp.Or(l.Stage, "cards before stages"), l)
 	}
 	line("total", account.Total)
 	if len(p.TakeOffMain) > 0 {

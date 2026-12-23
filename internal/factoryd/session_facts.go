@@ -24,10 +24,11 @@ type SessionFacts struct {
 	Carries   int64 // the pull request a carry card carries, 0 for none
 }
 
-// lineBoundFact is the direct track's line bound, lines, as the readers
-// that size a change by it read it.
-func lineBoundFact(lines int) string {
-	return fmt.Sprintf("The direct track's line bound: at most %d changed lines, added plus deleted, tests included.", lines)
+// lineBoundFact is whose line bound, lines, as the readers that size a
+// change by it read it: "The direct track's", or "This card's", which
+// adds its opened proofs' lines.
+func lineBoundFact(whose string, lines int) string {
+	return fmt.Sprintf("%s line bound: at most %d changed lines, added plus deleted, tests included.", whose, lines)
 }
 
 // Line is the brief's line of the facts; a carry card's names the pull
@@ -39,11 +40,11 @@ func (f SessionFacts) Line() string {
 	case f.Attempt == 0:
 		line += "."
 		if f.LineBound > 0 {
-			line += " " + lineBoundFact(f.LineBound) + " Every card of the plan that an agent builds is a direct card."
+			line += " " + lineBoundFact("The direct track's", f.LineBound) + " Each card you file is held to this bound."
 		}
 	default:
 		line += fmt.Sprintf("; session %d of the %d the policy allows before a human is asked.", f.Attempt, f.Sessions)
-		line += fmt.Sprintf(" This card plans at most %d changed lines, the direct track's line bound.", f.LineBound)
+		line += " " + lineBoundFact("This card's", f.LineBound)
 		if f.Attempt >= f.Sessions {
 			line += " It is the last one: push your work before it ends."
 		}

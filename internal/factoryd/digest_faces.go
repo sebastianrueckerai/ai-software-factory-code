@@ -183,8 +183,7 @@ func AnswerFor(key string, f cases.Facts) (cases.Answer, bool) {
 		if i := slices.Index(choices, a.Label); i >= 0 && i < len(changes) {
 			change = textutil.WordCut(changes[i], cardfaces.ChangeShown)
 		}
-		p, _ := cardfaces.PlanOn(f)
-		a.Effect = cardfaces.ChoiceEffect(change, a.Label == cases.FactString(f.Case, "recommended"), p.Round)
+		a.Effect = cardfaces.ChoiceEffect(change, a.Label == cases.FactString(f.Case, "recommended"))
 	}
 	if fill, ok := effectFills[a.Key()]; ok {
 		if e := fill(f); e != "" {

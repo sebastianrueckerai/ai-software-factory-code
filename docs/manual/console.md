@@ -239,13 +239,13 @@ resources page, a period that recurs and no instant.
   answer goes to the planner, and its next revision with no open question
   files the cards. Each answer's effect line says so from code, after the
   planner's line of what a choice changes: the recommended choice "The
-  plan stays as filed: no planner round.", any other choice, the free
-  answer and “Ask for changes” that the plan goes back to the planner for
-  another round, with the sessions, minutes and money of the round that
-  wrote the revision (the plan's sessions started since the revision
-  before, each up to its last ledger row, and the plan's ledger in that
-  span). Rung 2's statement of the question lists the same line for each
-  answer. The cards file `queued` on the direct track, and the
+  plan stays as filed.", any other choice "The plan goes back to the
+  planner.". The free answer and “Ask for changes” add the sessions,
+  minutes and money of the planner run that wrote the revision (the
+  plan's sessions started since the revision before, each up to its last
+  ledger row, and the plan's ledger in that span), so the cost stands
+  once. Rung 2's statement of the question lists the same line for each
+  answer and states the cost once after them. The cards file `queued` on the direct track, and the
   plan card ends done. A stale revision shows `the plan changed to
   revision <m>; reload` on the card. Each question's page and the
   confirmation's page offer “Ask for changes”, which posts a comment as the human, which the

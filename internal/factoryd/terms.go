@@ -6,7 +6,7 @@ package factoryd
 var Terms = map[string]string{
 	"session":         "A session is one run of an AI agent on a card, until it hands in its change or stops.",
 	"criterion":       "A criterion is one thing a plan says its work will do, written so that a test, an AI model or a human can check it.",
-	"hold-out":        "A hold-out is one more thing a plan must do, proposed by an AI review and checked by a test the building agents see only once it fails.",
+	"extra promise":   "An extra promise is one more thing a plan must do, proposed by an AI review and checked by a test the building agents see only once it fails.",
 	"check-in":        "A check-in is an AI step that weighs a card's open findings before its agent runs again, and stops the card when only a human can act.",
 	"spend limit":     "The spend limit is the most money a card may get, so adding money cannot take its budget past it, and a human can raise it.",
 	"successor":       "A successor is a new card that takes over a stuck card's work, with its code so far, its open findings and a budget of its own.",

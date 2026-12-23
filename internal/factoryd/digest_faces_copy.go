@@ -63,7 +63,7 @@ var effectFills = map[string]func(cases.Facts) string{
 	cases.AnswerConfirmPlan: func(f cases.Facts) string {
 		switch p, _ := cardfaces.PlanOn(f); {
 		case p.Asks > 0:
-			return "Answers other than the recommended choices go to the next planner round."
+			return "Answers other than the recommended choices go to the planner's next run."
 		case len(p.OffMain) > 0:
 			return "Reverts " + textutil.AndList(p.OffMain) + " from main, then the plan's cards start."
 		}

@@ -2567,6 +2567,9 @@ func withNow(msgs []factoryd.OperatorMessage, block string) []factoryd.OperatorM
 // row, a human's, are dropped: a resumed turn goes on from
 // the message, the cut answer or the tool results it stopped at. A
 // refusal row is the message the refused reply was answered with.
+// refusedReply opens a refusal row as the turn's context replays it.
+const refusedReply = "[the factory refused your reply] "
+
 func (t *turn) replay(rows []messenger.ChatMessage) []factoryd.OperatorMessage {
 	var msgs []factoryd.OperatorMessage
 	for _, m := range rows {
@@ -2576,7 +2579,9 @@ func (t *turn) replay(rows []messenger.ChatMessage) []factoryd.OperatorMessage {
 		earlier := m.ID <= t.upto
 		om := factoryd.OperatorMessage{Role: m.Role, Content: m.Content}
 		if m.Kind == messenger.MessageRefusal {
-			om.Role = "user"
+			// one fixed prefix, so the factory's refusal never reads as the
+			// human's words
+			om.Role, om.Content = "user", refusedReply+m.Content
 		}
 		if earlier && om.Role == "assistant" && m.Content != "" {
 			om.Content = "[said at " + saidAt(m.At) + "] " + m.Content

@@ -160,13 +160,13 @@ func followUpFindings(cards []plans.PlanCard) []string {
 		for _, f := range c.FollowUps {
 			switch {
 			case strings.TrimSpace(f.Card) == "":
-				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for no card: name the other card of this stage that does it, or drop the line", c.Key))
+				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for no card: %s it with the other card of this stage that does it, or without the line", c.Key, policy.ToolPutCard))
 			case f.Card == c.Key:
-				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for itself: name the other card of this stage that does it, or drop the line", c.Key))
+				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for itself: %s it with the other card of this stage that does it, or without the line", c.Key, policy.ToolPutCard))
 			case !slices.ContainsFunc(cards, func(o plans.PlanCard) bool { return o.Key == f.Card }):
-				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for card %s, which this stage lacks: add that card or drop the line", c.Key, f.Card))
+				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for card %s, which this stage lacks: %s that card, or %s %s without the line", c.Key, f.Card, policy.ToolPutCard, policy.ToolPutCard, c.Key))
 			case strings.TrimSpace(f.What) == "":
-				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for card %s in no words: say what that card does, or drop the line", c.Key, f.Card))
+				found = append(found, fmt.Sprintf("plan: card %s names follow-up work for card %s in no words: %s it with what that card does, or without the line", c.Key, f.Card, policy.ToolPutCard))
 			}
 		}
 	}
@@ -313,7 +313,7 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 	tool := plannerTools[step]
 	f, _, found, err := r.planGate(ctx, taskID, tool, []string{step})
 	if err != nil || found != nil {
-		return plans.PlanResult{Findings: found}, err
+		return plans.PlanResult{Findings: found, Gated: true}, err
 	}
 	refuse := func(found []string) (plans.PlanResult, error) {
 		r.planRefused(ctx, taskID, step, found)
@@ -449,7 +449,7 @@ func handedIn(tool string, err error) ([]string, error) {
 
 // handedInFindings refuse a call of tool on a plan handed in as revision.
 func handedInFindings(tool string, revision int) []string {
-	return []string{fmt.Sprintf("%s: the plan is handed in as revision %d, this session's answer: a change to it is a replan. End the session", tool, revision)}
+	return []string{fmt.Sprintf("%s: the plan is filed as revision %d, this session's answer: a change to it is a replan. End the session", tool, revision)}
 }
 
 // planGate reads what a call of tool on task taskID's plan reads first:
@@ -465,7 +465,7 @@ func (r *planning) planGate(ctx context.Context, taskID, tool string, steps []st
 	}
 	switch {
 	case t.Status != "running":
-		return planFiling{}, "", []string{"plan: the task is " + t.Status + ", not running"}, nil
+		return planFiling{}, "", []string{"plan: the task is " + t.Status + ", not running: end the session"}, nil
 	case t.Track != policy.TrackPlan:
 		return planFiling{}, "", []string{"plan: the task is not on the plan track"}, nil
 	}
@@ -483,7 +483,7 @@ func (r *planning) planGate(ctx context.Context, taskID, tool string, steps []st
 		return planFiling{}, "", handedInFindings(tool, f.st.revision), nil
 	}
 	if at = draft.at(f.path); !slices.Contains(steps, at) {
-		return planFiling{}, "", []string{fmt.Sprintf("%s: the run is at its %s step: file it with %s", tool, strings.TrimPrefix(at, "planner-"), plannerTools[at])}, nil
+		return planFiling{}, "", []string{fmt.Sprintf("%s: the run is at its %s step, which this tool does not serve: use that step's tools, and file with %s", tool, strings.TrimPrefix(at, "planner-"), plannerTools[at])}, nil
 	}
 	return f, at, nil, nil
 }

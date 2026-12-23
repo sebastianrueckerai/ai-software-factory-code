@@ -138,7 +138,7 @@ func (c *Console) replyStatement(ctx context.Context, id int64, level string) (s
 	var b strings.Builder
 	fmt.Fprintf(&b, "Case %d: a wake turn of this project's chat chose %s, with the text below. No human has read it. The project is at autonomy level %s.\n\n%s\n\n", id, first.Decision, level, first.Found)
 	b.WriteString("Read it and act with your tools, as that level lets you: handle it yourself if you can, or end with the outcome you judge right. End the case with `read_reply`, its `case_id` and one outcome:\n")
-	b.WriteString("- handled: you acted, or the text needs nothing more.\n- nothing: the text says nothing a human or a tool needs.\n- tell: a human must read it. Put the message in `text`.\n- ask: a human must decide. Put the question in `text` and two to four answers in `choices`.\n")
+	b.WriteString("- handled: you acted, or the text needs nothing more.\n- nothing: the text says nothing a human or a tool needs.\n- tell: a human must read it. Put the message in `text`.\n- ask: a human must decide. Put the question in `text` and its answers in `choices`.\n")
 	return b.String(), nil
 }
 
@@ -193,7 +193,7 @@ func (t *turn) checkReadReply(in *toolInput) error {
 // notDeciding is read_reply's refusal in a turn that neither decides a
 // wake nor reads a case: how this turn ends instead.
 func (t *turn) notDeciding() string {
-	const only = " `read_reply` ends only a watch's or a refill's wake, or the read of a wake's reply."
+	const only = " `read_reply` ends only a watched card's wake, a queue refill's wake, or the read of a wake's reply."
 	switch {
 	case t.a.caseWake():
 		ids := make([]string, len(t.wakeCases))

@@ -51,16 +51,16 @@ func TestTheSpecIsPutFieldByFieldAndHandedIn(t *testing.T) {
 		t.Fatalf("a hand-in of no spec: %+v", res)
 	}
 	wantText(t, "the first put", w.draft(policy.ToolPutSpec, map[string]any{"outcome": shortOutcome, "summary": shortSummary}),
-		"stored spec (new). No findings on this spec.\nThe hand-in still lacks 1 thing: plan_list shows them.")
+		"stored spec (new). No findings on this spec.\nThe filing still lacks 1 thing: plan_list shows them.")
 	wantText(t, "the list", w.draft(policy.ToolPlanList, answers.PlanList{}),
 		"The plan draft.\nSpec: outcome set (66 characters), glossary 0, deploy no, rules off not given, summary 74 characters. plan_read spec shows it whole.\n"+
 			"Stages: none, so the plan is one block of work. put_stage stores one.\n"+
-			"The hand-in would refuse:\n  - "+noRulesOff)
+			"The filing would refuse:\n  - "+noRulesOff)
 	glossary := []string{"slug: the short key a link gets", "click: one redirect served"}
 	wantText(t, "the glossary and rules_off", w.draft(policy.ToolPutSpec, map[string]any{"glossary": glossary, "rules_off": []string{}}),
-		"stored spec (changed: glossary, rules_off). No findings on this spec.\nThe hand-in would pass: hand it in with file_spec.")
+		"stored spec (changed: glossary, rules_off). No findings on this spec.\nThe filing would pass: file it with file_spec.")
 	wantText(t, "an empty outcome", w.draft(policy.ToolPutSpec, map[string]any{"outcome": ""}),
-		"stored spec (changed: outcome). 1 finding on this spec:\n- "+noOutcome+"\nPut it again with the fields that fix them.\nThe hand-in still lacks 1 thing: plan_list shows them.")
+		"stored spec (changed: outcome). 1 finding on this spec:\n- "+noOutcome+"\nPut it again with the fields that fix them.\nThe filing still lacks 1 thing: plan_list shows them.")
 	if res := w.handIn(stagesStepSpec, map[string]any{}); !slices.Equal(res.Findings, []string{noOutcome}) {
 		t.Fatalf("the hand-in of a spec without outcome: %+v", res)
 	}
@@ -68,9 +68,9 @@ func TestTheSpecIsPutFieldByFieldAndHandedIn(t *testing.T) {
 		t.Fatalf("plan_refused rows %+v, %v; want the two refused hand-ins, the outcome's last", rows, err)
 	}
 	wantText(t, "the outcome again", w.draft(policy.ToolPutSpec, map[string]any{"outcome": shortOutcome}),
-		"stored spec (changed: outcome). No findings on this spec.\nThe hand-in would pass: hand it in with file_spec.")
+		"stored spec (changed: outcome). No findings on this spec.\nThe filing would pass: file it with file_spec.")
 	wantText(t, "the same outcome", w.draft(policy.ToolPutSpec, map[string]any{"outcome": shortOutcome}),
-		"spec is unchanged: it holds every field given. No findings on this spec.\nThe hand-in would pass: hand it in with file_spec.")
+		"spec is unchanged: it holds every field given. No findings on this spec.\nThe filing would pass: file it with file_spec.")
 	wantText(t, "the read", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "spec"}),
 		"The spec, as put_spec takes it, 0 findings.\n```json\n{\n"+
 			`  "outcome": "`+shortOutcome+`",`+"\n"+
@@ -90,7 +90,7 @@ func TestTheSpecIsPutFieldByFieldAndHandedIn(t *testing.T) {
 			`put_spec: the arguments do not decode: json: unknown field "spec". Give the fields by put_spec's schema`},
 		"a glossary that is no list": {map[string]any{"glossary": "slug"},
 			"put_spec: the arguments do not decode: json: cannot unmarshal string into Go struct field SpecPut.SpecBody.glossary of type []string. Give the fields by put_spec's schema"},
-		"a put of a criterion": {map[string]any{"id": "links_crud"}, "put_criterion: the run is at its spec step: file it with file_spec"},
+		"a put of a criterion": {map[string]any{"id": "links_crud"}, "put_criterion: the run is at its spec step, which this tool does not serve: use that step's tools, and file with file_spec"},
 	} {
 		tool := policy.ToolPutSpec
 		if name == "a put of a criterion" {
@@ -106,7 +106,7 @@ func TestTheSpecIsPutFieldByFieldAndHandedIn(t *testing.T) {
 		t.Fatalf("the hand-in: %+v", res)
 	}
 	wantRefused(t, "a put after the hand-in", w.draft(policy.ToolPutSpec, map[string]any{"outcome": "Another."}),
-		"put_spec: the run is at its criteria step: file it with file_criteria")
+		"put_spec: the run is at its criteria step, which this tool does not serve: use that step's tools, and file with file_criteria")
 	for _, c := range stagesCriteria().Criteria {
 		w.draft(policy.ToolPutCriterion, c)
 	}
@@ -138,25 +138,25 @@ func TestACriterionIsPutChangedReadListedAndDropped(t *testing.T) {
 	}
 	links := stagesCriteria().Criteria[0]
 	wantText(t, "links_crud", w.draft(policy.ToolPutCriterion, links),
-		"stored criterion links_crud (new). No findings on this criterion.\nThe hand-in would pass: hand it in with file_criteria.")
+		"stored criterion links_crud (new). No findings on this criterion.\nThe filing would pass: file it with file_criteria.")
 	const fields = "plan: criterion redirect_302: kind test names its claim, its inputs, its expected numbers, its suite and its test's name"
 	wantText(t, "redirect_302 without its fields", w.draft(policy.ToolPutCriterion, map[string]any{"id": "redirect_302", "kind": "test", "promise": "A short link sends its visitor on.", "claim": "a slug redirects"}),
-		"stored criterion redirect_302 (new). 1 finding on this criterion:\n- "+fields+"\nPut redirect_302 again with the fields that fix them.\nThe hand-in still lacks 1 thing: plan_list shows them.")
+		"stored criterion redirect_302 (new). 1 finding on this criterion:\n- "+fields+"\nPut redirect_302 again with the fields that fix them.\nThe filing still lacks 1 thing: plan_list shows them.")
 	wantText(t, "redirect_302's fields", w.draft(policy.ToolPutCriterion, map[string]any{"id": "redirect_302", "inputs": "GET /abc", "expected": "302", "suite": "internal/links", "name": "TestRedirect"}),
-		"stored criterion redirect_302 (changed: expected, inputs, name, suite). No findings on this criterion.\nThe hand-in would pass: hand it in with file_criteria.")
+		"stored criterion redirect_302 (changed: expected, inputs, name, suite). No findings on this criterion.\nThe filing would pass: file it with file_criteria.")
 	const (
 		outside   = `plan: criterion all_green: suite "../up": a package path inside the repository, with no .. segment`
 		noPromise = "plan: criterion all_green: promise empty: write the claim in plain words for a human who did not read the plan"
 	)
 	wantText(t, "all_green", w.draft(policy.ToolPutCriterion, map[string]any{"id": "all_green", "kind": "invariant", "suite": "../up"}),
-		"stored criterion all_green (new). 2 findings on this criterion:\n- "+outside+"\n- "+noPromise+"\nPut all_green again with the fields that fix them.\nThe hand-in still lacks 2 things: plan_list shows them.")
+		"stored criterion all_green (new). 2 findings on this criterion:\n- "+outside+"\n- "+noPromise+"\nPut all_green again with the fields that fix them.\nThe filing still lacks 2 things: plan_list shows them.")
 	wantText(t, "the list", w.draft(policy.ToolPlanList, answers.PlanList{}),
 		"The plan draft.\nSpec: outcome set (66 characters), glossary 2, deploy no, rules off none, summary 74 characters. plan_read spec shows it whole.\n"+
 			"Stages: none, so the plan is one block of work. put_stage stores one.\nCriteria: 3\n"+
 			`  links_crud    test       cited by -  0 findings  "A link made through the API is kept."`+"\n"+
 			`  redirect_302  test       cited by -  0 findings  "A short link sends its visitor on."`+"\n"+
 			`  all_green     invariant  cited by -  2 findings  "The tests in ../up stay green."`+"\n"+
-			"The hand-in would refuse:\n  - "+outside+"\n  - "+noPromise)
+			"The filing would refuse:\n  - "+outside+"\n  - "+noPromise)
 	one := "criterion links_crud: cited by -, 0 findings.\n```json\n{\n" +
 		`  "id": "links_crud",` + "\n" +
 		`  "kind": "test",` + "\n" +
@@ -180,11 +180,11 @@ func TestACriterionIsPutChangedReadListedAndDropped(t *testing.T) {
 		want string
 	}{
 		"a read of no criterion":   {policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: "nope"}, "plan_read: the draft holds no criterion nope. plan_list names the criteria it holds"},
-		"a drop without a reason":  {policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "all_green"}, "plan_drop: give a reason, one line: what makes all_green needless"},
+		"a drop without a reason":  {policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "all_green"}, "plan_drop: the reason is empty, longer than 300 characters or more than one line: give one line on what makes all_green needless"},
 		"a drop of no criterion":   {policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "nope", Reason: "Gone."}, "plan_drop: the draft holds no criterion nope. plan_list names the criteria it holds"},
 		"a drop of a card":         {policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "Gone."}, `plan_drop: of "card": the criteria step drops no cards. Give of stage or of criterion`},
-		"a put of a card":          {policy.ToolPutCard, stagesFoundation(), "put_card: the run is at its criteria step: file it with file_criteria"},
-		"a put of the spec":        {policy.ToolPutSpec, map[string]any{"outcome": "x"}, "put_spec: the run is at its criteria step: file it with file_criteria"},
+		"a put of a card":          {policy.ToolPutCard, stagesFoundation(), "put_card: the run is at its criteria step, which this tool does not serve: use that step's tools, and file with file_criteria"},
+		"a put of the spec":        {policy.ToolPutSpec, map[string]any{"outcome": "x"}, "put_spec: the run is at its criteria step, which this tool does not serve: use that step's tools, and file with file_criteria"},
 		"an unknown field":         {policy.ToolPutCriterion, map[string]any{"id": "x_y", "cards": []string{}}, `put_criterion: the arguments do not decode: json: unknown field "cards". Give the fields by put_criterion's schema`},
 		"a capital in the id":      {policy.ToolPutCriterion, map[string]any{"id": "Links"}, `put_criterion: id "Links": snake_case, 2 to 32. Choose another id`},
 		"no id":                    {policy.ToolPutCriterion, map[string]any{"kind": "test"}, `put_criterion: id "": snake_case, 2 to 32. Choose another id`},
@@ -200,7 +200,7 @@ func TestACriterionIsPutChangedReadListedAndDropped(t *testing.T) {
 	if res := w.handIn(stagesStepCrit, map[string]any{}); len(res.Findings) > 0 {
 		t.Fatalf("the hand-in: %+v", res)
 	}
-	wantRefused(t, "a put after the hand-in", w.draft(policy.ToolPutCriterion, links), "put_criterion: the run is at its cards step: file it with file_cards")
+	wantRefused(t, "a put after the hand-in", w.draft(policy.ToolPutCriterion, links), "put_criterion: the run is at its cards step, which this tool does not serve: use that step's tools, and file with file_cards")
 	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "criteria"}).Text; !strings.HasPrefix(got, "Criteria: 2\n  links_crud    test  cited by -  0 findings") {
 		t.Fatalf("the cards step's list of the criteria:\n%s", got)
 	}
@@ -218,13 +218,13 @@ func TestAKindChangeNamesEveryFieldOfTheOldKind(t *testing.T) {
 	wantText(t, "test to human", w.draft(policy.ToolPutCriterion, map[string]any{"id": "links_crud", "kind": "human", "evidence": "the stored link on the list page"}),
 		"stored criterion links_crud (changed: evidence, kind). 1 finding on this criterion:\n"+
 			"- plan: criterion links_crud: kind human does not use inputs, expected, suite or name, which this criterion sets: empty them, or give the criterion the kind that uses them\n"+
-			"Put links_crud again with the fields that fix them.\nThe hand-in still lacks 1 thing: plan_list shows them.")
+			"Put links_crud again with the fields that fix them.\nThe filing still lacks 1 thing: plan_list shows them.")
 	wantText(t, "the name left", w.draft(policy.ToolPutCriterion, map[string]any{"id": "links_crud", "inputs": "", "expected": "", "suite": ""}),
 		"stored criterion links_crud (changed: expected, inputs, suite). 1 finding on this criterion:\n"+
 			"- plan: criterion links_crud: kind human does not use name, which this criterion sets: empty it, or give the criterion the kind that uses it\n"+
-			"Put links_crud again with the fields that fix them.\nThe hand-in still lacks 1 thing: plan_list shows them.")
+			"Put links_crud again with the fields that fix them.\nThe filing still lacks 1 thing: plan_list shows them.")
 	wantText(t, "the name emptied", w.draft(policy.ToolPutCriterion, map[string]any{"id": "links_crud", "name": ""}),
-		"stored criterion links_crud (changed: name). No findings on this criterion.\nThe hand-in would pass: hand it in with file_criteria.")
+		"stored criterion links_crud (changed: name). No findings on this criterion.\nThe filing would pass: file it with file_criteria.")
 }
 
 // A stage adds or replaces at most its shape's bound of criteria, 10 for
@@ -249,7 +249,7 @@ func TestTheCriteriaStopAtTheirBound(t *testing.T) {
 		}
 	}
 	wantRefused(t, "an eleventh", w.draft(policy.ToolPutCriterion, green(10)),
-		"put_criterion: the plan's stage adds or replaces 10 criteria, its bound. Leave this one to a later stage with put_stage, or plan_drop one it adds or replaces")
+		"put_criterion: the plan adds or replaces 10 criteria, its bound. Leave this one to a later stage with put_stage, or plan_drop one it adds or replaces")
 	if res := w.draft(policy.ToolPutCriterion, map[string]any{"id": "green_3", "promise": "Every test stays green."}); !strings.HasPrefix(res.Text, "stored criterion green_3 (changed: promise). ") {
 		t.Fatalf("a change at the bound: %+v", res)
 	}
@@ -333,12 +333,12 @@ func TestAReplanReplacesAndRetiresCriteria(t *testing.T) {
 		"dropped criterion demo_ok. No card cites it. put_criterion with id demo_ok alone puts it back as revision 1 holds it.")
 	for id, how := range map[string]string{"export_png": "replaced by export_png_2x", "demo_ok": "retired"} {
 		wantRefused(t, "a drop of "+id, w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: id, Reason: "Gone."}), "plan_drop: criterion "+id+" is already "+how)
-		if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: id}).Text; !strings.HasPrefix(got, "criterion "+id+" leaves the plan's criteria with the hand-in: "+how+
+		if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: id}).Text; !strings.HasPrefix(got, "criterion "+id+" leaves the plan's criteria with the filing: "+how+
 			". put_criterion with its id alone puts it back as revision 1 holds it:\n```json\n{\n  \"id\": \""+id+"\",") {
 			t.Fatalf("a read of %s:\n%s", id, got)
 		}
 	}
-	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "criteria"}).Text; !strings.Contains(got, "\nLeaving the plan's criteria with the hand-in: export_png (replaced by export_png_2x), demo_ok (retired).\n") {
+	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "criteria"}).Text; !strings.Contains(got, "\nLeaving the plan's criteria with the filing: export_png (replaced by export_png_2x), demo_ok (retired).\n") {
 		t.Fatalf("the list:\n%s", got)
 	}
 	_, _, cards := whiteboard()
@@ -386,13 +386,13 @@ func TestACriterionsSuiteInAProofsDirectoryIsAFinding(t *testing.T) {
 	}
 	c := criteria.Criteria[0]
 	c.Suite = "./proofs/board_crud"
-	const found = `plan: criterion board_crud: suite "./proofs/board_crud" lies under proofs/, where the prover writes the hold-outs' tests, which no card may list: ` +
+	const found = `plan: criterion board_crud: suite "./proofs/board_crud" lies under proofs/, where the prover writes the extra promises' tests, which no card may list: ` +
 		"name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there"
 	wantText(t, "board_crud in proofs/", w.draft(policy.ToolPutCriterion, c),
-		"stored criterion board_crud (new). 1 finding on this criterion:\n- "+found+"\nPut board_crud again with the fields that fix them.\nThe hand-in still lacks 1 thing: plan_list shows them.")
+		"stored criterion board_crud (new). 1 finding on this criterion:\n- "+found+"\nPut board_crud again with the fields that fix them.\nThe filing still lacks 1 thing: plan_list shows them.")
 	if got := w.draft(policy.ToolPutCriterion, map[string]any{"id": "board_crud", "suite": "./internal/proofs"}); !strings.HasPrefix(got.Text, "stored criterion board_crud (changed: suite). No findings on this criterion.\n") {
 		t.Fatalf("board_crud in internal/proofs: %q, refused %q; want no finding on the criterion", got.Text, got.Findings)
 	}
 	wantText(t, "board_crud in internal/board", w.draft(policy.ToolPutCriterion, map[string]any{"id": "board_crud", "suite": "internal/board"}),
-		"stored criterion board_crud (changed: suite). No findings on this criterion.\nThe hand-in would pass: hand it in with file_criteria.")
+		"stored criterion board_crud (changed: suite). No findings on this criterion.\nThe filing would pass: file it with file_criteria.")
 }

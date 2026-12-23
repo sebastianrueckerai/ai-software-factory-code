@@ -49,14 +49,12 @@ const (
 	CatchCriterion  = "criterion"
 )
 
-// The plan's caps: a card's directories and acceptance items, the
-// questions, and a stage's title and summary.
+// The plan's caps: a card's directories and acceptance items, and the
+// questions.
 const (
 	maxCardDirs       = 10
 	MaxCardAcceptance = policy.MaxCardAcceptance
 	maxQuestions      = 5
-	maxStageTitle     = 70
-	maxStageSummary   = 600
 )
 
 // PlanApprovalReason is the reason of the plan approval of revision of
@@ -511,7 +509,7 @@ func criterionFindings(c plans.PlanCriterion) []string {
 			add("%s", f)
 		}
 		if strings.HasPrefix(path.Clean(c.Suite)+"/", proofsDir+"/") {
-			add("suite %q lies under %s/, where the prover writes the hold-outs' tests, which no card may list: name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there", c.Suite, proofsDir)
+			add("suite %q lies under %s/, where the prover writes the extra promises' tests, which no card may list: name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there", c.Suite, proofsDir)
 		}
 		if c.Name != "" && !proofName.MatchString(c.Name) {
 			const name = "a test's name of letters, digits, _ and the / of a subtest, such as TestSizeBound or TestSizeBound/over"
@@ -614,7 +612,7 @@ func integrationItems(st replanState, p plans.Plan) (plans.Plan, []string) {
 		}
 		if _, ok := st.started[c.Key]; ok {
 			k, _ := st.recordCard(c.Key)
-			found = append(found, fmt.Sprintf("plan: the criteria %s brings in changed, and its integration card %s started against revision %d: %s %s to stop it, and put a new integration card",
+			found = append(found, fmt.Sprintf("plan: the criteria of %s changed, and its integration card %s started against revision %d: %s %s to stop it, and put a new integration card",
 				stageWords(p.Stage), c.Key, k.PlanRevision, policy.ToolPlanDrop, c.Key))
 			continue
 		}
@@ -702,7 +700,7 @@ func cardFindings(c plans.PlanCard, limits policy.Limits, pins map[string]policy
 // the rung each card starts on, and the hand-in carries the finding until
 // it does.
 func noRung(key string) string {
-	return fmt.Sprintf("plan: card %s: no rung. Name it with put_card: cheap starts the card on small, for routine, well-specified work; frontier starts it on big, for hard work. Give rung_reason, one line on why", key)
+	return fmt.Sprintf("plan: card %s: no rung, %s. Name it with put_card, and give rung_reason, one line on why", key, writingguide.RungLine)
 }
 
 // planBriefs passes cards, a plan's new cards, through the filing door
@@ -1206,8 +1204,7 @@ func cardGuide(shape policy.PlanShape, pins map[string]policy.ImagePin) string {
 		if shape.Foundation {
 			butFoundation = " but a foundation"
 		}
-		g += "The integration card turns the spec's acceptance tests into tests under acceptance/ and makes them pass, after every other card of its stage. " +
-			"Every card but the foundation and the integration card cites the criterion its acceptance item works on. " +
+		g += "The integration card of each stage turns the spec's acceptance tests into tests under acceptance/ and makes them pass. " +
 			"When the criteria fall into two sets whose cards share nothing" + butFoundation + ", you may ask in a question whether they should be two plans. "
 	}
 	if shape.Minimum() == 1 {
@@ -1374,7 +1371,7 @@ var ErrDecisionReserved = errors.New("a decision belongs to the confirmation que
 
 // ErrReviseWords refuses a revise without words: they go to the next
 // planner round as findings.
-var ErrReviseWords = errors.New("a revise carries its words to the next planner round")
+var ErrReviseWords = errors.New("a revise carries its words to the planner's next run")
 
 // ConfirmedByAnswers tells whether a revision asks questions and every
 // answer keeps it as filed (AsFiled): it then files with no planner
@@ -1617,9 +1614,9 @@ func (r *planning) startEscalated(ctx context.Context, taskID string, start *ses
 // noPlanFindings are the findings of a planner step that filed nothing: the
 // missing filing, the last message it answered or why it answered none,
 // the way on from a step cut at its output limit, and the files it read
-// when it read any, the way on from the step's tools when reading is what
-// the work measured: those offered and its built-in ones after the
-// project's change.
+// with the way on from the step's tools when reading is what the work
+// measured: those offered and its built-in ones after the project's
+// change.
 func noPlanFindings(step string, change policy.StepChange, text, why string, work sessionWork, tools []string) []string {
 	found := []string{"plan: the session ended without filing through the " + plannerTools[step] + " tool"}
 	if text == "" {
@@ -1630,9 +1627,9 @@ func noPlanFindings(step string, change policy.StepChange, text, why string, wor
 	if work.last.cut() != "" {
 		found = append(found, "plan: a model step cut at its output limit loses the answer it was writing: "+cmp.Or(prompts.CutWay(tools), "file earlier and smaller"))
 	}
-	if len(work.reads) > 0 {
-		p, _ := prompts.ProfileOf(step, change)
-		found = append(found, readsFinding(work, slices.Concat(tools, p.Tools.Builtin)))
+	p, _ := prompts.ProfileOf(step, change)
+	if read := readsFinding(work, slices.Concat(tools, p.Tools.Builtin)); read != "" {
+		found = append(found, read)
 	}
 	return found
 }
@@ -1669,7 +1666,7 @@ func (r *planning) indexBrief(ctx context.Context, t kernel.Task, repo kernel.Re
 	case step == stepPlanRevert:
 		text += "Your last filing was refused for these:\n  - " + strings.Join(also, "\n  - ")
 	default:
-		text += "\nThe last hand-in was refused for these too:\n  - " + strings.Join(also, "\n  - ")
+		text += "\nThe last filing was refused for these too:\n  - " + strings.Join(also, "\n  - ")
 	}
 	return r.Scrub.String(strings.TrimSpace(text)), nil
 }
@@ -1693,7 +1690,7 @@ func (r *planning) planDraftNote(ctx context.Context, taskID string, kind caseki
 	if len(d.Findings) == 0 {
 		return "", nil
 	}
-	return fmt.Sprintf("The planner's last hand-in was refused for %s.", textutil.Plural(len(d.Findings), "finding", "findings")), nil
+	return fmt.Sprintf("The planner's last filing was refused for %s.", textutil.Plural(len(d.Findings), "finding", "findings")), nil
 }
 
 // draftHolds is the sentence that counts draft d's items by kind, the
@@ -1761,15 +1758,16 @@ var outlined = []string{".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".p
 const readHeavy = 256 << 10
 
 // readsFinding tells the next planner session, of tools, what the last
-// one read, and when its tool calls took half its time or past readHeavy
-// bytes, the way to read less; with outline, the code files go through it.
+// one read and the way to read less, when its tool calls took half its
+// time or past readHeavy bytes, "" else: light reads change nothing the
+// next session does. With outline, the code files go through it.
 func readsFinding(work sessionWork, tools []string) string {
 	paths := work.reads
+	if len(paths) == 0 || work.toolTime*2 < work.ran && work.toolBytes < readHeavy {
+		return ""
+	}
 	read := fmt.Sprintf("the planner session read %d files before it ended, %d bytes in %s of tool calls: %s. Their text ended with it",
 		len(paths), work.toolBytes, work.toolTime.Round(time.Millisecond), textutil.Truncate(strings.Join(paths, ", "), maxPlanEcho))
-	if work.toolTime*2 < work.ran && work.toolBytes < readHeavy {
-		return read
-	}
 	way := "grep the files for what the plan needs, and read only that part."
 	if slices.Contains(tools, policy.ToolDigest) {
 		way = "digest the files where the plan needs their detail, and read raw only the part a digest points at."
@@ -2538,7 +2536,7 @@ func specChanged(prev, next plans.Plan) bool {
 // read.
 func ConfirmationQuestion(revision int, p plans.Plan, dropped []string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Confirmation of the spec and the criteria of plan revision %d: Confirm the plan fixes the spec and the criteria; Ask for changes sends your words to the next planner round. The criteria are fixed only when this is confirmed.",
+	fmt.Fprintf(&b, "Confirmation of the spec and the criteria of plan revision %d: Confirm accepts them as this revision states them, and Ask for changes sends your words to the planner. A later revision that changes them asks again.",
 		revision)
 	if p.Spec != nil {
 		if o := strings.TrimSpace(p.Spec.Outcome); o != "" {
@@ -3163,4 +3161,4 @@ func PlanHumanAsk(plan kernel.Task, title string) cases.HumanAsk {
 
 // ErrHoldoutsOpen refuses a confirmation answer while its round's
 // proposals wait for the human's okay or drop.
-var ErrHoldoutsOpen = errors.New("the round's hold-outs wait for your okay or drop")
+var ErrHoldoutsOpen = errors.New("this revision's extra promises wait to be kept or dropped")

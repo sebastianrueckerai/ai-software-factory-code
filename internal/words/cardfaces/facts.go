@@ -300,7 +300,7 @@ func JudgedStep(s carddigest.DigestStep, e kernel.Event) carddigest.DigestStep {
 	case d.Refused != "":
 		parts = append(parts, "the plan took no replan")
 	case d.Spent:
-		parts = append(parts, "a judgment of this plan had its planner round already")
+		parts = append(parts, "a judgment of this plan had its planner run already")
 	}
 	s.Outcome, s.State = strings.Join(parts, ", "), strings.Join(d.Climbs, " ")
 	return s
@@ -538,7 +538,7 @@ func OpenedDetail(b *strings.Builder, e kernel.Event) {
 		fmt.Fprintf(b, "%s in %s at %s\n", word("name"), word("suite"), word("path"))
 	}
 	if hold := word("holdout"); hold != "" {
-		b.WriteString("hold-out: " + hold + "\n")
+		b.WriteString("extra promise: " + hold + "\n")
 	}
 	b.WriteString("code:\n")
 	for line := range strings.Lines(word("code")) {
@@ -1079,25 +1079,40 @@ type PlanRound struct {
 
 // AsFiledEffect is what an answer that keeps a plan's revision as filed
 // does.
-const AsFiledEffect = "The plan stays as filed: no planner round."
+const AsFiledEffect = "The plan stays as filed."
 
-// AnotherRound is what an answer that changes a plan's revision does: the
+// BackEffect is what an answer that changes a plan's revision does: the
 // plan goes back to the planner, with the answer's words where it has
-// them, and what the round that wrote the revision cost.
-func AnotherRound(r PlanRound, with string) string {
-	back := "The plan goes back to the planner" + with + " for another round"
+// them.
+func BackEffect(with string) string {
+	return "The plan goes back to the planner" + with + "."
+}
+
+// RoundCost is what the planner run that wrote r's revision cost, ""
+// when the ledger holds no session of it.
+func RoundCost(r PlanRound) string {
 	if r.Sessions == 0 {
-		return back + "."
+		return ""
 	}
-	return fmt.Sprintf("%s; the round that wrote revision %d took %s, %s and %s EUR.", back, r.Revision,
+	return fmt.Sprintf("the planner run that wrote revision %d took %s, %s and %s EUR", r.Revision,
 		textutil.Plural(r.Sessions, "session", "sessions"), cases.MinutesWord(r.Time), textutil.EUR(r.EUR))
+}
+
+// AnotherRound is BackEffect with what the planner run that wrote the
+// revision cost (RoundCost), for an answer that stands alone.
+func AnotherRound(r PlanRound, with string) string {
+	if cost := RoundCost(r); cost != "" {
+		return "The plan goes back to the planner" + with + "; " + cost + "."
+	}
+	return BackEffect(with)
 }
 
 // ChoiceEffect is the effect of choice on a plan's question: the
 // planner's line of what it changes, then AsFiledEffect for the choice the
-// revision was planned on, AnotherRound for any other.
-func ChoiceEffect(change string, recommended bool, r PlanRound) string {
-	end := AnotherRound(r, "")
+// revision was planned on, BackEffect for any other. The cost of the run
+// stands once beside the choices.
+func ChoiceEffect(change string, recommended bool) string {
+	end := BackEffect("")
 	if recommended {
 		end = AsFiledEffect
 	}

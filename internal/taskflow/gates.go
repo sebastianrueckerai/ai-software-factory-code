@@ -682,7 +682,7 @@ func (t *taskRun) criteria(out *gateresults.CriteriaResult, commit string) (verd
 				return v, true, nil
 			}
 		case len(res.Findings) > 0:
-			return verdict{findings: res.Findings, reason: "the hold-out settlement has findings", requested: true}, true, nil
+			return verdict{findings: res.Findings, reason: "the settlement of the extra promises has findings", requested: true}, true, nil
 		}
 		continue // settled, or the answer said run it again: the gate runs again
 	}

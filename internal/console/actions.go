@@ -964,7 +964,7 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 	}
 	switch {
 	case answer == "" && decision == factoryd.DecisionRevise:
-		return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the next planner round.")
+		return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the planner's next run.")
 	case answer == "" && decision != plans.DecisionConfirm, utf8.RuneCountInString(answer) > maxPlanAnswer:
 		return "", refuse(http.StatusBadRequest, fmt.Sprintf("an answer of 1 to %d characters is required", maxPlanAnswer))
 	}
@@ -998,11 +998,11 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 	case errors.Is(err, kernel.ErrNotFound):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d revision %d has no question %d.", t.IssueNumber, revision, idx))
 	case errors.Is(err, factoryd.ErrDecisionRequired):
-		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d is its confirmation: Confirm the plan fixes the spec and the criteria, Ask for changes sends your words to the planner.", idx, t.IssueNumber))
+		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d is its confirmation: Confirm accepts the spec and the criteria as this revision states them, and Ask for changes sends your words to the planner.", idx, t.IssueNumber))
 	case errors.Is(err, factoryd.ErrDecisionReserved):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d takes an answer, not a decision.", idx, t.IssueNumber))
 	case errors.Is(err, factoryd.ErrReviseWords):
-		return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the next planner round.")
+		return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the planner's next run.")
 	case errors.Is(err, factoryd.ErrHoldoutsOpen):
 		return "", c.holdoutsWait(ctx, a, t, revision)
 	case errors.Is(err, factoryd.ErrAnswerUnsignalled):
@@ -1027,7 +1027,7 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 		case slices.ContainsFunc(qs, func(q plans.PlanQuestion) bool { return !q.Answered() }):
 			return fmt.Sprintf("Confirmed plan #%d; it waits for the answers still open.", t.IssueNumber), nil
 		case len(qs) > 0 && !factoryd.ConfirmedByAnswers(qs):
-			return fmt.Sprintf("Confirmed plan #%d; answers other than the recommended choices go to the next planner round.", t.IssueNumber), nil
+			return fmt.Sprintf("Confirmed plan #%d; answers other than the recommended choices go to the planner's next run.", t.IssueNumber), nil
 		}
 		return fmt.Sprintf("Confirmed plan #%d; its cards file.", t.IssueNumber), nil
 	case factoryd.DecisionRevise:
@@ -1194,7 +1194,7 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 		}
 		switch {
 		case text == "" && ans.Decision == factoryd.DecisionRevise:
-			return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the next planner round.")
+			return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the planner's next run.")
 		case text == "" && ans.Decision != plans.DecisionConfirm, utf8.RuneCountInString(text) > maxPlanAnswer:
 			return "", refuse(http.StatusBadRequest, fmt.Sprintf("an answer of 1 to %d characters is required", maxPlanAnswer))
 		}
@@ -1215,11 +1215,11 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 	case errors.Is(err, kernel.ErrNotFound):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d revision %d has no such question.", t.IssueNumber, revision))
 	case errors.Is(err, factoryd.ErrDecisionRequired):
-		return "", refuse(http.StatusConflict, "One of those questions is its confirmation: Confirm the plan fixes the spec and the criteria, Ask for changes sends your words to the planner.")
+		return "", refuse(http.StatusConflict, "One of those questions is its confirmation: Confirm accepts the spec and the criteria as this revision states them, and Ask for changes sends your words to the planner.")
 	case errors.Is(err, factoryd.ErrDecisionReserved):
 		return "", refuse(http.StatusConflict, "One of those questions takes an answer, not a decision.")
 	case errors.Is(err, factoryd.ErrReviseWords):
-		return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the next planner round.")
+		return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the planner's next run.")
 	case errors.Is(err, factoryd.ErrHoldoutsOpen):
 		return "", c.holdoutsWait(ctx, a, t, revision)
 	case errors.Is(err, factoryd.ErrAnswerUnsignalled):
@@ -3440,8 +3440,9 @@ func waitsOnAnswer(t kernel.Task) bool {
 }
 
 // commentCheck is a's comment check of text on card t: up to 64 KiB, an
-// issue to post it on, no agent's comment on a plan, and an answer's
-// bound on a card that waits for one.
+// issue to post it on, no agent's comment on a plan, which names the one
+// door its state takes words through, and an answer's bound on a card
+// that waits for one.
 func commentCheck(a actor, t kernel.Task, text string) error {
 	text = strings.TrimSpace(text)
 	switch {
@@ -3449,8 +3450,10 @@ func commentCheck(a actor, t kernel.Task, text string) error {
 		return refuse(http.StatusBadRequest, "a comment of up to 64 KiB is required")
 	case t.IssueNumber == 0:
 		return refuse(http.StatusConflict, "The card has no issue yet.")
+	case t.Track == policy.TrackPlan && a.decider == "agent" && t.Status == "running":
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("A comment on plan #%d is a change request its planner reads: tell its running or next planner session with `tell_card`.", t.IssueNumber))
 	case t.Track == policy.TrackPlan && a.decider == "agent":
-		return refuseAgent(http.StatusConflict, fmt.Sprintf("A comment on plan #%d is a change request its planner reads: ask for one with `request_changes`, send the plan back with `replan`, or tell its running or next planner session with `tell_card`.", t.IssueNumber))
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("A comment on plan #%d is a change request its planner reads: ask for one with `request_changes`.", t.IssueNumber))
 	case waitsOnAnswer(t):
 		return answerFits(text)
 	}
@@ -3487,7 +3490,11 @@ func (c *Console) doSteer(ctx context.Context, a actor, id, text string) (string
 	}
 	text, github, chat := scrubTokens(strings.TrimSpace(text))
 	if text == "" || len(text) > steerMax {
-		return "", refuse(http.StatusBadRequest, "a message of up to 32 KiB is required")
+		size := "empty"
+		if text != "" {
+			size = fmt.Sprintf("%d KiB", (len(text)+1023)>>10)
+		}
+		return "", refuse(http.StatusBadRequest, fmt.Sprintf("The message is %s, and a message holds 1 byte to %d KiB.", size, steerMax>>10))
 	}
 	t, err := c.cardIn(ctx, a, id)
 	if err != nil {

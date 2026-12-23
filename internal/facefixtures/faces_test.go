@@ -347,17 +347,17 @@ func TestBudgetFloorWithFindingsAsksOnce(t *testing.T) {
 
 // A plan question's choices say from code what each costs: the planner's
 // line of what it changes, then that the recommended one keeps the plan as
-// filed, and that any other, the human's own words included, sends the
-// plan back to the planner, at what the round that wrote the revision
-// cost; the confirmation's Ask for changes says the same.
+// filed, and that any other sends the plan back to the planner; the
+// human's own words and the confirmation's Ask for changes say what the
+// planner run that wrote the revision cost.
 func TestAPlanAnswersEffectSaysTheRoundItCostsOrSaves(t *testing.T) {
 	round := cardfaces.PlanFacts{Round: cardfaces.PlanRound{Revision: 1, Sessions: 3, Time: 98 * time.Minute, EUR: 1.94}}
-	const back = " for another round; the round that wrote revision 1 took 3 sessions, 98 minutes and 1.94 EUR."
+	const back = "; the planner run that wrote revision 1 took 3 sessions, 98 minutes and 1.94 EUR."
 	want := map[casekinds.CaseKind]map[string]string{
 		casekinds.CasePlanQuestion: {
-			"One day":             "The feed shows the last day of events. The plan goes back to the planner" + back,
-			"One week":            "The feed shows the last week of events. The plan goes back to the planner" + back,
-			"The 500 newest rows": "The feed shows the 500 newest events, whatever their age. The plan stays as filed: no planner round.",
+			"One day":             "The feed shows the last day of events. The plan goes back to the planner.",
+			"One week":            "The feed shows the last week of events. The plan goes back to the planner.",
+			"The 500 newest rows": "The feed shows the 500 newest events, whatever their age. The plan stays as filed.",
 			"Answer in my words":  "The plan goes back to the planner with your words" + back,
 		},
 		casekinds.CasePlanConfirmation: {"Ask for changes": "The plan goes back to the planner with your note" + back},

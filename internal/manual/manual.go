@@ -37,15 +37,15 @@ failed, closed: the card ends without a merge.
 // Plans is the manual's section on how a plan becomes a feature.
 const Plans = `A feature is built from a plan card. A roadmap item makes one, and so does an issue with the label plan.
 
-plan card --> spec and criteria --> confirmation --> cards --> integration card --> plan closed
+plan card --> spec, stages and criteria --> confirmation --> per stage: cards --> integration card --> stage gate --> next stage or plan closed
 
-1. The planner reads the repository and writes the spec: the outcome, a glossary and the criteria. A criterion is one promise with an id. A test, a test suite, a model or a human settles it.
-2. A human confirms the spec and its criteria. Then they are fixed. A card that finds one wrong raises a question and rewrites nothing. A project on full auto confirms without a human.
-3. The planner files the cards in dependency order: foundation cards first, the integration card last. Every other card cites the criteria it works for. A plan holds its work in stages: each stage has its own cards and integration card, and its gate runs every criterion of the plan.
-4. The prover writes one test for each criterion. No card's sandbox holds these tests.
+1. The planner reads the repository and writes the spec, the plan's stages in build order and the criteria. A criterion is one promise with an id. A test, a test suite, a model or a human settles it.
+2. A human confirms the spec and its criteria. A card that finds one wrong raises a question and rewrites nothing. Only a replan or the turn of a later stage changes the criteria: a changed criterion files under a new id that replaces the old one, and a revision that changes them asks for confirmation again. A project on full auto confirms without a human.
+3. The planner files the cards of one stage in dependency order: foundation cards first, the stage's integration card last. Every other card cites the criteria it works for.
+4. The prover writes one test for each criterion and for each extra promise a human kept: a claim the criteria missed. No card's sandbox holds these tests.
 5. Each card runs as every card does. A merged card is evidence for its criteria, not the verdict.
-6. On the integration card every test runs on the assembled feature. A green test meets its criterion. Any other test goes to the builder with its code and its output, and the builder fixes the work or the test.
-7. The plan closes when every criterion is met or waived.
+6. On a stage's integration card every current test runs on the assembled feature. A green test meets its criterion. Any other test goes to the builder with its code and its output, and the builder fixes the work or the test.
+7. Once every current criterion is met or waived, the next stage starts. After the last stage the plan closes.
 `
 
 // Images is the manual's section on sandbox images.

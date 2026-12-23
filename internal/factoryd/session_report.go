@@ -358,7 +358,8 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 	case out.start != nil:
 		end.why, end.start = out.start.Error(), out.start
 	default:
-		end.why, end.pending = out.endWhy(s.agentTime), out.pending
+		p, _ := prompts.ProfileOf(s.step, s.change)
+		end.why, end.pending = out.endWhy(s.agentTime, p.Tools.Gateway), out.pending
 	}
 	if end.report == "" && end.start == nil {
 		over, err := r.store.OverHoldCall(ctx, t.ID, startedAt)
@@ -390,14 +391,15 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 
 // endWhy is why a session that left no report ended, from what was
 // measured: its last model step cut at its output limit, then the
-// supervisor's stop or its agentTime running out. A session that went idle
+// supervisor's stop or its agentTime running out, whose way on comes from
+// the session's gateway tools (prompts.CutWay). A session that went idle
 // has the worker's words, which lead with how its last step finished.
-func (out sessionOutcome) endWhy(agentTime time.Duration) string {
+func (out sessionOutcome) endWhy(agentTime time.Duration, tools []string) string {
 	cut := out.work.last.cut()
 	switch {
 	case out.trip != nil && out.trip.Kind == sessionfacts.TripWallClock:
 		// the worker's own end says only that it was stopped
-		return cut + "the session's " + textutil.DurationText(agentTime) + " of agent time ran out before it reported: report early, and a large report in parts"
+		return cut + "the session's " + textutil.DurationText(agentTime) + " of agent time ran out before it reported: " + cmp.Or(prompts.CutWay(tools), "report early, and a large report in parts")
 	case out.trip != nil:
 		return cut + "the supervisor stopped the session on " + string(out.trip.Kind) + ": " + out.trip.Detail
 	case out.result != nil:
@@ -514,16 +516,16 @@ func (r *session) FileAnswer(ctx context.Context, taskID, tool string, raw json.
 		if err == nil && len(res.Findings) == 0 {
 			r.endFiled(ctx, taskID, filedSummary(tool, res.Revision))
 		}
-		return AnswerFiled{Findings: res.Findings}, err
+		return AnswerFiled{Findings: res.Findings, Gated: res.Gated}, err
 	}
 	if _, ok := draftSteps[tool]; ok {
 		return r.FileDraft(ctx, taskID, tool, raw)
 	}
-	found, err := r.fileAnswer(ctx, taskID, tool, raw)
-	if err == nil && len(found) == 0 && tool == policy.ToolFileScreening {
+	res, err := r.fileAnswer(ctx, taskID, tool, raw)
+	if err == nil && len(res.Findings) == 0 && tool == policy.ToolFileScreening {
 		r.endFiled(ctx, taskID, filedSummary(tool, 0))
 	}
-	return AnswerFiled{Findings: found}, err
+	return res, err
 }
 
 // endFiled ends task taskID's running report session, whose answer is
@@ -552,32 +554,30 @@ func filedSummary(tool string, revision int) string {
 }
 
 // fileAnswer is FileAnswer of a tool that files no plan.
-func (r *session) fileAnswer(ctx context.Context, taskID, tool string, raw json.RawMessage) ([]string, error) {
+func (r *session) fileAnswer(ctx context.Context, taskID, tool string, raw json.RawMessage) (AnswerFiled, error) {
 	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
-		return nil, err
+		return AnswerFiled{}, err
 	}
-	var source string
-	var check func(json.RawMessage) (string, []string)
-	switch tool {
-	case policy.ToolFileRepro:
-		return r.fileRepro(ctx, t, raw)
-	case policy.ToolFileScreening:
-		source, check = kernel.SourceScreening, checkScreeningFiling
-	default:
-		return []string{tool + " files no answer"}, nil
+	gated := func(finding string) (AnswerFiled, error) {
+		return AnswerFiled{Findings: []string{finding}, Gated: true}, nil
 	}
 	switch {
-	case t.Source != source:
-		return []string{tool + ": the task is no " + source}, nil
+	case tool != policy.ToolFileRepro && tool != policy.ToolFileScreening:
+		return gated(tool + " files no answer")
+	case tool == policy.ToolFileScreening && t.Source != kernel.SourceScreening:
+		return gated(tool + ": the task is no " + kernel.SourceScreening)
 	case t.Status != "running":
-		return []string{tool + ": the task is " + t.Status + ", not running"}, nil
+		return gated(tool + ": the task is " + t.Status + ", not running: end the session")
+	case tool == policy.ToolFileRepro:
+		found, err := r.fileRepro(ctx, t, raw)
+		return AnswerFiled{Findings: found}, err
 	}
-	stored, found := check(raw)
+	stored, found := checkScreeningFiling(raw)
 	if len(found) > 0 {
-		return found, nil
+		return AnswerFiled{Findings: found}, nil
 	}
-	return nil, r.store.SetAgentSummary(ctx, t.ID, stored)
+	return AnswerFiled{}, r.store.SetAgentSummary(ctx, t.ID, stored)
 }
 
 // fileRepro stores a coding session's reproduction on its running task, the
@@ -586,9 +586,6 @@ func (r *session) fileAnswer(ctx context.Context, taskID, tool string, raw json.
 // its issue's command or none.
 func (r *session) fileRepro(ctx context.Context, t kernel.Task, raw json.RawMessage) ([]string, error) {
 	const tool = policy.ToolFileRepro
-	if t.Status != "running" {
-		return []string{tool + ": the task is " + t.Status + ", not running"}, nil
-	}
 	var a answers.ReproAnswer
 	if found := decodeFiling(tool, raw, &a); found != nil {
 		return found, nil

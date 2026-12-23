@@ -99,10 +99,10 @@ func (c criterionRun) state() string {
 	return ""
 }
 
-// label is "criterion <id>", or "hold-out <ID>" for a hold-out.
+// label is "criterion <id>", or "extra promise <ID>" for a hold-out.
 func (c criterionRun) label() string {
 	if c.holdout() {
-		return "hold-out " + c.stored.ID
+		return "extra promise " + c.stored.ID
 	}
 	return "criterion " + c.id
 }
@@ -229,7 +229,7 @@ type openedProof struct {
 	run     criterionRun
 	outcome string // a proof* word, gateresults.ProofNoArtifact, or proofFlagged
 	output  string // the report's message for failed and skipped, else the check's output tail; "" when flagged; at most maxProofMessage
-	text    string // "The criterion: ..." or "The hold-out: ...", the claim with its inputs and expected numbers
+	text    string // "The criterion: ..." or "The extra promise: ...", the claim with its inputs and expected numbers
 }
 
 // gateReport is criteriaReport's reading of one gate.
@@ -387,7 +387,7 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 func claimText(p plans.Plan, c criterionRun) string {
 	what, claim, inputs, expected := "criterion", "", "", ""
 	if c.holdout() {
-		what, claim, inputs, expected = "hold-out", c.stored.Claim, c.stored.Inputs, c.stored.Expected
+		what, claim, inputs, expected = "extra promise", c.stored.Claim, c.stored.Inputs, c.stored.Expected
 	} else if i := slices.IndexFunc(p.Criteria, func(pc plans.PlanCriterion) bool { return pc.ID == c.id }); i >= 0 {
 		pc := p.Criteria[i]
 		if pc.Kind == plans.CriterionJudgement || pc.Kind == plans.CriterionHuman {

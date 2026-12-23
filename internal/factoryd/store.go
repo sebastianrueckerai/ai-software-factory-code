@@ -5746,7 +5746,7 @@ type PlanDraft struct {
 type HandedIn struct{ Revision int }
 
 func (e *HandedIn) Error() string {
-	return fmt.Sprintf("the plan's revision %d is stored and its draft handed in", e.Revision)
+	return fmt.Sprintf("the plan's revision %d is stored and its draft filed", e.Revision)
 }
 
 // DraftItem is one item of a plan draft: its kind (the spec, a criterion

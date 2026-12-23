@@ -186,7 +186,7 @@ func retryMarker(id string) string {
 func RetryRefusal(old kernel.Task) error {
 	switch {
 	case old.Track == policy.TrackPlan && old.Status != "failed":
-		return ErrNoRetry(fmt.Sprintf("Plan #%d did not fail: it is %s. Ask for changes to it, or replan it.", old.IssueNumber, old.Status))
+		return ErrNoRetry(fmt.Sprintf("Plan #%d did not fail: it is %s. Ask for changes to it (`request_changes`), or replan it (`replan`).", old.IssueNumber, old.Status))
 	case old.Track == policy.TrackPlan:
 		return nil
 	case kernel.IsReport(old):

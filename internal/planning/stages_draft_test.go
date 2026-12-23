@@ -25,30 +25,36 @@ import (
 // put_stage takes it, and a drop takes one out. The hand-in refuses a
 // stage that builds on a later one and a plan of two without order_why.
 // The first revision cuts the first stage and stamps it on the plan, its
-// cards and its criteria; the second stage stays ahead.
+// cards and its criteria; the second stage stays ahead. A process without
+// an integration card stores none, and its refusal says so.
 func TestAStageIsPutMovedReadListedAndDropped(t *testing.T) {
+	one := stagesStart(t, nil)
+	one.shape(policy.PlanShape{MinCards: 1, MaxCards: 3})
+	wantRefused(t, "a stage of a process without an integration card", one.draft(policy.ToolPutStage, answers.StagePut{ID: "links", Title: "Links", Summary: "Short links."}),
+		"put_stage: this process's plans have no integration card, so a plan is one block of work and has no stages. Store none")
+
 	w := stagesStart(t, nil)
 	w.draft(policy.ToolPutSpec, map[string]any{"outcome": shortOutcome, "summary": shortSummary, "rules_off": []string{}})
 	wantText(t, "the first stage", w.draft(policy.ToolPutStage, answers.StagePut{ID: "links", Title: "Links and redirects", Summary: "Short links that redirect."}),
-		"stored stage links (new). No findings on this stage.\nThe hand-in would pass: hand it in with file_spec.")
+		"stored stage links (new). No findings on this stage.\nThe filing would pass: file it with file_spec.")
 	const noTitle = "plan: stage stats: title empty: say what the stage builds in at most 70 characters"
 	wantText(t, "a stage with no title", w.draft(policy.ToolPutStage, map[string]any{"id": "stats", "summary": "A link's clicks, counted."}),
-		"stored stage stats (new). 1 finding on this stage:\n- "+noTitle+"\nPut stats again with the fields that fix them.\nThe hand-in still lacks 2 things: plan_list shows them.")
+		"stored stage stats (new). 1 finding on this stage:\n- "+noTitle+"\nPut stats again with the fields that fix them.\nThe filing still lacks 2 things: plan_list shows them.")
 	wantText(t, "the title, after and the first place", w.draft(policy.ToolPutStage, map[string]any{"id": "stats", "title": "Click stats", "after": []string{"links"}, "position": 1}),
-		"stored stage stats (changed: after, position, title). No findings on this stage.\nThe hand-in still lacks 2 things: plan_list shows them.")
+		"stored stage stats (changed: after, position, title). No findings on this stage.\nThe filing still lacks 2 things: plan_list shows them.")
 	const (
 		later    = "file_spec: stage stats builds on links, which is no stage before it: name an earlier stage in after, or give stats a position after links"
 		orderWhy = "file_spec: the plan has 2 stages and no order_why: put_spec order_why with one sentence on why stage stats comes first"
 	)
 	wantText(t, "the list", w.draft(policy.ToolPlanList, answers.PlanList{}),
-		"The plan draft. This run cuts stage stats, 1 of 2.\n"+
+		"The plan draft. This run's cards step cuts stage stats, 1 of 2.\n"+
 			"Spec: outcome set (66 characters), glossary 0, deploy no, rules off none, summary 74 characters. plan_read spec shows it whole.\n"+
 			"Stages: 2, in build order\n"+
-			`  stats  running  builds on links  0 findings  "Click stats"`+"\n"+
-			`  links  ahead    builds on -      0 findings  "Links and redirects"`+"\n"+
-			"The hand-in would refuse:\n  - "+later+"\n  - "+orderWhy)
+			`  stats  next   builds on links  0 findings  "Click stats"`+"\n"+
+			`  links  ahead  builds on -      0 findings  "Links and redirects"`+"\n"+
+			"The filing would refuse:\n  - "+later+"\n  - "+orderWhy)
 	wantText(t, "the read", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "stage", ID: "stats"}),
-		"stage stats: running, 0 findings.\n```json\n{\n"+
+		"stage stats: next, 0 findings.\n```json\n{\n"+
 			`  "id": "stats",`+"\n"+
 			`  "title": "Click stats",`+"\n"+
 			`  "summary": "A link's clicks, counted.",`+"\n"+
@@ -60,7 +66,7 @@ func TestAStageIsPutMovedReadListedAndDropped(t *testing.T) {
 		t.Fatalf("the hand-in of two stages: %+v", res)
 	}
 	wantText(t, "the second place", w.draft(policy.ToolPutStage, map[string]any{"id": "stats", "position": 2}),
-		"stored stage stats (changed: position). No findings on this stage.\nThe hand-in still lacks 1 thing: plan_list shows them.")
+		"stored stage stats (changed: position). No findings on this stage.\nThe filing still lacks 1 thing: plan_list shows them.")
 	w.draft(policy.ToolPutSpec, map[string]any{"order_why": "The stats count the clicks the links serve."})
 	w.draft(policy.ToolPutStage, answers.StagePut{ID: "docs", Title: "Docs", Summary: "A page on short links."})
 	wantText(t, "the drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "stage", ID: "docs", Reason: "The links stage documents itself."}),
@@ -70,6 +76,16 @@ func TestAStageIsPutMovedReadListedAndDropped(t *testing.T) {
 	}
 	if res, err := w.stagesFile(stagesStepCrit, stagesCriteria()); err != nil || len(res.Findings) > 0 {
 		t.Fatalf("the criteria: %+v, %v", res, err)
+	}
+	// the cards step cuts the first stage now
+	if got := w.draft(policy.ToolPlanList, answers.PlanList{}).Text; !strings.HasPrefix(got, "The plan draft. This run cuts stage links, 1 of 2.\n") ||
+		!strings.Contains(got, "Stages: 2, in build order\n"+
+			`  links  running  builds on -      0 findings  "Links and redirects"`+"\n"+
+			`  stats  ahead    builds on links  0 findings  "Click stats"`+"\n") {
+		t.Fatalf("the list at the cards step:\n%s", got)
+	}
+	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "stage", ID: "links"}).Text; !strings.HasPrefix(got, "stage links: running, 0 findings.\n") {
+		t.Fatalf("the read at the cards step:\n%s", got)
 	}
 	for _, c := range []draftCard{stagesFoundation(), stagesCard("links-api", "feature", "links_crud"), stagesCard("redirects", "feature", "redirect_302", "links-api"), stagesIntegration()} {
 		w.putCard(c)
@@ -191,7 +207,7 @@ func TestADoneAndTheRunningStageStayAsTheyAre(t *testing.T) {
 		`  stats  running  builds on links  0 findings  "Click stats"` + "\n"
 	const share = `  share  ahead    builds on stats  0 findings  "Share a link"` + "\n"
 	const docs = `  docs   ahead    builds on -      0 findings  "Docs of the links"` + "\n"
-	const tail = "The hand-in would pass."
+	const tail = "The filing would pass."
 	wantText(t, "the new stage last", w.draft(policy.ToolPlanList, answers.PlanList{Of: "stages"}), head+share+docs+tail)
 	if got := w.draft(policy.ToolPutStage, map[string]any{"id": "docs", "position": 3}); !strings.HasPrefix(got.Text, "stored stage docs (changed: position). No findings on this stage.\n") {
 		t.Fatalf("the move: %+v", got)
@@ -217,7 +233,7 @@ func TestAStageAheadGoesBackToTheFiledRevisionByItsIDAlone(t *testing.T) {
 	wantText(t, "the drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "stage", ID: "share", Reason: "The change is withdrawn."}),
 		"dropped stage share. No stage builds on it. put_stage with id share alone puts it back as revision 1 holds it.")
 	wantText(t, "the read of the dropped stage", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "stage", ID: "share"}),
-		"stage share leaves the plan with the hand-in. put_stage with its id alone puts it back as revision 1 holds it:\n"+filed)
+		"stage share leaves the plan with the filing. put_stage with its id alone puts it back as revision 1 holds it:\n"+filed)
 	if got := w.draft(policy.ToolPutStage, map[string]any{"id": "share"}).Text; !strings.HasPrefix(got, "stored stage share (back as revision 1 holds it). No findings on this stage.\n") {
 		t.Fatalf("share back: %s", got)
 	}
@@ -225,7 +241,7 @@ func TestAStageAheadGoesBackToTheFiledRevisionByItsIDAlone(t *testing.T) {
 		`  links  done     builds on -      0 findings  "Links and redirects"`+"\n"+
 		`  stats  running  builds on links  0 findings  "Click stats"`+"\n"+
 		`  share  ahead    builds on stats  0 findings  "Share a link"`+"\n"+
-		"The hand-in would pass.")
+		"The filing would pass.")
 	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "stage", ID: "share"}).Text; strings.Contains(got, "Revision 1") {
 		t.Fatalf("the read of the stage as filed names the revision:\n%s", got)
 	}
@@ -263,12 +279,12 @@ func stagesTurn(t *testing.T) *world {
 // the stage brought in. The revision files the stage's cards alone.
 func TestAStageTurnReplacesOneCriterionRetiresOneAndCutsItsOwnCards(t *testing.T) {
 	w := stagesTurn(t)
-	if got := w.draft(policy.ToolPlanList, answers.PlanList{}).Text; !strings.HasPrefix(got, "The plan draft, a copy of revision 1. This run cuts stage stats, 2 of 2.\n") {
+	if got := w.draft(policy.ToolPlanList, answers.PlanList{}).Text; !strings.HasPrefix(got, "The plan draft, a copy of revision 1. This run's cards step cuts stage stats, 2 of 2.\n") {
 		t.Fatalf("the turn's list:\n%s", got)
 	}
 	wantText(t, "the replacement", w.draft(policy.ToolPutCriterion, answers.Criterion{ID: "links_crud_v2", Kind: "test", Promise: "A link made through the API is kept with its clicks.",
 		Claim: "a link created through the API is stored with zero clicks", Inputs: "POST /api/links with a url", Expected: "201 and the row with clicks 0", Suite: "internal/links", Name: "TestCreateLink", Replaces: "links_crud"}),
-		"stored criterion links_crud_v2 (new). It replaces links_crud, which leaves the draft's criteria. No findings on this criterion.\nThe hand-in would pass: hand it in with file_criteria.")
+		"stored criterion links_crud_v2 (new). It replaces links_crud, which leaves the draft's criteria. No findings on this criterion.\nThe filing would pass: file it with file_criteria.")
 	wantText(t, "the retirement", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "criterion", ID: "redirect_302", Reason: "The stats prove the redirects."}),
 		"dropped criterion redirect_302. Merged cards keep their citation as history: redirects, integration. put_criterion with id redirect_302 alone puts it back as revision 1 holds it.")
 	stats := answers.Criterion{ID: "stats_count", Kind: "test", Promise: "A link shows how often it was followed.", Claim: "a link's stats count its redirects",
@@ -278,6 +294,8 @@ func TestAStageTurnReplacesOneCriterionRetiresOneAndCutsItsOwnCards(t *testing.T
 	}
 	wantRefused(t, "a third criterion of the stage", w.draft(policy.ToolPutCriterion, answers.Criterion{ID: "stats_reset", Kind: "invariant", Promise: "Stats stay.", Suite: "internal/stats"}),
 		"put_criterion: stage stats adds or replaces 2 criteria, its bound. Leave this one to a later stage with put_stage, or plan_drop one it adds or replaces")
+	wantRefused(t, "a change of the running stage at the criteria step", w.draft(policy.ToolPutStage, map[string]any{"id": "stats", "summary": "Clicks."}),
+		"put_stage: stage stats is running: its cards are cut now. Put a new stage after it")
 	if res := w.handIn(stagesStepCrit, map[string]any{}); len(res.Findings) > 0 {
 		t.Fatalf("the criteria's hand-in: %+v", res)
 	}
@@ -295,7 +313,7 @@ func TestAStageTurnReplacesOneCriterionRetiresOneAndCutsItsOwnCards(t *testing.T
 		w.putCard(c)
 	}
 	wantRefused(t, "a third card of the stage", w.draft(policy.ToolPutCard, stagesCard("docs", "feature", "stats_count")),
-		"put_card: stage stats holds 2 cards, its bound. Fold work into a card it holds, or move it to a later stage with put_stage")
+		"put_card: stage stats holds 2 cards, its bound. Fold work into a card it holds")
 	if res := w.handIn(stagesStepCards, map[string]any{}); len(res.Findings) > 0 || res.Revision != 2 {
 		t.Fatalf("the cards' hand-in: %+v", res)
 	}
@@ -492,7 +510,7 @@ func TestAStartedIntegrationCardKeepsItsItemsWhileItsCriteriaStay(t *testing.T) 
 				w.draft(policy.ToolPutCriterion, answers.Criterion{ID: "links_list", Kind: "invariant", Promise: "The links list stays.", Suite: "internal/links"})
 				w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "acceptance": []answers.Item{
 					{Criterion: "links_crud", Text: "TestOflinks-api in internal/links: it works"}, {Criterion: "links_list", Text: "the list stays"}}})
-				want = []string{"plan: the criteria the plan's stage brings in changed, and its integration card integration started against revision 1: plan_drop integration to stop it, and put a new integration card"}
+				want = []string{"plan: the criteria of the plan changed, and its integration card integration started against revision 1: plan_drop integration to stop it, and put a new integration card"}
 			}
 			res, err := w.stagesFile(stagesStepReplan, map[string]any{})
 			if err != nil || !slices.Equal(res.Findings, want) {

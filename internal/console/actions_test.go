@@ -396,3 +396,21 @@ func TestFollowCardMergesOnlyTheJudgedHead(t *testing.T) {
 		t.Fatalf("a press on the judged head = %d %q, merged %v; want the merge of %s", rec.Code, rec.Body, r.fg.merged, judged)
 	}
 }
+
+// An agent's comment on a plan is refused with the one door the plan's
+// state takes words through: a running plan's planner session reads a
+// tell_card, and a plan that waits on its confirmation or rests takes a
+// change request.
+func TestAnAgentsCommentOnAPlanNamesTheDoorOfItsState(t *testing.T) {
+	const head = "A comment on plan #7 is a change request its planner reads: "
+	for status, want := range map[string]string{
+		"running":       head + "tell its running or next planner session with `tell_card`.",
+		"waiting-human": head + "ask for one with `request_changes`.",
+		"done":          head + "ask for one with `request_changes`.",
+	} {
+		err := commentCheck(actor{decider: "agent"}, kernel.Task{Track: policy.TrackPlan, Status: status, IssueNumber: 7}, "Add the docs.")
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: %v, want %q", status, err, want)
+		}
+	}
+}
