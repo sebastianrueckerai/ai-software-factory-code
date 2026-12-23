@@ -57,6 +57,18 @@ func WaitsOn(d kube.PodDiagnosis) string {
 	return ""
 }
 
+// RoomRefused says whether the scheduler has refused pending pod d, pinned
+// to the node the placer chose, for want of room there since
+// configErrorGrace before now, the bound a pod's start gives the views of
+// the cluster to agree. The placer's answer was wrong, and the scheduler
+// takes no other node: the pod's owner deletes it and takes room again.
+func RoomRefused(d kube.PodDiagnosis, now time.Time) bool {
+	return slices.ContainsFunc(d.Conditions, func(c kube.PodCondition) bool {
+		return c.Type == "PodScheduled" && c.Status == "False" && c.Reason == "Unschedulable" &&
+			strings.Contains(c.Message, "Insufficient ") && now.Sub(c.Since) >= configErrorGrace
+	})
+}
+
 // exitedHow says how a pod ended without a result, plain the generic
 // words: its eviction, or plain and the first container that ended in
 // failure, init containers first; "" when its diagnosis says no more.

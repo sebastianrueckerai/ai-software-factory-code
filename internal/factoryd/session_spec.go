@@ -41,8 +41,9 @@ type sessionSpec struct {
 	// is scheduled; nil for a session that took none
 	placed func()
 	// node is the node the pod is pinned to, the one its room was taken
-	// on; "" leaves it to the scheduler
+	// on; "" leaves it to the scheduler; need is the room taken there
 	node string
+	need kube.PodNeed
 	// owner is the RunSession attempt that runs the session
 	// (LiveSession.Owner), activity the activity it is an attempt of
 	// (LiveSession.Activity)
