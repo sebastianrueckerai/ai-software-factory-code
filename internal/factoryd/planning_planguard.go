@@ -15,16 +15,16 @@ import (
 // OffMainChoiceRefusal is OffMainReplanRefusal for the held-production ask's
 // choice that takes plan #issue off main, which the human makes with that
 // choice on the card.
-func OffMainChoiceRefusal(rung int, issue int64) string {
-	return offMainRefusal(rung, fmt.Sprintf("Taking plan #%d off main is the human's, made with this card's choice \"Take plan #%d off main and replan\".", issue, issue))
+func OffMainChoiceRefusal(rung int, issue int64, caseWake bool) string {
+	return offMainRefusal(rung, caseWake, fmt.Sprintf("Taking plan #%d off main is the human's, made with this card's choice \"Take plan #%d off main and replan\".", issue, issue))
 }
 
-func offMainRefusal(rung int, why string) string {
+func offMainRefusal(rung int, caseWake bool, why string) string {
 	switch rung {
 	case 3:
 		return ""
 	case 2:
-		return why + plans.PlanAgentStep
+		return why + plans.AgentStep(caseWake)
 	}
 	return why
 }

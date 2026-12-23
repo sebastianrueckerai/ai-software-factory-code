@@ -88,7 +88,8 @@ const (
 	refusedOffMain = "Refused: This revision takes merged work off main, or its reverts could not be read, so its confirmation is the human's, made with Confirm the plan on the plan's card."
 	refusedBelowC  = "Refused: A plan confirmation below full auto is the human's, made with Confirm the plan on the plan's card."
 	refusedBelowA  = "Refused: A plan's answer below full auto is the human's, made on the plan's card with its choices or its Ask for changes."
-	agentStep      = " Hand the case up with your analysis and the option you recommend (`hand_up`)."
+	agentStep      = " Record your analysis and the option you recommend beside the card's ask (`attach_analysis`)."
+	wakeStep       = " Hand the case up with your analysis and the option you recommend (`hand_up`)."
 )
 
 // The agent's plan answer in a human's turn is the agent's, whatever line the human typed: the
@@ -190,7 +191,7 @@ func TestASecondPlanAnswerPressIsRefusedInWords(t *testing.T) {
 func TestAnExtraPromiseIsKeptOnlyOnTheFactsTheThreadHolds(t *testing.T) {
 	r, trn, _ := planGuardRig(t, true)
 	fetchIn(t, trn, "answer")
-	trn.a.level, trn.a.wake, trn.owner = policy.AutonomyFullAuto, true, "sebastian"
+	trn.a.level, trn.a.wake, trn.a.birth, trn.owner = policy.AutonomyFullAuto, true, kernel.EventCaseClimbed, "sebastian"
 	conv, err := r.pg.NewConversation(t.Context(), "sf/code", "sebastian")
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +215,7 @@ func TestAnExtraPromiseIsKeptOnlyOnTheFactsTheThreadHolds(t *testing.T) {
 		return res
 	}
 	trn.a.level = policy.AutonomyAutonomous
-	if got, want := keep("4"), "Refused: The project runs at autonomous, and below full auto an extra promise is the human's, kept or dropped with Keep it or Drop it on its page of the plan's card."+agentStep; got != want {
+	if got, want := keep("4"), "Refused: The project runs at autonomous, and below full auto an extra promise is the human's, kept or dropped with Keep it or Drop it on its page of the plan's card."+wakeStep; got != want {
 		t.Errorf("below full auto: %q, want %q", got, want)
 	}
 	trn.a.level = policy.AutonomyFullAuto

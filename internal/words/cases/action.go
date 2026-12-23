@@ -839,7 +839,7 @@ func noEvidenceRefusal(f CaseFacts, note string) string {
 // (HoldoutRefusal): an extra promise is the human's to drop, and the
 // factory agent's at full auto alone. "" where the rung may drop one.
 func promiseDropRefusal(f CaseFacts, rung int, action string) string {
-	if action != ActDropPromise || rung != 2 || plans.HoldoutRefusal(rung, f.Autonomy) == "" {
+	if action != ActDropPromise || rung != 2 || plans.HoldoutRefusal(rung, f.Autonomy, true) == "" {
 		return ""
 	}
 	return "below full auto an extra promise is the human's to drop: hand the case up (`hand_up`) with `" + ActDropPromise + "` as the recommendation"

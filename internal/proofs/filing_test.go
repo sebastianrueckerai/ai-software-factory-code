@@ -678,3 +678,21 @@ func TestAFilingOfATaskThatIsNoRunningProverIsRefused(t *testing.T) {
 		t.Errorf("proofs_filed events = %d, want none", n)
 	}
 }
+
+// The prover's guide lists the proofs the filing owes and no others: not a
+// test criterion a card carries (it names its suite and its test), not an
+// invariant.
+func TestTheProversGuideListsExactlyTheProofsTheFilingOwes(t *testing.T) {
+	p := filingPlan()
+	p.Criteria = append(p.Criteria, plans.PlanCriterion{ID: "carried", Kind: plans.CriterionTest, Claim: "c", Inputs: "i", Expected: "e", Suite: "./internal/x", Name: "TestCarried"})
+	var listed []string
+	for _, line := range strings.Split(factoryd.ProverGuide(p, []gateresults.PlanProof{filingKeyLog()}, nil), "\n") {
+		if id, _, ok := strings.Cut(strings.TrimPrefix(line, "- "), " ("); ok && strings.HasPrefix(line, "- ") {
+			listed = append(listed, id)
+		}
+	}
+	want := []string{"size_bound", "door", "reads_calm", "pages_ok", "key_log"}
+	if !slices.Equal(listed, want) {
+		t.Fatalf("the guide lists %v, want %v", listed, want)
+	}
+}

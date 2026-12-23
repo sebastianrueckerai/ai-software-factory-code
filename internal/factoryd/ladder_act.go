@@ -241,7 +241,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	}
 	res := in.Res
 	if off, _ := res.Args["off_main"].(bool); res.Action == cases.ActReplan && off {
-		if why := OffMainReplanRefusal(in.Rung); why != "" {
+		if why := OffMainReplanRefusal(in.Rung, true); why != "" {
 			return ActResult{}, ErrActRefused(why)
 		}
 	}
@@ -289,7 +289,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 			if err != nil {
 				return ActResult{}, err
 			}
-			if why := plans.PlanAnswerRefusal(in.Rung, f.Autonomy, c.Kind == casekinds.CasePlanConfirmation, off, cardfaces.IntentCase(c)); why != "" {
+			if why := plans.PlanAnswerRefusal(in.Rung, f.Autonomy, c.Kind == casekinds.CasePlanConfirmation, off, cardfaces.IntentCase(c), true); why != "" {
 				return ActResult{}, ErrActRefused(why)
 			}
 			if res.Action != cases.ActNote {
@@ -1088,7 +1088,7 @@ func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c cases.Case, i
 	case !slices.ContainsFunc(offers, func(o cases.QuestionChoice) bool { return o.Value == in.Res.Action }):
 		return choiceRefusal(t, offers), nil
 	case in.Rung != 3 && (in.Res.Action == cases.ActApproveMerge || in.Res.Action == cases.ActDenyMerge):
-		return fmt.Sprintf("Pull request #%d of card %s was opened by the factory, and no gate checked it: a human must press Merge it or Reject and close it on the card.", t.PRNumber, cases.ShownName(t)) + plans.PlanAgentStep, nil
+		return fmt.Sprintf("Pull request #%d of card %s was opened by the factory, and no gate checked it: a human must press Merge it or Reject and close it on the card.", t.PRNumber, cases.ShownName(t)) + plans.AgentStep(true), nil
 	case in.Res.Action != cases.AnswerDone:
 		return "", nil
 	}
@@ -1799,8 +1799,8 @@ func LiveDependents(deps []plans.Dependency) int {
 // OffMainReplanRefusal is the rule for a replan that takes the plan's merged
 // work off main: only the human takes it, at every level, as a confirmation
 // of a revision that takes work off main is only the human's. "" for rung 3.
-func OffMainReplanRefusal(rung int) string {
-	return offMainRefusal(rung, "A replan that takes merged work off main is the human's, made with the off-main box of the card's Send back to the planner.")
+func OffMainReplanRefusal(rung int, caseWake bool) string {
+	return offMainRefusal(rung, caseWake, "A replan that takes merged work off main is the human's, made with the off-main box of the card's Send back to the planner.")
 }
 
 // RevisionTakesOffMain says revision n of plan taskID names merged cards to

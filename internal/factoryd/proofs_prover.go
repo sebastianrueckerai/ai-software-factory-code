@@ -837,18 +837,24 @@ func ProofsFileHandler(r *Runner) http.HandlerFunc {
 	}
 }
 
-// ProverGuide is the prover's brief: the spec, one line per criterion of
-// kind test, judgement and human and per hold-out, and the foundation's
-// contracts when the plan has a foundation card. A judgement's prompt
-// stays out: the model that judges the artifact reads it, not the test's
-// writer.
+// ProverGuide is the prover's brief: the spec, one line per proof the
+// filing owes (proofsDue: a criterion no card carries, and each extra
+// promise), and the foundation's contracts when the plan has a foundation
+// card. A judgement's prompt stays out: the model that judges the artifact
+// reads it, not the test's writer.
 func ProverGuide(p plans.Plan, holdouts []gateresults.PlanProof, foundation *plans.PlanCard) string {
 	var b strings.Builder
 	if spec := specBlock(p); spec != "" {
 		b.WriteString(spec + "\n\n")
 	}
 	b.WriteString("The criteria and extra promises to prove:\n")
-	for _, c := range p.Criteria {
+	for _, d := range proofsDue(p, holdouts) {
+		if d.holdout > 0 {
+			h := holdouts[slices.IndexFunc(holdouts, func(h gateresults.PlanProof) bool { return h.Idx == d.holdout })]
+			fmt.Fprintf(&b, "- %s (extra promise, kind test): %s Inputs: %s Expected: %s\n", d.id, textutil.Sentence(h.Claim), textutil.Sentence(h.Inputs), textutil.Sentence(h.Expected))
+			continue
+		}
+		c := p.Criteria[slices.IndexFunc(p.Criteria, func(c plans.PlanCriterion) bool { return c.ID == d.id })]
 		switch c.Kind {
 		case plans.CriterionTest:
 			fmt.Fprintf(&b, "- %s (test): %s Inputs: %s Expected: %s\n", c.ID, textutil.Sentence(c.Claim), textutil.Sentence(c.Inputs), textutil.Sentence(c.Expected))
@@ -857,9 +863,6 @@ func ProverGuide(p plans.Plan, holdouts []gateresults.PlanProof, foundation *pla
 		case plans.CriterionHuman:
 			fmt.Fprintf(&b, "- %s (human): %s The artifact shows: %s Write it to $CHECK_ARTIFACTS/%s.<ext>.\n", c.ID, textutil.Sentence(c.Claim), textutil.Sentence(c.Evidence), c.ID)
 		}
-	}
-	for _, h := range holdouts {
-		fmt.Fprintf(&b, "- %s (extra promise, kind test): %s Inputs: %s Expected: %s\n", briefID(p, h), textutil.Sentence(h.Claim), textutil.Sentence(h.Inputs), textutil.Sentence(h.Expected))
 	}
 	if foundation != nil {
 		fmt.Fprintf(&b, "\nThe foundation card %s is on main. Its brief named the contracts every card builds on; read them there:\n%s\n",
