@@ -204,7 +204,7 @@ func TestAnExtraPromiseIsKeptOnlyOnTheFactsTheThreadHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	const facts = "This revision's extra promises wait to be kept or dropped before its confirmation. " +
-		"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text).\n" +
+		"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text). A kept one: The prover writes its hidden test, which no card's brief carries, and the gate on the stage's last card runs it. A red one opens to that card's builder.\n" +
 		"- holdout 4: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409"
 	keep := func(idx string) string {
 		res, _, _ := trn.call(factoryd.OperatorCall{Name: "answer", Arguments: `{"task_id":"t-p","revision":1,"holdout":` + idx + `,"decision":"keep","text":"the request implies it"}`})
@@ -680,7 +680,7 @@ func TestAPlanConfirmationTheExtraPromisesHoldLeavesTheAnswersStored(t *testing.
 	equal(t, "the answer", wakeResults(t, r, conv)["answer"],
 		"Answered question 1: Revision in the JSON body, question 2: Yes, question 3: Either, question 4: A gains the node line of plan #20. "+
 			"Question 5 is not answered: Plan #20 is not confirmed: This revision's extra promises wait to be kept or dropped before its confirmation. "+
-			"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text).\n"+
+			"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text). A kept one: The prover writes its hidden test, which no card's brief carries, and the gate on the stage's last card runs it. A red one opens to that card's builder.\n"+
 			"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409. It cannot be undone.")
 	for i, id := range ids {
 		want := cases.CaseResolved

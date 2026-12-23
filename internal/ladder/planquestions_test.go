@@ -112,7 +112,7 @@ func TestAPlanQuestionsWakeHoldsEachOpenExtraPromisesFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = "This revision's extra promises wait to be kept or dropped before its confirmation. " +
-		"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text).\n" +
+		"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text). A kept one: The prover writes its hidden test, which no card's brief carries, and the gate on the stage's last card runs it. A red one opens to that card's builder.\n" +
 		"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409\n" +
 		"- holdout 3: An edge a to b and b to a both draw\n  inputs: edges a-b and b-a\n  expected: two arrows\n" +
 		"What each answer does:\n- your own words: The plan goes back to the planner with your words.\n" +
@@ -263,7 +263,7 @@ func TestAPlanQuestionsWakeListsEveryOpenQuestionOfItsRevision(t *testing.T) {
 		"It climbs to its own wake once this turn ends, where `attach_analysis` hands it up.\n" +
 		"Question 4: Confirmation of revision 2\n" +
 		"You may confirm this plan with the answer tool (revision 2, question 4, decision confirm), or request changes (decision revise, with your words). " +
-		"Requesting changes sends the plan back to the planner with your words.\n"
+		"Requesting changes sends the plan back to the planner with your words, for its spec, its criteria and its cards.\n"
 	if !strings.HasSuffix(got, want) {
 		t.Fatalf("the statement ends\n%s\nwant it to end\n%s", got[max(0, len(got)-len(want)-200):], want)
 	}
