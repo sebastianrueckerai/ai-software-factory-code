@@ -16,6 +16,7 @@ import (
 
 	"go.temporal.io/sdk/temporal"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
@@ -537,7 +538,7 @@ const scheduledStopRefusal = "a scheduled check-in stops a session only on a fai
 // session's record, refusing a line the record does not hold.
 func citeSteps(ctx context.Context, tools podTools, steps []int) error {
 	for _, n := range steps {
-		if _, _, err := tools.Tool(ctx, worker.EvidenceRecordTool, map[string]any{"record": float64(n)}); err != nil {
+		if _, _, err := tools.Tool(ctx, answers.EvidenceRecordTool, map[string]any{"record": float64(n)}); err != nil {
 			return fmt.Errorf("`steps` names %d: %v. Name lines of this session's record by the numbers transcript_read shows, or answer continue", n, err)
 		}
 	}
@@ -701,7 +702,7 @@ func (r *session) policyClassFault(ctx context.Context, tools podTools, a *check
 		return nil
 	}
 	other := textutil.AndList([]string{sessionfacts.CheckGoalConflict, sessionfacts.CheckSpend, sessionfacts.CheckAccess})
-	out, _, err := tools.Tool(ctx, worker.EvidencePathsTool, nil)
+	out, _, err := tools.Tool(ctx, answers.EvidencePathsTool, nil)
 	if err != nil {
 		return fmt.Errorf("`reason_kind` %s could not be checked: %v. Name what else only a human can act on: %s, or answer another decision.", sessionfacts.CheckPolicyClass, err, other)
 	}
@@ -1173,19 +1174,19 @@ func toolNames(tools []CheckinTool) []string {
 const evidenceKindsText = "The kinds of evidence: `line` is a line of a file at a ref, with `path`, `line` and `ref`. " +
 	"`absent` is a path the ref lacks, with `path` and `ref`. " +
 	"`text_absent` is a text that `grep` finds in no file at a ref, with `text`, `ref` and `path` for one file. " +
-	"`record` is a line of the session's record by the number `transcript_read` shows, with `record`. " +
+	"`record` is a line of the session's record by the number `transcript_read` shows, with `record`, or the first line that holds a text, with `text`. " +
 	"`step` is a step of the card by the number `card_step` shows, with `step`. " +
 	"`check` is a check's result at the head by the name a failed check's finding quotes, with `check`."
 
 // evidenceVerbs say, per kind, what an evidence code cannot read fails
 // to do.
 var evidenceVerbs = map[string]string{
-	worker.EvidenceLine:       "cites no line that the ref holds",
-	worker.EvidenceAbsent:     "names a path the ref holds",
-	worker.EvidenceTextAbsent: "names a text that a line holds",
-	worker.EvidenceRecord:     "cites no line that the record holds",
-	worker.EvidenceStep:       "cites no step that the card holds",
-	worker.EvidenceCheck:      "cites no check that the head holds",
+	answers.EvidenceLine:       "cites no line that the ref holds",
+	answers.EvidenceAbsent:     "names a path the ref holds",
+	answers.EvidenceTextAbsent: "names a text that a line holds",
+	answers.EvidenceRecord:     "cites no line that the record holds",
+	answers.EvidenceStep:       "cites no step that the card holds",
+	answers.EvidenceCheck:      "cites no check that the head holds",
 }
 
 // evidenceCap bounds the text of an evidence a verdict keeps, in bytes.
@@ -1200,22 +1201,33 @@ func citeVerdict(ctx context.Context, tools podTools, scrub func(string) string,
 	if v.Verdict != sessionfacts.CheckDropped {
 		return nil
 	}
-	name, args := v.Evidence.Read()
+	cited, err := readEvidence(ctx, tools, scrub, v.Evidence)
+	if err != nil {
+		return fmt.Errorf("%s: %w", whose, err)
+	}
+	v.cited = cited
+	return nil
+}
+
+// readEvidence reads e on the conversation's tools and keeps the text code
+// read. Evidence code cannot read is an error that names the fault and the
+// kinds of evidence there are.
+func readEvidence(ctx context.Context, tools podTools, scrub func(string) string, e answers.CheckEvidence) (string, error) {
+	name, args := e.Read()
 	out, _, err := tools.Tool(ctx, name, args)
 	if err != nil {
-		return fmt.Errorf("%s: `evidence` %s (%v). Cite evidence that a tool showed you. %s", whose, evidenceVerbs[v.Evidence.Kind], err, evidenceKindsText)
+		return "", fmt.Errorf("`evidence` %s (%v). Cite evidence that a tool showed you. %s", evidenceVerbs[e.Kind], err, evidenceKindsText)
 	}
-	v.cited = textutil.Truncate(scrub(out), evidenceCap)
-	return nil
+	return textutil.Truncate(scrub(out), evidenceCap), nil
 }
 
 // verdictCitation is one finding's verdict as a model answers it, at the
 // check-in's gate moment and at rung 1: the verdict, the evidence a
 // dropped verdict stands on, and its why.
 type verdictCitation struct {
-	Verdict  string               `json:"verdict" desc:"confirmed: the finding is real and must be fixed. dropped: the evidence takes the finding out of the way, so give evidence and why. remark: a note on a finding that still stands, so give why and no evidence. The finding stays the next session's work."`
-	Evidence worker.CheckEvidence `json:"evidence,omitempty" desc:"what a dropped verdict stands on, one kind whole. Code reads it at the call and keeps what it read. A confirmed verdict and a remark carry none."`
-	Why      string               `json:"why,omitempty" desc:"one sentence. dropped: how the evidence takes the finding out of the way. remark: the note on the finding."`
+	Verdict  string                `json:"verdict" desc:"confirmed: the finding is real and must be fixed. dropped: the evidence takes the finding out of the way, so give evidence and why. remark: a note on a finding that still stands, so give why and no evidence. The finding stays the next session's work."`
+	Evidence answers.CheckEvidence `json:"evidence,omitempty" desc:"what a dropped verdict stands on, one kind whole. Code reads it at the call and keeps what it read. A confirmed verdict and a remark carry none."`
+	Why      string                `json:"why,omitempty" desc:"one sentence. dropped: how the evidence takes the finding out of the way. remark: the note on the finding."`
 	// cited is the evidence as code read it at the call
 	cited string
 }
@@ -1243,7 +1255,7 @@ func verdictFault(v *verdictCitation) string {
 			return "a remark needs its `why`: one sentence of note on the finding."
 		}
 	default:
-		v.Evidence, v.Why = worker.CheckEvidence{}, ""
+		v.Evidence, v.Why = answers.CheckEvidence{}, ""
 	}
 	return ""
 }
@@ -1459,13 +1471,13 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		}
 		out, cut := worker.CutToolOutput(string(b))
 		return out, cut, nil
-	case worker.EvidenceRecordTool:
-		line, err := recordLine(p.record(), argInt(args["record"]))
+	case answers.EvidenceRecordTool:
+		n, line, err := recordLineOf(p.record(), args)
 		if err != nil {
 			return "", false, err
 		}
-		return recordEvidence(argInt(args["record"]), line), false, nil
-	case worker.EvidenceStepTool:
+		return recordEvidence(n, line), false, nil
+	case answers.EvidenceStepTool:
 		step, err := p.r.CardStep(ctx, p.taskID, argInt(args["step"]), "card_facts", func(session string, _ int) string {
 			if session != p.ask.ParentSession {
 				return ""
@@ -1477,7 +1489,7 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		}
 		out, cut := worker.CutToolOutput(step)
 		return out, cut, nil
-	case worker.EvidenceCheckTool:
+	case answers.EvidenceCheckTool:
 		check, _ := args["check"].(string)
 		t, found, err := p.r.store.Task(ctx, p.taskID)
 		if err != nil {
@@ -1488,7 +1500,7 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		}
 		out, err := p.r.checkEvidence(ctx, t, p.head, check)
 		return out, false, err
-	case worker.EvidenceLineTool, worker.EvidenceAbsentTool, worker.EvidenceTextAbsentTool, worker.EvidencePathsTool:
+	case answers.EvidenceLineTool, answers.EvidenceAbsentTool, answers.EvidenceTextAbsentTool, answers.EvidencePathsTool:
 		return p.post(ctx, name, args)
 	case "cluster_facts":
 		out, err := cardClusterFacts(ctx, p.r.clusterFacts(), p.taskID, p.ask.ParentSession, args, time.Now())
@@ -1515,14 +1527,14 @@ func (p *runnerTools) post(ctx context.Context, name string, args map[string]any
 	if err != nil {
 		return "", false, fmt.Errorf("pod address: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, // #nosec G704 -- the host is the IP the cluster reports for the session's own pod and the port factoryd's config; an answer_finding filing reaches here with its request's context, which names no address
 		"http://"+net.JoinHostPort(ip, strconv.Itoa(p.r.cfg.WorkerPort))+"/tool", bytes.NewReader(body))
 	if err != nil {
 		return "", false, err
 	}
 	req.Header.Set("Authorization", "Bearer "+p.token)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := workerReads.Do(req)
+	resp, err := workerReads.Do(req) // #nosec G704 -- the request built above
 	if err != nil {
 		return "", false, err
 	}

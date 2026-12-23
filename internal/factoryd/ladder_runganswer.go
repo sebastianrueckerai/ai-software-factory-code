@@ -9,11 +9,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // The rung answer contract: the JSON schema of the answer tool a rung's
@@ -219,7 +219,7 @@ func (v rungVerdictJSON) citation() (verdictCitation, error) {
 		}
 	}
 	if v.Verdict != nil && *v.Verdict == sessionfacts.CheckRemark && v.Evidence != nil {
-		out.Evidence = worker.RawEvidence(string(*v.Evidence))
+		out.Evidence = answers.RawEvidence(string(*v.Evidence))
 	}
 	return out, nil
 }

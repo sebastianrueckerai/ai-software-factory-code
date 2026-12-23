@@ -34,6 +34,10 @@ type liveSession struct {
 type sessionWorker struct {
 	session, ns, pod, token              string
 	report, cuttable, closable, holdStop bool
+	// record is the session's record so far and head the commit it started
+	// from, which an answer_finding's evidence reads
+	record func() []byte
+	head   string
 }
 
 // ErrSessionStarting: the task's session is in its start check-in, which

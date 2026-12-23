@@ -1415,6 +1415,10 @@ const (
 	// ToolFileRepro is a coding session's filing of its reproduction: a
 	// command, or the fault it fixed without one. The session goes on.
 	ToolFileRepro = "file_repro"
+	// ToolAnswerFinding is a coding session's answer to one review finding
+	// of its card: fixed, or refuted with evidence code reads. The next
+	// review judges it. The session goes on.
+	ToolAnswerFinding = "answer_finding"
 	// The planner's filings, one tool for each of its steps.
 	ToolFileSpec     = "file_spec"
 	ToolFileCriteria = "file_criteria"
@@ -1519,7 +1523,7 @@ func CutAskRefusal(reason string, parts []string) string {
 const EscalateChoiceMissing = "escalate: choice is missing: name the one of your choices you recommend, by label or number"
 
 // FreeTools are the tools a class lists without caps.
-var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolPutSpec, ToolPutStage, ToolPutCriterion, ToolPutCard, ToolWriteBrief, ToolEditBrief, ToolPlanList, ToolPlanRead, ToolPlanDrop, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolCodeStats, ToolCILog, ToolStoreImages}
+var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolPutSpec, ToolPutStage, ToolPutCriterion, ToolPutCard, ToolWriteBrief, ToolEditBrief, ToolPlanList, ToolPlanRead, ToolPlanDrop, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolAnswerFinding, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolCodeStats, ToolCILog, ToolStoreImages}
 
 // ToolPrices are the tool prices no provider API reports.
 type ToolPrices struct {

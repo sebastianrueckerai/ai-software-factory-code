@@ -488,7 +488,7 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 		{"name": "HEADROOM_TOKENS", "value": strconv.Itoa(r.cfg.HeadroomTokens)},
 		{"name": "STEPS", "value": strconv.Itoa(s.policy.Limits.StepCap())},
 		{"name": "MESSAGE_TOKEN_SHA256", "value": messageTokenHash(s.messageToken)},
-		{"name": "FINDINGS", "value": fit.List("FINDINGS", s.findings, maxCarriedFindings, true, "oldest", "findings")},
+		{"name": "FINDINGS", "value": fit.List("FINDINGS", labelledFindings(s.findings, s.reviewFindings), maxCarriedFindings, true, "oldest", "findings")},
 		{"name": "ANSWERS", "value": fit.List("ANSWERS", s.answers, MaxCarriedAnswers, false, "oldest", "answers to the escalations")},
 		{"name": "POSTER_INFO", "value": fit.List("POSTER_INFO", s.posterInfo, MaxCarriedAnswers, true, "oldest", "answers of the issue's author")},
 		{"name": "TOOLS", "value": string(toolsJSON)},

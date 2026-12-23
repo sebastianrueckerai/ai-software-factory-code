@@ -758,6 +758,11 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ReproAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileRepro, in), nil, nil
 		})
+	mcp.AddTool(srv, filingTool[answers.FindingAnswer](policy.ToolAnswerFinding, "Answer a review finding of your card by its id: fixed, once your change addresses it, or refuted, with the evidence that shows it wrong. "+
+		"Code reads each evidence when you file. The next review judges your answers, not your last message. Your session goes on."),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.FindingAnswer) (*mcp.CallToolResult, any, error) {
+			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolAnswerFinding, in), nil, nil
+		})
 	mcp.AddTool(srv, filingTool[answers.SpecAnswer](policy.ToolFileSpec, "File the stored spec, its stages and your questions. A stored spec is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.SpecAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileSpec, in), nil, nil
@@ -1978,6 +1983,8 @@ func (s *Server) fileAnswer(ctx context.Context, c *toolCaller, tool string, ans
 		stored = res.Text
 	case tool == policy.ToolFileRepro:
 		stored = "Stored. The reproduction gate reads it after your session ends. A new filing replaces it. Carry on with the card."
+	case tool == policy.ToolAnswerFinding:
+		stored = "Stored. The next review reads it beside the finding. A new answer to the same finding replaces it. Carry on with the card."
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: stored}}}
 }

@@ -28,6 +28,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/inroot"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -284,9 +285,9 @@ func (c *checkinServe) tool(ctx context.Context, name string, arg func(string) s
 		return c.grep(arg("pattern"), arg("ref"), arg("path"))
 	case "git_log":
 		return c.gitLog(arg("args"))
-	case worker.EvidenceLineTool, worker.EvidenceAbsentTool, worker.EvidenceTextAbsentTool:
+	case answers.EvidenceLineTool, answers.EvidenceAbsentTool, answers.EvidenceTextAbsentTool:
 		return c.evidence(ctx, name, arg)
-	case worker.EvidencePathsTool:
+	case answers.EvidencePathsTool:
 		return c.changedPaths(ctx)
 	}
 	return "", false, fmt.Errorf("unknown tool %q", name)
@@ -484,17 +485,17 @@ func (c *checkinServe) evidence(ctx context.Context, name string, arg func(strin
 	}
 	at := worker.EvidenceRef{Name: name2, Sha: sha}
 	path := strings.TrimPrefix(arg("path"), "./")
-	if path == "" && name != worker.EvidenceTextAbsentTool {
+	if path == "" && name != answers.EvidenceTextAbsentTool {
 		return "", false, errors.New("want a path")
 	}
 	switch name {
-	case worker.EvidenceLineTool:
+	case answers.EvidenceLineTool:
 		line, err := strconv.Atoi(arg("line"))
 		if err != nil || line < 1 {
 			return "", false, fmt.Errorf("line %q: want a line number from 1", arg("line"))
 		}
 		return worker.EvidenceLineAt(ctx, c.evidenceGit, path, line, at)
-	case worker.EvidenceAbsentTool:
+	case answers.EvidenceAbsentTool:
 		out, err := worker.EvidenceAbsentAt(ctx, c.evidenceGit, path, at)
 		return out, false, err
 	}

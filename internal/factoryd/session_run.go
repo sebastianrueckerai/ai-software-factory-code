@@ -493,7 +493,8 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		return env.Event, false
 	}
 	// the agent's escalate reaches the session here until it stops
-	escalations, unregister := r.liveSession(t.ID, sessionWorker{session: s.id, ns: ns, pod: podName, token: s.messageToken, report: s.report, cuttable: cuttable(t, s), closable: closeOffered(s), holdStop: s.holdStop})
+	escalations, unregister := r.liveSession(t.ID, sessionWorker{session: s.id, ns: ns, pod: podName, token: s.messageToken, report: s.report, cuttable: cuttable(t, s), closable: closeOffered(s), holdStop: s.holdStop,
+		record: recorder.Transcript, head: s.startRef})
 	defer unregister()
 	// halt is the stop without its wait: the stop written to the session's
 	// row, the trip abandoned and the pod deleted; false when the session
@@ -1351,6 +1352,23 @@ func recordLine(record []byte, n int) (string, error) {
 		return "", fmt.Errorf("the session's record holds %d lines, not %d", len(shown), n)
 	}
 	return strings.TrimPrefix(shown[n-1], strconv.Itoa(n)+" "), nil
+}
+
+// recordLineOf is the line of a session's record an evidence read names:
+// by its number, or the first that holds its text.
+func recordLineOf(record []byte, args map[string]any) (int, string, error) {
+	text, _ := args["text"].(string)
+	if text == "" {
+		n := argInt(args["record"])
+		line, err := recordLine(record, n)
+		return n, line, err
+	}
+	for i, l := range recordLines(record) {
+		if _, line, _ := strings.Cut(l, " "); strings.Contains(line, text) {
+			return i + 1, line, nil
+		}
+	}
+	return 0, "", fmt.Errorf("no line of the session's record holds %q (the match is exact and case-sensitive)", text)
 }
 
 // recordEvidence is line n of a session's record as a verdict keeps it: a

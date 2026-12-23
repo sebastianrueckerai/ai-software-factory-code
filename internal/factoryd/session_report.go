@@ -509,7 +509,8 @@ func parseScreening(text string) activityio.ScreenResult {
 // object: the running task it answers for, its object checked and kept, a
 // report task's as its summary, which the report's reader parses, a
 // planner step's in the plan draft (FilePart, and FileDraft for the draft
-// tools), a coding session's reproduction on its task (fileRepro). The
+// tools), a coding session's reproduction on its task (fileRepro) and its
+// answer to a review finding on its card's timeline (fileFindingAnswer). The
 // findings are why a filing is refused, none when it is stored. A stored
 // planner part or screening verdict is its session's answer, and the
 // session ends before the tool's answer reaches it (endFiled).
@@ -566,7 +567,7 @@ func (r *session) fileAnswer(ctx context.Context, taskID, tool string, raw json.
 		return AnswerFiled{Findings: []string{finding}, Gated: true}, nil
 	}
 	switch {
-	case tool != policy.ToolFileRepro && tool != policy.ToolFileScreening:
+	case tool != policy.ToolFileRepro && tool != policy.ToolFileScreening && tool != policy.ToolAnswerFinding:
 		return gated(tool + " files no answer")
 	case tool == policy.ToolFileScreening && t.Source != kernel.SourceScreening:
 		return gated(tool + ": the task is no " + kernel.SourceScreening)
@@ -574,6 +575,9 @@ func (r *session) fileAnswer(ctx context.Context, taskID, tool string, raw json.
 		return gated(tool + ": the task is " + t.Status + ", not running: end the session")
 	case tool == policy.ToolFileRepro:
 		found, err := r.fileRepro(ctx, t, raw)
+		return AnswerFiled{Findings: found}, err
+	case tool == policy.ToolAnswerFinding:
+		found, err := r.fileFindingAnswer(ctx, t, raw)
 		return AnswerFiled{Findings: found}, err
 	}
 	stored, found := checkScreeningFiling(raw)

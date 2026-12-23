@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -497,22 +498,21 @@ func (p *CaseTools) read(ctx context.Context, name string, args map[string]any) 
 		return p.grep(ctx, args)
 	case "manual":
 		return manual.Text(), nil
-	case worker.EvidenceLineTool, worker.EvidenceAbsentTool, worker.EvidenceTextAbsentTool:
+	case answers.EvidenceLineTool, answers.EvidenceAbsentTool, answers.EvidenceTextAbsentTool:
 		return p.fileEvidence(ctx, name, args)
-	case worker.EvidenceRecordTool:
+	case answers.EvidenceRecordTool:
 		rec, err := p.newestRecord(ctx)
 		if err != nil {
 			return "", err
 		}
-		n := argInt(args["record"])
-		line, err := recordLine(rec, n)
+		n, line, err := recordLineOf(rec, args)
 		if err != nil {
 			return "", err
 		}
 		return recordEvidence(n, line), nil
-	case worker.EvidenceStepTool:
+	case answers.EvidenceStepTool:
 		return p.cardStep(ctx, argInt(args["step"]))
-	case worker.EvidenceCheckTool:
+	case answers.EvidenceCheckTool:
 		check, _ := args["check"].(string)
 		return p.r.checkEvidence(ctx, p.t, p.f.Head, check)
 	}
@@ -548,11 +548,11 @@ func (p *CaseTools) fileEvidence(ctx context.Context, name string, args map[stri
 	at := worker.EvidenceRef{Name: ref, Sha: strings.TrimSpace(sha)}
 	path, _ := args["path"].(string)
 	switch name {
-	case worker.EvidenceLineTool:
+	case answers.EvidenceLineTool:
 		n, _ := strconv.Atoi(fmt.Sprint(args["line"]))
 		out, _, err := worker.EvidenceLineAt(ctx, p.evidenceGit, path, n, at)
 		return out, err
-	case worker.EvidenceAbsentTool:
+	case answers.EvidenceAbsentTool:
 		return worker.EvidenceAbsentAt(ctx, p.evidenceGit, path, at)
 	default:
 		text, _ := args["text"].(string)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -14,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -648,5 +650,64 @@ func TestACheckinCallCutAtItsOutputLimitAsksTheAnswerNext(t *testing.T) {
 	}
 	if out.Decision != sessionfacts.CheckHandover || out.Handover != "start again from the issue" || out.Record.CostEUR != 0.07 {
 		t.Fatalf("outcome %s %q at %v EUR; want the handover answered after the cut, the cut call's 0.07 EUR kept", out.Decision, out.Handover, out.Record.CostEUR)
+	}
+}
+
+// Card #3108's session 3 answers the review's finding as refuted, with two
+// lines of its own record as the evidence: the companion's project file it
+// read (model_alias_target: scripted) and the router's log line it fetched
+// (no canned answer proofs.json). Code reads both lines from the record and
+// keeps them; the answer names the finding by its id.
+func TestAFindingIsRefutedWithTheLinesOfTheSessionsRecord(t *testing.T) {
+	finding := "The diff only adds a canned proof-judgment answer and a test in cmd/fake-provider/main.go and cmd/fake-provider/main_test.go. Nothing in it addresses the card: investigate the upstream 500s of model big and small."
+	id := carddigest.FindingID(finding)
+	open := map[string]string{id: finding}
+	record := []byte(`{"kind":"tool_call","detail":{"tool":"read","result":"repository: loadtest/loadtest\nmodel_alias_target: scripted\n"}}` + "\n" +
+		`{"kind":"command","detail":{"command":"kubectl -n platform logs deploy/litellm | grep 500","exit":0,"output":"litellm.InternalServerError: OpenAIException - no canned answer proofs.json"}}` + "\n")
+	tools := &runnerTools{parent: record}
+	refuted := answers.FindingAnswer{Finding: id, Answer: "refuted", Why: "The load test's models big and small go to the scripted provider, whose missing answer made the 500s; the change adds it.",
+		Evidence: []answers.CheckEvidence{{Kind: "record", Text: "model_alias_target: scripted"}, {Kind: "record", Text: "no canned answer proofs.json"}}}
+	step, refused := ReadFindingAnswer(context.Background(), tools, func(s string) string { return s }, open, refuted)
+	want := []string{
+		`record 1: {"kind":"tool_call","detail":{"tool":"read","result":"repository: loadtest/loadtest\nmodel_alias_target: scripted\n"}}`,
+		"record 2: $ kubectl -n platform logs deploy/litellm | grep 500\n(exit 0)\nlitellm.InternalServerError: OpenAIException - no canned answer proofs.json",
+	}
+	if len(refused) != 0 || step.Finding != id || step.Text != finding || step.Answer != "refuted" || !slices.Equal(step.Read, want) {
+		t.Fatalf("step %+v, refused %q; want the refutation with both lines read", step, refused)
+	}
+	for name, tc := range map[string]struct {
+		a    answers.FindingAnswer
+		want string
+	}{
+		"an id no finding has": {answers.FindingAnswer{Finding: "0123456789ab", Answer: "fixed", Why: "done"},
+			`answer_finding: "0123456789ab" is the id of no open review finding of this card. The open ones are ` + id + `, each in brackets before its finding in your brief.`},
+		"a refutation without evidence": {answers.FindingAnswer{Finding: id, Answer: "refuted", Why: "wrong premise"},
+			"answer_finding: a refutation carries the evidence that shows the finding wrong, one to three items. " + evidenceKindsText},
+		"a line the record lacks": {answers.FindingAnswer{Finding: id, Answer: "refuted", Why: "wrong premise", Evidence: []answers.CheckEvidence{{Kind: "record", Text: "model: scripted"}}},
+			`answer_finding: evidence 1 ` + "`evidence`" + ` cites no line that the record holds (no line of the session's record holds "model: scripted" (the match is exact and case-sensitive)). Cite evidence that a tool showed you. ` + evidenceKindsText},
+	} {
+		if _, refused := ReadFindingAnswer(context.Background(), tools, func(s string) string { return s }, open, tc.a); len(refused) != 1 || refused[0] != tc.want {
+			t.Errorf("%s: refused %q, want %q", name, refused, tc.want)
+		}
+	}
+}
+
+// The open review findings are the newest verdict's, less those a human
+// overruled since; a review that gave no verdict (a note) leaves the last
+// verdict's standing. The brief names each open one by its id.
+func TestTheOpenReviewFindingsAreTheNewestVerdictsLessTheOverruled(t *testing.T) {
+	a, b := "cmd/fake-provider/main.go: nothing addresses the card.", "Reproduction command: it tests the fake answers, not the fault."
+	ida, idb := carddigest.FindingID(a), carddigest.FindingID(b)
+	tl := []byte(`{"step":"model_review","verdict":"concerns","findings":["old finding"]}` + "\n" +
+		`{"step":"model_review","verdict":"concerns","findings":[` + strconv.Quote(a) + `,` + strconv.Quote(b) + `]}` + "\n" +
+		`{"step":"model_review","note":"no model review: the call failed"}` + "\n" +
+		`{"step":"finding_answer","finding":"` + idb + `","answer":"overruled","why":"the command shows the fault","by":"controller"}` + "\n")
+	order, texts := ReviewFindingsOf(tl)
+	if !slices.Equal(order, []string{ida}) || texts[ida] != a || len(texts) != 1 {
+		t.Fatalf("open findings %v %v; want %s alone", order, texts, ida)
+	}
+	got := labelledFindings([]string{a, b, "checks: the login test fails"}, texts)
+	if want := []string{"[" + ida + "] " + a, b, "checks: the login test fails"}; !slices.Equal(got, want) {
+		t.Errorf("the brief's findings %q, want %q", got, want)
 	}
 }

@@ -1045,6 +1045,23 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   `command` on a card whose issue carries one or that no alert filed, and
   a `command` that `ValidateReproCommand` refuses (a `cd` it does not undo,
   a `git worktree`).
+- `answer_finding` (`finding`, the id of an open review finding; `answer`,
+  `fixed` or `refuted`; `evidence`, at most 3 items, at least one for
+  `refuted`; `why`, at most 1000 bytes): free, through the class's tool
+  list (`answer_finding: {}`). A coding session answers a review finding
+  of its card by the id its brief names in brackets before the finding
+  (`[1006937116ea] The diff ...`): the open review findings are those of
+  the card's newest review that gave a verdict, less the ones a human
+  overruled since (`ReviewFindingsOf`). Each evidence is one kind whole,
+  as a check-in cites it; a session names a line of its own record by a
+  text the line holds (`{"kind": "record", "text": "no canned answer
+  proofs.json"}`), since it sees no record numbers. factoryd reads each
+  evidence at the call, in the session's pod and record, and refuses an
+  answer it cannot read with a line that names the fault and the kinds of
+  evidence there are; it refuses an id that names no open review finding,
+  naming the open ones. A stored answer is a `finding_answer` step on the
+  card's timeline with the evidence as code read it; the session goes on,
+  and the next review judges the newest answer of each finding.
 
 The fal and Replicate outputs are usually file URLs (`v3.fal.media`,
 `replicate.delivery`), which the sandbox's egress cannot fetch: the

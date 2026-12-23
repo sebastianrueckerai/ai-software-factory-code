@@ -918,6 +918,13 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 		return activityio.SessionResult{}, named("policy", err)
 	}
 	s.policy = v.Document
+	// a timeline that cannot be read leaves the findings without their ids,
+	// which answer_finding's refusal names
+	tl, err := r.objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
+	if err != nil {
+		log.Printf("task %s: read the timeline for the review findings' ids: %s", t.ID, r.Scrub.String(err.Error()))
+	}
+	_, s.reviewFindings = ReviewFindingsOf(tl)
 	// the project decides whether replan is offered and which companions
 	// the session reads: a read error offers none and clones none, and the
 	// session runs
