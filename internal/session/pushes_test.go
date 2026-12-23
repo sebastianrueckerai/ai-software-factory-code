@@ -67,7 +67,7 @@ func TestASessionPushesItsWorkInItsOwnSandbox(t *testing.T) {
 			t.Fatalf("timeline lacks %s:\n%s", step, timeline)
 		}
 	}
-	// session_started is SessionAnswered's to write, never the pod's start's
+	// session_started is no timeline line: the row of the events table holds it
 	if strings.Contains(timeline, `"event":"session_started"`) {
 		t.Fatalf("timeline holds a session_started no answered call wrote:\n%s", timeline)
 	}
