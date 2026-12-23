@@ -320,8 +320,8 @@ var threadKinds = []string{kernel.EventCardFiled, kernel.EventCardSteered}
 // even once they left: the action took effect. A chat actor's row names
 // the autonomy state, the decider and the chat task behind it (roadmap
 // 239's recording), and a filing's or a steer's thread (its card link).
-// The project agent's act names the human whose turn it ran in as
-// turn_of.
+// The project agent's act names the human whose thread its turn ran on
+// as turn_of, a wake's included.
 func (c *Console) record(ctx context.Context, a actor, repository, taskID string, issue int64, kind string, detail map[string]any) {
 	c.event(context.WithoutCancel(ctx), c.eventOf(a, repository, taskID, issue, kind, detail))
 }

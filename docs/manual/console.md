@@ -607,7 +607,8 @@ resources page, a period that recurs and no instant.
   acceptance tests and queue cap. The agent's own call runs as the agent at
   the project's autonomy level in every turn, a human's too, whatever
   the human typed, and its rows name the agent as the actor and that
-  human as `turn_of`. Only a press is the human's word. `hold_card`,
+  human as `turn_of`, as a wake's rows name the human whose thread it
+  woke. Only a press is the human's word. `hold_card`,
   `release_hold` and `answer_criteria` are proposed at every level,
   and in a wake they become an ask whose Do it runs them. The offer of
   an `answer_criteria` shows its words whole, as the press decides the
