@@ -222,6 +222,10 @@ const (
 	traceCut = 400
 )
 
+// endedInText is why a case wake whose reply was text with its case still
+// open comes to its last call.
+const endedInText = "the turn ended in text with the case still open"
+
 // traced keeps line, a tool call with its result or the agent's words, for a
 // case wake's last call, cut to its start.
 func (t *turn) traced(line string) {

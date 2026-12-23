@@ -127,10 +127,10 @@ func int64Strings(ids []int64) []string {
 	return out
 }
 
-// chatTier is the tier of the project agent's tool name: tool_schema
+// tier is the tier of tool name in the turn's request: tool_schema
 // stands in every request beside the core tools.
-func chatTier(name string) string {
-	tiers := chatTiers()
+func (t *turn) tier(name string) string {
+	tiers := t.tiers()
 	switch {
 	case name == ToolSchemaName || slices.Contains(tiers.Chat, name):
 		return agentdoc.TierCore
@@ -214,11 +214,7 @@ func (t *turn) fetch(name string) {
 // each one the turn's human holds the access table's roles for and none
 // an agent tool on a project without agents.
 func (t *turn) offered() []factoryd.OperatorTool {
-	p, _ := prompts.ProfileOf(t.step(), policy.StepChange{})
-	tiers := p.Tools
-	if t.ending {
-		tiers = prompts.Tools{Chat: endTools}
-	}
+	tiers := t.tiers()
 	var core, attached, fetched, index []chatTool
 	for _, tool := range t.c.chatTools() {
 		if tool.name == "read_reply" && !t.ending {
@@ -249,6 +245,16 @@ func (t *turn) offered() []factoryd.OperatorTool {
 		defs = append(defs, toolSchemaDef(index))
 	}
 	return defs
+}
+
+// tiers are the tool tiers of the turn's profile; a last call's core is
+// the case's two ends alone.
+func (t *turn) tiers() prompts.Tools {
+	if t.ending {
+		return prompts.Tools{Chat: endTools}
+	}
+	p, _ := prompts.ProfileOf(t.step(), policy.StepChange{})
+	return p.Tools
 }
 
 // def is tool's schema as the turn offers it, marked (needs OK) where the

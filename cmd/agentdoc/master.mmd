@@ -34,6 +34,8 @@ graph LR
   end
   subgraph the-human["the human's page"]
     case-checkin["case-checkin"]
+    architect["architect"]
+    architect-audit["architect-audit"]
     card-editor["card-editor"]
     human["the human"]
   end
@@ -45,6 +47,9 @@ graph LR
     title["title"]
     compact["compact"]
     vision["vision"]
+    tell-read["tell-read"]
+    plan-question["plan-question"]
+    case-last-call["case-last-call"]
   end
   deploy["merge and deploy"]
   follow-liveness["follow-liveness"]
@@ -81,3 +86,6 @@ graph LR
   project-agent -.-> research
   project-agent -.-> attachment-digest
   project-agent -.-> read-digest
+  project-agent -.-> tell-read
+  project-agent -.-> plan-question
+  project-agent -.-> case-last-call

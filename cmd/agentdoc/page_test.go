@@ -95,15 +95,22 @@ func TestEveryPromptNameIsOnTheWire(t *testing.T) {
 		spans, err := a.Capture(context.Background(), a.ID, g.URL, captureVersion, nil)
 		recs := g.Bodies()
 		g.Close()
-		if err != nil || len(recs) != 1 {
-			t.Errorf("%s: capture %v, %d calls on the wire; want one", a.ID, err, len(recs))
+		// the capture's policy sets no label bound, so a Label step asks
+		// no label
+		want := 1
+		if a.LastCall {
+			want = 2
+		}
+		if err != nil || len(recs) != want {
+			t.Errorf("%s: capture %v, %d calls on the wire; want %d", a.ID, err, len(recs), want)
 			continue
 		}
-		md, failures := page(a, "localsha", "policyhash", syms, recs[0], spans)
+		rec := recs[want-1]
+		md, failures := page(a, "localsha", "policyhash", syms, rec, spans)
 		if len(failures) != 0 {
 			t.Errorf("%s: %v", a.ID, failures)
 		}
-		if b, err := agentdoc.ParseBody(recs[0].Raw); err == nil {
+		if b, err := agentdoc.ParseBody(rec.Raw); err == nil {
 			_, words := wireWords(a, b, 0)
 			for _, step := range a.Steps {
 				if p, _ := prompts.ProfileOf(step, policy.StepChange{}); p.BudgetToolWords > 0 && words > p.BudgetToolWords {

@@ -463,14 +463,18 @@ type pageFile struct {
 }
 
 // directCaptureBodies picks the label call and the chat request from a
-// direct capture's wire order: a Label step crosses both, every other
-// step one chat request.
+// direct capture's wire order: a Label step crosses both, a LastCall page
+// the turn's first call and its last, every other step one chat request.
 func directCaptureBodies(a Agent, recs []agentdoc.Recorded) ([]byte, agentdoc.Recorded, error) {
-	if a.Label {
-		if len(recs) != 2 {
-			return nil, agentdoc.Recorded{}, fmt.Errorf("%d calls crossed the wire, want the label call and the chat request", len(recs))
-		}
+	switch {
+	case a.Label && len(recs) != 2:
+		return nil, agentdoc.Recorded{}, fmt.Errorf("%d calls crossed the wire, want the label call and the chat request", len(recs))
+	case a.Label:
 		return recs[0].Raw, recs[1], nil
+	case a.LastCall && len(recs) != 2:
+		return nil, agentdoc.Recorded{}, fmt.Errorf("%d calls crossed the wire, want the turn's first call and its last", len(recs))
+	case a.LastCall:
+		return nil, recs[1], nil
 	}
 	if len(recs) != 1 {
 		return nil, agentdoc.Recorded{}, fmt.Errorf("%d calls crossed the wire, want one", len(recs))

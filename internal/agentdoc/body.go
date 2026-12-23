@@ -55,8 +55,11 @@ type Body struct {
 	MaxTokens      int
 	Stream         bool
 	ResponseFormat string
-	Messages       []Message
-	Tools          []Tool
+	// ToolChoice is the request's tool_choice: "required", or the name of
+	// the one tool it forces; "" when the model may answer in text.
+	ToolChoice string
+	Messages   []Message
+	Tools      []Tool
 }
 
 func ParseBody(raw []byte) (Body, error) {
@@ -65,6 +68,7 @@ func ParseBody(raw []byte) (Body, error) {
 		MaxTokens      int             `json:"max_tokens"`
 		Stream         bool            `json:"stream"`
 		ResponseFormat json.RawMessage `json:"response_format"`
+		ToolChoice     json.RawMessage `json:"tool_choice"`
 		Messages       []struct {
 			Role      string            `json:"role"`
 			Content   json.RawMessage   `json:"content"`
@@ -82,6 +86,14 @@ func ParseBody(raw []byte) (Body, error) {
 	}
 	if json.Unmarshal(wire.ResponseFormat, &rf) == nil {
 		b.ResponseFormat = rf.Type
+	}
+	var forced struct {
+		Function struct {
+			Name string `json:"name"`
+		} `json:"function"`
+	}
+	if json.Unmarshal(wire.ToolChoice, &b.ToolChoice) != nil && json.Unmarshal(wire.ToolChoice, &forced) == nil {
+		b.ToolChoice = forced.Function.Name
 	}
 	for _, m := range wire.Messages {
 		msg := Message{Role: m.Role, ToolCalls: m.ToolCalls}
