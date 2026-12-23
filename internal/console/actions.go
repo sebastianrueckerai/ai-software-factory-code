@@ -1009,8 +1009,11 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d revision %d has no question %d.", t.IssueNumber, revision, idx))
 	case errors.Is(err, factoryd.ErrDecisionRequired):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d is its confirmation: Confirm accepts the spec and the criteria as this revision states them, and Ask for changes sends your words to the planner.", idx, t.IssueNumber))
+	case errors.Is(err, factoryd.ErrDecisionReserved) && confirmationOf(qs) == 0:
+		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d takes an answer, not a decision, and revision %d asks no confirmation.", idx, t.IssueNumber, revision))
 	case errors.Is(err, factoryd.ErrDecisionReserved):
-		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d takes an answer, not a decision.", idx, t.IssueNumber))
+		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d takes an answer, not a decision: the confirmation of revision %d is question %d.",
+			idx, t.IssueNumber, revision, confirmationOf(qs)))
 	case errors.Is(err, factoryd.ErrReviseWords):
 		return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the planner's next run.")
 	case errors.Is(err, factoryd.ErrHoldoutsOpen):
@@ -1224,6 +1227,8 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d revision %d has no such question.", t.IssueNumber, revision))
 	case errors.Is(err, factoryd.ErrDecisionRequired):
 		return "", refuse(http.StatusConflict, "One of those questions is its confirmation: Confirm accepts the spec and the criteria as this revision states them, and Ask for changes sends your words to the planner.")
+	case errors.Is(err, factoryd.ErrDecisionReserved) && confirmationOf(qs) > 0:
+		return "", refuse(http.StatusConflict, fmt.Sprintf("One of those questions takes an answer, not a decision: the confirmation of revision %d is question %d.", revision, confirmationOf(qs)))
 	case errors.Is(err, factoryd.ErrDecisionReserved):
 		return "", refuse(http.StatusConflict, "One of those questions takes an answer, not a decision.")
 	case errors.Is(err, factoryd.ErrReviseWords):
@@ -2193,6 +2198,15 @@ const answerInChatNote = "The words are in the project chat; the agent answers t
 // noCase refuses an answer on a card that waits on a human with no live
 // case: a run from before the cases' heal.
 const noCase = "this card waits with no open ask: the factory opens one within a minute"
+
+// foundStep is how a's turn passes what it found to a human: a case's wake
+// hands its case up, any other turn records it beside the card's ask.
+func (a actor) foundStep() string {
+	if a.caseWake() {
+		return "hand the case up with `hand_up`, with what you found."
+	}
+	return "record what you found with `attach_analysis`."
+}
 
 // caseWake says a's turn is the Waker's wake on a case, rung 2's own turn:
 // not the human's thread, which a refill's resume and a retry also run as a
@@ -3755,7 +3769,7 @@ func (c *Console) approveMerge(ctx context.Context, a actor, q kernel.ApprovalRe
 	}
 	agent := a.approver() == kernel.ChatUser
 	if agent && t.Source == kernel.SourceGitHubSync {
-		return "", refuseAgent(http.StatusForbidden, factoryMergeRefusal)
+		return "", refuseAgent(http.StatusForbidden, factoryMergeRefusal+a.foundStep())
 	}
 	var spec factoryd.MergeSpec
 	if err := json.Unmarshal(q.Spec, &spec); err != nil || spec.HeadSHA == "" {
@@ -3860,7 +3874,7 @@ func unreviewedRefusal(err error, t kernel.Task, spec factoryd.MergeSpec) (error
 
 // factoryMergeRefusal answers the agent's approval of a GitHub sync's
 // pull request.
-const factoryMergeRefusal = "A human approves a factory pull request that carries GitHub commits: record what you found with `attach_analysis`."
+const factoryMergeRefusal = "A human approves a factory pull request that carries GitHub commits: "
 
 // revisionDrops tells whether plan card t's newest plan revision drops
 // its key, and that revision's number.

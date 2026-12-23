@@ -45,7 +45,7 @@ var unreadTransports = map[string]string{
 var carriers = []string{
 	"factoryd.(*SupervisorModel).Chat", "factoryd.(*SupervisorModel).chat", "factoryd.(*SupervisorModel).answer", "factoryd.(*SupervisorModel).call",
 	"factoryd.ChatAnswer", "factoryd.answerWith", "factoryd.(*CheckinGateway).Call", "factoryd.labelAnswer",
-	"factoryd.(*OperatorModel).call", "factoryd.(*OperatorModel).stream", "factoryd.(*OperatorModel).Stream",
+	"factoryd.(*OperatorModel).call", "factoryd.(*OperatorModel).stream", "factoryd.(*OperatorModel).Stream", "factoryd.(*OperatorModel).StreamTool",
 	"factoryd.(*OperatorModel).Compact", "factoryd.(*OperatorModel).Digest", "factoryd.(*OperatorModel).Research",
 	"factoryd.(*OperatorModel).Vision", "factoryd.(*OperatorModel).Title",
 	"factoryd.(*gates).CallAll", "factoryd.converse", "factoryd.(*session).runRung",

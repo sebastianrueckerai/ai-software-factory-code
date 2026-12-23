@@ -6,7 +6,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 )
 
-const PlanAgentStep = " Record your analysis and the option you recommend (`attach_analysis`)."
+const PlanAgentStep = " Hand the case up with your analysis and the option you recommend (`hand_up`)."
 
 // PlanAnswerRefusal is the one rule for who answers a plan's questions and
 // confirms its revision. rung is who decides: 3 the human, who always

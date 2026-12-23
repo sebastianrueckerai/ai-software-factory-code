@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
@@ -12,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -32,26 +34,97 @@ func chatTiers() prompts.Tools {
 // text, no tool that acts.
 const readStep = "tell-read"
 
+// planQuestionStep is the profile of a case's wake on a plan's question or
+// confirmation: the reads of the plan, its card and the planner's
+// sessions, and the two ends of the case.
+const planQuestionStep = "plan-question"
+
 // step is the profile the turn runs: the read of a wake's text in its
-// read on premium, else the project agent's.
+// read on premium, a plan question's wake, else the project agent's.
 func (t *turn) step() string {
 	if _, read := t.reader(); read == 2 {
 		return readStep
 	}
+	if t.planWake() {
+		return planQuestionStep
+	}
 	return "project-agent"
 }
 
-// readTools are the reads of readStep's profile.
-func readTools() []string {
-	p, _ := prompts.ProfileOf(readStep, policy.StepChange{})
+// planWake says the turn is a case's wake whose every case is a plan's
+// question or confirmation.
+func (t *turn) planWake() bool {
+	if !t.a.caseWake() || len(t.wakeCases) == 0 {
+		return false
+	}
+	for _, id := range t.wakeCases {
+		k, err := t.c.cfg.CaseByID(t.r.Context(), id)
+		if err != nil || k.Kind != casekinds.CasePlanQuestion && k.Kind != casekinds.CasePlanConfirmation {
+			return false
+		}
+	}
+	return true
+}
+
+// stepTools are the core tools of the turn's profile.
+func (t *turn) stepTools() []string {
+	p, _ := prompts.ProfileOf(t.step(), policy.StepChange{})
 	return p.Tools.Chat
 }
 
-// readRefusal refuses tool name in the read of case id, with how the read
-// ends.
-func readRefusal(name string, id int64) string {
-	return fmt.Sprintf("Refused: this read passes, rewrites or drops the text, and `%s` is none of its tools: end it with `read_reply` and `case_id` %d. "+
-		"A decision on a card or another case is made in that case's own turn.", name, id)
+// handUpTool hands the case a wake holds to a human: it runs only in a turn
+// that holds one (holdsCase), where attach_analysis does not. Both stand in
+// the project agent's list, so a thread's turns send one tool list.
+const handUpTool = "hand_up"
+
+// endTools are the tools of a case wake's last call: the case's two ends.
+var endTools = []string{"answer", handUpTool}
+
+// holdsCase says the turn is a case's wake (actor.caseWake): its door to a
+// human is hand_up, and attach_analysis is refused in it.
+func (t *turn) holdsCase() bool { return t.a.caseWake() }
+
+// wrongDoor says tool name is the other turn's door to a human: hand_up in
+// a turn that holds no case, attach_analysis in one that holds one.
+func (t *turn) wrongDoor(name string) bool {
+	return name == handUpTool && !t.holdsCase() || name == "attach_analysis" && t.holdsCase()
+}
+
+// stepRefusal refuses tool name in a turn whose profile or last call does
+// not hold it, with what ends the turn; "" lets the call on.
+func (t *turn) stepRefusal(name string) string {
+	switch {
+	case t.ending && !slices.Contains(endTools, name):
+		ids := textutil.AndList(int64Strings(t.heldCases()))
+		return fmt.Sprintf("Refused: this is the turn's last call, and it may only end case %s: `answer` as the wake says, or `hand_up` with its `case_id`, what you found and the recommended answer.", ids)
+	case name == handUpTool && t.wrongDoor(name):
+		return "Refused: `hand_up` hands up the case a wake holds, and this turn holds none: record what you found beside a card's ask with `attach_analysis`."
+	case t.wrongDoor(name):
+		return fmt.Sprintf("Refused: this turn holds case %s, and `attach_analysis` moves no case: hand it to a human with `hand_up`, or decide it with `answer`, your reasons in its text.",
+			textutil.AndList(int64Strings(t.wakeCases)))
+	case t.ending || name == "read_reply" || slices.Contains(t.stepTools(), name):
+		return ""
+	}
+	switch t.step() {
+	case readStep:
+		id, _ := t.reader()
+		return fmt.Sprintf("Refused: this read passes, rewrites or drops the text, and `%s` is none of its tools: end it with `read_reply` and `case_id` %d. "+
+			"A decision on a card or another case is made in that case's own turn.", name, id)
+	case planQuestionStep:
+		ids := textutil.AndList(int64Strings(t.wakeCases))
+		return fmt.Sprintf("Refused: this turn decides case %s, a plan's question, and `%s` is none of its tools: it reads the plan, its card and the planner's sessions. "+
+			"End the case with `answer` on the plan's revision, or hand it up with `hand_up`, its `case_id` and the recommended answer.", ids, name)
+	}
+	return ""
+}
+
+// int64Strings are ids as decimal strings, in order.
+func int64Strings(ids []int64) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = strconv.FormatInt(id, 10)
+	}
+	return out
 }
 
 // chatTier is the tier of the project agent's tool name: tool_schema
@@ -143,9 +216,12 @@ func (t *turn) fetch(name string) {
 func (t *turn) offered() []factoryd.OperatorTool {
 	p, _ := prompts.ProfileOf(t.step(), policy.StepChange{})
 	tiers := p.Tools
+	if t.ending {
+		tiers = prompts.Tools{Chat: endTools}
+	}
 	var core, attached, fetched, index []chatTool
 	for _, tool := range t.c.chatTools() {
-		if tool.name == "read_reply" {
+		if tool.name == "read_reply" && !t.ending {
 			// in every turn: the tools of a thread's turns on one class are
 			// one list, which the provider's prompt cache serves
 			core = append(core, tool)
@@ -182,7 +258,10 @@ func (t *turn) def(tool chatTool) factoryd.OperatorTool {
 		return factoryd.OperatorTool{Name: m.Name, Description: m.Description, Parameters: m.Parameters}
 	}
 	d := tool.def(tool.memberOnly || slices.Contains(t.cfg.Confirm, tool.name))
-	if tool.name != "attach_analysis" {
+	if tool.name == "answer" && t.step() == planQuestionStep {
+		return planAnswerDef(d)
+	}
+	if tool.name != handUpTool {
 		return d
 	}
 	if choices := t.heldPlanChoices(); len(choices) > 0 {
@@ -193,6 +272,25 @@ func (t *turn) def(tool chatTool) factoryd.OperatorTool {
 				"description": "a choice of the question you hold, as written; confirm or revise on a confirmation"}}}
 		params["properties"] = props
 	}
+	return d
+}
+
+// planAnswerKeys are the answer tool's parameters a plan question's wake
+// offers: the plan's own, no case's action.
+var planAnswerKeys = []string{"task_id", "revision", "answers", "question", "decision", "holdout", "text"}
+
+// planAnswerDef is answer's schema d in a plan question's wake:
+// planAnswerKeys alone, and the reasons of a decision in text.
+func planAnswerDef(d factoryd.OperatorTool) factoryd.OperatorTool {
+	params := maps.Clone(d.Parameters.(map[string]any))
+	props := maps.Clone(params["properties"].(map[string]any))
+	maps.DeleteFunc(props, func(k string, _ any) bool { return !slices.Contains(planAnswerKeys, k) })
+	props["decision"] = map[string]any{"type": "string", "enum": []string{plans.DecisionConfirm, factoryd.DecisionRevise, factoryd.DecisionKeep, factoryd.DecisionDrop},
+		"description": "confirm or revise the revision's confirmation, with no question; keep or drop the extra promise holdout names"}
+	props["text"] = str("your answer; with a decision, your reason")
+	params["properties"] = props
+	d.Parameters = params
+	d.Description = "Answer the open questions of a plan's revision, keep or drop its extra promises, or confirm it."
 	return d
 }
 
@@ -292,5 +390,5 @@ func (t *turn) rareOffered() []string {
 // unfetched is true for a rare tool the human may use whose schema the
 // thread has not fetched; one they may not use meets its own refusal.
 func (t *turn) unfetched(name string) bool {
-	return !slices.Contains(t.fetched, name) && slices.Contains(t.rareOffered(), name)
+	return !slices.Contains(t.stepTools(), name) && !slices.Contains(t.fetched, name) && slices.Contains(t.rareOffered(), name)
 }

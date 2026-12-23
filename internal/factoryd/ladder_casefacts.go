@@ -107,7 +107,7 @@ func handedUpWhy(steps []cases.CaseStep) string {
 			continue
 		case strings.HasPrefix(s.Found, markProviderRefused):
 			return "The factory agent did not judge it: the model provider refused."
-		case s.Found == RungTwoStopped || strings.Contains(s.Found, expiredMark) || stillWaits(s.Found) != "":
+		case unanswered(s.Found) || strings.Contains(s.Found, expiredMark) || stillWaits(s.Found) != "":
 			lead, _ := StepWords(s)
 			return lead
 		}

@@ -95,7 +95,7 @@ func otherQuestions(c cases.Case, open []cases.Case, autonomy string, takesOffMa
 	if len(open) == 0 || plans.PlanAnswerRefusal(2, autonomy, false, false, false) != "" {
 		return ""
 	}
-	const later = " It climbs to its own wake once this turn ends, where `attach_analysis` hands it up."
+	const later = " It climbs to its own wake once this turn ends, where `hand_up` hands it up."
 	slices.SortFunc(open, func(a, b cases.Case) int { return cardfaces.FactInt(a, "index") - cardfaces.FactInt(b, "index") })
 	text := fmt.Sprintf("Revision %d asks %s, one judgment with this one: answer every question you decide in one answer call, each in answers.\n",
 		revision, textutil.Plural(len(open), "more question", "more questions"))

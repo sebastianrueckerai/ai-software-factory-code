@@ -1091,7 +1091,7 @@ func HandedUpBy(steps []cases.CaseStep, from int, found string) *HandUp {
 	}
 	// a rung that gave no recommendation (one that did not answer) leaves the
 	// newest one the rungs below it made, and what it found
-	if first.Found == RungTwoStopped || strings.Contains(first.Found, expiredMark) {
+	if unanswered(first.Found) || strings.Contains(first.Found, expiredMark) {
 		for k := len(steps) - 1; k >= 0; k-- {
 			s := steps[k]
 			if s.Outcome != cases.StepHandedUp || s.Rung != 1 {
@@ -1120,16 +1120,34 @@ func HandedUpBy(steps []cases.CaseStep, from int, found string) *HandUp {
 	return up
 }
 
+// rungTwoUnanswered opens the Found of rung 2's step when the factory
+// agent's turn ended with the case unanswered; why it ended follows.
+const rungTwoUnanswered = "The factory agent did not answer: "
+
 // RungTwoStopped is the Found of rung 2's step when the factory agent's
 // turn stopped on its refused actions with the case unanswered.
-const RungTwoStopped = "The factory agent did not answer: the factory refused every action it tried."
+const RungTwoStopped = rungTwoUnanswered + "the factory refused every action it tried."
+
+// RungTwoUnanswered is the Found of rung 2's step when the factory agent's
+// turn ended for why with the case unanswered.
+func RungTwoUnanswered(why string) string { return rungTwoUnanswered + why }
+
+// unanswered says found is a rung 2 step's Found of a turn that ended with
+// its case unanswered.
+func unanswered(found string) bool { return strings.HasPrefix(found, rungTwoUnanswered) }
+
+// CaseTurnLine is the line a wake of the factory agent on a case states
+// its turn's time with, limits.case_turn_time.
+func CaseTurnLine(turn time.Duration) string {
+	return "This turn has " + textutil.DurationText(turn) + "; past it, its last call may only end the case."
+}
 
 // foundLine is what the rung before the human found, as the face reads it:
 // an expired step and a stopped turn say that the rung did not answer, no
 // finding.
 func foundLine(up *HandUp) string {
-	if up.Rung == 2 && up.Found == RungTwoStopped {
-		return RungTwoStopped
+	if up.Rung == 2 && unanswered(up.Found) {
+		return up.Found
 	}
 	if _, bound, ok := strings.Cut(up.Found, expiredMark); ok && up.Rung == 2 {
 		return "The factory agent did not answer within " + bound + "."
@@ -1166,8 +1184,8 @@ func stillWaits(found string) string {
 // what came of it, and the words it found, which are its writer's; an
 // expired step says its decider did not answer.
 func StepWords(s cases.CaseStep) (lead, found string) {
-	if s.Found == RungTwoStopped {
-		return RungTwoStopped, ""
+	if unanswered(s.Found) {
+		return s.Found, ""
 	}
 	who := cmp.Or(deciderLead(s.Actor), "A human")
 	if _, bound, ok := strings.Cut(s.Found, expiredMark); ok {

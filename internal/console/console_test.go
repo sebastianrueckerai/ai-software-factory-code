@@ -594,6 +594,8 @@ type fakeLedger struct {
 	down      bool              // no policy in force can be read
 	// premiumCap is the policy's budget.premium_month_eur
 	premiumCap float64
+	// caseTurn is the policy's limits.case_turn_time
+	caseTurn time.Duration
 }
 
 // testProcesses are the shipped two processes: maintenance builds direct
@@ -621,7 +623,7 @@ func (l *fakeLedger) CurrentPolicy(context.Context) (policy.Version, bool, error
 		ActivatedAt: time.Date(2026, 9, 27, 22, 56, 38, 0, time.UTC),
 		Tree: policy.Tree{Document: policy.Document{Version: 1, Budget: policy.Budget{TaskDefaultEUR: 2, PlanEUR: 2, TaskMaxEUR: 5, DayEUR: 20, MonthEUR: 50, PremiumMonthEUR: l.premiumCap},
 			Classes:         map[string]policy.Class{"coder": {Models: []string{"factory/small"}}},
-			Limits:          policy.Limits{Sessions: 3, AgentTime: 20 * time.Minute, SupervisorTimeout: 6 * time.Minute, StrongerAfter: 1},
+			Limits:          policy.Limits{Sessions: 3, AgentTime: 20 * time.Minute, SupervisorTimeout: 6 * time.Minute, StrongerAfter: 1, CaseTurnTime: l.caseTurn},
 			Approvers:       []string{"sebastian"},
 			EnvelopeDefault: policy.Envelope{MonthlyEUR: 10, ServerTypes: []string{"cx23"}, MaxCount: 2, MaxLeaseHours: 4, VolumeMaxGB: 20},
 			Chat:            l.chat, Risk: l.risk, Routines: l.routines},

@@ -11,7 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// coreTools are the project agent's 46 core tools, rareTools the 34 behind
+// coreTools are the project agent's 46 core tools, rareTools the 35 behind
 // tool_schema and attachedTools the 3 an attachment brings, each in
 // policy.ChatTools order.
 var (
@@ -22,11 +22,11 @@ var (
 	rareTools = []string{"board", "ci", "alerts", "deployment_health", "inspect", "cluster_facts", "code_stats", "resources", "settings", "policy", "project_images",
 		"promote_resource", "release_resource", "request_image", "answer", "rerun_checks", "set_accent", "invite", "github_export", "github_sync", "set_dependency",
 		"replan", "set_pool", "write_doc", "show_doc", "set_autonomy", "routines", "routine_write", "routine_delete", "routine_run", "routine_skip",
-		"attach_analysis", "board_view", "board_view_reset"}
+		"attach_analysis", "hand_up", "board_view", "board_view_reset"}
 	attachedTools = []string{"analyze_image", "read_attachment", "summarize_attachment"}
 )
 
-// The three tiers split the chat's tools: 46 + 34 + 3 = 83, the 85 tools
+// The three tiers split the chat's tools: 46 + 35 + 3 = 84, the 86 tools
 // less steer and card_history.
 func TestTiersPartitionTheChatTools(t *testing.T) {
 	tiers := chatTiers()
@@ -36,8 +36,8 @@ func TestTiersPartitionTheChatTools(t *testing.T) {
 	equal(t, "core", inOrder(tiers.Chat), coreTools)
 	equal(t, "rare", inOrder(tiers.Rare), rareTools)
 	equal(t, "attached", inOrder(tiers.Attached), attachedTools)
-	if n := len(tiers.Chat) + len(tiers.Rare) + len(tiers.Attached); n != 83 || len(policy.ChatTools) != 83 {
-		t.Errorf("the tiers hold %d tools and policy.ChatTools %d, want 83 each", n, len(policy.ChatTools))
+	if n := len(tiers.Chat) + len(tiers.Rare) + len(tiers.Attached); n != 84 || len(policy.ChatTools) != 84 {
+		t.Errorf("the tiers hold %d tools and policy.ChatTools %d, want 84 each", n, len(policy.ChatTools))
 	}
 	all := slices.Concat(tiers.Chat, tiers.Rare, tiers.Attached)
 	slices.Sort(all)

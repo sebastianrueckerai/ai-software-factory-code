@@ -294,12 +294,12 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 			}
 			if res.Action != cases.ActNote {
 				index, _ := sessionfacts.ToInt(c.Facts["index"])
-				return ActResult{}, agentRefused(fmt.Sprintf("`case_id` %d is the plan's %s: answer it with the `answer` tool (`revision` %d, `question` %d), note it, or hand it up with `attach_analysis`. `%s` answers no plan question without answering the plan.",
+				return ActResult{}, agentRefused(fmt.Sprintf("`case_id` %d is the plan's %s: answer it with the `answer` tool (`revision` %d, `question` %d), note it, or hand it up with `hand_up`. `%s` answers no plan question without answering the plan.",
 					c.ID, strings.ReplaceAll(string(c.Kind), "_", " "), revision, index, res.Action))
 			}
 		}
 		if human, why := humanOnly(c, f); human && in.Rung == 2 {
-			return ActResult{}, agentRefused(fmt.Sprintf("This ask is the human's by its kind (%s): record your analysis and the answer you suggest with `attach_analysis`.", why))
+			return ActResult{}, agentRefused(fmt.Sprintf("This ask is the human's by its kind (%s): hand it up with `hand_up`, your analysis and the answer you suggest.", why))
 		}
 		if why := actRefusal(f, in, cases.ShownName(t)); why != "" {
 			return ActResult{}, ErrActRefused(why)

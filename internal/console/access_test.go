@@ -175,7 +175,7 @@ func TestAccessTableRefusesEveryRouteAndTool(t *testing.T) {
 			writes++
 		}
 	}
-	equal(t, "the legs of the write tools", writes, 39)
+	equal(t, "the legs of the write tools", writes, 40)
 	// what only the factory's writers and what only a project's approvers may
 	// do, by name, so a rule that loses its role fails here
 	var factory, approvers []string

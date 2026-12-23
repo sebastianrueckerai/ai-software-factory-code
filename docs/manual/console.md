@@ -464,7 +464,31 @@ resources page, a period that recurs and no instant.
   in a row ends on a row that says so, as does a turn at its bound of
   500 tool calls, and the next message goes on. When a wake's turn ends
   this way, each ask the factory agent held goes to the human at once,
-  and its card says that the factory agent did not answer. A wake's
+  and its card says that the factory agent did not answer. A case's wake
+  runs for `limits.case_turn_time` (10m when absent), which its first
+  line states ("This turn has 10m; past it, its last call may only end
+  the case."). Past it, and as well after a call cut at its output limit
+  before it wrote anything or a reply in text while a case it holds at
+  rung 2 stays open, the turn makes one last call: on the system prompt
+  and one message, the wake's text, why the turn ends and the start of
+  each tool result the turn read (400 characters each, the first 24 KiB),
+  not the turn's own context; it offers `answer` and `hand_up`
+  alone, with `tool_choice` required, and any other call is refused with
+  the case it ends. A case that call leaves open, cut, failed or ended by
+  no call, goes to the human at once, its card reading "The factory agent
+  did not answer:" with why the turn ended and how its last call went;
+  no row asks a human of a wake to send a message. A case's wake on a
+  plan's question or confirmation runs the profile `plan-question`: the
+  reads of the plan, its card and the planner's sessions (`card`,
+  `history`, `card_step`, `plan`, `session`, `session_steps`,
+  `session_step`, `session_search`), `answer` and `hand_up`; any
+  other call, as `inspect` or `web_search`, is refused with the case and
+  how it ends. Its `answer` holds the plan's parameters alone (`task_id`,
+  `revision`, `answers`, `question`, `decision`, `holdout`, `text`, the
+  reasons of a decision in `text`). In any turn a plan answer whose
+  `decision` is confirm or revise and that names no `question` decides
+  the revision's confirmation, and a decision on another question is
+  refused naming the confirmation's number. A wake's
   turn, other than a case's or a timer's, decides its own end with `read_reply`
   and no `case_id`: `handled` or `nothing` end it with no case and no
   further turn; `tell` and `ask` open a case of kind `wake_reply` on the
@@ -496,14 +520,21 @@ resources page, a period that recurs and no instant.
   `Do it` choice runs the call. A case that climbs its rungs is acted on in
   its own wake alone, or in the turn that lands that wake's row queued
   behind it, which then reads the wake in its place: a decision and a hand-up alike (`answer` or
-  `attach_analysis` with its `case_id`, or with none, which acts on the
+  `hand_up` with its `case_id`, or with none, which acts on the
   card's case, a merge or a plan answer on it) are refused in any other
   turn with the case's id, the door its own
   wake takes and when that wake comes: again once an action it lacks
   comes on offer, and by the due of its rung 2 step, when it goes to a
   human; a timer the agent sets is no such wake. In a case's wake such a
   refusal of another judgment's case adds the cases the turn holds and
-  how it ends them. The ladder runs one
+  how it ends them. A turn's door to a human is one tool: a case's
+  wake holds `hand_up`, which
+  hands that case to a human with what it found and recommends; any
+  other turn holds `attach_analysis`, which records what it found beside
+  a card's open ask and moves no case. Both stand in the tool list, so a
+  thread's turns send one list; each is refused in the other's turn,
+  naming the fitting one, and the reasons of a decision travel in
+  `answer`'s `text`. The ladder runs one
   judgment of a card at a time and books its cost on that wake's step.
   The open questions of one plan revision, its confirmation among them,
   are one judgment: the wake of any of them lists the others that wait
@@ -520,7 +551,7 @@ resources page, a period that recurs and no instant.
   A hand-up of another question of that revision in the turn is refused
   with that its answer goes in the same call, and a question the turn
   leaves open climbs to its own wake. In a wake that holds only plan
-  questions with choices or confirmations, `attach_analysis`'s schema
+  questions with choices or confirmations, `hand_up`'s schema
   takes the recommendation as `recommended.answer`, an enum of their
   choices (confirm or revise on a confirmation); in any other turn
   `recommended.answer` counts before `recommended.action`.
@@ -768,14 +799,14 @@ resources page, a period that recurs and no instant.
   trusts and signals and which blocks no later merge. At a merge rule
   other than auto the inbox decides no merge: a turn there refuses
   `approve_merge` and `deny_merge` before any proposal, naming
-  `attach_analysis`. The agent never approves a GitHub sync's pull
-  request: a human approves the GitHub commits it carries, and its refusal
-  names `attach_analysis`. No ask row wakes the agent, and neither does a
+  `hand_up` in a case's wake and `attach_analysis` in any other turn. The
+  agent never approves a GitHub sync's pull request: a human approves the
+  GitHub commits it carries, and its refusal names the same door. No ask row wakes the agent, and neither does a
   merge request's row: each case climbs to rung 2, whose wake is the
   case's `case_climbed` row, or reaches the human with no rung able to
   run. In that wake the plan's
   `answer` and `request_changes` run as the agent at every level, and
-  below full auto the plan's guard refuses them, naming `attach_analysis`.
+  below full auto the plan's guard refuses them, naming `hand_up`.
   A wake counts its cases. A watched card wakes its thread when it
   ends. Its other moves (a start, a session, a gate passed, a close under
   way, a wait for a slot, a dependency, an image or the agent's judgment,

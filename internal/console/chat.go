@@ -171,8 +171,18 @@ type turn struct {
 	readSums  map[string]readSum
 	toolCalls int
 	// wakeCards are the task ids of the cards the turn's wake is about, as
-	// the Waker passed them (StartWake).
-	wakeCards []string
+	// the Waker passed them (StartWake), and wakeStatement its text.
+	wakeCards     []string
+	wakeStatement string
+	// caseTime is how long a case's wake runs before its last call
+	// (limits.case_turn_time). ending marks that last call, which offers the
+	// case's two ends alone (endTools), and endWhy says why the turn came to
+	// it. trace is the turn's tool calls with their results' starts, which
+	// that call reads instead of the turn's whole context.
+	caseTime time.Duration
+	ending   bool
+	endWhy   string
+	trace    []string
 	// task is the chat task whose account the turn's model calls and
 	// looks bill.
 	task string
@@ -1397,6 +1407,9 @@ func (t *turn) run(id, notice string) {
 			}
 			return
 		}
+		if !t.ending && time.Since(t.began) >= t.caseTime && len(t.heldCases()) > 0 {
+			msgs = t.lastCall(msgs[0], "the turn ran its "+textutil.DurationText(t.caseTime))
+		}
 		// the thread's rows and this turn's fetches decide the tool list
 		defs := t.offered()
 		// the reasoning rides the bus only (the session_said rule): the
@@ -1407,7 +1420,11 @@ func (t *turn) run(id, notice string) {
 		var err error
 		for tries := 1; ; tries++ {
 			out = &unstamper{send: func(s string) { t.send("text", map[string]string{"text": s}) }}
-			answer, err = t.c.cfg.Operator.Stream(sctx, id, t.model(), t.threadRef(), msgs, defs, out.write, think)
+			if t.ending {
+				answer, err = t.c.cfg.Operator.StreamTool(sctx, id, t.model(), t.threadRef(), msgs, defs, out.write, think)
+			} else {
+				answer, err = t.c.cfg.Operator.Stream(sctx, id, t.model(), t.threadRef(), msgs, defs, out.write, think)
+			}
 			if err == nil || sctx.Err() != nil || !providerDown(err) || tries == providerTries {
 				break
 			}
@@ -1424,6 +1441,10 @@ func (t *turn) run(id, notice string) {
 				// the human's stop ended the call: the words that had
 				// arrived stay, the tool calls being described never ran
 				t.stopEnd(unstamp(answer.Content))
+				return
+			}
+			if t.ending {
+				t.endLast("failed: " + textutil.OneLine(scrubText(err.Error())))
 				return
 			}
 			var refusal *policy.Refusal
@@ -1471,6 +1492,16 @@ func (t *turn) run(id, notice string) {
 		out.flush()
 		answer.Content = unstamp(answer.Content)
 		if answer.Cut && strings.TrimSpace(answer.Content) == "" && len(answer.ToolCalls) == 0 {
+			limit := cmp.Or(answer.Limit, factoryd.OperatorTokens)
+			if t.ending {
+				t.endLast(fmt.Sprintf("was cut at its output limit of %d tokens", limit))
+				return
+			}
+			if len(t.heldCases()) > 0 {
+				// no human reads a case wake's row: the case gets its last call
+				msgs = t.lastCall(msgs[0], fmt.Sprintf("a call was cut at its output limit of %d tokens before it wrote anything", limit))
+				continue
+			}
 			// the model spent its output on reasoning: say so instead of an
 			// empty row
 			cut := fmt.Sprintf("The answer stopped at the model's output limit of %d tokens before it wrote anything; send a message to try again.", factoryd.OperatorTokens)
@@ -1481,6 +1512,9 @@ func (t *turn) run(id, notice string) {
 			return
 		}
 		row := messenger.ChatMessage{Role: "assistant", Content: answer.Content}
+		if answer.Content != "" {
+			t.traced("you wrote: " + answer.Content)
+		}
 		proposed := false
 		refused++
 		var results []factoryd.OperatorMessage
@@ -1492,6 +1526,7 @@ func (t *turn) run(id, notice string) {
 				refused = 0
 			}
 			answer.ToolCalls[i].Arguments = objectArgs(call.Arguments)
+			t.traced(call.Name + " " + textutil.Truncate(answer.ToolCalls[i].Arguments, 200) + ": " + result)
 			row.ToolCalls = append(row.ToolCalls, messenger.ChatToolCall{ID: call.ID, Name: call.Name, Arguments: answer.ToolCalls[i].Arguments,
 				Result: result, At: start, Ms: time.Since(start).Milliseconds(), ReadAt: t.freshRead, Proposal: token, Trail: t.trail, Status: code,
 				Handed: t.handed})
@@ -1512,6 +1547,10 @@ func (t *turn) run(id, notice string) {
 		if sctx.Err() != nil {
 			// the tools that ran are recorded; the turn ends on the stop
 			t.stopEnd("")
+			return
+		}
+		if t.ending {
+			t.endLast("ended no case")
 			return
 		}
 		refusal := t.wakeText(answer)
@@ -1538,6 +1577,10 @@ func (t *turn) run(id, notice string) {
 			continue
 		}
 		if ended {
+			if len(answer.ToolCalls) == 0 && len(t.heldCases()) > 0 {
+				msgs = t.lastCall(msgs[0], "the turn ended in text with the case still open")
+				continue
+			}
 			if t.replyOpens(row) {
 				if err := t.handOn(strconv.FormatInt(t.wakeRow, 10), factoryd.ReplyTell, row.Content, nil); err != nil {
 					log.Printf("console: the case of a wake's reply on %s: %v", t.p.Name, err)
@@ -1550,7 +1593,7 @@ func (t *turn) run(id, notice string) {
 		}
 		t.toolCalls += len(answer.ToolCalls)
 		if refused == refusedRounds || t.toolCalls >= turnToolCalls {
-			t.handUpStopped()
+			t.handUp(factoryd.RungTwoStopped)
 			stopped := fmt.Sprintf("The turn stopped: in its last %d rounds every action was refused or read what it had read before. Send a message to go on.", refusedRounds)
 			if refused != refusedRounds {
 				stopped = fmt.Sprintf("The turn stopped at its bound of %d tool calls. Send a message to go on.", turnToolCalls)
@@ -1650,7 +1693,7 @@ const staleCards = 10
 // refusedRounds bounds a turn's rounds in a row whose every tool call was
 // refused or read nothing new (readAgain): an agent that corrects nothing,
 // or watches by reading, in that many ends its turn, and not the chat's
-// budget. The cases of its wakes go to the human (handUpStopped).
+// budget. The cases of its wakes go to the human (handUp).
 const refusedRounds = 5
 
 // turnToolCalls bounds a turn's tool calls: past every turn of the
@@ -1789,7 +1832,7 @@ func (t *turn) queuedRows() bool {
 
 // inboxMergeRefusal answers a merge decision in the inbox on a merge rule
 // other than auto, where a human decides every merge.
-const inboxMergeRefusal = "A human approves merges on merge rule human: record what you found with `attach_analysis`."
+const inboxMergeRefusal = "A human approves merges on merge rule human: "
 
 // inboxMerge refuses tool name when it decides a merge in the inbox on a
 // merge rule other than auto; a thread of the human's own proposes it.
@@ -1803,7 +1846,7 @@ func (t *turn) inboxMerge(name string) error {
 		return refuse(http.StatusInternalServerError, "cannot read the conversation")
 	}
 	if th.Inbox {
-		return refuseAgent(http.StatusForbidden, inboxMergeRefusal)
+		return refuseAgent(http.StatusForbidden, inboxMergeRefusal+t.a.foundStep())
 	}
 	return nil
 }
@@ -1823,10 +1866,10 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 	if ok {
 		args = tool.normalized(args)
 	}
+	refusal := t.stepRefusal(call.Name)
 	switch {
-	case t.step() == readStep && call.Name != "read_reply" && !slices.Contains(readTools(), call.Name):
-		id, _ := t.reader()
-		result, status = readRefusal(call.Name, id), http.StatusConflict
+	case refusal != "":
+		result, status = refusal, http.StatusConflict
 	case call.Name == ToolSchemaName:
 		result = t.toolSchema(cmp.Or(args, "{}"))
 	case !ok:

@@ -5,16 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -85,7 +88,7 @@ const (
 	refusedOffMain = "Refused: This revision takes merged work off main, or its reverts could not be read, so its confirmation is the human's, made with Confirm the plan on the plan's card."
 	refusedBelowC  = "Refused: A plan confirmation below full auto is the human's, made with Confirm the plan on the plan's card."
 	refusedBelowA  = "Refused: A plan's answer below full auto is the human's, made on the plan's card with its choices or its Ask for changes."
-	agentStep      = " Record your analysis and the option you recommend (`attach_analysis`)."
+	agentStep      = " Hand the case up with your analysis and the option you recommend (`hand_up`)."
 )
 
 // The agent's plan answer in a human's turn is the agent's, whatever line the human typed: the
@@ -571,12 +574,12 @@ func wakeResults(t *testing.T, r *rig, conv int64) map[string]string {
 // The measured call of 2026-12-23: the wake of question 1's case answers all
 // five of revision 1 at once, the three questions and the confirmation at
 // rung 0 too, and each case ends resolved by the agent at rung 2. The
-// hand-up's schema this turn shows takes a choice of the held question.
+// hand-up's schema this turn offers takes a choice of the held question.
 func TestAPlanRevisionsAnswersAreOneJudgmentOfItsWake(t *testing.T) {
 	r, g, conv, ids := planWakeRig(t, append(measuredQuestions(), plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: "Confirm revision 1 of the plan."})...)
 	const answers = `{"task_id":"t-p","revision":1,"answers":[{"question":1,"text":"Revision in the JSON body"},{"question":2,"text":"Yes"},` +
 		`{"question":3,"text":"Either"},{"question":4,"text":"A gains the node line"},{"question":5,"decision":"confirm"}]}`
-	g.replies = [][]string{{call(1, "tool_schema", `{"name":"answer"}`, "tool_schema", `{"name":"attach_analysis"}`)}, {call(3, "answer", answers)}, {say("Answered revision 1.")}}
+	g.replies = [][]string{{call(1, "answer", answers)}, {say("Answered revision 1.")}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
@@ -588,17 +591,13 @@ func TestAPlanRevisionsAnswersAreOneJudgmentOfItsWake(t *testing.T) {
 			t.Fatalf("case %d = %+v, %v; want it resolved by the agent at rung 2", id, k, err)
 		}
 	}
-	var schema struct {
-		Function struct {
-			Parameters struct {
-				Properties map[string]any `json:"properties"`
-			} `json:"parameters"`
-		} `json:"function"`
+	var props map[string]any
+	for _, tool := range g.calls()[0]["tools"].([]any) {
+		if f := tool.(map[string]any)["function"].(map[string]any); f["name"] == "hand_up" {
+			props = f["parameters"].(map[string]any)["properties"].(map[string]any)
+		}
 	}
-	if err := json.Unmarshal([]byte(results["tool_schema"]), &schema); err != nil {
-		t.Fatalf("attach_analysis's schema %q: %v", results["tool_schema"], err)
-	}
-	equal(t, "attach_analysis's recommended", schema.Function.Parameters.Properties["recommended"], map[string]any{"type": "object",
+	equal(t, "hand_up's recommended", props["recommended"], map[string]any{"type": "object",
 		"description": "the plan answer the human is asked to take", "required": []any{"answer"},
 		"properties": map[string]any{"answer": map[string]any{"type": "string", "enum": []any{"Revision in the JSON body", "If-Match header", "A hash of the text"},
 			"description": "a choice of the question you hold, as written; confirm or revise on a confirmation"}}})
@@ -625,8 +624,8 @@ func TestAPlanAnswerRefusedForItselfLeavesTheOthersStored(t *testing.T) {
 	sibling := fmt.Sprintf(`{"task_id":"t-p","case_id":%d,"found":"The change narrows the ask.","recommendation":"keep it"}`, ids[3])
 	elsewhere := fmt.Sprintf(`{"task_id":"t-m","case_id":%d,"found":"The card is at its cap.","recommendation":"give it room"}`, other.ID)
 	r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, kernel.Event) error { return nil }
-	g.replies = [][]string{{call(1, "tool_schema", `{"name":"answer"}`, "tool_schema", `{"name":"attach_analysis"}`)}, {call(3, "attach_analysis", elsewhere)},
-		{call(4, "answer", answers)}, {call(5, "attach_analysis", sibling)}, {say("Question 4 is the human's.")}}
+	g.replies = [][]string{{call(3, "hand_up", elsewhere)},
+		{call(4, "answer", answers)}, {call(5, "hand_up", sibling)}, {say("Question 4 is the human's.")}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
@@ -639,13 +638,13 @@ func TestAPlanAnswerRefusedForItselfLeavesTheOthersStored(t *testing.T) {
 	for _, m := range rows {
 		for _, tc := range m.ToolCalls {
 			results[tc.Name] = tc.Result
-			if tc.Name == "attach_analysis" {
+			if tc.Name == "hand_up" {
 				analyses = append(analyses, tc.Result)
 			}
 		}
 	}
 	equal(t, "the answer", results["answer"], "Answered question 1: Revision in the JSON body, question 2: Yes, question 3: Either, question 5: confirm of plan #20. "+
-		"Question 4 is not answered: Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card. Record your analysis and the option you recommend (`attach_analysis`). It cannot be undone.")
+		"Question 4 is not answered: Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card. Hand the case up with your analysis and the option you recommend (`hand_up`). It cannot be undone.")
 	for i, id := range ids {
 		want := cases.CaseResolved
 		if i == 3 {
@@ -657,9 +656,9 @@ func TestAPlanAnswerRefusedForItselfLeavesTheOthersStored(t *testing.T) {
 	}
 	equal(t, "the hand-ups", analyses, []string{
 		fmt.Sprintf("Refused: Case %d of #5 is with its check-in at rung 0: leave it, and it wakes you as rung 2 if the check-in hands it up. "+
-			"This turn holds case %d: end it with `answer` or `attach_analysis` and its `case_id`, as the wake says.", other.ID, ids[0]),
+			"This turn holds case %d: end it with `answer` or `hand_up` and its `case_id`, as the wake says.", other.ID, ids[0]),
 		fmt.Sprintf("Refused: Case %d is question 4 of revision 1 of plan #20, one judgment with case %d, which this turn holds: its answer goes in the same `answer` call as the others, "+
-			"with `revision` 1 and `answers`. A question this turn does not answer climbs to its own wake once the turn ends, where `attach_analysis` hands it up.", ids[3], ids[0])})
+			"with `revision` 1 and `answers`. A question this turn does not answer climbs to its own wake once the turn ends, where `hand_up` hands it up.", ids[3], ids[0])})
 }
 
 // The measured revision held open extra promises: the call's confirmation
@@ -673,7 +672,7 @@ func TestAPlanConfirmationTheExtraPromisesHoldLeavesTheAnswersStored(t *testing.
 	}
 	const answers = `{"task_id":"t-p","revision":1,"answers":[{"question":1,"text":"Revision in the JSON body"},{"question":2,"text":"Yes"},` +
 		`{"question":3,"text":"Either"},{"question":4,"text":"A gains the node line"},{"question":5,"decision":"confirm"}]}`
-	g.replies = [][]string{{call(1, "tool_schema", `{"name":"answer"}`)}, {call(2, "answer", answers)}, {say("The extra promise waits.")}}
+	g.replies = [][]string{{call(2, "answer", answers)}, {say("The extra promise waits.")}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
@@ -690,5 +689,244 @@ func TestAPlanConfirmationTheExtraPromisesHoldLeavesTheAnswersStored(t *testing.
 		if k, err := r.pg.CaseByID(t.Context(), id); err != nil || k.Status != want {
 			t.Fatalf("case %d of question %d = %+v, %v; want it %s", id, i+1, k, err, want)
 		}
+	}
+}
+
+// measuredAnswers answer the four measured questions of revision 1.
+const measuredAnswers = `{"task_id":"t-p","revision":1,"answers":[{"question":1,"text":"Revision in the JSON body"},{"question":2,"text":"Yes"},` +
+	`{"question":3,"text":"Either"},{"question":4,"text":"A gains the node line"}]}`
+
+// cutReply is an answer the model's output limit cut before it wrote
+// anything: its thinking took the whole limit.
+func cutReply() string {
+	b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{}, "finish_reason": "length"}}})
+	return string(b)
+}
+
+// toolNames are the names of the tools a model call offered, in order.
+func toolNames(req map[string]any) []string {
+	var names []string
+	for _, tool := range req["tools"].([]any) {
+		names = append(names, tool.(map[string]any)["function"].(map[string]any)["name"].(string))
+	}
+	return names
+}
+
+// lastCallContent is the one message after the system prompt that a case
+// wake's last call holds.
+func lastCallContent(t *testing.T, req map[string]any) string {
+	t.Helper()
+	msgs := messages(t, req)
+	if len(msgs) != 2 || msgs[0]["role"] != "system" || msgs[1]["role"] != "user" {
+		t.Fatalf("the last call's messages = %v, want the system prompt and one message", msgs)
+	}
+	return msgs[1]["content"].(string)
+}
+
+// A wake on a plan's question holds the reads of the plan, its card and the
+// planner's sessions and the case's two ends, within its budget: any other
+// call, as the measured turn's inspect, is refused with the case and what
+// ends the turn, and the answer resolves the case.
+func TestAPlanQuestionsWakeHoldsItsReadsAndItsEnds(t *testing.T) {
+	r, g, conv, ids := planWakeRig(t, measuredQuestions()...)
+	g.replies = [][]string{{call(1, "inspect", `{"command":"git log --oneline -8"}`)}, {call(2, "answer", measuredAnswers)}, {say("Answered revision 1.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	calls := g.calls()
+	if len(calls) != 3 {
+		t.Fatalf("%d model calls, want 3", len(calls))
+	}
+	equal(t, "tools", toolNames(calls[0]), []string{"card", "history", "card_step", "plan", "session", "session_steps", "session_step", "session_search",
+		"answer", "hand_up", "read_reply"})
+	words := 0
+	for _, tool := range calls[0]["tools"].([]any) {
+		f := tool.(map[string]any)["function"].(map[string]any)
+		params, _ := f["parameters"].(map[string]any)
+		words += prompts.ToolWords(prompts.Tool{Description: f["description"].(string), Parameters: params})
+	}
+	if p, _ := prompts.ProfileOf(planQuestionStep, policy.StepChange{}); words > p.BudgetToolWords {
+		t.Errorf("the wake's tools hold %d words, over budget_tool_words %d", words, p.BudgetToolWords)
+	}
+	equal(t, "the refusal", wakeResults(t, r, conv)["inspect"], fmt.Sprintf("Refused: this turn decides case %d, a plan's question, and `inspect` is none of its tools: "+
+		"it reads the plan, its card and the planner's sessions. End the case with `answer` on the plan's revision, or hand it up with `hand_up`, its `case_id` and the recommended answer.", ids[0]))
+	if k, err := r.pg.CaseByID(t.Context(), ids[0]); err != nil || k.Status != cases.CaseResolved {
+		t.Fatalf("case %d = %+v, %v; want it resolved", ids[0], k, err)
+	}
+}
+
+// A plan question's wake that reaches its time gets one last call: on the
+// wake's text and the start of each result the turn read, not the turn's
+// context, offering the case's two ends alone and made to call one. Its
+// answer ends the case.
+func TestAPlanQuestionsWakeAtItsTimeEndsTheCaseInItsLastCall(t *testing.T) {
+	r, g, conv, ids := planWakeRig(t, measuredQuestions()...)
+	r.ledger.caseTurn = time.Second
+	g.slow = 1200 * time.Millisecond
+	g.replies = [][]string{{call(1, "plan", `{"task_id":"t-p"}`)}, {call(2, "answer", measuredAnswers)}}
+	const wake = "Wake: 1 case waits for the factory agent: #20. This turn has 1s; past it, its last call may only end the case."
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, wake, []string{"t-p"}, ids[0]); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	calls := g.calls()
+	if len(calls) != 2 {
+		t.Fatalf("%d model calls, want 2", len(calls))
+	}
+	equal(t, "the last call's tools", toolNames(calls[1]), []string{"answer", "hand_up"})
+	equal(t, "the last call's tool choice", calls[1]["tool_choice"], "required")
+	content := lastCallContent(t, calls[1])
+	head := wake + "\n\n---\nThis turn ends here, as the turn ran its 1s: this is its last call.\nWhat this turn called, each result cut to its start:\n- plan {\"task_id\":\"t-p\"}: revision 1, sha256 "
+	tail := fmt.Sprintf("\nEnd case %d now with what you found: `answer` as the wake says, or `hand_up` with its `case_id`, your findings and the recommended answer.", ids[0])
+	if !strings.HasPrefix(content, head) || !strings.HasSuffix(content, tail) || strings.Count(content, "\n- ") != 1 || strings.Contains(content, "The project now") {
+		t.Fatalf("the last call reads %q; want the wake, why it ends, the plan read's start alone and the case's end", content)
+	}
+	if k, err := r.pg.CaseByID(t.Context(), ids[0]); err != nil || k.Status != cases.CaseResolved || k.Resolution == nil || k.Resolution.Rung != 2 {
+		t.Fatalf("case %d = %+v, %v; want it resolved by the agent at rung 2", ids[0], k, err)
+	}
+}
+
+// The measured turn of 2026-12-23 on whiteboard3: a call cut at its output
+// limit before it wrote anything gets the case's last call instead of a row
+// that asks a human to send a message, and when that call is cut too the
+// case goes to a human at once, with why.
+func TestAPlanQuestionsWakeCutAtItsOutputLimitHandsTheCaseUp(t *testing.T) {
+	r, g, conv, ids := planWakeRig(t, measuredQuestions()...)
+	var handed []string
+	r.c.cfg.HandUpRung2 = func(_ context.Context, _ string, id int64, found string, _ factoryd.RungTwoRecommendation, _ []cases.CaseRead) (int64, error) {
+		handed = append(handed, fmt.Sprintf("%d %s", id, found))
+		return id, nil
+	}
+	g.replies = [][]string{{call(1, "card", `{"task_id":"t-p"}`)}, {cutReply()}, {cutReply()}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	calls := g.calls()
+	if len(calls) != 3 {
+		t.Fatalf("%d model calls, want 3", len(calls))
+	}
+	equal(t, "the last call's tools", toolNames(calls[2]), []string{"answer", "hand_up"})
+	if content := lastCallContent(t, calls[2]); !strings.Contains(content, "\nThis turn ends here, as a call was cut at its output limit of 16384 tokens before it wrote anything: this is its last call.\n") {
+		t.Fatalf("the last call reads %q; want why the turn ends", content)
+	}
+	const found = "The factory agent did not answer: a call was cut at its output limit of 16384 tokens before it wrote anything, and its last call was cut at its output limit of 16384 tokens."
+	equal(t, "the hand-up", handed, []string{fmt.Sprintf("%d %s", ids[0], found)})
+	rows, err := r.pg.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "the turn's last row", rows[len(rows)-1].Content, fmt.Sprintf("Case %d went to a human. %s", ids[0], found))
+	if slices.ContainsFunc(rows, func(m messenger.ChatMessage) bool { return strings.Contains(m.Content, "send a message to try again") }) {
+		t.Fatal("a row asks a human to send a message, which no human of a wake reads")
+	}
+}
+
+// The measured confirmation wake of 2026-12-23 on whiteboard3 called
+// attach_analysis to note its reasons before it confirmed, and the call
+// handed the case to a human. A case's wake holds hand_up, which says it
+// hands the case up, and not attach_analysis: that call is refused naming
+// both ends, the case stays the agent's, and its answer confirms with its
+// reasons in text. A human's turn holds attach_analysis, and hand_up is
+// refused there naming it.
+func TestACaseWakesDoorToAHumanIsHandUp(t *testing.T) {
+	r, g, conv, ids := planWakeRig(t, plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: "Confirm revision 1 of the plan."})
+	var recorded []string
+	r.c.cfg.AttachAnalysis = func(_ context.Context, taskID, found, _ string, _ kernel.Event) error {
+		recorded = append(recorded, taskID+" "+found)
+		return nil
+	}
+	r.c.cfg.HandUpRung2 = func(_ context.Context, _ string, id int64, found string, _ factoryd.RungTwoRecommendation, _ []cases.CaseRead) (int64, error) {
+		recorded = append(recorded, fmt.Sprintf("hand-up %d %s", id, found))
+		return id, nil
+	}
+	analysis := fmt.Sprintf(`{"case_id":%d,"found":"Revision 1 states the spec as issue #1 asks for it.","recommendation":"Confirm.","task_id":"t-p"}`, ids[0])
+	g.replies = [][]string{{call(1, "attach_analysis", analysis)},
+		{call(2, "answer", `{"task_id":"t-p","revision":1,"answers":[{"question":1,"decision":"confirm","text":"Revision 1 states the spec as the issue asks for it."}]}`)},
+		{say("Confirmed revision 1.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	calls := g.calls()
+	if len(calls) != 3 {
+		t.Fatalf("%d model calls, want 3", len(calls))
+	}
+	var about string
+	for _, tool := range calls[0]["tools"].([]any) {
+		if f := tool.(map[string]any)["function"].(map[string]any); f["name"] == "hand_up" {
+			about = f["description"].(string)
+		}
+	}
+	if !strings.HasPrefix(about, "Hand the case your wake holds to a human, with what you found and recommend. It cannot be undone;") ||
+		slices.Contains(toolNames(calls[0]), "attach_analysis") {
+		t.Fatalf("the wake's tools %v, hand_up's text %q: want hand_up, saying it hands the case up, and no attach_analysis", toolNames(calls[0]), about)
+	}
+	equal(t, "the refused analysis", wakeResults(t, r, conv)["attach_analysis"], fmt.Sprintf("Refused: this turn holds case %d, and `attach_analysis` moves no case: "+
+		"hand it to a human with `hand_up`, or decide it with `answer`, your reasons in its text.", ids[0]))
+	if k, err := r.pg.CaseByID(t.Context(), ids[0]); err != nil || k.Status != cases.CaseResolved || k.Resolution == nil || k.Resolution.Rung != 2 || len(recorded) != 0 {
+		t.Fatalf("case %d = %+v, %v, recorded %q; want it resolved by the agent and nothing handed up or recorded", ids[0], k, err, recorded)
+	}
+
+	_, s := r.loggedIn(t)
+	var events []string
+	result, _, status := r.chatTurnOf(t, s, &events).call(factoryd.OperatorCall{Name: "hand_up", Arguments: analysis})
+	equal(t, "hand_up in a human's turn", []any{result, status}, []any{"Refused: `hand_up` hands up the case a wake holds, and this turn holds none: " +
+		"record what you found beside a card's ask with `attach_analysis`.", http.StatusConflict})
+}
+
+// The measured confirmation call of 2026-12-23 on whiteboard3 named a
+// decision and no question, and its refusal said "Question 0 takes an
+// answer, not a decision". A plan question's wake offers answer with the
+// plan's parameters alone; a decision that names no question decides the
+// revision's confirmation, refused here with what still blocks it and how
+// to settle it; a decision on another question is refused naming the
+// confirmation's number; and once the extra promise is kept the decision
+// confirms.
+func TestAPlanConfirmationIsTheDecisionThatNamesNoQuestion(t *testing.T) {
+	r, g, conv, ids := planWakeRig(t, measuredQuestions()[0], plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: "Confirm revision 1 of the plan."})
+	if _, err := r.pg.DB().ExecContext(t.Context(), `UPDATE cases SET owner_rung = CASE WHEN id = $2 THEN 2 ELSE 0 END WHERE id IN ($1, $2)`, ids[0], ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pg.PutPlanProofs(t.Context(), "t-p", 1, []gateresults.PlanProof{{Idx: 1, Round: 1, ID: "one_write", Origin: gateresults.ProofOriginHoldout,
+		State: gateresults.ProofProposed, Claim: "Two writes with one revision keep the first", Inputs: "two PUTs of revision 3 at once", Expected: "one 200 and one 409"}}); err != nil {
+		t.Fatal(err)
+	}
+	g.replies = [][]string{
+		{call(1, "answer", `{"task_id":"t-p","revision":1,"question":1,"decision":"confirm"}`)},
+		{call(2, "answer", `{"action":"confirm_criteria","args":{"criterion":"","summary":"","task_id":"","title":"","verdict":"met","why":""},"decision":"confirm","revision":1,"task_id":"t-p"}`)},
+		{call(3, "answer", `{"task_id":"t-p","revision":1,"holdout":1,"decision":"keep","text":"It restates the spec's rule on stale writes."}`)},
+		{call(4, "answer", `{"task_id":"t-p","revision":1,"decision":"confirm","text":"Revision 1 states the issue's scope."}`)},
+		{say("Confirmed revision 1.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[1]); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	calls := g.calls()
+	if len(calls) != 5 {
+		t.Fatalf("%d model calls, want 5", len(calls))
+	}
+	var keys []string
+	for _, tool := range calls[0]["tools"].([]any) {
+		if f := tool.(map[string]any)["function"].(map[string]any); f["name"] == "answer" {
+			keys = slices.Sorted(maps.Keys(f["parameters"].(map[string]any)["properties"].(map[string]any)))
+		}
+	}
+	equal(t, "answer's parameters", keys, []string{"answers", "decision", "holdout", "question", "revision", "task_id", "text"})
+	rows, err := r.pg.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []string
+	for _, m := range rows {
+		for _, tc := range m.ToolCalls {
+			results = append(results, tc.Result)
+		}
+	}
+	equal(t, "the answers", results, []string{
+		"Refused: Question 1 of plan #20 takes an answer, not a decision: the confirmation of revision 1 is question 2.",
+		"Refused: Plan #20 is not confirmed: This revision's extra promises wait to be kept or dropped before its confirmation. " +
+			"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text). A kept one: The prover writes its hidden test, which no card's brief carries, and the gate on the stage's last card runs it. A red one opens to that card's builder.\n" +
+			"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409",
+		"Kept extra promise 1 of plan #20. It cannot be undone.",
+		"Confirmed plan #20; it waits for the answers still open. It cannot be undone."})
+	if k, err := r.pg.CaseByID(t.Context(), ids[1]); err != nil || k.Status != cases.CaseResolved || k.Resolution == nil || k.Resolution.Rung != 2 {
+		t.Fatalf("the confirmation's case %d = %+v, %v; want it resolved by the agent at rung 2", ids[1], k, err)
 	}
 }
