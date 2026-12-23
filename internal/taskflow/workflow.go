@@ -645,6 +645,7 @@ type taskRun struct {
 	gateRuns          map[string]int      // the long gates' runs so far, by activity
 	agentTimeBase     time.Duration       // the class's agent time, which the size scales (sizeAgentTime)
 	pendingPods       int                 // sessions in a row whose pod never started
+	filedNotRun       int                 // runs in a row of a prover's filing that ran no test
 	unanswered        int                 // steps in a row whose session got no model answer
 	platformDeaths    []kube.DeathRecord  // the deaths of the sessions in a row the platform ended
 	pr                gateresults.PullRequest
@@ -1908,17 +1909,21 @@ func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 }
 
 // runFiled runs a prover's filing at main after its session. A run that
-// ran no test counts as a pod that never started (notStarted) and runs
-// again, asking a human at the bound; a run whose tests did not fit their
-// kind runs the prover's next session, which reads the findings.
+// ran no test runs again, and the podWaits-th in a row asks a human; a run
+// whose tests did not fit their kind runs the prover's next session, which
+// reads the findings.
 func (t *taskRun) runFiled(stronger bool, refusals int) (string, error) {
 	var res activityio.FiledRun
 	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, reproOptions()), stepnames.ActivityRunFiledProofs, t.taskID).Get(t.ctx, &res); err != nil {
 		return t.finish("failed", "the run of the prover's filing at main: "+activityio.ErrMessage(err))
 	}
+	if res.NotStarted == "" {
+		t.filedNotRun = 0
+	}
 	switch {
 	case res.NotStarted != "":
-		if t.notStarted(res.NotStarted).Reason != "" {
+		if t.filedNotRun++; t.filedNotRun == podWaits {
+			t.filedNotRun = 0
 			if final, why, _ := t.awaitHuman(FiledNotRunReason(podWaits, res.NotStarted), nil); final != "" {
 				return t.finish(final, why)
 			}

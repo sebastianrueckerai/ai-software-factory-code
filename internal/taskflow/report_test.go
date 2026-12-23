@@ -191,9 +191,24 @@ func TestAProversFilingRunsAfterItsSessionAndAMisfitRunsTheNextSession(t *testin
 	}
 }
 
-// A filing's run that ran no test counts as a pod that never started: the
-// workflow runs it again at once, no session between, and the third in a
-// row asks a human, whose answer runs it again.
+// A filing run that ran no test counts toward the three in a row only
+// while no run between ran: a run that found something resets the count.
+func TestAFilingRunThatRanResetsTheRunsThatRanNoTest(t *testing.T) {
+	var runs [][]string
+	ran := 0
+	const why = "the runner pod ran no test (start failed: image pull)"
+	h := proverRig(t, &runs, activityio.ReportResult{Filed: true})
+	h.filedRuns(&ran, activityio.FiledRun{NotStarted: why}, activityio.FiledRun{Again: true}, activityio.FiledRun{NotStarted: why}, activityio.FiledRun{NotStarted: why}, activityio.FiledRun{})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q, want done", final)
+	}
+	if len(h.asks) != 0 || len(runs) != 2 || ran != 5 {
+		t.Fatalf("asks %q, sessions %d, filing runs %d; want none, 2 and 5", h.asks, len(runs), ran)
+	}
+}
+
+// A filing's run that ran no test runs again at once, no session between,
+// and the third in a row asks a human, whose answer runs it again.
 func TestAFilingsRunThatRanNoTestRunsAgainAndAsksAtTheThird(t *testing.T) {
 	var runs [][]string
 	ran := 0
