@@ -285,10 +285,13 @@ func (r *planning) waivedCriteria(ctx context.Context, id string, p plans.Plan) 
 }
 
 // AnswerFiled is a filing tool's result: the findings that refused the
-// call, none when it stored, and the text a draft tool answers.
+// call, none when it stored, and the text a draft tool answers. Gated:
+// the findings refused the call before its answer was read, each with its
+// own way on, so the refusal asks for no call again.
 type AnswerFiled struct {
 	Findings []string `json:"findings"`
 	Text     string   `json:"text,omitempty"`
+	Gated    bool     `json:"gated,omitempty"`
 }
 
 // FileDraft is the hand-over of the planner's draft tools: raw, the
@@ -298,7 +301,7 @@ type AnswerFiled struct {
 func (r *planning) FileDraft(ctx context.Context, taskID, tool string, raw json.RawMessage) (AnswerFiled, error) {
 	f, step, found, err := r.planGate(ctx, taskID, tool, draftSteps[tool])
 	if err != nil || found != nil {
-		return AnswerFiled{Findings: found}, err
+		return AnswerFiled{Findings: found, Gated: true}, err
 	}
 	switch tool {
 	case policy.ToolPutSpec:

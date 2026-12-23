@@ -909,6 +909,14 @@ func TestFileReplanHandsOverTheGivenFieldsAlone(t *testing.T) {
 			t.Fatalf("%v: %q, %v, factoryd got %q; want the schema's refusal", args, text, isErr, e.answers.in)
 		}
 	}
+	e.answers.res = gateway.AnswerFiled{Findings: []string{"file_replan: a card summary is empty"}}
+	if text, _ := e.call(t, policy.ToolFileReplan, map[string]any{"not_done": ""}); text != "file_replan refused:\n- a card summary is empty\nFix each finding and call file_replan again." {
+		t.Fatalf("a refused hand-in: %q, want the call again", text)
+	}
+	e.answers.res = gateway.AnswerFiled{Findings: []string{"file_replan: the plan is filed as revision 2, this session's answer: a change to it is a replan. End the session"}, Gated: true}
+	if text, _ := e.call(t, policy.ToolFileReplan, map[string]any{"not_done": ""}); text != "file_replan refused:\n- the plan is filed as revision 2, this session's answer: a change to it is a replan. End the session" {
+		t.Fatalf("a gated hand-in: %q, want its own way on alone", text)
+	}
 }
 
 // put_spec's schema requires no field, put_stage's and put_criterion's the
@@ -1062,6 +1070,11 @@ func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) 
 	text, isErr = e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA"}}})
 	if want := "file_proofs refused:\n- no proof for c3\nFix each finding and call file_proofs again."; !isErr || text != want {
 		t.Fatalf("a refused filing: %q, %v; want %q", text, isErr, want)
+	}
+	e.proofs.res = gateway.ProofsFiled{Findings: []string{"file_proofs: the task is done, not running: end the session"}, Gated: true}
+	text, isErr = e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA"}}})
+	if want := "file_proofs refused:\n- the task is done, not running: end the session"; !isErr || text != want {
+		t.Fatalf("a gated filing: %q, %v; want %q, which asks for no call again", text, isErr, want)
 	}
 }
 

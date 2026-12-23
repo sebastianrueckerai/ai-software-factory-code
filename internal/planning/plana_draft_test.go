@@ -227,6 +227,12 @@ func TestADraftToolRefusesWhatItCannotStore(t *testing.T) {
 	wantRefused(t, "a put at the spec step", at.draft(policy.ToolPutCard, stagesFoundation()), "put_card: the run is at its spec step, which this tool does not serve: use that step's tools, and file with file_spec")
 	wantRefused(t, "a brief at the spec step", at.draft(policy.ToolWriteBrief, answers.BriefWrite{Key: "foundation", Text: "Build foundation."}),
 		"write_brief: the run is at its spec step, which this tool does not serve: use that step's tools, and file with file_spec")
+	if got := at.draft(policy.ToolFileCards, map[string]any{}); !got.Gated || !slices.Equal(got.Findings, []string{"file_cards: the run is at its spec step, which this tool does not serve: use that step's tools, and file with file_spec"}) {
+		t.Fatalf("a filing at the spec step: %+v, want it refused at the gate", got)
+	}
+	if got := at.draft(policy.ToolFileSpec, map[string]any{}); got.Gated || len(got.Findings) == 0 {
+		t.Fatalf("a filing of an empty spec: %+v, want its content refused past the gate", got)
+	}
 }
 
 // A card whose row's text the door refuses stores with the refusal on

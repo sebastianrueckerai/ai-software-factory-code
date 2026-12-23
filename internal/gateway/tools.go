@@ -97,6 +97,7 @@ type ProofsFiler interface {
 type ProofsFiled struct {
 	Filing   int      `json:"filing"`
 	Findings []string `json:"findings"`
+	Gated    bool     `json:"gated,omitempty"`
 }
 
 // AnswerFiler files a session's answer object (the file_screening,
@@ -109,10 +110,13 @@ type AnswerFiler interface {
 }
 
 // AnswerFiled is an answer filing's result: the findings that refused it,
-// none when it is stored, and the text a draft tool answers.
+// none when it is stored, and the text a draft tool answers. Gated: the
+// findings refused the call before its answer was read, each with its own
+// way on, so the refusal asks for no call again.
 type AnswerFiled struct {
 	Findings []string `json:"findings"`
 	Text     string   `json:"text,omitempty"`
+	Gated    bool     `json:"gated,omitempty"`
 }
 
 // DeploymentReader reads a Deployment of the task's project as the cluster
@@ -1873,7 +1877,7 @@ func (s *Server) fileProofs(ctx context.Context, c *toolCaller, in ProofsIn) *mc
 	}
 	if len(res.Findings) > 0 {
 		s.auditTool(c, tool, "proofs_refused", fmt.Sprintf("filing %d, %d findings", res.Filing, len(res.Findings)), &c.task.SpentEUR, nil)
-		return toolError(refusedFindings(tool, res.Findings))
+		return toolError(refusedFindings(tool, res.Findings, res.Gated))
 	}
 	s.auditTool(c, tool, "proofs_filed", fmt.Sprintf("filing %d, %d proofs", res.Filing, len(in.Proofs)), &c.task.SpentEUR, nil)
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{
@@ -1917,14 +1921,15 @@ func schemaRefusal(schema *jsonschema.Resolved, raw json.RawMessage) error {
 }
 
 // refusedFindings is tool's refusal of findings, each without the
-// "<tool>: " it starts with; a filing, a file_ tool, ends with the way on.
-func refusedFindings(tool string, findings []string) string {
+// "<tool>: " it starts with; a filing, a file_ tool, ends with the way on
+// unless its findings are gated, as each names its own.
+func refusedFindings(tool string, findings []string, gated bool) string {
 	var b strings.Builder
 	b.WriteString(tool + " refused:")
 	for _, f := range findings {
 		b.WriteString("\n- " + strings.TrimPrefix(f, tool+": "))
 	}
-	if strings.HasPrefix(tool, "file_") {
+	if strings.HasPrefix(tool, "file_") && !gated {
 		b.WriteString("\nFix each finding and call " + tool + " again.")
 	}
 	return b.String()
@@ -1958,7 +1963,7 @@ func (s *Server) fileAnswer(ctx context.Context, c *toolCaller, tool string, ans
 	}
 	if len(res.Findings) > 0 {
 		s.auditTool(c, tool, "answer_refused", fmt.Sprintf("%d findings", len(res.Findings)), &c.task.SpentEUR, nil)
-		return toolError(refusedFindings(tool, res.Findings))
+		return toolError(refusedFindings(tool, res.Findings, res.Gated))
 	}
 	s.auditTool(c, tool, "answer_stored", "", &c.task.SpentEUR, nil)
 	stored := "stored as this session's answer: the session ends here."

@@ -646,13 +646,13 @@ func TestAFilingOfATaskThatIsNoRunningProverIsRefused(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t, false)
 	r.filingSeed()
-	if got, err := r.runner.FileProofs(ctx, r.task, filingValid()); err != nil || !reflect.DeepEqual(got, factoryd.ProofsFiled{Findings: []string{"file_proofs: the task is no plan's prover"}}) {
+	if got, err := r.runner.FileProofs(ctx, r.task, filingValid()); err != nil || !reflect.DeepEqual(got, factoryd.ProofsFiled{Findings: []string{"file_proofs: the task is no plan's prover"}, Gated: true}) {
 		t.Errorf("a card filed = %+v, %v", got, err)
 	}
 	if err := r.pg.TransitionTask(ctx, r.prover(), []string{"running"}, "done"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := r.runner.FileProofs(ctx, r.prover(), filingValid()); err != nil || !reflect.DeepEqual(got, factoryd.ProofsFiled{Findings: []string{"file_proofs: the task is done, not running: end the session"}}) {
+	if got, err := r.runner.FileProofs(ctx, r.prover(), filingValid()); err != nil || !reflect.DeepEqual(got, factoryd.ProofsFiled{Findings: []string{"file_proofs: the task is done, not running: end the session"}, Gated: true}) {
 		t.Errorf("a finished prover filed = %+v, %v", got, err)
 	}
 
@@ -661,7 +661,7 @@ func TestAFilingOfATaskThatIsNoRunningProverIsRefused(t *testing.T) {
 	if err := r.pg.EndClosed(ctx, r.plan(), []string{"running"}, "closed by sebastian"); err != nil {
 		t.Fatal(err)
 	}
-	want := factoryd.ProofsFiled{Findings: []string{"file_proofs: plan " + r.plan() + " is closed, so no proof of it is filed: end the session"}}
+	want := factoryd.ProofsFiled{Findings: []string{"file_proofs: plan " + r.plan() + " is closed, so no proof of it is filed: end the session"}, Gated: true}
 	if got, err := r.runner.FileProofs(ctx, r.prover(), filingValid()); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("a closed plan's prover filed = %+v, %v, want %+v", got, err, want)
 	}

@@ -313,7 +313,7 @@ func (r *planning) FilePart(ctx context.Context, taskID, step string, part json.
 	tool := plannerTools[step]
 	f, _, found, err := r.planGate(ctx, taskID, tool, []string{step})
 	if err != nil || found != nil {
-		return plans.PlanResult{Findings: found}, err
+		return plans.PlanResult{Findings: found, Gated: true}, err
 	}
 	refuse := func(found []string) (plans.PlanResult, error) {
 		r.planRefused(ctx, taskID, step, found)

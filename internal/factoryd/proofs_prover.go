@@ -68,6 +68,9 @@ type FiledProof struct {
 type ProofsFiled struct {
 	Filing   int      `json:"filing"`
 	Findings []string `json:"findings"`
+	// Gated: the findings refused the filing before its proofs were
+	// read, each with its own way on.
+	Gated bool `json:"gated,omitempty"`
 }
 
 // proofDue is a proof the prover owes: a criterion of kind test, judgement
@@ -259,13 +262,13 @@ func (r *proofs) FileProofs(ctx context.Context, taskID string, proofs []FiledPr
 	}
 	switch {
 	case t.Source != kernel.SourceProver:
-		return ProofsFiled{Findings: []string{"file_proofs: the task is no plan's prover"}}, nil
+		return ProofsFiled{Findings: []string{"file_proofs: the task is no plan's prover"}, Gated: true}, nil
 	case t.Status != "running":
-		return ProofsFiled{Findings: []string{"file_proofs: the task is " + t.Status + ", not running: end the session"}}, nil
+		return ProofsFiled{Findings: []string{"file_proofs: the task is " + t.Status + ", not running: end the session"}, Gated: true}, nil
 	}
 	if ended, err := r.planEnded(ctx, t.Parent); err != nil || ended != "" {
 		if ended != "" {
-			return ProofsFiled{Findings: []string{"file_proofs: " + ended + ", so no proof of it is filed: end the session"}}, err
+			return ProofsFiled{Findings: []string{"file_proofs: " + ended + ", so no proof of it is filed: end the session"}, Gated: true}, err
 		}
 		return ProofsFiled{}, err
 	}

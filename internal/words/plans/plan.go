@@ -321,6 +321,9 @@ type PlanResult struct {
 	Revision int
 	SHA256   string
 	Findings []string
+	// Gated: Findings refused a filing before its part was read, each
+	// with its own way on.
+	Gated bool `json:"-"`
 	// Gate: the stored revision's cards wait on the human's
 	// confirmation of the spec and the criteria; storing files none.
 	Gate     bool `json:",omitempty"`
