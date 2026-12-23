@@ -149,10 +149,10 @@ func Serve(fixture string) int {
 		case "cuts":
 			// FAKE_SERVE_STEPS' model steps, comma-separated: a cut ends
 			// at its output limit and the turn with it, a think too, after
-			// 1 output and 24575 reasoning tokens, a put stores an item
-			// and a write a file, an end finishes the turn, a compact is
-			// the end of a compaction; the session ends on the idle the
-			// worker does not hold
+			// 1 output and 24575 reasoning tokens, a put stores an item, a
+			// write a file and a read reads one, an end finishes the turn,
+			// a compact is the end of a compaction; the session ends on
+			// the idle the worker does not hold
 			for i, step := range strings.Split(os.Getenv("FAKE_SERVE_STEPS"), ",") {
 				if step == "compact" {
 					fmt.Fprintf(w, "data: {\"type\":\"session.compacted\",\"properties\":{\"sessionID\":%q}}\n\n", session)
@@ -163,7 +163,7 @@ func Serve(fixture string) int {
 				if reason == "" {
 					reason = "length"
 				}
-				if tool := map[string]string{"put": "factory-tools_put_card", "write": "write"}[step]; tool != "" {
+				if tool := map[string]string{"put": "factory-tools_put_card", "write": "write", "read": "read"}[step]; tool != "" {
 					reason = "tool-calls"
 					fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_%d_tool\",\"sessionID\":%q,\"type\":\"tool\",\"tool\":%q,\"callID\":\"call_%d\",\"state\":{\"status\":\"completed\",\"input\":{},\"output\":\"stored\"}}}}\n\n", i, session, tool, i)
 				}

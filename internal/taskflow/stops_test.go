@@ -78,12 +78,12 @@ func TestReturnsPastStrongerAfterTakeTheStrongerRung(t *testing.T) {
 	}
 }
 
-// A session that ended on the cut_before_tool trip's retry_stronger hands
+// A session that ended on the ended_on_cut trip's retry_stronger hands
 // the card to the stronger rung at once: the next session runs on big.
-func TestACutBeforeAnyToolCallRunsTheNextSessionOnBig(t *testing.T) {
+func TestASessionThatEndedOnACutRunsTheNextSessionOnBig(t *testing.T) {
 	h := newRig(t, func(h *rig) {
 		h.sessionResults = []activityio.SessionResult{
-			{Outcome: activityio.OutcomeRetryStronger, SessionID: "s1", Trip: "cut_before_tool"},
+			{Outcome: activityio.OutcomeRetryStronger, SessionID: "s1", Trip: "ended_on_cut"},
 			pushed("s2", "c1"),
 		}
 	})

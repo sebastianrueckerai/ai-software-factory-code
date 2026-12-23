@@ -753,18 +753,17 @@ record keeps a stop's failure and steps. The wall
 clock, the cheap cap (a start-rung session's first attempt climbs in
 place when it has not pushed after 8 minutes, the time its commands of
 the project's check classes ran, ended or still running, left out), the
-cut before any tool call (`cut_before_tool`), a
+end on a cut (`ended_on_cut`), a
 loop (three nudges) and the agent's own asks decide in code. A coding
-session that ends with no tool call, its last model call cut at its
-output limit (the worker sent it on once, see the worker in
-[binaries](binaries.md)), has measured that its model with its prompt
-does not start the work: on the start rung the next session runs on the
-stronger rung, with `model_switched` naming the trip and the reason "the
-model's answer was cut at its output limit of N tokens before any tool
-call, twice"; on the stronger rung the card asks, the ask's reason "The
-model's answer was cut at its output limit of N tokens before any tool
-call, twice, so the session ended before it wrote a file." A session
-that made a tool call before its cut ends as any other. Every other trip asks the check-in, the class's
+session that ends on a model call cut at its output limit, whatever tool
+calls came before (the worker sent it on after the cut, see the worker
+in [binaries](binaries.md)), has measured that its model with its prompt
+ends the work there: on the start rung the next session runs on the
+stronger rung from the branch, with `model_switched` naming the trip and
+the reason "the session ended on a model call cut at its output limit of
+N tokens; C of its M model calls were cut there"; on the stronger rung
+the card asks with that reason. A session whose last call was not cut
+ends as any other. Every other trip asks the check-in, the class's
 `checkin_model` (purpose `checkin`) with read tools on the live
 workspace. It reads the trip, the guidance already delivered, the gates
 and the transcript's tail, and answers `continue` (the detector resets;

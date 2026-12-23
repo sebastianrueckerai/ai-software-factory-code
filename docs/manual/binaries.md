@@ -132,13 +132,13 @@
   session's next message, and the session runs on past the idle the cut
   ends its turn on; a later cut gets it again only after the session
   stored work since (a file written, an item or the proofs' filing); a
-  response of a step with no way on, a coding session's, cut before the
-  session's first tool call gets once "Your answer was cut at its output
-  limit of N tokens before any tool call, so nothing of it is kept. Make
-  your first tool call now, and write the work in steps: one file or one
-  edit per call."; each message's N is the output and reasoning tokens
-  the cut step ended on, the limit the gateway gave the call; any other
-  cut ends the turn as opencode ends it; after opencode
+  response of a step with no way on, a coding session's, cut at its
+  output limit gets "Your answer was cut at its output limit of N tokens,
+  so nothing of it is kept. Write the next file or edit now, one per
+  call.", and again only after a tool call since, so two cuts with
+  nothing done between end the session; each message's N is the output
+  and reasoning tokens the cut step ended on, the limit the gateway gave
+  the call; any other cut ends the turn as opencode ends it; after opencode
   compacted the context of a step with item writers, the session's
   next message says the draft keeps every stored item and `plan_list`
   shows it; at a session's first idle the worker stages its work as an

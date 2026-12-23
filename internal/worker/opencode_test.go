@@ -348,8 +348,8 @@ func TestAStepsProfileBoundsItsModelAndTheSessionCompactsOnSmall(t *testing.T) {
 
 // A planner step's response cut at its output limit tells the session
 // what was lost and the way on, as its next message, and the session
-// runs on past the idle the cut ended its turn on. A coding session cut
-// before any tool call hears that and to make its first tool call. Each
+// runs on past the idle the cut ended its turn on. A coding session hears
+// that nothing of it is kept and to write the next file or edit. Each
 // names the limit the step was cut at: 384 output and 16000 reasoning
 // tokens.
 func TestACutResponseTellsAPlannerStepTheWayOn(t *testing.T) {
@@ -357,7 +357,7 @@ func TestACutResponseTellsAPlannerStepTheWayOn(t *testing.T) {
 		step, want string
 	}{
 		{"planner-cards", "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."},
-		{"coding", "Your answer was cut at its output limit of 16384 tokens before any tool call, so nothing of it is kept. Make your first tool call now, and write the work in steps: one file or one edit per call."},
+		{"coding", "Your answer was cut at its output limit of 16384 tokens, so nothing of it is kept. Write the next file or edit now, one per call."},
 	} {
 		t.Run(c.step, func(t *testing.T) {
 			oc, dir := fakeOpencode(t, "cut")
@@ -448,14 +448,15 @@ func TestACutGetsTheMessageAgainOnlyAfterStoredWork(t *testing.T) {
 
 // A planner step whose context opencode compacted is told, as its next
 // message, that its draft keeps what it stored and plan_list shows it; a
-// coding session is told nothing, nor of a cut after its tool call.
+// coding session is told nothing of it, only of its cut.
 func TestACompactionTellsAPlannerStepWhereItsDraftIs(t *testing.T) {
 	const compacted = "Your context was compacted into a summary. The draft keeps every item you stored: plan_list shows it and what the filing still lacks."
 	const cut = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."
 	for _, c := range []struct {
 		step, steps string
 		want        []string
-	}{{"planner-cards", "compact,cut,cut", []string{compacted, cut}}, {"coding", "write,compact,cut", nil}} {
+	}{{"planner-cards", "compact,cut,cut", []string{compacted, cut}},
+		{"coding", "compact,cut,cut", []string{"Your answer was cut at its output limit of 16384 tokens, so nothing of it is kept. Write the next file or edit now, one per call."}}} {
 		t.Run(c.step, func(t *testing.T) {
 			oc, dir := fakeOpencode(t, "cuts")
 			t.Setenv("FAKE_SERVE_STEPS", c.steps)
@@ -472,20 +473,21 @@ func TestACompactionTellsAPlannerStepWhereItsDraftIs(t *testing.T) {
 	}
 }
 
-// A coding session whose answer is cut at its output limit before any
-// tool call, as the measured session's one call was after 1 output and
-// 24575 reasoning tokens, is sent on once with what was measured and what
-// fits it; a second such cut ends it. A cut after a tool call, the first
-// cut's message or the session's own, ends the turn as opencode ends it.
-func TestACutBeforeAnyToolCallSendsACodingSessionOnOnce(t *testing.T) {
-	const on = "Your answer was cut at its output limit of 24576 tokens before any tool call, so nothing of it is kept. Make your first tool call now, and write the work in steps: one file or one edit per call."
+// A coding session whose answer is cut at its output limit, as the
+// measured sessions' calls were after 1 output and 24575 reasoning tokens,
+// is sent on with what was measured and what fits it, whatever tool calls
+// came before; a second cut with no tool call since ends it. The second
+// measured session's shape: a read, then a cut.
+func TestACutCodingStepIsSentOnUntilTwoCutsInARow(t *testing.T) {
+	const on = "Your answer was cut at its output limit of 24576 tokens, so nothing of it is kept. Write the next file or edit now, one per call."
 	for _, c := range []struct {
 		steps string
 		want  []string
 	}{
 		{"think,think", []string{on}},
-		{"think,write,think", []string{on}},
-		{"write,think", nil},
+		{"read,think,think", []string{on}},
+		{"think,read,think,think", []string{on, on}},
+		{"think,write,read,think,think", []string{on, on}},
 	} {
 		t.Run(c.steps, func(t *testing.T) {
 			oc, dir := fakeOpencode(t, "cuts")
